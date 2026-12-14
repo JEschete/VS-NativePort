@@ -6,6 +6,7 @@
 #include "Audio/MixControlLive.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <variant>
 
 #include "Audio/Cutscene/Stream.hpp"
 #include "Audio/Driver/SoundDriver.hpp"
@@ -30,6 +32,7 @@
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/TickTimer.hpp"
 #include "Audio/VoiceOutputLive.hpp"
+#include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Audio::Mixer {
@@ -334,7 +337,7 @@ class LiveReverb final : public ReverbHost {
 };
 
 CommandWords LoadArguments() {
-  const VS::Audio::LegacyCommandArguments& arguments =
+  const VS::Audio::DriverArguments& arguments =
       VS::Audio::Driver::commandArguments;
   return {Same<std::uint32_t>(arguments.param2),
           Same<std::uint32_t>(arguments.param3),
@@ -344,8 +347,7 @@ CommandWords LoadArguments() {
 }
 
 void StoreArguments(const CommandWords& words) {
-  VS::Audio::LegacyCommandArguments& arguments =
-      VS::Audio::Driver::commandArguments;
+  VS::Audio::DriverArguments& arguments = VS::Audio::Driver::commandArguments;
   arguments.param2 = static_cast<int>(words.param2);
   arguments.param3 = static_cast<int>(words.param3);
   arguments.param4 = static_cast<int>(words.param4);
@@ -403,16 +405,28 @@ void StoreDispatch(const DispatchState& state) {
   }
 }
 
+// A sequence argument's memory; a number or no argument names none.
+std::uint8_t* SequenceOf(const Playback::FirstArgument& argument) {
+  const auto* const data = std::get_if<Playback::DataRef>(&argument);
+  if (data == nullptr) return nullptr;
+  return std::bit_cast<std::uint8_t*>(static_cast<std::uintptr_t>(*data));
+}
+
+Playback::FirstArgument SequenceArgument(std::uint8_t* sequence) {
+  return static_cast<Playback::DataRef>(
+      std::bit_cast<std::uintptr_t>(sequence));
+}
+
 class LiveDispatchHost final : public DispatchHost {
  public:
+  // Without kStartMusicPair's second sequence, the second word stays a
+  // number, which names no sequence.
   LiveDispatchHost()
-      : LiveDispatchHost(
-            reinterpret_cast<std::uint8_t*>(static_cast<std::intptr_t>(
-                VS::Audio::Driver::commandArguments.param2))) {}
+      : first_(VS::Audio::Driver::commandArguments.first),
+        second_(std::intptr_t{VS::Audio::Driver::commandArguments.param2}) {}
   explicit LiveDispatchHost(std::uint8_t* second_sequence)
-      : first_(static_cast<std::uint8_t*>(
-            VS::Audio::Driver::commandArguments.param1)),
-        second_(second_sequence) {}
+      : first_(VS::Audio::Driver::commandArguments.first),
+        second_(SequenceArgument(second_sequence)) {}
 
   std::int32_t ReverbMode() override { return LiveReverbMode(); }
   void EnableReverb(bool enabled) override { EnableLiveReverb(enabled); }
@@ -427,7 +441,12 @@ class LiveDispatchHost final : public DispatchHost {
 
   std::optional<AkaoHeader> SequenceAt(ArgumentSlot slot) override {
     std::uint8_t* const start = Sequence(slot);
-    if (start == nullptr) return std::nullopt;
+    if (start == nullptr) {
+      if (ArgumentWord(Argument(slot)) != 0) {
+        Refuse(CommandRefusal::kSequenceUnreadable);
+      }
+      return std::nullopt;
+    }
     const std::optional<Seq::LiveProgramMemory> region =
         Seq::LiveProgramRegion(start);
     if (!region || region->From(start).size < kAkaoHeaderBytes) {
@@ -439,18 +458,17 @@ class LiveDispatchHost final : public DispatchHost {
   }
 
   void CopyFirstArgument() override {
-    VS::Audio::Mixer::commandParams.param1 = reinterpret_cast<std::uintptr_t>(
-        VS::Audio::Driver::commandArguments.param1);
+    VS::Audio::Mixer::commandParams.param1 =
+        ArgumentWord(VS::Audio::Driver::commandArguments.first);
   }
 
   void QueueFirstSequence() override {
-    VS::Audio::Seq::pendingMusicData.param1 = reinterpret_cast<std::uintptr_t>(
-        VS::Audio::Driver::commandArguments.param1);
+    VS::Audio::Seq::pendingMusicData.param1 =
+        ArgumentWord(VS::Audio::Driver::commandArguments.first);
   }
 
   void ReplaceFirstArgument(std::uint32_t music_id) override {
-    VS::Audio::Driver::commandArguments.param1 =
-        reinterpret_cast<void*>(static_cast<std::uintptr_t>(music_id));
+    VS::Audio::Driver::commandArguments.first = std::intptr_t{music_id};
   }
 
   void LoadSequence(DispatchState& state, ArgumentSlot slot) override {
@@ -498,12 +516,16 @@ class LiveDispatchHost final : public DispatchHost {
   }
 
  private:
-  [[nodiscard]] std::uint8_t* Sequence(ArgumentSlot slot) const {
+  [[nodiscard]] const Playback::FirstArgument& Argument(
+      ArgumentSlot slot) const {
     return slot == ArgumentSlot::kFirst ? first_ : second_;
   }
+  [[nodiscard]] std::uint8_t* Sequence(ArgumentSlot slot) const {
+    return SequenceOf(Argument(slot));
+  }
 
-  std::uint8_t* first_;
-  std::uint8_t* second_;
+  Playback::FirstArgument first_;
+  Playback::FirstArgument second_;
 };
 }  // namespace
 
@@ -687,9 +709,21 @@ void LiveSetReverbMode(int mode) {
   SetReverbMode(host, mode);
 }
 
+namespace {
+// Music starts, sound effects, fades and stops all pass the dispatcher.
+void TraceCommand(unsigned command) {
+  const VS::Audio::DriverArguments& words = VS::Audio::Driver::commandArguments;
+  VS::Core::LogDebug("audio", "command {:#04x} first={:#x} args={} {} {} {} {}",
+                     command, ArgumentWord(words.first), words.param2,
+                     words.param3, words.param4, words.ext_param1,
+                     words.ext_param2);
+}
+}  // namespace
+
 // decomp: SLUS_010.40 Sound_ExecuteSoundVm2Function
 // (src/SLUS_010.40/25AC.c:4005; was func_80018C30)
 unsigned LiveDispatchCommand(unsigned command) {
+  TraceCommand(command);
   LiveDispatchHost host;
   DispatchState state = LoadDispatch();
   const std::uint32_t result = DispatchCommand(state, host, command);
@@ -699,6 +733,7 @@ unsigned LiveDispatchCommand(unsigned command) {
 
 // LiveDispatchCommand for SoundPlaybackLive's kStartMusicPair.
 unsigned LiveDispatchCommand(unsigned command, std::uint8_t* second_sequence) {
+  TraceCommand(command);
   LiveDispatchHost host(second_sequence);
   DispatchState state = LoadDispatch();
   const std::uint32_t result = DispatchCommand(state, host, command);

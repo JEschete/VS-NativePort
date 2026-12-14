@@ -212,6 +212,7 @@ class FakeMixer final : public Mixer::MixerHost {
   std::vector<std::uint32_t> fm_voices;
   std::vector<std::uint32_t> key_on;
   std::vector<std::uint32_t> key_off;
+  std::vector<std::pair<std::uint32_t, std::int16_t>> stolen;
   std::vector<MixRefusal> refusals;
 
   void Refuse(MixRefusal refusal) override { refusals.push_back(refusal); }
@@ -252,6 +253,10 @@ class FakeMixer final : public Mixer::MixerHost {
 
   void KeyOn(std::uint32_t voices) override { key_on.push_back(voices); }
   void KeyOff(std::uint32_t voices) override { key_off.push_back(voices); }
+
+  void NoteStolenVoice(std::uint32_t voice, std::int16_t envelope) override {
+    stolen.emplace_back(voice, envelope);
+  }
 };
 
 // A pan table whose gain grows linearly from the left.
@@ -1086,6 +1091,8 @@ TEST_CASE("Music channel voices steal the quietest voice when none is free",
   CHECK(state->primary.config.status_flags == Mixer::kVoiceStolen);
   CHECK(state->primary.channels[5].assigned_voice == 11);
   CHECK(state->envelopes[11] == Mixer::kReservedEnvelope);
+  CHECK(host.stolen ==
+        std::vector<std::pair<std::uint32_t, std::int16_t>>{{11, 0x10}});
   CHECK(host.configured.size() == 1);
   CHECK(host.refusals.empty());
 }
@@ -1113,6 +1120,7 @@ TEST_CASE("Music channel voices give up when no voice can be stolen",
   CHECK(full->primary.config.status_flags ==
         (Mixer::kVoiceStolen | Mixer::kVoiceUnavailable));
   CHECK(full->primary.channels[5].assigned_voice == Mixer::kNoVoice);
+  CHECK(none.stolen.empty());
   CHECK(none.configured.empty());
   CHECK(none.owners.empty());
   CHECK(none.refusals.empty());

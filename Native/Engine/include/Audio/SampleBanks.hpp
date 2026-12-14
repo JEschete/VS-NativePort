@@ -66,10 +66,8 @@ inline constexpr std::int32_t kMusicBankFlags(kLoadIntoAlternateBank |
 // A sound effect's bank selector names its bank id in these bits.
 inline constexpr std::int32_t kSoundEffectBankIdMask = 0x7FFF;
 
-// One instrument table entry's size, and the legacy stream's copy of a
-// bank's leading header words.
+// One instrument table entry's size.
 inline constexpr std::size_t kInstrumentRecordBytes = 16;
-inline constexpr std::size_t kChunkHeaderWords = 16;
 // The bank header words the loaders read.
 inline constexpr std::size_t kHeaderSampleAddressWord = 4;
 inline constexpr std::size_t kHeaderSampleBytesWord = 5;

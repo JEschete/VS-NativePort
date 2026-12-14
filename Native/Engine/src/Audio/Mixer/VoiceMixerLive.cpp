@@ -25,6 +25,7 @@
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/VoiceMixer.hpp"
 #include "Audio/VoiceOutputLive.hpp"
+#include "Core/Log.hpp"
 
 namespace VS::Audio::Mixer {
 namespace {
@@ -402,6 +403,11 @@ class LiveMixer final : public MixerHost, private LiveRefusals {
 
   void KeyOff(std::uint32_t voices) override {
     Driver::KeyOffLiveVoices(voices);
+  }
+
+  void NoteStolenVoice(std::uint32_t voice, std::int16_t envelope) override {
+    VS::Core::LogDebug("audio", "voice-steal voice={} envelope={}", voice,
+                       envelope);
   }
 
  private:

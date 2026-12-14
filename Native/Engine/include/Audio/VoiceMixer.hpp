@@ -185,6 +185,10 @@ class MixerHost : public RefusalSink {
   virtual void SetFrequencyModulationVoices(std::uint32_t voices) = 0;
   virtual void KeyOn(std::uint32_t voices) = 0;
   virtual void KeyOff(std::uint32_t voices) = 0;
+  // The voice search took `voice`, playing at `envelope`, from the quietest
+  // channel. The original only raises the layer's kVoiceStolen flag.
+  virtual void NoteStolenVoice(std::uint32_t /*voice*/,
+                               std::int16_t /*envelope*/) {}
 };
 
 // The layer state one channel's slides update.

@@ -1512,7 +1512,7 @@ class CapturedRoomSounds {
 
   VS::Audio::CommandHandler saved_play_ = Handler();
   VS::Audio::CommandParams saved_params_ = VS::Audio::Mixer::commandParams;
-  VS::Audio::LegacyCommandArguments saved_arguments_ =
+  VS::Audio::DriverArguments saved_arguments_ =
       VS::Audio::Driver::commandArguments;
   int saved_cursor_ = VS::Audio::nextSfxChannelGroup200;
 };

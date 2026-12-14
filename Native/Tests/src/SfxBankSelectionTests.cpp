@@ -61,7 +61,7 @@ struct TaggedSfxBank {
 
 struct SfxSelectionFixture {
   VS::Audio::SoundState saved = VS::Audio::soundState;
-  VS::Audio::LegacyCommandArguments saved_arguments =
+  VS::Audio::DriverArguments saved_arguments =
       VS::Audio::Driver::commandArguments;
   VS::Audio::CommandParams saved_params = VS::Audio::Mixer::commandParams;
   VS::Audio::VoiceScheduler saved_scheduler = VS::Audio::Mixer::voiceScheduler;
@@ -366,7 +366,7 @@ TEST_CASE("Rejected SFX bindings do not dispatch a built-in fallback",
           "[audio][sfx-invalid-selection][sfx-native-dispatch]") {
   SfxSelectionFixture fixture;
   const auto program = fixture.SelectProgram();
-  VS::Audio::Driver::commandArguments.param1 = reinterpret_cast<void*>(program);
+  VS::Audio::Driver::commandArguments.first = program;
   const auto invalid = GENERATE(0, 1, 2, 3, 4);
   const auto operation = GENERATE(0, 1, 2, 3);
   if (invalid == 0) VS::Audio::soundState.current_sfx_bank = 0;
@@ -377,8 +377,8 @@ TEST_CASE("Rejected SFX bindings do not dispatch a built-in fallback",
   if (operation == 1) VS::Audio::LiveFadeSfxVolume(0xFF000, effect, 27, 17);
   if (operation == 2) VS::Audio::LiveFadeSfxPan(0xFF000, effect, 27, 17);
   if (operation == 3) VS::Audio::LiveFadeSfxPitch(0xFF000, effect, 27, 17);
-  CHECK(VS::Audio::Driver::commandArguments.param1 ==
-        reinterpret_cast<void*>(program));
+  CHECK(VS::Audio::Driver::commandArguments.first ==
+        VS::Audio::Playback::FirstArgument{program});
   REQUIRE(fixture.levels.size() == 1);
   CHECK(fixture.levels.front() == Core::LogLevel::Error);
 }

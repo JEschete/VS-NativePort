@@ -16,6 +16,7 @@
 #include "Audio/Driver/SoundDriver.hpp"
 #include "Audio/Samples/SampleBanks.hpp"
 #include "Audio/Seq/Channel.hpp"
+#include "Audio/SeqVoiceCommands.hpp"
 #include "Audio/StreamPlayback.hpp"
 #include "Audio/VoiceEngine.hpp"
 #include "Audio/VoiceOutput.hpp"
@@ -34,7 +35,6 @@ namespace Samples = VS::Audio::Samples;
 
 static_assert(VoiceEngine::kVoices == Driver::kVoiceCount);
 
-constexpr unsigned kSilentSource = 0x1010;
 constexpr std::size_t kInstrumentSlots = Samples::kInstrumentSlotCount;
 std::array<std::filesystem::path, kInstrumentSlots> instrumentPaths;
 std::array<VoiceControls, VoiceEngine::kVoices> voiceControls;
@@ -91,7 +91,11 @@ class LiveVoiceOutput final : public Driver::VoiceOutputHost {
                       voiceControls[voice].reverb);
   }
 
-  void KeyOff(std::uint32_t voice) override { Engine().NoteOff(voice); }
+  void KeyOff(std::uint32_t voice) override {
+    Engine().NoteOff(voice);
+    VS::Core::LogDebug("audio", "key-off sample={} voice={} instrument={}",
+                       sampleClock, voice, voiceInstruments[voice]);
+  }
 
   void SetVoiceMode(std::uint32_t voice, Driver::VoiceMode mode,
                     bool enabled) override {
@@ -355,7 +359,8 @@ void VS::Audio::Driver::ConfigureOutputChannel(VS::Audio::SeqChannel* channel) {
   controls.envelope = VS::Audio::DecodeAkaoEnvelope(channel->voice.adsr_lower,
                                                     channel->voice.adsr_upper);
   voiceInstruments[voice] = channel->instrument_index;
-  controls.silent = channel->voice.sample_start == kSilentSource;
+  controls.silent =
+      channel->voice.sample_start == VS::Audio::Seq::kSilentSampleStart;
   Engine().Configure(voice, controls);
   channel->voice.dirty_flags = 0;
 }

@@ -11,10 +11,10 @@ struct SeqChannel;
 
 // Live bindings for SampleBanks.hpp over the music and sound-effect bank ids
 // (D_80036770, D_800377E0), the active music's flags, the mixer's music bank
-// bit, the stream (D_80039BC8, D_80037850 and the driver's stream latch), the
-// instrument table and sample memory. Generated and owned callers keep the
-// original call shapes (copy_fixups.py OWNED_CALL_BINDINGS); a bank pointer
-// is trusted for its header words, as func_800135D8 trusts it.
+// bit, the driver's stream latch, the instrument table and the decoded banks.
+// Generated and owned callers keep the original call shapes (copy_fixups.py
+// OWNED_CALL_BINDINGS); a bank pointer is trusted for its header words, as
+// func_800135D8 trusts it.
 namespace VS::Audio::Samples {
 void LiveLoadBank(void* bank, int wait);
 BankTransfer LiveTransferStatus();

@@ -25,8 +25,6 @@ static_assert(std::size(VS::Audio::Samples::instruments) ==
               kInstrumentSlotCount);
 static_assert(std::size(VS::Audio::Samples::soundEffectBankIds) ==
               kSoundEffectBankSlots);
-static_assert(std::size(VS::Audio::Samples::bankChunkHeader) ==
-              kChunkHeaderWords);
 
 // The mixer's music bank bit (VS::Audio::DriverFlags.mixBehavior).
 constexpr std::uint32_t kMusicBankSelected = 0x10000;

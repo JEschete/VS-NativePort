@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Audio/SampleBanks.hpp"
 #include "Audio/SampleBanksLive.hpp"
@@ -1314,4 +1315,15 @@ TEST_CASE("Promoted playback and bank functions keep no module binding",
     CHECK(Content::ResolveModuleAddress(symbols, "SLUS_010.40", address) ==
           nullptr);
   }
+}
+
+TEST_CASE("The retired bank stream records keep no module symbol",
+          "[audio-playback-banks][audio][redirect-binding]") {
+  // The chunk header (64 bytes) and the stream cursor (8 bytes) left with the
+  // chunked sample-memory upload; neither start nor interior resolves (#253).
+  const std::uint32_t address =
+      GENERATE(0x80037850U, 0x8003788CU, 0x80039BC8U, 0x80039BCCU);
+  CAPTURE(address);
+  CHECK(Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
+                                      "SLUS_010.40", address) == nullptr);
 }

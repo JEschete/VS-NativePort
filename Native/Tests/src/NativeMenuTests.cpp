@@ -112,7 +112,7 @@ struct MenuFixture {
        .program_data = {}}};
   VS::Audio::CommandHandler sound_handler =
       VS::Audio::Mixer::kCommandHandlers[0x20];
-  VS::Audio::LegacyCommandArguments sound_arguments =
+  VS::Audio::DriverArguments sound_arguments =
       VS::Audio::Driver::commandArguments;
   VS::Audio::CommandParams sound_params = VS::Audio::Mixer::commandParams;
   int sound_group = VS::Audio::nextSfxChannelGroup7E;

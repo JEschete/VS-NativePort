@@ -64,7 +64,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
 | ID | Area | Current classification | Owning systems | Plan packages |
 |---|---|---|---|---|
 | EC-01 | GPU packets, ordering tables and page image | Behavioral emulation | Engine/Render | M3, M4, M7, M10 |
-| EC-02 | SPU registers, sample memory and transfers | Native sample/noise/FM/reverb/effect/XA output connected; LibSpu register and transfer shim and legacy SPU globals deleted, bank transfers typed (#253); other device-shaped consumers remain | Engine/Audio | M5, M10 |
+| EC-02 | SPU registers, sample memory and transfers | Retired (#253): typed voice operations, decoded banks, typed driver arguments and a device-loss contract; parity limits in M5 | Engine/Audio | M5, M10 |
 | EC-03 | Stateful GTE-style math interface | Retired (#495): explicit transforms, projections and results; the register bridge is deleted | Engine/Core, Render, Game/Actors | M4, M7, M10 |
 | EC-04 | Sector requests and module-address relocation | Storage adapter plus original data-layout coupling | Content, Game/Boot | M1, M4-M9, M10 |
 | EC-05 | Scratchpad and overlapping overlay storage | Memory-layout compatibility | Engine/Core, Game/Boot and resource owners | M1, M3, M7, M9, M10 |
@@ -106,35 +106,28 @@ backend, if later approved, must not make the modern path depend on it.
 
 #### EC-02: SPU register and sample-memory model
 
-**Evidence:** `Native/Engine/src/Audio/Driver/SoundDriver.hpp` (the `void*` command argument block),
-`Driver/PlaybackResetLive.cpp` (the live binding of the typed reset), `SoundEffects/SoundEffects.cpp`, and
-`Native/Engine/src/Audio/AudioDevice.cpp`.
+**Native owners:** `Audio/VoiceOutput.hpp` (typed attack, sustain and release operations), `Audio/VoiceEngine.hpp`,
+`Audio/SampleBanks.hpp` (decoded banks and `Samples::BankTransfer`), `Audio/Driver/SoundDriver.hpp`
+(`DriverArguments`) and `Audio/AudioDevice.hpp`.
 
-The LibSpu register, transfer and sample-memory shim is deleted (#253): voices take typed attack, sustain and release
-operations through `VoiceOutput`, banks load decoded instruments, streams play converted assets on their voice pair,
-and `gates.py` refuses the deleted names and header. The native path binds imported sample assets and connects
-music/SFX channel commits to typed `VoiceEngine` controls, sfizz rendering and `AudioDevice::Submit`; its output,
-threading and fidelity contracts are stated once in
-[M5](WORK_PACKAGES_2.md#m5--sequenced-musicsfx-and-native-audio-output). Canonical zone-music field views
-(G00248-G00250 within G00246) drive normal music loading. Counter 2 advances at the host's exact NTSC field-rate
-ratio; this repairs timing debt but does not retire the counter bridge. F03159, F03163-F03169, F03174, F03177 and
-F03178 are owned C++ bridges, not full behavior verification or EC retirement. Effect-package streams replace their
-production DMA/IRQ start path with owned lifecycle/control callbacks. The unread SPU flush, allocator and
-transfer-busy globals and `Audio/Legacy.hpp` are deleted, bank uploads report a typed `Samples::BankTransfer`, and the
-driver's timer event is `Driver::tickEvent` (#253). Other device-shaped consumers and broader reference acceptance
-remain; behavior coverage, C++ promotion and compatibility retirement are separate gates. Open work: #253.
+**Retired ([#253](https://github.com/JEschete/VS-NativePort/issues/253)).** The LibSpu register, transfer and
+sample-memory shim, `Audio/Legacy.hpp`, the unread SPU flush, allocator and transfer-busy globals and the chunked
+bank-stream state are deleted, and `gates.py` refuses their names and headers. Voices take typed operations through
+`VoiceOutput`, banks load decoded instruments, streams play converted assets on their voice pair, mixer commands
+receive typed `DriverArguments`, and the driver's timer event is `Driver::tickEvent`. The output, device-loss,
+session, threading and fidelity contracts and the unsupported-feature and parity list are stated once in
+[M5](WORK_PACKAGES_2.md#m5--sequenced-musicsfx-and-native-audio-output).
 
-**Issue:** copied voice control still communicates through physical voice bits, packed envelope words and sample
-addresses.
-A register block plus successful transfers is neither a completed synthesizer nor verified music playback.
+What stays is sequencer fidelity, not device state: 24-voice masks (bits above voice 23 are reported and ignored),
+AKAO envelope words decoded into typed `EnvelopeRate`s, and an instrument's `sample_start` only as the silent-sample
+marker plus alternate-bank bookkeeping; output selects instruments by index.
 
 **Retain:** AKAO sequencing, priorities, cancellation, tempo changes, pitch/volume slides, loops and transition rules.
-**Replace:** driver register writes with typed voice operations, decoded sample handles and a defined mixer/output
-contract. D23 selects sfizz/SFZ+WAV; do not build a competing SPU synthesizer or a second event sequencer.
+D23 selects sfizz/SFZ+WAV; do not build a competing SPU synthesizer or a second event sequencer.
 
-**Retirement gate:** supported music/SFX paths make no SPU register or sample-RAM accesses. Event traces and audible
-output cover simultaneous effects/music, voice release/stealing, loops, fades and reverb decisions. Unsupported features
-are reported explicitly, not silently treated as working.
+**Retirement gate (met):** supported music/SFX paths make no SPU register or sample-RAM accesses, enforced by the
+`gates.py` retirement check. Debug event traces and captured output cover simultaneous effects and music, voice
+release and stealing, loops, fades and reverb decisions. Unsupported features are reported explicitly (M5).
 
 #### EC-03: GTE-style implicit state
 

@@ -11,6 +11,7 @@
 
 struct SDL_AudioStream;
 struct SDL_IOStream;
+union SDL_Event;
 
 namespace VS::Audio {
 
@@ -40,6 +41,16 @@ class AudioDevice {
   bool IsOpen() const { return m_stream_ != nullptr; }
   bool IsRealtime() const { return m_realtime_; }
 
+  // SDL device notifications, on the thread that pumps events. SDL moves an
+  // output opened on the default device to a new default by itself; when it
+  // removes this output instead, the device closes (detaching the renderer
+  // and unbinding sources, which stop) and reopens the default playback
+  // device. If that fails, it stays closed and retries when a playback device
+  // is added. The voice renderer reattaches on its next tick.
+  void HandleEvent(const SDL_Event& event);
+  // Whether the output was lost and has not been reopened.
+  bool IsLost() const { return m_lost_; }
+
   // Another s16 source mixed into this device at its own rate (a movie
   // soundtrack, a streamed track); SDL resamples it. Null if the device is
   // closed. Release with CloseSource.
@@ -51,12 +62,14 @@ class AudioDevice {
   static AudioDevice* Primary();
 
  private:
+  void Reopen();
   void CloseCapture();
   bool Prime();
   void ObserveSubmission();
   void Supply(int additional);
   void DrainCapture();
   const bool m_realtime_;
+  bool m_lost_ = false;
   SDL_AudioStream* m_stream_ = nullptr;
   u32 m_device_ = 0;  // SDL_AudioDeviceID
   SDL_IOStream* m_capture_ = nullptr;

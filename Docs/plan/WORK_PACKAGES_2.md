@@ -32,12 +32,31 @@ rules and explicitly lists unsupported SPU modes; no competing synthesis backend
 - In-game menu effects, effect streams and ending XA (FLAC per D18, played through dr_flac on a separate SDL source)
   use the same voice engine and lifecycle (reservation, pause/resume, fades, EOF, cleanup). Saved music layers copy
   and swap complete native objects.
-- Not yet accepted: synchronous first-use loading, full music/stream transitions, unused SDK/DMA helpers, and
-  reference listening. Open work: #253.
+- Device contract (`AudioDevice`, #253): SDL moves an output opened on the default device to a new default itself.
+  When SDL removes this output, the device closes (detaching the renderer, stopping XA and unbinding sources) and
+  reopens the default playback device; if that fails it reports the loss, continues silently and retries when a
+  playback device is added. The voice renderer reattaches on its next tick. `Close` is idempotent and final for its
+  sources; the desktop host's SDL events reach the device through `HandleEvent`.
+- Owned sessions (#253): music through `MusicHost` (four slots: load, play, queue, crossfade, fade, stop, free,
+  `StopAndFreeCurrentMusic`); effects through `SoundControl` (volume/pan/pitch fades, `StopSceneSoundEffects`);
+  effect streams through `StartCutsceneStream`/`FadeCutsceneVolume`/`StopCutsceneStream`; room ambience through
+  `AmbienceHost` (weather ducking with `SetRoomAmbienceDucked`); ending XA through `XaPlayback`. Teardown is
+  `Driver::ResetPlaybackState` (output reset first) and `AudioDevice::Close`. Mixer commands pass typed
+  `DriverArguments`; the first argument is a `Playback::FirstArgument` (sequence, number or none).
+- Unsupported features are refused with a logged reason, not treated as working: sound-effect oscillators with a
+  nonzero delay, LFO waveform selectors without a table, mask bits above voice 23 (debug-logged), zero-length slides
+  (run over one tick, as the original), and malformed sequence, bank and stream data (the sequencer, mixer, playback
+  and stream refusal reasons). Parity limits: reverb is a native float delay network, not bit-exact SPU arithmetic;
+  sfizz interpolates samples with its default quality, not the SPU's 4-point Gaussian table, and the optional parity
+  switches are not implemented; the envelope runs the SPU ADSR rates on a 44.1 kHz clock resampled to 48 kHz; pitch
+  stays capped at the SPU limit (`kMaximumSampleRate`). A note-on that changes a voice's instrument loads its SFZ
+  program synchronously on the control thread.
+- Debug traces on the `audio` channel record mixer commands, key-on/off, voice steals and C9/CA loops beside the
+  info-level note-on and reverb-preset traces.
 
 **Gate:** required title audio is audible and reference-checked; supported paths no longer read/write SPU register or
-sample-memory blocks. Output-device creation and sample-transfer completion are insufficient. Close EC-02 after all
-remaining audio consumers migrate, with a defined source/clock contract available to M6.
+sample-memory blocks. Output-device creation and sample-transfer completion are insufficient. EC-02 is retired
+(#253); reference listening against the original remains for this package.
 
 ### M6 — Converted movie playback and soundtrack lifetime
 

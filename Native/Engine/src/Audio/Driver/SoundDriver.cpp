@@ -16,7 +16,7 @@ int VS::Audio::Driver::recentTickCostTotal;
 int VS::Audio::Driver::recentTickCosts[VS::Audio::Seq::kRecentTickCostCount];
 
 // decomp: D_800378C0 (D_800378C0@SLUS_010.40)
-VS::Audio::LegacyCommandArguments VS::Audio::Driver::commandArguments;
+VS::Audio::DriverArguments VS::Audio::Driver::commandArguments;
 
 // decomp: g_Sound_GlobalFlags (g_Sound_GlobalFlags@SLUS_010.40)
 VS::Audio::DriverFlags VS::Audio::Driver::controlLatches;

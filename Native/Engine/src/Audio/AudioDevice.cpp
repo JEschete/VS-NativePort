@@ -45,6 +45,7 @@ std::expected<void, std::string> AudioDevice::Open() {
   if (primaryDevice == nullptr) {
     primaryDevice = this;
   }
+  m_lost_ = false;
   m_starved_requests_ = 0;
   m_missing_bytes_ = 0;
   m_rebuffer_ = false;
@@ -102,12 +103,38 @@ void AudioDevice::Close() {
   m_max_callback_ns_ = 0;
   m_capture_overflow_ = false;
   m_callback_failed_ = false;
+  m_lost_ = false;
   if (m_device_ != 0) {
     SDL_CloseAudioDevice(m_device_);
     m_device_ = 0;
   }
   if (primaryDevice == this) {
     primaryDevice = nullptr;
+  }
+}
+
+void AudioDevice::HandleEvent(const SDL_Event& event) {
+  if (event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) {
+    if (m_device_ == 0 || event.adevice.which != m_device_) return;
+    VS::Core::LogWarn("audio", "output device {} was removed; reopening",
+                      event.adevice.which);
+    Reopen();
+  } else if (event.type == SDL_EVENT_AUDIO_DEVICE_ADDED) {
+    if (!m_lost_ || event.adevice.recording) return;
+    VS::Core::LogInfo("audio", "playback device {} added; reopening output",
+                      event.adevice.which);
+    Reopen();
+  }
+}
+
+void AudioDevice::Reopen() {
+  Close();
+  if (auto opened = Open(); !opened) {
+    m_lost_ = true;
+    VS::Core::LogWarn("audio",
+                      "{} (continuing without audio until a playback device "
+                      "is added)",
+                      opened.error());
   }
 }
 

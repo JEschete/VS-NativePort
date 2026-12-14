@@ -213,7 +213,7 @@ class XaPlayback {
   std::atomic<bool> m_failed_{false};
 };
 
-XaPlayback& Playback() {
+XaPlayback& XaOutput() {
   static XaPlayback playback;
   return playback;
 }
@@ -234,12 +234,12 @@ int VS::Audio::StartXaStream(int sector, int volume) {
   }
   VS::Audio::Control::LiveSetDiscVolume(volume);
   VS::Audio::Control::SetLiveDiscMixVolume(VS::Audio::kDefaultDiscMixVolume);
-  return Playback().Start(*store, *entry, static_cast<unsigned>(sector)) ? 1
+  return XaOutput().Start(*store, *entry, static_cast<unsigned>(sector)) ? 1
                                                                          : 0;
 }
 
 void VS::Audio::StopXaStream(void) {
-  Playback().Stop();
+  XaOutput().Stop();
   auto& drive = VS::Content::discDriveState;
   if (drive.state == VS::Content::DiscDriveState::kReadXaInit ||
       drive.state == VS::Content::DiscDriveState::kStreamXa ||
@@ -253,11 +253,11 @@ void VS::Audio::StopXaStream(void) {
 }
 
 int VS::Audio::XaStreamStatus(void) {
-  const int status = Playback().Status();
+  const int status = XaOutput().Status();
   if (status < 0) {
     VS::Core::LogError("audio",
                        "XA output failed while supplying or draining PCM");
-    Playback().Stop();
+    XaOutput().Stop();
   }
   return status;
 }
@@ -265,7 +265,7 @@ int VS::Audio::XaStreamStatus(void) {
 void VS::Audio::UpdateXaControls(void) {
   const bool mono =
       (VS::Audio::Driver::controlLatches.mix_behavior & kMono) != 0;
-  Playback().Configure(
+  XaOutput().Configure(
       VS::Audio::Seq::WriteDiscVolume(VS::Audio::Seq::discVolume),
       VS::Audio::Control::SetDiscMixVolume(discMixVolume, mono)
           .value_or(VS::Audio::DiscMixMatrix{}));

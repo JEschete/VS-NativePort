@@ -36,7 +36,7 @@ struct RouletteFixture {
   VS::Render::TexturePageTable saved_pages = VS::Render::LiveTexturePages();
   decltype(std::to_array(VS::Audio::Mixer::kCommandHandlers)) saved_handlers =
       std::to_array(VS::Audio::Mixer::kCommandHandlers);
-  VS::Audio::LegacyCommandArguments saved_arguments =
+  VS::Audio::DriverArguments saved_arguments =
       VS::Audio::Driver::commandArguments;
   VS::Audio::CommandParams saved_parameters = VS::Audio::Mixer::commandParams;
   int saved_channel = VS::Audio::nextSfxChannelGroup7E;

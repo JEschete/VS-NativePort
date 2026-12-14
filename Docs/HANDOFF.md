@@ -2,16 +2,14 @@
 
 ## Current revision and work
 
-Branch: `main`. Steps 1–30 of the
+Branch: `main`. Steps 1–30A of the
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) order are done,
-most recently area maps
-([#201](https://github.com/JEschete/VS-NativePort/issues/201)): the 32
-`areas\<slug>.json` maps (`area.<slug>` ids, rooms by `room.<slug>` id) load
-through `Content::LoadAreaMaps`, and the map terminal draws an owned
-`Menu::map::AreaScene` built from them (F00774). The save summary names the
-saved room from the same catalog. No ARM bytes, disc request or in-place record
-resolution remain at runtime (EC-04-T-ARM); a room with more than 256 vertices
-or a name past 32 bytes reaches the map and the save screen. Fixing revisions,
+most recently typed audio voices and owned playback sessions
+([#253](https://github.com/JEschete/VS-NativePort/issues/253)): LibSpu and
+`Audio\Legacy` are gone, banks load decoded through `SampleBankHost`, driver
+arguments are typed (`Audio::DriverArguments`), the SDL output reopens after
+device loss, and debug traces cover commands, note-on, key-off, voice steals
+and loops. EC-02 is retired; M5 lists the parity limits. Fixing revisions,
 commands, replays and exact-revision CI are on the issues, not in this
 document.
 
@@ -28,11 +26,14 @@ only Opus 5.5, GPT-6 Astra or GPT-6.1 Sol.
 ## Next step
 
 The first open #217 step is
-[#253](https://github.com/JEschete/VS-NativePort/issues/253) (typed audio
-voices and owned playback sessions); then #216, #209, #211, #213 and #212.
+[#216](https://github.com/JEschete/VS-NativePort/issues/216); then #209, #211,
+#213 and #212.
 
 ## Open limits
 
+- Zone-load music fades are cut when the native zone read lands, 16 of 120
+  ticks on the New Game route; not yet compared with the original
+  ([#625](https://github.com/JEschete/VS-NativePort/issues/625)).
 - After the map terminal's area chooser opens another area, no room caption
   shows until the next room step; the flow is unchanged by #201 and has not
   been compared with the original game.

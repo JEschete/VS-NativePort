@@ -19,6 +19,7 @@
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/VoiceOutput.hpp"
+#include "Core/Log.hpp"
 
 namespace VS::Audio::Seq {
 namespace {
@@ -124,17 +125,17 @@ void StartEmbeddedSoundEffect(VS::Audio::SeqChannel& channel,
 }
 
 // Runs `command` over the channel's program and state. A refused command
-// changes none of them.
-void Run(VS::Audio::SeqChannel* channel, int channel_bit, const char* name,
+// changes none of them and returns false.
+bool Run(VS::Audio::SeqChannel* channel, int channel_bit, const char* name,
          LayerUse use, ControlCommand command) {
   if (channel == nullptr) {
     ReportRefusal(name, "no channel");
-    return;
+    return false;
   }
   if (VS::Audio::Seq::activeMusicConfig == nullptr &&
       NeedsLayer(*channel, use)) {
     ReportRefusal(name, "no active music layer");
-    return;
+    return false;
   }
   const LiveProgramMemory memory =
       LiveChannelProgram(*channel).value_or(LiveProgramMemory{});
@@ -143,12 +144,18 @@ void Run(VS::Audio::SeqChannel* channel, int channel_bit, const char* name,
       command(state, memory.View(), static_cast<std::uint32_t>(channel_bit));
   if (result.status != ControlStatus::kApplied) {
     ReportRefusal(name, RefusalReason(result.status));
-    return;
+    return false;
   }
   StoreControlState(*channel, state, memory);
   if (result.sound_effect) {
     StartEmbeddedSoundEffect(*channel, memory, *result.sound_effect);
   }
+  return true;
+}
+
+void TraceLoop(const char* name, int channel_bit) {
+  VS::Core::LogDebug("audio", "loop {} channel_bit={:#x}", name,
+                     static_cast<std::uint32_t>(channel_bit));
 }
 }  // namespace
 
@@ -259,7 +266,10 @@ void LivePushLoop(VS::Audio::SeqChannel* channel, int channel_bit) {
 
 // decomp: SLUS_010.40 SoundVM_C9_LoopN (src/SLUS_010.40/25AC.c:6068)
 void LiveRepeatLoop(VS::Audio::SeqChannel* channel, int channel_bit) {
-  Run(channel, channel_bit, "C9 RepeatLoop", LayerUse::kNone, RepeatLoop);
+  constexpr const char* kName = "C9 RepeatLoop";
+  if (Run(channel, channel_bit, kName, LayerUse::kNone, RepeatLoop)) {
+    TraceLoop(kName, channel_bit);
+  }
 }
 
 // decomp: SLUS_010.40 SoundVM_FE08_JumpOnNthLoopPass
@@ -278,8 +288,10 @@ void LiveExitLoopOnPass(VS::Audio::SeqChannel* channel, int channel_bit) {
 
 // decomp: SLUS_010.40 SoundVM_CA_LoopInf (src/SLUS_010.40/25AC.c:6145)
 void LiveRepeatLoopForever(VS::Audio::SeqChannel* channel, int channel_bit) {
-  Run(channel, channel_bit, "CA RepeatLoopForever", LayerUse::kNone,
-      RepeatLoopForever);
+  constexpr const char* kName = "CA RepeatLoopForever";
+  if (Run(channel, channel_bit, kName, LayerUse::kNone, RepeatLoopForever)) {
+    TraceLoop(kName, channel_bit);
+  }
 }
 
 // decomp: SLUS_010.40 SoundVM_FE15_unk (src/SLUS_010.40/25AC.c:6199)

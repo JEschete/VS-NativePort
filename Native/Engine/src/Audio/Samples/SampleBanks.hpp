@@ -1,6 +1,6 @@
 #pragma once
 // The sample banks' records: the music bank ids, each instrument's samples
-// and envelope, the sound-effect bank ids and the bank upload stream.
+// and envelope and the sound-effect bank ids.
 #include <cstddef>
 #include <cstdint>
 
@@ -14,15 +14,6 @@ struct MusicSampleBankIds {
   std::int32_t alternate_bank_id;
   std::int32_t reserved8;
   std::int32_t reservedc;
-};
-
-// decomp: g_Sound_AkaoLoadState (src/SLUS_010.40/25AC.c:157; was D_80039BC8_t)
-struct LegacyBankStreamState {
-  std::int32_t* instrument_destination;  // next g_InstrumentInfo word to fill
-  // The next SPU transfer address (D_80039BCC); zero starts a new stream.
-  std::int32_t spu_address;
-  std::uint32_t spu_bytes_remaining;
-  std::uint32_t instrument_bytes_remaining;
 };
 
 // decomp: FSoundInstrumentInfo (src/include/sound.h:257)
@@ -49,9 +40,4 @@ extern MusicSampleBankIds musicSampleBankIds;
 extern Instrument instruments[kInstrumentSlotCount];
 // decomp: D_800377E0 (D_800377E0@SLUS_010.40)
 extern std::int32_t soundEffectBankIds[kSoundEffectBankSlots];
-// decomp: D_80037850 (D_80037850@SLUS_010.40)
-extern std::int32_t bankChunkHeader[kChunkHeaderWords];
-// Its spu_address is the decomp's D_80039BCC view.
-// decomp: D_80039BC8 (D_80039BC8@SLUS_010.40)
-extern LegacyBankStreamState bankStream;
 }  // namespace VS::Audio::Samples

@@ -93,8 +93,7 @@ class LivePlayback final : public PlaybackHost {
 
   CommandResult Dispatch(Command command,
                          const CommandArguments& arguments) override {
-    VS::Audio::LegacyCommandArguments& words =
-        VS::Audio::Driver::commandArguments;
+    VS::Audio::DriverArguments& words = VS::Audio::Driver::commandArguments;
     LiveWriteCommandArguments(arguments);
     const auto code = static_cast<unsigned>(command);
     CommandResult result;
@@ -105,8 +104,7 @@ class LivePlayback final : public PlaybackHost {
     } else {
       result.value = Mixer::LiveDispatchCommand(code);
     }
-    result.first =
-        static_cast<std::uint32_t>(std::bit_cast<std::uintptr_t>(words.param1));
+    result.first = static_cast<std::uint32_t>(ArgumentWord(words.first));
     result.second = static_cast<std::uint32_t>(words.param2);
     return result;
   }
@@ -360,13 +358,9 @@ void LiveSetMonoOutput(int mono_enabled) {
 }
 
 void LiveWriteCommandArguments(const CommandArguments& arguments) {
-  VS::Audio::LegacyCommandArguments& words =
-      VS::Audio::Driver::commandArguments;
-  if (const auto* const data = std::get_if<DataRef>(&arguments.first)) {
-    words.param1 = Pointer(*data);
-  } else if (const auto* const number =
-                 std::get_if<std::intptr_t>(&arguments.first)) {
-    words.param1 = std::bit_cast<void*>(*number);
+  VS::Audio::DriverArguments& words = VS::Audio::Driver::commandArguments;
+  if (!std::holds_alternative<std::monostate>(arguments.first)) {
+    words.first = arguments.first;
   }
   if (arguments.second) words.param2 = static_cast<int>(*arguments.second);
   if (arguments.third) words.param3 = static_cast<int>(*arguments.third);

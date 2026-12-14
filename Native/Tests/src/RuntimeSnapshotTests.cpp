@@ -304,7 +304,7 @@ struct RuntimeFixture {
   int interaction_paused = VS::Field::isInteractionPaused;
   VS::Field::CameraTransitionRecord* transition = VS::Field::cameraTransition;
   VS::Audio::DriverFlags audio_flags = VS::Audio::Driver::controlLatches;
-  VS::Audio::LegacyCommandArguments audio_arguments =
+  VS::Audio::DriverArguments audio_arguments =
       VS::Audio::Driver::commandArguments;
   VS::Audio::CommandParams audio_params = VS::Audio::Mixer::commandParams;
   VS::Audio::MusicConfig* active_music = VS::Audio::Seq::activeMusicConfig;

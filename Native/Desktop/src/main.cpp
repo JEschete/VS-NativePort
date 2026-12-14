@@ -683,7 +683,8 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
   PresentedFrame frame;
   std::optional<DebugZoneJump> zone_jump = settings.zone_jump;
 
-  const auto handle_event = [&input](const SDL_Event& event) {
+  const auto handle_event = [&input, &audio](const SDL_Event& event) {
+    audio.HandleEvent(event);
     input.HandleEvent(event);
   };
   bool running = true;

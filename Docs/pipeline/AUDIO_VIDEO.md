@@ -149,15 +149,14 @@ The game plays music and sound effects by sequencing sampled instruments at runt
 | Movies | Matroska/FLAC -> existing `MoviePlayer` -> independent SDL source | Native-mix clear/reset leaves independent sources intact; primary-mix capture is not movie-output evidence. |
 | Ending credits | Credits start/stop -> disc queue -> `XaPlayback.cpp` -> independent SDL source | Full credits navigation/listening is not established. |
 
-Cleanup happens at voice stop/EOF, package unbind, driver/disc reset and device close. The existing unused
-`Audio_UpdateActorSoundTransition` has no discovered producer/caller and is marked unused upstream. Stream slots 1/2
-have no discovered producers; shipped effects use slot 3. The unused generic `Audio_FreeCutsceneStreamSlot` still
-assumes owned storage: it must not be called on borrowed slot-3 package data. Normal production effects use the
-unbind route. These unused APIs and DMA/IRQ helpers remain explicit EC-02 migration debt, not demonstrated gameplay
-failures or claims of completed compatibility retirement. General discontinuous/multichannel XA, all-content
-perceptual parity and 5.1 are outside this bounded acceptance.
+Cleanup happens at voice stop/EOF, package unbind, driver/disc reset and device close; device loss follows the M5
+contract. Actor model rendering calls `UpdateActorSoundTransition` each frame. Stream slots 1/2 have no discovered
+producers; shipped effects use slot 3. The generic `FreeCutsceneStreamSlot` has no production caller and still
+assumes owned storage: it must not be called on borrowed slot-3 package data, and production effects use the unbind
+route. General discontinuous/multichannel XA, all-content perceptual parity and 5.1 are outside this bounded
+acceptance.
 
-Issue #7 owns functional output acceptance, not EC-02 retirement. Disc-derived audio/captures are not committed or
+Issue #7 owns functional output acceptance; EC-02 is retired (#253). Disc-derived audio/captures are not committed or
 attached to issues.
 
 ### 6.7 Movies (STR → AV1 Matroska) (owner choice: **AV1**)

@@ -64,7 +64,8 @@ RETIRED_BRIDGE_TOKENS = dict.fromkeys((
     "SpuSetCommonMasterVolume", "SpuSetReverbModeType", "SpuSetReverbModeDepth", "SpuGetReverbModeType",
     "SsUtReverbOn", "SsUtReverbOff", "SpuVolume", "kSpuRegisterBytes", "kSpuRamBytes", "kSpuMallocRecordSize",
     "spuRam", "legacySpuEvent", "legacySpuFlushBytes", "kLegacySpuFlushByteCount", "legacySpuAllocatorTable",
-    "legacySpuAllocationTable", "legacySpuTransferBusy",
+    "legacySpuAllocationTable", "legacySpuTransferBusy", "LegacyCommandArguments", "LegacyBankStreamState",
+    "bankChunkHeader", "kChunkHeaderWords",
 ), "#253")
 RETIRED_BRIDGE_INCLUDES = {"Legacy/Audio/LibSpu.hpp": "#253", "Audio/Legacy.hpp": "#253"}
 

@@ -204,11 +204,12 @@ AI at high speed through a **rewrite tool** that loops until the work is approve
 
 The same tool serves items 2, 5 (sequencer call sites), 6 and 7. It is worth building early in 1b.
 
-## 4. Audio: owner-selected modern approach (D23; implementation remains open)
+## 4. Audio: owner-selected modern approach (D23)
 
 The asset pipeline already keeps music sequenced (ASSET_PIPELINE.md §6.5: samples to WAV, AKAO streams to event
 JSON) and plan §6.3 already avoids sound-chip registers. Owner decision D23 selects sfizz/SFZ+WAV instruments,
-driven by the existing AKAO sequencer. M5 still has to define fidelity and unsupported-mode behavior:
+driven by the existing AKAO sequencer. EC-02 is retired (#253); M5 states the fidelity rules, the unsupported
+features and their parity limits:
 
 - **Instruments as SFZ.** The extractor writes each instrument bank as an SFZ file (plain text: sample, key range,
   root key, tuning, loop points, envelope, volume, pan) next to the decoded WAVs, instead of a custom JSON schema.
@@ -220,16 +221,16 @@ driven by the existing AKAO sequencer. M5 still has to define fidelity and unsup
   and drives sfizz with standard events: note on/off, program change, volume (CC7), pan (CC10), reverb send
   (CC91), pitch bend for slides, and LFO depth for vibrato.
 - **Mixing and output** through SDL3's audio stream (already a dependency), with a float mix bus at 48 kHz.
-- **Reverb:** the PS1 had a fixed set of reverb presets. M5 must implement and test the native mapping and document
-  its parity limits; no hardware model runs at runtime.
-- **Parity switches:** optional PS1-style 4-tap interpolation and envelope curves, for side-by-side comparison in
-  1b. Phase 2 defaults to the high-quality settings.
+- **Reverb:** the PS1 had a fixed set of reverb presets. The ten presets run a native float delay network, not
+  bit-exact SPU arithmetic; no hardware model runs at runtime.
+- **Parity switches:** optional PS1-style 4-tap interpolation for side-by-side comparison is not implemented; sfizz
+  uses its default interpolation.
 - **Modding for free:** music and instruments become standard MIDI-like events plus SFZ+WAV, so new songs and
   replacement instruments need no custom tools. ASSET_PIPELINE's round-trip rule still applies
   (decode → event JSON + SFZ → encode == original bytes).
 
-Risk to check first: whether SFZ envelopes can match the PS1 envelope curves closely enough. If not, document the
-supported sfizz behavior and the remaining parity gap rather than adding a competing voice engine.
+Envelopes: each SFZ region's envelope is flat (`ampeg_sustain=100`). A native envelope runs the SPU ADSR rates on a
+44.1 kHz clock over the sfizz output, so the remaining gap is the clock resampling to 48 kHz.
 
 ## 5. Assembly-only and inline-assembly functions
 

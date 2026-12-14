@@ -554,6 +554,9 @@ void ApplyMusicChannelVoices(MixerState& state, PanGains pan_gains,
       if (voice == kNoVoice) {
         active->status_flags |= kVoiceStolen;
         voice = StealQuietestVoice(state, keyed, host);
+        if (voice != kNoVoice) {
+          host.NoteStolenVoice(voice, state.envelopes[voice]);
+        }
       }
       channel.assigned_voice = voice;
       if (voice == kNoVoice) {

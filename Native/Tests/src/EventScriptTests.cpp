@@ -577,7 +577,7 @@ int TestsMenuSoundDispatch(void) {
   std::uint16_t selectors[12] = {0};
   const VS::Audio::CommandHandler saved_handler =
       VS::Audio::Mixer::kCommandHandlers[0x20];
-  const VS::Audio::LegacyCommandArguments saved_arguments =
+  const VS::Audio::DriverArguments saved_arguments =
       VS::Audio::Driver::commandArguments;
   const VS::Audio::CommandParams saved_params = VS::Audio::Mixer::commandParams;
   const int saved_group = VS::Audio::nextSfxChannelGroup7E;

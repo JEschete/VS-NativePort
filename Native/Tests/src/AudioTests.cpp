@@ -1283,6 +1283,33 @@ TEST_CASE("Production stream pan and Mono settings reach actual device samples",
   }
 }
 
+TEST_CASE("A production stream fade reaches silence in actual device samples",
+          "[audio][stream-playback][device]") {
+  AudioDeviceFixture device;
+  StreamFixture fixture(false, true);
+  fixture.BindAndPlay();
+  StreamFixture::Tick();
+  VS::Audio::Driver::SetOutputReverbDepth(0, 0);
+  VS::Audio::Driver::TickVoiceOutput();
+  const auto settled_energy = [&device] {
+    OutputProbe output(device.source.get());
+    output.Wait();
+    const auto settled = std::span(output.samples).last(24000);
+    return Energy(settled, 0) + Energy(settled, 1);
+  };
+  const double full = settled_energy();
+  REQUIRE(full > 0.1);
+  TestsStreamControl(1, 8, 0);
+  StreamFixture::Tick(4);
+  const double fading = settled_energy();
+  // Four of the eight ticks leave half the amplitude.
+  CHECK(std::abs(fading / full - 0.25) < 0.01);
+  StreamFixture::Tick(5);
+  CHECK(TestsStreamVolume() == 0);
+  CHECK(VS::Audio::Driver::OutputVoiceActive(22));
+  CHECK(settled_energy() == 0);
+}
+
 TEST_CASE("Wave import rejects truncated storage and instrument overflow",
           "[audio][bank]") {
   auto bytes = BankBytes();
@@ -2117,6 +2144,117 @@ TEST_CASE("Demand rendering resets and reopens without stale voices",
   OutputProbe restarted(output.source.get());
   restarted.Wait();
   CHECK(Energy(std::span(restarted.samples).subspan(9600), 0) > 1);
+}
+
+namespace {
+SDL_Event AudioDeviceEvent(SDL_EventType type, SDL_AudioDeviceID which,
+                           bool recording = false) {
+  SDL_Event event{};
+  event.adevice.type = type;
+  event.adevice.which = which;
+  event.adevice.recording = recording;
+  return event;
+}
+
+// Points the native mix capture at a path that cannot be created, so the next
+// AudioDevice::Open fails, and clears it afterwards.
+struct FailingCapture {
+  FailingCapture() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      "vs-audio-missing-directory" / "capture.f32";
+    REQUIRE(_putenv_s("VS_AUDIO_CAPTURE", path.string().c_str()) == 0);
+  }
+  ~FailingCapture() {
+    if (_putenv_s("VS_AUDIO_CAPTURE", "") != 0) {
+      std::fputs("audio capture override could not be cleared\n", stderr);
+      std::abort();
+    }
+  }
+  FailingCapture(const FailingCapture&) = delete;
+  FailingCapture& operator=(const FailingCapture&) = delete;
+};
+
+// Removes the source's output, after a foreign removal that must be ignored,
+// and checks that the device reopened and unbound the source.
+void RemoveAndCheckReopened(AudioDeviceFixture& output) {
+  const SDL_AudioDeviceID removed =
+      SDL_GetAudioStreamDevice(output.source.get());
+  REQUIRE(removed != 0);
+  output.device.HandleEvent(
+      AudioDeviceEvent(SDL_EVENT_AUDIO_DEVICE_REMOVED, removed + 1000));
+  CHECK(SDL_GetAudioStreamDevice(output.source.get()) == removed);
+  output.device.HandleEvent(
+      AudioDeviceEvent(SDL_EVENT_AUDIO_DEVICE_REMOVED, removed));
+  REQUIRE(output.device.IsOpen());
+  CHECK_FALSE(output.device.IsLost());
+  CHECK(Audio::AudioDevice::Primary() == &output.device);
+  // Sources bound to the removed output are unbound, not left dangling.
+  CHECK(SDL_GetAudioStreamDevice(output.source.get()) == 0);
+  output.Pause();
+  CHECK(SDL_GetAudioStreamDevice(output.source.get()) != removed);
+}
+
+void CheckLostOutputIsInert(Audio::AudioDevice& device) {
+  REQUIRE_FALSE(device.IsOpen());
+  CHECK(device.IsLost());
+  CHECK(Audio::AudioDevice::Primary() == nullptr);
+  CHECK(device.OpenSource(37800, 1) == nullptr);
+  const std::array<float, Audio::AudioDevice::Channels> silence{};
+  device.Submit(silence);
+  device.Pump();
+  device.Clear();
+  CHECK(device.QueuedBytes() == 0);
+}
+
+// A deliberate close is not a loss: teardown is final and repeatable.
+void CheckCloseIsFinal(AudioDeviceFixture& output) {
+  output.source.reset();
+  output.device.Close();
+  output.device.Close();
+  CHECK(Audio::AudioDevice::Primary() == nullptr);
+  output.device.HandleEvent(AudioDeviceEvent(SDL_EVENT_AUDIO_DEVICE_ADDED, 1));
+  CHECK_FALSE(output.device.IsOpen());
+}
+}  // namespace
+
+TEST_CASE("A removed output reopens and keeps the voice engine playing",
+          "[audio][device][loss]") {
+  AudioFixture fixture;
+  REQUIRE(Content::ExportAudioBank(fixture.bank, fixture.root));
+  Audio::VoiceEngine engine;
+  StartVoice(engine, 0, fixture.Controls());
+  engine.CommitTick();
+  AudioDeviceFixture output;
+  REQUIRE(output.device.RenderFrom(engine));
+  RemoveAndCheckReopened(output);
+  // TickVoiceOutput reattaches the renderer; the voice was not reset.
+  REQUIRE(output.device.RenderFrom(engine));
+  OutputProbe probe(output.source.get());
+  probe.Wait();
+  CHECK(Energy(std::span(probe.samples).subspan(9600), 0) > 1);
+}
+
+TEST_CASE("An output that cannot reopen waits for an added playback device",
+          "[audio][device][loss]") {
+  AudioDeviceFixture output;
+  const SDL_AudioDeviceID removed =
+      SDL_GetAudioStreamDevice(output.source.get());
+  REQUIRE(removed != 0);
+  {
+    const FailingCapture failing;
+    output.device.HandleEvent(
+        AudioDeviceEvent(SDL_EVENT_AUDIO_DEVICE_REMOVED, removed));
+  }
+  CheckLostOutputIsInert(output.device);
+  output.device.HandleEvent(
+      AudioDeviceEvent(SDL_EVENT_AUDIO_DEVICE_ADDED, 1, true));
+  CHECK_FALSE(output.device.IsOpen());
+  output.device.HandleEvent(AudioDeviceEvent(SDL_EVENT_AUDIO_DEVICE_ADDED, 1));
+  REQUIRE(output.device.IsOpen());
+  CHECK_FALSE(output.device.IsLost());
+  CHECK(Audio::AudioDevice::Primary() == &output.device);
+  CHECK_FALSE(output.device.Open());
+  CheckCloseIsFinal(output);
 }
 
 TEST_CASE("Reset discards queued programs and supports command-ring reuse",

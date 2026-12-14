@@ -188,7 +188,7 @@ struct AudioRestore {
   ArrayRestore<VS::Audio::CommandHandler,
                std::size(VS::Audio::Mixer::kCommandHandlers)>
       handlers{VS::Audio::Mixer::kCommandHandlers};
-  ValueRestore<VS::Audio::LegacyCommandArguments> arguments{
+  ValueRestore<VS::Audio::DriverArguments> arguments{
       VS::Audio::Driver::commandArguments};
   ValueRestore<VS::Audio::CommandParams> parameters{
       VS::Audio::Mixer::commandParams};
