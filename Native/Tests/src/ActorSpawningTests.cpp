@@ -169,6 +169,68 @@ TEST_CASE("Retiring a room enemy actor clears its identity",
   CHECK(*replacement_identity == "enemy.replacement");
 }
 
+// #200: room enemies from one archetype share its definition, keep their own
+// identities, and the archetype lives until the last of them retires.
+SpawnedActor PublishRoomEnemy(
+    actors::ActorInstanceTable& handles, std::size_t slot, const char* enemy,
+    const std::shared_ptr<content::ActorArchetypeDefinition>& archetype) {
+  const SpawnedActor actor =
+      handles.Begin(slot, std::uintptr_t{0x1000} * slot, kEquippedActor, false,
+                    {}, enemy, archetype);
+  REQUIRE(handles.Publish(slot, actor));
+  return actor;
+}
+
+// `retired` holds no archetype; `survivor` holds `archetype` as `enemy`.
+void CheckArchetypeSurvivor(
+    const actors::ActorInstanceTable& handles, SpawnedActor retired,
+    SpawnedActor survivor, const char* enemy,
+    const std::shared_ptr<content::ActorArchetypeDefinition>& archetype) {
+  CHECK(handles.EnemyArchetype(retired) == nullptr);
+  CHECK(handles.EnemyArchetype(survivor) == archetype);
+  CHECK(Required(handles.EnemyIdentity(survivor)) == enemy);
+}
+
+TEST_CASE("Room enemies sharing an archetype release it with the last owner",
+          "[actors][actors-spawning]") {
+  actors::ActorInstanceTable handles;
+  auto shared = std::make_shared<content::ActorArchetypeDefinition>();
+  shared->id = "archetype.shared";
+  const SpawnedActor first = PublishRoomEnemy(handles, 3, "enemy.a", shared);
+  const SpawnedActor second = PublishRoomEnemy(handles, 4, "enemy.b", shared);
+  CHECK(handles.EnemyArchetype(first) == shared);
+  CHECK(handles.EnemyArchetype(second) == shared);
+  CHECK(shared.use_count() == 3);
+
+  REQUIRE(handles.Remove(3, first));
+  CheckArchetypeSurvivor(handles, first, second, "enemy.b", shared);
+  CHECK(shared.use_count() == 2);
+
+  handles.Reset();
+  CHECK(handles.EnemyArchetype(second) == nullptr);
+  CHECK(shared.use_count() == 1);
+}
+
+TEST_CASE("Re-entering a room enemy slot leaves a survivor's archetype alone",
+          "[actors][actors-spawning]") {
+  actors::ActorInstanceTable handles;
+  auto shared = std::make_shared<content::ActorArchetypeDefinition>();
+  shared->id = "archetype.shared";
+  auto other = std::make_shared<content::ActorArchetypeDefinition>();
+  other->id = "archetype.other";
+  const SpawnedActor first = PublishRoomEnemy(handles, 3, "enemy.a", shared);
+  const SpawnedActor second = PublishRoomEnemy(handles, 4, "enemy.b", shared);
+  REQUIRE(handles.Remove(3, first));
+  const SpawnedActor again = PublishRoomEnemy(handles, 3, "enemy.c", other);
+  CHECK(handles.EnemyArchetype(again) == other);
+  CHECK(handles.EnemyArchetype(second) == shared);
+
+  handles.Reset();
+  CHECK(handles.EnemyArchetype(again) == nullptr);
+  CHECK(shared.use_count() == 1);
+  CHECK(other.use_count() == 1);
+}
+
 TEST_CASE("Reused actor slots issue a new generation for the same address",
           "[actors][actors-spawning]") {
   actors::ActorInstanceTable handles;
@@ -1572,6 +1634,43 @@ TEST_CASE("A room enemy queues its native parts in the original's order",
   }
   CHECK(host.checked_assets.size() == expected.size());
   CHECK(host.forgotten_assets.size() == expected.size());
+}
+
+// #200: swapping an archetype's weapon and shield bindings changes only those
+// parts; the body and banks queue as before.
+namespace {
+void CheckSwappedEquipment(const std::vector<ActorAssetRequest>& requests,
+                           const content::ActorArchetypeDefinition& original,
+                           const content::ActorArchetypeDefinition& swapped) {
+  CHECK(requests.at(0).native_model == original.body);
+  CHECK((requests.at(1).native_weapon == swapped.weapon &&
+         requests.at(1).native_weapon != original.weapon));
+  CHECK((requests.at(2).native_weapon == swapped.shield &&
+         requests.at(2).native_weapon != original.shield));
+  CHECK(requests.at(3).native_sequence == original.battle_animation);
+}
+}  // namespace
+
+TEST_CASE("A room enemy's equipment parts follow its archetype's bindings",
+          "[actors][actors-spawning]") {
+  FakeSpawnHost host;
+  PrepareRoom(host);
+  actors::CharacterTemplate character = EnemyTemplate();
+  if (!character.native_assets) FAIL("missing fixture assets");
+  const auto original = TemplateArchetype(character);
+  auto swapped = std::make_shared<content::ActorArchetypeDefinition>(*original);
+  swapped->weapon = std::make_shared<content::WepModelDocument>();
+  swapped->shield = std::make_shared<content::WepModelDocument>();
+  character.native_assets->archetype = swapped;
+
+  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) !=
+          SpawnedActor::kNone);
+  CHECK(host.allocated_room_archetype == swapped);
+  const std::vector<ActorAssetRequest> expected =
+      ExpectedRoomEnemyRequests(character);
+  REQUIRE(host.requests.size() == expected.size());
+  CHECK(host.requests == expected);
+  CheckSwappedEquipment(host.requests, *original, *swapped);
 }
 
 TEST_CASE("A room enemy is discarded when an owned model part fails",
