@@ -44,8 +44,10 @@ using PreviewQuaternion = std::array<double, kPreviewQuaternionParts>;  // xyzw
 inline constexpr double kAnimationPreviewTolerance = 0.05;
 
 struct AnimationPreviewSource {
-  std::string model;      // a character model id, e.g. model.character.sydney
-  std::string animation;  // one of its SEQ banks or an animation set id
+  std::string model;  // a character model id, e.g. model.character.sydney
+  // One of its SEQ banks, an animation set id, or an archetype whose body it
+  // is (its battle bank, or its common bank when it has no battle bank).
+  std::string animation;
 };
 
 struct AnimationPreviewClip {

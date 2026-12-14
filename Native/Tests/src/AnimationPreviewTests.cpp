@@ -14,6 +14,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Diagnostics/AnimationPreview.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -94,19 +95,30 @@ void CheckWritten(const content::JsonDocument& json, std::size_t clips) {
   CHECK(std::ranges::count(drawn, false) == 0);
 }
 
-// Production truncates every Q12 product down the bone chain, about 0.6 units
-// and 1/4096 per level; Sydney's (OBJ/83.SHP) deepest bone, seven levels down a
-// 560-unit model, measured 4.43 units and 6.8/4096.
+// Production truncates every Q12 product down the bone chain: each level adds
+// its Euler matrix's error (at most 3/4096, checked above) and its truncated
+// product with the parent (under 1/4096). Seven levels down, the deepest bone
+// of Sydney (OBJ/83.SHP, a 560-unit model) measured 4.43 units and 6.8/4096,
+// that of the zombie fighter (OBJ/13.SHP) 4.43 units and 8.6/4096.
 void CheckFidelity(const game::AnimationPreview& preview,
                    std::span<const std::uint8_t> glb) {
   constexpr double kTranslationBound = 5.0;
-  constexpr double kMatrixBound = 8.0 / math::kQ12Unit;
+  constexpr double kLevelBound = 4.0 / math::kQ12Unit;
+  REQUIRE(preview.model != nullptr);
+  if (preview.model == nullptr) return;
+  const auto& bones = preview.model->shp.bones;
+  std::vector<std::size_t> levels(bones.size(), 1);
+  for (std::size_t bone = 1; bone < bones.size(); ++bone) {
+    levels.at(bone) = levels.at(bones.at(bone).parent) + 1;
+  }
+  const double matrix_bound =
+      kLevelBound * static_cast<double>(std::ranges::max(levels));
   const auto fidelity = Required(game::AnimationPreviewFidelity(preview, glb));
   INFO(fidelity.dump(2));
   CHECK(fidelity.at("frames").get<std::size_t>() > 0);
   CHECK(fidelity.at("max_translation_error").get<double>() <=
         kTranslationBound);
-  CHECK(fidelity.at("max_matrix_error").get<double>() <= kMatrixBound);
+  CHECK(fidelity.at("max_matrix_error").get<double>() <= matrix_bound);
 }
 
 void CheckEditedExports(std::span<const std::uint8_t> glb,
@@ -221,4 +233,13 @@ TEST_CASE("Animation previews pose as production and catch edited exports",
                {.model = "model.character.sydney",
                 .animation = "animation-set.untitled-073"},
                4);
+  // An archetype's battle bank on its own body (#200); never another body.
+  CheckPreview(*store,
+               {.model = "model.character.zombie-fighter",
+                .animation = "archetype.zombie-fighter"},
+               std::nullopt);
+  CHECK(!game::SampleAnimationPreview(*store,
+                                      {.model = "model.character.sydney",
+                                       .animation = "archetype.zombie-fighter"})
+             .has_value());
 }

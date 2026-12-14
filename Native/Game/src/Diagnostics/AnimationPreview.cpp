@@ -27,6 +27,7 @@
 #include "Actors/ModelRendering.hpp"
 #include "Actors/NativeSequencePlayback.hpp"
 #include "Actors/SequencePlayback.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -56,6 +57,7 @@ constexpr std::size_t kW = 3;  // a quaternion's scalar part
 constexpr std::size_t kMatrixOrder = 4;
 constexpr std::size_t kTranslationColumn = 3;
 constexpr std::size_t kInfluencesPerSet = 4;
+constexpr std::string_view kArchetypePrefix = "archetype.";
 using Vector3 = std::array<double, kAxes>;
 using Quaternion = PreviewQuaternion;
 // Column-major, as glTF stores it.
@@ -239,6 +241,27 @@ std::expected<BoundBank, std::string> SharedBank(
     }
   }
   return bound;
+}
+
+// An archetype's battle bank, or its common bank when it has no battle bank
+// (#200), played on the archetype's own body.
+std::expected<BoundBank, std::string> ArchetypeBank(
+    const Content::DataStore& store,
+    const std::shared_ptr<const Content::ShpModelDocument>& model,
+    std::string_view id) {
+  auto archetype = Content::LoadActorArchetypeDefinition(store, id);
+  if (!archetype) return std::unexpected(archetype.error());
+  const Content::ActorArchetypeDefinition& definition = **archetype;
+  if (!definition.body || definition.body->id != model->id) {
+    return std::unexpected(std::format("{}'s body is not {}", id, model->id));
+  }
+  const std::shared_ptr<const Content::SeqFile>& file =
+      definition.battle_animation ? definition.battle_animation
+                                  : definition.common_animation;
+  if (!file) return std::unexpected(std::format("{} has no animation", id));
+  return BoundBank{
+      .bank = std::shared_ptr<const Content::SeqBank>(file, &file->bank),
+      .entry = std::nullopt};
 }
 
 std::expected<std::vector<Actors::PoseKeys>, std::string> SampleClip(
@@ -1524,7 +1547,9 @@ std::expected<AnimationPreview, std::string> SampleAnimationPreview(
                             return bank.id == source.animation;
                           });
   auto bound = owned ? OwnBank(store, source.animation)
-                     : SharedBank(store, preview.model, source.animation);
+               : source.animation.starts_with(kArchetypePrefix)
+                   ? ArchetypeBank(store, preview.model, source.animation)
+                   : SharedBank(store, preview.model, source.animation);
   if (!bound) return std::unexpected(bound.error());
   preview.bank = bound->bank;
   preview.entry = bound->entry;

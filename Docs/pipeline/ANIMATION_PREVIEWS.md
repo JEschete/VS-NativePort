@@ -15,8 +15,10 @@ build\Release\VS.CombatLab.exe --scripted --check-animation-preview edited.glb -
 ```
 
 - `--preview-model` is a model asset ID, and `--preview-animation` is one of that model's own SEQ banks
-  (`animation.<model>.<role>`, e.g. `animation.sydney.sword`) or a shared set (`animation-set.<id>`). For a set, the
-  entry is the one production binds to the model; a set with no binding for the model is refused.
+  (`animation.<model>.<role>`, e.g. `animation.sydney.sword`), a shared set (`animation-set.<id>`) or an archetype
+  whose body is the model (`archetype.<name>`, #200). For a set, the entry is the one production binds to the model;
+  a set with no binding for the model is refused. An archetype plays its battle bank, or its common bank when it has
+  none, own or named; an archetype with another body or no bank is refused.
 - The export writes the preview and a `<glb>.joints.json` sidecar: every joint's world matrix (column-major) at every
   key time, as the native evaluator reads the file. It prints the measured fidelity against production as JSON, with
   the exported and unplayable clips.
