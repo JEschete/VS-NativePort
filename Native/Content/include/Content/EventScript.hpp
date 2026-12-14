@@ -96,11 +96,13 @@ enum class EventArgumentKind : std::uint8_t {
 // Where an argument's bits lay in the original instruction: `bits` bits from
 // bit `shift` of the little-endian `width`-byte value at byte `offset` (from
 // the opcode byte), placed at bit `value_shift` of the argument.
+inline constexpr std::uint8_t kEventByteBits = 8;
+
 struct EventArgumentBits {
   std::uint8_t offset = 0;
   std::uint8_t width = 1;
   std::uint8_t shift = 0;
-  std::uint8_t bits = 8;
+  std::uint8_t bits = kEventByteBits;
   std::uint8_t value_shift = 0;
 };
 
@@ -138,7 +140,7 @@ struct EventReservedBits {
   std::uint8_t offset = 0;
   std::uint8_t width = 1;
   std::uint8_t shift = 0;
-  std::uint8_t bits = 8;
+  std::uint8_t bits = kEventByteBits;
 };
 
 inline constexpr std::size_t kMaximumEventArguments = 16;
@@ -201,7 +203,8 @@ EncodeEventText(std::string_view markup, std::string_view id);
 // `resume_edge` with the next `vertex_count` vertices and adds its faces. A
 // face lists four vertices; a triangle ends with kEventFrameTriangle.
 inline constexpr std::uint8_t kEventFrameTriangle = 255;
-using EventFrameFace = std::array<std::uint8_t, 4>;
+inline constexpr std::size_t kEventFrameFaceVertices = 4;
+using EventFrameFace = std::array<std::uint8_t, kEventFrameFaceVertices>;
 
 struct EventFramePart {
   std::uint8_t start_edge = 0;
