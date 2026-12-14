@@ -7,33 +7,11 @@
 
 #include <stdint.h>
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 
-#include "Content/DiscQueue.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Field {
-inline constexpr std::size_t kBackgroundTileCorners = 4;
-
-// decomp: BackgroundTile (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/2842C.h:7-10;
-// was vs_battle_backgroundTile): one tile of the tiled background's layout
-// file, its texture rectangle and its corner colours.
-struct BackgroundTileRecord {
-  VS::Legacy::RECT texture_rect;
-  std::array<VS::Core::Math::CVECTOR, kBackgroundTileCorners> corner_colors;
-};
-
-// decomp: BackgroundLayout (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/2842C.h:12-17; was vs_battle_backgroundLayout): the
-// layout file's header; width * height BackgroundTileRecords follow it.
-struct BackgroundLayoutRecord {
-  std::int32_t width;
-  std::int32_t height;
-  std::int32_t reserved08;
-};
-
 // decomp: D_800F1CE0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.h:55): zero
 // vectors; [0] is the sky dome's turn outside a room.
 extern VS::Core::Math::VECTOR backgroundReferenceVectors[2];
@@ -41,9 +19,6 @@ extern VS::Core::Math::VECTOR backgroundReferenceVectors[2];
 // five gradient colours last spread over the sky dome.
 inline constexpr int kBackgroundGradientColorCount = 5;
 extern int backgroundGradientColors[kBackgroundGradientColorCount];
-// decomp: D_800F1DB0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:373): its
-// layout read, or null.
-extern VS::Content::DiscQueueSlot* backgroundLayoutDiscRequest;
 // decomp: D_800F1DB4 and D_800F1DB6 (BATTLE/BATTLE.PRG
 // src/BATTLE/BATTLE.PRG/146CPrivate.h:374): the tiled background's scroll
 // offset.
@@ -66,7 +41,4 @@ extern char legacyBackgroundTexturePage;
 // decomp: D_800F1DC9 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:379): 1
 // while the tiled background is drawn.
 extern std::uint8_t isTiledBackgroundEnabled;
-// decomp: D_800F1DCC (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:380): the
-// tiled background's layout (high heap), or null.
-extern BackgroundLayoutRecord* loadedBackgroundLayout;
 }  // namespace VS::Field

@@ -2092,8 +2092,6 @@ struct BackgroundOpcodeStateFixture {
   int first_person = VS::Field::isFirstPersonViewEnabled;
 
   BackgroundOpcodeStateFixture() {
-    VS::Field::backgroundLayoutDiscRequest = nullptr;
-    VS::Field::loadedBackgroundLayout = nullptr;
     auto live = VS::Field::LoadLiveRoomBackgroundState();
     live.texture_uploaded = 0;
     live.layout.reset();

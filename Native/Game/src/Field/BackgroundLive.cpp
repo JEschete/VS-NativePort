@@ -18,7 +18,6 @@
 
 #include "Content/BackgroundLayout.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscQueue.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
@@ -66,10 +65,6 @@ VECTOR VS::Field::backgroundReferenceVectors[2];
 // decomp: D_800F1D78 (D_800F1D78@BATTLE/BATTLE.PRG)
 int VS::Field::backgroundGradientColors
     [VS::Field::kBackgroundGradientColorCount];
-// decomp: D_800F1DB0 (D_800F1DB0@BATTLE/BATTLE.PRG)
-// Retained for module metadata only; native background loading has no disc
-// request.
-VS::Content::DiscQueueSlot* VS::Field::backgroundLayoutDiscRequest;
 // decomp: D_800F1DB4 (D_800F1DB4@BATTLE/BATTLE.PRG)
 int16_t VS::Field::backgroundOffsetX;
 // decomp: D_800F1DB6 (D_800F1DB6@BATTLE/BATTLE.PRG)
@@ -86,20 +81,12 @@ char VS::Field::isSolidBackground;
 char VS::Field::legacyBackgroundTexturePage;
 // decomp: D_800F1DC9 (D_800F1DC9@BATTLE/BATTLE.PRG)
 std::uint8_t VS::Field::isTiledBackgroundEnabled;
-// decomp: D_800F1DCC (D_800F1DCC@BATTLE/BATTLE.PRG)
-// Retained for module metadata only; nativeBackgroundLayout owns the live
-// cells.
-VS::Field::BackgroundLayoutRecord* VS::Field::loadedBackgroundLayout;
 namespace {
 // D_80068C1C: 34 twelve-byte vertices, the third word of each its colour, and
 // 64 four-byte faces (146C.c:17537).
 constexpr std::size_t kSkyDomeWords = 166;
 constexpr std::size_t kSkyDomeVertexWords = 3;
 constexpr std::size_t kSkyDomeColorWord = 2;
-
-// The original's layouts (2842C.h:9-16).
-constexpr std::size_t kLayoutHeaderBytes = 0xC;
-constexpr std::size_t kLayoutTileBytes = 0x18;
 
 // A gradient colour's 0x00BBGGRR word.
 constexpr int kGreenShift = 8;
@@ -114,8 +101,6 @@ static_assert(VS::Render::kSkyDomeVertexBytes ==
               kSkyDomeVertexWords * sizeof(unsigned int));
 static_assert(VS::Field::kSkyDomeVertexCount ==
               VS::Render::kSkyDomeVertexCount);
-static_assert(sizeof(VS::Field::BackgroundLayoutRecord) == kLayoutHeaderBytes);
-static_assert(sizeof(VS::Field::BackgroundTileRecord) == kLayoutTileBytes);
 static_assert(sizeof(POLY_FT4) % sizeof(std::uint32_t) == 0);
 static_assert(sizeof(POLY_GT4) % sizeof(std::uint32_t) == 0);
 static_assert(sizeof(TILE) % sizeof(std::uint32_t) == 0);

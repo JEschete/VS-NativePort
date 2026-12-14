@@ -6,7 +6,7 @@ Background images follow the image rules of §6.4 ([IMAGES.md](IMAGES.md)).
 
 ### 6.4.1 FAR background layouts
 
-**Bounded slice (#210):** `VS.Extract backgrounds <datadir> [--force]` writes
+**Converter (#210):** `VS.Extract backgrounds <datadir> [--force]` writes
 `backgrounds\<artwork-slug>.background.json`, using `far-layout-json` version 2 and the committed
 [background-layout.schema.json](../../Native/Content/schemas/background-layout.schema.json) version 2. Full
 extraction runs it after images. The four layouts:
@@ -83,6 +83,9 @@ fail without partial reservations. Drawing and retirement use the actual selecte
 allocation, not FAR/TIM reconstruction. `EncodeFar` remains offline-only, and repeat entry, initialization and
 session reset release native ownership and the actual page reservation.
 
-Open work: #210 (matched-reference placement/gradients/seams/parallax, production transitions/re-entry, dormant
-legacy module pointer declarations and image/page rendering compatibility). Artwork IDs do not claim exact room
-names. This slice does not complete #210 or EC-04.
+**Runtime.** A room's `tiled_background` loads when its event issues the background-load opcode
+(`QueueTiledBackgroundLoad`), not on room entry. At matched camera states the production background matches the
+original game's placement, gradients, seams and parallax, through the castle-silhouette → dark-clouds change of
+layout, the release on entering a room without a layout and re-entry after a soft reset (#210). The layout's disc
+request and high-heap pointer are retired (EC-04-T-FAR); page placement is renderer allocation under EC-01.
+Artwork IDs do not claim exact room names.
