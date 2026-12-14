@@ -2,16 +2,17 @@
 
 ## Current revision and work
 
-Branch: `main`. Steps 1–27 of the
+Branch: `main`. Steps 1–29 of the
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) order are closed,
-including typed event scripts
-([#202](https://github.com/JEschete/VS-NativePort/issues/202)): the 101 EVENT
-scripts, BATTLE.PRG's subroutine and the MPD room scripts are `events\<id>.json`
-and `room.json` programs the VM runs from typed arguments, with semantic zone,
-room, item, animation-set, music, sound-bank and splash ids. Each event output
-records the disc files those ids come from; production never rebuilds bytecode.
-Fixing revisions, commands and exact-revision CI are on the issues, not in this
-document.
+most recently FAR backgrounds
+([#210](https://github.com/JEschete/VS-NativePort/issues/210)): the four
+`backgrounds\<slug>.background.json` layouts load as owned typed cells bound to
+their PNG by `image_id`, match the original game's placement, gradients, seams
+and parallax through the castle-silhouette to dark-clouds transition and
+re-entry, and have a seeded cold read
+([FAR_COLD_READ.md](pipeline/FAR_COLD_READ.md)). The FAR disc request and module
+pointers are retired (EC-04-T-FAR). Fixing revisions, commands and
+exact-revision CI are on the issues, not in this document.
 
 The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
 open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave it
@@ -26,11 +27,13 @@ only Opus 5.5, GPT-6 Astra or GPT-6.1 Sol.
 ## Next step
 
 The first open #217 step is
-[#210](https://github.com/JEschete/VS-NativePort/issues/210); then #201, #253,
-#216, #209, #211, #213 and #212.
+[#201](https://github.com/JEschete/VS-NativePort/issues/201) (area maps); then
+#253, #216, #209, #211, #213 and #212.
 
 ## Open limits
 
+- Sun-on-horizon (MAP007) and grey-clouds (MAP008) were not reached on a
+  reference route; tests cover their conversion, load and draw.
 - Event vibration patterns stay packed bytes
   ([#621](https://github.com/JEschete/VS-NativePort/issues/621)); the combat
   lab's scene catalog still reads raw event bytes
