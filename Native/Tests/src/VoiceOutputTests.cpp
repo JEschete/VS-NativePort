@@ -8,7 +8,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Audio/Cutscene/Stream.hpp"
 #include "Audio/VoiceEngine.hpp"
 #include "Audio/VoiceOutput.hpp"
 #include "Audio/VoiceOutputLive.hpp"
@@ -510,18 +509,15 @@ TEST_CASE("Bank uploads refuse unavailable or mismatched banks",
 
 TEST_CASE("Live bank uploads mark every refused upload as failed",
           "[audio][samples]") {
-  const int saved = VS::Audio::Cutscene::legacySpuTransferBusy;
-  VS::Audio::Cutscene::legacySpuTransferBusy = 1;
+  using Samples::BankTransfer;
   auto bytes = AkaoHeader(1, 1);
   bytes[0] = std::byte{0};
-  CHECK(Samples::UploadLiveBank(bytes.data(), 0, 0, 0) == -1);
-  CHECK(VS::Audio::Cutscene::legacySpuTransferBusy == -1);
-  VS::Audio::Cutscene::legacySpuTransferBusy = 1;
+  CHECK(Samples::UploadLiveBank(bytes.data(), 0, 0, 0) ==
+        BankTransfer::kFailed);
+  CHECK(Samples::LiveBankTransfer() == BankTransfer::kFailed);
   const auto valid = AkaoHeader(1, 1);
-  CHECK(Samples::UploadLiveBank(valid.data(), 0, 256, 0) == -1);
-  CHECK(VS::Audio::Cutscene::legacySpuTransferBusy == -1);
-  VS::Audio::Cutscene::legacySpuTransferBusy = 1;
-  CHECK(Samples::UploadLiveBank(nullptr, 0, 0, 0) == -1);
-  CHECK(VS::Audio::Cutscene::legacySpuTransferBusy == -1);
-  VS::Audio::Cutscene::legacySpuTransferBusy = saved;
+  CHECK(Samples::UploadLiveBank(valid.data(), 0, 256, 0) ==
+        BankTransfer::kFailed);
+  CHECK(Samples::UploadLiveBank(nullptr, 0, 0, 0) == BankTransfer::kFailed);
+  CHECK(Samples::LiveBankTransfer() == BankTransfer::kFailed);
 }

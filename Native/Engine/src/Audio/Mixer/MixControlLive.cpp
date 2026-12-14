@@ -45,8 +45,7 @@ constexpr std::size_t kCommandCount = 0x100;
 static_assert(std::size(VS::Audio::Mixer::kCommandHandlers) == kCommandCount);
 static_assert(sizeof(VS::Audio::Driver::commandArguments.param2) ==
               sizeof(std::uint32_t));
-static_assert(sizeof(VS::Audio::Driver::legacySpuEvent) ==
-              sizeof(std::int32_t));
+static_assert(sizeof(VS::Audio::Driver::tickEvent) == sizeof(std::int32_t));
 static_assert(std::is_convertible_v<decltype(&LiveSetTempoScale),
                                     VS::Audio::CommandHandler>);
 
@@ -420,10 +419,10 @@ class LiveDispatchHost final : public DispatchHost {
   void SetReverbMode(std::int32_t mode) override { SetLiveReverbMode(mode); }
 
   void BeginCommand() override {
-    tick_timer::DisableEvent(VS::Audio::Driver::legacySpuEvent);
+    tick_timer::DisableEvent(VS::Audio::Driver::tickEvent);
   }
   void EndCommand() override {
-    tick_timer::EnableEvent(VS::Audio::Driver::legacySpuEvent);
+    tick_timer::EnableEvent(VS::Audio::Driver::tickEvent);
   }
 
   std::optional<AkaoHeader> SequenceAt(ArgumentSlot slot) override {

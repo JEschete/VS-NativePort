@@ -115,6 +115,13 @@ enum class BankRefusal : std::uint8_t {
   kHeaderTruncated,
 };
 
+// Where the last bank upload stands, as the bank loads poll it.
+enum class BankTransfer : std::uint8_t {
+  kFinished,
+  kInFlight,
+  kFailed,
+};
+
 class BankLoadHost {
  public:
   virtual ~BankLoadHost() = default;
@@ -127,9 +134,8 @@ class BankLoadHost {
   // func_800135D8: uploads the whole bank whose header `bank` holds.
   virtual void UploadBank(std::span<const std::byte> bank, bool wait,
                           const BankDestination& destination) = 0;
-  // vs_sound_spuTransferring: 0 when the last upload finished, -1 when it
-  // failed.
-  virtual std::int32_t TransferStatus() = 0;
+  // vs_sound_spuTransferring: whether the last upload finished or failed.
+  virtual BankTransfer TransferStatus() = 0;
 
   virtual void Refuse(BankRefusal refusal) = 0;
 };
@@ -142,7 +148,7 @@ class BankLoadHost {
 // func_80012BB8: loads the bank at its declared destination. The original
 // repeats while func_80013588 returns 1, which it never does.
 void LoadBank(BankLoadHost& host, std::span<const std::byte> bank, bool wait);
-std::int32_t TransferStatus(BankLoadHost& host);
+BankTransfer TransferStatus(BankLoadHost& host);
 
 struct MusicBankChoice {
   bool alternate = false;

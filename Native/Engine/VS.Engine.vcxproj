@@ -82,9 +82,6 @@
     <ClCompile Include="src\Audio\Driver\VoiceOutputLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Audio\Legacy.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Audio\Mixer\MixControl.cpp" />
     <ClCompile Include="src\Audio\Mixer\MixControlLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -367,7 +364,6 @@
     <ClInclude Include="src\Audio\Control\SoundControl.hpp" />
     <ClInclude Include="src\Audio\Cutscene\Stream.hpp" />
     <ClInclude Include="src\Audio\Driver\SoundDriver.hpp" />
-    <ClInclude Include="src\Audio\Legacy.hpp" />
     <ClInclude Include="src\Audio\Mixer\MixControl.hpp" />
     <ClInclude Include="src\Audio\Mixer\VoiceMixer.hpp" />
     <ClInclude Include="src\Audio\Playback\SoundPlayback.hpp" />

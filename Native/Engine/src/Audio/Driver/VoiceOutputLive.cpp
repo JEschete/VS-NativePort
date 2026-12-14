@@ -13,7 +13,6 @@
 #include <utility>
 
 #include "Audio/AudioDevice.hpp"
-#include "Audio/Cutscene/Stream.hpp"
 #include "Audio/Driver/SoundDriver.hpp"
 #include "Audio/Samples/SampleBanks.hpp"
 #include "Audio/Seq/Channel.hpp"
@@ -43,6 +42,7 @@ std::array<unsigned, VoiceEngine::kVoices> voiceInstruments{};
 VS::u64 sampleClock = 0;
 VS::Audio::ReverbControls reverbControls;
 bool monoOutput = false;
+Samples::BankTransfer bankTransfer = Samples::BankTransfer::kFinished;
 
 VoiceEngine& Engine() {
   static VoiceEngine engine;
@@ -293,12 +293,12 @@ void SetLiveVoiceReleaseRateAndMode(int voice, int rate, unsigned mode) {
 }  // namespace VS::Audio::Driver
 
 namespace VS::Audio::Samples {
-int UploadLiveBank(const void* bank, int /*wait*/, int first_instrument,
-                   int sample_address) {
+BankTransfer UploadLiveBank(const void* bank, int /*wait*/,
+                            int first_instrument, int sample_address) {
   if (bank == nullptr) {
     VS::Core::LogError("audio", "null bank source");
-    VS::Audio::Cutscene::legacySpuTransferBusy = -1;
-    return -1;
+    bankTransfer = BankTransfer::kFailed;
+    return bankTransfer;
   }
   // The generated loaders pass the bank's bare address; the AKAO header is
   // the only part read.
@@ -311,15 +311,17 @@ int UploadLiveBank(const void* bank, int /*wait*/, int first_instrument,
     VS::Core::LogError("audio", "bank {} at instrument {}: {}",
                        result.header.bank_id, first_instrument,
                        BankUploadError(result.status));
-    VS::Audio::Cutscene::legacySpuTransferBusy = -1;
-    return -1;
+    bankTransfer = BankTransfer::kFailed;
+    return bankTransfer;
   }
-  VS::Audio::Cutscene::legacySpuTransferBusy = 0;
+  bankTransfer = BankTransfer::kFinished;
   VS::Core::LogInfo("audio", "native bank {}: instruments {}..{}",
                     result.header.bank_id, first_instrument,
                     first_instrument + result.header.instrument_count - 1);
-  return 0;
+  return bankTransfer;
 }
+
+BankTransfer LiveBankTransfer() { return bankTransfer; }
 }  // namespace VS::Audio::Samples
 
 void VS::Audio::Driver::ResetVoiceOutput() {

@@ -150,7 +150,7 @@ class Fixture {
       VS::Audio::Seq::musicChannels, VS::Audio::Seq::savedMusicChannels,
       VS::Audio::Seq::pendingMusicData, VS::Audio::Seq::musicLoopsRemaining,
       VS::Audio::Seq::masterFade, VS::Audio::Driver::commandArguments,
-      VS::Audio::Driver::controlLatches, VS::Audio::Driver::legacySpuEvent,
+      VS::Audio::Driver::controlLatches, VS::Audio::Driver::tickEvent,
       VS::Audio::Mixer::commandParams, VS::Audio::Mixer::kCommandHandlers,
       VS::Audio::Mixer::voiceScheduler, VS::Audio::Mixer::voiceOwners,
       VS::Audio::SoundEffects::channels, VS::Audio::Cutscene::streamState,
@@ -327,7 +327,7 @@ class Fixture {
     VS::Audio::Seq::masterFade = {};
     VS::Audio::Driver::controlLatches = {};
     // Dispatch synchronously without enabling a caller's sequencer tick event.
-    VS::Audio::Driver::legacySpuEvent = 0;
+    VS::Audio::Driver::tickEvent = 0;
     VS::Audio::Mixer::voiceScheduler = {};
     std::ranges::fill(VS::Audio::Mixer::voiceOwners, nullptr);
     VS::Audio::Samples::musicSampleBankIds = {};

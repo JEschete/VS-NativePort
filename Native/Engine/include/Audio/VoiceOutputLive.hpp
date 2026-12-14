@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+#include "Audio/SampleBanks.hpp"
+
 namespace VS::Audio {
 struct SeqChannel;
 }  // namespace VS::Audio
@@ -46,9 +48,11 @@ int OutputVoiceActive(unsigned voice);
 namespace VS::Audio::Samples {
 // Binds the decoded assets of the AKAO bank whose 32-byte header `bank`
 // points at to instrument table slots from `first_instrument`, relocated by
-// `sample_address`. Returns 0 and clears the sample transfer state, or
-// returns -1 and marks the transfer failed. `wait` has no native transfer to
-// wait for.
-int UploadLiveBank(const void* bank, int wait, int first_instrument,
-                   int sample_address);
+// `sample_address`. Records and returns kFinished, or kFailed when the bank
+// is refused. `wait` has no native transfer to wait for.
+BankTransfer UploadLiveBank(const void* bank, int wait, int first_instrument,
+                            int sample_address);
+// The last UploadLiveBank's result, kFinished before any upload: the state
+// the original kept in _isSpuTransfer.
+[[nodiscard]] BankTransfer LiveBankTransfer();
 }  // namespace VS::Audio::Samples

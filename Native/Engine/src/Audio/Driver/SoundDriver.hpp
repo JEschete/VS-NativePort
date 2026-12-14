@@ -1,6 +1,6 @@
 #pragma once
-// The sound driver's command arguments, control latches, tick costs and the
-// libspu state the original kept beside them.
+// The sound driver's command arguments, control latches, tick costs and its
+// tick timer event.
 #include <cstddef>
 #include <cstdint>
 
@@ -32,18 +32,14 @@ static_assert(sizeof(DriverFlags) == kDriverFlagsBytes);
 }  // namespace VS::Audio
 
 namespace VS::Audio::Driver {
-inline constexpr std::size_t kLegacySpuFlushByteCount = 64;
-
+// The tick timer event the driver opened, which commands disable while they
+// run; zero before the driver starts.
 // decomp: _soundEvent (_soundEvent@SLUS_010.40)
-extern std::int32_t legacySpuEvent;
+extern std::int32_t tickEvent;
 // decomp: D_8002F548 (D_8002F548@SLUS_010.40)
 extern std::int32_t recentTickCostTotal;
 // decomp: D_8002F550 (D_8002F550@SLUS_010.40)
 extern std::int32_t recentTickCosts[Seq::kRecentTickCostCount];
-// decomp: _soundFlush (_soundFlush@SLUS_010.40)
-extern std::uint8_t legacySpuFlushBytes[kLegacySpuFlushByteCount];
-// decomp: _spuMemInfo (_spuMemInfo@SLUS_010.40)
-extern std::uint8_t legacySpuAllocatorTable;
 // decomp: D_800378C0 (D_800378C0@SLUS_010.40)
 extern LegacyCommandArguments commandArguments;
 // The decomp's views into it: D_80039AFC (mix_behavior) and D_80039B00

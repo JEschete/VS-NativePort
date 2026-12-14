@@ -16,8 +16,7 @@
 namespace VS::Audio::Driver {
 namespace {
 static_assert(tick_timer::kNoEvent == kNoTickEvent);
-static_assert(sizeof(VS::Audio::Driver::legacySpuEvent) ==
-              sizeof(std::int32_t));
+static_assert(sizeof(VS::Audio::Driver::tickEvent) == sizeof(std::int32_t));
 
 const char* RefusalReason(DriverRefusal refusal) {
   switch (refusal) {
@@ -54,12 +53,10 @@ class LiveSoundDriver final : public SoundDriverHost {
     return tick_timer::OpenEvent(&Seq::LiveTickPlayback);
   }
 
-  std::int32_t TickEvent() override {
-    return VS::Audio::Driver::legacySpuEvent;
-  }
+  std::int32_t TickEvent() override { return VS::Audio::Driver::tickEvent; }
 
   void SetTickEvent(std::int32_t event) override {
-    VS::Audio::Driver::legacySpuEvent = event;
+    VS::Audio::Driver::tickEvent = event;
   }
 
   bool EnableTickEvent(std::int32_t event) override {

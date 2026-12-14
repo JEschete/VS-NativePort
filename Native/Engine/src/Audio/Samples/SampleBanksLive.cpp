@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <span>
 
-#include "Audio/Cutscene/Stream.hpp"
 #include "Audio/Driver/SoundDriver.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/SampleBanks.hpp"
@@ -91,9 +90,7 @@ class LiveBankLoads final : public BankLoadHost {
                    static_cast<int>(destination.sample_address));
   }
 
-  std::int32_t TransferStatus() override {
-    return VS::Audio::Cutscene::legacySpuTransferBusy;
-  }
+  BankTransfer TransferStatus() override { return LiveBankTransfer(); }
 
   void Refuse(BankRefusal refusal) override {
     Seq::ReportRefusal(operation_, RefusalReason(refusal));
@@ -133,7 +130,7 @@ void LiveLoadBank(void* bank, int wait) {
 
 // decomp: SLUS_010.40 IsSpuTransferring (src/SLUS_010.40/25AC.c:726; was
 // vs_sound_spuTransferring)
-int LiveTransferStatus() {
+BankTransfer LiveTransferStatus() {
   LiveBankLoads host("TransferStatus");
   return TransferStatus(host);
 }

@@ -53,8 +53,6 @@ static_assert(sizeof(StreamWordBytes) == kStreamWordBytes);
 }  // namespace VS::Audio
 
 namespace VS::Audio::Cutscene {
-// decomp: _isSpuTransfer (_isSpuTransfer@SLUS_010.40)
-extern volatile std::int32_t legacySpuTransferBusy;
 // The decomp's views into it: D_80039B14 (voice_mask), D_80039B48 (volume)
 // and D_80039B64 (control_flags).
 // decomp: g_Sound_Cutscene_StreamState

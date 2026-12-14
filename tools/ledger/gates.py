@@ -63,9 +63,10 @@ RETIRED_BRIDGE_TOKENS = dict.fromkeys((
     "SpuTransferCallbackProc", "SpuStart", "SpuSetNoiseClock", "SpuSetReverb", "SpuGetVoiceEnvelope",
     "SpuSetCommonMasterVolume", "SpuSetReverbModeType", "SpuSetReverbModeDepth", "SpuGetReverbModeType",
     "SsUtReverbOn", "SsUtReverbOff", "SpuVolume", "kSpuRegisterBytes", "kSpuRamBytes", "kSpuMallocRecordSize",
-    "spuRam",
+    "spuRam", "legacySpuEvent", "legacySpuFlushBytes", "kLegacySpuFlushByteCount", "legacySpuAllocatorTable",
+    "legacySpuAllocationTable", "legacySpuTransferBusy",
 ), "#253")
-RETIRED_BRIDGE_INCLUDES = {"Legacy/Audio/LibSpu.hpp": "#253"}
+RETIRED_BRIDGE_INCLUDES = {"Legacy/Audio/LibSpu.hpp": "#253", "Audio/Legacy.hpp": "#253"}
 
 LEGACY_SIGNATURE_TYPES = re.compile(r"\b(?:u_char|u_short|u_int|u_long|ushort|uint|quad)\b|\bvoid\s*\*")
 SIGNATURE_TOKEN = re.compile(r"[A-Za-z_]\w*|::|&&|\S")

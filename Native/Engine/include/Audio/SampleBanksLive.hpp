@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+#include "Audio/SampleBanks.hpp"
+
 namespace VS::Audio {
 struct SeqChannel;
 }  // namespace VS::Audio
@@ -15,7 +17,7 @@ struct SeqChannel;
 // is trusted for its header words, as func_800135D8 trusts it.
 namespace VS::Audio::Samples {
 void LiveLoadBank(void* bank, int wait);
-int LiveTransferStatus();
+BankTransfer LiveTransferStatus();
 int LiveClearMusicBankIds();
 // Whether the bank went to the alternate music bank.
 int LiveLoadMusicBank(void* bank, int wait);

@@ -6,7 +6,6 @@
 #include "Actors/TextureAnimationRecords.hpp"
 #include "Actors/Textures.hpp"
 #include "Audio/Driver/SoundDriver.hpp"
-#include "Audio/Legacy.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/Seq/Sequencer.hpp"
@@ -191,12 +190,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x143C, sizeof VS::Battle::Ai::kWanderTimingPresets,
      &VS::Battle::Ai::kWanderTimingPresets,
      sizeof VS::Battle::Ai::kWanderTimingPresets},  // G00016 D_80069C3C
-    {"BATTLE/BATTLE.PRG", 0x2C7AC, sizeof VS::Audio::legacyUnreferencedTable,
-     &VS::Audio::legacyUnreferencedTable,
-     sizeof VS::Audio::legacyUnreferencedTable},  // G00017 D_80094FAC
-    {"BATTLE/BATTLE.PRG", 0x2C7FC, sizeof VS::Audio::legacyUnreferencedWord,
-     &VS::Audio::legacyUnreferencedWord,
-     sizeof VS::Audio::legacyUnreferencedWord},  // G00018 D_80094FFC
     {"BATTLE/BATTLE.PRG", 0x7F9E4, sizeof VS::Items::weaponCategoryUpperIds,
      &VS::Items::weaponCategoryUpperIds,
      sizeof VS::Items::weaponCategoryUpperIds},  // G00024 _wepIdCategories
@@ -1311,9 +1304,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Menu::container::menuText},  // G01739 _menuText
     {"MENU/MENUE.PRG", 0x2654, 1032u, &VS::Menu::manual::menuTextTable,
      sizeof VS::Menu::manual::menuTextTable},  // G01765 _menuText
-    {"SLUS_010.40", 0x1FD44, sizeof VS::Audio::Driver::legacySpuEvent,
-     &VS::Audio::Driver::legacySpuEvent,
-     sizeof VS::Audio::Driver::legacySpuEvent},  // G01826 _soundEvent
     {"SLUS_010.40", 0x1FD48, sizeof VS::Audio::Driver::recentTickCostTotal,
      &VS::Audio::Driver::recentTickCostTotal,
      sizeof VS::Audio::Driver::recentTickCostTotal},  // G01827 D_8002F548
@@ -1323,9 +1313,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"SLUS_010.40", 0x1FD50, sizeof VS::Audio::Driver::recentTickCosts,
      &VS::Audio::Driver::recentTickCosts,
      sizeof VS::Audio::Driver::recentTickCosts},  // G01829 D_8002F550
-    {"SLUS_010.40", 0x1FD60, sizeof VS::Audio::Driver::legacySpuFlushBytes,
-     &VS::Audio::Driver::legacySpuFlushBytes,
-     sizeof VS::Audio::Driver::legacySpuFlushBytes},  // G01830 _soundFlush
     {"SLUS_010.40", 0x1FDA0, sizeof VS::Audio::Seq::kOpcodeLengths,
      &VS::Audio::Seq::kOpcodeLengths,
      sizeof VS::Audio::Seq::kOpcodeLengths},  // G01831 D_8002F5A0

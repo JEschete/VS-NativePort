@@ -424,7 +424,7 @@ class FakeBanks final : public Samples::BankLoadHost {
   Samples::MusicBankState music;
   Samples::SoundEffectBankIds effects{};
   std::vector<Upload> uploads;
-  std::int32_t transfer = 0;
+  Samples::BankTransfer transfer = Samples::BankTransfer::kFinished;
   std::vector<Samples::BankRefusal> refusals;
 
   Samples::MusicBankState MusicBanks() override { return music; }
@@ -440,7 +440,7 @@ class FakeBanks final : public Samples::BankLoadHost {
     uploads.push_back(
         {.bytes = bank.size(), .wait = wait, .destination = destination});
   }
-  std::int32_t TransferStatus() override { return transfer; }
+  Samples::BankTransfer TransferStatus() override { return transfer; }
   void Refuse(Samples::BankRefusal refusal) override {
     refusals.push_back(refusal);
   }
@@ -598,7 +598,7 @@ TEST_CASE("Music bank selection and clearing keep the bank ids",
 TEST_CASE("Declared banks upload where their header names",
           "[audio-playback-banks][audio]") {
   FakeBanks host;
-  host.transfer = -1;
+  host.transfer = Samples::BankTransfer::kFailed;
   const std::vector<std::byte> bank = HeaderBank();
   std::vector<std::byte> other = bank;
   other[0] = std::byte{'B'};
@@ -607,7 +607,7 @@ TEST_CASE("Declared banks upload where their header names",
   CHECK(Samples::LoadDeclaredBank(host, other, true) == -1);
   CHECK(Samples::LoadDeclaredBank(host, truncated, true) == -1);
   Samples::LoadBank(host, bank, false);
-  CHECK(Samples::TransferStatus(host) == -1);
+  CHECK(Samples::TransferStatus(host) == Samples::BankTransfer::kFailed);
   const std::vector<Upload> expected{
       {.bytes = 32, .wait = true, .destination = Samples::kMusicBank},
       {.bytes = 32, .wait = false, .destination = Samples::kMusicBank}};
@@ -741,7 +741,7 @@ class FakeSoundBanks final : public Audio::SoundBankHost {
   std::map<DiscRequestRef, DiscRequestState> states;
   int frames_until_loaded = 1;
   int waits = 0;
-  std::int32_t transfer = Audio::kTransferFinished;
+  Samples::BankTransfer transfer = Samples::BankTransfer::kFinished;
   Playback::MusicBankIds music;
   std::vector<std::string> log;
   std::vector<std::uint32_t> diagnostics;
@@ -868,7 +868,7 @@ class FakeSoundBanks final : public Audio::SoundBankHost {
   void LoadMusicBank(BankBuffer bank, bool wait) override {
     log.push_back("music-bank " + Text(bank) + std::format(" {}", wait));
   }
-  std::int32_t TransferStatus() override { return transfer; }
+  Samples::BankTransfer TransferStatus() override { return transfer; }
   void ResetCutsceneStream() override { log.emplace_back("reset-stream"); }
   void Diagnose(std::uint32_t code) override { diagnostics.push_back(code); }
   void Refuse(Audio::SoundBankRefusal refusal) override {
@@ -1084,9 +1084,9 @@ TEST_CASE("Wave bank updates upload a loaded bank and discard it after",
   CHECK(Audio::UpdateWaveBankLoad(host) == Audio::kLoadInFlight);
   host.states[request] = DiscRequestState::kLoaded;
   CHECK(Audio::UpdateWaveBankLoad(host) == Audio::kLoadInFlight);
-  host.transfer = 1;
+  host.transfer = Samples::BankTransfer::kInFlight;
   CHECK(Audio::UpdateWaveBankLoad(host) == Audio::kLoadInFlight);
-  host.transfer = Audio::kTransferFinished;
+  host.transfer = Samples::BankTransfer::kFinished;
   CHECK(Audio::UpdateWaveBankLoad(host) == Audio::kLoadIdle);
   CHECK(host.wave == Audio::WaveBankSlot{});
   CHECK(host.log == std::vector<std::string>{"dispatched 256",
@@ -1102,7 +1102,7 @@ TEST_CASE("Wave bank updates discard a bank that failed to read or upload",
   const DiscRequestRef request = RequestRef(0x100);
   host.wave = loading;
   host.states[request] = DiscRequestState::kDispatched;
-  host.transfer = Audio::kTransferFailed;
+  host.transfer = Samples::BankTransfer::kFailed;
   CHECK(Audio::UpdateWaveBankLoad(host) == Audio::kLoadFailed);
   CHECK(host.wave == Audio::WaveBankSlot{});
   host.wave = loading;

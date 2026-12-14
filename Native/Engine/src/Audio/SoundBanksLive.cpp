@@ -245,7 +245,7 @@ class LiveSoundBanks final : public SoundBankHost {
     Samples::LiveLoadMusicBank(LiveBufferPointer(bank), wait ? 1 : 0);
   }
 
-  std::int32_t TransferStatus() override {
+  Samples::BankTransfer TransferStatus() override {
     return Samples::LiveTransferStatus();
   }
 

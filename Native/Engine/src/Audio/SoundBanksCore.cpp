@@ -232,16 +232,11 @@ std::int32_t UpdateWaveBankLoad(SoundBankHost& host) {
   if (bank.request.mark != RequestMark::kActive) return kLoadIdle;
   switch (host.RequestState(bank.request.request)) {
     case Content::DiscRequestState::kDispatched: {
-      const std::int32_t status = host.TransferStatus();
-      if (status == kTransferFinished) {
-        DiscardWaveBank(host, bank);
-        return kLoadIdle;
-      }
-      if (status == kTransferFailed) {
-        DiscardWaveBank(host, bank);
-        return kLoadFailed;
-      }
-      return kLoadInFlight;
+      const Samples::BankTransfer transfer = host.TransferStatus();
+      if (transfer == Samples::BankTransfer::kInFlight) return kLoadInFlight;
+      DiscardWaveBank(host, bank);
+      return transfer == Samples::BankTransfer::kFailed ? kLoadFailed
+                                                        : kLoadIdle;
     }
     case Content::DiscRequestState::kLoaded:
       host.MarkRequestDispatched(bank.request.request);

@@ -55,7 +55,7 @@ void LoadBank(BankLoadHost& host, std::span<const std::byte> bank, bool wait) {
 
 // decomp: SLUS_010.40 IsSpuTransferring (src/SLUS_010.40/25AC.c:726; was
 // vs_sound_spuTransferring)
-std::int32_t TransferStatus(BankLoadHost& host) {
+BankTransfer TransferStatus(BankLoadHost& host) {
   return host.TransferStatus();
 }
 

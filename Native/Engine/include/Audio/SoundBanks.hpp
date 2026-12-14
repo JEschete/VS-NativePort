@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Audio/SampleBanks.hpp"
 #include "Audio/SoundPlayback.hpp"
 #include "Content/CdDrive.hpp"
 
@@ -58,9 +59,6 @@ inline constexpr std::int32_t kMenuSfxBankUploadSlot = 0;
 inline constexpr std::int32_t kLoadIdle = 0;
 inline constexpr std::int32_t kLoadInFlight = 1;
 inline constexpr std::int32_t kLoadFailed = -1;
-// The sample upload's status (vs_sound_spuTransferring).
-inline constexpr std::int32_t kTransferFinished = 0;
-inline constexpr std::int32_t kTransferFailed = -1;
 
 // A heap or static buffer a bank lies in, as an opaque handle: the core
 // hands it to the host and never dereferences it.
@@ -227,9 +225,9 @@ class SoundBankHost {
   virtual void LoadSoundEffectBank(BankBuffer bank, std::int32_t slot,
                                    bool wait) = 0;
   virtual void LoadMusicBank(BankBuffer bank, bool wait) = 0;
-  // vs_sound_spuTransferring: kTransferFinished, kTransferFailed or still
-  // uploading.
-  virtual std::int32_t TransferStatus() = 0;
+  // vs_sound_spuTransferring: whether the last sample upload finished,
+  // failed or is still in flight.
+  virtual Samples::BankTransfer TransferStatus() = 0;
   // VS::Audio::ResetCutsceneStream.
   virtual void ResetCutsceneStream() = 0;
 

@@ -153,8 +153,8 @@ class GeneratedSymbolTableTests(unittest.TestCase):
             "     sizeof VS::Battle::actionDefinitions, 1u, 1u},\n"
             '    {"SLUS_010.40", 0x800377F0u, 4u,\n'
             "     const_cast<void*>(static_cast<const volatile void*>(\n"
-            "         &VS::Audio::Cutscene::legacySpuTransferBusy)),\n"
-            "     sizeof VS::Audio::Cutscene::legacySpuTransferBusy, 1u, 1u},\n"
+            "         &VS::Audio::exampleVolatileFlag)),\n"
+            "     sizeof VS::Audio::exampleVolatileFlag, 1u, 1u},\n"
         )
         self.assertEqual(symbol_entries(table), [
             ("BATTLE/BATTLE.PRG", 0x8006CDB8, 0, "VS::Effects::LiveSignalActorEffectAnimation", False),
@@ -162,7 +162,7 @@ class GeneratedSymbolTableTests(unittest.TestCase):
             ("SLUS_010.40", 0x80010000, 335872, "Content_residentLfoSamples", True),
             ("BATTLE/BATTLE.PRG", 0x80069998, 9, "VS::Battle::puzzleTimerText", True),
             ("SLUS_010.40", 0x8004B9DC, 13312, "VS::Battle::actionDefinitions", True),
-            ("SLUS_010.40", 0x800377F0, 4, "VS::Audio::Cutscene::legacySpuTransferBusy", True),
+            ("SLUS_010.40", 0x800377F0, 4, "VS::Audio::exampleVolatileFlag", True),
         ])
 
     def test_interior_extents_end_before_the_next_entry(self):
