@@ -211,8 +211,8 @@ class ReplayTests(unittest.TestCase):
         return json.dumps({"tick": 1, "category": "frame", "data": {"scene": {"event": {"threads": threads}}}}) + "\n"
 
     @staticmethod
-    def cursor(region: str = "event_script", offset: int = 16, generation: int = 3, mounted: bool = True) -> dict:
-        return {"region": region, "offset": offset, "generation": generation, "mounted": mounted}
+    def cursor(region: str = "event_script", index: int = 16, generation: int = 3, mounted: bool = True) -> dict:
+        return {"region": region, "index": index, "generation": generation, "mounted": mounted}
 
     def test_event_script_cursors_keep_existing_fingerprints(self) -> None:
         # Before canonical cursors, a thread recorded its pc relative to the event-script buffer.
@@ -224,8 +224,8 @@ class ReplayTests(unittest.TestCase):
             self.event_trace(self.cursor(), None, self.cursor(mounted=False))), expected)
 
     def test_a_script_at_another_position_changes_its_fingerprint(self) -> None:
-        self.assertNotEqual(regression.fingerprint(self.event_trace(self.cursor(offset=16))),
-                            regression.fingerprint(self.event_trace(self.cursor(offset=24))))
+        self.assertNotEqual(regression.fingerprint(self.event_trace(self.cursor(index=16))),
+                            regression.fingerprint(self.event_trace(self.cursor(index=24))))
 
     def test_cursors_in_other_regions_keep_their_location(self) -> None:
         subroutine = regression.fingerprint(self.event_trace(self.cursor(region="subroutine")))

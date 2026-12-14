@@ -80,7 +80,7 @@ struct FrameRequest {
 [[nodiscard]] std::expected<void, FrameDecodeError> DrawTextBoxFrame(
     Render::PacketQueue& foreground, Render::PacketQueue& shadow,
     std::span<const std::uint8_t> bytes, const FrameRequest& request);
-[[nodiscard]] std::expected<void, FrameDecodeError> DrawTextBoxFrame(
+[[nodiscard]] std::expected<void, FrameDecodeError> DrawTextBoxFrameDefinition(
     Render::PacketQueue& foreground, Render::PacketQueue& shadow,
     const FrameDefinition& frame, const FrameRequest& request);
 

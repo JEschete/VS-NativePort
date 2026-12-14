@@ -177,7 +177,8 @@ void DrawFrame(int index) {
   VS::Render::LivePacketQueue shadow(BoxTag(box_index, 1));
   const auto result =
       frame != nullptr
-          ? VS::Menu::DrawTextBoxFrame(foreground, shadow, *frame, request)
+          ? VS::Menu::DrawTextBoxFrameDefinition(foreground, shadow, *frame,
+                                                 request)
           : VS::Menu::DrawTextBoxFrame(foreground, shadow, bytes, request);
   if (!result) {
     RefuseFrame(index, static_cast<int>(result.error()));

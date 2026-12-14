@@ -384,10 +384,10 @@ std::expected<void, FrameDecodeError> DrawTextBoxFrame(
   if (!frame) {
     return std::unexpected(frame.error());
   }
-  return DrawTextBoxFrame(foreground, shadow, *frame, request);
+  return DrawTextBoxFrameDefinition(foreground, shadow, *frame, request);
 }
 
-std::expected<void, FrameDecodeError> DrawTextBoxFrame(
+std::expected<void, FrameDecodeError> DrawTextBoxFrameDefinition(
     Render::PacketQueue& foreground, Render::PacketQueue& shadow,
     const FrameDefinition& frame_definition, const FrameRequest& request) {
   if (const auto valid = ValidateTextBoxFrame(frame_definition); !valid) {

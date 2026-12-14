@@ -4024,19 +4024,13 @@ int func_800F9800(void) {
         # reads into MapLoadingLive.cpp EnqueueBackgroundRead and EnqueueSceneRead. Row 50 moved Encyclopedia.cpp's
         # ZUD read into the owned EncyclopediaPreview.cpp QueueEnemyModelRead, and row 52 moved Manual.cpp's help
         # asset and text reads into ManualScreenLive.cpp RequestHelpFile, and row 50 moved CubePuzzle.cpp's IQ.DIS
-        # and ESC.DIS reads into CubePuzzleLifecycleLive.cpp.
+        # and ESC.DIS reads into CubePuzzleLifecycleLive.cpp. #202 replaced the event VM's EVT disc read with the
+        # converted program LoadEventScript returns, so no event read remains to guard.
         event_source = (root / r"Native\Game\src\Event\ScriptVmLive.cpp").read_text(encoding="utf-8")
         event = "".join(re.sub(r"//[^\n]*", "", event_source).split())
-        self.assertIn(
-            "if(request_!=nullptr){request_generation_=Content::LiveDiscRequestGeneration(request_);"
-            "Content::EnqueueLiveDiscRequest(request_,pending_buffer_->data());",
-            event,
-        )
-        self.assertIn(
-            "}else{request_=Content::CompleteLiveRefusedDiscRequest(&pending_file_,pending_buffer_->data());",
-            event,
-        )
-        sites += 4  # Owned event/game-clear and both checked time-attack entry sites.
+        self.assertNotIn("DiscRequest", event)
+        self.assertIn("autoscript=Content::LoadEventScript(*store,id);", event)
+        sites += 4  # Owned game-clear, both checked time-attack entry sites and the read-free event VM above.
         sites += len(migrated_guarded)
         self.assertGreaterEqual(sites, 6)
         session = "".join((root / r"Native\Game\src\Boot\SessionLive.cpp").read_text(encoding="utf-8").split())
