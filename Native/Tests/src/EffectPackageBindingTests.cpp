@@ -420,6 +420,12 @@ TEST_CASE("Sprites resolve their bound page and palette images",
   CHECK(texture->clut == Clut(768 + 32, 240 + 1 + 1));
   CHECK(texture->corners[3].x == 4);
   CHECK(texture->corners[3].y == 6);
+  // A semi-transparent sprite sets CLUT bit 15 for the particle quad.
+  content::EffectSprite blended = ImageSprite();
+  blended.semi_transparent = true;
+  const auto semi = effects::PackageTextureOf(blended, ImageBinding());
+  REQUIRE(semi.has_value());
+  if (semi) CHECK(semi->clut == (Clut(768 + 32, 240 + 1 + 1) | 0x8000U));
 }
 
 TEST_CASE("Sprites refuse page and palette images their package lacks",
@@ -668,15 +674,34 @@ void CheckRuntimeRecords(const content::EffectDocument& effect,
   }
 }
 
-// The sprite, program, timeline, curve and script blocks `package` binds.
-void CheckBoundSprites(const content::EffectPackage& source,
-                       const effects::LiveEffectPackage& package) {
-  CHECK(package.source == &source);
-  if (source.sprites) {
-    CHECK(package.textures.size() == source.sprites->sprites.size());
-    CHECK(std::cmp_equal(package.texture_table_count,
-                         source.sprites->channels.size()));
+// The sprites `package` binds as semi-transparent: CLUT bit 15, which
+// BuildParticleQuad reads, follows each sprite's flag.
+std::size_t CheckSemiTransparentSprites(
+    const content::EffectSprites& sprites,
+    const effects::LiveEffectPackage& package) {
+  CHECK(package.textures.size() == sprites.sprites.size());
+  CHECK(std::cmp_equal(package.texture_table_count, sprites.channels.size()));
+  std::size_t semi_transparent = 0;
+  std::size_t mismatched = 0;
+  for (std::size_t index = 0;
+       index < package.textures.size() && index < sprites.sprites.size();
+       ++index) {
+    const bool bound = (package.textures[index].clut & 0x8000U) != 0;
+    semi_transparent += bound ? 1 : 0;
+    mismatched += bound != sprites.sprites[index].semi_transparent ? 1 : 0;
   }
+  CHECK(mismatched == 0);
+  return semi_transparent;
+}
+
+// The sprite, program, timeline, curve and script blocks `package` binds;
+// returns how many sprites it binds as semi-transparent.
+std::size_t CheckBoundSprites(const content::EffectPackage& source,
+                              const effects::LiveEffectPackage& package) {
+  CHECK(package.source == &source);
+  const std::size_t semi_transparent =
+      source.sprites ? CheckSemiTransparentSprites(*source.sprites, package)
+                     : 0;
   if (source.sprite_programs) {
     CHECK(package.sprite_programs.data() == source.sprite_programs->data());
   }
@@ -685,6 +710,7 @@ void CheckBoundSprites(const content::EffectPackage& source,
   }
   if (source.curves) CHECK(package.curves == &*source.curves);
   if (source.script) CHECK(package.script == &*source.script);
+  return semi_transparent;
 }
 
 // The particle, transform, parameter, vibration and sound blocks `package`
@@ -765,21 +791,23 @@ struct AudioRelease {
 };
 
 // `effect` binds, and its records match those of its byte form.
-void CheckBindsFromDefinitions(const ExtractedEffects& data,
-                               const content::EffectDocument& effect) {
+std::size_t CheckBindsFromDefinitions(const ExtractedEffects& data,
+                                      const content::EffectDocument& effect) {
   INFO(effect.id);
   REQUIRE(effect.origin.has_value());
-  if (!effect.origin) return;
+  if (!effect.origin) return 0;
   const auto number = content::EffectPackageNumber(effect.origin->source);
   REQUIRE(number.has_value());
-  if (!number) return;
+  if (!number) return 0;
   effects::LiveEffectPackage package{};
   REQUIRE(effects::BindLiveEffectPackage(
       package, data.Shared(effect), PaletteRowsOf(effect.package, *number)));
-  CheckBoundSprites(effect.package, package);
+  const std::size_t semi_transparent =
+      CheckBoundSprites(effect.package, package);
   CheckBoundRecords(effect.package, package);
   CheckRuntimeRecords(effect, package);
   static_cast<void>(VS::Audio::UnbindLiveRoomCutsceneStream());
+  return semi_transparent;
 }
 
 // The counted blocks of E000, the resident package every battle binds.
@@ -847,9 +875,12 @@ TEST_CASE("Every converted effect package binds from its typed definitions",
   REQUIRE(catalog.Effects().size() == kPackageCount);
   const BindingFixture fixture;
   const AudioRelease release;
+  std::size_t semi_transparent = 0;
   for (const content::EffectDocument& effect : catalog.Effects()) {
-    CheckBindsFromDefinitions(data, effect);
+    semi_transparent += CheckBindsFromDefinitions(data, effect);
   }
+  // The disc's sprite records set CLUT bit 15 on 13,088 of 13,348 sprites.
+  CHECK(semi_transparent == 13088);
 }
 
 TEST_CASE("The resident effect package binds the blocks every battle uses",

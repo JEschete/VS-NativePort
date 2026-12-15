@@ -436,6 +436,7 @@ struct Struct<EffectSprite> {
     v.Field("width", s.width);
     v.Field("height", s.height);
     v.Field("depth", s.depth);
+    v.Field("semi_transparent", s.semi_transparent);
     v.Field("blend", s.blend);
     v.Field("palette", s.palette);
     v.Field("corners", s.corners);

@@ -24,9 +24,10 @@ namespace VS::Content {
 
 // Version 2: the original's dangling references are listed in the package.
 // Version 3: the package names its renderer behaviors.
+// Version 4: sprites hold their semi-transparency (#627).
 inline constexpr ConverterVersion kEffectPackageConverter{
     .name = "p-json",
-    .version = 3,
+    .version = 4,
 };
 inline constexpr std::string_view kEffectPackageSchemaPath{
     "effects/effect-package.schema.json",
@@ -165,7 +166,8 @@ using EffectSpritePalette = std::variant<EffectImagePalette, EffectVramPalette>;
 
 inline constexpr std::size_t kEffectSpriteCorners = 4;
 // One sprite: a texel rectangle and the quad it is drawn on, as corner
-// offsets from the particle's centre (x0, y0 to x3, y3).
+// offsets from the particle's centre (x0, y0 to x3, y3). A semi-transparent
+// sprite blends by `blend`; an opaque one keeps `blend` but draws over.
 struct EffectSprite {
   EffectSpritePage page;
   std::uint8_t u = 0;
@@ -173,6 +175,7 @@ struct EffectSprite {
   std::uint8_t width = 0;
   std::uint8_t height = 0;
   EffectTextureDepth depth = EffectTextureDepth::kIndexed4;
+  bool semi_transparent = false;
   EffectBlend blend = EffectBlend::kAverage;
   EffectSpritePalette palette;
   std::array<std::int16_t, 2 * kEffectSpriteCorners> corners{};

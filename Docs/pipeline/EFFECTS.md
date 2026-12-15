@@ -31,11 +31,12 @@ Ids:
 and event and room scripts (`play_actor_effect`'s `effect`, §6.10) name effects by these ids. The runtime still keys
 an effect by its package number (`Content::EffectIds`), which every published effect has.
 
-`VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 3, `Extract/EffectPackageConversion.hpp`),
+`VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 4, `Extract/EffectPackageConversion.hpp`),
 and `VS.Extract authoring` runs it too. An output is published only after its JSON and import rebuild the original
 byte for byte and the JSON reloads to the same definition. Each output records `EFFECT\EFFPURGE.BIN` (the texture
 binding and behaviors) and `SLUS_010.40` (the names) as dependencies. A rerun reuses unchanged outputs, and the data
-store refuses to start on a version 2 package, which names no behaviors.
+store refuses to start on a package from an earlier version, whose sprites lose their semi-transparency
+([#627](https://github.com/JEschete/VS-NativePort/issues/627)).
 
 When a package or dependency changes, the store refuses to open until a rerun converts it again
 (`run VS.Extract effects <dir>`). The rerun records the new hashes when the files already hold the text it writes.
@@ -50,7 +51,7 @@ files records the converter with no outputs.
 |---|---|---|
 | `texture_binding` | EFFPURGE | `pages` (`slot` 0-7, VRAM page 24 + slot, image id) and `palette` (`slot` 0-4, rows 240 + slot from x 768, image id) |
 | `behaviors` | EFFPURGE | the native behavior each renderer slot runs (`PLG045.ParticleDispatch`; at most 8), `null` for a slot the original left empty; `[]` for an effect that runs none |
-| `sprites` | 1 | `channels` of `frames` (`first`, `count`) and `sprites`: page and palette by image id, `u`/`v`/`width`/`height`, `depth`, `blend`, four `corners` |
+| `sprites` | 1 | `channels` of `frames` (`first`, `count`) and `sprites`: page and palette by image id, `u`/`v`/`width`/`height`, `depth`, `blend` and whether it applies (`semi_transparent`), four `corners` |
 | `sprite_programs` | 2 | `steps`: `show_frame` (`frame`, `hold`, `depth`), `move`, `restart`, `stop` |
 | `timelines` | 3 | `tracks` by `type`: `particles`, `sounds`, `children`, `renderers`, `vibrations`, `colours`, `actions`, `shakes`, each with timed `keys` (`due`, `duration` and the track's fields), or `idle` (`kind` and `key_count` only) |
 | `curves` | 4 | samples 0-128. A range's value is `start + (end - start) * sample / 128`, or `start` with no curve |
@@ -97,7 +98,7 @@ total.
 
 | Block | Packages | Bytes | Patched bytes |
 |---|---:|---:|---:|
-| 1 sprites | 278 | 374,232 | 13,088 |
+| 1 sprites | 278 | 374,232 | 0 |
 | 2 sprite programs | 278 | 82,316 | 0 |
 | 3 timelines | 288 | 141,296 | 2,587 |
 | 4 curves | 278 | 92,448 | 295 |

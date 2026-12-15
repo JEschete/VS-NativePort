@@ -27,6 +27,8 @@ constexpr std::uint32_t kClutColumnPixels = 16;
 constexpr std::uint32_t kClutColumnMask = 0x3F;
 constexpr unsigned kClutRowShift = 6;
 constexpr std::uint32_t kClutRowMask = 0x1FF;
+// Bit 15 marks a semi-transparent particle (BuildParticleQuad).
+constexpr std::uint32_t kClutSemiTransparent = 0x8000;
 // A texture page word: the page's column, row, blend and depth.
 constexpr std::uint32_t kPagesPerRow = 16;
 constexpr unsigned kPageRowShift = 4;
@@ -178,9 +180,10 @@ std::expected<LivePackageTexture, std::string> PackageTextureOf(
     y = vram.vram_y;
   }
   LivePackageTexture texture{};
-  texture.clut =
-      static_cast<std::uint16_t>(((x / kClutColumnPixels) & kClutColumnMask) |
-                                 ((y & kClutRowMask) << kClutRowShift));
+  texture.clut = static_cast<std::uint16_t>(
+      ((x / kClutColumnPixels) & kClutColumnMask) |
+      ((y & kClutRowMask) << kClutRowShift) |
+      (sprite.semi_transparent ? kClutSemiTransparent : 0U));
   texture.tpage = static_cast<std::uint16_t>(
       (page % kPagesPerRow) | (((page / kPagesPerRow) & 1U) << kPageRowShift) |
       Field(sprite.blend, kPageBlendShift) |

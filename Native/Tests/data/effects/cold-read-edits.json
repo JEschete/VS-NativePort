@@ -129,7 +129,7 @@
       "edits": [
         {"pointer": "/package/sprites/sprites/39/blend", "from": "subtract", "to": "add"}
       ],
-      "consumer": {"before": "clut 15536 tpage 219 uv 68 177 size 59 58", "after": "clut 15536 tpage 187 uv 68 177 size 59 58"}
+      "consumer": {"before": "clut 48304 tpage 219 uv 68 177 size 59 58", "after": "clut 48304 tpage 187 uv 68 177 size 59 58"}
     },
     {
       "family": "definition",

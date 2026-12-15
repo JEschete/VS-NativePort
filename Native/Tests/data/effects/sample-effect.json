@@ -43,6 +43,7 @@
           "width": 8,
           "height": 8,
           "depth": "indexed8",
+          "semi_transparent": true,
           "blend": "add",
           "palette": {
             "image": "image.effect.sample_spark.palette",
@@ -60,6 +61,7 @@
           "width": 16,
           "height": 12,
           "depth": "indexed4",
+          "semi_transparent": true,
           "blend": "subtract",
           "palette": {
             "image": "image.effect.sample_spark.palette",
@@ -77,6 +79,7 @@
           "width": 12,
           "height": 16,
           "depth": "indexed8",
+          "semi_transparent": false,
           "blend": "average",
           "palette": {
             "image": "image.effect.sample_spark.palette",

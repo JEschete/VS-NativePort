@@ -235,7 +235,9 @@ constexpr std::uint32_t kPageMeaning = 0x1FF;
 constexpr unsigned kPagesPerRow = 16;
 constexpr BitField kClutColumn{0, 6};
 constexpr BitField kClutRow{6, 9};
-constexpr std::uint32_t kClutMeaning = 0x7FFF;
+// The particle draws semi-transparent (BuildParticleQuad reads this bit).
+constexpr BitField kClutSemiTransparent{15, 1};
+constexpr std::uint32_t kClutMeaning = 0xFFFF;
 constexpr std::uint32_t kClutColumnPixels = 16;
 constexpr std::uint16_t kVramWidth = 1024;
 constexpr std::uint16_t kPaletteLastRow =
@@ -290,6 +292,7 @@ constexpr std::uint16_t kPaletteLastRow =
       kPageColumn.Get(tpage) + (kPagesPerRow * kPageRow.Get(tpage)), binding);
   sprite.blend = static_cast<EffectBlend>(kPageBlend.Get(tpage));
   sprite.depth = static_cast<EffectTextureDepth>(kPageDepth.Get(tpage));
+  sprite.semi_transparent = kClutSemiTransparent.Get(clut) != 0;
   sprite.palette = PaletteOf(kClutColumn.Get(clut) * kClutColumnPixels,
                              kClutRow.Get(clut), binding);
   sprite.u = static_cast<std::uint8_t>(ByteAt(bytes, cursor++));
@@ -386,6 +389,8 @@ void EncodeSpritePage(const EffectSprite& sprite,
   out.Pack(clut, clut_meaning, (x / kClutColumnPixels) & kClutColumn.Limit(),
            kClutColumn, "palette x");
   out.Pack(clut, clut_meaning, y & kClutRow.Limit(), kClutRow, "palette y");
+  out.Pack(clut, clut_meaning, sprite.semi_transparent ? 1 : 0,
+           kClutSemiTransparent, "semi_transparent");
   std::uint64_t tpage = 0;
   std::uint64_t tpage_meaning = 0;
   out.Pack(tpage, tpage_meaning, page % kPagesPerRow, kPageColumn, "page");

@@ -233,7 +233,7 @@
     "sprite": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["page", "u", "v", "width", "height", "depth", "blend", "palette", "corners"],
+      "required": ["page", "u", "v", "width", "height", "depth", "semi_transparent", "blend", "palette", "corners"],
       "properties": {
         "page": {
           "$ref": "#/$defs/sprite_page"
@@ -260,6 +260,9 @@
         },
         "depth": {
           "$ref": "#/$defs/texture_depth"
+        },
+        "semi_transparent": {
+          "type": "boolean"
         },
         "blend": {
           "$ref": "#/$defs/blend"
