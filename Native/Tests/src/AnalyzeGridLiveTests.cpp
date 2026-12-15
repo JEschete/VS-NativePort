@@ -17,8 +17,8 @@
 #include "Effects/AnalyzeGridLive.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/Particles.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
+#include "Extract/EffectBehaviorNaming.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
@@ -476,7 +476,9 @@ TEST_CASE("Analyze plugin dispatch retains overlay lifecycle bindings",
   }};
   for (const auto& binding : kBindings) {
     CAPTURE(binding.index);
-    REQUIRE(VS::Effects::kEffectEntryPoints[binding.index] == binding.entry);
-    CheckLiveLifecycle(VS::Effects::kEffectEntryPoints[binding.index]);
+    const std::string_view entry =
+        VS::Extract::EffectEntryPointBehaviors()[binding.index];
+    REQUIRE(entry == binding.entry);
+    CheckLiveLifecycle(entry);
   }
 }

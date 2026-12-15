@@ -17,6 +17,7 @@
         "image": "image.effect.sample_spark.palette"
       }
     },
+    "behaviors": [null, "PLG044.TiledRing"],
     "sprites": {
       "channels": [
         {

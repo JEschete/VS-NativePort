@@ -50,8 +50,8 @@
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/Behaviors.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
+#include "Extract/EffectBehaviorNaming.hpp"
 #include "Field/Interactions.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Buttons.hpp"
@@ -1645,18 +1645,13 @@ TEST_CASE("Blocked hit still plays the defense reaction on a real actor",
 
 TEST_CASE("Stat item effects bind plugin-local renderers, not EFFPURGE",
           "[combat][items][effects][item-plugin]") {
-  const auto count = VS::Effects::kEffectEntryPointIndices
-      [std::size(VS::Effects::kEffectEntryPointIndices) - 1];
-  for (unsigned slot = 0; slot < count; ++slot) {
-    const std::string_view name = VS::Effects::kEffectEntryPoints[slot];
+  const auto names = VS::Extract::EffectEntryPointBehaviors();
+  for (std::size_t slot = 0; slot < names.size(); ++slot) {
+    const std::string_view name = names[slot];
     CAPTURE(slot, name);
     CHECK((name.empty() || (name.starts_with("PLG") &&
                             VS::Effects::FindBehavior(name).has_value())));
   }
-  CHECK(VS::Effects::kEffectEntryPoints
-            [VS::Effects::kEffectEntryPointIndices[198]] == "PLG198.Ring");
-  CHECK(VS::Effects::kEffectEntryPoints
-            [VS::Effects::kEffectEntryPointIndices[199]] == "PLG198.Ring");
 }
 
 TEST_CASE("Ability rewards use all original cumulative thresholds",

@@ -23,9 +23,10 @@
 namespace VS::Content {
 
 // Version 2: the original's dangling references are listed in the package.
+// Version 3: the package names its renderer behaviors.
 inline constexpr ConverterVersion kEffectPackageConverter{
     .name = "p-json",
-    .version = 2,
+    .version = 3,
 };
 inline constexpr std::string_view kEffectPackageSchemaPath{
     "effects/effect-package.schema.json",
@@ -50,6 +51,8 @@ inline constexpr std::uint16_t kEffectPaletteX = 768;
 // The transforms an instance holds: block 10's count, the parameters' count
 // and every transform a particle or sound names.
 inline constexpr std::size_t kEffectTransformBudget = 16;
+// The renderer slots a package's behaviors fill.
+inline constexpr std::size_t kEffectBehaviorBudget = 8;
 
 // A quantity that runs from `start` to `end` as its curve's sample runs from 0
 // to 128 (value = start + (end - start) * sample / 128). With no curve the
@@ -662,6 +665,9 @@ using EffectSoundProgram = std::optional<std::vector<std::byte>>;
 
 struct EffectPackage {
   EffectTextureBinding texture_binding;
+  // The behavior each renderer slot runs, in slot order (the original's
+  // EFFPURGE.BIN entry points); null leaves its slot without one.
+  std::vector<std::optional<std::string>> behaviors;
   std::optional<EffectSprites> sprites;                             // 1
   std::optional<std::vector<EffectSpriteProgram>> sprite_programs;  // 2
   std::optional<std::vector<EffectTimeline>> timelines;             // 3

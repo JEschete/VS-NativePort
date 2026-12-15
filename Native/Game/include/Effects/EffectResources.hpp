@@ -6,38 +6,40 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Content {
+struct EffectPackage;
 struct EffectParameters;
 }  // namespace VS::Content
 
 // Effect resources (BATTLE.PRG 6F014.c:446-800 and EFFPURGE.BIN 0.c:590-975):
-// the package context, the disc reads of the purge overlay and the plugin,
-// the converted texture pages and CLUT palettes, and the purge tables that
-// configure them. The packages themselves are converted definitions
-// (Content/EffectPackageLoading.hpp) bound without a disc read. The cores
-// work on typed records and reach the disc, the converted data, the heap, VRAM,
-// the sound banks and the particle pool through hosts; EffectResourcesLive.hpp
-// binds them to the live owners. Disc requests, buffers and packages are
-// opaque ids that are compared and never dereferenced here.
+// the package context, the purge overlay workspace, the converted texture
+// pages and CLUT palettes, and the renderer behaviors an effect's package
+// configures. The packages are converted definitions
+// (Content/EffectPackageLoading.hpp): each names the texture pages, palette
+// and behaviors the original's EFFPURGE.BIN tables gave its effect, so nothing
+// is read from the disc (#216). The cores work on typed records and reach the
+// converted data, the heap, VRAM, the overlay workspace and the particle pool
+// through hosts; EffectResourcesLive.hpp binds them to the live owners.
+// Buffers and packages are opaque ids that are compared and never
+// dereferenced here.
 namespace VS::Effects {
-// A disc request a host issued; kNone is no request.
-enum class DiscReadId : std::uint64_t { kNone = 0 };
 // A buffer a host allocated or owns; kNone is no buffer.
 enum class EffectBufferId : std::uintptr_t { kNone = 0 };
 // One of the effect packages; kNone is no package.
 enum class EffectPackageId : std::uintptr_t { kNone = 0 };
-// An index into the plugin entry-point table (EFFPURGE.BIN D_800FB34C).
-enum class PluginEntry : std::uint16_t {};
 
 inline constexpr std::size_t kEffectRendererCapacity = 8;
-inline constexpr std::size_t kTextureAssetCapacity = 8;
 // Effect textures take VRAM texture pages 24-31.
 inline constexpr std::uint32_t kEffectTexturePageBase = 24;
 inline constexpr std::uint32_t kEffectTexturePageCount = 8;
+// The CLUT and one texture page per effect page.
+inline constexpr std::size_t kTextureAssetCapacity{1 + kEffectTexturePageCount};
 inline constexpr std::int32_t kTexturePagesPerRow = 16;
 inline constexpr std::int16_t kTexturePageWidth = 64;
 inline constexpr std::int16_t kTexturePageHeight = 256;
@@ -68,24 +70,6 @@ struct EffectResourceContext {
   EffectPackageId secondary{};
 };
 
-// vs_LoadFileContext (BATTLE/BATTLE.PRG/battleEffect.h:6): sectors past
-// E000.P and bytes.
-struct EffectFileExtent {
-  std::uint16_t lba{};
-  std::uint16_t size{};
-
-  friend bool operator==(const EffectFileExtent&,
-                         const EffectFileExtent&) = default;
-};
-
-// An absolute disc read.
-struct DiscRead {
-  std::int32_t lba{};
-  std::int32_t size{};
-
-  friend bool operator==(const DiscRead&, const DiscRead&) = default;
-};
-
 // A destination buffer and the bytes it holds.
 struct EffectBuffer {
   EffectBufferId id{};
@@ -94,9 +78,9 @@ struct EffectBuffer {
   friend bool operator==(const EffectBuffer&, const EffectBuffer&) = default;
 };
 
-// One texture page (FBT) or CLUT (FBC) load.
+// One texture page (FBT) or CLUT (FBC) load: the converted image's id.
 struct TextureAsset {
-  EffectFileExtent file;
+  std::string image;
   std::uint16_t slot{};
   bool is_clut{};
 
@@ -116,19 +100,23 @@ enum class TextureLoadState : std::uint32_t {
   kLoaded = 2,
 };
 
-// _plgLoadState (func_800D7EF4).
+// _plgLoadState (func_800D7EF4). The original read the PLG module between
+// acquiring the overlay and kLoaded; the behaviors are native, so the load
+// finishes once the overlay is held.
 enum class PluginLoadState : std::uint32_t {
   kIdle = 0,
   kAcquireOverlay = 1,
-  kLoading = 2,
   kLoaded = 3,
 };
 
+// The loader allocates a texture buffer of one FBT (a 64x256-halfword page,
+// 0x8000 bytes) at its first asset, as the original's reads needed, so the
+// high heap sees the same allocations; converted images fill no buffer.
+inline constexpr std::size_t kEffectTextureStagingBytes{0x8000};
+
 // The loader state the original kept in BATTLE.PRG D_800F5630-D_800F5874.
 struct EffectResourceState {
-  DiscReadId read{};
   EffectBuffer texture_buffer{};
-  EffectBuffer purge_buffer{};
   bool purge_overlay_loaded{};
   std::int32_t texture_index{};
   TextureLoadState texture_state{};
@@ -136,19 +124,7 @@ struct EffectResourceState {
   // Bit n set while texture page n holds an effect texture.
   std::uint32_t loaded_texture_pages{};
   PluginLoadState plugin_state{};
-  EffectFileExtent plugin_file{};
   std::int32_t plugin_entry_count{};
-};
-
-// Where the effect files lie on the disc.
-struct EffectDiscLayout {
-  // E000.P, the base of every EffectFileExtent.
-  std::int32_t package_base_lba{};
-  DiscRead purge_overlay;
-  // Every FBT has this size. The loader still allocates a texture buffer this
-  // big, as the original's reads needed, so the high heap sees the same
-  // allocations; converted images fill no buffer.
-  std::size_t texture_staging_bytes{};
 };
 
 // A VRAM rectangle.
@@ -170,10 +146,6 @@ enum class ResourceRefusal : std::uint8_t {
   kAssetIndex,
   // A texture slot past pages 24-31 or a CLUT slot past row 244.
   kTextureSlot,
-  // No destination buffer.
-  kNoBuffer,
-  // A read longer than its destination.
-  kReadTooLarge,
   // A CLUT without a converted palette the host could load.
   kPaletteMissing,
   // A CLUT whose converted palette is empty or ends in a partial row.
@@ -184,8 +156,6 @@ enum class ResourceRefusal : std::uint8_t {
   kTextureMissing,
   // A texture page whose converted image does not fill one page.
   kTextureSize,
-  // A disc read that ended in an error.
-  kReadFailed,
 };
 
 // A load step's result: pending is the original's return value.
@@ -196,7 +166,7 @@ struct ResourcePoll {
 
 // Where a load step left its load. A texture the host could not convert is
 // skipped rather than failing the load, as the original drew whatever its
-// page held; a load without a buffer or a read fails.
+// page held; a load in a state the loader lacks fails.
 enum class LoadProgress : std::uint8_t {
   kPending,
   kDone,
@@ -205,49 +175,30 @@ enum class LoadProgress : std::uint8_t {
 
 [[nodiscard]] LoadProgress ProgressOf(const ResourcePoll& poll) noexcept;
 
-// What a queued disc read has reached.
-enum class DiscReadStatus : std::uint8_t {
-  kPending,
-  kLoaded,
-  kFailed,
-};
-
-// The disc, heap and VRAM the loaders drive.
+// The heap, overlay workspace and VRAM the loaders drive.
 class EffectResourceHost {
  public:
   virtual ~EffectResourceHost() = default;
-  [[nodiscard]] virtual EffectDiscLayout DiscLayout() = 0;
-  // A queued request, or kNone when the queue is full.
-  [[nodiscard]] virtual DiscReadId AllocateRead(DiscRead read) = 0;
-  [[nodiscard]] virtual bool EnqueueRead(DiscReadId read,
-                                         EffectBufferId destination) = 0;
-  // A request the full queue refused, completed by the host.
-  [[nodiscard]] virtual DiscReadId CompleteRefusedRead(
-      DiscRead read, EffectBufferId destination) = 0;
-  [[nodiscard]] virtual DiscReadStatus ReadStatus(DiscReadId read) = 0;
-  // Also stops a blocking fallback that has not returned its handle yet.
-  virtual void AbandonRead(DiscReadId read) = 0;
-  virtual void ReleaseRead(DiscReadId read) = 0;
   [[nodiscard]] virtual EffectBuffer AllocateBuffer(std::size_t bytes) = 0;
   virtual void FreeBuffer(EffectBufferId buffer) = 0;
+  // The overlay workspace EFFPURGE.BIN and the PLG modules took.
   virtual void AcquirePurgeOverlayWorkspace() = 0;
   virtual void ReleasePurgeOverlayWorkspace() = 0;
-  [[nodiscard]] virtual EffectBuffer AllocatePurgeBuffer(std::size_t bytes) = 0;
   virtual void ReserveTexturePage(std::uint32_t page) = 0;
   virtual void RetireTexturePage(std::uint32_t page) = 0;
-  // The converted texture page (ASSET_PIPELINE.md §6.4) of the FBT `source`
-  // reads: its packed VRAM words, row-major, as the FBT held them. Nothing
-  // when it is missing or invalid; the host reports why.
+  // The converted texture page (ASSET_PIPELINE.md §6.4) `image` names: its
+  // packed VRAM words, row-major, as the FBT held them. Nothing when it is
+  // missing or invalid; the host reports why.
   [[nodiscard]] virtual std::optional<std::vector<std::uint16_t>>
-  LoadTexturePage(DiscRead source) = 0;
+  LoadTexturePage(std::string_view image) = 0;
   // Uploads `area`'s words, row-major.
   virtual void UploadImage(const VramRect& area,
                            std::span<const std::uint16_t> words) = 0;
-  // The converted palette (ASSET_PIPELINE.md §6.4) of the FBC that `source`
-  // reads: its rows of kEffectClutWidth colour words, in file order.
-  // Nothing when it is missing or invalid; the host reports why.
+  // The converted palette (ASSET_PIPELINE.md §6.4) `image` names: its rows of
+  // kEffectClutWidth colour words, in file order. Nothing when it is missing
+  // or invalid; the host reports why.
   [[nodiscard]] virtual std::optional<std::vector<std::uint16_t>> LoadPalette(
-      DiscRead source) = 0;
+      std::string_view image) = 0;
   // Uploads `area`'s colour words, row-major.
   virtual void UploadPalette(const VramRect& area,
                              std::span<const std::uint16_t> words) = 0;
@@ -286,44 +237,28 @@ enum class ParticleForceStatus : std::uint8_t {
 };
 
 // The renderer table's pending writes: the original stored function
-// pointers; an entry is set when its slot was written.
-using RendererEntry = std::optional<PluginEntry>;
+// pointers; an entry is set when its slot was written, with the behavior name
+// the package gives the slot (empty for an original null entry). The names
+// view the configuring package.
+using RendererEntry = std::optional<std::string_view>;
 using EffectRendererTable = std::array<RendererEntry, kEffectRendererCapacity>;
 
-// The EFFPURGE.BIN purge tables (D_800FAE4C-D_800FB34C).
-struct EffectPurgeTables {
-  // Each effect's FBC CLUT row count; a nonzero count makes the FBC a
-  // texture asset.
-  std::span<const std::uint8_t> clut_rows;
-  std::span<const EffectFileExtent> clut_files;
-  std::span<const std::uint8_t> clut_slots;
-  std::span<const std::uint8_t> texture_counts;
-  std::span<const EffectFileExtent> texture_files;
-  std::span<const std::uint8_t> texture_slots;
-  std::span<const EffectFileExtent> plugin_files;
-  std::span<const std::uint16_t> entry_point_indices;
-  std::size_t entry_point_count{};
-};
-
-// What a purge-table lookup refused.
-enum class PurgeTableRefusal : std::uint8_t {
+// What configuring a package refused.
+enum class EffectConfigurationRefusal : std::uint8_t {
   kNone,
-  // An effect id past the table (or, for plugins, without a following
-  // index).
-  kEffectId,
-  // A texture range past the file tables or the load list.
+  // More texture pages and palette than the load list holds.
   kTextureRange,
-  // An entry-point range past the entry table or the renderer table.
+  // More behaviors than the renderer table holds.
   kPluginRange,
 };
 
-// vs_effpurge_exec's refusals per table.
-struct EffectPurgeConfiguration {
-  PurgeTableRefusal textures{};
-  PurgeTableRefusal plugins{};
+// vs_effpurge_exec's refusals per load.
+struct EffectConfiguration {
+  EffectConfigurationRefusal textures{};
+  EffectConfigurationRefusal plugins{};
 };
 
-// The plugin entry points func_800F9800 calls.
+// The renderer behaviors func_800F9800 calls.
 class PluginUpdateHost {
  public:
   virtual ~PluginUpdateHost() = default;
@@ -359,49 +294,42 @@ ParticleForceStatus UpdateParticleGravityAndDrag(
     const Content::EffectParameters* parameters,
     std::span<const std::int32_t> curve_samples, ParticleForceHost& host);
 
-// _loadfile (6F014.c:549): issues `read` into `destination` when no request
-// is in flight (pending), then reports pending until it has loaded. A read
-// that failed is released and refused (kReadFailed); the original waited for
-// it forever.
-ResourcePoll PollEffectResourceRead(EffectResourceState& state,
-                                    EffectResourceHost& host, DiscRead read,
-                                    EffectBuffer destination);
-// vs_battle_loadEffPurge (6F014.c:570).
+// vs_battle_loadEffPurge (6F014.c:570): acquires the overlay workspace. The
+// original then read EFFPURGE.BIN for its tables, which the packages replace,
+// so the load finishes at once.
 ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
                                     EffectResourceHost& host);
 // func_800D7C5C (6F014.c:592): retires the effect texture pages.
 void ReleaseEffectPackageResources(EffectResourceState& state,
                                    EffectResourceHost& host);
-// Native: stops the load in flight. Cancels and releases its read, frees the
-// texture staging buffer, idles the texture and plugin loads and releases
-// the package resources. Each release clears what it freed, so a second call
+// Native: stops the load in flight. Frees the texture staging buffer, idles
+// the texture and plugin loads, releases the package resources and the
+// overlay workspace. Each release clears what it freed, so a second call
 // frees nothing.
 void AbandonEffectResourceLoads(EffectResourceState& state,
                                 EffectResourceHost& host);
-// func_800D7CFC (6F014.c:612): loads and uploads one texture asset per
-// completed read.
+// func_800D7CFC (6F014.c:612): loads and uploads one texture asset per poll.
 ResourcePoll UpdateEffectTextureLoading(EffectResourceState& state,
                                         EffectResourceHost& host);
-// func_800D7EF4 (6F014.c:681). A plugin read refused or failed idles the
-// plugin load instead of marking it loaded.
+// func_800D7EF4 (6F014.c:681): acquires the overlay workspace for a
+// configured plugin load and marks it loaded; the original read the effect's
+// PLG module, whose renderers are native behaviors.
 ResourcePoll UpdateEffectPluginLoading(EffectResourceState& state,
                                        EffectResourceHost& host);
 
 // vs_battle_configurePlg (6F014.c:718).
 void ConfigureEffectPluginLoad(EffectResourceState& state,
-                               EffectFileExtent file,
                                std::int32_t entry_count) noexcept;
 // vs_battle_setEffectExec (6F014.c:725): false (refused) past the table.
-bool SetEffectRenderer(EffectRendererTable& renderers, PluginEntry entry,
-                       std::int32_t index) noexcept;
+bool SetEffectRenderer(EffectRendererTable& renderers,
+                       std::string_view behavior, std::int32_t index) noexcept;
 // func_800D7FFC (6F014.c:730).
 void SetEffectTextureAssetCount(EffectResourceState& state,
                                 std::int32_t asset_count) noexcept;
 // vs_battle_configureEffectFbLoad (6F014.c:732): false (refused) past the
 // load list.
 bool ConfigureEffectTextureAsset(EffectResourceState& state,
-                                 const TextureAsset& asset,
-                                 std::int32_t index) noexcept;
+                                 const TextureAsset& asset, std::int32_t index);
 // func_800D8038 (6F014.c:740).
 void SetEffectTextureLoadState(EffectResourceState& state,
                                TextureLoadState load_state) noexcept;
@@ -412,29 +340,30 @@ void SetEffectTextureLoadState(EffectResourceState& state,
 void SetEffectPluginLoadState(EffectResourceState& state,
                               PluginLoadState load_state) noexcept;
 
-// func_800F9800 (EFFPURGE 0.c:590): updates every plugin entry in table
-// order. A development leftover with no callers.
+// func_800F9800 (EFFPURGE 0.c:590): updates every behavior in table order.
+// A development leftover with no callers.
 PluginUpdateSweep InvokeAllPluginUpdates(PluginUpdateHost& host);
-// vs_effpurge_exec (EFFPURGE 0.c:911): configures effect `effect_id`'s
-// textures and plugin and resets the reloaded blocks.
-EffectPurgeConfiguration ConfigureEffectResources(
+// vs_effpurge_exec (EFFPURGE 0.c:911): configures the textures and renderer
+// behaviors `package` binds and resets the reloaded blocks. A null package
+// (an effect nothing converted) configures no texture and no renderer, as
+// the original's tables gave such an effect none to load.
+EffectConfiguration ConfigureEffectResources(
     EffectResourceState& state, EffectRendererTable& renderers,
-    const EffectPurgeTables& tables, std::int32_t effect_id,
-    EffectLifecycleHost& host);
-// _configureFb (EFFPURGE 0.c:925): the CLUT then the effect's FBTs. An
-// effect without textures still configures the CLUT at index 0 and counts
-// one asset fewer, so its last FBT is not loaded.
-PurgeTableRefusal ConfigureTextureLoads(EffectResourceState& state,
-                                        const EffectPurgeTables& tables,
-                                        std::int32_t effect_id) noexcept;
+    const Content::EffectPackage* package, EffectLifecycleHost& host);
+// _configureFb (EFFPURGE 0.c:925): the package's palette at index 0, then
+// its texture pages. The original configured the CLUT at index 0 even for an
+// effect without CLUT rows and counted one asset fewer, leaving its last FBT
+// unloaded; the converter refuses such an effect, and a package without a
+// palette loads its pages from index 0.
+EffectConfigurationRefusal ConfigureTextureLoads(
+    EffectResourceState& state, const Content::EffectPackage* package);
 // The effect CLUT rows a configured load list fills: its CLUT's slot through
 // row 244 when the list loads one, and the system palette's row 240. A
 // refused CLUT still counts; its refusal is reported when it loads.
 [[nodiscard]] EffectPaletteRows BoundEffectPaletteRows(
     const TextureLoadList& textures) noexcept;
-// _configurePlg (EFFPURGE 0.c:953): the plugin file and its renderers.
-PurgeTableRefusal ConfigurePluginLoad(EffectResourceState& state,
-                                      EffectRendererTable& renderers,
-                                      const EffectPurgeTables& tables,
-                                      std::int32_t effect_id) noexcept;
+// _configurePlg (EFFPURGE 0.c:953): the package's renderer behaviors.
+EffectConfigurationRefusal ConfigurePluginLoad(
+    EffectResourceState& state, EffectRendererTable& renderers,
+    const Content::EffectPackage* package) noexcept;
 }  // namespace VS::Effects

@@ -23,9 +23,9 @@
 #include "Effects/EffectInstances.hpp"
 #include "Effects/EffectInstancesLive.hpp"
 #include "Effects/EffectScriptLive.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/SpawnRequest.hpp"
+#include "Extract/EffectBehaviorNaming.hpp"
 #include "TestSupport/EffectProgramScope.hpp"
 
 namespace {
@@ -619,7 +619,7 @@ TEST_CASE("Every effect entry point names one catalog behavior",
           "[effect-instances][effect-behaviors][issue-61]") {
   std::size_t named = 0;
   std::set<std::string_view> distinct;
-  for (const std::string_view name : fx::kEffectEntryPoints) {
+  for (const std::string_view name : VS::Extract::EffectEntryPointBehaviors()) {
     if (name.empty()) {
       continue;
     }

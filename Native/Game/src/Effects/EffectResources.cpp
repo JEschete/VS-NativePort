@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "Content/EffectPackage.hpp"
@@ -70,10 +72,10 @@ template <typename T>
 // it.
 ResourceRefusal UploadTexture(EffectResourceState& state,
                               EffectResourceHost& host,
-                              const TextureAsset& asset, DiscRead source) {
+                              const TextureAsset& asset) {
   const auto area = TextureArea(asset);
   if (!area) return ResourceRefusal::kTextureSlot;
-  const auto words = host.LoadTexturePage(source);
+  const auto words = host.LoadTexturePage(asset.image);
   if (!words) return ResourceRefusal::kTextureMissing;
   if (words->size() !=
       static_cast<std::size_t>(area->w) * static_cast<std::size_t>(area->h)) {
@@ -92,10 +94,10 @@ ResourceRefusal UploadTexture(EffectResourceState& state,
 // zero padding; only slot 0's last row lay past that read, in stale staging
 // bytes, and is zero here too.
 ResourceRefusal UploadPalette(EffectResourceHost& host,
-                              const TextureAsset& asset, DiscRead source) {
+                              const TextureAsset& asset) {
   const auto area = TextureArea(asset);
   if (!area) return ResourceRefusal::kTextureSlot;
-  const auto palette = host.LoadPalette(source);
+  const auto palette = host.LoadPalette(asset.image);
   if (!palette) return ResourceRefusal::kPaletteMissing;
   constexpr auto kRowWords = static_cast<std::size_t>(kEffectClutWidth);
   const std::size_t slot_words = kRowWords * static_cast<std::size_t>(area->h);
@@ -120,18 +122,15 @@ ResourcePoll LoadNextTexture(EffectResourceState& state,
     state.texture_state = TextureLoadState::kLoaded;
     return {.pending = true, .refusal = ResourceRefusal::kAssetIndex};
   }
-  const auto layout = host.DiscLayout();
   // Allocated at the first asset, as the original did for its texture reads,
   // so the high heap sees the same allocations.
   if (state.texture_buffer.id == EffectBufferId::kNone) {
-    state.texture_buffer = host.AllocateBuffer(layout.texture_staging_bytes);
+    state.texture_buffer = host.AllocateBuffer(kEffectTextureStagingBytes);
   }
   const auto& asset = state.textures.assets[static_cast<std::size_t>(index)];
-  const DiscRead read{.lba = asset.file.lba + layout.package_base_lba,
-                      .size = asset.file.size};
   const ResourceRefusal refusal = asset.is_clut
-                                      ? UploadPalette(host, asset, read)
-                                      : UploadTexture(state, host, asset, read);
+                                      ? UploadPalette(host, asset)
+                                      : UploadTexture(state, host, asset);
   ++state.texture_index;
   if (state.textures.asset_count == state.texture_index) {
     SetEffectTextureLoadState(state, TextureLoadState::kLoaded);
@@ -140,8 +139,15 @@ ResourcePoll LoadNextTexture(EffectResourceState& state,
 }
 
 void RefusePluginLoad(EffectResourceState& state) noexcept {
-  ConfigureEffectPluginLoad(state, {}, 0);
+  ConfigureEffectPluginLoad(state, 0);
   SetEffectPluginLoadState(state, PluginLoadState::kIdle);
+}
+
+void AcquirePurgeOverlay(EffectResourceState& state, EffectResourceHost& host) {
+  if (!state.purge_overlay_loaded) {
+    host.AcquirePurgeOverlayWorkspace();
+    state.purge_overlay_loaded = true;
+  }
 }
 }  // namespace
 
@@ -149,9 +155,7 @@ void RefusePluginLoad(EffectResourceState& state) noexcept {
 void InitializeEffectResources(EffectResourceState& state,
                                EffectResourceContext& context,
                                EffectLifecycleHost& host) {
-  state.read = DiscReadId::kNone;
   state.texture_buffer = {};
-  state.purge_buffer = {};
   state.loaded_texture_pages = 0;
   state.purge_overlay_loaded = false;
   host.ResetPackageRequests();
@@ -196,82 +200,16 @@ ParticleForceStatus UpdateParticleGravityAndDrag(
 
 LoadProgress ProgressOf(const ResourcePoll& poll) noexcept {
   if (poll.pending) return LoadProgress::kPending;
-  switch (poll.refusal) {
-    case ResourceRefusal::kNoBuffer:
-    case ResourceRefusal::kReadTooLarge:
-    case ResourceRefusal::kReadFailed:
-    case ResourceRefusal::kUnknownState:
-      return LoadProgress::kFailed;
-    default:
-      return LoadProgress::kDone;
-  }
+  return poll.refusal == ResourceRefusal::kUnknownState ? LoadProgress::kFailed
+                                                        : LoadProgress::kDone;
 }
-
-// decomp: BATTLE.PRG loadfile (src/BATTLE/BATTLE.PRG/6E4CC.c:178; was
-// _loadfile)
-ResourcePoll PollEffectResourceRead(EffectResourceState& state,
-                                    EffectResourceHost& host, DiscRead read,
-                                    EffectBuffer destination) {
-  if (state.read == DiscReadId::kNone) {
-    if (destination.id == EffectBufferId::kNone) {
-      return {.pending = false, .refusal = ResourceRefusal::kNoBuffer};
-    }
-    if (read.size < 0 ||
-        static_cast<std::size_t>(read.size) > destination.capacity) {
-      return {.pending = false, .refusal = ResourceRefusal::kReadTooLarge};
-    }
-    state.read = host.AllocateRead(read);
-    if (state.read != DiscReadId::kNone) {
-      if (!host.EnqueueRead(state.read, destination.id)) {
-        host.ReleaseRead(state.read);
-        state.read = DiscReadId::kNone;
-      }
-    } else {
-      state.read = host.CompleteRefusedRead(read, destination.id);
-    }
-    if (state.read == DiscReadId::kNone) {
-      return {.pending = false, .refusal = ResourceRefusal::kReadFailed};
-    }
-    return {.pending = true};
-  }
-  switch (host.ReadStatus(state.read)) {
-    case DiscReadStatus::kPending:
-      return {.pending = true};
-    case DiscReadStatus::kLoaded:
-      host.ReleaseRead(state.read);
-      state.read = DiscReadId::kNone;
-      return {.pending = false};
-    case DiscReadStatus::kFailed:
-      host.ReleaseRead(state.read);
-      state.read = DiscReadId::kNone;
-      return {.pending = false, .refusal = ResourceRefusal::kReadFailed};
-  }
-  return {.pending = true};
-}
-
-namespace {
-ResourcePoll PollPurgeRead(EffectResourceState& state, EffectResourceHost& host,
-                           DiscRead read) {
-  if (read.size < 0) {
-    return {.pending = false, .refusal = ResourceRefusal::kReadTooLarge};
-  }
-  if (state.read == DiscReadId::kNone) {
-    state.purge_buffer =
-        host.AllocatePurgeBuffer(static_cast<std::size_t>(read.size));
-  }
-  return PollEffectResourceRead(state, host, read, state.purge_buffer);
-}
-}  // namespace
 
 // decomp: BATTLE.PRG loadEffPurge (src/BATTLE/BATTLE.PRG/6E4CC.c:199; was
 // vs_battle_loadEffPurge)
 ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
                                     EffectResourceHost& host) {
-  if (!state.purge_overlay_loaded) {
-    host.AcquirePurgeOverlayWorkspace();
-    state.purge_overlay_loaded = true;
-  }
-  return PollPurgeRead(state, host, host.DiscLayout().purge_overlay);
+  AcquirePurgeOverlay(state, host);
+  return {.pending = false};
 }
 
 // decomp: BATTLE.PRG func_800D7C5C (src/BATTLE/BATTLE.PRG/6E4CC.c:221)
@@ -288,8 +226,6 @@ void ReleaseEffectPackageResources(EffectResourceState& state,
 
 void AbandonEffectResourceLoads(EffectResourceState& state,
                                 EffectResourceHost& host) {
-  host.AbandonRead(state.read);
-  state.read = DiscReadId::kNone;
   if (state.texture_buffer.id != EffectBufferId::kNone) {
     host.FreeBuffer(state.texture_buffer.id);
     state.texture_buffer = {};
@@ -302,7 +238,6 @@ void AbandonEffectResourceLoads(EffectResourceState& state,
     host.ReleasePurgeOverlayWorkspace();
     state.purge_overlay_loaded = false;
   }
-  state.purge_buffer = {};
 }
 
 // decomp: BATTLE.PRG func_800D7CFC (src/BATTLE/BATTLE.PRG/6E4CC.c:241)
@@ -333,25 +268,9 @@ ResourcePoll UpdateEffectPluginLoading(EffectResourceState& state,
                                        EffectResourceHost& host) {
   switch (state.plugin_state) {
     case PluginLoadState::kAcquireOverlay:
-      if (!state.purge_overlay_loaded) {
-        host.AcquirePurgeOverlayWorkspace();
-        state.purge_overlay_loaded = true;
-      }
-      [[fallthrough]];
-    case PluginLoadState::kLoading: {
-      const DiscRead read{
-          .lba = state.plugin_file.lba + host.DiscLayout().package_base_lba,
-          .size = state.plugin_file.size};
-      const auto poll = PollPurgeRead(state, host, read);
-      if (!poll.pending) {
-        if (ProgressOf(poll) == LoadProgress::kFailed) {
-          RefusePluginLoad(state);
-        } else {
-          SetEffectPluginLoadState(state, PluginLoadState::kLoaded);
-        }
-      }
-      return poll;
-    }
+      AcquirePurgeOverlay(state, host);
+      SetEffectPluginLoadState(state, PluginLoadState::kLoaded);
+      return {.pending = false};
     case PluginLoadState::kIdle:
     case PluginLoadState::kLoaded:
       return {.pending = false};
@@ -361,20 +280,18 @@ ResourcePoll UpdateEffectPluginLoading(EffectResourceState& state,
 
 // decomp: BATTLE.PRG vs_battle_configurePlg (src/BATTLE/BATTLE.PRG/6E4CC.c:347)
 void ConfigureEffectPluginLoad(EffectResourceState& state,
-                               EffectFileExtent file,
                                std::int32_t entry_count) noexcept {
-  state.plugin_file = file;
   state.plugin_entry_count = entry_count;
 }
 
 // decomp: BATTLE.PRG vs_battle_setEffectExec
 // (src/BATTLE/BATTLE.PRG/6E4CC.c:354)
-bool SetEffectRenderer(EffectRendererTable& renderers, PluginEntry entry,
-                       std::int32_t index) noexcept {
+bool SetEffectRenderer(EffectRendererTable& renderers,
+                       std::string_view behavior, std::int32_t index) noexcept {
   if (index < 0 || static_cast<std::size_t>(index) >= renderers.size()) {
     return false;
   }
-  renderers.at(static_cast<std::size_t>(index)) = entry;
+  renderers.at(static_cast<std::size_t>(index)) = behavior;
   return true;
 }
 
@@ -388,7 +305,7 @@ void SetEffectTextureAssetCount(EffectResourceState& state,
 // (src/BATTLE/BATTLE.PRG/6E4CC.c:361)
 bool ConfigureEffectTextureAsset(EffectResourceState& state,
                                  const TextureAsset& asset,
-                                 std::int32_t index) noexcept {
+                                 std::int32_t index) {
   if (index < 0 ||
       static_cast<std::size_t>(index) >= state.textures.assets.size()) {
     return false;
@@ -429,56 +346,43 @@ PluginUpdateSweep InvokeAllPluginUpdates(PluginUpdateHost& host) {
 }
 
 // decomp: EFFPURGE.BIN vs_effpurge_exec (src/EFFECT/EFFPURGE.BIN/0.c:930)
-EffectPurgeConfiguration ConfigureEffectResources(
+EffectConfiguration ConfigureEffectResources(
     EffectResourceState& state, EffectRendererTable& renderers,
-    const EffectPurgeTables& tables, std::int32_t effect_id,
-    EffectLifecycleHost& host) {
-  EffectPurgeConfiguration configuration{};
+    const Content::EffectPackage* package, EffectLifecycleHost& host) {
+  EffectConfiguration configuration{};
   SetEffectTextureLoadState(state, TextureLoadState::kIdle);
-  configuration.textures = ConfigureTextureLoads(state, tables, effect_id);
-  configuration.plugins =
-      ConfigurePluginLoad(state, renderers, tables, effect_id);
+  configuration.textures = ConfigureTextureLoads(state, package);
+  configuration.plugins = ConfigurePluginLoad(state, renderers, package);
   host.AcquireParticlePool(kEffectParticlePoolSize);
   host.ClearReloadedBlocks();
   return configuration;
 }
 
 // decomp: EFFPURGE.BIN configureFb (src/EFFECT/EFFPURGE.BIN/0.c:944)
-PurgeTableRefusal ConfigureTextureLoads(EffectResourceState& state,
-                                        const EffectPurgeTables& tables,
-                                        std::int32_t effect_id) noexcept {
-  const auto clut_rows = TableEntry(tables.clut_rows, effect_id);
-  const auto count = TableEntry(tables.texture_counts, effect_id);
-  const auto clut_file = TableEntry(tables.clut_files, effect_id);
-  const auto clut_slot = TableEntry(tables.clut_slots, effect_id);
-  if (!clut_rows || !count || !clut_file || !clut_slot) {
-    SetEffectTextureAssetCount(state, 0);
-    return PurgeTableRefusal::kEffectId;
+EffectConfigurationRefusal ConfigureTextureLoads(
+    EffectResourceState& state, const Content::EffectPackage* package) {
+  state.textures = {};
+  if (package == nullptr) return EffectConfigurationRefusal::kNone;
+  const Content::EffectTextureBinding& binding = package->texture_binding;
+  const std::size_t palettes = binding.palette ? 1 : 0;
+  if (palettes + binding.pages.size() > kTextureAssetCapacity) {
+    return EffectConfigurationRefusal::kTextureRange;
   }
-  std::size_t first = 0;
-  for (std::size_t id = 0; id < static_cast<std::size_t>(effect_id); ++id) {
-    first += tables.texture_counts[id];
-  }
-  const std::size_t texture_count = *count;
-  // The CLUT and the FBTs take indices 0..count of the load list.
-  if (texture_count >= kTextureAssetCapacity ||
-      first + texture_count > tables.texture_files.size() ||
-      first + texture_count > tables.texture_slots.size()) {
-    SetEffectTextureAssetCount(state, 0);
-    return PurgeTableRefusal::kTextureRange;
-  }
-  SetEffectTextureAssetCount(state, static_cast<std::int32_t>(texture_count) +
-                                        (*clut_rows != 0 ? 1 : 0));
-  ConfigureEffectTextureAsset(
-      state, {.file = *clut_file, .slot = *clut_slot, .is_clut = true}, 0);
-  for (std::size_t i = 0; i < texture_count; ++i) {
+  std::int32_t index = 0;
+  if (binding.palette) {
     ConfigureEffectTextureAsset(state,
-                                {.file = tables.texture_files[first + i],
-                                 .slot = tables.texture_slots[first + i],
-                                 .is_clut = false},
-                                static_cast<std::int32_t>(i + 1));
+                                {.image = binding.palette->image,
+                                 .slot = binding.palette->slot,
+                                 .is_clut = true},
+                                index++);
   }
-  return PurgeTableRefusal::kNone;
+  for (const Content::EffectTexturePage& page : binding.pages) {
+    ConfigureEffectTextureAsset(
+        state, {.image = page.image, .slot = page.slot, .is_clut = false},
+        index++);
+  }
+  SetEffectTextureAssetCount(state, index);
+  return EffectConfigurationRefusal::kNone;
 }
 
 EffectPaletteRows BoundEffectPaletteRows(
@@ -494,36 +398,24 @@ EffectPaletteRows BoundEffectPaletteRows(
 }
 
 // decomp: EFFPURGE.BIN configurePlg (src/EFFECT/EFFPURGE.BIN/0.c:972)
-PurgeTableRefusal ConfigurePluginLoad(EffectResourceState& state,
-                                      EffectRendererTable& renderers,
-                                      const EffectPurgeTables& tables,
-                                      std::int32_t effect_id) noexcept {
-  const auto first = TableEntry(tables.entry_point_indices, effect_id);
-  const auto next =
-      TableEntry(tables.entry_point_indices, std::int64_t{effect_id} + 1);
-  if (!first || !next) {
+EffectConfigurationRefusal ConfigurePluginLoad(
+    EffectResourceState& state, EffectRendererTable& renderers,
+    const Content::EffectPackage* package) noexcept {
+  const std::size_t count =
+      package != nullptr ? package->behaviors.size() : std::size_t{0};
+  if (count > renderers.size()) {
     RefusePluginLoad(state);
-    return PurgeTableRefusal::kEffectId;
+    return EffectConfigurationRefusal::kPluginRange;
   }
-  const std::int32_t count = *next - *first;
-  // An effect without plugins never reads its plugin file, whose entry the
-  // table may lack.
-  const auto file = count == 0 ? TableEntry(tables.plugin_files, effect_id)
-                                     .value_or(EffectFileExtent{})
-                               : TableEntry(tables.plugin_files, effect_id);
-  if (count < 0 || static_cast<std::size_t>(count) > renderers.size() ||
-      std::size_t{*first} + static_cast<std::size_t>(count) >
-          tables.entry_point_count ||
-      !file) {
-    RefusePluginLoad(state);
-    return PurgeTableRefusal::kPluginRange;
-  }
-  ConfigureEffectPluginLoad(state, *file, count);
-  for (std::int32_t i = 0; i < count; ++i) {
-    SetEffectRenderer(renderers, static_cast<PluginEntry>(*first + i), i);
+  ConfigureEffectPluginLoad(state, static_cast<std::int32_t>(count));
+  for (std::size_t i = 0; i < count; ++i) {
+    const std::optional<std::string>& behavior = package->behaviors[i];
+    SetEffectRenderer(
+        renderers, behavior ? std::string_view{*behavior} : std::string_view{},
+        static_cast<std::int32_t>(i));
   }
   SetEffectPluginLoadState(state, count != 0 ? PluginLoadState::kAcquireOverlay
                                              : PluginLoadState::kIdle);
-  return PurgeTableRefusal::kNone;
+  return EffectConfigurationRefusal::kNone;
 }
 }  // namespace VS::Effects

@@ -1620,12 +1620,6 @@
     <ClCompile Include="src\Effects\PrimaryEffectLive.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
-    <ClCompile Include="src\Effects\PurgeTables.cpp">
-      <Filter>src\Effects</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Effects\PurgeTables.hpp">
-      <Filter>src\Effects</Filter>
-    </ClInclude>
     <ClCompile Include="src\Effects\Runtime.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>

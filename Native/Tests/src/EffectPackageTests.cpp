@@ -135,10 +135,20 @@ const content::EffectTextureBinding* BindingOf(
   return binding.pages.empty() && !binding.palette ? nullptr : &binding;
 }
 
+// The original encoding holds no behaviors: the extractor names them from
+// EFFPURGE.BIN, so a decode takes the reference's.
+std::expected<content::DecodedEffectPackage, std::string> DecodeLike(
+    std::span<const std::byte> bytes, const content::EffectPackage& reference,
+    std::string_view where) {
+  auto decoded =
+      content::DecodeEffectPackage(bytes, BindingOf(reference), where);
+  if (decoded) decoded->package.behaviors = reference.behaviors;
+  return decoded;
+}
+
 std::string DecodeRefusal(std::span<const std::byte> bytes,
                           const content::EffectPackage& sample) {
-  const auto decoded =
-      content::DecodeEffectPackage(bytes, BindingOf(sample), "sample");
+  const auto decoded = DecodeLike(bytes, sample, "sample");
   return decoded ? std::string() : decoded.error();
 }
 
@@ -198,8 +208,7 @@ std::optional<std::vector<std::byte>> OriginalOf(
 void CheckDecodes(std::span<const std::byte> bytes,
                   const content::EffectDocument& effect,
                   const content::EffectPackageImport& import) {
-  const auto decoded =
-      content::DecodeEffectPackage(bytes, BindingOf(effect.package), effect.id);
+  const auto decoded = DecodeLike(bytes, effect.package, effect.id);
   REQUIRE(decoded);
   if (!decoded) return;
   CHECK(decoded->package == effect.package);
@@ -351,8 +360,7 @@ TEST_CASE("Effect packages round trip through JSON and the original encoding",
   const content::EffectDocument sample = Sample();
   CHECK(content::FormatEffectDocument(sample) == text);
   const std::vector<std::byte> bytes = Canonical(sample.package);
-  const auto decoded =
-      content::DecodeEffectPackage(bytes, BindingOf(sample.package), "sample");
+  const auto decoded = DecodeLike(bytes, sample.package, "sample");
   INFO((decoded ? std::string() : decoded.error()));
   REQUIRE(decoded);
   if (!decoded) return;
@@ -366,8 +374,7 @@ TEST_CASE("Effect package imports round trip through their JSON",
           "[effect-package]") {
   const content::EffectDocument sample = Sample();
   const std::vector<std::byte> bytes = Canonical(sample.package);
-  const auto decoded =
-      content::DecodeEffectPackage(bytes, BindingOf(sample.package), "sample");
+  const auto decoded = DecodeLike(bytes, sample.package, "sample");
   REQUIRE(decoded);
   if (!decoded) return;
   const std::string import_text =
@@ -401,8 +408,7 @@ TEST_CASE("Effect package imports keep what the typed form does not hold",
         (kScriptBlock << kBlockTypeShift) |
             static_cast<std::uint32_t>(kWordBytes + script->bytes + kPadding));
   bytes[end + 1] = kReserved;
-  const auto decoded =
-      content::DecodeEffectPackage(bytes, BindingOf(sample.package), "sample");
+  const auto decoded = DecodeLike(bytes, sample.package, "sample");
   INFO((decoded ? std::string() : decoded.error()));
   REQUIRE(decoded);
   if (!decoded) return;
@@ -654,6 +660,13 @@ TEST_CASE("Effect packages refuse budgets the runtime lacks",
     slot.texture_binding.pages[0].slot = content::kEffectTexturePageSlots;
   }
   CHECK(ValidationRefusal(slot).contains("texture page slot 8 is past slot 7"));
+
+  auto behaviors = sample;
+  behaviors.behaviors.resize(content::kEffectBehaviorBudget + 1);
+  CHECK(ValidationRefusal(behaviors).contains("9 behaviors; the budget is 8"));
+  auto unnamed = sample;
+  unnamed.behaviors.emplace_back(std::string());
+  CHECK(ValidationRefusal(unnamed).contains("/behaviors/2 names no behavior"));
 }
 
 TEST_CASE("Effect sprites and sounds refuse what their package lacks",

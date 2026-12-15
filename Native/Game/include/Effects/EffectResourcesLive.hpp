@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Content/EffectPackageLoading.hpp"
@@ -13,16 +14,17 @@
 // Live binding for the effect resources (EffectResources.hpp) over the
 // battle's package records (VS::Effects::package, VS::Effects::actionPackage,
 // VS::Effects::secondaryPackage, VS::Effects::savedPackage), owned loader
-// state, the renderer table (VS::Effects::effectRenderers) and the EFFPURGE.BIN
-// purge tables. The host reads and uploads through generation-owned disc
-// requests, file-sized images, the high heap, VRAM and the texture pages.
+// state and the renderer table (VS::Effects::effectRenderers). The host
+// uploads converted images from the open extracted-data store through the
+// high heap, VRAM and the texture pages.
 //
 // Effect packages are converted definitions (#216) bound without a disc
-// read: a package's views point into its converted package and the runtime
-// records built from it (PackageBinding.hpp), which the package's binding
-// keeps until a later package replaces that block. Its sound programs bind
-// as the room sound effect bank and its audio stream through the room
-// stream slot.
+// read: the action's package configures the textures and renderer behaviors
+// the original's EFFPURGE.BIN tables gave its effect, and a package's views
+// point into its converted package and the runtime records built from it
+// (PackageBinding.hpp), which the package's binding keeps until a later
+// package replaces that block. Its sound programs bind as the room sound
+// effect bank and its audio stream through the room stream slot.
 namespace VS::Effects {
 struct LiveEffectPackage;
 
@@ -51,18 +53,16 @@ void StoreLiveEffectResourceState(const EffectResourceState& state);
 // Stores the current and saved packages; the action and secondary packages
 // are fixed records.
 void StoreLiveEffectResourceContext(const EffectResourceContext& context);
-// The EFFPURGE.BIN tables (D_800FAE4C-D_800FB34C).
-[[nodiscard]] EffectPurgeTables LiveEffectPurgeTables();
-// The converted palette of the FBC `source` reads (the live host's
-// LoadPalette): its 256-word rows from the open extracted-data store, or why
-// it is missing or invalid.
+// The converted palette `image` names (the live host's LoadPalette): its
+// 256-word rows from the open extracted-data store, or why it is missing or
+// invalid.
 [[nodiscard]] std::expected<std::vector<std::uint16_t>, std::string>
-LoadLiveEffectPalette(DiscRead source);
-// The converted texture page of the FBT `source` reads (the live host's
+LoadLiveEffectPalette(std::string_view image);
+// The converted texture page `image` names (the live host's
 // LoadTexturePage): its 64x256 packed words from the open extracted-data
 // store, or why it is missing or invalid.
 [[nodiscard]] std::expected<std::vector<std::uint16_t>, std::string>
-LoadLiveEffectTexture(DiscRead source);
+LoadLiveEffectTexture(std::string_view image);
 
 // func_800D7814 (6F014.c:446).
 void LiveInitializeEffectResources();
@@ -86,12 +86,14 @@ void LiveReleaseEffectPurgeOverlay();
 [[nodiscard]] LoadProgress LiveUpdateEffectTextureLoading();
 // func_800D7EF4 (6F014.c:681).
 [[nodiscard]] LoadProgress LiveUpdateEffectPluginLoading();
-// vs_battle_setEffectExec (6F014.c:725): installs plugin entry `entry` as
-// renderer `index`; false (refused) past either table.
-bool LiveSetEffectRenderer(PluginEntry entry, int index);
-// func_800F9800 (EFFPURGE 0.c:590): updates every named entry point without
-// a renderer slot, which each behavior refuses; 0.
+// vs_battle_setEffectExec (6F014.c:725): installs the behavior named
+// `behavior` (none for an empty name) as renderer `index`; false (refused)
+// for a name no behavior has or a slot past the table.
+bool LiveSetEffectRenderer(std::string_view behavior, int index);
+// func_800F9800 (EFFPURGE 0.c:590): updates every behavior without a
+// renderer slot, which each behavior refuses; 0.
 int LiveInvokeAllPluginUpdates();
-// vs_effpurge_exec (EFFPURGE 0.c:911): the action request's effect.
+// vs_effpurge_exec (EFFPURGE 0.c:911): the textures and behaviors of the
+// action request's effect's package; none when nothing converted one.
 void LiveConfigureEffectResources();
 }  // namespace VS::Effects

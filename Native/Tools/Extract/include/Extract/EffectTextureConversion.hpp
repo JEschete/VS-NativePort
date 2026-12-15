@@ -71,14 +71,24 @@ struct FbtConversionPlan {
 
 inline constexpr std::string_view kEffectPurgePath = "EFFECT/EFFPURGE.BIN";
 
-// What EFFECT/EFFPURGE.BIN binds to each effect package (#216): the converted
-// FBT pages the effect uploads, by image id and slot, and its FBC palette, by
-// the package's disc path. An effect with CLUT rows binds its palette even
-// when it loads no page; a package no effect binds either is absent.
+// What EFFECT/EFFPURGE.BIN binds to one effect package (#216): the converted
+// FBT pages the effect uploads, by image id and slot, its FBC palette, and
+// the behavior each of its renderer slots runs (null for an original null
+// entry point).
+struct EffectPackageBinding {
+  Content::EffectTextureBinding textures;
+  std::vector<std::optional<std::string>> behaviors;
+  friend bool operator==(const EffectPackageBinding&,
+                         const EffectPackageBinding&) = default;
+};
+
+// Every package's binding by the package's disc path. An effect with CLUT rows
+// binds its palette even when it loads no page; a package no effect binds
+// either is absent.
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct EffectPackageBindings {
   std::string purge_sha256;
-  std::map<std::string, Content::EffectTextureBinding, std::less<>> packages;
+  std::map<std::string, EffectPackageBinding, std::less<>> packages;
 };
 [[nodiscard]] std::expected<EffectPackageBindings, std::string>
 BindEffectPackages(std::span<const Content::DataStore::Entry> entries,

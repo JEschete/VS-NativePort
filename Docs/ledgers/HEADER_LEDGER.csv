@@ -266,7 +266,7 @@ H0264,header,Native/Game/src/Effects/Plugins/Plg291.hpp,generated,no,pragma-once
 H0265,header,Native/Game/src/Effects/Plugins/Plg297.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0266,header,Native/Game/src/Effects/Plugins/Plg300.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0267,header,Native/Game/src/Effects/Plugins/Plg301.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0268,header,Native/Game/src/Effects/PurgeTables.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0268,header,Native/Game/src/Effects/PurgeTables.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,deleted; effect packages bind converted palettes and pages and name their behaviors; the extractor reads EFFPURGE.BIN (#216)
 H0269,header,Native/Game/src/Effects/Runtime.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0270,header,Native/Game/src/Effects/ScreenEffectState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0271,header,Native/Game/src/Effects/ScreenEffects.h,generated,yes,pragma-once,0,0,0,0,0,0,2,0,0,retired,merged into Native/Game/src/Effects/ScreenEffectState.hpp (#441)
@@ -756,7 +756,7 @@ S0319,source,Native/Game/src/Effects/Plugins/Plg297.cpp,generated,yes,,0,,,,,,,,
 S0320,source,Native/Game/src/Effects/Plugins/Plg300.cpp,generated,yes,,0,,,,,,,,,done,
 S0321,source,Native/Game/src/Effects/Plugins/Plg301.cpp,generated,yes,,0,,,,,,,,,done,
 S0322,source,Native/Game/src/Effects/PrimaryEffectLive.cpp,owned,no,,0,,,,,,,,,done,
-S0323,source,Native/Game/src/Effects/PurgeTables.cpp,generated,yes,,0,,,,,,,,,done,
+S0323,source,Native/Game/src/Effects/PurgeTables.cpp,generated,yes,,0,,,,,,,,,retired,deleted; effect packages bind converted palettes and pages and name their behaviors; the extractor reads EFFPURGE.BIN (#216)
 S0324,source,Native/Game/src/Effects/Runtime.cpp,generated,yes,,0,,,,,,,,,done,
 S0325,source,Native/Game/src/Effects/ScreenDistortion/RadialWarpLive.cpp,owned,no,,0,,,,,,,,,done,
 S0326,source,Native/Game/src/Effects/ScreenDistortion/ScreenOverlaysLive.cpp,owned,no,,0,,,,,,,,,done,

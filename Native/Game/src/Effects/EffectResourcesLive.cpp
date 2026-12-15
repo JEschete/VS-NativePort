@@ -21,12 +21,9 @@
 #include "Audio/SoundEffectBank.hpp"
 #include "Audio/StreamControlLive.hpp"
 #include "Content/AudioStream.hpp"
-#include "Content/CdDriveLive.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscLayout.hpp"
-#include "Content/DiscQueue.hpp"
-#include "Content/DiscReadLease.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectPackageLoading.hpp"
 #include "Content/NativeImage.hpp"
@@ -43,13 +40,10 @@
 #include "Effects/PackageBinding.hpp"
 #include "Effects/ParticlePoolLive.hpp"
 #include "Effects/Particles.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Transforms.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/TexturePagesLive.hpp"
-
-using VS::Content::disc::Locate;
 
 using VS::Core::Math::VECTOR;
 
@@ -75,8 +69,9 @@ struct ResourceStorage {
   // decomp: _plgEntryPointCount (_plgEntryPointCount@BATTLE/BATTLE.PRG)
   // decomp: D_800F5874 (D_800F5874@BATTLE/BATTLE.PRG)
   EffectResourceState state;
-  std::vector<std::byte> purge_bytes;
-  Content::DiscReadLease read;
+  // The package the action's effect configured, which binds it too.
+  std::uint32_t configured_number = 0;
+  Content::SharedEffectDocument configured;
 };
 
 ResourceStorage& Resources() {
@@ -367,63 +362,46 @@ template <typename T, typename Id>
           .capacity = Memory::LivePayloadCapacity(pointer).value_or(0)};
 }
 
-struct LiveConvertedImage {
-  std::string path;  // the extracted file the read names
-  Content::ImageDocument document;
-};
-
-// The converted image (ASSET_PIPELINE.md §6.4) of the `extension` file
-// `source` reads, found by its sector until assets have stable ids (#47).
-std::expected<LiveConvertedImage, std::string> LoadLiveConvertedImage(
-    DiscRead source, std::string_view extension, std::string_view converter) {
+// The converted image (ASSET_PIPELINE.md §6.4) `image` names.
+std::expected<Content::ImageDocument, std::string> LoadLiveConvertedImage(
+    std::string_view image) {
   const Content::DataStore* const store = Content::DataStore::Get();
   if (store == nullptr) {
     return std::unexpected("no extracted-data store is open");
   }
-  if (source.lba <= 0 || source.size <= 0) {
-    return std::unexpected(
-        std::format("invalid LBA {} and size {}", source.lba, source.size));
+  const Content::ConversionManifest* const manifest = store->Conversions();
+  if (manifest == nullptr) {
+    return std::unexpected("the open store has no conversion manifest");
   }
-  auto converted = Content::FindConvertedSource(
-      *store, {.lba = static_cast<std::uint32_t>(source.lba),
-               .rounded_size = static_cast<std::uint64_t>(source.size),
-               .extension = extension,
-               .converter = converter});
-  if (!converted) return std::unexpected(converted.error());
-  auto document = Content::LoadConvertedImage(*store, *converted);
-  if (!document) return std::unexpected(document.error());
-  return LiveConvertedImage{.path = converted->entry->path,
-                            .document = std::move(*document)};
+  return Content::LoadConvertedImageById(store->Root(), *manifest, image);
 }
 }  // namespace
 
-// The converted palette of the FBC `source` reads.
 std::expected<std::vector<std::uint16_t>, std::string> LoadLiveEffectPalette(
-    DiscRead source) {
-  auto loaded = LoadLiveConvertedImage(source, ".FBC", "fbc-palette-png");
+    std::string_view image_id) {
+  auto loaded = LoadLiveConvertedImage(image_id);
   if (!loaded) return std::unexpected(loaded.error());
-  Content::NativeImage& image = loaded->document.image;
+  Content::NativeImage& image = loaded->image;
   if (image.depth != Content::ImageDepth::kDirect16 ||
       image.width != static_cast<std::uint32_t>(kEffectClutWidth)) {
     return std::unexpected(std::format("{} is not a {}-entry effect palette",
-                                       loaded->path, kEffectClutWidth));
+                                       image_id, kEffectClutWidth));
   }
   return std::move(image.texels);
 }
 
-// The converted texture page of the FBT `source` reads.
 std::expected<std::vector<std::uint16_t>, std::string> LoadLiveEffectTexture(
-    DiscRead source) {
-  auto loaded = LoadLiveConvertedImage(source, ".FBT", "fbt-texture-png");
+    std::string_view image_id) {
+  auto loaded = LoadLiveConvertedImage(image_id);
   if (!loaded) return std::unexpected(loaded.error());
-  const Content::NativeImage& image = loaded->document.image;
+  const Content::NativeImage& image = loaded->image;
   if (!Content::IsIndexed(image.depth) ||
       image.width != static_cast<std::uint32_t>(kTexturePageWidth) *
                          Content::PixelsPerHalfword(image.depth) ||
       image.height != static_cast<std::uint32_t>(kTexturePageHeight)) {
     return std::unexpected(
         std::format("{} is not an indexed {}x{}-word effect texture page",
-                    loaded->path, kTexturePageWidth, kTexturePageHeight));
+                    image_id, kTexturePageWidth, kTexturePageHeight));
   }
   return Content::PackedWords(image);
 }
@@ -431,47 +409,6 @@ std::expected<std::vector<std::uint16_t>, std::string> LoadLiveEffectTexture(
 namespace {
 class LiveResourceHost final : public EffectResourceHost {
  public:
-  EffectDiscLayout DiscLayout() override {
-    return {.package_base_lba = Locate("EFFECT/E000.P").lba,
-            .purge_overlay = {.lba = Locate("EFFECT/EFFPURGE.BIN").lba,
-                              .size = Locate("EFFECT/EFFPURGE.BIN").size},
-            .texture_staging_bytes = Locate("EFFECT/E000_0.FBT").size};
-  }
-
-  DiscReadId AllocateRead(DiscRead read) override {
-    return static_cast<DiscReadId>(
-        Resources().read.Allocate({.sector = read.lba, .bytes = read.size}));
-  }
-
-  bool EnqueueRead(DiscReadId read, EffectBufferId destination) override {
-    const auto bytes = Destination(destination);
-    return bytes && Resources().read.Enqueue(std::to_underlying(read), *bytes);
-  }
-
-  DiscReadId CompleteRefusedRead(DiscRead /*read*/,
-                                 EffectBufferId destination) override {
-    const auto bytes = Destination(destination);
-    if (!bytes) return DiscReadId::kNone;
-    return static_cast<DiscReadId>(Resources().read.CompleteRefused(*bytes));
-  }
-
-  DiscReadStatus ReadStatus(DiscReadId read) override {
-    switch (Resources().read.Status(std::to_underlying(read))) {
-      case VS::Content::DiscRequestState::kLoaded:
-        return DiscReadStatus::kLoaded;
-      case VS::Content::DiscRequestState::kError:
-        return DiscReadStatus::kFailed;
-      default:
-        return DiscReadStatus::kPending;
-    }
-  }
-
-  void AbandonRead(DiscReadId /*read*/) override { Resources().read.Reset(); }
-
-  void ReleaseRead(DiscReadId read) override {
-    static_cast<void>(Resources().read.Release(std::to_underlying(read)));
-  }
-
   EffectBuffer AllocateBuffer(std::size_t bytes) override {
     return BufferOf(Memory::AllocateLiveFromHighEnd(bytes));
   }
@@ -485,17 +422,9 @@ class LiveResourceHost final : public EffectResourceHost {
   }
 
   void ReleasePurgeOverlayWorkspace() override {
-    ClearPurgeBuffer();
     if (Resources().state.purge_overlay_loaded) {
       Content::ReleaseLiveOverlayWorkspace(kEffectOwnerTag);
     }
-  }
-
-  EffectBuffer AllocatePurgeBuffer(std::size_t bytes) override {
-    ClearPurgeBuffer();
-    auto& buffer = Resources().purge_bytes;
-    buffer.resize(bytes);
-    return {.id = IdOf<EffectBufferId>(&buffer), .capacity = buffer.size()};
   }
 
   void ReserveTexturePage(std::uint32_t page) override {
@@ -509,12 +438,12 @@ class LiveResourceHost final : public EffectResourceHost {
   }
 
   std::optional<std::vector<std::uint16_t>> LoadTexturePage(
-      DiscRead source) override {
-    auto page = LoadLiveEffectTexture(source);
+      std::string_view image) override {
+    auto page = LoadLiveEffectTexture(image);
     if (page) return std::move(*page);
     if (ShouldReport(textureErrors)) {
-      VS::Core::LogError("effects", "effect texture at LBA {}: {} ({} errors)",
-                         source.lba, page.error(), textureErrors);
+      VS::Core::LogError("effects", "effect texture {}: {} ({} errors)", image,
+                         page.error(), textureErrors);
     }
     return std::nullopt;
   }
@@ -526,12 +455,12 @@ class LiveResourceHost final : public EffectResourceHost {
   }
 
   std::optional<std::vector<std::uint16_t>> LoadPalette(
-      DiscRead source) override {
-    auto palette = LoadLiveEffectPalette(source);
+      std::string_view image) override {
+    auto palette = LoadLiveEffectPalette(image);
     if (palette) return std::move(*palette);
     if (ShouldReport(paletteErrors)) {
-      VS::Core::LogError("effects", "effect palette at LBA {}: {} ({} errors)",
-                         source.lba, palette.error(), paletteErrors);
+      VS::Core::LogError("effects", "effect palette {}: {} ({} errors)", image,
+                         palette.error(), paletteErrors);
     }
     return std::nullopt;
   }
@@ -540,31 +469,6 @@ class LiveResourceHost final : public EffectResourceHost {
                      std::span<const std::uint16_t> words) override {
     Render::GamePages().Upload(
         {.x = area.x, .y = area.y, .w = area.w, .h = area.h}, words.data());
-  }
-
- private:
-  static void ClearPurgeBuffer() {
-    auto& storage = Resources();
-    storage.read.Reset();
-    storage.state.read = DiscReadId::kNone;
-    if (!storage.purge_bytes.empty()) {
-      static_cast<void>(Content::CancelLiveDiscWrites(storage.purge_bytes));
-    }
-    std::vector<std::byte>().swap(storage.purge_bytes);
-    storage.state.purge_buffer = {};
-  }
-
-  static std::optional<std::span<std::byte>> Destination(EffectBufferId id) {
-    auto& buffer = Resources().purge_bytes;
-    if (id == IdOf<EffectBufferId>(&buffer)) return std::span(buffer);
-    auto* pointer = PointerOf<std::byte>(id);
-    const auto capacity = Memory::LivePayloadCapacity(pointer);
-    if (!capacity) {
-      ReportRefusal("read destination",
-                    "neither an owned image nor a heap buffer");
-      return std::nullopt;
-    }
-    return std::span(pointer, *capacity);
   }
 };
 
@@ -626,19 +530,15 @@ class LiveParticleForceHost final : public ParticleForceHost {
   }
 };
 
-[[nodiscard]] std::span<const std::string_view> EntryPoints() {
-  return kEffectEntryPoints;
-}
-
-// EFFPURGE.BIN's entry points, called as updates. The original passed each
-// renderer a null slot, which a behavior cannot run on: every set entry is
+// The behaviors, called as updates. The original passed each EFFPURGE.BIN
+// entry point a null slot, which a behavior cannot run on: every behavior is
 // refused and counts as 0.
 class LivePluginUpdateHost final : public PluginUpdateHost {
  public:
-  std::size_t EntryCount() override { return EntryPoints().size(); }
+  std::size_t EntryCount() override { return BehaviorCatalog().size(); }
 
   bool HasPluginEntry(std::size_t entry) override {
-    return !EntryPoints()[entry].empty();
+    return entry < BehaviorCatalog().size();
   }
 
   std::int32_t UpdatePlugin(std::size_t entry) override {
@@ -646,7 +546,7 @@ class LivePluginUpdateHost final : public PluginUpdateHost {
       VS::Core::LogWarn("effects",
                         "plugin update: behavior {} called without a renderer "
                         "slot; refused ({} refusals)",
-                        EntryPoints()[entry], slotlessUpdates);
+                        BehaviorCatalog()[entry].name, slotlessUpdates);
     }
     return 0;
   }
@@ -655,10 +555,9 @@ class LivePluginUpdateHost final : public PluginUpdateHost {
   static inline std::uint64_t slotlessUpdates = 0;
 };
 
-// The behavior entry point `entry` names; none for a null entry or a name
-// the catalog lacks (reported).
-[[nodiscard]] BehaviorId EntryBehavior(std::size_t entry) {
-  const std::string_view name = EntryPoints()[entry];
+// The behavior `name` names; none for an empty name or a name the catalog
+// lacks (reported).
+[[nodiscard]] BehaviorId NamedBehavior(std::string_view name) {
   if (name.empty()) {
     return {};
   }
@@ -668,17 +567,17 @@ class LivePluginUpdateHost final : public PluginUpdateHost {
   static std::uint64_t unknown = 0;
   if (ShouldReport(unknown)) {
     VS::Core::LogWarn("effects",
-                      "entry point {} names {}, which no behavior has; "
+                      "renderer behavior {} is not in the behavior catalog; "
                       "published as none ({} unresolved)",
-                      entry, name, unknown);
+                      name, unknown);
   }
   return {};
 }
 
 void PublishRenderers(const EffectRendererTable& renderers) {
   for (std::size_t i = 0; i < renderers.size(); ++i) {
-    if (const std::optional<PluginEntry> entry = renderers.at(i)) {
-      effectRenderers[i] = EntryBehavior(static_cast<std::size_t>(*entry));
+    if (const RendererEntry& entry = renderers.at(i)) {
+      effectRenderers[i] = NamedBehavior(*entry);
     }
   }
 }
@@ -691,10 +590,6 @@ void PublishRenderers(const EffectRendererTable& renderers) {
       return "a texture index past the load list";
     case ResourceRefusal::kTextureSlot:
       return "a texture slot past the effect pages";
-    case ResourceRefusal::kNoBuffer:
-      return "no destination buffer";
-    case ResourceRefusal::kReadTooLarge:
-      return "a read longer than its buffer";
     case ResourceRefusal::kPaletteMissing:
       return "a CLUT without a loadable converted palette";
     case ResourceRefusal::kPaletteRows:
@@ -705,8 +600,6 @@ void PublishRenderers(const EffectRendererTable& renderers) {
       return "a texture page without a loadable converted image";
     case ResourceRefusal::kTextureSize:
       return "a texture page image that does not fill one 64x256-word page";
-    case ResourceRefusal::kReadFailed:
-      return "a disc read that failed";
     case ResourceRefusal::kNone:
       break;
   }
@@ -731,17 +624,17 @@ void UpdateContext(ContextStep step) {
   StoreLiveEffectResourceContext(context);
 }
 
-void ReportConfiguration(const EffectPurgeConfiguration& configuration,
-                         int effect_id) {
-  if (configuration.textures == PurgeTableRefusal::kNone &&
-      configuration.plugins == PurgeTableRefusal::kNone) {
+void ReportConfiguration(const EffectConfiguration& configuration,
+                         std::uint32_t effect_id) {
+  if (configuration.textures == EffectConfigurationRefusal::kNone &&
+      configuration.plugins == EffectConfigurationRefusal::kNone) {
     return;
   }
   if (ShouldReport(refusedCalls)) {
     VS::Core::LogWarn(
         "effects",
-        "effect resources: effect {} refused tables: textures {}, "
-        "plugins {} ({} refusals)",
+        "effect resources: effect {}'s package refused: textures {}, "
+        "behaviors {} ({} refusals)",
         effect_id, static_cast<int>(configuration.textures),
         static_cast<int>(configuration.plugins), refusedCalls);
   }
@@ -773,7 +666,13 @@ bool BindLiveEffectPackage(LiveEffectPackage& package,
 
 bool BindLiveEffectPackageNumber(LiveEffectPackage& package,
                                  std::uint32_t number) {
-  auto document = LoadPackage(number);
+  ResourceStorage& storage = Resources();
+  auto document =
+      storage.configured != nullptr && storage.configured_number == number
+          ? std::expected<Content::SharedEffectDocument, std::string>(
+                storage.configured)
+          : LoadPackage(number);
+  storage.configured.reset();
   if (!document) {
     if (ShouldReport(bindRefusals)) {
       VS::Core::LogError(
@@ -831,18 +730,6 @@ EffectResourceContext LoadLiveEffectResourceContext() {
 void StoreLiveEffectResourceContext(const EffectResourceContext& context) {
   VS::Effects::package = PointerOf<LiveEffectPackage>(context.current);
   savedPackage = PointerOf<LiveEffectPackage>(context.saved);
-}
-
-EffectPurgeTables LiveEffectPurgeTables() {
-  return {.clut_rows = kFbcClutRows,
-          .clut_files = kFbcFiles,
-          .clut_slots = kFbcSlots,
-          .texture_counts = kFbtCounts,
-          .texture_files = kFbtFiles,
-          .texture_slots = kFbtSlots,
-          .plugin_files = kPluginFiles,
-          .entry_point_indices = kEffectEntryPointIndices,
-          .entry_point_count = kEntryPointCount};
 }
 
 // decomp: BATTLE.PRG func_800D7814 (src/BATTLE/BATTLE.PRG/6E4CC.c:75)
@@ -911,11 +798,11 @@ LoadProgress LiveUpdateEffectPluginLoading() {
 
 // decomp: BATTLE.PRG vs_battle_setEffectExec
 // (src/BATTLE/BATTLE.PRG/6E4CC.c:354)
-bool LiveSetEffectRenderer(PluginEntry entry, int index) {
+bool LiveSetEffectRenderer(std::string_view behavior, int index) {
   EffectRendererTable renderers{};
-  if (static_cast<std::size_t>(entry) >= kEntryPointCount ||
-      !SetEffectRenderer(renderers, entry, index)) {
-    ReportRefusal("set renderer", "an entry or slot past its table");
+  if ((!behavior.empty() && !FindBehavior(behavior)) ||
+      !SetEffectRenderer(renderers, behavior, index)) {
+    ReportRefusal("set renderer", "an unknown behavior or a slot past 7");
     return false;
   }
   PublishRenderers(renderers);
@@ -930,10 +817,25 @@ int LiveInvokeAllPluginUpdates() {
 
 // decomp: EFFPURGE.BIN vs_effpurge_exec (src/EFFECT/EFFPURGE.BIN/0.c:930)
 void LiveConfigureEffectResources() {
-  const int effect_id = actionRequest.effect_id;
+  const std::uint32_t effect_id = actionRequest.effect_id;
+  ResourceStorage& storage = Resources();
+  storage.configured.reset();
+  if (LiveEffectPackagePublished(effect_id)) {
+    auto document = LoadPackage(effect_id);
+    if (document) {
+      storage.configured = *std::move(document);
+      storage.configured_number = effect_id;
+    } else if (ShouldReport(bindRefusals)) {
+      VS::Core::LogError("effects",
+                         "effect package E{:03}: {}; configured nothing ({} "
+                         "refusals)",
+                         effect_id, document.error(), bindRefusals);
+    }
+  }
   EffectRendererTable renderers{};
-  const EffectPurgeConfiguration configuration = ConfigureEffectResources(
-      Resources().state, renderers, LiveEffectPurgeTables(), effect_id,
+  const EffectConfiguration configuration = ConfigureEffectResources(
+      storage.state, renderers,
+      storage.configured != nullptr ? &storage.configured->package : nullptr,
       LifecycleHost());
   PublishRenderers(renderers);
   ReportConfiguration(configuration, effect_id);

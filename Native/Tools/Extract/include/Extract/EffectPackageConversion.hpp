@@ -12,6 +12,7 @@
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectPackages.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/EffectTextureConversion.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
 
 // Imports the effect packages (#216): every EFFECT/ENNN.P into
@@ -31,10 +32,10 @@ struct ConvertedEffect {
 };
 
 // Refuses a package that does not decode, validate, reload or rebuild
-// exactly.
+// exactly. `binding` gives its textures and behaviors; null binds neither.
 [[nodiscard]] std::expected<ConvertedEffect, std::string> ConvertEffectPackage(
     const SourceFile& file, std::string_view id,
-    const Content::EffectTextureBinding* binding);
+    const EffectPackageBinding* binding);
 
 // Each package's effect id by number: effect.resident for E000 (the package
 // the battle code keeps loaded), else its id among `played`, the effects the

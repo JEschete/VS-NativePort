@@ -30,8 +30,8 @@ words and writes an editable direct-colour PNG (one row per CLUT row, in source 
 `.image.json` (and `.stp.png` mask when STP is mixed) under `textures/effect/palettes/`. The manifest records the
 source path and hash. A file must hold whole rows and at most the 5 rows of the effect CLUT area (VRAM rows
 240-244); anything else is a conversion error. Rows that an effect's CLUT count names past the end of a short file
-are not written. At runtime the effect loader resolves a CLUT's disc sector to its converted palette through the
-manifest (`LoadLiveEffectPalette`), uploads the PNG's rows and zero-fills the rest of the slot (decision 8). It never
+are not written. At runtime the effect loader loads the palette its package's `texture_binding` names by image id
+(`LoadLiveEffectPalette`), uploads the PNG's rows and zero-fills the rest of the slot (decision 8). It never
 reads the FBC and has no disc fallback. The CLUT is refused and reported, while the effect's texture pages still
 load, when its palette is missing, does not match its manifest entry or is not a 256-entry direct-colour image
 (`ResourceRefusal::kPaletteMissing`), when it is empty or ends in a partial row (`kPaletteRows`), or when it has more
@@ -74,9 +74,9 @@ through a CLUT row its effect's FBC does not hold is a conversion error.
   to any of them reconverts the page. Pages with the same bytes at the same depth are converted once: the first by
   path holds the files and the others are manifest aliases (§8), so an edit to the shared PNG changes every effect
   that loads it.
-- At runtime the effect loader finds a page's converted image by its sector through the manifest
+- At runtime the effect loader loads each page its package's `texture_binding` names by image id
   (`LoadLiveEffectTexture`), following an alias to its target, and uploads its packed words. It never reads the FBT
-  and has no disc fallback. A page whose image is missing, stale or invalid (`ResourceRefusal::kTextureMissing`), or
+  or EFFPURGE.BIN and has no disc fallback. A page whose image is missing, stale or invalid (`ResourceRefusal::kTextureMissing`), or
   is not an indexed 64 × 256-word page (`kTextureSize`), is refused and reported, and its texture page is not
   reserved. `DataStore::RequireConversions` refuses to start when an FBT lacks its conversion or the page or a
   dependency has changed. The loader still allocates the 32 KB buffer the original read each page into, so the high

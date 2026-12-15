@@ -1061,7 +1061,7 @@ TEST_CASE("A malformed FBC fails the run before any palette publishes",
         std::string::npos);
 }
 
-// `data` with E001_1.FBC at sector 100 and its converted palette, opened.
+// `data` with E001_1.FBC and its converted palette, opened.
 struct ConvertedFbcStore {
   TemporaryData data;
   Bytes fbc = FbcBytes(2);
@@ -1074,31 +1074,30 @@ struct ConvertedFbcStore {
   }
 };
 
-constexpr VS::Effects::DiscRead kConvertedFbcRead{.lba = 100, .size = 2048};
+constexpr std::string_view kConvertedFbcPalette = "image.effect.e001_1.palette";
 
-TEST_CASE("Live effect palettes load the converted rows by sector",
+TEST_CASE("Live effect palettes load the converted rows by image id",
           "[content-images]") {
   {
     Content::DataStore::ScopedOverride none;
-    const auto unopened = VS::Effects::LoadLiveEffectPalette(kConvertedFbcRead);
+    const auto unopened =
+        VS::Effects::LoadLiveEffectPalette(kConvertedFbcPalette);
     REQUIRE_FALSE(unopened.has_value());
     CHECK(unopened.error().find("no extracted-data store") !=
           std::string::npos);
   }
   ConvertedFbcStore store;
-  const auto loaded = VS::Effects::LoadLiveEffectPalette(kConvertedFbcRead);
+  const auto loaded = VS::Effects::LoadLiveEffectPalette(kConvertedFbcPalette);
   INFO((loaded ? std::string{} : loaded.error()));
   REQUIRE(loaded.has_value());
   CHECK(*loaded == WordsOf(store.fbc));
 
-  const auto exact_size = VS::Effects::LoadLiveEffectPalette(
-      {.lba = 100, .size = static_cast<std::int32_t>(store.fbc.size())});
-  REQUIRE_FALSE(exact_size.has_value());
-  CHECK(exact_size.error().find("sector-rounded size") != std::string::npos);
-  CHECK_FALSE(VS::Effects::LoadLiveEffectPalette({.lba = 101, .size = 2048})
+  // Another effect's palette, the FBC's own id and no id convert nothing.
+  CHECK_FALSE(VS::Effects::LoadLiveEffectPalette("image.effect.e002_1.palette")
                   .has_value());
   CHECK_FALSE(
-      VS::Effects::LoadLiveEffectPalette({.lba = 0, .size = 2048}).has_value());
+      VS::Effects::LoadLiveEffectPalette("image.effect.e001_1").has_value());
+  CHECK_FALSE(VS::Effects::LoadLiveEffectPalette("").has_value());
 }
 
 TEST_CASE("Live effect palettes load edits to the converted image",
@@ -1113,7 +1112,7 @@ TEST_CASE("Live effect palettes load edits to the converted image",
   auto files = Extract::EncodeImageFiles(*authored, "E001_1");
   REQUIRE(files.has_value());
   REQUIRE(Extract::WriteImageFiles(directory, *files).has_value());
-  const auto edited = VS::Effects::LoadLiveEffectPalette(kConvertedFbcRead);
+  const auto edited = VS::Effects::LoadLiveEffectPalette(kConvertedFbcPalette);
   REQUIRE(edited.has_value());
   CHECK(edited->front() == 0x7C1F);
   CHECK(ReadBytes(store.data.Root() / "disc" / "EFFECT" / "E001_1.FBC") ==
@@ -1133,7 +1132,7 @@ TEST_CASE("Live effect palettes refuse an edit that is not 256 entries wide",
   auto files = Extract::EncodeImageFiles(*authored, "E001_1");
   REQUIRE(files.has_value());
   REQUIRE(Extract::WriteImageFiles(directory, *files).has_value());
-  const auto refused = VS::Effects::LoadLiveEffectPalette(kConvertedFbcRead);
+  const auto refused = VS::Effects::LoadLiveEffectPalette(kConvertedFbcPalette);
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().find("is not a 256-entry effect palette") !=
         std::string::npos);
@@ -1149,6 +1148,11 @@ constexpr std::size_t kPurgeTextureCounts = 0x1FAC;
 constexpr std::size_t kPurgeTextureSlots = 0x213C;
 constexpr std::size_t kPurgeTextureFiles = 0x2430;
 constexpr std::size_t kPurgePackageFiles = 0x2FFC;
+constexpr std::size_t kPurgeEntryPointIndices = 0x363C;
+constexpr std::size_t kPurgeEffectCount = 400;
+// Every effect's entry points start past the table's 343: none runs a
+// renderer, so no PLG module is needed.
+constexpr std::uint32_t kPurgeEntryPointCount = 343;
 constexpr std::size_t kPurgeExtentBytes = 4;
 constexpr std::string_view kPurgePath = "EFFECT/EFFPURGE.BIN";
 constexpr std::size_t kFbtBytes = std::size_t{64} * 256 * sizeof(std::uint16_t);
@@ -1180,11 +1184,6 @@ std::uint32_t LbaOf(const DataFiles& files, std::string_view path) {
       std::ranges::find(entries, path, &Content::DataStore::Entry::path);
   REQUIRE(found != entries.end());
   return found->lba;
-}
-
-VS::Effects::DiscRead FbtRead(const DataFiles& files, std::string_view path) {
-  return {.lba = static_cast<std::int32_t>(LbaOf(files, path)),
-          .size = static_cast<std::int32_t>(kFbtBytes)};
 }
 
 void Poke16(Bytes& bytes, std::size_t offset, std::uint32_t value) {
@@ -1283,6 +1282,10 @@ std::string PagePath(std::uint32_t effect, const FbtPage& page) {
 Bytes PurgeBytes(const DataFiles& files, std::span<const FbtEffect> effects) {
   const std::uint32_t base = LbaOf(files, "EFFECT/E000.P");
   Bytes purge(kEffPurgeBytes);
+  for (std::size_t effect = 0; effect < kPurgeEffectCount; ++effect) {
+    Poke16(purge, kPurgeEntryPointIndices + (effect * 2),
+           kPurgeEntryPointCount);
+  }
   const auto put_extent = [&](std::size_t offset, const std::string& path) {
     Poke16(purge, offset, LbaOf(files, path) - base);
     Poke16(purge, offset + 2, SectorsOf(files.at(path).size()) * 2048);
@@ -1664,7 +1667,7 @@ TEST_CASE("A changed package, palette or binding reconverts its FBT pages",
 struct ConvertedFbtStore {
   TemporaryData data;
   DataFiles files = FbtDiscFiles({Effect(0, {Sample(0)})});
-  VS::Effects::DiscRead read = FbtRead(files, "EFFECT/E000_0.FBT");
+  std::string image = "image.effect.e000_0";
   Content::DataStore::ScopedOverride restore;
 
   ConvertedFbtStore() {
@@ -1676,27 +1679,29 @@ struct ConvertedFbtStore {
   fs::path Directory() const { return data.Root() / "textures" / "effect"; }
 };
 
-TEST_CASE("Live effect textures load the converted page by sector",
+TEST_CASE("Live effect textures load the converted page by image id",
           "[content-images]") {
   {
     Content::DataStore::ScopedOverride none;
     const auto unopened =
-        VS::Effects::LoadLiveEffectTexture({.lba = 102, .size = 32768});
+        VS::Effects::LoadLiveEffectTexture("image.effect.e000_0");
     REQUIRE_FALSE(unopened.has_value());
     CHECK(unopened.error().find("no extracted-data store") !=
           std::string::npos);
   }
   const ConvertedFbtStore store;
-  const auto loaded = VS::Effects::LoadLiveEffectTexture(store.read);
+  const auto loaded = VS::Effects::LoadLiveEffectTexture(store.image);
   INFO((loaded ? std::string{} : loaded.error()));
   REQUIRE(loaded.has_value());
   CHECK(*loaded == WordsOf(store.files.at("EFFECT/E000_0.FBT")));
-  CHECK_FALSE(VS::Effects::LoadLiveEffectTexture(
-                  {.lba = store.read.lba + 1, .size = store.read.size})
-                  .has_value());
+  // A page the store lacks, and the effect's palette, are no texture page.
   CHECK_FALSE(
-      VS::Effects::LoadLiveEffectTexture({.lba = store.read.lba, .size = 2048})
-          .has_value());
+      VS::Effects::LoadLiveEffectTexture("image.effect.e000_1").has_value());
+  const auto palette =
+      VS::Effects::LoadLiveEffectTexture("image.effect.e000_0.palette");
+  REQUIRE_FALSE(palette.has_value());
+  CHECK(palette.error().find("is not an indexed 64x256-word") !=
+        std::string::npos);
 }
 
 TEST_CASE("Live effect textures load edits to the converted page",
@@ -1710,7 +1715,7 @@ TEST_CASE("Live effect textures load edits to the converted page",
   REQUIRE(files.has_value());
   REQUIRE(Extract::WriteImageFiles(store.Directory(), *files).has_value());
   const Bytes& source = store.files.at("EFFECT/E000_0.FBT");
-  const auto edited = VS::Effects::LoadLiveEffectTexture(store.read);
+  const auto edited = VS::Effects::LoadLiveEffectTexture(store.image);
   REQUIRE(edited.has_value());
   CHECK(*edited == Content::PackedWords(authored->image));
   CHECK(*edited != WordsOf(source));
@@ -1729,7 +1734,7 @@ TEST_CASE("Live effect textures refuse an edit that is not one page",
   auto files = Extract::EncodeImageFiles(*authored, "E000_0");
   REQUIRE(files.has_value());
   REQUIRE(Extract::WriteImageFiles(store.Directory(), *files).has_value());
-  const auto refused = VS::Effects::LoadLiveEffectTexture(store.read);
+  const auto refused = VS::Effects::LoadLiveEffectTexture(store.image);
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error().find(
             "is not an indexed 64x256-word effect texture page") !=
@@ -1752,7 +1757,7 @@ TEST_CASE("Live effect textures load an aliased page from its target",
     Content::DataStore::ScopedOverride restore;
     REQUIRE(Content::DataStore::Open(data.Root()).has_value());
     const auto loaded =
-        VS::Effects::LoadLiveEffectTexture(FbtRead(files, "EFFECT/E001_0.FBT"));
+        VS::Effects::LoadLiveEffectTexture("image.effect.e001_0");
     INFO((loaded ? std::string{} : loaded.error()));
     REQUIRE(loaded.has_value());
     CHECK(*loaded == WordsOf(files.at("EFFECT/E001_0.FBT")));

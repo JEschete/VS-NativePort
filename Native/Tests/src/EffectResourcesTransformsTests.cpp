@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -211,31 +212,12 @@ constexpr Effects::EffectPackageId PackageId(std::uintptr_t id) {
   return static_cast<Effects::EffectPackageId>(id);
 }
 
-constexpr Effects::DiscReadId ReadId(std::uintptr_t id) {
-  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-  return static_cast<Effects::DiscReadId>(id);
-}
-
 class FakeResourceHost final : public Effects::EffectResourceHost {
  public:
-  Effects::EffectDiscLayout layout{.package_base_lba = 1000,
-                                   .purge_overlay = {.lba = 50, .size = 0x800},
-                                   .texture_staging_bytes = 0x8000};
-  std::vector<Effects::DiscRead> requested;
-  std::vector<std::pair<Effects::DiscReadId, Effects::EffectBufferId>> enqueued;
-  bool queue_full = false;
-  int refused_completions = 0;
-  bool loaded = false;
-  bool failed = false;
-  bool start_failed = false;
-  std::vector<Effects::DiscReadId> cancelled;
-  std::vector<Effects::DiscReadId> released;
   std::vector<std::size_t> allocations;
   std::vector<Effects::EffectBufferId> freed;
   int overlay_acquired = 0;
   int overlay_released = 0;
-  std::vector<std::size_t> overlay_allocations;
-  Effects::EffectBuffer overlay{.id = BufferId(0x500), .capacity = 0x10000};
   std::vector<std::uint32_t> reserved;
   std::vector<std::uint32_t> retired;
   std::vector<std::pair<Effects::VramRect, std::vector<std::uint16_t>>> uploads;
@@ -247,7 +229,7 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     }
     return page;
   }();
-  std::vector<Effects::DiscRead> texture_requests;
+  std::vector<std::string> texture_requests;
   // One palette row whose words count up from 0x8001.
   std::optional<std::vector<std::uint16_t>> palette = [] {
     std::vector<std::uint16_t> row(256);
@@ -256,7 +238,7 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     }
     return row;
   }();
-  std::vector<Effects::DiscRead> palette_requests;
+  std::vector<std::string> palette_requests;
   std::vector<std::pair<Effects::VramRect, std::vector<std::uint16_t>>>
       palette_uploads;
   // When set, palette uploads also land here, as the live host's land in
@@ -264,37 +246,6 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   VS::Render::PageSpace* pages = nullptr;
   std::uintptr_t next_id = 0x100;
 
-  Effects::EffectDiscLayout DiscLayout() override { return layout; }
-  Effects::DiscReadId AllocateRead(Effects::DiscRead read) override {
-    requested.push_back(read);
-    if (queue_full) return Effects::DiscReadId::kNone;
-    return ReadId(next_id++);
-  }
-  bool EnqueueRead(Effects::DiscReadId read,
-                   Effects::EffectBufferId destination) override {
-    enqueued.emplace_back(read, destination);
-    return !start_failed;
-  }
-  Effects::DiscReadId CompleteRefusedRead(
-      Effects::DiscRead /*read*/,
-      Effects::EffectBufferId /*destination*/) override {
-    ++refused_completions;
-    return start_failed ? Effects::DiscReadId::kNone : ReadId(0x900);
-  }
-  Effects::DiscReadStatus ReadStatus(Effects::DiscReadId /*read*/) override {
-    if (failed) return Effects::DiscReadStatus::kFailed;
-    return loaded ? Effects::DiscReadStatus::kLoaded
-                  : Effects::DiscReadStatus::kPending;
-  }
-  void AbandonRead(Effects::DiscReadId read) override {
-    if (read != Effects::DiscReadId::kNone) {
-      cancelled.push_back(read);
-      released.push_back(read);
-    }
-  }
-  void ReleaseRead(Effects::DiscReadId read) override {
-    released.push_back(read);
-  }
   Effects::EffectBuffer AllocateBuffer(std::size_t bytes) override {
     allocations.push_back(bytes);
     return {.id = BufferId(next_id++), .capacity = bytes};
@@ -304,10 +255,6 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   }
   void AcquirePurgeOverlayWorkspace() override { ++overlay_acquired; }
   void ReleasePurgeOverlayWorkspace() override { ++overlay_released; }
-  Effects::EffectBuffer AllocatePurgeBuffer(std::size_t bytes) override {
-    overlay_allocations.push_back(bytes);
-    return overlay;
-  }
   void ReserveTexturePage(std::uint32_t page) override {
     reserved.push_back(page);
   }
@@ -315,8 +262,8 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     retired.push_back(page);
   }
   std::optional<std::vector<std::uint16_t>> LoadTexturePage(
-      Effects::DiscRead source) override {
-    texture_requests.push_back(source);
+      std::string_view image) override {
+    texture_requests.emplace_back(image);
     return texture;
   }
   void UploadImage(const Effects::VramRect& area,
@@ -325,8 +272,8 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
         area, std::vector<std::uint16_t>(words.begin(), words.end()));
   }
   std::optional<std::vector<std::uint16_t>> LoadPalette(
-      Effects::DiscRead source) override {
-    palette_requests.push_back(source);
+      std::string_view image) override {
+    palette_requests.emplace_back(image);
     return palette;
   }
   void UploadPalette(const Effects::VramRect& area,
@@ -1238,21 +1185,17 @@ TEST_CASE("Effect resource contexts select, save and restore packages",
   CHECK(context.current == PackageId(1));
 }
 
-TEST_CASE("Effect resource initialisation clears reads, buffers and pages",
+TEST_CASE("Effect resource initialisation clears buffers and pages",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceContext context{.action = PackageId(1),
                                          .secondary = PackageId(2)};
   Effects::EffectResourceState state{
-      .read = ReadId(4),
       .texture_buffer = {.id = BufferId(6), .capacity = 8},
-      .purge_buffer = {.id = BufferId(5), .capacity = 8},
       .purge_overlay_loaded = true,
       .loaded_texture_pages = 1U << 24};
   FakeLifecycleHost host;
   Effects::InitializeEffectResources(state, context, host);
-  CHECK(state.read == Effects::DiscReadId::kNone);
   CHECK(state.texture_buffer == Effects::EffectBuffer{});
-  CHECK(state.purge_buffer == Effects::EffectBuffer{});
   CHECK_FALSE(state.purge_overlay_loaded);
   CHECK(state.loaded_texture_pages == 0);
 }
@@ -1318,143 +1261,35 @@ TEST_CASE("Package parameters without a curve weigh by the first sample",
   CHECK(host.gravity.size() == 1);
 }
 
-namespace {
-constexpr Effects::DiscRead kResourceRead{.lba = 5, .size = 0x80};
-
-Effects::EffectBuffer ReadDestination() {
-  return {.id = BufferId(0x10), .capacity = 0x100};
-}
-}  // namespace
-
-TEST_CASE("Effect resource reads issue once into their destination",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  const auto poll = Effects::PollEffectResourceRead(state, host, kResourceRead,
-                                                    ReadDestination());
-  CHECK(poll.pending);
-  CHECK(poll.refusal == Effects::ResourceRefusal::kNone);
-  CHECK(host.requested == std::vector{kResourceRead});
-  REQUIRE(host.enqueued.size() == 1);
-  CHECK(host.enqueued[0].second == BufferId(0x10));
-}
-
-TEST_CASE("Effect resource reads report pending until loaded",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  const auto destination = ReadDestination();
-  static_cast<void>(
-      Effects::PollEffectResourceRead(state, host, kResourceRead, destination));
-  const auto issued = state.read;
-  CHECK(issued != Effects::DiscReadId::kNone);
-  CHECK(Effects::PollEffectResourceRead(state, host, kResourceRead, destination)
-            .pending);
-  CHECK(host.requested.size() == 1);
-  host.loaded = true;
-  const auto poll =
-      Effects::PollEffectResourceRead(state, host, kResourceRead, destination);
-  CHECK_FALSE(poll.pending);
-  CHECK(host.released == std::vector{issued});
-  CHECK(state.read == Effects::DiscReadId::kNone);
-}
-
-TEST_CASE("Effect resource reads refuse a missing buffer or oversized read",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  const auto destination = ReadDestination();
-  using Refusal = Effects::ResourceRefusal;
-  auto poll = Effects::PollEffectResourceRead(state, host, kResourceRead, {});
-  CHECK_FALSE(poll.pending);
-  CHECK(poll.refusal == Refusal::kNoBuffer);
-  poll = Effects::PollEffectResourceRead(state, host, {.lba = 5, .size = 0x101},
-                                         destination);
-  CHECK(poll.refusal == Refusal::kReadTooLarge);
-  poll = Effects::PollEffectResourceRead(state, host, {.lba = 5, .size = -1},
-                                         destination);
-  CHECK(poll.refusal == Refusal::kReadTooLarge);
-  CHECK(host.requested.empty());
-}
-
-TEST_CASE("Effect resource reads complete a read the queue refuses",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  host.queue_full = true;
-  CHECK(Effects::PollEffectResourceRead(state, host, kResourceRead,
-                                        ReadDestination())
-            .pending);
-  CHECK(host.refused_completions == 1);
-  CHECK(state.read == ReadId(0x900));
-}
-
-TEST_CASE("Effect resource reads release and refuse a failed read",
-          "[effects][effects-resources-transforms][issue-61]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  const auto destination = ReadDestination();
-  static_cast<void>(
-      Effects::PollEffectResourceRead(state, host, kResourceRead, destination));
-  const auto issued = state.read;
-  host.failed = true;
-  const auto poll =
-      Effects::PollEffectResourceRead(state, host, kResourceRead, destination);
-  CHECK_FALSE(poll.pending);
-  CHECK(poll.refusal == Effects::ResourceRefusal::kReadFailed);
-  CHECK(Effects::ProgressOf(poll) == Effects::LoadProgress::kFailed);
-  CHECK(host.released == std::vector{issued});
-  CHECK(state.read == Effects::DiscReadId::kNone);
-}
-
-TEST_CASE("Effect resource reads report a failed enqueue or fallback",
-          "[effects][effects-resources-transforms][effect-overlay-images]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  host.queue_full = GENERATE(false, true);
-  host.start_failed = true;
-  const auto poll = Effects::PollEffectResourceRead(state, host, kResourceRead,
-                                                    ReadDestination());
-  CHECK(Effects::ProgressOf(poll) == Effects::LoadProgress::kFailed);
-  CHECK(poll.refusal == Effects::ResourceRefusal::kReadFailed);
-  CHECK(state.read == Effects::DiscReadId::kNone);
-  CHECK(host.released.size() == (host.queue_full ? 0 : 1));
-}
-
-TEST_CASE("Effect load progress fails only on a missing buffer or read",
+TEST_CASE("Effect load progress fails only on a state the loader lacks",
           "[effects][effects-resources-transforms][issue-61]") {
   using Refusal = Effects::ResourceRefusal;
   using Progress = Effects::LoadProgress;
   CHECK(Effects::ProgressOf({.pending = true}) == Progress::kPending);
-  CHECK(Effects::ProgressOf({.pending = true, .refusal = Refusal::kNoBuffer}) ==
+  CHECK(Effects::ProgressOf(
+            {.pending = true, .refusal = Refusal::kUnknownState}) ==
         Progress::kPending);
   CHECK(Effects::ProgressOf({}) == Progress::kDone);
   const auto [refusal, progress] =
-      GENERATE(std::pair{Refusal::kNoBuffer, Progress::kFailed},
-               std::pair{Refusal::kReadTooLarge, Progress::kFailed},
-               std::pair{Refusal::kReadFailed, Progress::kFailed},
-               std::pair{Refusal::kUnknownState, Progress::kFailed},
+      GENERATE(std::pair{Refusal::kUnknownState, Progress::kFailed},
                std::pair{Refusal::kAssetIndex, Progress::kDone},
                std::pair{Refusal::kTextureMissing, Progress::kDone});
   CHECK(Effects::ProgressOf({.refusal = refusal}) == progress);
 }
 
 namespace {
-// A read in flight, a texture buffer and page, and plugins loading, as a
+// The purge overlay, a texture buffer and page, and plugins loading, as a
 // replaced action effect holds them, then abandoned.
 struct AbandonedLoads {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  Effects::DiscReadId read = Effects::DiscReadId::kNone;
 
   AbandonedLoads() {
-    static_cast<void>(Effects::PollEffectResourceRead(
-        state, host, kResourceRead, ReadDestination()));
-    read = state.read;
+    static_cast<void>(Effects::LoadEffectPurgeOverlay(state, host));
     state.texture_buffer = {.id = BufferId(0x700), .capacity = 0x8000};
     state.texture_index = 2;
     state.texture_state = Effects::TextureLoadState::kLoading;
-    state.plugin_state = Effects::PluginLoadState::kLoading;
+    state.plugin_state = Effects::PluginLoadState::kAcquireOverlay;
     state.loaded_texture_pages = 1U << 25;
     Effects::AbandonEffectResourceLoads(state, host);
   }
@@ -1465,15 +1300,12 @@ TEST_CASE("Abandoned effect loads free what they hold once",
           "[effects][effects-resources-transforms][issue-61]") {
   AbandonedLoads loads;
   const FakeResourceHost& host = loads.host;
-  CHECK(loads.read != Effects::DiscReadId::kNone);
-  CHECK(host.cancelled == std::vector{loads.read});
-  CHECK(host.released == std::vector{loads.read});
+  CHECK(host.overlay_released == 1);
   CHECK(host.freed == std::vector{BufferId(0x700)});
   CHECK(host.retired == std::vector<std::uint32_t>{25});
 
   Effects::AbandonEffectResourceLoads(loads.state, loads.host);
-  CHECK(host.cancelled.size() == 1);
-  CHECK(host.released.size() == 1);
+  CHECK(host.overlay_released == 1);
   CHECK(host.freed.size() == 1);
   CHECK(host.retired.size() == 1);
 }
@@ -1482,9 +1314,8 @@ TEST_CASE("Abandoned effect loads leave the loader idle",
           "[effects][effects-resources-transforms][issue-61]") {
   const AbandonedLoads loads;
   const Effects::EffectResourceState& state = loads.state;
-  CHECK(state.read == Effects::DiscReadId::kNone);
   CHECK(state.texture_buffer == Effects::EffectBuffer{});
-  CHECK(state.purge_buffer == Effects::EffectBuffer{});
+  CHECK_FALSE(state.purge_overlay_loaded);
   CHECK(state.texture_index == 0);
   CHECK(state.texture_state == Effects::TextureLoadState::kIdle);
   CHECK(state.plugin_state == Effects::PluginLoadState::kIdle);
@@ -1502,26 +1333,29 @@ TEST_CASE("Effect packages release their texture pages",
   CHECK(host.freed.empty());
 }
 
-TEST_CASE("Effect purge overlays load once",
+TEST_CASE("Effect purge overlays take the workspace once, without a read",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  host.loaded = true;
-  CHECK(Effects::LoadEffectPurgeOverlay(state, host).pending);
   CHECK_FALSE(Effects::LoadEffectPurgeOverlay(state, host).pending);
+  CHECK_FALSE(Effects::LoadEffectPurgeOverlay(state, host).pending);
+  CHECK(state.purge_overlay_loaded);
   CHECK(host.overlay_acquired == 1);
-  CHECK(host.requested.back() == host.layout.purge_overlay);
+  CHECK(host.allocations.empty());
 }
 
 namespace {
+constexpr std::string_view kClutImage = "image.effect.e001_0.palette";
+constexpr std::string_view kPageImage = "image.effect.e001_1";
+
 // A CLUT for slot 2, then a texture page for slot 3 (page 27).
 void ConfigureClutAndPage(Effects::EffectResourceState& state) {
   Effects::SetEffectTextureAssetCount(state, 2);
   REQUIRE(Effects::ConfigureEffectTextureAsset(
-      state, {.file = {.lba = 1, .size = 0x200}, .slot = 2, .is_clut = true},
+      state, {.image = std::string{kClutImage}, .slot = 2, .is_clut = true},
       0));
   REQUIRE(Effects::ConfigureEffectTextureAsset(
-      state, {.file = {.lba = 4, .size = 0x8000}, .slot = 3, .is_clut = false},
+      state, {.image = std::string{kPageImage}, .slot = 3, .is_clut = false},
       1));
 }
 
@@ -1540,7 +1374,8 @@ TEST_CASE("Effect textures load the CLUT, then each texture page",
   Effects::EffectResourceState state{};
   FakeResourceHost host;
   ConfigureClutAndPage(state);
-  CHECK_FALSE(Effects::ConfigureEffectTextureAsset(state, {}, 8));
+  CHECK_FALSE(Effects::ConfigureEffectTextureAsset(
+      state, {}, static_cast<std::int32_t>(Effects::kTextureAssetCapacity)));
   for (int poll = 0; poll < 2; ++poll) {
     const auto result = Effects::UpdateEffectTextureLoading(state, host);
     CHECK(result.pending);
@@ -1556,7 +1391,6 @@ TEST_CASE("Effect textures zero-fill the CLUT slot past the palette's rows",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  host.loaded = true;
   LoadClutAndPage(state, host);
   REQUIRE(host.palette_uploads.size() == 1);
   const auto& [clut_area, clut_words] = host.palette_uploads[0];
@@ -1587,11 +1421,8 @@ TEST_CASE("Effect textures read converted images, not the disc",
   Effects::EffectResourceState state{};
   FakeResourceHost host;
   LoadClutAndPage(state, host);
-  CHECK(host.palette_requests ==
-        std::vector{Effects::DiscRead{.lba = 1001, .size = 0x200}});
-  CHECK(host.texture_requests ==
-        std::vector{Effects::DiscRead{.lba = 1004, .size = 0x8000}});
-  CHECK(host.requested.empty());
+  CHECK(host.palette_requests == std::vector{std::string{kClutImage}});
+  CHECK(host.texture_requests == std::vector{std::string{kPageImage}});
   // The staging buffer is still allocated at the first asset, the CLUT.
   CHECK(host.allocations == std::vector<std::size_t>{0x8000});
 }
@@ -1604,7 +1435,6 @@ TEST_CASE("Effect textures allocate the staging buffer at a leading CLUT",
   CHECK(Effects::UpdateEffectTextureLoading(state, host).pending);
   CHECK(host.allocations == std::vector<std::size_t>{0x8000});
   CHECK(host.palette_uploads.size() == 1);
-  CHECK(host.requested.empty());
 }
 
 TEST_CASE("Effect textures refuse a missing, empty or oversized palette",
@@ -1613,7 +1443,6 @@ TEST_CASE("Effect textures refuse a missing, empty or oversized palette",
   const auto load = [](std::optional<std::vector<std::uint16_t>> words) {
     Effects::EffectResourceState state{};
     FakeResourceHost host;
-    host.loaded = true;
     host.palette = std::move(words);
     ConfigureClutAndPage(state);
     const auto result = Effects::UpdateEffectTextureLoading(state, host);
@@ -1764,12 +1593,12 @@ std::vector<std::uint16_t> ConvertedSlot(const std::vector<std::byte>& fbc) {
   FakeResourceHost host;
   host.palette = document->image.texels;
   Effects::SetEffectTextureAssetCount(state, 1);
-  REQUIRE(
-      Effects::ConfigureEffectTextureAsset(state,
-                                           {.file = {.lba = 1, .size = 0x800},
-                                            .slot = kCompositeSlot,
-                                            .is_clut = true},
-                                           0));
+  REQUIRE(Effects::ConfigureEffectTextureAsset(
+      state,
+      {.image = "image.effect.e001_1.palette",
+       .slot = kCompositeSlot,
+       .is_clut = true},
+      0));
   CHECK(Effects::UpdateEffectTextureLoading(state, host).refusal ==
         Effects::ResourceRefusal::kNone);
   REQUIRE(host.palette_uploads.size() == 1);
@@ -2022,7 +1851,8 @@ void LoadEffectClut(Render::PageSpace& pages,
   host.palette = std::move(palette);
   Effects::SetEffectTextureAssetCount(state, 1);
   REQUIRE(Effects::ConfigureEffectTextureAsset(
-      state, {.file = {.lba = 1, .size = 0x800}, .slot = slot, .is_clut = true},
+      state,
+      {.image = "image.effect.e001_1.palette", .slot = slot, .is_clut = true},
       0));
   REQUIRE(Effects::UpdateEffectTextureLoading(state, host).refusal ==
           Effects::ResourceRefusal::kNone);
@@ -2162,7 +1992,7 @@ TEST_CASE("Effect textures refuse and skip a slot past pages 24-31",
   FakeResourceHost host;
   Effects::SetEffectTextureAssetCount(state, 1);
   REQUIRE(
-      Effects::ConfigureEffectTextureAsset(state, {.file = {}, .slot = 8}, 0));
+      Effects::ConfigureEffectTextureAsset(state, {.image = {}, .slot = 8}, 0));
   const auto refused = Effects::UpdateEffectTextureLoading(state, host);
   CHECK(refused.pending);
   CHECK(refused.refusal == Effects::ResourceRefusal::kTextureSlot);
@@ -2176,10 +2006,10 @@ TEST_CASE("Effect textures refuse an asset index or state they lack",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  host.loaded = true;
   using Load = Effects::TextureLoadState;
   Effects::SetEffectTextureLoadState(state, Load::kLoading);
-  state.texture_index = 8;
+  state.texture_index =
+      static_cast<std::int32_t>(Effects::kTextureAssetCapacity);
   CHECK(Effects::UpdateEffectTextureLoading(state, host).refusal ==
         Effects::ResourceRefusal::kAssetIndex);
   CHECK(Effects::EffectTextureLoadState(state) == Load::kLoaded);
@@ -2191,141 +2021,153 @@ TEST_CASE("Effect textures refuse an asset index or state they lack",
   CHECK(unknown.refusal == Effects::ResourceRefusal::kUnknownState);
 }
 
-TEST_CASE("Effect plugins load into owned purge storage",
-          "[effects][effects-resources-transforms]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  Effects::ConfigureEffectPluginLoad(state, {.lba = 9, .size = 0x400}, 2);
-  Effects::SetEffectPluginLoadState(state,
-                                    Effects::PluginLoadState::kAcquireOverlay);
-  CHECK(Effects::UpdateEffectPluginLoading(state, host).pending);
-  CHECK(host.overlay_acquired == 1);
-  CHECK(state.purge_overlay_loaded);
-  CHECK(host.requested ==
-        std::vector{Effects::DiscRead{.lba = 1009, .size = 0x400}});
-  REQUIRE(host.enqueued.size() == 1);
-  CHECK(host.enqueued[0].second == host.overlay.id);
-  CHECK(host.overlay_allocations == std::vector<std::size_t>{0x400});
-}
-
-TEST_CASE("Effect plugins finish loading once and refuse unknown states",
+TEST_CASE("Effect plugins take the overlay workspace and load at once",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
   using Plugin = Effects::PluginLoadState;
-  Effects::ConfigureEffectPluginLoad(state, {.lba = 9, .size = 0x400}, 2);
+  Effects::ConfigureEffectPluginLoad(state, 2);
   Effects::SetEffectPluginLoadState(state, Plugin::kAcquireOverlay);
-  static_cast<void>(Effects::UpdateEffectPluginLoading(state, host));
-  host.loaded = true;
   CHECK_FALSE(Effects::UpdateEffectPluginLoading(state, host).pending);
+  CHECK(host.overlay_acquired == 1);
+  CHECK(state.purge_overlay_loaded);
   CHECK(state.plugin_state == Plugin::kLoaded);
-  CHECK_FALSE(Effects::UpdateEffectPluginLoading(state, host).pending);
-  CHECK(host.requested.size() == 1);
   CHECK(state.plugin_entry_count == 2);
+  // The behaviors are native: nothing is read into a buffer.
+  CHECK(host.allocations.empty());
+  CHECK_FALSE(Effects::UpdateEffectPluginLoading(state, host).pending);
+  CHECK(host.overlay_acquired == 1);
+}
+
+TEST_CASE("Effect plugins idle without a load and refuse unknown states",
+          "[effects][effects-resources-transforms]") {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  using Plugin = Effects::PluginLoadState;
+  CHECK_FALSE(Effects::UpdateEffectPluginLoading(state, host).pending);
+  CHECK(state.plugin_state == Plugin::kIdle);
+  CHECK(host.overlay_acquired == 0);
 
   // A state the original's switch has no case for.
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   Effects::SetEffectPluginLoadState(state, static_cast<Plugin>(9));
-  CHECK(Effects::UpdateEffectPluginLoading(state, host).refusal ==
-        Effects::ResourceRefusal::kUnknownState);
-}
-
-TEST_CASE("Effect plugins idle when their read fails",
-          "[effects][effects-resources-transforms][issue-61]") {
-  Effects::EffectResourceState state{};
-  FakeResourceHost host;
-  using Plugin = Effects::PluginLoadState;
-  Effects::ConfigureEffectPluginLoad(state, {.lba = 9, .size = 0x400}, 2);
-  Effects::SetEffectPluginLoadState(state, Plugin::kAcquireOverlay);
-  static_cast<void>(Effects::UpdateEffectPluginLoading(state, host));
-  host.failed = true;
-  const auto poll = Effects::UpdateEffectPluginLoading(state, host);
-  CHECK(poll.refusal == Effects::ResourceRefusal::kReadFailed);
-  CHECK(state.plugin_state == Plugin::kIdle);
-  CHECK(state.plugin_entry_count == 0);
-  CHECK(state.purge_overlay_loaded);
+  const auto unknown = Effects::UpdateEffectPluginLoading(state, host);
+  CHECK(unknown.refusal == Effects::ResourceRefusal::kUnknownState);
+  CHECK(Effects::ProgressOf(unknown) == Effects::LoadProgress::kFailed);
 }
 
 namespace {
-using Extent = Effects::EffectFileExtent;
+namespace Content = VS::Content;
+using Configuration = Effects::EffectConfigurationRefusal;
 
-// Three effects: 0 has two FBTs and two plugin entries, 1 has no textures
-// and one entry, 2 has neither entries nor FBTs.
-struct PurgeTableFixture {
-  std::array<std::uint8_t, 3> clut_rows{1, 0, 1};
-  std::array<Extent, 3> cluts{Extent{10, 0x200}, Extent{11, 0x200},
-                              Extent{12, 0x200}};
-  std::array<std::uint8_t, 3> clut_slots{0, 1, 2};
-  std::array<std::uint8_t, 3> counts{2, 1, 0};
-  std::array<Extent, 3> textures{Extent{20, 0x8000}, Extent{21, 0x8000},
-                                 Extent{22, 0x8000}};
-  std::array<std::uint8_t, 3> texture_slots{0, 1, 2};
-  std::array<Extent, 2> plugins{Extent{40, 0x800}, Extent{41, 0x800}};
-  std::array<std::uint16_t, 4> entries{0, 2, 3, 3};
-  Effects::EffectPurgeTables tables{.clut_rows = clut_rows,
-                                    .clut_files = cluts,
-                                    .clut_slots = clut_slots,
-                                    .texture_counts = counts,
-                                    .texture_files = textures,
-                                    .texture_slots = texture_slots,
-                                    .plugin_files = plugins,
-                                    .entry_point_indices = entries,
-                                    .entry_point_count = 3};
+// Effect 0's palette (slot 0), pages (slots 0 and 1) and behaviors, the
+// second slot without one.
+constexpr std::string_view kFirstPalette = "image.effect.e000_0.palette";
+constexpr std::string_view kFirstPage = "image.effect.e000_0";
+constexpr std::string_view kSecondPage = "image.effect.e000_1";
+constexpr std::array kFirstPages{kFirstPage, kSecondPage};
+constexpr std::string_view kFirstBehavior = "PLG000.Ring";
+// Effect 2's palette (slot 2); it has neither pages nor behaviors.
+constexpr std::string_view kThirdPalette = "image.effect.e002_0.palette";
+
+Content::EffectPackage PackageOf(
+    std::optional<Content::EffectPaletteBinding> palette,
+    std::vector<Content::EffectTexturePage> pages,
+    std::vector<std::optional<std::string>> behaviors) {
+  Content::EffectPackage package;
+  package.texture_binding = {.pages = std::move(pages),
+                             .palette = std::move(palette)};
+  package.behaviors = std::move(behaviors);
+  return package;
+}
+
+// Three packages: 0 binds a palette, two pages and two renderer slots, 1 a
+// page without a palette and one slot, 2 only a palette.
+struct PackageFixture {
+  std::array<Content::EffectPackage, 3> packages{
+      PackageOf(
+          Content::EffectPaletteBinding{.slot = 0,
+                                        .image = std::string{kFirstPalette}},
+          {{.slot = 0, .image = std::string{kFirstPages[0]}},
+           {.slot = 1, .image = std::string{kFirstPages[1]}}},
+          {std::string{kFirstBehavior}, std::nullopt}),
+      PackageOf(std::nullopt, {{.slot = 3, .image = "image.effect.e001_0"}},
+                {std::string{"PLG001.Ring"}}),
+      PackageOf(
+          Content::EffectPaletteBinding{.slot = 2,
+                                        .image = std::string{kThirdPalette}},
+          {}, {})};
   Effects::EffectResourceState state{};
   Effects::EffectRendererTable renderers{};
   FakeLifecycleHost host;
 
   // Configuration resets a finished texture load to idle.
-  PurgeTableFixture() {
-    state.texture_state = Effects::TextureLoadState::kLoaded;
-  }
-  PurgeTableFixture(const PurgeTableFixture&) = delete;
-  PurgeTableFixture& operator=(const PurgeTableFixture&) = delete;
-  PurgeTableFixture(PurgeTableFixture&&) = delete;
-  PurgeTableFixture& operator=(PurgeTableFixture&&) = delete;
-  ~PurgeTableFixture() = default;
+  PackageFixture() { state.texture_state = Effects::TextureLoadState::kLoaded; }
+  PackageFixture(const PackageFixture&) = delete;
+  PackageFixture& operator=(const PackageFixture&) = delete;
+  PackageFixture(PackageFixture&&) = delete;
+  PackageFixture& operator=(PackageFixture&&) = delete;
+  ~PackageFixture() = default;
 
-  Effects::EffectPurgeConfiguration Configure(std::int32_t effect_id) {
-    return Effects::ConfigureEffectResources(state, renderers, tables,
-                                             effect_id, host);
-  }
-
-  // Effect 0, then effects 1 and 2 reconfigured, as the refusals follow.
-  void ConfigureBeforeRefusedEffect() {
-    static_cast<void>(Configure(0));
-    static_cast<void>(Effects::ConfigureTextureLoads(state, tables, 1));
-    Effects::EffectRendererTable untouched{};
-    static_cast<void>(
-        Effects::ConfigurePluginLoad(state, untouched, tables, 2));
+  Effects::EffectConfiguration Configure(std::size_t effect) {
+    return Effects::ConfigureEffectResources(state, renderers,
+                                             &packages.at(effect), host);
   }
 };
 }  // namespace
 
-TEST_CASE("Effect purge tables configure textures and plugins",
+TEST_CASE("Effect packages configure textures and behaviors",
           "[effects][effects-resources-transforms]") {
-  PurgeTableFixture fixture;
-  using Refusal = Effects::PurgeTableRefusal;
+  PackageFixture fixture;
   const auto configuration = fixture.Configure(0);
-  CHECK(configuration.textures == Refusal::kNone);
-  CHECK(configuration.plugins == Refusal::kNone);
+  CHECK(configuration.textures == Configuration::kNone);
+  CHECK(configuration.plugins == Configuration::kNone);
   CHECK(fixture.host.pools == std::vector<std::int32_t>{255});
   CHECK(fixture.host.cleared == 1);
 }
 
-TEST_CASE("Effect purge tables list the CLUT, then the effect's FBTs",
+TEST_CASE("Effect packages list the palette, then the pages",
           "[effects][effects-resources-transforms]") {
-  PurgeTableFixture fixture;
+  PackageFixture fixture;
   static_cast<void>(fixture.Configure(0));
   const auto& textures = fixture.state.textures;
   CHECK(fixture.state.texture_state == Effects::TextureLoadState::kIdle);
   CHECK(textures.asset_count == 3);
-  CHECK(textures.assets[0] == Effects::TextureAsset{.file = fixture.cluts[0],
-                                                    .slot = 0,
-                                                    .is_clut = true});
+  CHECK(textures.assets[0] ==
+        Effects::TextureAsset{
+            .image = std::string{kFirstPalette}, .slot = 0, .is_clut = true});
   CHECK(textures.assets[1] ==
-        Effects::TextureAsset{.file = fixture.textures[0], .slot = 0});
+        Effects::TextureAsset{.image = std::string{kFirstPages[0]}, .slot = 0});
   CHECK(textures.assets[2] ==
-        Effects::TextureAsset{.file = fixture.textures[1], .slot = 1});
+        Effects::TextureAsset{.image = std::string{kFirstPages[1]}, .slot = 1});
+}
+
+TEST_CASE("Effect packages without a palette load their pages from index 0",
+          "[effects][effects-resources-transforms]") {
+  PackageFixture fixture;
+  static_cast<void>(fixture.Configure(0));
+  static_cast<void>(fixture.Configure(1));
+  const auto& textures = fixture.state.textures;
+  CHECK(textures.asset_count == 1);
+  CHECK(textures.assets[0] ==
+        Effects::TextureAsset{.image = "image.effect.e001_0", .slot = 3});
+  // Effect 0's assets past the new count are cleared, not left behind.
+  CHECK(textures.assets[1] == Effects::TextureAsset{});
+}
+
+TEST_CASE("An effect nothing converted configures no texture or behavior",
+          "[effects][effects-resources-transforms]") {
+  PackageFixture fixture;
+  static_cast<void>(fixture.Configure(0));
+  Effects::EffectRendererTable untouched{};
+  const auto configuration = Effects::ConfigureEffectResources(
+      fixture.state, untouched, nullptr, fixture.host);
+  CHECK(configuration.textures == Configuration::kNone);
+  CHECK(configuration.plugins == Configuration::kNone);
+  CHECK(fixture.state.textures.asset_count == 0);
+  CHECK(fixture.state.plugin_entry_count == 0);
+  CHECK(fixture.state.plugin_state == Effects::PluginLoadState::kIdle);
+  CHECK(untouched == Effects::EffectRendererTable{});
 }
 
 namespace {
@@ -2345,8 +2187,7 @@ void FinishTextureLoad(Effects::EffectResourceState& state,
 void CheckBothEffectPalettes(const FakeResourceHost& host,
                              const std::vector<std::uint16_t>& second) {
   CHECK(host.palette_requests ==
-        std::vector{Effects::DiscRead{.lba = 1010, .size = 0x200},
-                    Effects::DiscRead{.lba = 1012, .size = 0x200}});
+        std::vector{std::string{kFirstPalette}, std::string{kThirdPalette}});
   REQUIRE(host.palette_uploads.size() == 2);
   CHECK(host.palette_uploads[0].first ==
         Effects::VramRect{.x = 768, .y = 240, .w = 256, .h = 5});
@@ -2358,20 +2199,18 @@ void CheckBothEffectPalettes(const FakeResourceHost& host,
                     [](std::uint16_t word) { return word == 0; }));
 }
 
-// Every staging buffer is freed and no read is left once loading finishes.
-void CheckTextureLoadReleased(const PurgeTableFixture& fixture,
+// Every staging buffer is freed once loading finishes.
+void CheckTextureLoadReleased(const PackageFixture& fixture,
                               const FakeResourceHost& host) {
   CHECK(host.freed.size() == host.allocations.size());
   CHECK(fixture.state.texture_buffer == Effects::EffectBuffer{});
-  CHECK(fixture.state.read == Effects::DiscReadId::kNone);
 }
 }  // namespace
 
 TEST_CASE("An effect configured after a finished load uploads its palette",
           "[effects][effects-resources-transforms][effect-palette]") {
-  PurgeTableFixture fixture;
+  PackageFixture fixture;
   FakeResourceHost host;
-  host.loaded = true;
   const std::vector<std::uint16_t> second(256, 0x7C00);
   static_cast<void>(fixture.Configure(0));
   FinishTextureLoad(fixture.state, host);
@@ -2379,7 +2218,7 @@ TEST_CASE("An effect configured after a finished load uploads its palette",
   host.palette = second;
   static_cast<void>(fixture.Configure(2));
   FinishTextureLoad(fixture.state, host);
-  // Effect 2 has no FBTs.
+  // Effect 2 has no pages.
   CHECK(host.uploads.size() == 2);
   CheckBothEffectPalettes(host, second);
   CheckTextureLoadReleased(fixture, host);
@@ -2387,9 +2226,8 @@ TEST_CASE("An effect configured after a finished load uploads its palette",
 
 TEST_CASE("An effect reconfigured before its pages load drops them",
           "[effects][effects-resources-transforms][effect-palette]") {
-  PurgeTableFixture fixture;
+  PackageFixture fixture;
   FakeResourceHost host;
-  host.loaded = true;
   const std::vector<std::uint16_t> second(256, 0x7C00);
   static_cast<void>(fixture.Configure(0));
   REQUIRE(Effects::UpdateEffectTextureLoading(fixture.state, host).pending);
@@ -2405,81 +2243,88 @@ TEST_CASE("An effect reconfigured before its pages load drops them",
   CheckTextureLoadReleased(fixture, host);
 }
 
-TEST_CASE("Effect purge tables load the plugin file and its entries",
+TEST_CASE("Effect packages name the behavior each renderer slot runs",
           "[effects][effects-resources-transforms]") {
-  PurgeTableFixture fixture;
+  PackageFixture fixture;
   static_cast<void>(fixture.Configure(0));
   const auto& state = fixture.state;
-  CHECK(state.plugin_file == fixture.plugins[0]);
   CHECK(state.plugin_entry_count == 2);
   CHECK(state.plugin_state == Effects::PluginLoadState::kAcquireOverlay);
-  CHECK(fixture.renderers[0] == static_cast<Effects::PluginEntry>(0));
-  CHECK(fixture.renderers[1] == static_cast<Effects::PluginEntry>(1));
+  CHECK(fixture.renderers[0] == Effects::RendererEntry{kFirstBehavior});
+  // A null behavior writes its slot empty, as the original's null entry.
+  CHECK(fixture.renderers[1] == Effects::RendererEntry{std::string_view{}});
   CHECK_FALSE(fixture.renderers[2].has_value());
 }
 
-TEST_CASE("Effect purge tables drop the last FBT of an effect without textures",
+TEST_CASE("Effect packages without behaviors need no plugin load",
           "[effects][effects-resources-transforms]") {
-  PurgeTableFixture fixture;
+  PackageFixture fixture;
   static_cast<void>(fixture.Configure(0));
-  // An effect without textures loads its CLUT and drops its last FBT.
-  CHECK(Effects::ConfigureTextureLoads(fixture.state, fixture.tables, 1) ==
-        Effects::PurgeTableRefusal::kNone);
-  CHECK(fixture.state.textures.asset_count == 1);
-  CHECK(fixture.state.textures.assets[1] ==
-        Effects::TextureAsset{.file = fixture.textures[2], .slot = 2});
-}
-
-TEST_CASE("Effect purge tables need no plugin file for an effect without one",
-          "[effects][effects-resources-transforms]") {
-  PurgeTableFixture fixture;
-  static_cast<void>(fixture.Configure(0));
-  // An effect without plugins needs no plugin file.
   Effects::EffectRendererTable untouched{};
-  CHECK(Effects::ConfigurePluginLoad(fixture.state, untouched, fixture.tables,
-                                     2) == Effects::PurgeTableRefusal::kNone);
+  CHECK(Effects::ConfigurePluginLoad(fixture.state, untouched,
+                                     &fixture.packages[2]) ==
+        Configuration::kNone);
   CHECK(fixture.state.plugin_entry_count == 0);
   CHECK(fixture.state.plugin_state == Effects::PluginLoadState::kIdle);
   CHECK(untouched == Effects::EffectRendererTable{});
 }
 
-TEST_CASE("Effect purge tables refuse an effect id past the tables",
+TEST_CASE("Effect packages fill every texture page and renderer slot",
           "[effects][effects-resources-transforms]") {
-  PurgeTableFixture fixture;
-  using Refusal = Effects::PurgeTableRefusal;
-  fixture.ConfigureBeforeRefusedEffect();
-  const auto configuration = fixture.Configure(3);
-  CHECK(configuration.textures == Refusal::kEffectId);
-  CHECK(configuration.plugins == Refusal::kEffectId);
-  CHECK(fixture.state.textures.asset_count == 0);
-  CHECK(fixture.state.plugin_state == Effects::PluginLoadState::kIdle);
+  std::vector<Content::EffectTexturePage> pages;
+  std::vector<std::optional<std::string>> behaviors;
+  for (std::uint8_t slot = 0; slot < Effects::kEffectTexturePageCount; ++slot) {
+    pages.push_back({.slot = slot, .image = "image.effect.e010_0"});
+    behaviors.emplace_back("PLG010.Ring");
+  }
+  const Content::EffectPackage full = PackageOf(
+      Content::EffectPaletteBinding{.slot = 0, .image = "image.effect.p"},
+      pages, behaviors);
+  Effects::EffectResourceState state{};
+  Effects::EffectRendererTable renderers{};
+  FakeLifecycleHost host;
+  const auto configuration =
+      Effects::ConfigureEffectResources(state, renderers, &full, host);
+  CHECK(configuration.textures == Configuration::kNone);
+  CHECK(configuration.plugins == Configuration::kNone);
+  CHECK(state.textures.asset_count ==
+        static_cast<std::int32_t>(Effects::kTextureAssetCapacity));
+  CHECK(state.plugin_entry_count ==
+        static_cast<std::int32_t>(Effects::kEffectRendererCapacity));
+  CHECK(std::ranges::all_of(renderers, [](const Effects::RendererEntry& entry) {
+    return entry == Effects::RendererEntry{"PLG010.Ring"};
+  }));
 }
 
-TEST_CASE("Effect purge tables refuse plugin and texture ranges past the files",
-          "[effects][effects-resources-transforms]") {
-  PurgeTableFixture fixture;
-  using Refusal = Effects::PurgeTableRefusal;
-  fixture.ConfigureBeforeRefusedEffect();
-  static_cast<void>(fixture.Configure(3));
-  fixture.tables.entry_point_count = 2;
-  CHECK(Effects::ConfigurePluginLoad(fixture.state, fixture.renderers,
-                                     fixture.tables,
-                                     1) == Refusal::kPluginRange);
-  CHECK(fixture.state.plugin_file == Extent{});
-  fixture.tables.texture_files = std::span(fixture.textures).first(2);
-  CHECK(Effects::ConfigureTextureLoads(fixture.state, fixture.tables, 1) ==
-        Refusal::kTextureRange);
+TEST_CASE(
+    "Effect packages refuse more pages or behaviors than the loader holds",
+    "[effects][effects-resources-transforms]") {
+  PackageFixture fixture;
+  static_cast<void>(fixture.Configure(0));
+  Content::EffectPackage& over = fixture.packages[1];
+  over.texture_binding.palette =
+      Content::EffectPaletteBinding{.slot = 0, .image = "image.effect.p"};
+  over.texture_binding.pages.assign(Effects::kEffectTexturePageCount + 1,
+                                    {.slot = 0, .image = "image.effect.e"});
+  over.behaviors.assign(Effects::kEffectRendererCapacity + 1, std::nullopt);
+  Effects::EffectRendererTable untouched{};
+  const auto configuration = Effects::ConfigureEffectResources(
+      fixture.state, untouched, &over, fixture.host);
+  CHECK(configuration.textures == Configuration::kTextureRange);
+  CHECK(configuration.plugins == Configuration::kPluginRange);
   CHECK(fixture.state.textures.asset_count == 0);
+  CHECK(fixture.state.plugin_entry_count == 0);
+  CHECK(fixture.state.plugin_state == Effects::PluginLoadState::kIdle);
+  CHECK(untouched == Effects::EffectRendererTable{});
 }
 
 TEST_CASE("Effect renderer and plugin tables refuse entries past their ends",
           "[effects][effects-resources-transforms]") {
   Effects::EffectRendererTable renderers{};
-  const auto entry = static_cast<Effects::PluginEntry>(12);
-  CHECK(Effects::SetEffectRenderer(renderers, entry, 7));
-  CHECK(renderers[7] == entry);
-  CHECK_FALSE(Effects::SetEffectRenderer(renderers, entry, 8));
-  CHECK_FALSE(Effects::SetEffectRenderer(renderers, entry, -1));
+  CHECK(Effects::SetEffectRenderer(renderers, kFirstBehavior, 7));
+  CHECK(renderers[7] == Effects::RendererEntry{kFirstBehavior});
+  CHECK_FALSE(Effects::SetEffectRenderer(renderers, kFirstBehavior, 8));
+  CHECK_FALSE(Effects::SetEffectRenderer(renderers, kFirstBehavior, -1));
 
   FakePluginHost host;
   host.present = {true, false, true, true};
@@ -2487,112 +2332,57 @@ TEST_CASE("Effect renderer and plugin tables refuse entries past their ends",
   CHECK(sweep.updated == 3);
   CHECK(sweep.result == 30);
   CHECK(host.calls == std::vector<std::size_t>{0, 2, 3});
-
-  CHECK_FALSE(Effects::LiveSetEffectRenderer(
-      static_cast<Effects::PluginEntry>(0xFFFF), 0));
-  CHECK_FALSE(
-      Effects::LiveSetEffectRenderer(static_cast<Effects::PluginEntry>(0), 8));
 }
 
 namespace {
-// An effect's CLUT, as the purge tables list it, and its converted palette.
-struct ExtractedClut {
-  int effect{};
-  Effects::TextureAsset asset;
-  Effects::DiscRead read;
-  std::vector<std::uint16_t> palette;
-};
-
-// The extracted data, with its conversions current, opened as the game does.
+// The extracted data, with its conversions current, opened as the game does,
+// and its converted effect packages.
 class ExtractedEffectData {
  public:
   ExtractedEffectData() {
-    if (!VS::Content::DataStore::OpenShared("Native/data")) {
+    if (!Content::DataStore::OpenShared("Native/data")) {
       SKIP("Extracted Native/data is unavailable");
     }
-    store_ = VS::Content::DataStore::Get();
+    store_ = Content::DataStore::Get();
     REQUIRE(store_ != nullptr);
     const auto required = store_->RequireConversions();
     INFO((required ? std::string{} : required.error()));
     REQUIRE(required.has_value());
-    const auto* package_base = store_->Find("EFFECT/E000.P");
-    REQUIRE(package_base != nullptr);
-    base_lba_ = static_cast<std::int32_t>(package_base->lba);
+    auto catalog = Content::LoadEffectPackages(*store_);
+    INFO((catalog ? std::string{} : catalog.error()));
+    packages_ = std::move(Required(catalog));
+    REQUIRE(packages_ != nullptr);
   }
 
-  [[nodiscard]] const VS::Content::DataStore& Store() const { return *store_; }
-  [[nodiscard]] std::int32_t BaseLba() const { return base_lba_; }
-
-  // Every effect that loads a CLUT, with the palette the live host loads.
-  [[nodiscard]] std::vector<ExtractedClut> Cluts() const {
-    const auto tables = Effects::LiveEffectPurgeTables();
-    std::vector<ExtractedClut> cluts;
-    for (std::size_t effect = 0; effect < tables.clut_rows.size(); ++effect) {
-      INFO("effect " << effect);
-      Effects::EffectResourceState state{};
-      CHECK(Effects::ConfigureTextureLoads(state, tables,
-                                           static_cast<std::int32_t>(effect)) ==
-            Effects::PurgeTableRefusal::kNone);
-      const auto& first = state.textures.assets[0];
-      if (state.textures.asset_count == 0 || !first.is_clut) continue;
-      const Effects::DiscRead read{.lba = first.file.lba + base_lba_,
-                                   .size = first.file.size};
-      auto palette = Effects::LoadLiveEffectPalette(read);
-      INFO((palette ? std::string{} : palette.error()));
-      REQUIRE(palette.has_value());
-      CHECK(palette->size() ==
-            static_cast<std::size_t>(tables.clut_rows[effect]) *
-                static_cast<std::size_t>(Effects::kEffectClutWidth));
-      cluts.push_back({.effect = static_cast<int>(effect),
-                       .asset = first,
-                       .read = read,
-                       .palette = std::move(*palette)});
-    }
-    return cluts;
+  [[nodiscard]] const Content::DataStore& Store() const { return *store_; }
+  [[nodiscard]] std::span<const Content::EffectDocument> Documents() const {
+    if (packages_ == nullptr) return {};
+    return packages_->Effects();
   }
 
  private:
-  VS::Content::DataStore::ScopedOverride restore_;
-  const VS::Content::DataStore* store_ = nullptr;
-  std::int32_t base_lba_ = 0;
+  Content::DataStore::ScopedOverride restore_;
+  const Content::DataStore* store_ = nullptr;
+  Content::SharedEffectPackages packages_;
 };
 
-}  // namespace
-
-TEST_CASE("Effect CLUTs load every extracted palette through the loader",
-          "[effects][effects-resources-transforms][extract]") {
-  const ExtractedEffectData data;
-  const auto cluts = data.Cluts();
-  CHECK_FALSE(cluts.empty());
-  for (const ExtractedClut& clut : cluts) {
-    INFO("effect " << clut.effect);
-    Effects::EffectResourceState state{};
-    CHECK(Effects::ConfigureTextureLoads(
-              state, Effects::LiveEffectPurgeTables(), clut.effect) ==
-          Effects::PurgeTableRefusal::kNone);
-    FakeResourceHost host;
-    host.layout.package_base_lba = data.BaseLba();
-    host.palette = clut.palette;
-    const auto poll = Effects::UpdateEffectTextureLoading(state, host);
-    CHECK(poll.refusal == Effects::ResourceRefusal::kNone);
-    CHECK(host.palette_requests == std::vector{clut.read});
-    CHECK(host.requested.empty());
-    REQUIRE(host.palette_uploads.size() == 1);
-    CHECK(host.palette_uploads[0].first.y ==
-          Effects::kEffectClutFirstRow + clut.asset.slot);
-  }
-}
-
-namespace {
-// The FBT `read` names, as the extracted file's little-endian words.
+// The FBT file `image` was converted from (EFFECT/ENNN_K.FBT for
+// image.effect.ennn_k), as its little-endian words.
 std::vector<std::uint16_t> ExtractedPageWords(const ExtractedEffectData& data,
-                                              const Effects::DiscRead& read) {
-  const auto* entry =
-      data.Store().FindBySector(static_cast<std::uint32_t>(read.lba));
+                                              std::string_view image) {
+  constexpr std::string_view kPrefix = "image.effect.";
+  REQUIRE(image.starts_with(kPrefix));
+  std::string path{"EFFECT/"};
+  for (const char c : image.substr(kPrefix.size())) {
+    path.push_back(
+        static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+  }
+  path.append(".FBT");
+  INFO(path);
+  const auto* entry = data.Store().Find(path);
   REQUIRE(entry != nullptr);
   auto bytes = data.Store().ReadAll(*entry);
   REQUIRE(bytes.has_value());
-  REQUIRE(bytes->size() == static_cast<std::size_t>(read.size));
   std::vector<std::uint16_t> words(bytes->size() / 2);
   for (std::size_t i = 0; i < words.size(); ++i) {
     words[i] = static_cast<std::uint16_t>((*bytes)[2 * i] |
@@ -2601,34 +2391,39 @@ std::vector<std::uint16_t> ExtractedPageWords(const ExtractedEffectData& data,
   return words;
 }
 
-// Loads effect `effect`'s textures through the loader, its host loading
-// each page from the converted images; the pages it uploaded.
-std::size_t LoadExtractedPages(const ExtractedEffectData& data,
-                               std::int32_t effect) {
+// Loads `package`'s textures through the loader, its host loading each
+// palette and page from the converted images; the pages it uploaded.
+std::size_t LoadExtractedTextures(const ExtractedEffectData& data,
+                                  const Content::EffectPackage& package) {
   Effects::EffectResourceState state{};
-  REQUIRE(Effects::ConfigureTextureLoads(
-              state, Effects::LiveEffectPurgeTables(), effect) ==
-          Effects::PurgeTableRefusal::kNone);
+  REQUIRE(Effects::ConfigureTextureLoads(state, &package) ==
+          Configuration::kNone);
   FakeResourceHost host;
-  host.layout.package_base_lba = data.BaseLba();
   for (std::int32_t asset = 0; asset < state.textures.asset_count; ++asset) {
     const auto& texture =
         state.textures.assets[static_cast<std::size_t>(asset)];
+    INFO(texture.image);
     if (texture.is_clut) {
-      host.palette = std::vector<std::uint16_t>(
-          static_cast<std::size_t>(Effects::kEffectClutWidth));
+      auto palette = Effects::LoadLiveEffectPalette(texture.image);
+      INFO((palette ? std::string{} : palette.error()));
+      REQUIRE(palette.has_value());
+      host.palette = std::move(*palette);
     } else {
-      const Effects::DiscRead read{.lba = texture.file.lba + data.BaseLba(),
-                                   .size = texture.file.size};
-      auto page = Effects::LoadLiveEffectTexture(read);
+      auto page = Effects::LoadLiveEffectTexture(texture.image);
       INFO((page ? std::string{} : page.error()));
       REQUIRE(page.has_value());
       // The converted image packs back to the FBT's bytes.
-      CHECK(*page == ExtractedPageWords(data, read));
+      CHECK(*page == ExtractedPageWords(data, texture.image));
       host.texture = std::move(*page);
     }
     REQUIRE(Effects::UpdateEffectTextureLoading(state, host).refusal ==
             Effects::ResourceRefusal::kNone);
+  }
+  const auto& binding = package.texture_binding;
+  CHECK(host.palette_uploads.size() == (binding.palette ? 1U : 0U));
+  if (binding.palette && !host.palette_uploads.empty()) {
+    CHECK(host.palette_uploads[0].first.y ==
+          Effects::kEffectClutFirstRow + binding.palette->slot);
   }
   CHECK(std::ranges::all_of(host.uploads, [](const auto& upload) {
     return upload.second.size() == std::size_t{64} * 256;
@@ -2637,19 +2432,51 @@ std::size_t LoadExtractedPages(const ExtractedEffectData& data,
 }
 }  // namespace
 
-TEST_CASE("Effect textures load every extracted page through the loader",
+TEST_CASE("Effect packages load every extracted palette and page",
           "[effects][effects-resources-transforms][extract]") {
   const ExtractedEffectData data;
-  const auto tables = Effects::LiveEffectPurgeTables();
   std::size_t pages = 0;
-  for (std::size_t effect = 0; effect < tables.texture_counts.size();
-       ++effect) {
-    if (tables.texture_counts[effect] == 0) continue;
-    INFO("effect " << effect);
-    pages += LoadExtractedPages(data, static_cast<std::int32_t>(effect));
+  std::size_t palettes = 0;
+  for (const Content::EffectDocument& effect : data.Documents()) {
+    INFO(effect.id);
+    pages += LoadExtractedTextures(data, effect.package);
+    palettes += effect.package.texture_binding.palette ? 1 : 0;
   }
+  CHECK(palettes > 0);
   // Every FBT on the disc.
   CHECK(pages == 755);
+}
+
+TEST_CASE("Every extracted effect package configures without a refusal",
+          "[effects][effects-resources-transforms][extract]") {
+  const ExtractedEffectData data;
+  std::size_t configured = 0;
+  for (const Content::EffectDocument& effect : data.Documents()) {
+    INFO(effect.id);
+    const Content::EffectPackage& package = effect.package;
+    Effects::EffectResourceState state{};
+    Effects::EffectRendererTable renderers{};
+    FakeLifecycleHost host;
+    const auto configuration =
+        Effects::ConfigureEffectResources(state, renderers, &package, host);
+    CHECK(configuration.textures == Configuration::kNone);
+    CHECK(configuration.plugins == Configuration::kNone);
+    const auto& binding = package.texture_binding;
+    CHECK(state.textures.asset_count ==
+          static_cast<std::int32_t>(binding.pages.size() +
+                                    (binding.palette ? 1U : 0U)));
+    REQUIRE(package.behaviors.size() <= renderers.size());
+    CHECK(state.plugin_entry_count ==
+          static_cast<std::int32_t>(package.behaviors.size()));
+    for (std::size_t slot = 0; slot < package.behaviors.size(); ++slot) {
+      const auto& behavior = package.behaviors[slot];
+      CHECK(renderers.at(slot) ==
+            Effects::RendererEntry{behavior ? std::string_view{*behavior}
+                                            : std::string_view{}});
+    }
+    ++configured;
+  }
+  CHECK(configured == 290);
 }
 
 namespace {
@@ -2798,13 +2625,8 @@ std::size_t CheckLegacyTransforms(const VS::Content::EffectDocument& effect) {
 TEST_CASE("Converted effect transforms bind as their block-10 records",
           "[effects][effects-resources-transforms][extract]") {
   const ExtractedEffectData data;
-  auto catalog = VS::Content::LoadEffectPackages(data.Store());
-  INFO((catalog ? std::string{} : catalog.error()));
-  const VS::Content::SharedEffectPackages& packages = Required(catalog);
-  REQUIRE(packages != nullptr);
-  if (packages == nullptr) return;
   std::size_t checked = 0;
-  for (const VS::Content::EffectDocument& effect : packages->Effects()) {
+  for (const VS::Content::EffectDocument& effect : data.Documents()) {
     INFO(effect.id);
     checked += CheckLegacyTransforms(effect);
   }
@@ -2815,7 +2637,7 @@ TEST_CASE("Effect palette rows follow the configured CLUT's slot",
           "[effects][effects-resources-transforms][effect-palette]") {
   const auto rows = [](std::int32_t count, std::uint16_t slot, bool is_clut) {
     Effects::TextureLoadList textures{.asset_count = count};
-    textures.assets[0] = {.file = {}, .slot = slot, .is_clut = is_clut};
+    textures.assets[0] = {.image = {}, .slot = slot, .is_clut = is_clut};
     return Effects::BoundEffectPaletteRows(textures);
   };
   // Slot 2 fills rows 242-244; the system palette holds row 240.

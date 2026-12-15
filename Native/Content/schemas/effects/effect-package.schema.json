@@ -2391,10 +2391,24 @@
     "effect_package": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["texture_binding", "sprites", "sprite_programs", "timelines", "curves", "particles", "script", "parameters", "transforms", "vibrations", "sound_programs", "audio_stream", "dangling_references"],
+      "required": ["texture_binding", "behaviors", "sprites", "sprite_programs", "timelines", "curves", "particles", "script", "parameters", "transforms", "vibrations", "sound_programs", "audio_stream", "dangling_references"],
       "properties": {
         "texture_binding": {
           "$ref": "#/$defs/texture_binding"
+        },
+        "behaviors": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ]
+          }
         },
         "sprites": {
           "anyOf": [

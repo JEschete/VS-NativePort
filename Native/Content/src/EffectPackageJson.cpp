@@ -803,6 +803,7 @@ struct Struct<EffectPackage> {
   template <class V, class S>
   static void Visit(V& v, S& s) {
     v.Field("texture_binding", s.texture_binding);
+    v.Field("behaviors", s.behaviors);
     v.Field("sprites", s.sprites);
     v.Field("sprite_programs", s.sprite_programs);
     v.Field("timelines", s.timelines);

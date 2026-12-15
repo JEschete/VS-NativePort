@@ -765,9 +765,6 @@
     <ClCompile Include="src\Effects\PrimaryEffectLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Effects\PurgeTables.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Effects\Runtime.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1665,7 +1662,6 @@
     <ClInclude Include="src\Effects\Plugins\Plg300.hpp" />
     <ClInclude Include="src\Effects\Plugins\Plg301.hpp" />
     <ClInclude Include="src\Effects\Plugins\PluginData.hpp" />
-    <ClInclude Include="src\Effects\PurgeTables.hpp" />
     <ClInclude Include="src\Effects\Runtime.hpp" />
     <ClInclude Include="src\Effects\ScreenEffectState.hpp" />
     <ClInclude Include="src\Effects\SpawnRequest.hpp" />

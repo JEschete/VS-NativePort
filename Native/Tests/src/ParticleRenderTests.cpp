@@ -43,7 +43,6 @@
 #include "Effects/Plugins/Plg065.hpp"
 #include "Effects/Plugins/Plg073.hpp"
 #include "Effects/Plugins/Plg082.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/ParticlesLive.hpp"
 #include "Effects/Templates/RingsLive.hpp"
@@ -60,6 +59,7 @@
 #include "Effects/TimelinePlaybackLive.hpp"
 #include "Effects/TrailEmitterLive.hpp"
 #include "Effects/Trails.hpp"
+#include "Extract/EffectBehaviorNaming.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
@@ -1030,28 +1030,24 @@ TEST_CASE("Effect renderer slots retain eight independent behaviors",
   std::array<std::byte, sizeof(VS::Effects::actionPackage)> package_before;
   std::memcpy(package_before.data(), &VS::Effects::actionPackage,
               package_before.size());
+  const auto names = VS::Extract::EffectEntryPointBehaviors();
   for (int index = 0; index < 8; ++index) {
     CHECK(VS::Effects::LiveSetEffectRenderer(
-        static_cast<VS::Effects::PluginEntry>(index), index));
+        names[static_cast<std::size_t>(index)], index));
   }
   for (int index = 0; index < 8; ++index) {
     CHECK(VS::Effects::BehaviorName(VS::Effects::effectRenderers[index]) ==
-          VS::Effects::kEffectEntryPoints[index]);
+          names[static_cast<std::size_t>(index)]);
   }
   std::array<std::byte, sizeof(VS::Effects::actionPackage)> package_after;
   std::memcpy(package_after.data(), &VS::Effects::actionPackage,
               package_after.size());
   CHECK(package_before == package_after);
-  std::copy(saved.begin(), saved.end(), VS::Effects::effectRenderers);
 
-  for (std::size_t effect = 0;
-       effect + 1 < std::size(VS::Effects::kEffectEntryPointIndices);
-       ++effect) {
-    const int count = VS::Effects::kEffectEntryPointIndices[effect + 1] -
-                      VS::Effects::kEffectEntryPointIndices[effect];
-    CHECK(count >= 0);
-    CHECK(count <= 8);
-  }
+  CHECK_FALSE(VS::Effects::LiveSetEffectRenderer("PLG999.Ring", 0));
+  CHECK_FALSE(VS::Effects::LiveSetEffectRenderer(names[0], 8));
+  CHECK(VS::Effects::BehaviorName(VS::Effects::effectRenderers[0]) == names[0]);
+  std::copy(saved.begin(), saved.end(), VS::Effects::effectRenderers);
 }
 
 TEST_CASE("Primary effect request aliases the canonical native package field",
@@ -1604,9 +1600,9 @@ TEST_CASE(
 }
 
 namespace {
-// PLG074's purge-table entry `index` names the behavior `expected`.
+// EFFPURGE.BIN's entry point `index` names the behavior `expected`.
 std::string_view Plg074Entry(std::size_t index, std::string_view expected) {
-  REQUIRE(VS::Effects::kEffectEntryPoints[index] == expected);
+  REQUIRE(VS::Extract::EffectEntryPointBehaviors()[index] == expected);
   return expected;
 }
 
@@ -2619,7 +2615,8 @@ TEST_CASE(
     for (int index = 87; index <= 90; ++index) {
       auto* slot = VS::Effects::LiveAttachEffectRenderer(
           &fixture.instance,
-          VS::test_support::Behavior(VS::Effects::kEffectEntryPoints[index]),
+          VS::test_support::Behavior(
+              VS::Extract::EffectEntryPointBehaviors()[index]),
           2);
       REQUIRE(slot != nullptr);
       REQUIRE_FALSE(slot->state.Empty());

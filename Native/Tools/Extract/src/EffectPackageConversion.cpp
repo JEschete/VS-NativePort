@@ -152,9 +152,15 @@ std::expected<std::map<std::uint32_t, std::string>, std::string> ListPackages(
 
 std::expected<ConvertedEffect, std::string> ConvertEffectPackage(
     const SourceFile& file, std::string_view id,
-    const Content::EffectTextureBinding* binding) {
-  auto decoded = Content::DecodeEffectPackage(file.bytes, binding, file.path);
+    const EffectPackageBinding* binding) {
+  const Content::EffectTextureBinding* textures =
+      binding != nullptr && (!binding->textures.pages.empty() ||
+                             binding->textures.palette.has_value())
+          ? &binding->textures
+          : nullptr;
+  auto decoded = Content::DecodeEffectPackage(file.bytes, textures, file.path);
   if (!decoded) return std::unexpected(decoded.error());
+  if (binding != nullptr) decoded->package.behaviors = binding->behaviors;
   const std::vector<std::byte> stream_bytes = StreamPayload(file.bytes);
   const Content::EffectStreamBytes stream = [&stream_bytes](std::string_view)
       -> std::expected<std::vector<std::byte>, std::string> {

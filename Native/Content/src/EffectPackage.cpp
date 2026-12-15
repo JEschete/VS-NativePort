@@ -2568,6 +2568,19 @@ Result<void> ValidateBudgets(const EffectPackage& package,
         "{}: palette slot {} is past slot {}", where,
         package.texture_binding.palette->slot, kEffectPaletteRows - 1));
   }
+  if (package.behaviors.size() > kEffectBehaviorBudget) {
+    return std::unexpected(std::format("{}: {} behaviors; the budget is {}",
+                                       where, package.behaviors.size(),
+                                       kEffectBehaviorBudget));
+  }
+  for (std::size_t slot = 0; slot < package.behaviors.size(); ++slot) {
+    if (package.behaviors[slot] && package.behaviors[slot]->empty()) {
+      return std::unexpected(
+          std::format("{}: /behaviors/{} names no behavior; use null for an "
+                      "empty slot",
+                      where, slot));
+    }
+  }
   return {};
 }
 

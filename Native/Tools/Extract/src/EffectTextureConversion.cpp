@@ -8,6 +8,7 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -15,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "Extract/EffectBehaviorNaming.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 
 namespace VS::Extract {
@@ -59,6 +61,14 @@ constexpr std::size_t kTextureSlotsOffset = 0x213C;
 constexpr std::size_t kTextureFilesOffset = 0x2430;
 // decomp: pFiles (src/EFFECT/EFFPURGE.BIN/0.c:378)
 constexpr std::size_t kPackageFilesOffset = 0x2FFC;
+// Each effect's first entry point (u16); the next effect's first ends it.
+constexpr std::size_t kEntryPointIndicesOffset = 0x363C;
+// The entry points: renderer addresses (u32) in the effect's PLG module.
+constexpr std::size_t kEntryPointsOffset = 0x395C;
+// Each effect's PLG module extent.
+constexpr std::size_t kPluginFilesOffset = 0x3EB8;
+constexpr std::size_t kPluginFileCount = 302;
+constexpr std::size_t kWordBytes = 4;
 constexpr std::size_t kExtentBytes = 4;
 constexpr std::size_t kExtentSizeOffset = sizeof(std::uint16_t);
 
@@ -134,6 +144,9 @@ struct PurgeTables {
   std::vector<std::uint8_t> texture_slots;
   std::vector<FileExtent> texture_files;
   std::vector<FileExtent> package_files;
+  std::vector<std::uint16_t> entry_point_indices;
+  std::vector<std::uint32_t> entry_points;
+  std::vector<FileExtent> plugin_files;
 };
 
 std::vector<std::uint8_t> TableBytes(Bytes data, std::size_t offset,
@@ -158,6 +171,40 @@ std::vector<FileExtent> TableExtents(Bytes data, std::size_t offset,
   return extents;
 }
 
+std::vector<std::uint16_t> TableHalfwords(Bytes data, std::size_t offset,
+                                          std::size_t count) {
+  std::vector<std::uint16_t> values;
+  values.reserve(count);
+  for (std::size_t index = 0; index < count; ++index) {
+    values.push_back(HalfwordAt(data, offset + (index * kHalfwordBytes)));
+  }
+  return values;
+}
+
+std::vector<std::uint32_t> TableWords(Bytes data, std::size_t offset,
+                                      std::size_t count) {
+  std::vector<std::uint32_t> values;
+  values.reserve(count);
+  for (std::size_t index = 0; index < count; ++index) {
+    values.push_back(
+        ReadLittleEndian(data, offset + (index * kWordBytes), kWordBytes));
+  }
+  return values;
+}
+
+// Effect `effect`'s entry points: from its index to the next effect's (the
+// last effect's run to the table's end).
+struct EntryRange {
+  std::size_t first = 0;
+  std::size_t end = 0;
+};
+EntryRange EntryPointsOf(const PurgeTables& tables, std::uint32_t effect) {
+  const std::size_t next = effect + 1;
+  return {.first = tables.entry_point_indices[effect],
+          .end = next < kEffectCount ? tables.entry_point_indices[next]
+                                     : kEffectEntryPointCount};
+}
+
 std::expected<PurgeTables, std::string> ReadPurgeTables(
     const SourceFile& purge) {
   if (purge.bytes.size() != kPurgeBytes) {
@@ -174,13 +221,31 @@ std::expected<PurgeTables, std::string> ReadPurgeTables(
       .texture_slots = TableBytes(data, kTextureSlotsOffset, kTextureFileCount),
       .texture_files =
           TableExtents(data, kTextureFilesOffset, kTextureFileCount),
-      .package_files = TableExtents(data, kPackageFilesOffset, kEffectCount)};
+      .package_files = TableExtents(data, kPackageFilesOffset, kEffectCount),
+      .entry_point_indices =
+          TableHalfwords(data, kEntryPointIndicesOffset, kEffectCount),
+      .entry_points =
+          TableWords(data, kEntryPointsOffset, kEffectEntryPointCount),
+      .plugin_files = TableExtents(data, kPluginFilesOffset, kPluginFileCount)};
   std::size_t textures = 0;
   for (const std::uint8_t count : tables.texture_counts) textures += count;
   if (textures > kTextureFileCount) {
     return std::unexpected(
         std::format("{}: the effects load {} texture pages; the table holds {}",
                     purge.path, textures, kTextureFileCount));
+  }
+  for (std::uint32_t effect = 0; effect < kEffectCount; ++effect) {
+    const EntryRange range = EntryPointsOf(tables, effect);
+    if (range.first > range.end || range.end > kEffectEntryPointCount) {
+      return std::unexpected(std::format(
+          "{}: effect {} runs entry points {} to {}; the table holds {}",
+          purge.path, effect, range.first, range.end, kEffectEntryPointCount));
+    }
+    if (range.first != range.end && effect >= kPluginFileCount) {
+      return std::unexpected(
+          std::format("{}: effect {} runs renderers but has no PLG module",
+                      purge.path, effect));
+    }
   }
   return tables;
 }
@@ -355,6 +420,63 @@ std::expected<std::vector<EffectBinding>, std::string> BindEffects(
     bindings.push_back(std::move(binding));
   }
   return bindings;
+}
+
+// Each effect's renderer slots run the behaviors its entry points name
+// (EffectBehaviorNaming.hpp): a name stands for every nonzero address, one
+// address of one PLG module is one behavior, and an effect with renderers has
+// a package to name them in.
+std::expected<void, std::string> BindBehaviors(const PurgeTables& tables,
+                                               const EffectFiles& files,
+                                               EffectPackageBindings& bound) {
+  const auto names = EffectEntryPointBehaviors();
+  // (PLG module sector, address) -> behavior
+  std::map<std::pair<std::uint32_t, std::uint32_t>, std::string_view> named;
+  for (std::uint32_t effect = 0; effect < kEffectCount; ++effect) {
+    const EntryRange range = EntryPointsOf(tables, effect);
+    if (range.first == range.end) continue;
+    const std::uint32_t module = tables.plugin_files[effect].lba;
+    std::vector<std::optional<std::string>> behaviors;
+    for (std::size_t entry = range.first; entry < range.end; ++entry) {
+      const std::uint32_t address = tables.entry_points[entry];
+      const std::string_view name = names[entry];
+      if ((address == 0) != name.empty()) {
+        return std::unexpected(std::format(
+            "{}: entry point {} of effect {} is {:#x}, but its behavior is "
+            "'{}'",
+            kPurgePath, entry, effect, address, name));
+      }
+      if (address == 0) {
+        behaviors.emplace_back();
+        continue;
+      }
+      if (const auto [at, added] = named.try_emplace({module, address}, name);
+          !added && at->second != name) {
+        return std::unexpected(std::format(
+            "{}: address {:#x} of the PLG module at sector {} is both {} and "
+            "{}",
+            kPurgePath, address, module, at->second, name));
+      }
+      behaviors.emplace_back(std::string(name));
+    }
+    const FileExtent package = tables.package_files[effect];
+    if (effect != 0 && package.lba == 0) {
+      return std::unexpected(std::format(
+          "effect {} runs renderers but has no package to name them", effect));
+    }
+    auto path = files.Find(package, kPackageExtension,
+                           std::format("effect {}'s package extent", effect));
+    if (!path) return std::unexpected(path.error());
+    EffectPackageBinding& binding = bound.packages[*path];
+    if (!binding.behaviors.empty() && binding.behaviors != behaviors) {
+      return std::unexpected(
+          std::format("effect {} names {} other behaviors than an earlier "
+                      "effect does",
+                      effect, *path));
+    }
+    binding.behaviors = std::move(behaviors);
+  }
+  return {};
 }
 
 // The payload of the package's last texture block, which is the one the
@@ -825,8 +947,9 @@ std::expected<EffectPackageBindings, std::string> BindEffectPackages(
                Content::EffectTextureBinding binding,
                std::uint32_t effect) -> std::expected<void, std::string> {
     std::ranges::sort(binding.pages, {}, &Content::EffectTexturePage::slot);
-    const auto [at, added] = bound.packages.try_emplace(package, binding);
-    if (!added && at->second != binding) {
+    const auto [at, added] = bound.packages.try_emplace(
+        package, EffectPackageBinding{.textures = binding, .behaviors = {}});
+    if (!added && at->second.textures != binding) {
       return std::unexpected(
           std::format("effect {} binds {} other textures than an earlier "
                       "effect does",
@@ -880,6 +1003,9 @@ std::expected<EffectPackageBindings, std::string> BindEffectPackages(
     if (auto added = add(*package_path, std::move(textures), effect); !added) {
       return std::unexpected(added.error());
     }
+  }
+  if (auto named = BindBehaviors(*tables, *files, bound); !named) {
+    return std::unexpected(named.error());
   }
   return bound;
 }

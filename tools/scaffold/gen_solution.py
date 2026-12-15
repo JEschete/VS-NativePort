@@ -85,6 +85,7 @@ PROJECTS = [
                 r"Tools\Extract\src\ConversionManifestWriter.cpp",
                 r"Tools\Extract\src\ConverterBatch.cpp",
                 r"Tools\Extract\src\DisConversion.cpp",
+                r"Tools\Extract\src\EffectBehaviorNaming.cpp",
                 r"Tools\Extract\src\EffectPackageConversion.cpp",
                 r"Tools\Extract\src\EffectTextureConversion.cpp",
                 r"Tools\Extract\src\EndingArtConversion.cpp",

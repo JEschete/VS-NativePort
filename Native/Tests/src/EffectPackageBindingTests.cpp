@@ -24,6 +24,7 @@
 #include "Content/EffectPackageLoading.hpp"
 #include "Content/ModuleData.hpp"
 #include "Effects/ActionRequest.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/EffectResources.hpp"
 #include "Effects/EffectResourcesLive.hpp"
 #include "Effects/Instance.hpp"
@@ -740,14 +741,13 @@ class ExtractedEffects {
 };
 
 // The rows package `number` samples: E000 the system palette, any other the
-// rows its effect's configured CLUT fills.
-effects::EffectPaletteRows PaletteRowsOf(std::uint32_t number) {
+// rows its configured CLUT fills.
+effects::EffectPaletteRows PaletteRowsOf(const content::EffectPackage& package,
+                                         std::uint32_t number) {
   if (number == 0) return effects::kSystemPaletteRows;
   effects::EffectResourceState state{};
-  REQUIRE(effects::ConfigureTextureLoads(state,
-                                         effects::LiveEffectPurgeTables(),
-                                         static_cast<std::int32_t>(number)) ==
-          effects::PurgeTableRefusal::kNone);
+  REQUIRE(effects::ConfigureTextureLoads(state, &package) ==
+          effects::EffectConfigurationRefusal::kNone);
   return effects::BoundEffectPaletteRows(state.textures);
 }
 
@@ -774,8 +774,8 @@ void CheckBindsFromDefinitions(const ExtractedEffects& data,
   REQUIRE(number.has_value());
   if (!number) return;
   effects::LiveEffectPackage package{};
-  REQUIRE(effects::BindLiveEffectPackage(package, data.Shared(effect),
-                                         PaletteRowsOf(*number)));
+  REQUIRE(effects::BindLiveEffectPackage(
+      package, data.Shared(effect), PaletteRowsOf(effect.package, *number)));
   CheckBoundSprites(effect.package, package);
   CheckBoundRecords(effect.package, package);
   CheckRuntimeRecords(effect, package);
@@ -866,6 +866,35 @@ TEST_CASE("The resident effect package binds the blocks every battle uses",
   CheckResidentBlocks(package);
   REQUIRE(package.curves != nullptr);
   CHECK(package.curves->size() == 32);
+}
+
+// Every renderer behavior a converted package names is a native behavior;
+// the two stat-item effects share PLG198's ring in their first slot.
+TEST_CASE("Converted effect packages name only native renderer behaviors",
+          "[effects][package-binding][extract]") {
+  const ExtractedEffects data;
+  std::size_t named = 0;
+  for (const content::EffectDocument& effect : data.Catalog().Effects()) {
+    INFO(effect.id);
+    CHECK(effect.package.behaviors.size() <= content::kEffectBehaviorBudget);
+    for (const std::optional<std::string>& behavior :
+         effect.package.behaviors) {
+      if (!behavior) continue;
+      INFO(*behavior);
+      CHECK(effects::FindBehavior(*behavior).has_value());
+      ++named;
+    }
+  }
+  CHECK(named > 0);
+  for (const std::uint32_t number : {198U, 199U}) {
+    INFO("package " << number);
+    const content::EffectDocument* effect = data.Catalog().FindPackage(number);
+    REQUIRE(effect != nullptr);
+    if (effect == nullptr) continue;
+    const auto& behaviors = effect->package.behaviors;
+    REQUIRE_FALSE(behaviors.empty());
+    CHECK(behaviors.front() == std::optional<std::string>{"PLG198.Ring"});
+  }
 }
 
 // An authored edit to the native document is what binds; nothing encodes or

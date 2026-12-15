@@ -1346,7 +1346,10 @@ int func_800F9800(void) {
             encoding="utf-8", newline=""
         ) as handle:
             catalog = {row["id"]: row for row in csv.DictReader(handle)}
-        purge_table = (root / r"Native\Game\src\Effects\PurgeTables.cpp").read_text(encoding="utf-8")
+        # #216: the extractor names each EFFPURGE.BIN entry point's behavior into the effect packages.
+        behavior_names = (root / r"Native\Tools\Extract\src\EffectBehaviorNaming.cpp").read_text(
+            encoding="utf-8"
+        )
         addresses = (
             0x800F98F8, 0x800FA7F0, 0x800FB414, 0x800FBBB0, 0x800FBDC8,
             0x800FC28C, 0x800FC404, 0x800FC590, 0x800FCFEC, 0x800FD534,
@@ -1373,7 +1376,7 @@ int func_800F9800(void) {
                     # PLG074 shares byte for byte with PLG073. #61: EFFPURGE names PLG073's catalogued behaviors for
                     # them, so no module entry resolves to the overlay addresses.
                     behavior = {0: "PLG073.TiledRing", 1: "PLG073.Ring", 9: "PLG073.RotatingSurface"}[offset]
-                    self.assertIn(f'"{behavior}"', purge_table)
+                    self.assertIn(f'"{behavior}"', behavior_names)
                     for entries in (copy_fixups.MODULE_BINDING_ENTRIES, copy_fixups.MODULE_FUNCTION_ENTRIES):
                         self.assertFalse(any(entry[:2] == ("EFFECT/PLG074.BIN", address) for entry in entries))
                     self.assertNotIn(identity, copy_fixups.OWNED_CALL_BINDINGS)
@@ -3777,8 +3780,8 @@ int func_800F9800(void) {
         # owned Framework.cpp LoadMenuOverlay (#276 row 45), whose FrameworkLive.cpp BeginOverlayLoad keeps the
         # guard below. F02769 left it for the owned Files.cpp LoadGameOverAssetsStep (#276 row 51), whose
         # FilesLive.cpp BeginGameOverLoad keeps the guard below. F01612 left it for the owned EffectResources.cpp
-        # PollEffectResourceRead (#276 row 38), which completes a refused read through the host's
-        # CompleteRefusedRead (EffectResourcesLive.cpp). F00176 left it for the owned ActorSpawning.cpp
+        # PollEffectResourceRead (#276 row 38); #216 retired it, as effect packages bind converted textures and
+        # name native behaviors, so no effect resource read remains. F00176 left it for the owned ActorSpawning.cpp
         # SpawnRoomEnemy (#276 row 19c), whose ActorSpawningLive.cpp BeginZudRead keeps the guard below. F02503
         # left it for the owned ItemRows.cpp LoadItemText (#276 row 46), whose ItemRowsLive.cpp StartItemTextLoad
         # keeps the guard below. F00645 (two reads) left it for the owned Background.cpp QueueTiledBackgroundLoad
@@ -3830,7 +3833,6 @@ int func_800F9800(void) {
         self.assertEqual(owned["F02418"]["path"], r"Native\Game\src\Ending\Credits\StaffRollCore.cpp")
         self.assertEqual(owned["F01342"]["path"], r"Native\Game\src\Menu\Framework\Framework.cpp")
         self.assertEqual(owned["F02769"]["path"], r"Native\Game\src\Menu\Files.cpp")
-        self.assertEqual(owned["F01612"]["path"], r"Native\Game\src\Effects\EffectResources.cpp")
         self.assertEqual(owned["F00176"]["path"], r"Native\Game\src\Actors\ActorSpawning.cpp")
         self.assertEqual(owned["F02503"]["path"], r"Native\Game\src\Menu\Framework\ItemRows.cpp")
         self.assertEqual(owned["F00645"]["path"], r"Native\Game\src\Field\Background.cpp")
@@ -3953,14 +3955,15 @@ int func_800F9800(void) {
             "".join(background_tests.split()),
         )
         self.assertNotIn("CompleteRefusedRead", background_tests)
-        effects = "".join((root / r"Native\Game\src\Effects\EffectResources.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("}else{state.read=host.CompleteRefusedRead(read,destination.id);}", effects)
+        effects = (root / r"Native\Game\src\Effects\EffectResources.cpp").read_text(encoding="utf-8")
         effects_live = (root / r"Native\Game\src\Effects\EffectResourcesLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("Resources().read.CompleteRefused(*bytes)", effects_live)
+        # #216: effect packages bind converted images and native behaviors, so no effect resource read remains.
+        for retired in ("PollEffectResourceRead", "CompleteRefusedRead(", "DiscReadLease", "EnqueueRead("):
+            self.assertNotIn(retired, effects + effects_live)
         lease = (root / r"Native\Content\src\DiscReadLease.cpp").read_text(encoding="utf-8")
         self.assertIn("CompleteLiveRefusedDiscRequest(file_, destination_.data())", lease)
         effects_tests = (root / r"Native\Tests\src\EffectResourcesTransformsTests.cpp").read_text(encoding="utf-8")
-        self.assertIn("Effect resource reads complete a read the queue refuses", effects_tests)
+        self.assertIn("Effect purge overlays take the workspace once, without a read", effects_tests)
         core = (root / r"Native\Engine\src\Audio\SoundBanksCore.cpp").read_text(encoding="utf-8")
         self.assertIn("host.CompleteRefusedRequest(file, slot.data)", core)
         music = (root / r"Native\Engine\src\Audio\MusicCore.cpp").read_text(encoding="utf-8")
@@ -3999,7 +4002,7 @@ int func_800F9800(void) {
         # ClearResults.cpp's two results reads and StaffRoll.cpp's illustration read into EndingLive.cpp LiveDiscRead,
         # and row 45 moved the menu overlay load into FrameworkLive.cpp BeginOverlayLoad. Row 51 moved Files.cpp's
         # game-over artwork load into FilesLive.cpp BeginGameOverLoad. Row 38 moved EffectResources.cpp's resource
-        # read into the owned PollEffectResourceRead. Row 19c moved ActorLoading.cpp's ZUD read into
+        # read into the owned PollEffectResourceRead, which #216 retired. Row 19c moved ActorLoading.cpp's ZUD read into
         # ActorSpawningLive.cpp BeginZudRead, and row 46 moved ItemRows.cpp's item text load into
         # ItemRowsLive.cpp StartItemTextLoad. Row 24 moved Background.cpp's reads into owned code; #210 retired
         # the background disc queue in favor of checked, owned native layouts (asserted above).
@@ -5235,9 +5238,10 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
 
     def test_plugin_table_never_binds_the_development_dispatcher(self):
         root = Path(__file__).resolve().parents[2]
-        source = (root / "Native/Game/src/Effects/PurgeTables.cpp").read_text()
+        # #216: the extractor names the behaviors EFFPURGE.BIN's entry points held into the effect packages.
+        source = (root / "Native/Tools/Extract/src/EffectBehaviorNaming.cpp").read_text()
         table = source.split(
-            "const std::string_view kEffectEntryPoints[kEntryPointCount] = {", 1
+            "constexpr std::array<std::string_view, kEffectEntryPointCount> kBehaviors = {", 1
         )[1]
         table = table.split("};", 1)[0]
         self.assertNotIn("InvokeAllPluginUpdates", table)

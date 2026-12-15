@@ -17,11 +17,11 @@
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/ParticlePoolLive.hpp"
 #include "Effects/Particles.hpp"
-#include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RepeatingRingsLive.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
 #include "Effects/TransformsLiveState.hpp"
+#include "Extract/EffectBehaviorNaming.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
@@ -356,7 +356,7 @@ TEST_CASE("EFFPURGE dispatches all repeating ring lifecycles to their overlays",
       Binding{339, "PLG300.ForegroundRepeatingRing"}};
   for (const auto& binding : kBindings) {
     DYNAMIC_SECTION("entry " << binding.entry) {
-      REQUIRE(VS::Effects::kEffectEntryPoints[binding.entry] ==
+      REQUIRE(VS::Extract::EffectEntryPointBehaviors()[binding.entry] ==
               binding.behavior);
       CheckLiveRing(binding.behavior);
     }
