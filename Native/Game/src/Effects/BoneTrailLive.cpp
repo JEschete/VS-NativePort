@@ -260,6 +260,17 @@ class LiveBoneTrailChains final : public BoneTrailChains {
     static_cast<void>(
         RunBehavior(slot.behavior, slot, RendererCommand::kFade, 0));
   }
+  std::optional<std::uint32_t> TrailParameter(
+      LiveEffectInstance& instance) override {
+    if (instance.context.effect_id != kBoneTrailEffectId) {
+      return std::nullopt;
+    }
+    return static_cast<std::uint32_t>(instance.context.parameter);
+  }
+  void SetTrailParameter(LiveEffectInstance& instance,
+                         std::uint32_t packed) override {
+    instance.context.parameter = static_cast<std::int32_t>(packed);
+  }
 };
 
 // decomp: src/BATTLE/BATTLE.PRG/5BF94.c:5670-5678 (the request on the stack,
@@ -307,6 +318,11 @@ void LiveSpawnBoneTrail(int actor, int bone, int color, int texture) {
 void LiveFadeBoneTrails() {
   LiveBoneTrailChains chains;
   FadeBoneTrails(chains);
+}
+
+void LiveEndBoneTrails() {
+  LiveBoneTrailChains chains;
+  EndBoneTrails(chains);
 }
 
 // decomp: BATTLE.PRG func_800CF92C (src/BATTLE/BATTLE.PRG/5BF94.c:5279).

@@ -186,6 +186,7 @@ class FakePrimary final : public FakePlayback<fx::PrimaryEffectRuntime> {
     Record("release token " + std::to_string(released));
   }
   void ResetCameraMotion() override { Record("reset camera"); }
+  void EndBoneTrails() override { Record("end trails"); }
 
   void StoreActionRequest() override { Record("store request"); }
   void SetActionVariant(std::uint8_t variant) override {
@@ -894,6 +895,7 @@ TEST_CASE("An abandoned action effect releases what it holds once",
                "free timeline i0",
                "destroy i0",
                "destroy i1",
+               "end trails",
                "unbind sfx",
                "stop vibration",
                "release package",

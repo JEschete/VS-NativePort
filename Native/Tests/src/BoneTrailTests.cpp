@@ -245,6 +245,17 @@ class TestChains final : public fx::BoneTrailChains {
     // The fade may unlink the rest of the chain; the walk reads it after.
     slot.next = nullptr;
   }
+  std::optional<std::uint32_t> TrailParameter(
+      fx::LiveEffectInstance& instance) override {
+    if (instance.context.effect_id != fx::kBoneTrailEffectId) {
+      return std::nullopt;
+    }
+    return static_cast<std::uint32_t>(instance.context.parameter);
+  }
+  void SetTrailParameter(fx::LiveEffectInstance& instance,
+                         std::uint32_t packed) override {
+    instance.context.parameter = static_cast<std::int32_t>(packed);
+  }
 };
 
 namespace math = VS::Core::Math;
@@ -828,6 +839,30 @@ TEST_CASE("A fade walks every instance's renderers after each fade",
   chains.chain.slots[0].behavior = kOther;
   fx::FadeWeaponTrails(chains);
   CHECK(chains.faded == std::vector{&chains.chain.slots[2]});
+}
+
+// An action abandoned on its first track frame leaves a trail instance whose
+// script attaches the trail on its next frame (#626).
+TEST_CASE("An abandon ends the trails attached and those yet to attach",
+          "[bone-trail][issue-626]") {
+  TestChains chains;
+  auto& [other, pending] = chains.chain.instances;
+  other.context.effect_id = 12;
+  other.context.parameter = static_cast<std::int32_t>(0xFF00'0000U);
+  pending.context.effect_id = fx::kBoneTrailEffectId;
+  pending.context.parameter =
+      static_cast<std::int32_t>(fx::MakeWeaponTrailRequest(3, 2).parameter);
+  pending.context.renderer = nullptr;
+  fx::EndBoneTrails(chains);
+  CHECK(chains.faded == std::vector{&chains.chain.slots[0]});
+  CHECK(static_cast<std::uint32_t>(other.context.parameter) == 0xFF00'0000U);
+  const fx::BoneTrailConfig ending = fx::BoneTrailConfig::Unpack(
+      static_cast<std::uint32_t>(pending.context.parameter));
+  CHECK(ending == fx::BoneTrailConfig{.actor = 3,
+                                      .bone = 2,
+                                      .color = 0,
+                                      .texture = 0,
+                                      .life = fx::kFadingTrailLife});
 }
 
 TEST_CASE("The live fade commands only the secondary bone trails",

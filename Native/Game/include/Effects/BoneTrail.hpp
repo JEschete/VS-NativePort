@@ -277,6 +277,12 @@ class BoneTrailChains {
   [[nodiscard]] virtual bool RunsBoneTrail(LiveRendererSlot& slot) = 0;
   // Sends the fade command to the slot's renderer.
   virtual void Fade(LiveRendererSlot& slot) = 0;
+  // The packed trail a bone-trail instance (effect 54) attaches its
+  // renderer with; nullopt for an instance of another effect.
+  [[nodiscard]] virtual std::optional<std::uint32_t> TrailParameter(
+      LiveEffectInstance& instance) = 0;
+  virtual void SetTrailParameter(LiveEffectInstance& instance,
+                                 std::uint32_t packed) = 0;
 
  protected:
   BoneTrailChains() = default;
@@ -292,4 +298,9 @@ void FadeBoneTrails(BoneTrailChains& chains);
 // func_8006C4A4 (146C.c:1925): FadeBoneTrails for the weapon trail commands,
 // whose actor and bone arguments the original ignored.
 void FadeWeaponTrails(BoneTrailChains& chains);
+// Native (#626): ends every bone trail of an abandoned action. Fades the
+// attached trails as FadeBoneTrails does, and gives each bone-trail instance
+// a fading life in its packed trail, so a trail its script has yet to attach
+// starts fading as well.
+void EndBoneTrails(BoneTrailChains& chains);
 }  // namespace VS::Effects

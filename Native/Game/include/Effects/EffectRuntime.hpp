@@ -164,6 +164,9 @@ class PrimaryEffectRuntime : public EffectInstancePlayback {
   virtual void ReleasePackageResources() = 0;
   virtual void ReleaseToken(std::uint8_t token) = 0;
   virtual void ResetCameraMotion() = 0;
+  // Ends the weapon trails (the bone-trail secondary effects) the action's
+  // timeline started, those yet to attach their trail included.
+  virtual void EndBoneTrails() = 0;
 
   // Copies the action request into the runtime's.
   virtual void StoreActionRequest() = 0;
@@ -223,7 +226,8 @@ struct ActionEffectStart {
 void ClearPrimaryEffects(PrimaryEffectRuntime& runtime);
 
 // Native: ends the action's effect at once from any phase (#61). Destroys
-// the primary instances, releases what the phase holds in the order the
+// the primary instances, ends the weapon trails their tracks may have
+// started (#626), releases what the phase holds in the order the
 // action's release does (sound, vibration, loads or package, particle pool,
 // token, purge overlay, camera), cancels and releases the menu reload and
 // idles. An idle effect is left alone, so a second call releases nothing.

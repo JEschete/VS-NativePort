@@ -365,4 +365,17 @@ void FadeBoneTrails(BoneTrailChains& chains) {
 
 // decomp: BATTLE.PRG func_8006C4A4 (src/BATTLE/BATTLE.PRG/146C.c:1567).
 void FadeWeaponTrails(BoneTrailChains& chains) { FadeBoneTrails(chains); }
+
+void EndBoneTrails(BoneTrailChains& chains) {
+  for (LiveEffectInstance* instance = chains.FirstInstance();
+       instance != nullptr; instance = chains.NextInstance(*instance)) {
+    if (const std::optional<std::uint32_t> packed =
+            chains.TrailParameter(*instance)) {
+      BoneTrailConfig config = BoneTrailConfig::Unpack(*packed);
+      config.life = kFadingTrailLife;
+      chains.SetTrailParameter(*instance, config.Pack());
+    }
+  }
+  FadeBoneTrails(chains);
+}
 }  // namespace VS::Effects

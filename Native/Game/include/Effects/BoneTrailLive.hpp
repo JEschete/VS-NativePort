@@ -31,6 +31,9 @@ void LiveDrawTrailSegment(const BoneTrail* trail, int base_weight,
 void LiveSpawnBoneTrail(int actor, int bone, int color, int texture);
 // func_800CF830 (5BF94.c:5681): fades every secondary bone trail.
 void LiveFadeBoneTrails();
+// Native (#626): EndBoneTrails over the secondary chain, for an abandoned
+// action.
+void LiveEndBoneTrails();
 // func_800CF92C (5BF94.c:5714): stores the clamped texel in `uv`.
 void LiveClampTrailTexturePoint(int u_offset, int v_offset, int screen,
                                 std::uint16_t* uv);

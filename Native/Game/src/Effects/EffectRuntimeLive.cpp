@@ -20,6 +20,7 @@
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionRequest.hpp"
+#include "Effects/BoneTrailLive.hpp"
 #include "Effects/CameraLive.hpp"
 #include "Effects/CameraLiveState.hpp"
 #include "Effects/CurvesLive.hpp"
@@ -234,6 +235,7 @@ class LivePrimary final : public LivePlayback<PrimaryEffectRuntime> {
     LiveReleaseEffectToken(token);
   }
   void ResetCameraMotion() override { LiveResetEffectCameraMotion(); }
+  void EndBoneTrails() override { LiveEndBoneTrails(); }
 
   void StoreActionRequest() override {
     if (request_ != nullptr) {

@@ -82,6 +82,13 @@ void AdvanceFrame(LiveEffectInstance& instance,
          phase != PrimaryEffectPhase::kReloadingMenu;
 }
 
+// The phases in which the action's tracks may have run: a weapon trail its
+// timeline started may still wait for the timeline's fade key.
+[[nodiscard]] bool TracksMayHaveRun(PrimaryEffectPhase phase) {
+  return phase == PrimaryEffectPhase::kPlayingTracks ||
+         phase == PrimaryEffectPhase::kAwaitingTrack;
+}
+
 // Releases what an effect in `phase` holds, in the order the action's
 // release did (5BF94.c:5258).
 void ReleaseEffect(PrimaryEffectRuntime& runtime, PrimaryEffectPhase phase) {
@@ -401,6 +408,11 @@ void AbandonActionEffect(PrimaryEffectRuntime& runtime) {
   runtime.SelectPackage(ActivePackage::kAction);
   if (phase != PrimaryEffectPhase::kReloadingMenu) {
     ClearPrimaryEffects(runtime);
+    // Native: the cleared timelines' fade keys never run, so the weapon
+    // trails they started end now (#626).
+    if (TracksMayHaveRun(phase)) {
+      runtime.EndBoneTrails();
+    }
     ReleaseEffect(runtime, phase);
   }
   if (VS::Content::DiscQueueSlot* slot = runtime.MenuReloadSlot();
