@@ -459,6 +459,11 @@ bool ReleaseGimImageSet(GimImageSet& set, GimHost& host) {
   if (set.phase != GimLoadPhase::kReady) {
     return false;
   }
+  RetireGimImageSetPages(set, host);
+  return true;
+}
+
+void RetireGimImageSetPages(GimImageSet& set, GimHost& host) {
   if (set.pages_reserved) {
     host.RetirePages(set.first_page, set.page_count);
     set.pages_reserved = false;
@@ -467,7 +472,6 @@ bool ReleaseGimImageSet(GimImageSet& set, GimHost& host) {
     host.RetirePages(*set.workspace_page, 1);
     set.workspace_page.reset();
   }
-  return true;
 }
 
 namespace {

@@ -158,6 +158,9 @@ bool ConfigureGimLayer(GimImageSet& set, std::size_t layer,
 // layer).
 [[nodiscard]] bool ReleaseGimImageSet(GimImageSet& set, GimHost& host);
 
+// Reset/cancel paths retire only pages this set reserved, even before ready.
+void RetireGimImageSetPages(GimImageSet& set, GimHost& host);
+
 // Validates and uploads typed native assets in phase 1, then advances to ready
 // in phase 2. Invalid resources are refused before any upload.
 [[nodiscard]] bool UpdateGimImageSet(

@@ -180,7 +180,12 @@ void UpdateLiveGimImages() {
   }
 }
 
-void ForgetLiveGimImages() { liveImage.reset(); }
+void ForgetLiveGimImages() {
+  if (!liveImage.has_value()) return;
+  LiveGimHost host;
+  RetireGimImageSetPages(liveImage->set, host);
+  liveImage.reset();
+}
 
 bool LiveGimImagesPresent() { return liveImage.has_value(); }
 

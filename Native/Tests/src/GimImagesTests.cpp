@@ -796,6 +796,26 @@ TEST_CASE("GIM typed image loading advances phases and releases source images",
   CHECK(host.retired == PageRanges{{25, 2}});
 }
 
+TEST_CASE("GIM reset retires reserved pages before the image is ready",
+          "[render-gim]") {
+  const VS::Content::GimCompositionAssets assets = MakeAssets();
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  REQUIRE(Render::ConfigureGimLayer(
+      set, 1, {.routine = Render::GimDrawRoutine::kCrossfade, .placement = {}},
+      host));
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.phase == Render::GimLoadPhase::kUploaded);
+  CHECK(host.reserved == PageRanges{{25, 2}, {27, 1}});
+  CHECK_FALSE(Render::ReleaseGimImageSet(set, host));
+  CHECK(host.retired.empty());
+
+  Render::RetireGimImageSetPages(set, host);
+  CHECK(host.retired == PageRanges{{25, 2}, {27, 1}});
+  CHECK_FALSE(set.pages_reserved);
+  CHECK_FALSE(set.workspace_page.has_value());
+}
+
 TEST_CASE("GIM invalid native assets are refused before any upload",
           "[render-gim]") {
   VS::Content::GimCompositionAssets assets = MakeAssets();
@@ -1207,6 +1227,8 @@ TEST_CASE("Live GIM images load stable-ID native compositions",
   if (updated != nullptr) {
     CHECK(updated->layers[0].columns == 251);
     CHECK(updated->layers[0].tiles.size() == 251);
+    CHECK(updated->layers[1].tiles.empty());
+    CHECK(updated->layers[2].tiles.empty());
   }
 }
 
@@ -1274,6 +1296,20 @@ TEST_CASE("Live GIM images release their pages to retire", "[render-gim]") {
   QueueNativeImage();
   FinishNativeImage();
   Render::ReleaseLiveGimImages();
+  CHECK_FALSE(Render::LiveGimImagesPresent());
+  CHECK(Render::LiveTexturePages()[25].state ==
+        Render::TexturePageState::kRetiring);
+}
+
+TEST_CASE("Forgetting a live GIM image retires its texture pages",
+          "[render-gim]") {
+  const LiveGimFixture live;
+  QueueNativeImage();
+  FinishNativeImage();
+  REQUIRE(Render::LiveTexturePages()[25].state ==
+          Render::TexturePageState::kOwned);
+
+  Render::ForgetLiveGimImages();
   CHECK_FALSE(Render::LiveGimImagesPresent());
   CHECK(Render::LiveTexturePages()[25].state ==
         Render::TexturePageState::kRetiring);
