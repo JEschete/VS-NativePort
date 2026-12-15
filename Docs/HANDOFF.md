@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Branch: `main`, source revision `f1ada83e9`.
+Branch: `main`, validated code revision `407fb9fcc`.
 
 Issue #209 (GIM) remains active and open. The 49-file configured corpus converts
 to native indexed atlases and composition documents, with source identity,
@@ -19,16 +19,17 @@ without repacking GIM
 At this checkpoint, Debug and Release `[render-gim]` each pass 532 assertions
 in 36 cases;
 `python tools\test\regression.py static` reports 0 regressions, and changed
-source quality reports 0 new findings. Exact-revision CI for `f1ada83e9`
-passed: [run 49628821712](https://github.com/JEschete/VS-NativePort/actions/runs/49628821712).
+source quality reports 0 new findings. Exact-revision CI for `407fb9fcc`
+passed: [run 49629473116](https://github.com/JEschete/VS-NativePort/actions/runs/49629473116).
 The reproduction and verification details are on the
 [#209 checkpoint comment](https://github.com/JEschete/VS-NativePort/issues/209#issuecomment-7746772973).
 
-Converted `event-0511.json` names staff GIMs by stable asset ID. That data
-inspection and the synthetic live-render tests do not establish controller
-playback, credits/story visual parity, cancellation or re-entry in the actual
-game. The generic #209 retirement gate still needs confirmation; the
-EC-04-T-EVT ledger row is already marked retired by #202.
+A controller-driven New Game route now confirms a live room-entry request for
+the ENKEI GIM and presents its castle image. This is one adopted story path,
+not full story/credits/background parity. DuckStation captures did not leave
+the title screen, and cancellation/re-entry remain unverified. The generic
+#209 retirement gate still needs confirmation; the EC-04-T-EVT ledger row is
+already marked retired by #202.
 
 The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
 open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave
@@ -41,13 +42,13 @@ saves and evidence needed for the active issue.
 
 ## Next step
 
-Finish #209's actual story/credits and background runtime verification:
-compare matched reference/native output, exercise controller-driven
-cancellation and re-entry, and close remaining preservation and retirement
-gates. Do not close #209 on conversion, synthetic fixtures or successful CI
-alone. Then continue in order: [#211](https://github.com/JEschete/VS-NativePort/issues/211),
-[#213](https://github.com/JEschete/VS-NativePort/issues/213), then
-[#212](https://github.com/JEschete/VS-NativePort/issues/212).
+Proceed to [#211](https://github.com/JEschete/VS-NativePort/issues/211) per
+the #217 handoff order; keep #209 open. Return to #209 for matched
+story/credits/background reference output, controller-driven cancellation and
+re-entry, and its remaining preservation and retirement gates. Do not close
+#209 on conversion, synthetic fixtures, one story route or successful CI
+alone. Then continue with [#213](https://github.com/JEschete/VS-NativePort/issues/213)
+and [#212](https://github.com/JEschete/VS-NativePort/issues/212).
 
 ## Open limits
 
