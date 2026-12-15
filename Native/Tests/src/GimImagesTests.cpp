@@ -1209,6 +1209,17 @@ void FinishNativeImage() {
   Render::UpdateLiveGimImages();
 }
 
+std::size_t DrawLiveGimPrimitiveWordCount(bool edit_native_composition) {
+  LiveGimFixture live(edit_native_composition);
+  QueueNativeImage();
+  Render::ConfigureLiveGimLayer(0, 0, 0, 0, kQ12Unit, 128);
+  FinishNativeImage();
+  Render::UpdateLiveGimImages();
+  const auto* const cursor = static_cast<const std::uint32_t*>(
+      VS::Render::FrameScratchpad().primitive_cursor);
+  return static_cast<std::size_t>(cursor - live.storage.data());
+}
+
 TEST_CASE("Live GIM images load stable-ID native compositions",
           "[render-gim]") {
   const LiveGimFixture live(true);
@@ -1230,6 +1241,12 @@ TEST_CASE("Live GIM images load stable-ID native compositions",
     CHECK(updated->layers[1].tiles.empty());
     CHECK(updated->layers[2].tiles.empty());
   }
+}
+
+TEST_CASE("Live GIM drawing uses native composition edits", "[render-gim]") {
+  const std::size_t imported_words = DrawLiveGimPrimitiveWordCount(false);
+  const std::size_t edited_words = DrawLiveGimPrimitiveWordCount(true);
+  CHECK(edited_words > imported_words);
 }
 
 TEST_CASE("Live GIM layers keep their placement while the file loads",
