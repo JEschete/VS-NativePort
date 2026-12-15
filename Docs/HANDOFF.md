@@ -2,9 +2,10 @@
 
 ## Current revision and work
 
-Last verified source revision: `ba8ca60e4cdcd5b65a20beddf37b15b02b07fa72`
-on `main`. Exact-revision CI passed both jobs:
-[run 49649376041](https://github.com/JEschete/VS-NativePort/actions/runs/49649376041).
+Last verified code revision before this documentation-only handoff update:
+`d35bdc98678a6213f56770ab00883d561268f8b7` on `main`. Exact-revision CI
+passed both jobs:
+[run 49650109742](https://github.com/JEschete/VS-NativePort/actions/runs/49650109742).
 
 The #211 DIS image checkpoint converts 28 named images across the 22 configured
 `SMALL/*.DIS` files to PNG and sidecars under `textures/dis`. Conversion
@@ -18,12 +19,15 @@ findings, the ledgers reported 0 violations, and the static regression check
 reported 0 regressions. Details are recorded in the
 [#211 checkpoint comment](https://github.com/JEschete/VS-NativePort/issues/211#issuecomment-7750172186).
 
-Issue #209 (GIM) remains open. A controller-driven New Game route confirms one
-room-entry request for ENKEI.GIM and presents its castle image, but matched
-story/credits/background reference output and controller-driven cancellation
-and re-entry remain unverified. Existing conversion, reset/forget retirement,
-native composition edits and atlas upload evidence is recorded in the
-[#209 checkpoint comment](https://github.com/JEschete/VS-NativePort/issues/209#issuecomment-7746772973).
+Issue #209 (GIM) remains open. A controller-driven New Game route presents
+ENKEI.GIM; a follow-up Start-skip route releases it and loads subsequent GIMs
+again. Matched story/credits/background reference output is still unverified:
+the approved accessibility capture of portable DuckStation and its disc picker
+timed out, and skip-time native frames are black. Existing conversion,
+reset/forget retirement, composition/atlas edit evidence and the new
+controller-route trace are recorded in the
+[#209 checkpoint comments](https://github.com/JEschete/VS-NativePort/issues/209#issuecomment-7746772973)
+and [controller-route update](https://github.com/JEschete/VS-NativePort/issues/209#issuecomment-7750915536).
 The generic #209 retirement gate still needs confirmation; the EC-04-T-EVT
 ledger row is already marked retired by #202.
 
@@ -35,10 +39,12 @@ binaries, tools, saves and evidence needed for active work.
 
 ## Next step
 
-Continue in #217 order: finish the outstanding #209 matched-reference and
-controller-driven lifecycle gates, then return to #211 for the native IQ
-challenge catalog and production consumers. Keep both issues open until their
-remaining acceptance is demonstrated. Continue next with
+Continue in #217 order: obtain matched #209 story/credits/background reference
+comparisons through an approved capture path. The controller skip/re-entry path
+is demonstrated for one story route, but does not establish visual parity or
+all consumers. If the reference UI remains blocked, continue #211's native IQ
+challenge catalog and production consumers while keeping #209 open. Continue
+next with
 [#213](https://github.com/JEschete/VS-NativePort/issues/213), then
 [#212](https://github.com/JEschete/VS-NativePort/issues/212). Do not close an
 issue on conversion, synthetic fixtures, a single route or successful CI
