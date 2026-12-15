@@ -2,37 +2,36 @@
 
 ## Current revision and work
 
-Branch: `main`. Steps 1–31 of the
-[#217](https://github.com/JEschete/VS-NativePort/issues/217) order are done.
-Step 32, effect packages
-([#216](https://github.com/JEschete/VS-NativePort/issues/216)), is in
-progress. Phase A converted the 290 `EFFECT\ENNN.P` packages to typed
-`effects\<slug>.json` definitions with a byte-exact offline import. Phase B
-binds production from those definitions: `Effects::BindLiveEffectPackage`
-builds sprites, particles, curves, script, transforms, timelines, vibrations,
-the sound bank and the stream before binding any of them, and refuses a bad
-package whole. The raw `.P` binders (`PackageExtents`, `TextureBindings`,
-`PFile`) and their 20 catalog functions are retired (ASSET_PIPELINE §6.11).
-Fixing revisions, commands and exact-revision CI are on the issues, not in
-this document.
+Branch: `main`, revision `2f3f84c4c`. Steps 1–32 of the
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) order are done:
+effect package conversion and production binding, controller-driven effect
+traces, semi-transparent sprite preservation
+([#627](https://github.com/JEschete/VS-NativePort/issues/627)), and the
+menu-frame misc-item shortcut fix
+([#628](https://github.com/JEschete/VS-NativePort/issues/628)).
+
+The effect work was verified in Release and Debug. The six Release replays
+match the baseline; the effect tags pass in both configurations; Release and
+Debug captures are byte-identical; and the authored effect edit changes the
+expected render region and shifts its sound by 1,320 ms. Exact-revision CI
+status is still pending after the push.
 
 The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
-open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave it
-alone.
+open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave
+it alone.
 
 Owner direction: only owner decisions block. Log missing prerequisites as
 issues, finish them and return to the ordered issue. Assemble coherent changes
-before focused validation; do not repeat broad checks after individual edits.
-Keep `build\` to the current work (`.github\WORK_PROCEDURES.md`). Subagents use
-only Opus 5.5, GPT-6 Astra or GPT-6.1 Sol.
+before focused validation; keep `build\` limited to current binaries, tools,
+saves and evidence needed for the active issue.
 
 ## Next step
 
-#216 Phase C: validate the cross-references and budgets inside a package
-before publication; move `actions.csv` `effect_package` and event references
-to effect ids; then the lifecycle tests, a native edit through the real
-consumer, controller-action traces and the D26 cold read. After #216: #209,
-#211, #213 and #212.
+Step 33: effect dependency and reference migration
+([#209](https://github.com/JEschete/VS-NativePort/issues/209)). After #209:
+[#211](https://github.com/JEschete/VS-NativePort/issues/211),
+[#213](https://github.com/JEschete/VS-NativePort/issues/213), then
+[#212](https://github.com/JEschete/VS-NativePort/issues/212).
 
 ## Open limits
 
@@ -47,8 +46,8 @@ consumer, controller-action traces and the D26 cold read. After #216: #209,
 - Event vibration patterns stay packed bytes
   ([#621](https://github.com/JEschete/VS-NativePort/issues/621)); the combat
   lab's scene catalog still reads raw event bytes
-  ([#622](https://github.com/JEschete/VS-NativePort/issues/622)); XA streams are
-  addressed by sector
+  ([#622](https://github.com/JEschete/VS-NativePort/issues/622)); XA streams
+  are addressed by sector
   ([#623](https://github.com/JEschete/VS-NativePort/issues/623)); authored
   events need a disc source
   ([#624](https://github.com/JEschete/VS-NativePort/issues/624)).
