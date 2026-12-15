@@ -19,6 +19,7 @@
 #include "Content/NativeImage.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/ImageFilesWriter.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -1016,6 +1017,42 @@ std::vector<std::byte> LiveGimBytes() {
   return bytes;
 }
 
+std::expected<void, std::string> EditNativeGimAtlases(
+    const fs::path& root, const VS::Content::ConversionManifest& manifest,
+    std::string_view asset_id) {
+  auto assets = VS::Content::LoadGimCompositionAssets(root, manifest, asset_id);
+  if (!assets) return std::unexpected(assets.error());
+  auto& image4 = assets->indexed4.image;
+  auto& image8 = assets->indexed8.image;
+  if (image4.indices.size() < 4 || image8.indices.size() < 2) {
+    return std::unexpected("temporary GIM atlases have no packed texel");
+  }
+  image4.indices.front() =
+      static_cast<std::uint8_t>((image4.indices.front() + 1U) % 16U);
+  const std::uint16_t first_word = VS::Content::PackedWords(image4).front();
+  image8.indices[0] = static_cast<std::uint8_t>(first_word & 0xFFU);
+  image8.indices[1] = static_cast<std::uint8_t>(first_word >> 8U);
+  if (VS::Content::PackedWords(image4) != VS::Content::PackedWords(image8)) {
+    return std::unexpected("edited GIM atlases do not share source texels");
+  }
+  for (const VS::Content::ImageDocument* const image :
+       {&assets->indexed4, &assets->indexed8}) {
+    constexpr std::string_view kImageIdPrefix = "image.gim.";
+    if (!image->id.starts_with(kImageIdPrefix)) {
+      return std::unexpected("temporary GIM atlas ID has no authoring stem");
+    }
+    auto encoded = VS::Extract::EncodeImageFiles(
+        *image, image->id.substr(kImageIdPrefix.size()));
+    if (!encoded) return std::unexpected(encoded.error());
+    if (auto written =
+            VS::Extract::WriteImageFiles(root / "textures" / "gim", *encoded);
+        !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  return {};
+}
+
 class TemporaryGimStore {
  public:
   TemporaryGimStore() {
@@ -1024,7 +1061,8 @@ class TemporaryGimStore {
             ("vs-native-gim-live-" + std::to_string(sequence++));
   }
 
-  std::expected<void, std::string> Prepare(bool edit_native_composition) {
+  std::expected<void, std::string> Prepare(bool edit_native_composition,
+                                           bool edit_native_atlas) {
     fs::create_directories(root_ / "disc" / "GIM");
     const std::vector<std::byte> bytes = LiveGimBytes();
     std::ofstream source(root_ / "disc" / "GIM" / "TEST.GIM", std::ios::binary);
@@ -1069,6 +1107,13 @@ class TemporaryGimStore {
     auto composition =
         VS::Content::LoadGimComposition(root_, manifest, "asset.gim.test.gim");
     if (!composition) return std::unexpected(composition.error());
+    if (edit_native_atlas) {
+      if (auto edited =
+              EditNativeGimAtlases(root_, manifest, "asset.gim.test.gim");
+          !edited) {
+        return std::unexpected(edited.error());
+      }
+    }
     if (!edit_native_composition) return {};
     auto& layer = composition->layers.at(0);
     const std::vector<VS::Content::GimTileCell> imported_cells = layer.cells;
@@ -1136,8 +1181,10 @@ struct LiveGimFixture {
       std::vector<std::uint32_t>(0x20000 / 4, 0xDEADBEEF);
   std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(0x2088 / 4);
 
-  explicit LiveGimFixture(bool edit_native_composition = false) {
-    const auto prepared = data.Prepare(edit_native_composition);
+  explicit LiveGimFixture(bool edit_native_composition = false,
+                          bool edit_native_atlas = false) {
+    const auto prepared =
+        data.Prepare(edit_native_composition, edit_native_atlas);
     if (!prepared) {
       FAIL("Temporary GIM conversion failed: " << prepared.error());
     }
@@ -1220,6 +1267,20 @@ std::size_t DrawLiveGimPrimitiveWordCount(bool edit_native_composition) {
   return static_cast<std::size_t>(cursor - live.storage.data());
 }
 
+std::vector<std::uint16_t> ReadLiveGimTextureStrip(bool edit_native_atlas) {
+  LiveGimFixture live(false, edit_native_atlas);
+  QueueNativeImage();
+  FinishNativeImage();
+  REQUIRE(Render::LiveGimImages() != nullptr);
+  REQUIRE(Render::LiveGimImages()->usable);
+  REQUIRE(Render::LiveGimImages()->phase == Render::GimLoadPhase::kReady);
+  std::vector<std::uint16_t> pixels(std::size_t{64} * 15);
+  RECT area{};
+  setRECT(&area, 576, 256, 64, 15);
+  StoreImage(&area, reinterpret_cast<std::uint32_t*>(pixels.data()));
+  return pixels;
+}
+
 TEST_CASE("Live GIM images load stable-ID native compositions",
           "[render-gim]") {
   const LiveGimFixture live(true);
@@ -1247,6 +1308,12 @@ TEST_CASE("Live GIM drawing uses native composition edits", "[render-gim]") {
   const std::size_t imported_words = DrawLiveGimPrimitiveWordCount(false);
   const std::size_t edited_words = DrawLiveGimPrimitiveWordCount(true);
   CHECK(edited_words > imported_words);
+}
+
+TEST_CASE("Live GIM atlas PNG edits reach the texture upload", "[render-gim]") {
+  const std::vector<std::uint16_t> imported = ReadLiveGimTextureStrip(false);
+  const std::vector<std::uint16_t> edited = ReadLiveGimTextureStrip(true);
+  CHECK(edited != imported);
 }
 
 TEST_CASE("Live GIM layers keep their placement while the file loads",
