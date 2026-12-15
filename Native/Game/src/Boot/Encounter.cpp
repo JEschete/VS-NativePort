@@ -54,7 +54,10 @@
 #include "Core/RandomLive.hpp"
 #include "Diagnostics/GameplayTrace.hpp"
 #include "Diagnostics/SceneTrace.hpp"
+#include "Effects/Instance.hpp"
+#include "Effects/OutputTrace.hpp"
 #include "Effects/Runtime.hpp"
+#include "Effects/Timeline.hpp"
 #include "Ending/EndingLive.hpp"
 #include "Event/CutsceneLifecycleLive.hpp"
 #include "Event/RoomTriggerEntryLive.hpp"
@@ -998,6 +1001,108 @@ nlohmann::json InspectModels() {
   }
   return models;
 }
+
+// The effect trace (#216): the effect runtime's progress counters, its
+// primary and secondary instances with their timelines, the curve samples,
+// the BIOS rand() state and the outputs the effect timelines asked for since
+// the previous trace (Effects/OutputTrace.hpp).
+// A chain holds a few dozen instances; a longer walk means a broken chain.
+constexpr std::size_t kMaxTracedEffectInstances = 256;
+
+nlohmann::json EncodeEffectTimeline(
+    const VS::Effects::LiveEffectTimeline& timeline) {
+  auto tracks = nlohmann::json::array();
+  for (const VS::Effects::LiveTimelineTrack& track : timeline.Tracks()) {
+    tracks.push_back(nlohmann::json::array({track.header.kind, track.key_index,
+                                            track.curve_frame, track.key_timer,
+                                            track.key_parameter}));
+  }
+  return {{"frame", timeline.frame},
+          {"flags", timeline.flags},
+          {"active", timeline.active_tracks},
+          {"tracks", std::move(tracks)}};
+}
+
+nlohmann::json EncodeEffectInstance(
+    const VS::Effects::LiveEffectInstance& instance) {
+  auto registers = nlohmann::json::array();
+  for (const char value : instance.registers) {
+    registers.push_back(static_cast<int>(value));
+  }
+  nlohmann::json encoded{
+      {"effect", instance.context.effect_id},
+      {"phase", instance.context.phase},
+      {"priority", static_cast<int>(instance.priority)},
+      {"script", instance.script_index},
+      {"frame", static_cast<unsigned>(instance.frame)},
+      {"token", static_cast<unsigned>(instance.token)},
+      {"children", static_cast<unsigned>(instance.child_count)},
+      {"particles", static_cast<int>(instance.particle_count)},
+      {"registers", std::move(registers)}};
+  if (instance.context.timeline != nullptr) {
+    encoded["timeline"] = EncodeEffectTimeline(*instance.context.timeline);
+  }
+  return encoded;
+}
+
+nlohmann::json EncodeEffectChain(const VS::Effects::LiveEffectInstance* first) {
+  auto chain = nlohmann::json::array();
+  for (const auto* instance = first;
+       instance != nullptr && chain.size() < kMaxTracedEffectInstances;
+       instance = instance->next) {
+    chain.push_back(EncodeEffectInstance(*instance));
+  }
+  return chain;
+}
+
+nlohmann::json EncodeEffectCurves() {
+  auto curves = nlohmann::json::array();
+  const std::span samples(VS::Effects::curveSamples);
+  for (std::size_t index = 0; index < samples.size(); ++index) {
+    if (samples[index] != 0) {
+      curves.push_back(nlohmann::json::array({index, samples[index]}));
+    }
+  }
+  return curves;
+}
+
+nlohmann::json EncodeEffectOutputs(
+    const VS::Effects::EffectOutputRecord& record) {
+  nlohmann::json encoded = nlohmann::json::object();
+  if (!record.outputs.empty()) {
+    auto outputs = nlohmann::json::array();
+    for (const VS::Effects::EffectOutput& output : record.outputs) {
+      const auto values = std::span(output.values).first(output.count);
+      outputs.push_back({{"kind", VS::Effects::EffectOutputName(output.kind)},
+                         {"effect", output.effect_id},
+                         {"frame", output.frame},
+                         {"values", std::vector<std::int32_t>(values.begin(),
+                                                              values.end())}});
+    }
+    encoded["outputs"] = std::move(outputs);
+  }
+  if (record.dropped != 0) encoded["dropped_outputs"] = record.dropped;
+  return encoded;
+}
+
+nlohmann::json InspectEffects(const VS::Effects::EffectOutputRecord& outputs) {
+  nlohmann::json effects{{"busy", VS::Effects::effectBusyFlags},
+                         {"phase", VS::Effects::primaryPhase},
+                         {"tracks", VS::Effects::trackCount},
+                         {"started_tracks", VS::Effects::startedTrackCount},
+                         {"pending_tracks", VS::Effects::pendingTracks},
+                         {"rng", VS::Core::BiosRand().State()}};
+  if (VS::Effects::primaryInstances != nullptr ||
+      VS::Effects::secondaryInstances != nullptr) {
+    effects["request"] = VS::Effects::actionRequest.effect_id;
+    effects["secondary_request"] = VS::Effects::secondaryRequest.effect_id;
+    effects["primary"] = EncodeEffectChain(VS::Effects::primaryInstances);
+    effects["secondary"] = EncodeEffectChain(VS::Effects::secondaryInstances);
+    effects["curves"] = EncodeEffectCurves();
+  }
+  effects.update(EncodeEffectOutputs(outputs));
+  return effects;
+}
 }  // namespace
 
 nlohmann::json InspectGameplayScene(const EncounterState& state) {
@@ -1015,7 +1120,14 @@ nlohmann::json InspectGameplayScene(const EncounterState& state) {
                      {"credits_skip_requested", ending.credits_skip_requested},
                      {"results_frame", ending.results_frame},
                      {"results_leaving", ending.results_leaving}};
-  if (!available) return scene;
+  // Taken every tick, so each output stays with the tick that issued it.
+  const VS::Effects::EffectOutputRecord outputs =
+      VS::Effects::TakeEffectOutputs();
+  if (!available) {
+    auto issued = EncodeEffectOutputs(outputs);
+    if (!issued.empty()) scene["effects"] = std::move(issued);
+    return scene;
+  }
   const auto& camera = VS::Field::sphericalCamera;
   const auto& execution = VS::Event::LiveScriptExecution();
   scene["id"] = VS::Field::zoneContext.scene_id;
@@ -1047,11 +1159,7 @@ nlohmann::json InspectGameplayScene(const EncounterState& state) {
       {view.m[1][0], view.m[1][1], view.m[1][2]},
       {view.m[2][0], view.m[2][1], view.m[2][2]}};
   scene["camera"]["view_translation"] = {view.t[0], view.t[1], view.t[2]};
-  scene["effects"] = {{"busy", VS::Effects::effectBusyFlags},
-                      {"phase", VS::Effects::primaryPhase},
-                      {"tracks", VS::Effects::trackCount},
-                      {"started_tracks", VS::Effects::startedTrackCount},
-                      {"pending_tracks", VS::Effects::pendingTracks}};
+  scene["effects"] = InspectEffects(outputs);
   scene["models"] = InspectModels();
   return scene;
 }

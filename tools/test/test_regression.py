@@ -206,6 +206,30 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(regression.compare_replay("wolves", fingerprint, fingerprint), [])
 
     @staticmethod
+    def effect_trace(*requests: tuple[int | None, int | None]) -> str:
+        frames = [{"tick": tick, "category": "frame",
+                   "data": {"scene": {"effects": {"busy": 1, "request": primary, "secondary_request": secondary}}}}
+                  for tick, (primary, secondary) in enumerate(requests)]
+        return "".join(json.dumps(frame) + "\n" for frame in frames)
+
+    def test_requested_effects_of_both_queues_are_listed(self) -> None:
+        result = regression.fingerprint(self.effect_trace((43, 56), (None, None), (43, 1)))
+        self.assertEqual(result["effects"], [1, 43, 56])
+
+    def test_a_replay_that_misses_its_effect_is_reported(self) -> None:
+        scenario = regression.Scenario("spell.json", 3, "150:Triangle", (43,))
+        played = regression.fingerprint(self.effect_trace((43, 56)))
+        missed = regression.fingerprint(self.effect_trace((None, None), (171, 56)))
+        self.assertEqual(regression.missing_effects("spell", scenario, played), [])
+        self.assertEqual([problem.rule for problem in regression.missing_effects("spell", scenario, missed)],
+                         ["replay-effect-missing"])
+
+    def test_controller_actions_reach_the_replay_command(self) -> None:
+        pressed = regression.replay_command(Path("lab.exe"), regression.Scenario("a.json", 9, "150:Triangle"))
+        self.assertEqual(pressed[-2:], ["--press", "150:Triangle"])
+        self.assertNotIn("--press", regression.replay_command(Path("lab.exe"), regression.Scenario("a.json", 9)))
+
+    @staticmethod
     def event_trace(*cursors: dict | None) -> str:
         threads = [{"thread": index, "cursor": cursor} for index, cursor in enumerate(cursors)]
         return json.dumps({"tick": 1, "category": "frame", "data": {"scene": {"event": {"threads": threads}}}}) + "\n"
@@ -290,7 +314,8 @@ class ReplayRunTests(unittest.TestCase):
         self.runs.mkdir(parents=True)
         self.interactive = self.make_run("interactive", trace(120), REPLAY_MANIFEST | {"devices": True})
         self.counter = 0
-        for target, value in (("build_directory", lambda config: self.build), ("SCENARIOS", {"w": ("w.json", 120)}),
+        for target, value in (("build_directory", lambda config: self.build),
+                              ("SCENARIOS", {"w": regression.Scenario("w.json", 120)}),
                               ("run_tests", lambda executable: regression.parse_report(report()))):
             patcher = mock.patch.object(regression, target, value)
             patcher.start()
@@ -370,6 +395,16 @@ class ReplayRunTests(unittest.TestCase):
         self.assertEqual([problem.rule for problem in problems], ["replay-unstable"])
         self.assertIn(f"run kept at {self.runs / 'run-3'} and {self.runs / 'run-4'}", problems[0].message)
         self.assertEqual(self.remaining(), ["interactive", "run-3", "run-4"])
+
+    def test_record_refuses_a_replay_that_misses_its_effect(self) -> None:
+        with self.baseline(trace(120)), self.combat_lab(trace(120)), \
+                mock.patch.object(regression, "SCENARIOS", {"w": regression.Scenario("w.json", 120, "9:Circle", (43,))}), \
+                mock.patch.object(regression, "write_baseline") as write:
+            problems = regression.record(["Debug"])
+        self.assertEqual([problem.rule for problem in problems], ["replay-effect-missing"])
+        write.assert_not_called()
+        self.assertIn(f"run kept at {self.runs / 'run-1'}", problems[0].message)
+        self.assertEqual(self.remaining(), ["interactive", "run-1"])
 
     def test_a_replay_change_both_configurations_make_is_recorded_together(self) -> None:
         old = regression.fingerprint(trace(120))

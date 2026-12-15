@@ -2574,7 +2574,8 @@ Result<void> ValidateBudgets(const EffectPackage& package,
                                        kEffectBehaviorBudget));
   }
   for (std::size_t slot = 0; slot < package.behaviors.size(); ++slot) {
-    if (package.behaviors[slot] && package.behaviors[slot]->empty()) {
+    const std::optional<std::string>& behavior = package.behaviors[slot];
+    if (behavior && behavior->empty()) {
       return std::unexpected(
           std::format("{}: /behaviors/{} names no behavior; use null for an "
                       "empty slot",

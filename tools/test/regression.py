@@ -34,9 +34,31 @@ import gates  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "tools" / "test" / "regression_baseline.json"
 TESTS = ROOT / "Native" / "Tests" / "src"
+
+
+@dataclass(frozen=True)
+class Scenario:
+    path: str
+    frames: int
+    presses: str = ""  # CombatLab --press schedule: the controller actions of the replay
+    effects: tuple[int, ...] = ()  # effect packages the replay must request, so a missed input cannot pass silently
+
+
 SCENARIOS = {
-    "silver_wolves": ("tools/test/scenarios/silver_wolves.json", 2400),
-    "first_lever_room": ("tools/test/scenarios/first_lever_room.json", 900),
+    "silver_wolves": Scenario("tools/test/scenarios/silver_wolves.json", 2400),
+    "first_lever_room": Scenario("tools/test/scenarios/first_lever_room.json", 900),
+    # #216: real effects started through the game's own controls. A weapon attack on the wolves.
+    "effect_attack": Scenario("tools/test/scenarios/silver_wolves.json", 900, "140:Circle,180:Circle,400:Circle",
+                              (1,)),
+    # Triangle, Magic, the second spell class, the first spell, cast on Ashley.
+    "effect_spell": Scenario("tools/test/scenarios/effect_spell.json", 900,
+                             "150:Triangle,210:Circle,270:Down,310:Circle,370:Circle,430:Circle,490:Circle", (43,)),
+    # L2+Up opens the consumable shortcut; the first item is used on Ashley.
+    "effect_item": Scenario("tools/test/scenarios/effect_item.json", 700,
+                            "150:L2,152:L2,154:L2,156:L2,158:L2+Up,160:L2+Up,240:Circle,300:Circle,360:Circle",
+                            (171,)),
+    # Event 68 requests its effect from the script (play_actor_effect); no input.
+    "effect_event": Scenario("tools/test/scenarios/effect_event.json", 900, effects=(239,)),
 }
 # Odd, because the AI masks its random state with a power of two; an even step would freeze the low bits.
 FIXED_FRAME_TICKS = "7"
@@ -145,10 +167,19 @@ def canonical_frame(frame: dict) -> dict:
     return frame
 
 
+def requested_effects(record: dict) -> set[int]:
+    effects = record.get("data", {}).get("scene", {}).get("effects")
+    if not isinstance(effects, dict):
+        return set()
+    return {effects[key] for key in ("request", "secondary_request") if isinstance(effects.get(key), int)}
+
+
 def fingerprint(text: str) -> dict:
-    """Hash each window of per-tick game state; wall-clock fields and non-frame records do not count."""
+    """Hash each window of per-tick game state; wall-clock fields and non-frame records do not count. The effect
+    packages requested while an effect instance plays are listed in the clear, so a diff names them."""
     frames = 0
     windows: list[str] = []
+    effects: set[int] = set()
     digest = hashlib.sha256()
     for line in text.splitlines():
         try:
@@ -157,6 +188,7 @@ def fingerprint(text: str) -> dict:
             continue
         if record.get("category") != "frame":
             continue
+        effects |= requested_effects(record)
         kept = canonical_frame({key: value for key, value in record.items() if key not in VOLATILE_FIELDS})
         digest.update(json.dumps(kept, sort_keys=True, separators=(",", ":")).encode())
         frames += 1
@@ -165,7 +197,13 @@ def fingerprint(text: str) -> dict:
             digest = hashlib.sha256()
     if frames % WINDOW_FRAMES:
         windows.append(digest.hexdigest()[:HASH_CHARACTERS])
-    return {"frames": frames, "windows": windows}
+    return {"effects": sorted(effects), "frames": frames, "windows": windows}
+
+
+def missing_effects(name: str, scenario: Scenario, actual: dict) -> list[Problem]:
+    """A replay whose inputs no longer reach its effect still plays deterministically; this names the lost effect."""
+    return [Problem("replay-effect-missing", name, f"effect {effect} was never requested")
+            for effect in scenario.effects if effect not in actual.get("effects", [])]
 
 
 def compare_replay(name: str, baseline: dict, actual: dict) -> list[Problem]:
@@ -227,20 +265,25 @@ class Replay:
     owned: bool  # only this replay could have created the directory, so it may be deleted
 
 
-def run_replay(executable: Path, scenario: str, frames: int) -> Replay:
+def replay_command(executable: Path, scenario: Scenario) -> list[str]:
+    command = [str(executable), "--scenario", str(ROOT / scenario.path), "--start", "--scripted", "--frames",
+               str(scenario.frames), "--fixed-frame-ticks", FIXED_FRAME_TICKS, "--trace-frames"]
+    return command + ["--press", scenario.presses] if scenario.presses else command
+
+
+def run_replay(executable: Path, scenario: Scenario) -> Replay:
     runs = executable.parent / "combat-lab" / "runs"
     before = set(runs.iterdir()) if runs.is_dir() else set()
     completed = subprocess.run(
-        [str(executable), "--scenario", str(ROOT / scenario), "--start", "--scripted", "--frames", str(frames),
-         "--fixed-frame-ticks", FIXED_FRAME_TICKS, "--trace-frames"],
+        replay_command(executable, scenario),
         cwd=ROOT, check=False, timeout=REPLAY_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     created = sorted(set(runs.iterdir()) - before) if runs.is_dir() else []
     if completed.returncode != 0 or not created:
         kept = f"; run kept at {created[-1]}" if created else ""
-        raise SystemExit(f"{scenario}: {executable.name} exited {completed.returncode}{kept}")
+        raise SystemExit(f"{scenario.path}: {executable.name} exited {completed.returncode}{kept}")
     directory = created[-1]
-    owned = len(created) == 1 and is_replay_run(directory, frames)
+    owned = len(created) == 1 and is_replay_run(directory, scenario.frames)
     return Replay(fingerprint((directory / "events.jsonl").read_text(encoding="utf-8", errors="replace")), directory,
                   owned)
 
@@ -290,12 +333,13 @@ def check(config: str) -> list[Problem]:
           f"{run.assertions:,} assertions")
     problems = compare_tests(baseline["tests"], run)
     replays = baseline["replays"].get(config, {})
-    for name, (scenario, frames) in SCENARIOS.items():
+    for name, scenario in SCENARIOS.items():
         if name not in replays:
             problems.append(Problem("baseline-missing", name, f"no {config} replay baseline"))
             continue
-        replay = run_replay(directory / "VS.CombatLab.exe", scenario, frames)
-        found = compare_replay(name, replays[name], replay.fingerprint)
+        replay = run_replay(directory / "VS.CombatLab.exe", scenario)
+        found = compare_replay(name, replays[name], replay.fingerprint) + missing_effects(
+            name, scenario, replay.fingerprint)
         print(f"{config} replay {name}: {replay.fingerprint['frames']} frames, "
               f"{'differs' if found else 'matches baseline'}")
         if found:
@@ -316,15 +360,18 @@ def record(configs: list[str]) -> list[Problem]:
                     for name in sorted(run.failed)]
         baseline["tests"] = {"cases": sorted(run.passed | run.skipped), "assertions": run.assertions}
         replays = baseline["replays"].setdefault(config, {})
-        for name, (scenario, frames) in SCENARIOS.items():
-            first = run_replay(directory / "VS.CombatLab.exe", scenario, frames)
-            second = run_replay(directory / "VS.CombatLab.exe", scenario, frames)
+        for name, scenario in SCENARIOS.items():
+            first = run_replay(directory / "VS.CombatLab.exe", scenario)
+            second = run_replay(directory / "VS.CombatLab.exe", scenario)
             repeat = compare_replay(name, first.fingerprint, second.fingerprint)
             if repeat:
                 return kept([Problem("replay-unstable", name, f"two identical runs differ: {repeat[0].message}")],
                             first, second)
-            discard(first)
             discard(second)
+            missing = missing_effects(name, scenario, first.fingerprint)
+            if missing:
+                return kept(missing, first)
+            discard(first)
             replays[name] = first.fingerprint
         print(f"{config}: {len(baseline['tests']['cases']):,} tests, {run.assertions:,} assertions, "
               f"{len(replays)} replays")
@@ -404,10 +451,9 @@ def coverage() -> list[Problem]:
         env={**environment, "LLVM_PROFILE_FILE": str(raw_tests)}, timeout=TEST_TIMEOUT_SECONDS * 3,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    for scenario, frames in SCENARIOS.values():
+    for scenario in SCENARIOS.values():
         subprocess.run(
-            [str(objects[1]), "--scenario", str(ROOT / scenario), "--start", "--scripted", "--frames", str(frames),
-             "--fixed-frame-ticks", FIXED_FRAME_TICKS, "--trace-frames"],
+            replay_command(objects[1], scenario),
             cwd=ROOT, check=False, env={**environment, "LLVM_PROFILE_FILE": str(raw_replays)},
             timeout=REPLAY_TIMEOUT_SECONDS * 3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )

@@ -122,7 +122,10 @@ the AI masks that state with a power of two. Replays do not exercise the path th
 
 - **CI does not build or run the tests.** It only checks source. A change can pass CI and still fail `regression.py check`,
   so that command has to be run before merging. Adding a build job is open work.
-- **Replays cover what their scenarios reach.** Menus, events and most effects need their own scenarios. Carrying a box has no
+- **Replays cover what their scenarios reach.** Four replays drive a weapon attack, a spell, an item and event 68 through their
+  own controls or script and must request their effect package (`replay-effect-missing` otherwise); each frame records the
+  effect queue, instances, timeline tracks, curves, RNG and outputs (#216). Menus and most events still need their own
+  scenarios. Carrying a box has no
   replay yet: #252 is covered by unit tests, and a scripted lift did not succeed, so that scenario should come from recorded input.
 - **`--press` cannot express analog input,** so a real play session cannot be replayed as it stands. Recording pad input would
   turn any playtest into a regression test.

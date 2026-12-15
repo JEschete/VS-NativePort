@@ -17,9 +17,9 @@ or the ordered gameplay work in [#4](https://github.com/JEschete/VS-NativePort/i
 
 ## History
 
-The per-issue checkpoint, repair and acceptance records that used to be in this file are preserved in the last full
-version: https://github.com/JEschete/VS-NativePort/blob/8db4f46e292aa19c382807757786d6f07f65c71c/Docs/COMBAT_LAB.md .
-Ledger notes that cite a "COMBAT_LAB.md ... checkpoint at <commit>" refer to that version.
+Per-issue checkpoint, repair and acceptance records are in the last full version, which ledger notes citing a
+"COMBAT_LAB.md ... checkpoint at <commit>" refer to:
+https://github.com/JEschete/VS-NativePort/blob/8db4f46e292aa19c382807757786d6f07f65c71c/Docs/COMBAT_LAB.md .
 
 ## Launch
 
@@ -40,8 +40,7 @@ a sequence script or door case that did not pass, or a cancelled sequence.
 
 ### Saves
 
-The Lab keeps native saves in `combat-lab\saves` beside its executable.
-This is separate from the Desktop game's `saves` folder beside the executable.
+The Lab keeps native saves in `combat-lab\saves` beside its executable, apart from the Desktop game's `saves` folder.
 Pass `--save-dir <dir>` to use another folder, for example an isolated root for automated runs or a deliberate
 cross-host test. Do not point automated tests at the owner's save files.
 
@@ -209,8 +208,9 @@ Notes:
 - `attract_demo` needs Ashley at tile 4,2, facing 2, surface 0, production room events, the `prologue` profile,
   the default weapon and no other overrides, and a sequence script with a `terminal: attract_to_title` scene and no
   presses.
-- Samples: [silver_wolves.json](../tools/test/scenarios/silver_wolves.json) (isolated combat) and
-  [first_lever_room.json](../tools/test/scenarios/first_lever_room.json) (production room, crossbow).
+- Samples: [silver_wolves.json](../tools/test/scenarios/silver_wolves.json) (isolated combat),
+  [first_lever_room.json](../tools/test/scenarios/first_lever_room.json) (production room, crossbow) and the
+  `effect_*.json` replays.
 
 ### Ashley testing profiles
 
@@ -385,6 +385,8 @@ Each launch, including startup errors, writes `build\<Config>\combat-lab\runs\<t
   values.
 - Camera `turn`/`target_yaw`/`turn_speed` replace `delta_yaw`/`delta_pitch`/`delta_distance`.
   Regression hashes normalize these aliases, not value changes.
+- `scene.effects` (#216): effect queue, instances, timeline tracks, curves, RNG and the tick's outputs (64 plus
+  `dropped_outputs`, kept without a scene).
 - `performance.summary` records timings at exit. Write/flush failures stop the run. Crashes go to session logs;
   the watchdog writes `vs-native-hang.log` beside the executable.
 
@@ -406,7 +408,6 @@ build\Release\VS.CombatLab.exe --sequence <sequence.json> --speed 64 --scripted 
 
 - Group cases that share a prerequisite, and record a failed prerequisite once.
 - Remove or archive run folders you no longer need. Keep logs, captures and game data out of commits and issues.
-- Older logs: `build\evidence-archive\20261028`; `index.jsonl` maps original paths to archived copies.
 
 ### Detailed logging in the Desktop game
 

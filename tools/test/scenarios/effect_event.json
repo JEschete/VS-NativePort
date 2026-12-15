@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "zone": 55,
+  "room": 12,
+  "seed": 1,
+  "player": {"x": 6, "z": 12, "facing": 2, "surface": 0},
+  "enemies": [],
+  "room_events": "isolated",
+  "external_event": 68
+}

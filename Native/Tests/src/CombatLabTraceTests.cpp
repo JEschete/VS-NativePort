@@ -36,6 +36,9 @@
 #include "Core/RandomLive.hpp"
 #include "Diagnostics/PlayerObservation.hpp"
 #include "Diagnostics/SceneTrace.hpp"
+#include "Effects/Instance.hpp"
+#include "Effects/OutputTrace.hpp"
+#include "Effects/Runtime.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/ActorCollisionLive.hpp"
@@ -1172,6 +1175,96 @@ TEST_CASE("A cached ready snapshot cannot inspect a released gameplay scene",
   CHECK_FALSE(
       VS::Game::InspectGameplayScene(before).at("available").get<bool>());
   CHECK_FALSE(VS::Game::InspectGameplayScene(before).contains("models"));
+}
+
+namespace {
+struct EffectChainScope {
+  VS::Effects::LiveEffectInstance* primaries =
+      std::exchange(VS::Effects::primaryInstances, nullptr);
+  VS::Effects::LiveEffectInstance* secondaries =
+      std::exchange(VS::Effects::secondaryInstances, nullptr);
+  VS::Effects::EffectOutputRecord earlier = VS::Effects::TakeEffectOutputs();
+
+  ~EffectChainScope() {
+    VS::Effects::primaryInstances = primaries;
+    VS::Effects::secondaryInstances = secondaries;
+    static_cast<void>(VS::Effects::TakeEffectOutputs());
+  }
+};
+
+void NoteParticles(std::size_t count) {
+  for (std::size_t index = 0; index < count; ++index) {
+    VS::Effects::NoteEffectOutput({VS::Effects::EffectOutputKind::kParticles,
+                                   1,
+                                   static_cast<std::int16_t>(index),
+                                   {17, 0, 0},
+                                   3});
+  }
+}
+
+using OutputValues = std::array<std::int32_t, VS::Effects::kEffectOutputValues>;
+
+void CheckTracedInstance(const nlohmann::json& traced) {
+  CHECK(traced.at("effect") == 239);
+  CHECK(traced.at("priority") == 5);
+  CHECK(traced.at("frame") == 12);
+  CHECK_FALSE(traced.contains("timeline"));
+}
+
+void CheckTracedSound(const nlohmann::json& output, const OutputValues& sound) {
+  CHECK(output.at("kind") == "world_sound");
+  CHECK(output.at("effect") == 239);
+  CHECK(output.at("frame") == 11);
+  CHECK(output.at("values") == nlohmann::json(sound));
+}
+}  // namespace
+
+TEST_CASE("Effect diagnostics trace a playing instance and its tick outputs",
+          "[diagnostics][inspection][effects]") {
+  GameplayInspectionFixture fixture;
+  EffectChainScope chains;
+  VS::Boot::EncounterPollStop();
+  VS::Effects::LiveEffectInstance instance{};
+  instance.priority = 5;
+  instance.frame = 12;
+  instance.context.effect_id = 239;
+  VS::Effects::primaryInstances = &instance;
+  const OutputValues sound{15728640, 1, 578, -144, 1221};
+  VS::Effects::NoteEffectOutput(
+      {VS::Effects::EffectOutputKind::kWorldSound, 239, 11, sound, 5});
+
+  const auto playing =
+      VS::Game::InspectGameplayScene(VS::Game::InspectGameplay()).at("effects");
+  REQUIRE(playing.at("primary").size() == 1);
+  CheckTracedInstance(playing.at("primary").at(0));
+  CHECK(playing.at("secondary").empty());
+  REQUIRE(playing.at("outputs").size() == 1);
+  CheckTracedSound(playing.at("outputs").at(0), sound);
+  CHECK_FALSE(playing.contains("dropped_outputs"));
+
+  VS::Effects::primaryInstances = nullptr;
+  const auto idle =
+      VS::Game::InspectGameplayScene(VS::Game::InspectGameplay()).at("effects");
+  CHECK_FALSE(idle.contains("outputs"));
+  CHECK_FALSE(idle.contains("primary"));
+}
+
+TEST_CASE("Effect diagnostics drain outputs on a tick without a scene",
+          "[diagnostics][inspection][effects]") {
+  GameplayInspectionFixture fixture;
+  EffectChainScope chains;
+  // Past the capacity, outputs are only counted.
+  NoteParticles(VS::Effects::kEffectOutputCapacity + 3);
+  const auto loading =
+      VS::Game::InspectGameplayScene(VS::Game::InspectGameplay());
+  CHECK_FALSE(loading.at("available").get<bool>());
+  REQUIRE(loading.contains("effects"));
+  CHECK_FALSE(loading.at("effects").contains("busy"));
+  CHECK(loading.at("effects").at("outputs").size() ==
+        VS::Effects::kEffectOutputCapacity);
+  CHECK(loading.at("effects").at("dropped_outputs") == 3);
+  CHECK_FALSE(VS::Game::InspectGameplayScene(VS::Game::InspectGameplay())
+                  .contains("effects"));
 }
 
 TEST_CASE("Shared trace records optional raw roulette state without truncation",

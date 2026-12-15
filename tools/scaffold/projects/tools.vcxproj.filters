@@ -4566,6 +4566,15 @@
     <None Include="..\..\test\run_native.ps1">
       <Filter>tools\test</Filter>
     </None>
+    <None Include="..\..\test\scenarios\effect_event.json">
+      <Filter>tools\test\scenarios</Filter>
+    </None>
+    <None Include="..\..\test\scenarios\effect_item.json">
+      <Filter>tools\test\scenarios</Filter>
+    </None>
+    <None Include="..\..\test\scenarios\effect_spell.json">
+      <Filter>tools\test\scenarios</Filter>
+    </None>
     <None Include="..\..\test\scenarios\first_lever_handoff.json">
       <Filter>tools\test\scenarios</Filter>
     </None>

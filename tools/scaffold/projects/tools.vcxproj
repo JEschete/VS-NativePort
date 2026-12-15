@@ -1246,6 +1246,9 @@
     <None Include="..\..\test\regression.py" />
     <None Include="..\..\test\regression_baseline.json" />
     <None Include="..\..\test\run_native.ps1" />
+    <None Include="..\..\test\scenarios\effect_event.json" />
+    <None Include="..\..\test\scenarios\effect_item.json" />
+    <None Include="..\..\test\scenarios\effect_spell.json" />
     <None Include="..\..\test\scenarios\first_lever_handoff.json" />
     <None Include="..\..\test\scenarios\first_lever_room.json" />
     <None Include="..\..\test\scenarios\silver_wolves.json" />

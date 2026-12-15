@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <span>
@@ -21,6 +22,7 @@
 #include "Effects/CameraLive.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/EffectInstancesLive.hpp"
+#include "Effects/OutputTrace.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
 #include "Effects/Particles.hpp"
@@ -125,13 +127,17 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
     LiveSampleAllEffectCurves(curve_frame);
   }
   void EmitParticles(const ParticleEmission& emission) override {
+    Note(EffectOutputKind::kParticles,
+         {emission.event, emission.transparency, emission.variant});
     EmitLiveParticleEvent(instance_, emission.event, emission.transparency,
                           emission.variant, nullptr);
   }
   void PlayStream(std::int32_t handle) override {
+    Note(EffectOutputKind::kStream, {handle});
     Audio::LivePlayCutsceneStreamSlotCentered(handle);
   }
   void PlaySfx(std::int32_t group, std::uint16_t effect) override {
+    Note(EffectOutputKind::kSound, {group, effect});
     Audio::LivePlaySfxCentered(group, effect);
   }
   std::optional<Translation> TransformTranslation(
@@ -146,6 +152,8 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
   }
   void PlayWorldSfx(std::int32_t group, std::uint16_t effect,
                     const SoundPoint& point) override {
+    Note(EffectOutputKind::kWorldSound,
+         {group, effect, point.x, point.y, point.z});
     SVECTOR at{point.x, point.y, point.z, 0};
     Audio::LivePlayWorldSfx(group, effect, &at);
   }
@@ -154,6 +162,7 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
       RefuseTimelineCall("renderer track", "a renderer past the table");
       return;
     }
+    Note(EffectOutputKind::kRenderer, {renderer, parameters});
     static_cast<void>(LiveAttachEffectRenderer(
         instance_, std::span(effectRenderers)[renderer], parameters));
   }
@@ -163,6 +172,7 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
       RefuseTimelineCall(kVibrationCall, "a pattern past the package's");
       return;
     }
+    Note(EffectOutputKind::kVibration, {pattern});
     // The slot keeps its own steps, so the package may be released while the
     // pattern plays.
     static_cast<void>(Input::StartLiveOwnedVibrationSteps(
@@ -170,6 +180,9 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
         kEffectVibrationOwner));
   }
   void ShakeCamera(const ShakeChannels& channels) override {
+    Note(EffectOutputKind::kShake,
+         {channels.mask, channels.shape, channels.amplitude, channels.step,
+          channels.random});
     LiveStartCameraShakeChannels(
         channels.mask, channels.shape, channels.amplitude,
         channels.step_uses_curve ? 1 : 0, channels.step,
@@ -179,6 +192,18 @@ class LivePlaybackHost final : public TimelinePlaybackHost {
                   std::optional<std::uint8_t> actor) override;
 
  private:
+  void Note(EffectOutputKind kind,
+            std::initializer_list<std::int32_t> values) const {
+    EffectOutput output{.kind = kind,
+                        .effect_id = instance_->context.effect_id,
+                        .frame = timeline_->frame};
+    for (const std::int32_t value : values) {
+      if (output.count == output.values.size()) break;
+      std::span(output.values)[output.count++] = value;
+    }
+    NoteEffectOutput(output);
+  }
+
   LiveEffectInstance* instance_;
   LiveEffectTimeline* timeline_;
   Request* request_;

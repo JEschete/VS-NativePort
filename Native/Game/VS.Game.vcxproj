@@ -548,6 +548,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Effects\EffectTransformDefinitions.cpp" />
+    <ClCompile Include="src\Effects\OutputTrace.cpp" />
     <ClCompile Include="src\Effects\PackageBinding.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1596,6 +1597,7 @@
     <ClInclude Include="src\Effects\BoneTrailLiveState.hpp" />
     <ClInclude Include="src\Effects\CameraLiveState.hpp" />
     <ClInclude Include="src\Effects\Instance.hpp" />
+    <ClInclude Include="src\Effects\OutputTrace.hpp" />
     <ClInclude Include="src\Effects\Package.hpp" />
     <ClInclude Include="src\Effects\PackageBinding.hpp" />
     <ClInclude Include="src\Effects\Particles.hpp" />
