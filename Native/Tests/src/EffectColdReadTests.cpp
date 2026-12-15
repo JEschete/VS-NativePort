@@ -31,6 +31,7 @@
 #include "Effects/TimelineCommands.hpp"
 #include "Effects/TimelinePlayback.hpp"
 #include "Effects/TrailEmitter.hpp"
+#include "TestSupport/ColdReadJsonEdits.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -96,26 +97,6 @@ template <class Block>
 const Block& Present(const std::optional<Block>& block) {
   if (!block) throw std::logic_error("the package lacks the record's block");
   return *block;
-}
-
-// Applies the record's edits to `document` once each value there is the one
-// the cold read recorded. Each edit changes a member of the record.
-void EditRecord(content::JsonDocument& document,
-                const content::JsonDocument& record) {
-  using JsonPointer = content::JsonDocument::json_pointer;
-  const auto owner = record.at("record").get<std::string>();
-  REQUIRE(document.contains(JsonPointer(owner)));
-  REQUIRE(!record.at("edits").empty());
-  for (const content::JsonDocument& edit : record.at("edits")) {
-    const auto pointer = edit.at("pointer").get<std::string>();
-    CAPTURE(pointer);
-    CHECK(pointer.starts_with(owner + "/"));
-    REQUIRE(document.contains(JsonPointer(pointer)));
-    content::JsonDocument& value = document.at(JsonPointer(pointer));
-    REQUIRE(edit.at("to") != edit.at("from"));
-    REQUIRE(value == edit.at("from"));
-    value = edit.at("to");
-  }
 }
 
 // The track tags a key record names, by the alternative its track holds.
@@ -581,7 +562,7 @@ std::optional<content::EffectDocument> ReadEdited(
     std::span<const std::byte> text, const std::string& id,
     const content::JsonDocument& record) {
   content::JsonDocument json = Required(content::ParseJsonText(text, id));
-  EditRecord(json, record);
+  VS::test_support::ApplyColdReadJsonEdits(json, record);
   const std::string edited_text = content::FormatJsonText(json);
   auto edited = content::ParseEffectDocument(Bytes(edited_text), id);
   INFO((edited ? std::string() : edited.error()));

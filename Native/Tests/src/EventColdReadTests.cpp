@@ -16,6 +16,7 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Event/ScriptProgram.hpp"
+#include "TestSupport/ColdReadJsonEdits.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -56,25 +57,6 @@ std::size_t IndexAfter(std::string_view pointer, std::string_view prefix) {
   REQUIRE(error == std::errc{});
   REQUIRE(end == pointer.data() + pointer.size());
   return index;
-}
-
-// Applies the record's edits to `document` once each value there is the one
-// the cold read recorded. Each edit changes a member of the record.
-void EditRecord(content::JsonDocument& document,
-                const content::JsonDocument& record) {
-  const auto owner = record.at("record").get<std::string>();
-  REQUIRE(document.contains(JsonPointer(owner)));
-  REQUIRE(!record.at("edits").empty());
-  for (const content::JsonDocument& edit : record.at("edits")) {
-    const auto pointer = edit.at("pointer").get<std::string>();
-    CAPTURE(pointer);
-    CHECK(pointer.starts_with(owner + "/"));
-    REQUIRE(document.contains(JsonPointer(pointer)));
-    content::JsonDocument& value = document.at(JsonPointer(pointer));
-    REQUIRE(edit.at("to") != edit.at("from"));
-    REQUIRE(value == edit.at("from"));
-    value = edit.at("to");
-  }
 }
 
 bool SameFrame(const VS::Menu::FrameDefinition* left,
@@ -219,7 +201,7 @@ TEST_CASE("Each seeded event cold-read edit reads back and builds its program",
     CHECK(*loaded == original.script);
 
     content::JsonDocument json = Required(content::ParseJsonText(*text, id));
-    EditRecord(json, record);
+    VS::test_support::ApplyColdReadJsonEdits(json, record);
     const std::string edited_text = content::FormatJsonText(json);
     const auto edited =
         content::ParseEventDocument(Bytes(edited_text), id, references.get());
