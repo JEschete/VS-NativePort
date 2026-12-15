@@ -26,6 +26,8 @@ int UpdateLiveLootItemList(int initialize);
 // MENUB.PRG's loot item list on an owned screen's framework context.
 int UpdateOwnedLootItemList(Framework::Context& framework, int initialize);
 void UpdateLiveMiscItemShortcut(int initialize);
+// MAINMENU.PRG's misc-items shortcut on the menu frame's framework context.
+void UpdateOwnedMiscItemShortcut(Framework::Context& framework, int initialize);
 int UpdateLiveInventoryScreen(unsigned char* step);
 // The owned screen runs on the framework context's State.
 int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,

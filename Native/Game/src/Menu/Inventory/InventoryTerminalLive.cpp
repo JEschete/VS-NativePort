@@ -1176,6 +1176,16 @@ void UpdateLiveMiscItemShortcut(int initialize) {
                               return 0;
                             }));
 }
+void UpdateOwnedMiscItemShortcut(Framework::Context& framework,
+                                 int initialize) {
+  static_cast<void>(Execute(
+      ItemRowsContext::kItemMenu, Controller::kShortcut,
+      [&](auto& host, auto&) {
+        UpdateMiscItemShortcut(MiscShortcut(), host, initialize);
+        return 0;
+      },
+      nullptr, &framework));
+}
 // decomp: vs_menu3_exec (src/MENU/MENU3.PRG/16C.c:1236).
 int UpdateLiveInventoryScreen(unsigned char* step) {
   if (step == nullptr) Refuse("inventory screen without a menu state");

@@ -902,7 +902,9 @@ class LiveHost final : public Host {
   }
 
   void UpdateMiscItemShortcut(int mode) override {
-    Inventory::UpdateLiveMiscItemShortcut(mode);
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    Inventory::UpdateOwnedMiscItemShortcut(context, mode);
   }
 
   int RunOwnedStatusTerminalScreen(int state_index) {
