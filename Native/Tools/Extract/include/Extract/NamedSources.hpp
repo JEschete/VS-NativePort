@@ -13,6 +13,7 @@
 #include "Content/AnimationSetRequests.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ZoneTables.hpp"
@@ -37,6 +38,8 @@ class NamedSources {
   // The music, sound banks and splash images scripts name, by their records'
   // disc files.
   void AddScriptAssets(const Content::AssetCatalog& assets);
+  // Each effect `previous` publishes, by the package file it converted.
+  void AddEffects(const Content::ConversionManifest& previous);
 
   // The disc file `id` comes from; nullptr when no catalog binds it.
   [[nodiscard]] const std::string* Find(std::string_view id) const;
@@ -56,6 +59,8 @@ class NamedSources {
 struct ScriptCatalogs {
   std::optional<Content::AnimationSetRequests> requests;
   std::optional<Content::AssetCatalog> assets;
+  // The effects `previous` publishes; none before the effects convert.
+  Content::EffectIds effects;
 };
 
 // Reads the script catalogs published under `root` and binds their sources.

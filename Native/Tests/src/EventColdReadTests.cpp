@@ -231,9 +231,11 @@ TEST_CASE("Each seeded event cold-read edit reads back and builds its program",
     INFO((valid ? std::string() : valid.error()));
     CHECK(valid.has_value());
 
-    // It writes back to the JSON its author wrote.
+    // It writes back to the JSON its author wrote, less the informational
+    // label the labels pass adds.
     const std::string written =
         content::FormatEventDocument(*edited, references.get());
+    json.erase(std::string(content::kDisplayName));
     CHECK(Required(content::ParseJsonText(Bytes(written), id)) == json);
 
     const auto before = Required(event::MakeScriptProgram(original.script, id));

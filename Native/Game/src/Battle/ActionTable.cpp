@@ -3,16 +3,37 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdint>
+#include <expected>
 #include <format>
 #include <optional>
 #include <string>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/EffectPackages.hpp"
 
 namespace VS::Battle {
 namespace {
 static_assert(kActionTableCount == Content::kActionCount);
 constexpr unsigned kAngleShift = 3;
+constexpr std::uint32_t kLastActionEffect = 255;
+
+// The package number the action record stores for the effect id names.
+std::expected<std::uint8_t, std::string> EffectNumber(
+    const Content::EffectIds& effects, const std::string& id) {
+  if (id.empty()) return std::uint8_t{0};
+  const std::optional<std::uint32_t> number = effects.NumberOf(id);
+  if (!number) {
+    return std::unexpected(
+        std::format("effect '{}' is not a published effect", id));
+  }
+  if (*number == 0 || *number > kLastActionEffect) {
+    return std::unexpected(std::format(
+        "effect '{}' is package {}, which no action record can name", id,
+        *number));
+  }
+  return static_cast<std::uint8_t>(*number);
+}
 
 ActionHitParams HitParams(const std::optional<Content::ActionHit>& hit) {
   ActionHitParams params{};
@@ -32,7 +53,8 @@ ActionHitParams HitParams(const std::optional<Content::ActionHit>& hit) {
 ActionDefinitionTable actionDefinitions;
 
 std::expected<void, std::string> BuildActionTable(
-    const Content::ActionCatalog& catalog, ActionDefinitionTable& table) {
+    const Content::ActionCatalog& catalog, const Content::EffectIds& effects,
+    ActionDefinitionTable& table) {
   ActionDefinitionTable built{};
   for (std::size_t index = 0; index < built.size(); ++index) {
     const auto& rule = catalog.actions[index];
@@ -40,9 +62,14 @@ std::expected<void, std::string> BuildActionTable(
     if (!name) {
       return std::unexpected(std::format("action {}: {}", index, name.error()));
     }
+    const auto effect = EffectNumber(effects, rule.effect);
+    if (!effect) {
+      return std::unexpected(
+          std::format("action {}: {}", index, effect.error()));
+    }
     auto& action = built[index];
     action.id = static_cast<std::uint8_t>(index);
-    action.effect_id = rule.effect_package;
+    action.effect_id = *effect;
     action.returns_to_menu_on_cancel =
         (rule.behavior & Content::kBehaviorMenuAction) != 0;
     action.type = rule.kind;

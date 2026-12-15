@@ -23,9 +23,10 @@
 namespace VS::Content {
 class RoomReferences;
 
+// Version 5 names the effects scripts play by effect id (#216).
 inline constexpr ConverterVersion kEventScriptConverter{
     .name = "evt-json",
-    .version = 4,
+    .version = 5,
 };
 inline constexpr std::string_view kEventScriptSchema = "vs.event-script";
 inline constexpr std::uint32_t kEventScriptSchemaVersion = 1;
@@ -91,6 +92,8 @@ enum class EventArgumentKind : std::uint8_t {
   kSoundBank,
   // A splash image by its entry in SplashImages.hpp.
   kSplashImage,
+  // An effect by its package number (EffectPackages.hpp).
+  kEffect,
 };
 
 // Where an argument's bits lay in the original instruction: `bits` bits from

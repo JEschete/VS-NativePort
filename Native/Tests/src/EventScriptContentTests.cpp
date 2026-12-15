@@ -13,6 +13,7 @@
 #include "Content/AnimationSetRequests.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/EventScriptLoading.hpp"
@@ -55,8 +56,8 @@ std::string Refusal(std::string_view from, std::string_view to) {
   return loaded ? std::string() : loaded.error();
 }
 
-// Zone 9 with two rooms, an item, an animation set request and, as a room's
-// scripts see them, zone 9 as the script's own zone.
+// Zone 9 with two rooms, an item, an animation set request, effect package 35
+// and, as a room's scripts see them, zone 9 as the script's own zone.
 content::RoomReferences SampleReferences() {
   std::vector<content::ZoneRecord> zones(2);
   zones[0].id = "zone.mines";
@@ -71,11 +72,14 @@ content::RoomReferences SampleReferences() {
       .requests = {{.legacy_request = 3,
                     .animation_set = "animation-set.crab",
                     .effect_texture = {}}}};
+  content::EffectIds effects;
+  REQUIRE(effects.Add(35, "effect.gust"));
   content::RoomReferences references;
   REQUIRE(content::AddEventReferences(references, {.zones = zones,
                                                    .items = items,
                                                    .requests = &requests,
-                                                   .assets = nullptr}));
+                                                   .assets = nullptr,
+                                                   .effects = &effects}));
   REQUIRE(references.Add(content::kHomeZoneRoomDomain, 1, "room.mines-b"));
   return references;
 }
@@ -287,6 +291,14 @@ TEST_CASE("Event outputs go stale with the zone files their ids name",
   CHECK(ReadTestFile(root.Root() / path) != edited);
   CHECK(refusal().empty());
 
+  // A file an earlier converter spelled by number holds no authored edit.
+  const std::string converted = ReadTestFile(root.Root() / path);
+  root.Write(path, ReplacedOnce(converted, R"("zone": "zone.untitled-250")",
+                                R"("zone": 250)"));
+  change_zone(4);
+  CHECK(convert(false).empty());
+  CHECK(ReadTestFile(root.Root() / path) == converted);
+
   std::filesystem::remove(root.Root() / "disc" / kZoneEventZone);
   CHECK(refusal().contains("ZONE250.ZND"));
 }
@@ -304,6 +316,8 @@ TEST_CASE("Event scripts name catalog numbers by id and keep the rest",
       R"({"op": "store_inventory_item_count", "item": "key.steel-key", )"
       R"("flag": 901}, )"
       R"({"op": "load_music_slot", "music": 7, "slot": 1}, )"
+      R"({"op": "play_actor_effect", "effect": "effect.gust", "actor": 131}, )"
+      R"({"op": "play_actor_effect", "effect": 209, "actor": 131}, )"
       R"({"op": "finish_event_ff"})");
   const auto loaded =
       content::ParseEventDocument(Bytes(text), "test", &references);
@@ -311,7 +325,7 @@ TEST_CASE("Event scripts name catalog numbers by id and keep the rest",
   REQUIRE(loaded);
   if (!loaded) return;
   const auto& instructions = loaded->script.instructions;
-  REQUIRE(instructions.size() == 7);
+  REQUIRE(instructions.size() == 9);
   CHECK(instructions[0].arguments[0] == 9);
   CHECK(instructions[0].arguments[1] == 1);
   CHECK(instructions[1].arguments[0] == 0);
@@ -320,9 +334,11 @@ TEST_CASE("Event scripts name catalog numbers by id and keep the rest",
   CHECK(instructions[3].arguments[0] == 3);
   CHECK(instructions[4].arguments[0] == 5);
   CHECK(instructions[5].arguments[0] == 7);
+  CHECK(instructions[6].arguments[0] == 35);
+  CHECK(instructions[7].arguments[0] == 209);
 
-  // Written back, each bound number is its id again; the unbound music
-  // number stays a number.
+  // Written back, each bound number is its id again; the unbound music and
+  // effect numbers stay numbers.
   const std::string written =
       content::FormatEventDocument(*loaded, &references);
   CHECK(written.contains(R"("zone": "zone.mines")"));
@@ -331,6 +347,8 @@ TEST_CASE("Event scripts name catalog numbers by id and keep the rest",
   CHECK(written.contains(R"("model": "animation-set.crab")"));
   CHECK(written.contains(R"("item": "key.steel-key")"));
   CHECK(written.contains(R"("music": 7)"));
+  CHECK(written.contains(R"("effect": "effect.gust")"));
+  CHECK(written.contains(R"("effect": 209)"));
   const auto reread =
       content::ParseEventDocument(Bytes(written), "written", &references);
   REQUIRE(reread);

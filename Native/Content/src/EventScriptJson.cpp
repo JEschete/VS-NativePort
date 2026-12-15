@@ -59,6 +59,8 @@ std::string_view DomainOf(EventArgumentKind kind) {
       return kSoundBankDomain;
     case EventArgumentKind::kSplashImage:
       return kSplashImageDomain;
+    case EventArgumentKind::kEffect:
+      return kEffectDomain;
     default:
       return {};
   }
@@ -91,7 +93,8 @@ std::string IdDescription(EventArgumentKind kind, std::string_view domain) {
         "of the room whose script it is",
         kCurrentZone);
   }
-  return std::format("a {} id", domain);
+  return std::format("{} {} id",
+                     kind == EventArgumentKind::kEffect ? "an" : "a", domain);
 }
 
 // The id `references` binds to a catalog argument's number, else none.

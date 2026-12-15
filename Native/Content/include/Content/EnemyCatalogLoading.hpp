@@ -57,8 +57,9 @@ constexpr std::string_view kEnemyBindingsFile = "enemy-source-bindings.csv";
 // All enemy-owned tables; items, materials and actions remain shared catalogs.
 [[nodiscard]] std::vector<CatalogTableSource> EnemyCatalogGraphSources();
 
-// Registered archetypes, animations, character models and weapon models.
-// Typed graph loading separately validates each referenced resource payload.
+// Registered archetypes, animations, character models and weapon models, and
+// the effects the shared action table names (EffectCatalogIdentity). Typed
+// graph loading separately validates each referenced resource payload.
 [[nodiscard]] std::expected<std::vector<CatalogIdentitySource>, std::string>
 EnemyCatalogResourceIdentities(const DataStore& store);
 

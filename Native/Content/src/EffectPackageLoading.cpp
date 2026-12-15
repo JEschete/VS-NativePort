@@ -13,9 +13,11 @@
 #include <vector>
 
 #include "Content/AudioStream.hpp"
+#include "Content/CatalogDatabase.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/ImageFiles.hpp"
 
 namespace VS::Content {
@@ -160,6 +162,37 @@ std::expected<SharedEffectDocument, std::string> LoadEffectPackage(
 
 bool EffectPackagePublished(const DataStore& store, std::uint32_t number) {
   return PublishedPackage(store, PackageSource(number)) != nullptr;
+}
+
+std::expected<EffectIds, std::string> PublishedEffectIds(
+    const ConversionManifest& manifest) {
+  EffectIds ids;
+  for (const ConversionOutput& output : manifest.outputs) {
+    if (output.converter != kEffectPackageConverter.name) continue;
+    const std::optional<std::uint32_t> number =
+        EffectPackageNumber(output.source);
+    if (!number) {
+      return std::unexpected(std::format(
+          "effect {} comes from {}, which is no EFFECT/ENNN.P package{}",
+          output.id, output.source, kRerunEffects));
+    }
+    if (auto added = ids.Add(*number, output.id); !added) {
+      return std::unexpected(added.error() + std::string(kRerunEffects));
+    }
+  }
+  return ids;
+}
+
+CatalogIdentitySource EffectCatalogIdentity(
+    const ConversionManifest& manifest) {
+  CatalogIdentitySource identity{.table = std::string(kEffectCatalogTable),
+                                 .ids = {}};
+  for (const ConversionOutput& output : manifest.outputs) {
+    if (output.converter == kEffectPackageConverter.name) {
+      identity.ids.push_back(output.id);
+    }
+  }
+  return identity;
 }
 
 }  // namespace VS::Content

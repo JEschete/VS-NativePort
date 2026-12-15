@@ -182,18 +182,18 @@ Rules beyond the schemas:
   `behavior` is a `|` set of the twelve named AI bits plus `menu-action`, `hits-first-obstruction` and
   `starts-unlocked` (or `none`); [§4.7.2](ACTION_HITS.md#472-action-behavior-flags-520) defines each. The `range_*`
   and `area_*` columns describe the range and area volumes; [§4.7.3](ACTION_HITS.md#473-action-volumes-520) gives
-  their shapes and placement. `effect_package` names the package a `menu-action` action plays by asset id
-  (`asset.effect.e060.p` is `EFFECT/E060.P`) or `none`; code 252 has no package file and is refused. Packages are
-  shared freely, and a trap panel plays the package numbered like its action whatever the column says. Semantic
-  effect names wait for #216.
+  their shapes and placement. `effect_package` names the effect a `menu-action` action plays by effect id
+  (`effect.rend` is `effects\rend.json`, [§6.11](EFFECTS.md)) or `none`; an id the effect packages do not publish is
+  refused, naming it. Effects are shared freely, and a trap panel plays the package numbered like its action whatever
+  the column says.
 - `catalogs\battle\action-hits.csv`: one row per hit, keyed by `action` and `slot` (`first`/`second`). Every column
   but the factor is a name. An action with no second hit has no second row; an all-zero row is refused. `effect`
   names the battle effect table slot the hit dispatches: `apply-*` and `cure-*` add or remove that status,
   `recover-hp-on-*` heal only when the answered hit matches, the `mark-success-N` slots behave alike, and the
   `unused-N` slots, empty in the original, are refused at run time. What every value does, with the formulas, is in
   [§4.7.1](ACTION_HITS.md#471-action-hit-values-520). `VS.Extract authoring` spells numeric codes and earlier names
-  in an existing tree by their current name, renames the earlier `effect_id` header to `effect_package` and
-  refreshes both schemas.
+  in an existing tree by their current name, renames the earlier `effect_id` header to `effect_package`, respells an
+  `effect_package` package number or asset id (`asset.effect.e060.p`) as its effect id and refreshes both schemas.
 - `catalogs\battle\import\actions.json` holds the bits the catalog does not keep: the four unread AI bits, the
   reserved flag nibble, the reserved word and the bytes after each name's terminator. The importer refuses a source
   whose hit codes have no name (effects 70-127, prerequisite codes 40-63, stat calculators 27-63).

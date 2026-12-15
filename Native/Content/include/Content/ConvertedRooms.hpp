@@ -15,6 +15,7 @@
 #include "Content/CdDrive.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
@@ -143,6 +144,8 @@ class RoomRecordsReader {
   // The animation set requests room scripts name; null when the store has
   // none.
   std::shared_ptr<const AnimationSetRequests> requests_;
+  // The effects room scripts name (PublishedEffectIds).
+  EffectIds effects_;
   ImageFileReader files_;
   std::shared_ptr<const Captured> captured_;
   // RoomReferencesOf by the id of the zone holding the room ("" for none).

@@ -376,22 +376,20 @@ constexpr std::array kActionColumns{
     // decomp: func_800708EC (src/BATTLE/BATTLE.PRG/146C.c:3368)
     ColumnSpec{
         .name = "effect_package",
-        .type = ColumnType::kEnum,
-        .minimum = 0,
-        .maximum = kLastEffectPackageCode,
-        .references = {},
+        .type = ColumnType::kReference,
+        .references = kEffectCatalogTable,
         .description =
-            "The effect package an action whose behavior has menu-action "
-            "plays when it is presented, by asset id: asset.effect.e060.p is "
-            "EFFECT/E060.P, whose textures are image.effect.e060_*. none "
-            "plays no effect. Other actions never read it: a trap panel plays "
-            "the package numbered like its action (action 6 plays "
-            "asset.effect.e006.p) whatever this says. Actions may share a "
-            "package. An action set to asset.effect.e039.p plays "
-            "asset.effect.e036.p instead when its target is a treasure chest "
-            "17th or later in its room's chest list.",
-        .enumeration = kEffectPackages,
+            "The effect an action whose behavior has menu-action plays when "
+            "it is presented, by effect id: effect.rend is "
+            "effects/rend.json. Empty or none plays no effect. Other actions "
+            "never read it: a trap panel plays the package numbered like its "
+            "action whatever this says. Actions may share an effect. An "
+            "action set to the effect converted from EFFECT/E039.P plays the "
+            "one from EFFECT/E036.P instead when its target is a treasure "
+            "chest 17th or later in its room's chest list.",
         .legacy_name = "effect_id",
+        .optional = true,
+        .allow_none = true,
     },
     Integer("range_x", kByteMax, kRangeXText),
     Integer("range_y", kByteMax, kRangeText),
@@ -660,7 +658,9 @@ std::expected<ActionCatalog, std::string> FromRows(
         .cost = byte(kCostColumn),
         .recovery_delay = byte(kRecoveryDelayColumn),
         .camera_zoom = byte(kCameraZoomColumn),
-        .effect_package = byte(kEffectPackageColumn),
+        .effect = row.cells[kEffectPackageColumn] == kNoneReference
+                      ? std::string()
+                      : row.cells[kEffectPackageColumn],
         .behavior = static_cast<std::uint32_t>(row.values[kBehaviorColumn]),
         .range = {{byte(kRangeXColumn), byte(kRangeYColumn),
                    byte(kRangeZColumn)},
@@ -812,7 +812,7 @@ std::string FormatActions(const ActionCatalog& catalog) {
         number(rule.cost),
         number(rule.recovery_delay),
         Label(kZooms, rule.camera_zoom),
-        Label(kEffectPackages, rule.effect_package),
+        rule.effect.empty() ? std::string(kNoneReference) : rule.effect,
         number(rule.range.extent[0]),
         number(rule.range.extent[1]),
         number(rule.range.extent[2]),

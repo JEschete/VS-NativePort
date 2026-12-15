@@ -1582,6 +1582,8 @@ struct EnemyPublicationFixture {
     Raw({"SLUS_010.40", std::vector<std::byte>(0x40788)}, 3000);
     Raw({"MENU/ITEMNAME.BIN", {std::byte{1}}}, 4000);
     for (auto& output : manifest.outputs) {
+      // The effects the actions name are registered without their sources.
+      if (output.converter == text::kEffectPackageConverter.name) continue;
       const auto source = VS::test_support::Required(
           VS::Extract::ReadSource(data.root, output.source));
       output.source_sha256 = VS::Extract::HashOf(source);
@@ -1669,6 +1671,7 @@ struct EnemyPublicationFixture {
         result;
     auto start = VS::test_support::Required(VS::Extract::StartRun(data.root));
     for (const auto& output : start.previous.outputs) {
+      if (output.converter == text::kEffectPackageConverter.name) continue;
       for (const auto& path : output.files) {
         result.emplace(
             path, std::pair{data.Read(path), std::filesystem::last_write_time(

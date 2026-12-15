@@ -19,8 +19,11 @@
 
 #include "Content/AnimationSetRequests.hpp"
 #include "Content/AssetCatalog.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EffectPackageLoading.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Content/SplashImages.hpp"
@@ -75,6 +78,13 @@ std::expected<void, std::string> BindSplashImages(RoomReferences& references,
   return {};
 }
 
+// The effects the conversions publish; none without a conversion manifest.
+std::expected<EffectIds, std::string> EffectsOf(
+    const ConversionManifest* conversions) {
+  if (conversions == nullptr) return EffectIds{};
+  return PublishedEffectIds(*conversions);
+}
+
 }  // namespace
 
 std::expected<void, std::string> AddEventCatalogReferences(
@@ -90,6 +100,13 @@ std::expected<void, std::string> AddEventCatalogReferences(
       if (auto bound = BindFirst(references, kAnimationSetDomain,
                                  request.legacy_request, request.animation_set);
           !bound) {
+        return bound;
+      }
+    }
+  }
+  if (catalogs.effects != nullptr) {
+    for (const auto& [number, id] : catalogs.effects->ByNumber()) {
+      if (auto bound = references.Add(kEffectDomain, number, id); !bound) {
         return bound;
       }
     }
@@ -180,13 +197,18 @@ std::expected<RoomReferences, std::string> ReadEventReferences(
     if (!loaded) return std::unexpected(loaded.error());
     assets = *std::move(loaded);
   }
+  auto conversions = LoadConversionManifest(root);
+  if (!conversions) return std::unexpected(conversions.error());
+  auto effects = EffectsOf(*conversions ? &**conversions : nullptr);
+  if (!effects) return std::unexpected(effects.error());
   RoomReferences references;
   if (auto added = AddEventReferences(
           references, {.zones = zones,
                        .items = items ? items->Definitions()
                                       : std::span<const ItemDefinition>{},
                        .requests = requests ? &*requests : nullptr,
-                       .assets = assets ? &*assets : nullptr});
+                       .assets = assets ? &*assets : nullptr,
+                       .effects = &*effects});
       !added) {
     return std::unexpected(added.error());
   }
@@ -229,6 +251,8 @@ LoadEventReferences(const DataStore& store) {
   if (auto loaded = LoadAnimationSetRequests(store)) {
     requests = *std::move(loaded);
   }
+  auto effects = EffectsOf(key.conversions);
+  if (!effects) return std::unexpected(effects.error());
   auto references = std::make_shared<RoomReferences>();
   if (auto added = AddEventReferences(
           *references,
@@ -237,7 +261,8 @@ LoadEventReferences(const DataStore& store) {
            .items = key.items != nullptr ? key.items->Definitions()
                                          : std::span<const ItemDefinition>{},
            .requests = requests.get(),
-           .assets = assets});
+           .assets = assets,
+           .effects = &*effects});
       !added) {
     return std::unexpected(added.error());
   }

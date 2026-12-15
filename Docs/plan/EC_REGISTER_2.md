@@ -92,8 +92,8 @@ Partial typed adoptions that do **not** retire any row above:
 - **G01904 actions (#499):** the 256 action records are authored as a named `Content::ActionCatalog` (name, kind,
   category identity, behavior flags, one row per hit) and the raw module-data entry is gone, but
   `LoadCatalogBackedGlobals` still fills `Battle::actionDefinitions` through `BuildActionTable` (EC-04-T-ACTION), so
-  G01904's readers, their byte-width limits and #542 remain. Hit effect mediators and the action's own effect id are
-  still unnamed (ASSET_PIPELINE §4.7).
+  G01904's readers, their byte-width limits and #542 remain. Hits name their battle effect slot and actions their
+  effect by effect id (ASSET_PIPELINE §4.7), but the rebuilt records still carry the package number in a byte.
 
 For every row, retirement requires:
 1. Trace and migrate producers, consumers, callbacks, persistence and cleanup to

@@ -27,8 +27,6 @@ namespace {
 constexpr std::string_view kRawForm = "raw";
 constexpr std::uint32_t kResidentPackage = 0;
 constexpr std::string_view kResidentId = "effect.resident";
-constexpr std::string_view kActionPrefix = "action.";
-constexpr std::string_view kUntitledAction = "action.untitled-";
 // A package block starts with {u16 size (with this word), u16 type}.
 constexpr std::size_t kBlockHeaderBytes = 4;
 constexpr std::uint32_t kBlockSizeMask = 0xFFFF;
@@ -150,19 +148,6 @@ std::expected<std::map<std::uint32_t, std::string>, std::string> ListPackages(
   }
   return packages;
 }
-
-std::expected<Content::ActionCatalog, std::string> OriginalActions(
-    const SourceFile& executable) {
-  if (executable.bytes.size() < kActionSourceOffset + kActionSourceBytes) {
-    return std::unexpected(executable.path +
-                           ": too short to hold the action table");
-  }
-  auto actions =
-      DecodeActions(std::span(executable.bytes)
-                        .subspan(kActionSourceOffset, kActionSourceBytes));
-  if (!actions) return std::unexpected(actions.error());
-  return std::move(actions->definitions);
-}
 }  // namespace
 
 std::expected<ConvertedEffect, std::string> ConvertEffectPackage(
@@ -197,29 +182,13 @@ std::expected<ConvertedEffect, std::string> ConvertEffectPackage(
 
 std::expected<std::map<std::uint32_t, std::string>, std::string>
 NameEffectPackages(std::span<const std::uint32_t> numbers,
-                   const Content::ActionCatalog& actions) {
+                   const Content::EffectIds& played) {
   const std::set<std::uint32_t> listed(numbers.begin(), numbers.end());
   std::map<std::uint32_t, std::string> names;
-  if (listed.contains(kResidentPackage)) {
-    names.emplace(kResidentPackage, kResidentId);
-  }
-  for (const Content::ActionRule& action : actions.actions) {
-    const std::uint32_t package = action.effect_package;
-    if (package == kResidentPackage || !listed.contains(package) ||
-        names.contains(package) || action.id.starts_with(kUntitledAction) ||
-        !action.id.starts_with(kActionPrefix)) {
-      continue;
-    }
-    names.emplace(
-        package,
-        std::format("{}{}", Content::kEffectIdPrefix,
-                    std::string_view(action.id).substr(kActionPrefix.size())));
-  }
   for (const std::uint32_t package : listed) {
-    if (!names.contains(package)) {
-      names.emplace(package, std::format("{}untitled-{:03}",
-                                         Content::kEffectIdPrefix, package));
-    }
+    names.emplace(package, package == kResidentPackage
+                               ? std::string(kResidentId)
+                               : PlayedEffectId(played, package));
   }
   std::map<std::string_view, std::uint32_t> owners;
   for (const auto& [package, id] : names) {
@@ -255,20 +224,20 @@ std::expected<EffectInputs, std::string> ReadEffectInputs(
       {.source = std::string(kEffectPurgePath),
        .source_sha256 = bindings->purge_sha256}};
   // A disc without the executable has no action names to take.
-  Content::ActionCatalog actions;
+  Content::EffectIds played;
   if (std::ranges::contains(start.entries, Content::kActionSource,
                             &Content::DataStore::Entry::path)) {
     auto executable = ReadSource(root, Content::kActionSource);
     if (!executable) return std::unexpected(executable.error());
-    auto original = OriginalActions(*executable);
+    auto original = DecodeDiscActions(*executable);
     if (!original) return std::unexpected(original.error());
-    actions = std::move(*original);
+    played = std::move(original->effects);
     dependencies.push_back({.source = std::string(Content::kActionSource),
                             .source_sha256 = HashOf(*executable)});
   }
   std::vector<std::uint32_t> numbers;
   for (const auto& [number, path] : packages) numbers.push_back(number);
-  auto names = NameEffectPackages(numbers, actions);
+  auto names = NameEffectPackages(numbers, played);
   if (!names) return std::unexpected(names.error());
   return EffectInputs{.bindings = std::move(*bindings),
                       .names = std::move(*names),

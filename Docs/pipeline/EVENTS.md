@@ -22,10 +22,10 @@ script bytes, and never rebuilds them.
 - `room.json` `gameplay.entry_script` and `gameplay.door_scripts`: the MPD room scripts, in the same `script` form
   ([ROOMS](ROOMS.md)).
 
-`VS.Extract events <datadir> [--force]` converts the disc's events (`evt-json` 4, `Extract/EventScriptConversion.hpp`);
+`VS.Extract events <datadir> [--force]` converts the disc's events (`evt-json` 5, `Extract/EventScriptConversion.hpp`);
 `VS.Extract authoring` runs it too. Each output is published only after its JSON and import rebuild the original byte
-for byte. It records as dependencies the disc files its zone, room, item, animation set, music, sound bank and splash
-image ids come from (`Extract/NamedSources.hpp`, shared with rooms). A rerun reuses unchanged outputs. When a source
+for byte. It records as dependencies the disc files its zone, room, item, animation set, music, sound bank, splash
+image and effect ids come from (`Extract/NamedSources.hpp`, shared with rooms). A rerun reuses unchanged outputs. When a source
 or dependency changes, the game refuses the event until a rerun converts it again; the rerun records the new hashes
 when the files already hold the text it writes, and otherwise refuses to replace them without `--force`, so authored
 edits are kept. Of the 512 event files, 101 are scripts and 411 are all-zero placeholders, which stay unconverted
@@ -60,14 +60,14 @@ Argument kinds (`EventArgumentKind`, `Content/EventScript.hpp`):
 | event file | another event's id (`event-0089`) |
 | script flag, actor, loop counter, thread | a flag (0 to 255 unless wider), an actor reference, a counter (16), a thread (4) |
 | zone, destination zone, room | a zone or room id; `"current"` for destination zone 0; a room id must belong to the instruction's zone, and a room of the current zone stays a slot |
-| item, animation set request, music, sound bank, splash image | the catalog id the number binds |
+| item, animation set request, music, sound bank, splash image, effect | the catalog id the number binds |
 
 An actor reference names a model when its top nibble is 0, a slot when it is 1 and passes other values through
 (`ResolveScriptActorReference`). Catalog ids come from the converted catalogs (`Content/EventReferences.hpp`): zones and
-rooms (§6.9, §6.3), items, animation-set requests, music, sound banks and splash images. A number no catalog binds
+rooms (§6.9, §6.3), items, animation-set requests, music, sound banks, splash images and effects (§6.11). A number no catalog binds
 stays a number; a catalog listing one file under several numbers binds its id to the lowest. Loading refuses an id
 no catalog binds, naming it. The converted corpus names zones 202 times, rooms 198, animation sets 81, sound banks 77,
-music 72 and splash images 36.
+music 72, effects 50 and splash images 36.
 
 Corpus: 102 documents (101 events and the subroutine), 33,592 instructions of 180 operations, 761 dialog lines, 10
 frame styles, 57 vibration patterns and 2,048 labelled instructions. The largest is `event-0082.json` (113,980 bytes).

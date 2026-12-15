@@ -32,6 +32,7 @@
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/EffectPackage.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Content/EndingArt.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EsqFile.hpp"
@@ -809,6 +810,9 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
     auto resources = EnemyCatalogResourceIdentities(store);
     if (!resources) return std::unexpected(resources.error());
     identities = std::move(*resources);
+  }
+  if (families.actions && !families.enemies) {
+    identities.push_back(EffectCatalogIdentity(*manifest));
   }
   auto database = CatalogDatabase::Load(root, sources, true, identities);
   if (!database) {

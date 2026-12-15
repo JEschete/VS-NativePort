@@ -72,13 +72,23 @@ EventFiles FilesOf(const ConvertedEvent& event,
 
 using EventTexts = std::vector<std::pair<std::string, std::string>>;
 
-// Whether every file of `texts` under `root` already holds its text, so
-// writing them loses no authored edit.
-bool AlreadyWritten(const std::filesystem::path& root,
-                    const EventTexts& texts) {
-  return std::ranges::all_of(texts, [&root](const auto& file) {
+// Whether writing `texts` under `root` loses no authored edit: every file
+// already holds its text, except that the event document may spell the same
+// `document` differently (a number an earlier converter wrote where this one
+// writes an id) and the schema is the converter's own.
+bool Unedited(const std::filesystem::path& root, const EventTexts& texts,
+              const Content::EventDocument& document,
+              const Content::RoomReferences& references) {
+  const std::string path = Content::EventPath(document.id);
+  return std::ranges::all_of(texts, [&](const auto& file) {
+    if (file.first == Content::kEventScriptSchemaPath) return true;
     const auto bytes = ReadFileBytes(root / Platform::Utf8Path(file.first));
-    return bytes && std::ranges::equal(*bytes, TextBytes(file.second));
+    if (!bytes) return false;
+    if (std::ranges::equal(*bytes, TextBytes(file.second))) return true;
+    if (file.first != path) return false;
+    const auto read = Content::ParseEventDocument(*bytes, path, &references);
+    return read && read->id == document.id && read->origin == document.origin &&
+           read->script == document.script;
   });
 }
 
@@ -87,16 +97,19 @@ bool AlreadyWritten(const std::filesystem::path& root,
 struct EventOutputs {
   const std::filesystem::path& root;
   const Content::ConversionManifest& previous;
+  const Content::RoomReferences& references;
   ConverterBatch& batch;
   bool force = false;
 
   // Whether the output's files must be written; it is recorded either way.
-  // Files that already hold `texts` are replaced even when the output's
-  // source or dependencies changed: no authored edit is lost.
-  std::expected<bool, std::string> Add(Content::ConversionOutput output,
-                                       const EventTexts& texts) const {
-    return RecordAuthoringOutput(previous, root, batch, std::move(output),
-                                 force || AlreadyWritten(root, texts));
+  // Unedited files are replaced even when the output's source or
+  // dependencies changed: no authored edit is lost.
+  std::expected<bool, std::string> Add(
+      Content::ConversionOutput output, const EventTexts& texts,
+      const Content::EventDocument& document) const {
+    return RecordAuthoringOutput(
+        previous, root, batch, std::move(output),
+        force || Unedited(root, texts, document, references));
   }
 };
 
@@ -207,7 +220,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
   SourceHashes hashes(root);
   auto batch = StartBatch(start->previous, Content::kEventScriptConverter.name,
                           Content::kEventScriptConverter.version, force);
-  const EventOutputs outputs{root, start->previous, batch, force};
+  const EventOutputs outputs{root, start->previous, *references, batch, force};
   TableConversionReport report;
   EventTexts texts;
   std::size_t placeholders = 0;
@@ -227,7 +240,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
     EventTexts written{{Content::EventPath(id), std::move(files.document)},
                        {Content::EventImportPath(id), std::move(files.import)}};
     written.insert(written.end(), extra.begin(), extra.end());
-    auto write = outputs.Add(std::move(output), written);
+    auto write = outputs.Add(std::move(output), written, event.document);
     if (!write) return std::unexpected(write.error());
     if (!*write) {
       ++report.unchanged;

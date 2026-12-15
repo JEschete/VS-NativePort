@@ -299,12 +299,6 @@ int UpgradeNamedReferences(const fs::path& root) {
     VS::Core::LogError("extract", "areas: {}", areas.error());
     return 1;
   }
-  // The effect packages are named by the actions that play them and bound to
-  // the converted effect textures.
-  if (auto effects = Extract::ConvertDiscEffects(root, false); !effects) {
-    VS::Core::LogError("extract", "effects: {}", effects.error());
-    return 1;
-  }
   return 0;
 }
 
@@ -312,6 +306,12 @@ int UpgradeAuthoring(const fs::path& root) {
   if (auto categories = Extract::ConvertDiscActionCategories(root, false);
       !categories) {
     VS::Core::LogError("extract", "action categories: {}", categories.error());
+    return 1;
+  }
+  // The effect packages are named by the actions that play them and bound to
+  // the converted effect textures; the actions name them by those ids.
+  if (auto effects = Extract::ConvertDiscEffects(root, false); !effects) {
+    VS::Core::LogError("extract", "effects: {}", effects.error());
     return 1;
   }
   if (auto actions = Extract::ConvertDiscActions(root, false); !actions) {
@@ -769,6 +769,10 @@ int ConvertTables(const fs::path& root, bool force) {
   if (auto categories = Extract::ConvertDiscActionCategories(root, force);
       !categories) {
     VS::Core::LogError("extract", "action categories: {}", categories.error());
+    return 1;
+  }
+  if (auto effects = Extract::ConvertDiscEffects(root, force); !effects) {
+    VS::Core::LogError("extract", "effects: {}", effects.error());
     return 1;
   }
   if (auto actions = Extract::ConvertDiscActions(root, force); !actions) {

@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/EffectPackages.hpp"
+#include "Extract/ConverterBatch.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
 
 namespace VS::Extract {
@@ -38,9 +40,25 @@ using ActionSourceRecords = PerAction<ActionSourceRecord>;
 struct ImportedActions {
   ActionSourceRecords originals;
   Content::ActionCatalog definitions;
+  // The package number of every effect id the definitions name.
+  Content::EffectIds effects;
 };
+// The effect id of each package number an action record plays (0 plays
+// none): effect.<slug> of the first titled action (by index) that plays it,
+// else effect.untitled-NNN. The effect conversion names its packages by it
+// (NameEffectPackages), so the ids the action table names are the ones it
+// publishes.
+[[nodiscard]] std::expected<Content::EffectIds, std::string> ActionEffectIds(
+    const PerAction<std::uint8_t>& numbers, const Content::ActionIds& ids);
+// The id ActionEffectIds gives package `number` among `played`, the effects
+// an action table plays: effect.untitled-NNN for a package no action plays.
+[[nodiscard]] std::string PlayedEffectId(const Content::EffectIds& played,
+                                         std::uint32_t number);
 [[nodiscard]] std::expected<ImportedActions, std::string> DecodeActions(
     std::span<const std::byte> bytes);
+// DecodeActions of the action table inside SLUS_010.40.
+[[nodiscard]] std::expected<ImportedActions, std::string> DecodeDiscActions(
+    const SourceFile& executable);
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 ReconstructActionSource(const ImportedActions& imported);
 [[nodiscard]] std::string FormatActionProvenance(
@@ -56,8 +74,10 @@ struct ActionAuthoringReport {
   std::size_t written = 0;
 };
 // Renames legacy column headers and spells numeric enum codes in the authored
-// action tables by name, and refreshes their schemas, refusing a rewrite that
-// would change any rule. A root without the action tables is left alone.
+// action tables by name, renames effect packages named by asset id or number
+// to their effect ids (ActionEffectIds of the root's SLUS_010.40), and
+// refreshes the schemas, refusing a rewrite that would change any rule. A
+// root without the action tables is left alone.
 [[nodiscard]] std::expected<ActionAuthoringReport, std::string>
 UpgradeActionAuthoring(const std::filesystem::path& root);
 }  // namespace VS::Extract

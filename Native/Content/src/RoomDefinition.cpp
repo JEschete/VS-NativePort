@@ -200,7 +200,8 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
           AddEventCatalogReferences(references, {.zones = catalogs.zones,
                                                  .items = catalogs.items,
                                                  .requests = catalogs.requests,
-                                                 .assets = catalogs.assets});
+                                                 .assets = catalogs.assets,
+                                                 .effects = catalogs.effects});
       !bound) {
     return std::unexpected(bound.error());
   }

@@ -13,6 +13,7 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
 
@@ -130,6 +131,7 @@ EnemyCatalogResourceIdentities(const DataStore& store) {
   if (auto valid = store.RequireConversionOutputs(required); !valid) {
     return std::unexpected(valid.error());
   }
+  identities.push_back(EffectCatalogIdentity(*manifest));
   return identities;
 }
 

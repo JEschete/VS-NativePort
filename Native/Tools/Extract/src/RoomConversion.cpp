@@ -79,6 +79,7 @@ struct Catalogs {
   // The catalogs room scripts name (Content/EventReferences.hpp).
   std::optional<Content::AnimationSetRequests> requests;
   std::optional<Content::AssetCatalog> assets;
+  Content::EffectIds effects;
   // A zone, its rooms and images by its ZND, items by the item source,
   // actions by the executable, tiled backgrounds by their FAR file, and the
   // animation sets and asset files scripts name by their disc files. A
@@ -149,6 +150,7 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
   if (!scripts) return std::unexpected(scripts.error());
   catalogs.requests = std::move(scripts->requests);
   catalogs.assets = std::move(scripts->assets);
+  catalogs.effects = std::move(scripts->effects);
   auto backgrounds = Content::RoomBackgroundIdsOf(entries, previous);
   if (!backgrounds) return std::unexpected(backgrounds.error());
   catalogs.backgrounds = std::move(*backgrounds);
@@ -295,7 +297,8 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
        .actions = catalogs.actions,
        .enemy_imports = catalogs.enemy_imports,
        .requests = catalogs.requests ? &*catalogs.requests : nullptr,
-       .assets = catalogs.assets ? &*catalogs.assets : nullptr},
+       .assets = catalogs.assets ? &*catalogs.assets : nullptr,
+       .effects = &catalogs.effects},
       id);
   if (!references) return std::unexpected(references.error());
   auto bound = Content::BindRoomEnemies(decoded->room, *references,

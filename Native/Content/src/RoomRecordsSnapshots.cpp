@@ -13,6 +13,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedRooms.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
@@ -130,10 +131,17 @@ JsonDocument ReferenceIdentity(const RoomCatalogs& catalogs,
   }
   JsonDocument assets = nullptr;
   if (catalogs.assets != nullptr) assets = catalogs.assets->Generation();
-  return JsonDocument::array({std::move(zones), std::move(items),
-                              catalogs.backgrounds, catalogs.actions,
-                              std::move(imports), std::move(definitions),
-                              std::move(requests), std::move(assets)});
+  JsonDocument effects = nullptr;
+  if (catalogs.effects != nullptr) {
+    effects = JsonDocument::array();
+    for (const auto& [number, id] : catalogs.effects->ByNumber()) {
+      effects.push_back(JsonDocument::array({number, id}));
+    }
+  }
+  return JsonDocument::array(
+      {std::move(zones), std::move(items), catalogs.backgrounds,
+       catalogs.actions, std::move(imports), std::move(definitions),
+       std::move(requests), std::move(assets), std::move(effects)});
 }
 
 std::expected<Core::Sha256Digest, std::string> Fingerprint(std::string context,
@@ -179,7 +187,8 @@ std::expected<Core::Sha256Digest, std::string> RoomRecordsReader::Capture() {
                               .actions = *actions_,
                               .enemy_imports = enemy_imports_,
                               .requests = requests_.get(),
-                              .assets = store_->Catalog()};
+                              .assets = store_->Catalog(),
+                              .effects = &effects_};
   auto context = JsonDocument::array(
       {StoreIdentity(*store_), ReferenceIdentity(catalogs, enemies_.get())});
   // Serialize immutable metadata while the file workers capture their bytes.

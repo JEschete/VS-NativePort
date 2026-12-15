@@ -54,7 +54,8 @@ inline constexpr std::array kActionCategoryCatalogConverters{
     ConverterVersion{.name = "action-category-csv", .version = 1},
 };
 inline constexpr std::array kActionCatalogConverters{
-    ConverterVersion{.name = "action-csv", .version = 1},
+    // Version 2: effects by effect id rather than package asset id (#216).
+    ConverterVersion{.name = "action-csv", .version = 2},
 };
 inline constexpr std::array kEndingResultsCatalogConverters{
     // Version 2: rank labels imported from MENU9.PRG (#554).

@@ -5996,10 +5996,19 @@
                 "type": "string"
               },
               "effect": {
-                "type": "integer",
-                "minimum": -32768,
-                "maximum": 32767,
-                "description": "scripted effect id"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "an effect id"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": -32768,
+                    "maximum": 32767
+                  }
+                ],
+                "description": "the effect package to play (StartScriptedActorEffect)"
               },
               "actor": {
                 "type": "integer",

@@ -12,7 +12,8 @@
 
 namespace VS::Content {
 struct ActionCatalog;
-}
+class EffectIds;
+}  // namespace VS::Content
 
 namespace VS::Battle {
 
@@ -23,10 +24,12 @@ using ActionDefinitionTable = std::array<ActionDefinition, kActionTableCount>;
 extern ActionDefinitionTable actionDefinitions;
 
 // Fills `table` with the record layout the battle code still reads, from the
-// typed catalog. Temporary bridge (EC-04): the callers move to
+// typed catalog; `effects` gives each effect id's package number, which must
+// fit the record's byte. Temporary bridge (EC-04): the callers move to
 // Content::ActionCatalog rules and this retires with them (#499, #542). Bits no
 // code reads (the reserved flag bits and word) come out zero.
 [[nodiscard]] std::expected<void, std::string> BuildActionTable(
-    const Content::ActionCatalog& catalog, ActionDefinitionTable& table);
+    const Content::ActionCatalog& catalog, const Content::EffectIds& effects,
+    ActionDefinitionTable& table);
 
 }  // namespace VS::Battle

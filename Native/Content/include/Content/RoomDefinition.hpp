@@ -31,6 +31,7 @@
 namespace VS::Content {
 
 class AssetCatalog;
+class EffectIds;
 class EnemyCatalog;
 struct AnimationSetRequests;
 
@@ -136,6 +137,7 @@ struct RoomCatalogs {
   // their domains unbound and the scripts' arguments numbers.
   const AnimationSetRequests* requests = nullptr;
   const AssetCatalog* assets = nullptr;
+  const EffectIds* effects = nullptr;
 };
 // The references room `room_id` names: every zone's rooms by zone and slot,
 // every item, background and action, the event domains its scripts name
@@ -229,9 +231,9 @@ struct RoomImportDocument {
 
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
-// Version 12 writes the room scripts as typed event programs and 13 names
-// their catalog arguments by id (#202).
-inline constexpr std::uint32_t kRoomConverterVersion = 13;
+// Version 12 writes the room scripts as typed event programs, 13 names
+// their catalog arguments by id (#202) and 14 their effects (#216).
+inline constexpr std::uint32_t kRoomConverterVersion = 14;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 inline constexpr std::string_view kRoomIdPrefix = "room.";

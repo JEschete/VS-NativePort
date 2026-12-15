@@ -7,6 +7,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,7 +21,7 @@
 #include "Content/ActionCatalog.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscLayout.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Content/EffectPackages.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/ModuleData.hpp"
@@ -60,12 +61,15 @@ std::vector<std::byte> SyntheticSection() {
   return bytes.value_or(std::vector<std::byte>{});
 }
 
-void Source(support::ActionRoot& root, std::string_view prefix) {
+// The synthetic executable as `root`'s extracted SLUS_010.40, under `prefix`
+// unless it is empty.
+void Source(support::ScratchDataRoot& root, std::string_view prefix) {
   const auto bytes = support::SyntheticActionExecutable();
-  root.Write(std::string(prefix) + "/disc/SLUS_010.40", bytes);
-  root.Write(std::string(prefix) + "/files.tsv",
-             "lba\tsize\tform\tpath\n24\t" + std::to_string(bytes.size()) +
-                 "\traw\tSLUS_010.40\n");
+  const std::string at = prefix.empty() ? "" : std::string(prefix) + "/";
+  root.Write(at + "disc/SLUS_010.40", bytes);
+  root.Write(at + "files.tsv", "lba\tsize\tform\tpath\n24\t" +
+                                   std::to_string(bytes.size()) +
+                                   "\traw\tSLUS_010.40\n");
 }
 
 // The action table of the configured extracted executable; empty when the
@@ -177,8 +181,10 @@ constexpr std::string_view kNamedEffect{
     "action.move-ab,first,apply-intelligence-down,",
 };
 constexpr std::string_view kNumericEffect = "action.move-ab,first,2,";
-// The synthetic action 7's effect package, whose code is 35.
-constexpr std::string_view kNamedPackage = ",asset.effect.e035.p,";
+// The effect of the synthetic action 7 (action.rend), package 35.
+constexpr std::string_view kNamedPackage = ",effect.rend,";
+constexpr std::uint32_t kNamedPackageNumber = 35;
+constexpr std::size_t kNamedPackageAction = 7;
 
 // The action tables and their schemas under `root`, in that order.
 std::vector<std::string> AuthoredActionFiles(
@@ -230,15 +236,18 @@ std::pair<std::string, std::size_t> WithEarlierNames(std::string hits) {
   return {std::move(hits), respelled};
 }
 
-// `actions` as authored before effect packages were named: the effect_id
-// header and every package by its code. Also how many cells that respelled.
+// `actions` as authored before effects were named: the effect_id header,
+// action 7's package by its asset id and every other by its number. Also how
+// many cells that respelled.
 std::pair<std::string, std::size_t> WithEffectIds(std::string actions) {
   actions = Replaced(std::move(actions), ",effect_package,", ",effect_id,");
   std::size_t respelled = 0;
-  for (const auto& package : content::kEffectPackages) {
-    if (package.code == 0) continue;
-    actions = Replaced(std::move(actions), std::format(",{},", package.name),
-                       std::format(",{},", package.code));
+  for (const auto& [number, id] :
+       support::SyntheticActions().effects.ByNumber()) {
+    actions = Replaced(std::move(actions), std::format(",{},", id),
+                       number == kNamedPackageNumber
+                           ? std::format(",asset.effect.e{:03}.p,", number)
+                           : std::format(",{},", number));
     ++respelled;
   }
   return {std::move(actions), respelled};
@@ -289,8 +298,8 @@ TEST_CASE("Action source reloads offline from its provenance",
   REQUIRE(restored);
   if (!restored) return;
   CHECK(*restored == synthetic.originals);
-  CHECK(extract::ReconstructActionSource({*restored, decoded->definitions}) ==
-        bytes);
+  CHECK(extract::ReconstructActionSource(
+            {*restored, decoded->definitions, decoded->effects}) == bytes);
 }
 
 TEST_CASE("Action source refuses malformed and unrebuildable bytes",
@@ -346,6 +355,7 @@ TEST_CASE(
   CHECK(actions.contains(
       "action.untitled-000,untitled,0,none,action-category.environment,"));
   CHECK(actions.contains("action.rend,Rend {level},7,trap,"));
+  CHECK(actions.contains(kNamedPackage));
   CHECK(hits.starts_with(
       "action,slot,effect,prerequisite,hit_function,stat_calculator,"
       "stat_factor,damage_type,affinity\n"));
@@ -398,38 +408,53 @@ TEST_CASE("Action hit effects read by name or by legacy code",
       actions, Replaced(hits, kNamedEffect, "action.move-ab,first,heal,")));
 }
 
-TEST_CASE("Action effect packages read by asset id or legacy code",
+TEST_CASE("Action effects name each package by its first titled action",
           "[action-catalog]") {
-  const ActionTables tables;
-  const auto& [synthetic, actions, hits] = tables;
-  const auto numeric = content::ParseActionCatalog(
-      Replaced(actions, kNamedPackage, ",35,"), hits);
-  REQUIRE(numeric);
-  if (numeric) CHECK(*numeric == synthetic);
-  // Code 252 has no package file, so neither spelling of it reads.
-  CHECK_FALSE(Parses(Replaced(actions, kNamedPackage, ",252,"), hits));
-  CHECK_FALSE(
-      Parses(Replaced(actions, kNamedPackage, ",asset.effect.e252.p,"), hits));
-  CHECK_FALSE(
-      Parses(Replaced(actions, kNamedPackage, ",asset.effect.e35.p,"), hits));
+  extract::PerAction<std::uint8_t> numbers{};
+  content::ActionIds ids;
+  ids[0] = "action.untitled-000";
+  numbers[0] = 9;
+  ids[1] = "action.normal";
+  numbers[1] = 9;
+  ids[2] = "action.rend";
+  numbers[2] = 9;
+  ids[3] = "action.untitled-003";
+  numbers[3] = 40;
+  ids[4] = "action.gust";
+  const auto effects = extract::ActionEffectIds(numbers, ids);
+  REQUIRE(effects);
+  if (!effects) return;
+  // Package 9 takes the first titled action's name; package 40, played only
+  // by an untitled action, its number. Package 0 plays none.
+  CHECK(effects->ByNumber() ==
+        std::map<std::uint32_t, std::string>{{9, "effect.normal"},
+                                             {40, "effect.untitled-040"}});
+  CHECK(extract::PlayedEffectId(*effects, 9) == "effect.normal");
+  CHECK(extract::PlayedEffectId(*effects, 77) == "effect.untitled-077");
 }
 
-TEST_CASE("Action effect packages name each package the effect table loads",
-          "[action-catalog]") {
-  namespace disc = content::disc;
-  CHECK(content::kEffectPackages.front().name == "none");
-  for (std::int64_t code = 1; code <= content::kLastEffectPackageCode; ++code) {
-    const auto path = std::format("EFFECT/E{:03}.P", code);
-    INFO(path);
-    const auto file = std::ranges::lower_bound(disc::kFiles, path, {},
-                                               &disc::FileEntry::path);
-    const bool listed = file != disc::kFiles.end() && file->path == path;
-    CHECK(content::IsEffectPackageCode(code) == listed);
-    const auto named = std::ranges::find(content::kEffectPackages, code,
-                                         &content::EnumValue::code);
-    if (!listed || named == content::kEffectPackages.end()) continue;
-    CHECK(content::AssetIdForDiscPath(path) == std::string(named->name));
-  }
+TEST_CASE("Action effects resolve through the published effect ids",
+          "[action-catalog][live]") {
+  const TableScope scope;
+  support::ActionRoot root;
+  REQUIRE(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
+  CHECK(battle::actionDefinitions[kNamedPackageAction].effect_id ==
+        kNamedPackageNumber);
+
+  // A layer may play another published effect, but no unpublished one.
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mods/fx"]})");
+  root.Write("mods/fx/catalogs/battle/actions.csv",
+             "id,effect_package\naction.rend,effect.move-ab\n");
+  root.Open();
+  REQUIRE(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
+  CHECK(battle::actionDefinitions[kNamedPackageAction].effect_id == 5);
+  root.Write("mods/fx/catalogs/battle/actions.csv",
+             "id,effect_package\naction.rend,effect.imaginary\n");
+  const auto refused = content::DataStore::Open(root.Root());
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("effect.imaginary"));
 }
 
 TEST_CASE("Action schema refuses unfit names and inconsistent tables",
@@ -505,7 +530,7 @@ TEST_CASE("Action table bridge reproduces the original record layout",
           "[action-catalog]") {
   const TableScope scope;
   const auto synthetic = support::SyntheticActions();
-  REQUIRE(battle::BuildActionTable(synthetic.definitions,
+  REQUIRE(battle::BuildActionTable(synthetic.definitions, synthetic.effects,
                                    battle::actionDefinitions));
   const auto source = SyntheticSection();
   REQUIRE(TableBytes().size() == source.size());
@@ -513,7 +538,8 @@ TEST_CASE("Action table bridge reproduces the original record layout",
   auto unfit = synthetic.definitions;
   unfit.actions[3].name = "Abcdefghijklmnopqrstuvwx";
   battle::actionDefinitions[kFirstWithHit].cost = 77;
-  CHECK_FALSE(battle::BuildActionTable(unfit, battle::actionDefinitions));
+  CHECK_FALSE(battle::BuildActionTable(unfit, synthetic.effects,
+                                       battle::actionDefinitions));
   CHECK(battle::actionDefinitions[kFirstWithHit].cost !=
         unfit.actions[kFirstWithHit].cost);
 }
@@ -619,10 +645,9 @@ TEST_CASE("Action authoring renames effect_id and names its packages once",
   const ActionTables tables;
   const auto& [synthetic, actions, hits] = tables;
   const auto [legacy, respelled] = WithEffectIds(actions);
-  const auto read = content::ParseActionCatalog(legacy, hits);
-  REQUIRE(read);
-  if (read) CHECK(*read == synthetic);
+  // The effect ids come from the root's executable.
   support::ScratchDataRoot root("test-action");
+  Source(root, "");
   root.Write(content::kActionsPath, legacy);
   root.Write(content::kActionHitsPath, hits);
   const auto upgraded = extract::UpgradeActionAuthoring(root.Root());
@@ -641,23 +666,29 @@ TEST_CASE("Action authoring renames effect_id and names its packages once",
   }
 }
 
-TEST_CASE("Action effect packages are the disc's package files and assets",
+TEST_CASE("Action effects are the effect packages the data publishes",
           "[action-catalog][content-tables]") {
+  const auto section = ConfiguredSection();
+  if (section.empty()) SKIP("configured extracted executable is unavailable");
   if (!content::DataStore::OpenShared("Native\\data")) {
     SKIP("Extracted Native/data is unavailable");
   }
   const auto* store = content::DataStore::Get();
-  const auto* catalog = store == nullptr ? nullptr : store->Catalog();
-  REQUIRE(catalog != nullptr);
-  if (catalog == nullptr) return;
-  for (std::int64_t code = 1; code <= content::kLastEffectPackageCode; ++code) {
-    const auto path = std::format("EFFECT/E{:03}.P", code);
-    INFO(path);
-    CHECK(content::IsEffectPackageCode(code) == (store->Find(path) != nullptr));
-    const auto named = std::ranges::find(content::kEffectPackages, code,
-                                         &content::EnumValue::code);
-    if (named == content::kEffectPackages.end()) continue;
-    CHECK(catalog->Find(named->name).has_value());
+  const auto* manifest = store == nullptr ? nullptr : store->Conversions();
+  REQUIRE(manifest != nullptr);
+  if (manifest == nullptr) return;
+  const auto published = content::PublishedEffectIds(*manifest);
+  REQUIRE(published);
+  const auto imported = extract::DecodeActions(section);
+  REQUIRE(imported);
+  if (!published || !imported) return;
+  // Every package an action plays is a package file, published under the id
+  // the action table names it by.
+  for (const auto& [number, id] : imported->effects.ByNumber()) {
+    INFO(id);
+    CHECK(store->Find(std::format("EFFECT/E{:03}.P", number)) != nullptr);
+    const std::string* bound = published->IdOf(number);
+    CHECK((bound != nullptr && *bound == id));
   }
 }
 
@@ -687,8 +718,8 @@ TEST_CASE(
   const auto restored = extract::ParseActionProvenance(*provenance);
   REQUIRE(restored);
   if (!restored) return;
-  CHECK(extract::ReconstructActionSource({*restored, imported->definitions}) ==
-        section);
+  CHECK(extract::ReconstructActionSource(
+            {*restored, imported->definitions, imported->effects}) == section);
   const auto published =
       content::ParseActionCatalog(ReadText(data / content::kActionsPath),
                                   ReadText(data / content::kActionHitsPath));
@@ -741,7 +772,7 @@ TEST_CASE("Action bridge fills the live table from the configured disc",
   REQUIRE(imported);
   if (!imported) return;
   const TableScope scope;
-  REQUIRE(battle::BuildActionTable(imported->definitions,
+  REQUIRE(battle::BuildActionTable(imported->definitions, imported->effects,
                                    battle::actionDefinitions));
   CHECK(DifferingRecords(section) == 0);
 }

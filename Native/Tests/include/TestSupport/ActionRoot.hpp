@@ -8,9 +8,11 @@
 #include <filesystem>
 #include <format>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/EffectPackage.hpp"
 #include "Content/EffectPackages.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
@@ -52,6 +54,14 @@ inline Extract::ImportedActions SyntheticActions() {
   }
   names[kLevelNamed] = "Rend {level}";
   const auto identities = Content::ActionIdentities(names);
+  // Every action plays package 5 * index (mod 256); action 0 plays none.
+  Extract::PerAction<std::uint8_t> effects{};
+  for (std::size_t index = 0; index < effects.size(); ++index) {
+    effects[index] = static_cast<std::uint8_t>(index * 5);
+  }
+  auto effect_ids = Extract::ActionEffectIds(effects, identities);
+  if (!effect_ids) FAIL(effect_ids.error());
+  imported.effects = *std::move(effect_ids);
   for (std::size_t index = 0; index < names.size(); ++index) {
     const auto byte = [index](std::size_t step) {
       return static_cast<std::uint8_t>(index * step);
@@ -64,9 +74,9 @@ inline Extract::ImportedActions SyntheticActions() {
     rule.cost = byte(1);
     rule.recovery_delay = byte(3);
     rule.camera_zoom = static_cast<std::uint8_t>(index % kZooms);
-    // Every byte but 252, which names no package file.
-    rule.effect_package =
-        Content::IsEffectPackageCode(byte(5)) ? byte(5) : std::uint8_t{0};
+    if (effects[index] != 0) {
+      rule.effect = Extract::PlayedEffectId(imported.effects, effects[index]);
+    }
     rule.behavior =
         static_cast<std::uint32_t>(((index * 0x11) & kAiWordMask) << kAiShift) |
         ((index & 1) != 0 ? Content::kBehaviorMenuAction : 0) |
@@ -127,11 +137,32 @@ inline const std::string& SyntheticActionsText() {
   return text;
 }
 
-// Publishes the action tables under `root` and registers their conversion; the
-// action categories they name must be published too.
+// Registers the effects `effects` names as effect package outputs, without
+// their files: the action table's effect references read their ids.
+inline void AddEffectIds(const Content::EffectIds& effects,
+                         Content::ConversionManifest& manifest) {
+  manifest.converters.emplace(Content::kEffectPackageConverter.name,
+                              Content::kEffectPackageConverter.version);
+  for (const auto& [number, id] : effects.ByNumber()) {
+    manifest.outputs.push_back(
+        {.id = id,
+         .source = std::format("EFFECT/E{:03}.P", number),
+         .source_sha256 = std::string(64, 'a'),
+         .converter = std::string(Content::kEffectPackageConverter.name),
+         .files = {Content::EffectPath(id)},
+         .dependencies = {},
+         .note = {},
+         .alias_of = {}});
+  }
+}
+
+// Publishes the action tables under `root` and registers their conversion and
+// the synthetic effects; the action categories they name must be published
+// too.
 inline void AddActionCatalog(const std::filesystem::path& root,
                              const Content::ActionCatalog& definitions,
                              Content::ConversionManifest& manifest) {
+  AddEffectIds(SyntheticActions().effects, manifest);
   WriteTestFile(root, Content::kActionsPath,
                 Content::FormatActions(definitions));
   WriteTestFile(root, Content::kActionHitsPath,

@@ -7,8 +7,11 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/CatalogDatabase.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
+#include "Content/EffectPackages.hpp"
 
 // The converted effect packages (#216): every effects/<slug>.json the
 // conversion manifest publishes, current against its disc file and the
@@ -50,5 +53,16 @@ LoadEffectPackage(const DataStore& store, std::uint32_t number);
 // EFFECT/ENNN.P; an effect without one plays no package of its own.
 [[nodiscard]] bool EffectPackagePublished(const DataStore& store,
                                           std::uint32_t number);
+
+// The id of every effect the manifest publishes by the package number it was
+// converted from, without reading the files; refuses an output whose source
+// is no package file and two outputs of one package.
+[[nodiscard]] std::expected<EffectIds, std::string> PublishedEffectIds(
+    const ConversionManifest& manifest);
+
+// The effect ids the catalogs' effect references name (the effects identity
+// table): every effect the manifest publishes.
+[[nodiscard]] CatalogIdentitySource EffectCatalogIdentity(
+    const ConversionManifest& manifest);
 
 }  // namespace VS::Content

@@ -2,8 +2,9 @@
 
 // The stable ids event scripts name catalog numbers by (EventScript.hpp,
 // #202): zones and their rooms, items, shared animation sets by the request
-// that loads them, music, sound effect banks and splash images. Event files
-// and room scripts read and write those arguments through one RoomReferences.
+// that loads them, music, sound effect banks, splash images and effect
+// packages (#216). Event files and room scripts read and write those
+// arguments through one RoomReferences.
 //
 // A catalog that lists one file under several numbers binds its id to the
 // lowest; the other numbers stay numbers, so reading back an id restores the
@@ -21,6 +22,7 @@ namespace VS::Content {
 
 class AssetCatalog;
 class DataStore;
+class EffectIds;
 struct AnimationSetRequests;
 struct ItemDefinition;
 struct ZoneRecord;
@@ -31,13 +33,14 @@ struct EventReferenceCatalogs {
   // Null leaves the domain unbound.
   const AnimationSetRequests* requests = nullptr;
   const AssetCatalog* assets = nullptr;
+  const EffectIds* effects = nullptr;
 };
 
 // Binds every event domain the catalogs hold, rooms and items included.
 [[nodiscard]] std::expected<void, std::string> AddEventReferences(
     RoomReferences& references, const EventReferenceCatalogs& catalogs);
 // Only the domains rooms do not bind themselves (RoomReferencesOf): zones,
-// animation set requests, music, sound banks and splash images.
+// animation set requests, music, sound banks, splash images and effects.
 [[nodiscard]] std::expected<void, std::string> AddEventCatalogReferences(
     RoomReferences& references, const EventReferenceCatalogs& catalogs);
 

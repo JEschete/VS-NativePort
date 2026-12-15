@@ -16,6 +16,8 @@
 #include "Content/AnimationSetRequests.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/EffectPackage.hpp"
+#include "Content/EffectPackageLoading.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SplashImages.hpp"
@@ -105,6 +107,14 @@ void NamedSources::AddScriptAssets(const Content::AssetCatalog& assets) {
   }
 }
 
+void NamedSources::AddEffects(const Content::ConversionManifest& previous) {
+  for (const Content::ConversionOutput& output : previous.outputs) {
+    if (output.converter == Content::kEffectPackageConverter.name) {
+      Add(output.id, output.source);
+    }
+  }
+}
+
 const std::string* NamedSources::Find(std::string_view id) const {
   const auto found = sources_.find(id);
   return found == sources_.end() ? nullptr : &found->second;
@@ -133,6 +143,10 @@ Result<ScriptCatalogs> ReadScriptCatalogs(
     const fs::path& root, const Content::ConversionManifest& previous,
     NamedSources& sources) {
   ScriptCatalogs catalogs;
+  auto effects = Content::PublishedEffectIds(previous);
+  if (!effects) return std::unexpected(effects.error());
+  catalogs.effects = *std::move(effects);
+  sources.AddEffects(previous);
   if (Exists(root, Content::kAnimationSetRequestsPath)) {
     auto text = ReadText(root, Content::kAnimationSetRequestsPath);
     if (!text) return std::unexpected(text.error());

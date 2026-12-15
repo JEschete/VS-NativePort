@@ -1242,7 +1242,8 @@ inline constexpr std::array kResumeMusicSlotArguments = {
         "music slot to select and resume"),
 };
 inline constexpr std::array kPlayActorEffectArguments = {
-    Arg("effect", kSigned, true, {1, 2, 0, 16, 0}, "", "scripted effect id"),
+    Arg("effect", kEffect, true, {1, 2, 0, 16, 0}, "",
+        "the effect package to play (StartScriptedActorEffect)"),
     Arg("actor", kActor, false, {3, 2, 0, 16, 0}, "", "effect actor reference"),
 };
 inline constexpr std::array kAdvanceEffectStageArguments = {

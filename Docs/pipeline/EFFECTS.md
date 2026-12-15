@@ -27,7 +27,9 @@ Ids:
 - `effect.resident`: package 0.
 - `effect.untitled-NNN`: a package no named action plays.
 
-`Content::EffectPackageNumber` keeps the disc number as provenance.
+`Content::EffectPackageNumber` keeps the disc number as provenance. Actions (`actions.csv` `effect_package`, §4.7)
+and event and room scripts (`play_actor_effect`'s `effect`, §6.10) name effects by these ids. The runtime still keys
+an effect by its package number (`Content::EffectIds`), which every published effect has.
 
 `VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 2, `Extract/EffectPackageConversion.hpp`),
 and `VS.Extract authoring` runs it too. An output is published only after its JSON and import rebuild the original

@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
+#include <charconv>
+#include <cstdint>
 #include <format>
 #include <optional>
 #include <span>
@@ -12,6 +15,9 @@
 #include <vector>
 
 #include "Content/CatalogTable.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/EffectPackage.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -31,6 +37,13 @@ constexpr std::string_view kLevelToken = "{level}";
 constexpr std::byte kTerminator{0xE7};
 constexpr std::size_t kWordBytes = 4;
 constexpr std::size_t kHalfBytes = 2;
+constexpr std::string_view kActionPrefix = "action.";
+constexpr std::string_view kUntitledAction = "action.untitled-";
+constexpr std::uint32_t kLastRecordEffect = UINT8_MAX;
+// How earlier catalogs spelled an effect package: asset.effect.eNNN.p.
+constexpr std::string_view kEffectAssetPrefix = "asset.effect.e";
+constexpr std::string_view kEffectAssetSuffix = ".p";
+constexpr std::string_view kEffectColumn = "effect_package";
 
 // Source record layout; see G01904.
 constexpr std::size_t kIdOffset = 0;
@@ -190,6 +203,128 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
   return WriteOutputFiles(root, pending);
 }
 
+// The package number the record stores for the effect `id` names.
+std::expected<std::uint32_t, std::string> EffectByte(
+    const Content::EffectIds& effects, const std::string& id,
+    std::size_t index) {
+  if (id.empty()) return 0;
+  const std::optional<std::uint32_t> number = effects.NumberOf(id);
+  if (!number || *number == 0 || *number > kLastRecordEffect) {
+    return std::unexpected(std::format(
+        "action {}: effect '{}' has no package number the record can hold",
+        index, id));
+  }
+  return *number;
+}
+
+// The package an earlier catalog's effect cell names by asset id or number;
+// none for any other cell.
+std::optional<std::uint32_t> LegacyEffectNumber(std::string_view cell) {
+  std::string_view digits = cell;
+  if (cell.starts_with(kEffectAssetPrefix) &&
+      cell.ends_with(kEffectAssetSuffix)) {
+    digits = cell.substr(
+        kEffectAssetPrefix.size(),
+        cell.size() - kEffectAssetPrefix.size() - kEffectAssetSuffix.size());
+  }
+  if (digits.empty() || !std::ranges::all_of(digits, [](char value) {
+        return std::isdigit(static_cast<unsigned char>(value)) != 0;
+      })) {
+    return std::nullopt;
+  }
+  std::uint32_t number = 0;
+  const auto parsed =
+      std::from_chars(digits.data(), digits.data() + digits.size(), number);
+  if (parsed.ec != std::errc() || number > kLastRecordEffect) {
+    return std::nullopt;
+  }
+  return number;
+}
+
+// The effects the root's SLUS_010.40 actions play, read once on first use;
+// none when the disc does not list the executable.
+class DiscEffects {
+ public:
+  explicit DiscEffects(std::filesystem::path root) : root_(std::move(root)) {}
+
+  // The effect id of package `number`; empty for 0, which plays none.
+  std::expected<std::string, std::string> IdOf(std::uint32_t number) {
+    if (number == 0) return std::string();
+    if (!played_) {
+      auto loaded = Load();
+      if (!loaded) return std::unexpected(loaded.error());
+      played_ = std::move(*loaded);
+    }
+    return PlayedEffectId(*played_, number);
+  }
+
+ private:
+  std::expected<Content::EffectIds, std::string> Load() const {
+    auto entries = Content::DataStore::LoadManifest(root_);
+    if (!entries) return std::unexpected(entries.error());
+    if (!std::ranges::contains(*entries, Content::kActionSource,
+                               &Content::DataStore::Entry::path)) {
+      return Content::EffectIds{};
+    }
+    auto executable = ReadSource(root_, Content::kActionSource);
+    if (!executable) return std::unexpected(executable.error());
+    auto actions = DecodeDiscActions(*executable);
+    if (!actions) return std::unexpected(actions.error());
+    return std::move(actions->effects);
+  }
+
+  std::filesystem::path root_;
+  std::optional<Content::EffectIds> played_;
+};
+
+// `actions` with every effect cell an earlier catalog spelled by asset id or
+// number renamed to its effect id, and how many cells that renamed.
+struct NamedEffects {
+  std::string text;
+  std::size_t renamed = 0;
+};
+std::expected<NamedEffects, std::string> NameLegacyEffects(
+    const std::string& actions, DiscEffects& effects) {
+  auto records = Content::ParseCsv(actions, Content::kActionsPath);
+  if (!records) return std::unexpected(records.error());
+  if (records->empty()) return NamedEffects{.text = actions};
+  const auto& header = records->front().fields;
+  const auto column = std::ranges::find(header, kEffectColumn);
+  if (column == header.end()) return NamedEffects{.text = actions};
+  const auto at = static_cast<std::size_t>(column - header.begin());
+  std::size_t renamed = 0;
+  std::vector<std::vector<std::string>> rows;
+  for (std::size_t index = 0; index < records->size(); ++index) {
+    std::vector<std::string>& fields = (*records)[index].fields;
+    const std::optional<std::uint32_t> number =
+        index == 0 || at >= fields.size() ? std::nullopt
+                                          : LegacyEffectNumber(fields[at]);
+    if (number) {
+      auto id = effects.IdOf(*number);
+      if (!id) return std::unexpected(id.error());
+      fields[at] = id->empty() ? std::string(Content::kNoneReference) : *id;
+      ++renamed;
+    }
+    rows.push_back(std::move(fields));
+  }
+  if (renamed == 0) return NamedEffects{.text = actions};
+  return NamedEffects{.text = Content::FormatCsv(rows), .renamed = renamed};
+}
+
+// `catalog` with every effect an earlier catalog named by asset id or number
+// named by its effect id, as NameLegacyEffects renames the cells.
+std::expected<void, std::string> NameLegacyEffects(
+    Content::ActionCatalog& catalog, DiscEffects& effects) {
+  for (Content::ActionRule& rule : catalog.actions) {
+    const std::optional<std::uint32_t> number = LegacyEffectNumber(rule.effect);
+    if (!number) continue;
+    auto id = effects.IdOf(*number);
+    if (!id) return std::unexpected(id.error());
+    rule.effect = std::move(*id);
+  }
+  return {};
+}
+
 // The file's text, or nothing when it does not exist.
 std::expected<std::optional<std::string>, std::string> ReadOptionalText(
     const std::filesystem::path& file) {
@@ -207,6 +342,49 @@ std::expected<std::optional<std::string>, std::string> ReadOptionalText(
 }
 }  // namespace
 
+std::string PlayedEffectId(const Content::EffectIds& played,
+                           std::uint32_t number) {
+  if (const std::string* id = played.IdOf(number)) return *id;
+  return std::format("{}untitled-{:03}", Content::kEffectIdPrefix, number);
+}
+
+std::expected<Content::EffectIds, std::string> ActionEffectIds(
+    const PerAction<std::uint8_t>& numbers, const Content::ActionIds& ids) {
+  Content::EffectIds effects;
+  for (std::size_t index = 0; index < numbers.size(); ++index) {
+    const std::uint32_t number = numbers[index];
+    const std::string_view id = ids[index];
+    if (number == 0 || effects.IdOf(number) != nullptr ||
+        !id.starts_with(kActionPrefix) || id.starts_with(kUntitledAction)) {
+      continue;
+    }
+    if (auto added =
+            effects.Add(number, std::format("{}{}", Content::kEffectIdPrefix,
+                                            id.substr(kActionPrefix.size())));
+        !added) {
+      return std::unexpected(added.error());
+    }
+  }
+  for (const std::uint32_t number : numbers) {
+    if (number == 0 || effects.IdOf(number) != nullptr) continue;
+    if (auto added = effects.Add(number, PlayedEffectId(effects, number));
+        !added) {
+      return std::unexpected(added.error());
+    }
+  }
+  return effects;
+}
+
+std::expected<ImportedActions, std::string> DecodeDiscActions(
+    const SourceFile& executable) {
+  if (executable.bytes.size() < kActionSourceOffset + kActionSourceBytes) {
+    return std::unexpected(executable.path +
+                           ": too short to hold the action table");
+  }
+  return DecodeActions(std::span(executable.bytes)
+                           .subspan(kActionSourceOffset, kActionSourceBytes));
+}
+
 // decomp: VS::Battle::actionDefinitions (G01904 at SLUS_010.40 0x3C1DC)
 std::expected<ImportedActions, std::string> DecodeActions(
     std::span<const std::byte> bytes) {
@@ -215,6 +393,7 @@ std::expected<ImportedActions, std::string> DecodeActions(
   }
   ImportedActions imported;
   std::array<std::string, Content::kActionCount> names;
+  PerAction<std::uint8_t> effects{};
   for (std::size_t index = 0; index < Content::kActionCount; ++index) {
     const auto record =
         bytes.subspan(index * kActionRecordBytes, kActionRecordBytes);
@@ -236,8 +415,7 @@ std::expected<ImportedActions, std::string> DecodeActions(
     rule.recovery_delay =
         static_cast<std::uint8_t>(Read(record, kRecoveryOffset, 1));
     rule.camera_zoom = static_cast<std::uint8_t>(Get(flags, kCameraZoom));
-    rule.effect_package =
-        static_cast<std::uint8_t>(Read(record, kEffectOffset, 1));
+    effects[index] = static_cast<std::uint8_t>(Read(record, kEffectOffset, 1));
     rule.behavior =
         (ai & Content::kBehaviorAiMask) |
         (Get(packed, kMenuAction) != 0 ? Content::kBehaviorMenuAction : 0) |
@@ -262,8 +440,15 @@ std::expected<ImportedActions, std::string> DecodeActions(
     original.name_tail.assign(tail.begin(), tail.end());
   }
   const auto identities = Content::ActionIdentities(names);
+  auto effect_ids = ActionEffectIds(effects, identities);
+  if (!effect_ids) return std::unexpected(effect_ids.error());
+  imported.effects = std::move(*effect_ids);
   for (std::size_t index = 0; index < Content::kActionCount; ++index) {
-    imported.definitions.actions[index].id = identities[index];
+    auto& rule = imported.definitions.actions[index];
+    rule.id = identities[index];
+    if (effects[index] != 0) {
+      rule.effect = PlayedEffectId(imported.effects, effects[index]);
+    }
   }
   // The published tables must read back to what was decoded; this also
   // names the file, row and column of any value the schema cannot hold.
@@ -294,8 +479,10 @@ std::expected<std::vector<std::byte>, std::string> ReconstructActionSource(
           "action {}: the name and its preserved tail do not fill the field",
           index));
     }
+    const auto effect = EffectByte(imported.effects, rule.effect, index);
+    if (!effect) return std::unexpected(effect.error());
     Append(bytes, static_cast<std::uint32_t>(index), 1);
-    Append(bytes, rule.effect_package, 1);
+    Append(bytes, *effect, 1);
     Append(bytes,
            Place((rule.behavior & Content::kBehaviorMenuAction) != 0 ? 1 : 0,
                  kMenuAction) |
@@ -477,6 +664,7 @@ std::expected<ActionAuthoringReport, std::string> UpgradeActionAuthoring(
         "action authoring needs both actions.csv and action-hits.csv (run "
         "VS.Extract actions <dir>)");
   }
+  DiscEffects effects(root);
   std::array<std::string, tables.size()> normalized;
   std::vector<std::pair<std::string_view, std::string>> pending;
   for (std::size_t index = 0; index < tables.size(); ++index) {
@@ -487,6 +675,12 @@ std::expected<ActionAuthoringReport, std::string> UpgradeActionAuthoring(
     report.renamed_columns += rewrite->renamed_columns;
     report.named_values += rewrite->named_values;
     normalized[index] = std::move(rewrite->text);
+    if (index == 0) {
+      auto named = NameLegacyEffects(normalized[index], effects);
+      if (!named) return std::unexpected(named.error());
+      report.named_values += named->renamed;
+      normalized[index] = std::move(named->text);
+    }
     if (normalized[index] != *texts[index]) {
       pending.emplace_back(table.path, normalized[index]);
     }
@@ -495,8 +689,11 @@ std::expected<ActionAuthoringReport, std::string> UpgradeActionAuthoring(
     auto expected = Content::FormatTableSchema(*table.spec);
     if (*schema != expected) pending.emplace_back(table.schema, expected);
   }
-  const auto before = Content::ParseActionCatalog(*texts[0], *texts[1]);
+  auto before = Content::ParseActionCatalog(*texts[0], *texts[1]);
   if (!before) return std::unexpected(before.error());
+  if (auto named = NameLegacyEffects(*before, effects); !named) {
+    return std::unexpected(named.error());
+  }
   const auto after = Content::ParseActionCatalog(normalized[0], normalized[1]);
   if (!after) return std::unexpected(after.error());
   if (*after != *before) {

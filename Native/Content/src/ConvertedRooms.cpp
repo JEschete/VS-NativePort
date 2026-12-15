@@ -23,6 +23,8 @@
 #include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EffectPackageLoading.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
@@ -262,6 +264,12 @@ std::shared_ptr<const AnimationSetRequests> RequestsOf(const DataStore& store) {
   return *std::move(loaded);
 }
 
+// The effects room scripts name, none when the store has no conversions.
+Result<EffectIds> EffectsOf(const DataStore& store) {
+  if (store.Conversions() == nullptr) return EffectIds{};
+  return PublishedEffectIds(*store.Conversions());
+}
+
 }  // namespace
 
 Result<std::vector<RoomZoneTexture>> LoadZoneRoomTextures(
@@ -287,6 +295,8 @@ Result<ConvertedRoomSource> ReadConvertedRoomSource(const DataStore& store,
   if (!backgrounds) return std::unexpected(backgrounds.error());
   auto actions = ActionIdsOf(store);
   if (!actions) return std::unexpected(actions.error());
+  auto effects = EffectsOf(store);
+  if (!effects) return std::unexpected(effects.error());
   RoomEnemies enemies = RoomEnemiesOf(store);
   const auto requests = RequestsOf(store);
   auto references = RoomReferencesOf({.zones = **zones,
@@ -295,7 +305,8 @@ Result<ConvertedRoomSource> ReadConvertedRoomSource(const DataStore& store,
                                       .actions = **actions,
                                       .enemy_imports = enemies.imports,
                                       .requests = requests.get(),
-                                      .assets = store.Catalog()},
+                                      .assets = store.Catalog(),
+                                      .effects = &*effects},
                                      room_id);
   if (!references) {
     return std::unexpected(std::format("{}: {}", room_id, references.error()));
@@ -355,8 +366,11 @@ Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
   if (!backgrounds) return std::unexpected(backgrounds.error());
   auto actions = ActionIdsOf(store);
   if (!actions) return std::unexpected(actions.error());
+  auto effects = EffectsOf(store);
+  if (!effects) return std::unexpected(effects.error());
   RoomRecordsReader reader(store, *std::move(zones), *std::move(backgrounds),
                            *std::move(actions));
+  reader.effects_ = *std::move(effects);
   RoomEnemies enemies = RoomEnemiesOf(store);
   reader.enemies_ = std::move(enemies.catalog);
   reader.enemy_imports_ = std::move(enemies.imports);
@@ -381,7 +395,8 @@ Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
                                         .actions = *actions_,
                                         .enemy_imports = enemy_imports_,
                                         .requests = requests_.get(),
-                                        .assets = store_->Catalog()},
+                                        .assets = store_->Catalog(),
+                                        .effects = &effects_},
                                        room_id);
     if (!references) {
       return std::unexpected(
