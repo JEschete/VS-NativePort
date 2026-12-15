@@ -200,6 +200,7 @@
     <ClCompile Include="src\EffectPackageBindingTests.cpp" />
     <ClCompile Include="src\EffectPackageTests.cpp" />
     <ClCompile Include="src\EffectParticleTests.cpp" />
+    <ClCompile Include="src\EffectProductionTests.cpp" />
     <ClCompile Include="src\EffectResourcesTransformsTests.cpp" />
     <ClCompile Include="src\EffectRingTests.cpp" />
     <ClCompile Include="src\EffectRuntimeTests.cpp" />

@@ -504,6 +504,9 @@
     <ClCompile Include="src\EffectParticleTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EffectProductionTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EffectResourcesTransformsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
