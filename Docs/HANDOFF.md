@@ -2,53 +2,47 @@
 
 ## Current revision and work
 
-Branch: `main`, validated code revision `407fb9fcc`.
+Last verified source revision: `ba8ca60e4cdcd5b65a20beddf37b15b02b07fa72`
+on `main`. Exact-revision CI passed both jobs:
+[run 49649376041](https://github.com/JEschete/VS-NativePort/actions/runs/49649376041).
 
-Issue #209 (GIM) remains active and open. The 49-file configured corpus converts
-to native indexed atlases and composition documents, with source identity,
-reload and repeat-conversion coverage
-([2791fe7](https://github.com/JEschete/VS-NativePort/commit/2791fe733deeb91d1e4b98f8fc79074348af08da)).
-Reset/forget now retires reserved texture pages even before upload completes;
-ordinary release remains ready-only
-([117d02c](https://github.com/JEschete/VS-NativePort/commit/117d02ca2de7d50fb4f12459e080526473712954)).
-Focused live-render tests also show that authored composition edits change
-render output and edits to both native indexed atlases reach the texture upload
-without repacking GIM
-([f1ada83](https://github.com/JEschete/VS-NativePort/commit/f1ada83e9de8ed6289b65342f76d24b49faf2814)).
+The #211 DIS image checkpoint converts 28 named images across the 22 configured
+`SMALL/*.DIS` files to PNG and sidecars under `textures/dis`. Conversion
+reconstructs the original source bytes, including IQ.DIS's trailing 64-record
+payload. The content ledger marks IQ.DIS partial until its challenge table is
+native. The typed challenge catalog, production consumer migration and
+challenge/result-flow verification remain open. The checkpoint was verified
+in Debug and Release with 93 `[content-images]` cases and 11,366 assertions
+each; Python ledger tests passed 18 cases, source quality reported 0 new
+findings, the ledgers reported 0 violations, and the static regression check
+reported 0 regressions. Details are recorded in the
+[#211 checkpoint comment](https://github.com/JEschete/VS-NativePort/issues/211#issuecomment-7750172186).
 
-At this checkpoint, Debug and Release `[render-gim]` each pass 532 assertions
-in 36 cases;
-`python tools\test\regression.py static` reports 0 regressions, and changed
-source quality reports 0 new findings. Exact-revision CI for `407fb9fcc`
-passed: [run 49629473116](https://github.com/JEschete/VS-NativePort/actions/runs/49629473116).
-The reproduction and verification details are on the
+Issue #209 (GIM) remains open. A controller-driven New Game route confirms one
+room-entry request for ENKEI.GIM and presents its castle image, but matched
+story/credits/background reference output and controller-driven cancellation
+and re-entry remain unverified. Existing conversion, reset/forget retirement,
+native composition edits and atlas upload evidence is recorded in the
 [#209 checkpoint comment](https://github.com/JEschete/VS-NativePort/issues/209#issuecomment-7746772973).
+The generic #209 retirement gate still needs confirmation; the EC-04-T-EVT
+ledger row is already marked retired by #202.
 
-A controller-driven New Game route now confirms a live room-entry request for
-the ENKEI GIM and presents its castle image. This is one adopted story path,
-not full story/credits/background parity. DuckStation captures did not leave
-the title screen, and cancellation/re-entry remain unverified. The generic
-#209 retirement gate still needs confirmation; the EC-04-T-EVT ledger row is
-already marked retired by #202.
-
-The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
-open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave
-it alone.
-
-Owner direction: only owner decisions block. Log missing prerequisites as
-issues, finish them and return to the ordered issue. Assemble coherent changes
-before focused validation; keep `build\` limited to current binaries, tools,
-saves and evidence needed for the active issue.
+The `work/562-489` worktree (`VS-NativePort-side`) carries separate open
+[#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave it
+alone. Only owner decisions block. Log missing prerequisites as issues, finish
+them and return to the ordered issue. Keep `build\` limited to current
+binaries, tools, saves and evidence needed for active work.
 
 ## Next step
 
-Proceed to [#211](https://github.com/JEschete/VS-NativePort/issues/211) per
-the #217 handoff order; keep #209 open. Return to #209 for matched
-story/credits/background reference output, controller-driven cancellation and
-re-entry, and its remaining preservation and retirement gates. Do not close
-#209 on conversion, synthetic fixtures, one story route or successful CI
-alone. Then continue with [#213](https://github.com/JEschete/VS-NativePort/issues/213)
-and [#212](https://github.com/JEschete/VS-NativePort/issues/212).
+Continue in #217 order: finish the outstanding #209 matched-reference and
+controller-driven lifecycle gates, then return to #211 for the native IQ
+challenge catalog and production consumers. Keep both issues open until their
+remaining acceptance is demonstrated. Continue next with
+[#213](https://github.com/JEschete/VS-NativePort/issues/213), then
+[#212](https://github.com/JEschete/VS-NativePort/issues/212). Do not close an
+issue on conversion, synthetic fixtures, a single route or successful CI
+alone.
 
 ## Open limits
 
