@@ -2128,6 +2128,121 @@ class EffectPackageSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+EXTRACTED_EFFECTS = ROOT / "Native" / "data" / "effects"
+EFFECT_COLD_READ_FAMILIES = ("instruction", "key", "definition")
+# Operands that name a label rather than hold a value.
+EFFECT_LABEL_OPERANDS = {"op", "label", "target", "script", "child_script", "loop"}
+EFFECT_DEFINITION_BLOCKS = (
+    ("sprite", ("sprites", "sprites")),
+    ("sprite_program", ("sprite_programs",)),
+    ("curve", ("curves",)),
+    ("particle", ("particles",)),
+    ("transform", ("transforms",)),
+    ("vibration", ("vibrations",)),
+)
+
+
+def effect_cold_read_pools(
+    effects: Path,
+) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """Each family's records by kind, as (effect id, JSON pointer).
+
+    An instruction with a value operand is kinded by its op, a timeline key
+    by its track's type and a definition by its block (or the parameters).
+    """
+    pools: dict[str, dict[str, list[tuple[str, str]]]] = {
+        family: {} for family in EFFECT_COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, effect: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((effect, pointer))
+
+    documents = [load(path) for path in effects.glob("*.json")]
+    documents = [
+        each for each in documents if each.get("schema") == "vs.effect-package"
+    ]
+    documents.sort(key=lambda document: document["id"])
+    for document in documents:
+        effect = document["id"]
+        package = document["package"]
+        for index, instruction in enumerate(package["script"] or []):
+            if set(instruction) - EFFECT_LABEL_OPERANDS:
+                add("instruction", instruction["op"], effect, f"/package/script/{index}")
+        for timeline, each in enumerate(package["timelines"] or []):
+            for track, entry in enumerate(each["tracks"]):
+                for key in range(len(entry.get("keys", []))):
+                    pointer = f"/package/timelines/{timeline}/tracks/{track}/keys/{key}"
+                    add("key", entry["type"], effect, pointer)
+        for kind, path in EFFECT_DEFINITION_BLOCKS:
+            block = package
+            for member in path:
+                block = block[member] if block else None
+            for index, entry in enumerate(block or []):
+                if entry is not None:
+                    pointer = "/package/" + "/".join(path) + f"/{index}"
+                    add("definition", kind, effect, pointer)
+        if package["parameters"]:
+            add("definition", "parameters", effect, "/package/parameters")
+    return pools
+
+
+def effect_cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str]]]
+) -> list[tuple[str, str, str]]:
+    """Five distinct records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"216:effect-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        record = (kind, *rng.choice(kinds[kind]))
+        while record in picked:
+            record = (kind, *rng.choice(kinds[kind]))
+        picked.append(record)
+    return picked
+
+
+class EffectColdReadTests(unittest.TestCase):
+    """The seeded effect package cold read (#216, EFFECTS_COLD_READ.md).
+
+    EffectColdReadTests.cpp reads, writes back and plays the same edits.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_EFFECTS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "effects" / "cold-read-edits.json")
+        cls.validator = schema_validator("effects/effect-package.schema.json")
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = effect_cold_read_pools(EXTRACTED_EFFECTS)
+        sampled = [
+            (family, *record)
+            for family in EFFECT_COLD_READ_FAMILIES
+            for record in effect_cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["kind"], each["effect"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["effect"], record=record["record"]):
+                slug = record["effect"].removeprefix("effect.")
+                document = load(EXTRACTED_EFFECTS / f"{slug}.json")
+                before = copy.deepcopy(at_pointer(document, record["record"]))
+                for edit in record["edits"]:
+                    self.assertTrue(edit["pointer"].startswith(record["record"] + "/"))
+                    self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])
+                    set_at_pointer(document, edit["pointer"], edit["to"])
+                self.assertNotEqual(at_pointer(document, record["record"]), before)
+                errors = self.validator.iter_errors(document)
+                self.assertEqual([error.message for error in errors], [])
+
+
 class ModelColdReadTests(unittest.TestCase):
     """The seeded character model cold read (#203, SHP_COLD_READ.md).
 

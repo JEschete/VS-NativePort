@@ -92,6 +92,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.10 | [EVENTS](pipeline/EVENTS.md) | Event scripts (EVT → JSON, #202) |
 | 6.10.1 | [EVENTS_COLD_READ](pipeline/EVENTS_COLD_READ.md) | Seeded event script cold read (#202) |
 | 6.11 | [EFFECTS](pipeline/EFFECTS.md) | Effect packages (P → JSON, #216) |
+| 6.11.1 | [EFFECTS_COLD_READ](pipeline/EFFECTS_COLD_READ.md) | Seeded effect package cold read (#216) |
 | 7 | [VALIDATION](pipeline/VALIDATION.md#7-round-trip-and-validation-per-converter) | Round-trip and validation (per converter) |
 | 7.1 | [VALIDATION](pipeline/VALIDATION.md#71-separate-preservation-preview-and-playback-acceptance) | Separate preservation, preview and playback acceptance |
 | 7.2 | [VALIDATION](pipeline/VALIDATION.md#72-authoring-readability-gate-d26-owner-chose-4) | Authoring readability gate (D26, owner chose §4) |

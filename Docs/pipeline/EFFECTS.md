@@ -1,6 +1,6 @@
 # Asset Pipeline: effect packages
 
-[Asset pipeline index](../ASSET_PIPELINE.md) · [Images](IMAGES.md) · [Audio](AUDIO_VIDEO.md)
+[Asset pipeline index](../ASSET_PIPELINE.md) · [Cold read](EFFECTS_COLD_READ.md) · [Images](IMAGES.md) · [Audio](AUDIO_VIDEO.md)
 
 ### 6.11 Effect packages (#216)
 

@@ -1,0 +1,155 @@
+{
+  "seed": "216:effect-<family>:1",
+  "records": [
+    {
+      "family": "instruction",
+      "kind": "attach_renderer",
+      "effect": "effect.resident",
+      "record": "/package/script/391",
+      "edits": [
+        {"pointer": "/package/script/391/parameter", "from": 268439552, "to": 536875008}
+      ],
+      "consumer": {"before": "attach renderer 0 parameter 0x10001000", "after": "attach renderer 0 parameter 0x20001000"}
+    },
+    {
+      "family": "instruction",
+      "kind": "branch_if_register_equal",
+      "effect": "effect.resident",
+      "record": "/package/script/83",
+      "edits": [
+        {"pointer": "/package/script/83/value", "from": 0, "to": 1}
+      ],
+      "consumer": {"before": "register 0 holding 0 1 2 3 continues at 123 84 84 84", "after": "register 0 holding 0 1 2 3 continues at 84 123 84 84"}
+    },
+    {
+      "family": "instruction",
+      "kind": "set_particle_color_curves",
+      "effect": "effect.resident",
+      "record": "/package/script/307",
+      "edits": [
+        {"pointer": "/package/script/307/blue", "from": 1, "to": 3}
+      ],
+      "consumer": {"before": "particle 2 curves 4 4 2", "after": "particle 2 curves 4 4 4"}
+    },
+    {
+      "family": "instruction",
+      "kind": "set_register",
+      "effect": "effect.untitled-207",
+      "record": "/package/script/3",
+      "edits": [
+        {"pointer": "/package/script/3/value", "from": 0, "to": 1}
+      ],
+      "consumer": {"before": "register 1 = 0; load timeline 0", "after": "register 1 = 1; load timeline 1"}
+    },
+    {
+      "family": "instruction",
+      "kind": "load_timeline_and_loop",
+      "effect": "effect.resident",
+      "record": "/package/script/155",
+      "edits": [
+        {"pointer": "/package/script/155/timeline", "from": 28, "to": 29}
+      ],
+      "consumer": {"before": "load timeline 28; next 61", "after": "load timeline 29; next 61"}
+    },
+    {
+      "family": "key",
+      "kind": "vibrations",
+      "effect": "effect.clearance",
+      "record": "/package/timelines/0/tracks/3/keys/0",
+      "edits": [
+        {"pointer": "/package/timelines/0/tracks/3/keys/0/audience", "from": "target_is_player", "to": "all"}
+      ],
+      "consumer": {"before": "nothing", "after": "3: vibrate 0"}
+    },
+    {
+      "family": "key",
+      "kind": "actions",
+      "effect": "effect.lotus-palm",
+      "record": "/package/timelines/0/tracks/10/keys/2",
+      "edits": [
+        {"pointer": "/package/timelines/0/tracks/10/keys/2/due", "from": 32, "to": 34}
+      ],
+      "consumer": {"before": "32: resume_transform_motion transform=3", "after": "34: resume_transform_motion transform=3"}
+    },
+    {
+      "family": "key",
+      "kind": "sounds",
+      "effect": "effect.heavy-shot",
+      "record": "/package/timelines/0/tracks/12/keys/1",
+      "edits": [
+        {"pointer": "/package/timelines/0/tracks/12/keys/1/position", "from": "transform", "to": "centre"}
+      ],
+      "consumer": {"before": "5: world sfx 0xf00000 1 at 16 32 48", "after": "5: sfx 0xf00000 1"}
+    },
+    {
+      "family": "key",
+      "kind": "renderers",
+      "effect": "effect.untitled-291",
+      "record": "/package/timelines/0/tracks/5/keys/1",
+      "edits": [
+        {"pointer": "/package/timelines/0/tracks/5/keys/1/parameter", "from": 1310, "to": 1340}
+      ],
+      "consumer": {"before": "172: PLG291.Trail lifetime 30 particle 5", "after": "172: PLG291.Trail lifetime 60 particle 5"}
+    },
+    {
+      "family": "key",
+      "kind": "shakes",
+      "effect": "effect.explosion-3",
+      "record": "/package/timelines/0/tracks/17/keys/0",
+      "edits": [
+        {"pointer": "/package/timelines/0/tracks/17/keys/0/amplitude", "from": 12, "to": 24}
+      ],
+      "consumer": {"before": "4: shake channels 3 curve 0 amplitude 12 step 60 random 26", "after": "4: shake channels 3 curve 0 amplitude 24 step 60 random 26"}
+    },
+    {
+      "family": "definition",
+      "kind": "curve",
+      "effect": "effect.meteor-4",
+      "record": "/package/curves/0",
+      "edits": [
+        {"pointer": "/package/curves/0/15", "from": 8, "to": 0}
+      ],
+      "consumer": {"before": "128 120 112 104 96 88 80 72 64 56 48 40 32 24 16 8", "after": "128 120 112 104 96 88 80 72 64 56 48 40 32 24 16 0"}
+    },
+    {
+      "family": "definition",
+      "kind": "transform",
+      "effect": "effect.bonecrusher",
+      "record": "/package/transforms/2",
+      "edits": [
+        {"pointer": "/package/transforms/2/rotation_z", "from": 65024, "to": 64512}
+      ],
+      "consumer": {"before": "rotation 64512 0 65024", "after": "rotation 64512 0 64512"}
+    },
+    {
+      "family": "definition",
+      "kind": "sprite",
+      "effect": "effect.ignis-wheel",
+      "record": "/package/sprites/sprites/39",
+      "edits": [
+        {"pointer": "/package/sprites/sprites/39/blend", "from": "subtract", "to": "add"}
+      ],
+      "consumer": {"before": "clut 15536 tpage 219 uv 68 177 size 59 58", "after": "clut 15536 tpage 187 uv 68 177 size 59 58"}
+    },
+    {
+      "family": "definition",
+      "kind": "parameters",
+      "effect": "effect.heavens-scorn",
+      "record": "/package/parameters",
+      "edits": [
+        {"pointer": "/package/parameters/gravity/y/0", "from": 2176, "to": 4352}
+      ],
+      "consumer": {"before": "gravity 0 2176 0 drag 128", "after": "gravity 0 4352 0 drag 128"}
+    },
+    {
+      "family": "definition",
+      "kind": "sprite_program",
+      "effect": "effect.terra-ward",
+      "record": "/package/sprite_programs/4",
+      "edits": [
+        {"pointer": "/package/sprite_programs/4/steps/1/hold", "from": 2, "to": 4}
+      ],
+      "consumer": {"before": "8 7 6 6 stop", "after": "8 8 7 6 6 stop"}
+    }
+  ]
+}

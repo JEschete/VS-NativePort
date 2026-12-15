@@ -196,6 +196,7 @@
     <ClCompile Include="src\DiscReaderTests.cpp" />
     <ClCompile Include="src\DoorMatchesSliceTests.cpp" />
     <ClCompile Include="src\DoorTransitionTests.cpp" />
+    <ClCompile Include="src\EffectColdReadTests.cpp" />
     <ClCompile Include="src\EffectInstancesTests.cpp" />
     <ClCompile Include="src\EffectPackageBindingTests.cpp" />
     <ClCompile Include="src\EffectPackageTests.cpp" />

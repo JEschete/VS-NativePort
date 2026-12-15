@@ -492,6 +492,9 @@
     <ClCompile Include="src\DoorTransitionTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EffectColdReadTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EffectInstancesTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
