@@ -42,7 +42,9 @@ PLACEHOLDER_REASONS = {0: "zero-byte placeholder", 1: "one-byte zero placeholder
 # An event slot the disc fills with zeros has no header, code or text, so evt-json registers nothing for it.
 EVENT_SLOT_BYTES = 6144
 EVENT_SLOT_REASON = "all-zero event slot; no header, code or text to convert"
-RUNTIME_CONVERTER = re.compile(r'ConverterVersion\{\s*\.name\s*=\s*"(?P<name>[^"]+)"')
+RUNTIME_CONVERTER = re.compile(
+    r'ConverterVersion(?:\s+\w+)?\s*\{\s*\.name\s*=\s*"(?P<name>[^"]+)"'
+)
 # A table output is not evidence that its entire containing executable migrated.
 SECTION_CONVERTERS = {
     "action-category-csv": (
@@ -223,6 +225,7 @@ DECODERS = {
     "far-layout-json": "Content::DecodeFar",
     "fbc-palette-png": "Extract::ConvertFbcPalette",
     "fbt-texture-png": "Extract::ConvertFbtTexture",
+    "gim-composition": "Extract::ConvertGimFile",
     "dis-png": "Extract::ConvertDisFile",
     "title-png": "Content::TitleImageFromModule",
     "ending-art-png": "Extract::ConvertEndingArtFile",
@@ -273,6 +276,9 @@ EVIDENCE = {
                         "Effect packages load every extracted palette and page"),
     "fbt-texture-png": ("extracted FBT corpus binds every page and converts it exactly",
                         "Effect packages load every extracted palette and page"),
+    "gim-composition": (
+        "extracted GIM corpus converts and reloads every composition",
+    ),
     "dis-png": ("extracted results DIS corpus converts to the named images",
                 "LoadClearResultsStep uploads the extracted results images"),
     "title-png": ("Title art conversion matches the extracted TITLE.PRG",

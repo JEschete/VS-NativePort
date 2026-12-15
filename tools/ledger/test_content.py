@@ -216,6 +216,22 @@ class ContentLedgerTests(unittest.TestCase):
                            'ConverterVersion{.name = "gim-png", .version = 1},\n')
         self.assertEqual(self.fixture.rules(), ["converter-untracked"])
 
+    def test_runtime_converters_include_named_required_converter_constants(self) -> None:
+        self.fixture.write(
+            "Native/Content/include/Content/ConversionManifest.hpp",
+            'inline constexpr ConverterVersion kGimCompositionConverter{\n'
+            '    .name = "gim-composition", .version = 2,\n'
+            '};\n'
+            'inline constexpr std::array kRequiredConverters{\n'
+            '    ConverterVersion{.name = "tim-png", .version = 2},\n'
+            '    kGimCompositionConverter,\n'
+            '};\n',
+        )
+        self.assertEqual(
+            content.runtime_converters(self.fixture.root),
+            {"gim-composition", "tim-png"},
+        )
+
     def test_an_alias_lists_its_targets_files(self) -> None:
         alias = {"id": "image.bg.002op01a", "source": "BG/002OP01A.TIM", "source_sha256": "0" * 64,
                  "converter": "tim-png", "files": [], "dependencies": [], "alias_of": OUTPUT["id"]}

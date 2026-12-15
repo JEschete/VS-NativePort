@@ -86,7 +86,7 @@ void Put16At(Bytes& bytes, std::size_t offset, std::uint16_t value) {
 Bytes GimBytes(std::uint16_t palette_mode) {
   constexpr std::size_t kPaletteOffsetWords = 6;
   constexpr std::size_t kOwnedPaletteOffsetWords = 320;
-  constexpr std::size_t kStripWords = 64 * 15;
+  constexpr std::size_t kStripWords = std::size_t{64} * 15;
   const bool owned_palette = palette_mode == 2;
   const std::size_t strip_block_words = owned_palette ? 36 * 16 : 20 * 16;
   const std::size_t strips_offset_words =
@@ -377,6 +377,23 @@ DataFiles TimCorpusInputs(
   return input_files;
 }
 
+DataFiles GimCorpusInputs(
+    const fs::path& source_root,
+    const std::vector<Content::DataStore::Entry>& entries) {
+  DataFiles input_files;
+  for (const auto& entry : entries) {
+    if (entry.form != "raw" || !entry.path.starts_with("GIM/") ||
+        !entry.path.ends_with(".GIM")) {
+      continue;
+    }
+    const Bytes gim = ReadBytes(source_root / "disc" / fs::path(entry.path));
+    if (gim.empty()) SKIP("An extracted GIM source file is unavailable");
+    input_files.emplace(entry.path, gim);
+  }
+  if (input_files.empty()) SKIP("The extracted data has no GIM files");
+  return input_files;
+}
+
 DataFiles::const_iterator FirstBackgroundTim(const DataFiles& input_files) {
   return std::ranges::find_if(input_files, [](const auto& item) {
     return item.first.starts_with("BG/") && item.first.ends_with(".TIM");
@@ -662,6 +679,43 @@ TEST_CASE("TIM image identifiers and paths are stable", "[content-images]") {
   CHECK_FALSE(Extract::ImageLocationForDiscPath("BG/../bad.TIM").has_value());
 }
 
+void CheckGimConversionOutputs(
+    const std::vector<Extract::ConvertedImage>& converted,
+    const std::vector<Content::ConversionOutput>& expected,
+    std::uint16_t palette_mode) {
+  CHECK(converted.at(0).output.id == expected.at(1).id);
+  CHECK(converted.at(1).output.id == expected.at(2).id);
+  CHECK(converted.at(2).output.id == expected.at(0).id);
+  CHECK(converted.at(0).output.converter ==
+        Content::kGimCompositionConverter.name);
+  CHECK(std::ranges::is_sorted(converted.at(0).output.files));
+  CHECK(std::ranges::is_sorted(converted.at(1).output.files));
+  CHECK(converted.at(0).files.size() == 3);
+  CHECK(converted.at(1).files.size() == (palette_mode == 2 ? 3 : 2));
+  CHECK(converted.at(2).output.files ==
+        std::vector<std::string>{"textures/gim/test.composition.json"});
+}
+
+void CheckGimCompositionOutput(const Extract::ConvertedImage& converted,
+                               std::uint16_t palette_mode) {
+  const auto composition_file =
+      std::ranges::find_if(converted.files, [](const Content::ImageFile& file) {
+        return file.name.ends_with(Content::kGimCompositionSuffix);
+      });
+  REQUIRE(composition_file != converted.files.end());
+  const auto composition = Content::ReadGimComposition(composition_file->bytes,
+                                                       composition_file->name);
+  REQUIRE(composition.has_value());
+  REQUIRE(composition->layers.size() == 1);
+  CHECK(composition->layers.front().palette_mode ==
+        (palette_mode == 2 ? Content::GimPaletteMode::kIndexed8Owned
+                           : Content::GimPaletteMode::kIndexed8Shared));
+  CHECK(composition->layers.front().source_palette_mode ==
+        composition->layers.front().palette_mode);
+  CHECK(composition->layers.front().cells.front().source_word == 0x0200);
+  CHECK(composition->layers.front().cells.front().page_offset == 0);
+}
+
 TEST_CASE("GIM conversion writes editable atlases and a readable composition",
           "[content-gim][content-images]") {
   for (const std::uint16_t palette_mode : {1, 2}) {
@@ -675,34 +729,8 @@ TEST_CASE("GIM conversion writes editable atlases and a readable composition",
     const auto converted = Extract::ConvertGimFile(source);
     REQUIRE(converted.has_value());
     REQUIRE(converted->size() == 3);
-    CHECK(converted->at(0).output.id == expected->at(1).id);
-    CHECK(converted->at(1).output.id == expected->at(2).id);
-    CHECK(converted->at(2).output.id == expected->at(0).id);
-    CHECK(converted->at(0).output.converter ==
-          Content::kGimCompositionConverter.name);
-    CHECK(std::ranges::is_sorted(converted->at(0).output.files));
-    CHECK(std::ranges::is_sorted(converted->at(1).output.files));
-    CHECK(converted->at(0).files.size() == 3);
-    CHECK(converted->at(1).files.size() == (palette_mode == 2 ? 3 : 2));
-    CHECK(converted->at(2).output.files ==
-          std::vector<std::string>{"textures/gim/test.composition.json"});
-
-    const auto composition_file = std::ranges::find_if(
-        converted->at(2).files, [](const Content::ImageFile& file) {
-          return file.name.ends_with(Content::kGimCompositionSuffix);
-        });
-    REQUIRE(composition_file != converted->at(2).files.end());
-    const auto composition = Content::ReadGimComposition(
-        composition_file->bytes, composition_file->name);
-    REQUIRE(composition.has_value());
-    REQUIRE(composition->layers.size() == 1);
-    CHECK(composition->layers.front().palette_mode ==
-          (palette_mode == 2 ? Content::GimPaletteMode::kIndexed8Owned
-                             : Content::GimPaletteMode::kIndexed8Shared));
-    CHECK(composition->layers.front().source_palette_mode ==
-          composition->layers.front().palette_mode);
-    CHECK(composition->layers.front().cells.front().source_word == 0x0200);
-    CHECK(composition->layers.front().cells.front().page_offset == 0);
+    CheckGimConversionOutputs(*converted, *expected, palette_mode);
+    CheckGimCompositionOutput(converted->at(2), palette_mode);
   }
 }
 
@@ -716,30 +744,16 @@ TEST_CASE("GIM conversion rejects tile references beyond the source pages",
   CHECK(converted.error().find("outside 0..0") != std::string::npos);
 }
 
-TEST_CASE("GIM conversion registers and reuses manifest-backed compositions",
-          "[content-gim][content-images]") {
-  TemporaryData data;
-  const DataFiles files{{"GIM/TEST.GIM", GimBytes(2)}};
-  data.WriteManifest(files);
-
-  const auto first = Extract::ConvertDiscImages(data.Root(), false);
-  REQUIRE(first.has_value());
-  CHECK(first->converted == 3);
-  CHECK(first->unchanged == 0);
-
-  const Content::ConversionManifest manifest = RequiredManifest(data.Root());
-  const auto converter =
-      manifest.converters.find(Content::kGimCompositionConverter.name);
-  REQUIRE(converter != manifest.converters.end());
-  CHECK(converter->second == Content::kGimCompositionConverter.version);
-  const auto resources = Content::DataStore::LoadResources(data.Root());
+void CheckGimManifestComposition(const fs::path& root,
+                                 const Content::ConversionManifest& manifest) {
+  const auto resources = Content::DataStore::LoadResources(root);
   REQUIRE(resources.has_value());
   CHECK((*resources)
             ->RequireConversion("asset.gim.test.gim",
                                 Content::kGimCompositionConverter)
             .has_value());
-  const auto assets = Content::LoadGimCompositionAssets(data.Root(), manifest,
-                                                        "asset.gim.test.gim");
+  const auto assets =
+      Content::LoadGimCompositionAssets(root, manifest, "asset.gim.test.gim");
   REQUIRE(assets.has_value());
   CHECK(assets->composition.layers.size() == 1);
   CHECK(assets->composition.source == "GIM/TEST.GIM");
@@ -747,19 +761,47 @@ TEST_CASE("GIM conversion registers and reuses manifest-backed compositions",
   CHECK(assets->indexed4.image.width == 256);
   CHECK(assets->indexed8.id == "image.gim.test.indexed8");
   CHECK(assets->indexed8.image.width == 128);
+}
+
+template <typename Resources>
+void CheckGimSourceInvalidation(const TemporaryData& data,
+                                Resources& resources) {
+  Bytes edited_source = GimBytes(2);
+  Put16At(edited_source, 10, 0x7FFF);
+  data.Write("GIM/TEST.GIM", edited_source);
+  CHECK_FALSE(resources
+                  ->RequireConversion("asset.gim.test.gim",
+                                      Content::kGimCompositionConverter)
+                  .has_value());
+}
+
+void CheckGimConversionReuse(const TemporaryData& data) {
+  const auto first = Extract::ConvertDiscImages(data.Root(), false);
+  REQUIRE(first.has_value());
+  CHECK(first->converted == 3);
+  CHECK(first->unchanged == 0);
+  const Content::ConversionManifest manifest = RequiredManifest(data.Root());
+  const auto converter =
+      manifest.converters.find(Content::kGimCompositionConverter.name);
+  REQUIRE(converter != manifest.converters.end());
+  CHECK(converter->second == Content::kGimCompositionConverter.version);
+  CheckGimManifestComposition(data.Root(), manifest);
 
   const auto second = Extract::ConvertDiscImages(data.Root(), false);
   REQUIRE(second.has_value());
   CHECK(second->converted == 0);
   CHECK(second->unchanged == 3);
 
-  Bytes edited_source = GimBytes(2);
-  Put16At(edited_source, 10, 0x7FFF);
-  data.Write("GIM/TEST.GIM", edited_source);
-  CHECK_FALSE((*resources)
-                  ->RequireConversion("asset.gim.test.gim",
-                                      Content::kGimCompositionConverter)
-                  .has_value());
+  const auto resources = Content::DataStore::LoadResources(data.Root());
+  REQUIRE(resources.has_value());
+  CheckGimSourceInvalidation(data, *resources);
+}
+
+TEST_CASE("GIM conversion registers and reuses manifest-backed compositions",
+          "[content-gim][content-images]") {
+  TemporaryData data;
+  data.WriteManifest({{"GIM/TEST.GIM", GimBytes(2)}});
+  CheckGimConversionReuse(data);
 }
 
 TEST_CASE("background layout depth follows the rendered tiles",
@@ -2055,6 +2097,93 @@ TEST_CASE("extracted TIM corpus converts without changing its source bytes",
 
   VerifyBackgroundTextureEdit(source_root, converted_data, input_files);
   VerifyDependencyInvalidation(converted_data, input_files, manifest);
+}
+
+void CheckGimCorpusOutputFiles(
+    const fs::path& converted_root, const Content::ConversionOutput& output,
+    const Content::GimCompositionDocument& expected_composition,
+    const std::string& path, const Bytes& source_bytes) {
+  const auto converted =
+      Extract::ConvertGimFile({.path = path, .bytes = source_bytes});
+  REQUIRE(converted.has_value());
+  bool found_composition = false;
+  for (const Extract::ConvertedImage& image : *converted) {
+    for (const Content::ImageFile& file : image.files) {
+      CHECK(ReadBytes(converted_root / image.location.directory /
+                      fs::path(file.name)) == file.bytes);
+    }
+    if (image.output.id != output.id) continue;
+    const auto composition_file =
+        std::ranges::find_if(image.files, [](const Content::ImageFile& file) {
+          return file.name.ends_with(Content::kGimCompositionSuffix);
+        });
+    REQUIRE(composition_file != image.files.end());
+    const auto decoded = Content::ReadGimComposition(composition_file->bytes,
+                                                     composition_file->name);
+    REQUIRE(decoded.has_value());
+    CHECK(*decoded == expected_composition);
+    found_composition = true;
+  }
+  CHECK(found_composition);
+}
+
+void CheckGimCorpusAssets(const fs::path& converted_root,
+                          const Content::ConversionManifest& manifest,
+                          const std::string& path, const Bytes& source_bytes) {
+  CAPTURE(path);
+  const auto output = std::ranges::find_if(
+      manifest.outputs, [&path](const Content::ConversionOutput& candidate) {
+        return candidate.source == path &&
+               candidate.converter == Content::kGimCompositionConverter.name &&
+               candidate.id.starts_with("asset.gim.");
+      });
+  REQUIRE(output != manifest.outputs.end());
+  const auto assets =
+      Content::LoadGimCompositionAssets(converted_root, manifest, output->id);
+  REQUIRE(assets.has_value());
+  CHECK(assets->composition.source == path);
+  CHECK(assets->composition.source_bytes == source_bytes.size());
+  CHECK(assets->composition.source_sha256 == output->source_sha256);
+  CHECK(assets->composition.source_sha256 == VS::Core::Sha256Hex(source_bytes));
+  CHECK(assets->indexed4.provenance.source == path);
+  CHECK(assets->indexed8.provenance.source == path);
+  CHECK(Content::ValidateGimCompositionImages(
+            assets->composition, assets->indexed4, assets->indexed8)
+            .has_value());
+  CheckGimCorpusOutputFiles(converted_root, *output, assets->composition, path,
+                            source_bytes);
+}
+
+void CheckGimCorpusConversion(const DataFiles& input_files) {
+  TemporaryData converted_data;
+  converted_data.WriteManifest(input_files);
+  const auto first = RequiredConversion(converted_data.Root(), false);
+  CHECK(first.converted == input_files.size() * 3);
+  CHECK(first.unchanged == 0);
+
+  const Content::ConversionManifest manifest =
+      RequiredManifest(converted_data.Root());
+  const auto converter =
+      manifest.converters.find(Content::kGimCompositionConverter.name);
+  REQUIRE(converter != manifest.converters.end());
+  CHECK(converter->second == Content::kGimCompositionConverter.version);
+  for (const auto& [path, source_bytes] : input_files) {
+    CheckGimCorpusAssets(converted_data.Root(), manifest, path, source_bytes);
+  }
+
+  const auto second = RequiredConversion(converted_data.Root(), false);
+  CHECK(second.converted == 0);
+  CHECK(second.unchanged == input_files.size() * 3);
+}
+
+TEST_CASE("extracted GIM corpus converts and reloads every composition",
+          "[content-images][content-gim][extract]") {
+  const fs::path source_root = "Native/data";
+  auto entries = Content::DataStore::LoadManifest(source_root);
+  if (!entries) SKIP("Extracted Native/data is unavailable");
+  const DataFiles input_files = GimCorpusInputs(source_root, *entries);
+  CHECK(input_files.size() == 49);
+  CheckGimCorpusConversion(input_files);
 }
 
 // The containers whose TIMs other converters will own (#203 zones, #211 DIS,
