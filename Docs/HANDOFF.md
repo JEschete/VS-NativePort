@@ -2,7 +2,7 @@
 
 ## Current revision and work
 
-Branch: `main`, revision `2f3f84c4c`. Steps 1–32 of the
+Branch: `main`, revision `6a8ecb5f0`. Steps 1–32 of the
 [#217](https://github.com/JEschete/VS-NativePort/issues/217) order are done:
 effect package conversion and production binding, controller-driven effect
 traces, semi-transparent sprite preservation
