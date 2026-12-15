@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/gim-composition.schema.json",
+  "title": "GIM image composition",
+  "description": "Editable tile and layer composition with GIM import provenance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "id",
+    "display_name",
+    "source",
+    "source_bytes",
+    "atlas",
+    "layers",
+    "import_provenance"
+  ],
+  "properties": {
+    "schema": { "const": "vs.gim-composition" },
+    "schema_version": { "const": 2 },
+    "id": {
+      "type": "string",
+      "pattern": "^asset\\.[a-z0-9_-]+(\\.[a-z0-9_-]+)*$"
+    },
+    "display_name": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "source_bytes": { "type": "integer", "minimum": 1 },
+    "atlas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "indexed4_image",
+        "indexed8_image",
+        "strip_rows",
+        "page_count",
+        "page_rows",
+        "base_page"
+      ],
+      "properties": {
+        "indexed4_image": { "type": "string", "minLength": 1 },
+        "indexed8_image": { "type": "string", "minLength": 1 },
+        "strip_rows": { "type": "integer", "minimum": 0, "maximum": 119 },
+        "page_count": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "page_rows": { "const": 17 },
+        "base_page": { "const": 2 }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "image",
+          "palette_mode",
+          "palette_row",
+          "grid",
+          "backdrop_color_word",
+          "cells",
+          "import_provenance"
+        ],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "image": { "type": "string", "minLength": 1 },
+          "palette_mode": {
+            "enum": [
+              "indexed4-layer",
+              "indexed8-shared",
+              "indexed8-owned"
+            ]
+          },
+          "palette_row": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "grid": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["columns", "rows", "cell_width", "cell_height"],
+            "properties": {
+              "columns": { "type": "integer", "minimum": 1, "maximum": 255 },
+              "rows": { "type": "integer", "minimum": 1, "maximum": 255 },
+              "cell_width": { "const": 64 },
+              "cell_height": { "const": 15 }
+            }
+          },
+          "backdrop_color_word": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "cells": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["screen", "atlas", "import_provenance"],
+              "properties": {
+                "screen": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["column", "row"],
+                  "properties": {
+                    "column": { "type": "integer", "minimum": 0, "maximum": 254 },
+                    "row": { "type": "integer", "minimum": 0, "maximum": 254 }
+                  }
+                },
+                "atlas": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["page_offset", "row", "column"],
+                      "properties": {
+                        "page_offset": { "type": "integer", "minimum": 0, "maximum": 6 },
+                        "row": { "type": "integer", "minimum": 0, "maximum": 16 },
+                        "column": { "type": "integer", "minimum": 0, "maximum": 3 }
+                      }
+                    }
+                  ]
+                },
+                "import_provenance": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["source_word"],
+                  "properties": {
+                    "source_word": { "type": "integer", "minimum": 0, "maximum": 65535 }
+                  }
+                }
+              }
+            }
+          },
+          "import_provenance": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_layer_index",
+              "source_palette_mode",
+              "table_offset_words"
+            ],
+            "properties": {
+              "source_layer_index": { "type": "integer", "minimum": 0, "maximum": 2 },
+              "source_palette_mode": {
+                "enum": [
+                  "indexed4-layer",
+                  "indexed8-shared",
+                  "indexed8-owned"
+                ]
+              },
+              "table_offset_words": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "import_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "palette_offset_words",
+        "strips_offset_words",
+        "source_strip_word"
+      ],
+      "properties": {
+        "palette_offset_words": { "type": "integer", "minimum": 0 },
+        "strips_offset_words": { "type": "integer", "minimum": 0 },
+        "source_strip_word": { "type": "integer", "minimum": 0, "maximum": 65535 }
+      }
+    }
+  }
+}

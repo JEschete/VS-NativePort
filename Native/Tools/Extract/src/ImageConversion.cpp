@@ -26,6 +26,7 @@
 #include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "Extract/EndingArtConversion.hpp"
+#include "Extract/GimConversion.hpp"
 #include "Extract/TitleImageConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -491,6 +492,55 @@ std::expected<ConverterBatch, std::string> ConvertFbcPalettes(
   return batch;
 }
 
+std::expected<ConverterBatch, std::string> ConvertGims(
+    const fs::path& root, const ConversionManifest& previous,
+    const std::vector<DataStore::Entry>& entries, bool force,
+    ConversionRun& run) {
+  ConverterBatch batch =
+      StartBatch(previous, Content::kGimCompositionConverter.name,
+                 Content::kGimCompositionConverter.version, force);
+  for (const DataStore::Entry& entry : entries) {
+    if (!entry.path.starts_with("GIM/") || !entry.path.ends_with(".GIM")) {
+      continue;
+    }
+    auto source = ReadSource(root, entry.path);
+    if (!source) return std::unexpected(source.error());
+    auto expected = GimOutputsOf(*source);
+    if (!expected) return std::unexpected(expected.error());
+    std::vector<const ConversionOutput*> kept;
+    if (batch.reuse) {
+      for (const ConversionOutput& output : *expected) {
+        const ConversionOutput* const found =
+            MatchingOutput(previous, root, output);
+        if (found == nullptr) {
+          kept.clear();
+          break;
+        }
+        kept.push_back(found);
+      }
+    }
+    if (kept.size() == expected->size()) {
+      for (const ConversionOutput* output : kept) {
+        batch.outputs.push_back(*output);
+        ++run.report.unchanged;
+      }
+      continue;
+    }
+    auto converted = ConvertGimFile(*source);
+    if (!converted) return std::unexpected(converted.error());
+    if (converted->size() != expected->size()) {
+      return std::unexpected(
+          std::format("{}: GIM converter produced {} outputs; {} expected",
+                      source->path, converted->size(), expected->size()));
+    }
+    for (ConvertedImage& image : *converted) {
+      batch.outputs.push_back(image.output);
+      run.converted.push_back(std::move(image));
+    }
+  }
+  return batch;
+}
+
 using OutputsOf = std::vector<ConversionOutput> (*)(const SourceFile&);
 using ConvertFile = std::expected<std::vector<ConvertedImage>, std::string> (*)(
     const SourceFile&);
@@ -914,6 +964,8 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!tims) return std::unexpected(tims.error());
   auto palettes = ConvertFbcPalettes(root, previous, entries, force, run);
   if (!palettes) return std::unexpected(palettes.error());
+  auto gims = ConvertGims(root, previous, entries, force, run);
+  if (!gims) return std::unexpected(gims.error());
   auto textures = ConvertFbtTextures(root, previous, entries, force, run);
   if (!textures) return std::unexpected(textures.error());
   auto results = ConvertDisFiles(root, previous, entries, force, run);
@@ -925,10 +977,10 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   auto illustrations =
       ConvertEndingArt(root, previous, entries, force, true, run);
   if (!illustrations) return std::unexpected(illustrations.error());
-  const std::array batches{std::move(*tims),         std::move(*palettes),
-                           std::move(*textures),     std::move(*results),
-                           std::move(*title),        std::move(*art),
-                           std::move(*illustrations)};
+  const std::array batches{std::move(*tims),    std::move(*palettes),
+                           std::move(*gims),    std::move(*textures),
+                           std::move(*results), std::move(*title),
+                           std::move(*art),     std::move(*illustrations)};
   auto removed = Publish(root, previous, run, batches);
   if (!removed) return std::unexpected(removed.error());
   run.report.converted = run.converted.size();

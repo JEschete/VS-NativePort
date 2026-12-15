@@ -2,20 +2,23 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
-#include <memory>
+#include <expected>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Content/DiscLayout.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/GimComposition.hpp"
+#include "Content/NativeImage.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Core/Memory/HeapLive.hpp"
+#include "Extract/ImageConversion.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -26,8 +29,6 @@
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
-
-using VS::Content::disc::Locate;
 
 using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
@@ -110,6 +111,8 @@ Render::GimLayer NumberedLayer(const TileCase& c, int brightness) {
                      .offset_y = static_cast<std::int16_t>(c.offset_y),
                      .scale_and_order = static_cast<std::int16_t>(c.scale),
                      .brightness = static_cast<std::uint8_t>(brightness)};
+  layer.tiles.resize(static_cast<std::size_t>(c.columns) *
+                     static_cast<std::size_t>(c.rows));
   for (std::size_t i = 0; i < layer.tiles.size(); ++i) {
     layer.tiles[i] = static_cast<std::uint16_t>(i + 1);
   }
@@ -127,7 +130,8 @@ Render::GimTexture Texture(int framebuffer = 0) {
 std::vector<Packet> ExpectedTiles(const TileCase& c, int brightness,
                                   int blend) {
   std::vector<Packet> packets;
-  if (c.columns * c.rows > 250) {
+  if (static_cast<std::size_t>(c.columns) * static_cast<std::size_t>(c.rows) >
+      VS::Content::kGimMaxCompositionCells) {
     return packets;
   }
   const int scale = c.scale & 0x3FFF;
@@ -218,23 +222,26 @@ TEST_CASE("GIM scaled tiles clip offscreen rows and columns", "[render-gim]") {
   }
 }
 
-TEST_CASE("GIM grids past the tile table draw nothing", "[render-gim]") {
-  // Zero scale keeps every tile on screen, so the whole table is drawn.
-  const std::array<std::pair<int, int>, 9> dimensions = {{{0, 0},
-                                                          {255, 0},
-                                                          {0, 255},
-                                                          {250, 1},
-                                                          {1, 250},
-                                                          {25, 10},
-                                                          {251, 1},
-                                                          {1, 251},
-                                                          {255, 255}}};
+TEST_CASE("GIM native grids exceed the legacy tile table within a bound",
+          "[render-gim]") {
+  const std::array<std::pair<int, int>, 11> dimensions = {{{0, 0},
+                                                           {255, 0},
+                                                           {0, 255},
+                                                           {250, 1},
+                                                           {1, 250},
+                                                           {25, 10},
+                                                           {251, 1},
+                                                           {1, 251},
+                                                           {32, 32},
+                                                           {25, 41},
+                                                           {255, 255}}};
   for (const auto& [columns, rows] : dimensions) {
     CAPTURE(columns, rows);
     const TileCase c{columns, rows, 0, 0, 0};
     FakeQueue queue;
     CHECK(Render::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()) ==
-          (columns * rows <= 250));
+          (static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows) <=
+           VS::Content::kGimMaxCompositionCells));
     CHECK(queue.packets == ExpectedTiles(c, 128, 0));
   }
 }
@@ -243,7 +250,7 @@ TEST_CASE("GIM grids past the tile table draw nothing", "[render-gim]") {
 // image.
 Render::GimLayer BackdropLayer() {
   Render::GimLayer layer = NumberedLayer({2, 2, 2048, 0, 0}, 64);
-  layer.tiles = {};
+  layer.tiles.assign(4, 0);
   layer.tiles[0] = 5;
   layer.backdrop_color = 0x1234;
   return layer;
@@ -348,6 +355,7 @@ Render::GimLayer WipeLayer(int scale, int brightness) {
   layer.placement.brightness = static_cast<std::uint8_t>(brightness);
   layer.wipe_widths[0] = 126;
   layer.wipe_widths[16] = 126;
+  layer.tiles.resize(80);
   layer.tiles[4] = 0x106;
   return layer;
 }
@@ -403,6 +411,7 @@ TEST_CASE("GIM crossfades compose each column in the workspace page",
   layer.rows = 1;
   layer.depth = Render::GimTexelDepth::kEightBit;
   layer.placement.brightness = 64;
+  layer.tiles.resize(1);
   layer.tiles[0] = 0x106;
   FakeQueue queue;
   REQUIRE(Render::DrawGimCrossfade(queue, layer, Texture()));
@@ -466,10 +475,6 @@ class FakeHost final : public Render::GimHost {
     bool operator==(const Upload&) const = default;
   };
 
-  std::vector<std::uint16_t> file;
-  bool read_finished = false;
-  int read_releases = 0;
-  int file_frees = 0;
   std::vector<Upload> uploads;
   std::vector<std::vector<std::uint16_t>> clut_loads;
   bool lend_pages = true;
@@ -480,12 +485,6 @@ class FakeHost final : public Render::GimHost {
   std::vector<int> random_requests;
   std::vector<Render::GimRefusal> refusals;
 
-  [[nodiscard]] bool FileReadFinished() override { return read_finished; }
-  void ReleaseFileRead() override { ++read_releases; }
-  [[nodiscard]] std::span<const std::uint16_t> FileWords() override {
-    return file;
-  }
-  void FreeFile() override { ++file_frees; }
   void UploadImage(const Render::ScreenRect& area,
                    std::span<const std::uint16_t> pixels) override {
     uploads.push_back({area, {pixels.begin(), pixels.end()}});
@@ -511,66 +510,233 @@ class FakeHost final : public Render::GimHost {
   }
 };
 
-struct LayerSpec {
-  std::uint8_t columns = 0;
-  std::uint8_t rows = 0;
-  std::uint16_t palette_mode = 0;
-};
+VS::Content::GimCompositionAssets MakeAssets() {
+  using VS::Content::DataStore;
+  using VS::Content::GimCompositionDocument;
+  using VS::Content::GimCompositionLayer;
+  using VS::Content::GimPaletteMode;
+  using VS::Content::ImageDepth;
+  using VS::Content::ImageDocument;
+  using VS::Content::NativeImage;
+  constexpr std::uint8_t strip_rows = 20;
+  constexpr std::uint8_t page_count = 2;
+  constexpr std::uint32_t image_height = 255;
+  constexpr std::uint32_t words_per_row = page_count * 64;
 
-constexpr std::size_t kPaletteWords = 576;
-constexpr auto kStripBlocks = static_cast<std::uint8_t>(kPaletteWords / 16);
-constexpr std::size_t kStripWords = 0x3FC0;
-
-struct GimFile {
-  std::vector<std::uint16_t> words;
-  std::size_t palette = 0;
-  std::size_t strips = 0;
-};
-
-// A file in func_800C8778's layout (5BF94.c:2459-2580): the tile tables, the
-// layer, shared and owned palettes, then `strip_rows` tile rows of strips.
-GimFile BuildFile(std::span<const LayerSpec> layers, std::uint8_t strip_rows) {
-  GimFile file;
-  for (std::size_t n = 0; n < layers.size(); ++n) {
-    const LayerSpec& spec = layers[n];
-    file.words.push_back(
-        static_cast<std::uint16_t>(spec.columns | (spec.rows << 8)));
-    file.words.push_back(
-        n == 0 ? static_cast<std::uint16_t>(strip_rows | (kStripBlocks << 8))
-               : 0);
-    file.words.push_back(spec.palette_mode);
-    file.words.push_back(n == 0 ? static_cast<std::uint16_t>(layers.size() - 1)
-                                : 0);
-    for (int t = 0; t < spec.columns * spec.rows; ++t) {
-      file.words.push_back(static_cast<std::uint16_t>(0x100 + (n * 0x40) + t));
+  NativeImage indexed4{.depth = ImageDepth::kIndexed4,
+                       .width = page_count * 256,
+                       .height = image_height,
+                       .indices = {},
+                       .texels = {},
+                       .palettes = {}};
+  NativeImage indexed8{.depth = ImageDepth::kIndexed8,
+                       .width = page_count * 128,
+                       .height = image_height,
+                       .indices = {},
+                       .texels = {},
+                       .palettes = {}};
+  const std::size_t packed_word_count =
+      std::size_t{words_per_row} * image_height;
+  indexed4.indices.reserve(packed_word_count * 4);
+  indexed8.indices.reserve(packed_word_count * 2);
+  for (std::size_t index = 0; index < packed_word_count; ++index) {
+    const std::uint16_t word =
+        static_cast<std::uint16_t>(0x2000 + (index & 0x0FFF));
+    for (std::uint32_t pixel = 0; pixel < 4; ++pixel) {
+      indexed4.indices.push_back(
+          static_cast<std::uint8_t>((word >> (pixel * 4)) & 0x0F));
     }
+    indexed8.indices.push_back(static_cast<std::uint8_t>(word));
+    indexed8.indices.push_back(static_cast<std::uint8_t>(word >> 8));
   }
-  if (file.words.size() % 2 != 0) {
-    file.words.push_back(0xEEEE);
+  for (std::uint16_t row = 0; row < 4; ++row) {
+    std::vector<std::uint16_t> palette(16);
+    for (std::size_t entry = 0; entry < palette.size(); ++entry) {
+      palette[entry] = static_cast<std::uint16_t>(0x4000 + row * 16 + entry);
+    }
+    indexed4.palettes.push_back(std::move(palette));
   }
-  file.palette = file.words.size();
-  for (std::size_t i = 0; i < kPaletteWords; ++i) {
-    file.words.push_back(static_cast<std::uint16_t>(0x4000 + i));
+  for (std::uint16_t row = 0; row < 2; ++row) {
+    std::vector<std::uint16_t> palette(256);
+    for (std::size_t entry = 0; entry < palette.size(); ++entry) {
+      palette[entry] = static_cast<std::uint16_t>(0x5000 + row * 256 + entry);
+    }
+    indexed8.palettes.push_back(std::move(palette));
   }
-  file.strips = file.words.size();
-  const std::size_t strip_words = (std::size_t{strip_rows} / 17 * kStripWords) +
-                                  (std::size_t{strip_rows} % 17 * 15 * 64);
-  for (std::size_t i = 0; i < strip_words; ++i) {
-    file.words.push_back(static_cast<std::uint16_t>(0x2000 + (i & 0xFFF)));
+
+  constexpr std::string_view source = "GIM/SYNTHETIC.GIM";
+  constexpr std::string_view hash =
+      "0000000000000000000000000000000000000000000000000000000000000000";
+  indexed4.palettes.shrink_to_fit();
+  indexed8.palettes.shrink_to_fit();
+  ImageDocument image4{.id = "image.gim.synthetic.indexed4",
+                       .image = std::move(indexed4),
+                       .material = std::nullopt,
+                       .provenance = {.source = std::string(source),
+                                      .source_sha256 = std::string(hash),
+                                      .offset = 32,
+                                      .tim = std::nullopt,
+                                      .texture_page = std::nullopt,
+                                      .preview_palette = std::nullopt,
+                                      .dependencies = {},
+                                      .note = {}}};
+  ImageDocument image8{.id = "image.gim.synthetic.indexed8",
+                       .image = std::move(indexed8),
+                       .material = std::nullopt,
+                       .provenance = {.source = std::string(source),
+                                      .source_sha256 = std::string(hash),
+                                      .offset = 32,
+                                      .tim = std::nullopt,
+                                      .texture_page = std::nullopt,
+                                      .preview_palette = std::nullopt,
+                                      .dependencies = {},
+                                      .note = {}}};
+  GimCompositionDocument composition{
+      .id = "asset.gim.synthetic",
+      .display_name = "Synthetic GIM",
+      .source = std::string(source),
+      .source_sha256 = std::string(hash),
+      .source_bytes = 19 * DataStore::kDataSectorBytes,
+      .palette_offset_words = 0,
+      .strips_offset_words = 16,
+      .source_strip_word = 0x0114,
+      .strip_rows = strip_rows,
+      .page_count = page_count,
+      .indexed4_image_id = image4.id,
+      .indexed8_image_id = image8.id,
+      .layers = {}};
+  for (std::size_t index = 0; index < 3; ++index) {
+    const GimPaletteMode mode = index == 0   ? GimPaletteMode::kIndexed4Layer
+                                : index == 1 ? GimPaletteMode::kIndexed8Shared
+                                             : GimPaletteMode::kIndexed8Owned;
+    const std::uint8_t palette_row = mode == GimPaletteMode::kIndexed4Layer
+                                         ? static_cast<std::uint8_t>(index)
+                                     : mode == GimPaletteMode::kIndexed8Owned
+                                         ? 1
+                                         : 0;
+    const std::uint16_t backdrop =
+        mode == GimPaletteMode::kIndexed4Layer
+            ? image4.image.palettes.at(palette_row).front()
+            : image8.image.palettes.at(palette_row).front();
+    GimCompositionLayer layer{
+        .name = "layer-" + std::to_string(index),
+        .source_layer_index = static_cast<std::uint8_t>(index),
+        .source_palette_mode = mode,
+        .table_offset_words = static_cast<std::uint32_t>(index * 5),
+        .palette_mode = mode,
+        .image_id =
+            mode == GimPaletteMode::kIndexed4Layer ? image4.id : image8.id,
+        .palette_row = palette_row,
+        .columns = 1,
+        .rows = 1,
+        .backdrop_color_word = backdrop,
+        .cells = {{.empty = false,
+                   .page_offset = 0,
+                   .row = 0,
+                   .column = 0,
+                   .source_word = 0x0200}}};
+    if (index == 0) {
+      layer.columns = 2;
+      layer.cells.push_back({.empty = true,
+                             .page_offset = 0,
+                             .row = 0,
+                             .column = 0,
+                             .source_word = 0});
+    }
+    composition.layers.push_back(std::move(layer));
   }
-  return file;
+  return {.composition = std::move(composition),
+          .indexed4 = std::move(image4),
+          .indexed8 = std::move(image8)};
 }
 
-std::vector<std::uint16_t> Words(const GimFile& file, std::size_t offset,
-                                 std::size_t count) {
-  const auto first = file.words.begin() + static_cast<std::ptrdiff_t>(offset);
-  return {first, first + static_cast<std::ptrdiff_t>(count)};
+TEST_CASE("GIM validation checks packed texels and backdrop palette values",
+          "[content-gim]") {
+  VS::Content::GimCompositionAssets texel_mismatch = MakeAssets();
+  texel_mismatch.indexed8.image.indices.at(0) ^= 1U;
+  CHECK_FALSE(VS::Content::ValidateGimCompositionImages(
+                  texel_mismatch.composition, texel_mismatch.indexed4,
+                  texel_mismatch.indexed8)
+                  .has_value());
+
+  VS::Content::GimCompositionAssets backdrop_mismatch = MakeAssets();
+  backdrop_mismatch.composition.layers.at(0).backdrop_color_word ^= 1U;
+  CHECK_FALSE(VS::Content::ValidateGimCompositionImages(
+                  backdrop_mismatch.composition, backdrop_mismatch.indexed4,
+                  backdrop_mismatch.indexed8)
+                  .has_value());
+}
+
+TEST_CASE("GIM native compositions exceed the legacy tile-table limit",
+          "[content-gim]") {
+  VS::Content::GimCompositionAssets assets = MakeAssets();
+  auto& layer = assets.composition.layers.at(0);
+  layer.columns = 251;
+  layer.cells.assign(251, {.empty = false,
+                           .page_offset = 0,
+                           .row = 0,
+                           .column = 0,
+                           .source_word = 0});
+  layer.cells.front().source_word = 0x0200;
+  assets.indexed4.image.indices.at(0) = 1;
+  assets.indexed8.image.indices.at(0) = 1;
+  assets.indexed4.image.palettes.at(1).at(0) = 0x4011;
+  layer.palette_row = 1;
+  layer.backdrop_color_word = 0x4011;
+
+  const auto json = VS::Content::WriteGimComposition(assets.composition);
+  REQUIRE(json.has_value());
+  const auto decoded = VS::Content::ReadGimComposition(
+      std::as_bytes(std::span(json->data(), json->size())),
+      "edited.composition.json");
+  REQUIRE(decoded.has_value());
+  CHECK(decoded->layers.front().cells.size() == 251);
+  CHECK(VS::Content::ValidateGimCompositionImages(*decoded, assets.indexed4,
+                                                  assets.indexed8)
+            .has_value());
+
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  REQUIRE_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.layers[0].tiles.size() == 251);
+  CHECK(host.uploads.size() == 4);
+  if (!host.uploads.empty() && !host.uploads.front().pixels.empty()) {
+    CHECK(host.uploads.front().pixels.front() == 0x4011);
+  }
+  REQUIRE(Render::ConfigureGimLayer(set, 0,
+                                    {.routine = Render::GimDrawRoutine::kTiles,
+                                     .placement = Render::GimPlacement{}},
+                                    host));
+  FakeQueue queue;
+  CHECK(Render::DrawGimLayer(queue, set, 0, 0));
+  CHECK_FALSE(queue.packets.empty());
+}
+
+TEST_CASE("GIM source palette provenance is independent of native binding",
+          "[content-gim]") {
+  VS::Content::GimCompositionAssets assets = MakeAssets();
+  VS::Content::GimCompositionDocument& composition = assets.composition;
+  composition.palette_offset_words = 500;
+  composition.strips_offset_words = 500;
+  composition.source_strip_word = 0;
+  composition.strip_rows = 0;
+  composition.page_count = 0;
+  composition.source_bytes = 2048;
+  for (VS::Content::GimCompositionLayer& layer : composition.layers) {
+    layer.source_palette_mode = VS::Content::GimPaletteMode::kIndexed8Shared;
+    for (VS::Content::GimTileCell& cell : layer.cells) {
+      cell.empty = true;
+    }
+  }
+
+  REQUIRE(composition.layers.back().palette_mode ==
+          VS::Content::GimPaletteMode::kIndexed8Owned);
+  CHECK(VS::Content::ValidateGimComposition(composition).has_value());
 }
 
 TEST_CASE("GIM image sets start loading at full brightness and unit scale",
           "[render-gim]") {
-  const Render::GimImageSet set = Render::MakeGimImageSet(7, 20);
-  CHECK(set.image_id == 7);
+  const Render::GimImageSet set = Render::MakeGimImageSet(20);
   CHECK(set.first_page == 20);
   CHECK(set.phase == Render::GimLoadPhase::kReading);
   CHECK_FALSE(set.usable);
@@ -581,260 +747,110 @@ TEST_CASE("GIM image sets start loading at full brightness and unit scale",
   }
 }
 
-constexpr std::array<LayerSpec, 1> kOneRow = {{{5, 1, 0}}};
-
-// Three layers: 4-bit on the first CLUT, 8-bit on the shared palette and 8-bit
-// with its own palette.
-using ThreeLayerSpecs = std::array<LayerSpec, 3>;
-constexpr ThreeLayerSpecs kThreeLayers = {{{2, 1, 0}, {1, 2, 1}, {1, 1, 2}}};
-
-struct ThreeLayerLoad {
-  GimFile file = BuildFile(kThreeLayers, 20);
-  FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 20);
-
-  ThreeLayerLoad() { host.file = file.words; }
-  // Finishes the read, which parses and uploads the file.
-  bool Read() {
-    host.read_finished = true;
-    return Render::UpdateGimImageSet(set, host);
-  }
-};
-
-TEST_CASE("GIM files wait for their read before parsing", "[render-gim]") {
-  ThreeLayerLoad load;
-  CHECK_FALSE(Render::UpdateGimImageSet(load.set, load.host));
-  CHECK(load.host.read_releases == 0);
-  CHECK(load.set.phase == Render::GimLoadPhase::kReading);
-
-  CHECK_FALSE(load.Read());
-  CHECK(load.host.refusals.empty());
-  CHECK(load.host.read_releases == 1);
-  CHECK(load.set.usable);
-  CHECK(load.set.phase == Render::GimLoadPhase::kUploaded);
-}
-
-TEST_CASE("GIM files read 4-bit layers on the first CLUT", "[render-gim]") {
-  ThreeLayerLoad load;
-  CHECK_FALSE(load.Read());
-  const Render::GimLayer& layer = load.set.layers[0];
-  CHECK(layer.columns == 2);
-  CHECK(layer.rows == 1);
-  CHECK(layer.tiles[1] == 0x101);
-  CHECK(layer.depth == Render::GimTexelDepth::kFourBit);
-  CHECK(layer.backdrop_color == 0x4000);
-}
-
-TEST_CASE("GIM files read 8-bit layers on the shared palette", "[render-gim]") {
-  ThreeLayerLoad load;
-  CHECK_FALSE(load.Read());
-  const Render::GimLayer& layer = load.set.layers[1];
-  CHECK(layer.rows == 2);
-  CHECK(layer.tiles[1] == 0x141);
-  CHECK(layer.depth == Render::GimTexelDepth::kEightBit);
-  CHECK(layer.backdrop_color == 0x4040);
-  CHECK_FALSE(layer.owns_palette);
-}
-
-TEST_CASE("GIM files read 8-bit layers with their own palette",
-          "[render-gim]") {
-  ThreeLayerLoad load;
-  CHECK_FALSE(load.Read());
-  const Render::GimLayer& layer = load.set.layers[2];
-  CHECK(layer.tiles[0] == 0x180);
-  CHECK(layer.depth == Render::GimTexelDepth::kEightBit);
-  CHECK(layer.backdrop_color == 0x4140);
-  CHECK(layer.owns_palette);
-}
-
-TEST_CASE("GIM files upload their palettes, then lend pages to their strips",
-          "[render-gim]") {
-  ThreeLayerLoad load;
-  // The tables take 6, 6 and 5 words, so the palettes start at 18.
-  REQUIRE(load.file.palette == 18);
-  CHECK_FALSE(load.Read());
-
-  // The CLUT strip and owned palette at x (20 - 16) * 64, then the strips.
-  const GimFile& file = load.file;
-  const std::vector<FakeHost::Upload> uploads = {
-      {{256, 511, 64, 1}, Words(file, 18, 64)},
-      {{256, 511, 256, 1}, Words(file, 18 + 320, 256)},
-      {{256, 256, 64, 255}, Words(file, file.strips, kStripWords)},
-      {{320, 256, 64, 45},
-       Words(file, file.strips + kStripWords, std::size_t{45} * 64)},
-  };
-  CHECK(load.host.uploads == uploads);
-  CHECK(load.host.clut_loads ==
-        std::vector<std::vector<std::uint16_t>>{Words(file, 18 + 64, 256)});
-  CHECK(load.set.page_count == 2);
-  CHECK(load.set.pages_reserved);
-  CHECK(load.host.reserved ==
-        std::vector<std::pair<std::uint32_t, std::uint32_t>>{{20, 2}});
-  CHECK(load.host.uploads_at_reserve == std::vector<std::size_t>{2});
-}
-
-TEST_CASE("GIM files free once uploaded and are then ready", "[render-gim]") {
-  ThreeLayerLoad load;
-  CHECK_FALSE(load.Read());
-  CHECK_FALSE(Render::UpdateGimImageSet(load.set, load.host));
-  CHECK(load.host.file_frees == 1);
-  CHECK(load.set.phase == Render::GimLoadPhase::kReady);
-  for (const Render::GimLayer& layer : load.set.layers) {
-    CHECK_FALSE(layer.loading);
-  }
-  CHECK(Render::UpdateGimImageSet(load.set, load.host));
-  CHECK(load.host.file_frees == 1);
-}
-
-TEST_CASE("GIM files with one layer leave the others empty", "[render-gim]") {
-  const std::array<LayerSpec, 1> layers = {{{5, 16, 0}}};
-  const GimFile file = BuildFile(layers, 17);
-  FakeHost host;
-  host.file = file.words;
-  host.read_finished = true;
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, host));
-  CHECK(host.refusals.empty());
-  CHECK(set.page_count == 1);
-  CHECK(set.layers[1].columns == 0);
-  CHECK(set.layers[2].columns == 0);
-  // Each 4-bit layer's backdrop is its own CLUT's first colour.
-  CHECK(set.layers[1].backdrop_color == 0x4010);
-  CHECK(set.layers[2].backdrop_color == 0x4020);
-  CHECK(host.uploads.size() == 2);
-}
-
-struct RefusedFile {
-  std::vector<std::uint16_t> words;
-  Render::GimRefusal refusal;
-};
-
-// Files whose header, tile tables or sizes do not fit func_800C8778's layout.
-RefusedFile RefusedFileCase(std::size_t n) {
-  const GimFile whole = BuildFile(kOneRow, 20);
-  std::vector<std::uint16_t> wide = whole.words;
-  wide[0] = 251 | (1 << 8);
-  std::vector<std::uint16_t> many_pages = whole.words;
-  many_pages[1] = static_cast<std::uint16_t>(120 | (kStripBlocks << 8));
-  std::vector<std::uint16_t> owned = whole.words;
-  owned[2] = 2;
-  owned.resize(whole.palette + 320 + 255);
-  const std::array<RefusedFile, 6> cases = {{
-      {{}, Render::GimRefusal::kFileTooShort},
-      {{0x0105, 0, 0}, Render::GimRefusal::kFileTooShort},
-      {wide, Render::GimRefusal::kTileTableTooLarge},
-      {many_pages, Render::GimRefusal::kTooManyPages},
-      {Words(whole, 0, whole.words.size() - 1),
-       Render::GimRefusal::kFileTooShort},
-      {owned, Render::GimRefusal::kFileTooShort},
-  }};
-  return cases.at(n);
-}
-
-struct RefusedLoad {
-  FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 25);
-
-  explicit RefusedLoad(std::vector<std::uint16_t> words) {
-    host.file = std::move(words);
-    host.read_finished = true;
-  }
-};
-
-TEST_CASE("GIM files that do not fit their layout are refused before upload",
-          "[render-gim]") {
-  const auto n = static_cast<std::size_t>(GENERATE(0, 1, 2, 3, 4, 5));
-  CAPTURE(n);
-  const RefusedFile refused = RefusedFileCase(n);
-  RefusedLoad load(refused.words);
-  CHECK_FALSE(Render::UpdateGimImageSet(load.set, load.host));
-  CHECK(load.host.refusals == std::vector<Render::GimRefusal>{refused.refusal});
-  CHECK_FALSE(load.set.usable);
-  CHECK(load.host.uploads.empty());
-  CHECK(load.host.clut_loads.empty());
-  CHECK(load.host.reserved.empty());
-}
-
-TEST_CASE("GIM refused files still let the scripts waiting on them continue",
-          "[render-gim]") {
-  const auto n = static_cast<std::size_t>(GENERATE(0, 1, 2, 3, 4, 5));
-  CAPTURE(n);
-  RefusedLoad load(RefusedFileCase(n).words);
-  CHECK_FALSE(Render::UpdateGimImageSet(load.set, load.host));
-  CHECK(load.set.phase == Render::GimLoadPhase::kUploaded);
-  CHECK_FALSE(Render::UpdateGimImageSet(load.set, load.host));
-  CHECK_FALSE(load.set.layers[0].loading);
-  FakeQueue queue;
-  CHECK_FALSE(Render::DrawGimLayer(queue, load.set, 0, 0));
-  CHECK(queue.packets.empty());
-  CHECK(Render::ReleaseGimImageSet(load.set, load.host));
-  CHECK(load.host.retired.empty());
-}
-
-// A crossfade on layer 1 configured while a one-row file loads.
-struct CrossfadeLoad {
-  GimFile file = BuildFile(kOneRow, 20);
-  FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 25);
-
-  CrossfadeLoad() { host.file = file.words; }
-  bool Configure() {
-    return Render::ConfigureGimLayer(
-        set, 1,
-        {.routine = Render::GimDrawRoutine::kCrossfade,
-         .placement = {.brightness = 64}},
-        host);
-  }
-  bool Read() {
-    host.read_finished = true;
-    return Render::UpdateGimImageSet(set, host);
-  }
-};
-
 using PageRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
 
-TEST_CASE("GIM crossfades configured while loading wait for the page count",
+TEST_CASE("GIM typed compositions upload palettes and atlas pages",
           "[render-gim]") {
-  CrossfadeLoad load;
-  REQUIRE(load.Configure());
-  CHECK(load.set.layers[1].draw_enabled);
-  CHECK(load.host.reserved.empty());
-  CHECK_FALSE(Render::ReleaseGimImageSet(load.set, load.host));
-
-  CHECK_FALSE(load.Read());
-  CHECK(load.host.reserved == PageRanges{{25, 2}, {27, 1}});
-  CHECK(load.set.workspace_page == std::optional<std::uint8_t>{27});
-  // Reactivating keeps the one workspace page.
-  Render::ActivateGimLayer(load.set, 1, load.host);
-  CHECK(load.host.reserved.size() == 2);
+  const VS::Content::GimCompositionAssets assets = MakeAssets();
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  REQUIRE(set.usable);
+  CHECK(set.page_count == 2);
+  CHECK(set.layers[0].depth == Render::GimTexelDepth::kFourBit);
+  CHECK(set.layers[0].backdrop_color == 0x4000);
+  CHECK(set.layers[1].depth == Render::GimTexelDepth::kEightBit);
+  CHECK_FALSE(set.layers[1].owns_palette);
+  CHECK(set.layers[2].owns_palette);
+  CHECK(set.layers[2].backdrop_color == 0x5100);
+  REQUIRE(set.layers[0].tiles.size() >= 2);
+  CHECK(set.layers[0].tiles[0] == 0x0200);
+  CHECK(set.layers[0].tiles[1] == 0);
+  CHECK(host.uploads.size() == 4);
+  CHECK(host.uploads[0].area == Render::ScreenRect{576, 511, 64, 1});
+  CHECK(host.uploads[0].pixels.size() == 64);
+  CHECK(host.uploads[1].area == Render::ScreenRect{576, 511, 256, 1});
+  CHECK(host.uploads[2].area == Render::ScreenRect{576, 256, 64, 255});
+  CHECK(host.uploads[3].area == Render::ScreenRect{640, 256, 64, 45});
+  CHECK(host.uploads[2].pixels.size() == std::size_t{64} * 255);
+  CHECK(host.uploads[3].pixels.size() == std::size_t{64} * 45);
+  CHECK(host.clut_loads.size() == 1);
+  CHECK(host.clut_loads.front() == assets.indexed8.image.palettes.front());
+  CHECK(host.reserved == PageRanges{{25, 2}});
+  CHECK(host.uploads_at_reserve == std::vector<std::size_t>{2});
 }
 
-TEST_CASE("GIM sets retire only the pages they were lent", "[render-gim]") {
-  CrossfadeLoad load;
-  REQUIRE(load.Configure());
-  REQUIRE_FALSE(load.Read());
-  CHECK_FALSE(Render::ReleaseGimImageSet(load.set, load.host));
-  CHECK(load.host.retired.empty());
-  CHECK_FALSE(Render::UpdateGimImageSet(load.set, load.host));
-  CHECK(Render::ReleaseGimImageSet(load.set, load.host));
-  CHECK(load.host.retired == PageRanges{{25, 2}, {27, 1}});
-  CHECK(Render::ReleaseGimImageSet(load.set, load.host));
-  CHECK(load.host.retired.size() == 2);
+TEST_CASE("GIM typed image loading advances phases and releases source images",
+          "[render-gim]") {
+  const VS::Content::GimCompositionAssets assets = MakeAssets();
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.phase == Render::GimLoadPhase::kUploaded);
+  CHECK(set.layers[0].loading);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.phase == Render::GimLoadPhase::kReady);
+  CHECK_FALSE(set.layers[0].loading);
+  CHECK(Render::UpdateGimImageSet(set, nullptr, host));
+  CHECK(Render::ReleaseGimImageSet(set, host));
+  CHECK(host.retired == PageRanges{{25, 2}});
+}
+
+TEST_CASE("GIM invalid native assets are refused before any upload",
+          "[render-gim]") {
+  VS::Content::GimCompositionAssets assets = MakeAssets();
+  assets.indexed4.image.indices.front() = 16;
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK_FALSE(set.usable);
+  CHECK(host.refusals ==
+        std::vector<Render::GimRefusal>{Render::GimRefusal::kInvalidAssets});
+  CHECK(host.uploads.empty());
+  CHECK(host.clut_loads.empty());
+  CHECK(host.reserved.empty());
+  CHECK_FALSE(Render::UpdateGimImageSet(set, nullptr, host));
+  CHECK_FALSE(set.layers[0].loading);
+  FakeQueue queue;
+  CHECK_FALSE(Render::DrawGimLayer(queue, set, 0, 0));
+  CHECK(queue.packets.empty());
+  CHECK(Render::ReleaseGimImageSet(set, host));
+}
+
+TEST_CASE("GIM crossfades reserve workspace after typed page count is known",
+          "[render-gim]") {
+  const VS::Content::GimCompositionAssets assets = MakeAssets();
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  REQUIRE(
+      Render::ConfigureGimLayer(set, 1,
+                                {.routine = Render::GimDrawRoutine::kCrossfade,
+                                 .placement = {.brightness = 64}},
+                                host));
+  CHECK(set.layers[1].draw_enabled);
+  CHECK(host.reserved.empty());
+  CHECK_FALSE(Render::ReleaseGimImageSet(set, host));
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK(host.reserved == PageRanges{{25, 2}, {27, 1}});
+  CHECK(set.workspace_page == std::optional<std::uint8_t>{27});
+  Render::ActivateGimLayer(set, 1, host);
+  CHECK(host.reserved.size() == 2);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK(Render::ReleaseGimImageSet(set, host));
+  CHECK(host.retired == PageRanges{{25, 2}, {27, 1}});
 }
 
 TEST_CASE("GIM pages the host does not lend are not retired", "[render-gim]") {
+  const VS::Content::GimCompositionAssets assets = MakeAssets();
   FakeHost refusing;
-  refusing.file = BuildFile(kOneRow, 20).words;
-  refusing.read_finished = true;
   refusing.lend_pages = false;
-  Render::GimImageSet unlent = Render::MakeGimImageSet(0, 25);
-  CHECK_FALSE(Render::UpdateGimImageSet(unlent, refusing));
+  Render::GimImageSet unlent = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(unlent, &assets, refusing));
   CHECK(refusing.refusals ==
         std::vector<Render::GimRefusal>{Render::GimRefusal::kPagesUnavailable});
-  // The strips are still uploaded, as in the original.
   CHECK(unlent.usable);
-  CHECK(refusing.uploads.size() == 3);
-  CHECK_FALSE(Render::UpdateGimImageSet(unlent, refusing));
+  CHECK(refusing.uploads.size() == 4);
+  CHECK_FALSE(Render::UpdateGimImageSet(unlent, nullptr, refusing));
   CHECK(Render::ReleaseGimImageSet(unlent, refusing));
   CHECK(refusing.retired.empty());
 }
@@ -842,7 +858,7 @@ TEST_CASE("GIM pages the host does not lend are not retired", "[render-gim]") {
 TEST_CASE("GIM scanline wipes walk their widths from the random stream",
           "[render-gim]") {
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 25);
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
   REQUIRE(Render::ConfigureGimLayer(
       set, 2,
       {.routine = Render::GimDrawRoutine::kScanlineWipe, .placement = {}},
@@ -870,7 +886,7 @@ TEST_CASE("GIM scanline wipes walk their widths from the random stream",
 TEST_CASE("GIM layer setups past the three layers are refused",
           "[render-gim]") {
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 25);
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
   CHECK_FALSE(Render::ConfigureGimLayer(set, 3, {}, host));
   Render::ActivateGimLayer(set, 3, host);
   CHECK(host.refusals ==
@@ -882,7 +898,7 @@ TEST_CASE("GIM layer setups past the three layers are refused",
 }
 
 TEST_CASE("GIM layers pick their ordering table and CLUT", "[render-gim]") {
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 20);
+  Render::GimImageSet set = Render::MakeGimImageSet(20);
   set.layers[1].placement.scale_and_order = 0x4000 | kQ12Unit;
   CHECK(Render::GimLayerOrderingEntry(set, 0) ==
         Render::GimOrderingEntry{.scene = false, .entry = 6});
@@ -903,7 +919,7 @@ TEST_CASE("GIM layers pick their ordering table and CLUT", "[render-gim]") {
 
 // Layer 0 is a full-brightness 5x16 numbered grid; the set is not yet usable.
 Render::GimImageSet DrawableSet() {
-  Render::GimImageSet set = Render::MakeGimImageSet(0, 18);
+  Render::GimImageSet set = Render::MakeGimImageSet(18);
   set.layers[0] = NumberedLayer({5, 16, kQ12Unit, 0, 0}, 128);
   set.page_count = 2;
   return set;
@@ -944,16 +960,147 @@ TEST_CASE("GIM dark layers draw only scanline wipes", "[render-gim]") {
 
 // --- Live binding --------------------------------------------------------
 
+namespace fs = std::filesystem;
+
+void Put16At(std::vector<std::byte>& bytes, std::size_t offset,
+             std::uint16_t value) {
+  bytes.at(offset) = static_cast<std::byte>(value & 0xFFU);
+  bytes.at(offset + 1) = static_cast<std::byte>(value >> 8U);
+}
+
+std::vector<std::byte> LiveGimBytes() {
+  constexpr std::size_t palette_offset = 10;
+  constexpr std::size_t strips_offset = palette_offset + 36 * 16;
+  constexpr std::size_t strip_words = 64 * 15;
+  std::vector<std::byte> bytes(4096);
+  Put16At(bytes, 0, 0x0105);
+  Put16At(bytes, 2, 0x2401);
+  Put16At(bytes, 4, 2);
+  Put16At(bytes, 6, 0);
+  for (std::size_t cell = 0; cell < 5; ++cell) {
+    Put16At(bytes, (4 + cell) * sizeof(std::uint16_t), 0x0200);
+  }
+  for (std::size_t index = 0; index < 64 + 256; ++index) {
+    Put16At(bytes, (palette_offset + index) * 2,
+            static_cast<std::uint16_t>(0x4000 + index));
+  }
+  for (std::size_t index = 0; index < 256; ++index) {
+    Put16At(bytes, (palette_offset + 320 + index) * 2,
+            static_cast<std::uint16_t>(0x8000 + index));
+  }
+  Put16At(bytes, (palette_offset + 320) * 2, 0x4000);
+  for (std::size_t index = 0; index < strip_words; ++index) {
+    Put16At(bytes, (strips_offset + index) * 2,
+            static_cast<std::uint16_t>(0x2000 + (index & 0x0FFF)));
+  }
+  return bytes;
+}
+
+class TemporaryGimStore {
+ public:
+  TemporaryGimStore() {
+    static unsigned sequence = 0;
+    root_ = fs::temp_directory_path() /
+            ("vs-native-gim-live-" + std::to_string(sequence++));
+  }
+
+  std::expected<void, std::string> Prepare(bool edit_native_composition) {
+    fs::create_directories(root_ / "disc" / "GIM");
+    const std::vector<std::byte> bytes = LiveGimBytes();
+    std::ofstream source(root_ / "disc" / "GIM" / "TEST.GIM", std::ios::binary);
+    if (!source) {
+      return std::unexpected("could not create the temporary GIM source");
+    }
+    source.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+    source.close();
+    if (!source) {
+      return std::unexpected("could not write the temporary GIM source");
+    }
+    std::ofstream manifest_file(root_ / VS::Content::DataStore::ManifestName);
+    manifest_file << "lba\tsize\tform\tpath\n"
+                  << "100\t" << bytes.size() << "\traw\tGIM/TEST.GIM\n";
+    if (!manifest_file) {
+      return std::unexpected("could not create the temporary files manifest");
+    }
+    manifest_file.close();
+    if (!manifest_file) {
+      return std::unexpected("could not write the temporary files manifest");
+    }
+    const auto converted = VS::Extract::ConvertDiscImages(root_, false);
+    if (!converted) return std::unexpected(converted.error());
+    if (converted->converted != 3) {
+      return std::unexpected("expected three GIM conversion outputs, got " +
+                             std::to_string(converted->converted));
+    }
+    const auto loaded_manifest = VS::Content::LoadConversionManifest(root_);
+    if (!loaded_manifest) {
+      return std::unexpected(loaded_manifest.error());
+    }
+    if (!loaded_manifest->has_value()) {
+      return std::unexpected("temporary conversion manifest is missing");
+    }
+    const VS::Content::ConversionManifest& manifest = **loaded_manifest;
+    const auto* const output = manifest.Find("asset.gim.test.gim");
+    if (output == nullptr) {
+      return std::unexpected(
+          "temporary GIM output is absent from the manifest");
+    }
+    auto composition =
+        VS::Content::LoadGimComposition(root_, manifest, "asset.gim.test.gim");
+    if (!composition) return std::unexpected(composition.error());
+    if (!edit_native_composition) return {};
+    auto& layer = composition->layers.at(0);
+    const std::vector<VS::Content::GimTileCell> imported_cells = layer.cells;
+    layer.columns = 251;
+    layer.cells.assign(251, {.empty = false,
+                             .page_offset = 0,
+                             .row = 0,
+                             .column = 0,
+                             .source_word = 0});
+    for (std::size_t index = 0; index < imported_cells.size(); ++index) {
+      layer.cells.at(index).source_word = imported_cells.at(index).source_word;
+    }
+    const auto authored = VS::Content::WriteGimComposition(*composition);
+    if (!authored) return std::unexpected(authored.error());
+    const auto file =
+        std::ranges::find_if(output->files, [](const std::string& path) {
+          return path.ends_with(VS::Content::kGimCompositionSuffix);
+        });
+    if (file == output->files.end()) {
+      return std::unexpected("temporary GIM composition file is unlisted");
+    }
+    std::ofstream native(root_ / *file, std::ios::binary | std::ios::trunc);
+    if (!native) {
+      return std::unexpected("could not open the native GIM composition");
+    }
+    native.write(authored->data(),
+                 static_cast<std::streamsize>(authored->size()));
+    native.close();
+    if (!native) {
+      return std::unexpected("could not write the native GIM composition");
+    }
+    return {};
+  }
+
+  TemporaryGimStore(const TemporaryGimStore&) = delete;
+  TemporaryGimStore& operator=(const TemporaryGimStore&) = delete;
+
+  ~TemporaryGimStore() {
+    std::error_code error;
+    fs::remove_all(root_, error);
+  }
+
+  const fs::path& Root() const { return root_; }
+
+ private:
+  fs::path root_;
+};
+
 struct LiveGimFixture {
-  struct alignas(VS::Core::Memory::kHeapUnitBytes) Arena {
-    std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 4096> bytes{};
-  };
-  std::unique_ptr<Arena> arena = std::make_unique<Arena>();
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena->bytes};
+  TemporaryGimStore data;
+  VS::Content::DataStore::ScopedOverride store_restore;
   Render::TexturePageTable saved_pages = Render::LiveTexturePages();
-  decltype(VS::Content::discRequestSlots) saved_slots =
-      VS::Content::discRequestSlots;
-  VS::Content::DiscRequestCounts saved_counts = VS::Content::discRequestCounts;
   Render::ClutRowColors saved_clut =
       Render::LivePaletteAnimation().palettes[3].colors;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
@@ -962,17 +1109,22 @@ struct LiveGimFixture {
   int saved_framebuffer = VS::Render::frameBuf;
   RECT clut_strip{};
   RECT texture_strip{};
-  std::vector<std::uint16_t> saved_clut_strip = std::vector<std::uint16_t>(64);
+  std::vector<std::uint16_t> saved_clut_strip = std::vector<std::uint16_t>(256);
   std::vector<std::uint16_t> saved_texture_strip =
       std::vector<std::uint16_t>(std::size_t{64} * 15);
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(0x20000 / 4, 0xDEADBEEF);
   std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(0x2088 / 4);
 
-  LiveGimFixture() {
+  explicit LiveGimFixture(bool edit_native_composition = false) {
+    const auto prepared = data.Prepare(edit_native_composition);
+    if (!prepared) {
+      FAIL("Temporary GIM conversion failed: " << prepared.error());
+    }
     Render::ForgetLiveGimImages();
+    REQUIRE(VS::Content::DataStore::Open(data.Root()).has_value());
     Render::InitializeLiveTexturePages();
-    setRECT(&clut_strip, 576, 511, 64, 1);
+    setRECT(&clut_strip, 576, 511, 256, 1);
     setRECT(&texture_strip, 576, 256, 64, 15);
     StoreImage(&clut_strip,
                reinterpret_cast<std::uint32_t*>(saved_clut_strip.data()));
@@ -991,8 +1143,6 @@ struct LiveGimFixture {
   ~LiveGimFixture() {
     Render::ForgetLiveGimImages();
     Render::LiveTexturePages() = saved_pages;
-    std::ranges::copy(saved_slots, std::begin(VS::Content::discRequestSlots));
-    VS::Content::discRequestCounts = saved_counts;
     Render::LoadLiveClutRow(3, 0, saved_clut);
     LoadImage(&clut_strip,
               reinterpret_cast<std::uint32_t*>(saved_clut_strip.data()));
@@ -1020,52 +1170,50 @@ TEST_CASE("Live GIM requests without an image set do nothing", "[render-gim]") {
   CHECK(Render::LiveGimImages() == nullptr);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == live.storage.data());
 
-  Render::QueueLiveGimImage(-1, 25);
-  Render::QueueLiveGimImage(Render::kGimImageCount, 25);
+  Render::QueueLiveGimImage("asset.gim.missing.gim", 25);
+  REQUIRE(Render::LiveGimImagesPresent());
+  Render::UpdateLiveGimImages();
+  CHECK(Render::RefusedLiveGimRequestCount() == refused + 2);
+  REQUIRE(Render::LiveGimImages() != nullptr);
+  CHECK_FALSE(Render::LiveGimImages()->usable);
+  Render::UpdateLiveGimImages();
+  CHECK(Render::LiveGimImageLoading() == 0);
+  Render::ReleaseLiveGimImages();
   CHECK_FALSE(Render::LiveGimImagesPresent());
-  CHECK(Render::RefusedLiveGimRequestCount() == refused + 3);
 }
 
-// Queues STAFF011.GIM (image 0) at page 25 and fills its disc request with a
-// one-row file.
-VS::Content::DiscQueueSlot& QueueStaffImage() {
-  Render::QueueLiveGimImage(0, 25);
-  const auto slot = std::ranges::find_if(
-      VS::Content::discRequestSlots,
-      [](const VS::Content::DiscQueueSlot& request) {
-        return request.state == VS::Content::DiscRequestState::kEnqueued &&
-               request.file.lba == Locate("GIM/STAFF011.GIM").lba;
-      });
-  REQUIRE(slot != std::end(VS::Content::discRequestSlots));
-  const GimFile file = BuildFile(kOneRow, 1);
-  REQUIRE(file.words.size() <= std::size_t{13} * 1024);
-  std::ranges::copy(file.words, static_cast<std::uint16_t*>(slot->destination));
-  return *slot;
-}
+void QueueNativeImage() { Render::QueueLiveGimImage("asset.gim.test.gim", 25); }
 
-// Marks the read loaded, then uploads and frees the file.
-void FinishStaffRead(VS::Content::DiscQueueSlot& slot) {
-  slot.state = VS::Content::DiscRequestState::kLoaded;
+void FinishNativeImage() {
   Render::UpdateLiveGimImages();
   Render::UpdateLiveGimImages();
 }
 
-TEST_CASE("Live GIM images queue one disc read at a time", "[render-gim]") {
-  const LiveGimFixture live;
-  const VS::Content::DiscQueueSlot& slot = QueueStaffImage();
+TEST_CASE("Live GIM images load stable-ID native compositions",
+          "[render-gim]") {
+  const LiveGimFixture live(true);
+  QueueNativeImage();
   REQUIRE(Render::LiveGimImagesPresent());
   CHECK(Render::LiveGimImageLoading() == 1);
-  CHECK(slot.file.size == 13 * 2048);
-  // A second request while one is held is ignored.
   const Render::GimImageSet* const set = Render::LiveGimImages();
-  Render::QueueLiveGimImage(1, 25);
+  Render::QueueLiveGimImage("asset.gim.other.gim", 25);
   CHECK(Render::LiveGimImages() == set);
+  if (set != nullptr) {
+    CHECK(set->layers[0].columns == 0);
+  }
+  Render::UpdateLiveGimImages();
+  const Render::GimImageSet* const updated = Render::LiveGimImages();
+  CHECK(updated != nullptr);
+  if (updated != nullptr) {
+    CHECK(updated->layers[0].columns == 251);
+    CHECK(updated->layers[0].tiles.size() == 251);
+  }
 }
 
 TEST_CASE("Live GIM layers keep their placement while the file loads",
           "[render-gim]") {
   const LiveGimFixture live;
-  QueueStaffImage();
+  QueueNativeImage();
   Render::ConfigureLiveGimLayer(0, 0, 0, 0, kQ12Unit, 128);
   Render::PlaceLiveGimLayer(0, 0, 0, kQ12Unit | 0x10000, 128);
   CHECK(Render::LiveGimLayerPlacement(0).has_value());
@@ -1075,13 +1223,13 @@ TEST_CASE("Live GIM layers keep their placement while the file loads",
   CHECK(placement.scale_and_order == kQ12Unit);
   Render::UpdateLiveGimImages();
   REQUIRE(Render::LiveGimImages() != nullptr);
-  CHECK(Render::LiveGimImages()->phase == Render::GimLoadPhase::kReading);
+  CHECK(Render::LiveGimImages()->phase == Render::GimLoadPhase::kUploaded);
 }
 
 TEST_CASE("Live GIM layer setups past the four routines are refused",
           "[render-gim]") {
   const LiveGimFixture live;
-  QueueStaffImage();
+  QueueNativeImage();
   const std::uint64_t refused = Render::RefusedLiveGimRequestCount();
   Render::ConfigureLiveGimLayer(0, Render::kGimDrawRoutineCount, 0, 0, kQ12Unit,
                                 128);
@@ -1091,12 +1239,10 @@ TEST_CASE("Live GIM layer setups past the four routines are refused",
   CHECK_FALSE(Render::LiveGimImages()->layers[0].draw_enabled);
 }
 
-TEST_CASE("Live GIM images upload once their read is loaded", "[render-gim]") {
+TEST_CASE("Live GIM images upload their native atlases once", "[render-gim]") {
   const LiveGimFixture live;
-  VS::Content::DiscQueueSlot& slot = QueueStaffImage();
-  slot.state = VS::Content::DiscRequestState::kLoaded;
+  QueueNativeImage();
   Render::UpdateLiveGimImages();
-  CHECK(slot.state == VS::Content::DiscRequestState::kFree);
   REQUIRE(Render::LiveGimImages() != nullptr);
   CHECK(Render::LiveGimImages()->usable);
   CHECK(Render::LiveTexturePages()[25] ==
@@ -1110,9 +1256,9 @@ TEST_CASE("Live GIM images upload once their read is loaded", "[render-gim]") {
 
 TEST_CASE("Live GIM images draw into the overlay table", "[render-gim]") {
   LiveGimFixture live;
-  VS::Content::DiscQueueSlot& slot = QueueStaffImage();
+  QueueNativeImage();
   Render::ConfigureLiveGimLayer(0, 0, 0, 0, kQ12Unit, 128);
-  FinishStaffRead(slot);
+  FinishNativeImage();
   Render::UpdateLiveGimImages();
   // The backdrop bands above and below the row (colour 0x4000, full blue),
   // then the five tiles, link in front of the overlay table's entry 6.
@@ -1125,7 +1271,8 @@ TEST_CASE("Live GIM images draw into the overlay table", "[render-gim]") {
 
 TEST_CASE("Live GIM images release their pages to retire", "[render-gim]") {
   const LiveGimFixture live;
-  FinishStaffRead(QueueStaffImage());
+  QueueNativeImage();
+  FinishNativeImage();
   Render::ReleaseLiveGimImages();
   CHECK_FALSE(Render::LiveGimImagesPresent());
   CHECK(Render::LiveTexturePages()[25].state ==

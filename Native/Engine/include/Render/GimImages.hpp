@@ -6,22 +6,25 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Render/DisplayControl.hpp"
 #include "Render/UiPackets.hpp"
 
-// The event scripts' full-screen GIM images (logos, staff roll, epilogue and
-// demo stills): one file of up to three tiled layers, loaded into lendable
-// texture pages and drawn each frame with one of four routines. The set is a
-// typed value; its file, VRAM uploads, texture pages and random numbers come
-// through a GimHost and its packets go to a PacketQueue, so the core reaches
-// no global state (GimImagesLive.cpp binds the game's).
+namespace VS::Content {
+struct GimCompositionAssets;
+}
+
+// The event scripts' full-screen artwork (logos, staff roll, epilogue and
+// demo stills): a native composition of up to three tiled layers, loaded into
+// lendable texture pages and drawn each frame with one of four routines. The
+// set is a typed value; its composition and image assets are supplied by
+// Content, its VRAM uploads, texture pages and random numbers come through a
+// GimHost, and packets go to a PacketQueue, so the core reaches no global
+// state.
 namespace VS::Render {
 inline constexpr std::size_t kGimLayerCount = 3;
 inline constexpr std::size_t kGimScanlineCount = 240;
-// gim_t's 254-entry tile table less its four header words (5BF94.c:82).
-inline constexpr std::size_t kGimTileCapacity = 250;
-inline constexpr std::size_t kGimTileHeaderWords = 4;
 inline constexpr int kGimUnitScale = 0x1000;
 // scaleAndOrder bit 14 draws the layer in the scene's ordering table rather
 // than the overlay's; bits 0-13 are the 4.12 scale.
@@ -29,9 +32,6 @@ inline constexpr int kGimSceneOrderFlag = 0x4000;
 inline constexpr int kGimScaleMask = 0x3FFF;
 inline constexpr int kGimTextureOwner = 6;
 inline constexpr std::uint8_t kGimFullBrightness = 0x80;
-inline constexpr int kGimImageCount = 64;
-// gim_t.texturePageCount is three bits.
-inline constexpr std::uint32_t kGimMaxPageCount = 7;
 inline constexpr int kGimScreenWidth = 320;
 inline constexpr int kGimScreenHeight = 240;
 // Each tile is 64x15 texels; a page strip holds 17 tile rows (255 lines).
@@ -48,9 +48,10 @@ enum class GimDrawRoutine : std::uint8_t {
 inline constexpr int kGimDrawRoutineCount = 4;
 
 enum class GimLoadPhase : std::uint8_t {
-  // The disc read is in flight.
+  // The native composition and its images have not been uploaded yet.
   kReading = 1,
-  // The tiles and palettes are in VRAM; the file is freed next frame.
+  // The tiles and palettes are in VRAM; image documents are released next
+  // frame.
   kUploaded = 2,
   // The enabled layers draw each frame.
   kReady = 3,
@@ -82,20 +83,19 @@ struct GimLayer {
   std::uint16_t backdrop_color = 0;
   GimPlacement placement;
   // Each entry is an atlas cell (bits 0-1 column, 2-6 row, 8+ page); 0 is an
-  // empty tile.
-  std::array<std::uint16_t, kGimTileCapacity> tiles{};
+  // empty tile. Native compositions may exceed the legacy 250-cell table.
+  std::vector<std::uint16_t> tiles;
   // The scanline wipe's per-line widths (func_800C8550).
   std::array<std::uint16_t, kGimScanlineCount> wipe_widths{};
 };
 
 struct GimImageSet {
   std::array<GimLayer, kGimLayerCount> layers{};
-  std::int16_t image_id = 0;
   std::uint8_t first_page = 0;
   std::uint8_t page_count = 0;
   GimLoadPhase phase = GimLoadPhase::kReading;
-  // The file parsed; a refused file leaves the set unable to draw but its
-  // phases still advance, so scripts waiting on it continue.
+  // Invalid assets leave the set unable to draw, but its phases still advance
+  // so scripts waiting on it continue.
   bool usable = false;
   bool pages_reserved = false;
   // The crossfade's workspace page (the page after the image's), reserved
@@ -104,29 +104,18 @@ struct GimImageSet {
 };
 
 enum class GimRefusal : std::uint8_t {
-  kUnknownImage,
-  kNoHeap,
-  kNoDiscRequest,
+  kInvalidAssets,
   kLayerOutOfRange,
   kRoutineOutOfRange,
-  kTileTableTooLarge,
-  kFileTooShort,
-  kTooManyPages,
   kPagesUnavailable,
   kNoSet,
   kNoOrderingEntry,
 };
 
-// The file, VRAM, texture pages and random numbers the set loads through.
+// VRAM, texture pages and random numbers the set loads through.
 class GimHost {
  public:
   virtual ~GimHost() = default;
-  // The disc read has finished (VS::Content::DiscRequestState::kLoaded).
-  [[nodiscard]] virtual bool FileReadFinished() = 0;
-  virtual void ReleaseFileRead() = 0;
-  // The file buffer: sectors * 2048 bytes as halfwords.
-  [[nodiscard]] virtual std::span<const std::uint16_t> FileWords() = 0;
-  virtual void FreeFile() = 0;
   // `pixels` covers the area.
   virtual void UploadImage(const ScreenRect& area,
                            std::span<const std::uint16_t> pixels) = 0;
@@ -141,16 +130,15 @@ class GimHost {
   virtual void Refuse(GimRefusal refusal) = 0;
 };
 
-// BATTLE.PRG vs_battle_loadGim (5BF94.c:2347): a set reading image `image_id`
-// into pages from `first_page`; every layer is loading at full brightness and
-// unit scale.
-[[nodiscard]] GimImageSet MakeGimImageSet(int image_id, int first_page);
+// A set loading its native composition into `first_page`; every layer starts
+// at full brightness and unit scale.
+[[nodiscard]] GimImageSet MakeGimImageSet(int first_page);
 
 // BATTLE.PRG func_800C8550 (5BF94.c:2377): the layer draws from now on; a
 // scanline wipe draws fresh random widths and a crossfade reserves the
 // workspace page. The original reserved it on every crossfade activation,
-// even before the file had set the page count (taking the image's own first
-// page); here it is reserved once, after the file is read.
+// before the composition sets the page count (taking the image's own first
+// page); here it is reserved once, after native assets are loaded.
 void ActivateGimLayer(GimImageSet& set, std::size_t layer, GimHost& host);
 
 // BATTLE.PRG func_800B7014 (4A0A8.c:857): the script's routine and placement,
@@ -170,11 +158,11 @@ bool ConfigureGimLayer(GimImageSet& set, std::size_t layer,
 // layer).
 [[nodiscard]] bool ReleaseGimImageSet(GimImageSet& set, GimHost& host);
 
-// BATTLE.PRG func_800C8778 (5BF94.c:2440) phases 1 and 2: the finished read
-// is checked, then uploaded (the whole layout is checked against the file
-// before anything is uploaded), then the file is freed. Returns true when
-// the set is ready and its enabled layers should be drawn (phase 3).
-[[nodiscard]] bool UpdateGimImageSet(GimImageSet& set, GimHost& host);
+// Validates and uploads typed native assets in phase 1, then advances to ready
+// in phase 2. Invalid resources are refused before any upload.
+[[nodiscard]] bool UpdateGimImageSet(
+    GimImageSet& set, const Content::GimCompositionAssets* assets,
+    GimHost& host);
 
 // What a routine draws with: the layer's CLUT word (getClut << 16), the
 // image's pages and the frame being drawn (VS::Render::frameBuf).

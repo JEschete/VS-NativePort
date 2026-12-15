@@ -558,6 +558,7 @@
     <ClCompile Include="..\Tools\Extract\src\EffectPackageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\GimConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyDefinitionSource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyEquipmentSource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphConversion.cpp" />

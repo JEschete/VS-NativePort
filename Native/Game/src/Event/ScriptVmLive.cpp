@@ -23,9 +23,11 @@
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/RewardFlowLive.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/AssetCatalog.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/EventScriptLoading.hpp"
+#include "Content/SplashImages.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -547,7 +549,23 @@ class LiveVmHost final : public ScriptVmHost {
     return Render::LiveGimImagesPresent();
   }
   void QueueSplashImage(int image_id, int first_page) override {
-    Render::QueueLiveGimImage(image_id, first_page);
+    if (image_id < 0) {
+      Core::Errorf("event", "GIM image index %d is out of range", image_id);
+      return;
+    }
+    const std::size_t index = static_cast<std::size_t>(image_id);
+    if (index >= Content::kSplashImagePaths.size()) {
+      Core::Errorf("event", "GIM image index %d is out of range", image_id);
+      return;
+    }
+    const auto asset_id =
+        Content::AssetIdForDiscPath(Content::kSplashImagePaths.at(index));
+    if (!asset_id) {
+      Core::Errorf("event", "GIM image index %d has no stable asset ID",
+                   image_id);
+      return;
+    }
+    Render::QueueLiveGimImage(*asset_id, first_page);
   }
   void ReleaseSplashImages() override { Render::ReleaseLiveGimImages(); }
   void ConfigureSplashLayer(int layer, int routine,

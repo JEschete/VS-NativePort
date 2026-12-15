@@ -1,8 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
-// The event scripts' GIM images (BATTLE.PRG 5BF94.c:2347-4449): the file's
-// tile tables, palettes and texture strips are checked against the file
-// before any is used, and the four draw routines build their packets as
-// words for a PacketQueue.
+// The event scripts' GIM images (BATTLE.PRG 5BF94.c:2347-4449): validated
+// native compositions and atlases supply the layers, and the four draw
+// routines build their packets as words for a PacketQueue.
 #include "Render/GimImages.hpp"
 
 #include <algorithm>
@@ -11,7 +10,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
+#include "Content/GimComposition.hpp"
+#include "Content/NativeImage.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/Sprites.hpp"
@@ -26,13 +28,7 @@ constexpr int kPageWidth = 64;
 constexpr int kClutStripY = 511;
 constexpr int kTextureStripY = 256;
 constexpr int kLayerClutColors = 16;
-constexpr std::size_t kLayerClutWords = 64;
-// The 256-colour palette follows 64 words of layer CLUTs (5BF94.c:2541).
-constexpr std::size_t kSharedPaletteOffset = 64;
 constexpr std::size_t kPaletteColors = 256;
-constexpr std::size_t kOwnedPaletteOffset = 320;
-constexpr std::size_t kStripWords = 0x3FC0;
-constexpr std::uint32_t kStripFullSize = 0xFF0040;
 constexpr int kSharedClutX = 768;
 constexpr int kSharedClutY = 227;
 constexpr std::uint16_t kTransparentBlack = 0x8000;
@@ -91,7 +87,6 @@ constexpr std::uint32_t kClutColumnMask = 0x3FU;
 constexpr std::uint32_t kHalfwordBits = 16;
 constexpr std::uint32_t kLowHalfMask = 0xFFFFU;
 constexpr std::uint32_t kByteBits = 8;
-constexpr std::uint32_t kByteMask = 0xFFU;
 // 15-bit colours: three 5-bit channels, widened to the top of a byte.
 constexpr std::uint32_t kColorChannels = 3;
 constexpr std::uint32_t kChannelBits = 5;
@@ -109,7 +104,6 @@ constexpr std::uint32_t kTileTexelMask = 0x3FU;
 constexpr std::size_t kGridBoundaries = 256;
 constexpr int kWipeSineShift = 3;
 constexpr int kHalfTileWidth = 32;
-constexpr std::size_t kStripBlockWords = 16;
 // GP0 E3-E5, the draw area's top left, bottom right and offset: the 64-wide
 // workspace page at y 256, or a 320x240 framebuffer.
 constexpr std::uint32_t kWorkspaceAreaTop = 0xE3040000U;
@@ -335,7 +329,8 @@ void EmitTileImage(PacketQueue& queue, const GimLayer& layer,
 // original's order.
 bool DrawTiles(PacketQueue& queue, const GimLayer& layer,
                const GimTexture& texture, const TileStyle& style) {
-  if (TileCount(layer) > kGimTileCapacity) {
+  if (TileCount(layer) > Content::kGimMaxCompositionCells ||
+      TileCount(layer) > layer.tiles.size()) {
     return false;
   }
   const int scale = layer.placement.scale_and_order & kGimScaleMask;
@@ -397,9 +392,8 @@ void ReserveWorkspacePage(GimImageSet& set, GimHost& host) {
 }
 }  // namespace
 
-GimImageSet MakeGimImageSet(int image_id, int first_page) {
+GimImageSet MakeGimImageSet(int first_page) {
   GimImageSet set;
-  set.image_id = static_cast<std::int16_t>(image_id);
   set.first_page = static_cast<std::uint8_t>(first_page);
   for (GimLayer& layer : set.layers) {
     layer.loading = true;
@@ -477,169 +471,120 @@ bool ReleaseGimImageSet(GimImageSet& set, GimHost& host) {
 }
 
 namespace {
-// The image's tile tables, palettes and texture strips, checked against the
-// file before any is used.
-struct GimFileLayout {
-  std::array<std::uint16_t, kGimLayerCount> palette_modes{};
-  std::size_t palette = 0;
-  std::size_t strips = 0;
-  std::uint32_t strip_rows = 0;
-  std::uint32_t page_count = 0;
-};
-
-// One layer's grid word, palette mode and tiles at `offset`.
-std::optional<GimRefusal> ReadTileTable(std::span<const std::uint16_t> file,
-                                        std::size_t& offset, GimLayer& layer,
-                                        std::uint16_t& palette_mode) {
-  if (file.size() < offset || file.size() - offset < kGimTileHeaderWords) {
-    return GimRefusal::kFileTooShort;
-  }
-  const std::uint16_t grid = file[offset];
-  const auto columns = static_cast<std::uint8_t>(grid & kByteMask);
-  const auto rows = static_cast<std::uint8_t>(grid >> kByteBits);
-  const std::size_t tiles = std::size_t{columns} * rows;
-  if (tiles > kGimTileCapacity) {
-    return GimRefusal::kTileTableTooLarge;
-  }
-  if (file.size() - offset - kGimTileHeaderWords < tiles) {
-    return GimRefusal::kFileTooShort;
-  }
-  layer.columns = columns;
-  layer.rows = rows;
-  palette_mode = file[offset + 2];
-  std::ranges::copy(file.subspan(offset + kGimTileHeaderWords, tiles),
-                    layer.tiles.begin());
-  offset += kGimTileHeaderWords + tiles;
-  return std::nullopt;
-}
-
-// 5BF94.c:2459-2547: layer 0's table, then layer 1's when header word 3 is
-// set and layer 2's when it is 2. A layer the file does not describe keeps
-// an empty table and palette mode 0 (the original read uninitialized heap).
-std::optional<GimRefusal> ReadLayout(GimImageSet& set,
-                                     std::span<const std::uint16_t> file,
-                                     GimFileLayout& layout) {
-  std::size_t offset = 0;
-  if (auto refusal =
-          ReadTileTable(file, offset, set.layers[0], layout.palette_modes[0])) {
-    return refusal;
-  }
-  const std::uint16_t extra_layers = file[3];
-  if (extra_layers != 0) {
-    if (auto refusal = ReadTileTable(file, offset, set.layers[1],
-                                     layout.palette_modes[1])) {
-      return refusal;
+void UploadAtlasPages(const Content::NativeImage& atlas,
+                      std::uint8_t strip_rows, int first_page, int page_base,
+                      GimHost& host) {
+  const std::vector<std::uint16_t> words = Content::PackedWords(atlas);
+  const std::size_t words_per_row =
+      atlas.width / Content::PixelsPerHalfword(atlas.depth);
+  for (std::uint32_t page = 0; page < (strip_rows + 16) / 17; ++page) {
+    const std::uint32_t first_row = page * kGimTileRowsPerPage;
+    const std::uint32_t rows =
+        std::min<std::uint32_t>(kGimTileRowsPerPage, strip_rows - first_row);
+    std::vector<std::uint16_t> pixels(std::size_t{rows} * kGimTileHeight *
+                                      kPageWidth);
+    for (std::uint32_t row = 0; row < rows * kGimTileHeight; ++row) {
+      const auto source = words.begin() + static_cast<std::ptrdiff_t>(
+                                              std::size_t{row} * words_per_row +
+                                              std::size_t{page} * kPageWidth);
+      std::ranges::copy_n(source, kPageWidth,
+                          pixels.begin() + static_cast<std::ptrdiff_t>(
+                                               std::size_t{row} * kPageWidth));
     }
-    if (extra_layers == 2) {
-      if (auto refusal = ReadTileTable(file, offset, set.layers[2],
-                                       layout.palette_modes[2])) {
-        return refusal;
-      }
-    }
-  }
-  layout.palette = (offset + 1) & ~std::size_t{1};
-  const bool owned_palette =
-      std::ranges::find(layout.palette_modes, 2) != layout.palette_modes.end();
-  const std::size_t palette_end = layout.palette + kOwnedPaletteOffset +
-                                  (owned_palette ? kPaletteColors : 0);
-  if (palette_end > file.size()) {
-    return GimRefusal::kFileTooShort;
-  }
-  const std::uint16_t strip_word = file[1];
-  layout.strip_rows = strip_word & kByteMask;
-  layout.page_count =
-      (layout.strip_rows + kGimTileRowsPerPage - 1) / kGimTileRowsPerPage;
-  if (layout.page_count > kGimMaxPageCount) {
-    return GimRefusal::kTooManyPages;
-  }
-  layout.strips =
-      layout.palette +
-      (static_cast<std::size_t>(strip_word >> kByteBits) * kStripBlockWords);
-  const std::size_t full = layout.strip_rows / kGimTileRowsPerPage;
-  const std::size_t partial = layout.strip_rows % kGimTileRowsPerPage;
-  const std::size_t strip_end = layout.strips + (full * kStripWords) +
-                                (partial * kGimTileHeight * kGimTileWidth);
-  if (strip_end > file.size()) {
-    return GimRefusal::kFileTooShort;
-  }
-  return std::nullopt;
-}
-
-void UploadArea(GimHost& host, std::span<const std::uint16_t> file,
-                std::size_t offset, std::uint32_t position,
-                std::uint32_t size) {
-  const std::optional<ScreenRect> area = ImageRectangle(
-      static_cast<std::int32_t>(position), static_cast<std::int32_t>(size));
-  if (area.has_value()) {
-    const std::size_t words = static_cast<std::size_t>(area->width) *
-                              static_cast<std::size_t>(area->height);
-    host.UploadImage(*area, file.subspan(offset, words));
+    host.UploadImage(
+        {.x = static_cast<std::int16_t>(
+             (first_page - page_base + static_cast<int>(page)) * kPageWidth),
+         .y = kTextureStripY,
+         .width = kPageWidth,
+         .height = static_cast<std::int16_t>(rows * kGimTileHeight)},
+        pixels);
   }
 }
 
-// 5BF94.c:2523-2580 for a checked layout.
-void UploadImage(GimImageSet& set, std::span<const std::uint16_t> file,
-                 const GimFileLayout& layout, GimHost& host) {
-  int strip_x = ((set.first_page - kClutPageBase) * kPageWidth);
-  const std::uint32_t clut_position = Pack(strip_x, kClutStripY);
-  UploadArea(host, file, layout.palette, clut_position,
-             kLayerClutWords | kSingleLine);
-  for (std::size_t j = 0; j < kGimLayerCount; ++j) {
-    GimLayer& layer = set.layers[j];
-    switch (layout.palette_modes[j]) {
-      case 0:
-        layer.depth = GimTexelDepth::kFourBit;
-        layer.backdrop_color = file[layout.palette + (j * kLayerClutColors)];
-        break;
-      case 1:
-        layer.depth = GimTexelDepth::kEightBit;
-        layer.backdrop_color = file[layout.palette + kSharedPaletteOffset];
-        break;
-      case 2:
-        layer.depth = GimTexelDepth::kEightBit;
-        layer.backdrop_color = file[layout.palette + kOwnedPaletteOffset];
-        layer.owns_palette = true;
-        UploadArea(host, file, layout.palette + kOwnedPaletteOffset,
-                   clut_position, kPaletteColors | kSingleLine);
-        break;
-      default:
-        break;
+void UploadComposition(GimImageSet& set,
+                       const Content::GimCompositionAssets& assets,
+                       GimHost& host) {
+  const Content::GimCompositionDocument& composition = assets.composition;
+  std::vector<std::uint16_t> layer_palettes =
+      Content::PaletteWords(assets.indexed4.image);
+  for (std::size_t index = 0; index < composition.layers.size(); ++index) {
+    const Content::GimCompositionLayer& layer = composition.layers.at(index);
+    if (layer.palette_mode != Content::GimPaletteMode::kIndexed4Layer ||
+        layer.palette_row == index) {
+      continue;
+    }
+    const auto& palette = assets.indexed4.image.palettes.at(layer.palette_row);
+    std::ranges::copy(
+        palette, layer_palettes.begin() +
+                     static_cast<std::ptrdiff_t>(index * kLayerClutColors));
+  }
+  host.UploadImage(
+      {.x = static_cast<std::int16_t>(
+           (static_cast<int>(set.first_page) - kClutPageBase) * kPageWidth),
+       .y = kClutStripY,
+       .width = 64,
+       .height = 1},
+      layer_palettes);
+  host.LoadClutColors(assets.indexed8.image.palettes.front());
+
+  const bool owns_palette = std::ranges::any_of(
+      composition.layers, [](const Content::GimCompositionLayer& layer) {
+        return layer.palette_mode == Content::GimPaletteMode::kIndexed8Owned;
+      });
+  if (owns_palette) {
+    host.UploadImage(
+        {.x = static_cast<std::int16_t>(
+             (static_cast<int>(set.first_page) - kClutPageBase) * kPageWidth),
+         .y = kClutStripY,
+         .width = static_cast<std::int16_t>(kPaletteColors),
+         .height = 1},
+        assets.indexed8.image.palettes.at(1));
+  }
+
+  for (std::size_t index = 0; index < composition.layers.size(); ++index) {
+    const Content::GimCompositionLayer& source = composition.layers.at(index);
+    GimLayer& layer = set.layers.at(index);
+    layer.depth = source.palette_mode == Content::GimPaletteMode::kIndexed4Layer
+                      ? GimTexelDepth::kFourBit
+                      : GimTexelDepth::kEightBit;
+    layer.owns_palette =
+        source.palette_mode == Content::GimPaletteMode::kIndexed8Owned;
+    layer.columns = source.columns;
+    layer.rows = source.rows;
+    layer.backdrop_color = source.backdrop_color_word;
+    layer.tiles.assign(source.cells.size(), 0);
+    for (std::size_t cell = 0; cell < source.cells.size(); ++cell) {
+      const Content::GimTileCell& tile = source.cells.at(cell);
+      if (tile.empty) continue;
+      layer.tiles.at(cell) = static_cast<std::uint16_t>(
+          (static_cast<std::uint16_t>(tile.page_offset + Content::kGimPageBase)
+           << 8U) |
+          (std::uint16_t{tile.row} << 2U) | tile.column);
     }
   }
-  host.LoadClutColors(
-      file.subspan(layout.palette + kSharedPaletteOffset, kPaletteColors));
-  set.page_count = static_cast<std::uint8_t>(layout.page_count);
+
+  set.page_count = composition.page_count;
   set.pages_reserved = host.ReservePages(set.first_page, set.page_count);
   if (!set.pages_reserved) {
     host.Refuse(GimRefusal::kPagesUnavailable);
   }
-  std::size_t offset = layout.strips;
-  for (auto rows = static_cast<int>(layout.strip_rows); rows > 0;
-       rows -= kGimTileRowsPerPage) {
-    const std::uint32_t size = rows >= kGimTileRowsPerPage
-                                   ? kStripFullSize
-                                   : Pack(kGimTileWidth, rows * kGimTileHeight);
-    UploadArea(host, file, offset, Pack(strip_x, kTextureStripY), size);
-    offset += kStripWords;
-    strip_x += kPageWidth;
-  }
+  UploadAtlasPages(assets.indexed4.image, composition.strip_rows,
+                   set.first_page, kClutPageBase, host);
 }
 }  // namespace
 
-bool UpdateGimImageSet(GimImageSet& set, GimHost& host) {
+bool UpdateGimImageSet(GimImageSet& set,
+                       const Content::GimCompositionAssets* assets,
+                       GimHost& host) {
   switch (set.phase) {
     case GimLoadPhase::kReading: {
-      if (!host.FileReadFinished()) {
-        return false;
-      }
-      host.ReleaseFileRead();
-      const std::span<const std::uint16_t> file = host.FileWords();
-      GimFileLayout layout;
-      if (const auto refusal = ReadLayout(set, file, layout)) {
-        host.Refuse(*refusal);
+      if (assets == nullptr ||
+          !Content::ValidateGimCompositionImages(
+              assets->composition, assets->indexed4, assets->indexed8)) {
+        host.Refuse(GimRefusal::kInvalidAssets);
         set.usable = false;
       } else {
-        UploadImage(set, file, layout, host);
+        UploadComposition(set, *assets, host);
         set.usable = true;
       }
       set.phase = GimLoadPhase::kUploaded;
@@ -654,7 +599,6 @@ bool UpdateGimImageSet(GimImageSet& set, GimHost& host) {
       return false;
     }
     case GimLoadPhase::kUploaded:
-      host.FreeFile();
       for (GimLayer& layer : set.layers) {
         layer.loading = false;
       }
@@ -741,9 +685,10 @@ struct WipeSpan {
 
 void EmitWipeSpan(PacketQueue& queue, const GimLayer& layer,
                   const GimTexture& texture, WipeSpan span) {
+  const std::size_t tile_index =
+      GridIndex(span.y / kGimTileHeight, kWipeColumns, span.column);
   const std::uint32_t tile =
-      layer
-          .tiles[GridIndex(span.y / kGimTileHeight, kWipeColumns, span.column)];
+      tile_index < layer.tiles.size() ? layer.tiles[tile_index] : 0;
   if (tile == 0) {
     if (layer.backdrop_color != 0) {
       EmitTile(
@@ -949,13 +894,13 @@ void BlendColumnBack(PacketQueue& queue, const Crossfade& fade, int column_x) {
 
 bool DrawGimCrossfade(PacketQueue& queue, const GimLayer& layer,
                       const GimTexture& texture) {
+  if (TileCount(layer) > Content::kGimMaxCompositionCells ||
+      TileCount(layer) > layer.tiles.size()) {
+    return false;
+  }
   const int brightness = layer.placement.brightness;
   if (brightness == kGimFullBrightness) {
     return DrawGimTiles(queue, layer, texture);
-  }
-  // The original read past the tile table for larger grids.
-  if (TileCount(layer) > kGimTileCapacity) {
-    return false;
   }
   Crossfade fade;
   fade.framebuffer_x = texture.framebuffer == 0 ? kGimScreenWidth : 0;

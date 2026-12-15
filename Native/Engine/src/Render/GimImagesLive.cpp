@@ -1,95 +1,49 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the event scripts' GIM images (GimImages.cpp): the high-end
-// heap, the disc queue, VRAM, the texture-page table and the frame's
-// ordering tables.
+// Live binding for the event scripts' native GIM compositions (GimImages.cpp):
+// the data store, VRAM, texture-page table and frame ordering tables.
 #include "Render/GimImagesLive.hpp"
 
-#include <algorithm>
-#include <array>
 #include <bit>
 #include <cinttypes>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
-#include <type_traits>
+#include <string_view>
 #include <utility>
 
-#include "Content/CdDriveLive.hpp"
-#include "Content/DiscLayout.hpp"
-#include "Content/DiscQueue.hpp"
-#include "Content/SplashImages.hpp"
+#include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/GimComposition.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
-using VS::Content::disc::Locate;
-
 namespace VS::Render {
 namespace {
-// The original's block held three 0x3F8-byte gim_t layers (5BF94.c:2355);
-// the set keeps that heap footprint.
-constexpr std::size_t kOriginalBlockBytes = 0xBE8;
-static_assert(sizeof(GimImageSet) <= kOriginalBlockBytes);
-static_assert(std::is_trivially_destructible_v<GimImageSet>,
-              "the set is freed without running a destructor");
-constexpr int kSectorShift = 11;
 constexpr std::uint32_t kClutRow = 3;
 constexpr int kHalfwordBits = 16;
 constexpr std::uint32_t kHalfwordMask = 0xFFFF;
-constexpr std::uint32_t kMaxSectors = 0xFF;
 
-// _gimLbas (BATTLE.PRG 0x800EB608): each image's sector and length. The
-// original packed them as lba << 8 | sectors; the sector count is a byte.
-struct GimFile {
-  std::uint32_t lba = 0;
-  std::uint32_t sectors = 0;
+struct LiveGimImage {
+  GimImageSet set;
+  std::optional<Content::GimCompositionAssets> assets;
 };
-constexpr GimFile File(VS::Content::disc::FileExtent file) {
-  return {.lba = static_cast<std::uint32_t>(file.lba),
-          .sectors = static_cast<std::uint32_t>(file.size) >> kSectorShift};
-}
-static_assert(std::cmp_equal(VS::Content::kSplashImageCount, kGimImageCount));
-constexpr std::array<GimFile, kGimImageCount> kGimFiles = []() consteval {
-  std::array<GimFile, kGimImageCount> files{};
-  for (std::size_t index = 0; index < files.size(); ++index) {
-    files.at(index) = File(Locate(VS::Content::kSplashImagePaths.at(index)));
-  }
-  return files;
-}();
-static_assert(std::ranges::all_of(kGimFiles, [](const GimFile& file) {
-  return file.sectors != 0 && file.sectors <= kMaxSectors;
-}));
 
-GimImageSet* liveSet = nullptr;
-std::uint16_t* liveFile = nullptr;
-std::size_t liveFileWords = 0;
-VS::Content::DiscQueueSlot* liveRequest = nullptr;
+std::optional<LiveGimImage> liveImage;
 std::uint64_t refusedRequests = 0;
 
 const char* RefusalName(GimRefusal refusal) {
   switch (refusal) {
-    case GimRefusal::kUnknownImage:
-      return "unknown image";
-    case GimRefusal::kNoHeap:
-      return "no heap block";
-    case GimRefusal::kNoDiscRequest:
-      return "no disc request slot";
+    case GimRefusal::kInvalidAssets:
+      return "missing or invalid native composition";
     case GimRefusal::kLayerOutOfRange:
       return "layer past the third";
     case GimRefusal::kRoutineOutOfRange:
       return "unknown draw routine";
-    case GimRefusal::kTileTableTooLarge:
-      return "tile grid past the tile table";
-    case GimRefusal::kFileTooShort:
-      return "file shorter than its layout";
-    case GimRefusal::kTooManyPages:
-      return "more texture pages than the set holds";
     case GimRefusal::kPagesUnavailable:
       return "texture pages not lent";
     case GimRefusal::kNoSet:
@@ -108,37 +62,20 @@ void Report(GimRefusal refusal) {
   }
 }
 
+void ReportAssetError(std::string_view asset_id, std::string_view error) {
+  VS::Core::Errorf("render", "GIM asset %.*s refused: %.*s",
+                   static_cast<int>(asset_id.size()), asset_id.data(),
+                   static_cast<int>(error.size()), error.data());
+}
+
 class LiveGimHost final : public GimHost {
  public:
-  [[nodiscard]] bool FileReadFinished() override {
-    return liveRequest != nullptr &&
-           liveRequest->state == VS::Content::DiscRequestState::kLoaded;
-  }
-  void ReleaseFileRead() override {
-    if (liveRequest != nullptr) {
-      Content::ReleaseLiveDiscRequest(liveRequest);
-      liveRequest = nullptr;
-    }
-  }
-  [[nodiscard]] std::span<const std::uint16_t> FileWords() override {
-    if (liveFile == nullptr) {
-      return {};
-    }
-    return {liveFile, liveFileWords};
-  }
-  void FreeFile() override {
-    if (liveFile != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(liveFile);
-      liveFile = nullptr;
-      liveFileWords = 0;
-    }
-  }
   void UploadImage(const ScreenRect& area,
                    std::span<const std::uint16_t> pixels) override {
     const std::size_t needed = static_cast<std::size_t>(area.width) *
                                static_cast<std::size_t>(area.height);
     if (pixels.size() < needed) {
-      Report(GimRefusal::kFileTooShort);
+      Report(GimRefusal::kInvalidAssets);
       return;
     }
     const auto low = [](std::int16_t value) {
@@ -183,69 +120,54 @@ class LiveGimHost final : public GimHost {
 }
 }  // namespace
 
-void QueueLiveGimImage(int image_id, int first_page) {
-  if (liveSet != nullptr) {
+void QueueLiveGimImage(std::string_view asset_id, int first_page) {
+  if (liveImage.has_value()) return;
+
+  liveImage.emplace();
+  liveImage->set = MakeGimImageSet(first_page);
+  const Content::DataStore* const store = Content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    ReportAssetError(asset_id, "no extracted native data store is open");
     return;
   }
-  if (image_id < 0 || image_id >= kGimImageCount) {
-    Report(GimRefusal::kUnknownImage);
+  if (auto current =
+          store->RequireConversion(asset_id, Content::kGimCompositionConverter);
+      !current) {
+    ReportAssetError(asset_id, current.error());
     return;
   }
-  const GimFile& file = kGimFiles[static_cast<std::size_t>(image_id)];
-  void* block = Core::Memory::AllocateLiveFromHighEnd(kOriginalBlockBytes);
-  if (block == nullptr) {
-    Report(GimRefusal::kNoHeap);
+  auto assets = Content::LoadGimCompositionAssets(
+      store->Root(), *store->Conversions(), asset_id);
+  if (!assets) {
+    ReportAssetError(asset_id, assets.error());
     return;
   }
-  const std::size_t bytes = std::size_t{file.sectors} << kSectorShift;
-  void* data = Core::Memory::AllocateLiveFromHighEnd(bytes);
-  if (data == nullptr) {
-    Core::Memory::FreeLiveFromHighEnd(block);
-    Report(GimRefusal::kNoHeap);
-    return;
-  }
-  const VS::Content::DiscFile disc_file{.lba = static_cast<int>(file.lba),
-                                        .size = static_cast<int>(bytes)};
-  VS::Content::DiscQueueSlot* request =
-      Content::AllocateLiveDiscRequest(&disc_file);
-  if (request == nullptr) {
-    Core::Memory::FreeLiveFromHighEnd(data);
-    Core::Memory::FreeLiveFromHighEnd(block);
-    Report(GimRefusal::kNoDiscRequest);
-    return;
-  }
-  liveSet = std::construct_at(static_cast<GimImageSet*>(block),
-                              MakeGimImageSet(image_id, first_page));
-  liveFile = static_cast<std::uint16_t*>(data);
-  liveFileWords = bytes / sizeof(std::uint16_t);
-  liveRequest = request;
-  Content::EnqueueLiveDiscRequest(liveRequest, liveFile);
+  liveImage->assets.emplace(std::move(*assets));
 }
 
 void ReleaseLiveGimImages() {
-  if (liveSet == nullptr) {
-    return;
-  }
+  if (!liveImage.has_value()) return;
   LiveGimHost host;
-  if (ReleaseGimImageSet(*liveSet, host)) {
-    Core::Memory::FreeLiveFromHighEnd(liveSet);
-    liveSet = nullptr;
-  }
+  if (ReleaseGimImageSet(liveImage->set, host)) liveImage.reset();
 }
 
 void UpdateLiveGimImages() {
-  if (liveSet == nullptr) {
-    return;
-  }
+  if (!liveImage.has_value()) return;
   LiveGimHost host;
-  if (!UpdateGimImageSet(*liveSet, host)) {
+  if (!UpdateGimImageSet(
+          liveImage->set,
+          liveImage->assets.has_value() ? &*liveImage->assets : nullptr,
+          host)) {
+    if (liveImage->set.phase == GimLoadPhase::kReady) {
+      liveImage->assets.reset();
+    }
     return;
   }
   for (std::size_t layer = 0; layer < kGimLayerCount; ++layer) {
-    if (!liveSet->layers[layer].draw_enabled) {
+    if (!liveImage->set.layers[layer].draw_enabled) {
       continue;
     }
-    const GimOrderingEntry entry = GimLayerOrderingEntry(*liveSet, layer);
+    const GimOrderingEntry entry = GimLayerOrderingEntry(liveImage->set, layer);
     std::uint32_t* chain = LiveFrameOrderingEntry(
         entry.scene ? LiveOrderingBase::kScene : LiveOrderingBase::kOverlay,
         entry.entry);
@@ -254,32 +176,25 @@ void UpdateLiveGimImages() {
       continue;
     }
     LivePacketQueue queue(chain);
-    DrawGimLayer(queue, *liveSet, layer, frameBuf);
+    DrawGimLayer(queue, liveImage->set, layer, frameBuf);
   }
 }
 
-void ForgetLiveGimImages() {
-  liveSet = nullptr;
-  liveFile = nullptr;
-  liveFileWords = 0;
-  liveRequest = nullptr;
-}
+void ForgetLiveGimImages() { liveImage.reset(); }
 
-bool LiveGimImagesPresent() { return liveSet != nullptr; }
+bool LiveGimImagesPresent() { return liveImage.has_value(); }
 
 int LiveGimImageLoading() {
-  if (liveSet == nullptr) {
+  if (!liveImage.has_value()) {
     Report(GimRefusal::kNoSet);
     return 0;
   }
-  return liveSet->layers[0].loading ? 1 : 0;
+  return liveImage->set.layers[0].loading ? 1 : 0;
 }
 
 void ConfigureLiveGimLayer(int layer, int routine, int offset_x, int offset_y,
                            int scale_and_order, int brightness) {
-  if (liveSet == nullptr) {
-    return;
-  }
+  if (!liveImage.has_value()) return;
   const std::optional<std::size_t> index = LayerIndex(layer);
   if (!index.has_value()) {
     return;
@@ -290,36 +205,34 @@ void ConfigureLiveGimLayer(int layer, int routine, int offset_x, int offset_y,
   }
   LiveGimHost host;
   ConfigureGimLayer(
-      *liveSet, *index,
+      liveImage->set, *index,
       {.routine = static_cast<GimDrawRoutine>(routine),
        .placement = Placement(offset_x, offset_y, scale_and_order, brightness)},
       host);
 }
 
 std::optional<GimPlacement> LiveGimLayerPlacement(int layer) {
-  if (liveSet == nullptr) {
-    return std::nullopt;
-  }
+  if (!liveImage.has_value()) return std::nullopt;
   const std::optional<std::size_t> index = LayerIndex(layer);
   if (!index.has_value()) {
     return std::nullopt;
   }
-  return liveSet->layers[*index].placement;
+  return liveImage->set.layers[*index].placement;
 }
 
 void PlaceLiveGimLayer(int layer, int offset_x, int offset_y,
                        int scale_and_order, int brightness) {
-  if (liveSet == nullptr) {
-    return;
-  }
+  if (!liveImage.has_value()) return;
   const std::optional<std::size_t> index = LayerIndex(layer);
   if (index.has_value()) {
-    liveSet->layers[*index].placement =
+    liveImage->set.layers[*index].placement =
         Placement(offset_x, offset_y, scale_and_order, brightness);
   }
 }
 
-const GimImageSet* LiveGimImages() { return liveSet; }
+const GimImageSet* LiveGimImages() {
+  return liveImage.has_value() ? &liveImage->set : nullptr;
+}
 
 std::uint64_t RefusedLiveGimRequestCount() { return refusedRequests; }
 }  // namespace VS::Render

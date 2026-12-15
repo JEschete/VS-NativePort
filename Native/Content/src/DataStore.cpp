@@ -38,6 +38,7 @@
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/EventScript.hpp"
+#include "Content/GimComposition.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/RoomDefinition.hpp"
@@ -145,8 +146,12 @@ struct ConvertedType {
 
 constexpr std::string_view kRawForm = "raw";
 
+std::size_t GimCompositionOutputCount(std::string_view) { return 3; }
+
 constexpr std::array kConvertedTypes{
     ConvertedType{"", ".TIM", "tim-png", kRawForm},
+    ConvertedType{"GIM/", ".GIM", kGimCompositionConverter.name, kRawForm,
+                  false, &GimCompositionOutputCount},
     ConvertedType{"", ".FBC", "fbc-palette-png", kRawForm},
     ConvertedType{"", ".FBT", "fbt-texture-png", kRawForm},
     ConvertedType{kResultsSourcePrefix, kResultsSourceExtension,

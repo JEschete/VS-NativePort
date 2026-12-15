@@ -1878,6 +1878,9 @@
     <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\GimConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EnemyDefinitionSource.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

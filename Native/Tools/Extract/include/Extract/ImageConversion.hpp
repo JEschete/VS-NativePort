@@ -18,18 +18,17 @@
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/TimImage.hpp"
 
-// The tim-png, fbc-palette-png and fbt-texture-png converters
-// (ASSET_PIPELINE.md §6.4, #208, #215, #214): standalone TIMs, effect FBC CLUTs
-// and effect FBT texture pages (EffectTextureConversion.hpp) become native
-// images under textures\, recorded in manifest.json. A background TIM's header
-// is not authoritative (it declares 16 bits with a CLUT); its layout
-// (BG\<name>.FAR) fixes the depth its tiles draw it at, and is recorded as a
-// dependency. The same run converts the TIMs of the clear results DIS files
-// (dis-png, DisConversion.hpp) and the staff roll's images in ENDING.PRG and
-// the ILLUST files (ending-art-png and ending-illust-png,
-// EndingArtConversion.hpp). TIMs inside other files (zones, other DIS
-// files, programs) belong to their containers' converters, which share
-// DecodeTim.
+// The tim-png, fbc-palette-png, fbt-texture-png and gim-composition converters
+// (ASSET_PIPELINE.md §6.4, #208, #209, #215, #214): standalone TIMs, effect
+// FBC CLUTs, effect FBT texture pages and GIM atlas/composition files become
+// native images under textures\, recorded in manifest.json. A background
+// TIM's header is not authoritative (it declares 16 bits with a CLUT); its
+// layout (BG\<name>.FAR) fixes the depth its tiles draw it at, and is recorded
+// as a dependency. The same run converts the TIMs of the clear results DIS
+// files (dis-png, DisConversion.hpp) and the staff roll's images in ENDING.PRG
+// and the ILLUST files (ending-art-png and ending-illust-png,
+// EndingArtConversion.hpp). TIMs inside other files (zones, other DIS files,
+// programs) belong to their containers' converters, which share DecodeTim.
 namespace VS::Extract {
 namespace Content = VS::Content;
 
@@ -120,7 +119,7 @@ struct ImageConversionReport {
   std::size_t removed = 0;    // files no current output lists
 };
 
-// Converts every standalone TIM, effect FBC, effect FBT and clear results DIS
+// Converts every standalone TIM, effect FBC/FBT, GIM and clear results DIS
 // file files.tsv lists under `root`, then records them in root\manifest.json.
 // An output whose source, dependencies and converter version are unchanged
 // and whose files exist is kept as it is (so edits to it survive) unless

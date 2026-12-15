@@ -520,6 +520,7 @@ class ScriptVmHost {
   // record reads as idle.
   [[nodiscard]] virtual bool SplashImageLoading() = 0;
   [[nodiscard]] virtual bool SplashImagesPresent() const = 0;
+  // Resolves the bytecode's image index to a stable asset ID before rendering.
   virtual void QueueSplashImage(int image_id, int first_page) = 0;
   virtual void ReleaseSplashImages() = 0;
   virtual void ConfigureSplashLayer(int layer, int routine,

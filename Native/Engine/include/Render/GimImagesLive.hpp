@@ -3,31 +3,30 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "Render/GimImages.hpp"
 
 // Live binding for the event scripts' GIM images (GimImages.cpp): one set at
-// a time, in a high-end heap block of the original's size, read through the
-// disc queue, lent texture pages as owner 6 and drawn into the current
-// frame's ordering tables. An unknown image, a layer past the third, a
-// missing heap block, a missing ordering-table entry or a file the core
-// refuses is counted and reported; the set's phases still advance, so the
-// scripts waiting on it continue.
+// a time, loaded from manifest-backed native content, lent texture pages as
+// owner 6 and drawn into the current frame's ordering tables. An unknown
+// image, a layer past the third, a missing native composition, a missing
+// ordering-table entry or invalid assets are counted and reported; the set's
+// phases still advance, so the scripts waiting on it continue.
 namespace VS::Render {
-// BATTLE.PRG vs_battle_loadGim (5BF94.c:2347): queues the read; nothing
-// happens while a set exists.
-void QueueLiveGimImage(int image_id, int first_page);
+// Loads a manifest-backed native composition; nothing happens while a set
+// exists.
+void QueueLiveGimImage(std::string_view asset_id, int first_page);
 // BATTLE.PRG func_800C86AC (5BF94.c:2422): frees a ready set.
 void ReleaseLiveGimImages();
 // BATTLE.PRG func_800C8778 (5BF94.c:2440): advances the load, then draws the
 // enabled layers each frame.
 void UpdateLiveGimImages();
-// BATTLE.PRG func_800CA9C0 (5BF94.c:3484): the heap was reset under the set;
-// it is forgotten without being freed.
+// BATTLE.PRG func_800CA9C0 (5BF94.c:3484): discards the set on reset.
 void ForgetLiveGimImages();
 
 [[nodiscard]] bool LiveGimImagesPresent();
-// BATTLE.PRG func_800B6724 (4A0A8.c:609): 1 while the file loads. The
+// BATTLE.PRG func_800B6724 (4A0A8.c:609): 1 while assets upload. The
 // original read through a missing set; 0 is returned and reported.
 [[nodiscard]] int LiveGimImageLoading();
 // BATTLE.PRG func_800B7014 (4A0A8.c:857): values truncate to the layer's

@@ -29,6 +29,7 @@
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingArt.hpp"
+#include "Content/GimComposition.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
@@ -46,6 +47,7 @@
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/EventScriptConversion.hpp"
+#include "Extract/GimConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/RoomConversion.hpp"
@@ -74,6 +76,44 @@ void Put16(Bytes& bytes, std::uint16_t value) {
 void Put32(Bytes& bytes, std::uint32_t value) {
   Put16(bytes, static_cast<std::uint16_t>(value & 0xFFFFU));
   Put16(bytes, static_cast<std::uint16_t>(value >> 16U));
+}
+
+void Put16At(Bytes& bytes, std::size_t offset, std::uint16_t value) {
+  bytes.at(offset) = static_cast<std::byte>(value & 0xFFU);
+  bytes.at(offset + 1) = static_cast<std::byte>(value >> 8U);
+}
+
+Bytes GimBytes(std::uint16_t palette_mode) {
+  constexpr std::size_t kPaletteOffsetWords = 6;
+  constexpr std::size_t kOwnedPaletteOffsetWords = 320;
+  constexpr std::size_t kStripWords = 64 * 15;
+  const bool owned_palette = palette_mode == 2;
+  const std::size_t strip_block_words = owned_palette ? 36 * 16 : 20 * 16;
+  const std::size_t strips_offset_words =
+      kPaletteOffsetWords + strip_block_words;
+  Bytes bytes(4096, std::byte{});
+  Put16At(bytes, 0, 0x0101);
+  Put16At(bytes, 2,
+          static_cast<std::uint16_t>(((strip_block_words / 16) << 8U) | 1U));
+  Put16At(bytes, 4, palette_mode);
+  Put16At(bytes, 6, 0);
+  Put16At(bytes, 8, 0x0200);
+  for (std::size_t index = 0; index < 64 + 256; ++index) {
+    Put16At(bytes, (kPaletteOffsetWords + index) * 2,
+            static_cast<std::uint16_t>(index));
+  }
+  if (owned_palette) {
+    for (std::size_t index = 0; index < 256; ++index) {
+      Put16At(bytes,
+              (kPaletteOffsetWords + kOwnedPaletteOffsetWords + index) * 2,
+              static_cast<std::uint16_t>(0x8000U | index));
+    }
+  }
+  for (std::size_t index = 0; index < kStripWords; ++index) {
+    Put16At(bytes, (strips_offset_words + index) * 2,
+            static_cast<std::uint16_t>(index));
+  }
+  return bytes;
 }
 
 std::uint16_t Read16(std::span<const std::byte> bytes, std::size_t offset) {
@@ -620,6 +660,106 @@ TEST_CASE("TIM image identifiers and paths are stable", "[content-images]") {
         expected_location);
   CHECK_FALSE(Extract::ImageIdForDiscPath("../bad.TIM").has_value());
   CHECK_FALSE(Extract::ImageLocationForDiscPath("BG/../bad.TIM").has_value());
+}
+
+TEST_CASE("GIM conversion writes editable atlases and a readable composition",
+          "[content-gim][content-images]") {
+  for (const std::uint16_t palette_mode : {1, 2}) {
+    CAPTURE(palette_mode);
+    const Extract::SourceFile source{.path = "GIM/TEST.GIM",
+                                     .bytes = GimBytes(palette_mode)};
+    const auto expected = Extract::GimOutputsOf(source);
+    REQUIRE(expected.has_value());
+    REQUIRE(expected->size() == 3);
+
+    const auto converted = Extract::ConvertGimFile(source);
+    REQUIRE(converted.has_value());
+    REQUIRE(converted->size() == 3);
+    CHECK(converted->at(0).output.id == expected->at(1).id);
+    CHECK(converted->at(1).output.id == expected->at(2).id);
+    CHECK(converted->at(2).output.id == expected->at(0).id);
+    CHECK(converted->at(0).output.converter ==
+          Content::kGimCompositionConverter.name);
+    CHECK(std::ranges::is_sorted(converted->at(0).output.files));
+    CHECK(std::ranges::is_sorted(converted->at(1).output.files));
+    CHECK(converted->at(0).files.size() == 3);
+    CHECK(converted->at(1).files.size() == (palette_mode == 2 ? 3 : 2));
+    CHECK(converted->at(2).output.files ==
+          std::vector<std::string>{"textures/gim/test.composition.json"});
+
+    const auto composition_file = std::ranges::find_if(
+        converted->at(2).files, [](const Content::ImageFile& file) {
+          return file.name.ends_with(Content::kGimCompositionSuffix);
+        });
+    REQUIRE(composition_file != converted->at(2).files.end());
+    const auto composition = Content::ReadGimComposition(
+        composition_file->bytes, composition_file->name);
+    REQUIRE(composition.has_value());
+    REQUIRE(composition->layers.size() == 1);
+    CHECK(composition->layers.front().palette_mode ==
+          (palette_mode == 2 ? Content::GimPaletteMode::kIndexed8Owned
+                             : Content::GimPaletteMode::kIndexed8Shared));
+    CHECK(composition->layers.front().source_palette_mode ==
+          composition->layers.front().palette_mode);
+    CHECK(composition->layers.front().cells.front().source_word == 0x0200);
+    CHECK(composition->layers.front().cells.front().page_offset == 0);
+  }
+}
+
+TEST_CASE("GIM conversion rejects tile references beyond the source pages",
+          "[content-gim][content-images]") {
+  Bytes bytes = GimBytes(1);
+  Put16At(bytes, 8, 0x0300);
+  const auto converted = Extract::ConvertGimFile(
+      {.path = "GIM/TEST.GIM", .bytes = std::move(bytes)});
+  REQUIRE_FALSE(converted.has_value());
+  CHECK(converted.error().find("outside 0..0") != std::string::npos);
+}
+
+TEST_CASE("GIM conversion registers and reuses manifest-backed compositions",
+          "[content-gim][content-images]") {
+  TemporaryData data;
+  const DataFiles files{{"GIM/TEST.GIM", GimBytes(2)}};
+  data.WriteManifest(files);
+
+  const auto first = Extract::ConvertDiscImages(data.Root(), false);
+  REQUIRE(first.has_value());
+  CHECK(first->converted == 3);
+  CHECK(first->unchanged == 0);
+
+  const Content::ConversionManifest manifest = RequiredManifest(data.Root());
+  const auto converter =
+      manifest.converters.find(Content::kGimCompositionConverter.name);
+  REQUIRE(converter != manifest.converters.end());
+  CHECK(converter->second == Content::kGimCompositionConverter.version);
+  const auto resources = Content::DataStore::LoadResources(data.Root());
+  REQUIRE(resources.has_value());
+  CHECK((*resources)
+            ->RequireConversion("asset.gim.test.gim",
+                                Content::kGimCompositionConverter)
+            .has_value());
+  const auto assets = Content::LoadGimCompositionAssets(data.Root(), manifest,
+                                                        "asset.gim.test.gim");
+  REQUIRE(assets.has_value());
+  CHECK(assets->composition.layers.size() == 1);
+  CHECK(assets->composition.source == "GIM/TEST.GIM");
+  CHECK(assets->indexed4.id == "image.gim.test.indexed4");
+  CHECK(assets->indexed4.image.width == 256);
+  CHECK(assets->indexed8.id == "image.gim.test.indexed8");
+  CHECK(assets->indexed8.image.width == 128);
+
+  const auto second = Extract::ConvertDiscImages(data.Root(), false);
+  REQUIRE(second.has_value());
+  CHECK(second->converted == 0);
+  CHECK(second->unchanged == 3);
+
+  Bytes edited_source = GimBytes(2);
+  Put16At(edited_source, 10, 0x7FFF);
+  data.Write("GIM/TEST.GIM", edited_source);
+  CHECK_FALSE((*resources)
+                  ->RequireConversion("asset.gim.test.gim",
+                                      Content::kGimCompositionConverter)
+                  .has_value());
 }
 
 TEST_CASE("background layout depth follows the rendered tiles",

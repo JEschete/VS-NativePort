@@ -37,6 +37,11 @@ struct ConverterVersion {
   std::uint32_t version = 0;
 };
 
+inline constexpr ConverterVersion kGimCompositionConverter{
+    .name = "gim-composition",
+    .version = 2,
+};
+
 // FAR adoption is checked at the background reader, including on older data
 // trees that have not yet run the optional backgrounds conversion command.
 inline constexpr std::array kBackgroundLayoutConverters{
@@ -81,6 +86,7 @@ inline constexpr std::array kFieldLocationsCatalogConverters{
 // accepts; a manifest without them is refused with instructions.
 inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "tim-png", .version = 2},
+    kGimCompositionConverter,
     ConverterVersion{.name = "fbc-palette-png", .version = 1},
     ConverterVersion{.name = "fbt-texture-png", .version = 1},
     ConverterVersion{.name = "dis-png", .version = 1},

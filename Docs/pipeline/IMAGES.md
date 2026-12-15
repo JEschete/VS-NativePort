@@ -25,6 +25,22 @@ the other DIS files (#211) and the ending program's staff-roll art (§6.4.2, #62
 `MENU\*.BIN`, `SYSTEM.DAT` and `TITLE.PRG` hold no raw TIMs. `ENDING\ILLUST06-16.BIN` are compressed TIMs that
 `ending-illust-png` decodes (§6.4.2).
 
+**GIM atlases and compositions (#209):** `VS.Extract images` converts each
+``GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`
+sidecars and palette rows, plus a `vs.gim-composition` version 2 JSON document.
+`gim-composition` version 2 records stable asset and image IDs, source hash and
+byte length, source layer indices, palette modes, offsets and tile words, and
+each layer's native palette binding and atlas-cell placement. `source_word` and
+source layout fields are provenance; native occupancy, grid size, palette row
+and atlas coordinates are editable without repacking the GIM. Native grids are
+bounded at 1,024 cells per layer, versus the source format's 250-cell tile
+table; VRAM atlas pages remain bounded by the renderer. Atlas panels run
+left-to-right by texture page. `gim-composition.schema.json` defines the
+document shape. The manifest registers one composition and two atlas image
+outputs per source; the 8-bit palette image is present only when the source
+owns a separate palette. The typed story/credits consumer and its runtime
+verification remain tracked under #209.
+
 **Effect FBC palettes (#215):** `VS.Extract images` reads each raw FBC as rows of 256 little-endian 16-bit colour
 words and writes an editable direct-colour PNG (one row per CLUT row, in source order) plus the standard
 `.image.json` (and `.stp.png` mask when STP is mixed) under `textures/effect/palettes/`. The manifest records the
