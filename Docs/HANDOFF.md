@@ -2,19 +2,33 @@
 
 ## Current revision and work
 
-Branch: `main`, revision `6a8ecb5f0`. Steps 1–32 of the
-[#217](https://github.com/JEschete/VS-NativePort/issues/217) order are done:
-effect package conversion and production binding, controller-driven effect
-traces, semi-transparent sprite preservation
-([#627](https://github.com/JEschete/VS-NativePort/issues/627)), and the
-menu-frame misc-item shortcut fix
-([#628](https://github.com/JEschete/VS-NativePort/issues/628)).
+Branch: `main`, source revision `f1ada83e9`.
 
-The effect work was verified in Release and Debug. The six Release replays
-match the baseline; the effect tags pass in both configurations; Release and
-Debug captures are byte-identical; and the authored effect edit changes the
-expected render region and shifts its sound by 1,320 ms. Exact-revision CI
-status is still pending after the push.
+Issue #209 (GIM) remains active and open. The 49-file configured corpus converts
+to native indexed atlases and composition documents, with source identity,
+reload and repeat-conversion coverage
+([2791fe7](https://github.com/JEschete/VS-NativePort/commit/2791fe733deeb91d1e4b98f8fc79074348af08da)).
+Reset/forget now retires reserved texture pages even before upload completes;
+ordinary release remains ready-only
+([117d02c](https://github.com/JEschete/VS-NativePort/commit/117d02ca2de7d50fb4f12459e080526473712954)).
+Focused live-render tests also show that authored composition edits change
+render output and edits to both native indexed atlases reach the texture upload
+without repacking GIM
+([f1ada83](https://github.com/JEschete/VS-NativePort/commit/f1ada83e9de8ed6289b65342f76d24b49faf2814)).
+
+At this checkpoint, Debug and Release `[render-gim]` each pass 532 assertions
+in 36 cases;
+`python tools\test\regression.py static` reports 0 regressions, and changed
+source quality reports 0 new findings. Exact-revision CI for `f1ada83e9`
+passed: [run 49628821712](https://github.com/JEschete/VS-NativePort/actions/runs/49628821712).
+The reproduction and verification details are on the
+[#209 checkpoint comment](https://github.com/JEschete/VS-NativePort/issues/209#issuecomment-7746772973).
+
+Converted `event-0511.json` names staff GIMs by stable asset ID. That data
+inspection and the synthetic live-render tests do not establish controller
+playback, credits/story visual parity, cancellation or re-entry in the actual
+game. The generic #209 retirement gate still needs confirmation; the
+EC-04-T-EVT ledger row is already marked retired by #202.
 
 The `work/562-489` worktree (`VS-NativePort-side`) carries the other agent's
 open [#489](https://github.com/JEschete/VS-NativePort/issues/489) work; leave
@@ -27,9 +41,11 @@ saves and evidence needed for the active issue.
 
 ## Next step
 
-Step 33: effect dependency and reference migration
-([#209](https://github.com/JEschete/VS-NativePort/issues/209)). After #209:
-[#211](https://github.com/JEschete/VS-NativePort/issues/211),
+Finish #209's actual story/credits and background runtime verification:
+compare matched reference/native output, exercise controller-driven
+cancellation and re-entry, and close remaining preservation and retirement
+gates. Do not close #209 on conversion, synthetic fixtures or successful CI
+alone. Then continue in order: [#211](https://github.com/JEschete/VS-NativePort/issues/211),
 [#213](https://github.com/JEschete/VS-NativePort/issues/213), then
 [#212](https://github.com/JEschete/VS-NativePort/issues/212).
 
