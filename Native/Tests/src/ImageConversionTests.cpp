@@ -2357,11 +2357,11 @@ TEST_CASE("extracted FBT corpus binds every page and converts it exactly",
   CheckExtractedFbtPlan(plan);
 }
 
-// Results DIS files (dis-png). Small TIMs stand in for the 64x256-halfword
-// atlas pages and the 320x224 rank screens.
+// DIS files (dis-png). Small TIMs stand in for the source images.
 constexpr std::uint16_t kResultsClutRows = 2;
 constexpr std::uint16_t kResultsClutColors = 16;
 constexpr std::size_t kTimDataOffset = 20;  // the header and a block header
+constexpr std::size_t kIqRecordBytes = 64 * 8;
 
 // A 4-bit TIM: two 16-colour CLUT rows counting up from `seed`, then a 2x2
 // halfword image.
@@ -2385,6 +2385,31 @@ Bytes Indexed4TimBytes(std::uint16_t seed) {
   Put16(bytes, 2);
   for (unsigned word = 1; word <= 4; ++word) {
     Put16(bytes, static_cast<std::uint16_t>(0x1234U * word));
+  }
+  return bytes;
+}
+
+// An 8-bit TIM with one 256-colour CLUT and a 2x2-halfword image.
+Bytes Indexed8TimBytes(std::uint16_t seed) {
+  constexpr std::uint16_t kPaletteColors = 256;
+  Bytes bytes;
+  Put32(bytes, 0x10);
+  Put32(bytes, 0x9);
+  Put32(bytes, 12 + (kPaletteColors * 2));
+  Put16(bytes, 0);
+  Put16(bytes, 480);
+  Put16(bytes, kPaletteColors);
+  Put16(bytes, 1);
+  for (std::uint16_t word = 0; word < kPaletteColors; ++word) {
+    Put16(bytes, static_cast<std::uint16_t>(seed + word));
+  }
+  Put32(bytes, 12 + (2 * 2 * 2));
+  Put16(bytes, 768);
+  Put16(bytes, 0);
+  Put16(bytes, 2);
+  Put16(bytes, 2);
+  for (std::uint16_t word = 0; word < 4; ++word) {
+    Put16(bytes, static_cast<std::uint16_t>(seed + word));
   }
   return bytes;
 }
@@ -2421,6 +2446,18 @@ DataFiles ResultsDisFiles() {
           {"SMALL/ENDSCR03.DIS", Direct16TimBytes(0x4000)}};
 }
 
+Bytes IqDisBytes() {
+  Bytes bytes;
+  for (const std::uint16_t seed : {0x100, 0x200}) {
+    const Bytes tim = Indexed8TimBytes(seed);
+    bytes.insert(bytes.end(), tim.begin(), tim.end());
+  }
+  for (std::size_t index = 0; index < kIqRecordBytes; ++index) {
+    bytes.push_back(static_cast<std::byte>((index * 37 + 11) & 0xFF));
+  }
+  return bytes;
+}
+
 std::string DisError(std::string_view path, const Bytes& bytes) {
   const auto converted =
       Extract::ConvertDisFile({.path = std::string(path), .bytes = bytes});
@@ -2446,8 +2483,8 @@ Bytes Slice(const Bytes& bytes, std::size_t offset, std::size_t count) {
 void CheckResultsSidecar(const fs::path& root, std::string_view stem,
                          std::string_view display_name) {
   const std::string name = std::format("{}.image.json", stem);
-  const auto json = Content::ParseJsonText(
-      ReadBytes(root / "textures" / "results" / name), name);
+  const auto json =
+      Content::ParseJsonText(ReadBytes(root / "textures" / "dis" / name), name);
   INFO((json ? std::string{} : json.error()));
   REQUIRE(json.has_value());
   CHECK(json->value(std::string(Content::kDisplayName), std::string{}) ==
@@ -2497,6 +2534,22 @@ TEST_CASE("Results DIS images carry their names and convert stably",
   CHECK(ReadBytes(manifest_path) == published);
 }
 
+TEST_CASE("IQ DIS images rebuild their trailing 64-record payload",
+          "[content-images]") {
+  const Bytes bytes = IqDisBytes();
+  const auto converted =
+      Extract::ConvertDisFile({.path = "SMALL/IQ.DIS", .bytes = bytes});
+  INFO((converted ? std::string{} : converted.error()));
+  REQUIRE(converted.has_value());
+  REQUIRE(converted->size() == 2);
+  CHECK(converted->at(0).output.id == "image.dis.iq.00");
+  CHECK(converted->at(1).output.id == "image.dis.iq.01");
+  CHECK(converted->at(0).output.source_sha256 ==
+        converted->at(1).output.source_sha256);
+  CHECK(converted->at(0).location.directory == "textures/dis");
+  CHECK(converted->at(0).location.stem == "iq-00");
+}
+
 TEST_CASE("Results DIS conversion rejects files it cannot rebuild exactly",
           "[content-images]") {
   SECTION("bytes after the TIMs") {
@@ -2508,7 +2561,7 @@ TEST_CASE("Results DIS conversion rejects files it cannot rebuild exactly",
   }
   SECTION("too few TIMs") {
     CHECK(DisError("SMALL/END.DIS", EndDisBytes(2)) ==
-          "SMALL/END.DIS: it holds 2 TIMs; the results images name 3");
+          "SMALL/END.DIS: it holds 2 TIMs; the DIS image registry names 3");
   }
   SECTION("a TIM that does not decode") {
     Bytes bytes = EndDisBytes();
@@ -2521,49 +2574,56 @@ TEST_CASE("Results DIS conversion rejects files it cannot rebuild exactly",
     CHECK(DisError("SMALL/ENDSCR00.DIS", Direct24TimBytes()) ==
           "SMALL/ENDSCR00.DIS: TIM 0: 24-bit TIMs have no native image depth");
   }
-  SECTION("a file the results images do not name") {
-    CHECK(DisError("SMALL/ENDX.DIS", Direct16TimBytes(0)) ==
-          "SMALL/ENDX.DIS: the results images name no TIM of this file");
+  SECTION("an IQ.DIS image run with bytes after its two TIMs") {
+    Bytes bytes = IqDisBytes();
+    bytes.push_back(std::byte{0});
+    CHECK(DisError("SMALL/IQ.DIS", bytes)
+              .starts_with("SMALL/IQ.DIS: its 2 TIMs end at byte "));
+  }
+  SECTION("a file the DIS image registry does not name") {
+    CHECK(DisError("SMALL/UNUSED.DIS", Direct16TimBytes(0)) ==
+          "SMALL/UNUSED.DIS: the DIS image registry names no TIM of this file");
   }
 }
 
-TEST_CASE("Results DIS planning takes raw END files the registry names",
+TEST_CASE("DIS planning takes raw files the registry names",
           "[content-images]") {
   DataFiles files = ResultsDisFiles();
   files.emplace("SMALL/RANK.DIS", Direct16TimBytes(0));
   const auto plan =
       Extract::PlanDisConversions(EntriesOf(files), ReaderOf(files));
   REQUIRE(plan.has_value());
-  CHECK(plan->size() == 2);
+  CHECK(plan->size() == 3);
 
   auto packed = EntriesOf(files);
   packed.front().form = "mode2";
   const auto refused = Extract::PlanDisConversions(packed, ReaderOf(files));
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error() ==
-        "SMALL/END.DIS: a results DIS file must be listed raw, not mode2");
+        "SMALL/END.DIS: a DIS file must be listed raw, not mode2");
 
-  files.emplace("SMALL/ENDX.DIS", Direct16TimBytes(0));
+  files.emplace("SMALL/UNUSED.DIS", Direct16TimBytes(0));
   const auto unnamed =
       Extract::PlanDisConversions(EntriesOf(files), ReaderOf(files));
   REQUIRE_FALSE(unnamed.has_value());
   CHECK(unnamed.error() ==
-        "SMALL/ENDX.DIS: the results images name no TIM of this file");
+        "SMALL/UNUSED.DIS: the DIS image registry names no TIM of this file");
 }
 
-TEST_CASE("Data stores require every results image of a DIS file",
+TEST_CASE("Data stores require every image output of a DIS source",
           "[content-images]") {
   TemporaryData data;
-  data.WriteManifest(ResultsDisFiles());
-  REQUIRE(RequiredConversion(data.Root(), false).converted == 4);
+  DataFiles files = ResultsDisFiles();
+  files.emplace("SMALL/IQ.DIS", IqDisBytes());
+  data.WriteManifest(files);
+  REQUIRE(RequiredConversion(data.Root(), false).converted == 6);
   const fs::path path = data.Root() / "manifest.json";
   auto json = Content::ParseJsonText(ReadBytes(path), "manifest.json");
   REQUIRE(json.has_value());
   auto& outputs = (*json)["outputs"];
-  const auto removed =
-      std::find_if(outputs.begin(), outputs.end(), [](const auto& output) {
-        return output["id"] == "image.results.rank-titles-2";
-      });
+  const auto removed = std::find_if(
+      outputs.begin(), outputs.end(),
+      [](const auto& output) { return output["id"] == "image.dis.iq.01"; });
   REQUIRE(removed != outputs.end());
   outputs.erase(removed);
   const std::string text = Content::FormatJsonText(*json) + "\n";
@@ -2571,7 +2631,7 @@ TEST_CASE("Data stores require every results image of a DIS file",
   OverwriteFile(path, Bytes(bytes.begin(), bytes.end()));
   const std::string error = ConversionError(data);
   INFO(error);
-  CHECK(error.find("SMALL/END.DIS has 2 dis-png outputs; 3 expected") !=
+  CHECK(error.find("SMALL/IQ.DIS has 1 dis-png outputs; 2 expected") !=
         std::string::npos);
 }
 
@@ -2580,8 +2640,8 @@ DataFiles ResultsCorpusInputs(
   DataFiles files;
   for (const Content::DataStore::Entry& entry : entries) {
     if (entry.form == "raw" &&
-        entry.path.starts_with(Content::kResultsSourcePrefix) &&
-        entry.path.ends_with(Content::kResultsSourceExtension)) {
+        entry.path.starts_with(Content::kDisSourcePrefix) &&
+        entry.path.ends_with(Content::kDisSourceExtension)) {
       files.emplace(entry.path,
                     ReadBytes(root / "disc" / fs::path(entry.path)));
     }
@@ -2604,22 +2664,45 @@ void CheckResultsCorpusImages(const fs::path& root,
   }
 }
 
+void CheckDisCorpusImages(const fs::path& root,
+                          const Content::ConversionManifest& manifest) {
+  for (const Content::DisImageIdentity& identity : Content::DisImages()) {
+    const auto document = RequiredImage(root, manifest, identity.id);
+    const auto* const output = manifest.Find(identity.id);
+    REQUIRE(output != nullptr);
+    const auto* const files = manifest.FilesOf(*output);
+    REQUIRE(files != nullptr);
+    REQUIRE(files->files.size() >= 2);
+    CHECK(std::ranges::all_of(files->files, [](const std::string& file) {
+      return file.starts_with("textures/dis/");
+    }));
+    CHECK(document.image.width > 0);
+    CHECK(document.image.height > 0);
+  }
+}
+
 TEST_CASE("extracted results DIS corpus converts to the named images",
           "[content-images][extract]") {
   const fs::path source_root = "Native/data";
   auto entries = Content::DataStore::LoadManifest(source_root);
   if (!entries) SKIP("Extracted Native/data is unavailable");
   const DataFiles input_files = ResultsCorpusInputs(source_root, *entries);
-  REQUIRE(input_files.size() == 1 + Content::kResultsRankScreenCount);
+  REQUIRE(input_files.size() == Content::kDisSourceCount);
 
   TemporaryData converted;
   converted.WriteManifest(input_files);
   const auto report = Extract::ConvertDiscImages(converted.Root(), false);
   INFO((report ? std::string{} : report.error()));
   REQUIRE(report.has_value());
-  CHECK(report->converted == Content::ResultsImages().size());
+  CHECK(report->converted == Content::DisImages().size());
   const auto manifest = RequiredManifest(converted.Root());
+  CheckDisCorpusImages(converted.Root(), manifest);
   CheckResultsCorpusImages(converted.Root(), manifest);
+  const auto second = Extract::ConvertDiscImages(converted.Root(), false);
+  INFO((second ? std::string{} : second.error()));
+  REQUIRE(second.has_value());
+  CHECK(second->converted == 0);
+  CHECK(second->removed == 0);
   // The results screen uploads the labels page's first 128 colours as the
   // atlas palette.
   const auto labels =
@@ -2630,6 +2713,7 @@ TEST_CASE("extracted results DIS corpus converts to the named images",
         WordsOf(Slice(input_files.at("SMALL/END.DIS"), kTimDataOffset, 0x100)));
 
   // The extracted data root holds the same images.
+  CheckDisCorpusImages(source_root, RequiredManifest(source_root));
   CheckResultsCorpusImages(source_root, RequiredManifest(source_root));
 }
 

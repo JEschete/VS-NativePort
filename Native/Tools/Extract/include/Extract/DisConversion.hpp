@@ -10,27 +10,26 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageConversion.hpp"
 
-// The dis-png converter (ASSET_PIPELINE.md §6.4, #62): the clear results
-// screen's DIS files (Content/ResultImages.hpp) become native images under
-// textures\results, one per TIM, with the ids and names the registry gives
-// them. A file must hold exactly the TIMs the registry names, back to back
-// with nothing after them, and its images must rebuild every source byte.
-// The other DIS files hold other layouts and stay raw (#211).
+// The dis-png converter (ASSET_PIPELINE.md §6.4, #211): every configured
+// SMALL\*.DIS image becomes a native image under textures\dis, one per TIM,
+// with the ids and names the registry gives them. IQ.DIS has its separately
+// preserved 64-record challenge payload after its two TIMs. Image conversion
+// verifies the TIM run and preserves that trailing payload byte-for-byte; the
+// typed challenge catalog is a separate import.
 namespace VS::Extract {
 
 // The manifest entries of `source`'s images without their files, in TIM
-// order; none when `source` is not a results DIS file.
+// order; none when `source` is not a registered DIS file.
 [[nodiscard]] std::vector<Content::ConversionOutput> DisOutputsOf(
     const SourceFile& source);
 
-// The image files of every TIM of one results DIS file and their manifest
+// The image files of every TIM of one DIS file and their manifest
 // entries, in TIM order.
 [[nodiscard]] std::expected<std::vector<ConvertedImage>, std::string>
 ConvertDisFile(const SourceFile& source);
 
-// Every results DIS file `entries` lists, read with `read`. Each must be
-// listed raw, and a listed SMALL/END*.DIS file the registry does not name is
-// refused, since the content store requires a dis-png output for it.
+// Every SMALL/*.DIS file `entries` lists, read with `read`. Each must be
+// listed raw, and a listed DIS file the registry does not name is refused.
 [[nodiscard]] std::expected<std::vector<SourceFile>, std::string>
 PlanDisConversions(std::span<const Content::DataStore::Entry> entries,
                    const SourceReader& read);

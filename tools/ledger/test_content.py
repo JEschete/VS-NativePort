@@ -130,6 +130,51 @@ class ContentLedgerTests(unittest.TestCase):
         self.assertIn("partial catalog.items.materials", row["notes"])
         self.assertEqual(self.fixture.rules(), [])
 
+    def test_iq_dis_images_do_not_claim_the_challenge_payload(self) -> None:
+        images = [
+            {"id": f"image.dis.iq.{index:02}", "source": "SMALL/IQ.DIS",
+             "converter": "dis-png",
+             "files": [f"textures/dis/iq-{index:02}.png",
+                       f"textures/dis/iq-{index:02}.image.json"]}
+            for index in range(2)
+        ]
+        self.fixture.data([*FILES, ("SMALL/IQ.DIS", 67136, "raw")], [OUTPUT, *images])
+        content.sync(self.fixture.root)
+        row = self.fixture.rows()["SMALL/IQ.DIS"]
+        self.assertEqual((row["status"], row["converter"], row["output"]),
+                         ("unconverted", "", ""))
+        self.assertIn("partial 2 image.dis.iq.* images (dis-png;", row["notes"])
+        self.assertIn("the records still need a native table", row["notes"])
+        self.assertEqual(self.fixture.rules(), [])
+
+    def test_only_iq_dis_images_are_section_only(self) -> None:
+        attack = {
+            "id": "image.dis.attack.00",
+            "source": "SMALL/ATTACK.DIS",
+            "converter": "dis-png",
+            "files": ["textures/dis/attack-00.png",
+                      "textures/dis/attack-00.image.json"],
+        }
+        iq = [
+            {"id": f"image.dis.iq.{index:02}", "source": "SMALL/IQ.DIS",
+             "converter": "dis-png",
+             "files": [f"textures/dis/iq-{index:02}.png",
+                       f"textures/dis/iq-{index:02}.image.json"]}
+            for index in range(2)
+        ]
+        self.fixture.data([*FILES, ("SMALL/ATTACK.DIS", 66624, "raw"),
+                           ("SMALL/IQ.DIS", 67136, "raw")], [OUTPUT, attack, *iq])
+        content.sync(self.fixture.root)
+        rows = self.fixture.rows()
+        self.assertEqual((rows["SMALL/ATTACK.DIS"]["status"],
+                          rows["SMALL/ATTACK.DIS"]["converter"],
+                          rows["SMALL/ATTACK.DIS"]["output"]),
+                         ("converted", "dis-png",
+                          "textures/dis/attack-00.png;textures/dis/attack-00.image.json"))
+        self.assertEqual(rows["SMALL/IQ.DIS"]["status"], "unconverted")
+        self.assertIn("partial 2 image.dis.iq.* images (dis-png;",
+                      rows["SMALL/IQ.DIS"]["notes"])
+
     def test_bestiary_conversion_is_accounted_without_inventing_round_trip_evidence(self) -> None:
         bestiary = {"id": "catalog.enemies.bestiary", "source": "SMALL/MON.BIN",
                     "converter": "bestiary-csv", "files": ["catalogs/enemies/bestiary.csv",

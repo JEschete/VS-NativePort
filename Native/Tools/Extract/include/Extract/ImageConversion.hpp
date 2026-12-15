@@ -24,11 +24,11 @@
 // native images under textures\, recorded in manifest.json. A background
 // TIM's header is not authoritative (it declares 16 bits with a CLUT); its
 // layout (BG\<name>.FAR) fixes the depth its tiles draw it at, and is recorded
-// as a dependency. The same run converts the TIMs of the clear results DIS
-// files (dis-png, DisConversion.hpp) and the staff roll's images in ENDING.PRG
+// as a dependency. The same run converts the TIMs of every configured DIS
+// file (dis-png, DisConversion.hpp) and the staff roll's images in ENDING.PRG
 // and the ILLUST files (ending-art-png and ending-illust-png,
-// EndingArtConversion.hpp). TIMs inside other files (zones, other DIS files,
-// programs) belong to their containers' converters, which share DecodeTim.
+// EndingArtConversion.hpp). TIMs inside other files (zones, programs) belong
+// to their containers' converters, which share DecodeTim.
 namespace VS::Extract {
 namespace Content = VS::Content;
 
@@ -119,8 +119,8 @@ struct ImageConversionReport {
   std::size_t removed = 0;    // files no current output lists
 };
 
-// Converts every standalone TIM, effect FBC/FBT, GIM and clear results DIS
-// file files.tsv lists under `root`, then records them in root\manifest.json.
+// Converts every standalone TIM, effect FBC/FBT, GIM and configured DIS file
+// files.tsv lists under `root`, then records them in root\manifest.json.
 // An output whose source, dependencies and converter version are unchanged
 // and whose files exist is kept as it is (so edits to it survive) unless
 // `force`. Every image converts before anything is written; the manifest is

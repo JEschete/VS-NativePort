@@ -110,10 +110,15 @@ SECTION_CONVERTERS = {
         "in the program",
     ),
 }
-# Converters that import several images from one section of a program file: (source, id prefix, count, extent).
+# Converters that import several images while another native import is needed
+# for the same source: (source, converter) -> (id prefix, count, extent).
 SECTION_IMAGE_CONVERTERS = {
-    "ending-art-png": (
-        "ENDING/ENDING.PRG", "image.ending.", 12,
+    ("SMALL/IQ.DIS", "dis-png"): (
+        "image.dis.iq.", 2,
+        "IQ.DIS's two TIMs before the 64-record challenge payload at byte 0x10440; the records still need a native table",
+    ),
+    ("ENDING/ENDING.PRG", "ending-art-png"): (
+        "image.ending.", 12,
         "the staff roll's 12 TIMs at 0x785C-0x72A6C inside G00788; the glyph widths before them are "
         "credits-font-csv's, so nothing in the span is read from the program",
     ),
@@ -432,12 +437,13 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             for dependency in output.get("dependencies", []):
                 dependents.setdefault(dependency["source"], []).append(output["id"])
             continue
-        images = SECTION_IMAGE_CONVERTERS.get(output["converter"])
+        image_key = (output["source"], output["converter"])
+        images = SECTION_IMAGE_CONVERTERS.get(image_key)
         if images:
-            source, prefix, _, _ = images
-            if output["source"] != source or not output["id"].startswith(prefix) or output.get("alias_of"):
+            prefix, _, _ = images
+            if not output["id"].startswith(prefix) or output.get("alias_of"):
                 raise SystemExit(f"{output['id']}: invalid section-only image registration")
-            section_images.setdefault((source, output["converter"]), []).append(output["id"])
+            section_images.setdefault(image_key, []).append(output["id"])
             for dependency in output.get("dependencies", []):
                 dependents.setdefault(dependency["source"], []).append(output["id"])
             continue
@@ -472,7 +478,7 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
         for dependency in output.get("dependencies", []):
             dependents.setdefault(dependency["source"], []).append(output["id"])
     for (source, converter), identities in section_images.items():
-        _, prefix, count, extent = SECTION_IMAGE_CONVERTERS[converter]
+        prefix, count, extent = SECTION_IMAGE_CONVERTERS[(source, converter)]
         if len(identities) != count:
             raise SystemExit(f"{source}: {converter} registers {len(identities)} images, not {count}")
         sections.setdefault(source, []).append(f"partial {count} {prefix}* images ({converter}; {extent})")

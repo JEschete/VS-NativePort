@@ -6,38 +6,42 @@
 #include <string>
 #include <string_view>
 
-// The images of the clear results screen (ENDING.PRG, #62), converted from
-// SMALL\END.DIS and SMALL\ENDSCR00-15.DIS by the dis-png converter
-// (ASSET_PIPELINE.md §6.4). Each of these DIS files is a run of TIMs with no
-// bytes between or after them, and each TIM becomes one native image under
-// textures\results. END.DIS holds the three atlas pages the screen's regions
-// draw: the labels and digits, then two pages of the words the Riskbreaker
-// rank titles are made of. ENDSCR<r>.DIS holds the background of rank r.
-// The other DIS files keep other layouts and stay with #211.
+// The native images of every configured SMALL\*.DIS file, imported by
+// dis-png (ASSET_PIPELINE.md §6.4, #211). Each TIM has a stable image id and
+// becomes a PNG and sidecar under textures\dis. IQ.DIS also carries 64
+// challenge records after its two image TIMs. The results-screen helpers below
+// expose only END.DIS and ENDSCR00-15.DIS for that existing consumer.
 namespace VS::Content {
 
-inline constexpr std::string_view kResultsImageConverterName = "dis-png";
-inline constexpr std::uint32_t kResultsImageConverterVersion = 1;
-// Every disc file SMALL/END*.DIS is a results source.
-inline constexpr std::string_view kResultsSourcePrefix = "SMALL/END";
-inline constexpr std::string_view kResultsSourceExtension = ".DIS";
-inline constexpr std::string_view kResultsImageDirectory = "textures/results";
+inline constexpr std::string_view kDisImageConverterName = "dis-png";
+inline constexpr std::uint32_t kDisImageConverterVersion = 2;
+inline constexpr std::string_view kDisSourcePrefix = "SMALL/";
+inline constexpr std::string_view kDisSourceExtension = ".DIS";
+inline constexpr std::string_view kDisImageDirectory = "textures/dis";
 inline constexpr std::size_t kResultsAtlasPageCount = 3;
 inline constexpr std::size_t kResultsRankScreenCount = 16;
+inline constexpr std::size_t kResultsImageCount = 19;
+inline constexpr std::size_t kDisSourceCount = 22;
 
-struct ResultsImageIdentity {
+struct DisImageIdentity {
   std::string source;    // the disc path, e.g. SMALL/END.DIS
   std::size_t tim = 0;   // the TIM's position in its source
   std::size_t tims = 0;  // the TIMs its source holds
-  std::string id;        // e.g. image.results.labels
-  std::string stem;      // under kResultsImageDirectory
+  std::string id;        // a stable image id, e.g. image.results.labels
+  std::string stem;      // under kDisImageDirectory
   std::string display_name;
 };
+using ResultsImageIdentity = DisImageIdentity;
 
-// Every results image, by source path, then TIM.
+// Every configured DIS image, by source path, then TIM.
+[[nodiscard]] std::span<const DisImageIdentity> DisImages();
+[[nodiscard]] std::size_t DisImageCount(std::string_view source);
+[[nodiscard]] const DisImageIdentity* DisImageById(std::string_view id);
+// The source files represented by DisImages, in source order.
+[[nodiscard]] std::span<const std::string_view> DisSources();
+
+// The results images, a subset of DisImages, by source path, then TIM.
 [[nodiscard]] std::span<const ResultsImageIdentity> ResultsImages();
-// The TIMs `source` holds; 0 when it is not a results source.
-[[nodiscard]] std::size_t ResultsImageCount(std::string_view source);
 // Null when no results image has `id`.
 [[nodiscard]] const ResultsImageIdentity* ResultsImageById(std::string_view id);
 // The kResultsAtlasPageCount atlas pages, in page order.

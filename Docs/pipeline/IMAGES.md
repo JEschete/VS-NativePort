@@ -99,18 +99,22 @@ through a CLUT row its effect's FBC does not hold is a conversion error.
   heap sees the same allocations. A page loads in one poll; neither this nor the old disc queue matches the
   original's CD read time.
 
-**Clear results images (#62):** converter `dis-png` (`Extract/DisConversion.hpp`) writes the 19 TIMs of
-`SMALL\END.DIS` and `SMALL\ENDSCR00-15.DIS` as `textures\results\<stem>.png` + `.image.json`, with the IDs and display
-names of `Content/ResultImages.hpp`: `image.results.labels`, `image.results.rank-titles-1` and `-2` (END.DIS's three
-4-bit 256 × 256 atlas pages, 16 palette rows each) and `image.results.rank-screen-00` to `-15` (each rank's 16-bit
-320 × 224 background). A file must hold exactly the TIMs the registry names, back to back with nothing after them, and
-its images must rebuild every source byte. Any other layout, a 24-bit TIM, a file listed in packed form or a
-`SMALL\END*.DIS` file the registry does not name is a conversion error, and `DataStore::RequireConversions` refuses to
-start when a file lacks one of its images or its hash is stale. The results load each image by ID through the
-manifest (`ResultsHost::LoadResultsImage`) and never read the DIS files. They upload the same VRAM words as the disc
-build: each page's first 255 rows at (832 + 64 × page, 256), page 0's first 128 colours with the first two cleared at
-(768, 511), and the rank screen at (0, 256). Every load completes in its frame, so the original's CD read time is not
-emulated. The regions, ranks and colors the screen draws with are the tables of
+**DIS images (#211, #62):** converter `dis-png` (`Extract/DisConversion.hpp`) writes all TIMs from the 22 configured
+`SMALL\*.DIS` sources under `textures\dis`, with the IDs and display names of `Content/ResultImages.hpp`. The 19
+clear-results images retain their `image.results.*` IDs: `image.results.labels`, `image.results.rank-titles-1` and
+`-2` (END.DIS's three 4-bit 256 × 256 atlas pages, 16 palette rows each) and `image.results.rank-screen-00` to `-15`
+(each rank's 16-bit 320 × 224 background). The other nine images use `image.dis.<file>.<tim>` identities. A file must
+hold exactly the TIMs the registry names, back to back with nothing after them, and its images must rebuild every
+source byte. IQ.DIS's two images precede a 512-byte, 64-record payload; image conversion keeps that payload intact,
+while its typed challenge catalog and production adoption remain open in #211. Any other layout, a 24-bit TIM, a file
+listed in packed form or a `SMALL\*.DIS` file the registry does not name is a conversion error, and
+`DataStore::RequireConversions` refuses to start when a file lacks one of its images or its hash is stale.
+
+The clear-results screen loads each `image.results.*` by ID through the manifest (`ResultsHost::LoadResultsImage`) and
+never reads the DIS files. It uploads the same VRAM words as the disc build: each page's first 255 rows at
+(832 + 64 × page, 256), page 0's first 128 colours with the first two cleared at (768, 511), and the rank screen at
+(0, 256). Every load completes in its frame, so the original's CD read time is not emulated. The regions, ranks and
+colors the screen draws with are the tables of
 [§4.8](ENDING_RESULTS.md#48-native-ending-results-tables-62).
 
 Image rules for every converter:

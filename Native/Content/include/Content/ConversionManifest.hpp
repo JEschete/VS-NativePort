@@ -89,7 +89,7 @@ inline constexpr std::array kRequiredConverters{
     kGimCompositionConverter,
     ConverterVersion{.name = "fbc-palette-png", .version = 1},
     ConverterVersion{.name = "fbt-texture-png", .version = 1},
-    ConverterVersion{.name = "dis-png", .version = 1},
+    ConverterVersion{.name = "dis-png", .version = 2},
     ConverterVersion{.name = "title-png", .version = 1},
     ConverterVersion{.name = "ending-art-png", .version = 1},
     ConverterVersion{.name = "ending-illust-png", .version = 1},

@@ -25,14 +25,17 @@ namespace VS::Extract {
 namespace {
 using Content::ConversionOutput;
 using Content::DataStore;
+using Content::DisImageIdentity;
 using Content::ImageDepth;
 using Content::ImageDocument;
 using Content::ImageFile;
-using Content::ResultsImageIdentity;
 using Content::TimFile;
 using Content::TimPixelMode;
 
 constexpr std::string_view kRawForm = "raw";
+constexpr std::size_t kIqRecordCount = 64;
+constexpr std::size_t kIqRecordBytes = 8;
+constexpr std::size_t kIqRecordsBytes = kIqRecordCount * kIqRecordBytes;
 
 // One TIM of a DIS file and the byte it starts at.
 struct DisTim {
@@ -40,20 +43,20 @@ struct DisTim {
   std::size_t offset = 0;
 };
 
-std::vector<const ResultsImageIdentity*> IdentitiesOf(std::string_view source) {
-  std::vector<const ResultsImageIdentity*> identities;
-  for (const ResultsImageIdentity& identity : Content::ResultsImages()) {
+std::vector<const DisImageIdentity*> IdentitiesOf(std::string_view source) {
+  std::vector<const DisImageIdentity*> identities;
+  for (const DisImageIdentity& identity : Content::DisImages()) {
     if (identity.source == source) identities.push_back(&identity);
   }
   return identities;
 }
 
-ConversionOutput OutputOf(const ResultsImageIdentity& identity,
+ConversionOutput OutputOf(const DisImageIdentity& identity,
                           std::string sha256) {
   return {.id = identity.id,
           .source = identity.source,
           .source_sha256 = std::move(sha256),
-          .converter = std::string(Content::kResultsImageConverterName),
+          .converter = std::string(Content::kDisImageConverterName),
           .files = {},
           .dependencies = {},
           .unreferenced = false,
@@ -61,19 +64,26 @@ ConversionOutput OutputOf(const ResultsImageIdentity& identity,
           .alias_of = {}};
 }
 
-// Every TIM of `source`, which must be exactly `count` TIMs back to back.
+// Every TIM of `source`, before its optional non-image payload.
 std::expected<std::vector<DisTim>, std::string> SplitTims(
-    const SourceFile& source, std::size_t count) {
+    const SourceFile& source, std::size_t count, std::size_t trailing_bytes) {
   const std::span<const std::byte> bytes(source.bytes);
+  if (trailing_bytes > bytes.size()) {
+    return std::unexpected(std::format(
+        "{}: the {}-byte non-image payload exceeds the file size {}",
+        source.path, trailing_bytes, bytes.size()));
+  }
+  const std::size_t image_end = bytes.size() - trailing_bytes;
   std::vector<DisTim> tims;
   std::size_t offset = 0;
-  while (offset < bytes.size()) {
+  while (offset < image_end) {
     if (tims.size() == count) {
       return std::unexpected(std::format("{}: its {} TIMs end at byte {} of {}",
                                          source.path, count, offset,
-                                         bytes.size()));
+                                         image_end));
     }
-    auto decoded = Content::DecodeTim(bytes.subspan(offset));
+    auto decoded =
+        Content::DecodeTim(bytes.subspan(offset, image_end - offset));
     if (!decoded) {
       return std::unexpected(std::format("{}: TIM {} at byte {}: {}",
                                          source.path, tims.size(), offset,
@@ -84,7 +94,7 @@ std::expected<std::vector<DisTim>, std::string> SplitTims(
   }
   if (tims.size() != count) {
     return std::unexpected(
-        std::format("{}: it holds {} TIMs; the results images name {}",
+        std::format("{}: it holds {} TIMs; the DIS image registry names {}",
                     source.path, tims.size(), count));
   }
   return tims;
@@ -107,7 +117,7 @@ std::expected<ImageDepth, std::string> DepthOf(const TimFile& tim) {
 // The image of one TIM; appends the TIM its files rebuild to `rebuilt`.
 std::expected<ConvertedImage, std::string> ConvertDisTim(
     const SourceFile& source, const std::string& sha256,
-    const ResultsImageIdentity& identity, const DisTim& tim,
+    const DisImageIdentity& identity, const DisTim& tim,
     std::vector<std::byte>& rebuilt) {
   auto depth = DepthOf(tim.tim);
   auto image =
@@ -148,7 +158,7 @@ std::expected<ConvertedImage, std::string> ConvertDisTim(
   rebuilt.insert(rebuilt.end(), bytes->begin(), bytes->end());
   return ListConvertedImage(
       OutputOf(identity, sha256),
-      {.directory = std::string(Content::kResultsImageDirectory),
+      {.directory = std::string(Content::kDisImageDirectory),
        .stem = identity.stem},
       std::move(named->files));
 }
@@ -160,7 +170,7 @@ std::vector<ConversionOutput> DisOutputsOf(const SourceFile& source) {
   if (identities.empty()) return {};
   const std::string sha256 = HashOf(source);
   std::vector<ConversionOutput> outputs;
-  for (const ResultsImageIdentity* identity : identities) {
+  for (const DisImageIdentity* identity : identities) {
     outputs.push_back(OutputOf(*identity, sha256));
   }
   return outputs;
@@ -171,9 +181,11 @@ std::expected<std::vector<ConvertedImage>, std::string> ConvertDisFile(
   const auto identities = IdentitiesOf(source.path);
   if (identities.empty()) {
     return std::unexpected(std::format(
-        "{}: the results images name no TIM of this file", source.path));
+        "{}: the DIS image registry names no TIM of this file", source.path));
   }
-  auto tims = SplitTims(source, identities.size());
+  const std::size_t trailing_bytes =
+      source.path == "SMALL/IQ.DIS" ? kIqRecordsBytes : 0;
+  auto tims = SplitTims(source, identities.size(), trailing_bytes);
   if (!tims) return std::unexpected(tims.error());
   const std::string sha256 = HashOf(source);
   std::vector<std::byte> rebuilt;
@@ -184,6 +196,10 @@ std::expected<std::vector<ConvertedImage>, std::string> ConvertDisFile(
     if (!image) return std::unexpected(image.error());
     images.push_back(std::move(*image));
   }
+  rebuilt.insert(
+      rebuilt.end(),
+      source.bytes.end() - static_cast<std::ptrdiff_t>(trailing_bytes),
+      source.bytes.end());
   if (rebuilt != source.bytes) {
     return std::unexpected(
         std::format("{}: the converted images do not rebuild the source file",
@@ -196,18 +212,17 @@ std::expected<std::vector<SourceFile>, std::string> PlanDisConversions(
     std::span<const DataStore::Entry> entries, const SourceReader& read) {
   std::vector<SourceFile> sources;
   for (const DataStore::Entry& entry : entries) {
-    if (!entry.path.starts_with(Content::kResultsSourcePrefix) ||
-        !entry.path.ends_with(Content::kResultsSourceExtension)) {
+    if (!entry.path.starts_with(Content::kDisSourcePrefix) ||
+        !entry.path.ends_with(Content::kDisSourceExtension)) {
       continue;
     }
-    if (Content::ResultsImageCount(entry.path) == 0) {
+    if (Content::DisImageCount(entry.path) == 0) {
       return std::unexpected(std::format(
-          "{}: the results images name no TIM of this file", entry.path));
+          "{}: the DIS image registry names no TIM of this file", entry.path));
     }
     if (entry.form != kRawForm) {
-      return std::unexpected(
-          std::format("{}: a results DIS file must be listed raw, not {}",
-                      entry.path, entry.form));
+      return std::unexpected(std::format(
+          "{}: a DIS file must be listed raw, not {}", entry.path, entry.form));
     }
     auto source = read(entry.path);
     if (!source) return std::unexpected(source.error());

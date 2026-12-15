@@ -586,9 +586,8 @@ std::expected<ConverterBatch, std::string> ConvertDisFiles(
     return ReadSource(root, path);
   });
   if (!sources) return std::unexpected(sources.error());
-  ConverterBatch batch =
-      StartBatch(previous, Content::kResultsImageConverterName,
-                 Content::kResultsImageConverterVersion, force);
+  ConverterBatch batch = StartBatch(previous, Content::kDisImageConverterName,
+                                    Content::kDisImageConverterVersion, force);
   for (const SourceFile& source : *sources) {
     if (auto recorded = RecordImageFile(run, batch, previous, root, source,
                                         &DisOutputsOf, &ConvertDisFile);

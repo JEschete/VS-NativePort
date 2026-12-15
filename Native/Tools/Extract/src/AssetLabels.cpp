@@ -612,9 +612,8 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
     }
   }
   if (file.ends_with(".image.json")) {
-    if (const auto* results =
-            Content::ResultsImageById(StringMember(document, "id"))) {
-      return results->display_name;
+    if (const auto* dis = Content::DisImageById(StringMember(document, "id"))) {
+      return dis->display_name;
     }
     if (const auto* title =
             Content::TitleImageById(StringMember(document, "id"))) {
