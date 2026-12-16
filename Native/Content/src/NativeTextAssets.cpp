@@ -120,6 +120,11 @@ std::expected<NativeTextAssets, std::string> LoadAssets(
           !font->glyphs.contains(token.identity)) {
         return std::unexpected(id + ": missing font glyph " + token.identity);
       }
+      if (token.kind == TextTokenKind::kPalette &&
+          token.palette >= image->image.palettes.size()) {
+        return std::unexpected(
+            id + ": selected palette slot is missing from the font image");
+      }
     }
   }
   return NativeTextAssets{std::move(*catalog), std::move(*font),

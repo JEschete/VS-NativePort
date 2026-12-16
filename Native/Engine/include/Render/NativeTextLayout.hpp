@@ -19,6 +19,7 @@ struct PlacedTextGlyph {
   double y = 0;
   double width = 0;
   double height = 0;
+  std::uint8_t palette = 0;
 };
 struct TextLayout {
   std::vector<PlacedTextGlyph> glyphs;

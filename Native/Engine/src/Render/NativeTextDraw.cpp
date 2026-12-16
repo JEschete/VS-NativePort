@@ -11,18 +11,18 @@
 
 namespace VS::Render {
 namespace {
-constexpr int kPaletteX = 896, kPaletteY = 222;
+constexpr int kPaletteBaseX = 832, kPaletteY = 222, kPaletteBaseSlot = 4;
 constexpr std::uint16_t kPage = 0x2D;
-constexpr std::uint16_t kPalette = (kPaletteY << 6) | (kPaletteX >> 4);
 constexpr int kAtlasWidth = 256, kAtlasHeight = 220;
 constexpr int kPaletteColors = 16, kLastTexel = 255;
+constexpr std::uint8_t kPaletteSlotCount = 4;
 constexpr int kScreenWidth = 320, kScreenHeight = 224;
 
 std::expected<std::vector<UiTexturedQuadPacket>, std::string> Packets(
     std::span<const NativeTextDraw> draws, const Content::NativeImage& atlas) {
   if (atlas.width > kAtlasWidth || atlas.height > kAtlasHeight ||
-      atlas.depth != Content::ImageDepth::kIndexed4 ||
-      atlas.palettes.size() != 1 || atlas.PaletteEntries() != kPaletteColors) {
+      atlas.depth != Content::ImageDepth::kIndexed4 || atlas.palettes.empty() ||
+      atlas.PaletteEntries() != kPaletteColors) {
     return std::unexpected(
         "native text backend: atlas exceeds save-page binding");
   }
@@ -40,6 +40,8 @@ std::expected<std::vector<UiTexturedQuadPacket>, std::string> Packets(
       const double right = left + glyph.width, bottom = top + glyph.height;
       if (!std::isfinite(left) || !std::isfinite(top) ||
           !std::isfinite(right) || !std::isfinite(bottom) ||
+          glyph.palette >= kPaletteSlotCount ||
+          glyph.palette >= atlas.palettes.size() ||
           (!draw.clip_to_viewport &&
            (left < 0 || top < 0 || right > kScreenWidth ||
             bottom > kScreenHeight)) ||
@@ -54,6 +56,10 @@ std::expected<std::vector<UiTexturedQuadPacket>, std::string> Packets(
         return std::unexpected(
             "native text backend: glyph rectangle out of bounds");
       }
+      const int palette_x =
+          kPaletteBaseX + (kPaletteBaseSlot + glyph.palette) * kPaletteColors;
+      const auto palette =
+          static_cast<std::uint16_t>((kPaletteY << 6) | (palette_x >> 4));
       const UiTexturedQuad quad{
           .top_left = {static_cast<std::int16_t>(std::lround(left)),
                        static_cast<std::int16_t>(std::lround(top))},
@@ -62,8 +68,7 @@ std::expected<std::vector<UiTexturedQuadPacket>, std::string> Packets(
           .texture = {static_cast<std::uint8_t>(source.x),
                       static_cast<std::uint8_t>(source.y),
                       static_cast<std::uint8_t>(source.width),
-                      static_cast<std::uint8_t>(source.height), kPage,
-                      kPalette},
+                      static_cast<std::uint8_t>(source.height), kPage, palette},
           .translucent = true};
       packets.push_back(BuildUiTexturedQuadPacket(quad, {}, kPacketLinkMask));
     }

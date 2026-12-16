@@ -62,7 +62,11 @@ text::NativeFont Font() {
 class Target final : public render::ImmediatePacketTarget {
  public:
   std::size_t count = 0;
-  void Submit(std::span<const std::uint32_t>) override { ++count; }
+  std::vector<std::vector<std::uint32_t>> packets;
+  void Submit(std::span<const std::uint32_t> packet) override {
+    ++count;
+    packets.emplace_back(packet.begin(), packet.end());
+  }
 };
 }  // namespace
 
@@ -105,6 +109,32 @@ TEST_CASE("Native text formats the markup it parses from", "[native-text]") {
     const auto refused = text::FormatNativeText(token, "text.bad");
     REQUIRE_FALSE(refused);
     CHECK(refused.error().starts_with("text.bad: "));
+  }
+}
+
+TEST_CASE("Native palette markup selects per-glyph CLUT rows",
+          "[native-text]") {
+  constexpr std::string_view kMarkup =
+      "A{palette:slot=1,bank=current}BC"
+      "{palette:slot=2,bank=current}D";
+  const auto parsed = VS::test_support::Required(
+      text::ParseNativeText(kMarkup, "text.palette"));
+  CHECK(VS::test_support::Required(
+            text::FormatNativeText(parsed, "text.palette")) == kMarkup);
+
+  const auto layout = VS::test_support::Required(
+      render::LayoutNativeText(parsed, Font(), {100, 12, 1}));
+  REQUIRE(layout.glyphs.size() == 4);
+  CHECK(layout.glyphs[0].palette == 0);
+  CHECK(layout.glyphs[1].palette == 1);
+  CHECK(layout.glyphs[2].palette == 1);
+  CHECK(layout.glyphs[3].palette == 2);
+  CHECK(layout.width == 30);
+  CHECK(layout.height == 12);
+  for (const auto input :
+       {"{palette:slot=4,bank=current}", "{palette:slot=1,bank=upper}",
+        "{palette:slot=x,bank=current}"}) {
+    CHECK_FALSE(text::ParseNativeText(input, "text.palette.invalid"));
   }
 }
 
@@ -168,9 +198,18 @@ struct ImportedTextFixture {
     std::ranges::copy(*yes, mcman.begin() + 1558);
     std::ranges::copy(*no, mcman.begin() + 1564);
     Write("disc/MENU/MCMAN.BIN", mcman);
-    Write("disc/TITLE/TITLE.PRG", std::vector<std::byte>(0x54A88));
+    std::vector<std::byte> title(0x54B68);
+    for (std::size_t row = 0; row < 8; ++row) {
+      for (std::size_t color = 0; color < 16; ++color) {
+        const auto word = static_cast<std::uint16_t>(row * 16 + color);
+        const std::size_t at = 0x54A68 + (row * 16 + color) * 2;
+        title[at] = static_cast<std::byte>(word & 0xFFU);
+        title[at + 1] = static_cast<std::byte>(word >> 8U);
+      }
+    }
+    Write("disc/TITLE/TITLE.PRG", title);
     Write("files.tsv", Bytes("lba\tsize\tform\tpath\n100\t1600\traw\tMENU/"
-                             "MCMAN.BIN\n200\t346760\traw\tTITLE/TITLE.PRG\n"));
+                             "MCMAN.BIN\n200\t346984\traw\tTITLE/TITLE.PRG\n"));
     Catalogs();
     auto converted = VS::Extract::ConvertSaveText(root, false);
     INFO((converted ? "" : converted.error()));
@@ -206,7 +245,7 @@ struct ImportedTextFixture {
                               {"assets", text::JsonDocument::array()}};
     for (const auto& [path, size] :
          std::array{std::pair{"MENU/MCMAN.BIN", 1600},
-                    std::pair{"TITLE/TITLE.PRG", 0x54A88}}) {
+                    std::pair{"TITLE/TITLE.PRG", 0x54B68}}) {
       assets["assets"].push_back(
           {{"id", text::AssetIdForDiscPath(path).value_or("")},
            {"file", std::string("disc/") + path},
@@ -352,17 +391,35 @@ TEST_CASE("Native text backend checks complete draws before emitting packets",
   atlas.width = 16;
   atlas.height = 16;
   atlas.indices.resize(256);
-  atlas.palettes.emplace_back(16);
+  atlas.palettes.assign(3, std::vector<std::uint16_t>(16));
   render::TextLayout layout{
-      {{text::GlyphMetric{0, 0, 12, 12, 6, true}, 0, 0, 15, 15}}, 15, 15};
+      {{text::GlyphMetric{0, 0, 12, 12, 6, true}, 0, 0, 15, 15, 2}}, 15, 15};
   const std::array draws{render::NativeTextDraw{&layout, 4, 4}};
   Target target;
   REQUIRE(render::DrawNativeText(target, draws, atlas));
   CHECK(target.count == 1);
+  REQUIRE(target.packets.size() == 1);
+  CHECK((target.packets.front().at(3) >> 16) == 0x37BA);
   layout.glyphs.push_back(
       {text::GlyphMetric{15, 0, 12, 12, 6, true}, 0, 0, 15, 15});
   CHECK_FALSE(render::DrawNativeText(target, draws, atlas));
   CHECK(target.count == 1);
+}
+
+TEST_CASE("Save font conversion preserves all eight CLUT rows",
+          "[native-text]") {
+  ImportedTextFixture fixture;
+  auto image =
+      text::LoadImageFiles(fixture.root / "textures" / "ui", "save-font");
+  INFO((image ? std::string{} : image.error()));
+  REQUIRE(image);
+  REQUIRE(image->image.palettes.size() == 8);
+  for (std::size_t row = 0; row < image->image.palettes.size(); ++row) {
+    for (std::size_t color = 0; color < image->image.PaletteEntries();
+         ++color) {
+      CHECK(image->image.palettes[row][color] == row * 16 + color);
+    }
+  }
 }
 
 TEST_CASE("Save text conversion preserves edits and its manifest on repeat",

@@ -9,9 +9,21 @@ namespace VS::Render {
 namespace {
 using Content::TextTokenKind;
 constexpr double kMaximumLayoutExtent = 65536;
+constexpr std::uint8_t kPaletteSlotCount = 4;
 bool WordGap(const Content::TextToken& token) {
   return token.kind == TextTokenKind::kSpacing ||
          (token.kind == TextTokenKind::kGlyph && token.identity == " ");
+}
+bool StartsWord(std::span<const Content::TextToken> text, std::size_t at) {
+  while (at > 0) {
+    const auto& previous = text[at - 1];
+    if (previous.kind == TextTokenKind::kPalette) {
+      --at;
+      continue;
+    }
+    return WordGap(previous);
+  }
+  return true;
 }
 std::expected<double, std::string> WordWidth(
     std::span<const Content::TextToken> text, const Content::NativeFont& font,
@@ -19,6 +31,7 @@ std::expected<double, std::string> WordWidth(
   double width = 0;
   double pen = 0;
   for (const auto& token : text) {
+    if (token.kind == TextTokenKind::kPalette) continue;
     if (token.kind == TextTokenKind::kNewline || WordGap(token)) break;
     auto glyph = font.glyphs.find(token.identity);
     if (token.kind != TextTokenKind::kGlyph || glyph == font.glyphs.end()) {
@@ -31,6 +44,81 @@ std::expected<double, std::string> WordWidth(
     pen += metric.advance * scale;
   }
   return width;
+}
+
+std::expected<void, std::string> PlaceSpacing(TextLayout& result, double& x,
+                                              double& y, double line,
+                                              TextBox box,
+                                              std::uint32_t advance) {
+  const double scaled_advance = advance * box.scale;
+  if (scaled_advance > box.width) {
+    return std::unexpected("text layout: spacing exceeds its box");
+  }
+  if (x + scaled_advance > box.width) {
+    x = 0;
+    y += line;
+  } else {
+    x += scaled_advance;
+    result.width = std::max(result.width, x);
+  }
+  if (y + line > box.height) {
+    return std::unexpected("text layout: vertical overflow");
+  }
+  result.height = std::max(result.height, y + line);
+  return {};
+}
+
+std::expected<void, std::string> PlaceNewline(double& x, double& y, double line,
+                                              TextBox box) {
+  x = 0;
+  y += line;
+  if (y + line > box.height) {
+    return std::unexpected("text layout: vertical overflow");
+  }
+  return {};
+}
+
+std::expected<void, std::string> PlaceGlyph(
+    TextLayout& result, std::span<const Content::TextToken> text,
+    std::size_t at, const Content::NativeFont& font, TextBox box, double line,
+    std::uint8_t palette, double& x, double& y) {
+  const auto& token = text[at];
+  const auto found = font.glyphs.find(token.identity);
+  if (token.kind != TextTokenKind::kGlyph || found == font.glyphs.end()) {
+    return std::unexpected("text layout: missing glyph or unbound argument " +
+                           token.identity);
+  }
+  const auto& metric = found->second;
+  if (metric.advance <= 0 || metric.width <= 0 || metric.height <= 0) {
+    return std::unexpected("text layout: invalid glyph metrics");
+  }
+  const double advance = metric.advance * box.scale;
+  const double width = metric.width * box.scale;
+  const double height = metric.height * box.scale;
+  if (x > 0 && token.identity != " " && StartsWord(text, at)) {
+    auto word = WordWidth(text.subspan(at), font, box.scale);
+    if (!word) return std::unexpected(word.error());
+    if (*word <= box.width && x + *word > box.width) {
+      x = 0;
+      y += line;
+    }
+  }
+  if (x + (metric.visible ? std::max(width, advance) : advance) > box.width) {
+    x = 0;
+    y += line;
+    if (token.identity == " ") return {};
+  }
+  if (width > box.width || y + height > box.height) {
+    return std::unexpected("text layout: text exceeds its box");
+  }
+  if (metric.visible) {
+    result.glyphs.push_back({metric, x, y, width, height, palette});
+  }
+  result.width = std::max(
+      result.width, x + (metric.visible ? std::max(width, advance) : advance));
+  x += advance;
+  result.height = std::max(result.height, y + height);
+  return {};
 }
 }  // namespace
 
@@ -46,69 +134,29 @@ std::expected<TextLayout, std::string> LayoutNativeText(
   }
   TextLayout result;
   double x = 0, y = 0;
+  std::uint8_t palette = 0;
   const double line = font.line_height * box.scale;
   for (std::size_t at = 0; at < text.size(); ++at) {
     const auto& token = text[at];
+    if (token.kind == TextTokenKind::kPalette) {
+      if (token.palette >= kPaletteSlotCount) {
+        return std::unexpected("text layout: invalid palette slot");
+      }
+      palette = token.palette;
+      continue;
+    }
     if (token.kind == TextTokenKind::kSpacing) {
-      const double advance = token.advance * box.scale;
-      if (advance > box.width) {
-        return std::unexpected("text layout: spacing exceeds its box");
-      }
-      if (x + advance > box.width) {
-        x = 0;
-        y += line;
-      } else {
-        x += advance;
-        result.width = std::max(result.width, x);
-      }
-      if (y + line > box.height) {
-        return std::unexpected("text layout: vertical overflow");
-      }
-      result.height = std::max(result.height, y + line);
+      auto placed = PlaceSpacing(result, x, y, line, box, token.advance);
+      if (!placed) return std::unexpected(placed.error());
       continue;
     }
     if (token.kind == TextTokenKind::kNewline) {
-      x = 0;
-      y += line;
-      if (y + line > box.height) {
-        return std::unexpected("text layout: vertical overflow");
-      }
+      auto placed = PlaceNewline(x, y, line, box);
+      if (!placed) return std::unexpected(placed.error());
       continue;
     }
-    const auto found = font.glyphs.find(token.identity);
-    if (token.kind != TextTokenKind::kGlyph || found == font.glyphs.end()) {
-      return std::unexpected("text layout: missing glyph or unbound argument " +
-                             token.identity);
-    }
-    const auto& metric = found->second;
-    if (metric.advance <= 0 || metric.width <= 0 || metric.height <= 0) {
-      return std::unexpected("text layout: invalid glyph metrics");
-    }
-    const double advance = metric.advance * box.scale;
-    const double width = metric.width * box.scale;
-    const double height = metric.height * box.scale;
-    if (x > 0 && token.identity != " " && (at == 0 || WordGap(text[at - 1]))) {
-      auto word = WordWidth(text.subspan(at), font, box.scale);
-      if (!word) return std::unexpected(word.error());
-      if (*word <= box.width && x + *word > box.width) {
-        x = 0;
-        y += line;
-      }
-    }
-    if (x + (metric.visible ? std::max(width, advance) : advance) > box.width) {
-      x = 0;
-      y += line;
-      if (token.identity == " ") continue;
-    }
-    if (width > box.width || y + height > box.height) {
-      return std::unexpected("text layout: text exceeds its box");
-    }
-    if (metric.visible) result.glyphs.push_back({metric, x, y, width, height});
-    result.width =
-        std::max(result.width,
-                 x + (metric.visible ? std::max(width, advance) : advance));
-    x += advance;
-    result.height = std::max(result.height, y + height);
+    auto placed = PlaceGlyph(result, text, at, font, box, line, palette, x, y);
+    if (!placed) return std::unexpected(placed.error());
   }
   return result;
 }

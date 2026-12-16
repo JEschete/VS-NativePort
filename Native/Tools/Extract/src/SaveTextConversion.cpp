@@ -24,7 +24,9 @@ constexpr std::size_t kFontOffset = 0x46B68;
 constexpr std::size_t kPaletteOffset = kFontOffset + 0x7000 + 222ull * 128;
 constexpr unsigned kAtlasWidth = 256, kAtlasHeight = 108;
 constexpr std::size_t kAtlasBytes = 128ull * kAtlasHeight;
-constexpr unsigned kPaletteBytes = 32, kByteBits = 8;
+constexpr std::size_t kPaletteBytes = 32;
+constexpr unsigned kByteBits = 8;
+constexpr unsigned kPaletteRows = 8;
 constexpr unsigned kNibbleBits = 4, kNibbleMask = 15;
 constexpr unsigned kBaseGlyphs = 189, kColumns = 21, kCell = 12;
 constexpr int kNormalAdvance = 6;
@@ -129,7 +131,7 @@ std::expected<Content::JsonDocument, std::string> StringsJson(
 
 std::expected<Content::ImageDocument, std::string> FontImage(
     const SourceFile& source) {
-  if (source.bytes.size() < kPaletteOffset + kPaletteBytes) {
+  if (source.bytes.size() < kPaletteOffset + kPaletteBytes * kPaletteRows) {
     return std::unexpected("TITLE: truncated base save font");
   }
   Content::ImageDocument image;
@@ -143,12 +145,14 @@ std::expected<Content::ImageDocument, std::string> FontImage(
     image.image.indices.push_back(byte & kNibbleMask);
     image.image.indices.push_back(byte >> kNibbleBits);
   }
-  image.image.palettes.emplace_back();
-  for (std::size_t at = kPaletteOffset; at < kPaletteOffset + kPaletteBytes;
-       at += 2) {
-    image.image.palettes.front().push_back(static_cast<std::uint16_t>(
-        std::to_integer<unsigned>(source.bytes[at]) |
-        (std::to_integer<unsigned>(source.bytes[at + 1]) << kByteBits)));
+  for (std::size_t row = 0; row < kPaletteRows; ++row) {
+    auto& palette = image.image.palettes.emplace_back();
+    const std::size_t start = kPaletteOffset + row * kPaletteBytes;
+    for (std::size_t at = start; at < start + kPaletteBytes; at += 2) {
+      palette.push_back(static_cast<std::uint16_t>(
+          std::to_integer<unsigned>(source.bytes[at]) |
+          (std::to_integer<unsigned>(source.bytes[at + 1]) << kByteBits)));
+    }
   }
   image.material = Content::ImageMaterial{Content::ZeroWord::kTransparent,
                                           Content::SemiTransparency::kAdd};
@@ -157,8 +161,8 @@ std::expected<Content::ImageDocument, std::string> FontImage(
   image.provenance.offset = kFontOffset;
   image.provenance.note =
       "G02022 base bank: 128*108 bytes at 0x46B68; 16 palette words at "
-      "0x54A68. Remaining TITLE font banks/images and SYSTEM.DAT are not "
-      "converted.";
+      "each of 8 palette rows starting at 0x54A68. Remaining TITLE font "
+      "banks/images and SYSTEM.DAT are not converted.";
   return image;
 }
 

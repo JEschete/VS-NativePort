@@ -368,6 +368,9 @@ std::uint64_t DroppedLiveUiPacketCount() {
 std::expected<void, std::string> DrawLiveNativeText(
     std::span<const NativeTextDraw> draws, const Content::NativeImage& atlas) {
   constexpr int kFontPaletteColors = 16;
+  constexpr std::size_t kFontPaletteSlots = 4;
+  constexpr int kFontPaletteBaseX = 832, kFontPaletteY = 222;
+  constexpr int kFontPaletteBaseSlot = 4;
   class Collector final : public ImmediatePacketTarget {
    public:
     std::vector<UiTexturedQuadPacket> packets;
@@ -379,21 +382,47 @@ std::expected<void, std::string> DrawLiveNativeText(
   } target;
   auto checked = DrawNativeText(target, draws, atlas);
   if (!checked) return checked;
+  std::array<bool, kFontPaletteSlots> used_palettes{};
+  for (const auto& draw : draws) {
+    for (const auto& glyph : draw.layout->glyphs) {
+      if (glyph.palette >= used_palettes.size() ||
+          glyph.palette >= atlas.palettes.size()) {
+        return std::unexpected(
+            "native text backend: glyph selects a missing palette");
+      }
+      used_palettes[glyph.palette] = true;
+    }
+  }
   const auto pixels = Content::PackedWords(atlas);
   std::vector<std::uint16_t> previous(pixels.size());
-  std::array<std::uint16_t, kFontPaletteColors> palette{};
+  std::array<std::array<std::uint16_t, kFontPaletteColors>, kFontPaletteSlots>
+      previous_palettes{};
+  std::array<int, kFontPaletteSlots> cluts{};
   const int position = PackScreenWord(832, 0);
   const int size = PackScreenWord(static_cast<int>(atlas.width / 4),
                                   static_cast<int>(atlas.height));
-  const int clut = PackScreenWord(896, 222);
   const int clut_size = PackScreenWord(kFontPaletteColors, 1);
   ReadLiveImageRectangle(position, previous.data(), size);
-  ReadLiveImageRectangle(clut, palette.data(), clut_size);
   UploadLiveImageRectangle(position, pixels.data(), size);
-  UploadLiveImageRectangle(clut, atlas.palettes.front().data(), clut_size);
+  for (std::size_t slot = 0; slot < kFontPaletteSlots; ++slot) {
+    if (!used_palettes[slot]) continue;
+    const int x =
+        kFontPaletteBaseX +
+        (kFontPaletteBaseSlot + static_cast<int>(slot)) * kFontPaletteColors;
+    cluts[slot] = PackScreenWord(x, kFontPaletteY);
+    ReadLiveImageRectangle(cluts[slot], previous_palettes[slot].data(),
+                           clut_size);
+    UploadLiveImageRectangle(cluts[slot], atlas.palettes[slot].data(),
+                             clut_size);
+  }
   for (auto& packet : target.packets) DrawPrim(packet.data());
   UploadLiveImageRectangle(position, previous.data(), size);
-  UploadLiveImageRectangle(clut, palette.data(), clut_size);
+  for (std::size_t slot = 0; slot < kFontPaletteSlots; ++slot) {
+    if (used_palettes[slot]) {
+      UploadLiveImageRectangle(cluts[slot], previous_palettes[slot].data(),
+                               clut_size);
+    }
+  }
   return {};
 }
 }  // namespace VS::Render

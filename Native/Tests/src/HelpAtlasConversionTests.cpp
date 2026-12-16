@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
@@ -10,10 +11,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/HelpAtlas.hpp"
 #include "Content/HelpIllustrations.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/NativeText.hpp"
 #include "Extract/HelpAtlasConversion.hpp"
 
 namespace {
@@ -27,6 +31,74 @@ void Put16(Bytes& bytes, std::uint16_t value) {
 void Put32(Bytes& bytes, std::uint32_t value) {
   Put16(bytes, static_cast<std::uint16_t>(value & 0xFFFFU));
   Put16(bytes, static_cast<std::uint16_t>(value >> 16U));
+}
+
+std::uint16_t Read16(std::span<const std::uint8_t> bytes, std::size_t offset) {
+  return static_cast<std::uint16_t>(
+      bytes[offset] | (static_cast<std::uint16_t>(bytes[offset + 1]) << 8U));
+}
+
+void CheckSaveTextPaletteRows(const VS::Content::DataStore& store) {
+  const auto native_text = VS::Content::LoadSaveTextAssets(store);
+  INFO((native_text ? std::string{} : native_text.error()));
+  REQUIRE(native_text);
+  REQUIRE(native_text->atlas.image.palettes.size() == 8);
+
+  const auto* title_entry = store.Find("TITLE/TITLE.PRG");
+  REQUIRE(title_entry != nullptr);
+  const auto title = store.ReadAll(*title_entry);
+  REQUIRE(title);
+  constexpr std::size_t kFontPaletteOffset = 0x54A68;
+  for (std::size_t row = 0; row < 8; ++row) {
+    for (std::size_t color = 0; color < 16; ++color) {
+      const std::size_t at = kFontPaletteOffset + (row * 16 + color) * 2;
+      CHECK(native_text->atlas.image.palettes[row][color] ==
+            Read16(*title, at));
+    }
+  }
+}
+
+void CheckHelpTextLine(std::span<const std::uint8_t> bytes, int page,
+                       std::size_t line, std::array<bool, 4>& palette_slots) {
+  const std::size_t table_at = 18 + line * 2;
+  const std::size_t text_at = 16 + std::size_t{Read16(bytes, table_at)} * 2;
+  REQUIRE(text_at < bytes.size());
+  const auto id =
+      std::format("text.ui.help.topic-{:02}.line-{:03}", page, line);
+  const auto encoded_source = std::as_bytes(bytes.subspan(text_at));
+  const auto decoded = VS::Content::DecodeGameText(encoded_source, id);
+  INFO(id);
+  REQUIRE(decoded);
+  const auto rebuilt = VS::Content::EncodeGameText(*decoded, id);
+  REQUIRE(rebuilt);
+  REQUIRE(rebuilt->size() == decoded->consumed);
+  CHECK(std::equal(rebuilt->begin(), rebuilt->end(), encoded_source.begin()));
+
+  const auto native = VS::Content::ParseNativeText(decoded->markup, id);
+  INFO(decoded->markup);
+  REQUIRE(native);
+  for (const auto& token : *native) {
+    if (token.kind != VS::Content::TextTokenKind::kPalette) continue;
+    REQUIRE(token.palette < palette_slots.size());
+    palette_slots[token.palette] = true;
+  }
+}
+
+std::size_t CheckHelpPageText(const VS::Content::DataStore& store, int page,
+                              std::array<bool, 4>& palette_slots) {
+  const auto path = std::format("SMALL/HELP{:02}.HF0", page);
+  const auto* entry = store.Find(path);
+  REQUIRE(entry != nullptr);
+  const auto source = store.ReadAll(*entry);
+  REQUIRE(source);
+  const std::span<const std::uint8_t> bytes(*source);
+  REQUIRE(bytes.size() >= 18);
+  const std::uint16_t line_count = Read16(bytes, 16);
+  REQUIRE(bytes.size() >= 18 + std::size_t{line_count} * 2);
+  for (std::size_t line = 0; line < line_count; ++line) {
+    CheckHelpTextLine(bytes, page, line, palette_slots);
+  }
+  return line_count;
 }
 
 Bytes HelpAssetBytes(std::uint32_t tiles, std::uint32_t cluts) {
@@ -216,6 +288,27 @@ TEST_CASE("HF1 atlases preserve indices and palette rows using HF0 context",
   SECTION("4-bit atlas retains nibble order and each 16-colour CLUT") {
     CheckIndexed4Atlas();
   }
+}
+
+TEST_CASE("HF0 text lines decode exactly and parse as native text",
+          "[extract][help-text]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
+  if (!opened) SKIP("Extracted Native data is unavailable");
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  CheckSaveTextPaletteRows(*store);
+
+  std::array<bool, 4> palette_slots{};
+  std::size_t total_lines = 0;
+  for (int page = 1; page <= 14; ++page) {
+    total_lines += CheckHelpPageText(*store, page, palette_slots);
+  }
+  CHECK(total_lines == 1650);
+  CHECK(palette_slots[0]);
+  CHECK(palette_slots[1]);
+  CHECK(palette_slots[2]);
+  CHECK_FALSE(palette_slots[3]);
 }
 
 TEST_CASE("HF1 rejects paired HF0 references past the tile bank",

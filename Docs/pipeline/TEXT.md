@@ -59,14 +59,17 @@ Unchanged sources keep authored files; `--force` replaces only this contributor'
   scalars or named symbols, with atlas-pixel rectangles, advances and line height. The offline importer reuses
   `GameTextCodec`'s glyph facts, not a second runtime byte map.
 - `textures\ui\save-font.png` plus `.image.json` preserve the 4-bit first English bank of TITLE's G02022 font:
-  **13,824 bytes at 0x46B68**, plus **32 palette bytes at 0x54A68**. The rest of G02022, other TITLE/module images,
-  SYSTEM.DAT and the wider #498 image corpus remain unconverted.
+  **13,824 bytes at 0x46B68**, plus eight 16-word palette rows starting at **0x54A68**. Save prompts continue
+  using the first row. The importer preserves all eight rows, while the current native text drawer exposes slots
+  0-3. The manual's initial-bank mapping to rows 4-7 is not yet wired to production HF0 rendering. The rest of
+  G02022, other TITLE/module images, SYSTEM.DAT and the wider #498 image corpus remain unconverted.
 
 Schemas are [strings.schema.json](../../Native/Content/schemas/strings.schema.json) and
 [font.schema.json](../../Native/Content/schemas/font.schema.json). Runtime `NativeText` parses Unicode and typed
-newline, named-button/symbol, `{spacing:N}` and `{value:role}` tokens; instant labels do **not** implement progressive dialogue
-controls. Unknown controls, duplicate JSON members/IDs, invalid Unicode, absent references/glyphs and overflow fail
-explicitly. Literal braces are `{{` and `}}`. Typed argument values are strings or signed 64-bit integers, not
+newline, named-button/symbol, `{spacing:N}`, `{palette:slot=N,bank=current}` and `{value:role}` tokens; instant
+labels do **not** implement progressive dialogue controls. Unknown controls, duplicate JSON members/IDs, invalid
+Unicode, absent references/glyphs/palettes and overflow fail explicitly. Literal braces are `{{` and `}}`. Typed
+argument values are strings or signed 64-bit integers, not
 byte-sized import slots. String arguments are never parsed as markup; external CR/LF/tab become spaces.
 Explicit spacing is an unsigned 32-bit advance in unscaled pixels, independent of font space-glyph metrics.
 It contributes to measured width, separates words and scales with the text; layout refuses overflow.

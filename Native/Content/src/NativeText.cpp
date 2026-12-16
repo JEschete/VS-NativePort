@@ -35,6 +35,9 @@ constexpr std::uint32_t kSurrogateFirst = 0xD800;
 constexpr std::uint32_t kSurrogateLast = 0xDFFF;
 constexpr std::string_view kArgumentPrefix = "value:";
 constexpr std::string_view kSpacingPrefix = "spacing:";
+constexpr std::string_view kPalettePrefix = "palette:slot=";
+constexpr std::string_view kCurrentPaletteBank = ",bank=current";
+constexpr std::uint32_t kPaletteSlotCount = 4;
 
 std::expected<JsonDocument, std::string> ParseDocument(
     std::span<const std::byte> bytes, std::string_view name) {
@@ -136,6 +139,29 @@ std::expected<void, std::string> AppendToken(NativeText& result,
     result.push_back({TextTokenKind::kSpacing, {}, advance});
     return {};
   }
+  if (token.starts_with(kPalettePrefix)) {
+    if (!token.ends_with(kCurrentPaletteBank) ||
+        token.size() <= kPalettePrefix.size() + kCurrentPaletteBank.size()) {
+      return std::unexpected(std::format(
+          "{}: text byte {}: palette requires slot=0..3,bank=current", id, at));
+    }
+    const auto value = token.substr(
+        kPalettePrefix.size(),
+        token.size() - kPalettePrefix.size() - kCurrentPaletteBank.size());
+    std::uint32_t palette = 0;
+    const auto parsed =
+        std::from_chars(value.data(), value.data() + value.size(), palette);
+    if (parsed.ec != std::errc() || parsed.ptr != value.data() + value.size() ||
+        palette >= kPaletteSlotCount) {
+      return std::unexpected(std::format(
+          "{}: text byte {}: palette slot must be in 0..3", id, at));
+    }
+    result.push_back({.kind = TextTokenKind::kPalette,
+                      .identity = {},
+                      .advance = 0,
+                      .palette = static_cast<std::uint8_t>(palette)});
+    return {};
+  }
   return std::unexpected(
       std::format("{}: text byte {}: unsupported instant-text control {{{}}}",
                   id, at, token));
@@ -235,6 +261,14 @@ std::expected<std::string, std::string> FormatNativeText(
         break;
       case TextTokenKind::kSpacing:
         markup += std::format("{{{}{}}}", kSpacingPrefix, token.advance);
+        break;
+      case TextTokenKind::kPalette:
+        if (token.palette >= kPaletteSlotCount) {
+          return std::unexpected(std::string(id) +
+                                 ": invalid palette slot in text");
+        }
+        markup += std::format("{{palette:slot={},bank=current}}",
+                              static_cast<unsigned>(token.palette));
         break;
     }
   }
