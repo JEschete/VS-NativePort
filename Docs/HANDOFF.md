@@ -2,7 +2,7 @@
 
 ## Verified code revision
 
-`ca69e1783337acbce13e382ec5eb25eff367bb4a` on `main` implements native GIM
+`5bdb00b5da7198e95cf2b23fca82e620b6d48cd2` on `main` implements native GIM
 artwork adoption. [#209](https://github.com/JEschete/VS-NativePort/issues/209)
 holds the preservation, production playback, native authoring, reference
 comparison and publication evidence.
