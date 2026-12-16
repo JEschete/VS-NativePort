@@ -291,6 +291,7 @@ EVIDENCE = {
                         "Effect packages load every extracted palette and page"),
     "gim-composition": (
         "extracted GIM corpus converts and reloads every composition",
+        "Converted GIM corpus preserves original native render inputs and pixels",
     ),
     "help-atlas-png": (
         "extracted HELP corpus converts and reloads exact HF1 atlases",

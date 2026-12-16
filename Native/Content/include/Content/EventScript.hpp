@@ -26,7 +26,7 @@ class RoomReferences;
 // Version 5 names the effects scripts play by effect id (#216).
 inline constexpr ConverterVersion kEventScriptConverter{
     .name = "evt-json",
-    .version = 5,
+    .version = 6,
 };
 inline constexpr std::string_view kEventScriptSchema = "vs.event-script";
 inline constexpr std::uint32_t kEventScriptSchemaVersion = 1;

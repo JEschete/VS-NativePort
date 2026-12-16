@@ -18,6 +18,7 @@
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomReferences.hpp"
+#include "Content/SplashImages.hpp"
 
 namespace VS::Content {
 namespace {
@@ -486,8 +487,11 @@ std::expected<std::int32_t, std::string> ReferenceOf(
                     id, domain));
   }
   const bool home_room = argument.kind == EventArgumentKind::kRoom && !zone;
+  const std::string canonical = domain == kSplashImageDomain
+                                    ? CanonicalSplashImageId(id)
+                                    : std::string(id);
   auto legacy =
-      references->LegacyOf(home_room ? kHomeZoneRoomDomain : domain, id);
+      references->LegacyOf(home_room ? kHomeZoneRoomDomain : domain, canonical);
   if (!legacy && home_room) {
     return std::unexpected(std::format(
         "{} names room '{}', but the zone is the current zone and the "

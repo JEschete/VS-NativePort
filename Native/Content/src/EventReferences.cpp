@@ -70,7 +70,8 @@ std::expected<void, std::string> BindSplashImages(RoomReferences& references,
     const AssetRecord* const record = handle ? assets.Record(*handle) : nullptr;
     if (record == nullptr) continue;
     if (auto bound = BindFirst(references, kSplashImageDomain,
-                               static_cast<std::int64_t>(number), record->id);
+                               static_cast<std::int64_t>(number),
+                               CanonicalSplashImageId(record->id));
         !bound) {
       return bound;
     }

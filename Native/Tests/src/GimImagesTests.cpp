@@ -17,6 +17,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/GimComposition.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/SplashImages.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
@@ -25,6 +26,7 @@
 #include "Render/Frame.hpp"
 #include "Render/GimImages.hpp"
 #include "Render/GimImagesLive.hpp"
+#include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/TexturePagesLive.hpp"
@@ -651,6 +653,422 @@ VS::Content::GimCompositionAssets MakeAssets() {
           .indexed8 = std::move(image8)};
 }
 
+std::vector<std::uint16_t> OriginalGimWords(const std::filesystem::path& root,
+                                            std::string_view source) {
+  auto bytes =
+      VS::Content::DirectoryFileReader(root)("disc/" + std::string(source));
+  if (!bytes) FAIL("Cannot read GIM import source " << source);
+  REQUIRE(bytes->size() % sizeof(std::uint16_t) == 0);
+  constexpr std::size_t kSectorBytes = 2048;
+  bytes->resize((bytes->size() + kSectorBytes - 1) / kSectorBytes *
+                kSectorBytes);
+  std::vector<std::uint16_t> words(bytes->size() / sizeof(std::uint16_t));
+  for (std::size_t index = 0; index < words.size(); ++index) {
+    words.at(index) = static_cast<std::uint16_t>(
+        std::to_integer<std::uint16_t>(bytes->at(index * 2)) |
+        (std::to_integer<std::uint16_t>(bytes->at(index * 2 + 1)) << 8U));
+  }
+  return words;
+}
+
+struct OriginalGim {
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  FakeHost host;
+  std::size_t layer_count = 0;
+};
+
+void OriginalGimUpload(FakeHost& host, const std::vector<std::uint16_t>& words,
+                       std::size_t offset, Render::ScreenRect area) {
+  const std::size_t count = static_cast<std::size_t>(area.width) *
+                            static_cast<std::size_t>(area.height);
+  REQUIRE(offset + count <= words.size());
+  host.UploadImage(area, std::span(words).subspan(offset, count));
+}
+
+// Independent import oracle from the native loader before a8deeed2b.
+// It never calls the converter or the composition reader.
+OriginalGim OriginalGimInputs(const std::vector<std::uint16_t>& words) {
+  OriginalGim original;
+  original.layer_count = words.at(3) + 1;
+  REQUIRE(original.layer_count <= Render::kGimLayerCount);
+  std::array<std::uint16_t, Render::kGimLayerCount> modes{};
+  std::size_t offset = 0;
+  for (std::size_t index = 0; index < original.layer_count; ++index) {
+    auto& layer = original.set.layers.at(index);
+    layer.columns = static_cast<std::uint8_t>(words.at(offset));
+    layer.rows = static_cast<std::uint8_t>(words.at(offset) >> 8U);
+    modes.at(index) = words.at(offset + 2);
+    const std::size_t count = std::size_t{layer.columns} * layer.rows;
+    for (std::size_t cell = 0; cell < count; ++cell) {
+      layer.tiles.push_back(words.at(offset + 4 + cell));
+    }
+    offset += 4 + count;
+  }
+  const std::size_t palette = (offset + 1) & ~std::size_t{1};
+  OriginalGimUpload(original.host, words, palette, {576, 511, 64, 1});
+  for (std::size_t index = 0; index < original.layer_count; ++index) {
+    auto& layer = original.set.layers.at(index);
+    const auto mode = modes.at(index);
+    layer.depth = mode == 0 ? Render::GimTexelDepth::kFourBit
+                            : Render::GimTexelDepth::kEightBit;
+    layer.owns_palette = mode == 2;
+    layer.backdrop_color = words.at(palette + (mode == 0   ? index * 16
+                                               : mode == 1 ? 64
+                                                           : 320));
+    if (layer.owns_palette) {
+      OriginalGimUpload(original.host, words, palette + 320,
+                        {576, 511, 256, 1});
+    }
+  }
+  REQUIRE(palette + 320 <= words.size());
+  original.host.LoadClutColors(std::span(words).subspan(palette + 64, 256));
+  const unsigned rows = words.at(1) & 0xFFU;
+  original.set.page_count = static_cast<std::uint8_t>((rows + 16) / 17);
+  const std::size_t strips = palette + (std::size_t{words.at(1)} >> 8U) * 16;
+  for (unsigned page = 0; page < original.set.page_count; ++page) {
+    const unsigned height = std::min(17U, rows - page * 17) * 15;
+    OriginalGimUpload(original.host, words,
+                      strips + std::size_t{page} * 64 * 255,
+                      {static_cast<std::int16_t>(576 + page * 64), 256, 64,
+                       static_cast<std::int16_t>(height)});
+  }
+  original.set.usable = true;
+  original.set.phase = Render::GimLoadPhase::kReady;
+  return original;
+}
+
+void CheckImportedGimLayer(const VS::Content::GimCompositionLayer& composition,
+                           const Render::GimLayer& expected,
+                           const Render::GimLayer& actual) {
+  CHECK(actual.columns == expected.columns);
+  CHECK(actual.rows == expected.rows);
+  CHECK(actual.depth == expected.depth);
+  CHECK(actual.owns_palette == expected.owns_palette);
+  CHECK(actual.backdrop_color == expected.backdrop_color);
+  CHECK(actual.tiles == expected.tiles);
+  for (std::size_t cell = 0; cell < composition.cells.size(); ++cell) {
+    CHECK(composition.cells.at(cell).source_word == expected.tiles.at(cell));
+  }
+}
+
+void CheckImportedGimLayers(const VS::Content::GimCompositionAssets& assets,
+                            const OriginalGim& original,
+                            const Render::GimImageSet& loaded) {
+  REQUIRE(assets.composition.layers.size() == original.layer_count);
+  CHECK(loaded.page_count == original.set.page_count);
+  for (std::size_t index = 0; index < original.layer_count; ++index) {
+    CheckImportedGimLayer(assets.composition.layers.at(index),
+                          original.set.layers.at(index),
+                          loaded.layers.at(index));
+  }
+}
+
+Render::PageSpace GimPageSpace(const FakeHost& host) {
+  Render::PageSpace pages;
+  pages.Fill({0, 0, 640, 240}, 48, 80, 112);
+  for (const auto& upload : host.uploads) {
+    const auto& area = upload.area;
+    pages.Upload({area.x, area.y, area.width, area.height},
+                 upload.pixels.data());
+  }
+  for (const auto& palette : host.clut_loads) {
+    pages.Upload({768, 227, 256, 1}, palette.data());
+  }
+  return pages;
+}
+
+struct GimPresentation {
+  Render::GimDrawRoutine routine;
+  Render::GimPlacement placement;
+};
+
+std::vector<Packet> GimFramePackets(
+    Render::GimImageSet set, const GimPresentation& presentation,
+    int framebuffer, std::optional<std::size_t> only_layer = std::nullopt) {
+  FakeHost host;
+  std::vector<Packet> packets;
+  for (std::size_t index = 0; index < Render::kGimLayerCount; ++index) {
+    if (only_layer && index != *only_layer) continue;
+    if (set.layers.at(index).tiles.empty()) continue;
+    REQUIRE(Render::ConfigureGimLayer(
+        set, index,
+        {.routine = presentation.routine, .placement = presentation.placement},
+        host));
+    FakeQueue queue;
+    REQUIRE(Render::DrawGimLayer(queue, set, index, framebuffer));
+    packets.insert(packets.end(), queue.packets.rbegin(), queue.packets.rend());
+  }
+  return packets;
+}
+
+void ExecuteGimFrame(Render::PageSpace& pages,
+                     const std::vector<Packet>& packets, int framebuffer) {
+  const int left = framebuffer == 0 ? 320 : 0;
+  pages.SetDrawArea(left, 0, left + 319, 239);
+  pages.SetDrawOffset(left, 0);
+  for (const auto& packet : packets) {
+    auto commands = std::span(packet).subspan(1);
+    while (!commands.empty()) {
+      const std::size_t used = pages.Execute(commands);
+      REQUIRE(used > 0);
+      REQUIRE(used <= commands.size());
+      commands = commands.subspan(used);
+    }
+  }
+}
+
+void CheckGimFrame(const OriginalGim& original,
+                   const Render::GimImageSet& loaded,
+                   const FakeHost& loaded_host,
+                   const GimPresentation& presentation, int framebuffer,
+                   std::optional<std::size_t> only_layer) {
+  const auto reference =
+      GimFramePackets(original.set, presentation, framebuffer, only_layer);
+  const auto actual =
+      GimFramePackets(loaded, presentation, framebuffer, only_layer);
+  REQUIRE(actual == reference);
+  auto expected_pixels = GimPageSpace(original.host);
+  auto actual_pixels = GimPageSpace(loaded_host);
+  ExecuteGimFrame(expected_pixels, reference, framebuffer);
+  ExecuteGimFrame(actual_pixels, actual, framebuffer);
+  CHECK(std::ranges::equal(actual_pixels.Pixels(), expected_pixels.Pixels()));
+}
+
+void CheckGimPresentation(const OriginalGim& original,
+                          const Render::GimImageSet& loaded,
+                          const FakeHost& loaded_host) {
+  constexpr std::array kPresentations{
+      GimPresentation{Render::GimDrawRoutine::kTiles, {}},
+      GimPresentation{
+          Render::GimDrawRoutine::kTiles,
+          {.offset_x = -19, .offset_y = 13, .scale_and_order = 2048}},
+      GimPresentation{
+          Render::GimDrawRoutine::kTiles,
+          {.offset_x = 23, .offset_y = -17, .scale_and_order = 6144}},
+      GimPresentation{Render::GimDrawRoutine::kFramebufferFade,
+                      {.brightness = 64}},
+      GimPresentation{Render::GimDrawRoutine::kScanlineWipe,
+                      {.scale_and_order = 3072, .brightness = 0}},
+      GimPresentation{Render::GimDrawRoutine::kCrossfade, {.brightness = 64}},
+  };
+  for (const auto& presentation : kPresentations) {
+    for (const int framebuffer : {0, 1}) {
+      CAPTURE(presentation.routine, presentation.placement.scale_and_order,
+              framebuffer);
+      CheckGimFrame(original, loaded, loaded_host, presentation, framebuffer,
+                    std::nullopt);
+      if (original.layer_count == 1) continue;
+      for (std::size_t layer = 0; layer < original.layer_count; ++layer) {
+        CAPTURE(layer);
+        CheckGimFrame(original, loaded, loaded_host, presentation, framebuffer,
+                      layer);
+      }
+    }
+  }
+}
+
+VS::Content::ConversionManifest GimCorpusManifest(
+    const std::filesystem::path& root) {
+  if (!std::filesystem::is_regular_file(root /
+                                        VS::Content::DataStore::ManifestName)) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  auto manifest = VS::Content::LoadConversionManifest(root);
+  if (!manifest) FAIL(manifest.error());
+  if (!manifest->has_value())
+    FAIL("Run VS.Extract images before GIM verification");
+  return std::move(**manifest);
+}
+
+TEST_CASE(
+    "Converted GIM corpus preserves original native render inputs and pixels",
+    "[render-gim][gim-preservation][extract]") {
+  const std::filesystem::path root = "Native/data";
+  const auto manifest = GimCorpusManifest(root);
+  std::size_t count = 0;
+  for (const auto& output : manifest.outputs) {
+    if (output.converter != VS::Content::kGimCompositionConverter.name ||
+        !output.id.starts_with("asset.gim.")) {
+      continue;
+    }
+    CAPTURE(output.source);
+    const auto assets =
+        VS::Content::LoadGimCompositionAssets(root, manifest, output.id);
+    if (!assets) FAIL(assets.error());
+    const OriginalGim original =
+        OriginalGimInputs(OriginalGimWords(root, output.source));
+    FakeHost host;
+    auto loaded = Render::MakeGimImageSet(25);
+    CHECK_FALSE(Render::UpdateGimImageSet(loaded, &*assets, host));
+    REQUIRE(loaded.usable);
+    CHECK(host.uploads == original.host.uploads);
+    CHECK(host.clut_loads == original.host.clut_loads);
+    CheckImportedGimLayers(*assets, original, loaded);
+    CheckGimPresentation(original, loaded, host);
+    ++count;
+  }
+  CHECK(count == 49);
+}
+
+VS::Content::ImageDocument ReloadAuthoredGimAtlas(
+    const VS::Content::ImageDocument& image) {
+  const auto files = VS::Extract::EncodeImageFiles(image, "edited");
+  if (!files) FAIL(files.error());
+  auto loaded = VS::Content::DecodeImageFiles(
+      "edited",
+      [&files](
+          const std::string& name) -> std::optional<std::vector<std::byte>> {
+        for (const auto& file : *files) {
+          if (file.name == name) return file.bytes;
+        }
+        return std::nullopt;
+      });
+  if (!loaded) FAIL(loaded.error());
+  CHECK(VS::Content::PackedWords(loaded->image) ==
+        VS::Content::PackedWords(image.image));
+  CHECK(VS::Content::PaletteWords(loaded->image) ==
+        VS::Content::PaletteWords(image.image));
+  return std::move(*loaded);
+}
+
+VS::Content::GimCompositionAssets EditColdReadGim(
+    VS::Content::GimCompositionAssets assets, std::size_t edited_layer) {
+  for (auto* image : {&assets.indexed4, &assets.indexed8}) {
+    for (auto& palette : image->image.palettes) {
+      for (auto& color : palette) {
+        if (color == 0) continue;
+        color ^= 31;
+        if (color == 0) color = 0x8000;
+      }
+    }
+    *image = ReloadAuthoredGimAtlas(*image);
+  }
+  for (auto& layer : assets.composition.layers) {
+    const auto& image =
+        layer.palette_mode == VS::Content::GimPaletteMode::kIndexed4Layer
+            ? assets.indexed4
+            : assets.indexed8;
+    layer.backdrop_color_word =
+        image.image.palettes.at(layer.palette_row).front();
+  }
+  auto& cells = assets.composition.layers.at(edited_layer).cells;
+  const auto occupied =
+      std::ranges::find(cells, false, &VS::Content::GimTileCell::empty);
+  REQUIRE(occupied != cells.end());
+  occupied->empty = true;
+  const auto json = VS::Content::WriteGimComposition(assets.composition);
+  if (!json) FAIL(json.error());
+  auto loaded = VS::Content::ReadGimComposition(
+      std::as_bytes(std::span(*json)), "authored cold-read composition");
+  if (!loaded) FAIL(loaded.error());
+  assets.composition = std::move(*loaded);
+  return assets;
+}
+
+std::vector<std::uint16_t> NativeGimFrame(
+    const VS::Content::GimCompositionAssets& assets, std::size_t layer) {
+  FakeHost host;
+  auto set = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  REQUIRE(set.usable);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, nullptr, host));
+  CHECK(set.phase == Render::GimLoadPhase::kReady);
+  auto pages = GimPageSpace(host);
+  ExecuteGimFrame(
+      pages,
+      GimFramePackets(set, {Render::GimDrawRoutine::kTiles, {}}, 0, layer), 0);
+  std::vector<std::uint16_t> frame(std::size_t{320} * 240);
+  pages.Download({320, 0, 320, 240}, frame.data());
+  REQUIRE(Render::ReleaseGimImageSet(set, host));
+  return frame;
+}
+
+std::size_t OccupiedGimLayer(
+    const VS::Content::GimCompositionDocument& composition) {
+  for (std::size_t layer = 0; layer < composition.layers.size(); ++layer) {
+    const auto& cells = composition.layers.at(layer).cells;
+    if (std::ranges::any_of(cells,
+                            [](const auto& cell) { return !cell.empty; })) {
+      return layer;
+    }
+  }
+  FAIL("Cold-read artwork has no occupied layer");
+}
+
+TEST_CASE("Seeded GIM native edits survive reload and change rendered artwork",
+          "[render-gim][gim-authoring][extract]") {
+  // random.Random("209:gim:1").sample(sorted(semantic_ids), 5).
+  constexpr std::array kIds{"asset.gim.lea-monde-cathedral-report",
+                            "asset.gim.credits-background-creators-sano",
+                            "asset.gim.papa-caption",
+                            "asset.gim.state-security-report",
+                            "asset.gim.wanderer-caption-alternate"};
+  const std::filesystem::path root = "Native/data";
+  const auto manifest = GimCorpusManifest(root);
+  for (const std::string_view id : kIds) {
+    CAPTURE(id);
+    const auto assets =
+        VS::Content::LoadGimCompositionAssets(root, manifest, id);
+    if (!assets) FAIL(assets.error());
+    const std::size_t layer = OccupiedGimLayer(assets->composition);
+    const auto before = NativeGimFrame(*assets, layer);
+    const auto edited = EditColdReadGim(*assets, layer);
+    const auto after = NativeGimFrame(edited, layer);
+    CHECK(after != before);
+    CHECK(NativeGimFrame(edited, layer) == after);
+    CHECK(NativeGimFrame(*assets, layer) == before);
+  }
+}
+
+TEST_CASE("GIM eight-bit cells cannot sample past the final atlas page",
+          "[content-gim]") {
+  auto assets = MakeAssets();
+  auto& cell = assets.composition.layers.at(1).cells.front();
+  cell.page_offset = 1;
+  cell.column = 2;
+  CHECK_FALSE(VS::Content::ValidateGimComposition(assets.composition));
+  cell.page_offset = 0;
+  cell.row = 3;
+  CHECK_FALSE(VS::Content::ValidateGimComposition(assets.composition));
+  cell.row = 2;
+  CHECK(VS::Content::ValidateGimComposition(assets.composition));
+}
+
+VS::Content::GimCompositionAssets MakeSeventhPageAssets() {
+  auto assets = MakeAssets();
+  assets.composition.page_count = 7;
+  assets.composition.strip_rows = 103;
+  assets.indexed4.image.width = 7 * 256;
+  assets.indexed4.image.indices.assign(std::size_t{7} * 256 * 255, 0);
+  assets.indexed8.image.width = 7 * 128;
+  assets.indexed8.image.indices.assign(std::size_t{7} * 128 * 255, 0);
+  std::ranges::fill(
+      std::span(assets.indexed4.image.indices).subspan(6 * 256, 256), 1);
+  std::ranges::fill(
+      std::span(assets.indexed8.image.indices).subspan(6 * 128, 128), 17);
+  assets.indexed8.image.palettes.front().front() = 0;
+  auto& layer = assets.composition.layers.at(1);
+  layer.backdrop_color_word = 0;
+  layer.cells.front().page_offset = 6;
+  return assets;
+}
+
+TEST_CASE("GIM native seventh atlas pages retain their full texture coordinate",
+          "[render-gim]") {
+  const auto assets = MakeSeventhPageAssets();
+  FakeHost host;
+  auto set = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  REQUIRE(set.usable);
+  FakeQueue queue;
+  REQUIRE(Render::DrawGimLayer(queue, set, 1, 0));
+  REQUIRE(queue.packets.size() == 1);
+  CHECK(queue.packets.front().at(1) == 0xE10000BFU);
+  auto pages = GimPageSpace(host);
+  ExecuteGimFrame(pages, queue.packets, 0);
+  CHECK(pages.At(448, 112) == assets.indexed8.image.palettes.front().at(17));
+}
+
 TEST_CASE("GIM validation checks packed texels and backdrop palette values",
           "[content-gim]") {
   VS::Content::GimCompositionAssets texel_mismatch = MakeAssets();
@@ -778,7 +1196,7 @@ TEST_CASE("GIM typed compositions upload palettes and atlas pages",
   CHECK(host.clut_loads.size() == 1);
   CHECK(host.clut_loads.front() == assets.indexed8.image.palettes.front());
   CHECK(host.reserved == PageRanges{{25, 2}});
-  CHECK(host.uploads_at_reserve == std::vector<std::size_t>{2});
+  CHECK(host.uploads_at_reserve == std::vector<std::size_t>{0});
 }
 
 TEST_CASE("GIM typed image loading advances phases and releases source images",
@@ -869,11 +1287,58 @@ TEST_CASE("GIM pages the host does not lend are not retired", "[render-gim]") {
   CHECK_FALSE(Render::UpdateGimImageSet(unlent, &assets, refusing));
   CHECK(refusing.refusals ==
         std::vector<Render::GimRefusal>{Render::GimRefusal::kPagesUnavailable});
-  CHECK(unlent.usable);
-  CHECK(refusing.uploads.size() == 4);
+  CHECK_FALSE(unlent.usable);
+  CHECK(refusing.uploads.empty());
+  CHECK(refusing.clut_loads.empty());
   CHECK_FALSE(Render::UpdateGimImageSet(unlent, nullptr, refusing));
   CHECK(Render::ReleaseGimImageSet(unlent, refusing));
   CHECK(refusing.retired.empty());
+}
+
+TEST_CASE("GIM crossfades refuse an unavailable workspace without drawing",
+          "[render-gim]") {
+  const auto assets = MakeAssets();
+  auto set = Render::MakeGimImageSet(25);
+  FakeHost host;
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  host.lend_pages = false;
+  REQUIRE(
+      Render::ConfigureGimLayer(set, 1,
+                                {.routine = Render::GimDrawRoutine::kCrossfade,
+                                 .placement = {.brightness = 64}},
+                                host));
+  CHECK(host.refusals ==
+        std::vector<Render::GimRefusal>{Render::GimRefusal::kPagesUnavailable});
+  CHECK_FALSE(set.workspace_page.has_value());
+  FakeQueue queue;
+  CHECK_FALSE(Render::DrawGimLayer(queue, set, 1, 0));
+  CHECK(queue.packets.empty());
+  Render::RetireGimImageSetPages(set, host);
+  CHECK(host.retired == PageRanges{{25, 2}});
+}
+
+TEST_CASE("GIM blank compositions need no texture pages", "[render-gim]") {
+  auto assets = MakeAssets();
+  assets.composition.strip_rows = 0;
+  assets.composition.page_count = 0;
+  for (auto& layer : assets.composition.layers) {
+    for (auto& cell : layer.cells) cell.empty = true;
+  }
+  assets.indexed4.image.width = 256;
+  assets.indexed4.image.height = 15;
+  assets.indexed4.image.indices.assign(std::size_t{256} * 15, 0);
+  assets.indexed8.image.width = 128;
+  assets.indexed8.image.height = 15;
+  assets.indexed8.image.indices.assign(std::size_t{128} * 15, 0);
+  FakeHost host;
+  host.lend_pages = false;
+  auto set = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.usable);
+  CHECK(host.reserved.empty());
+  CHECK(host.refusals.empty());
+  Render::RetireGimImageSetPages(set, host);
+  CHECK(host.retired.empty());
 }
 
 TEST_CASE("GIM scanline wipes walk their widths from the random stream",

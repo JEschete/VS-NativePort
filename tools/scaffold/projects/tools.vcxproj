@@ -1245,6 +1245,7 @@
     <None Include="..\..\test\gltf_preview\validate_models.cjs" />
     <None Include="..\..\test\regression.py" />
     <None Include="..\..\test\regression_baseline.json" />
+    <None Include="..\..\test\retroarch_capture.ps1" />
     <None Include="..\..\test\run_native.ps1" />
     <None Include="..\..\test\scenarios\effect_event.json" />
     <None Include="..\..\test\scenarios\effect_item.json" />

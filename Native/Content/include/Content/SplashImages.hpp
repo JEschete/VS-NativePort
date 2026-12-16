@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 
 namespace VS::Content {
@@ -41,5 +44,18 @@ inline constexpr SplashImagePaths kSplashImagePaths = {
 };
 static_assert(std::ranges::count(kSplashImagePaths, std::string_view{}) == 0,
               "every splash image entry names a file");
+
+struct SplashImageIdentity {
+  std::string_view source;
+  std::string_view slug;
+  std::string_view display_name;
+};
+
+[[nodiscard]] std::span<const SplashImageIdentity> SplashImageIdentities();
+[[nodiscard]] const SplashImageIdentity* SplashImageForSource(
+    std::string_view source);
+[[nodiscard]] std::optional<std::string> SplashImageIdForSource(
+    std::string_view source);
+[[nodiscard]] std::string CanonicalSplashImageId(std::string_view id);
 
 }  // namespace VS::Content

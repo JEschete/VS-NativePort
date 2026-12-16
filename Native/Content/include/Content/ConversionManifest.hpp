@@ -39,7 +39,7 @@ struct ConverterVersion {
 
 inline constexpr ConverterVersion kGimCompositionConverter{
     .name = "gim-composition",
-    .version = 2,
+    .version = 3,
 };
 inline constexpr ConverterVersion kHelpAtlasConverter{
     .name = "help-atlas-png",

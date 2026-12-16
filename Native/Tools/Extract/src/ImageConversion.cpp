@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/AssetCatalog.hpp"
 #include "Content/BackgroundAssets.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingArt.hpp"
@@ -493,6 +494,25 @@ std::expected<ConverterBatch, std::string> ConvertFbcPalettes(
   return batch;
 }
 
+std::expected<std::vector<ConvertedImage>, std::string> ImportGim(
+    const fs::path& root, const ConversionManifest& previous,
+    const SourceFile& source, bool force) {
+  if (!force) {
+    const auto legacy = Content::AssetIdForDiscPath(source.path);
+    const auto outputs = GimOutputsOf(source);
+    if (!outputs) return std::unexpected(outputs.error());
+    const ConversionOutput* current = previous.Find(outputs->front().id);
+    if (current == nullptr && legacy) current = previous.Find(*legacy);
+    if (current != nullptr) {
+      auto assets =
+          Content::LoadGimCompositionAssets(root, previous, current->id);
+      if (!assets) return std::unexpected(assets.error());
+      return UpgradeGimIdentity(source, std::move(*assets));
+    }
+  }
+  return ConvertGimFile(source);
+}
+
 std::expected<ConverterBatch, std::string> ConvertGims(
     const fs::path& root, const ConversionManifest& previous,
     const std::vector<DataStore::Entry>& entries, bool force,
@@ -521,13 +541,18 @@ std::expected<ConverterBatch, std::string> ConvertGims(
       }
     }
     if (kept.size() == expected->size()) {
+      if (auto valid = Content::LoadGimCompositionAssets(root, previous,
+                                                         expected->front().id);
+          !valid) {
+        return std::unexpected(valid.error());
+      }
       for (const ConversionOutput* output : kept) {
         batch.outputs.push_back(*output);
         ++run.report.unchanged;
       }
       continue;
     }
-    auto converted = ConvertGimFile(*source);
+    auto converted = ImportGim(root, previous, *source, force);
     if (!converted) return std::unexpected(converted.error());
     if (converted->size() != expected->size()) {
       return std::unexpected(

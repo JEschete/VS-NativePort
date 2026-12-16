@@ -18,6 +18,7 @@
 #include "Content/GimComposition.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/SplashImages.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 
 namespace VS::Extract {
@@ -80,6 +81,9 @@ std::expected<std::string, std::string> GimStem(std::string_view path) {
       (separator != std::string_view::npos &&
        path.substr(0, separator) != "GIM")) {
     return std::unexpected(std::format("'{}' is not a GIM source path", path));
+  }
+  if (const auto* identity = Content::SplashImageForSource(path)) {
+    return std::string(identity->slug);
   }
   return Lowercase(name.substr(0, extension));
 }
@@ -368,9 +372,11 @@ std::expected<Content::GimCompositionDocument, std::string> MakeComposition(
     const GimSourceLayout& layout) {
   const std::string indexed4_id = std::format("image.gim.{}.indexed4", stem);
   const std::string indexed8_id = std::format("image.gim.{}.indexed8", stem);
+  const auto* identity = Content::SplashImageForSource(source.path);
   Content::GimCompositionDocument composition{
       .id = std::string(asset_id),
-      .display_name = std::format("{} GIM artwork", stem),
+      .display_name = identity != nullptr ? std::string(identity->display_name)
+                                          : std::format("{} GIM artwork", stem),
       .source = source.path,
       .source_sha256 = HashOf(source),
       .source_bytes = source.bytes.size(),
@@ -457,6 +463,51 @@ Content::ImageFile JsonFile(std::string name, std::string text) {
           .bytes = std::vector<std::byte>(bytes.begin(), bytes.end())};
 }
 
+std::expected<std::vector<ConvertedImage>, std::string> EncodeGimAssets(
+    const SourceFile& source, std::string_view stem,
+    const Content::GimCompositionAssets& assets) {
+  const auto& composition = assets.composition;
+  if (auto valid = Content::ValidateGimCompositionImages(
+          composition, assets.indexed4, assets.indexed8);
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto expected = GimOutputsOf(source);
+  if (!expected) return std::unexpected(expected.error());
+  const std::array documents{&assets.indexed4, &assets.indexed8};
+  std::vector<ConvertedImage> converted;
+  converted.reserve(3);
+  for (std::size_t index = 0; index < documents.size(); ++index) {
+    const std::string_view suffix =
+        index == 0 ? kIndexed4Suffix : kIndexed8Suffix;
+    const std::string image_stem = std::string(stem) + std::string(suffix);
+    auto encoded = EncodeNamedImageFiles(
+        *documents.at(index), image_stem,
+        std::format("{} {} atlas", composition.display_name,
+                    index == 0 ? "4-bit" : "8-bit"),
+        source);
+    if (!encoded) return std::unexpected(encoded.error());
+    ConvertedImage image = ListConvertedImage(
+        std::move(expected->at(index + 1)),
+        {.directory = std::string(Content::kGimAtlasDirectory),
+         .stem = image_stem},
+        std::move(encoded->files));
+    std::ranges::sort(image.output.files);
+    converted.push_back(std::move(image));
+  }
+  auto json = Content::WriteGimComposition(composition);
+  if (!json) return std::unexpected(json.error());
+  ConvertedImage document = ListConvertedImage(
+      std::move(expected->front()),
+      {.directory = std::string(Content::kGimAtlasDirectory),
+       .stem = std::string(stem)},
+      {JsonFile(std::string(stem) + std::string(Content::kGimCompositionSuffix),
+                std::move(*json))});
+  std::ranges::sort(document.output.files);
+  converted.push_back(std::move(document));
+  return converted;
+}
+
 }  // namespace
 
 std::expected<std::vector<Content::ConversionOutput>, std::string> GimOutputsOf(
@@ -471,7 +522,7 @@ std::expected<std::vector<Content::ConversionOutput>, std::string> GimOutputsOf(
   const std::string indexed4_id = std::format("image.gim.{}.indexed4", *stem);
   const std::string indexed8_id = std::format("image.gim.{}.indexed8", *stem);
   std::vector<Content::ConversionOutput> outputs;
-  outputs.push_back(Output(*asset_id, source));
+  outputs.push_back(Output(Content::CanonicalSplashImageId(*asset_id), source));
   outputs.push_back(Output(indexed4_id, source));
   outputs.push_back(Output(indexed8_id, source));
   return outputs;
@@ -489,70 +540,60 @@ std::expected<std::vector<ConvertedImage>, std::string> ConvertGimFile(
   if (!padded_words) return std::unexpected(padded_words.error());
   auto layout = ReadLayout(source, *padded_words);
   if (!layout) return std::unexpected(layout.error());
-  const auto asset_id = Content::AssetIdForDiscPath(source.path);
-  if (!asset_id) {
-    return std::unexpected(
-        std::format("{}: cannot form a stable asset id", source.path));
-  }
-  auto composition = MakeComposition(source, *asset_id, *stem, *layout);
+  auto composition =
+      MakeComposition(source, expected_outputs->front().id, *stem, *layout);
   if (!composition) return std::unexpected(composition.error());
-  const std::string display_name = composition->display_name;
-  std::vector<Content::ImageDocument> documents;
-  for (const bool indexed4 : {true, false}) {
-    const std::string_view image_id = indexed4 ? composition->indexed4_image_id
-                                               : composition->indexed8_image_id;
-    auto atlas = MakeAtlas(source, image_id, *layout, indexed4, *padded_words);
-    if (!atlas) return std::unexpected(atlas.error());
-    documents.push_back(std::move(*atlas));
+  auto indexed4 = MakeAtlas(source, composition->indexed4_image_id, *layout,
+                            true, *padded_words);
+  if (!indexed4) return std::unexpected(indexed4.error());
+  auto indexed8 = MakeAtlas(source, composition->indexed8_image_id, *layout,
+                            false, *padded_words);
+  if (!indexed8) return std::unexpected(indexed8.error());
+  return EncodeGimAssets(source, *stem,
+                         {.composition = std::move(*composition),
+                          .indexed4 = std::move(*indexed4),
+                          .indexed8 = std::move(*indexed8)});
+}
+
+std::expected<std::vector<ConvertedImage>, std::string> UpgradeGimIdentity(
+    const SourceFile& source, Content::GimCompositionAssets assets) {
+  auto& composition = assets.composition;
+  if (composition.source != source.path ||
+      composition.source_sha256 != HashOf(source) ||
+      composition.source_bytes != source.bytes.size()) {
+    return std::unexpected(std::format(
+        "{}: GIM import source changed; use images --force to reimport "
+        "instead of preserving authored artwork",
+        source.path));
   }
-  if (auto valid =
-          Content::ValidateGimCompositionImages(*composition, documents);
+  if (auto valid = Content::ValidateGimCompositionImages(
+          composition, assets.indexed4, assets.indexed8);
       !valid) {
     return std::unexpected(valid.error());
   }
-  std::vector<ConvertedImage> converted;
-  converted.reserve(3);
-  for (std::size_t index = 0; index < documents.size(); ++index) {
-    const bool indexed4 = index == 0;
-    const std::string_view suffix =
-        indexed4 ? kIndexed4Suffix : kIndexed8Suffix;
-    const std::string image_stem = *stem + std::string(suffix);
-    auto encoded = EncodeNamedImageFiles(
-        documents.at(index), image_stem,
-        std::format("{} {} atlas", display_name, indexed4 ? "4-bit" : "8-bit"),
-        source);
-    if (!encoded) return std::unexpected(encoded.error());
-    if (auto valid =
-            Content::ValidateGimCompositionImages(*composition, documents);
-        !valid) {
-      return std::unexpected(valid.error());
+  const auto outputs = GimOutputsOf(source);
+  if (!outputs) return std::unexpected(outputs.error());
+  const auto stem = GimStem(source.path);
+  if (!stem) return std::unexpected(stem.error());
+  for (auto& layer : composition.layers) {
+    layer.image_id = layer.image_id == composition.indexed4_image_id
+                         ? outputs->at(1).id
+                         : outputs->at(2).id;
+  }
+  composition.id = outputs->front().id;
+  composition.indexed4_image_id = outputs->at(1).id;
+  composition.indexed8_image_id = outputs->at(2).id;
+  assets.indexed4.id = composition.indexed4_image_id;
+  assets.indexed8.id = composition.indexed8_image_id;
+  if (const auto* identity = Content::SplashImageForSource(source.path)) {
+    const std::string old_name =
+        std::format("{} GIM artwork",
+                    Lowercase(source.path.substr(4, source.path.size() - 8)));
+    if (composition.display_name == old_name) {
+      composition.display_name = identity->display_name;
     }
-    Content::ConversionOutput output =
-        std::move(expected_outputs->at(index + 1));
-    output.files.clear();
-    ConvertedImage image = ListConvertedImage(
-        std::move(output),
-        {.directory = std::string(Content::kGimAtlasDirectory),
-         .stem = image_stem},
-        std::move(encoded->files));
-    std::ranges::sort(image.output.files);
-    converted.push_back(std::move(image));
   }
-  auto composition_json = Content::WriteGimComposition(*composition);
-  if (!composition_json) {
-    return std::unexpected(composition_json.error());
-  }
-  Content::ConversionOutput composition_output =
-      std::move(expected_outputs->front());
-  composition_output.files.clear();
-  ConvertedImage composition_image = ListConvertedImage(
-      std::move(composition_output),
-      {.directory = std::string(Content::kGimAtlasDirectory), .stem = *stem},
-      {JsonFile(*stem + std::string(Content::kGimCompositionSuffix),
-                std::move(*composition_json))});
-  std::ranges::sort(composition_image.output.files);
-  converted.push_back(std::move(composition_image));
-  return converted;
+  return EncodeGimAssets(source, *stem, assets);
 }
 
 }  // namespace VS::Extract

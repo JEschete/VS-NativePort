@@ -360,6 +360,9 @@
     <ClCompile Include="src\SpeciesCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SplashImages.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\StatusCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>

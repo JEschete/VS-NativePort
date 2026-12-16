@@ -26,20 +26,46 @@ the other DIS files (#211) and the ending program's staff-roll art (§6.4.2, #62
 `ending-illust-png` decodes (§6.4.2).
 
 **GIM atlases and compositions (#209):** `VS.Extract images` converts each
-``GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`
+`GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`
 sidecars and palette rows, plus a `vs.gim-composition` version 2 JSON document.
-`gim-composition` version 2 records stable asset and image IDs, source hash and
+`gim-composition` version 3 imports semantic identities from
+`Content/SplashImages.hpp`, such as `asset.gim.manor-fire` and
+`image.gim.credits-music-and-sound.indexed4`. Source filenames remain in
+provenance and explicit compatibility mappings; event JSON writes the semantic
+IDs and still accepts the old source IDs when reading existing authored events.
+Visually similar caption and logo variants retain distinct identities.
+Upgrading version 2 output preserves authored layouts, names and image data
+while rebinding the composition and both atlases together. An invalid native
+resource or changed import source is an error unless `images --force`
+explicitly requests reimport; unchanged runs validate and retain native edits.
+The composition records stable asset and image IDs, source hash and
 byte length, source layer indices, palette modes, offsets and tile words, and
 each layer's native palette binding and atlas-cell placement. `source_word` and
 source layout fields are provenance; native occupancy, grid size, palette row
 and atlas coordinates are editable without repacking the GIM. Native grids are
 bounded at 1,024 cells per layer, versus the source format's 250-cell tile
-table; VRAM atlas pages remain bounded by the renderer. Atlas panels run
-left-to-right by texture page. `gim-composition.schema.json` defines the
-document shape. The manifest registers one composition and two atlas image
-outputs per source; the 8-bit palette image is present only when the source
-owns a separate palette. The typed story/credits consumer and its runtime
-verification remain tracked under #209.
+table; three layers correspond to the event system's three image-tween tracks.
+Atlas panels run left-to-right by texture page. Cells are 64 by 15 texels,
+screen cells are row-major, and array order determines layer order. A null
+`atlas` makes a screen cell empty. Named `palette_mode` values select a
+layer-local 4-bit palette, the shared 8-bit palette, or the image-owned 8-bit
+palette. `palette_row` selects the image palette; `backdrop_color_word` must
+agree with that row's first colour. The two atlas depths are views of the same
+packed texels, so pixel edits must keep those views consistent; palette edits
+are independent. `gim-composition.schema.json` defines the document shape.
+The manifest registers one composition and two atlas image outputs per
+source; the 8-bit palette image is present only when the source owns a separate
+palette.
+
+The story/credits renderer loads those typed assets, never raw GIM bytes or a
+reconstructed GIM. Nonempty texture ranges must be reserved before any upload;
+a refused reservation leaves the set unusable, and a crossfade without its
+workspace does not draw. Zero-strip black artwork needs no texture pages.
+Reset retires reservations even before the image reaches ready. Missing,
+invalid or stale assets are reported without a raw-file fallback.
+The remaining page-space rendering backend is EC-01 compatibility, not a
+GIM-format loader. Preservation, authoring and runtime acceptance are tracked
+separately on [#209](https://github.com/JEschete/VS-NativePort/issues/209).
 
 **Effect FBC palettes (#215):** `VS.Extract images` reads each raw FBC as rows of 256 little-endian 16-bit colour
 words and writes an editable direct-colour PNG (one row per CLUT row, in source order) plus the standard

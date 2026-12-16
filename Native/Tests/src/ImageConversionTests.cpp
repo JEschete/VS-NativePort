@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedImages.hpp"
@@ -837,6 +838,120 @@ TEST_CASE("GIM conversion registers and reuses manifest-backed compositions",
   TemporaryData data;
   data.WriteManifest({{"GIM/TEST.GIM", GimBytes(2)}});
   CheckGimConversionReuse(data);
+}
+
+TEST_CASE("GIM semantic identities retain source aliases and distinct variants",
+          "[content-gim][content-images]") {
+  TemporaryData data;
+  data.WriteManifest({{"GIM/ENKEI.GIM", GimBytes(2)},
+                      {"GIM/EPILOGUE.GIM", GimBytes(1)},
+                      {"GIM/EPI_E01B.GIM", GimBytes(1)}});
+  REQUIRE(Extract::ConvertDiscImages(data.Root(), false).has_value());
+  const auto manifest = RequiredManifest(data.Root());
+  const auto legacy = Content::LoadGimCompositionAssets(data.Root(), manifest,
+                                                        "asset.gim.enkei.gim");
+  if (!legacy) FAIL(legacy.error());
+  CHECK(legacy->composition.id == "asset.gim.manor-fire");
+  CHECK(legacy->composition.display_name ==
+        "Duke Bardorba's manor in firelight");
+  CHECK(legacy->indexed8.id == "image.gim.manor-fire.indexed8");
+  CHECK(legacy->composition.source == "GIM/ENKEI.GIM");
+  CHECK(manifest.Find("asset.gim.wanderer-caption") != nullptr);
+  CHECK(manifest.Find("asset.gim.wanderer-caption-alternate") != nullptr);
+}
+
+void WriteLegacyAuthoredGim(const fs::path& root,
+                            Content::GimCompositionAssets assets,
+                            Content::ConversionManifest manifest) {
+  assets.composition.id = "asset.gim.enkei.gim";
+  assets.composition.display_name = "Authored manor artwork";
+  assets.composition.indexed4_image_id = "image.gim.enkei.indexed4";
+  assets.composition.indexed8_image_id = "image.gim.enkei.indexed8";
+  auto& layer = assets.composition.layers.front();
+  layer.image_id = assets.composition.indexed8_image_id;
+  layer.columns = 251;
+  layer.cells.resize(251);
+  assets.indexed4.id = assets.composition.indexed4_image_id;
+  assets.indexed8.id = assets.composition.indexed8_image_id;
+  assets.indexed8.image.palettes.at(1).at(1) = 0x3456;
+  for (const auto* image : {&assets.indexed4, &assets.indexed8}) {
+    const bool indexed4 = image == &assets.indexed4;
+    const auto files = Extract::EncodeImageFiles(
+        *image, indexed4 ? "manor-fire.indexed4" : "manor-fire.indexed8");
+    if (!files) FAIL(files.error());
+    REQUIRE(Extract::WriteImageFiles(root / "textures" / "gim", *files));
+  }
+  const auto text = Content::WriteGimComposition(assets.composition);
+  if (!text) FAIL(text.error());
+  const auto bytes = std::as_bytes(std::span(*text));
+  const std::vector<Content::ImageFile> files{
+      {.name = "manor-fire.composition.json",
+       .bytes = {bytes.begin(), bytes.end()}}};
+  REQUIRE(Extract::WriteImageFiles(root / "textures" / "gim", files));
+  manifest.converters.at(std::string(Content::kGimCompositionConverter.name)) =
+      2;
+  for (auto& output : manifest.outputs) {
+    if (output.id.starts_with("asset.gim.")) {
+      output.id = assets.composition.id;
+    } else if (output.id.ends_with(".indexed4")) {
+      output.id = assets.indexed4.id;
+    } else {
+      output.id = assets.indexed8.id;
+    }
+  }
+  REQUIRE(Extract::WriteConversionManifest(root, manifest));
+}
+
+TEST_CASE("GIM identity upgrades preserve authored layouts and atlas colours",
+          "[content-gim][content-images]") {
+  TemporaryData data;
+  data.WriteManifest({{"GIM/ENKEI.GIM", GimBytes(2)}});
+  REQUIRE(Extract::ConvertDiscImages(data.Root(), false).has_value());
+  const auto manifest = RequiredManifest(data.Root());
+  auto assets = Content::LoadGimCompositionAssets(data.Root(), manifest,
+                                                  "asset.gim.manor-fire");
+  if (!assets) FAIL(assets.error());
+  WriteLegacyAuthoredGim(data.Root(), std::move(*assets), manifest);
+  REQUIRE(Extract::ConvertDiscImages(data.Root(), false).has_value());
+  const auto upgraded = Content::LoadGimCompositionAssets(
+      data.Root(), RequiredManifest(data.Root()), "asset.gim.manor-fire");
+  if (!upgraded) FAIL(upgraded.error());
+  CHECK(upgraded->composition.display_name == "Authored manor artwork");
+  CHECK(upgraded->composition.layers.front().cells.size() == 251);
+  CHECK(upgraded->indexed8.image.palettes.at(1).at(1) == 0x3456);
+  const auto again = Extract::ConvertDiscImages(data.Root(), false);
+  if (!again) FAIL(again.error());
+  CHECK(again->converted == 0);
+  CHECK(again->unchanged == 3);
+}
+
+TEST_CASE("GIM loading refuses a deleted atlas palette",
+          "[content-gim][content-images]") {
+  TemporaryData data;
+  data.WriteManifest({{"GIM/TEST.GIM", GimBytes(2)}});
+  REQUIRE(Extract::ConvertDiscImages(data.Root(), false).has_value());
+  const auto manifest = RequiredManifest(data.Root());
+  REQUIRE(fs::remove(data.Root() / "textures" / "gim" /
+                     "test.indexed8.palettes.png"));
+  const auto assets = Content::LoadGimCompositionAssets(data.Root(), manifest,
+                                                        "asset.gim.test.gim");
+  REQUIRE_FALSE(assets.has_value());
+  CHECK(assets.error().find("palettes.png") != std::string::npos);
+}
+
+TEST_CASE("GIM conversion rejects unsupported and incomplete source tables",
+          "[content-gim][content-images]") {
+  const auto [offset, value] =
+      GENERATE(std::pair<std::size_t, std::uint16_t>{0, 0},
+               std::pair<std::size_t, std::uint16_t>{4, 3},
+               std::pair<std::size_t, std::uint16_t>{6, 3},
+               std::pair<std::size_t, std::uint16_t>{2, 0xFF01});
+  Bytes bytes = GimBytes(2);
+  Put16At(bytes, offset, value);
+  const auto converted =
+      Extract::ConvertGimFile({.path = "GIM/TEST.GIM", .bytes = bytes});
+  REQUIRE_FALSE(converted.has_value());
+  CHECK(converted.error().find("GIM/TEST.GIM") != std::string::npos);
 }
 
 TEST_CASE("background layout depth follows the rendered tiles",

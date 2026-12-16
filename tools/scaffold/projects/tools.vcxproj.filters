@@ -4563,6 +4563,9 @@
     <None Include="..\..\test\regression_baseline.json">
       <Filter>tools\test</Filter>
     </None>
+    <None Include="..\..\test\retroarch_capture.ps1">
+      <Filter>tools\test</Filter>
+    </None>
     <None Include="..\..\test\run_native.ps1">
       <Filter>tools\test</Filter>
     </None>

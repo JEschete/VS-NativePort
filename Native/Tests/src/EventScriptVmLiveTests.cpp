@@ -2429,7 +2429,8 @@ TEST_CASE("Native splash load binding refuses a negative image id",
   // 0xFFFF is image -1; without a set the file wait advances.
   CHECK(RunSplashScript({0x16, 0xFF, 0xFF, 25, 0x0C, 0xF0}) == -1);
   CHECK_FALSE(VS::Render::LiveGimImagesPresent());
-  CHECK(VS::Render::RefusedLiveGimRequestCount() == refused + 2);
+  // The event host rejects the index; only the subsequent wait reaches Render.
+  CHECK(VS::Render::RefusedLiveGimRequestCount() == refused + 1);
 }
 
 namespace {

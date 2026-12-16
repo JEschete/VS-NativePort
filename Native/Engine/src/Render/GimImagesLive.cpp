@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/GimComposition.hpp"
+#include "Content/SplashImages.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
 #include "Render/Display.hpp"
@@ -123,6 +125,7 @@ class LiveGimHost final : public GimHost {
 void QueueLiveGimImage(std::string_view asset_id, int first_page) {
   if (liveImage.has_value()) return;
 
+  const std::string canonical_id = Content::CanonicalSplashImageId(asset_id);
   liveImage.emplace();
   liveImage->set = MakeGimImageSet(first_page);
   const Content::DataStore* const store = Content::DataStore::Get();
@@ -130,14 +133,14 @@ void QueueLiveGimImage(std::string_view asset_id, int first_page) {
     ReportAssetError(asset_id, "no extracted native data store is open");
     return;
   }
-  if (auto current =
-          store->RequireConversion(asset_id, Content::kGimCompositionConverter);
+  if (auto current = store->RequireConversion(
+          canonical_id, Content::kGimCompositionConverter);
       !current) {
     ReportAssetError(asset_id, current.error());
     return;
   }
   auto assets = Content::LoadGimCompositionAssets(
-      store->Root(), *store->Conversions(), asset_id);
+      store->Root(), *store->Conversions(), canonical_id);
   if (!assets) {
     ReportAssetError(asset_id, assets.error());
     return;

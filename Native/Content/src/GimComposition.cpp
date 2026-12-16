@@ -11,6 +11,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/SplashImages.hpp"
 
 namespace VS::Content {
 namespace {
@@ -327,15 +328,18 @@ std::expected<void, std::string> ValidateGimComposition(
       const std::string cell_where =
           std::format("{} cell {}", where, cell_index);
       if (cell.empty) continue;
-      const std::uint32_t first_row =
-          std::uint32_t{cell.page_offset} * kGimPagesPerStrip;
+      const std::uint32_t sampled_page =
+          std::uint32_t{cell.page_offset} +
+          (indexed4 ? 0U : std::uint32_t{cell.column} / 2U);
+      const std::uint32_t first_row = sampled_page * kGimPagesPerStrip;
       const std::uint32_t remaining = composition.strip_rows > first_row
                                           ? composition.strip_rows - first_row
                                           : 0;
       const std::uint32_t valid_rows =
           std::min<std::uint32_t>(kGimPagesPerStrip, remaining);
       if (cell.page_offset >= composition.page_count ||
-          cell.row >= valid_rows || cell.column >= 4) {
+          sampled_page >= composition.page_count || cell.row >= valid_rows ||
+          cell.column >= 4) {
         return std::unexpected(std::format(
             "{}: atlas cell ({}, {}, {}) is outside the {} page rows",
             cell_where, cell.page_offset, cell.row, cell.column, valid_rows));
@@ -597,7 +601,8 @@ std::expected<GimCompositionDocument, std::string> LoadGimComposition(
   if (!IsValidAssetId(id)) {
     return std::unexpected(std::format("invalid GIM asset id '{}'", id));
   }
-  const ConversionOutput* const output = manifest.Find(id);
+  const ConversionOutput* output = manifest.Find(id);
+  if (output == nullptr) output = manifest.Find(CanonicalSplashImageId(id));
   if (output == nullptr || output->converter != kGimCompositionConverter.name ||
       !output->alias_of.empty()) {
     return std::unexpected(

@@ -376,3 +376,24 @@ TEST_CASE("Event script ids refuse rooms of another zone and unknown ids",
   CHECK(refusal(ChangeRoom(R"("zone.mines")", "1"), nullptr)
             .contains("no zone ids are loaded"));
 }
+
+TEST_CASE("Event splash references migrate source aliases to semantic artwork",
+          "[event-script][content-gim]") {
+  auto references = SampleReferences();
+  REQUIRE(
+      references.Add(content::kSplashImageDomain, 13, "asset.gim.manor-fire"));
+  const std::string text = ReferenceDocument(
+      R"({"op": "load_splash_image", "image": "asset.gim.enkei.gim", )"
+      R"("first_texture_page": 28}, {"op": "finish_event_ff"})");
+  const auto loaded =
+      content::ParseEventDocument(Bytes(text), "legacy splash", &references);
+  if (!loaded) FAIL(loaded.error());
+  const std::string written =
+      content::FormatEventDocument(*loaded, &references);
+  CHECK(written.find("asset.gim.manor-fire") != std::string::npos);
+  CHECK(written.find("asset.gim.enkei.gim") == std::string::npos);
+  const auto reloaded =
+      content::ParseEventDocument(Bytes(written), "native splash", &references);
+  if (!reloaded) FAIL(reloaded.error());
+  CHECK(reloaded->script == loaded->script);
+}

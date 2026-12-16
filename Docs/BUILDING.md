@@ -347,6 +347,10 @@ rem Import only encyclopedia definitions and their shared native text.
 build\Debug\VS.Extract.exe bestiary Native\data
 ```
 
+- `images <datadir>` upgrades GIM identities while preserving valid native edits;
+  `events <datadir>` migrates compatible event references. Invalid or source-stale
+  GIM data requires explicit `images <datadir> --force` reimport.
+  See [image authoring](pipeline/IMAGES.md).
 - `backgrounds <datadir> [--force]` converts the four supported `BG\*.FAR`
   layouts into `backgrounds\<stem>.background.json`, recorded as
   `far-layout-json` version 1 in `manifest.json`. Full `extract` runs it after
@@ -660,15 +664,12 @@ logged crashes and missing requested captures fail the run.
 **Today:** the original boot and title run (see Current state); the game reads `Native\data\` for its files, and
 the disc only to report its label. The title screen appears about 55 s after start; **Start (or Circle) skips the
 intro movie**, so test runs press it: `--press 1000:Start` puts the menu up by tick ~1100.
-`tools\test\run_native.ps1` wraps copy, build and a captured run (`-SkipIntro`), and
-`tools\test\duckstation_capture.ps1` makes the matching DuckStation reference (see `.github\copilot-instructions.md`
-for the emulator and BIOS locations). Its `-DumpUploads` switch also saves every texture and palette upload the
-original made, in order, so they can be compared word for word with a `--capture-pages` VRAM dump without
-aligning frames (the dumps keep the 15-bit colour but not the semi-transparency bit). The reference copy uses
-DuckStation's software renderer with unscaled dithering, so it blends in a 5-bit frame like the PS1 GPU and the
-port. DuckStation's default True Color mode blends at 8 bits; stacked semi-transparent effects then look brighter
-than on hardware, so do not compare the port with captures made that way (#507). The capture script rewrites
-an older portable copy's settings to the hardware mode.
+`tools\test\run_native.ps1` wraps build and a captured run (`-NoCopy -SkipIntro`).
+For reference emulation, use **RetroArch** at
+`F:\Emulators\LaunchBox\Emulators\RetroArch`, not DuckStation (owner decision).
+Keep test configuration and saves separate; BIOS files stay outside the repository.
+Match scene/event state, not elapsed time. Use native-resolution software rendering
+and console colour precision; enhanced blending changes translucent effects (#507).
 
 The game reads only `Native\data\` (⏭ plus `Native\Content\patches\` and `mods\`). The disc is optional at run
 time; if it is found, its label is logged. If `Native\data\` is missing, the game stops with a message that says to

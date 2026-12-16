@@ -13,5 +13,8 @@ namespace VS::Extract {
 GimOutputsOf(const SourceFile& source);
 [[nodiscard]] std::expected<std::vector<ConvertedImage>, std::string>
 ConvertGimFile(const SourceFile& source);
+[[nodiscard]] std::expected<std::vector<ConvertedImage>, std::string>
+UpgradeGimIdentity(const SourceFile& source,
+                   Content::GimCompositionAssets assets);
 
 }  // namespace VS::Extract

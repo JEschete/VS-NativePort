@@ -85,7 +85,8 @@ Removed by decision (2026-10-15): `psx-spx` and `beetle-psx-libretro`. The port 
 | `vstools` | VENDOR/TOOL (MIT) | Format parsers (see §1.2). |
 | `maspsx` | TOOL | Decomp build only (matching). |
 | `mkpsxiso` / `dumpsxiso` | TOOL | Produced `disks\SLUS-01040.xml` and the extraction in `SLUS-01040\`. |
-| `DuckStation` (binary) | TOOL | Golden runs: screenshots, VRAM dumps, GPU dumps, save states for side-by-side comparison. Installed at `C:\Tools\Systems\PSX\Emulators\DuckStation\duckstation-qt-x64-ReleaseLTCG.exe`; tests use a portable copy in `build\duckstation` made by `tools\test\duckstation_setup.ps1`. BIOS: `F:\Emulators\PlayStation\bios\SCPH1001.BIN` (NTSC-U). |
+| `RetroArch` (binary) | TOOL | Owner-selected reference emulator at `F:\Emulators\LaunchBox\Emulators\RetroArch`. Use separate test configuration, saves and captures; do not modify personal saves or copy a BIOS into the repository. |
+| `DuckStation` (binary) | TOOL | Superseded by RetroArch; do not use for new reference work. The installation and old portable helpers are retained, not a required workflow. |
 | `PCSX-Redux` (source + binary) | TOOL | Lua-scriptable debugger: break on `vs_*` entry points, trace CD reads, dump the SPU state. |
 | `MemcardRex` | TOOL | Inspect and convert `.mcd` saves created by the port. |
 | `PSn00bSDK` | REFERENCE | Open-source PS1 SDK; documents what each SDK call the game makes is *supposed* to do, so the modern replacement covers the same behavior. Never reimplemented as an API. |
@@ -115,7 +116,20 @@ Mirrors in `tools\PSX\Asset-Tools\jpsxdec`, `tools\PSX\Emulators\{DuckStation,PC
 | `scaffold\gen_solution.py` | Generates the solution, including the `Tools` folder's item projects for `tools\` and `C:\Tools` (`scaffold\projects\`, entry files only for untracked trees). |
 | `test\run_native.ps1` | Copy, build and run the port with captures and scripted input (`-SkipIntro` presses Start during the movie). |
 | `test\verify_ending.ps1` | Live ending routes (#62) from the first save: credits, Start skip, results, clear save accepted or declined, Title and Continue; captures, ordered log checks, saves and `summary.json`, nonzero exit on failure. |
-| `test\duckstation_setup.ps1`, `test\duckstation_capture.ps1` | Portable DuckStation for reference captures, with key input; `-DumpUploads` also saves every CPU-to-VRAM upload in order. |
+| `test\retroarch_capture.ps1` | Bounded CLI reference runs of the local CUE with Beetle PSX software rendering, isolated configuration/saves and UDP Remote RetroPad input. `-Press` and `-At` are wall-clock seconds; no GUI navigation or keyboard focus is required. |
+| `test\duckstation_setup.ps1`, `test\duckstation_capture.ps1` | Superseded reference helpers; use RetroArch instead. |
+
+RetroArch has two different UDP interfaces. The command interface handles
+`GET_STATUS`, `SCREENSHOT` and other frontend actions, not game buttons.
+Remote RetroPad receives 20-byte little-endian packets: four signed 32-bit
+fields (`port`, `device`, `index`, `id`), a 16-bit `state` and two padding bytes.
+Joypad device is 1; button IDs include Cross=0, Start=3 and Circle=8.
+The helper uses null physical input, repeatedly sends each held state, then
+releases it, and verifies the loaded ROM and expected captures. It uses dedicated
+test ports 56509/56519 and refuses an existing output directory or occupied port.
+The installed RetroArch configuration and personal saves are not rewritten.
+Protocol references: [CLI](https://docs.libretro.com/guides/cli-intro/) and
+[Remote RetroPad](https://docs.libretro.com/library/remote_retropad/).
 
 ---
 

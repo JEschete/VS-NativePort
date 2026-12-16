@@ -93,12 +93,11 @@ constexpr std::uint32_t kChannelBits = 5;
 constexpr std::uint32_t kChannelMask = 0x1FU;
 constexpr std::uint32_t kChannelWiden = 3;
 constexpr std::uint32_t kBrightnessShift = 7;
-// A tile's atlas cell: bits 0-1 its column, 2-6 its row and 8-10 its page.
+// A native tile's atlas cell: bits 0-1 its column, 2-6 its row and 8+ its page.
 constexpr std::uint32_t kCellColumnMask = 3U;
 constexpr std::uint32_t kCellRowShift = 2;
 constexpr std::uint32_t kCellRowMask = 0x1FU;
 constexpr std::uint32_t kCellPageShift = 8;
-constexpr std::uint32_t kCellPageMask = 7U;
 constexpr std::uint32_t kTileTexelMask = 0x3FU;
 // Byte-sized dimensions need at most 256 boundary coordinates per axis.
 constexpr std::size_t kGridBoundaries = 256;
@@ -167,8 +166,7 @@ constexpr std::uint32_t CellRow(std::uint32_t tile) {
 
 // The x of a cell's texture page within the image's strips.
 constexpr int CellPageX(std::uint32_t tile) {
-  return static_cast<int>((tile >> kCellPageShift) & kCellPageMask) *
-         kPageWidth;
+  return static_cast<int>(tile >> kCellPageShift) * kPageWidth;
 }
 
 // A cell's top-left texel: u in the low byte, v in the second.
@@ -388,6 +386,8 @@ void ReserveWorkspacePage(GimImageSet& set, GimHost& host) {
   const std::uint32_t page = std::uint32_t{set.first_page} + set.page_count;
   if (host.ReservePages(page, 1)) {
     set.workspace_page = static_cast<std::uint8_t>(page);
+  } else {
+    host.Refuse(GimRefusal::kPagesUnavailable);
   }
 }
 }  // namespace
@@ -505,10 +505,18 @@ void UploadAtlasPages(const Content::NativeImage& atlas,
   }
 }
 
-void UploadComposition(GimImageSet& set,
+bool UploadComposition(GimImageSet& set,
                        const Content::GimCompositionAssets& assets,
                        GimHost& host) {
   const Content::GimCompositionDocument& composition = assets.composition;
+  set.page_count = composition.page_count;
+  if (set.page_count != 0) {
+    set.pages_reserved = host.ReservePages(set.first_page, set.page_count);
+    if (!set.pages_reserved) {
+      host.Refuse(GimRefusal::kPagesUnavailable);
+      return false;
+    }
+  }
   std::vector<std::uint16_t> layer_palettes =
       Content::PaletteWords(assets.indexed4.image);
   for (std::size_t index = 0; index < composition.layers.size(); ++index) {
@@ -567,13 +575,9 @@ void UploadComposition(GimImageSet& set,
     }
   }
 
-  set.page_count = composition.page_count;
-  set.pages_reserved = host.ReservePages(set.first_page, set.page_count);
-  if (!set.pages_reserved) {
-    host.Refuse(GimRefusal::kPagesUnavailable);
-  }
   UploadAtlasPages(assets.indexed4.image, composition.strip_rows,
                    set.first_page, kClutPageBase, host);
+  return true;
 }
 }  // namespace
 
@@ -588,8 +592,7 @@ bool UpdateGimImageSet(GimImageSet& set,
         host.Refuse(GimRefusal::kInvalidAssets);
         set.usable = false;
       } else {
-        UploadComposition(set, *assets, host);
-        set.usable = true;
+        set.usable = UploadComposition(set, *assets, host);
       }
       set.phase = GimLoadPhase::kUploaded;
       const bool crossfading =
@@ -974,6 +977,10 @@ bool DrawGimLayer(PacketQueue& queue, const GimImageSet& set, std::size_t layer,
     case GimDrawRoutine::kScanlineWipe:
       return DrawGimScanlineWipe(queue, target, texture);
     case GimDrawRoutine::kCrossfade:
+      if (target.placement.brightness != kGimFullBrightness &&
+          !set.workspace_page.has_value()) {
+        return false;
+      }
       return DrawGimCrossfade(queue, target, texture);
   }
   return false;
