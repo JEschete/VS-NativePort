@@ -81,6 +81,9 @@ inline constexpr std::array kFieldLocationsCatalogConverters{
     // Version 2: rooms by semantic id (RoomNaming.hpp); version 3: zones too.
     ConverterVersion{.name = "field-locations-csv", .version = 3},
 };
+inline constexpr std::array kPuzzleChallengeCatalogConverters{
+    ConverterVersion{.name = "dis-puzzle-challenges", .version = 1},
+};
 
 // The converters whose outputs this build reads, at the oldest version it
 // accepts; a manifest without them is refused with instructions.
@@ -90,6 +93,7 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "fbc-palette-png", .version = 1},
     ConverterVersion{.name = "fbt-texture-png", .version = 1},
     ConverterVersion{.name = "dis-png", .version = 2},
+    kPuzzleChallengeCatalogConverters.front(),
     ConverterVersion{.name = "title-png", .version = 1},
     ConverterVersion{.name = "ending-art-png", .version = 1},
     ConverterVersion{.name = "ending-illust-png", .version = 1},

@@ -1,24 +1,26 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed cube-puzzle start, results and quit screens
-// (CubePuzzleLifecycle.cpp) to the owned results screen, the disc queue, the
-// heap, LoadImage, the texture pages, the sound effects and the live draws.
+// (CubePuzzleLifecycle.cpp) to converted images, the owned results screen,
+// LoadImage, the texture pages, the sound effects and the live draws.
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
 
-#include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
+#include <format>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #include "Audio/SfxLive.hpp"
 #include "Battle/StatusEffects.hpp"
-#include "Content/CdDriveLive.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/ResultImages.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
@@ -59,77 +61,96 @@ void RefuseCall(std::string_view call, std::string_view reason) {
 [[nodiscard]] std::string_view Describe(CubePuzzleRefusal refusal) {
   switch (refusal) {
     case CubePuzzleRefusal::kImage:
-      return "an image the asset cannot hold";
+      return "an unsupported or unavailable native image";
     case CubePuzzleRefusal::kPalette:
       return "a palette shorter than 160 colors";
-    case CubePuzzleRefusal::kRecords:
-      return "an asset too short for the puzzle records";
     case CubePuzzleRefusal::kRoom:
       return "the record lookup without a minimap room";
+    case CubePuzzleRefusal::kCatalog:
+      return "a missing typed challenge catalog";
   }
   return "an unknown refusal";
 }
 
-// The original's per-initializer statics, now the screen's: the request and
-// the file buffer.
+// The native images held while the initializer uploads them.
 using AssetLoad = CubePuzzleAssetLoad;
+
+std::span<const std::string_view> ImageIds(CubePuzzleAsset asset) {
+  static constexpr std::array<std::string_view, 2> kIqImages{"image.dis.iq.00",
+                                                             "image.dis.iq.01"};
+  static constexpr std::array<std::string_view, 1> kEscapeImages{
+      "image.dis.escape.00"};
+  return asset == CubePuzzleAsset::kIq
+             ? std::span<const std::string_view>(kIqImages.data(),
+                                                 kIqImages.size())
+             : std::span<const std::string_view>(kEscapeImages.data(),
+                                                 kEscapeImages.size());
+}
 
 class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
  public:
-  LiveCubePuzzleLoad(std::string_view call, AssetLoad& load,
-                     const VS::Content::DiscFile& file)
-      : call_(call), load_(load), file_(file) {}
+  LiveCubePuzzleLoad(std::string_view call, AssetLoad& load)
+      : call_(call), load_(load) {}
 
   void ReserveTexturePages(std::uint32_t first_page, std::uint32_t page_count,
                            std::int32_t owner) override {
     Render::ReserveLiveTexturePageRange(first_page, page_count, owner);
   }
-  void BeginAssetRead(CubePuzzleAsset /*asset*/) override {
-    load_.buffer = Core::Memory::AllocateLiveFromHighEnd(
-        static_cast<std::size_t>(file_.size));
-    if (load_.buffer == nullptr) {
-      RefuseCall(call_, "a read without a buffer");
-      load_.request = nullptr;
+  void BeginAssetLoad(CubePuzzleAsset asset) override {
+    load_.images.clear();
+    load_.started = true;
+    load_.ready = false;
+    const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
+    const VS::Content::ConversionManifest* const manifest =
+        store == nullptr ? nullptr : store->Conversions();
+    if (store == nullptr || manifest == nullptr) {
+      FailLoad("no extracted-data store with converted images is open");
       return;
     }
-    load_.request = Content::AllocateLiveDiscRequest(&file_);
-    if (load_.request != nullptr) {
-      Content::EnqueueLiveDiscRequest(load_.request, load_.buffer);
-    } else {
-      load_.request =
-          Content::CompleteLiveRefusedDiscRequest(&file_, load_.buffer);
+
+    const auto ids = ImageIds(asset);
+    std::array<VS::Content::ConversionRequirement, 2> requirements{};
+    for (std::size_t index = 0; index < ids.size(); ++index) {
+      requirements[index] = {
+          .id = ids[index],
+          .converter = {VS::Content::kDisImageConverterName,
+                        VS::Content::kDisImageConverterVersion}};
     }
+    if (auto valid = store->RequireConversionOutputs(
+            std::span(requirements).first(ids.size()));
+        !valid) {
+      FailLoad(valid.error());
+      return;
+    }
+    for (const std::string_view id : ids) {
+      auto document =
+          VS::Content::LoadConvertedImageById(store->Root(), *manifest, id);
+      if (!document) {
+        FailLoad(document.error());
+        return;
+      }
+      load_.images.push_back(std::move(document->image));
+    }
+    load_.ready = true;
   }
-  bool AssetReadLoaded() override {
-    if (load_.request == nullptr) {
-      // Nothing can arrive; the initializer goes on with no asset.
-      RefuseCall(call_, "a poll without a read");
+  bool AssetLoadReady() override {
+    if (!load_.started) {
+      RefuseCall(call_, "a poll without a load");
       return true;
     }
-    return load_.request->state == VS::Content::DiscRequestState::kLoaded;
+    return load_.ready;
   }
-  std::span<std::byte> LoadedAsset() override {
-    if (load_.buffer == nullptr || load_.request == nullptr) {
-      return {};
-    }
-    const std::expected<std::size_t, Core::Memory::HeapError> capacity =
-        Core::Memory::LivePayloadCapacity(load_.buffer);
-    if (!capacity.has_value()) {
-      RefuseCall(call_, "a buffer outside the heap");
-      return {};
-    }
-    const std::size_t bytes =
-        std::min(static_cast<std::size_t>(std::max(file_.size, 0)), *capacity);
-    return {static_cast<std::byte*>(load_.buffer), bytes};
+  std::span<const VS::Content::NativeImage> LoadedImages() override {
+    return load_.images;
   }
   void UploadImage(const Render::ScreenRect& area,
-                   std::span<const std::byte> pixels) override {
+                   std::span<const std::uint16_t> pixels) override {
     RECT rect{};
     setRECT(&rect, area.x, area.y, area.width, area.height);
     // LoadImage only reads the pixels.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                         const_cast<std::byte*>(pixels.data())));
+                         const_cast<std::uint16_t*>(pixels.data())));
   }
   // The original read the scene's first room without checking the scene.
   std::optional<CubePuzzleRoom> CurrentRoom() override {
@@ -140,26 +161,38 @@ class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
     }
     return CubePuzzleRoom{.zone_id = room->zone_id, .map_id = room->map_id};
   }
-  void ReleaseAssetRead() override {
-    Content::ReleaseLiveDiscRequest(load_.request);
-    load_.request = nullptr;
-  }
-  void FreeAssetBuffer() override {
-    if (load_.buffer == nullptr) {
-      RefuseCall(call_, "a free without a buffer");
-      return;
+  std::optional<CubePuzzleRating> RatingForRoom(CubePuzzleRoom room) override {
+    const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
+    const VS::Content::PuzzleChallengeCatalog* const catalog =
+        store == nullptr ? nullptr : store->PuzzleChallenges();
+    if (catalog == nullptr) {
+      Refuse(CubePuzzleRefusal::kCatalog);
+      return std::nullopt;
     }
-    Core::Memory::FreeLiveFromHighEnd(load_.buffer);
-    load_.buffer = nullptr;
+    const VS::Content::PuzzleChallenge* const challenge =
+        catalog->Find(room.zone_id, room.map_id);
+    if (challenge == nullptr) return std::nullopt;
+    return CubePuzzleRating{.par_seconds = challenge->par_seconds,
+                            .rank_cap = challenge->rank_cap};
+  }
+  void ReleaseAssetLoad() override {
+    load_.images.clear();
+    load_.started = false;
+    load_.ready = false;
   }
   void Refuse(CubePuzzleRefusal refusal) override {
     RefuseCall(call_, Describe(refusal));
   }
 
  private:
+  void FailLoad(std::string_view reason) {
+    RefuseCall(call_, std::format("native image load failed: {}", reason));
+    load_.images.clear();
+    load_.ready = true;
+  }
+
   std::string_view call_;
   AssetLoad& load_;
-  const VS::Content::DiscFile& file_;
 };
 
 class LiveClutTarget final : public ResultsClutTarget {
@@ -300,8 +333,7 @@ void StoreRating(CubePuzzleRating rating, ResultsScreenState& record) {
 // _initCubePuzzleStart), 0x80107A8C
 int LiveInitializeCubePuzzleStartFor(ResultsScreen& owned) {
   ResultsScreenState& record = owned.record;
-  LiveCubePuzzleLoad host("start", owned.resources.iq,
-                          DiscFileFor(DisFile::kIq));
+  LiveCubePuzzleLoad host("start", owned.resources.iq);
   CubePuzzleScreen screen = LiveScreen(record);
   CubePuzzleRating rating = LiveRating(record);
   const CubePuzzleLoad load =
@@ -315,8 +347,7 @@ int LiveInitializeCubePuzzleStartFor(ResultsScreen& owned) {
 // _initCubePuzzleEnd), 0x80107D4C
 int LiveInitializeCubePuzzleResultsFor(ResultsScreen& owned) {
   ResultsScreenState& record = owned.record;
-  LiveCubePuzzleLoad host("results", owned.resources.iq,
-                          DiscFileFor(DisFile::kIq));
+  LiveCubePuzzleLoad host("results", owned.resources.iq);
   CubePuzzleScreen screen = LiveScreen(record);
   CubePuzzleRating rating = LiveRating(record);
   CubePuzzleTimer timer{.clock = LiveClock(),
@@ -341,8 +372,7 @@ int LiveInitializeCubePuzzleResultsFor(ResultsScreen& owned) {
 // _initCubePuzzleQuit), 0x80107D98
 int LiveInitializeCubePuzzleQuitFor(ResultsScreen& owned) {
   ResultsScreenState& record = owned.record;
-  LiveCubePuzzleLoad host("quit", owned.resources.esc,
-                          DiscFileFor(DisFile::kEsc));
+  LiveCubePuzzleLoad host("quit", owned.resources.esc);
   CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleLoad load =
       InitializeCubePuzzleQuit(screen, std::span(record.clut), host);

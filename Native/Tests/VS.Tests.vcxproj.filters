@@ -1977,6 +1977,9 @@
     <ClCompile Include="..\Tools\Extract\src\FieldLocationsConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\PuzzleChallengeConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

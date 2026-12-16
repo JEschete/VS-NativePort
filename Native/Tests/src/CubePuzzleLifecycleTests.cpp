@@ -1,10 +1,14 @@
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <expected>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,9 +19,20 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/StatusEffects.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/NativeImage.hpp"
+#include "Content/PuzzleChallengeCatalog.hpp"
+#include "Content/ResultImages.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Core/Sha256.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/DisConversion.hpp"
+#include "Extract/ImageFilesWriter.hpp"
+#include "Extract/PuzzleChallengeConversion.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
@@ -40,14 +55,172 @@ using VS::Legacy::StoreImage;
 namespace {
 namespace r = VS::Menu::Results;
 namespace render = VS::Render;
+namespace content = VS::Content;
+namespace extract = VS::Extract;
 
 using Clut = std::array<std::uint16_t, r::kResultsClutWords>;
+
+void WriteText(const std::filesystem::path& path, std::string_view text) {
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream file(path, std::ios::binary);
+  file.write(text.data(), static_cast<std::streamsize>(text.size()));
+}
+
+void WriteBytes(const std::filesystem::path& path,
+                std::span<const std::byte> bytes) {
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream file(path, std::ios::binary);
+  file.write(reinterpret_cast<const char*>(bytes.data()),
+             static_cast<std::streamsize>(bytes.size()));
+}
+
+struct PuzzleChallengeTables {
+  std::string zones;
+  std::string rooms;
+};
+
+PuzzleChallengeTables ChallengeTables() {
+  const auto& zones_spec = content::ZoneTableSpec(content::ZoneTable::kZones);
+  const std::array<std::vector<std::string>, 1> zone_rows{{
+      {"zone.test", "4", "no", "0", "", "", "12"},
+  }};
+  const auto& rooms_spec = content::ZoneTableSpec(content::ZoneTable::kRooms);
+  const std::array<std::vector<std::string>, 1> room_rows{{
+      {"zone.test", "11", "room.test"},
+  }};
+  return {.zones = content::FormatTable(zones_spec, zone_rows),
+          .rooms = content::FormatTable(rooms_spec, room_rows)};
+}
+
+std::string ReadTextFile(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(file),
+          std::istreambuf_iterator<char>()};
+}
+
+[[nodiscard]] std::vector<std::byte> IqAsset();
+[[nodiscard]] std::vector<std::byte> EscAsset();
+
+class PuzzleChallengeStore {
+ public:
+  PuzzleChallengeStore()
+      : root_(
+            std::filesystem::temp_directory_path() /
+            std::format(
+                "vs-nativeport-cube-challenge-{}",
+                std::chrono::steady_clock::now().time_since_epoch().count())) {}
+  // NOLINTNEXTLINE(bugprone-exception-escape): cleanup uses the error_code API.
+  ~PuzzleChallengeStore() {
+    override_.Restore();
+    std::error_code error;
+    std::filesystem::remove_all(root_, error);
+    if (error) {
+      std::fprintf(stderr, "puzzle challenge fixture left files: %s\n",
+                   error.message().c_str());
+    }
+  }
+  PuzzleChallengeStore(const PuzzleChallengeStore&) = delete;
+  PuzzleChallengeStore& operator=(const PuzzleChallengeStore&) = delete;
+
+  [[nodiscard]] std::expected<void, std::string> Open() {
+    std::vector<std::byte> iq_source = IqAsset();
+    iq_source.resize(iq_source.size() + 512);
+    std::vector<std::byte> escape_source = EscAsset();
+    const std::string iq_hash = VS::Core::Sha256Hex(iq_source);
+    WriteBytes(root_ / "disc" / "SMALL" / "IQ.DIS", iq_source);
+    WriteBytes(root_ / "disc" / "SMALL" / "ESC.DIS", escape_source);
+
+    const auto write_table =
+        [&](std::string_view path, const content::TableSpec& spec,
+            std::span<const std::vector<std::string>> rows) {
+          WriteText(root_ / std::filesystem::path(std::string(path)),
+                    content::FormatTable(spec, rows));
+          auto schema_path = std::filesystem::path(std::string(path));
+          schema_path.replace_extension(
+              std::string(content::kTableSchemaSuffix));
+          WriteText(root_ / schema_path, content::FormatTableSchema(spec));
+        };
+
+    const auto& zones_spec = content::ZoneTableSpec(content::ZoneTable::kZones);
+    const std::array<std::vector<std::string>, 1> zones{{
+        {"zone.test", "4", "no", "0", "", "", "12"},
+    }};
+    write_table(content::ZoneTablePath(content::ZoneTable::kZones), zones_spec,
+                zones);
+    const auto& rooms_spec = content::ZoneTableSpec(content::ZoneTable::kRooms);
+    const std::array<std::vector<std::string>, 1> rooms{{
+        {"zone.test", "11", "room.test"},
+    }};
+    write_table(content::ZoneTablePath(content::ZoneTable::kRooms), rooms_spec,
+                rooms);
+    const auto& challenge_spec = content::PuzzleChallengesSpec();
+    const std::array<std::vector<std::string>, 1> challenges{{
+        {"challenge.test.test", "zone.test", "room.test", "45", "3"},
+    }};
+    write_table(content::kPuzzleChallengePath, challenge_spec, challenges);
+    extract::PuzzleChallengeProvenance provenance{.source_sha256 = iq_hash,
+                                                  .records = {}};
+    WriteText(root_ / std::filesystem::path(
+                          std::string(extract::kPuzzleChallengeImportPath)),
+              extract::FormatPuzzleChallengeProvenance(provenance));
+    WriteText(root_ / content::DataStore::ManifestName,
+              std::format("lba\tsize\tform\tpath\n"
+                          "100\t{}\traw\tSMALL/IQ.DIS\n"
+                          "200\t{}\traw\tSMALL/ESC.DIS\n",
+                          iq_source.size(), escape_source.size()));
+
+    content::ConversionManifest manifest;
+    manifest.converters.emplace(
+        std::string(content::kPuzzleChallengeConverter.name),
+        content::kPuzzleChallengeConverter.version);
+    manifest.converters.emplace(std::string(content::kDisImageConverterName),
+                                content::kDisImageConverterVersion);
+    for (auto [path, bytes] :
+         {std::pair{"SMALL/IQ.DIS", std::move(iq_source)},
+          std::pair{"SMALL/ESC.DIS", std::move(escape_source)}}) {
+      auto converted =
+          extract::ConvertDisFile({.path = path, .bytes = std::move(bytes)});
+      if (!converted) return std::unexpected(converted.error());
+      for (auto& image : *converted) {
+        if (auto written = extract::WriteImageFiles(root_ / "textures" / "dis",
+                                                    image.files);
+            !written) {
+          return std::unexpected(written.error());
+        }
+        manifest.outputs.push_back(std::move(image.output));
+      }
+    }
+    manifest.outputs.push_back(
+        {.id = std::string(content::kPuzzleChallengeOutputId),
+         .source = std::string(content::kPuzzleChallengeSource),
+         .source_sha256 = iq_hash,
+         .converter = std::string(content::kPuzzleChallengeConverter.name),
+         .files = {std::string(content::kPuzzleChallengePath),
+                   "catalogs/world/puzzle-challenges.schema.json",
+                   std::string(extract::kPuzzleChallengeImportPath)},
+         .dependencies = {},
+         .note = {},
+         .alias_of = {}});
+    if (auto written = extract::WriteConversionManifest(root_, manifest);
+        !written) {
+      return std::unexpected(written.error());
+    }
+    return content::DataStore::Open(root_);
+  }
+
+ private:
+  content::DataStore::ScopedOverride override_;
+  std::filesystem::path root_;
+};
 
 // A TIM shaped like IQ.DIS's and ESC.DIS's: mode 8, a 16 x 16 palette at
 // (0, 480) and a `width` x 256 image at (0, 0). Its colors and pixels count
 // up from `seed`.
 constexpr std::size_t kTimRows = 256;
 constexpr std::size_t kTimPaletteColors = 256;
+constexpr std::size_t kTimStride =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
+    8 + 12 + kTimPaletteColors * 2 + 12 + kTimRows * 64 * 2;
 
 void PutWord(std::vector<std::byte>& bytes, std::size_t offset,
              std::uint32_t value) {
@@ -62,21 +235,8 @@ void PutHalf(std::vector<std::byte>& bytes, std::size_t offset,
   bytes.at(offset + 1) = static_cast<std::byte>(value >> 8);
 }
 
-[[nodiscard]] std::uint16_t HalfAt(std::span<const std::byte> bytes,
-                                   std::size_t offset) {
-  return static_cast<std::uint16_t>(
-      std::to_integer<std::uint16_t>(bytes[offset]) |
-      (std::to_integer<std::uint16_t>(bytes[offset + 1]) << 8));
-}
-
-// Writes the TIM at `at`; returns the palette's and the pixels' offsets.
-struct TimLayout {
-  std::size_t palette = 0;
-  std::size_t pixels = 0;
-};
-
-TimLayout PutTim(std::vector<std::byte>& bytes, std::size_t at,
-                 std::uint16_t width, std::uint16_t seed) {
+void PutTim(std::vector<std::byte>& bytes, std::size_t at, std::uint16_t width,
+            std::uint16_t seed) {
   PutWord(bytes, at, 0x10);
   PutWord(bytes, at + 4, 8);
   const std::size_t clut = at + 8;
@@ -98,30 +258,187 @@ TimLayout PutTim(std::vector<std::byte>& bytes, std::size_t at,
   for (std::size_t i = 0; i < pixel_bytes; ++i) {
     bytes.at(image + 12 + i) = static_cast<std::byte>((seed + i) & 0xFF);
   }
-  return {.palette = clut + 12, .pixels = image + 12};
 }
 
-void PutRecord(std::vector<std::byte>& bytes, std::size_t index,
-               r::CubePuzzleRecord record) {
-  const std::size_t at = r::kCubePuzzleRecordOffset + (index * 8);
-  PutHalf(bytes, at, static_cast<std::uint16_t>(record.zone_id));
-  PutHalf(bytes, at + 2, static_cast<std::uint16_t>(record.map_id));
-  PutHalf(bytes, at + 4, static_cast<std::uint16_t>(record.par_seconds));
-  PutHalf(bytes, at + 6, static_cast<std::uint16_t>(record.rank_cap));
-}
-
-// An IQ.DIS of the real size: two 64-wide TIMs and the 64 records.
+// The two 64-wide TIMs at their IQ.DIS offsets.
 [[nodiscard]] std::vector<std::byte> IqAsset() {
-  std::vector<std::byte> bytes(r::kCubePuzzleRecordOffset +
-                               (r::kCubePuzzleRecordCount * 8));
+  std::vector<std::byte> bytes(kTimStride * 2);
   PutTim(bytes, 0, 64, 0x100);
-  PutTim(bytes, r::kCubePuzzleTimStride, 64, 0x2000);
+  PutTim(bytes, kTimStride, 64, 0x2000);
   return bytes;
+}
+
+[[nodiscard]] std::vector<std::byte> EscAsset() {
+  std::vector<std::byte> bytes(kTimStride);
+  PutTim(bytes, 0, 64, 0x300);
+  return bytes;
+}
+
+class PuzzleChallengeConversionFixture {
+ public:
+  PuzzleChallengeConversionFixture()
+      : root_(
+            std::filesystem::temp_directory_path() /
+            std::format(
+                "vs-nativeport-puzzle-conversion-{}",
+                std::chrono::steady_clock::now().time_since_epoch().count())) {}
+  // NOLINTNEXTLINE(bugprone-exception-escape): cleanup uses the error_code API.
+  ~PuzzleChallengeConversionFixture() {
+    std::error_code error;
+    std::filesystem::remove_all(root_, error);
+    if (error) {
+      std::fprintf(stderr, "puzzle conversion fixture left files: %s\n",
+                   error.message().c_str());
+    }
+  }
+  PuzzleChallengeConversionFixture(const PuzzleChallengeConversionFixture&) =
+      delete;
+  PuzzleChallengeConversionFixture& operator=(
+      const PuzzleChallengeConversionFixture&) = delete;
+
+  [[nodiscard]] const std::filesystem::path& Root() const { return root_; }
+
+  [[nodiscard]] std::expected<void, std::string> Create() {
+    std::vector<std::byte> iq = IqAsset();
+    iq.resize(extract::kPuzzleChallengeSourceOffset +
+              extract::kPuzzleChallengeSourceBytes);
+    PutHalf(iq, extract::kPuzzleChallengeSourceOffset, 4);
+    PutHalf(iq, extract::kPuzzleChallengeSourceOffset + 2, 12);
+    PutHalf(iq, extract::kPuzzleChallengeSourceOffset + 4, 45);
+    PutHalf(iq, extract::kPuzzleChallengeSourceOffset + 6, 3);
+    const std::vector<std::byte> zone_source{std::byte{1}, std::byte{2}};
+    const std::vector<std::byte> dependency{std::byte{3}, std::byte{4}};
+    WriteBytes(root_ / "disc" / "SMALL" / "IQ.DIS", iq);
+    WriteBytes(root_ / "disc" / "MAP" / "ZONE004.ZND", zone_source);
+    WriteBytes(root_ / "disc" / "MAP" / "ZONES.BIN", dependency);
+
+    const auto& zones_spec = content::ZoneTableSpec(content::ZoneTable::kZones);
+    const std::array<std::vector<std::string>, 1> zones{{
+        {"zone.test", "4", "no", "0", "", "", "12"},
+    }};
+    const std::string zones_text = content::FormatTable(zones_spec, zones);
+    WriteText(root_ / content::ZoneTablePath(content::ZoneTable::kZones),
+              zones_text);
+    const auto& rooms_spec = content::ZoneTableSpec(content::ZoneTable::kRooms);
+    const std::array<std::vector<std::string>, 1> rooms{{
+        {"zone.test", "11", "room.test"},
+    }};
+    WriteText(root_ / content::ZoneTablePath(content::ZoneTable::kRooms),
+              content::FormatTable(rooms_spec, rooms));
+
+    WriteText(root_ / "files.tsv",
+              "lba\tsize\tform\tpath\n"
+              "100\t67136\traw\tSMALL/IQ.DIS\n"
+              "200\t2\traw\tMAP/ZONE004.ZND\n"
+              "300\t2\traw\tMAP/ZONES.BIN\n");
+    content::ConversionManifest manifest;
+    const auto znd_converter = std::ranges::find(
+        content::kRequiredConverters, content::kZndTableConverterName,
+        &content::ConverterVersion::name);
+    if (znd_converter == content::kRequiredConverters.end()) {
+      return std::unexpected("znd-tables is not a required converter");
+    }
+    manifest.converters.emplace(std::string(znd_converter->name),
+                                znd_converter->version);
+    manifest.outputs.push_back(
+        {.id = "zone.map.zone004",
+         .source = "MAP/ZONE004.ZND",
+         .source_sha256 = VS::Core::Sha256Hex(zone_source),
+         .converter = std::string(content::kZndTableConverterName),
+         .files = {content::ZoneTablePath(content::ZoneTable::kZones)},
+         .dependencies = {{.source = "MAP/ZONES.BIN",
+                           .source_sha256 = VS::Core::Sha256Hex(dependency)}},
+         .note = {},
+         .alias_of = {}});
+    return extract::WriteConversionManifest(root_, manifest);
+  }
+
+ private:
+  std::filesystem::path root_;
+};
+
+std::expected<extract::TableConversionReport, std::string>
+CreateAndConvertPuzzleFixture(PuzzleChallengeConversionFixture& fixture) {
+  const auto created = fixture.Create();
+  if (!created) return std::unexpected(created.error());
+  return extract::ConvertDiscPuzzleChallenges(fixture.Root(), false);
+}
+
+std::expected<content::ConversionManifest, std::string> LoadFixtureManifest(
+    const std::filesystem::path& root) {
+  auto loaded = content::LoadConversionManifest(root);
+  if (!loaded) return std::unexpected(loaded.error());
+  if (!loaded.value()) {
+    return std::unexpected("conversion manifest was not published");
+  }
+  return std::move(loaded.value().value());
+}
+
+using PuzzleChallengeOutputText = std::array<std::string, 3>;
+
+PuzzleChallengeOutputText ReadPuzzleChallengeOutputs(
+    const std::filesystem::path& root) {
+  return {
+      ReadTextFile(root / std::filesystem::path(content::kPuzzleChallengePath)),
+      ReadTextFile(root /
+                   std::filesystem::path(extract::kPuzzleChallengeSchemaPath)),
+      ReadTextFile(root /
+                   std::filesystem::path(extract::kPuzzleChallengeImportPath))};
+}
+
+void CheckPuzzleChallengeConverterRegistered(
+    const std::filesystem::path& root) {
+  auto manifest = LoadFixtureManifest(root);
+  REQUIRE(manifest.has_value());
+  CHECK(manifest->converters.contains(content::kPuzzleChallengeConverter.name));
+  CHECK(manifest->converters.at(
+            std::string(content::kPuzzleChallengeConverter.name)) ==
+        content::kPuzzleChallengeConverter.version);
+  REQUIRE(manifest->Find(content::kPuzzleChallengeOutputId) != nullptr);
+}
+
+std::expected<void, std::string> ChangePuzzleZoneDependency(
+    const std::filesystem::path& root) {
+  auto loaded = LoadFixtureManifest(root);
+  if (!loaded) return std::unexpected(loaded.error());
+  auto& manifest = loaded.value();
+  auto zone_output =
+      std::ranges::find(manifest.outputs, content::kZndTableConverterName,
+                        &content::ConversionOutput::converter);
+  if (zone_output == manifest.outputs.end()) {
+    return std::unexpected("zone table converter output is missing");
+  }
+  if (zone_output->dependencies.size() != 1) {
+    return std::unexpected("zone table output must have one dependency");
+  }
+  const std::vector<std::byte> changed{std::byte{5}, std::byte{6}};
+  WriteBytes(root / "disc" / "MAP" / "ZONES.BIN", changed);
+  zone_output->dependencies.front().source_sha256 =
+      VS::Core::Sha256Hex(changed);
+  return extract::WriteConversionManifest(root, manifest);
+}
+
+[[nodiscard]] content::NativeImage PuzzleImage(std::uint16_t seed) {
+  content::NativeImage image;
+  image.depth = content::ImageDepth::kIndexed4;
+  image.width = 256;
+  image.height = 256;
+  image.indices.resize(static_cast<std::size_t>(image.width) * image.height);
+  for (std::size_t i = 0; i < image.indices.size(); ++i) {
+    const unsigned shift = static_cast<unsigned>((i % 2) * 4);
+    image.indices[i] =
+        static_cast<std::uint8_t>(((seed + (i / 2)) >> shift) & 0x0F);
+  }
+  image.palettes.resize(16, std::vector<std::uint16_t>(16));
+  for (std::size_t i = 0; i < kTimPaletteColors; ++i) {
+    image.palettes[i / 16][i % 16] = static_cast<std::uint16_t>(seed + i);
+  }
+  return image;
 }
 
 struct Upload {
   render::ScreenRect area;
-  std::vector<std::byte> pixels;
+  std::vector<std::uint16_t> pixels;
 };
 
 class FakeLoad final : public r::CubePuzzleLoadHost {
@@ -129,25 +446,28 @@ class FakeLoad final : public r::CubePuzzleLoadHost {
   std::vector<std::string> calls;
   std::vector<Upload> uploads;
   std::vector<r::CubePuzzleRefusal> refusals;
-  std::vector<std::byte> asset;
-  bool loaded = false;
+  std::vector<content::NativeImage> images;
+  bool ready = false;
   std::optional<r::CubePuzzleRoom> room;
+  std::optional<r::CubePuzzleRating> room_rating;
 
   void ReserveTexturePages(std::uint32_t first_page, std::uint32_t page_count,
                            std::int32_t owner) override {
     calls.push_back(
         std::format("reserve {} {} {}", first_page, page_count, owner));
   }
-  void BeginAssetRead(r::CubePuzzleAsset read) override {
-    calls.push_back(read == r::CubePuzzleAsset::kIq ? "read iq" : "read esc");
+  void BeginAssetLoad(r::CubePuzzleAsset read) override {
+    calls.push_back(read == r::CubePuzzleAsset::kIq ? "load iq" : "load esc");
   }
-  bool AssetReadLoaded() override {
+  bool AssetLoadReady() override {
     calls.emplace_back("poll");
-    return loaded;
+    return ready;
   }
-  std::span<std::byte> LoadedAsset() override { return asset; }
+  std::span<const content::NativeImage> LoadedImages() override {
+    return images;
+  }
   void UploadImage(const render::ScreenRect& area,
-                   std::span<const std::byte> pixels) override {
+                   std::span<const std::uint16_t> pixels) override {
     calls.push_back(std::format("upload {} {} {} {}", area.x, area.y,
                                 area.width, area.height));
     uploads.push_back({.area = area, .pixels = {pixels.begin(), pixels.end()}});
@@ -156,8 +476,11 @@ class FakeLoad final : public r::CubePuzzleLoadHost {
     calls.emplace_back("room");
     return room;
   }
-  void ReleaseAssetRead() override { calls.emplace_back("release"); }
-  void FreeAssetBuffer() override { calls.emplace_back("free"); }
+  std::optional<r::CubePuzzleRating> RatingForRoom(r::CubePuzzleRoom) override {
+    calls.emplace_back("rating");
+    return room_rating;
+  }
+  void ReleaseAssetLoad() override { calls.emplace_back("release"); }
   void Refuse(r::CubePuzzleRefusal refusal) override {
     refusals.push_back(refusal);
   }
@@ -241,26 +564,25 @@ class RecordClut final : public r::ResultsClutTarget {
          area.height == height;
 }
 
-// The first TIM's palette and pixels in IqAsset() and each image's 255 rows.
-constexpr TimLayout kFirstTim{.palette = 20, .pixels = 20 + 512 + 12};
-constexpr std::size_t kImageBytes = std::size_t{64} * 2 * 255;
-
-// Both IQ.DIS images uploaded from the unmodified file, and the palette with
-// its first two colors cleared in the asset, the upload and clutBuf.
-void CheckIqUploads(const FakeLoad& host, std::span<const std::byte> original,
+// Both converted IQ images upload 255 rows; the first palette is copied to
+// the CLUT with its first two entries cleared.
+void CheckIqUploads(const FakeLoad& host,
+                    std::span<const content::NativeImage> images,
                     const Clut& clut) {
   REQUIRE(host.uploads.size() == 3);
+  const std::size_t image_words = std::size_t{64} * r::kCubePuzzleImageRows;
+  const auto first = content::PackedWords(images[0]);
+  const auto second = content::PackedWords(images[1]);
   CHECK(std::ranges::equal(host.uploads[0].pixels,
-                           original.subspan(kFirstTim.pixels, kImageBytes)));
-  CHECK(std::ranges::equal(
-      host.uploads[2].pixels,
-      original.subspan(r::kCubePuzzleTimStride + kFirstTim.pixels,
-                       kImageBytes)));
-  CHECK(HalfAt(host.uploads[1].pixels, 0) == 0);
-  CHECK(HalfAt(host.uploads[1].pixels, 2) == 0);
-  CHECK(HalfAt(host.asset, kFirstTim.palette) == 0);
-  CHECK(clut[0] == 0);
-  CHECK(clut[1] == 0);
+                           std::span(first).first(image_words)));
+  CHECK(std::ranges::equal(host.uploads[2].pixels,
+                           std::span(second).first(image_words)));
+  std::vector<std::uint16_t> palette = content::PaletteWords(images[0]);
+  std::ranges::fill_n(palette.begin(), r::kCubePuzzleClearedColors, 0);
+  CHECK(std::ranges::equal(host.uploads[1].pixels,
+                           std::span(palette).first(r::kResultsClutWords)));
+  CHECK(
+      std::ranges::equal(clut, std::span(palette).first(r::kResultsClutWords)));
   CHECK(clut[2] == 0x102);
   CHECK(clut[159] == 0x100 + 159);
 }
@@ -274,6 +596,153 @@ void CheckScreenCleared(const r::CubePuzzleScreen& screen) {
   CHECK(screen.on_screen_map_completion == 0);
   CHECK(screen.on_screen_score == 0);
   CHECK(screen.buff_reel_selection == 0);
+}
+
+TEST_CASE("puzzle challenge records preserve signed values",
+          "[puzzle-challenges]") {
+  const PuzzleChallengeTables tables = ChallengeTables();
+  std::vector<std::byte> bytes(extract::kPuzzleChallengeSourceBytes);
+  constexpr std::size_t kRecord = 7;
+  const std::size_t offset = kRecord * extract::kPuzzleChallengeRecordBytes;
+  PutHalf(bytes, offset, 4);
+  PutHalf(bytes, offset + 2, 12);
+  PutHalf(bytes, offset + 4, static_cast<std::uint16_t>(-45));
+  PutHalf(bytes, offset + 6, static_cast<std::uint16_t>(-3));
+
+  auto decoded =
+      extract::DecodePuzzleChallengeRecords(bytes, tables.zones, tables.rooms);
+  REQUIRE(decoded.has_value());
+  REQUIRE(decoded->catalog.challenges.size() == 1);
+  const auto& challenge = decoded->catalog.challenges.front();
+  CHECK(challenge.id == "challenge.test.test");
+  CHECK(challenge.legacy_zone == 4);
+  CHECK(challenge.legacy_map_id == 12);
+  CHECK(challenge.par_seconds == -45);
+  CHECK(challenge.rank_cap == -3);
+  CHECK(extract::ReconstructPuzzleChallengeRecords(decoded->provenance) ==
+        bytes);
+}
+
+TEST_CASE("puzzle challenge provenance round-trips record identity",
+          "[puzzle-challenges]") {
+  constexpr std::size_t kRecord = 7;
+  extract::PuzzleChallengeProvenance provenance{
+      .source_sha256 = std::string(64, 'a'), .records = {}};
+  auto& record = provenance.records[kRecord];
+  record.legacy_zone = 4;
+  record.legacy_map_id = 12;
+  record.par_seconds = -45;
+  record.rank_cap = -3;
+  record.placeholder = false;
+  record.zone = "zone.test";
+  record.room = "room.test";
+  record.challenge = "challenge.test.test";
+
+  const std::string text = extract::FormatPuzzleChallengeProvenance(provenance);
+  const auto parsed =
+      extract::ParsePuzzleChallengeProvenance(std::as_bytes(std::span(text)));
+  REQUIRE(parsed.has_value());
+  CHECK(*parsed == provenance);
+  CHECK(parsed->records[0].placeholder);
+  CHECK(parsed->records[kRecord].challenge == "challenge.test.test");
+}
+
+TEST_CASE("puzzle challenge importer refuses incomplete and unknown records",
+          "[puzzle-challenges]") {
+  const PuzzleChallengeTables tables = ChallengeTables();
+  SECTION("short record block") {
+    const std::vector<std::byte> bytes(extract::kPuzzleChallengeSourceBytes -
+                                       1);
+    auto refused = extract::DecodePuzzleChallengeRecords(bytes, tables.zones,
+                                                         tables.rooms);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().find("expected 512 bytes") != std::string::npos);
+  }
+  SECTION("unknown zone") {
+    std::vector<std::byte> bytes(extract::kPuzzleChallengeSourceBytes);
+    PutHalf(bytes, 0, 9);
+    PutHalf(bytes, 2, 12);
+    auto refused = extract::DecodePuzzleChallengeRecords(bytes, tables.zones,
+                                                         tables.rooms);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().find("names unknown zone 9") != std::string::npos);
+  }
+  SECTION("unknown room") {
+    std::vector<std::byte> bytes(extract::kPuzzleChallengeSourceBytes);
+    PutHalf(bytes, 0, 4);
+    PutHalf(bytes, 2, 1);
+    auto refused = extract::DecodePuzzleChallengeRecords(bytes, tables.zones,
+                                                         tables.rooms);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().find("names no room at zone 4 map 1") !=
+          std::string::npos);
+  }
+}
+
+TEST_CASE("puzzle challenge conversion is stable", "[puzzle-challenges]") {
+  PuzzleChallengeConversionFixture fixture;
+  auto first = CreateAndConvertPuzzleFixture(fixture);
+  REQUIRE(first.has_value());
+  CHECK(first->converted == 1);
+  CHECK(first->unchanged == 0);
+
+  CheckPuzzleChallengeConverterRegistered(fixture.Root());
+  const PuzzleChallengeOutputText before =
+      ReadPuzzleChallengeOutputs(fixture.Root());
+  for (const std::string& output : before) REQUIRE_FALSE(output.empty());
+  auto repeated = extract::ConvertDiscPuzzleChallenges(fixture.Root(), false);
+  REQUIRE(repeated.has_value());
+  CHECK(repeated->converted == 0);
+  CHECK(repeated->unchanged == 1);
+  CHECK(ReadPuzzleChallengeOutputs(fixture.Root()) == before);
+}
+
+TEST_CASE("puzzle challenge conversion preserves authored data",
+          "[puzzle-challenges]") {
+  PuzzleChallengeConversionFixture fixture;
+  auto first = CreateAndConvertPuzzleFixture(fixture);
+  REQUIRE(first.has_value());
+  CHECK(first->converted == 1);
+
+  const std::string authored =
+      "id,zone,room,par_seconds,rank_cap\n"
+      "challenge.test.test,zone.test,room.test,77,5\n";
+  WriteText(
+      fixture.Root() / std::filesystem::path(content::kPuzzleChallengePath),
+      authored);
+  auto preserved = extract::ConvertDiscPuzzleChallenges(fixture.Root(), false);
+  REQUIRE(preserved.has_value());
+  CHECK(preserved->unchanged == 1);
+  CHECK(ReadTextFile(fixture.Root() /
+                     std::filesystem::path(content::kPuzzleChallengePath)) ==
+        authored);
+}
+
+TEST_CASE("puzzle challenge conversion rejects stale dependencies",
+          "[puzzle-challenges]") {
+  PuzzleChallengeConversionFixture fixture;
+  auto first = CreateAndConvertPuzzleFixture(fixture);
+  REQUIRE(first.has_value());
+  CHECK(first->converted == 1);
+  const std::string original_csv = ReadTextFile(
+      fixture.Root() / std::filesystem::path(content::kPuzzleChallengePath));
+
+  const auto manifest_written = ChangePuzzleZoneDependency(fixture.Root());
+  if (!manifest_written) FAIL(manifest_written.error());
+  REQUIRE(manifest_written.has_value());
+  const std::string changed_manifest = ReadTextFile(
+      fixture.Root() / std::filesystem::path(content::kConversionManifestName));
+
+  auto stale = extract::ConvertDiscPuzzleChallenges(fixture.Root(), false);
+  REQUIRE_FALSE(stale.has_value());
+  CHECK(stale.error().find("source or dependencies changed") !=
+        std::string::npos);
+  CHECK(ReadTextFile(fixture.Root() /
+                     std::filesystem::path(content::kPuzzleChallengePath)) ==
+        original_csv);
+  CHECK(ReadTextFile(fixture.Root() /
+                     std::filesystem::path(content::kConversionManifestName)) ==
+        changed_manifest);
 }
 
 // ----- F03024 -----
@@ -352,7 +821,7 @@ struct LiveClutFixture {
 
 // ----- F03046 -----
 
-TEST_CASE("F03046 first step reserves two pages and starts reading IQ.DIS",
+TEST_CASE("F03046 first step reserves two pages and starts loading IQ images",
           "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{.timer = 9};
   r::CubePuzzleRating rating{.par_seconds = 3, .rank_cap = 4};
@@ -360,10 +829,10 @@ TEST_CASE("F03046 first step reserves two pages and starts reading IQ.DIS",
   FakeLoad host;
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "read iq"});
+  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "load iq"});
   CHECK(screen.load_step == 1);
   CHECK(screen.timer == 9);
-  // Still reading: nothing more happens.
+  // Still loading: nothing more happens.
   host.calls.clear();
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kLoading);
@@ -372,31 +841,24 @@ TEST_CASE("F03046 first step reserves two pages and starts reading IQ.DIS",
   CHECK(rating.par_seconds == 3);
 }
 
-TEST_CASE(
-    "F03046 loaded IQ.DIS uploads both images, the palette and the record",
-    "[cube-lifecycle]") {
+TEST_CASE("F03046 loaded native IQ images use the typed room rating",
+          "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{.load_step = 1};
   r::CubePuzzleRating rating{};
   Clut clut{};
   FakeLoad host;
-  host.asset = IqAsset();
-  PutRecord(host.asset, 3,
-            {.zone_id = 7, .map_id = 9, .par_seconds = 1, .rank_cap = 2});
-  PutRecord(host.asset, 5,
-            {.zone_id = 4, .map_id = 12, .par_seconds = 45, .rank_cap = -3});
-  PutRecord(host.asset, 9,
-            {.zone_id = 4, .map_id = 12, .par_seconds = 99, .rank_cap = 6});
-  host.loaded = true;
+  host.images = {PuzzleImage(0x100), PuzzleImage(0x2000)};
+  host.ready = true;
   host.room = r::CubePuzzleRoom{.zone_id = 4, .map_id = 12};
-  const std::vector<std::byte> original = host.asset;
+  host.room_rating = r::CubePuzzleRating{.par_seconds = 45, .rank_cap = -3};
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kLoading);
   CHECK(host.calls == std::vector<std::string>{"poll", "upload 832 256 64 255",
                                                "upload 768 511 160 1",
                                                "upload 896 256 64 255", "room",
-                                               "release"});
+                                               "rating", "release"});
   CHECK(host.refusals.empty());
-  CheckIqUploads(host, original, clut);
+  CheckIqUploads(host, host.images, clut);
   CHECK(rating.par_seconds == 45);
   CHECK(rating.rank_cap == -3);
   CHECK(screen.load_step == 2);
@@ -408,8 +870,8 @@ TEST_CASE("F03046 keeps the default rating without a record for the room",
   r::CubePuzzleScreen screen{.load_step = 1};
   r::CubePuzzleRating rating{.par_seconds = 5, .rank_cap = 9};
   FakeLoad host;
-  host.asset = IqAsset();
-  host.loaded = true;
+  host.images = {PuzzleImage(0x100), PuzzleImage(0x2000)};
+  host.ready = true;
   host.room = r::CubePuzzleRoom{.zone_id = 1, .map_id = 1};
   (void)r::InitializeCubePuzzleStart(screen, rating, clut, host);
   CHECK(rating.par_seconds == 600);
@@ -423,36 +885,34 @@ TEST_CASE("F03046 refuses the record lookup without a room",
   r::CubePuzzleScreen screen{.load_step = 1};
   r::CubePuzzleRating rating{.par_seconds = 5, .rank_cap = 9};
   FakeLoad host;
-  host.asset = IqAsset();
-  host.loaded = true;
+  host.images = {PuzzleImage(0x100), PuzzleImage(0x2000)};
+  host.ready = true;
   (void)r::InitializeCubePuzzleStart(screen, rating, clut, host);
   CHECK(rating.par_seconds == 600);
   CHECK(host.refusals ==
         std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kRoom});
 }
 
-TEST_CASE("F03046 refuses the second image and the records of a one-TIM asset",
+TEST_CASE("F03046 refuses the second image when the converted group is short",
           "[cube-lifecycle]") {
   Clut clut{};
   r::CubePuzzleScreen screen{.load_step = 1};
   r::CubePuzzleRating rating{.par_seconds = 5, .rank_cap = 9};
   FakeLoad host;
-  host.asset = IqAsset();
-  host.asset.resize(r::kCubePuzzleTimStride);
-  host.loaded = true;
+  host.images = {PuzzleImage(0x100)};
+  host.ready = true;
   host.room = r::CubePuzzleRoom{};
   (void)r::InitializeCubePuzzleStart(screen, rating, clut, host);
   CHECK(host.uploads.size() == 2);
   CHECK(host.refusals ==
-        std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kImage,
-                                          r::CubePuzzleRefusal::kRecords});
+        std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kImage});
   CHECK(rating.par_seconds == 600);
   CHECK(rating.rank_cap == 1);
   CHECK(host.calls.back() == "release");
   CHECK(screen.load_step == 2);
 }
 
-TEST_CASE("F03046 last step frees IQ.DIS, clears the screen and restarts",
+TEST_CASE("F03046 last step releases native images, clears and restarts",
           "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{.load_step = 2,
                              .timer = 5,
@@ -466,20 +926,20 @@ TEST_CASE("F03046 last step frees IQ.DIS, clears the screen and restarts",
   FakeLoad host;
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kFinished);
-  CHECK(host.calls == std::vector<std::string>{"free"});
+  CHECK(host.calls == std::vector<std::string>{"release"});
   CheckScreenCleared(screen);
   CHECK(rating.par_seconds == 45);
-  // Entering again starts a new read.
+  // Entering again starts a new load.
   host.calls.clear();
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "read iq"});
-  // Any step past the first two frees, as the original's else branch did.
+  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "load iq"});
+  // Any step past the first two releases, as the original's else branch did.
   screen.load_step = -4;
   host.calls.clear();
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kFinished);
-  CHECK(host.calls == std::vector<std::string>{"free"});
+  CHECK(host.calls == std::vector<std::string>{"release"});
 }
 
 // Owns the results screen the Live initializers and updates run on and
@@ -520,45 +980,15 @@ TEST_CASE(
   CHECK(fixture.owned.record.screen.timer == 0);
 }
 
-TEST_CASE("F03046 live start without heap room cancels the read",
-          "[cube-lifecycle-live]") {
-  LiveScreenFixture fixture;
-  alignas(16) std::array<std::byte, 4096> arena{};
-  const VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-  VS::Battle::submenuState = 0;
-  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 0);
-  CHECK(VS::Battle::submenuState == 1);
-  // No buffer, so no request: the next poll goes on without the asset.
-  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 0);
-  CHECK(VS::Battle::submenuState == 2);
-  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 1);
-  CHECK(VS::Battle::submenuState == 0);
-  (void)render::RetireLiveTexturePageRange(r::kCubePuzzleFirstPage,
-                                           r::kCubePuzzleStartPages,
-                                           r::kCubePuzzlePageOwner);
-}
-
-constexpr std::size_t kLiveArenaBytes = 0x20000;
 constexpr std::int16_t kImageAreaWidth = 128;
 constexpr std::size_t kImageAreaColumns{kImageAreaWidth};
 constexpr std::size_t kImageRows{r::kCubePuzzleImageRows};
 constexpr std::size_t kImageAreaPixels = kImageAreaColumns * kImageRows;
 
-struct LiveReadArena {
-  alignas(16) std::array<std::byte, kLiveArenaBytes> bytes{};
-};
-
-// Swaps in a heap with room for IQ.DIS, an idle disc queue, fresh texture
-// pages and a room whose minimap names only itself; restores them and the
-// image VRAM.
+// Swaps in fresh texture pages and a room whose minimap names only itself;
+// restores them and the image VRAM.
 struct LiveReadFixture {
-  std::unique_ptr<LiveReadArena> arena = std::make_unique<LiveReadArena>();
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena->bytes};
   render::TexturePageTable saved_pages = render::LiveTexturePages();
-  decltype(VS::Content::discRequestSlots) saved_slots =
-      VS::Content::discRequestSlots;
-  VS::Content::DiscRequestCounts saved_counts = VS::Content::discRequestCounts;
-  VS::Content::DiscDrive saved_drive = VS::Content::discDriveState;
   RECT images{r::kCubePuzzleImageX, r::kCubePuzzleImageY, kImageAreaWidth,
               r::kCubePuzzleImageRows};
   std::vector<std::uint16_t> saved_vram =
@@ -567,17 +997,10 @@ struct LiveReadFixture {
 
   LiveReadFixture() {
     render::InitializeLiveTexturePages();
-    std::fill_n(VS::Content::discRequestSlots.begin(), saved_slots.size(),
-                VS::Content::DiscQueueSlot{});
-    VS::Content::discRequestCounts = {};
-    VS::Content::discDriveState.state = VS::Content::DiscDriveState::kIdle;
     StoreImage(&images, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
   }
   ~LiveReadFixture() {
     LoadImage(&images, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-    std::ranges::copy(saved_slots, std::begin(VS::Content::discRequestSlots));
-    VS::Content::discRequestCounts = saved_counts;
-    VS::Content::discDriveState = saved_drive;
     render::LiveTexturePages() = saved_pages;
   }
   LiveReadFixture(const LiveReadFixture&) = delete;
@@ -589,16 +1012,6 @@ struct LiveReadFixture {
                                                 std::int32_t map_id) {
     return room.emplace(VS::test_support::MinimapRoomAt(zone_id, map_id - 1));
   }
-  // The one request the initializer queued.
-  [[nodiscard]] static VS::Content::DiscQueueSlot* Pending() {
-    const auto end = std::end(VS::Content::discRequestSlots);
-    const auto pending = std::find_if(
-        std::begin(VS::Content::discRequestSlots), end,
-        [](const VS::Content::DiscQueueSlot& slot) {
-          return slot.state != VS::Content::DiscRequestState::kFree;
-        });
-    return pending == end ? nullptr : &*pending;
-  }
   [[nodiscard]] std::vector<std::uint16_t> ImageRow(std::int16_t x) const {
     RECT row{x, r::kCubePuzzleImageY, 64, 1};
     std::vector<std::uint16_t> pixels(64);
@@ -607,103 +1020,78 @@ struct LiveReadFixture {
   }
 };
 
-[[nodiscard]] std::vector<std::uint16_t> AssetRow(
-    std::span<const std::byte> asset, std::size_t offset) {
-  std::vector<std::uint16_t> pixels(64);
-  for (std::size_t i = 0; i < pixels.size(); ++i) {
-    pixels[i] = HalfAt(asset, offset + (i * 2));
-  }
-  return pixels;
-}
-
-// Starts the IQ.DIS read from the first step; returns its queued request.
-[[nodiscard]] VS::Content::DiscQueueSlot* StartLiveIqRead(
-    r::ResultsScreen& owned) {
-  const VS::Content::DiscFile& file = r::DiscFileFor(r::DisFile::kIq);
-  CHECK(r::LiveInitializeCubePuzzleStartFor(owned) == 0);
-  CHECK(VS::Battle::submenuState == 1);
-  VS::Content::DiscQueueSlot* const request = LiveReadFixture::Pending();
-  REQUIRE(request != nullptr);
-  CHECK(request->file.lba == file.lba);
-  CHECK(request->file.size == file.size);
-  REQUIRE(request->destination != nullptr);
-  return request;
-}
-
-// Completes the read with an IQ.DIS whose third record is zone 4 map 12's;
-// returns the asset.
-std::vector<std::byte> CompleteLiveIqRead(VS::Content::DiscQueueSlot& request) {
-  const VS::Content::DiscFile& file = r::DiscFileFor(r::DisFile::kIq);
-  std::vector<std::byte> asset = IqAsset();
-  asset.resize(static_cast<std::size_t>(file.size));
-  PutRecord(asset, 1,
-            {.zone_id = 4, .map_id = 13, .par_seconds = 8, .rank_cap = 9});
-  PutRecord(asset, 2,
-            {.zone_id = 4, .map_id = 12, .par_seconds = 45, .rank_cap = 3});
-  std::ranges::copy(asset, static_cast<std::byte*>(request.destination));
-  request.state = VS::Content::DiscRequestState::kLoaded;
-  return asset;
-}
-
-// The record's palette, the palette row and the image VRAM hold IQ.DIS's
-// palette, its first two colors cleared, and both images.
-void CheckLiveIqUploads(LiveScreenFixture& screen, const LiveReadFixture& read,
-                        std::span<const std::byte> asset) {
+// The record and image VRAM hold the converted palette and both native images.
+void CheckLiveIqUploads(LiveScreenFixture& screen,
+                        const LiveReadFixture& read) {
   const Clut& clut = screen.owned.record.clut;
   CHECK(clut[0] == 0);
   CHECK(clut[1] == 0);
   CHECK(clut[2] == 0x102);
   CHECK(clut[159] == 0x100 + 159);
   CHECK(screen.clut.Vram() == clut);
+  const std::vector<std::uint16_t> first =
+      content::PackedWords(PuzzleImage(0x100));
+  const std::vector<std::uint16_t> second =
+      content::PackedWords(PuzzleImage(0x2000));
   CHECK(read.ImageRow(r::kCubePuzzleImageX) ==
-        AssetRow(asset, kFirstTim.pixels));
+        std::vector<std::uint16_t>(first.begin(), first.begin() + 64));
   CHECK(read.ImageRow(r::kCubePuzzleImageX + r::kCubePuzzleImageStep) ==
-        AssetRow(asset, r::kCubePuzzleTimStride + kFirstTim.pixels));
+        std::vector<std::uint16_t>(second.begin(), second.begin() + 64));
 }
 
-TEST_CASE("F03046 live start reads IQ.DIS and takes the minimap room's record",
-          "[cube-lifecycle-live]") {
-  LiveScreenFixture screen;
-  LiveReadFixture read;
+void StartLiveCubePuzzle(LiveScreenFixture& screen, LiveReadFixture& read) {
   read.UseRoom(4, 12);
   VS::Battle::submenuState = 0;
   screen.owned.record.screen.timer = 7;
-  VS::Content::DiscQueueSlot* const request = StartLiveIqRead(screen.owned);
-  // Still reading.
-  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
-  CHECK(VS::Battle::submenuState == 1);
-  const std::vector<std::byte> asset = CompleteLiveIqRead(*request);
-  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
-  CHECK(VS::Battle::submenuState == 2);
-  CHECK(request->state != VS::Content::DiscRequestState::kLoaded);
+  REQUIRE(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
+  REQUIRE(VS::Battle::submenuState == 1);
+  REQUIRE(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
+  REQUIRE(VS::Battle::submenuState == 2);
+}
+
+TEST_CASE("F03046 live start uploads native images and uses the room rating",
+          "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  const auto opened = store.Open();
+  if (!opened) FAIL(opened.error());
+  REQUIRE(opened.has_value());
+  LiveScreenFixture screen;
+  LiveReadFixture read;
+  StartLiveCubePuzzle(screen, read);
   CHECK(screen.owned.record.par_seconds == 45);
   CHECK(screen.owned.record.rank_cap == 3);
-  CheckLiveIqUploads(screen, read, asset);
+  CheckLiveIqUploads(screen, read);
   CHECK(screen.owned.record.screen.timer == 7);
 }
 
-TEST_CASE(
-    "F03046 live start frees IQ.DIS and reads into the same block on "
-    "reentry",
-    "[cube-lifecycle-live]") {
+TEST_CASE("F03046 live start releases converted data on completion",
+          "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  const auto opened = store.Open();
+  if (!opened) FAIL(opened.error());
+  REQUIRE(opened.has_value());
   LiveScreenFixture screen;
   LiveReadFixture read;
-  read.UseRoom(4, 12);
-  VS::Battle::submenuState = 0;
-  screen.owned.record.screen.timer = 7;
-  VS::Content::DiscQueueSlot* const request = StartLiveIqRead(screen.owned);
-  void* const buffer = request->destination;
-  (void)CompleteLiveIqRead(*request);
-  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
+  StartLiveCubePuzzle(screen, read);
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
   CHECK(VS::Battle::submenuState == 0);
   CHECK(screen.owned.record.screen.timer == 0);
-  // The buffer was released: entering again reads into the same block.
+}
+
+TEST_CASE("F03046 live start reloads converted data on reentry",
+          "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  const auto opened = store.Open();
+  if (!opened) FAIL(opened.error());
+  REQUIRE(opened.has_value());
+  LiveScreenFixture screen;
+  LiveReadFixture read;
+  StartLiveCubePuzzle(screen, read);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
+  render::InitializeLiveTexturePages();
+  // Reentry loads the converted images again without a disc read.
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
-  VS::Content::DiscQueueSlot* const again = LiveReadFixture::Pending();
-  REQUIRE(again != nullptr);
-  CHECK(again->destination == buffer);
-  VS::Battle::submenuState = 2;
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
 }
 
@@ -711,23 +1099,37 @@ TEST_CASE(
     "F03046 live start refuses the record lookup without a minimap "
     "room",
     "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  const auto opened = store.Open();
+  if (!opened) FAIL(opened.error());
+  REQUIRE(opened.has_value());
   LiveScreenFixture screen;
   LiveReadFixture read;
   read.UseRoom(4, 12).Minimap().clear();
   VS::Battle::submenuState = 0;
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
-  VS::Content::DiscQueueSlot* const request = LiveReadFixture::Pending();
-  REQUIRE(request != nullptr);
-  std::vector<std::byte> asset = IqAsset();
-  PutRecord(asset, 0,
-            {.zone_id = 4, .map_id = 12, .par_seconds = 45, .rank_cap = 3});
-  std::ranges::copy(asset, static_cast<std::byte*>(request->destination));
-  request->state = VS::Content::DiscRequestState::kLoaded;
   screen.owned.record.par_seconds = 12;
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   CHECK(screen.owned.record.par_seconds == 600);
   CHECK(screen.owned.record.rank_cap == 1);
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
+}
+
+TEST_CASE("F03046 live converted images do not need game heap or disc queue",
+          "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  REQUIRE(store.Open().has_value());
+  LiveScreenFixture screen;
+  LiveReadFixture read;
+  read.UseRoom(4, 12);
+  alignas(16) std::array<std::byte, 4096> arena{};
+  const VS::Core::Memory::ScopedLiveGameHeap heap{arena};
+  VS::Battle::submenuState = 0;
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
+  CHECK(VS::Battle::submenuState == 2);
+  CHECK(screen.owned.record.par_seconds == 45);
+  CheckLiveIqUploads(screen, read);
 }
 
 // ----- F03047 -----
@@ -747,7 +1149,7 @@ TEST_CASE("F03047 results set the maximum clock and clear the flag first",
   CHECK(timer.clock.seconds == 59);
   CHECK(timer.clock.hundredths == 99);
   CHECK(timer.show_maximum == 0);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "read iq"});
+  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "load iq"});
 }
 
 TEST_CASE("F03047 results keep the clock while the flag is clear",
@@ -776,7 +1178,7 @@ TEST_CASE("F03047 results apply the flag at every step", "[cube-lifecycle]") {
         r::CubePuzzleLoad::kFinished);
   CHECK(timer.clock.minutes == 59);
   CHECK(timer.show_maximum == 0);
-  CHECK(host.calls == std::vector<std::string>{"free"});
+  CHECK(host.calls == std::vector<std::string>{"release"});
   CHECK(screen.timer == 0);
 }
 
@@ -798,27 +1200,24 @@ TEST_CASE("F03047 live results write the maximum clock to the state flags",
 
 // ----- F03048 -----
 
-TEST_CASE("F03048 quit reserves one page and reads ESC.DIS",
+TEST_CASE("F03048 quit reserves one page and loads the escape image",
           "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{};
   Clut clut{};
   FakeLoad host;
   CHECK(r::InitializeCubePuzzleQuit(screen, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 1 5", "read esc"});
+  CHECK(host.calls == std::vector<std::string>{"reserve 29 1 5", "load esc"});
   CHECK(screen.load_step == 1);
 }
 
-TEST_CASE(
-    "F03048 loaded ESC.DIS uploads one image and the palette without "
-    "records",
-    "[cube-lifecycle]") {
+TEST_CASE("F03048 loaded escape image uploads pixels and palette",
+          "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{.load_step = 1};
   Clut clut{};
   FakeLoad host;
-  host.asset.resize(r::kCubePuzzleTimStride);
-  PutTim(host.asset, 0, 64, 0x300);
-  host.loaded = true;
+  host.images = {PuzzleImage(0x300)};
+  host.ready = true;
   CHECK(r::InitializeCubePuzzleQuit(screen, clut, host) ==
         r::CubePuzzleLoad::kLoading);
   CHECK(host.calls == std::vector<std::string>{"poll", "upload 832 256 64 255",
@@ -830,26 +1229,17 @@ TEST_CASE(
   CHECK(screen.load_step == 2);
 }
 
-TEST_CASE("F03048 quit refuses a short palette and an unparsable image",
+TEST_CASE("F03048 quit refuses a short palette and invalid image data",
           "[cube-lifecycle]") {
   Clut clut{};
   SECTION("short palette") {
     r::CubePuzzleScreen screen{.load_step = 1};
     FakeLoad host;
-    host.asset.resize(r::kCubePuzzleTimStride);
-    PutTim(host.asset, 0, 64, 0x300);
-    // A 16 x 8 palette: 128 colors, short of 160. The image follows it.
-    std::vector<std::byte> tim(r::kCubePuzzleTimStride);
-    PutWord(tim, 0, 0x10);
-    PutWord(tim, 4, 8);
-    PutWord(tim, 8, 12 + 256);
-    PutHalf(tim, 16, 16);
-    PutHalf(tim, 18, 8);
-    PutWord(tim, 8 + 268, 12 + (64 * 2 * 256));
-    PutHalf(tim, 8 + 268 + 8, 64);
-    PutHalf(tim, 8 + 268 + 10, 256);
-    host.asset = tim;
-    host.loaded = true;
+    content::NativeImage image = PuzzleImage(0x300);
+    std::ranges::fill(image.indices, std::uint8_t{1});
+    image.palettes.resize(9);
+    host.images = {std::move(image)};
+    host.ready = true;
     (void)r::InitializeCubePuzzleQuit(screen, clut, host);
     CHECK(host.refusals ==
           std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kPalette});
@@ -859,8 +1249,10 @@ TEST_CASE("F03048 quit refuses a short palette and an unparsable image",
   SECTION("unparsable image") {
     r::CubePuzzleScreen screen{.load_step = 1};
     FakeLoad host;
-    host.asset.assign(64, std::byte{0xFF});
-    host.loaded = true;
+    content::NativeImage image = PuzzleImage(0x300);
+    image.indices.clear();
+    host.images = {std::move(image)};
+    host.ready = true;
     (void)r::InitializeCubePuzzleQuit(screen, clut, host);
     CHECK(host.refusals ==
           std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kImage});
@@ -869,14 +1261,14 @@ TEST_CASE("F03048 quit refuses a short palette and an unparsable image",
   }
 }
 
-TEST_CASE("F03048 quit last step frees ESC.DIS and clears the screen",
+TEST_CASE("F03048 quit last step releases its image and clears the screen",
           "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{.load_step = 2, .timer = 3, .animation = 4};
   Clut clut{};
   FakeLoad host;
   CHECK(r::InitializeCubePuzzleQuit(screen, clut, host) ==
         r::CubePuzzleLoad::kFinished);
-  CHECK(host.calls == std::vector<std::string>{"free"});
+  CHECK(host.calls == std::vector<std::string>{"release"});
   CHECK(screen.timer == 0);
   CHECK(screen.animation == 0);
 }

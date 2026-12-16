@@ -106,8 +106,10 @@ clear-results images retain their `image.results.*` IDs: `image.results.labels`,
 (each rank's 16-bit 320 × 224 background). The other nine images use `image.dis.<file>.<tim>` identities. A file must
 hold exactly the TIMs the registry names, back to back with nothing after them, and its images must rebuild every
 source byte. IQ.DIS's two images precede a 512-byte, 64-record payload; image conversion keeps that payload intact,
-while its typed challenge catalog and production adoption remain open in #211. Any other layout, a 24-bit TIM, a file
-listed in packed form or a `SMALL\*.DIS` file the registry does not name is a conversion error, and
+and the records are also imported into the typed challenge catalog with source provenance. The live cube-puzzle start
+loads those images by ID and looks up par/rank data by the current zone and map; controller-driven challenge/result
+flows and an in-game native-threshold edit remain open in #211. Any other layout, a 24-bit TIM, a file listed in
+packed form or a `SMALL\*.DIS` file the registry does not name is a conversion error, and
 `DataStore::RequireConversions` refuses to start when a file lacks one of its images or its hash is stale.
 
 The clear-results screen loads each `image.results.*` by ID through the manifest (`ResultsHost::LoadResultsImage`) and

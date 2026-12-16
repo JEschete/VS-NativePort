@@ -2,16 +2,18 @@
 // Hand-maintained (tools/port/owned.csv).
 // The framework-owned MENUF.PRG results screen: the presentation record the
 // game-clear, time-attack and cube-puzzle screens share, and the disc, heap,
-// texture-page and countdown resources their loads hold while the screen is
-// owned. A MENUF reload or teardown cleans the resources up before it destroys
-// the screen.
+// texture-page, native-image and countdown resources their loads hold while
+// the screen is owned. A MENUF reload or teardown cleans the resources up
+// before it destroys the screen.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
+#include "Content/NativeImage.hpp"
 #include "Menu/Results/TimeAttackTerminal.hpp"
 #include "Render/TimImage.hpp"
 
@@ -33,10 +35,11 @@ struct ResultsLoadOwner {
   bool buffer_bound = false;
 };
 
-// An IQ.DIS or ESC.DIS load: the cube-puzzle initializers' request and buffer.
+// The native images held while a cube-puzzle screen uploads them.
 struct CubePuzzleAssetLoad {
-  VS::Content::DiscQueueSlot* request = nullptr;
-  void* buffer = nullptr;
+  std::vector<VS::Content::NativeImage> images;
+  bool started = false;
+  bool ready = false;
 };
 
 struct ResultsLiveResources {
@@ -90,7 +93,7 @@ void ReleaseOwnedRequest(ResultsLoadOwner& owner);
                                        bool palette);
 
 // Releases the game-clear and time-attack owners and stops the countdown
-// controls; failure retains what could not be released for a retry. The
-// cube-puzzle loads are forgotten, as the original's reload forgot them.
+// controls; failure retains what could not be released for a retry. Cube
+// puzzle image data is released with the screen resources.
 [[nodiscard]] bool CleanupLiveResultsResources(ResultsLiveResources& resources);
 }  // namespace VS::Menu::Results

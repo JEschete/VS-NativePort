@@ -40,6 +40,7 @@
 #include "Content/EventScript.hpp"
 #include "Content/GimComposition.hpp"
 #include "Content/MovieEncoder.hpp"
+#include "Content/PuzzleChallengeCatalog.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/SaveScreenAssets.hpp"
@@ -156,6 +157,8 @@ constexpr std::array kConvertedTypes{
     ConvertedType{"", ".FBT", "fbt-texture-png", kRawForm},
     ConvertedType{kDisSourcePrefix, kDisSourceExtension, kDisImageConverterName,
                   kRawForm, false, &DisImageCount},
+    ConvertedType{kPuzzleChallengeSource, "", kPuzzleChallengeConverter.name,
+                  kRawForm, true},
     ConvertedType{kTitleImageSource, "", kTitleImageConverterName, kRawForm,
                   true, &TitleImageCount},
     ConvertedType{kEndingArtSource, "", kEndingArtConverterName, kRawForm, true,
@@ -227,6 +230,9 @@ std::string_view RerunFor(std::string_view converter) {
   }
   if (converter == kFieldLocationsConverter.name) {
     return " (run VS.Extract field-locations <dir>)";
+  }
+  if (converter == kPuzzleChallengeConverter.name) {
+    return " (run VS.Extract puzzle-challenges <dir>)";
   }
   if (converter == kRoomConverterName) return " (run VS.Extract rooms <dir>)";
   if (converter == kEventScriptConverter.name) {
@@ -492,6 +498,7 @@ struct CatalogRecords {
   std::optional<EndingResultsCatalog> ending_results;
   std::optional<CreditsFont> credits_font;
   std::optional<FieldLocationCatalog> field_locations;
+  std::optional<PuzzleChallengeCatalog> puzzle_challenges;
   std::shared_ptr<const EnemyCatalog> enemies;
 };
 
@@ -513,12 +520,13 @@ struct CatalogFamilies {
   bool ending_results = false;
   bool credits_font = false;
   bool field_locations = false;
+  bool puzzle_challenges = false;
   bool enemies = false;
 
   [[nodiscard]] bool Any() const {
     return recipes || materials || items || bestiary || learning || status ||
            action_categories || actions || ending_results || credits_font ||
-           field_locations || enemies;
+           field_locations || puzzle_challenges || enemies;
   }
 };
 
@@ -554,6 +562,11 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
     auto loaded = LoadFieldLocationCatalog(database);
     if (!loaded) return std::unexpected(loaded.error());
     records.field_locations = std::move(*loaded);
+  }
+  if (families.puzzle_challenges) {
+    auto loaded = LoadPuzzleChallengeCatalog(database);
+    if (!loaded) return std::unexpected(loaded.error());
+    records.puzzle_challenges = std::move(*loaded);
   }
   if (families.learning) {
     auto loaded = LoadLearning(database);
@@ -687,6 +700,13 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
                               "registration (run VS.Extract field-locations "
                               "<dir>)"},
           &families.field_locations},
+      std::pair{
+          CatalogRegistration{
+              kPuzzleChallengeConverter.name, kPuzzleChallengeConverter.version,
+              kPuzzleChallengeOutputId, kPuzzleChallengeSource,
+              "invalid puzzle challenge conversion registration (run "
+              "VS.Extract puzzle-challenges <dir>)"},
+          &families.puzzle_challenges},
       std::pair{CatalogRegistration{kLearningConverter.name,
                                     kLearningConverter.version,
                                     kLearningOutputId, kLearningSource,
@@ -780,6 +800,9 @@ std::vector<CatalogTableSource> CatalogSourcesOf(
   }
   if (families.field_locations) {
     AppendSources(sources, FieldLocationCatalogSources());
+  }
+  if (families.puzzle_challenges) {
+    AppendSources(sources, PuzzleChallengeCatalogSources());
   }
   if (families.action_categories) {
     AppendSources(sources, ActionCategoryCatalogSources());
@@ -1027,6 +1050,8 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     store->m_ending_results_ = std::move((**tables).records.ending_results);
     store->m_credits_font_ = std::move((**tables).records.credits_font);
     store->m_field_locations_ = std::move((**tables).records.field_locations);
+    store->m_puzzle_challenges_ =
+        std::move((**tables).records.puzzle_challenges);
     store->m_enemies_ = std::move((**tables).records.enemies);
     store->m_catalog_tables_ = std::move((**tables).database);
   }

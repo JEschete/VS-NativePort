@@ -24,6 +24,7 @@
 #include "Content/LearningCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/PuzzleChallengeCatalog.hpp"
 #include "Content/StatusCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Core/Types.hpp"
@@ -211,6 +212,9 @@ class DataStore {
   [[nodiscard]] const FieldLocationCatalog* FieldLocations() const {
     return m_field_locations_ ? &*m_field_locations_ : nullptr;
   }
+  [[nodiscard]] const PuzzleChallengeCatalog* PuzzleChallenges() const {
+    return m_puzzle_challenges_ ? &*m_puzzle_challenges_ : nullptr;
+  }
   [[nodiscard]] const NativeTextAssets* SaveText() const {
     return m_save_text_ ? &*m_save_text_ : nullptr;
   }
@@ -240,6 +244,7 @@ class DataStore {
   std::optional<CreditsFont> m_credits_font_;
   std::optional<CreditsTimeline> m_credits_timeline_;
   std::optional<FieldLocationCatalog> m_field_locations_;
+  std::optional<PuzzleChallengeCatalog> m_puzzle_challenges_;
   std::optional<NativeTextAssets> m_save_text_;
   std::optional<CatalogDatabase> m_catalog_tables_;
 };

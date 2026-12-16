@@ -1,8 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // MENUF.PRG cube-puzzle start, results and quit screens (F03046-F03051). The
-// initializers read IQ.DIS or ESC.DIS through a CubePuzzleLoadHost, upload its
-// images and palette and look up the room's par time and rank cap; the updates
+// initializers load native images through a CubePuzzleLoadHost, upload their
+// pixels and palette and get the room's typed challenge rating; the updates
 // time the banners, sounds and prompt, pulse the palette (F03024, in
 // ResultsPalette.hpp) and finish on Circle through a CubePuzzleScreenHost. The
 // cores reach no global state.
@@ -13,18 +13,16 @@
 #include <optional>
 #include <span>
 
+#include "Content/NativeImage.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Render/DisplayControl.hpp"
 
 namespace VS::Menu::Results {
-// The asset each initializer reads (_disFiles[3] and [4]).
+// The native image group each initializer loads.
 enum class CubePuzzleAsset : std::uint8_t { kIq, kEsc };
 
-// IQ.DIS and ESC.DIS hold their TIMs this many bytes apart; IQ.DIS has two,
-// ESC.DIS one. Only the first TIM's palette is used.
-inline constexpr std::size_t kCubePuzzleTimStride = 0x8220;
 inline constexpr std::size_t kCubePuzzleStartImages = 2;
 inline constexpr std::size_t kCubePuzzleQuitImages = 1;
 // Each image goes to (832 + 64 * image, 256), 255 rows high, at its own width.
@@ -32,21 +30,9 @@ inline constexpr std::int16_t kCubePuzzleImageX = 0x340;
 inline constexpr std::int16_t kCubePuzzleImageStep = 0x40;
 inline constexpr std::int16_t kCubePuzzleImageY = 0x100;
 inline constexpr std::int16_t kCubePuzzleImageRows = 0xFF;
-// The first TIM's palette goes to the results palette area as 160 colors, its
-// first two colors cleared.
+// The first native image's palette goes to the results palette area as 160
+// colors, its first two colors cleared.
 inline constexpr std::size_t kCubePuzzleClearedColors = 2;
-
-// T00181: IQ.DIS's puzzle records, 64 of { zone, map, par seconds, rank cap }
-// as little-endian 16-bit values from byte 0x10440.
-struct CubePuzzleRecord {
-  std::int16_t zone_id = 0;
-  std::int16_t map_id = 0;
-  std::int16_t par_seconds = 0;
-  std::int16_t rank_cap = 0;
-};
-inline constexpr std::size_t kCubePuzzleRecordOffset = 0x10440;
-inline constexpr std::size_t kCubePuzzleRecordBytes = 8;
-inline constexpr std::size_t kCubePuzzleRecordCount = 64;
 
 // The room the puzzle was played in (the minimap scene's first room).
 struct CubePuzzleRoom {
@@ -95,14 +81,14 @@ inline constexpr std::int32_t kCubePuzzlePageOwner = 5;
 // What an initializer could not use; the original read or wrote outside the
 // data instead.
 enum class CubePuzzleRefusal : std::uint8_t {
-  // A TIM that does not parse, or whose pixels hold fewer than 255 rows.
+  // A native image with an unsupported shape, depth or pixel data.
   kImage,
-  // A first TIM without a palette of at least 160 colors where it has one.
+  // The first native image without a palette of at least 160 colors.
   kPalette,
-  // An asset too short for the 64 puzzle records.
-  kRecords,
   // No minimap room to look the records up with.
   kRoom,
+  // The typed challenge catalog is unavailable.
+  kCatalog,
 };
 
 class CubePuzzleLoadHost {
@@ -117,35 +103,26 @@ class CubePuzzleLoadHost {
   virtual void ReserveTexturePages(std::uint32_t first_page,
                                    std::uint32_t page_count,
                                    std::int32_t owner) = 0;
-  // vs_main_allocHeapR, vs_main_allocateCdQueueSlot and vs_main_cdEnqueue of
-  // the whole file.
-  virtual void BeginAssetRead(CubePuzzleAsset asset) = 0;
-  // The request reached the loaded state.
-  [[nodiscard]] virtual bool AssetReadLoaded() = 0;
-  // The loaded file's bytes; the initializer clears palette colors in them.
-  [[nodiscard]] virtual std::span<std::byte> LoadedAsset() = 0;
-  // LoadImage.
+  virtual void BeginAssetLoad(CubePuzzleAsset asset) = 0;
+  [[nodiscard]] virtual bool AssetLoadReady() = 0;
+  [[nodiscard]] virtual std::span<const Content::NativeImage>
+  LoadedImages() = 0;
   virtual void UploadImage(const Render::ScreenRect& area,
-                           std::span<const std::byte> pixels) = 0;
+                           std::span<const std::uint16_t> pixels) = 0;
   [[nodiscard]] virtual std::optional<CubePuzzleRoom> CurrentRoom() = 0;
-  // vs_main_freeCdQueueSlot.
-  virtual void ReleaseAssetRead() = 0;
-  // vs_main_freeHeapR.
-  virtual void FreeAssetBuffer() = 0;
+  [[nodiscard]] virtual std::optional<CubePuzzleRating> RatingForRoom(
+      CubePuzzleRoom room) = 0;
+  virtual void ReleaseAssetLoad() = 0;
   virtual void Refuse(CubePuzzleRefusal refusal) = 0;
 };
 
 enum class CubePuzzleLoad : std::uint8_t { kLoading, kFinished };
 
-// The record matching `room`, or nothing (the first of duplicates wins).
-[[nodiscard]] std::optional<CubePuzzleRecord> FindCubePuzzleRecord(
-    std::span<const std::byte> asset, CubePuzzleRoom room);
-
-// Load step 0 reserves two pages and starts reading IQ.DIS; step 1 waits for
-// it, uploads both images and the palette (also copied into `clut`), sets the
-// rating from the room's record and releases the request; any other step
-// frees the file, clears the screen state and finishes. The original's call
-// to _nop0 (0x80108E38, an immediate return) is left out.
+// Load step 0 reserves two pages and starts loading the native IQ images; step
+// 1 waits for them, uploads both images and the palette (also copied into
+// `clut`), gets the room's rating from the typed challenge catalog and
+// releases the images; any other step clears the screen state and finishes.
+// The original's call to _nop0 (0x80108E38, an immediate return) is left out.
 CubePuzzleLoad InitializeCubePuzzleStart(
     CubePuzzleScreen& screen, CubePuzzleRating& rating,
     std::span<std::uint16_t, kResultsClutWords> clut, CubePuzzleLoadHost& host);
@@ -156,8 +133,7 @@ CubePuzzleLoad InitializeCubePuzzleResults(
     CubePuzzleScreen& screen, CubePuzzleRating& rating, CubePuzzleTimer& timer,
     std::span<std::uint16_t, kResultsClutWords> clut, CubePuzzleLoadHost& host);
 
-// As InitializeCubePuzzleStart with one page, ESC.DIS's one image and no
-// records.
+// As InitializeCubePuzzleStart with one page, the escape image and no records.
 CubePuzzleLoad InitializeCubePuzzleQuit(
     CubePuzzleScreen& screen, std::span<std::uint16_t, kResultsClutWords> clut,
     CubePuzzleLoadHost& host);

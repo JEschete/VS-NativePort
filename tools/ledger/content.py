@@ -232,6 +232,7 @@ DECODERS = {
     "fbt-texture-png": "Extract::ConvertFbtTexture",
     "gim-composition": "Extract::ConvertGimFile",
     "dis-png": "Extract::ConvertDisFile",
+    "dis-puzzle-challenges": "Extract::DecodePuzzleChallengeRecords",
     "title-png": "Content::TitleImageFromModule",
     "ending-art-png": "Extract::ConvertEndingArtFile",
     "ending-illust-png": "Content::DecodeEndingIllustration",
@@ -285,7 +286,19 @@ EVIDENCE = {
         "extracted GIM corpus converts and reloads every composition",
     ),
     "dis-png": ("extracted results DIS corpus converts to the named images",
+                "IQ DIS images rebuild their trailing 64-record payload",
                 "LoadClearResultsStep uploads the extracted results images"),
+    "dis-puzzle-challenges": (
+        "puzzle challenge records preserve signed values",
+        "puzzle challenge provenance round-trips record identity",
+        "puzzle challenge importer refuses incomplete and unknown records",
+        "puzzle challenge conversion is stable",
+        "puzzle challenge conversion preserves authored data",
+        "puzzle challenge conversion rejects stale dependencies",
+        "F03046 live start uploads native images and uses the room rating",
+        "F03046 live start releases converted data on completion",
+        "F03046 live start reloads converted data on reentry",
+    ),
     "title-png": ("Title art conversion matches the extracted TITLE.PRG",
                   "Title uploads match TITLE.PRG halfword for halfword"),
     "ending-art-png": ("extracted staff-roll art corpus converts to the named images",
@@ -424,6 +437,14 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
     data = data_root(root)
     manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
     by_id = {output["id"]: output for output in manifest["outputs"]}
+    completed_section_sources: set[str] = set()
+    for output in manifest["outputs"]:
+        if output["converter"] == "dis-puzzle-challenges":
+            if (output["source"] != "SMALL/IQ.DIS"
+                    or output["id"] != "catalog.world.puzzle-challenges"
+                    or output.get("alias_of")):
+                raise SystemExit(f"{output['id']}: invalid IQ.DIS challenge table registration")
+            completed_section_sources.add(output["source"])
     outputs: dict[str, list[dict]] = {}
     sections: dict[str, list[str]] = {}
     section_images: dict[tuple[str, str], list[str]] = {}
@@ -444,9 +465,10 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             if not output["id"].startswith(prefix) or output.get("alias_of"):
                 raise SystemExit(f"{output['id']}: invalid section-only image registration")
             section_images.setdefault(image_key, []).append(output["id"])
-            for dependency in output.get("dependencies", []):
-                dependents.setdefault(dependency["source"], []).append(output["id"])
-            continue
+            if output["source"] not in completed_section_sources:
+                for dependency in output.get("dependencies", []):
+                    dependents.setdefault(dependency["source"], []).append(output["id"])
+                continue
         section = SECTION_CONVERTERS.get(output["converter"])
         if output["converter"] == "save-text-json":
             text_section = TEXT_SECTIONS.get(output["id"])
@@ -477,11 +499,15 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             continue  # its target lists the same dependencies
         for dependency in output.get("dependencies", []):
             dependents.setdefault(dependency["source"], []).append(output["id"])
+    for source in completed_section_sources:
+        if (source, "dis-png") not in section_images:
+            raise SystemExit(f"{source}: challenge table requires its complete DIS image set")
     for (source, converter), identities in section_images.items():
         prefix, count, extent = SECTION_IMAGE_CONVERTERS[(source, converter)]
         if len(identities) != count:
             raise SystemExit(f"{source}: {converter} registers {len(identities)} images, not {count}")
-        sections.setdefault(source, []).append(f"partial {count} {prefix}* images ({converter}; {extent})")
+        if source not in completed_section_sources:
+            sections.setdefault(source, []).append(f"partial {count} {prefix}* images ({converter}; {extent})")
     files = read_disc_files(data)
     listed = {entry["path"] for entry in files}
     for source in sorted((set(outputs) | set(sections)) - listed):
@@ -501,9 +527,10 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
                "round_trip": "pending", "status": "unconverted"}
         if path in outputs:
             converters = sorted({output["converter"] for output in outputs[path]})
-            if len(converters) != 1 or converters[0] not in DECODERS:
-                raise SystemExit(f"{path}: converter {', '.join(converters)} needs one DECODERS and EVIDENCE entry")
-            converter = converters[0]
+            untracked = [converter for converter in converters
+                         if converter not in DECODERS or converter not in EVIDENCE]
+            if untracked:
+                raise SystemExit(f"{path}: converter {', '.join(untracked)} needs one DECODERS and EVIDENCE entry")
             for output in outputs[path]:
                 notes.insert(0, output["id"] + (" (unreferenced)" if output.get("unreferenced") else "")
                              + (f" (alias of {output['alias_of']})" if output.get("alias_of") else "")
@@ -511,7 +538,10 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             # An alias's files are its target's (ASSET_PIPELINE section 8), listed once when both share the file.
             files = list(dict.fromkeys(file for output in outputs[path] for file in
                                        (by_id[output["alias_of"]] if output.get("alias_of") else output)["files"]))
-            row.update(decoder=DECODERS[converter], converter=converter, round_trip=evidence.round_trip(converter),
+            row.update(decoder=";".join(DECODERS[converter] for converter in converters),
+                       converter=";".join(converters),
+                       round_trip="pass" if all(evidence.round_trip(converter) == "pass"
+                                                for converter in converters) else "pending",
                        status="converted", output=";".join(files))
         elif (reason := DROPPED.get(path) or placeholder_reason(data, entry)) is not None:
             row.update(kind=kind.name if path in DROPPED else PLACEHOLDER, decoder=NOT_APPLICABLE,
@@ -574,16 +604,21 @@ def check_row(row: dict[str, str], runtime: set[str], evidence: Evidence) -> lis
         found.append(("kind-mismatch", f"kind {row['kind']!r}; RULES gives {expected_kind!r}"))
     resolved = (row["decoder"], row["converter"], row["output"])
     if status == "converted":
-        converter = row["converter"]
-        if converter not in runtime:
-            found.append(("converter-unknown", f"{converter!r} is not a converter the runtime reads "
-                          "(ConversionManifest.hpp kRequiredConverters)"))
-        if row["decoder"] != DECODERS.get(converter):
+        converters = split_list(row["converter"])
+        if not converters:
+            found.append(("converter-unknown", "a converted file names its runtime converter(s)"))
+        for converter in converters:
+            if converter not in runtime:
+                found.append(("converter-unknown", f"{converter!r} is not a converter the runtime reads "
+                              "(ConversionManifest.hpp kRequiredConverters)"))
+        expected_decoders = [DECODERS.get(converter, "") for converter in converters]
+        if split_list(row["decoder"]) != expected_decoders:
             found.append(("decoder-mismatch", f"decoder {row['decoder']!r}; DECODERS gives "
-                          f"{DECODERS.get(converter)!r}"))
+                          f"{';'.join(expected_decoders)!r}"))
         if not row["output"].strip() or NOT_APPLICABLE in split_list(row["output"]):
             found.append(("output-missing", "a converted file names its output files"))
-        problems = evidence.problems(converter)
+        problems = [problem for converter in converters
+                    for problem in evidence.problems(converter)]
         if row["round_trip"] == "pass" and problems:
             found += [("round-trip-unbacked", problem) for problem in problems]
         elif row["round_trip"] == "pending" and not problems:
@@ -627,7 +662,7 @@ def check(root: Path) -> list[Issue]:
     runtime = runtime_converters(root)
     evidence = Evidence(root)
     found = []
-    for name in sorted(runtime - set(DECODERS)):
+    for name in sorted(runtime - (set(DECODERS) & set(EVIDENCE))):
         found.append(issue("converter-untracked", name, "the runtime reads this converter; add DECODERS and EVIDENCE"))
     seen: set[str] = set()
     for row in rows:

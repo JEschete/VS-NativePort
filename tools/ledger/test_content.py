@@ -130,22 +130,56 @@ class ContentLedgerTests(unittest.TestCase):
         self.assertIn("partial catalog.items.materials", row["notes"])
         self.assertEqual(self.fixture.rules(), [])
 
-    def test_iq_dis_images_do_not_claim_the_challenge_payload(self) -> None:
+    def test_iq_dis_images_and_challenge_table_complete_the_source(self) -> None:
         images = [
             {"id": f"image.dis.iq.{index:02}", "source": "SMALL/IQ.DIS",
              "converter": "dis-png",
              "files": [f"textures/dis/iq-{index:02}.png",
-                       f"textures/dis/iq-{index:02}.image.json"]}
+                       f"textures/dis/iq-{index:02}.image.json",
+                       f"textures/dis/iq-{index:02}.palettes.png"]}
             for index in range(2)
         ]
-        self.fixture.data([*FILES, ("SMALL/IQ.DIS", 67136, "raw")], [OUTPUT, *images])
+        challenges = {
+            "id": "catalog.world.puzzle-challenges",
+            "source": "SMALL/IQ.DIS",
+            "converter": "dis-puzzle-challenges",
+            "files": ["catalogs/world/puzzle-challenges.csv",
+                      "catalogs/world/puzzle-challenges.schema.json",
+                      "catalogs/world/import/puzzle-challenges.json"],
+        }
+        self.fixture.write(
+            "Native/Content/include/Content/ConversionManifest.hpp",
+            'inline constexpr std::array kRequiredConverters{\n'
+            '    ConverterVersion{.name = "tim-png", .version = 1},\n'
+            '    ConverterVersion{.name = "dis-png", .version = 1},\n'
+            '    ConverterVersion{.name = "dis-puzzle-challenges", .version = 1},\n};\n',
+        )
+        self.fixture.data([*FILES, ("SMALL/IQ.DIS", 67136, "raw")], [OUTPUT, challenges, *images])
         content.sync(self.fixture.root)
         row = self.fixture.rows()["SMALL/IQ.DIS"]
-        self.assertEqual((row["status"], row["converter"], row["output"]),
-                         ("unconverted", "", ""))
-        self.assertIn("partial 2 image.dis.iq.* images (dis-png;", row["notes"])
-        self.assertIn("the records still need a native table", row["notes"])
+        self.assertEqual((row["status"], row["decoder"], row["converter"], row["round_trip"]),
+                         ("converted", "Extract::ConvertDisFile;Extract::DecodePuzzleChallengeRecords",
+                          "dis-png;dis-puzzle-challenges", "pending"))
+        self.assertEqual(
+            row["output"],
+            "catalogs/world/puzzle-challenges.csv;catalogs/world/puzzle-challenges.schema.json;"
+            "catalogs/world/import/puzzle-challenges.json;"
+            "textures/dis/iq-00.png;textures/dis/iq-00.image.json;textures/dis/iq-00.palettes.png;"
+            "textures/dis/iq-01.png;textures/dis/iq-01.image.json;textures/dis/iq-01.palettes.png"
+        )
+        self.assertNotIn("partial 2 image.dis.iq.* images", row["notes"])
         self.assertEqual(self.fixture.rules(), [])
+
+    def test_iq_challenge_table_requires_the_complete_image_set(self) -> None:
+        challenges = {
+            "id": "catalog.world.puzzle-challenges",
+            "source": "SMALL/IQ.DIS",
+            "converter": "dis-puzzle-challenges",
+            "files": ["catalogs/world/puzzle-challenges.csv"],
+        }
+        self.fixture.data([*FILES, ("SMALL/IQ.DIS", 67136, "raw")], [OUTPUT, challenges])
+        with self.assertRaisesRegex(SystemExit, "challenge table requires its complete DIS image set"):
+            content.sync(self.fixture.root)
 
     def test_only_iq_dis_images_are_section_only(self) -> None:
         attack = {

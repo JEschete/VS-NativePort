@@ -7,25 +7,22 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
+#include "Content/NativeImage.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Render/DisplayControl.hpp"
-#include "Render/TimImage.hpp"
 
 namespace VS::Menu::Results {
 namespace {
 namespace math = Core::Math;
 
-constexpr std::size_t kPixelBytes = 2;
-constexpr unsigned kBitsPerByte = 8;
-constexpr std::size_t kPaletteBytes = kResultsClutWords * kPixelBytes;
-constexpr std::size_t kRecordZone = 0;
-constexpr std::size_t kRecordMap = 2;
-constexpr std::size_t kRecordPar = 4;
-constexpr std::size_t kRecordCap = 6;
+constexpr std::uint32_t kPuzzleImageWidth = 256;
+constexpr std::uint32_t kPuzzleImageHeight = 256;
+constexpr std::size_t kPuzzleTextureWords = 64;
 
 // The rsin result divided by 512 (rounding toward zero), then centred on 8.
 constexpr std::int32_t kPulseDivisor = 512;
@@ -66,61 +63,44 @@ constexpr std::int32_t kResultsFoodChainDelay = 75;
 constexpr std::int32_t kResultsRankDelay = 90;
 constexpr std::int32_t kQuitChickenDelay = 15;
 
-[[nodiscard]] std::int16_t ReadInt16(std::span<const std::byte> bytes,
-                                     std::size_t offset) {
-  return static_cast<std::int16_t>(
-      std::to_integer<std::uint16_t>(bytes[offset]) |
-      (std::to_integer<std::uint16_t>(bytes[offset + 1]) << kBitsPerByte));
-}
-
-// Uploads image `index` and, for the first, its palette. The original wrote
-// the upload rectangles into the file's TIM headers first; nothing reads them
-// before the buffer is freed, so the native upload passes them directly.
-void UploadImage(std::span<std::byte> asset, std::size_t index,
+// Uploads image `index` and, for the first, its palette from native image data.
+void UploadImage(const Content::NativeImage& image, std::size_t index,
                  std::span<std::uint16_t, kResultsClutWords> clut,
                  CubePuzzleLoadHost& host) {
-  const std::size_t offset = index * kCubePuzzleTimStride;
-  if (offset >= asset.size()) {
+  if (image.depth != Content::ImageDepth::kIndexed4 ||
+      image.width != kPuzzleImageWidth || image.height != kPuzzleImageHeight ||
+      !Content::ValidateImage(image)) {
     host.Refuse(CubePuzzleRefusal::kImage);
     return;
   }
-  const std::span<std::byte> bytes = asset.subspan(offset);
-  const std::optional<Render::TimImage> tim = Render::ParseTim(bytes);
-  if (!tim.has_value()) {
+  const std::vector<std::uint16_t> pixels = Content::PackedWords(image);
+  const std::size_t image_words =
+      kPuzzleTextureWords * static_cast<std::size_t>(kCubePuzzleImageRows);
+  if (pixels.size() < image_words) {
     host.Refuse(CubePuzzleRefusal::kImage);
     return;
   }
-  const auto width = static_cast<std::size_t>(tim->image.area.width);
-  const std::size_t image_bytes =
-      width * kPixelBytes * static_cast<std::size_t>(kCubePuzzleImageRows);
-  if (image_bytes > tim->image.pixel_bytes) {
-    host.Refuse(CubePuzzleRefusal::kImage);
-  } else {
-    const Render::ScreenRect area{
-        .x = static_cast<std::int16_t>(
-            kCubePuzzleImageX +
-            (static_cast<std::int32_t>(index) * kCubePuzzleImageStep)),
-        .y = kCubePuzzleImageY,
-        .width = tim->image.area.width,
-        .height = kCubePuzzleImageRows};
-    host.UploadImage(area, bytes.subspan(tim->image.pixel_offset, image_bytes));
-  }
-  if (index != 0 || !tim->clut.has_value()) {
+  const Render::ScreenRect area{
+      .x = static_cast<std::int16_t>(
+          kCubePuzzleImageX +
+          (static_cast<std::int32_t>(index) * kCubePuzzleImageStep)),
+      .y = kCubePuzzleImageY,
+      .width = static_cast<std::int16_t>(kPuzzleTextureWords),
+      .height = kCubePuzzleImageRows};
+  host.UploadImage(area, std::span(pixels).first(image_words));
+  if (index != 0) {
     return;
   }
-  if (tim->clut->pixel_bytes < kPaletteBytes) {
+  std::vector<std::uint16_t> palette = Content::PaletteWords(image);
+  if (palette.size() < kResultsClutWords) {
     host.Refuse(CubePuzzleRefusal::kPalette);
     return;
   }
-  const std::span<std::byte> palette =
-      bytes.subspan(tim->clut->pixel_offset, kPaletteBytes);
-  std::ranges::fill(palette.first(kCubePuzzleClearedColors * kPixelBytes),
-                    std::byte{0});
-  host.UploadImage(kResultsClutArea, palette);
-  for (std::size_t color = 0; color < kResultsClutWords; ++color) {
-    clut[color] =
-        static_cast<std::uint16_t>(ReadInt16(palette, color * kPixelBytes));
-  }
+  std::span palette_words(palette);
+  std::ranges::fill(palette_words.first(kCubePuzzleClearedColors),
+                    std::uint16_t{0});
+  host.UploadImage(kResultsClutArea, palette_words.first(kResultsClutWords));
+  std::ranges::copy(palette_words.first(kResultsClutWords), clut.begin());
 }
 
 // The shared steps of _initCubePuzzleStart and _initCubePuzzleQuit.
@@ -131,38 +111,36 @@ CubePuzzleLoad InitializeScreen(
     CubePuzzleLoadHost& host) {
   if (screen.load_step == 0) {
     host.ReserveTexturePages(kCubePuzzleFirstPage, pages, kCubePuzzlePageOwner);
-    host.BeginAssetRead(asset);
+    host.BeginAssetLoad(asset);
     screen.load_step = 1;
     return CubePuzzleLoad::kLoading;
   }
   if (screen.load_step == 1) {
-    if (!host.AssetReadLoaded()) {
+    if (!host.AssetLoadReady()) {
       return CubePuzzleLoad::kLoading;
     }
-    const std::span<std::byte> bytes = host.LoadedAsset();
-    for (std::size_t index = 0; index < images; ++index) {
-      UploadImage(bytes, index, clut, host);
+    const std::span<const Content::NativeImage> loaded = host.LoadedImages();
+    if (loaded.size() != images) host.Refuse(CubePuzzleRefusal::kImage);
+    for (std::size_t index = 0; index < std::min(images, loaded.size());
+         ++index) {
+      UploadImage(loaded[index], index, clut, host);
     }
     if (rating != nullptr) {
       *rating = {};
-      if (bytes.size() < kCubePuzzleRecordOffset + (kCubePuzzleRecordCount *
-                                                    kCubePuzzleRecordBytes)) {
-        host.Refuse(CubePuzzleRefusal::kRecords);
-      } else if (const std::optional<CubePuzzleRoom> room = host.CurrentRoom();
-                 !room.has_value()) {
+      if (const std::optional<CubePuzzleRoom> room = host.CurrentRoom();
+          !room.has_value()) {
         host.Refuse(CubePuzzleRefusal::kRoom);
-      } else if (const std::optional<CubePuzzleRecord> record =
-                     FindCubePuzzleRecord(bytes, *room);
-                 record.has_value()) {
-        *rating = {.par_seconds = record->par_seconds,
-                   .rank_cap = record->rank_cap};
+      } else if (const std::optional<CubePuzzleRating> room_rating =
+                     host.RatingForRoom(*room);
+                 room_rating.has_value()) {
+        *rating = *room_rating;
       }
     }
-    host.ReleaseAssetRead();
+    host.ReleaseAssetLoad();
     screen.load_step = 2;
     return CubePuzzleLoad::kLoading;
   }
-  host.FreeAssetBuffer();
+  host.ReleaseAssetLoad();
   screen = {};
   return CubePuzzleLoad::kFinished;
 }
@@ -192,27 +170,6 @@ void Pulse(CubePuzzleScreen& screen, CubePuzzleScreenHost& host) {
 }
 
 }  // namespace
-
-std::optional<CubePuzzleRecord> FindCubePuzzleRecord(
-    std::span<const std::byte> asset, CubePuzzleRoom room) {
-  if (asset.size() < kCubePuzzleRecordOffset +
-                         (kCubePuzzleRecordCount * kCubePuzzleRecordBytes)) {
-    return std::nullopt;
-  }
-  for (std::size_t index = 0; index < kCubePuzzleRecordCount; ++index) {
-    const std::span<const std::byte> record = asset.subspan(
-        kCubePuzzleRecordOffset + (index * kCubePuzzleRecordBytes),
-        kCubePuzzleRecordBytes);
-    if (ReadInt16(record, kRecordZone) == room.zone_id &&
-        ReadInt16(record, kRecordMap) == room.map_id) {
-      return CubePuzzleRecord{.zone_id = room.zone_id,
-                              .map_id = room.map_id,
-                              .par_seconds = ReadInt16(record, kRecordPar),
-                              .rank_cap = ReadInt16(record, kRecordCap)};
-    }
-  }
-  return std::nullopt;
-}
 
 // decomp: MENUF.PRG initCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2268; was
 // _initCubePuzzleStart), 0x80107A8C

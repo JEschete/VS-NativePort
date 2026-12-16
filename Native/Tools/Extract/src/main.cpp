@@ -51,6 +51,7 @@
 #include "Extract/LearningConversion.hpp"
 #include "Extract/MaterialConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/PuzzleChallengeConversion.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/SaveScreenConversion.hpp"
 #include "Extract/SaveTextConversion.hpp"
@@ -111,6 +112,7 @@ int Usage() {
       "  VS.Extract areas    <datadir> [--force]\n"
       "  VS.Extract effects  <datadir> [--force]\n"
       "  VS.Extract field-locations <datadir> [--force]\n"
+      "  VS.Extract puzzle-challenges <datadir> [--force]\n"
       "  VS.Extract action-categories <datadir> [--force]\n"
       "  VS.Extract actions  <datadir> [--force]\n"
       "  VS.Extract models   <datadir> [--force]\n"
@@ -287,6 +289,11 @@ int UpgradeNamedReferences(const fs::path& root) {
   if (auto locations = Extract::ConvertDiscFieldLocations(root, false);
       !locations) {
     VS::Core::LogError("extract", "field locations: {}", locations.error());
+    return 1;
+  }
+  if (auto challenges = Extract::ConvertDiscPuzzleChallenges(root, false);
+      !challenges) {
+    VS::Core::LogError("extract", "puzzle challenges: {}", challenges.error());
     return 1;
   }
   // The events name zones, rooms, items, animation set requests and audio
@@ -1121,6 +1128,8 @@ constexpr std::array kTableCommands{
     TableCommand{"areas", &Extract::ConvertDiscAreaMaps, {}},
     TableCommand{"effects", &Extract::ConvertDiscEffects, {}},
     TableCommand{"field-locations", &Extract::ConvertDiscFieldLocations, {}},
+    TableCommand{
+        "puzzle-challenges", &Extract::ConvertDiscPuzzleChallenges, {}},
     TableCommand{"learning", &Extract::ConvertDiscLearning, {}},
 };
 

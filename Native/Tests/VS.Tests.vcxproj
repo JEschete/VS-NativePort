@@ -591,6 +591,7 @@
     <ClCompile Include="..\Tools\Extract\src\CreditsTimelineConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\SaveScreenConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\FieldLocationsConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\PuzzleChallengeConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TextContribution.cpp" />
     <ClCompile Include="..\Tools\Extract\src\BestiaryConversion.cpp" />

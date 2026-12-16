@@ -122,6 +122,7 @@
     <ClCompile Include="src\OverlayWorkspaceLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\PuzzleChallengeCatalog.cpp" />
     <ClCompile Include="src\ResultImages.cpp" />
     <ClCompile Include="src\RoomBoundImages.cpp" />
     <ClCompile Include="src\RoomDefinition.cpp" />
@@ -263,6 +264,7 @@
     <ClInclude Include="include\Content\OverlayFiles.hpp" />
     <ClInclude Include="include\Content\OverlayWorkspace.hpp" />
     <ClInclude Include="include\Content\OverlayWorkspaceLive.hpp" />
+    <ClInclude Include="include\Content\PuzzleChallengeCatalog.hpp" />
     <ClInclude Include="include\Content\ResultImages.hpp" />
     <ClInclude Include="include\Content\RoomDefinition.hpp" />
     <ClInclude Include="include\Content\RoomEffects.hpp" />
