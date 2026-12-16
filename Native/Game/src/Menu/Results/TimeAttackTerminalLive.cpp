@@ -91,9 +91,10 @@ void StoreState(const TimeAttackState& state, ResultsScreenState& record) {
 // TIME.DIS's image (results) or ATTACK.DIS's two (start), in TIM order.
 std::span<const std::string_view> ImageIds(TimeAttackAsset asset) {
   static constexpr std::array<std::string_view, 1> kTimeImages{
-      "image.dis.time.00"};
+      "image.time-attack.result-labels"};
   static constexpr std::array<std::string_view, kTimeAttackStartImages>
-      kAttackImages{"image.dis.attack.00", "image.dis.attack.01"};
+      kAttackImages{"image.time-attack.start-labels",
+                    "image.time-attack.countdown"};
   if (asset == TimeAttackAsset::kResults) return kTimeImages;
   return kAttackImages;
 }

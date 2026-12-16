@@ -157,7 +157,8 @@ void DrawLiveReel(ResultsPoint origin, std::int32_t timer, std::int32_t phase,
 // RANK.DIS's three images (dis-png), in its TIM order.
 std::span<const std::string_view> RankImages() {
   static constexpr std::array<std::string_view, kGameClearImageCount> kImages{
-      "image.dis.rank.00", "image.dis.rank.01", "image.dis.rank.02"};
+      "image.game-clear.labels", "image.game-clear.rank-titles-1",
+      "image.game-clear.rank-titles-2"};
   return kImages;
 }
 

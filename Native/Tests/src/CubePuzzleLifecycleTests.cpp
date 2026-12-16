@@ -217,6 +217,40 @@ class PuzzleChallengeStore {
                           par_seconds, rank_cap));
   }
 
+  void WriteChallengeRows(std::string_view rows) const {
+    WriteText(root_ / std::filesystem::path(content::kPuzzleChallengePath),
+              std::format("id,zone,room,par_seconds,rank_cap\n{}\n", rows));
+  }
+
+  // Gives zone.test `count` rooms in slots 0 onwards, each with a challenge
+  // whose par is 100 seconds plus its slot and whose rank cap is 2.
+  void WriteChallengePerRoom(std::size_t count) const {
+    const std::array<std::vector<std::string>, 1> zones{{
+        {"zone.test", "4", "no", "0", "", "", std::to_string(count)},
+    }};
+    std::vector<std::vector<std::string>> rooms;
+    std::vector<std::vector<std::string>> challenges;
+    for (std::size_t slot = 0; slot < count; ++slot) {
+      const std::string room = std::format("room.test-{:03}", slot);
+      rooms.push_back({"zone.test", std::to_string(slot), room});
+      challenges.push_back({content::PuzzleChallengeIdentity("zone.test", room),
+                            "zone.test", room, std::to_string(100 + slot),
+                            "2"});
+    }
+    const auto write = [this](std::string_view path,
+                              const content::TableSpec& spec,
+                              std::span<const std::vector<std::string>> rows) {
+      WriteText(root_ / std::filesystem::path(std::string(path)),
+                content::FormatTable(spec, rows));
+    };
+    write(content::ZoneTablePath(content::ZoneTable::kZones),
+          content::ZoneTableSpec(content::ZoneTable::kZones), zones);
+    write(content::ZoneTablePath(content::ZoneTable::kRooms),
+          content::ZoneTableSpec(content::ZoneTable::kRooms), rooms);
+    write(content::kPuzzleChallengePath, content::PuzzleChallengesSpec(),
+          challenges);
+  }
+
  private:
   content::DataStore::ScopedOverride override_;
   std::filesystem::path root_;
@@ -1172,8 +1206,9 @@ void CheckLiveIqUploads(LiveScreenFixture& screen,
         std::vector<std::uint16_t>(second.begin(), second.begin() + 64));
 }
 
-void StartLiveCubePuzzle(LiveScreenFixture& screen, LiveReadFixture& read) {
-  read.UseRoom(4, 12);
+void StartLiveCubePuzzle(LiveScreenFixture& screen, LiveReadFixture& read,
+                         std::int32_t map_id = 12) {
+  read.UseRoom(4, map_id);
   VS::Battle::submenuState = 0;
   screen.owned.record.screen.timer = 7;
   REQUIRE(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
@@ -1243,6 +1278,62 @@ TEST_CASE(
   CHECK(rating.rank_cap == 5);
   CheckEditedChallengeResult(rating);
   CHECK(ReadTextFile(source_path) == source_before);
+}
+
+TEST_CASE("F03046 live start rates a challenge past IQ.DIS's 64 records",
+          "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  const auto opened = store.Open();
+  if (!opened) FAIL(opened.error());
+  REQUIRE(opened.has_value());
+  constexpr std::size_t kRooms = (extract::kPuzzleChallengeSourceBytes /
+                                  extract::kPuzzleChallengeRecordBytes) +
+                                 1;
+  store.WriteChallengePerRoom(kRooms);
+  const auto reopened = content::DataStore::Open(store.Root());
+  if (!reopened) FAIL(reopened.error());
+  REQUIRE(reopened.has_value());
+
+  LiveScreenFixture screen;
+  LiveReadFixture read;
+  StartLiveCubePuzzle(screen, read, static_cast<std::int32_t>(kRooms));
+  CHECK(screen.owned.record.par_seconds ==
+        static_cast<std::int16_t>(100 + kRooms - 1));
+  CHECK(screen.owned.record.rank_cap == 2);
+}
+
+// Each edited challenge table is refused when the store reopens.
+void CheckChallengeEditsRefused(const PuzzleChallengeStore& store) {
+  const auto refusal = [&store](std::string_view rows) {
+    store.WriteChallengeRows(rows);
+    const auto reopened = content::DataStore::Open(store.Root());
+    return reopened ? std::string{} : reopened.error();
+  };
+  CHECK(refusal("challenge.test.test,zone.test,room.test,40000,3")
+            .contains("par_seconds"));
+  CHECK(refusal("challenge.test.test,zone.test,room.test,45,-40000")
+            .contains("rank_cap"));
+  CHECK(refusal("challenge.test.other,zone.test,room.test,45,3")
+            .contains("must be the stable identity 'challenge.test.test'"));
+  CHECK(refusal("challenge.lost.test,zone.lost,room.test,45,3")
+            .contains("'zone.lost' names no row of zones"));
+  CHECK(refusal("challenge.test.lost,zone.test,room.lost,45,3")
+            .contains("room.lost is not in zone.test's room table"));
+  CHECK_FALSE(refusal("challenge.test.test,zone.test,room.test,45,3\n"
+                      "challenge.test.test,zone.test,room.test,50,3")
+                  .empty());
+}
+
+TEST_CASE("F03046 refused challenge edits keep the published rating",
+          "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  const auto opened = store.Open();
+  if (!opened) FAIL(opened.error());
+  REQUIRE(opened.has_value());
+  CheckChallengeEditsRefused(store);
+  const r::CubePuzzleRating rating = StartedRating();
+  CHECK(rating.par_seconds == 45);
+  CHECK(rating.rank_cap == 3);
 }
 
 TEST_CASE("F03046 live start releases converted data on completion",

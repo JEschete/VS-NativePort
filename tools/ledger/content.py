@@ -120,7 +120,7 @@ SECTION_CONVERTERS = {
 # for the same source: (source, converter) -> (id prefix, count, extent).
 SECTION_IMAGE_CONVERTERS = {
     ("SMALL/IQ.DIS", "dis-png"): (
-        "image.dis.iq.", 2,
+        "image.cube-puzzle.", 2,
         "IQ.DIS's two TIMs before the 64-record challenge payload at byte 0x10440; the records still need a native table",
     ),
     ("ENDING/ENDING.PRG", "ending-art-png"): (

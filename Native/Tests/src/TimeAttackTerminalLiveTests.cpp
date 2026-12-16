@@ -225,7 +225,7 @@ TEST_CASE("F03011 Live uploads TIME's image and copies its cleared palette",
           "[time-attack-terminal-live][F03011]") {
   LiveFixture fixture;
   fixture.LoadThroughTextures(Asset::kResults);
-  const auto time = LoadedImage("image.dis.time.00");
+  const auto time = LoadedImage("image.time-attack.result-labels");
   CHECK(PagesHoldRows(time, kImageX, kImageY, kImageRows));
   CHECK(PagesHoldPalette(time, kPaletteX, kPaletteY, kPaletteColors));
   std::vector<std::uint16_t> colors = content::PaletteWords(time);
@@ -248,8 +248,8 @@ TEST_CASE(
   LiveFixture fixture;
   std::ranges::fill(fixture.screen.record.clut, 0x1234);
   fixture.LoadThroughTextures(Asset::kStart);
-  constexpr std::array<std::string_view, 2> kAttack{"image.dis.attack.00",
-                                                    "image.dis.attack.01"};
+  constexpr std::array<std::string_view, 2> kAttack{
+      "image.time-attack.start-labels", "image.time-attack.countdown"};
   for (std::size_t index = 0; index < kAttack.size(); ++index) {
     CHECK(PagesHoldRows(LoadedImage(kAttack.at(index)),
                         kImageX + (static_cast<int>(index) * kImageStride),

@@ -14,7 +14,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kDisImageConverterName = "dis-png";
-inline constexpr std::uint32_t kDisImageConverterVersion = 2;
+inline constexpr std::uint32_t kDisImageConverterVersion = 3;
 inline constexpr std::string_view kDisSourcePrefix = "SMALL/";
 inline constexpr std::string_view kDisSourceExtension = ".DIS";
 inline constexpr std::string_view kDisImageDirectory = "textures/dis";

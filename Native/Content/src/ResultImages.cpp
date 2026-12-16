@@ -22,18 +22,32 @@ constexpr std::array<AtlasPageName, kResultsAtlasPageCount> kAtlasPages{{
     {"rank-titles-2", "Riskbreaker rank title words 2"},
 }};
 
-struct NumberedSource {
+// The images of the other DIS files, named by what they show and the screen
+// that draws them, in source order, then TIM order.
+struct NamedImage {
   std::string_view path;
-  std::string_view stem;
+  std::string_view screen;
+  std::string_view name;
   std::string_view display_name;
-  std::size_t tims;
 };
-constexpr std::array<NumberedSource, 5> kOtherSources{{
-    {"SMALL/ATTACK.DIS", "attack", "Attack", 2},
-    {"SMALL/ESC.DIS", "escape", "Escape", 1},
-    {"SMALL/IQ.DIS", "iq", "Cube puzzle", 2},
-    {"SMALL/RANK.DIS", "rank", "Rank", 3},
-    {"SMALL/TIME.DIS", "time", "Time attack", 1},
+constexpr std::array<NamedImage, 9> kOtherImages{{
+    {"SMALL/ATTACK.DIS", "time-attack", "start-labels",
+     "Time attack start labels, digits and boss names"},
+    {"SMALL/ATTACK.DIS", "time-attack", "countdown",
+     "Time attack countdown numerals and GO"},
+    {"SMALL/ESC.DIS", "cube-puzzle", "quit-taunt", "Cube puzzle quit taunt"},
+    {"SMALL/IQ.DIS", "cube-puzzle", "labels",
+     "Cube puzzle labels, ratings and digits"},
+    {"SMALL/IQ.DIS", "cube-puzzle", "rank-titles",
+     "Cube puzzle food-chain rank titles"},
+    {"SMALL/RANK.DIS", "game-clear", "labels",
+     "Game clear labels, statistics and digits"},
+    {"SMALL/RANK.DIS", "game-clear", "rank-titles-1",
+     "Game clear Riskbreaker rank titles 1"},
+    {"SMALL/RANK.DIS", "game-clear", "rank-titles-2",
+     "Game clear Riskbreaker rank titles 2"},
+    {"SMALL/TIME.DIS", "time-attack", "result-labels",
+     "Time attack result labels and digits"},
 }};
 constexpr std::array<std::string_view, kDisSourceCount> kDisSources{{
     "SMALL/ATTACK.DIS",   "SMALL/END.DIS",      "SMALL/ENDSCR00.DIS",
@@ -67,18 +81,20 @@ std::vector<DisImageIdentity> Build() {
          .stem = stem,
          .display_name = std::format("Results background of rank {}", rank)});
   }
-  for (const NumberedSource& source : kOtherSources) {
-    for (std::size_t tim = 0; tim < source.tims; ++tim) {
-      const std::string index = std::format("{:02}", tim);
-      images.push_back(
-          {.source = std::string(source.path),
-           .tim = tim,
-           .tims = source.tims,
-           .id = std::format("image.dis.{}.{}", source.stem, index),
-           .stem = std::format("{}-{}", source.stem, index),
-           .display_name =
-               std::format("{} DIS image {}", source.display_name, tim)});
-    }
+  for (std::size_t index = 0; index < kOtherImages.size(); ++index) {
+    const NamedImage& image = kOtherImages.at(index);
+    const auto same_file = [&image](const NamedImage& other) {
+      return other.path == image.path;
+    };
+    images.push_back(
+        {.source = std::string(image.path),
+         .tim = static_cast<std::size_t>(std::ranges::count_if(
+             std::span(kOtherImages).first(index), same_file)),
+         .tims = static_cast<std::size_t>(
+             std::ranges::count_if(kOtherImages, same_file)),
+         .id = std::format("image.{}.{}", image.screen, image.name),
+         .stem = std::format("{}-{}", image.screen, image.name),
+         .display_name = std::string(image.display_name)});
   }
   return images;
 }

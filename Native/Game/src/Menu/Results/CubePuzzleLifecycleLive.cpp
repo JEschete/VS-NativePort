@@ -75,10 +75,10 @@ void RefuseCall(std::string_view call, std::string_view reason) {
 using AssetLoad = CubePuzzleAssetLoad;
 
 std::span<const std::string_view> ImageIds(CubePuzzleAsset asset) {
-  static constexpr std::array<std::string_view, 2> kIqImages{"image.dis.iq.00",
-                                                             "image.dis.iq.01"};
+  static constexpr std::array<std::string_view, 2> kIqImages{
+      "image.cube-puzzle.labels", "image.cube-puzzle.rank-titles"};
   static constexpr std::array<std::string_view, 1> kEscapeImages{
-      "image.dis.escape.00"};
+      "image.cube-puzzle.quit-taunt"};
   return asset == CubePuzzleAsset::kIq
              ? std::span<const std::string_view>(kIqImages.data(),
                                                  kIqImages.size())

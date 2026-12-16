@@ -391,7 +391,7 @@ H0389,header,Native/Game/src/Menu/OptionsLiveState.hpp,owned,no,pragma-once,0,0,
 H0390,header,Native/Game/src/Menu/RenameLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0391,header,Native/Game/src/Menu/Results/CubePuzzle.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted: the cube-puzzle par time, rank cap and clutBuf statics moved to ResultsScreenState (TimeAttackTerminal.hpp), owned by the framework results screen (#60)"
 H0392,header,Native/Game/src/Menu/Results/Results.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0393,header,Native/Game/src/Menu/Results/TimeAttack.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted: the RANK.DIS, TIME.DIS and ATTACK.DIS disc table is retired; the results screens load image.dis.* native images through LoadOwnedImages (ResultsScreenLive.hpp) (#211)"
+H0393,header,Native/Game/src/Menu/Results/TimeAttack.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted: the RANK.DIS, TIME.DIS and ATTACK.DIS disc table is retired; the results screens load their image.game-clear.* and image.time-attack.* native images through LoadOwnedImages (ResultsScreenLive.hpp) (#211)"
 H0394,header,Native/Game/src/Menu/Score/Encyclopedia.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0395,header,Native/Game/src/Menu/Score/Records.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0396,header,Native/Game/src/Menu/Score/ScoreScreen.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -924,7 +924,7 @@ S0487,source,Native/Game/src/Menu/Results/Results.cpp,generated,no,,0,,,,,,,,,do
 S0488,source,Native/Game/src/Menu/Results/ResultsDrawingLive.cpp,owned,no,,0,,,,,,,,,done,
 S0489,source,Native/Game/src/Menu/Results/ResultsRankLive.cpp,owned,no,,0,,,,,,,,,retired,deleted: the framework results screen's game-clear initialization applies ScoreFromRecord and RiskbreakerRankIndex to its record (#60)
 S0490,source,Native/Game/src/Menu/Results/ResultsStatsLive.cpp,owned,no,,0,,,,,,,,,done,
-S0491,source,Native/Game/src/Menu/Results/TimeAttack.cpp,generated,no,,0,,,,,,,,,retired,"deleted: the RANK.DIS, TIME.DIS and ATTACK.DIS disc table is retired; the results screens load image.dis.* native images through LoadOwnedImages (ResultsScreenLive.hpp) (#211)"
+S0491,source,Native/Game/src/Menu/Results/TimeAttack.cpp,generated,no,,0,,,,,,,,,retired,"deleted: the RANK.DIS, TIME.DIS and ATTACK.DIS disc table is retired; the results screens load their image.game-clear.* and image.time-attack.* native images through LoadOwnedImages (ResultsScreenLive.hpp) (#211)"
 S0492,source,Native/Game/src/Menu/Results/TimeAttackHeadingLive.cpp,owned,no,,0,,,,,,,,,done,
 S0493,source,Native/Game/src/Menu/Results/TimeAttackRatingLive.cpp,owned,no,,0,,,,,,,,,done,
 S0494,source,Native/Game/src/Menu/Results/TimeAttackTerminalLive.cpp,owned,no,,0,,,,,,,,,done,

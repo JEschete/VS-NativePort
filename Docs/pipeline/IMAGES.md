@@ -129,7 +129,10 @@ through a CLUT row its effect's FBC does not hold is a conversion error.
 `SMALL\*.DIS` sources under `textures\dis`, with the IDs and display names of `Content/ResultImages.hpp`. The 19
 clear-results images retain their `image.results.*` IDs: `image.results.labels`, `image.results.rank-titles-1` and
 `-2` (END.DIS's three 4-bit 256 × 256 atlas pages, 16 palette rows each) and `image.results.rank-screen-00` to `-15`
-(each rank's 16-bit 320 × 224 background). The other nine images use `image.dis.<file>.<tim>` identities. A file must
+(each rank's 16-bit 320 × 224 background). The other nine are named by their screen and content:
+`image.time-attack.start-labels` and `.countdown` (ATTACK), `image.time-attack.result-labels` (TIME),
+`image.cube-puzzle.labels`, `.rank-titles` (IQ) and `.quit-taunt` (ESC), and `image.game-clear.labels`,
+`.rank-titles-1` and `-2` (RANK); files are stored as `<screen>-<name>`. A file must
 hold exactly the TIMs the registry names, back to back with nothing after them, and its images must rebuild every
 source byte. IQ.DIS's two images precede a 512-byte, 64-record payload; image conversion keeps that payload intact,
 and the records are also imported into the typed challenge catalog with source provenance. The cube-puzzle start and

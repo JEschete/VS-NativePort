@@ -218,7 +218,7 @@ void CheckRecordedTimeTrial(const results::ResultsScreen& owned) {
   CHECK(owned.record.new_time_slot == 0);
   // The loader clears the palette's first two colors before copying it.
   const auto colors = content::PaletteWords(
-      game_clear_live_tests::LoadedImage("image.dis.time.00"));
+      game_clear_live_tests::LoadedImage("image.time-attack.result-labels"));
   REQUIRE(colors.size() > owned.record.clut.size());
   const std::array sample{owned.record.clut[0], owned.record.clut[1],
                           owned.record.clut[159]};

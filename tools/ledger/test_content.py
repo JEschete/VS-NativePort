@@ -132,12 +132,12 @@ class ContentLedgerTests(unittest.TestCase):
 
     def test_iq_dis_images_and_challenge_table_complete_the_source(self) -> None:
         images = [
-            {"id": f"image.dis.iq.{index:02}", "source": "SMALL/IQ.DIS",
+            {"id": f"image.cube-puzzle.{name}", "source": "SMALL/IQ.DIS",
              "converter": "dis-png",
-             "files": [f"textures/dis/iq-{index:02}.png",
-                       f"textures/dis/iq-{index:02}.image.json",
-                       f"textures/dis/iq-{index:02}.palettes.png"]}
-            for index in range(2)
+             "files": [f"textures/dis/cube-puzzle-{name}.png",
+                       f"textures/dis/cube-puzzle-{name}.image.json",
+                       f"textures/dis/cube-puzzle-{name}.palettes.png"]}
+            for name in ("labels", "rank-titles")
         ]
         challenges = {
             "id": "catalog.world.puzzle-challenges",
@@ -164,10 +164,11 @@ class ContentLedgerTests(unittest.TestCase):
             row["output"],
             "catalogs/world/puzzle-challenges.csv;catalogs/world/puzzle-challenges.schema.json;"
             "catalogs/world/import/puzzle-challenges.json;"
-            "textures/dis/iq-00.png;textures/dis/iq-00.image.json;textures/dis/iq-00.palettes.png;"
-            "textures/dis/iq-01.png;textures/dis/iq-01.image.json;textures/dis/iq-01.palettes.png"
+            "textures/dis/cube-puzzle-labels.png;textures/dis/cube-puzzle-labels.image.json;"
+            "textures/dis/cube-puzzle-labels.palettes.png;textures/dis/cube-puzzle-rank-titles.png;"
+            "textures/dis/cube-puzzle-rank-titles.image.json;textures/dis/cube-puzzle-rank-titles.palettes.png"
         )
-        self.assertNotIn("partial 2 image.dis.iq.* images", row["notes"])
+        self.assertNotIn("partial 2 image.cube-puzzle.* images", row["notes"])
         self.assertEqual(self.fixture.rules(), [])
 
     def test_iq_challenge_table_requires_the_complete_image_set(self) -> None:
@@ -183,18 +184,18 @@ class ContentLedgerTests(unittest.TestCase):
 
     def test_only_iq_dis_images_are_section_only(self) -> None:
         attack = {
-            "id": "image.dis.attack.00",
+            "id": "image.time-attack.start-labels",
             "source": "SMALL/ATTACK.DIS",
             "converter": "dis-png",
-            "files": ["textures/dis/attack-00.png",
-                      "textures/dis/attack-00.image.json"],
+            "files": ["textures/dis/time-attack-start-labels.png",
+                      "textures/dis/time-attack-start-labels.image.json"],
         }
         iq = [
-            {"id": f"image.dis.iq.{index:02}", "source": "SMALL/IQ.DIS",
+            {"id": f"image.cube-puzzle.{name}", "source": "SMALL/IQ.DIS",
              "converter": "dis-png",
-             "files": [f"textures/dis/iq-{index:02}.png",
-                       f"textures/dis/iq-{index:02}.image.json"]}
-            for index in range(2)
+             "files": [f"textures/dis/cube-puzzle-{name}.png",
+                       f"textures/dis/cube-puzzle-{name}.image.json"]}
+            for name in ("labels", "rank-titles")
         ]
         self.fixture.data([*FILES, ("SMALL/ATTACK.DIS", 66624, "raw"),
                            ("SMALL/IQ.DIS", 67136, "raw")], [OUTPUT, attack, *iq])
@@ -204,9 +205,10 @@ class ContentLedgerTests(unittest.TestCase):
                           rows["SMALL/ATTACK.DIS"]["converter"],
                           rows["SMALL/ATTACK.DIS"]["output"]),
                          ("converted", "dis-png",
-                          "textures/dis/attack-00.png;textures/dis/attack-00.image.json"))
+                          "textures/dis/time-attack-start-labels.png;"
+                          "textures/dis/time-attack-start-labels.image.json"))
         self.assertEqual(rows["SMALL/IQ.DIS"]["status"], "unconverted")
-        self.assertIn("partial 2 image.dis.iq.* images (dis-png;",
+        self.assertIn("partial 2 image.cube-puzzle.* images (dis-png;",
                       rows["SMALL/IQ.DIS"]["notes"])
 
     def test_bestiary_conversion_is_accounted_without_inventing_round_trip_evidence(self) -> None:

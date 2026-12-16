@@ -619,6 +619,12 @@ void RequiredActorConversions(const fs::path& root, bool force) {
   REQUIRE(archetypes.has_value());
 }
 
+template <typename Result>
+void RequireConverted(const Result& result) {
+  INFO((result ? std::string{} : result.error()));
+  REQUIRE(result.has_value());
+}
+
 // Converts root's images and records its workshop recipe tables, character
 // models, weapons, animation sets, actor textures, archetypes, sound banks, XA
 // tracks and movies (none in these stores), so the store's conversion check
@@ -627,28 +633,14 @@ Extract::ImageConversionReport RequiredConversion(const fs::path& root,
                                                   bool force) {
   auto report = Extract::ConvertDiscImages(root, force);
   REQUIRE(report.has_value());
-  const auto tables = Extract::ConvertDiscTables(root, force);
-  INFO((tables ? std::string{} : tables.error()));
-  REQUIRE(tables.has_value());
+  RequireConverted(Extract::ConvertDiscTables(root, force));
   RequiredActorConversions(root, force);
-  const auto zones = Extract::ConvertDiscZones(root, force);
-  INFO((zones ? std::string{} : zones.error()));
-  REQUIRE(zones.has_value());
-  const auto rooms = Extract::ConvertDiscRooms(root, force);
-  INFO((rooms ? std::string{} : rooms.error()));
-  REQUIRE(rooms.has_value());
-  const auto challenges = Extract::ConvertDiscPuzzleChallenges(root, force);
-  INFO((challenges ? std::string{} : challenges.error()));
-  REQUIRE(challenges.has_value());
-  const auto events = Extract::ConvertDiscEvents(root, force);
-  INFO((events ? std::string{} : events.error()));
-  REQUIRE(events.has_value());
-  const auto areas = Extract::ConvertDiscAreaMaps(root, force);
-  INFO((areas ? std::string{} : areas.error()));
-  REQUIRE(areas.has_value());
-  const auto effects = Extract::ConvertDiscEffects(root, force);
-  INFO((effects ? std::string{} : effects.error()));
-  REQUIRE(effects.has_value());
+  RequireConverted(Extract::ConvertDiscZones(root, force));
+  RequireConverted(Extract::ConvertDiscRooms(root, force));
+  RequireConverted(Extract::ConvertDiscPuzzleChallenges(root, force));
+  RequireConverted(Extract::ConvertDiscEvents(root, force));
+  RequireConverted(Extract::ConvertDiscAreaMaps(root, force));
+  RequireConverted(Extract::ConvertDiscEffects(root, force));
   VS::test_support::RecordAudioConversions(root);
   return *report;
 }
@@ -2757,7 +2749,7 @@ TEST_CASE("extracted FBT corpus binds every page and converts it exactly",
 constexpr std::uint16_t kResultsClutRows = 2;
 constexpr std::uint16_t kResultsClutColors = 16;
 constexpr std::size_t kTimDataOffset = 20;  // the header and a block header
-constexpr std::size_t kIqRecordBytes = 64 * 8;
+constexpr std::size_t kIqRecordBytes = std::size_t{64} * 8;
 
 // A 4-bit TIM: two 16-colour CLUT rows counting up from `seed`, then a 2x2
 // halfword image.
@@ -2938,12 +2930,12 @@ TEST_CASE("IQ DIS images rebuild their trailing 64-record payload",
   INFO((converted ? std::string{} : converted.error()));
   REQUIRE(converted.has_value());
   REQUIRE(converted->size() == 2);
-  CHECK(converted->at(0).output.id == "image.dis.iq.00");
-  CHECK(converted->at(1).output.id == "image.dis.iq.01");
+  CHECK(converted->at(0).output.id == "image.cube-puzzle.labels");
+  CHECK(converted->at(1).output.id == "image.cube-puzzle.rank-titles");
   CHECK(converted->at(0).output.source_sha256 ==
         converted->at(1).output.source_sha256);
   CHECK(converted->at(0).location.directory == "textures/dis");
-  CHECK(converted->at(0).location.stem == "iq-00");
+  CHECK(converted->at(0).location.stem == "cube-puzzle-labels");
 }
 
 TEST_CASE("Results DIS conversion rejects files it cannot rebuild exactly",
@@ -3077,6 +3069,18 @@ void CheckDisCorpusImages(const fs::path& root,
   }
 }
 
+// The results screen uploads the labels page's first 128 colours as the atlas
+// palette.
+void CheckResultsLabelsPalette(const fs::path& root,
+                               const Content::ConversionManifest& manifest,
+                               const Bytes& end_dis) {
+  const auto labels = RequiredImage(root, manifest, "image.results.labels");
+  const auto palette = Content::PaletteWords(labels.image);
+  REQUIRE(palette.size() >= 0x80);
+  CHECK(std::vector(palette.begin(), palette.begin() + 0x80) ==
+        WordsOf(Slice(end_dis, kTimDataOffset, 0x100)));
+}
+
 TEST_CASE("extracted results DIS corpus converts to the named images",
           "[content-images][extract]") {
   const fs::path source_root = "Native/data";
@@ -3099,14 +3103,8 @@ TEST_CASE("extracted results DIS corpus converts to the named images",
   REQUIRE(second.has_value());
   CHECK(second->converted == 0);
   CHECK(second->removed == 0);
-  // The results screen uploads the labels page's first 128 colours as the
-  // atlas palette.
-  const auto labels =
-      RequiredImage(converted.Root(), manifest, "image.results.labels");
-  const auto palette = Content::PaletteWords(labels.image);
-  REQUIRE(palette.size() >= 0x80);
-  CHECK(std::vector(palette.begin(), palette.begin() + 0x80) ==
-        WordsOf(Slice(input_files.at("SMALL/END.DIS"), kTimDataOffset, 0x100)));
+  CheckResultsLabelsPalette(converted.Root(), manifest,
+                            input_files.at("SMALL/END.DIS"));
 
   // The extracted data root holds the same images.
   CheckDisCorpusImages(source_root, RequiredManifest(source_root));

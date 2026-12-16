@@ -53,7 +53,8 @@ constexpr std::size_t kPaletteColors = 128;
 // RANK.DIS's converted images, in TIM order.
 std::string_view RankImage(std::size_t index) {
   static constexpr std::array<std::string_view, results::kGameClearImageCount>
-      kIds{"image.dis.rank.00", "image.dis.rank.01", "image.dis.rank.02"};
+      kIds{"image.game-clear.labels", "image.game-clear.rank-titles-1",
+           "image.game-clear.rank-titles-2"};
   return kIds.at(index);
 }
 void PrimeClosing(LiveFixture& fixture) {
@@ -340,7 +341,8 @@ TEST_CASE("Results image loads refuse requests outside the converted images",
   const LiveFixture fixture;
   results::ResultsLoadOwner owner;
   CHECK_FALSE(results::LoadOwnedImages(owner, {}));
-  constexpr std::array<std::string_view, 1> kUnknown{"image.dis.rank.99"};
+  constexpr std::array<std::string_view, 1> kUnknown{
+      "image.game-clear.unknown"};
   CHECK_FALSE(results::LoadOwnedImages(owner, kUnknown));
   CHECK(owner.images.empty());
   CHECK_FALSE(owner.loading);
