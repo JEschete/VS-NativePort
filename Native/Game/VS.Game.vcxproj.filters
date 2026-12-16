@@ -2835,12 +2835,6 @@
     <ClCompile Include="src\Menu\Results\ResultsStatsLive.cpp">
       <Filter>src\Menu\Results</Filter>
     </ClCompile>
-    <ClCompile Include="src\Menu\Results\TimeAttack.cpp">
-      <Filter>src\Menu\Results</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Menu\Results\TimeAttack.hpp">
-      <Filter>src\Menu\Results</Filter>
-    </ClInclude>
     <ClCompile Include="src\Menu\Results\TimeAttackHeading.cpp">
       <Filter>src\Menu\Results</Filter>
     </ClCompile>

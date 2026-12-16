@@ -7,7 +7,7 @@
 
 namespace VS::Menu::Results {
 // The game-clear screen runs on the framework's owned results screen: its
-// record and its RANK.DIS load owner.
+// record and its RANK.DIS image owner.
 int LiveInitializeGameClearFor(ResultsScreen& screen);
 int LiveUpdateGameClearFor(ResultsScreen& screen);
 
@@ -19,18 +19,16 @@ void LiveDrawBonusReelWith(int x, int y, int timer, int screen_state,
 void LiveDrawBonusReelTexture(int x, int y, int texture_index);
 void LiveApplyHealingScoreBonus();
 
-// Call on interrupted screen exit and before cold heap/disc resets. Cancels
-// only this screen's writes, releases its matching request and heap payload,
-// and retires only its page loan. Failure retains ownership for retry.
+// Call on interrupted screen exit and before cold heap/page resets. Releases
+// this screen's images and retires only its page loan. Failure retains the
+// loan for retry.
 [[nodiscard]] bool CleanupLiveGameClearOwnedState(
     ResultsLiveResources& resources);
 
 struct LiveGameClearStatus {
   std::int32_t state_timer = 0;
-  bool request_bound = false;
-  bool buffer_bound = false;
-  bool owns_request = false;
-  bool owns_buffer = false;
+  bool loading = false;
+  bool owns_images = false;
   bool owns_pages = false;
 };
 [[nodiscard]] LiveGameClearStatus InspectLiveGameClear(

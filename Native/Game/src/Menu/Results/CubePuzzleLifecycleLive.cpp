@@ -36,7 +36,6 @@
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"

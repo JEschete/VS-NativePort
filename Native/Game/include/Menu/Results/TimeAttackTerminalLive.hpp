@@ -9,7 +9,7 @@
 
 namespace VS::Menu::Results {
 // The time-attack screens and the MENUF presentation dispatch, run on the
-// framework's owned results screen: its record and its load owners. The
+// framework's owned results screen: its record and its image owners. The
 // selector is the resident menu_f_submenu.
 int LiveInitializeTimeAttackResultsFor(ResultsScreen& screen);
 int LiveInitializeTimeAttackStartFor(ResultsScreen& screen);
@@ -27,20 +27,18 @@ int RunLiveResultsScreen(Framework::Context& ctx,
                          Framework::OwnedScreen<ResultsScreen>& screen,
                          int state_index);
 
-// Cancels this screen's writes and releases matching request, buffer and
-// texture-page owners. Retains unreleased owners on refusal. Also stops
-// countdown controls it enabled; Render still owns deferred effect-packet
-// retirement. Boot::ResetLiveSessionHeap abandons the stopped frame producer's
-// bindings and frees those packets before replacing the heap. Call before any
-// heap/queue/page/effect identity reuse.
+// Releases this screen's images and texture-page loans, retaining a loan
+// whose retirement is refused. Also stops countdown controls it enabled;
+// Render still owns deferred effect-packet retirement.
+// Boot::ResetLiveSessionHeap abandons the stopped frame producer's bindings
+// and frees those packets before replacing the heap. Call before any
+// heap/page/effect identity reuse.
 [[nodiscard]] bool CleanupLiveTimeAttackOwnedState(
     ResultsLiveResources& resources);
 
 struct LiveTimeAttackLoadStatus {
-  bool request_bound = false;
-  bool buffer_bound = false;
-  bool owns_request = false;
-  bool owns_buffer = false;
+  bool loading = false;
+  bool owns_images = false;
   bool owns_pages = false;
 };
 [[nodiscard]] LiveTimeAttackLoadStatus InspectLiveTimeAttackLoad(

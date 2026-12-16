@@ -1,12 +1,13 @@
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 
 #include "Audio/MusicLive.hpp"
@@ -20,13 +21,11 @@
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Menu/Results/TimeAttackHeadingLive.hpp"
 #include "Menu/Results/TimeAttackRatingLive.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Render/SpritesLive.hpp"
-#include "Render/TimImage.hpp"
 #include "State/Progress.hpp"
 #include "State/SceneTimerLive.hpp"
 #include "State/StateFlags.hpp"
@@ -39,7 +38,6 @@ constexpr std::int32_t kSoundGroup = 0x7E;
 constexpr std::int32_t kMusicSlot = 2;
 constexpr std::int32_t kMusicVolume = 127;
 constexpr std::uint32_t kConfirmMask = 0x20;
-constexpr std::size_t kHalfwordBytes = 2;
 constexpr unsigned kRoundShift = 24;
 constexpr unsigned kDifficultyShift = 31;
 constexpr std::uint32_t kRoundMask = 127;
@@ -90,6 +88,16 @@ void StoreState(const TimeAttackState& state, ResultsScreenState& record) {
   screen.reel.selection = state.selection;
 }
 
+// TIME.DIS's image (results) or ATTACK.DIS's two (start), in TIM order.
+std::span<const std::string_view> ImageIds(TimeAttackAsset asset) {
+  static constexpr std::array<std::string_view, 1> kTimeImages{
+      "image.dis.time.00"};
+  static constexpr std::array<std::string_view, kTimeAttackStartImages>
+      kAttackImages{"image.dis.attack.00", "image.dis.attack.01"};
+  if (asset == TimeAttackAsset::kResults) return kTimeImages;
+  return kAttackImages;
+}
+
 bool ValidCourse() {
   if (VS::State::stateFlags.time_attack_boss < kTimeAttackCourses) {
     return true;
@@ -109,45 +117,32 @@ class LiveLoad final : public TimeAttackLoadHost {
   bool ReserveTexturePages(const TexturePageLoan& loan) override {
     return ReserveOwnedPages(owner_, loan);
   }
-  bool BeginTextureRead(TimeAttackAsset asset) override {
-    const auto index =
-        asset == TimeAttackAsset::kResults ? DisFile::kTime : DisFile::kAttack;
-    return BeginOwnedRead(owner_, DiscFileFor(index));
+  bool BeginImageLoad(TimeAttackAsset asset) override {
+    return LoadOwnedImages(owner_, ImageIds(asset));
   }
-  bool TextureReadLoaded() override { return OwnedReadLoaded(owner_); }
-  std::optional<ResultsTimBlocks> ParseTim(std::size_t index) override {
-    const auto bytes = TimBytes(index);
-    if (!bytes.has_value()) return std::nullopt;
-    return ParseOwnedTim(*bytes, tims_.at(index));
+  bool ImagesLoaded() override { return OwnedImagesLoaded(owner_); }
+  std::optional<ResultsImageAreas> ImageAreas(std::size_t index) override {
+    return OwnedImageAreas(owner_, index);
   }
   bool UploadPixels(std::size_t index,
                     const Render::ScreenRect& area) override {
-    if (index >= tims_.size()) return false;
-    const auto& tim = tims_.at(index);
-    if (!tim.has_value()) return false;
-    return Upload(index, tim->image, area, false);
+    return UploadOwnedPixels(owner_, index, area);
   }
   bool UploadPalette(const Render::ScreenRect& area) override {
-    const auto& tim = tims_.front();
-    if (!tim.has_value() || !tim->clut.has_value()) return false;
-    return Upload(0, *tim->clut, area, true);
+    return UploadOwnedPalette(owner_, 0, area);
   }
+  // Copies the palette after UploadPalette cleared its first two colours, as
+  // the original copied its buffer.
   bool CopyResultPalette() override {
-    const auto& tim = tims_.front();
-    const auto bytes = TimBytes(0);
-    constexpr auto kBytes = kResultsClutWords * kHalfwordBytes;
-    if (!bytes.has_value() || !tim.has_value() || !tim->clut.has_value() ||
-        tim->clut->pixel_bytes < kBytes ||
-        tim->clut->pixel_offset > bytes->size() ||
-        kBytes > bytes->size() - tim->clut->pixel_offset) {
-      Refuse("result palette exceeds its TIM");
+    const auto colors = OwnedPaletteWords(owner_, 0);
+    if (!colors.has_value() || colors->size() < record_.clut.size()) {
+      Refuse("result palette shorter than the results CLUT");
       return false;
     }
-    std::memcpy(record_.clut.data(), bytes->data() + tim->clut->pixel_offset,
-                kBytes);
+    std::copy_n(colors->begin(), record_.clut.size(), record_.clut.begin());
     return true;
   }
-  void ReleaseTextureRequest() override { ReleaseOwnedRequest(owner_); }
+  void EndImageLoad() override { EndOwnedLoad(owner_); }
   void QueueMusic() override { LiveQueueResultsMusic(); }
   bool MusicLoading() override { return Audio::LivePollMusicLoads() != 0; }
   void PlayMusic() override {
@@ -185,36 +180,22 @@ class LiveLoad final : public TimeAttackLoadHost {
     }
   }
   bool CompletionReady() override {
-    if (!owner_.buffer_bound || !OwnedLoadBuffer(owner_).has_value() ||
-        owner_.request != nullptr) {
-      Refuse("completion without a loaded buffer; retaining ownership");
+    if (owner_.images.empty() || owner_.loading) {
+      Refuse("completion without uploaded images; retaining ownership");
       return false;
     }
     return asset_ != TimeAttackAsset::kResults || ValidCourse();
   }
-  bool FreeTextureBlock(const TimeAttackState& state) override {
+  bool ReleaseImages(const TimeAttackState& state) override {
     StoreState(state, record_);
-    return FreeOwnedBuffer(owner_);
+    return ReleaseOwnedImages(owner_);
   }
 
  private:
   TimeAttackAsset asset_;
   LoadOwner& owner_;
   ResultsScreenState& record_;
-  std::array<std::optional<Render::TimImage>, kTimeAttackStartTims> tims_{};
   std::array<TrialScoreRow, kTimeAttackCourses> records_{};
-
-  std::optional<std::span<std::byte>> TimBytes(std::size_t index) const {
-    const auto count = asset_ == TimeAttackAsset::kStart ? kTimeAttackStartTims
-                                                         : std::size_t{1};
-    return OwnedTimBytes(owner_, index, count);
-  }
-  bool Upload(std::size_t index, const Render::TimBlock& block,
-              const Render::ScreenRect& area, bool palette) const {
-    const auto bytes = TimBytes(index);
-    return bytes.has_value() &&
-           UploadOwnedTimBlock(*bytes, block, area, palette);
-  }
 };
 
 // The original line draws, with the update's completed time and new record
@@ -523,10 +504,8 @@ LiveTimeAttackLoadStatus InspectLiveTimeAttackLoad(
     return {};
   }
   const auto& owner = resources.time_attack.at(static_cast<std::size_t>(asset));
-  return {.request_bound = owner.request_bound,
-          .buffer_bound = owner.buffer_bound,
-          .owns_request = owner.request != nullptr,
-          .owns_buffer = owner.buffer != nullptr,
+  return {.loading = owner.loading,
+          .owns_images = !owner.images.empty(),
           .owns_pages = owner.pages};
 }
 

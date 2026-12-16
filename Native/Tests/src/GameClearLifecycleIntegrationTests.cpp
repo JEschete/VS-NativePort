@@ -1,13 +1,8 @@
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <iterator>
-
 #include <catch2/catch_test_macros.hpp>
 
 #include "Audio/MusicLive.hpp"
 #include "Boot/SessionLive.hpp"
-#include "Content/CdDrive.hpp"
+#include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
@@ -31,7 +26,7 @@ struct ReloadFixture : tests::OwnedResultsFixture {
   ReloadFixture()
       : OwnedResultsFixture(results::ResultsPresentation::kGameClear) {}
 
-  // Starts the texture read and marks the record the screen owns.
+  // Loads the images and marks the record the screen owns.
   results::ResultsScreen& Prime() {
     auto& owned = Begin();
     auto& record = owned.record;
@@ -44,7 +39,7 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     record.screen.map_completion = 89;
     record.rank = 15;
     record.clear_count = 8;
-    REQUIRE(results::InspectLiveGameClear(owned).request_bound);
+    REQUIRE(results::InspectLiveGameClear(owned).loading);
     stats.strength = 77;
     VS::State::scoreData.misc_score = 12345;
     return owned;
@@ -55,7 +50,7 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     CHECK(owned.record.screen.score == 400);
     CHECK(owned.record.rank == 15);
     CHECK(owned.record.clear_count == 8);
-    CHECK(results::InspectLiveGameClear(owned).request_bound);
+    CHECK(results::InspectLiveGameClear(owned).loading);
   }
 
   // Another overlay and a pending MENUF read leave the screen.
@@ -92,8 +87,8 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     CHECK(fresh.record.clear_count == 0);
   }
 
-  // A re-entry starts a new read once the released pages retire.
-  results::ResultsScreen& Reenter(std::uint64_t ended_generation) {
+  // A re-entry loads again once the released pages retire.
+  results::ResultsScreen& Reenter() {
     render::AdvanceLiveTexturePageRetirements();
     render::AdvanceLiveTexturePageRetirements();
     VS::Battle::submenuState = 0;
@@ -102,74 +97,22 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     auto& owned = Owned();
     CHECK(VS::Battle::submenuState == 1);
     const auto status = results::InspectLiveGameClear(owned);
-    CHECK(status.request_bound);
-    CHECK(status.buffer_bound);
-    CHECK(content::LiveDiscRequestGeneration(
-              &VS::Content::discRequestSlots[0]) != ended_generation);
+    CHECK(status.loading);
+    CHECK(status.owns_images);
+    CHECK(status.owns_pages);
     return owned;
   }
 };
 
-// The owners an ended or cleaned screen released: its request, storage and
-// page loan.
-void CheckReleasedSlots(const void* buffer) {
-  CHECK(VS::Content::discRequestCounts.waiting == 0);
-  CHECK(content::LiveDiscRequestGeneration(&VS::Content::discRequestSlots[0]) ==
-        0);
-  CHECK_FALSE(memory::LivePayloadCapacity(buffer).has_value());
+// An ended or cleaned screen released its images and page loan.
+void CheckReleasedOwner(const results::ResultsScreen& screen) {
+  const auto status = results::InspectLiveGameClear(screen);
+  CHECK_FALSE(status.loading);
+  CHECK_FALSE(status.owns_images);
+  CHECK_FALSE(status.owns_pages);
   CHECK(render::LiveTexturePages()[29].state ==
         render::TexturePageState::kRetiring);
 }
-
-void CheckReleasedOwner(const results::ResultsScreen& screen,
-                        const void* buffer) {
-  const auto status = results::InspectLiveGameClear(screen);
-  CHECK_FALSE(status.owns_buffer);
-  CHECK_FALSE(status.owns_request);
-  CHECK_FALSE(status.owns_pages);
-  CheckReleasedSlots(buffer);
-}
-
-void CheckFallbackRequest(const results::ResultsScreen& screen,
-                          std::size_t records) {
-  CHECK(VS::Battle::submenuState == 1);
-  CHECK(results::InspectLiveGameClear(screen).owns_request);
-  CHECK(results::InspectLiveGameClear(screen).request_bound);
-  CHECK(content::LiveRefusedDiscRecordsInUse() == records);
-}
-
-struct FullQueue {
-  std::array<VS::Content::DiscQueueSlot*, content::kDiscRequestCapacity>
-      slots{};
-  std::array<std::uint64_t, content::kDiscRequestCapacity> generations{};
-
-  FullQueue() {
-    constexpr VS::Content::DiscFile kForeignFile{.lba = 1, .size = 64};
-    for (std::size_t index = 0; index < slots.size(); ++index) {
-      slots.at(index) = content::AllocateLiveDiscRequest(&kForeignFile);
-      REQUIRE(slots.at(index) != nullptr);
-      generations.at(index) =
-          content::LiveDiscRequestGeneration(slots.at(index));
-    }
-  }
-  ~FullQueue() {
-    for (std::size_t index = 0; index < slots.size(); ++index) {
-      if (content::LiveDiscRequestGeneration(slots.at(index)) ==
-          generations.at(index)) {
-        content::ReleaseLiveDiscRequest(slots.at(index));
-      }
-    }
-  }
-
-  void CheckUnchanged() const {
-    for (std::size_t index = 0; index < slots.size(); ++index) {
-      CHECK(content::LiveDiscRequestGeneration(slots.at(index)) ==
-            generations.at(index));
-      CHECK(slots.at(index)->state ==
-            VS::Content::DiscRequestState::kAllocated);
-    }
-  }
-};
 }  // namespace
 
 TEST_CASE("Game-clear renderers submit real current-frame packets",
@@ -216,10 +159,6 @@ TEST_CASE(
     "[game-clear-integration][game-clear-reload][F03010][F03015]") {
   ReloadFixture fixture;
   const auto& owned = fixture.Prime();
-  const auto generation =
-      content::LiveDiscRequestGeneration(&VS::Content::discRequestSlots[0]);
-  REQUIRE(generation != 0);
-  const void* const buffer = VS::Content::discRequestSlots[0].destination;
   ReloadFixture::CheckOtherAndPending(owned);
   {
     menu_overlay_tests::Load loaded(
@@ -228,17 +167,15 @@ TEST_CASE(
   }
   CHECK(fw::LiveResultsScreen() == nullptr);
   fixture.CheckResidentOwners();
-  CheckReleasedSlots(buffer);
-  ReloadFixture::CheckFreshRecord(fixture.Reenter(generation));
+  CHECK(render::LiveTexturePages()[29].state ==
+        render::TexturePageState::kRetiring);
+  ReloadFixture::CheckFreshRecord(fixture.Reenter());
 }
 
-TEST_CASE("Cold sessions cancel game-clear writes before fresh entry",
+TEST_CASE("Cold sessions release game-clear images before fresh entry",
           "[game-clear-integration][game-clear-reload][F03010][F03015]") {
   ReloadFixture fixture;
   static_cast<void>(fixture.Prime());
-  const auto generation =
-      content::LiveDiscRequestGeneration(&VS::Content::discRequestSlots[0]);
-  const void* const buffer = VS::Content::discRequestSlots[0].destination;
   void* const foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
   REQUIRE(render::ReserveLiveTexturePageRange(25, 1, 9) == 25);
@@ -246,47 +183,26 @@ TEST_CASE("Cold sessions cancel game-clear writes before fresh entry",
   REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
   CHECK(fw::LiveResultsScreen() == nullptr);
   fixture.CheckResidentOwners();
-  CheckReleasedSlots(buffer);
+  CHECK(render::LiveTexturePages()[29].state ==
+        render::TexturePageState::kRetiring);
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
   CHECK(render::LiveTexturePages()[25] ==
         render::TexturePage{render::TexturePageState::kOwned, 9});
   memory::FreeLiveFromLowEnd(foreign);
-  ReloadFixture::CheckFreshRecord(fixture.Reenter(generation));
+  ReloadFixture::CheckFreshRecord(fixture.Reenter());
 }
 
 TEST_CASE("Production heap replacement cancels results ownership first",
           "[game-clear-integration][game-clear-heap][F03010]") {
   ReloadFixture fixture;
   const auto& owned = fixture.Begin();
-  REQUIRE(VS::Content::discRequestCounts.waiting == 1);
-  const auto generation =
-      content::LiveDiscRequestGeneration(&VS::Content::discRequestSlots[0]);
-  const void* const buffer = VS::Content::discRequestSlots[0].destination;
+  REQUIRE(results::InspectLiveGameClear(owned).owns_images);
   const auto refused = memory::RefusedLiveHeapRequestCount();
   VS::Boot::ResetLiveSessionHeap();
   CHECK(fw::LiveResultsScreen() == &owned);
-  CheckReleasedOwner(owned, buffer);
+  CheckReleasedOwner(owned);
   CHECK(memory::GameHeap().Empty());
   CHECK(memory::RefusedLiveHeapRequestCount() == refused);
   CHECK(VS::Battle::submenuState == 1);
-  CHECK(&fixture.Reenter(generation) == &owned);
-}
-
-TEST_CASE(
-    "Game-clear preserves the completed-request fallback for a full queue",
-    "[game-clear-integration][game-clear-full-queue][F03010]") {
-  game_clear_live_tests::Fixture fixture;
-  content::ClearLiveDiscReadError();
-  REQUIRE(content::LiveDiscState() == content::DiscDriveState::kIdle);
-  FullQueue foreign;
-  const auto fallback_count = content::LiveRefusedDiscRecordsInUse();
-  const auto refusals = content::LiveDiscRequestRefusals();
-  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
-  CheckFallbackRequest(fixture.screen, fallback_count + 1);
-  CHECK(content::LiveDiscRequestRefusals() == refusals + 1);
-  foreign.CheckUnchanged();
-  REQUIRE(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
-  CHECK(content::LiveRefusedDiscRecordsInUse() == fallback_count);
-  CHECK(memory::GameHeap().Empty());
-  foreign.CheckUnchanged();
+  CHECK(&fixture.Reenter() == &owned);
 }

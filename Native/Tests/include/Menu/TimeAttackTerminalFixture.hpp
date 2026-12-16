@@ -106,21 +106,21 @@ struct Load final : results::TimeAttackLoadHost {
               {loan.first_page, loan.page_count, loan.owner_tag});
     return reserve_ok;
   }
-  bool BeginTextureRead(results::TimeAttackAsset asset) override {
+  bool BeginImageLoad(results::TimeAttackAsset asset) override {
     calls.Add(Tag::kAllocate, {file_bytes});
     calls.Add(Tag::kRequest,
               {asset == results::TimeAttackAsset::kResults ? 1 : 2});
     calls.Add(Tag::kEnqueue, {1, 1, 1, 1});
     return begin_ok;
   }
-  bool TextureReadLoaded() override { return loaded; }
-  std::optional<results::ResultsTimBlocks> ParseTim(
+  bool ImagesLoaded() override { return loaded; }
+  std::optional<results::ResultsImageAreas> ImageAreas(
       std::size_t index) override {
     calls.Add(Tag::kParse, {static_cast<std::int64_t>(index)});
-    if (!parse_ok || index >= results::kTimeAttackStartTims) {
+    if (!parse_ok || index >= results::kTimeAttackStartImages) {
       return std::nullopt;
     }
-    return results::ResultsTimBlocks{
+    return results::ResultsImageAreas{
         .pixels = present.at(2 * index)
                       ? std::optional(rectangles.at(2 * index))
                       : std::nullopt,
@@ -147,7 +147,7 @@ struct Load final : results::TimeAttackLoadHost {
     saved_palette = palette;
     return copy_ok;
   }
-  void ReleaseTextureRequest() override { calls.Add(Tag::kRelease, {1}); }
+  void EndImageLoad() override { calls.Add(Tag::kRelease, {1}); }
   void QueueMusic() override { calls.Add(Tag::kQueueMusic); }
   bool MusicLoading() override {
     calls.Add(Tag::kPollMusic);
@@ -163,7 +163,7 @@ struct Load final : results::TimeAttackLoadHost {
   }
   void CommitRun(const results::TimeAttackRun&) override { ++commits; }
   bool CompletionReady() override { return ready; }
-  bool FreeTextureBlock(const results::TimeAttackState& state) override {
+  bool ReleaseImages(const results::TimeAttackState& state) override {
     at_free = state;
     calls.Add(Tag::kFree, {1});
     const auto words = Words(state);

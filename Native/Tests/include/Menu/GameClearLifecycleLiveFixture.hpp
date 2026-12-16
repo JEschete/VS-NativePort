@@ -34,10 +34,12 @@
 #include "Battle/Actor.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeImage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -136,9 +138,59 @@ struct SavedRuntime {
   }
 };
 
+// The converted image `id` the results hosts load from the fixture's store.
+inline VS::Content::NativeImage LoadedImage(std::string_view id) {
+  const content::DataStore* const store = content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("the fixture's store has no converted images");
+    return {};
+  }
+  auto document =
+      content::LoadConvertedImageById(store->Root(), *store->Conversions(), id);
+  if (!document) {
+    FAIL(document.error());
+    return {};
+  }
+  return std::move(document->image);
+}
+
+// Whether the game's pages hold the first `rows` rows of `image` at (x, y).
+inline bool PagesHoldRows(const VS::Content::NativeImage& image, int x, int y,
+                          int rows) {
+  const std::vector<std::uint16_t> words = content::PackedWords(image);
+  const std::size_t width = words.size() / image.height;
+  for (int row = 0; row < rows; ++row) {
+    for (std::size_t column = 0; column < width; ++column) {
+      const std::size_t at = (static_cast<std::size_t>(row) * width) + column;
+      if (render::GamePages().At(x + static_cast<int>(column), y + row) !=
+          words.at(at)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Whether the game's pages hold the first `colors` of `image`'s palette at
+// (x, y), with the first two cleared as the results loaders clear them.
+inline bool PagesHoldPalette(const VS::Content::NativeImage& image, int x,
+                             int y, std::size_t colors) {
+  std::vector<std::uint16_t> words = content::PaletteWords(image);
+  if (words.size() < colors || colors < 2) return false;
+  words[0] = 0;
+  words[1] = 0;
+  for (std::size_t index = 0; index < colors; ++index) {
+    if (render::GamePages().At(x + static_cast<int>(index), y) !=
+        words[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Requires an idle game-clear owner and an unused disc queue. All services are
-// production implementations; only the request payload/completion is
-// controlled.
+// production implementations; the results images load from the extracted
+// data, and only the music request's payload/completion is controlled.
 class Fixture {
  private:
   SavedModuleData saved_module_data_;
@@ -162,7 +214,8 @@ class Fixture {
       VS::Render::legacyDrawEnvironments>
       saved_;
   SavedRuntime saved_runtime_;
-  // The music loader names its file through the extracted data's catalog.
+  // The music loader names its file through the extracted data's catalog, and
+  // the results screens load their converted images from it.
   content::DataStore::ScopedOverride store_;
 
  public:

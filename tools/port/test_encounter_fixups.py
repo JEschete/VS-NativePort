@@ -3802,8 +3802,8 @@ int func_800F9800(void) {
         # guard below. F03046 and F03048 left it for the owned CubePuzzleLifecycle.cpp InitializeCubePuzzleStart
         # and InitializeCubePuzzleQuit (#276 row 50); #211 now loads converted IQ.DIS and ESC.DIS images instead.
         # F03010 moved to GameClearLifecycleLive.cpp and F03011/F03012 to TimeAttackTerminalLive.cpp;
-        # both read through ResultsScreenLive.cpp BeginOwnedRead, which keeps the completed-request fallback
-        # (#429). F02803 now owns its MON fallback in
+        # #211 now loads their converted RANK, TIME and ATTACK images through ResultsScreenLive.cpp
+        # LoadOwnedImages instead. F02803 now owns its MON fallback in
         # GazetteTerminalLive.cpp; F04151 owns its scene-swap fallback in MapTerminalLive.cpp. #62 retired
         # F03418 and F03419, the title and ending module loads, because nothing read the images they loaded.
         # Count both checked native obligations instead of their retired fixups.
@@ -3925,19 +3925,22 @@ int func_800F9800(void) {
         results_live = "".join(
             (root / r"Native\Game\src\Menu\Results\ResultsScreenLive.cpp").read_text(encoding="utf-8").split()
         )
-        self.assertIn(
-            "if(owner.request!=nullptr){Content::EnqueueLiveDiscRequest(owner.request,owner.buffer);}"
-            "else{owner.request=Content::CompleteLiveRefusedDiscRequest(&file,owner.buffer);}",
-            results_live,
-        )
+        # #211: the results screens load converted RANK, TIME and ATTACK images by ID, so no disc read
+        # or refused-request fallback remains to guard.
+        self.assertIn("RequireConversionOutputs(", results_live)
+        self.assertIn("LoadConvertedImageById(", results_live)
         game_clear_live = "".join(
             (root / r"Native\Game\src\Menu\Results\GameClearLifecycleLive.cpp").read_text(encoding="utf-8").split()
         )
-        self.assertIn("returnBeginOwnedRead(owner_,DiscFileFor(DisFile::kRank));", game_clear_live)
+        self.assertIn("returnLoadOwnedImages(owner_,RankImages());", game_clear_live)
         time_attack_live = "".join(
             (root / r"Native\Game\src\Menu\Results\TimeAttackTerminalLive.cpp").read_text(encoding="utf-8").split()
         )
-        self.assertIn("returnBeginOwnedRead(owner_,DiscFileFor(index));", time_attack_live)
+        self.assertIn("returnLoadOwnedImages(owner_,ImageIds(asset));", time_attack_live)
+        for live in (results_live, game_clear_live, time_attack_live):
+            for retired in ("BeginOwnedRead(", "DiscFileFor(", "EnqueueLiveDiscRequest(",
+                            "CompleteLiveRefusedDiscRequest("):
+                self.assertNotIn(retired, live)
         self.assertIn("LiveLoadhost(TimeAttackAsset::kResults,screen);", time_attack_live)
         self.assertIn("LiveLoadhost(TimeAttackAsset::kStart,screen);", time_attack_live)
         gazette_live = "".join(

@@ -26,12 +26,10 @@
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Menu/Results/ResultsStatsLive.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Menu/Score/ScoreRankLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
-#include "Render/TimImage.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiTexturedQuads.hpp"
 #include "State/Progress.hpp"
@@ -156,7 +154,14 @@ void DrawLiveReel(ResultsPoint origin, std::int32_t timer, std::int32_t phase,
   Report(DrawBonusReel(scene, origin, timer, phase, view, target));
 }
 
-// Loads into the screen's RANK.DIS owner.
+// RANK.DIS's three images (dis-png), in its TIM order.
+std::span<const std::string_view> RankImages() {
+  static constexpr std::array<std::string_view, kGameClearImageCount> kImages{
+      "image.dis.rank.00", "image.dis.rank.01", "image.dis.rank.02"};
+  return kImages;
+}
+
+// Loads into the screen's game-clear owner.
 class LiveInit final : public GameClearInitHost {
  public:
   explicit LiveInit(ResultsLoadOwner& owner) : owner_(owner) {}
@@ -164,57 +169,33 @@ class LiveInit final : public GameClearInitHost {
   bool ReserveTexturePages(const TexturePageLoan& loan) override {
     return ReserveOwnedPages(owner_, loan);
   }
-  bool BeginTextureRead() override {
-    return BeginOwnedRead(owner_, DiscFileFor(DisFile::kRank));
+  bool BeginImageLoad() override {
+    return LoadOwnedImages(owner_, RankImages());
   }
-  bool TextureReadLoaded() override { return OwnedReadLoaded(owner_); }
-  std::optional<ResultsTimBlocks> ParseTim(std::size_t index) override {
-    const auto bytes = OwnedTimBytes(owner_, index, kGameClearTimCount);
-    if (!bytes.has_value()) return std::nullopt;
-    return ParseOwnedTim(*bytes, tims_.at(index));
+  bool ImagesLoaded() override { return OwnedImagesLoaded(owner_); }
+  std::optional<ResultsImageAreas> ImageAreas(std::size_t index) override {
+    return OwnedImageAreas(owner_, index);
   }
   bool UploadPixels(std::size_t index,
                     const Render::ScreenRect& area) override {
-    if (index >= tims_.size()) {
-      Refuse("image upload outside the TIM table");
-      return false;
-    }
-    const auto& tim = tims_.at(index);
-    if (!tim.has_value()) {
-      Refuse("image upload without a parsed TIM");
-      return false;
-    }
-    return Upload(index, tim->image, area, false);
+    return UploadOwnedPixels(owner_, index, area);
   }
   bool UploadPalette(std::size_t index,
                      const Render::ScreenRect& area) override {
-    if (index >= tims_.size()) {
-      Refuse("palette upload outside the TIM table");
-      return false;
-    }
-    const auto& tim = tims_.at(index);
-    if (!tim.has_value() || !tim->clut.has_value()) {
-      Refuse("palette upload without a parsed CLUT");
-      return false;
-    }
-    return Upload(index, *tim->clut, area, true);
+    return UploadOwnedPalette(owner_, index, area);
   }
-  void ReleaseTextureRequest() override { ReleaseOwnedRequest(owner_); }
+  void EndImageLoad() override { EndOwnedLoad(owner_); }
   void QueueMusic() override { LiveQueueResultsMusic(); }
   bool MusicLoading() override { return Audio::LivePollMusicLoads() != 0; }
   void PlayMusic() override {
     Audio::LivePlayMusicSlot(kMusicSlot, kMusicVolume, 0);
   }
-  bool FreeTextureBlock() override {
-    if (!owner_.buffer_bound) {
-      Refuse("free without an active RANK.DIS controller buffer");
-      return false;
-    }
+  bool ReleaseImages() override {
     if (!ReadLiveAshleyResultStats().has_value()) {
-      Refuse("completion without character stats; retaining RANK.DIS storage");
+      Refuse("completion without character stats; retaining the images");
       return false;
     }
-    return FreeOwnedBuffer(owner_);
+    return ReleaseOwnedImages(owner_);
   }
   std::uint32_t Random() override {
     return static_cast<std::uint32_t>(VS::Core::NextBiosRand());
@@ -255,14 +236,6 @@ class LiveInit final : public GameClearInitHost {
 
  private:
   ResultsLoadOwner& owner_;
-  std::array<std::optional<Render::TimImage>, kGameClearTimCount> tims_{};
-
-  bool Upload(std::size_t index, const Render::TimBlock& block,
-              const Render::ScreenRect& area, bool palette) const {
-    const auto bytes = OwnedTimBytes(owner_, index, kGameClearTimCount);
-    return bytes.has_value() &&
-           UploadOwnedTimBlock(*bytes, block, area, palette);
-  }
 };
 
 // Draws from the record the update runs on; the counting readouts are its own.
@@ -440,10 +413,8 @@ bool CleanupLiveGameClearOwnedState(ResultsLiveResources& resources) {
 LiveGameClearStatus InspectLiveGameClear(const ResultsScreen& screen) {
   const ResultsLoadOwner& owner = screen.resources.game_clear;
   return {.state_timer = screen.record.screen.state_timer,
-          .request_bound = owner.request_bound,
-          .buffer_bound = owner.buffer_bound,
-          .owns_request = owner.request != nullptr,
-          .owns_buffer = owner.buffer != nullptr,
+          .loading = owner.loading,
+          .owns_images = !owner.images.empty(),
           .owns_pages = owner.pages};
 }
 }  // namespace VS::Menu::Results

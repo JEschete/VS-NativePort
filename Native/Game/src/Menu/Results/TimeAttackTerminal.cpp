@@ -72,9 +72,9 @@ constexpr Render::FramebufferEffectTint kGoTint{220, 80, 64};
 
 bool UploadTimeAttackTextures(TimeAttackAsset asset, TimeAttackLoadHost& host) {
   const std::size_t count =
-      asset == TimeAttackAsset::kStart ? kTimeAttackStartTims : 1;
+      asset == TimeAttackAsset::kStart ? kTimeAttackStartImages : 1;
   for (std::size_t index = 0; index < count; ++index) {
-    const auto blocks = host.ParseTim(index);
+    const auto blocks = host.ImageAreas(index);
     if (!blocks.has_value()) return false;
     if (blocks->pixels.has_value()) {
       auto area = *blocks->pixels;
@@ -100,13 +100,13 @@ GameClearStep LoadTextures(TimeAttackState& state, TimeAttackAsset asset,
     const auto& pages = asset == TimeAttackAsset::kStart
                             ? kTimeAttackStartPages
                             : kTimeAttackResultPages;
-    if (!host.ReserveTexturePages(pages) || !host.BeginTextureRead(asset)) {
+    if (!host.ReserveTexturePages(pages) || !host.BeginImageLoad(asset)) {
       return GameClearStep::kRefused;
     }
     state.init_phase = math::WrappingAdd(state.init_phase, 1);
-  } else if (host.TextureReadLoaded()) {
+  } else if (host.ImagesLoaded()) {
     if (!UploadTimeAttackTextures(asset, host)) return GameClearStep::kRefused;
-    host.ReleaseTextureRequest();
+    host.EndImageLoad();
     if (asset == TimeAttackAsset::kResults) host.QueueMusic();
     state.init_phase = math::WrappingAdd(state.init_phase, 1);
   }
@@ -304,8 +304,8 @@ GameClearStep InitializeTimeAttackResults(TimeAttackState& state,
   host.CommitRun(*run);
   state.new_slot = rank;
   ResetPresentation(state);
-  return host.FreeTextureBlock(state) ? GameClearStep::kComplete
-                                      : GameClearStep::kRefused;
+  return host.ReleaseImages(state) ? GameClearStep::kComplete
+                                   : GameClearStep::kRefused;
 }
 
 // decomp: initTimeAttackStart, src/MENU/MENUF.PRG/3B8.c:386; was
@@ -318,7 +318,7 @@ GameClearStep InitializeTimeAttackStart(TimeAttackState& state,
   if (state.init_phase < kLoadedPhase) {
     return LoadTextures(state, TimeAttackAsset::kStart, host);
   }
-  if (!host.CompletionReady() || !host.FreeTextureBlock(state)) {
+  if (!host.CompletionReady() || !host.ReleaseImages(state)) {
     return GameClearStep::kRefused;
   }
   state.shown_map = 0;

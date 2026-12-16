@@ -13,7 +13,7 @@
 
 namespace VS::Menu::Results {
 enum class TimeAttackAsset : std::uint8_t { kResults, kStart };
-inline constexpr std::size_t kTimeAttackStartTims = 2;
+inline constexpr std::size_t kTimeAttackStartImages = 2;
 inline constexpr TexturePageLoan kTimeAttackResultPages{29, 1, 5};
 inline constexpr TexturePageLoan kTimeAttackStartPages{29, 2, 5};
 
@@ -42,6 +42,9 @@ struct TimeAttackRun {
   std::span<TrialScoreRow> records;
 };
 
+// The original read TIME.DIS (results) or ATTACK.DIS (start) into a heap
+// buffer through the CD queue; the native host loads the file's images as
+// converted images (dis-png) and holds them until ReleaseImages.
 class TimeAttackLoadHost {
  public:
   TimeAttackLoadHost() = default;
@@ -52,25 +55,26 @@ class TimeAttackLoadHost {
   virtual ~TimeAttackLoadHost() = default;
 
   virtual bool ReserveTexturePages(const TexturePageLoan& loan) = 0;
-  virtual bool BeginTextureRead(TimeAttackAsset asset) = 0;
-  virtual bool TextureReadLoaded() = 0;
-  virtual std::optional<ResultsTimBlocks> ParseTim(std::size_t index) = 0;
+  // Loads the asset's images; false refuses the step.
+  virtual bool BeginImageLoad(TimeAttackAsset asset) = 0;
+  virtual bool ImagesLoaded() = 0;
+  virtual std::optional<ResultsImageAreas> ImageAreas(std::size_t index) = 0;
   virtual bool UploadPixels(std::size_t index,
                             const Render::ScreenRect& area) = 0;
   // Clears the first word, not just the first color, before uploading.
   virtual bool UploadPalette(const Render::ScreenRect& area) = 0;
   virtual bool CopyResultPalette() = 0;
-  virtual void ReleaseTextureRequest() = 0;
+  virtual void EndImageLoad() = 0;
   virtual void QueueMusic() = 0;
   virtual bool MusicLoading() = 0;
   virtual void PlayMusic() = 0;
   virtual std::optional<TimeAttackRun> ReadRun() = 0;
   virtual void CommitRun(const TimeAttackRun& run) = 0;
-  // Preflight owner validity without freeing, cancelling or resetting it.
+  // Preflight owner validity without releasing it.
   virtual bool CompletionReady() = 0;
-  // State is observable at the free callback: results reset before freeing,
-  // while the start screen frees before resetting.
-  virtual bool FreeTextureBlock(const TimeAttackState& state) = 0;
+  // State is observable at the release callback: results reset before
+  // releasing, while the start screen releases before resetting.
+  virtual bool ReleaseImages(const TimeAttackState& state) = 0;
 };
 
 // decomp: initTimeAttackEnd, src/MENU/MENUF.PRG/3B8.c:270; was

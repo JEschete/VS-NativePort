@@ -1,11 +1,6 @@
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <span>
 #include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,7 +11,6 @@
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Menu/Results/TimeAttackTerminal.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Render/FramebufferEffects.hpp"
@@ -26,79 +20,14 @@
 
 namespace time_attack_terminal_live_tests {
 namespace results = VS::Menu::Results;
-namespace content = VS::Content;
 namespace fw = VS::Menu::Framework;
-namespace memory = VS::Core::Memory;
 namespace render = VS::Render;
 using Asset = results::TimeAttackAsset;
-
-inline constexpr std::size_t kPaletteBytes = 512;
-inline constexpr std::size_t kImageBytes = std::size_t{64} * 256 * 2;
-inline constexpr std::size_t kBlockHeader = 12;
-inline constexpr std::size_t kImageBlock = 8 + kBlockHeader + kPaletteBytes;
 
 inline int Initialize(results::ResultsScreen& screen, Asset asset) {
   return asset == Asset::kResults
              ? results::LiveInitializeTimeAttackResultsFor(screen)
              : results::LiveInitializeTimeAttackStartFor(screen);
-}
-
-inline void PutWord(std::span<std::byte> bytes, std::size_t offset,
-                    std::uint32_t word) {
-  std::memcpy(bytes.subspan(offset, sizeof(word)).data(), &word, sizeof(word));
-}
-
-inline std::uint32_t Word(std::span<const std::byte> bytes,
-                          std::size_t offset) {
-  std::uint32_t word = 0;
-  std::memcpy(&word, bytes.subspan(offset, sizeof(word)).data(), sizeof(word));
-  return word;
-}
-
-inline void PutTim(std::span<std::byte> bytes) {
-  PutWord(bytes, 0, 0x10);
-  PutWord(bytes, 4, 8);
-  PutWord(bytes, 8, kBlockHeader + kPaletteBytes);
-  PutWord(bytes, 12, 0);
-  PutWord(bytes, 16, 0x00010100);
-  std::ranges::fill(bytes.subspan(20, kPaletteBytes), std::byte{0x7F});
-  PutWord(bytes, kImageBlock, kBlockHeader + kImageBytes);
-  PutWord(bytes, kImageBlock + 4, 0);
-  PutWord(bytes, kImageBlock + 8, 0x01000040);
-}
-
-inline VS::Content::DiscQueueSlot& RequestFor(Asset asset) {
-  const auto file = asset == Asset::kResults ? results::DisFile::kTime
-                                             : results::DisFile::kAttack;
-  for (auto& request : VS::Content::discRequestSlots) {
-    if (content::LiveDiscRequestGeneration(&request) != 0 &&
-        request.file.lba == results::DiscFileFor(file).lba) {
-      return request;
-    }
-  }
-  FAIL("time-attack did not allocate its texture request");
-  return VS::Content::discRequestSlots[0];
-}
-
-inline std::span<std::byte> InjectLoaded(Asset asset) {
-  auto& request = RequestFor(asset);
-  const auto capacity = memory::LivePayloadCapacity(request.destination);
-  if (!capacity.has_value()) {
-    FAIL("texture destination is not owned by the real heap");
-    return {};
-  }
-  std::span bytes(static_cast<std::byte*>(request.destination), *capacity);
-  const auto count = asset == Asset::kStart ? results::kTimeAttackStartTims : 1;
-  for (std::size_t index = 0; index < count; ++index) {
-    PutTim(bytes.subspan(index * results::kGameClearTimStride,
-                         results::kGameClearTimStride));
-  }
-  // Controlled completion of the real request, not physical disc I/O.
-  REQUIRE(request.state == VS::Content::DiscRequestState::kEnqueued);
-  REQUIRE(VS::Content::discRequestCounts.waiting > 0);
-  request.state = VS::Content::DiscRequestState::kLoaded;
-  --VS::Content::discRequestCounts.waiting;
-  return bytes;
 }
 
 inline void RestoreEffectSettings(
@@ -152,9 +81,10 @@ class TimeAttackFixture : public game_clear_live_tests::Fixture {
         VS::Render::FrameScratchpad().ordering_table);
   }
 
+  // Loads the asset's images, then uploads them.
   void LoadThroughTextures(Asset asset) {
     REQUIRE(Initialize(screen, asset) == 0);
-    static_cast<void>(InjectLoaded(asset));
+    REQUIRE(VS::Battle::submenuState == 1);
     REQUIRE(Initialize(screen, asset) == 0);
     REQUIRE(VS::Battle::submenuState == 2);
   }
@@ -204,7 +134,7 @@ class OwnedResultsFixture : public TimeAttackFixture {
     return *owned;
   }
 
-  // Starts the presentation's texture read through the framework's screen.
+  // Loads the presentation's images through the framework's screen.
   results::ResultsScreen& Begin() {
     REQUIRE(Frame() == 0);
     REQUIRE(phase == 1);

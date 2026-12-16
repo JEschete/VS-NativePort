@@ -2,22 +2,23 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Audio/MusicLive.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/StatusEffects.hpp"
-#include "Content/CdDrive.hpp"
-#include "Content/CdDriveLive.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/NativeImage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
@@ -37,39 +38,31 @@ namespace memory = VS::Core::Memory;
 namespace render = VS::Render;
 using Asset = r::TimeAttackAsset;
 using LiveFixture = time_attack_terminal_live_tests::Fixture;
+using game_clear_live_tests::LoadedImage;
+using game_clear_live_tests::PagesHoldPalette;
+using game_clear_live_tests::PagesHoldRows;
 using time_attack_terminal_live_tests::Initialize;
-using time_attack_terminal_live_tests::InjectLoaded;
-using time_attack_terminal_live_tests::kImageBlock;
-using time_attack_terminal_live_tests::PutWord;
-using time_attack_terminal_live_tests::RequestFor;
-using time_attack_terminal_live_tests::Word;
 constexpr std::array kAssets{Asset::kResults, Asset::kStart};
-constexpr VS::Content::DiscFile kForeignFile{.lba = 1, .size = 64};
+// TIME.DIS's image, or ATTACK.DIS's two in 64-halfword columns, upload their
+// first 255 rows from (832, 256); the first image's 160 colours fill row 511
+// from x 768.
+constexpr int kImageX = 832;
+constexpr int kImageStride = 64;
+constexpr int kImageY = 256;
+constexpr int kImageRows = 255;
+constexpr int kPaletteX = 768;
+constexpr int kPaletteY = 511;
+constexpr std::size_t kPaletteColors = 160;
 
-std::vector<std::uint64_t> FillForeignRequestSlots() {
-  std::vector<std::uint64_t> generations;
-  for (auto& request : VS::Content::discRequestSlots) {
-    REQUIRE(content::AllocateLiveDiscRequest(&kForeignFile) == &request);
-    generations.push_back(content::LiveDiscRequestGeneration(&request));
-  }
-  return generations;
-}
-
-void ReleaseUnchangedForeignRequests(
-    const std::vector<std::uint64_t>& generations) {
-  for (std::size_t index = 0; index < generations.size(); ++index) {
-    auto& request = VS::Content::discRequestSlots[index];
-    CHECK(content::LiveDiscRequestGeneration(&request) ==
-          generations.at(index));
-    CHECK(request.state == VS::Content::DiscRequestState::kAllocated);
-    content::ReleaseLiveDiscRequest(&request);
-  }
+// Retired pages become free after two frames.
+void SettleRetirements() {
+  render::AdvanceLiveTexturePageRetirements();
+  render::AdvanceLiveTexturePageRetirements();
 }
 
 void TransferPageOwner(std::uint32_t count, int before, int after) {
   REQUIRE(render::RetireLiveTexturePageRange(29, count, before) == 1);
-  render::AdvanceLiveTexturePageRetirements();
-  render::AdvanceLiveTexturePageRetirements();
+  SettleRetirements();
   REQUIRE(render::ReserveLiveTexturePageRange(29, count, after) == 29);
 }
 
@@ -80,13 +73,13 @@ void* AllocateForeignResources() {
   return foreign;
 }
 
-void CheckTextureStorageFreed(const r::ResultsLiveResources& resources,
-                              Asset asset) {
+void CheckImagesReleased(const r::ResultsLiveResources& resources,
+                         Asset asset) {
   const auto status = r::InspectLiveTimeAttackLoad(resources, asset);
-  CHECK_FALSE(status.owns_buffer);
+  CHECK_FALSE(status.loading);
+  CHECK_FALSE(status.owns_images);
   CHECK(status.owns_pages);
 }
-
 void CheckEffectSettings(render::FramebufferEffectPair scale,
                          render::FramebufferEffectTint tint, int blend) {
   const auto& settings = render::LiveFramebufferEffect().settings;
@@ -130,64 +123,26 @@ void AdvanceCountdownToExit(LiveFixture& fixture) {
 }
 }  // namespace
 
-TEST_CASE(
-    "Time-attack Live cleanup affects only matching buffer request and page "
-    "loan",
-    "[time-attack-terminal-live][F03011][F03012][ownership]") {
+TEST_CASE("Time-attack Live cleanup releases only its images and page loan",
+          "[time-attack-terminal-live][F03011][F03012][ownership]") {
   for (const auto asset : kAssets) {
     LiveFixture fixture;
     auto* const foreign = AllocateForeignResources();
     CHECK(Initialize(fixture.screen, asset) == 0);
-    auto& request = RequestFor(asset);
-    void* const buffer = request.destination;
+    CHECK(
+        r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset).loading);
     CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    CHECK(content::LiveDiscRequestGeneration(&request) == 0);
-    CHECK_FALSE(memory::LivePayloadCapacity(buffer).has_value());
+    const auto status =
+        r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
+    CHECK_FALSE(status.loading);
+    CHECK_FALSE(status.owns_images);
+    CHECK_FALSE(status.owns_pages);
     CHECK(memory::LivePayloadCapacity(foreign).has_value());
     CHECK(render::LiveTexturePages()[25] ==
           render::TexturePage{render::TexturePageState::kOwned, 9});
     CHECK(render::LiveTexturePages()[29].state ==
           render::TexturePageState::kRetiring);
     memory::FreeLiveFromLowEnd(foreign);
-  }
-}
-
-TEST_CASE(
-    "Time-attack Live cleanup refuses to release a reused request identity",
-    "[time-attack-terminal-live][F03011][F03012][ownership]") {
-  for (const auto asset : kAssets) {
-    LiveFixture fixture;
-    REQUIRE(Initialize(fixture.screen, asset) == 0);
-    auto& request = RequestFor(asset);
-    content::ReleaseLiveDiscRequest(&request);
-    auto* const foreign = content::AllocateLiveDiscRequest(&kForeignFile);
-    REQUIRE(foreign == &request);
-    const auto generation = content::LiveDiscRequestGeneration(foreign);
-    CHECK(Initialize(fixture.screen, asset) == 0);
-    CHECK(VS::Battle::submenuState == 1);
-    CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    CHECK(content::LiveDiscRequestGeneration(foreign) == generation);
-    CHECK(foreign->state == VS::Content::DiscRequestState::kAllocated);
-    content::ReleaseLiveDiscRequest(foreign);
-  }
-}
-
-TEST_CASE(
-    "Time-attack Live cleanup retains ownership while the heap is unavailable",
-    "[time-attack-terminal-live][F03011][F03012][ownership]") {
-  for (const auto asset : kAssets) {
-    LiveFixture fixture;
-    REQUIRE(Initialize(fixture.screen, asset) == 0);
-    {
-      memory::ScopedLiveGameHeap absent(std::span<std::byte>{});
-      CHECK_FALSE(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-      const auto status =
-          r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
-      CHECK(status.owns_buffer);
-      CHECK(status.owns_request);
-      CHECK(status.owns_pages);
-    }
-    CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
   }
 }
 
@@ -203,32 +158,46 @@ TEST_CASE(
     CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
               .owns_pages);
     CHECK_FALSE(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-                    .owns_buffer);
+                    .owns_images);
     CHECK(render::LiveTexturePages()[29].owner == 9);
     TransferPageOwner(count, 9, 5);
     CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
   }
 }
 
-TEST_CASE(
-    "Time-attack Live missing slots and real queue Error never become Loaded",
-    "[time-attack-terminal-live][F03011][F03012]") {
+TEST_CASE("Time-attack Live load poll without a load stays pending",
+          "[time-attack-terminal-live][F03011][F03012]") {
   for (const auto asset : kAssets) {
     LiveFixture fixture;
     VS::Battle::submenuState = 1;
     CHECK(Initialize(fixture.screen, asset) == 0);
-    CHECK_FALSE(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-                    .owns_buffer);
-    VS::Battle::submenuState = 0;
-    REQUIRE(Initialize(fixture.screen, asset) == 0);
-    RequestFor(asset).state = VS::Content::DiscRequestState::kError;
-    CHECK(Initialize(fixture.screen, asset) == 0);
+    CHECK(VS::Battle::submenuState == 1);
+    const auto status =
+        r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
+    CHECK_FALSE(status.owns_images);
+    CHECK_FALSE(status.owns_pages);
+  }
+}
+
+TEST_CASE("Time-attack Live without converted images holds only its pages",
+          "[time-attack-terminal-live][F03011][F03012][ownership]") {
+  for (const auto asset : kAssets) {
+    LiveFixture fixture;
+    {
+      const content::DataStore::ScopedOverride no_store;
+      REQUIRE(content::DataStore::Get() == nullptr);
+      CHECK(Initialize(fixture.screen, asset) == 0);
+    }
+    CHECK(VS::Battle::submenuState == 0);
+    const auto status =
+        r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
+    CHECK_FALSE(status.loading);
+    CHECK_FALSE(status.owns_images);
+    CHECK(status.owns_pages);
+    CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
+    SettleRetirements();
     CHECK(Initialize(fixture.screen, asset) == 0);
     CHECK(VS::Battle::submenuState == 1);
-    CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-              .owns_request);
-    CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-              .owns_buffer);
   }
 }
 
@@ -237,75 +206,61 @@ TEST_CASE("Time-attack Live interrupted load requires cleanup before restart",
   for (const auto asset : kAssets) {
     LiveFixture fixture;
     REQUIRE(Initialize(fixture.screen, asset) == 0);
-    auto& request = RequestFor(asset);
-    const auto generation = content::LiveDiscRequestGeneration(&request);
-    CHECK(Initialize(fixture.screen, asset) == 0);
     VS::Battle::submenuState = 0;
     CHECK(Initialize(fixture.screen, asset) == 0);
-    CHECK(content::LiveDiscRequestGeneration(&request) == generation);
+    CHECK(VS::Battle::submenuState == 0);
+    const auto status =
+        r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
+    CHECK(status.loading);
+    CHECK(status.owns_images);
+    CHECK(status.owns_pages);
     CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    render::AdvanceLiveTexturePageRetirements();
-    render::AdvanceLiveTexturePageRetirements();
+    SettleRetirements();
     CHECK(Initialize(fixture.screen, asset) == 0);
     CHECK(VS::Battle::submenuState == 1);
-    CHECK(content::LiveDiscRequestGeneration(&request) != generation);
   }
 }
 
-TEST_CASE("F03011 Live parses real TIM storage and retains the copied palette",
+TEST_CASE("F03011 Live uploads TIME's image and copies its cleared palette",
           "[time-attack-terminal-live][F03011]") {
   LiveFixture fixture;
-  REQUIRE(r::LiveInitializeTimeAttackResultsFor(fixture.screen) == 0);
-  const auto bytes = InjectLoaded(Asset::kResults);
-  CHECK(r::LiveInitializeTimeAttackResultsFor(fixture.screen) == 0);
-  CHECK(Word(bytes, 20) == 0);
-  CHECK(Word(bytes, 24) == 0x7F7F7F7F);
-  CHECK(Word(bytes, kImageBlock + 4) == 0x01000340);
-  CHECK(Word(bytes, kImageBlock + 8) == 0x00FF0040);
-  const std::array sample{fixture.screen.record.clut[0],
-                          fixture.screen.record.clut[1],
-                          fixture.screen.record.clut[159]};
-  CHECK(sample == std::array<std::uint16_t, 3>{0, 0, 0x7F7F});
-  CHECK_FALSE(
-      r::InspectLiveTimeAttackLoad(fixture.screen.resources, Asset::kResults)
-          .owns_request);
-}
-
-TEST_CASE("F03012 Live parses two TIMs without overwriting the results palette",
-          "[time-attack-terminal-live][F03012]") {
-  LiveFixture fixture;
-  std::ranges::fill(fixture.screen.record.clut, 0x1234);
-  REQUIRE(r::LiveInitializeTimeAttackStartFor(fixture.screen) == 0);
-  const auto bytes = InjectLoaded(Asset::kStart);
-  CHECK(r::LiveInitializeTimeAttackStartFor(fixture.screen) == 0);
-  CHECK(Word(bytes, 20) == 0);
-  CHECK(Word(bytes, r::kGameClearTimStride + 20) == 0x7F7F7F7F);
-  CHECK(Word(bytes, r::kGameClearTimStride + kImageBlock + 4) == 0x01000380);
-  CHECK(fixture.screen.record.clut[0] == 0x1234);
-  CHECK(fixture.screen.record.clut[159] == 0x1234);
-  CHECK(VS::Battle::submenuState == 2);
+  fixture.LoadThroughTextures(Asset::kResults);
+  const auto time = LoadedImage("image.dis.time.00");
+  CHECK(PagesHoldRows(time, kImageX, kImageY, kImageRows));
+  CHECK(PagesHoldPalette(time, kPaletteX, kPaletteY, kPaletteColors));
+  std::vector<std::uint16_t> colors = content::PaletteWords(time);
+  REQUIRE(colors.size() >= kPaletteColors);
+  colors[0] = 0;
+  colors[1] = 0;
+  colors.resize(kPaletteColors);
+  CHECK(std::ranges::equal(fixture.screen.record.clut, colors));
+  const auto status =
+      r::InspectLiveTimeAttackLoad(fixture.screen.resources, Asset::kResults);
+  CHECK_FALSE(status.loading);
+  CHECK(status.owns_images);
+  CHECK(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadInFlight);
 }
 
 TEST_CASE(
-    "Time-attack Live malformed image and undersized palette retain ownership",
-    "[time-attack-terminal-live][F03011][F03012]") {
-  for (const auto asset : kAssets) {
-    LiveFixture fixture;
-    REQUIRE(Initialize(fixture.screen, asset) == 0);
-    const auto bytes = InjectLoaded(asset);
-    PutWord(bytes, 16, 0x00010001);
-    CHECK(Initialize(fixture.screen, asset) == 0);
-    CHECK(VS::Battle::submenuState == 1);
-    CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-              .owns_request);
-    CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-              .owns_buffer);
-    PutWord(bytes, 8, 0xFFFFFFFF);
-    CHECK(Initialize(fixture.screen, asset) == 0);
-    CHECK(VS::Battle::submenuState == 1);
+    "F03012 Live uploads ATTACK's images without overwriting the results "
+    "palette",
+    "[time-attack-terminal-live][F03012]") {
+  LiveFixture fixture;
+  std::ranges::fill(fixture.screen.record.clut, 0x1234);
+  fixture.LoadThroughTextures(Asset::kStart);
+  constexpr std::array<std::string_view, 2> kAttack{"image.dis.attack.00",
+                                                    "image.dis.attack.01"};
+  for (std::size_t index = 0; index < kAttack.size(); ++index) {
+    CHECK(PagesHoldRows(LoadedImage(kAttack.at(index)),
+                        kImageX + (static_cast<int>(index) * kImageStride),
+                        kImageY, kImageRows));
   }
+  CHECK(PagesHoldPalette(LoadedImage(kAttack[0]), kPaletteX, kPaletteY,
+                         kPaletteColors));
+  CHECK(std::ranges::all_of(fixture.screen.record.clut,
+                            [](std::uint16_t word) { return word == 0x1234; }));
+  CHECK(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadIdle);
 }
-
 TEST_CASE("F03011 Live validates the course before freeing or writing records",
           "[time-attack-terminal-live][F03011]") {
   LiveFixture fixture;
@@ -318,7 +273,7 @@ TEST_CASE("F03011 Live validates the course before freeing or writing records",
   CHECK(fixture.screen.record.time_trial_time == 1234);
   CHECK(VS::State::scoreData.boss_time_trial_scores[0][0].time == 99);
   CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, Asset::kResults)
-            .owns_buffer);
+            .owns_images);
 }
 
 TEST_CASE(
@@ -343,7 +298,7 @@ TEST_CASE(
   CHECK(row[2].time == 0x1E00);
   CHECK(row[2].round == 7);
   CHECK(row[2].difficulty == 1);
-  CheckTextureStorageFreed(fixture.screen.resources, Asset::kResults);
+  CheckImagesReleased(fixture.screen.resources, Asset::kResults);
 }
 
 TEST_CASE("F03012 Live explicit initialization preserves unrelated counters",
@@ -363,26 +318,7 @@ TEST_CASE("F03012 Live explicit initialization preserves unrelated counters",
   CHECK(record.screen.readouts.score.counting == 77);
   CHECK(record.time_trial_time == 88);
   CHECK(VS::Battle::submenuState == 0);
-  CheckTextureStorageFreed(fixture.screen.resources, Asset::kStart);
-}
-
-TEST_CASE(
-    "Time-attack Live allocation refusal keeps caller phase and owned pages",
-    "[time-attack-terminal-live][F03011][F03012]") {
-  for (const auto asset : kAssets) {
-    LiveFixture fixture;
-    {
-      std::array<std::byte, 256> tiny{};
-      memory::ScopedLiveGameHeap exhausted(tiny);
-      CHECK(Initialize(fixture.screen, asset) == 0);
-      CHECK(VS::Battle::submenuState == 0);
-      CHECK_FALSE(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-                      .owns_buffer);
-      CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-                .owns_pages);
-      CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    }
-  }
+  CheckImagesReleased(fixture.screen.resources, Asset::kStart);
 }
 
 TEST_CASE(
@@ -482,14 +418,14 @@ TEST_CASE("F03008 Live drives all three real start initializer stages",
   VS::State::stateFlags.menu_f_submenu = 1;
   CHECK(r::UpdateLiveOwnedResultsScreen(outer, fixture.screen) == 0);
   CHECK(outer == 1);
-  static_cast<void>(InjectLoaded(Asset::kStart));
+  CHECK(VS::Battle::submenuState == 1);
   CHECK(r::UpdateLiveOwnedResultsScreen(outer, fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 2);
   CHECK(r::UpdateLiveOwnedResultsScreen(outer, fixture.screen) == 0);
   CHECK(outer == 2);
   CHECK_FALSE(
       r::InspectLiveTimeAttackLoad(fixture.screen.resources, Asset::kStart)
-          .owns_buffer);
+          .owns_images);
 }
 
 namespace {
@@ -550,27 +486,6 @@ TEST_CASE("Results Live dispatch refuses unknown unsigned selectors",
   CHECK(r::UpdateLiveOwnedResultsScreen(outer, fixture.screen) == 0);
   CHECK(outer == 2);
   CHECK(VS::State::scoreData.misc_score == 123);
-}
-
-TEST_CASE("Time-attack Live queue exhaustion cannot release unrelated requests",
-          "[time-attack-terminal-live][F03011][F03012]") {
-  for (const auto asset : kAssets) {
-    LiveFixture fixture;
-    content::ClearLiveDiscReadError();
-    REQUIRE(content::LiveDiscState() == content::DiscDriveState::kIdle);
-    const auto refused_records = content::LiveRefusedDiscRecordsInUse();
-    const auto generations = FillForeignRequestSlots();
-    CHECK(Initialize(fixture.screen, asset) == 0);
-    CHECK(VS::Battle::submenuState == 1);
-    CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-              .owns_buffer);
-    CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-              .owns_request);
-    CHECK(content::LiveRefusedDiscRecordsInUse() == refused_records + 1);
-    CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    CHECK(content::LiveRefusedDiscRecordsInUse() == refused_records);
-    ReleaseUnchangedForeignRequests(generations);
-  }
 }
 
 TEST_CASE(

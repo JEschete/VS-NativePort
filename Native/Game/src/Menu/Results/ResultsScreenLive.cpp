@@ -5,42 +5,71 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <format>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
-#include "Content/CdDriveLive.hpp"
-#include "Content/DiscQueue.hpp"
-#include "Core/Diagnostics.hpp"
-#include "Core/Memory/HeapLive.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/NativeImage.hpp"
+#include "Content/ResultImages.hpp"
+#include "Core/Log.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Render/TexturePagesLive.hpp"
-#include "Render/TimImage.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
 
 namespace VS::Menu::Results {
 namespace {
-constexpr std::size_t kHalfwordBytes = 2;
-constexpr std::size_t kPaletteClearBytes = 4;
+// The original cleared the palette's first 32-bit word: two colours.
+constexpr std::size_t kPaletteClearedColors = 2;
+// The most images one load holds (RANK.DIS's three).
+constexpr std::size_t kMostLoadImages = 3;
 
 std::uint64_t refusals = 0;
 
-void Refuse(const char* reason) {
+void Refuse(std::string_view reason) {
   if (std::has_single_bit(++refusals)) {
-    VS::Core::Warnf("menu.results", "Results load refused: %s", reason);
+    VS::Core::LogWarn("menu.results", "Results load refused: {} ({} refusals)",
+                      reason, refusals);
   }
 }
 
-bool RequestMatches(const ResultsLoadOwner& owner) {
-  return owner.request != nullptr && owner.generation != 0 &&
-         Content::LiveDiscRequestGeneration(owner.request) == owner.generation;
+const VS::Content::NativeImage* OwnedImage(const ResultsLoadOwner& owner,
+                                           std::size_t index) {
+  if (index >= owner.images.size()) {
+    Refuse("an image outside the loaded file");
+    return nullptr;
+  }
+  return &owner.images[index];
+}
+
+std::size_t RowWords(const VS::Content::NativeImage& image) {
+  return image.width / VS::Content::PixelsPerHalfword(image.depth);
+}
+
+std::size_t AreaWords(const Render::ScreenRect& area) {
+  return area.width > 0 && area.height > 0
+             ? static_cast<std::size_t>(area.width) *
+                   static_cast<std::size_t>(area.height)
+             : 0;
+}
+
+void Upload(const Render::ScreenRect& area,
+            std::span<const std::uint16_t> words) {
+  Render::UploadLiveImageRectangle(
+      Render::PackScreenWord(area.x, area.y), words.data(),
+      Render::PackScreenWord(area.width, area.height));
 }
 }  // namespace
 
 bool ReserveOwnedPages(ResultsLoadOwner& owner, const TexturePageLoan& loan) {
-  if (owner.pages || owner.buffer != nullptr || owner.request != nullptr) {
+  if (owner.pages || !owner.images.empty() || owner.loading) {
     Refuse("new load before the previous owner was cleaned up");
     return false;
   }
@@ -59,146 +88,140 @@ bool RetireOwnedPages(ResultsLoadOwner& owner, const TexturePageLoan& loan) {
   return true;
 }
 
-bool BeginOwnedRead(ResultsLoadOwner& owner,
-                    const VS::Content::DiscFile& file) {
-  if (file.size <= 0) {
-    Refuse("invalid texture file size");
+bool LoadOwnedImages(ResultsLoadOwner& owner,
+                     std::span<const std::string_view> ids) {
+  owner.images.clear();
+  owner.loading = false;
+  if (ids.empty() || ids.size() > kMostLoadImages) {
+    Refuse("an image list outside the results files");
     return false;
   }
-  owner.bytes = static_cast<std::size_t>(file.size);
-  owner.buffer = static_cast<std::byte*>(
-      Core::Memory::AllocateLiveFromHighEnd(owner.bytes));
-  owner.buffer_bound = owner.buffer != nullptr;
-  if (!owner.buffer_bound) {
-    owner.bytes = 0;
-    Refuse("texture allocation refused");
+  const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
+  const VS::Content::ConversionManifest* const manifest =
+      store == nullptr ? nullptr : store->Conversions();
+  if (manifest == nullptr) {
+    Refuse("no extracted-data store with converted images is open");
     return false;
   }
-  owner.request = Content::AllocateLiveDiscRequest(&file);
-  if (owner.request != nullptr) {
-    Content::EnqueueLiveDiscRequest(owner.request, owner.buffer);
-  } else {
-    owner.request =
-        Content::CompleteLiveRefusedDiscRequest(&file, owner.buffer);
+  std::array<VS::Content::ConversionRequirement, kMostLoadImages>
+      requirements{};
+  for (std::size_t index = 0; index < ids.size(); ++index) {
+    requirements.at(index) = {
+        .id = ids[index],
+        .converter = {VS::Content::kDisImageConverterName,
+                      VS::Content::kDisImageConverterVersion}};
   }
-  owner.generation = Content::LiveDiscRequestGeneration(owner.request);
-  owner.request_bound = RequestMatches(owner);
-  if (!owner.request_bound) {
-    Refuse("texture request allocation refused");
+  if (auto valid = store->RequireConversionOutputs(
+          std::span(requirements).first(ids.size()));
+      !valid) {
+    Refuse(std::format("native image load failed: {}", valid.error()));
+    return false;
+  }
+  std::vector<VS::Content::NativeImage> images;
+  images.reserve(ids.size());
+  for (const std::string_view id : ids) {
+    auto document =
+        VS::Content::LoadConvertedImageById(store->Root(), *manifest, id);
+    if (!document) {
+      Refuse(std::format("native image load failed: {}", document.error()));
+      return false;
+    }
+    images.push_back(std::move(document->image));
+  }
+  owner.images = std::move(images);
+  owner.loading = true;
+  return true;
+}
+
+bool OwnedImagesLoaded(const ResultsLoadOwner& owner) {
+  if (!owner.loading || owner.images.empty()) {
+    Refuse("a load poll without loaded images");
     return false;
   }
   return true;
 }
 
-bool OwnedReadLoaded(const ResultsLoadOwner& owner) {
-  if (!owner.request_bound || !owner.buffer_bound || !RequestMatches(owner)) {
-    Refuse("missing or reused controller request");
+void EndOwnedLoad(ResultsLoadOwner& owner) { owner.loading = false; }
+
+std::optional<ResultsImageAreas> OwnedImageAreas(const ResultsLoadOwner& owner,
+                                                 std::size_t index) {
+  const VS::Content::NativeImage* const image = OwnedImage(owner, index);
+  if (image == nullptr) return std::nullopt;
+  ResultsImageAreas areas{
+      .pixels =
+          Render::ScreenRect{0, 0, static_cast<std::int16_t>(RowWords(*image)),
+                             static_cast<std::int16_t>(image->height)},
+      .palette = std::nullopt};
+  if (VS::Content::IsIndexed(image->depth) && !image->palettes.empty()) {
+    areas.palette = Render::ScreenRect{
+        0, 0, static_cast<std::int16_t>(image->PaletteEntries()),
+        static_cast<std::int16_t>(image->palettes.size())};
+  }
+  return areas;
+}
+
+bool UploadOwnedPixels(const ResultsLoadOwner& owner, std::size_t index,
+                       const Render::ScreenRect& area) {
+  const VS::Content::NativeImage* const image = OwnedImage(owner, index);
+  if (image == nullptr) return false;
+  if (area.width <= 0 || area.height <= 0 ||
+      static_cast<std::size_t>(area.width) != RowWords(*image) ||
+      static_cast<std::uint32_t>(area.height) > image->height) {
+    Refuse("an image upload outside the image's rows");
     return false;
   }
-  if (owner.request->state == VS::Content::DiscRequestState::kError) {
-    Refuse("queue error is not Loaded");
-  }
-  return owner.request->state == VS::Content::DiscRequestState::kLoaded;
-}
-
-void ReleaseOwnedRequest(ResultsLoadOwner& owner) {
-  if (owner.request != nullptr) {
-    if (RequestMatches(owner)) {
-      Content::ReleaseLiveDiscRequest(owner.request);
-    } else {
-      Refuse("request identity changed; not releasing another owner");
-    }
-  }
-  owner.request = nullptr;
-  owner.generation = 0;
-  owner.request_bound = false;
-}
-
-std::optional<std::span<std::byte>> OwnedLoadBuffer(
-    const ResultsLoadOwner& owner) {
-  if (owner.buffer == nullptr || owner.bytes == 0) {
-    Refuse("missing texture storage");
-    return std::nullopt;
-  }
-  const auto capacity = Core::Memory::LivePayloadCapacity(owner.buffer);
-  if (!capacity.has_value() || *capacity < owner.bytes) {
-    Refuse("texture storage no longer belongs to the live heap");
-    return std::nullopt;
-  }
-  return std::span(owner.buffer, owner.bytes);
-}
-
-bool FreeOwnedBuffer(ResultsLoadOwner& owner) {
-  const auto bytes = OwnedLoadBuffer(owner);
-  if (!bytes.has_value()) return false;
-  if (!Content::CancelLiveDiscWrites(*bytes)) {
-    Refuse("texture writes could not be cancelled; retaining storage");
+  const std::vector<std::uint16_t> words = VS::Content::PackedWords(*image);
+  if (words.size() < AreaWords(area)) {
+    Refuse("an image upload past the image's pixels");
     return false;
   }
-  Core::Memory::FreeLiveFromHighEnd(owner.buffer);
-  owner.buffer = nullptr;
-  owner.bytes = 0;
-  owner.buffer_bound = false;
+  Upload(area, std::span(words).first(AreaWords(area)));
+  return true;
+}
+
+bool UploadOwnedPalette(ResultsLoadOwner& owner, std::size_t index,
+                        const Render::ScreenRect& area) {
+  if (index >= owner.images.size()) {
+    Refuse("a palette outside the loaded file");
+    return false;
+  }
+  VS::Content::NativeImage& image = owner.images[index];
+  const std::vector<std::uint16_t> colors = VS::Content::PaletteWords(image);
+  if (image.palettes.empty() ||
+      image.palettes.front().size() < kPaletteClearedColors ||
+      area.height <= 0 || AreaWords(area) < kPaletteClearedColors ||
+      colors.size() < AreaWords(area)) {
+    Refuse("a palette upload past the image's colours");
+    return false;
+  }
+  std::fill_n(image.palettes.front().begin(), kPaletteClearedColors,
+              std::uint16_t{0});
+  std::vector<std::uint16_t> cleared = VS::Content::PaletteWords(image);
+  cleared.resize(AreaWords(area));
+  Upload(area, cleared);
+  return true;
+}
+
+std::optional<std::vector<std::uint16_t>> OwnedPaletteWords(
+    const ResultsLoadOwner& owner, std::size_t index) {
+  const VS::Content::NativeImage* const image = OwnedImage(owner, index);
+  if (image == nullptr) return std::nullopt;
+  return VS::Content::PaletteWords(*image);
+}
+
+bool ReleaseOwnedImages(ResultsLoadOwner& owner) {
+  if (owner.images.empty() || owner.loading) {
+    Refuse("a release without uploaded images");
+    return false;
+  }
+  owner.images.clear();
   return true;
 }
 
 bool CleanupOwnedLoad(ResultsLoadOwner& owner, const TexturePageLoan& loan) {
-  if (owner.buffer != nullptr && !FreeOwnedBuffer(owner)) return false;
-  ReleaseOwnedRequest(owner);
+  owner.images.clear();
+  owner.loading = false;
   return !owner.pages || RetireOwnedPages(owner, loan);
-}
-
-std::optional<std::span<std::byte>> OwnedTimBytes(const ResultsLoadOwner& owner,
-                                                  std::size_t index,
-                                                  std::size_t count) {
-  const auto bytes = OwnedLoadBuffer(owner);
-  if (!owner.buffer_bound || !bytes.has_value() || index >= count ||
-      index * kGameClearTimStride >= bytes->size()) {
-    Refuse("TIM offset outside its active texture buffer");
-    return std::nullopt;
-  }
-  const auto tail = bytes->subspan(index * kGameClearTimStride);
-  return tail.first(std::min(tail.size(), kGameClearTimStride));
-}
-
-std::optional<ResultsTimBlocks> ParseOwnedTim(
-    std::span<const std::byte> tim, std::optional<Render::TimImage>& parsed) {
-  parsed = Render::ParseTim(tim);
-  if (!parsed.has_value()) {
-    Refuse("malformed TIM");
-    return std::nullopt;
-  }
-  ResultsTimBlocks blocks{.pixels = parsed->image.area,
-                          .palette = std::nullopt};
-  if (parsed->clut.has_value()) blocks.palette = parsed->clut->area;
-  return blocks;
-}
-
-bool UploadOwnedTimBlock(std::span<std::byte> tim,
-                         const Render::TimBlock& block,
-                         const Render::ScreenRect& area, bool palette) {
-  const std::array<std::int16_t, 4> rect{area.x, area.y, area.width,
-                                         area.height};
-  const auto count = static_cast<std::size_t>(
-      std::max(0, static_cast<int>(area.width) * area.height));
-  const auto size = count * kHalfwordBytes;
-  if (area.width <= 0 || area.height <= 0 || block.rect_offset > tim.size() ||
-      sizeof(rect) > tim.size() - block.rect_offset ||
-      block.pixel_offset > tim.size() ||
-      size > tim.size() - block.pixel_offset || size > block.pixel_bytes ||
-      (palette && size < kPaletteClearBytes)) {
-    Refuse("TIM upload exceeds parsed rectangle or pixel storage");
-    return false;
-  }
-  std::memcpy(tim.data() + block.rect_offset, rect.data(), sizeof(rect));
-  const auto pixels = tim.subspan(block.pixel_offset, size);
-  if (palette) {
-    std::ranges::fill(pixels.first(kPaletteClearBytes), std::byte{0});
-  }
-  Render::UploadLiveImageRectangle(
-      Render::PackScreenWord(area.x, area.y), pixels.data(),
-      Render::PackScreenWord(area.width, area.height));
-  return true;
 }
 
 bool CleanupLiveResultsResources(ResultsLiveResources& resources) {

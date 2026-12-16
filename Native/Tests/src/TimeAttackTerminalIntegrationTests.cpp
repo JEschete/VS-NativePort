@@ -9,9 +9,11 @@
 
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/NativeImage.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TimeAttackTerminalLiveFixture.hpp"
@@ -51,8 +53,8 @@ void SetUpRun() {
 results::ResultsScreen& Enter(tests::OwnedResultsFixture& run, Asset asset) {
   SetUpRun();
   static_cast<void>(run.Begin());
-  static_cast<void>(tests::InjectLoaded(asset));
   REQUIRE(run.Frame() == 0);
+  REQUIRE(VS::Battle::submenuState == 2);
   if (asset == Asset::kResults) run.CompleteMusicLoad();
   REQUIRE(run.Frame() == 0);
   REQUIRE(run.phase == 2);
@@ -60,26 +62,21 @@ results::ResultsScreen& Enter(tests::OwnedResultsFixture& run, Asset asset) {
   CHECK(VS::Battle::submenuState == 0);
   const auto status =
       results::InspectLiveTimeAttackLoad(owned.resources, asset);
-  CHECK_FALSE(status.owns_buffer);
-  CHECK_FALSE(status.owns_request);
+  CHECK_FALSE(status.loading);
+  CHECK_FALSE(status.owns_images);
   return owned;
 }
 
 void CheckReleased(const results::ResultsLiveResources& resources,
                    Asset asset) {
   const auto status = results::InspectLiveTimeAttackLoad(resources, asset);
-  CHECK_FALSE(status.owns_request);
-  CHECK_FALSE(status.owns_buffer);
+  CHECK_FALSE(status.loading);
+  CHECK_FALSE(status.owns_images);
   CHECK_FALSE(status.owns_pages);
-  CHECK(VS::Content::discRequestCounts.waiting == 0);
 }
 
-// The owners an ended screen released: its request, storage and page loan.
-void CheckEndedOwners(const VS::Content::DiscQueueSlot& request,
-                      const void* buffer) {
-  CHECK(content::LiveDiscRequestGeneration(&request) == 0);
-  CHECK(VS::Content::discRequestCounts.waiting == 0);
-  CHECK_FALSE(memory::LivePayloadCapacity(buffer).has_value());
+// An ended screen released its page loan.
+void CheckEndedOwners() {
   CHECK(render::LiveTexturePages()[29].state ==
         render::TexturePageState::kRetiring);
 }
@@ -88,7 +85,7 @@ struct ReloadFixture : tests::OwnedResultsFixture {
   explicit ReloadFixture(Asset asset)
       : OwnedResultsFixture(PresentationFor(asset)) {}
 
-  // Starts the asset's read and marks the record the screen owns.
+  // Loads the asset's images and marks the record the screen owns.
   results::ResultsScreen& Prime() {
     auto& owned = Begin();
     owned.record.screen.timer = 94;
@@ -105,8 +102,7 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     CHECK(owned.record.new_time_slot == 2);
     CHECK(owned.record.time_trial_time == 0x123456);
     CHECK(owned.record.clut[159] == 0x1234);
-    CHECK(results::InspectLiveTimeAttackLoad(owned.resources, asset)
-              .request_bound);
+    CHECK(results::InspectLiveTimeAttackLoad(owned.resources, asset).loading);
   }
 
   // Only a completed MENUF load ends the screen; another overlay and a
@@ -133,8 +129,8 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     CHECK(VS::State::scoreData.boss_time_trial_scores[7][2].time == 123456);
   }
 
-  // A re-entry creates a fresh record and starts a new read.
-  void Reenter(Asset asset, std::uint64_t ended_generation) {
+  // A re-entry creates a fresh record and loads again.
+  void Reenter(Asset asset) {
     render::AdvanceLiveTexturePageRetirements();
     render::AdvanceLiveTexturePageRetirements();
     VS::Battle::submenuState = 0;
@@ -147,10 +143,9 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     CHECK(fresh.record.clut[159] == 0);
     const auto status =
         results::InspectLiveTimeAttackLoad(fresh.resources, asset);
-    CHECK(status.request_bound);
-    CHECK(status.buffer_bound);
-    CHECK(content::LiveDiscRequestGeneration(&tests::RequestFor(asset)) !=
-          ended_generation);
+    CHECK(status.loading);
+    CHECK(status.owns_images);
+    CHECK(status.owns_pages);
   }
 };
 
@@ -181,7 +176,6 @@ void BeginCountdown(tests::Fixture& fixture) {
 
 void BeginOwnedCountdown(tests::OwnedResultsFixture& run) {
   static_cast<void>(run.Begin());
-  static_cast<void>(tests::InjectLoaded(Asset::kStart));
   REQUIRE(run.Frame() == 0);
   REQUIRE(run.Frame() == 0);
   REQUIRE(run.phase == 2);
@@ -223,9 +217,12 @@ void CheckRecordedTimeTrial(const results::ResultsScreen& owned) {
   CHECK(owned.record.time_trial_time == 0x1E32);
   CHECK(owned.record.new_time_slot == 0);
   // The loader clears the palette's first two colors before copying it.
+  const auto colors = content::PaletteWords(
+      game_clear_live_tests::LoadedImage("image.dis.time.00"));
+  REQUIRE(colors.size() > owned.record.clut.size());
   const std::array sample{owned.record.clut[0], owned.record.clut[1],
                           owned.record.clut[159]};
-  CHECK(sample == std::array<std::uint16_t, 3>{0, 0, 0x7F7F});
+  CHECK(sample == std::array<std::uint16_t, 3>{0, 0, colors[159]});
 }
 
 }  // namespace
@@ -310,56 +307,46 @@ TEST_CASE(
   for (const auto asset : kAssets) {
     ReloadFixture fixture(asset);
     const auto& owned = fixture.Prime();
-    const auto& request = tests::RequestFor(asset);
-    const auto generation = content::LiveDiscRequestGeneration(&request);
-    const void* const buffer = request.destination;
     ReloadFixture::Reload(owned, asset);
     fixture.CheckResident();
-    CheckEndedOwners(request, buffer);
-    fixture.Reenter(asset, generation);
+    CheckEndedOwners();
+    fixture.Reenter(asset);
   }
 }
 
-TEST_CASE("Cold sessions cancel time-attack writes and permit fresh entry",
+TEST_CASE("Cold sessions release time-attack images and permit fresh entry",
           "[time-attack-integration][time-attack-reload][F03011][F03012]") {
   for (const auto asset : kAssets) {
     ReloadFixture fixture(asset);
     static_cast<void>(fixture.Prime());
-    const auto& request = tests::RequestFor(asset);
-    const auto generation = content::LiveDiscRequestGeneration(&request);
-    const void* const buffer = request.destination;
     void* const foreign = memory::AllocateLiveFromLowEnd(64);
     REQUIRE(foreign != nullptr);
     REQUIRE(render::ReserveLiveTexturePageRange(25, 1, 9) == 25);
     const auto entry = +[] { return 0; };
     REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
     CHECK(fw::LiveResultsScreen() == nullptr);
-    CheckEndedOwners(request, buffer);
+    CheckEndedOwners();
     fixture.CheckResident();
     CHECK(memory::LivePayloadCapacity(foreign).has_value());
     CHECK(render::LiveTexturePages()[25] ==
           render::TexturePage{render::TexturePageState::kOwned, 9});
     memory::FreeLiveFromLowEnd(foreign);
-    fixture.Reenter(asset, generation);
+    fixture.Reenter(asset);
   }
 }
 
-TEST_CASE("Heap replacement cancels time-attack destinations before reuse",
+TEST_CASE("Heap replacement releases time-attack images before reuse",
           "[time-attack-integration][time-attack-heap][F03011][F03012]") {
   for (const auto asset : kAssets) {
     tests::OwnedResultsFixture run(PresentationFor(asset));
     const auto& owned = run.Begin();
-    const auto previous_heap = memory::GameHeap();
+    REQUIRE(
+        results::InspectLiveTimeAttackLoad(owned.resources, asset).owns_images);
     VS::Boot::ResetLiveSessionHeap();
     CHECK(fw::LiveResultsScreen() == &owned);
     CheckReleased(owned.resources, asset);
     CHECK(memory::GameHeap().Empty());
     CHECK(VS::Battle::submenuState == 1);
-    // Keep a failing producer's retained owner cleanable by the teardown.
-    if (results::InspectLiveTimeAttackLoad(owned.resources, asset)
-            .owns_buffer) {
-      memory::GameHeap() = previous_heap;
-    }
   }
 }
 

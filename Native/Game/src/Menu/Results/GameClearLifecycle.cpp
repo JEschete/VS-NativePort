@@ -211,8 +211,8 @@ bool DrawRow(const Render::TextureRegion& texture, ResultsPoint at,
 }
 
 bool UploadTextures(GameClearInitHost& host) {
-  for (std::size_t index = 0; index < kGameClearTimCount; ++index) {
-    const auto blocks = host.ParseTim(index);
+  for (std::size_t index = 0; index < kGameClearImageCount; ++index) {
+    const auto blocks = host.ImageAreas(index);
     if (!blocks.has_value()) return false;
     if (blocks->pixels.has_value()) {
       auto area = *blocks->pixels;
@@ -447,23 +447,23 @@ GameClearStep InitializeGameClear(GameClearState& game,
   }
   if (game.init_phase == 0) {
     if (!host.ReserveTexturePages(kGameClearTexturePages) ||
-        !host.BeginTextureRead()) {
+        !host.BeginImageLoad()) {
       return GameClearStep::kRefused;
     }
     ++game.init_phase;
     return GameClearStep::kPending;
   }
   if (game.init_phase == 1) {
-    if (!host.TextureReadLoaded()) return GameClearStep::kPending;
+    if (!host.ImagesLoaded()) return GameClearStep::kPending;
     if (!UploadTextures(host)) return GameClearStep::kRefused;
-    host.ReleaseTextureRequest();
+    host.EndImageLoad();
     host.QueueMusic();
     ++game.init_phase;
     return GameClearStep::kPending;
   }
   if (host.MusicLoading()) return GameClearStep::kPending;
   host.PlayMusic();
-  if (!host.FreeTextureBlock()) return GameClearStep::kRefused;
+  if (!host.ReleaseImages()) return GameClearStep::kRefused;
   auto& screen = game.screen;
   screen.readouts.map.shown = 0;
   screen.readouts.score.shown = 0;

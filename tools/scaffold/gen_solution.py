@@ -525,7 +525,6 @@ def needs_c_headers(project: str, path: str) -> bool:
                 r"src\Menu\Results\GameClearLifecycleLive.cpp",
                 r"src\Menu\Results\TimeAttackTerminalLive.cpp",
                 r"src\Menu\Results\ResultsScreenLive.cpp",
-                r"src\Menu\Results\TimeAttack.cpp",
                 r"src\Menu\Score\ScoreRankLive.cpp",
                 r"src\Menu\MagicCostsLive.cpp",
                 r"src\Menu\ManualIllustrationLive.cpp",

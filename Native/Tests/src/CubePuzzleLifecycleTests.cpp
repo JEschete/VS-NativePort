@@ -41,7 +41,6 @@
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
@@ -755,6 +754,20 @@ TEST_CASE("puzzle challenge conversion rejects stale dependencies",
         changed_manifest);
 }
 
+// The conversion removed the challenge outputs and kept its converter entry.
+void CheckPuzzleOutputsRetired(const std::filesystem::path& root) {
+  const auto manifest = LoadFixtureManifest(root);
+  REQUIRE(manifest.has_value());
+  CHECK(manifest->converters.contains(
+      std::string(content::kPuzzleChallengeConverter.name)));
+  CHECK(manifest->Find(content::kPuzzleChallengeOutputId) == nullptr);
+  CHECK_FALSE(std::filesystem::exists(root / content::kPuzzleChallengePath));
+  CHECK_FALSE(std::filesystem::exists(
+      root / "catalogs/world/puzzle-challenges.schema.json"));
+  CHECK_FALSE(
+      std::filesystem::exists(root / extract::kPuzzleChallengeImportPath));
+}
+
 TEST_CASE("puzzle challenge conversion retires output when source is absent",
           "[puzzle-challenges]") {
   PuzzleChallengeConversionFixture fixture;
@@ -772,18 +785,69 @@ TEST_CASE("puzzle challenge conversion retires output when source is absent",
   REQUIRE(retired.has_value());
   CHECK(retired->converted == 0);
   CHECK(retired->removed == 3);
+  CheckPuzzleOutputsRetired(fixture.Root());
+}
 
-  const auto manifest = LoadFixtureManifest(fixture.Root());
-  REQUIRE(manifest.has_value());
-  CHECK(manifest->converters.contains(
-      std::string(content::kPuzzleChallengeConverter.name)));
-  CHECK(manifest->Find(content::kPuzzleChallengeOutputId) == nullptr);
-  CHECK_FALSE(
-      std::filesystem::exists(fixture.Root() / content::kPuzzleChallengePath));
-  CHECK_FALSE(std::filesystem::exists(
-      fixture.Root() / "catalogs/world/puzzle-challenges.schema.json"));
-  CHECK_FALSE(std::filesystem::exists(fixture.Root() /
-                                      extract::kPuzzleChallengeImportPath));
+// The converted provenance of the store's IQ.DIS records rebuilds their
+// source bytes.
+std::optional<extract::PuzzleChallengeProvenance> SourceProvenance(
+    const content::DataStore& store) {
+  const auto* const source_entry = store.Find(content::kPuzzleChallengeSource);
+  REQUIRE(source_entry != nullptr);
+  const auto source = store.ReadAll(*source_entry);
+  REQUIRE(source.has_value());
+  const auto source_bytes = std::as_bytes(std::span(*source));
+  REQUIRE(source_bytes.size() >= extract::kPuzzleChallengeSourceOffset +
+                                     extract::kPuzzleChallengeSourceBytes);
+  const auto source_records =
+      source_bytes.subspan(extract::kPuzzleChallengeSourceOffset,
+                           extract::kPuzzleChallengeSourceBytes);
+
+  const std::string provenance_text =
+      ReadTextFile(store.Root() /
+                   std::filesystem::path(extract::kPuzzleChallengeImportPath));
+  auto provenance = extract::ParsePuzzleChallengeProvenance(
+      std::as_bytes(std::span(provenance_text)));
+  REQUIRE(provenance.has_value());
+  if (!provenance) return std::nullopt;
+  const content::ConversionManifest* const manifest = store.Conversions();
+  REQUIRE(manifest != nullptr);
+  const auto* const output = manifest->Find(content::kPuzzleChallengeOutputId);
+  REQUIRE(output != nullptr);
+  CHECK(provenance->source_sha256 == output->source_sha256);
+  CHECK(std::ranges::equal(
+      extract::ReconstructPuzzleChallengeRecords(*provenance), source_records));
+  return std::move(*provenance);
+}
+
+r::CubePuzzleClock ClockAt(std::int32_t hundredths) {
+  return r::CubePuzzleClock{
+      .minutes = static_cast<std::uint8_t>(hundredths / 6000),
+      .seconds = static_cast<std::uint8_t>((hundredths % 6000) / 100),
+      .hundredths = static_cast<std::uint8_t>(hundredths % 100)};
+}
+
+// The challenge keeps its source record's mapping and ranks one hundredth
+// below, at and above its par time as the original comparison does.
+void CheckChallengeMatchesSource(
+    const content::PuzzleChallenge& challenge,
+    const extract::PuzzleChallengeSourceRecord& source_record) {
+  CHECK(challenge.id == source_record.challenge);
+  CHECK(challenge.zone == source_record.zone);
+  CHECK(challenge.room == source_record.room);
+  CHECK(challenge.par_seconds == source_record.par_seconds);
+  CHECK(challenge.rank_cap == source_record.rank_cap);
+
+  const std::int32_t par_hundredths =
+      static_cast<std::int32_t>(challenge.par_seconds) * 100;
+  REQUIRE(par_hundredths > 0);
+  const r::CubePuzzleRating rating{.par_seconds = challenge.par_seconds,
+                                   .rank_cap = challenge.rank_cap};
+  const std::int32_t at_par_rank = 15 - challenge.rank_cap;
+  CHECK(r::CubePuzzleRank(ClockAt(par_hundredths - 1), rating) == at_par_rank);
+  CHECK(r::CubePuzzleRank(ClockAt(par_hundredths), rating) == at_par_rank);
+  CHECK(r::CubePuzzleRank(ClockAt(par_hundredths + 1), rating) ==
+        std::clamp(at_par_rank - 1, 0, 15));
 }
 
 TEST_CASE("configured IQ challenges preserve mappings and rank boundaries",
@@ -797,65 +861,19 @@ TEST_CASE("configured IQ challenges preserve mappings and rank boundaries",
   REQUIRE(catalog != nullptr);
   REQUIRE(store->RequireConversion(content::kPuzzleChallengeOutputId,
                                    content::kPuzzleChallengeConverter));
-
-  const auto* const source_entry = store->Find(content::kPuzzleChallengeSource);
-  REQUIRE(source_entry != nullptr);
-  const auto source = store->ReadAll(*source_entry);
-  REQUIRE(source.has_value());
-  const auto source_bytes = std::as_bytes(std::span(*source));
-  REQUIRE(source_bytes.size() >= extract::kPuzzleChallengeSourceOffset +
-                                     extract::kPuzzleChallengeSourceBytes);
-  const auto source_records =
-      source_bytes.subspan(extract::kPuzzleChallengeSourceOffset,
-                           extract::kPuzzleChallengeSourceBytes);
-
-  const std::string provenance_text =
-      ReadTextFile(store->Root() /
-                   std::filesystem::path(extract::kPuzzleChallengeImportPath));
-  const auto provenance = extract::ParsePuzzleChallengeProvenance(
-      std::as_bytes(std::span(provenance_text)));
+  const auto provenance = SourceProvenance(*store);
   REQUIRE(provenance.has_value());
-  const content::ConversionManifest* const manifest = store->Conversions();
-  REQUIRE(manifest != nullptr);
-  const auto* const output = manifest->Find(content::kPuzzleChallengeOutputId);
-  REQUIRE(output != nullptr);
-  CHECK(provenance->source_sha256 == output->source_sha256);
-  CHECK(std::ranges::equal(
-      extract::ReconstructPuzzleChallengeRecords(*provenance), source_records));
+  if (!provenance) return;
 
-  const auto clock_at = [](std::int32_t hundredths) {
-    return r::CubePuzzleClock{
-        .minutes = static_cast<std::uint8_t>(hundredths / 6000),
-        .seconds = static_cast<std::uint8_t>((hundredths % 6000) / 100),
-        .hundredths = static_cast<std::uint8_t>(hundredths % 100)};
-  };
   std::size_t active_records = 0;
   for (const auto& source_record : provenance->records) {
     if (source_record.placeholder) continue;
     ++active_records;
-    const r::CubePuzzleRoom room{.zone_id = source_record.legacy_zone,
-                                 .map_id = source_record.legacy_map_id};
     const content::PuzzleChallenge* const challenge =
-        catalog->Find(room.zone_id, room.map_id);
+        catalog->Find(source_record.legacy_zone, source_record.legacy_map_id);
     REQUIRE(challenge != nullptr);
     if (challenge == nullptr) continue;
-    CHECK(challenge->id == source_record.challenge);
-    CHECK(challenge->zone == source_record.zone);
-    CHECK(challenge->room == source_record.room);
-    CHECK(challenge->par_seconds == source_record.par_seconds);
-    CHECK(challenge->rank_cap == source_record.rank_cap);
-
-    const std::int32_t par_hundredths =
-        static_cast<std::int32_t>(challenge->par_seconds) * 100;
-    REQUIRE(par_hundredths > 0);
-    const r::CubePuzzleRating rating{.par_seconds = challenge->par_seconds,
-                                     .rank_cap = challenge->rank_cap};
-    const std::int32_t at_par_rank = 15 - challenge->rank_cap;
-    CHECK(r::CubePuzzleRank(clock_at(par_hundredths - 1), rating) ==
-          at_par_rank);
-    CHECK(r::CubePuzzleRank(clock_at(par_hundredths), rating) == at_par_rank);
-    CHECK(r::CubePuzzleRank(clock_at(par_hundredths + 1), rating) ==
-          std::clamp(at_par_rank - 1, 0, 15));
+    CheckChallengeMatchesSource(*challenge, source_record);
   }
   CHECK(active_records == catalog->challenges.size());
 }
@@ -1179,6 +1197,30 @@ TEST_CASE("F03046 live start uploads native images and uses the room rating",
   CHECK(screen.owned.record.screen.timer == 7);
 }
 
+// The rating a live start reads for the fixture's room.
+r::CubePuzzleRating StartedRating() {
+  LiveScreenFixture screen;
+  LiveReadFixture read;
+  StartLiveCubePuzzle(screen, read);
+  return {.par_seconds = screen.owned.record.par_seconds,
+          .rank_cap = screen.owned.record.rank_cap};
+}
+
+// A 1'17"00 result under the edited 77 s / cap 5 rating lands on rank 10.
+void CheckEditedChallengeResult(const r::CubePuzzleRating& rating) {
+  const r::CubePuzzleClock clock{.minutes = 1, .seconds = 17, .hundredths = 0};
+  CHECK(r::CubePuzzleRank(clock, rating) == 10);
+  FakeScreen result_host;
+  std::uint32_t score = 50;
+  r::CubePuzzleScreen result_screen{.timer = r::kCubePuzzleResultsEnd - 1};
+  CHECK(r::UpdateCubePuzzleResults(result_screen, rating, clock, true, score,
+                                   result_host) ==
+        r::CubePuzzleScreenStep::kFinished);
+  CHECK(result_host.Has("rank 160 124 47 10"));
+  CHECK(score ==
+        50 + r::kCubePuzzleRankPoints.at(static_cast<std::size_t>(10)));
+}
+
 TEST_CASE(
     "F03046 live results honor an authored challenge edit without changing "
     "IQ.DIS",
@@ -1196,27 +1238,10 @@ TEST_CASE(
   if (!reopened) FAIL(reopened.error());
   REQUIRE(reopened.has_value());
 
-  LiveScreenFixture screen;
-  LiveReadFixture read;
-  StartLiveCubePuzzle(screen, read);
-  const r::CubePuzzleRating rating{
-      .par_seconds = screen.owned.record.par_seconds,
-      .rank_cap = screen.owned.record.rank_cap};
+  const r::CubePuzzleRating rating = StartedRating();
   CHECK(rating.par_seconds == 77);
   CHECK(rating.rank_cap == 5);
-  CHECK(r::CubePuzzleRank({.minutes = 1, .seconds = 17, .hundredths = 0},
-                          rating) == 10);
-
-  FakeScreen result_host;
-  std::uint32_t score = 50;
-  r::CubePuzzleScreen result_screen{.timer = r::kCubePuzzleResultsEnd - 1};
-  CHECK(r::UpdateCubePuzzleResults(
-            result_screen, rating,
-            {.minutes = 1, .seconds = 17, .hundredths = 0}, true, score,
-            result_host) == r::CubePuzzleScreenStep::kFinished);
-  CHECK(result_host.Has("rank 160 124 47 10"));
-  CHECK(score ==
-        50 + r::kCubePuzzleRankPoints.at(static_cast<std::size_t>(10)));
+  CheckEditedChallengeResult(rating);
   CHECK(ReadTextFile(source_path) == source_before);
 }
 

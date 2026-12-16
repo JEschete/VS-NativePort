@@ -40,8 +40,7 @@ void QueueResultsMusic(std::uint32_t current_music, ResultsMusicHost& host);
 
 inline constexpr std::size_t kBonusReelCount = 3;
 inline constexpr std::size_t kBonusReelEntries = 16;
-inline constexpr std::size_t kGameClearTimCount = 3;
-inline constexpr std::size_t kGameClearTimStride = 0x8220;
+inline constexpr std::size_t kGameClearImageCount = 3;
 
 enum class BonusReelStat : std::int16_t {
   kStrength = 13,
@@ -146,13 +145,18 @@ struct GameClearWorld {
   std::int32_t agility = 0;
 };
 
-struct ResultsTimBlocks {
+// The halfword areas one image covers in VRAM: its pixels and, when it is
+// indexed, its palette rows. Uploads place them; only the sizes are read.
+struct ResultsImageAreas {
   std::optional<Render::ScreenRect> pixels;
   std::optional<Render::ScreenRect> palette;
 };
 
 enum class GameClearStep : std::uint8_t { kPending, kComplete, kRefused };
 
+// The original read RANK.DIS's three TIMs into a heap buffer through the CD
+// queue; the native host loads them as converted images (dis-png) and holds
+// them until ReleaseImages.
 class GameClearInitHost {
  public:
   GameClearInitHost() = default;
@@ -162,26 +166,22 @@ class GameClearInitHost {
   GameClearInitHost& operator=(GameClearInitHost&&) = delete;
   virtual ~GameClearInitHost() = default;
   virtual bool ReserveTexturePages(const TexturePageLoan& loan) = 0;
-  // Allocates RANK.DIS storage, allocates a request, then enqueues it.
-  virtual bool BeginTextureRead() = 0;
-  // Only original queue state Loaded advances; error is not completion. The
-  // original queue never set its error state: a failed read was retried until
-  // it loaded (main.c _processCdQueue, diskUpdate), so this step waited. The
-  // native queue's terminal Error (#314) cannot load, and the step keeps
-  // waiting without a retry; cold or VM reset cleanup releases its owners
-  // (#410).
-  virtual bool TextureReadLoaded() = 0;
-  virtual std::optional<ResultsTimBlocks> ParseTim(std::size_t index) = 0;
+  // Loads the screen's kGameClearImageCount images; false refuses the step.
+  virtual bool BeginImageLoad() = 0;
+  // Only loaded images advance. A refused load holds no images, so the step
+  // waits until cleanup releases the screen's owners.
+  virtual bool ImagesLoaded() = 0;
+  virtual std::optional<ResultsImageAreas> ImageAreas(std::size_t index) = 0;
   virtual bool UploadPixels(std::size_t index,
                             const Render::ScreenRect& area) = 0;
   // Clears the first 32-bit palette word before uploading.
   virtual bool UploadPalette(std::size_t index,
                              const Render::ScreenRect& area) = 0;
-  virtual void ReleaseTextureRequest() = 0;
+  virtual void EndImageLoad() = 0;
   virtual void QueueMusic() = 0;
   virtual bool MusicLoading() = 0;
   virtual void PlayMusic() = 0;
-  virtual bool FreeTextureBlock() = 0;
+  virtual bool ReleaseImages() = 0;
   virtual std::uint32_t Random() = 0;
   virtual std::optional<GameClearWorld> ReadWorld() = 0;
   virtual void WriteWorld(const GameClearWorld& world) = 0;

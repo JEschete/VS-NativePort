@@ -113,14 +113,14 @@ struct Initializer final : results::GameClearInitHost {
     events.emplace_back("reserve");
     return reserve;
   }
-  bool BeginTextureRead() override {
+  bool BeginImageLoad() override {
     events.emplace_back("read");
     return allocate;
   }
-  bool TextureReadLoaded() override { return loaded; }
-  std::optional<results::ResultsTimBlocks> ParseTim(std::size_t) override {
+  bool ImagesLoaded() override { return loaded; }
+  std::optional<results::ResultsImageAreas> ImageAreas(std::size_t) override {
     if (!valid_tim) return std::nullopt;
-    return results::ResultsTimBlocks{
+    return results::ResultsImageAreas{
         .pixels =
             render::ScreenRect{.x = 0, .y = 0, .width = 64, .height = 256},
         .palette =
@@ -134,11 +134,11 @@ struct Initializer final : results::GameClearInitHost {
     palettes.push_back(area);
     return true;
   }
-  void ReleaseTextureRequest() override { events.emplace_back("release"); }
+  void EndImageLoad() override { events.emplace_back("release"); }
   void QueueMusic() override { events.emplace_back("queue-music"); }
   bool MusicLoading() override { return music_loading; }
   void PlayMusic() override { events.emplace_back("play"); }
-  bool FreeTextureBlock() override {
+  bool ReleaseImages() override {
     events.emplace_back("free");
     return true;
   }
