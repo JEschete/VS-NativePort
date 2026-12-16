@@ -208,6 +208,16 @@ class PuzzleChallengeStore {
     return content::DataStore::Open(root_);
   }
 
+  [[nodiscard]] const std::filesystem::path& Root() const { return root_; }
+
+  void WriteAuthoredChallenge(std::int16_t par_seconds,
+                              std::int16_t rank_cap) const {
+    WriteText(root_ / std::filesystem::path(content::kPuzzleChallengePath),
+              std::format("id,zone,room,par_seconds,rank_cap\n"
+                          "challenge.test.test,zone.test,room.test,{},{}\n",
+                          par_seconds, rank_cap));
+  }
+
  private:
   content::DataStore::ScopedOverride override_;
   std::filesystem::path root_;
@@ -776,6 +786,80 @@ TEST_CASE("puzzle challenge conversion retires output when source is absent",
                                       extract::kPuzzleChallengeImportPath));
 }
 
+TEST_CASE("configured IQ challenges preserve mappings and rank boundaries",
+          "[puzzle-challenges][extract]") {
+  const auto opened = content::DataStore::OpenShared("Native\\data");
+  if (!opened) SKIP("Extracted Native/data is unavailable");
+  const content::DataStore* const store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const content::PuzzleChallengeCatalog* const catalog =
+      store->PuzzleChallenges();
+  REQUIRE(catalog != nullptr);
+  REQUIRE(store->RequireConversion(content::kPuzzleChallengeOutputId,
+                                   content::kPuzzleChallengeConverter));
+
+  const auto* const source_entry = store->Find(content::kPuzzleChallengeSource);
+  REQUIRE(source_entry != nullptr);
+  const auto source = store->ReadAll(*source_entry);
+  REQUIRE(source.has_value());
+  const auto source_bytes = std::as_bytes(std::span(*source));
+  REQUIRE(source_bytes.size() >= extract::kPuzzleChallengeSourceOffset +
+                                     extract::kPuzzleChallengeSourceBytes);
+  const auto source_records =
+      source_bytes.subspan(extract::kPuzzleChallengeSourceOffset,
+                           extract::kPuzzleChallengeSourceBytes);
+
+  const std::string provenance_text =
+      ReadTextFile(store->Root() /
+                   std::filesystem::path(extract::kPuzzleChallengeImportPath));
+  const auto provenance = extract::ParsePuzzleChallengeProvenance(
+      std::as_bytes(std::span(provenance_text)));
+  REQUIRE(provenance.has_value());
+  const content::ConversionManifest* const manifest = store->Conversions();
+  REQUIRE(manifest != nullptr);
+  const auto* const output = manifest->Find(content::kPuzzleChallengeOutputId);
+  REQUIRE(output != nullptr);
+  CHECK(provenance->source_sha256 == output->source_sha256);
+  CHECK(std::ranges::equal(
+      extract::ReconstructPuzzleChallengeRecords(*provenance), source_records));
+
+  const auto clock_at = [](std::int32_t hundredths) {
+    return r::CubePuzzleClock{
+        .minutes = static_cast<std::uint8_t>(hundredths / 6000),
+        .seconds = static_cast<std::uint8_t>((hundredths % 6000) / 100),
+        .hundredths = static_cast<std::uint8_t>(hundredths % 100)};
+  };
+  std::size_t active_records = 0;
+  for (const auto& source_record : provenance->records) {
+    if (source_record.placeholder) continue;
+    ++active_records;
+    const r::CubePuzzleRoom room{.zone_id = source_record.legacy_zone,
+                                 .map_id = source_record.legacy_map_id};
+    const content::PuzzleChallenge* const challenge =
+        catalog->Find(room.zone_id, room.map_id);
+    REQUIRE(challenge != nullptr);
+    if (challenge == nullptr) continue;
+    CHECK(challenge->id == source_record.challenge);
+    CHECK(challenge->zone == source_record.zone);
+    CHECK(challenge->room == source_record.room);
+    CHECK(challenge->par_seconds == source_record.par_seconds);
+    CHECK(challenge->rank_cap == source_record.rank_cap);
+
+    const std::int32_t par_hundredths =
+        static_cast<std::int32_t>(challenge->par_seconds) * 100;
+    REQUIRE(par_hundredths > 0);
+    const r::CubePuzzleRating rating{.par_seconds = challenge->par_seconds,
+                                     .rank_cap = challenge->rank_cap};
+    const std::int32_t at_par_rank = 15 - challenge->rank_cap;
+    CHECK(r::CubePuzzleRank(clock_at(par_hundredths - 1), rating) ==
+          at_par_rank);
+    CHECK(r::CubePuzzleRank(clock_at(par_hundredths), rating) == at_par_rank);
+    CHECK(r::CubePuzzleRank(clock_at(par_hundredths + 1), rating) ==
+          std::clamp(at_par_rank - 1, 0, 15));
+  }
+  CHECK(active_records == catalog->challenges.size());
+}
+
 // ----- F03024 -----
 
 TEST_CASE("F03024 pulse mixes the fourth row over the third into the fifth",
@@ -1093,6 +1177,47 @@ TEST_CASE("F03046 live start uploads native images and uses the room rating",
   CHECK(screen.owned.record.rank_cap == 3);
   CheckLiveIqUploads(screen, read);
   CHECK(screen.owned.record.screen.timer == 7);
+}
+
+TEST_CASE(
+    "F03046 live results honor an authored challenge edit without changing "
+    "IQ.DIS",
+    "[cube-lifecycle-live]") {
+  PuzzleChallengeStore store;
+  const auto opened = store.Open();
+  if (!opened) FAIL(opened.error());
+  REQUIRE(opened.has_value());
+  const std::filesystem::path source_path =
+      store.Root() / "disc" / "SMALL" / "IQ.DIS";
+  const std::string source_before = ReadTextFile(source_path);
+
+  store.WriteAuthoredChallenge(77, 5);
+  const auto reopened = content::DataStore::Open(store.Root());
+  if (!reopened) FAIL(reopened.error());
+  REQUIRE(reopened.has_value());
+
+  LiveScreenFixture screen;
+  LiveReadFixture read;
+  StartLiveCubePuzzle(screen, read);
+  const r::CubePuzzleRating rating{
+      .par_seconds = screen.owned.record.par_seconds,
+      .rank_cap = screen.owned.record.rank_cap};
+  CHECK(rating.par_seconds == 77);
+  CHECK(rating.rank_cap == 5);
+  CHECK(r::CubePuzzleRank({.minutes = 1, .seconds = 17, .hundredths = 0},
+                          rating) == 10);
+
+  FakeScreen result_host;
+  std::uint32_t score = 50;
+  r::CubePuzzleScreen result_screen{.timer = r::kCubePuzzleResultsEnd - 1};
+  CHECK(r::UpdateCubePuzzleResults(
+            result_screen, rating,
+            {.minutes = 1, .seconds = 17, .hundredths = 0}, true, score,
+            result_host) == r::CubePuzzleScreenStep::kFinished);
+  CHECK(result_host.Has("rank 160 124 47 10"));
+  CHECK(score ==
+        50 + r::kCubePuzzleRankPoints.at(static_cast<std::size_t>(10)));
+  CHECK(ReadTextFile(source_path) == source_before);
 }
 
 TEST_CASE("F03046 live start releases converted data on completion",
