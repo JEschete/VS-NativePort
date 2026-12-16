@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/help-atlas.schema.json",
+  "title": "Help illustration atlas",
+  "description": "Indexed help atlas tiles and palette rows with HF0 source references.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "id",
+    "image_id",
+    "source",
+    "context",
+    "depth",
+    "layout",
+    "tiles",
+    "palettes",
+    "sprites"
+  ],
+  "properties": {
+    "schema": { "const": "vs.help-atlas" },
+    "schema_version": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^atlas\\.ui\\.help\\.topic-(0[1-9]|1[0-4])\\.(indexed4|indexed8)$"
+    },
+    "image_id": {
+      "type": "string",
+      "pattern": "^image\\.ui\\.help\\.topic-(0[1-9]|1[0-4])\\.(indexed4|indexed8)$"
+    },
+    "source": {
+      "$ref": "#/$defs/helpSource",
+      "description": "The paired HELPnn.HF1 tile and CLUT source."
+    },
+    "context": {
+      "$ref": "#/$defs/pageSource",
+      "description": "HF0 context used to resolve the atlas depth and references."
+    },
+    "depth": { "enum": ["indexed4", "indexed8"] },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "tile_width", "tile_height", "columns"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1, "maximum": 768 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 256 },
+        "tile_width": { "type": "integer", "enum": [8, 16] },
+        "tile_height": { "const": 16 },
+        "columns": { "const": 48 }
+      }
+    },
+    "tiles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 768,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "source_index", "uv_rect"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^tile\\.ui\\.help\\.topic-(0[1-9]|1[0-4])\\.(indexed4|indexed8)\\.source-(0[0-9]{2}|[1-6][0-9]{2}|7(?:[0-5][0-9]|6[0-7]))$"
+          },
+          "source_index": { "type": "integer", "minimum": 0, "maximum": 767 },
+          "uv_rect": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Integer texel coordinates; divide U by atlas width and V by atlas height for normalized UVs.",
+            "required": ["u0", "v0", "u1", "v1"],
+            "properties": {
+              "u0": { "type": "integer", "minimum": 0, "maximum": 767 },
+              "v0": { "type": "integer", "minimum": 0, "maximum": 255 },
+              "u1": { "type": "integer", "minimum": 1, "maximum": 768 },
+              "v1": { "type": "integer", "minimum": 1, "maximum": 256 }
+            }
+          }
+        }
+      }
+    },
+    "palettes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "row", "source_clut_start", "source_clut_count", "entries"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^palette\\.ui\\.help\\.topic-(0[1-9]|1[0-4])\\.(indexed4|indexed8)\\.clut-(0[0-9]{2}|1[0-9]{2}|2[0-4][0-9]|25[0-5])$"
+          },
+          "row": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "source_clut_start": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "source_clut_count": { "type": "integer", "minimum": 1, "maximum": 16 },
+          "entries": { "type": "integer", "enum": [16, 256] }
+        }
+      }
+    },
+    "sprites": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "source_record_index", "source_record_byte_offset", "tile_ids"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^sprite\\.ui\\.help\\.topic-(0[1-9]|1[0-4])\\.illustration-[0-9]{3,5}$"
+          },
+          "source_record_index": { "type": "integer", "minimum": 0, "maximum": 32767 },
+          "source_record_byte_offset": { "type": "integer", "minimum": 16 },
+          "tile_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 768,
+            "items": {
+              "type": "string",
+              "pattern": "^tile\\.ui\\.help\\.topic-(0[1-9]|1[0-4])\\.(indexed4|indexed8)\\.source-(0[0-9]{2}|[1-6][0-9]{2}|7(?:[0-5][0-9]|6[0-7]))$"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "helpSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^SMALL/HELP(0[1-9]|1[0-4])\\.HF1$" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "pageSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^SMALL/HELP(0[1-9]|1[0-4])\\.HF0$" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "depth": { "const": "indexed4" } } },
+      "then": {
+        "properties": {
+          "layout": {
+            "properties": {
+              "width": { "const": 768 },
+              "tile_width": { "const": 16 }
+            }
+          },
+          "palettes": {
+            "maxItems": 256,
+            "items": {
+              "properties": {
+                "source_clut_count": { "const": 1 },
+                "entries": { "const": 16 }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "layout": {
+            "properties": {
+              "width": { "const": 384 },
+              "tile_width": { "const": 8 }
+            }
+          },
+          "palettes": {
+            "maxItems": 16,
+            "items": {
+              "properties": {
+                "source_clut_count": { "const": 16 },
+                "entries": { "const": 256 }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

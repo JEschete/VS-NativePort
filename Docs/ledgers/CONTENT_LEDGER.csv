@@ -4995,34 +4995,34 @@ SMALL/ENDSCR13.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,te
 SMALL/ENDSCR14.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/dis/rank-screen-14.png;textures/dis/rank-screen-14.image.json,pass,converted,image.results.rank-screen-14
 SMALL/ENDSCR15.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/dis/rank-screen-15.png;textures/dis/rank-screen-15.image.json,pass,converted,image.results.rank-screen-15
 SMALL/ESC.DIS,33312,presentation images,Extract::ConvertDisFile,dis-png,textures/dis/escape-00.png;textures/dis/escape-00.image.json;textures/dis/escape-00.palettes.png,pass,converted,image.dis.escape.00
-SMALL/HELP01.HF0,7588,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP01.HF1,10632,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP02.HF0,3912,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP02.HF1,5768,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP03.HF0,6928,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP03.HF1,15368,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP04.HF0,2956,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP04.HF1,7560,help graphics,,,,pending,unconverted,converts under #213
+SMALL/HELP01.HF0,7588,help page,,,,pending,unconverted,dependency of image.ui.help.topic-01.indexed8; converts under #212
+SMALL/HELP01.HF1,10632,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-01-indexed8.png;textures/ui/help/help-topic-01-indexed8.image.json;textures/ui/help/help-topic-01-indexed8.palettes.png;textures/ui/help/help-topic-01-indexed8.atlas.json,pass,converted,image.ui.help.topic-01.indexed8
+SMALL/HELP02.HF0,3912,help page,,,,pending,unconverted,dependency of image.ui.help.topic-02.indexed8; converts under #212
+SMALL/HELP02.HF1,5768,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-02-indexed8.png;textures/ui/help/help-topic-02-indexed8.image.json;textures/ui/help/help-topic-02-indexed8.palettes.png;textures/ui/help/help-topic-02-indexed8.atlas.json,pass,converted,image.ui.help.topic-02.indexed8
+SMALL/HELP03.HF0,6928,help page,,,,pending,unconverted,dependency of image.ui.help.topic-03.indexed8; converts under #212
+SMALL/HELP03.HF1,15368,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-03-indexed8.png;textures/ui/help/help-topic-03-indexed8.image.json;textures/ui/help/help-topic-03-indexed8.palettes.png;textures/ui/help/help-topic-03-indexed8.atlas.json,pass,converted,image.ui.help.topic-03.indexed8
+SMALL/HELP04.HF0,2956,help page,,,,pending,unconverted,dependency of image.ui.help.topic-04.indexed8; converts under #212
+SMALL/HELP04.HF1,7560,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-04-indexed8.png;textures/ui/help/help-topic-04-indexed8.image.json;textures/ui/help/help-topic-04-indexed8.palettes.png;textures/ui/help/help-topic-04-indexed8.atlas.json,pass,converted,image.ui.help.topic-04.indexed8
 SMALL/HELP05.HF0,1368,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP05.HF1,8,help graphics,,,,pending,unconverted,converts under #213
+SMALL/HELP05.HF1,8,placeholder,n/a,n/a,n/a,n/a,skipped,zero-tile and zero-CLUT HF1 bank; paired HF0 has no artwork references
 SMALL/HELP06.HF0,1884,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP06.HF1,8,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP07.HF0,3784,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP07.HF1,3848,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP08.HF0,2828,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP08.HF1,3848,help graphics,,,,pending,unconverted,converts under #213
+SMALL/HELP06.HF1,8,placeholder,n/a,n/a,n/a,n/a,skipped,zero-tile and zero-CLUT HF1 bank; paired HF0 has no artwork references
+SMALL/HELP07.HF0,3784,help page,,,,pending,unconverted,dependency of image.ui.help.topic-07.indexed8; converts under #212
+SMALL/HELP07.HF1,3848,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-07-indexed8.png;textures/ui/help/help-topic-07-indexed8.image.json;textures/ui/help/help-topic-07-indexed8.palettes.png;textures/ui/help/help-topic-07-indexed8.atlas.json,pass,converted,image.ui.help.topic-07.indexed8
+SMALL/HELP08.HF0,2828,help page,,,,pending,unconverted,dependency of image.ui.help.topic-08.indexed8; converts under #212
+SMALL/HELP08.HF1,3848,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-08-indexed8.png;textures/ui/help/help-topic-08-indexed8.image.json;textures/ui/help/help-topic-08-indexed8.palettes.png;textures/ui/help/help-topic-08-indexed8.atlas.json,pass,converted,image.ui.help.topic-08.indexed8
 SMALL/HELP09.HF0,1676,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP09.HF1,8,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP10.HF0,6204,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP10.HF1,30728,help graphics,,,,pending,unconverted,converts under #213
+SMALL/HELP09.HF1,8,placeholder,n/a,n/a,n/a,n/a,skipped,zero-tile and zero-CLUT HF1 bank; paired HF0 has no artwork references
+SMALL/HELP10.HF0,6204,help page,,,,pending,unconverted,dependency of image.ui.help.topic-10.indexed8; converts under #212
+SMALL/HELP10.HF1,30728,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-10-indexed8.png;textures/ui/help/help-topic-10-indexed8.image.json;textures/ui/help/help-topic-10-indexed8.palettes.png;textures/ui/help/help-topic-10-indexed8.atlas.json,pass,converted,image.ui.help.topic-10.indexed8
 SMALL/HELP11.HF0,7192,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP11.HF1,8,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP12.HF0,1576,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP12.HF1,7432,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP13.HF0,3988,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP13.HF1,15368,help graphics,,,,pending,unconverted,converts under #213
-SMALL/HELP14.HF0,7796,help page,,,,pending,unconverted,converts under #212
-SMALL/HELP14.HF1,1544,help graphics,,,,pending,unconverted,converts under #213
+SMALL/HELP11.HF1,8,placeholder,n/a,n/a,n/a,n/a,skipped,zero-tile and zero-CLUT HF1 bank; paired HF0 has no artwork references
+SMALL/HELP12.HF0,1576,help page,,,,pending,unconverted,dependency of image.ui.help.topic-12.indexed8; converts under #212
+SMALL/HELP12.HF1,7432,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-12-indexed8.png;textures/ui/help/help-topic-12-indexed8.image.json;textures/ui/help/help-topic-12-indexed8.palettes.png;textures/ui/help/help-topic-12-indexed8.atlas.json,pass,converted,image.ui.help.topic-12.indexed8
+SMALL/HELP13.HF0,3988,help page,,,,pending,unconverted,dependency of image.ui.help.topic-13.indexed8; converts under #212
+SMALL/HELP13.HF1,15368,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-13-indexed8.png;textures/ui/help/help-topic-13-indexed8.image.json;textures/ui/help/help-topic-13-indexed8.palettes.png;textures/ui/help/help-topic-13-indexed8.atlas.json,pass,converted,image.ui.help.topic-13.indexed8
+SMALL/HELP14.HF0,7796,help page,,,,pending,unconverted,dependency of image.ui.help.topic-14.indexed8; converts under #212
+SMALL/HELP14.HF1,1544,help graphics,Extract::ConvertHelpAtlas,help-atlas-png,textures/ui/help/help-topic-14-indexed8.png;textures/ui/help/help-topic-14-indexed8.image.json;textures/ui/help/help-topic-14-indexed8.atlas.json,pass,converted,image.ui.help.topic-14.indexed8
 SMALL/IQ.DIS,67136,presentation images,Extract::ConvertDisFile;Extract::DecodePuzzleChallengeRecords,dis-png;dis-puzzle-challenges,catalogs/world/puzzle-challenges.csv;catalogs/world/puzzle-challenges.schema.json;catalogs/world/import/puzzle-challenges.json;textures/dis/iq-00.png;textures/dis/iq-00.image.json;textures/dis/iq-00.palettes.png;textures/dis/iq-01.png;textures/dis/iq-01.image.json;textures/dis/iq-01.palettes.png,pass,converted,image.dis.iq.01; image.dis.iq.00; catalog.world.puzzle-challenges: SMALL/IQ.DIS's 64 signed 16-bit challenge records at byte 0x10440. All-zero records are unused placeholders; active room pairs resolve through the current zone tables. The importer retains every record and its source offset.
 SMALL/MON.BIN,12782,bestiary,Extract::DecodeBestiary,bestiary-csv,catalogs/enemies/bestiary.csv;catalogs/enemies/bestiary.schema.json;catalogs/enemies/import/bestiary.json,pass,converted,"catalog.enemies.bestiary: 78 reachable definitions; all150records and150descriptions preserved offline, including72out-of-list records. No runtime MON bytes.; dependency of text.catalog.en"
 SMALL/RANK.DIS,99936,presentation images,Extract::ConvertDisFile,dis-png,textures/dis/rank-00.png;textures/dis/rank-00.image.json;textures/dis/rank-00.palettes.png;textures/dis/rank-01.png;textures/dis/rank-01.image.json;textures/dis/rank-01.palettes.png;textures/dis/rank-02.png;textures/dis/rank-02.image.json;textures/dis/rank-02.palettes.png,pass,converted,image.dis.rank.02; image.dis.rank.01; image.dis.rank.00

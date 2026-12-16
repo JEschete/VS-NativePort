@@ -9,8 +9,8 @@ per disc file with its kind, decoder, converter, outputs, round-trip result and 
 Native\\data\\files.tsv (every disc file) and
 Native\\data\\manifest.json (the registered conversions), so it needs an extracted disc. A file that is the source of a
 whole-file manifest output is `converted`; registered section-only imports remain `unconverted` with a precise
-partial note. A placeholder (no bytes, one zero byte, or an all-zero event slot), or a file section 6.1 drops, is
-`skipped` with its reason;
+partial note. A placeholder (no bytes, one zero byte, an all-zero event slot, or one of four empty HELP atlas banks
+whose paired HF0 has no artwork), or a file section 6.1 drops, is `skipped` with its reason;
 every other file is `unconverted`, noting the issue that converts it. A converted row has `round_trip=pass` only when
 every disc-corpus test named for its converter in EVIDENCE is a Catch2 TEST_CASE cited by a passing VERIFY_LEDGER
 record. --check needs no disc: it checks every row against these rules, the evidence and the runtime's converter list,
@@ -42,6 +42,12 @@ PLACEHOLDER_REASONS = {0: "zero-byte placeholder", 1: "one-byte zero placeholder
 # An event slot the disc fills with zeros has no header, code or text, so evt-json registers nothing for it.
 EVENT_SLOT_BYTES = 6144
 EVENT_SLOT_REASON = "all-zero event slot; no header, code or text to convert"
+HELP_ATLAS_EMPTY_PLACEHOLDERS = {
+    f"SMALL/HELP{topic:02}.HF1" for topic in (5, 6, 9, 11)
+}
+HELP_ATLAS_EMPTY_REASON = (
+    "zero-tile and zero-CLUT HF1 bank; paired HF0 has no artwork references"
+)
 RUNTIME_CONVERTER = re.compile(
     r'ConverterVersion(?:\s+\w+)?\s*\{\s*\.name\s*=\s*"(?P<name>[^"]+)"'
 )
@@ -231,6 +237,7 @@ DECODERS = {
     "fbc-palette-png": "Extract::ConvertFbcPalette",
     "fbt-texture-png": "Extract::ConvertFbtTexture",
     "gim-composition": "Extract::ConvertGimFile",
+    "help-atlas-png": "Extract::ConvertHelpAtlas",
     "dis-png": "Extract::ConvertDisFile",
     "dis-puzzle-challenges": "Extract::DecodePuzzleChallengeRecords",
     "title-png": "Content::TitleImageFromModule",
@@ -284,6 +291,9 @@ EVIDENCE = {
                         "Effect packages load every extracted palette and page"),
     "gim-composition": (
         "extracted GIM corpus converts and reloads every composition",
+    ),
+    "help-atlas-png": (
+        "extracted HELP corpus converts and reloads exact HF1 atlases",
     ),
     "dis-png": ("extracted results DIS corpus converts to the named images",
                 "IQ DIS images rebuild their trailing 64-record payload",
@@ -408,6 +418,8 @@ def is_event_slot(path: str, size: int) -> bool:
 def skip_reason(path: str, size: int) -> str | None:
     """The reason a skipped row's notes start with, from its path and size alone."""
     return (DROPPED.get(path) or PLACEHOLDER_REASONS.get(size)
+            or (HELP_ATLAS_EMPTY_REASON
+                if path in HELP_ATLAS_EMPTY_PLACEHOLDERS and size == 8 else None)
             or (EVENT_SLOT_REASON if is_event_slot(path, size) else None))
 
 
@@ -429,6 +441,26 @@ def placeholder_reason(data: Path, entry: dict[str, str]) -> str | None:
             raise SystemExit(f"{extracted} is missing; extract the disc again")
         if extracted.read_bytes() != b"\0":
             return None
+    if entry["path"] in HELP_ATLAS_EMPTY_PLACEHOLDERS and size == 8:
+        if entry["form"] != "raw":
+            return None
+        extracted = data / "disc" / entry["path"]
+        if not extracted.is_file():
+            raise SystemExit(f"{extracted} is missing; extract the disc again")
+        if extracted.read_bytes() != b"\0" * 8:
+            return None
+        page_path = entry["path"][:-1] + "0"
+        page = next(
+            (item for item in read_disc_files(data) if item["path"] == page_path),
+            None,
+        )
+        if page is None or page["form"] != "raw":
+            return None
+        if not (data / "disc" / page_path).is_file():
+            raise SystemExit(
+                f"{data / 'disc' / page_path} is missing; extract the disc again"
+            )
+        return HELP_ATLAS_EMPTY_REASON
     return PLACEHOLDER_REASONS.get(size)
 
 

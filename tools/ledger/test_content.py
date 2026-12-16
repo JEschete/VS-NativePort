@@ -355,6 +355,36 @@ class ContentLedgerTests(unittest.TestCase):
         shutil.rmtree(self.fixture.root / "Native" / "data")
         self.assertEqual(self.fixture.rules(), [])
 
+    def test_only_empty_help_atlas_banks_are_skipped(self) -> None:
+        page = "SMALL/HELP05.HF0"
+        atlas = "SMALL/HELP05.HF1"
+        unpaired_atlas = "SMALL/HELP06.HF1"
+        self.fixture.data(
+            [*FILES, (page, 1368, "raw"), (atlas, 8, "raw"),
+             (unpaired_atlas, 8, "raw")], [OUTPUT]
+        )
+        disc = self.fixture.root / "Native" / "data" / "disc"
+        (disc / page).parent.mkdir(parents=True, exist_ok=True)
+        (disc / page).write_bytes(b"page")
+        (disc / atlas).write_bytes(b"\0" * 8)
+        (disc / unpaired_atlas).write_bytes(b"\0" * 8)
+
+        content.sync(self.fixture.root)
+        row = self.fixture.rows()[atlas]
+        self.assertEqual(
+            (row["status"], row["kind"], row["notes"]),
+            ("skipped", "placeholder", content.HELP_ATLAS_EMPTY_REASON),
+        )
+        self.assertEqual(self.fixture.rows()[unpaired_atlas]["status"],
+                         "unconverted")
+
+        (disc / atlas).write_bytes(b"\0" * 4 + b"\1\0\0\0")
+        content.sync(self.fixture.root)
+        row = self.fixture.rows()[atlas]
+        self.assertEqual((row["status"], row["notes"]),
+                         ("unconverted", "converts under #213"))
+        self.assertEqual(self.fixture.rules(), [])
+
     def test_only_an_all_zero_event_slot_is_skipped_and_the_subroutine_is_a_section(self) -> None:
         slots = {"EVENT/0000.EVT": b"\0" * content.EVENT_SLOT_BYTES,
                  "EVENT/0001.EVT": b"\1" + b"\0" * (content.EVENT_SLOT_BYTES - 1)}

@@ -1,0 +1,51 @@
+{
+  "schema": "vs.help-atlas",
+  "schema_version": 1,
+  "id": "atlas.ui.help.topic-01.indexed4",
+  "image_id": "image.ui.help.topic-01.indexed4",
+  "source": {
+    "path": "SMALL/HELP01.HF1",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "context": {
+    "path": "SMALL/HELP01.HF0",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "depth": "indexed4",
+  "layout": {
+    "width": 768,
+    "height": 16,
+    "tile_width": 16,
+    "tile_height": 16,
+    "columns": 48
+  },
+  "tiles": [
+    {
+      "id": "tile.ui.help.topic-01.indexed4.source-000",
+      "source_index": 0,
+      "uv_rect": {
+        "u0": 0,
+        "v0": 0,
+        "u1": 16,
+        "v1": 16
+      }
+    }
+  ],
+  "palettes": [
+    {
+      "id": "palette.ui.help.topic-01.indexed4.clut-000",
+      "row": 0,
+      "source_clut_start": 0,
+      "source_clut_count": 1,
+      "entries": 16
+    }
+  ],
+  "sprites": [
+    {
+      "id": "sprite.ui.help.topic-01.illustration-000",
+      "source_record_index": 0,
+      "source_record_byte_offset": 20,
+      "tile_ids": ["tile.ui.help.topic-01.indexed4.source-000"]
+    }
+  ]
+}

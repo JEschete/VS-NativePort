@@ -807,6 +807,9 @@
     <ClCompile Include="src\HeapTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\HelpAtlasConversionTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\HitCalculationsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1879,6 +1882,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\GimConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\HelpAtlasConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EnemyDefinitionSource.cpp">

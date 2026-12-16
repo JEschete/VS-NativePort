@@ -2959,5 +2959,46 @@ class ZudColdReadTests(unittest.TestCase):
                 self.assertEqual([error.message for error in errors], [])
 
 
+class HelpAtlasSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.help-atlas (Content/HelpAtlas.hpp), indexed HELP atlas metadata."""
+
+    schema_file = "help-atlas.schema.json"
+    header = "HelpAtlas.hpp"
+    constant = "kHelpAtlasSchema"
+    fixture = "sample.json"
+    fixture_directory = "help-atlas"
+
+    def edits(self) -> dict:
+        return {
+            "a newer version": lambda d: d.update(schema_version=2),
+            "an unknown member": lambda d: d.update(extra=1),
+            "a source path outside the HELP corpus": lambda d: d["source"].update(
+                path="SMALL/HELP15.HF1"
+            ),
+            "an unsupported depth": lambda d: d.update(depth="indexed16"),
+            "a tile ID beyond the source bank": lambda d: d["tiles"][0].update(
+                id="tile.ui.help.topic-01.indexed4.source-768"
+            ),
+            "a UV past the maximum atlas width": lambda d: d["tiles"][0][
+                "uv_rect"
+            ].update(u1=769),
+            "a source tile past the atlas limit": lambda d: d["tiles"][0].update(
+                source_index=768
+            ),
+            "an indexed4 atlas with the wrong width": lambda d: d["layout"].update(
+                width=384
+            ),
+            "an indexed4 palette with multiple CLUTs": lambda d: d["palettes"][0].update(
+                source_clut_count=2
+            ),
+            "a palette ID beyond the CLUT bank": lambda d: d["palettes"][0].update(
+                id="palette.ui.help.topic-01.indexed4.clut-256"
+            ),
+            "a sprite with no tile references": lambda d: d["sprites"][0].update(
+                tile_ids=[]
+            ),
+        }
+
+
 if __name__ == "__main__":
     unittest.main()

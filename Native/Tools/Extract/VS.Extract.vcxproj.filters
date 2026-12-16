@@ -111,6 +111,9 @@
     <ClCompile Include="src\GimConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\HelpAtlasConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ImageConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -280,6 +283,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\GimConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\HelpAtlasConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ImageConversion.hpp">

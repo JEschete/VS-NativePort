@@ -1,6 +1,6 @@
 // The tim-png and fbc-palette-png converters, and the batch that runs them with
-// fbt-texture-png, dis-png, ending-art-png and ending-illust-png
-// (ImageConversion.hpp).
+// fbt-texture-png, dis-png, help-atlas-png, ending-art-png and
+// ending-illust-png (ImageConversion.hpp).
 #include "Extract/ImageConversion.hpp"
 
 #include <algorithm>
@@ -27,6 +27,7 @@
 #include "Extract/EffectTextureConversion.hpp"
 #include "Extract/EndingArtConversion.hpp"
 #include "Extract/GimConversion.hpp"
+#include "Extract/HelpAtlasConversion.hpp"
 #include "Extract/TitleImageConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -598,6 +599,51 @@ std::expected<ConverterBatch, std::string> ConvertDisFiles(
   return batch;
 }
 
+std::expected<ConverterBatch, std::string> ConvertHelpAtlases(
+    const fs::path& root, const ConversionManifest& previous,
+    const std::vector<DataStore::Entry>& entries, bool force,
+    ConversionRun& run) {
+  auto sources = PlanHelpAtlasConversions(
+      entries,
+      [&root](std::string_view path) { return ReadSource(root, path); });
+  if (!sources) return std::unexpected(sources.error());
+  ConverterBatch batch =
+      StartBatch(previous, Content::kHelpAtlasConverter.name,
+                 Content::kHelpAtlasConverter.version, force);
+  for (const HelpAtlasSource& source : *sources) {
+    auto converted = ConvertHelpAtlas(source);
+    if (!converted) return std::unexpected(converted.error());
+    if (converted->empty()) continue;
+
+    std::vector<const ConversionOutput*> kept;
+    if (batch.reuse) {
+      for (const ConvertedImage& image : *converted) {
+        ConversionOutput expected = image.output;
+        expected.files.clear();
+        const ConversionOutput* output =
+            MatchingOutput(previous, root, expected);
+        if (output == nullptr) {
+          kept.clear();
+          break;
+        }
+        kept.push_back(output);
+      }
+    }
+    if (kept.size() == converted->size()) {
+      for (const ConversionOutput* output : kept) {
+        batch.outputs.push_back(*output);
+        ++run.report.unchanged;
+      }
+      continue;
+    }
+    for (ConvertedImage& image : *converted) {
+      batch.outputs.push_back(image.output);
+      run.converted.push_back(std::move(image));
+    }
+  }
+  return batch;
+}
+
 // One batch of ending-art-png (ENDING.PRG) or ending-illust-png (the ILLUST
 // files).
 std::expected<ConverterBatch, std::string> ConvertEndingArt(
@@ -969,6 +1015,8 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!textures) return std::unexpected(textures.error());
   auto results = ConvertDisFiles(root, previous, entries, force, run);
   if (!results) return std::unexpected(results.error());
+  auto help = ConvertHelpAtlases(root, previous, entries, force, run);
+  if (!help) return std::unexpected(help.error());
   auto title = ConvertTitleImageFiles(root, previous, entries, force, run);
   if (!title) return std::unexpected(title.error());
   auto art = ConvertEndingArt(root, previous, entries, force, false, run);
@@ -976,10 +1024,10 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   auto illustrations =
       ConvertEndingArt(root, previous, entries, force, true, run);
   if (!illustrations) return std::unexpected(illustrations.error());
-  const std::array batches{std::move(*tims),    std::move(*palettes),
-                           std::move(*gims),    std::move(*textures),
-                           std::move(*results), std::move(*title),
-                           std::move(*art),     std::move(*illustrations)};
+  const std::array batches{
+      std::move(*tims),     std::move(*palettes), std::move(*gims),
+      std::move(*textures), std::move(*results),  std::move(*help),
+      std::move(*title),    std::move(*art),      std::move(*illustrations)};
   auto removed = Publish(root, previous, run, batches);
   if (!removed) return std::unexpected(removed.error());
   run.report.converted = run.converted.size();

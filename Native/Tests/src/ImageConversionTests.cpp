@@ -30,6 +30,8 @@
 #include "Content/DataStore.hpp"
 #include "Content/EndingArt.hpp"
 #include "Content/GimComposition.hpp"
+#include "Content/HelpAtlas.hpp"
+#include "Content/HelpIllustrations.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
@@ -48,6 +50,7 @@
 #include "Extract/EtmConversion.hpp"
 #include "Extract/EventScriptConversion.hpp"
 #include "Extract/GimConversion.hpp"
+#include "Extract/HelpAtlasConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/PuzzleChallengeConversion.hpp"
@@ -393,6 +396,34 @@ DataFiles GimCorpusInputs(
   }
   if (input_files.empty()) SKIP("The extracted data has no GIM files");
   return input_files;
+}
+
+std::vector<std::byte> RebuildHelpTileBytes(const Content::NativeImage& image,
+                                            std::uint32_t tile_count) {
+  const bool four_bit = image.depth == Content::ImageDepth::kIndexed4;
+  const std::size_t tile_width = four_bit ? 16 : 8;
+  std::vector<std::byte> bytes;
+  bytes.reserve(static_cast<std::size_t>(tile_count) *
+                Content::kHelpSpriteTileBytes);
+  for (std::size_t tile = 0; tile < tile_count; ++tile) {
+    const std::size_t x = (tile % 48) * tile_width;
+    const std::size_t y = (tile / 48) * 16;
+    for (std::size_t row = 0; row < 16; ++row) {
+      for (std::size_t column = 0; column < tile_width;
+           column += (four_bit ? 2 : 1)) {
+        const std::size_t offset = (y + row) * image.width + x + column;
+        const std::uint8_t first = image.indices[offset];
+        if (four_bit) {
+          const std::uint8_t second = image.indices[offset + 1];
+          bytes.push_back(static_cast<std::byte>((first & 0x0FU) |
+                                                 ((second & 0x0FU) << 4U)));
+        } else {
+          bytes.push_back(static_cast<std::byte>(first));
+        }
+      }
+    }
+  }
+  return bytes;
 }
 
 DataFiles::const_iterator FirstBackgroundTim(const DataFiles& input_files) {
@@ -2180,6 +2211,246 @@ void CheckGimCorpusConversion(const DataFiles& input_files) {
   const auto second = RequiredConversion(converted_data.Root(), false);
   CHECK(second.converted == 0);
   CHECK(second.unchanged == input_files.size() * 3);
+}
+
+std::vector<Extract::HelpAtlasSource> HelpAtlasCorpusSources(
+    const fs::path& root,
+    const std::vector<Content::DataStore::Entry>& entries) {
+  auto sources = Extract::PlanHelpAtlasConversions(
+      entries, [&root](std::string_view path) {
+        return Extract::ReadSource(root, path);
+      });
+  INFO((sources ? std::string{} : sources.error()));
+  REQUIRE(sources.has_value());
+  return std::move(*sources);
+}
+
+std::vector<const Content::ConversionOutput*> HelpAtlasOutputs(
+    const Content::ConversionManifest& manifest) {
+  std::vector<const Content::ConversionOutput*> outputs;
+  for (const Content::ConversionOutput& output : manifest.outputs) {
+    if (output.converter == Content::kHelpAtlasConverter.name) {
+      outputs.push_back(&output);
+    }
+  }
+  return outputs;
+}
+
+void CheckHelpAtlasOutputStability(
+    const fs::path& first_root, const fs::path& second_root,
+    const Content::ConversionManifest& second_manifest,
+    const std::vector<const Content::ConversionOutput*>& first_outputs) {
+  for (const Content::ConversionOutput* output : first_outputs) {
+    const Content::ConversionOutput* const matching =
+        second_manifest.Find(output->id);
+    REQUIRE(matching != nullptr);
+    CHECK(matching->files == output->files);
+    for (const std::string& file : output->files) {
+      CHECK(ReadBytes(first_root / fs::path(file)) ==
+            ReadBytes(second_root / fs::path(file)));
+    }
+  }
+}
+
+struct ValidatedHelpSource {
+  Content::HelpAsset asset;
+  Content::HelpPageArtContext context;
+};
+
+ValidatedHelpSource CheckHelpAtlasSourceContext(
+    const Extract::HelpAtlasSource& source) {
+  auto asset = Content::DecodeHelpAsset(source.assets.bytes);
+  INFO((asset ? std::string{} : asset.error()));
+  REQUIRE(asset.has_value());
+  auto context = Content::DecodeHelpPageArtContext(source.page.bytes);
+  INFO((context ? std::string{} : context.error()));
+  REQUIRE(context.has_value());
+  REQUIRE(Content::ValidateHelpAssetContext(*asset, *context).has_value());
+  return {.asset = std::move(*asset), .context = std::move(*context)};
+}
+
+void CheckHelpAtlasReloadedOutput(const fs::path& root,
+                                  const Content::ConversionManifest& manifest,
+                                  const Extract::HelpAtlasSource& source,
+                                  const Content::HelpAsset& asset,
+                                  const Content::ConversionOutput& output) {
+  REQUIRE(output.dependencies.size() == 1);
+  CHECK(output.dependencies.front().source == source.page.path);
+  const auto loaded = Content::LoadHelpAtlasAssets(root, manifest, output.id);
+  INFO((loaded ? std::string{} : loaded.error()));
+  REQUIRE(loaded.has_value());
+  CHECK(loaded->atlas.source.source == source.assets.path);
+  CHECK(loaded->atlas.context.source == source.page.path);
+  CHECK(Content::ValidateHelpAtlasImage(loaded->atlas, loaded->image)
+            .has_value());
+  CHECK(RebuildHelpTileBytes(loaded->image.image, asset.sprite_tile_count) ==
+        asset.sprite_tile_bytes);
+  CHECK(Content::PaletteWords(loaded->image.image) == asset.clut_words);
+}
+
+void CheckEmptyHelpAtlasSource(const ValidatedHelpSource& source) {
+  CHECK(source.asset.sprite_tile_count == 0);
+  CHECK(source.asset.clut_count == 0);
+  CHECK(source.context.illustrations.empty());
+}
+
+void CheckHelpAtlasSourceReload(
+    const fs::path& root, const Content::ConversionManifest& manifest,
+    const std::vector<Extract::HelpAtlasSource>& sources,
+    const std::vector<const Content::ConversionOutput*>& outputs) {
+  for (const Extract::HelpAtlasSource& source : sources) {
+    CAPTURE(source.assets.path);
+    const auto decoded = CheckHelpAtlasSourceContext(source);
+    std::size_t source_outputs = 0;
+    for (const Content::ConversionOutput* output : outputs) {
+      if (output->source != source.assets.path) continue;
+      ++source_outputs;
+      CheckHelpAtlasReloadedOutput(root, manifest, source, decoded.asset,
+                                   *output);
+    }
+    if (source_outputs == 0) CheckEmptyHelpAtlasSource(decoded);
+  }
+}
+
+const Extract::HelpAtlasSource& HelpAtlasSourceWithArtwork(
+    const std::vector<Extract::HelpAtlasSource>& sources) {
+  const auto found =
+      std::ranges::find_if(sources, [](const Extract::HelpAtlasSource& source) {
+        const auto context =
+            Content::DecodeHelpPageArtContext(source.page.bytes);
+        return context && !context->illustrations.empty();
+      });
+  REQUIRE(found != sources.end());
+  return *found;
+}
+
+Bytes ChangedHelpAtlasPage(const Extract::HelpAtlasSource& source) {
+  const auto context = Content::DecodeHelpPageArtContext(source.page.bytes);
+  REQUIRE(context.has_value());
+  Bytes changed_page = source.page.bytes;
+  const auto& illustration = context->illustrations.front();
+  Put16At(changed_page, illustration.record_byte_offset + 16,
+          illustration.x == 0 ? 1 : 0);
+  return changed_page;
+}
+
+std::size_t HelpAtlasOutputsForSource(
+    const std::vector<const Content::ConversionOutput*>& outputs,
+    std::string_view source_path) {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(outputs, [source_path](const auto* output) {
+        return output->source == source_path;
+      }));
+}
+
+void CheckHelpAtlasUpdatedDependencyHash(const fs::path& root,
+                                         const Extract::HelpAtlasSource& source,
+                                         const Bytes& changed_page) {
+  const Content::ConversionManifest updated_manifest = RequiredManifest(root);
+  for (const Content::ConversionOutput& output : updated_manifest.outputs) {
+    if (output.source != source.assets.path ||
+        output.converter != Content::kHelpAtlasConverter.name) {
+      continue;
+    }
+    REQUIRE(output.dependencies.size() == 1);
+    CHECK(output.dependencies.front().source_sha256 ==
+          Extract::HashOf({.path = source.page.path, .bytes = changed_page}));
+  }
+}
+
+void CheckHelpAtlasDependencyInvalidation(
+    const std::vector<Extract::HelpAtlasSource>& sources,
+    const std::vector<const Content::ConversionOutput*>& outputs,
+    TemporaryData& data) {
+  const auto& changed_source = HelpAtlasSourceWithArtwork(sources);
+  const Bytes changed_page = ChangedHelpAtlasPage(changed_source);
+  data.Write(changed_source.page.path, changed_page);
+  const std::size_t invalidated =
+      HelpAtlasOutputsForSource(outputs, changed_source.assets.path);
+  REQUIRE(invalidated > 0);
+  const auto dependency_change = Extract::ConvertDiscImages(data.Root(), false);
+  INFO((dependency_change ? std::string{} : dependency_change.error()));
+  REQUIRE(dependency_change.has_value());
+  CHECK(dependency_change->converted == invalidated);
+  CHECK(dependency_change->unchanged == outputs.size() - invalidated);
+  CheckHelpAtlasUpdatedDependencyHash(data.Root(), changed_source,
+                                      changed_page);
+}
+
+DataFiles HelpAtlasCorpusInputs(
+    const std::vector<Extract::HelpAtlasSource>& sources) {
+  DataFiles inputs;
+  for (const Extract::HelpAtlasSource& source : sources) {
+    inputs.emplace(source.assets.path, source.assets.bytes);
+    inputs.emplace(source.page.path, source.page.bytes);
+  }
+  return inputs;
+}
+
+auto ConvertHelpAtlasData(const fs::path& root) {
+  auto report = Extract::ConvertDiscImages(root, false);
+  INFO((report ? std::string{} : report.error()));
+  REQUIRE(report.has_value());
+  return *report;
+}
+
+std::size_t ConvertHelpAtlasPair(const fs::path& first_root,
+                                 const fs::path& second_root) {
+  const auto first_report = ConvertHelpAtlasData(first_root);
+  const auto second_report = ConvertHelpAtlasData(second_root);
+  CHECK(first_report.unchanged == 0);
+  CHECK(second_report.converted == first_report.converted);
+  return first_report.converted;
+}
+
+std::vector<const Content::ConversionOutput*> CheckHelpAtlasConvertedOutputs(
+    const fs::path& first_root, const fs::path& second_root,
+    const Content::ConversionManifest& first_manifest,
+    const Content::ConversionManifest& second_manifest) {
+  const auto first_outputs = HelpAtlasOutputs(first_manifest);
+  const auto second_outputs = HelpAtlasOutputs(second_manifest);
+  REQUIRE_FALSE(first_outputs.empty());
+  REQUIRE(first_outputs.size() == second_outputs.size());
+  CheckHelpAtlasOutputStability(first_root, second_root, second_manifest,
+                                first_outputs);
+  return first_outputs;
+}
+
+void CheckHelpAtlasUnchangedRun(
+    const fs::path& root,
+    const std::vector<const Content::ConversionOutput*>& outputs) {
+  const auto report = ConvertHelpAtlasData(root);
+  CHECK(report.converted == 0);
+  CHECK(report.unchanged == outputs.size());
+}
+
+TEST_CASE("extracted HELP corpus converts and reloads exact HF1 atlases",
+          "[content-images][help-atlas][extract]") {
+  const fs::path source_root = "Native/data";
+  auto entries = Content::DataStore::LoadManifest(source_root);
+  if (!entries) SKIP("Extracted Native/data is unavailable");
+  const auto sources = HelpAtlasCorpusSources(source_root, *entries);
+  REQUIRE(sources.size() == 14);
+  const DataFiles input_files = HelpAtlasCorpusInputs(sources);
+  CHECK(input_files.size() == 28);
+
+  TemporaryData first;
+  TemporaryData second;
+  first.WriteManifest(input_files);
+  second.WriteManifest(input_files);
+  const std::size_t converted =
+      ConvertHelpAtlasPair(first.Root(), second.Root());
+  const Content::ConversionManifest first_manifest =
+      RequiredManifest(first.Root());
+  const Content::ConversionManifest second_manifest =
+      RequiredManifest(second.Root());
+  const auto first_outputs = CheckHelpAtlasConvertedOutputs(
+      first.Root(), second.Root(), first_manifest, second_manifest);
+  CHECK(converted == first_outputs.size());
+  CheckHelpAtlasSourceReload(first.Root(), first_manifest, sources,
+                             first_outputs);
+  CheckHelpAtlasUnchangedRun(first.Root(), first_outputs);
+  CheckHelpAtlasDependencyInvalidation(sources, first_outputs, first);
 }
 
 TEST_CASE("extracted GIM corpus converts and reloads every composition",

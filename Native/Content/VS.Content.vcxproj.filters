@@ -192,6 +192,12 @@
     <ClCompile Include="src\GimComposition.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\HelpAtlas.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\HelpIllustrations.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ImageFiles.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -595,6 +601,12 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\GimComposition.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\HelpAtlas.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\HelpIllustrations.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ImageFiles.hpp">

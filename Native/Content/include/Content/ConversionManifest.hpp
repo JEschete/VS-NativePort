@@ -41,6 +41,10 @@ inline constexpr ConverterVersion kGimCompositionConverter{
     .name = "gim-composition",
     .version = 2,
 };
+inline constexpr ConverterVersion kHelpAtlasConverter{
+    .name = "help-atlas-png",
+    .version = 2,
+};
 
 // FAR adoption is checked at the background reader, including on older data
 // trees that have not yet run the optional backgrounds conversion command.
