@@ -61,6 +61,29 @@ struct SourceTable {
   std::map<std::string, std::string> writers;
 };
 
+std::expected<std::vector<CatalogTableSource>, std::string> UniqueSources(
+    std::span<const CatalogTableSource> sources) {
+  std::vector<CatalogTableSource> unique;
+  for (const auto& source : sources) {
+    const auto existing = std::ranges::find_if(
+        unique, [&source](const CatalogTableSource& candidate) {
+          return candidate.spec.name == source.spec.name;
+        });
+    if (existing == unique.end()) {
+      unique.push_back(source);
+      continue;
+    }
+    if (existing->file.lexically_normal() == source.file.lexically_normal() &&
+        FormatTableSchema(existing->spec) == FormatTableSchema(source.spec)) {
+      continue;
+    }
+    return std::unexpected(
+        std::format("catalog table '{}': conflicting sources or schemas",
+                    source.spec.name));
+  }
+  return unique;
+}
+
 std::expected<std::vector<CatalogIdentitySource>, std::string>
 SnapshotIdentities(std::span<const CatalogTableSource> sources,
                    std::span<const CatalogIdentitySource> identities) {
@@ -1073,7 +1096,9 @@ CatalogDatabase& CatalogDatabase::operator=(CatalogDatabase&&) noexcept =
 std::expected<CatalogDatabase, std::string> CatalogDatabase::Load(
     const fs::path& root, std::span<const CatalogTableSource> sources,
     bool use_cache, std::span<const CatalogIdentitySource> identities) {
-  return Compile(root, sources, identities,
+  auto unique_sources = UniqueSources(sources);
+  if (!unique_sources) return std::unexpected(unique_sources.error());
+  return Compile(root, *unique_sources, identities,
                  use_cache ? Mode::kCached : Mode::kUncached, {});
 }
 
@@ -1081,7 +1106,9 @@ std::expected<CatalogDatabase, std::string> CatalogDatabase::Preview(
     const fs::path& root, std::span<const CatalogTableSource> sources,
     std::span<const PendingCatalogTable> pending,
     std::span<const CatalogIdentitySource> identities) {
-  return Compile(root, sources, identities, Mode::kPreview, pending);
+  auto unique_sources = UniqueSources(sources);
+  if (!unique_sources) return std::unexpected(unique_sources.error());
+  return Compile(root, *unique_sources, identities, Mode::kPreview, pending);
 }
 
 std::expected<CatalogDatabase, std::string> CatalogDatabase::Compile(

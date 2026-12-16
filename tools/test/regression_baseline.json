@@ -5692,6 +5692,7 @@
    "Field locations converter refuses stale sources without replacing authored data",
    "Field locations converter rerun keeps the table and restores a removed schema",
    "Field locations converter writes the table, its import and a loadable catalog",
+   "Field locations and puzzle challenges share zone tables",
    "Field locations import leaves unreachable pairs unresolved",
    "Field locations import names each room and its table reads back",
    "Field locations source rebuilds byte for byte and refuses short reads",

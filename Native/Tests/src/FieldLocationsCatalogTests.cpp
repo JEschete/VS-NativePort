@@ -13,6 +13,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/FieldLocationCatalog.hpp"
+#include "Content/PuzzleChallengeCatalog.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/FieldLocationsConversion.hpp"
@@ -43,6 +44,45 @@ constexpr std::uint32_t kOriginalHalfVisited = 180;
 // 0.
 support::FieldLocationTables SampleTables() {
   return support::FieldLocationTablesFor(support::SampleFieldLocations());
+}
+
+void AddPuzzleChallengeCatalog(support::ScratchDataRoot& root,
+                               content::ConversionManifest& manifest,
+                               const std::string& zone,
+                               const std::string& room) {
+  const content::PuzzleChallengeCatalog challenges{
+      .challenges = {{.id = content::PuzzleChallengeIdentity(zone, room),
+                      .zone = zone,
+                      .room = room,
+                      .legacy_zone = 9,
+                      .legacy_map_id = 0,
+                      .par_seconds = 45,
+                      .rank_cap = 3}}};
+  root.Write(content::kPuzzleChallengePath,
+             content::FormatPuzzleChallenges(challenges));
+  root.Write("catalogs/world/puzzle-challenges.schema.json",
+             content::FormatTableSchema(content::PuzzleChallengesSpec()));
+  root.Write("files.tsv", "lba\tsize\tform\tpath\n");
+  manifest.converters.emplace(content::kPuzzleChallengeConverter.name,
+                              content::kPuzzleChallengeConverter.version);
+  manifest.outputs.push_back(
+      {.id = std::string(content::kPuzzleChallengeOutputId),
+       .source = std::string(content::kPuzzleChallengeSource),
+       .source_sha256 = std::string(64, 'c'),
+       .converter = std::string(content::kPuzzleChallengeConverter.name),
+       .files = {std::string(content::kPuzzleChallengePath)},
+       .dependencies = {},
+       .note = {},
+       .alias_of = {}});
+}
+
+void OpenSharedZoneCatalogs(support::ScratchDataRoot& root) {
+  content::ConversionManifest manifest;
+  support::AddFieldLocationsCatalog(root.Root(), SampleTables(), manifest);
+  AddPuzzleChallengeCatalog(root, manifest, support::SampleZoneId(9),
+                            support::SampleRoomId(9, 0));
+  REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
+  root.Open();
 }
 
 // An original-shaped source: locations 0 and 1 lead to zone 9 slots 0 and 1
@@ -361,6 +401,16 @@ TEST_CASE(
   const auto* catalog = store->FieldLocations();
   REQUIRE(catalog != nullptr);
   CHECK(catalog->Countable().total == 2);
+}
+
+TEST_CASE("Field locations and puzzle challenges share zone tables",
+          "[field-locations][puzzle-challenges]") {
+  support::ScratchDataRoot root("test-shared-zone-catalogs");
+  OpenSharedZoneCatalogs(root);
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  CHECK(store->FieldLocations() != nullptr);
+  CHECK(store->PuzzleChallenges() != nullptr);
 }
 
 TEST_CASE(
