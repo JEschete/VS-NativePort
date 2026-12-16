@@ -1773,15 +1773,9 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::Score::DrawLiveEnemyNavigation": r"Native\Game\include\Menu\Score\GazetteTerminalLive.hpp",
     "VS::Menu::Score::UpdateLiveGazette": r"Native\Game\include\Menu\Score\GazetteTerminalLive.hpp",
     "VS::Menu::Score::UpdateLiveGazetteScreen": r"Native\Game\include\Menu\Score\GazetteTerminalLive.hpp",
-    "VS::Menu::manual::LiveDrawIllustration": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
-    "VS::Menu::manual::LiveDrawDiagramLines": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
-    "VS::Menu::manual::LiveAdvanceVisibilityAnimation": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
     "VS::Menu::manual::LiveSetTopicRows": r"Native\Game\include\Menu\ManualTopicsLive.hpp",
     "VS::Menu::manual::LiveGetSelectedTopicRow": r"Native\Game\include\Menu\ManualTopicsLive.hpp",
     "VS::Menu::manual::LiveUpdateTopicMenu": r"Native\Game\include\Menu\ManualTopicsLive.hpp",
-    "VS::Menu::manual::LiveLastPageLineOffset": r"Native\Game\include\Menu\ManualTopicsLive.hpp",
-    "VS::Menu::manual::LiveCopyPageText": r"Native\Game\include\Menu\ManualTopicsLive.hpp",
-    "VS::Menu::manual::LiveDrawPageContent": r"Native\Game\include\Menu\ManualPageLive.hpp",
     "VS::Menu::manual::LiveDrawPageBackground": r"Native\Game\include\Menu\ManualPageLive.hpp",
     "VS::Menu::manual::LiveDrawUpperScrollFade": r"Native\Game\include\Menu\ManualPageLive.hpp",
     "VS::Menu::manual::LiveDrawLowerScrollFade": r"Native\Game\include\Menu\ManualPageLive.hpp",
@@ -2989,15 +2983,9 @@ OWNED_CALL_BINDINGS["F02820"] = "VS::Menu::Score::RenderLiveEnemyViewer"
 OWNED_CALL_BINDINGS["F02834"] = "VS::Menu::Score::DrawLiveEnemyNavigation"
 OWNED_CALL_BINDINGS["F02803"] = "VS::Menu::Score::UpdateLiveGazette"
 OWNED_CALL_BINDINGS["F04156"] = "VS::Menu::Score::UpdateLiveGazetteScreen"
-OWNED_CALL_BINDINGS["F03000"] = "VS::Menu::manual::LiveDrawIllustration"
-OWNED_CALL_BINDINGS["F03005"] = "VS::Menu::manual::LiveDrawDiagramLines"
-OWNED_CALL_BINDINGS["F03006"] = "VS::Menu::manual::LiveAdvanceVisibilityAnimation"
 OWNED_CALL_BINDINGS["F04158"] = "VS::Menu::manual::LiveSetTopicRows"
 OWNED_CALL_BINDINGS["F02989"] = "VS::Menu::manual::LiveGetSelectedTopicRow"
 OWNED_CALL_BINDINGS["F02991"] = "VS::Menu::manual::LiveUpdateTopicMenu"
-OWNED_CALL_BINDINGS["F02994"] = "VS::Menu::manual::LiveLastPageLineOffset"
-OWNED_CALL_BINDINGS["F02995"] = "VS::Menu::manual::LiveCopyPageText"
-OWNED_CALL_BINDINGS["F02997"] = "VS::Menu::manual::LiveDrawPageContent"
 OWNED_CALL_BINDINGS["F03001"] = "VS::Menu::manual::LiveDrawPageBackground"
 OWNED_CALL_BINDINGS["F03002"] = "VS::Menu::manual::LiveDrawUpperScrollFade"
 OWNED_CALL_BINDINGS["F03003"] = "VS::Menu::manual::LiveDrawLowerScrollFade"
@@ -4949,15 +4937,9 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENU9.PRG", 0x80107A98, "VS::Menu::Score::DrawLiveEnemyNavigation"),  # F02834
     ("MENU/MENU9.PRG", 0x8010337C, "VS::Menu::Score::UpdateLiveGazette"),  # F02803
     ("MENU/MENU9.PRG", 0x80102FF8, "VS::Menu::Score::UpdateLiveGazetteScreen"),  # F04156
-    ("MENU/MENUE.PRG", 0x80103E6C, "VS::Menu::manual::LiveDrawIllustration"),  # F03000
-    ("MENU/MENUE.PRG", 0x80104A44, "VS::Menu::manual::LiveDrawDiagramLines"),  # F03005
-    ("MENU/MENUE.PRG", 0x80104C30, "VS::Menu::manual::LiveAdvanceVisibilityAnimation"),  # F03006
     ("MENU/MENUE.PRG", 0x80102CD8, "VS::Menu::manual::LiveSetTopicRows"),  # F04158
     ("MENU/MENUE.PRG", 0x80102DF0, "VS::Menu::manual::LiveGetSelectedTopicRow"),  # F02989
     ("MENU/MENUE.PRG", 0x8010391C, "VS::Menu::manual::LiveUpdateTopicMenu"),  # F02991
-    ("MENU/MENUE.PRG", 0x80103B6C, "VS::Menu::manual::LiveLastPageLineOffset"),  # F02994
-    ("MENU/MENUE.PRG", 0x80103BC8, "VS::Menu::manual::LiveCopyPageText"),  # F02995
-    ("MENU/MENUE.PRG", 0x80103CF0, "VS::Menu::manual::LiveDrawPageContent"),  # F02997
     ("MENU/MENUE.PRG", 0x80104204, "VS::Menu::manual::LiveDrawPageBackground"),  # F03001
     ("MENU/MENUE.PRG", 0x8010435C, "VS::Menu::manual::LiveDrawUpperScrollFade"),  # F03002
     ("MENU/MENUE.PRG", 0x80104620, "VS::Menu::manual::LiveDrawLowerScrollFade"),  # F03003

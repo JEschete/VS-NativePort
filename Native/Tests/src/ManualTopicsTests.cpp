@@ -2,13 +2,16 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/HelpPage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Manual.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -16,6 +19,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Manual.hpp"
+#include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopics.hpp"
 #include "Menu/ManualTopicsLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
@@ -95,39 +99,25 @@ std::vector<std::uint32_t> ExpectedTopicOffsets() {
   return offsets;
 }
 
-// A help text file: 16 header bytes, the line count, the line table and the
-// lines, each padded to a halfword and given as offsets from byte 16.
-std::vector<std::uint8_t> HelpText(
-    const std::vector<std::vector<std::uint8_t>>& lines) {
-  std::vector<std::uint8_t> help(manual::kLineTableByte, 0);
-  const auto count = static_cast<std::uint16_t>(lines.size());
-  help.push_back(static_cast<std::uint8_t>(count & 0xFFU));
-  help.push_back(static_cast<std::uint8_t>(count >> 8U));
-  help.resize(help.size() + (lines.size() * 2));
-  for (std::size_t line = 0; line < lines.size(); ++line) {
-    const auto entry =
-        static_cast<std::uint16_t>((help.size() - manual::kLineTableByte) / 2);
-    help[manual::kLineTableByte + 2 + (line * 2)] =
-        static_cast<std::uint8_t>(entry & 0xFFU);
-    help[manual::kLineTableByte + 3 + (line * 2)] =
-        static_cast<std::uint8_t>(entry >> 8U);
-    help.insert(help.end(), lines[line].begin(), lines[line].end());
-    help.push_back(manual::kTextTerminator);
-    if (help.size() % 2 != 0) {
-      help.push_back(0);
-    }
-  }
-  return help;
-}
+using Line = std::vector<std::byte>;
 
-// Lines `first`..`first + count - 1`, each two glyphs.
-std::vector<std::vector<std::uint8_t>> Lines(int count) {
-  std::vector<std::vector<std::uint8_t>> lines;
+// `count` lines, each two glyphs and the terminator.
+std::vector<Line> Lines(int count) {
+  std::vector<Line> lines;
   for (int line = 0; line < count; ++line) {
-    lines.push_back({static_cast<std::uint8_t>(17 + line),
-                     static_cast<std::uint8_t>(40 + line)});
+    lines.push_back({static_cast<std::byte>(17 + line),
+                     static_cast<std::byte>(40 + line),
+                     std::byte{manual::kTextTerminator}});
   }
   return lines;
+}
+
+Line Encoded(std::initializer_list<std::uint8_t> bytes) {
+  Line line;
+  for (const std::uint8_t byte : bytes) {
+    line.push_back(static_cast<std::byte>(byte));
+  }
+  return line;
 }
 
 std::vector<std::uint8_t> ExpectedPage(int first, int end) {
@@ -141,14 +131,13 @@ std::vector<std::uint8_t> ExpectedPage(int first, int end) {
   return page;
 }
 
-std::vector<std::uint8_t> Composed(std::span<const std::uint8_t> help,
+std::vector<std::uint8_t> Composed(std::span<const Line> lines,
                                    std::int32_t scroll) {
-  std::array<std::uint8_t, manual::kPageTextCapacity> page{};
-  const auto length = manual::ComposePageText(help, scroll, page);
-  if (!length.has_value()) {
+  auto page = manual::ComposePageText(lines, scroll);
+  if (!page.has_value()) {
     return {};
   }
-  return {page.begin(), page.begin() + static_cast<std::ptrdiff_t>(*length)};
+  return *page;
 }
 }  // namespace
 
@@ -313,123 +302,86 @@ TEST_CASE("Last page offset rounds the line count up to whole pages",
   CHECK(manual::LastPageLineOffset(20) == 10);
   CHECK(manual::LastPageLineOffset(23) == 20);
   CHECK(manual::LastPageLineOffset(0xFFFF) == 65530);
-}
-
-TEST_CASE("Help line count reads the halfword after the header",
-          "[manual-topics]") {
-  const std::vector<std::uint8_t> help = HelpText(Lines(259));
-  const auto count = manual::HelpLineCount(help);
-  REQUIRE(count.has_value());
-  CHECK(*count == 259);
-  const auto short_text = manual::HelpLineCount(std::span(help).first(17));
-  REQUIRE_FALSE(short_text.has_value());
-  CHECK(short_text.error() == PageTextError::kShortHelpText);
+  CHECK(manual::LastPageLineOffset(std::numeric_limits<std::size_t>::max()) ==
+        2147483630);
 }
 
 TEST_CASE("Encoded lines copy to the terminator and end with a newline",
           "[manual-topics]") {
-  const std::array<std::uint8_t, 6> source{0x10, 0x11, 0xE7, 0x20, 0x21, 0x22};
-  std::array<std::uint8_t, 8> destination{};
-  const auto written = manual::CopyEncodedLine(source, destination);
-  REQUIRE(written.has_value());
-  CHECK(*written == 3);
-  CHECK(destination == std::array<std::uint8_t, 8>{0x10, 0x11, 0xE8});
+  const Line source = Encoded({0x10, 0x11, 0xE7, 0x20, 0x21, 0x22});
+  std::vector<std::uint8_t> page{0xF8};
+  REQUIRE(manual::CopyEncodedLine(source, page).has_value());
+  CHECK(page == std::vector<std::uint8_t>{0xF8, 0x10, 0x11, 0xE8});
 }
 
 TEST_CASE("Encoded lines copy a control code's operand even a terminator",
           "[manual-topics]") {
-  const std::array<std::uint8_t, 5> source{0xEC, 0xE7, 0xEB, 0x05, 0xE7};
-  std::array<std::uint8_t, 8> destination{};
-  const auto written = manual::CopyEncodedLine(source, destination);
-  REQUIRE(written.has_value());
-  CHECK(*written == 5);
-  CHECK(destination ==
-        std::array<std::uint8_t, 8>{0xEC, 0xE7, 0xEB, 0x05, 0xE8});
+  const Line source = Encoded({0xEC, 0xE7, 0xEB, 0x05, 0xE7});
+  std::vector<std::uint8_t> page;
+  REQUIRE(manual::CopyEncodedLine(source, page).has_value());
+  CHECK(page == std::vector<std::uint8_t>{0xEC, 0xE7, 0xEB, 0x05, 0xE8});
 }
 
 TEST_CASE("Encoded lines refuse an unterminated line and a split code",
           "[manual-topics]") {
-  std::array<std::uint8_t, 8> destination{};
-  const std::array<std::uint8_t, 2> plain{0x10, 0x11};
-  const auto unterminated = manual::CopyEncodedLine(plain, destination);
+  std::vector<std::uint8_t> page;
+  const auto unterminated =
+      manual::CopyEncodedLine(Encoded({0x10, 0x11}), page);
   REQUIRE_FALSE(unterminated.has_value());
   CHECK(unterminated.error() == PageTextError::kUnterminatedLine);
-  const std::array<std::uint8_t, 2> split{0x10, 0xF0};
-  const auto split_code = manual::CopyEncodedLine(split, destination);
+  const auto split_code = manual::CopyEncodedLine(Encoded({0x10, 0xF0}), page);
   REQUIRE_FALSE(split_code.has_value());
   CHECK(split_code.error() == PageTextError::kUnterminatedLine);
 }
 
-TEST_CASE("Encoded lines refuse a destination without room for the newline",
-          "[manual-topics]") {
-  const std::array<std::uint8_t, 3> source{0x10, 0x11, 0xE7};
-  std::array<std::uint8_t, 3> fits{};
-  CHECK(manual::CopyEncodedLine(source, fits) == 3U);
-  std::array<std::uint8_t, 2> no_newline{};
-  const auto overflow = manual::CopyEncodedLine(source, no_newline);
-  REQUIRE_FALSE(overflow.has_value());
-  CHECK(overflow.error() == PageTextError::kPageOverflow);
-}
-
 TEST_CASE("Page text composes ten lines from the scroll position",
           "[manual-topics]") {
-  const std::vector<std::uint8_t> help = HelpText(Lines(12));
-  CHECK(Composed(help, 0) == ExpectedPage(0, 10));
-  CHECK(Composed(help, 1) == ExpectedPage(1, 11));
+  const std::vector<Line> lines = Lines(12);
+  CHECK(Composed(lines, 0) == ExpectedPage(0, 10));
+  CHECK(Composed(lines, 1) == ExpectedPage(1, 11));
 }
 
 TEST_CASE("Page text stops a short final page at the last line",
           "[manual-topics]") {
-  const std::vector<std::uint8_t> help = HelpText(Lines(12));
-  CHECK(Composed(help, 10) == ExpectedPage(10, 12));
-  CHECK(Composed(help, 11) == ExpectedPage(11, 12));
+  const std::vector<Line> lines = Lines(12);
+  CHECK(Composed(lines, 10) == ExpectedPage(10, 12));
+  CHECK(Composed(lines, 11) == ExpectedPage(11, 12));
 }
 
 TEST_CASE("Page text past the last line is an empty terminated page",
           "[manual-topics]") {
-  const std::vector<std::uint8_t> help = HelpText(Lines(3));
+  const std::vector<Line> lines = Lines(3);
   for (const std::int32_t scroll :
        {3, 40, std::numeric_limits<std::int32_t>::max()}) {
-    std::array<std::uint8_t, manual::kPageTextCapacity> page{};
-    CHECK(manual::ComposePageText(help, scroll, page) == 4U);
-    CHECK(page[3] == manual::kTextTerminator);
-    CHECK(page[4] == manual::kTextNewline);
+    CHECK(Composed(lines, scroll) ==
+          std::vector<std::uint8_t>{0xF8, 0x00, 0xFB, manual::kTextTerminator});
   }
+  CHECK(Composed({}, 0) ==
+        std::vector<std::uint8_t>{0xF8, 0x00, 0xFB, manual::kTextTerminator});
 }
 
-TEST_CASE("Page text refuses a negative scroll and lines past the file",
+TEST_CASE("Page text refuses a negative scroll and an unterminated line",
           "[manual-topics]") {
-  std::vector<std::uint8_t> help = HelpText(Lines(2));
-  std::array<std::uint8_t, manual::kPageTextCapacity> page{};
-  const auto negative = manual::ComposePageText(help, -1, page);
+  std::vector<Line> lines = Lines(2);
+  const auto negative = manual::ComposePageText(lines, -1);
   REQUIRE_FALSE(negative.has_value());
   CHECK(negative.error() == PageTextError::kNegativeScroll);
-  help[manual::kLineTableByte + 4] = 0xFF;
-  const auto outside = manual::ComposePageText(help, 0, page);
-  REQUIRE_FALSE(outside.has_value());
-  CHECK(outside.error() == PageTextError::kLineOutsideText);
+  lines[1].pop_back();
+  const auto unterminated = manual::ComposePageText(lines, 0);
+  REQUIRE_FALSE(unterminated.has_value());
+  CHECK(unterminated.error() == PageTextError::kUnterminatedLine);
+  CHECK(Composed(lines, 2).size() == 4);
 }
 
-TEST_CASE("Page text refuses a line table that runs past the file",
+TEST_CASE("Page text composes pages past the original's 1024-byte buffer",
           "[manual-topics]") {
-  std::vector<std::uint8_t> help = HelpText(Lines(2));
-  help[manual::kLineTableByte] = 200;
-  std::array<std::uint8_t, manual::kPageTextCapacity> page{};
-  const auto past = manual::ComposePageText(help, 0, page);
-  REQUIRE_FALSE(past.has_value());
-  CHECK(past.error() == PageTextError::kLineOutsideText);
-}
-
-TEST_CASE("Page text refuses lines that overflow the page buffer",
-          "[manual-topics]") {
-  const std::vector<std::uint8_t> long_line(150, 0x20);
-  const std::vector<std::uint8_t> help =
-      HelpText(std::vector<std::vector<std::uint8_t>>(10, long_line));
-  std::array<std::uint8_t, manual::kPageTextCapacity> page{};
-  const auto overflow = manual::ComposePageText(help, 0, page);
-  REQUIRE_FALSE(overflow.has_value());
-  CHECK(overflow.error() == PageTextError::kPageOverflow);
-  CHECK(Composed(help, 4).size() == 4 + (6 * 151));
+  Line long_line(150, std::byte{0x20});
+  long_line.push_back(std::byte{manual::kTextTerminator});
+  const std::vector<Line> lines(10, long_line);
+  const std::vector<std::uint8_t> page = Composed(lines, 0);
+  REQUIRE(page.size() == 4 + (10 * 151));
+  CHECK(page[4 + 150] == manual::kTextNewline);
+  CHECK(page.back() == manual::kTextTerminator);
 }
 
 // --- Live bindings ----------------------------------------------------------
@@ -497,33 +449,19 @@ struct LiveTopicFixture {
 };
 
 struct LivePageFixture {
-  int* saved_help_text = manual::helpText;
-  int saved_scroll = manual::scrollPosition;
   VS::Menu::TextBoxState saved_box = *VS::Menu::LiveTextBox(0);
-  alignas(VS::Core::Memory::kHeapUnitBytes)
-      std::array<std::byte, std::size_t{16} * 1024> arena{};
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
+  manual::LiveResources resources;
 
-  LivePageFixture() {
-    manual::scrollPosition = 0;
-    VS::Menu::LiveTextBox(0)->flags.speaker_texture = 32;
-  }
+  LivePageFixture() { VS::Menu::LiveTextBox(0)->flags.speaker_texture = 32; }
   LivePageFixture(const LivePageFixture&) = delete;
   LivePageFixture& operator=(const LivePageFixture&) = delete;
   LivePageFixture(LivePageFixture&&) = delete;
   LivePageFixture& operator=(LivePageFixture&&) = delete;
-  ~LivePageFixture() {
-    *VS::Menu::LiveTextBox(0) = saved_box;
-    manual::helpText = saved_help_text;
-    manual::scrollPosition = saved_scroll;
-  }
+  ~LivePageFixture() { *VS::Menu::LiveTextBox(0) = saved_box; }
 
-  void Load(std::span<const std::uint8_t> help) {
-    auto* payload = static_cast<std::uint8_t*>(
-        VS::Core::Memory::AllocateLiveFromHighEnd(help.size()));
-    REQUIRE(payload != nullptr);
-    std::ranges::copy(help, payload);
-    manual::helpText = reinterpret_cast<int*>(payload);
+  void Load(std::vector<Line> lines) {
+    resources.help_page = VS::Content::HelpPage{
+        .lines = std::move(lines), .illustrations = {}, .diagram_lines = {}};
   }
 
   static std::vector<std::uint8_t> BoxText(std::size_t length) {
@@ -604,37 +542,34 @@ TEST_CASE("Live topic rows list strings inside the topic table",
 TEST_CASE("Live page text hands the composed page to text box zero",
           "[manual-topics-live]") {
   LivePageFixture fixture;
-  const std::vector<std::uint8_t> help = HelpText(Lines(12));
-  fixture.Load(help);
-  manual::scrollPosition = 10;
-  manual::LiveCopyPageText();
+  fixture.Load(Lines(12));
+  manual::LiveCopyOwnedPageText(fixture.resources, 10);
   const std::vector<std::uint8_t> expected = ExpectedPage(10, 12);
+  CHECK(fixture.resources.page_text == expected);
+  CHECK(VS::Menu::LiveTextBox(0)->text ==
+        reinterpret_cast<const char*>(fixture.resources.page_text.data()));
   CHECK(LivePageFixture::BoxText(expected.size()) == expected);
-  CHECK(manual::LiveLastPageLineOffset() == 10);
 }
 
-TEST_CASE("Live page text refuses help text outside the game heap",
+TEST_CASE("Live page text refuses a missing help page untouched",
           "[manual-topics-live]") {
   LivePageFixture fixture;
-  std::vector<std::uint8_t> help = HelpText(Lines(23));
-  manual::helpText = reinterpret_cast<int*>(help.data());
   const char* before = VS::Menu::LiveTextBox(0)->text;
   const auto refusals = manual::LiveTopicRefusalCount();
-  manual::LiveCopyPageText();
-  CHECK(manual::LiveLastPageLineOffset() == 0);
-  CHECK(manual::LiveTopicRefusalCount() == refusals + 2);
+  manual::LiveCopyOwnedPageText(fixture.resources, 0);
+  CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
   CHECK(VS::Menu::LiveTextBox(0)->text == before);
+  CHECK(fixture.resources.page_text.empty());
 }
 
 TEST_CASE("Live page text refuses a negative scroll position untouched",
           "[manual-topics-live]") {
   LivePageFixture fixture;
-  fixture.Load(HelpText(Lines(23)));
-  CHECK(manual::LiveLastPageLineOffset() == 20);
-  manual::scrollPosition = -10;
+  fixture.Load(Lines(23));
   const char* before = VS::Menu::LiveTextBox(0)->text;
   const auto refusals = manual::LiveTopicRefusalCount();
-  manual::LiveCopyPageText();
+  manual::LiveCopyOwnedPageText(fixture.resources, -10);
   CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
   CHECK(VS::Menu::LiveTextBox(0)->text == before);
+  CHECK(fixture.resources.page_text.empty());
 }

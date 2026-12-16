@@ -9,14 +9,17 @@
 
 namespace VS::Content {
 struct HelpArt;
+struct HelpBlink;
+struct HelpPageLine;
+struct HelpPageSprite;
 }  // namespace VS::Content
 
 // The manual's illustrations (MENUE.PRG 494.c:481-511, 619-713, 883-960):
-// the tile and palette uploads of a topic's help art, the animated atlas
-// sprites and diagram lines of a help text page and the sixteen-frame
-// visibility masks that blink them. The cores read bounded spans and hand
-// typed upload and draw commands to a target, so they reach no frame
-// scratch, primitive cursor or VRAM themselves (ManualIllustrationLive.cpp).
+// the tile and palette uploads of a topic's help art, and the atlas sprites
+// and diagram lines of a help page (Content/HelpPage.hpp) with the blinks
+// that show and hide them. The cores read the typed page and hand typed
+// upload and draw commands to a target, so they reach no frame scratch,
+// primitive cursor or VRAM themselves (ManualIllustrationLive.cpp).
 namespace VS::Menu::manual {
 // The tile atlas: 48 columns of 4x16 VRAM tiles from (832, 256), each 32
 // words of 4-bit or 8-bit texels.
@@ -59,53 +62,25 @@ class ImageUploader {
 [[nodiscard]] bool UploadHelpArt(const Content::HelpArt& art,
                                  ImageUploader& uploader);
 
-// A visibility animation: AnimationState (494.c:42), the first seven
-// halfwords of every illustration and diagram-line record.
-inline constexpr std::size_t kAnimationHalfwords = 7;
-// Each record's animation header occupies eight halfwords.
-inline constexpr std::size_t kRecordHeaderHalfwords = 8;
-inline constexpr std::int16_t kAnimationFrames = 16;
+// A blink's progress (the runtime half of the original's AnimationState,
+// 494.c:42): the shown frame, the ticks spent on it and the last visibility.
+// Pages keep one per illustration and diagram line beside the immutable
+// page, and reset them when a topic is loaded.
+struct BlinkState {
+  std::size_t frame = 0;
+  std::uint32_t timer = 0;
+  bool hidden = false;
 
-struct VisibilityAnimation {
-  // Nonzero when the record animates (read by the draw loops only).
-  std::int16_t enabled = 0;
-  // Bit n set: frame n is visible.
-  std::uint16_t frame_mask = 0;
-  std::int16_t frame_duration = 0;
-  std::int16_t repeat = 0;
-  std::int16_t current_frame = 0;
-  std::int16_t timer = 0;
-  // 1 while the content is hidden.
-  std::int16_t hidden = 0;
+  friend bool operator==(const BlinkState&, const BlinkState&) = default;
 };
-
-[[nodiscard]] VisibilityAnimation LoadAnimation(
-    std::span<const std::int16_t, kAnimationHalfwords> halfwords) noexcept;
-void StoreAnimation(
-    const VisibilityAnimation& animation,
-    std::span<std::int16_t, kAnimationHalfwords> halfwords) noexcept;
 
 // decomp: MENUE.PRG getAnimationState (src/MENU/MENUE.PRG/494.c:944; was
-// _getAnimationState). Past the last frame the stored hidden value is returned
-// unchanged; otherwise the current frame's mask bit decides it, and the frame
-// advances once the timer reaches the frame duration, restarting after frame 15
-// when the animation repeats.
-std::int16_t AdvanceVisibilityAnimation(
-    VisibilityAnimation& animation) noexcept;
-
-// An illustration record: the animation header, then x, y, width, height,
-// an unused tile count, the colour depth (16 for 4-bit tiles) and the packed
-// CLUT index, then one atlas tile index per drawn cell, row by row.
-enum IllustrationField : std::uint8_t {
-  kIllustrationX = kRecordHeaderHalfwords,
-  kIllustrationY,
-  kIllustrationWidth,
-  kIllustrationHeight,
-  kIllustrationTileCount,
-  kIllustrationColors,
-  kIllustrationClut,
-  kIllustrationTiles,
-};
+// _getAnimationState). Past the last frame the stored visibility is returned
+// unchanged; otherwise the current frame decides it, and the frame advances
+// once the timer reaches the blink's frame length, restarting after the last
+// frame when the blink repeats. Returns true when the content is hidden.
+bool AdvanceVisibilityAnimation(const Content::HelpBlink& blink,
+                                BlinkState& state) noexcept;
 
 // One clipped atlas sprite, with the texture page its texels are on.
 struct IllustrationTile {
@@ -131,29 +106,24 @@ class IllustrationTarget {
 
 enum class DrawResult : std::uint8_t {
   kDrawn,
-  // The visibility animation hid the content.
+  // The blink hid the content.
   kHidden,
-  // Disabled content (diagram lines whose flag is not positive).
-  kDisabled,
-  // The record or its tile indices run past the span; nothing was drawn
-  // and no animation advanced.
+  // The sprite's tiles do not cover it or lie past the VRAM grids, or the
+  // lines and their blink states differ in number; nothing was drawn and no
+  // blink advanced.
   kRefused,
 };
 
-// The packed CLUT word of an illustration's palette index (16 per row from
+// The packed CLUT word of palette slot `palette` (16 per row from
 // (768, 496)).
-[[nodiscard]] std::uint16_t IllustrationClut(std::int16_t palette) noexcept;
+[[nodiscard]] std::uint16_t IllustrationClut(std::uint32_t palette) noexcept;
 
 // decomp: MENUE.PRG drawSprite (src/MENU/MENUE.PRG/494.c:633; was _drawSprite).
-// Draws the record's tiles that fall in the content panel's rows 39-184 after
-// scrolling by 13 pixels per line.
-DrawResult DrawIllustration(std::span<std::int16_t> record,
-                            std::int32_t scroll_position,
+// Draws the sprite's tiles that fall in the content panel's rows 39-184 after
+// scrolling by 13 pixels per line, advancing `blink` when the sprite blinks.
+DrawResult DrawIllustration(const Content::HelpPageSprite& sprite,
+                            BlinkState& blink, std::int32_t scroll_position,
                             IllustrationTarget& target);
-
-// A diagram-line record: the animation header, x0, y0, x1, y1 and the red,
-// green and blue bytes (the fourth byte is padding).
-inline constexpr std::size_t kDiagramLineHalfwords = 14;
 
 struct DiagramLine {
   std::int16_t x0 = 0;
@@ -175,10 +145,11 @@ class DiagramLineTarget {
 };
 
 // decomp: MENUE.PRG drawContentLines (src/MENU/MENUE.PRG/494.c:887; was
-// _drawContentLines). `help_text` is the help text file as halfwords: words 0
-// and 1 are the text and illustration section sizes in bytes, word 2 enables
-// the lines, and the line section follows the 16-byte header and both sections.
-DrawResult DrawDiagramLines(std::span<std::int16_t> help_text,
+// _drawContentLines). Advances every blinking line's state, then draws the
+// shown lines with an end inside the content panel; `blinks` holds one state
+// per line.
+DrawResult DrawDiagramLines(std::span<const Content::HelpPageLine> lines,
+                            std::span<BlinkState> blinks,
                             std::int32_t scroll_position,
                             DiagramLineTarget& target);
 }  // namespace VS::Menu::manual

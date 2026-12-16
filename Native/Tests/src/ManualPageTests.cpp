@@ -1,20 +1,18 @@
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <span>
 #include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Core/Memory/Heap.hpp"
-#include "Core/Memory/HeapLive.hpp"
+#include "Content/HelpPage.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
+#include "Menu/ManualIllustration.hpp"
 #include "Menu/ManualPage.hpp"
 #include "Menu/ManualPageLive.hpp"
 #include "Render/Display.hpp"
@@ -90,7 +88,7 @@ struct ContentEvent {
   enum class Kind : std::uint8_t { kArea, kLines, kIllustration };
   Kind kind = Kind::kArea;
   ScreenRect area{};
-  std::size_t offset = 0;
+  std::size_t index = 0;
 };
 
 class RecordingContent final : public manual::PageContentTarget {
@@ -103,34 +101,15 @@ class RecordingContent final : public manual::PageContentTarget {
   void DrawDiagramLines() override {
     events.push_back({.kind = ContentEvent::Kind::kLines});
   }
-  void DrawIllustration(std::size_t offset) override {
+  void DrawIllustration(std::size_t index) override {
     events.push_back(
-        {.kind = ContentEvent::Kind::kIllustration, .offset = offset});
+        {.kind = ContentEvent::Kind::kIllustration, .index = index});
   }
 };
 
 manual::PageCorners Corners(std::int16_t left, std::int16_t top,
                             std::int16_t right, std::int16_t bottom) {
   return {{{left, top}, {right, top}, {left, bottom}, {right, bottom}}};
-}
-
-void PutWord(std::vector<std::int16_t>& halfwords, std::size_t word,
-             std::uint32_t value) {
-  halfwords[word * 2] = static_cast<std::int16_t>(value & 0xFFFFU);
-  halfwords[(word * 2) + 1] = static_cast<std::int16_t>(value >> 16U);
-}
-
-// A help text whose 10-byte text section rounds to 2 words, so the
-// illustration list starts at halfword 12: a count, then each record's
-// halfword offset from the list.
-std::vector<std::int16_t> HelpTextWithIllustrations(
-    std::span<const std::int16_t> offsets, std::size_t trailing = 8) {
-  std::vector<std::int16_t> text(12);
-  PutWord(text, 0, 10);
-  text.push_back(static_cast<std::int16_t>(offsets.size()));
-  text.insert(text.end(), offsets.begin(), offsets.end());
-  text.resize(text.size() + trailing);
-  return text;
 }
 
 void CheckPanelGradient(const RecordingTarget& target) {
@@ -392,18 +371,16 @@ void CheckContentOrder(const RecordingContent& target, const ScreenRect& clip) {
   CHECK(target.events[0].area == clip);
   CHECK(target.events[1].kind == ContentEvent::Kind::kLines);
   CHECK(target.events[2].kind == ContentEvent::Kind::kIllustration);
-  CHECK(target.events[2].offset == 15);
-  CHECK(target.events[3].offset == 19);
+  CHECK(target.events[2].index == 0);
+  CHECK(target.events[3].index == 1);
   CHECK(target.events[4].kind == ContentEvent::Kind::kArea);
 }
 
 TEST_CASE("Page content clips its lines and illustrations to the panel",
           "[manual-page]") {
-  const std::array<std::int16_t, 2> offsets{3, 7};
-  const std::vector<std::int16_t> text = HelpTextWithIllustrations(offsets);
   RecordingContent target;
   const ScreenRect clip{.x = 0, .y = 8, .width = 320, .height = 224};
-  CHECK(manual::DrawPageContent(text, clip, target) == PageDrawResult::kDrawn);
+  manual::DrawPageContent(2, clip, target);
   CheckContentOrder(target, clip);
   CHECK(target.events[4].area ==
         ScreenRect{.x = 13, .y = 55, .width = 300, .height = 130});
@@ -411,46 +388,15 @@ TEST_CASE("Page content clips its lines and illustrations to the panel",
 
 TEST_CASE("Page content follows the right buffer and skips empty lists",
           "[manual-page]") {
-  const std::array<std::int16_t, 2> offsets{3, 7};
-  const std::vector<std::int16_t> text = HelpTextWithIllustrations(offsets);
   RecordingContent right;
-  CHECK(manual::DrawPageContent(text,
-                                {.x = 320, .y = 8, .width = 320, .height = 224},
-                                right) == PageDrawResult::kDrawn);
+  manual::DrawPageContent(2, {.x = 320, .y = 8, .width = 320, .height = 224},
+                          right);
   REQUIRE(right.events.size() == 5);
   CHECK(right.events[4].area.x == 333);
 
   RecordingContent empty;
-  CHECK(manual::DrawPageContent(HelpTextWithIllustrations({}),
-                                {.width = 320, .height = 224},
-                                empty) == PageDrawResult::kDrawn);
+  manual::DrawPageContent(0, {.width = 320, .height = 224}, empty);
   CHECK(empty.events.size() == 3);
-}
-
-TEST_CASE("Page content refuses illustration lists past the help text",
-          "[manual-page]") {
-  RecordingContent target;
-  const ScreenRect clip{.width = 320, .height = 224};
-  const std::array<std::int16_t, 1> inside{1};
-  std::vector<std::int16_t> text = HelpTextWithIllustrations(inside, 0);
-  CHECK(manual::DrawPageContent(text, clip, target) == PageDrawResult::kDrawn);
-  target.events.clear();
-  text[13] = 2;
-  CHECK(manual::DrawPageContent(text, clip, target) ==
-        PageDrawResult::kRefused);
-  text[13] = 1;
-  text[12] = 2;
-  CHECK(manual::DrawPageContent(text, clip, target) ==
-        PageDrawResult::kRefused);
-  PutWord(text, 0, 0x7FFFFFF0);
-  CHECK(manual::DrawPageContent(text, clip, target) ==
-        PageDrawResult::kRefused);
-  PutWord(text, 0, 0xFFFFFFF0);
-  CHECK(manual::DrawPageContent(text, clip, target) ==
-        PageDrawResult::kRefused);
-  CHECK(manual::DrawPageContent(std::span(text).first(1), clip, target) ==
-        PageDrawResult::kRefused);
-  CHECK(target.events.empty());
 }
 
 // --- Live bindings ----------------------------------------------------------
@@ -463,7 +409,6 @@ class PageGlobalsSnapshot {
         back_env_(VS::Render::legacyDrawEnvironments[1]),
         primitives_(VS::Render::legacyPrimitiveBuffers[0]),
         ordering_(VS::Render::legacyOrderingTables[0]),
-        help_(manual::helpText),
         frame_index_(VS::Render::frameBuf),
         arrow_state_(manual::pageArrowAnimState),
         held_(VS::Input::previousButtons) {}
@@ -475,7 +420,6 @@ class PageGlobalsSnapshot {
     VS::Input::previousButtons = held_;
     manual::pageArrowAnimState = arrow_state_;
     VS::Render::frameBuf = frame_index_;
-    manual::helpText = help_;
     VS::Render::legacyOrderingTables[0] = ordering_;
     VS::Render::legacyPrimitiveBuffers[0] = primitives_;
     VS::Render::legacyDrawEnvironments[1] = back_env_;
@@ -487,7 +431,6 @@ class PageGlobalsSnapshot {
   DRAWENV back_env_;
   void* primitives_;
   void* ordering_;
-  int* help_;
   int frame_index_;
   int arrow_state_;
   int held_;
@@ -497,15 +440,12 @@ constexpr std::size_t kPacketWords = 0x8000;
 constexpr std::size_t kTableWords = 0x822;
 constexpr std::size_t kFrameSlotBase = 18;
 
-// A primitive buffer, ordering table and game heap bound as frame 0.
+// A primitive buffer and ordering table bound as frame 0.
 struct PageFrame {
   PageGlobalsSnapshot globals;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kPacketWords, 0xDEADBEEF);
   std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(kTableWords);
-  alignas(VS::Core::Memory::kHeapUnitBytes)
-      std::array<std::byte, std::size_t{16} * 1024> heap_bytes{};
-  VS::Core::Memory::ScopedLiveGameHeap heap{heap_bytes};
 
   PageFrame() {
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
@@ -660,23 +600,19 @@ void CheckLiveContentAreas(PageFrame& frame) {
 TEST_CASE("Live page content restores the back buffer clip around the panel",
           "[manual-page-live]") {
   PageFrame frame;
-  // No illustrations, and a diagram line section with no lines.
-  std::vector<std::int16_t> text = HelpTextWithIllustrations({}, 16);
-  auto* payload = static_cast<std::int16_t*>(
-      VS::Core::Memory::AllocateLiveFromHighEnd(text.size() * 2));
-  REQUIRE(payload != nullptr);
-  std::ranges::copy(text, payload);
-  manual::helpText = reinterpret_cast<int*>(payload);
+  VS::Content::HelpPage page;
   setRECT(&VS::Render::legacyDrawEnvironments[1].clip, 320, 0, 320, 240);
 
-  manual::LiveDrawPageContent();
+  manual::LiveDrawPageContent(page, {}, {}, 0);
   CheckLiveContentAreas(frame);
 
   const std::uint64_t refusals = manual::LivePageRefusalCount();
-  payload[12] = 100;
-  manual::LiveDrawPageContent();
-  manual::helpText = reinterpret_cast<int*>(text.data());
-  manual::LiveDrawPageContent();
+  page.diagram_lines.resize(1);
+  manual::LiveDrawPageContent(page, {}, {}, 0);
+  page.diagram_lines.clear();
+  page.illustrations.resize(1);
+  std::array<manual::BlinkState, 1> blinks{};
+  manual::LiveDrawPageContent(page, {}, blinks, 0);
   CHECK(manual::LivePageRefusalCount() == refusals + 2);
   CHECK(frame.Used() == 6);
 }

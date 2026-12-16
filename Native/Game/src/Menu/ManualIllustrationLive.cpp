@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the manual illustrations (ManualIllustration.cpp): the help
-// files on the game heap, the page's scroll position, VRAM and the current
-// frame's primitive buffer.
+// Live binding for the manual illustrations (ManualIllustration.cpp): VRAM and
+// the current frame's primitive buffer.
 #include "Menu/ManualIllustrationLive.hpp"
 
 #include <array>
@@ -11,10 +10,9 @@
 #include <span>
 #include <string_view>
 
+#include "Content/HelpPage.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/Manual.hpp"
 #include "Menu/ManualIllustration.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -25,9 +23,6 @@ using VS::Legacy::setRECT;
 
 namespace VS::Menu::manual {
 namespace {
-static_assert(sizeof(VisibilityAnimation) ==
-              kAnimationHalfwords * sizeof(std::int16_t));
-
 constexpr std::uint32_t kRefusalLogLimit = 16;
 constexpr std::uint32_t kRefusalLogInterval = 1024;
 // SPRT: a raw-texture sprite of free size (setSprt, setShadeTex).
@@ -47,25 +42,6 @@ void Refuse(std::string_view reason) {
   if (refusals <= kRefusalLogLimit || refusals % kRefusalLogInterval == 0) {
     VS::Core::LogWarn("menu.manual", "{} (refusal {})", reason, refusals);
   }
-}
-
-// The elements from `first` to the end of the live heap payload holding it.
-template <typename T>
-std::optional<std::span<T>> LivePayloadTail(T* first) {
-  if (first == nullptr ||
-      reinterpret_cast<std::uintptr_t>(first) % alignof(T) != 0) {
-    return std::nullopt;
-  }
-  const auto payload = Core::Memory::LivePayloadContaining(first);
-  if (!payload) {
-    return std::nullopt;
-  }
-  const auto* begin = reinterpret_cast<const std::byte*>(first);
-  const std::byte* end = payload->data() + payload->size();
-  if (begin < payload->data() || begin >= end) {
-    return std::nullopt;
-  }
-  return std::span<T>(first, static_cast<std::size_t>(end - begin) / sizeof(T));
 }
 
 class LiveUploader final : public ImageUploader {
@@ -144,46 +120,25 @@ bool LiveUploadHelpArt(const Content::HelpArt& art) {
 }
 
 // decomp: MENUE.PRG drawSprite (src/MENU/MENUE.PRG/494.c:633; was _drawSprite).
-void LiveDrawIllustration(std::int16_t* data) {
-  const auto record = LivePayloadTail(reinterpret_cast<std::int16_t*>(data));
-  if (!record) {
-    Refuse("Manual illustration record is outside the game heap");
-    return;
-  }
+void LiveDrawIllustration(const Content::HelpPageSprite& sprite,
+                          BlinkState& blink, std::int32_t scroll_position) {
   LiveIllustrationTarget target;
-  if (DrawIllustration(*record, scrollPosition, target) ==
+  if (DrawIllustration(sprite, blink, scroll_position, target) ==
       DrawResult::kRefused) {
-    Refuse("Manual illustration record runs past its help text");
+    Refuse("Manual illustration tiles miss cells or lie past the art grids");
   }
 }
 
 // decomp: MENUE.PRG drawContentLines (src/MENU/MENUE.PRG/494.c:887; was
 // _drawContentLines).
-void LiveDrawDiagramLines() {
-  LiveDrawOwnedDiagramLines(reinterpret_cast<std::int16_t*>(helpText));
-}
-
-void LiveDrawOwnedDiagramLines(std::int16_t* help_text_buffer) {
-  const auto help_text = LivePayloadTail(help_text_buffer);
-  if (!help_text) {
-    Refuse("Manual help text is outside the game heap");
-    return;
-  }
+void LiveDrawDiagramLines(std::span<const Content::HelpPageLine> lines,
+                          std::span<BlinkState> blinks,
+                          std::int32_t scroll_position) {
   LiveDiagramLineTarget target;
-  if (DrawDiagramLines(*help_text, scrollPosition, target) ==
+  if (DrawDiagramLines(lines, blinks, scroll_position, target) ==
       DrawResult::kRefused) {
-    Refuse("Manual diagram lines run past their help text");
+    Refuse("Manual diagram lines and their blinks differ in number");
   }
-}
-
-// decomp: MENUE.PRG getAnimationState (src/MENU/MENUE.PRG/494.c:944; was
-// _getAnimationState).
-std::int16_t LiveAdvanceVisibilityAnimation(VisibilityAnimation* state) {
-  if (state == nullptr) {
-    Refuse("Manual visibility animation is null");
-    return 0;
-  }
-  return AdvanceVisibilityAnimation(*state);
 }
 
 std::uint64_t LiveIllustrationRefusalCount() { return refusals; }

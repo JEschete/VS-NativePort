@@ -238,6 +238,7 @@ DECODERS = {
     "fbt-texture-png": "Extract::ConvertFbtTexture",
     "gim-composition": "Extract::ConvertGimFile",
     "help-atlas-png": "Extract::ConvertHelpAtlas",
+    "help-page-json": "Extract::DecodeHelpPageHf0",
     "dis-png": "Extract::ConvertDisFile",
     "dis-puzzle-challenges": "Extract::DecodePuzzleChallengeRecords",
     "title-png": "Content::TitleImageFromModule",
@@ -296,6 +297,7 @@ EVIDENCE = {
     "help-atlas-png": (
         "extracted HELP corpus converts and reloads exact HF1 atlases",
     ),
+    "help-page-json": ("Extracted help pages rebuild every original HF0",),
     "dis-png": ("extracted results DIS corpus converts to the named images",
                 "IQ DIS images rebuild their trailing 64-record payload",
                 "LoadClearResultsStep uploads the extracted results images"),

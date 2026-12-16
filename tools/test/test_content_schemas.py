@@ -3000,5 +3000,47 @@ class HelpAtlasSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+class HelpPageSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.help-page (Content/HelpPage.hpp), a manual topic's help page."""
+
+    schema_file = "help-page.schema.json"
+    header = "HelpPage.hpp"
+    constant = "kHelpPageSchema"
+    fixture = "sample.json"
+    fixture_directory = "help-page"
+
+    def edits(self) -> dict:
+        def blink(**changes):
+            return lambda d: d["illustrations"][0]["blink"].update(changes)
+
+        return {
+            "a newer version": lambda d: d.update(schema_version=2),
+            "an unknown member": lambda d: d.update(extra=1),
+            "an unknown topic": lambda d: d.update(topic="bestiary"),
+            "a source outside the HELP corpus": lambda d: d.update(
+                source="SMALL/HELP15.HF0"
+            ),
+            "a line that is not a text ID": lambda d: d["lines"].__setitem__(0, "x"),
+            "a numeric line": lambda d: d["lines"].__setitem__(1, 0),
+            "more lines than a page holds": lambda d: d.update(lines=[None] * 2001),
+            "an illustration with no palette": lambda d: d["illustrations"][0].pop(
+                "palette"
+            ),
+            "an illustration wider than the panel": lambda d: d["illustrations"][
+                0
+            ].update(width=321),
+            "a position past the page": lambda d: d["diagram_lines"][0]["to"].update(
+                y=26001
+            ),
+            "a colour that is not #rrggbb": lambda d: d["diagram_lines"][0].update(
+                color="#ff80"
+            ),
+            "a blink frame other than shown or hidden": blink(visible_frames="#x"),
+            "a blink with no frames": blink(visible_frames=""),
+            "a blink frame of no ticks": blink(frame_ticks=0),
+            "a blink frame longer than a minute": blink(frame_ticks=3601),
+        }
+
+
 if __name__ == "__main__":
     unittest.main()

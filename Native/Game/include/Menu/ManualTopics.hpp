@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <vector>
 
 // The manual's topic menu and page text (MENUE.PRG 494.c:76-118, 450-475,
 // 514-575): the fourteen topic rows with their remembered cursor, the
@@ -127,10 +128,6 @@ std::expected<std::int32_t, TopicError> UpdateTopicMenu(
 // --- Page text ---------------------------------------------------------------
 
 inline constexpr std::int32_t kLinesPerPage = 10;
-// The help text file's line table: a halfword line count at byte 16, then
-// one halfword per line, each the line's offset in halfwords from byte 16.
-inline constexpr std::size_t kLineTableByte = 16;
-inline constexpr std::size_t kPageTextCapacity = 1024;
 // The page's header: chunk size 0 (no chunking), then font table 0.
 inline constexpr std::size_t kPageHeaderBytes = 4;
 
@@ -146,40 +143,27 @@ inline constexpr std::uint8_t kTextFontTableZero = 0x06;
 enum class PageTextError : std::uint8_t {
   // Pages start at line 0 or later.
   kNegativeScroll,
-  // The file ends before its line count.
-  kShortHelpText,
-  // A line's table entry or its first byte lies past the file.
-  kLineOutsideText,
-  // A line (or a two-byte code) runs past the file before its terminator.
+  // A line (or a two-byte code) ends before its terminator.
   kUnterminatedLine,
-  // The composed text does not fit its destination.
-  kPageOverflow,
 };
-
-// The help text file's line count (the halfword at kLineTableByte).
-[[nodiscard]] std::expected<std::uint16_t, PageTextError> HelpLineCount(
-    std::span<const std::uint8_t> help_text);
 
 // decomp: MENUE.PRG getRoundedLineCount (src/MENU/MENUE.PRG/494.c:518; was
 // _getRoundedLineCount). The first line of the last ten-line page: the line
 // count rounded up to a whole page, less a page, and never negative.
-[[nodiscard]] std::int32_t LastPageLineOffset(
-    std::uint16_t line_count) noexcept;
+[[nodiscard]] std::int32_t LastPageLineOffset(std::size_t line_count) noexcept;
 
 // decomp: MENUE.PRG vsStrcpy (src/MENU/MENUE.PRG/494.c:565; was _vsStrcpy).
-// Copies an encoded line up to its terminator, copying a two-byte code's second
-// byte whatever it is, then ends it with a newline. Returns the bytes written,
-// newline included.
-std::expected<std::size_t, PageTextError> CopyEncodedLine(
-    std::span<const std::uint8_t> source, std::span<std::uint8_t> destination);
+// Appends an encoded line up to its terminator to `page`, copying a two-byte
+// code's second byte whatever it is, then ends it with a newline.
+std::expected<void, PageTextError> CopyEncodedLine(
+    std::span<const std::byte> source, std::vector<std::uint8_t>& page);
 
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText). Composes the page from line `scroll_position` (up to ten
 // lines, to the last line): the header, each line ended by a newline, the last
 // newline (or, for an empty page, the font table 0 code) replaced by the
-// terminator. Byte 4 is first set to a newline as in the original. Returns the
-// composed length; on refusal the page holds a partial composition.
-std::expected<std::size_t, PageTextError> ComposePageText(
-    std::span<const std::uint8_t> help_text, std::int32_t scroll_position,
-    std::span<std::uint8_t, kPageTextCapacity> page);
+// terminator. The page is as long as its lines need.
+std::expected<std::vector<std::uint8_t>, PageTextError> ComposePageText(
+    std::span<const std::vector<std::byte>> lines,
+    std::int32_t scroll_position);
 }  // namespace VS::Menu::manual

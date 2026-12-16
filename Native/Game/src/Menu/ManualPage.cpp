@@ -7,7 +7,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/DisplayControl.hpp"
@@ -351,46 +350,13 @@ PageDrawResult DrawControlsBackground(const PageRect& rect,
 
 // decomp: MENUE.PRG drawContent (src/MENU/MENUE.PRG/494.c:581; was
 // _drawContent)
-PageDrawResult DrawPageContent(std::span<const std::int16_t> help_text,
-                               const Render::ScreenRect& clip,
-                               PageContentTarget& target) {
-  constexpr std::size_t kHeaderHalfwords = 8;
-  constexpr std::int32_t kTextBytesPerListStep = 4;
-  constexpr std::size_t kHalfwordsPerListStep = 2;
-  if (help_text.size() < 2) {
-    return PageDrawResult::kRefused;
-  }
-  // Word 0, the text section's size in bytes, rounded toward zero to words.
-  const auto text_bytes = static_cast<std::int32_t>(
-      (static_cast<std::uint32_t>(static_cast<std::uint16_t>(help_text[0]))) |
-      (static_cast<std::uint32_t>(static_cast<std::uint16_t>(help_text[1]))
-       << kHighHalfShift));
-  const std::int32_t list_steps = text_bytes / kTextBytesPerListStep;
-  if (list_steps < 0) {
-    return PageDrawResult::kRefused;
-  }
-  const std::size_t list =
-      kHeaderHalfwords +
-      (static_cast<std::size_t>(list_steps) * kHalfwordsPerListStep);
-  if (list >= help_text.size()) {
-    return PageDrawResult::kRefused;
-  }
-  const std::size_t count = static_cast<std::uint16_t>(help_text[list]);
-  if (count >= help_text.size() - list) {
-    return PageDrawResult::kRefused;
-  }
-  for (std::size_t record = 0; record < count; ++record) {
-    const std::size_t offset =
-        list + static_cast<std::uint16_t>(help_text[list + 1 + record]);
-    if (offset >= help_text.size()) {
-      return PageDrawResult::kRefused;
-    }
-  }
+void DrawPageContent(std::size_t illustration_count,
+                     const Render::ScreenRect& clip,
+                     PageContentTarget& target) {
   target.SetDrawArea(clip);
   target.DrawDiagramLines();
-  for (std::size_t record = 0; record < count; ++record) {
-    target.DrawIllustration(
-        list + static_cast<std::uint16_t>(help_text[list + 1 + record]));
+  for (std::size_t index = 0; index < illustration_count; ++index) {
+    target.DrawIllustration(index);
   }
   target.SetDrawArea({.x = clip.x >= kRightFramebufferX
                                ? kContentClipRightBufferLeft
@@ -398,6 +364,5 @@ PageDrawResult DrawPageContent(std::span<const std::int16_t> help_text,
                       .y = kContentClipTop,
                       .width = kContentClipWidth,
                       .height = kContentClipHeight});
-  return PageDrawResult::kDrawn;
 }
 }  // namespace VS::Menu::manual

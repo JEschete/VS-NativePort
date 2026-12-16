@@ -1,20 +1,20 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the manual's topic menu and page text (ManualTopics.cpp):
 // the topic string table, the menu framework's rows and cursor memory, the
-// help text file on the game heap and text box 0.
+// loaded help page and text box 0.
 #include "Menu/ManualTopicsLive.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "Content/HelpPage.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Field/Manual.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -36,7 +36,6 @@ constexpr std::size_t kCursorScrollMemory = 5;
 constexpr int kTopicMenuCancelled = -2;
 constexpr int kTextBox = 0;
 std::uint64_t refusals = 0;
-LiveResources compatibilityResources;
 
 void Refuse(std::string_view reason) {
   ++refusals;
@@ -122,37 +121,12 @@ std::optional<std::vector<std::uint32_t>> TopicStringOffsets(
   return offsets;
 }
 
-// The loaded help text file, from its start to the end of its heap payload.
-std::optional<std::span<const std::uint8_t>> HelpText(
-    const LiveResources& resources) {
-  const auto* first = reinterpret_cast<const std::byte*>(resources.help_text);
-  if (first == nullptr) {
-    return std::nullopt;
-  }
-  const auto payload = Core::Memory::LivePayloadContaining(first);
-  if (!payload.has_value()) {
-    return std::nullopt;
-  }
-  const std::byte* end = payload->data() + payload->size();
-  if (first < payload->data() || first >= end) {
-    return std::nullopt;
-  }
-  return std::span(reinterpret_cast<const std::uint8_t*>(first),
-                   static_cast<std::size_t>(end - first));
-}
-
 std::string_view PageRefusal(PageTextError error) {
   switch (error) {
     case PageTextError::kNegativeScroll:
       return "Manual page scroll position is negative";
-    case PageTextError::kShortHelpText:
-      return "Manual help text ends before its line count";
-    case PageTextError::kLineOutsideText:
-      return "Manual help line lies past its help text";
     case PageTextError::kUnterminatedLine:
-      return "Manual help line runs past its help text";
-    case PageTextError::kPageOverflow:
-      return "Manual page text overflows its buffer";
+      return "Manual help line has no terminator";
   }
   return "Manual page text refused";
 }
@@ -216,50 +190,23 @@ int LiveUpdateCompatibilityTopicMenu(Framework::Context& framework, int init) {
   return result;
 }
 
-// decomp: MENUE.PRG getRoundedLineCount (src/MENU/MENUE.PRG/494.c:518; was
-// _getRoundedLineCount).
-int LiveLastOwnedPageLineOffset(const LiveResources& resources) {
-  const auto help_text = HelpText(resources);
-  if (!help_text.has_value()) {
-    Refuse("Manual help text is outside the game heap");
-    return 0;
-  }
-  const auto line_count = HelpLineCount(*help_text);
-  if (!line_count.has_value()) {
-    Refuse(PageRefusal(line_count.error()));
-    return 0;
-  }
-  return LastPageLineOffset(*line_count);
-}
-
-int LiveLastPageLineOffset() {
-  compatibilityResources.help_text = helpText;
-  return LiveLastOwnedPageLineOffset(compatibilityResources);
-}
-
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText).
 void LiveCopyOwnedPageText(LiveResources& resources,
                            std::int32_t scroll_position) {
-  const auto help_text = HelpText(resources);
-  if (!help_text.has_value()) {
-    Refuse("Manual help text is outside the game heap");
+  if (!resources.help_page.has_value()) {
+    Refuse("Manual page text has no help page");
     return;
   }
-  std::array<std::uint8_t, kPageTextCapacity> page{};
-  const auto length = ComposePageText(*help_text, scroll_position, page);
-  if (!length.has_value()) {
-    Refuse(PageRefusal(length.error()));
+  auto page = ComposePageText(resources.help_page->lines, scroll_position);
+  if (!page.has_value()) {
+    Refuse(PageRefusal(page.error()));
     return;
   }
-  resources.page_text = page;
+  // Text box 0 keeps a pointer to the page until the next page replaces it.
+  resources.page_text = std::move(*page);
   SetLiveTextBoxText(kTextBox,
                      reinterpret_cast<char*>(resources.page_text.data()));
-}
-
-void LiveCopyPageText() {
-  compatibilityResources.help_text = helpText;
-  LiveCopyOwnedPageText(compatibilityResources, scrollPosition);
 }
 
 std::uint64_t LiveTopicRefusalCount() { return refusals; }

@@ -12,9 +12,9 @@
 // 494.c:132-448): the screen's open, wait, show, fade-out and close steps
 // around the main menu; the help state's reset; and the help page loop, which
 // lists the topics, loads the chosen topic's illustration art from its help
-// atlases and its text from disc, pages through the text and releases both on
-// the way out. The cores reach the menu framework, the help buffers, disc
-// requests, display state, buttons and drawing through hosts;
+// atlases and its page from the converted help pages, pages through the text
+// and releases both on the way out. The cores reach the menu framework, the
+// help art and pages, display state, buttons and drawing through hosts;
 // ManualScreenLive.cpp binds those operations while the framework-owned
 // instance keeps lifecycle, help-page, topic-navigation and live resource
 // state together.
@@ -125,11 +125,6 @@ inline constexpr std::uint32_t kHelpTexturePageCount = 3;
 inline constexpr std::int32_t kHelpTexturePageOwner = 5;
 // vs_mainMenu_setBackgroundRenderPriority while the help pages are up.
 inline constexpr std::int32_t kHelpBackgroundLayer = 2046;
-// vs_main_CdQueueStateLoaded.
-inline constexpr std::int16_t kHelpFileLoaded = 4;
-// The disc queue's error state: the read failed or was cancelled, and the
-// request never reaches kHelpFileLoaded.
-inline constexpr std::int16_t kHelpFileFailed = 6;
 // The pages hold ten lines; their numbers are drawn from 1.
 inline constexpr std::int32_t kPageLines = kLinesPerPage;
 // Frames a freshly shown page waits before _drawContent draws it.
@@ -216,13 +211,7 @@ inline constexpr ScreenRect kPageBackground{
 };
 inline constexpr std::int32_t kPageBackgroundColor = 0;
 
-// The help files the pages read from the disc: a topic's HF0 text. Its HF1
-// illustration art comes from the native help atlases instead (#213).
-enum class HelpFile : std::uint8_t { kText = 0 };
-inline constexpr std::size_t kHelpFilesPerTopic = 1;
-
-// _showMenu's statics besides the help buffers and disc requests, which the
-// host keeps.
+// _showMenu's statics besides the help art and page, which the host keeps.
 struct HelpPagesState {
   // _showMenuState.
   std::int32_t step = kHelpStart;
@@ -280,21 +269,13 @@ class HelpPagesHost {
   virtual void SetCurrentManual(std::uint16_t manual) = 0;
   [[nodiscard]] virtual std::uint16_t ScrollMemory(std::size_t topic) const = 0;
   virtual void SetScrollMemory(std::size_t topic, std::uint16_t scroll) = 0;
-  // _helpText: whether the pointer is set, vs_main_freeHeapR (which keeps
-  // the pointer), clearing the pointer, and vs_main_allocHeapR of the topic's
-  // file size. The core checks topics against kTopicCount.
-  [[nodiscard]] virtual bool HelpBufferHeld(HelpFile file) const = 0;
-  virtual void FreeHelpBuffer(HelpFile file) = 0;
-  virtual void ForgetHelpBuffer(HelpFile file) = 0;
-  virtual void AllocateHelpBuffer(HelpFile file, std::int32_t topic) = 0;
-  // vs_main_allocateCdQueueSlot and vs_main_cdEnqueue of the topic's file
-  // into its buffer; the request's state; vs_main_freeCdQueueSlot.
-  virtual void RequestHelpFile(HelpFile file, std::int32_t topic) = 0;
-  [[nodiscard]] virtual std::int16_t HelpFileState(HelpFile file) const = 0;
-  virtual void ReleaseHelpFile(HelpFile file) = 0;
-  // Native: stops a pending read into the file's buffer so the buffer can be
-  // freed. The original has no such step; it never abandons a help read.
-  virtual void CancelHelpFile(HelpFile file) = 0;
+  // Native, replacing _helpText's heap buffer and its HF0 read: loads the
+  // topic's help page (Content/HelpPage.hpp), replacing any page loaded
+  // before; whether a page is loaded; dropping it (vs_main_freeHeapR). The
+  // core checks topics against kTopicCount.
+  virtual void LoadHelpPage(std::int32_t topic) = 0;
+  [[nodiscard]] virtual bool HelpPageLoaded() const = 0;
+  virtual void ReleaseHelpPage() = 0;
   // Native, replacing the HF1 read: loads the topic's illustration art from
   // its help atlases, replacing any art loaded before. A failure is reported
   // by the next UploadHelpArt.
@@ -306,7 +287,7 @@ class HelpPagesHost {
   // vs_battle_initTextBox; vs_battle_getTextBox(id)->state = 0.
   virtual void InitTextBox(const TextBoxPlacement& placement) = 0;
   virtual void HideTextBox(std::int32_t id) = 0;
-  // _getRoundedLineCount.
+  // _getRoundedLineCount over the loaded page's lines.
   [[nodiscard]] virtual std::int32_t LastPageLineOffset() = 0;
   // vs_main_buttonsPressed.all, vs_main_buttonsPreviousState and
   // vs_main_buttonRepeat.
@@ -337,19 +318,19 @@ class HelpPagesHost {
 
 // _initMenuState: forgets the remembered topic and scroll positions unless
 // cursor memory is on, lends the help texture pages and resets the help
-// state. Returns 1. Leaves the arrow frame, load counter and disc requests
-// as they were.
+// state. Returns 1. Leaves the arrow frame, load counter and help page as
+// they were.
 [[nodiscard]] std::int32_t InitHelpState(HelpPagesHost& host,
                                          HelpPagesState& state);
 
 // _showMenu: advances the help pages by one frame. Returns kHelpExitToMenu or
-// kHelpExitToGame on the frame they are left (after releasing the help
-// buffers and texture pages), else 0. A topic past the help files is
-// refused and leaves for the menu; a shown topic past the scroll memories
-// is refused and pages from the top without remembering its position. Help
-// art that fails to load or upload, or a help read that fails, is refused:
-// the topic's outstanding read is cancelled, its buffer freed and the topic
-// list shown again (the original waits for a failed read forever, #408).
+// kHelpExitToGame on the frame they are left (after releasing the help page
+// and texture pages), else 0. A topic past the help files is refused and
+// leaves for the menu; a shown topic past the scroll memories is refused and
+// pages from the top without remembering its position. Help art or a help
+// page that fails to load, or art that fails to upload, is refused: the
+// topic's page is released and the topic list shown again (the original
+// waits for a failed read forever, #408).
 [[nodiscard]] std::int32_t UpdateHelpPages(HelpPagesHost& host,
                                            HelpPagesState& state);
 }  // namespace VS::Menu::manual

@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/help-page.schema.json",
+  "title": "Manual help page",
+  "description": "A manual topic's text lines by text ID, its illustrations by help-atlas sprite and palette ID and its diagram lines. Positions are page pixels: x from the content panel's left edge, y from the top of the first text line before scrolling.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "id",
+    "topic",
+    "source",
+    "source_sha256",
+    "lines",
+    "illustrations",
+    "diagram_lines"
+  ],
+  "properties": {
+    "schema": { "const": "vs.help-page" },
+    "schema_version": { "const": 1 },
+    "display_name": { "type": "string" },
+    "id": {
+      "type": "string",
+      "pattern": "^ui\\.help\\.(basic-controls|game-modes|status|damage-effects|risk-effects|learning-magic|chain-abilities|defense-abilities|break-arts|puzzle-cubes|arms-and-armor|simple-map|area-map|read-me)$",
+      "description": "ui.help.<topic>; must name the same topic as topic."
+    },
+    "topic": {
+      "enum": [
+        "basic-controls",
+        "game-modes",
+        "status",
+        "damage-effects",
+        "risk-effects",
+        "learning-magic",
+        "chain-abilities",
+        "defense-abilities",
+        "break-arts",
+        "puzzle-cubes",
+        "arms-and-armor",
+        "simple-map",
+        "area-map",
+        "read-me"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^SMALL/HELP(0[1-9]|1[0-4])\\.HF0$",
+      "description": "The HF0 page the topic was converted from."
+    },
+    "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "lines": {
+      "type": "array",
+      "maxItems": 2000,
+      "description": "One entry per text line, top to bottom: a text ID in text/strings.en.json, or null for an empty line.",
+      "items": {
+        "oneOf": [
+          { "type": "string", "pattern": "^text\\..+$" },
+          { "type": "null" }
+        ]
+      }
+    },
+    "illustrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sprite", "palette", "x", "y", "width", "height"],
+        "properties": {
+          "sprite": {
+            "type": "string",
+            "pattern": "^sprite\\.ui\\.help\\.(basic-controls|game-modes|status|damage-effects|risk-effects|learning-magic|chain-abilities|defense-abilities|break-arts|puzzle-cubes|arms-and-armor|simple-map|area-map|read-me)\\.illustration-[0-9]{3,5}$",
+            "description": "A sprite in the topic's help atlas."
+          },
+          "palette": {
+            "type": "string",
+            "pattern": "^palette\\.ui\\.help\\.(basic-controls|game-modes|status|damage-effects|risk-effects|learning-magic|chain-abilities|defense-abilities|break-arts|puzzle-cubes|arms-and-armor|simple-map|area-map|read-me)\\.(indexed4|indexed8)\\.clut-(0[0-9]{2}|1[0-9]{2}|2[0-4][0-9]|25[0-5])$",
+            "description": "A palette in the same atlas as the sprite."
+          },
+          "x": { "$ref": "#/$defs/x" },
+          "y": { "$ref": "#/$defs/y" },
+          "width": { "type": "integer", "minimum": 1, "maximum": 320 },
+          "height": { "type": "integer", "minimum": 1, "maximum": 256 },
+          "blink": { "$ref": "#/$defs/blink" }
+        }
+      }
+    },
+    "diagram_lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "color"],
+        "properties": {
+          "from": { "$ref": "#/$defs/point" },
+          "to": { "$ref": "#/$defs/point" },
+          "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+          "blink": { "$ref": "#/$defs/blink" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "x": { "type": "integer", "minimum": -320, "maximum": 320 },
+    "y": { "type": "integer", "minimum": -256, "maximum": 26000 },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "$ref": "#/$defs/x" },
+        "y": { "$ref": "#/$defs/y" }
+      }
+    },
+    "blink": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Shown or hidden per frame ('#' shown, '.' hidden), one frame per frame_ticks ticks; from the first frame again after the last when repeat, else holding the last frame's visibility. Absent: always shown.",
+      "required": ["visible_frames", "frame_ticks", "repeat"],
+      "properties": {
+        "visible_frames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[#.]+$"
+        },
+        "frame_ticks": { "type": "integer", "minimum": 1, "maximum": 3600 },
+        "repeat": { "type": "boolean" }
+      }
+    }
+  }
+}

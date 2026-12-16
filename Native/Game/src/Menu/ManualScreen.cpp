@@ -37,12 +37,6 @@ constexpr std::int32_t kPageTextXY = Render::PackScreenWord(0xD8, 0xC4);
 constexpr std::int32_t kPageNumberXY = Render::PackScreenWord(0x118, 0xC4);
 constexpr std::int32_t kLastPageNumberXY = Render::PackScreenWord(0x130, 0xC4);
 
-void FreeHeldBuffer(HelpPagesHost& host, HelpFile file) {
-  if (host.HelpBufferHeld(file)) {
-    host.FreeHelpBuffer(file);
-  }
-}
-
 // _showMenu's getSelection step.
 void SelectTopic(HelpPagesHost& host, HelpPagesState& state) {
   const std::int32_t row = host.UpdateTopicMenu(kNoTopicMenuInit);
@@ -58,11 +52,9 @@ void SelectTopic(HelpPagesHost& host, HelpPagesState& state) {
     state.step = kHelpLeaveToMenu;
   } else {
     state.step = kHelpLoadAssets;
-    FreeHeldBuffer(host, HelpFile::kText);
-    host.AllocateHelpBuffer(HelpFile::kText, row);
-    // The art replaces the HF1 read the original queued before the text.
+    // The art and page replace the HF1 and HF0 reads the original queued.
     host.LoadHelpArt(row);
-    host.RequestHelpFile(HelpFile::kText, row);
+    host.LoadHelpPage(row);
   }
   const TopicCursor cursor = host.TopicMenuCursor();
   host.SetCurrentManual(static_cast<std::uint16_t>(cursor.row + cursor.scroll));
@@ -71,17 +63,13 @@ void SelectTopic(HelpPagesHost& host, HelpPagesState& state) {
 
 // _showMenu's loadSubMenu and initSubMenu steps wait for the loaded state
 // (494.c:308-311 and 322-325); a failed read never reaches it, so the
-// original waits forever with no way out. Native cancels the topic's
-// outstanding text read, frees its buffer and shows the topic list again, as
-// leaving a page does (#408). Art that fails to load or upload leaves the
-// same way.
+// original waits forever with no way out. Native releases the topic's page
+// and shows the topic list again, as leaving a page does (#408), when its
+// art or page fails to load or its art to upload.
 void AbandonTopic(HelpPagesHost& host, HelpPagesState& state,
                   std::string_view reason) {
   host.Refuse(reason);
-  host.CancelHelpFile(HelpFile::kText);
-  host.ReleaseHelpFile(HelpFile::kText);
-  FreeHeldBuffer(host, HelpFile::kText);
-  host.ForgetHelpBuffer(HelpFile::kText);
+  host.ReleaseHelpPage();
   state.step = kHelpListTopics;
 }
 
@@ -95,17 +83,13 @@ void LoadAssets(HelpPagesHost& host, HelpPagesState& state) {
   state.step = kHelpLoadText;
 }
 
-// _showMenu's initSubMenu step.
+// _showMenu's initSubMenu step: the page is loaded already, so the text box
+// opens without waiting for a read.
 void LoadText(HelpPagesHost& host, HelpPagesState& state) {
-  const std::int16_t text = host.HelpFileState(HelpFile::kText);
-  if (text == kHelpFileFailed) {
-    AbandonTopic(host, state, "Manual help file failed to load");
+  if (!host.HelpPageLoaded()) {
+    AbandonTopic(host, state, "Manual help page failed to load");
     return;
   }
-  if (text != kHelpFileLoaded) {
-    return;
-  }
-  host.ReleaseHelpFile(HelpFile::kText);
   host.InitTextBox(kPageTextPlacement);
   const std::uint16_t manual = host.CurrentManual();
   if (manual < kTopicCount) {
@@ -234,18 +218,15 @@ void ShowPage(HelpPagesHost& host, HelpPagesState& state) {
     host.PlaySfx(kMenuSfxGroup,
                  (pressed & kButtonCircle) != 0 ? kSfxSelect : kSfxLeave);
     host.HideTextBox(kPageTextBox);
-    FreeHeldBuffer(host, HelpFile::kText);
-    host.ForgetHelpBuffer(HelpFile::kText);
+    host.ReleaseHelpPage();
     return;
   }
   DrawPage(host, state);
 }
 
-// _showMenu's exitToMenu and exitToBattle steps. The original frees the text
-// buffer without clearing its pointer; InitHelpState clears it before the
-// next use.
+// _showMenu's exitToMenu and exitToBattle steps.
 std::int32_t LeaveHelp(HelpPagesHost& host, std::int32_t result) {
-  FreeHeldBuffer(host, HelpFile::kText);
+  host.ReleaseHelpPage();
   host.RetireTexturePages(kHelpTexturePage, kHelpTexturePageCount,
                           kHelpTexturePageOwner);
   return result;
@@ -335,7 +316,6 @@ std::int32_t InitHelpState(HelpPagesHost& host, HelpPagesState& state) {
   state.step = kHelpStart;
   state.scroll = 0;
   state.line_count = 0;
-  host.ForgetHelpBuffer(HelpFile::kText);
   return 1;
 }
 

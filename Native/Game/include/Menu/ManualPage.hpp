@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 
 #include "Render/DisplayControl.hpp"
 
@@ -241,9 +240,8 @@ class PageContentTarget {
   virtual void SetDrawArea(const Render::ScreenRect& area) = 0;
   // _drawContentLines (494.c:883).
   virtual void DrawDiagramLines() = 0;
-  // _drawSprite (494.c:629) on the illustration record `halfword_offset`
-  // halfwords into the help text.
-  virtual void DrawIllustration(std::size_t halfword_offset) = 0;
+  // _drawSprite (494.c:629) on the page's illustration `index`.
+  virtual void DrawIllustration(std::size_t index) = 0;
 };
 
 // The content panel's clip: x 13-312 (333-632 on the right framebuffer),
@@ -256,13 +254,10 @@ inline constexpr std::int16_t kContentClipHeight = 130;
 inline constexpr std::int16_t kRightFramebufferX = 320;
 
 // decomp: MENUE.PRG drawContent (src/MENU/MENUE.PRG/494.c:581; was
-// _drawContent). `help_text` is the help text file as halfwords; its
-// illustration list follows the 16-byte header and the text section (word 0, in
-// bytes): a count, then each record's halfword offset from the list. The draw
-// area set to `clip` and the panel clip are linked around the diagram lines and
-// illustrations, so the GPU, walking the slot from its head, clips to the panel
-// first and restores `clip` after. A list outside `help_text` is refused.
-PageDrawResult DrawPageContent(std::span<const std::int16_t> help_text,
-                               const Render::ScreenRect& clip,
-                               PageContentTarget& target);
+// _drawContent). The draw area set to `clip` and the panel clip are linked
+// around the diagram lines and the page's `illustration_count` illustrations,
+// so the GPU, walking the slot from its head, clips to the panel first and
+// restores `clip` after.
+void DrawPageContent(std::size_t illustration_count,
+                     const Render::ScreenRect& clip, PageContentTarget& target);
 }  // namespace VS::Menu::manual

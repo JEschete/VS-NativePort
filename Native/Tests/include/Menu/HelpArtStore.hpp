@@ -10,6 +10,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,18 +18,23 @@
 #include <utility>
 #include <vector>
 
+#include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/HelpArt.hpp"
 #include "Content/HelpAtlas.hpp"
 #include "Content/HelpIllustrations.hpp"
+#include "Content/HelpPage.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/JsonText.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/HelpAtlasConversion.hpp"
+#include "Extract/HelpPageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 
 // Synthetic HELPnn.HF1/HF0 files and a temporary data store holding their
-// converted native help atlases.
+// converted native help atlases and pages.
 namespace help_art_tests {
 using Bytes = std::vector<std::byte>;
 
@@ -161,8 +167,44 @@ inline std::pair<Bytes, Bytes> EightBitTopic(std::uint16_t tiles) {
   return {HelpAssetBytes(tiles, 16), HelpPageBytes(256, 0, indices, 16, 16)};
 }
 
-// A temporary store whose topics' help atlases are converted from synthetic
-// HF1/HF0 sources; it is the current store while open.
+// `text` as an E7-terminated help line; empty when it cannot be encoded.
+inline Bytes HelpLine(std::string_view text) {
+  auto encoded = VS::Content::EncodeGameText(text, "help line");
+  return encoded ? *std::move(encoded) : Bytes{};
+}
+
+// The HF0 file of `page`; empty when HF0 cannot hold it.
+inline Bytes HelpPageHf0(const VS::Content::HelpPage& page) {
+  auto bytes = VS::Extract::EncodeHelpPageHf0(page);
+  return bytes ? *std::move(bytes) : Bytes{};
+}
+
+// The one 16 x 16 8-bit illustration TextTopic draws from tiles 0 and 1.
+inline VS::Content::HelpPageSprite TextTopicSprite() {
+  return {.at = {.x = 5, .y = 7},
+          .width = 16,
+          .height = 16,
+          .four_bit = false,
+          .clut = 0,
+          .tiles = {0, 1},
+          .blink = std::nullopt};
+}
+
+// An HF1 file of two 8-bit tiles and one 256-colour palette, and the HF0
+// page of `lines` whose one illustration (TextTopicSprite) draws both.
+inline std::pair<Bytes, Bytes> TextTopic(
+    std::span<const std::string_view> lines) {
+  VS::Content::HelpPage page{
+      .lines = {}, .illustrations = {TextTopicSprite()}, .diagram_lines = {}};
+  for (const std::string_view line : lines) {
+    page.lines.push_back(HelpLine(line));
+  }
+  return {HelpAssetBytes(2, 16), HelpPageHf0(page)};
+}
+
+// A temporary store whose topics' help atlases, and on request pages, are
+// converted from synthetic HF1/HF0 sources; it is the current store while
+// open.
 class HelpArtStore {
  public:
   HelpArtStore()
@@ -192,6 +234,44 @@ class HelpArtStore {
                         .bytes = std::move(assets)});
     sources_.push_back({.path = std::format("SMALL/HELP{:02}.HF0", topic),
                         .bytes = std::move(page)});
+  }
+
+  // The save text sources whose shared text catalog the help pages extend:
+  // ConvertHelpPages runs the save text converter first.
+  void AddSaveTextSources() {
+    if (!save_text_.empty()) return;
+    Bytes mcman(1600);
+    for (const auto& [offset, label] :
+         {std::pair{1558, "YES"}, std::pair{1564, "NO"}}) {
+      const Bytes encoded = HelpLine(label);
+      std::ranges::copy(encoded, mcman.begin() + offset);
+    }
+    save_text_.push_back({.path = "MENU/MCMAN.BIN", .bytes = std::move(mcman)});
+    save_text_.push_back({.path = "TITLE/TITLE.PRG", .bytes = Bytes(0x54B68)});
+  }
+
+  // Converts the topics' pages as VS.Extract help-pages does and reopens the
+  // store; the atlases must be converted already (Open).
+  [[nodiscard]] std::expected<VS::Extract::TableConversionReport, std::string>
+  ConvertPages(bool force = false) {
+    auto converted = VS::Extract::ConvertHelpPages(root_, force);
+    if (!converted) return std::unexpected(converted.error());
+    if (auto opened = VS::Content::DataStore::Open(root_); !opened) {
+      return std::unexpected(opened.error());
+    }
+    return converted;
+  }
+
+  // Open, then ConvertPages.
+  [[nodiscard]] std::expected<void, std::string> OpenWithPages() {
+    AddSaveTextSources();
+    if (auto opened = Open(); !opened) {
+      return opened;
+    }
+    if (auto converted = ConvertPages(); !converted) {
+      return std::unexpected(converted.error());
+    }
+    return {};
   }
 
   // Lists the sources and opens the store without converting them, as
@@ -279,19 +359,62 @@ class HelpArtStore {
  private:
   static constexpr std::uint32_t kFirstLba = 1000;
   static constexpr std::uint32_t kLbaStride = 100;
+  static constexpr std::string_view kTitleAsset = "asset.title.title.prg";
 
   void WriteSources() const {
     std::string files = "lba\tsize\tform\tpath\n";
+    VS::Content::JsonDocument assets{
+        {"schema", "vs.assets"},
+        {"schema_version", 1},
+        {"assets", VS::Content::JsonDocument::array()}};
     std::uint32_t lba = kFirstLba;
-    for (const VS::Extract::SourceFile& source : sources_) {
-      WriteFile(root_ / "disc" / source.path, source.bytes);
-      files += std::format("{}\t{}\traw\t{}\n", lba, source.bytes.size(),
-                           source.path);
-      lba += kLbaStride;
+    for (const auto* list : {&sources_, &save_text_}) {
+      for (const VS::Extract::SourceFile& source : *list) {
+        WriteFile(root_ / "disc" / source.path, source.bytes);
+        files += std::format("{}\t{}\traw\t{}\n", lba, source.bytes.size(),
+                             source.path);
+        assets["assets"].push_back(
+            {{"id", VS::Content::AssetIdForDiscPath(source.path).value_or("")},
+             {"file", "disc/" + source.path},
+             {"bytes", source.bytes.size()},
+             {"provenance", {{"disc_path", source.path}, {"lba", lba}}}});
+        lba += kLbaStride;
+      }
     }
-    const std::string_view text(files);
-    WriteFile(root_ / VS::Content::DataStore::ManifestName,
-              std::as_bytes(std::span(text.data(), text.size())));
+    WriteText(root_ / VS::Content::DataStore::ManifestName, files);
+    // The save text converter's sources must be cataloged assets.
+    if (!save_text_.empty()) {
+      WriteText(root_ / "catalogs" / "assets.json",
+                VS::Content::FormatJsonText(assets));
+      WriteText(root_ / "catalogs" / "audio.json",
+                VS::Content::FormatJsonText(AudioCatalog()));
+    }
+  }
+
+  // An audio catalog whose every table names TITLE.PRG, as the asset catalog
+  // requires one beside it.
+  static VS::Content::JsonDocument AudioCatalog() {
+    const auto table = [](int count) {
+      auto rows = VS::Content::JsonDocument::array();
+      for (int index = 0; index < count; ++index) {
+        rows.push_back({{"legacyId", index}, {"asset", kTitleAsset}});
+      }
+      return rows;
+    };
+    return {{"schema", "vs.audio"},
+            {"schema_version", 1},
+            {"music", table(200)},
+            {"sfx_banks", table(100)},
+            {"wave_banks", table(100)},
+            {"menu",
+             {{"sample_banks", {kTitleAsset, kTitleAsset}},
+              {"effect_sample_bank", kTitleAsset},
+              {"effect_programs", kTitleAsset}}}};
+  }
+
+  static void WriteText(const std::filesystem::path& path,
+                        std::string_view text) {
+    WriteFile(path, std::as_bytes(std::span(text.data(), text.size())));
   }
 
   static void WriteFile(const std::filesystem::path& path,
@@ -305,6 +428,7 @@ class HelpArtStore {
   VS::Content::DataStore::ScopedOverride override_;
   std::filesystem::path root_;
   std::vector<VS::Extract::SourceFile> sources_;
+  std::vector<VS::Extract::SourceFile> save_text_;
 };
 
 // The atlas grown to `tiles` tiles: each new tile's texels are its index's

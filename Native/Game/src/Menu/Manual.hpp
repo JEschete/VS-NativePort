@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Content/DiscQueue.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/ManualScreen.hpp"
 #include "Menu/ManualTopics.hpp"
@@ -14,8 +13,6 @@
 namespace VS::Menu::manual {
 // menuTextTable's halfwords: the offsets, then the topic strings.
 inline constexpr std::size_t kMenuTextTableWords = 516;
-// Each topic's text file.
-inline constexpr std::size_t kHelpFileCount{kTopicCount * kHelpFilesPerTopic};
 
 // decomp: menuTextTable (src/MENU/MENUE.PRG/494.c:142)
 extern std::uint16_t menuTextTable[kMenuTextTableWords];
@@ -23,8 +20,6 @@ extern std::uint16_t menuTextTable[kMenuTextTableWords];
 extern std::int32_t topMenuState;
 // decomp: menuSelectedRow (src/MENU/MENUE.PRG/494.c:214)
 extern std::int32_t menuSelectedRow;
-// decomp: helpTextCdQueue (src/MENU/MENUE.PRG/494.c:215)
-extern VS::Content::DiscQueueSlot* helpTextCdQueue;
 // decomp: showMenuState (src/MENU/MENUE.PRG/494.c:217)
 extern std::int32_t showMenuState;
 // decomp: scrollPosition (src/MENU/MENUE.PRG/494.c:218)
@@ -35,9 +30,4 @@ extern std::int32_t totalLineCount;
 extern std::int32_t pageArrowAnimState;
 // decomp: helpPageLoadCounter (src/MENU/MENUE.PRG/494.c:221)
 extern std::int32_t helpPageLoadCounter;
-// decomp: helpText (src/MENU/MENUE.PRG/494.c:222)
-extern std::int32_t* helpText;
-// decomp: helpFileCdFiles (src/MENU/MENUE.PRG/494.c:241)
-// Each topic's text file (HF0); its art comes from the help atlases (#213).
-extern const VS::Content::DiscFile kHelpFileCdFiles[kHelpFileCount];
 }  // namespace VS::Menu::manual

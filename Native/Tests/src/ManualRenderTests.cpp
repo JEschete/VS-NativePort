@@ -8,12 +8,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Core/Memory/HeapLive.hpp"
+#include "Content/HelpPage.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualPageLive.hpp"
+#include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopicsLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/Display.hpp"
@@ -135,32 +136,16 @@ TEST_CASE("Manual panels use full native frame pointers and packet links",
 TEST_CASE("Manual page text remains alive until the textbox renders it",
           "[menu][manual][text]") {
   const int scroll = GENERATE(0, 10);
-  std::array<int, 32> help{};
-  auto* offsets = reinterpret_cast<std::uint16_t*>(help.data() + 4);
-  offsets[0] = 12;
+  VS::Menu::manual::LiveResources resources;
+  VS::Content::HelpPage& page = resources.help_page.emplace();
   for (int index = 0; index < 12; ++index) {
-    offsets[index + 1] = static_cast<std::uint16_t>(14 + index * 2);
-    auto* line = reinterpret_cast<char*>(offsets + offsets[index + 1]);
-    line[0] = static_cast<char>(17 + index);
-    line[1] = static_cast<char>(40 + index);
-    line[2] = static_cast<char>(VS::Core::TextCode::kTerminator);
+    page.lines.push_back(
+        {static_cast<std::byte>(17 + index), static_cast<std::byte>(40 + index),
+         static_cast<std::byte>(VS::Core::TextCode::kTerminator)});
   }
-  // The Live page text reads help text only from a game heap payload.
-  alignas(VS::Core::Memory::kHeapUnitBytes)
-      std::array<std::byte, std::size_t{16} * 1024>
-          arena{};
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-  auto* payload = static_cast<int*>(
-      VS::Core::Memory::AllocateLiveFromHighEnd(sizeof(help)));
-  REQUIRE(payload != nullptr);
-  std::ranges::copy(help, payload);
   const auto saved_box = *VS::Menu::LiveTextBox(0);
-  auto* saved_help = VS::Menu::manual::helpText;
-  const int saved_scroll = VS::Menu::manual::scrollPosition;
-  VS::Menu::manual::helpText = payload;
-  VS::Menu::manual::scrollPosition = scroll;
   VS::Menu::LiveTextBox(0)->flags.speaker_texture = 32;
-  VS::Menu::manual::LiveCopyPageText();
+  VS::Menu::manual::LiveCopyOwnedPageText(resources, scroll);
   ReuseReturnedStack();
   std::string expected{static_cast<char>(VS::Core::TextCode::kChunkSize),
                        static_cast<char>(VS::Core::TextCode::kNoChunking),
@@ -175,6 +160,4 @@ TEST_CASE("Manual page text remains alive until the textbox renders it",
   CHECK(std::string(VS::Menu::LiveTextBox(0)->text, expected.size()) ==
         expected);
   *VS::Menu::LiveTextBox(0) = saved_box;
-  VS::Menu::manual::helpText = saved_help;
-  VS::Menu::manual::scrollPosition = saved_scroll;
 }

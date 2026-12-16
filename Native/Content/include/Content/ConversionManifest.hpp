@@ -45,6 +45,10 @@ inline constexpr ConverterVersion kHelpAtlasConverter{
     .name = "help-atlas-png",
     .version = 3,
 };
+inline constexpr ConverterVersion kHelpPageConverter{
+    .name = "help-page-json",
+    .version = 1,
+};
 
 // FAR adoption is checked at the background reader, including on older data
 // trees that have not yet run the optional backgrounds conversion command.

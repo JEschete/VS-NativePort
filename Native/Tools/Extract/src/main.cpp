@@ -46,6 +46,7 @@
 #include "Extract/EventScriptConversion.hpp"
 #include "Extract/FarConversion.hpp"
 #include "Extract/FieldLocationsConversion.hpp"
+#include "Extract/HelpPageConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ItemConversion.hpp"
 #include "Extract/LearningConversion.hpp"
@@ -103,6 +104,7 @@ int Usage() {
       "  VS.Extract text     <datadir> [--force]\n"
       "  VS.Extract save-screen <datadir> [--force]\n"
       "  VS.Extract bestiary <datadir> [--force]\n"
+      "  VS.Extract help-pages <datadir> [--force]\n"
       "  VS.Extract learning <datadir> [--force]\n"
       "  VS.Extract status <datadir> [--force]\n"
       "  VS.Extract ending-results <datadir> [--force]\n"
@@ -812,6 +814,10 @@ int ConvertTables(const fs::path& root, bool force) {
     VS::Core::LogError("extract", "bestiary: {}", bestiary.error());
     return 1;
   }
+  if (auto help = Extract::ConvertHelpPages(root, force); !help) {
+    VS::Core::LogError("extract", "help pages: {}", help.error());
+    return 1;
+  }
   const auto materials = Extract::ConvertDiscMaterials(root, force);
   if (!materials) {
     VS::Core::LogError("extract", "{}", materials.error());
@@ -1131,6 +1137,7 @@ constexpr std::array kTableCommands{
     TableCommand{
         "puzzle-challenges", &Extract::ConvertDiscPuzzleChallenges, {}},
     TableCommand{"learning", &Extract::ConvertDiscLearning, {}},
+    TableCommand{"help-pages", &Extract::ConvertHelpPages, "help pages"},
 };
 
 // Whether `--force` follows <datadir> <bindings.csv>; nothing for any other

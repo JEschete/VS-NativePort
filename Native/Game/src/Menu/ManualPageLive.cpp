@@ -1,23 +1,23 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the manual page's frame (ManualPage.cpp): the help text
-// file on the game heap, the back buffer's draw environment, the page arrow
-// counter, last frame's buttons and the current frame's primitive buffer.
+// Live binding for the manual page's frame (ManualPage.cpp): the back buffer's
+// draw environment, the page arrow counter, last frame's buttons and the
+// current frame's primitive buffer.
 #include "Menu/ManualPageLive.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string_view>
 
+#include "Content/HelpPage.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
+#include "Menu/ManualIllustration.hpp"
 #include "Menu/ManualIllustrationLive.hpp"
 #include "Menu/ManualPage.hpp"
 #include "Render/Display.hpp"
@@ -150,23 +150,16 @@ PageArrowState ArrowState() {
               (VS::Input::LiveButtons().previous & VS::Input::Square) != 0};
 }
 
-// The help text from its first halfword to the end of its heap payload.
-std::optional<std::span<const std::int16_t>> HelpText(
-    const std::int32_t* help_text) {
-  const auto* first = reinterpret_cast<const std::byte*>(help_text);
-  const auto payload = Core::Memory::LivePayloadContaining(first);
-  if (first == nullptr || !payload.has_value() || first < payload->data() ||
-      first >= payload->data() + payload->size()) {
-    return std::nullopt;
-  }
-  const auto skipped = static_cast<std::size_t>(first - payload->data());
-  return std::span(reinterpret_cast<const std::int16_t*>(first),
-                   (payload->size() - skipped) / sizeof(std::int16_t));
-}
-
 class LiveContentTarget final : public PageContentTarget {
  public:
-  explicit LiveContentTarget(std::int16_t* help_text) : help_text_(help_text) {}
+  LiveContentTarget(const Content::HelpPage& page,
+                    std::span<BlinkState> illustration_blinks,
+                    std::span<BlinkState> line_blinks,
+                    std::int32_t scroll_position)
+      : page_(page),
+        illustration_blinks_(illustration_blinks),
+        line_blinks_(line_blinks),
+        scroll_position_(scroll_position) {}
 
   void SetDrawArea(const Render::ScreenRect& area) override {
     RECT rect{};
@@ -182,42 +175,44 @@ class LiveContentTarget final : public PageContentTarget {
                    static_cast<std::uint32_t>(packet.code[0]),
                    static_cast<std::uint32_t>(packet.code[1])});
   }
-  void DrawDiagramLines() override { LiveDrawOwnedDiagramLines(help_text_); }
-  void DrawIllustration(std::size_t halfword_offset) override {
-    // DrawPageContent only hands over offsets inside the help text.
-    LiveDrawIllustration(help_text_ + halfword_offset);
+  void DrawDiagramLines() override {
+    LiveDrawDiagramLines(page_.diagram_lines, line_blinks_, scroll_position_);
+  }
+  void DrawIllustration(std::size_t index) override {
+    // DrawPageContent hands over only indices below the illustration count,
+    // which LiveDrawPageContent checked against the blinks.
+    LiveDrawIllustration(page_.illustrations[index],
+                         illustration_blinks_[index], scroll_position_);
   }
 
  private:
-  std::int16_t* help_text_;
+  const Content::HelpPage& page_;
+  std::span<BlinkState> illustration_blinks_;
+  std::span<BlinkState> line_blinks_;
+  std::int32_t scroll_position_;
 };
 }  // namespace
 
 // decomp: MENUE.PRG drawContent (src/MENU/MENUE.PRG/494.c:581; was
 // _drawContent)
-void LiveDrawPageContent() { LiveDrawOwnedPageContent(helpText); }
-
-void LiveDrawOwnedPageContent(std::int32_t* help_text_buffer) {
-  const auto help_text = HelpText(help_text_buffer);
-  if (!help_text) {
-    Refuse("Manual help text is outside the game heap");
+void LiveDrawPageContent(const Content::HelpPage& page,
+                         std::span<BlinkState> illustration_blinks,
+                         std::span<BlinkState> line_blinks,
+                         std::int32_t scroll_position) {
+  if (illustration_blinks.size() != page.illustrations.size() ||
+      line_blinks.size() != page.diagram_lines.size()) {
+    Refuse("Manual page blinks do not match its illustrations and lines");
     return;
   }
-  const Render::ScreenRect clip{
-      .x = VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) & 1]
-               .clip.x,
-      .y = VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) & 1]
-               .clip.y,
-      .width =
-          VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) & 1]
-              .clip.w,
-      .height =
-          VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) & 1]
-              .clip.h};
-  LiveContentTarget target(reinterpret_cast<std::int16_t*>(help_text_buffer));
-  if (DrawPageContent(*help_text, clip, target) == PageDrawResult::kRefused) {
-    Refuse("Manual illustration list lies past its help text");
-  }
+  const auto& environment =
+      VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) & 1];
+  const Render::ScreenRect clip{.x = environment.clip.x,
+                                .y = environment.clip.y,
+                                .width = environment.clip.w,
+                                .height = environment.clip.h};
+  LiveContentTarget target(page, illustration_blinks, line_blinks,
+                           scroll_position);
+  DrawPageContent(page.illustrations.size(), clip, target);
 }
 
 // decomp: MENUE.PRG setPageBg (src/MENU/MENUE.PRG/494.c:720; was _setPageBg)

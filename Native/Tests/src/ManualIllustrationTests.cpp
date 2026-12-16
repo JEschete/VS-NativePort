@@ -2,14 +2,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/HelpArt.hpp"
-#include "Core/Memory/Heap.hpp"
-#include "Core/Memory/HeapLive.hpp"
+#include "Content/HelpPage.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualIllustration.hpp"
@@ -28,10 +29,14 @@ using VS::Legacy::StoreImage;
 
 // Contracts of the manual's illustrations (MENUE.PRG 494.c:481-511, 619-713,
 // 883-960): the help art uploads, the atlas sprites and diagram lines of a
-// help page and their visibility animations.
+// help page and their blinks.
 namespace {
 namespace manual = VS::Menu::manual;
+using manual::BlinkState;
 using manual::DrawResult;
+using VS::Content::HelpBlink;
+using VS::Content::HelpPageLine;
+using VS::Content::HelpPageSprite;
 using VS::Render::ScreenRect;
 
 // Keeps a copy of each upload's words.
@@ -65,73 +70,17 @@ class FakeLines final : public manual::DiagramLineTarget {
   }
 };
 
-struct IllustrationShape {
-  std::int16_t x = 0;
-  std::int16_t y = 0;
-  std::int16_t width = 0;
-  std::int16_t height = 0;
-  std::int16_t colors = 16;
-  std::int16_t clut = 0;
-};
+// A blink that hides its first frame for one tick, then shows the second.
+HelpBlink HideFirstFrame() { return {.frames = ".#", .frame_ticks = 1}; }
 
-std::vector<std::int16_t> IllustrationRecord(
-    const IllustrationShape& shape, std::span<const std::int16_t> tiles) {
-  std::vector<std::int16_t> record(manual::kIllustrationTiles);
-  record[manual::kIllustrationX] = shape.x;
-  record[manual::kIllustrationY] = shape.y;
-  record[manual::kIllustrationWidth] = shape.width;
-  record[manual::kIllustrationHeight] = shape.height;
-  record[manual::kIllustrationColors] = shape.colors;
-  record[manual::kIllustrationClut] = shape.clut;
-  record.insert(record.end(), tiles.begin(), tiles.end());
-  return record;
-}
-
-// A hiding animation: frame 0's mask bit is clear and lasts one tick.
-void HideOnFirstFrame(std::span<std::int16_t> record) {
-  record[0] = 1;
-  record[1] = 0;
-  record[2] = 1;
-}
-
-struct LineShape {
-  std::int16_t x0 = 0;
-  std::int16_t y0 = 0;
-  std::int16_t x1 = 0;
-  std::int16_t y1 = 0;
-  bool hidden = false;
-};
-
-void PutWord(std::vector<std::int16_t>& halfwords, std::size_t word,
-             std::uint32_t value) {
-  halfwords[word * 2] = static_cast<std::int16_t>(value & 0xFFFFU);
-  halfwords[(word * 2) + 1] = static_cast<std::int16_t>(value >> 16U);
-}
-
-// A help text with a 6-byte text section, a 9-byte illustration section
-// (rounded down to 1 and 2 words) and the line records after them.
-std::vector<std::int16_t> HelpText(std::span<const LineShape> lines,
-                                   std::uint32_t enabled = 1) {
-  constexpr std::size_t kCountIndex = 8 + 6;
-  std::vector<std::int16_t> text(kCountIndex + 1);
-  PutWord(text, 0, 6);
-  PutWord(text, 1, 9);
-  PutWord(text, 2, enabled);
-  text[kCountIndex] = static_cast<std::int16_t>(lines.size());
-  for (const LineShape& line : lines) {
-    std::array<std::int16_t, manual::kDiagramLineHalfwords> record{};
-    if (line.hidden) {
-      HideOnFirstFrame(record);
-    }
-    record[8] = line.x0;
-    record[9] = line.y0;
-    record[10] = line.x1;
-    record[11] = line.y1;
-    record[12] = 0x0201;
-    record[13] = 0x7F03;
-    text.insert(text.end(), record.begin(), record.end());
-  }
-  return text;
+HelpPageLine Line(std::int32_t x0, std::int32_t y0, std::int32_t x1,
+                  std::int32_t y1) {
+  return {.from = {.x = x0, .y = y0},
+          .to = {.x = x1, .y = y1},
+          .red = 1,
+          .green = 2,
+          .blue = 3,
+          .blink = std::nullopt};
 }
 
 // Art whose halfwords count up from each slot's base.
@@ -204,96 +153,95 @@ TEST_CASE("Help art past the VRAM grids uploads nothing",
 
 // --- F03006 _getAnimationState ----------------------------------------------
 
-TEST_CASE("Visibility animation hides the frames whose mask bit is clear",
+TEST_CASE("Visibility animation hides the frames marked hidden",
           "[manual-illustration]") {
-  manual::VisibilityAnimation animation{
-      .enabled = 1, .frame_mask = 0x0005, .frame_duration = 1};
-  CHECK(manual::AdvanceVisibilityAnimation(animation) == 0);
-  CHECK(manual::AdvanceVisibilityAnimation(animation) == 1);
-  CHECK(manual::AdvanceVisibilityAnimation(animation) == 0);
-  CHECK(animation.hidden == 0);
-  CHECK(animation.current_frame == 3);
-  CHECK(manual::AdvanceVisibilityAnimation(animation) == 1);
-  CHECK(animation.hidden == 1);
+  const HelpBlink blink{.frames = "#.#.", .frame_ticks = 1};
+  BlinkState state;
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(blink, state));
+  CHECK(manual::AdvanceVisibilityAnimation(blink, state));
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(blink, state));
+  CHECK_FALSE(state.hidden);
+  CHECK(state.frame == 3);
+  CHECK(manual::AdvanceVisibilityAnimation(blink, state));
+  CHECK(state.hidden);
 }
 
 TEST_CASE(
     "Visibility animation advances frames once the timer reaches the "
     "duration",
     "[manual-illustration]") {
-  manual::VisibilityAnimation animation{
-      .enabled = 1, .frame_mask = 0xFFFF, .frame_duration = 3};
-  CHECK(manual::AdvanceVisibilityAnimation(animation) == 0);
-  CHECK(animation.timer == 1);
-  CHECK(manual::AdvanceVisibilityAnimation(animation) == 0);
-  CHECK(animation.current_frame == 0);
-  CHECK(manual::AdvanceVisibilityAnimation(animation) == 0);
-  CHECK(animation.timer == 0);
-  CHECK(animation.current_frame == 1);
-  animation.timer = 0x7FFF;
-  manual::AdvanceVisibilityAnimation(animation);
-  CHECK(animation.timer == -0x8000);
+  const HelpBlink blink{.frames = "##", .frame_ticks = 3};
+  BlinkState state;
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(blink, state));
+  CHECK(state.timer == 1);
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(blink, state));
+  CHECK(state.frame == 0);
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(blink, state));
+  CHECK(state.timer == 0);
+  CHECK(state.frame == 1);
 }
 
-TEST_CASE("Visibility animation restarts after frame 15 only when it repeats",
-          "[manual-illustration]") {
-  manual::VisibilityAnimation once{.enabled = 1,
-                                   .frame_mask = 0x8000,
-                                   .frame_duration = 1,
-                                   .current_frame = 15};
-  manual::VisibilityAnimation looping = once;
-  looping.repeat = 1;
-  CHECK(manual::AdvanceVisibilityAnimation(once) == 0);
-  CHECK(once.current_frame == 16);
-  CHECK(manual::AdvanceVisibilityAnimation(looping) == 0);
-  CHECK(looping.current_frame == 0);
-  CHECK(manual::AdvanceVisibilityAnimation(looping) == 1);
-  CHECK(looping.current_frame == 1);
+TEST_CASE(
+    "Visibility animation restarts after its last frame only when it "
+    "repeats",
+    "[manual-illustration]") {
+  const HelpBlink once{.frames = "...............#", .frame_ticks = 1};
+  HelpBlink looping = once;
+  looping.repeat = true;
+  BlinkState once_state{.frame = 15};
+  BlinkState looping_state{.frame = 15};
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(once, once_state));
+  CHECK(once_state.frame == 16);
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(looping, looping_state));
+  CHECK(looping_state.frame == 0);
+  CHECK(manual::AdvanceVisibilityAnimation(looping, looping_state));
+  CHECK(looping_state.frame == 1);
 }
 
 TEST_CASE("Visibility animation past the last frame keeps its stored state",
           "[manual-illustration]") {
-  manual::VisibilityAnimation ended{.enabled = 1,
-                                    .frame_duration = 1,
-                                    .current_frame = 16,
-                                    .timer = 4,
-                                    .hidden = 7};
-  CHECK(manual::AdvanceVisibilityAnimation(ended) == 7);
-  CHECK(ended.timer == 4);
-  CHECK(ended.current_frame == 16);
-  // A negative frame shifts the mask by its low five bits, as srav does.
-  manual::VisibilityAnimation negative{.enabled = 1,
-                                       .frame_mask = 0x4000,
-                                       .frame_duration = 5,
-                                       .current_frame = -18};
-  CHECK(manual::AdvanceVisibilityAnimation(negative) == 0);
-  negative.current_frame = -17;
-  CHECK(manual::AdvanceVisibilityAnimation(negative) == 1);
-  CHECK(negative.current_frame == -17);
+  const HelpBlink blink{.frames = "#", .frame_ticks = 1};
+  BlinkState ended{.frame = 1, .timer = 4, .hidden = true};
+  CHECK(manual::AdvanceVisibilityAnimation(blink, ended));
+  CHECK(ended == BlinkState{.frame = 1, .timer = 4, .hidden = true});
+  ended.hidden = false;
+  CHECK_FALSE(manual::AdvanceVisibilityAnimation(blink, ended));
 }
 
-TEST_CASE("Visibility animations load and store their seven halfwords",
-          "[manual-illustration]") {
-  std::array<std::int16_t, manual::kAnimationHalfwords> halfwords{1, -2, 3, 4,
-                                                                  5, 6,  7};
-  const manual::VisibilityAnimation animation =
-      manual::LoadAnimation(halfwords);
-  CHECK(animation.frame_mask == 0xFFFE);
-  CHECK(animation.hidden == 7);
-  std::array<std::int16_t, manual::kAnimationHalfwords> stored{};
-  manual::StoreAnimation(animation, stored);
-  CHECK(stored == halfwords);
+TEST_CASE(
+    "Visibility animation steps through blinks longer than sixteen "
+    "frames",
+    "[manual-illustration]") {
+  // HF0 masks held sixteen frames; a page blink may hold more.
+  std::string frames(20, '#');
+  frames[18] = '.';
+  const HelpBlink blink{.frames = frames, .frame_ticks = 2, .repeat = true};
+  BlinkState state;
+  std::vector<bool> hidden;
+  for (int tick = 0; tick < 42; ++tick) {
+    hidden.push_back(manual::AdvanceVisibilityAnimation(blink, state));
+  }
+  CHECK(std::ranges::count(hidden, true) == 2);
+  CHECK(hidden[36]);
+  CHECK(hidden[37]);
+  CHECK(state == BlinkState{.frame = 1, .timer = 0, .hidden = false});
 }
 
 // --- F03000 _drawSprite -----------------------------------------------------
 
 TEST_CASE("Illustration tiles map atlas indices to texture pages and texels",
           "[manual-illustration]") {
-  const std::array<std::int16_t, 2> tiles{50, 37};
-  std::vector<std::int16_t> record = IllustrationRecord(
-      {.x = 10, .width = 20, .height = 16, .clut = 17}, tiles);
+  const HelpPageSprite sprite{.at = {.x = 10},
+                              .width = 20,
+                              .height = 16,
+                              .four_bit = true,
+                              .clut = 17,
+                              .tiles = {50, 37},
+                              .blink = std::nullopt};
+  BlinkState blink;
   FakeIllustration target;
-  CHECK(manual::DrawIllustration(record, 0, target) == DrawResult::kDrawn);
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kDrawn);
   REQUIRE(target.tiles.size() == 2);
   CHECK(target.tiles[0] == manual::IllustrationTile{.x = 23,
                                                     .y = 55,
@@ -315,11 +263,15 @@ TEST_CASE("Illustration tiles map atlas indices to texture pages and texels",
 
 TEST_CASE("Eight-bit illustrations use 8-texel tiles and the depth bit",
           "[manual-illustration]") {
-  const std::array<std::int16_t, 4> tiles{37, 20, 99, -1};
-  std::vector<std::int16_t> record =
-      IllustrationRecord({.width = 10, .height = 20, .colors = 256}, tiles);
+  const HelpPageSprite sprite{.at = {},
+                              .width = 10,
+                              .height = 20,
+                              .tiles = {37, 20, 99, 0},
+                              .blink = std::nullopt};
+  BlinkState blink;
   FakeIllustration target;
-  CHECK(manual::DrawIllustration(record, 0, target) == DrawResult::kDrawn);
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kDrawn);
   REQUIRE(target.tiles.size() == 4);
   CHECK(target.tiles[0].texture_page == 0x9F);
   CHECK(target.tiles[0].u == 40);
@@ -329,16 +281,16 @@ TEST_CASE("Eight-bit illustrations use 8-texel tiles and the depth bit",
   CHECK(target.tiles[2].y == 71);
 }
 
-TEST_CASE("Eight-bit illustration tiles truncate negative indices to zero",
+TEST_CASE("Eight-bit illustration tile 0 starts the first eight-bit page",
           "[manual-illustration]") {
-  const std::array<std::int16_t, 1> tiles{-1};
-  std::vector<std::int16_t> record =
-      IllustrationRecord({.width = 8, .height = 16, .colors = 256}, tiles);
+  const HelpPageSprite sprite{
+      .at = {}, .width = 8, .height = 16, .tiles = {0}, .blink = std::nullopt};
+  BlinkState blink;
   FakeIllustration target;
-  CHECK(manual::DrawIllustration(record, 0, target) == DrawResult::kDrawn);
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kDrawn);
   REQUIRE(target.tiles.size() == 1);
-  // Index -1 truncates towards zero: column -1, page 29.
-  CHECK(target.tiles[0].u == 0xF8);
+  CHECK(target.tiles[0].u == 0);
   CHECK(target.tiles[0].texture_page == 0x9D);
 }
 
@@ -347,57 +299,98 @@ TEST_CASE("Illustration palettes pack their grid cell into the CLUT word",
   CHECK(manual::IllustrationClut(0) == 0x7C30);
   CHECK(manual::IllustrationClut(17) == 0x7C71);
   CHECK(manual::IllustrationClut(255) == 0x7FFF);
-  CHECK(manual::IllustrationClut(-1) == 0x7C2F);
 }
 
 TEST_CASE(
     "Illustration rows outside the content panel are skipped but "
     "consume their tiles",
     "[manual-illustration]") {
-  const std::array<std::int16_t, 2> tiles{1, 2};
-  std::vector<std::int16_t> record =
-      IllustrationRecord({.width = 8, .height = 32}, tiles);
+  HelpPageSprite sprite{.at = {},
+                        .width = 8,
+                        .height = 32,
+                        .four_bit = true,
+                        .tiles = {1, 2},
+                        .blink = std::nullopt};
+  BlinkState blink;
   FakeIllustration target;
-  CHECK(manual::DrawIllustration(record, 2, target) == DrawResult::kDrawn);
+  CHECK(manual::DrawIllustration(sprite, blink, 2, target) ==
+        DrawResult::kDrawn);
   REQUIRE(target.tiles.size() == 1);
   CHECK(target.tiles[0].y == 45);
   CHECK(target.tiles[0].u == 0x20);
-  record[manual::kIllustrationY] = 129;
-  CHECK(manual::DrawIllustration(record, 0, target) == DrawResult::kDrawn);
+  sprite.at.y = 129;
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kDrawn);
   CHECK(target.tiles.size() == 2);
   CHECK(target.tiles[1].y == 184);
 }
 
 TEST_CASE("Hidden illustrations draw nothing and advance their animation",
           "[manual-illustration]") {
-  const std::array<std::int16_t, 1> tiles{1};
-  std::vector<std::int16_t> record =
-      IllustrationRecord({.width = 8, .height = 8}, tiles);
-  HideOnFirstFrame(record);
+  const HelpPageSprite sprite{.at = {},
+                              .width = 8,
+                              .height = 8,
+                              .four_bit = true,
+                              .tiles = {1},
+                              .blink = HideFirstFrame()};
+  BlinkState blink;
   FakeIllustration target;
-  CHECK(manual::DrawIllustration(record, 0, target) == DrawResult::kHidden);
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kHidden);
   CHECK(target.tiles.empty());
-  CHECK(record[4] == 1);
-  CHECK(record[6] == 1);
-  record[1] = 0x0002;
-  CHECK(manual::DrawIllustration(record, 0, target) == DrawResult::kDrawn);
+  CHECK(blink == BlinkState{.frame = 1, .timer = 0, .hidden = true});
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kDrawn);
   CHECK(target.tiles.size() == 1);
 }
 
-TEST_CASE("Illustrations whose tiles run past the record are refused untouched",
+TEST_CASE("Illustrations without a blink never advance their state",
           "[manual-illustration]") {
-  const std::array<std::int16_t, 1> tiles{1};
-  std::vector<std::int16_t> record =
-      IllustrationRecord({.width = 20, .height = 16}, tiles);
-  HideOnFirstFrame(record);
+  const HelpPageSprite sprite{.at = {},
+                              .width = 8,
+                              .height = 8,
+                              .four_bit = true,
+                              .tiles = {1},
+                              .blink = std::nullopt};
+  BlinkState blink{.frame = 3, .timer = 2, .hidden = true};
   FakeIllustration target;
-  CHECK(manual::DrawIllustration(record, 0, target) == DrawResult::kRefused);
-  CHECK(record[4] == 0);
-  CHECK(record[6] == 0);
-  CHECK(manual::DrawIllustration(std::span(record).first(14), 0, target) ==
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kDrawn);
+  CHECK(blink == BlinkState{.frame = 3, .timer = 2, .hidden = true});
+  CHECK(target.tiles.size() == 1);
+}
+
+TEST_CASE(
+    "Illustrations whose tiles miss cells or lie past the grids are refused "
+    "untouched",
+    "[manual-illustration]") {
+  HelpPageSprite sprite{.at = {},
+                        .width = 20,
+                        .height = 16,
+                        .four_bit = true,
+                        .tiles = {1},
+                        .blink = HideFirstFrame()};
+  BlinkState blink;
+  FakeIllustration target;
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
         DrawResult::kRefused);
-  record[manual::kIllustrationWidth] = 0;
-  CHECK(manual::DrawIllustration(std::span(record).first(15), 0, target) ==
+  sprite.tiles = {1, manual::kMaxSpriteTiles};
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kRefused);
+  sprite.tiles = {1, 2};
+  sprite.clut = manual::kMaxCluts;
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kRefused);
+  sprite.clut = 0;
+  sprite.width = VS::Content::kHelpPageMaximumWidth + 1;
+  sprite.tiles.assign(VS::Content::HelpPageTileCount(sprite.width, 16, true),
+                      1);
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
+        DrawResult::kRefused);
+  CHECK(blink == BlinkState{});
+  sprite.width = 0;
+  sprite.tiles.clear();
+  CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
         DrawResult::kHidden);
   CHECK(target.tiles.empty());
 }
@@ -406,11 +399,13 @@ TEST_CASE("Illustrations whose tiles run past the record are refused untouched",
 
 TEST_CASE("Diagram lines are offset into the content panel and scrolled",
           "[manual-illustration]") {
-  const std::array<LineShape, 1> lines{{{.x1 = 100, .y1 = 50}}};
-  std::vector<std::int16_t> text = HelpText(lines);
+  const std::array<HelpPageLine, 1> lines{Line(0, 0, 100, 50)};
+  std::array<BlinkState, 1> blinks{};
   FakeLines target;
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kDrawn);
-  CHECK(manual::DrawDiagramLines(text, 1, target) == DrawResult::kDrawn);
+  CHECK(manual::DrawDiagramLines(lines, blinks, 0, target) ==
+        DrawResult::kDrawn);
+  CHECK(manual::DrawDiagramLines(lines, blinks, 1, target) ==
+        DrawResult::kDrawn);
   REQUIRE(target.lines.size() == 2);
   CHECK(target.lines[0] == manual::DiagramLine{.x0 = 13,
                                                .y0 = 55,
@@ -425,13 +420,13 @@ TEST_CASE("Diagram lines are offset into the content panel and scrolled",
 
 TEST_CASE("Diagram lines above or below the content panel are skipped",
           "[manual-illustration]") {
-  const std::array<LineShape, 4> lines{{{.y0 = -20, .y1 = -1},
-                                        {.y0 = 131, .y1 = 200},
-                                        {.y0 = 130, .y1 = 300},
-                                        {.y0 = -1, .y1 = 131}}};
-  std::vector<std::int16_t> text = HelpText(lines);
+  const std::array<HelpPageLine, 4> lines{
+      Line(0, -20, 0, -1), Line(0, 131, 0, 200), Line(0, 130, 0, 300),
+      Line(0, -1, 0, 131)};
+  std::array<BlinkState, 4> blinks{};
   FakeLines target;
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kDrawn);
+  CHECK(manual::DrawDiagramLines(lines, blinks, 0, target) ==
+        DrawResult::kDrawn);
   REQUIRE(target.lines.size() == 2);
   CHECK(target.lines[0].y0 == 185);
   CHECK(target.lines[1].y0 == 54);
@@ -440,49 +435,29 @@ TEST_CASE("Diagram lines above or below the content panel are skipped",
 
 TEST_CASE("Hidden diagram lines advance their animation but draw nothing",
           "[manual-illustration]") {
-  const std::array<LineShape, 2> lines{{{.hidden = true}, {.y1 = 5}}};
-  std::vector<std::int16_t> text = HelpText(lines);
+  std::array<HelpPageLine, 2> lines{Line(0, 0, 0, 0), Line(0, 0, 0, 5)};
+  lines[0].blink = HideFirstFrame();
+  std::array<BlinkState, 2> blinks{};
   FakeLines target;
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kDrawn);
+  CHECK(manual::DrawDiagramLines(lines, blinks, 0, target) ==
+        DrawResult::kDrawn);
   REQUIRE(target.lines.size() == 1);
   CHECK(target.lines[0].y1 == 60);
-  constexpr std::size_t kFirstRecord = 15;
-  CHECK(text[kFirstRecord + 4] == 1);
-  CHECK(text[kFirstRecord + 6] == 1);
+  CHECK(blinks[0] == BlinkState{.frame = 1, .timer = 0, .hidden = true});
+  CHECK(blinks[1] == BlinkState{});
 }
 
-TEST_CASE("Disabled or truncated diagram line sections draw nothing",
+TEST_CASE("Diagram lines refuse blink states that differ from their lines",
           "[manual-illustration]") {
-  const std::array<LineShape, 1> lines{{{.hidden = true}}};
+  std::array<HelpPageLine, 2> lines{Line(0, 0, 0, 5), Line(0, 0, 0, 5)};
+  lines[0].blink = HideFirstFrame();
+  std::array<BlinkState, 1> blinks{};
   FakeLines target;
-  std::vector<std::int16_t> text = HelpText(lines, 0);
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kDisabled);
-  text = HelpText(lines, 0x80000000U);
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kDisabled);
-  text = HelpText(lines);
-  text[14] = 2;
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kRefused);
-  CHECK(text[15 + 4] == 0);
-  PutWord(text, 0, static_cast<std::uint32_t>(-100));
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kRefused);
-  CHECK(manual::DrawDiagramLines(std::span(text).first(5), 0, target) ==
+  CHECK(manual::DrawDiagramLines(lines, blinks, 0, target) ==
         DrawResult::kRefused);
+  CHECK(blinks[0] == BlinkState{});
+  CHECK(manual::DrawDiagramLines({}, {}, 0, target) == DrawResult::kDrawn);
   CHECK(target.lines.empty());
-}
-
-TEST_CASE("Diagram line offsets wrap like the original's address arithmetic",
-          "[manual-illustration]") {
-  // Both sections round to 0x1FFFFFFF words: 16 + 4 * 0x3FFFFFFE wraps to 8,
-  // so the count is word 2's low half and the records follow it.
-  std::vector<std::int16_t> text(5 + manual::kDiagramLineHalfwords);
-  PutWord(text, 0, 0x7FFFFFFC);
-  PutWord(text, 1, 0x7FFFFFFC);
-  PutWord(text, 2, 1);
-  text[5 + 9] = 20;
-  FakeLines target;
-  CHECK(manual::DrawDiagramLines(text, 0, target) == DrawResult::kDrawn);
-  REQUIRE(target.lines.size() == 1);
-  CHECK(target.lines[0].y0 == 75);
 }
 
 // --- Live bindings ----------------------------------------------------------
@@ -492,14 +467,9 @@ struct LiveFrameFixture {
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
   int saved_framebuffer = VS::Render::frameBuf;
-  int saved_scroll = manual::scrollPosition;
-  int* saved_help_text = manual::helpText;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(0x20000 / 4, 0xDEADBEEF);
   std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(0x2088 / 4);
-  alignas(VS::Core::Memory::kHeapUnitBytes)
-      std::array<std::byte, std::size_t{16} * 1024> arena{};
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
 
   LiveFrameFixture() {
     VS::Render::frameBuf = 0;
@@ -508,7 +478,6 @@ struct LiveFrameFixture {
     VS::Render::FrameScratchpad().primitive_cursor = storage.data();
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    manual::scrollPosition = 0;
   }
   LiveFrameFixture(const LiveFrameFixture&) = delete;
   LiveFrameFixture& operator=(const LiveFrameFixture&) = delete;
@@ -519,30 +488,21 @@ struct LiveFrameFixture {
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_table;
     VS::Render::frameBuf = saved_framebuffer;
-    manual::scrollPosition = saved_scroll;
-    manual::helpText = saved_help_text;
-  }
-
-  template <typename T>
-  T* Allocate(std::span<const T> contents) {
-    auto* payload = static_cast<T*>(
-        VS::Core::Memory::AllocateLiveFromHighEnd(contents.size_bytes()));
-    std::ranges::copy(contents, payload);
-    return payload;
   }
 };
 
 TEST_CASE("Live illustrations queue a sprite and texture page per tile",
           "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  const std::array<std::int16_t, 1> tiles{37};
-  const std::vector<std::int16_t> record =
-      IllustrationRecord({.x = 10, .y = 20, .width = 8, .height = 8}, tiles);
-  std::int16_t* data = frame.Allocate<std::int16_t>(record);
-  REQUIRE(data != nullptr);
-  manual::scrollPosition = 1;
+  const HelpPageSprite sprite{.at = {.x = 10, .y = 20},
+                              .width = 8,
+                              .height = 8,
+                              .four_bit = true,
+                              .tiles = {37},
+                              .blink = std::nullopt};
+  BlinkState blink;
 
-  manual::LiveDrawIllustration(data);
+  manual::LiveDrawIllustration(sprite, blink, 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         frame.storage.data() + 7);
   CHECK(nextPrim(&frame.ordering[18]) == frame.storage.data() + 5);
@@ -554,34 +514,31 @@ TEST_CASE("Live illustrations queue a sprite and texture page per tile",
   CHECK(frame.storage[4] == ((8U << 16U) | 8U));
 }
 
-TEST_CASE("Live illustrations outside the game heap are refused",
+TEST_CASE("Live illustrations whose tiles miss cells are refused",
           "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  const std::array<std::int16_t, 1> tiles{37};
-  std::vector<std::int16_t> record =
-      IllustrationRecord({.width = 8, .height = 8}, tiles);
+  const HelpPageSprite sprite{.at = {},
+                              .width = 200,
+                              .height = 8,
+                              .four_bit = true,
+                              .tiles = {37},
+                              .blink = std::nullopt};
+  BlinkState blink;
   const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-  manual::LiveDrawIllustration(record.data());
-  manual::LiveDrawIllustration(nullptr);
-  const std::vector<std::int16_t> short_record = IllustrationRecord(
-      {.width = 200, .height = 8}, std::span(tiles).first(1));
-  // Thirteen tiles do not fit the payload's 16-byte rounding.
-  manual::LiveDrawIllustration(frame.Allocate<std::int16_t>(short_record));
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 3);
+  manual::LiveDrawIllustration(sprite, blink, 0);
+  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == frame.storage.data());
   CHECK(frame.storage[0] == 0xDEADBEEF);
 }
 
-TEST_CASE("Live diagram lines queue flat lines from the help text",
+TEST_CASE("Live diagram lines queue flat lines from the help page",
           "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  const std::array<LineShape, 2> lines{
-      {{.x1 = 100, .y1 = 50}, {.y0 = -20, .y1 = -1}}};
-  const std::vector<std::int16_t> text = HelpText(lines);
-  manual::helpText = reinterpret_cast<int*>(frame.Allocate<std::int16_t>(text));
-  REQUIRE(manual::helpText != nullptr);
+  const std::array<HelpPageLine, 2> lines{Line(0, 0, 100, 50),
+                                          Line(0, -20, 0, -1)};
+  std::array<BlinkState, 2> blinks{};
 
-  manual::LiveDrawDiagramLines();
+  manual::LiveDrawDiagramLines(lines, blinks, 0);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         frame.storage.data() + 4);
   CHECK(nextPrim(&frame.ordering[18]) == frame.storage.data());
@@ -590,20 +547,15 @@ TEST_CASE("Live diagram lines queue flat lines from the help text",
   CHECK(frame.storage[3] == ((105U << 16U) | 113U));
 }
 
-TEST_CASE("Live diagram lines without a heap help text are refused",
+TEST_CASE("Live diagram lines with other blink counts are refused",
           "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  const std::array<LineShape, 1> lines{{{.y1 = 5}}};
-  std::vector<std::int16_t> text = HelpText(lines);
+  const std::array<HelpPageLine, 1> lines{Line(0, 0, 0, 5)};
+  std::array<BlinkState, 2> blinks{};
   const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-  manual::helpText = nullptr;
-  manual::LiveDrawDiagramLines();
-  manual::helpText = reinterpret_cast<int*>(text.data());
-  manual::LiveDrawDiagramLines();
-  text[14] = 3;
-  manual::helpText = reinterpret_cast<int*>(frame.Allocate<std::int16_t>(text));
-  manual::LiveDrawDiagramLines();
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 3);
+  manual::LiveDrawDiagramLines(lines, blinks, 0);
+  manual::LiveDrawDiagramLines(lines, {}, 0);
+  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == frame.storage.data());
 }
 
@@ -647,24 +599,5 @@ TEST_CASE("Live help art past the VRAM grids is refused",
   CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
   CHECK(manual::LiveUploadHelpArt({}));
   CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
-}
-
-TEST_CASE("Live visibility animation updates the original state record",
-          "[manual-illustration-live]") {
-  manual::VisibilityAnimation state{.enabled = 1,
-                                    .frame_mask = 0x0002,
-                                    .frame_duration = 1,
-                                    .repeat = 0,
-                                    .current_frame = 0,
-                                    .timer = 0,
-                                    .hidden = 0};
-  CHECK(manual::LiveAdvanceVisibilityAnimation(&state) == 1);
-  CHECK(state.hidden == 1);
-  CHECK(state.current_frame == 1);
-  CHECK(manual::LiveAdvanceVisibilityAnimation(&state) == 0);
-  CHECK(state.enabled == 1);
-  const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-  CHECK(manual::LiveAdvanceVisibilityAnimation(nullptr) == 0);
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 1);
 }
 }  // namespace

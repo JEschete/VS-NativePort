@@ -1,10 +1,10 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the manual's screen and help pages (ManualScreen.cpp):
-// MENUE.PRG's statics, the menu framework, the HUD, the game heap, the disc
-// queue, the converted help atlases, the display state, the buttons and the
-// frame's ordering table.
+// MENUE.PRG's statics, the menu framework, the HUD, the converted help atlases
+// and pages, the display state, the buttons and the frame's ordering table.
 #include "Menu/ManualScreenLive.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -15,12 +15,10 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
-#include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscQueue.hpp"
 #include "Content/HelpArt.hpp"
+#include "Content/HelpPage.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Field/Manual.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -30,6 +28,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Manual.hpp"
+#include "Menu/ManualIllustration.hpp"
 #include "Menu/ManualIllustrationLive.hpp"
 #include "Menu/ManualPageLive.hpp"
 #include "Menu/ManualScreen.hpp"
@@ -42,10 +41,6 @@
 
 namespace VS::Menu::manual {
 namespace {
-static_assert(kHelpFileLoaded ==
-              std::to_underlying(VS::Content::DiscRequestState::kLoaded));
-static_assert(kHelpFileFailed ==
-              std::to_underlying(VS::Content::DiscRequestState::kError));
 static_assert(kNoMenuItem == Framework::kNoRow);
 static_assert(VS::Field::kManualScrollPositionCount ==
               std::size_t{kTopicCount});
@@ -174,16 +169,6 @@ void StoreHelpState(const HelpPagesState& state) {
   helpPageLoadCounter = state.load_counter;
 }
 
-void LoadCompatibilityResources(LiveResources& resources) {
-  resources.help_text = helpText;
-  resources.help_text_request = helpTextCdQueue;
-}
-
-void StoreCompatibilityResources(const LiveResources& resources) {
-  helpText = resources.help_text;
-  helpTextCdQueue = resources.help_text_request;
-}
-
 // The registered MENUE entries' screen and resources, which last while
 // MENUE.PRG stays loaded; its reload releases the resources.
 struct CompatibilityState {
@@ -198,35 +183,11 @@ struct CompatibilityState {
                          "compatibility resource cleanup refused on reload");
       std::abort();
     }
-    StoreCompatibilityResources(resources);
   }
 };
 
 [[nodiscard]] CompatibilityState& Compatibility() {
   return Framework::ProgramState<CompatibilityState>();
-}
-
-// The help files have one buffer and request each: the text's.
-[[nodiscard]] void* HelpBuffer(const LiveResources& resources,
-                               HelpFile /*file*/) {
-  return resources.help_text;
-}
-
-void SetHelpBuffer(LiveResources& resources, HelpFile /*file*/, void* buffer) {
-  resources.help_text = static_cast<std::int32_t*>(buffer);
-}
-
-[[nodiscard]] VS::Content::DiscQueueSlot*& HelpRequest(LiveResources& resources,
-                                                       HelpFile /*file*/) {
-  return resources.help_text_request;
-}
-
-// _helpFileCdFiles' text entry for the topic; the core checks the topic.
-[[nodiscard]] const VS::Content::DiscFile& HelpFileOf(HelpFile file,
-                                                      std::int32_t topic) {
-  const auto index = (static_cast<std::size_t>(topic) * kHelpFilesPerTopic) +
-                     static_cast<std::size_t>(file);
-  return kHelpFileCdFiles[index];
 }
 
 class LiveHelpPagesHost final : public HelpPagesHost {
@@ -289,62 +250,34 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   void SetScrollMemory(std::size_t topic, std::uint16_t scroll) override {
     VS::Field::manualDisplayState.scroll_positions[topic] = scroll;
   }
-  [[nodiscard]] bool HelpBufferHeld(HelpFile file) const override {
-    return HelpBuffer(resources_, file) != nullptr;
-  }
-  void FreeHelpBuffer(HelpFile file) override {
-    Core::Memory::FreeLiveFromHighEnd(HelpBuffer(resources_, file));
-  }
-  void ForgetHelpBuffer(HelpFile file) override {
-    SetHelpBuffer(resources_, file, nullptr);
-  }
-  void AllocateHelpBuffer(HelpFile file, std::int32_t topic) override {
-    const auto bytes = static_cast<std::uint32_t>(HelpFileOf(file, topic).size);
-    SetHelpBuffer(resources_, file,
-                  Core::Memory::AllocateLiveFromHighEnd(bytes));
-  }
-  // A full queue reads the file at once (#282), as the other copied callers
-  // do.
-  void RequestHelpFile(HelpFile file, std::int32_t topic) override {
-    const VS::Content::DiscFile& disc_file = HelpFileOf(file, topic);
-    VS::Content::DiscQueueSlot*& request = HelpRequest(resources_, file);
-    request = Content::AllocateLiveDiscRequest(&disc_file);
-    if (request != nullptr) {
-      Content::EnqueueLiveDiscRequest(request, HelpBuffer(resources_, file));
-    } else {
-      request = Content::CompleteLiveRefusedDiscRequest(
-          &disc_file, HelpBuffer(resources_, file));
-    }
-  }
-  // A missing request can never load, so it reads as failed and the core
-  // returns to the topic list.
-  [[nodiscard]] std::int16_t HelpFileState(HelpFile file) const override {
-    const VS::Content::DiscQueueSlot* const request =
-        HelpRequest(resources_, file);
-    if (request == nullptr) {
-      RefuseLive("Manual help file has no disc request");
-      return std::to_underlying(VS::Content::DiscRequestState::kError);
-    }
-    return std::to_underlying(request->state);
-  }
-  // The original keeps the released request's pointer; nothing reads it
-  // before the next request replaces it, so the binding drops it.
-  void ReleaseHelpFile(HelpFile file) override {
-    VS::Content::DiscQueueSlot*& request = HelpRequest(resources_, file);
-    Content::ReleaseLiveDiscRequest(request);
-    request = nullptr;
-  }
-  void CancelHelpFile(HelpFile file) override {
-    void* const buffer = HelpBuffer(resources_, file);
-    if (buffer == nullptr) {
+  // The page of topic row `topic` (manual topic topic + 1), with fresh blinks
+  // as the original's freshly read file had. A failure is logged here and
+  // refused by the next step.
+  void LoadHelpPage(std::int32_t topic) override {
+    ReleaseHelpPage();
+    const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
+    if (store == nullptr) {
+      RefuseLive("Manual help page has no data store");
       return;
     }
-    const auto bytes = Core::Memory::LivePayloadCapacity(buffer);
-    if (!bytes || *bytes == 0 ||
-        !Content::CancelLiveDiscWrites(
-            {static_cast<std::byte*>(buffer), *bytes})) {
-      RefuseLive("Manual help read could not be cancelled");
+    auto page = VS::Content::LoadHelpPage(
+        *store, static_cast<std::uint32_t>(topic) + 1);
+    if (!page) {
+      RefuseLive(page.error());
+      return;
     }
+    resources_.illustration_blinks.assign(page->illustrations.size(),
+                                          BlinkState{});
+    resources_.line_blinks.assign(page->diagram_lines.size(), BlinkState{});
+    resources_.help_page = std::move(*page);
+  }
+  [[nodiscard]] bool HelpPageLoaded() const override {
+    return resources_.help_page.has_value();
+  }
+  void ReleaseHelpPage() override {
+    resources_.help_page.reset();
+    resources_.illustration_blinks.clear();
+    resources_.line_blinks.clear();
   }
   // The art of topic row `topic` (manual topic topic + 1). A failure is
   // logged here and refused by UploadHelpArt.
@@ -386,7 +319,11 @@ class LiveHelpPagesHost final : public HelpPagesHost {
     box->state = 0;
   }
   [[nodiscard]] std::int32_t LastPageLineOffset() override {
-    return LiveLastOwnedPageLineOffset(resources_);
+    if (!resources_.help_page) {
+      RefuseLive("Manual page line count has no help page");
+      return 0;
+    }
+    return manual::LastPageLineOffset(resources_.help_page->lines.size());
   }
   [[nodiscard]] std::uint32_t PressedButtons() const override {
     return VS::Input::buttonsPressed;
@@ -433,7 +370,12 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
   void DrawPageContent() override {
     Publish();
-    LiveDrawOwnedPageContent(resources_.help_text);
+    if (!resources_.help_page) {
+      RefuseLive("Manual page content has no help page");
+      return;
+    }
+    LiveDrawPageContent(*resources_.help_page, resources_.illustration_blinks,
+                        resources_.line_blinks, state_.scroll);
   }
   void CopyPageText() override {
     LiveCopyOwnedPageText(resources_, state_.scroll);
@@ -489,10 +431,7 @@ int LiveUpdateScreen(std::uint8_t* state) {
 }
 
 int LiveUpdateOwnedScreen(Screen& screen) {
-  LoadCompatibilityResources(Compatibility().resources);
-  const int result = LiveUpdateOwnedScreen(screen, Compatibility().resources);
-  StoreCompatibilityResources(Compatibility().resources);
-  return result;
+  return LiveUpdateOwnedScreen(screen, Compatibility().resources);
 }
 
 int LiveUpdateOwnedScreen(Screen& screen, LiveResources& resources) {
@@ -510,20 +449,15 @@ int LiveUpdateOwnedScreen(Framework::Context& framework, Screen& screen,
 // _initMenuState), 0x801030A4
 int LiveInitOwnedHelpState(HelpPagesState& state) {
   return Framework::WithLiveContext([&state](Framework::Context& framework) {
-    LoadCompatibilityResources(Compatibility().resources);
     LiveHelpPagesHost host(framework, state, Compatibility().resources);
     const std::int32_t result = InitHelpState(host, state);
     StoreHelpState(state);
-    StoreCompatibilityResources(Compatibility().resources);
     return result;
   });
 }
 
 int LiveInitOwnedHelpState(Screen& screen) {
-  LoadCompatibilityResources(Compatibility().resources);
-  const int result = LiveInitOwnedHelpState(screen, Compatibility().resources);
-  StoreCompatibilityResources(Compatibility().resources);
-  return result;
+  return LiveInitOwnedHelpState(screen, Compatibility().resources);
 }
 
 int LiveInitOwnedHelpState(Screen& screen, LiveResources& resources) {
@@ -550,21 +484,15 @@ int LiveInitHelpState() {
 // 0x80103110
 int LiveUpdateOwnedHelpPages(HelpPagesState& state) {
   return Framework::WithLiveContext([&state](Framework::Context& framework) {
-    LoadCompatibilityResources(Compatibility().resources);
     LiveHelpPagesHost host(framework, state, Compatibility().resources);
     const std::int32_t result = UpdateHelpPages(host, state);
     StoreHelpState(state);
-    StoreCompatibilityResources(Compatibility().resources);
     return result;
   });
 }
 
 int LiveUpdateOwnedHelpPages(Screen& screen) {
-  LoadCompatibilityResources(Compatibility().resources);
-  const int result =
-      LiveUpdateOwnedHelpPages(screen, Compatibility().resources);
-  StoreCompatibilityResources(Compatibility().resources);
-  return result;
+  return LiveUpdateOwnedHelpPages(screen, Compatibility().resources);
 }
 
 int LiveUpdateOwnedHelpPages(Screen& screen, LiveResources& resources) {
@@ -599,30 +527,13 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
     }
   }
 
-  const bool has_resources = resources.help_text != nullptr ||
-                             resources.help_text_request != nullptr ||
+  const bool has_resources = resources.help_page.has_value() ||
                              resources.help_art.has_value() ||
                              owns_texture_pages;
   if (!has_resources) {
     return true;
   }
   const bool touch_ui = screen.step != kScreenClosed || owns_texture_pages;
-
-  {
-    void* const buffer = HelpBuffer(resources, HelpFile::kText);
-    VS::Content::DiscQueueSlot* const request =
-        HelpRequest(resources, HelpFile::kText);
-    bool live_buffer = false;
-    if (buffer != nullptr) {
-      const auto capacity = Core::Memory::LivePayloadCapacity(buffer);
-      live_buffer = capacity.has_value() && *capacity > 0;
-    }
-    if (request != nullptr &&
-        (!live_buffer || Content::LiveDiscRequestGeneration(request) == 0)) {
-      RefuseLive("Manual cleanup found a request without a live help buffer");
-      return false;
-    }
-  }
 
   if (touch_ui && Menu::LiveTextBox(kPageTextBox) == nullptr) {
     RefuseLive("Manual cleanup cannot hide a missing page text box");
@@ -636,21 +547,7 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
       host.HideTextBox(kPageTextBox);
       host.DismissInformationBox();
     }
-    const HelpFile file = HelpFile::kText;
-    void* const buffer = HelpBuffer(resources, file);
-    bool live_buffer = false;
-    if (buffer != nullptr) {
-      const auto capacity = Core::Memory::LivePayloadCapacity(buffer);
-      live_buffer = capacity.has_value();
-    }
-    if (HelpRequest(resources, file) != nullptr) {
-      host.CancelHelpFile(file);
-    }
-    host.ReleaseHelpFile(file);
-    if (live_buffer) {
-      host.FreeHelpBuffer(file);
-    }
-    host.ForgetHelpBuffer(file);
+    host.ReleaseHelpPage();
   });
   resources.help_art.reset();
   if (owns_texture_pages) {
@@ -661,7 +558,7 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
       return false;
     }
   }
-  resources.page_text.fill(0);
+  std::ranges::fill(resources.page_text, std::uint8_t{0});
   return true;
 }
 

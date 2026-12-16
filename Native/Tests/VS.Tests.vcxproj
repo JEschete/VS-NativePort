@@ -303,6 +303,7 @@
     <ClCompile Include="src\HeapTests.cpp" />
     <ClCompile Include="src\HelpArtTests.cpp" />
     <ClCompile Include="src\HelpAtlasConversionTests.cpp" />
+    <ClCompile Include="src\HelpPageConversionTests.cpp" />
     <ClCompile Include="src\HitCalculationsTests.cpp" />
     <ClCompile Include="src\HitModifiersTests.cpp" />
     <ClCompile Include="src\HudOrchestrationLiveTests.cpp" />
@@ -562,6 +563,7 @@
     <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\GimConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\HelpAtlasConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\HelpPageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyDefinitionSource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyEquipmentSource.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EnemyGraphConversion.cpp" />

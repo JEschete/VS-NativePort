@@ -813,6 +813,9 @@
     <ClCompile Include="src\HelpAtlasConversionTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\HelpPageConversionTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\HitCalculationsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1891,6 +1894,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\HelpAtlasConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\HelpPageConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EnemyDefinitionSource.cpp">

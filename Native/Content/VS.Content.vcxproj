@@ -107,6 +107,7 @@
     <ClCompile Include="src\HelpArt.cpp" />
     <ClCompile Include="src\HelpAtlas.cpp" />
     <ClCompile Include="src\HelpIllustrations.cpp" />
+    <ClCompile Include="src\HelpPage.cpp" />
     <ClCompile Include="src\ImageFiles.cpp" />
     <ClCompile Include="src\ItemCatalog.cpp" />
     <ClCompile Include="src\JsonText.cpp" />
@@ -255,6 +256,7 @@
     <ClInclude Include="include\Content\HelpArt.hpp" />
     <ClInclude Include="include\Content\HelpAtlas.hpp" />
     <ClInclude Include="include\Content\HelpIllustrations.hpp" />
+    <ClInclude Include="include\Content\HelpPage.hpp" />
     <ClInclude Include="include\Content\ImageFiles.hpp" />
     <ClInclude Include="include\Content\ItemCatalog.hpp" />
     <ClInclude Include="include\Content\JsonText.hpp" />

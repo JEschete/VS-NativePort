@@ -91,6 +91,7 @@ PROJECTS = [
                 r"Tools\Extract\src\EndingArtConversion.cpp",
                 r"Tools\Extract\src\GimConversion.cpp",
                 r"Tools\Extract\src\HelpAtlasConversion.cpp",
+                r"Tools\Extract\src\HelpPageConversion.cpp",
                 r"Tools\Extract\src\EnemyDefinitionSource.cpp",
                 r"Tools\Extract\src\EnemyEquipmentSource.cpp",
                 r"Tools\Extract\src\EnemyGraphConversion.cpp",

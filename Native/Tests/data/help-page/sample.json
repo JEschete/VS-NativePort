@@ -1,0 +1,38 @@
+{
+  "schema": "vs.help-page",
+  "schema_version": 1,
+  "id": "ui.help.basic-controls",
+  "display_name": "Basic Controls",
+  "topic": "basic-controls",
+  "source": "SMALL/HELP01.HF0",
+  "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "lines": ["text.ui.help.basic-controls.line-000", null, "text.ui.help.basic-controls.line-002"],
+  "illustrations": [
+    {
+      "sprite": "sprite.ui.help.basic-controls.illustration-000",
+      "palette": "palette.ui.help.basic-controls.indexed4.clut-000",
+      "x": 24,
+      "y": 13,
+      "width": 16,
+      "height": 16,
+      "blink": {
+        "visible_frames": "####....####....",
+        "frame_ticks": 4,
+        "repeat": true
+      }
+    }
+  ],
+  "diagram_lines": [
+    {
+      "from": {
+        "x": 40,
+        "y": 21
+      },
+      "to": {
+        "x": 96,
+        "y": 21
+      },
+      "color": "#ff8000"
+    }
+  ]
+}

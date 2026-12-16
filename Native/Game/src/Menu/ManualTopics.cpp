@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -14,7 +15,6 @@
 
 namespace VS::Menu::manual {
 namespace {
-using Core::Math::WrappingAdd;
 using Core::Math::WrappingSubtract;
 
 constexpr unsigned kBitsPerByte = 8;
@@ -27,12 +27,6 @@ std::uint8_t TableByte(std::span<const std::uint16_t> table,
                        std::size_t index) {
   const unsigned shift = static_cast<unsigned>(index % 2) * kBitsPerByte;
   return static_cast<std::uint8_t>((table[index / 2] >> shift) & kByteMask);
-}
-
-std::uint16_t ReadHalfword(std::span<const std::uint8_t> bytes,
-                           std::size_t index) {
-  return static_cast<std::uint16_t>(bytes[index] |
-                                    (bytes[index + 1] << kBitsPerByte));
 }
 
 // The byte offset of the topic string at halfword index `entry`.
@@ -160,109 +154,61 @@ std::expected<std::int32_t, TopicError> UpdateTopicMenu(
   return kNoTopicSelected;
 }
 
-std::expected<std::uint16_t, PageTextError> HelpLineCount(
-    std::span<const std::uint8_t> help_text) {
-  if (help_text.size() < kLineTableByte + 2) {
-    return std::unexpected(PageTextError::kShortHelpText);
-  }
-  return ReadHalfword(help_text, kLineTableByte);
-}
-
 // decomp: MENUE.PRG getRoundedLineCount (src/MENU/MENUE.PRG/494.c:518; was
 // _getRoundedLineCount).
-std::int32_t LastPageLineOffset(std::uint16_t line_count) noexcept {
-  std::int32_t lines = line_count;
-  const std::int32_t remainder = lines % kLinesPerPage;
-  if (remainder > 0) {
-    lines += kLinesPerPage - remainder;
-  }
-  return std::max(lines - kLinesPerPage, 0);
+std::int32_t LastPageLineOffset(std::size_t line_count) noexcept {
+  constexpr auto kPage = static_cast<std::size_t>(kLinesPerPage);
+  constexpr auto kLargest =
+      static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
+  const std::size_t pages =
+      (std::min(line_count, kLargest - kPage) + kPage - 1) / kPage;
+  return pages == 0 ? 0 : static_cast<std::int32_t>((pages - 1) * kPage);
 }
 
 // decomp: MENUE.PRG vsStrcpy (src/MENU/MENUE.PRG/494.c:565; was _vsStrcpy).
-std::expected<std::size_t, PageTextError> CopyEncodedLine(
-    std::span<const std::uint8_t> source, std::span<std::uint8_t> destination) {
-  // Bytes are read and written in the original's order, so a refusal names
-  // the first read or write that would leave its span.
+std::expected<void, PageTextError> CopyEncodedLine(
+    std::span<const std::byte> source, std::vector<std::uint8_t>& page) {
   std::size_t read = 0;
-  std::size_t written = 0;
-  const auto copy_byte = [&]() -> std::expected<void, PageTextError> {
-    if (read >= source.size()) {
-      return std::unexpected(PageTextError::kUnterminatedLine);
-    }
-    if (written >= destination.size()) {
-      return std::unexpected(PageTextError::kPageOverflow);
-    }
-    destination[written++] = source[read++];
-    return {};
-  };
   while (true) {
     if (read >= source.size()) {
       return std::unexpected(PageTextError::kUnterminatedLine);
     }
-    const std::uint8_t code = source[read];
+    const auto code = std::to_integer<std::uint8_t>(source[read]);
     if (code == kTextTerminator) {
       break;
     }
-    if (code >= kTextControl) {
-      const auto code_copied = copy_byte();
-      if (!code_copied.has_value()) {
-        return std::unexpected(code_copied.error());
-      }
+    const std::size_t width = code >= kTextControl ? 2 : 1;
+    if (source.size() - read < width) {
+      return std::unexpected(PageTextError::kUnterminatedLine);
     }
-    const auto copied = copy_byte();
-    if (!copied.has_value()) {
-      return std::unexpected(copied.error());
+    for (std::size_t byte = 0; byte < width; ++byte) {
+      page.push_back(std::to_integer<std::uint8_t>(source[read++]));
     }
   }
-  if (written >= destination.size()) {
-    return std::unexpected(PageTextError::kPageOverflow);
-  }
-  destination[written] = kTextNewline;
-  return written + 1;
+  page.push_back(kTextNewline);
+  return {};
 }
 
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText).
-std::expected<std::size_t, PageTextError> ComposePageText(
-    std::span<const std::uint8_t> help_text, std::int32_t scroll_position,
-    std::span<std::uint8_t, kPageTextCapacity> page) {
-  page[0] = kTextChunkSize;
-  page[1] = kTextNoChunking;
-  page[2] = kTextFontTable;
-  page[kPageHeaderBytes - 1] = kTextFontTableZero;
-  page[kPageHeaderBytes] = kTextNewline;
+std::expected<std::vector<std::uint8_t>, PageTextError> ComposePageText(
+    std::span<const std::vector<std::byte>> lines,
+    std::int32_t scroll_position) {
   if (scroll_position < 0) {
     return std::unexpected(PageTextError::kNegativeScroll);
   }
-  const auto line_count = HelpLineCount(help_text);
-  if (!line_count.has_value()) {
-    return std::unexpected(line_count.error());
-  }
-  // The original's addiu wraps, so a page starting near INT32_MAX is empty.
-  const std::int32_t page_end =
-      std::min(WrappingAdd(scroll_position, kLinesPerPage),
-               static_cast<std::int32_t>(*line_count));
-  std::size_t length = kPageHeaderBytes;
-  for (std::int32_t line = scroll_position; line < page_end; ++line) {
-    const std::size_t entry =
-        kLineTableByte + (static_cast<std::size_t>(line + 1) * 2);
-    if (entry + 2 > help_text.size()) {
-      return std::unexpected(PageTextError::kLineOutsideText);
-    }
-    const std::size_t start =
-        kLineTableByte + (std::size_t{ReadHalfword(help_text, entry)} * 2);
-    if (start >= help_text.size()) {
-      return std::unexpected(PageTextError::kLineOutsideText);
-    }
-    const auto copied = CopyEncodedLine(help_text.subspan(start),
-                                        std::span(page).subspan(length));
+  std::vector<std::uint8_t> page{kTextChunkSize, kTextNoChunking,
+                                 kTextFontTable, kTextFontTableZero};
+  const auto first = static_cast<std::size_t>(scroll_position);
+  const std::size_t end =
+      std::min(lines.size(), first + static_cast<std::size_t>(kLinesPerPage));
+  for (std::size_t line = first; line < end; ++line) {
+    const auto copied = CopyEncodedLine(lines[line], page);
     if (!copied.has_value()) {
       return std::unexpected(copied.error());
     }
-    length += *copied;
   }
-  page[length - 1] = kTextTerminator;
-  return length;
+  page.back() = kTextTerminator;
+  return page;
 }
 }  // namespace VS::Menu::manual

@@ -61,7 +61,7 @@ Unchanged sources keep authored files; `--force` replaces only this contributor'
 - `textures\ui\save-font.png` plus `.image.json` preserve the 4-bit first English bank of TITLE's G02022 font:
   **13,824 bytes at 0x46B68**, plus eight 16-word palette rows starting at **0x54A68**. Save prompts continue
   using the first row. The importer preserves all eight rows, while the current native text drawer exposes slots
-  0-3. The manual's initial-bank mapping to rows 4-7 is not yet wired to production HF0 rendering. The rest of
+  0-3. The manual's initial-bank mapping to rows 4-7 is not yet wired to its help page text. The rest of
   G02022, other TITLE/module images, SYSTEM.DAT and the wider #498 image corpus remain unconverted.
 
 Schemas are [strings.schema.json](../../Native/Content/schemas/strings.schema.json) and
@@ -151,6 +151,13 @@ proven leading `{spacing:14}` is view indentation (the original detail view skip
 inter-word `{spacing:6}` becomes a space, whose default native advance is six units; other spacing fails instead of
 being guessed. Exact original markup and suffix bytes remain in the bestiary import provenance. The descriptions use
 plain English glyphs and newline; no progressive control or runtime re-encoding is needed.
+
+The manual's 14 help pages ([#212](https://github.com/JEschete/VS-NativePort/issues/212)) contribute one ID per
+non-empty HF0 line, `text.ui.help.<topic>.line-NNN`, decoded by `DecodeGameText`; an empty line is `null` in the page
+JSON, and a move-down control with ignored bits fails the import. `VS.Extract help-pages` converts the save text first
+and publishes the pages with the shared catalog, ownership and manifest in one batch. `Content::LoadHelpPage`
+re-encodes each line with `EncodeGameText` for the manual's original text box, so an edited line reaches the manual
+without an HF0 repack.
 
 The native font and ordered text layers are shared. Gazette glyph layouts are copied into a frame-owned overlay and
 submitted **after** the menu ordering table so queued backgrounds cannot cover them; reset drops that overlay. This
