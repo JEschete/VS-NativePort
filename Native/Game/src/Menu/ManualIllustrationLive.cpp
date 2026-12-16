@@ -80,28 +80,6 @@ class LiveUploader final : public ImageUploader {
   }
 };
 
-void UploadLive(const std::uint32_t* buffer, int count, bool cluts) {
-  if (count <= 0) {
-    return;
-  }
-  const auto words =
-      LivePayloadTail(reinterpret_cast<const std::uint32_t*>(buffer));
-  if (!words) {
-    Refuse(cluts ? "Manual CLUT upload buffer is outside the game heap"
-                 : "Manual tile upload buffer is outside the game heap");
-    return;
-  }
-  LiveUploader uploader;
-  const UploadResult result = cluts
-                                  ? UploadCluts(*words, count, uploader)
-                                  : UploadSpriteTiles(*words, count, uploader);
-  if (result == UploadResult::kTooManyImages) {
-    Refuse("Manual upload count exceeds its VRAM grid");
-  } else if (result == UploadResult::kShortBuffer) {
-    Refuse("Manual upload count runs past its help asset buffer");
-  }
-}
-
 // The frame's first scene ordering-table entry, the original's scratch[1].
 std::optional<Render::LivePacketQueue> SceneQueue(std::size_t words) {
   std::uint32_t* const entry =
@@ -156,15 +134,13 @@ class LiveDiagramLineTarget final : public DiagramLineTarget {
 };
 }  // namespace
 
-// decomp: MENUE.PRG copySprites (src/MENU/MENUE.PRG/494.c:485; was
-// _copySprites).
-void LiveUploadSpriteTiles(std::uint32_t const* buffer, int count) {
-  UploadLive(buffer, count, false);
-}
-
-// decomp: MENUE.PRG copyCluts (src/MENU/MENUE.PRG/494.c:502; was _copyCluts).
-void LiveUploadCluts(std::uint32_t* buffer, int count) {
-  UploadLive(buffer, count, true);
+bool LiveUploadHelpArt(const Content::HelpArt& art) {
+  LiveUploader uploader;
+  if (!UploadHelpArt(art, uploader)) {
+    Refuse("Manual help art lies past its VRAM grids");
+    return false;
+  }
+  return true;
 }
 
 // decomp: MENUE.PRG drawSprite (src/MENU/MENUE.PRG/494.c:633; was _drawSprite).

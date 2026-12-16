@@ -1,14 +1,13 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the manual's screen and help pages (ManualScreen.cpp):
 // MENUE.PRG's statics, the menu framework, the HUD, the game heap, the disc
-// queue, the display state, the buttons and the frame's ordering table.
+// queue, the converted help atlases, the display state, the buttons and the
+// frame's ordering table.
 #include "Menu/ManualScreenLive.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,7 +16,9 @@
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/HelpArt.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Manual.hpp"
@@ -175,16 +176,12 @@ void StoreHelpState(const HelpPagesState& state) {
 
 void LoadCompatibilityResources(LiveResources& resources) {
   resources.help_text = helpText;
-  resources.help_assets = helpAssets;
   resources.help_text_request = helpTextCdQueue;
-  resources.help_assets_request = helpAssetsCdQueue;
 }
 
 void StoreCompatibilityResources(const LiveResources& resources) {
   helpText = resources.help_text;
-  helpAssets = resources.help_assets;
   helpTextCdQueue = resources.help_text_request;
-  helpAssetsCdQueue = resources.help_assets_request;
 }
 
 // The registered MENUE entries' screen and resources, which last while
@@ -209,46 +206,27 @@ struct CompatibilityState {
   return Framework::ProgramState<CompatibilityState>();
 }
 
-[[nodiscard]] void* HelpBuffer(const LiveResources& resources, HelpFile file) {
-  return file == HelpFile::kText ? static_cast<void*>(resources.help_text)
-                                 : static_cast<void*>(resources.help_assets);
+// The help files have one buffer and request each: the text's.
+[[nodiscard]] void* HelpBuffer(const LiveResources& resources,
+                               HelpFile /*file*/) {
+  return resources.help_text;
 }
 
-void SetHelpBuffer(LiveResources& resources, HelpFile file, void* buffer) {
-  if (file == HelpFile::kText) {
-    resources.help_text = static_cast<std::int32_t*>(buffer);
-  } else {
-    resources.help_assets = static_cast<std::uint32_t*>(buffer);
-  }
+void SetHelpBuffer(LiveResources& resources, HelpFile /*file*/, void* buffer) {
+  resources.help_text = static_cast<std::int32_t*>(buffer);
 }
 
 [[nodiscard]] VS::Content::DiscQueueSlot*& HelpRequest(LiveResources& resources,
-                                                       HelpFile file) {
-  return file == HelpFile::kText ? resources.help_text_request
-                                 : resources.help_assets_request;
+                                                       HelpFile /*file*/) {
+  return resources.help_text_request;
 }
 
-// _helpFileCdFiles[topic * 2 + file]; the core checks the topic.
+// _helpFileCdFiles' text entry for the topic; the core checks the topic.
 [[nodiscard]] const VS::Content::DiscFile& HelpFileOf(HelpFile file,
                                                       std::int32_t topic) {
   const auto index = (static_cast<std::size_t>(topic) * kHelpFilesPerTopic) +
                      static_cast<std::size_t>(file);
   return kHelpFileCdFiles[index];
-}
-
-// The asset buffer's bytes, or nothing when it is missing or not a live
-// game heap payload.
-[[nodiscard]] std::optional<std::size_t> HelpAssetBytes(
-    const LiveResources& resources) {
-  if (resources.help_assets == nullptr) {
-    return std::nullopt;
-  }
-  const auto capacity =
-      Core::Memory::LivePayloadCapacity(resources.help_assets);
-  if (!capacity) {
-    return std::nullopt;
-  }
-  return *capacity;
 }
 
 class LiveHelpPagesHost final : public HelpPagesHost {
@@ -368,30 +346,30 @@ class LiveHelpPagesHost final : public HelpPagesHost {
       RefuseLive("Manual help read could not be cancelled");
     }
   }
-  [[nodiscard]] std::optional<HelpAssetHeader> HelpAssets() const override {
-    const std::optional<std::size_t> bytes = HelpAssetBytes(resources_);
-    if (!bytes || *bytes < kHelpAssetHeaderBytes) {
-      return std::nullopt;
+  // The art of topic row `topic` (manual topic topic + 1). A failure is
+  // logged here and refused by UploadHelpArt.
+  void LoadHelpArt(std::int32_t topic) override {
+    resources_.help_art.reset();
+    const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
+    if (store == nullptr) {
+      RefuseLive("Manual help art has no data store");
+      return;
     }
-    HelpAssetHeader header;
-    std::memcpy(&header.sprite_tiles, resources_.help_assets,
-                sizeof header.sprite_tiles);
-    std::memcpy(&header.cluts,
-                reinterpret_cast<const std::byte*>(resources_.help_assets) +
-                    sizeof header.sprite_tiles,
-                sizeof header.cluts);
-    return header;
+    auto art =
+        VS::Content::LoadHelpArt(*store, static_cast<std::uint32_t>(topic) + 1);
+    if (!art) {
+      RefuseLive(art.error());
+      return;
+    }
+    resources_.help_art = std::move(*art);
   }
-  void UploadSpriteTiles(std::uint32_t byte_offset,
-                         std::uint32_t count) override {
-    if (std::uint32_t* const first = AssetsAt(byte_offset); first != nullptr) {
-      LiveUploadSpriteTiles(first, static_cast<int>(count));
+  [[nodiscard]] bool UploadHelpArt() override {
+    if (!resources_.help_art) {
+      return false;
     }
-  }
-  void UploadCluts(std::uint32_t byte_offset, std::uint32_t count) override {
-    if (std::uint32_t* const first = AssetsAt(byte_offset); first != nullptr) {
-      LiveUploadCluts(first, static_cast<int>(count));
-    }
+    const bool uploaded = LiveUploadHelpArt(*resources_.help_art);
+    resources_.help_art.reset();
+    return uploaded;
   }
   void InitTextBox(const TextBoxPlacement& placement) override {
     Menu::InitLiveTextBox(placement.id, placement.flags, placement.x,
@@ -471,18 +449,6 @@ class LiveHelpPagesHost final : public HelpPagesHost {
       RefuseLive("Manual controls have no frame ordering table");
     }
     return entry;
-  }
-
-  // The asset buffer at `byte_offset`, which must lie inside it; the
-  // uploads check their counts against the rest of it.
-  [[nodiscard]] std::uint32_t* AssetsAt(std::uint32_t byte_offset) const {
-    const std::optional<std::size_t> bytes = HelpAssetBytes(resources_);
-    if (!bytes || byte_offset >= *bytes) {
-      RefuseLive("Manual help upload starts past its asset buffer");
-      return nullptr;
-    }
-    return reinterpret_cast<std::uint32_t*>(
-        reinterpret_cast<std::byte*>(resources_.help_assets) + byte_offset);
   }
 
   Framework::Context& framework_;
@@ -633,18 +599,19 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
     }
   }
 
-  const bool has_resources =
-      resources.help_text != nullptr || resources.help_assets != nullptr ||
-      resources.help_text_request != nullptr ||
-      resources.help_assets_request != nullptr || owns_texture_pages;
+  const bool has_resources = resources.help_text != nullptr ||
+                             resources.help_text_request != nullptr ||
+                             resources.help_art.has_value() ||
+                             owns_texture_pages;
   if (!has_resources) {
     return true;
   }
   const bool touch_ui = screen.step != kScreenClosed || owns_texture_pages;
 
-  for (const HelpFile file : {HelpFile::kText, HelpFile::kAssets}) {
-    void* const buffer = HelpBuffer(resources, file);
-    VS::Content::DiscQueueSlot* const request = HelpRequest(resources, file);
+  {
+    void* const buffer = HelpBuffer(resources, HelpFile::kText);
+    VS::Content::DiscQueueSlot* const request =
+        HelpRequest(resources, HelpFile::kText);
     bool live_buffer = false;
     if (buffer != nullptr) {
       const auto capacity = Core::Memory::LivePayloadCapacity(buffer);
@@ -669,23 +636,23 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
       host.HideTextBox(kPageTextBox);
       host.DismissInformationBox();
     }
-    for (const HelpFile file : {HelpFile::kText, HelpFile::kAssets}) {
-      void* const buffer = HelpBuffer(resources, file);
-      bool live_buffer = false;
-      if (buffer != nullptr) {
-        const auto capacity = Core::Memory::LivePayloadCapacity(buffer);
-        live_buffer = capacity.has_value();
-      }
-      if (HelpRequest(resources, file) != nullptr) {
-        host.CancelHelpFile(file);
-      }
-      host.ReleaseHelpFile(file);
-      if (live_buffer) {
-        host.FreeHelpBuffer(file);
-      }
-      host.ForgetHelpBuffer(file);
+    const HelpFile file = HelpFile::kText;
+    void* const buffer = HelpBuffer(resources, file);
+    bool live_buffer = false;
+    if (buffer != nullptr) {
+      const auto capacity = Core::Memory::LivePayloadCapacity(buffer);
+      live_buffer = capacity.has_value();
     }
+    if (HelpRequest(resources, file) != nullptr) {
+      host.CancelHelpFile(file);
+    }
+    host.ReleaseHelpFile(file);
+    if (live_buffer) {
+      host.FreeHelpBuffer(file);
+    }
+    host.ForgetHelpBuffer(file);
   });
+  resources.help_art.reset();
   if (owns_texture_pages) {
     if (Render::RetireLiveTexturePageRange(kHelpTexturePage,
                                            kHelpTexturePageCount,

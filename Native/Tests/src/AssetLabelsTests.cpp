@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/HelpAtlas.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -1073,6 +1075,35 @@ TEST_CASE("Standalone audio metadata can be labeled without a disc inventory",
   CHECK(labeled.at("streams").at(0).at("display_name") ==
         "Audio stream from Effect package EFFECT/E001.P");
   CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 0);
+}
+
+TEST_CASE("Help atlases are labeled by their manual topic and depth",
+          "[asset-labels][help-atlas]") {
+  ModelRoot root({});
+  const auto [topic, depth, label] =
+      GENERATE(std::tuple{1U, content::ImageDepth::kIndexed8,
+                          "Basic Controls manual illustration atlas (8-bit)"},
+               std::tuple{14U, content::ImageDepth::kIndexed4,
+                          "Read Me manual illustration atlas (4-bit)"});
+  constexpr std::string_view kAtlas = "textures/ui/help/help.atlas.json";
+  Write(root.Root(), kAtlas,
+        content::FormatJsonText(
+            Json{{"schema", content::kHelpAtlasSchema},
+                 {"id", content::HelpAtlasId(topic, depth)}}) +
+            "\n");
+  content::ConversionManifest manifest;
+  manifest.converters = {{"help-atlas-png", 3}};
+  manifest.outputs = {{.id = content::HelpAtlasImageId(topic, depth),
+                       .source = std::format("SMALL/HELP{:02}.HF1", topic),
+                       .source_sha256 = std::string(64, 'a'),
+                       .converter = "help-atlas-png",
+                       .files = {std::string(kAtlas)},
+                       .dependencies = {},
+                       .note = {},
+                       .alias_of = {}}};
+  REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
+  REQUIRE(extract::LabelNativeAssets(root.Root()));
+  CHECK(ReadJson(root.Root(), kAtlas).at("display_name") == label);
 }
 
 TEST_CASE(

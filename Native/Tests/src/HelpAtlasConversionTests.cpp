@@ -14,24 +14,17 @@
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/HelpAtlas.hpp"
-#include "Content/HelpIllustrations.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/NativeText.hpp"
 #include "Extract/HelpAtlasConversion.hpp"
+#include "Menu/HelpArtStore.hpp"
 
 namespace {
-using Bytes = std::vector<std::byte>;
-
-void Put16(Bytes& bytes, std::uint16_t value) {
-  bytes.push_back(static_cast<std::byte>(value & 0xFFU));
-  bytes.push_back(static_cast<std::byte>(value >> 8U));
-}
-
-void Put32(Bytes& bytes, std::uint32_t value) {
-  Put16(bytes, static_cast<std::uint16_t>(value & 0xFFFFU));
-  Put16(bytes, static_cast<std::uint16_t>(value >> 16U));
-}
+using help_art_tests::Bytes;
+using help_art_tests::EmptyHelpPageBytes;
+using help_art_tests::HelpAssetBytes;
+using help_art_tests::HelpPageBytes;
 
 std::uint16_t Read16(std::span<const std::uint8_t> bytes, std::size_t offset) {
   return static_cast<std::uint16_t>(
@@ -99,68 +92,6 @@ std::size_t CheckHelpPageText(const VS::Content::DataStore& store, int page,
     CheckHelpTextLine(bytes, page, line, palette_slots);
   }
   return line_count;
-}
-
-Bytes HelpAssetBytes(std::uint32_t tiles, std::uint32_t cluts) {
-  Bytes bytes;
-  Put32(bytes, tiles);
-  Put32(bytes, cluts);
-  for (std::size_t index = 0; index < static_cast<std::size_t>(tiles) *
-                                          VS::Content::kHelpSpriteTileBytes;
-       ++index) {
-    bytes.push_back(static_cast<std::byte>((index + 1U) & 0xFFU));
-  }
-  for (std::size_t index = 0; index < static_cast<std::size_t>(cluts) * 16;
-       ++index) {
-    Put16(bytes, static_cast<std::uint16_t>(0x8000U | index));
-  }
-  return bytes;
-}
-
-Bytes HelpPageBytes(std::int16_t colors, std::int16_t palette,
-                    std::span<const std::uint16_t> tiles, std::int16_t width,
-                    std::int16_t height) {
-  Bytes record;
-  for (std::size_t index = 0;
-       index < VS::Content::kHelpIllustrationAnimationHalfwords; ++index) {
-    Put16(record, 0);
-  }
-  for (const std::int16_t field :
-       {std::int16_t{5}, std::int16_t{7}, width, height,
-        static_cast<std::int16_t>(tiles.size()), colors, palette}) {
-    Put16(record, static_cast<std::uint16_t>(field));
-  }
-  for (const std::uint16_t tile : tiles) Put16(record, tile);
-
-  Bytes illustration_section;
-  Put16(illustration_section, 1);
-  Put16(illustration_section, 2);
-  illustration_section.insert(illustration_section.end(), record.begin(),
-                              record.end());
-  while (illustration_section.size() % 4 != 0) {
-    illustration_section.push_back(std::byte{0});
-  }
-
-  Bytes bytes;
-  Put32(bytes, 0);
-  Put32(bytes, static_cast<std::uint32_t>(illustration_section.size()));
-  Put32(bytes, 0);
-  Put32(bytes, 0);
-  bytes.insert(bytes.end(), illustration_section.begin(),
-               illustration_section.end());
-  Put32(bytes, 0);
-  return bytes;
-}
-
-Bytes EmptyHelpPageBytes() {
-  Bytes bytes;
-  Put32(bytes, 0);
-  Put32(bytes, 4);
-  Put32(bytes, 0);
-  Put32(bytes, 0);
-  Put16(bytes, 0);
-  Put32(bytes, 0);
-  return bytes;
 }
 
 VS::Extract::HelpAtlasSource HelpSource(Bytes assets, Bytes page) {
@@ -256,7 +187,7 @@ void CheckIndexed8Atlas() {
   INFO((converted ? std::string{} : converted.error()));
   REQUIRE(converted.has_value());
   REQUIRE(converted->size() == 1);
-  CheckAtlasOutput(converted->front(), "image.ui.help.topic-01.indexed8");
+  CheckAtlasOutput(converted->front(), "image.ui.help.basic-controls.indexed8");
   const auto decoded = DecodedImage(converted->front());
   CheckAtlasDimensions(decoded.image, VS::Content::ImageDepth::kIndexed8, 384,
                        16);
@@ -400,8 +331,8 @@ VS::Content::HelpAtlasDocument ReadAtlasMetadata(const auto& file) {
 }
 
 void CheckAtlasIdentity(const VS::Content::HelpAtlasDocument& metadata) {
-  CHECK(metadata.id == "atlas.ui.help.topic-01.indexed8");
-  CHECK(metadata.image_id == "image.ui.help.topic-01.indexed8");
+  CHECK(metadata.id == "atlas.ui.help.basic-controls.indexed8");
+  CHECK(metadata.image_id == "image.ui.help.basic-controls.indexed8");
   CHECK(metadata.source.source == "SMALL/HELP01.HF1");
   CHECK(metadata.context.source == "SMALL/HELP01.HF0");
 }
@@ -425,14 +356,15 @@ void CheckAtlasSprite(const VS::Content::HelpAtlasDocument& metadata) {
   CHECK(metadata.sprites[0].source_record_index == 0);
   CHECK(metadata.sprites[0].source_record_byte_offset == 20);
   CHECK(metadata.sprites[0].tile_ids ==
-        std::vector<std::string>{"tile.ui.help.topic-01.indexed8.source-000",
-                                 "tile.ui.help.topic-01.indexed8.source-001"});
+        std::vector<std::string>{
+            "tile.ui.help.basic-controls.indexed8.source-000",
+            "tile.ui.help.basic-controls.indexed8.source-001"});
 }
 
 void CheckMissingTileRejection(const VS::Content::HelpAtlasDocument& metadata) {
   auto missing_tile = metadata;
   missing_tile.sprites[0].tile_ids.back() =
-      "tile.ui.help.topic-01.indexed8.source-999";
+      "tile.ui.help.basic-controls.indexed8.source-999";
   const auto invalid = VS::Content::ValidateHelpAtlas(missing_tile);
   REQUIRE_FALSE(invalid.has_value());
   CHECK(invalid.error().find("references missing tile") != std::string::npos);
@@ -445,11 +377,11 @@ void CheckMissingTileJsonRejection(const auto& metadata_file) {
         static_cast<char>(std::to_integer<unsigned char>(byte)));
   }
   const std::string tile_reference =
-      "tile.ui.help.topic-01.indexed8.source-001";
+      "tile.ui.help.basic-controls.indexed8.source-001";
   const std::size_t reference_offset = atlas_json.rfind(tile_reference);
   REQUIRE(reference_offset != std::string::npos);
   atlas_json.replace(reference_offset, tile_reference.size(),
-                     "tile.ui.help.topic-01.indexed8.source-999");
+                     "tile.ui.help.basic-controls.indexed8.source-999");
   const auto invalid_json = VS::Content::ReadHelpAtlas(
       std::as_bytes(std::span(atlas_json.data(), atlas_json.size())),
       metadata_file.name);

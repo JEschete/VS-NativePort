@@ -5,19 +5,21 @@
 
 #include "Legacy/Psx.hpp"
 
+namespace VS::Content {
+struct HelpArt;
+}  // namespace VS::Content
+
 // Bindings from the manual illustration cores (ManualIllustration.hpp) to the
 // help files, the scroll position, VRAM and the current frame's primitive
 // buffer, keeping the original call shapes for MENUE.PRG's callers. Buffers
-// outside a live game heap payload, records that run past theirs and
-// packets that do not fit are refused with a throttled warning.
+// outside a live game heap payload, records that run past theirs, art that
+// does not fit the VRAM grids and packets that do not fit are refused with a
+// throttled warning.
 namespace VS::Menu::manual {
 struct VisibilityAnimation;
 
-// decomp: MENUE.PRG copySprites (src/MENU/MENUE.PRG/494.c:485; was
-// _copySprites).
-void LiveUploadSpriteTiles(std::uint32_t const* buffer, int count);
-// decomp: MENUE.PRG copyCluts (src/MENU/MENUE.PRG/494.c:502; was _copyCluts).
-void LiveUploadCluts(std::uint32_t* buffer, int count);
+// UploadHelpArt into VRAM. False after a logged refusal.
+[[nodiscard]] bool LiveUploadHelpArt(const Content::HelpArt& art);
 // decomp: MENUE.PRG drawSprite (src/MENU/MENUE.PRG/494.c:633; was _drawSprite).
 // `data` points into the help text file.
 void LiveDrawIllustration(std::int16_t* data);

@@ -301,6 +301,7 @@
     <ClCompile Include="src\GimRenderTests.cpp" />
     <ClCompile Include="src\GroundNavigationTests.cpp" />
     <ClCompile Include="src\HeapTests.cpp" />
+    <ClCompile Include="src\HelpArtTests.cpp" />
     <ClCompile Include="src\HelpAtlasConversionTests.cpp" />
     <ClCompile Include="src\HitCalculationsTests.cpp" />
     <ClCompile Include="src\HitModifiersTests.cpp" />
@@ -646,6 +647,7 @@
     <ClInclude Include="include\Menu\GazetteTerminalLiveFixture.hpp" />
     <ClInclude Include="include\Menu\GazetteTerminalPreviewFixture.hpp" />
     <ClInclude Include="include\Menu\GazetteTimesLiveFixture.hpp" />
+    <ClInclude Include="include\Menu\HelpArtStore.hpp" />
     <ClInclude Include="include\Menu\InventoryDetailHelpersWorld.hpp" />
     <ClInclude Include="include\Menu\InventorySortingLiveFixture.hpp" />
     <ClInclude Include="include\Menu\InventorySortingWorld.hpp" />

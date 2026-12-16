@@ -20,6 +20,16 @@ inline constexpr std::string_view kHelpAtlasSuffix = ".atlas.json";
 inline constexpr std::uint32_t kHelpAtlasTilesPerRow = 48;
 inline constexpr std::uint32_t kHelpAtlasTileHeight = 16;
 inline constexpr std::uint32_t kHelpAtlasTileLimit = 768;
+inline constexpr std::uint32_t kHelpTopicCount = 14;
+
+// A manual topic's id segment and display title (topics 1 to 14). The slug is
+// the topic list's string in MENUE.PRG's menu text table (module offset
+// 0x2654) in lower case with hyphens. Out of range: empty.
+struct HelpTopicName {
+  std::string_view slug;
+  std::string_view title;
+};
+[[nodiscard]] HelpTopicName HelpTopicNameOf(std::uint32_t topic) noexcept;
 
 struct HelpAtlasUvRect {
   // Integer texel coordinates; divide u by atlas width and v by atlas height
@@ -83,6 +93,20 @@ struct HelpAtlasAssets {
 };
 
 [[nodiscard]] std::string_view HelpAtlasDepthName(ImageDepth depth) noexcept;
+// The ids a topic's atlas assigns: atlas.ui.help.<slug>.<depth>,
+// image.ui.help.<slug>.<depth>, tile.ui.help.<slug>.<depth>.source-NNN,
+// palette.ui.help.<slug>.<depth>.clut-NNN and
+// sprite.ui.help.<slug>.illustration-NNN.
+[[nodiscard]] std::string HelpAtlasId(std::uint32_t topic, ImageDepth depth);
+[[nodiscard]] std::string HelpAtlasImageId(std::uint32_t topic,
+                                           ImageDepth depth);
+[[nodiscard]] std::string HelpAtlasTileId(std::uint32_t topic, ImageDepth depth,
+                                          std::uint32_t source_index);
+[[nodiscard]] std::string HelpAtlasPaletteId(std::uint32_t topic,
+                                             ImageDepth depth,
+                                             std::uint32_t source_clut);
+[[nodiscard]] std::string HelpAtlasSpriteId(std::uint32_t topic,
+                                            std::uint32_t record_index);
 [[nodiscard]] std::expected<void, std::string> ValidateHelpAtlas(
     const HelpAtlasDocument& atlas);
 [[nodiscard]] std::expected<void, std::string> ValidateHelpAtlasImage(

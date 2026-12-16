@@ -14,7 +14,7 @@
 namespace VS::Menu::manual {
 // menuTextTable's halfwords: the offsets, then the topic strings.
 inline constexpr std::size_t kMenuTextTableWords = 516;
-// Each topic's text and asset files.
+// Each topic's text file.
 inline constexpr std::size_t kHelpFileCount{kTopicCount * kHelpFilesPerTopic};
 
 // decomp: menuTextTable (src/MENU/MENUE.PRG/494.c:142)
@@ -25,8 +25,6 @@ extern std::int32_t topMenuState;
 extern std::int32_t menuSelectedRow;
 // decomp: helpTextCdQueue (src/MENU/MENUE.PRG/494.c:215)
 extern VS::Content::DiscQueueSlot* helpTextCdQueue;
-// decomp: helpAssetsCdQueue (src/MENU/MENUE.PRG/494.c:216)
-extern VS::Content::DiscQueueSlot* helpAssetsCdQueue;
 // decomp: showMenuState (src/MENU/MENUE.PRG/494.c:217)
 extern std::int32_t showMenuState;
 // decomp: scrollPosition (src/MENU/MENUE.PRG/494.c:218)
@@ -39,9 +37,7 @@ extern std::int32_t pageArrowAnimState;
 extern std::int32_t helpPageLoadCounter;
 // decomp: helpText (src/MENU/MENUE.PRG/494.c:222)
 extern std::int32_t* helpText;
-// decomp: helpAssets (src/MENU/MENUE.PRG/494.c:223)
-extern std::uint32_t* helpAssets;
-// decomp: helpFileCdFiles (src/MENU/MENUE.PRG/494.c:241): each topic's
-// asset file (HF1), then its text file (HF0).
+// decomp: helpFileCdFiles (src/MENU/MENUE.PRG/494.c:241)
+// Each topic's text file (HF0); its art comes from the help atlases (#213).
 extern const VS::Content::DiscFile kHelpFileCdFiles[kHelpFileCount];
 }  // namespace VS::Menu::manual

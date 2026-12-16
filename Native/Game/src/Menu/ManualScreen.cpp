@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <initializer_list>
 #include <string_view>
 
 #include "Core/Math/ScalarMath.hpp"
@@ -60,10 +59,9 @@ void SelectTopic(HelpPagesHost& host, HelpPagesState& state) {
   } else {
     state.step = kHelpLoadAssets;
     FreeHeldBuffer(host, HelpFile::kText);
-    FreeHeldBuffer(host, HelpFile::kAssets);
     host.AllocateHelpBuffer(HelpFile::kText, row);
-    host.AllocateHelpBuffer(HelpFile::kAssets, row);
-    host.RequestHelpFile(HelpFile::kAssets, row);
+    // The art replaces the HF1 read the original queued before the text.
+    host.LoadHelpArt(row);
     host.RequestHelpFile(HelpFile::kText, row);
   }
   const TopicCursor cursor = host.TopicMenuCursor();
@@ -74,43 +72,26 @@ void SelectTopic(HelpPagesHost& host, HelpPagesState& state) {
 // _showMenu's loadSubMenu and initSubMenu steps wait for the loaded state
 // (494.c:308-311 and 322-325); a failed read never reaches it, so the
 // original waits forever with no way out. Native cancels the topic's
-// outstanding reads, frees their buffers and shows the topic list again, as
-// leaving a page does (#408).
+// outstanding text read, frees its buffer and shows the topic list again, as
+// leaving a page does (#408). Art that fails to load or upload leaves the
+// same way.
 void AbandonTopic(HelpPagesHost& host, HelpPagesState& state,
-                  std::initializer_list<HelpFile> pending) {
-  host.Refuse("Manual help file failed to load");
-  for (const HelpFile file : pending) {
-    host.CancelHelpFile(file);
-    host.ReleaseHelpFile(file);
-    FreeHeldBuffer(host, file);
-    host.ForgetHelpBuffer(file);
-  }
+                  std::string_view reason) {
+  host.Refuse(reason);
+  host.CancelHelpFile(HelpFile::kText);
+  host.ReleaseHelpFile(HelpFile::kText);
+  FreeHeldBuffer(host, HelpFile::kText);
+  host.ForgetHelpBuffer(HelpFile::kText);
   state.step = kHelpListTopics;
 }
 
-// _showMenu's loadSubMenu step.
+// _showMenu's loadSubMenu step: the art is loaded already, so it uploads
+// without waiting for a read.
 void LoadAssets(HelpPagesHost& host, HelpPagesState& state) {
-  const std::int16_t assets = host.HelpFileState(HelpFile::kAssets);
-  if (assets == kHelpFileFailed) {
-    AbandonTopic(host, state, {HelpFile::kAssets, HelpFile::kText});
+  if (!host.UploadHelpArt()) {
+    AbandonTopic(host, state, "Manual help art failed to load");
     return;
   }
-  if (assets != kHelpFileLoaded) {
-    return;
-  }
-  host.ReleaseHelpFile(HelpFile::kAssets);
-  if (const auto header = host.HelpAssets(); header.has_value()) {
-    host.UploadSpriteTiles(kHelpAssetHeaderBytes, header->sprite_tiles);
-    // The CLUTs follow the tiles; the offset wraps like the original's.
-    host.UploadCluts(
-        (header->sprite_tiles << kHelpSpriteTileShift) + kHelpAssetHeaderBytes,
-        header->cluts);
-  } else {
-    // The original would read the header through a null pointer.
-    host.Refuse("Manual help assets loaded without an asset buffer");
-  }
-  FreeHeldBuffer(host, HelpFile::kAssets);
-  host.ForgetHelpBuffer(HelpFile::kAssets);
   state.step = kHelpLoadText;
 }
 
@@ -118,7 +99,7 @@ void LoadAssets(HelpPagesHost& host, HelpPagesState& state) {
 void LoadText(HelpPagesHost& host, HelpPagesState& state) {
   const std::int16_t text = host.HelpFileState(HelpFile::kText);
   if (text == kHelpFileFailed) {
-    AbandonTopic(host, state, {HelpFile::kText});
+    AbandonTopic(host, state, "Manual help file failed to load");
     return;
   }
   if (text != kHelpFileLoaded) {
@@ -260,12 +241,11 @@ void ShowPage(HelpPagesHost& host, HelpPagesState& state) {
   DrawPage(host, state);
 }
 
-// _showMenu's exitToMenu and exitToBattle steps. The original frees both
-// buffers without clearing their pointers; InitHelpState clears them before
-// the next use.
+// _showMenu's exitToMenu and exitToBattle steps. The original frees the text
+// buffer without clearing its pointer; InitHelpState clears it before the
+// next use.
 std::int32_t LeaveHelp(HelpPagesHost& host, std::int32_t result) {
   FreeHeldBuffer(host, HelpFile::kText);
-  FreeHeldBuffer(host, HelpFile::kAssets);
   host.RetireTexturePages(kHelpTexturePage, kHelpTexturePageCount,
                           kHelpTexturePageOwner);
   return result;
@@ -356,7 +336,6 @@ std::int32_t InitHelpState(HelpPagesHost& host, HelpPagesState& state) {
   state.scroll = 0;
   state.line_count = 0;
   host.ForgetHelpBuffer(HelpFile::kText);
-  host.ForgetHelpBuffer(HelpFile::kAssets);
   return 1;
 }
 

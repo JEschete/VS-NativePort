@@ -2,10 +2,12 @@
 #include "Menu/ManualIllustration.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
+#include "Content/HelpArt.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Menu::manual {
@@ -143,41 +145,44 @@ Render::ScreenRect ClutRect(std::int32_t index) noexcept {
 }
 
 namespace {
-template <typename RectOf>
-UploadResult UploadGrid(std::span<const std::uint32_t> words,
-                        std::int32_t count, std::int32_t limit,
-                        std::size_t image_words, RectOf rect_of,
-                        ImageUploader& uploader) {
-  if (count <= 0) {
-    return UploadResult::kUploaded;
+static_assert(Content::kHelpArtTileHalfwords == kTileWords * 2);
+static_assert(Content::kHelpArtClutColors == kClutWords * 2);
+
+// VRAM words hold two halfwords, the first in the low bits.
+template <std::size_t Halfwords>
+std::array<std::uint32_t, Halfwords / 2> PackWords(
+    const std::array<std::uint16_t, Halfwords>& halfwords) noexcept {
+  std::array<std::uint32_t, Halfwords / 2> words{};
+  for (std::size_t word = 0; word < words.size(); ++word) {
+    words.at(word) = static_cast<std::uint32_t>(halfwords.at(word * 2)) |
+                     (static_cast<std::uint32_t>(halfwords.at((word * 2) + 1))
+                      << kHalfwordBits);
   }
-  if (count > limit) {
-    return UploadResult::kTooManyImages;
-  }
-  const auto images = static_cast<std::size_t>(count);
-  if (words.size() / image_words < images) {
-    return UploadResult::kShortBuffer;
-  }
-  for (std::size_t index = 0; index < images; ++index) {
-    uploader.Upload(rect_of(static_cast<std::int32_t>(index)),
-                    words.subspan(index * image_words, image_words));
-  }
-  return UploadResult::kUploaded;
+  return words;
 }
 }  // namespace
 
-// decomp: MENUE.PRG copySprites (src/MENU/MENUE.PRG/494.c:485; was
-// _copySprites).
-UploadResult UploadSpriteTiles(std::span<const std::uint32_t> words,
-                               std::int32_t count, ImageUploader& uploader) {
-  return UploadGrid(words, count, kMaxSpriteTiles, kTileWords, SpriteTileRect,
-                    uploader);
-}
-
-// decomp: MENUE.PRG copyCluts (src/MENU/MENUE.PRG/494.c:502; was _copyCluts).
-UploadResult UploadCluts(std::span<const std::uint32_t> words,
-                         std::int32_t count, ImageUploader& uploader) {
-  return UploadGrid(words, count, kMaxCluts, kClutWords, ClutRect, uploader);
+bool UploadHelpArt(const Content::HelpArt& art, ImageUploader& uploader) {
+  const auto tile_fits = [](const Content::HelpArtTile& tile) {
+    return tile.slot < static_cast<std::uint32_t>(kMaxSpriteTiles);
+  };
+  const auto clut_fits = [](const Content::HelpArtClut& clut) {
+    return clut.slot < static_cast<std::uint32_t>(kMaxCluts);
+  };
+  if (!std::ranges::all_of(art.tiles, tile_fits) ||
+      !std::ranges::all_of(art.cluts, clut_fits)) {
+    return false;
+  }
+  for (const Content::HelpArtTile& tile : art.tiles) {
+    const auto words = PackWords(tile.words);
+    uploader.Upload(SpriteTileRect(static_cast<std::int32_t>(tile.slot)),
+                    words);
+  }
+  for (const Content::HelpArtClut& clut : art.cluts) {
+    const auto words = PackWords(clut.colors);
+    uploader.Upload(ClutRect(static_cast<std::int32_t>(clut.slot)), words);
+  }
+  return true;
 }
 
 VisibilityAnimation LoadAnimation(

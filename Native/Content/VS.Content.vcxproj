@@ -104,6 +104,7 @@
     <ClCompile Include="src\FieldLocationCatalog.cpp" />
     <ClCompile Include="src\GameTextCodec.cpp" />
     <ClCompile Include="src\GimComposition.cpp" />
+    <ClCompile Include="src\HelpArt.cpp" />
     <ClCompile Include="src\HelpAtlas.cpp" />
     <ClCompile Include="src\HelpIllustrations.cpp" />
     <ClCompile Include="src\ImageFiles.cpp" />
@@ -251,6 +252,7 @@
     <ClInclude Include="include\Content\GameplayDomains.hpp" />
     <ClInclude Include="include\Content\GameTextCodec.hpp" />
     <ClInclude Include="include\Content\GimComposition.hpp" />
+    <ClInclude Include="include\Content\HelpArt.hpp" />
     <ClInclude Include="include\Content\HelpAtlas.hpp" />
     <ClInclude Include="include\Content\HelpIllustrations.hpp" />
     <ClInclude Include="include\Content\ImageFiles.hpp" />

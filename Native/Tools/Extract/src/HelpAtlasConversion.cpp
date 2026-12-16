@@ -158,12 +158,11 @@ Content::HelpAtlasDocument MetadataOf(const HelpAtlasSource& source,
                                       const ImageDocument& image,
                                       std::size_t topic) {
   const bool four_bit = image.image.depth == ImageDepth::kIndexed4;
-  const std::string_view depth_name =
-      Content::HelpAtlasDepthName(image.image.depth);
+  const auto topic_id = static_cast<std::uint32_t>(topic);
   const std::uint32_t tile_width = static_cast<std::uint32_t>(
       four_bit ? kFourBitTileWidth : kEightBitTileWidth);
   Content::HelpAtlasDocument atlas{
-      .id = std::format("atlas.ui.help.topic-{:02}.{}", topic, depth_name),
+      .id = Content::HelpAtlasId(topic_id, image.image.depth),
       .image_id = image.id,
       .source = {.source = source.assets.path,
                  .source_sha256 = HashOf(source.assets)},
@@ -185,8 +184,7 @@ Content::HelpAtlasDocument MetadataOf(const HelpAtlasSource& source,
     const std::uint32_t u0 = column * atlas.tile_width;
     const std::uint32_t v0 = row * atlas.tile_height;
     atlas.tiles.push_back(
-        {.id = std::format("tile.ui.help.topic-{:02}.{}.source-{:03}", topic,
-                           depth_name, index),
+        {.id = Content::HelpAtlasTileId(topic_id, image.image.depth, index),
          .source_index = index,
          .uv_rect = {.u0 = u0,
                      .v0 = v0,
@@ -200,13 +198,12 @@ Content::HelpAtlasDocument MetadataOf(const HelpAtlasSource& source,
   for (std::size_t row = 0; row < image.image.palettes.size(); ++row) {
     const std::uint32_t source_clut =
         static_cast<std::uint32_t>(row) * cluts_per_palette;
-    atlas.palettes.push_back(
-        {.id = std::format("palette.ui.help.topic-{:02}.{}.clut-{:03}", topic,
-                           depth_name, source_clut),
-         .row = static_cast<std::uint32_t>(row),
-         .source_clut_start = source_clut,
-         .source_clut_count = cluts_per_palette,
-         .entries = entries});
+    atlas.palettes.push_back({.id = Content::HelpAtlasPaletteId(
+                                  topic_id, image.image.depth, source_clut),
+                              .row = static_cast<std::uint32_t>(row),
+                              .source_clut_start = source_clut,
+                              .source_clut_count = cluts_per_palette,
+                              .entries = entries});
   }
 
   const std::int16_t expected_colors = four_bit ? 16 : 256;
@@ -218,16 +215,16 @@ Content::HelpAtlasDocument MetadataOf(const HelpAtlasSource& source,
       continue;
     }
     Content::HelpAtlasSpriteReference sprite{
-        .id = std::format("sprite.ui.help.topic-{:02}.illustration-{:03}",
-                          topic, index),
+        .id = Content::HelpAtlasSpriteId(topic_id,
+                                         static_cast<std::uint32_t>(index)),
         .source_record_index = static_cast<std::uint32_t>(index),
         .source_record_byte_offset =
             static_cast<std::uint64_t>(illustration.record_byte_offset),
         .tile_ids = {}};
     sprite.tile_ids.reserve(illustration.tile_indices.size());
     for (const std::uint16_t tile : illustration.tile_indices) {
-      sprite.tile_ids.push_back(std::format(
-          "tile.ui.help.topic-{:02}.{}.source-{:03}", topic, depth_name, tile));
+      sprite.tile_ids.push_back(
+          Content::HelpAtlasTileId(topic_id, image.image.depth, tile));
     }
     atlas.sprites.push_back(std::move(sprite));
   }
@@ -243,10 +240,11 @@ std::expected<ConvertedImage, std::string> ConvertDepth(
         std::format("{}: {}", source.assets.path, image.error()));
   }
   const bool four_bit = depth == ImageDepth::kIndexed4;
-  const std::string suffix = four_bit ? "indexed4" : "indexed8";
-  const std::string stem = std::format("help-topic-{:02}-{}", topic, suffix);
-  const std::string id =
-      std::format("image.ui.help.topic-{:02}.{}", topic, suffix);
+  const auto topic_id = static_cast<std::uint32_t>(topic);
+  const Content::HelpTopicName name = Content::HelpTopicNameOf(topic_id);
+  const std::string stem =
+      std::format("help-{}-{}", name.slug, Content::HelpAtlasDepthName(depth));
+  const std::string id = Content::HelpAtlasImageId(topic_id, depth);
   const std::size_t tile_bytes =
       static_cast<std::size_t>(asset.sprite_tile_count) *
       Content::kHelpSpriteTileBytes;
@@ -277,7 +275,7 @@ std::expected<ConvertedImage, std::string> ConvertDepth(
           .note = note}};
   auto named = EncodeNamedImageFiles(
       document, stem,
-      std::format("Manual topic {:02} illustration atlas ({})", topic,
+      std::format("{} manual illustrations ({})", name.title,
                   four_bit ? "4-bit" : "8-bit"),
       source.assets);
   if (!named) {

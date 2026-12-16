@@ -7,8 +7,12 @@
 
 #include "Render/DisplayControl.hpp"
 
+namespace VS::Content {
+struct HelpArt;
+}  // namespace VS::Content
+
 // The manual's illustrations (MENUE.PRG 494.c:481-511, 619-713, 883-960):
-// the tile and palette uploads of a help asset file, the animated atlas
+// the tile and palette uploads of a topic's help art, the animated atlas
 // sprites and diagram lines of a help text page and the sixteen-frame
 // visibility masks that blink them. The cores read bounded spans and hand
 // typed upload and draw commands to a target, so they reach no frame
@@ -43,29 +47,17 @@ class ImageUploader {
                       std::span<const std::uint32_t> pixels) = 0;
 };
 
-enum class UploadResult : std::uint8_t {
-  kUploaded,
-  // More images than the VRAM grid holds; nothing was uploaded.
-  kTooManyImages,
-  // The buffer ends before the last image; nothing was uploaded.
-  kShortBuffer,
-};
-
 // The VRAM area of atlas tile `index` (0 to kMaxSpriteTiles - 1).
 [[nodiscard]] Render::ScreenRect SpriteTileRect(std::int32_t index) noexcept;
 // The VRAM area of palette `index` (0 to kMaxCluts - 1).
 [[nodiscard]] Render::ScreenRect ClutRect(std::int32_t index) noexcept;
 
-// decomp: MENUE.PRG copySprites (src/MENU/MENUE.PRG/494.c:485; was
-// _copySprites). `count` tiles of kTileWords words each; a count of 0 or less
-// uploads nothing.
-UploadResult UploadSpriteTiles(std::span<const std::uint32_t> words,
-                               std::int32_t count, ImageUploader& uploader);
-// decomp: MENUE.PRG copyCluts (src/MENU/MENUE.PRG/494.c:502; was _copyCluts).
-// `count` palettes of kClutWords words each; a count of 0 or less uploads
-// nothing.
-UploadResult UploadCluts(std::span<const std::uint32_t> words,
-                         std::int32_t count, ImageUploader& uploader);
+// Uploads a topic's help art (Content/HelpArt.hpp), replacing _copySprites
+// and _copyCluts over the HF1 file: each tile to SpriteTileRect(slot) and
+// each CLUT to ClutRect(slot). False, uploading nothing, when a slot lies
+// past the grids.
+[[nodiscard]] bool UploadHelpArt(const Content::HelpArt& art,
+                                 ImageUploader& uploader);
 
 // A visibility animation: AnimationState (494.c:42), the first seven
 // halfwords of every illustration and diagram-line record.

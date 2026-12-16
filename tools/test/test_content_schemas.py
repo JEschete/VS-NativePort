@@ -2977,7 +2977,7 @@ class HelpAtlasSchemaTests(SchemaChecks, unittest.TestCase):
             ),
             "an unsupported depth": lambda d: d.update(depth="indexed16"),
             "a tile ID beyond the source bank": lambda d: d["tiles"][0].update(
-                id="tile.ui.help.topic-01.indexed4.source-768"
+                id="tile.ui.help.basic-controls.indexed4.source-768"
             ),
             "a UV past the maximum atlas width": lambda d: d["tiles"][0][
                 "uv_rect"
@@ -2992,7 +2992,7 @@ class HelpAtlasSchemaTests(SchemaChecks, unittest.TestCase):
                 source_clut_count=2
             ),
             "a palette ID beyond the CLUT bank": lambda d: d["palettes"][0].update(
-                id="palette.ui.help.topic-01.indexed4.clut-256"
+                id="palette.ui.help.basic-controls.indexed4.clut-256"
             ),
             "a sprite with no tile references": lambda d: d["sprites"][0].update(
                 tile_ids=[]

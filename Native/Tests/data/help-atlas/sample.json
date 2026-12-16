@@ -1,8 +1,8 @@
 {
   "schema": "vs.help-atlas",
   "schema_version": 1,
-  "id": "atlas.ui.help.topic-01.indexed4",
-  "image_id": "image.ui.help.topic-01.indexed4",
+  "id": "atlas.ui.help.basic-controls.indexed4",
+  "image_id": "image.ui.help.basic-controls.indexed4",
   "source": {
     "path": "SMALL/HELP01.HF1",
     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -21,7 +21,7 @@
   },
   "tiles": [
     {
-      "id": "tile.ui.help.topic-01.indexed4.source-000",
+      "id": "tile.ui.help.basic-controls.indexed4.source-000",
       "source_index": 0,
       "uv_rect": {
         "u0": 0,
@@ -33,7 +33,7 @@
   ],
   "palettes": [
     {
-      "id": "palette.ui.help.topic-01.indexed4.clut-000",
+      "id": "palette.ui.help.basic-controls.indexed4.clut-000",
       "row": 0,
       "source_clut_start": 0,
       "source_clut_count": 1,
@@ -42,10 +42,10 @@
   ],
   "sprites": [
     {
-      "id": "sprite.ui.help.topic-01.illustration-000",
+      "id": "sprite.ui.help.basic-controls.illustration-000",
       "source_record_index": 0,
       "source_record_byte_offset": 20,
-      "tile_ids": ["tile.ui.help.topic-01.indexed4.source-000"]
+      "tile_ids": ["tile.ui.help.basic-controls.indexed4.source-000"]
     }
   ]
 }

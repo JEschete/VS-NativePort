@@ -807,6 +807,9 @@
     <ClCompile Include="src\HeapTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\HelpArtTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\HelpAtlasConversionTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1633,6 +1636,9 @@
       <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\GazetteTimesLiveFixture.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Menu\HelpArtStore.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\InventoryDetailHelpersWorld.hpp">

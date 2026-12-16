@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/HelpArt.hpp"
 #include "Core/Memory/Heap.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -26,25 +27,23 @@ using VS::Legacy::setRECT;
 using VS::Legacy::StoreImage;
 
 // Contracts of the manual's illustrations (MENUE.PRG 494.c:481-511, 619-713,
-// 883-960): the help asset uploads, the atlas sprites and diagram lines of a
+// 883-960): the help art uploads, the atlas sprites and diagram lines of a
 // help page and their visibility animations.
 namespace {
 namespace manual = VS::Menu::manual;
 using manual::DrawResult;
-using manual::UploadResult;
 using VS::Render::ScreenRect;
 
+// Keeps a copy of each upload's words.
 class FakeUploader final : public manual::ImageUploader {
  public:
   std::vector<ScreenRect> areas;
-  std::vector<const std::uint32_t*> pixels;
-  std::vector<std::size_t> sizes;
+  std::vector<std::vector<std::uint32_t>> words;
 
   void Upload(const ScreenRect& area,
-              std::span<const std::uint32_t> words) override {
+              std::span<const std::uint32_t> pixels) override {
     areas.push_back(area);
-    pixels.push_back(words.data());
-    sizes.push_back(words.size());
+    words.emplace_back(pixels.begin(), pixels.end());
   }
 };
 
@@ -135,84 +134,72 @@ std::vector<std::int16_t> HelpText(std::span<const LineShape> lines,
   return text;
 }
 
-std::vector<std::uint32_t> Words(std::size_t count) {
-  std::vector<std::uint32_t> words(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    words[i] = static_cast<std::uint32_t>(i);
+// Art whose halfwords count up from each slot's base.
+VS::Content::HelpArt Art(std::span<const std::uint32_t> tile_slots,
+                         std::span<const std::uint32_t> clut_slots) {
+  VS::Content::HelpArt art;
+  for (const std::uint32_t slot : tile_slots) {
+    VS::Content::HelpArtTile tile{.slot = slot};
+    for (std::size_t i = 0; i < tile.words.size(); ++i) {
+      tile.words.at(i) = static_cast<std::uint16_t>((slot << 8U) + i);
+    }
+    art.tiles.push_back(tile);
   }
-  return words;
+  for (const std::uint32_t slot : clut_slots) {
+    VS::Content::HelpArtClut clut{.slot = slot};
+    for (std::size_t i = 0; i < clut.colors.size(); ++i) {
+      clut.colors.at(i) =
+          static_cast<std::uint16_t>(0x8000U | (slot << 4U) | i);
+    }
+    art.cluts.push_back(clut);
+  }
+  return art;
 }
 
-// --- F02992 _copySprites ----------------------------------------------------
+// --- Help art uploads -------------------------------------------------------
 
-TEST_CASE("Sprite tiles fill the atlas 48 tiles per row",
+TEST_CASE("Help art tiles fill the atlas 48 per row from their slots",
           "[manual-illustration]") {
-  const std::vector<std::uint32_t> words = Words(50 * manual::kTileWords);
+  const std::array<std::uint32_t, 3> tiles{0, 47, 767};
   FakeUploader uploader;
-  CHECK(manual::UploadSpriteTiles(words, 50, uploader) ==
-        UploadResult::kUploaded);
-  REQUIRE(uploader.areas.size() == 50);
-  CHECK(uploader.areas[0] ==
-        ScreenRect{.x = 832, .y = 256, .width = 4, .height = 16});
-  CHECK(uploader.areas[47] ==
-        ScreenRect{.x = 1020, .y = 256, .width = 4, .height = 16});
-  CHECK(uploader.areas[49] ==
-        ScreenRect{.x = 836, .y = 272, .width = 4, .height = 16});
-  CHECK(uploader.pixels[1] == words.data() + 32);
-  CHECK(uploader.sizes[49] == manual::kTileWords);
+  CHECK(manual::UploadHelpArt(Art(tiles, {}), uploader));
+  CHECK(uploader.areas == std::vector<ScreenRect>{
+                              {.x = 832, .y = 256, .width = 4, .height = 16},
+                              {.x = 1020, .y = 256, .width = 4, .height = 16},
+                              {.x = 1020, .y = 496, .width = 4, .height = 16}});
+  REQUIRE(uploader.words.size() == 3);
+  REQUIRE(uploader.words[1].size() == manual::kTileWords);
+  // Two halfwords per word, the first in the low half.
+  CHECK(uploader.words[1][0] == 0x2F012F00U);
+  CHECK(uploader.words[1][31] == 0x2F3F2F3EU);
 }
 
-TEST_CASE("Sprite tile uploads refuse counts past the atlas or the buffer",
+TEST_CASE("Help art CLUTs fill the grid 16 per row from their slots",
           "[manual-illustration]") {
-  const std::vector<std::uint32_t> words =
-      Words(std::size_t{manual::kMaxSpriteTiles} * manual::kTileWords);
+  const std::array<std::uint32_t, 3> cluts{0, 17, 255};
   FakeUploader uploader;
-  CHECK(manual::UploadSpriteTiles(words, 769, uploader) ==
-        UploadResult::kTooManyImages);
-  CHECK(manual::UploadSpriteTiles(std::span(words).first(63), 2, uploader) ==
-        UploadResult::kShortBuffer);
-  CHECK(manual::UploadSpriteTiles({}, 0, uploader) == UploadResult::kUploaded);
-  CHECK(manual::UploadSpriteTiles({}, -5, uploader) == UploadResult::kUploaded);
+  CHECK(manual::UploadHelpArt(Art({}, cluts), uploader));
+  CHECK(uploader.areas == std::vector<ScreenRect>{
+                              {.x = 768, .y = 496, .width = 16, .height = 1},
+                              {.x = 784, .y = 497, .width = 16, .height = 1},
+                              {.x = 1008, .y = 511, .width = 16, .height = 1}});
+  REQUIRE(uploader.words.size() == 3);
+  REQUIRE(uploader.words[1].size() == manual::kClutWords);
+  CHECK(uploader.words[1][0] == 0x81118110U);
+  CHECK(uploader.words[1][7] == 0x811F811EU);
+}
+
+TEST_CASE("Help art past the VRAM grids uploads nothing",
+          "[manual-illustration]") {
+  const std::array<std::uint32_t, 2> tiles{0, 768};
+  const std::array<std::uint32_t, 2> good_tiles{0, 1};
+  const std::array<std::uint32_t, 2> cluts{0, 256};
+  FakeUploader uploader;
+  CHECK_FALSE(manual::UploadHelpArt(Art(tiles, {}), uploader));
+  CHECK_FALSE(manual::UploadHelpArt(Art(good_tiles, cluts), uploader));
   CHECK(uploader.areas.empty());
-  CHECK(manual::UploadSpriteTiles(words, 768, uploader) ==
-        UploadResult::kUploaded);
-  REQUIRE(uploader.areas.size() == 768);
-  CHECK(uploader.areas[767] ==
-        ScreenRect{.x = 1020, .y = 496, .width = 4, .height = 16});
-}
-
-// --- F02993 _copyCluts ------------------------------------------------------
-
-TEST_CASE("Palettes fill the CLUT grid 16 per row", "[manual-illustration]") {
-  const std::vector<std::uint32_t> words = Words(18 * manual::kClutWords);
-  FakeUploader uploader;
-  CHECK(manual::UploadCluts(words, 18, uploader) == UploadResult::kUploaded);
-  REQUIRE(uploader.areas.size() == 18);
-  CHECK(uploader.areas[0] ==
-        ScreenRect{.x = 768, .y = 496, .width = 16, .height = 1});
-  CHECK(uploader.areas[15] ==
-        ScreenRect{.x = 1008, .y = 496, .width = 16, .height = 1});
-  CHECK(uploader.areas[17] ==
-        ScreenRect{.x = 784, .y = 497, .width = 16, .height = 1});
-  CHECK(uploader.pixels[17] == words.data() + (17 * manual::kClutWords));
-  CHECK(uploader.sizes[0] == manual::kClutWords);
-}
-
-TEST_CASE("Palette uploads refuse counts past the grid or the buffer",
-          "[manual-illustration]") {
-  const std::vector<std::uint32_t> words =
-      Words(std::size_t{manual::kMaxCluts} * manual::kClutWords);
-  FakeUploader uploader;
-  CHECK(manual::UploadCluts(words, 257, uploader) ==
-        UploadResult::kTooManyImages);
-  CHECK(manual::UploadCluts(std::span(words).first(15), 2, uploader) ==
-        UploadResult::kShortBuffer);
-  CHECK(manual::UploadCluts({}, 0, uploader) == UploadResult::kUploaded);
+  CHECK(manual::UploadHelpArt({}, uploader));
   CHECK(uploader.areas.empty());
-  CHECK(manual::UploadCluts(words, 256, uploader) == UploadResult::kUploaded);
-  REQUIRE(uploader.areas.size() == 256);
-  CHECK(uploader.areas[255] ==
-        ScreenRect{.x = 1008, .y = 511, .width = 16, .height = 1});
 }
 
 // --- F03006 _getAnimationState ----------------------------------------------
@@ -620,40 +607,46 @@ TEST_CASE("Live diagram lines without a heap help text are refused",
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == frame.storage.data());
 }
 
-TEST_CASE("Live uploads copy heap tiles and palettes into VRAM",
+TEST_CASE("Live help art uploads copy its tiles and CLUTs into VRAM",
           "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  std::array<std::uint32_t, manual::kTileWords> saved{};
   RECT tile{};
-  setRECT(&tile, 832, 256, 4, 16);
-  StoreImage(&tile, reinterpret_cast<std::uint32_t*>(saved.data()));
-  const std::vector<std::uint32_t> words = Words(manual::kTileWords);
+  setRECT(&tile, 836, 272, 4, 16);
+  RECT clut{};
+  setRECT(&clut, 784, 497, 16, 1);
+  std::array<std::uint32_t, manual::kTileWords> saved_tile{};
+  std::array<std::uint32_t, manual::kClutWords> saved_clut{};
+  StoreImage(&tile, saved_tile.data());
+  StoreImage(&clut, saved_clut.data());
+  const std::array<std::uint32_t, 1> tiles{49};
+  const std::array<std::uint32_t, 1> cluts{17};
   const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
 
-  manual::LiveUploadSpriteTiles(reinterpret_cast<const std::uint32_t*>(
-                                    frame.Allocate<std::uint32_t>(words)),
-                                1);
-  std::array<std::uint32_t, manual::kTileWords> uploaded{};
-  StoreImage(&tile, reinterpret_cast<std::uint32_t*>(uploaded.data()));
-  LoadImage(&tile, reinterpret_cast<std::uint32_t*>(saved.data()));
-  CHECK(std::ranges::equal(uploaded, words));
+  CHECK(manual::LiveUploadHelpArt(Art(tiles, cluts)));
+  std::array<std::uint32_t, manual::kTileWords> uploaded_tile{};
+  std::array<std::uint32_t, manual::kClutWords> uploaded_clut{};
+  StoreImage(&tile, uploaded_tile.data());
+  StoreImage(&clut, uploaded_clut.data());
+  LoadImage(&tile, saved_tile.data());
+  LoadImage(&clut, saved_clut.data());
+  CHECK(uploaded_tile[0] == 0x31013100U);
+  CHECK(uploaded_tile[31] == 0x313F313EU);
+  CHECK(uploaded_clut[0] == 0x81118110U);
+  CHECK(uploaded_clut[7] == 0x811F811EU);
   CHECK(manual::LiveIllustrationRefusalCount() == refusals);
 }
 
-TEST_CASE("Live uploads outside the heap or past their buffer are refused",
+TEST_CASE("Live help art past the VRAM grids is refused",
           "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  std::vector<std::uint32_t> words = Words(manual::kClutWords);
+  const std::array<std::uint32_t, 1> tiles{768};
+  const std::array<std::uint32_t, 1> cluts{256};
   const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-  manual::LiveUploadCluts(reinterpret_cast<std::uint32_t*>(words.data()), 1);
-  auto* heap_words =
-      reinterpret_cast<std::uint32_t*>(frame.Allocate<std::uint32_t>(words));
-  manual::LiveUploadCluts(heap_words, 2);
-  manual::LiveUploadCluts(heap_words, 257);
-  manual::LiveUploadSpriteTiles(heap_words, 1);
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 4);
-  manual::LiveUploadCluts(nullptr, 0);
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 4);
+  CHECK_FALSE(manual::LiveUploadHelpArt(Art(tiles, {})));
+  CHECK_FALSE(manual::LiveUploadHelpArt(Art({}, cluts)));
+  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
+  CHECK(manual::LiveUploadHelpArt({}));
+  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
 }
 
 TEST_CASE("Live visibility animation updates the original state record",

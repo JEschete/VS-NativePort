@@ -26,6 +26,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
+#include "Content/HelpAtlas.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/TitleImages.hpp"
@@ -592,6 +593,21 @@ std::string SourceLabel(const LabelIndex& names, std::string_view source) {
   return std::format("{} {}", SourceRole(source), source);
 }
 
+std::optional<std::string> HelpAtlasLabel(std::string_view id) {
+  for (std::uint32_t topic = 1; topic <= Content::kHelpTopicCount; ++topic) {
+    for (const auto depth :
+         {Content::ImageDepth::kIndexed4, Content::ImageDepth::kIndexed8}) {
+      if (Content::HelpAtlasId(topic, depth) == id) {
+        return std::format(
+            "{} manual illustration atlas ({})",
+            Content::HelpTopicNameOf(topic).title,
+            depth == Content::ImageDepth::kIndexed4 ? "4-bit" : "8-bit");
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 std::string FileLabel(const LabelIndex& names, std::string_view file,
                       const Json& document, std::string_view source) {
   if (file == "catalogs/assets.json") return "Asset catalog";
@@ -618,6 +634,11 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
     if (const auto* title =
             Content::TitleImageById(StringMember(document, "id"))) {
       return std::string(title->display_name);
+    }
+  }
+  if (StringMember(document, "schema") == Content::kHelpAtlasSchema) {
+    if (auto label = HelpAtlasLabel(StringMember(document, "id"))) {
+      return *std::move(label);
     }
   }
   const auto found = names.files.find(file);

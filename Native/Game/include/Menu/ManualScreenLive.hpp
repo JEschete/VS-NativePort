@@ -3,7 +3,9 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
+#include "Content/HelpArt.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/ManualTopics.hpp"
 
@@ -16,21 +18,22 @@ struct Context;
 }  // namespace VS::Menu::Framework
 
 // Bindings from the manual screen and help page cores (ManualScreen.hpp) to
-// the menu framework, HUD, game heap, disc queue, display state, buttons and
-// frame ordering table. Legacy module entries retain their original call
-// shapes and publish state for bindings that still consume MENUE.PRG statics.
-// A null screen step, invalid help resources, out-of-range uploads and a
-// missing ordering-table entry are refused with a throttled warning.
+// the menu framework, HUD, game heap, disc queue, converted help atlases,
+// display state, buttons and frame ordering table. Legacy module entries
+// retain their original call shapes and publish state for bindings that
+// still consume MENUE.PRG statics. A null screen step, invalid help
+// resources, art that fails to load or upload and a missing ordering-table
+// entry are refused with a throttled warning.
 namespace VS::Menu::manual {
 struct HelpPagesState;
 struct Screen;
 
-// The disc queue and text box borrow these buffers until screen cleanup.
+// The disc queue and text box borrow the text buffer until screen cleanup.
+// The help art is held from topic selection until its upload.
 struct LiveResources {
   std::int32_t* help_text = nullptr;
-  std::uint32_t* help_assets = nullptr;
   VS::Content::DiscQueueSlot* help_text_request = nullptr;
-  VS::Content::DiscQueueSlot* help_assets_request = nullptr;
+  std::optional<VS::Content::HelpArt> help_art;
   std::array<std::uint8_t, kPageTextCapacity> page_text{};
 };
 

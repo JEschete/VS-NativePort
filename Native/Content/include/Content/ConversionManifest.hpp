@@ -43,7 +43,7 @@ inline constexpr ConverterVersion kGimCompositionConverter{
 };
 inline constexpr ConverterVersion kHelpAtlasConverter{
     .name = "help-atlas-png",
-    .version = 2,
+    .version = 3,
 };
 
 // FAR adoption is checked at the background reader, including on older data

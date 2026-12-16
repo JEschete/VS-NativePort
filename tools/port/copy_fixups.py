@@ -1773,8 +1773,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::Score::DrawLiveEnemyNavigation": r"Native\Game\include\Menu\Score\GazetteTerminalLive.hpp",
     "VS::Menu::Score::UpdateLiveGazette": r"Native\Game\include\Menu\Score\GazetteTerminalLive.hpp",
     "VS::Menu::Score::UpdateLiveGazetteScreen": r"Native\Game\include\Menu\Score\GazetteTerminalLive.hpp",
-    "VS::Menu::manual::LiveUploadSpriteTiles": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
-    "VS::Menu::manual::LiveUploadCluts": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
     "VS::Menu::manual::LiveDrawIllustration": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
     "VS::Menu::manual::LiveDrawDiagramLines": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
     "VS::Menu::manual::LiveAdvanceVisibilityAnimation": r"Native\Game\include\Menu\ManualIllustrationLive.hpp",
@@ -2991,8 +2989,6 @@ OWNED_CALL_BINDINGS["F02820"] = "VS::Menu::Score::RenderLiveEnemyViewer"
 OWNED_CALL_BINDINGS["F02834"] = "VS::Menu::Score::DrawLiveEnemyNavigation"
 OWNED_CALL_BINDINGS["F02803"] = "VS::Menu::Score::UpdateLiveGazette"
 OWNED_CALL_BINDINGS["F04156"] = "VS::Menu::Score::UpdateLiveGazetteScreen"
-OWNED_CALL_BINDINGS["F02992"] = "VS::Menu::manual::LiveUploadSpriteTiles"
-OWNED_CALL_BINDINGS["F02993"] = "VS::Menu::manual::LiveUploadCluts"
 OWNED_CALL_BINDINGS["F03000"] = "VS::Menu::manual::LiveDrawIllustration"
 OWNED_CALL_BINDINGS["F03005"] = "VS::Menu::manual::LiveDrawDiagramLines"
 OWNED_CALL_BINDINGS["F03006"] = "VS::Menu::manual::LiveAdvanceVisibilityAnimation"
@@ -4953,8 +4949,6 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENU9.PRG", 0x80107A98, "VS::Menu::Score::DrawLiveEnemyNavigation"),  # F02834
     ("MENU/MENU9.PRG", 0x8010337C, "VS::Menu::Score::UpdateLiveGazette"),  # F02803
     ("MENU/MENU9.PRG", 0x80102FF8, "VS::Menu::Score::UpdateLiveGazetteScreen"),  # F04156
-    ("MENU/MENUE.PRG", 0x80103A24, "VS::Menu::manual::LiveUploadSpriteTiles"),  # F02992
-    ("MENU/MENUE.PRG", 0x80103AD8, "VS::Menu::manual::LiveUploadCluts"),  # F02993
     ("MENU/MENUE.PRG", 0x80103E6C, "VS::Menu::manual::LiveDrawIllustration"),  # F03000
     ("MENU/MENUE.PRG", 0x80104A44, "VS::Menu::manual::LiveDrawDiagramLines"),  # F03005
     ("MENU/MENUE.PRG", 0x80104C30, "VS::Menu::manual::LiveAdvanceVisibilityAnimation"),  # F03006

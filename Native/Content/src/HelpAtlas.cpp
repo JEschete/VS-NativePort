@@ -1,6 +1,7 @@
 #include "Content/HelpAtlas.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Content/ConvertedImages.hpp"
 #include "Content/NativeImage.hpp"
@@ -19,11 +21,42 @@ namespace VS::Content {
 namespace {
 constexpr std::string_view kHelpPrefix = "SMALL/HELP";
 constexpr auto kContextRole = "HF0 sprite references and palette bindings";
-constexpr std::uint32_t kHelpTopicCount = 14;
 constexpr std::uint32_t kHelpClutLimit = 256;
 constexpr std::uint32_t kHelpFourBitTileWidth = 16;
 constexpr std::uint32_t kHelpEightBitTileWidth = 8;
 constexpr std::uint32_t kHelpAssetHeaderBytes = 8;
+constexpr std::uint32_t kFourBitEntries = 16;
+constexpr std::uint32_t kEightBitEntries = 256;
+constexpr std::uint32_t kEightBitCluts = kEightBitEntries / kFourBitEntries;
+// The first HF0 illustration record follows the page's 16-byte header.
+constexpr std::uint64_t kFirstRecordOffset = 16;
+// An HF0 record index is a signed halfword.
+using RecordIndexLimits = std::numeric_limits<std::int16_t>;
+constexpr std::uint64_t kRecordIndexLimit = RecordIndexLimits::max();
+// The widest atlas: a full row of 4-bit tiles, with as many rows as the tile
+// limit fills.
+using AtlasExtent = std::uint64_t;
+constexpr AtlasExtent kRowTiles = kHelpAtlasTilesPerRow;
+constexpr AtlasExtent kAtlasTileRows = kHelpAtlasTileLimit / kRowTiles;
+constexpr AtlasExtent kAtlasWidthLimit = kRowTiles * kHelpFourBitTileWidth;
+constexpr AtlasExtent kAtlasHeightLimit = kAtlasTileRows * kHelpAtlasTileHeight;
+
+constexpr std::array<HelpTopicName, kHelpTopicCount> kTopicNames{{
+    {.slug = "basic-controls", .title = "Basic Controls"},
+    {.slug = "game-modes", .title = "Game Modes"},
+    {.slug = "status", .title = "Status"},
+    {.slug = "damage-effects", .title = "Damage Effects"},
+    {.slug = "risk-effects", .title = "Risk Effects"},
+    {.slug = "learning-magic", .title = "Learning Magic"},
+    {.slug = "chain-abilities", .title = "Chain Abilities"},
+    {.slug = "defense-abilities", .title = "Defense Abilities"},
+    {.slug = "break-arts", .title = "Break Arts"},
+    {.slug = "puzzle-cubes", .title = "Puzzle Cubes"},
+    {.slug = "arms-and-armor", .title = "Arms and Armor"},
+    {.slug = "simple-map", .title = "Simple Map"},
+    {.slug = "area-map", .title = "Area Map"},
+    {.slug = "read-me", .title = "Read Me"},
+}};
 
 std::expected<std::uint32_t, std::string> TopicOf(std::string_view path,
                                                   std::string_view extension) {
@@ -45,30 +78,8 @@ std::expected<std::uint32_t, std::string> TopicOf(std::string_view path,
   return topic;
 }
 
-std::string AtlasId(std::uint32_t topic, ImageDepth depth) {
-  return std::format("atlas.ui.help.topic-{:02}.{}", topic,
-                     HelpAtlasDepthName(depth));
-}
-
-std::string ImageId(std::uint32_t topic, ImageDepth depth) {
-  return std::format("image.ui.help.topic-{:02}.{}", topic,
-                     HelpAtlasDepthName(depth));
-}
-
-std::string TileId(std::uint32_t topic, ImageDepth depth, std::uint32_t index) {
-  return std::format("tile.ui.help.topic-{:02}.{}.source-{:03}", topic,
-                     HelpAtlasDepthName(depth), index);
-}
-
-std::string PaletteId(std::uint32_t topic, ImageDepth depth,
-                      std::uint32_t source_clut) {
-  return std::format("palette.ui.help.topic-{:02}.{}.clut-{:03}", topic,
-                     HelpAtlasDepthName(depth), source_clut);
-}
-
-std::string SpriteId(std::uint32_t topic, std::uint32_t index) {
-  return std::format("sprite.ui.help.topic-{:02}.illustration-{:03}", topic,
-                     index);
+std::string_view SlugOf(std::uint32_t topic) {
+  return HelpTopicNameOf(topic).slug;
 }
 
 std::expected<HelpAtlasUvRect, std::string> ReadUvRect(const JsonDocument& json,
@@ -142,8 +153,8 @@ std::expected<HelpAtlasPalette, std::string> ReadPalette(
   auto id = members.String("id");
   auto row = members.Unsigned("row", kHelpClutLimit - 1);
   auto source_start = members.Unsigned("source_clut_start", kHelpClutLimit - 1);
-  auto source_count = members.Unsigned("source_clut_count", 16);
-  auto entries = members.Unsigned("entries", 256);
+  auto source_count = members.Unsigned("source_clut_count", kEightBitCluts);
+  auto entries = members.Unsigned("entries", kEightBitEntries);
   if (!id) return std::unexpected(id.error());
   if (!row) return std::unexpected(row.error());
   if (!source_start) return std::unexpected(source_start.error());
@@ -166,7 +177,8 @@ std::expected<HelpAtlasSpriteReference, std::string> ReadSprite(
     return std::unexpected(valid.error());
   }
   auto id = members.String("id");
-  auto record_index = members.Unsigned("source_record_index", 32767);
+  auto record_index =
+      members.Unsigned("source_record_index", kRecordIndexLimit);
   auto record_offset = members.Unsigned(
       "source_record_byte_offset", std::numeric_limits<std::uint64_t>::max());
   auto tile_ids = members.Get("tile_ids");
@@ -206,7 +218,159 @@ bool HasDependency(const ImageDocument& image, const JsonSource& source) {
                dependency.role == kContextRole;
       });
 }
+
+struct AtlasLayout {
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  std::uint32_t tile_width = 0;
+  std::uint32_t tile_height = 0;
+  std::uint32_t columns = 0;
+};
+
+std::expected<AtlasLayout, std::string> ReadLayout(const JsonDocument& json,
+                                                   std::string where) {
+  const JsonMembers layout(json, std::move(where));
+  if (auto valid = layout.Only(
+          {"width", "height", "tile_width", "tile_height", "columns"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto width = layout.Unsigned("width", kAtlasWidthLimit);
+  auto height = layout.Unsigned("height", kAtlasHeightLimit);
+  auto tile_width = layout.Unsigned("tile_width", kHelpFourBitTileWidth);
+  auto tile_height = layout.Unsigned("tile_height", kHelpAtlasTileHeight);
+  auto columns = layout.Unsigned("columns", kHelpAtlasTilesPerRow);
+  if (!width) return std::unexpected(width.error());
+  if (!height) return std::unexpected(height.error());
+  if (!tile_width) return std::unexpected(tile_width.error());
+  if (!tile_height) return std::unexpected(tile_height.error());
+  if (!columns) return std::unexpected(columns.error());
+  return AtlasLayout{.width = static_cast<std::uint32_t>(*width),
+                     .height = static_cast<std::uint32_t>(*height),
+                     .tile_width = static_cast<std::uint32_t>(*tile_width),
+                     .tile_height = static_cast<std::uint32_t>(*tile_height),
+                     .columns = static_cast<std::uint32_t>(*columns)};
+}
+
+std::expected<void, std::string> CheckRecordArrays(
+    const JsonMembers& members, const JsonDocument& tiles,
+    const JsonDocument& palettes, const JsonDocument& sprites) {
+  if (!tiles.is_array() || tiles.empty() ||
+      tiles.size() > kHelpAtlasTileLimit) {
+    return std::unexpected(members.Where("tiles") +
+                           ": expected one to 768 tile records");
+  }
+  if (!palettes.is_array() || palettes.empty() ||
+      palettes.size() > kHelpClutLimit) {
+    return std::unexpected(members.Where("palettes") +
+                           ": expected one to 256 palette rows");
+  }
+  if (!sprites.is_array() || sprites.empty()) {
+    return std::unexpected(members.Where("sprites") +
+                           ": expected at least one sprite reference");
+  }
+  return {};
+}
+
+template <typename Record, typename Reader>
+std::expected<std::vector<Record>, std::string> ReadRecords(
+    const JsonDocument& json, const std::string& where, Reader read) {
+  std::vector<Record> records;
+  records.reserve(json.size());
+  for (std::size_t index = 0; index < json.size(); ++index) {
+    auto record = read(json.at(index), std::format("{}[{}]", where, index));
+    if (!record) return std::unexpected(record.error());
+    records.push_back(std::move(*record));
+  }
+  return records;
+}
+
+struct AtlasMembers {
+  std::string id;
+  std::string image_id;
+  std::string depth;
+  const JsonDocument* source = nullptr;
+  const JsonDocument* context = nullptr;
+  const JsonDocument* layout = nullptr;
+  const JsonDocument* tiles = nullptr;
+  const JsonDocument* palettes = nullptr;
+  const JsonDocument* sprites = nullptr;
+};
+
+std::expected<AtlasMembers, std::string> FindAtlasMembers(
+    const JsonMembers& members, std::string_view name) {
+  if (auto valid = members.Only({"schema", "schema_version", "id", "image_id",
+                                 "source", "context", "depth", "layout",
+                                 "tiles", "palettes", "sprites"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  if (auto schema = CheckJsonSchema(members, name, kHelpAtlasSchema,
+                                    kHelpAtlasSchemaVersion);
+      !schema) {
+    return std::unexpected(schema.error());
+  }
+  auto id = members.String("id");
+  auto image_id = members.String("image_id");
+  auto source = members.Get("source");
+  auto context = members.Get("context");
+  auto depth = members.String("depth");
+  auto layout = members.Get("layout");
+  auto tiles = members.Get("tiles");
+  auto palettes = members.Get("palettes");
+  auto sprites = members.Get("sprites");
+  if (!id) return std::unexpected(id.error());
+  if (!image_id) return std::unexpected(image_id.error());
+  if (!source) return std::unexpected(source.error());
+  if (!context) return std::unexpected(context.error());
+  if (!depth) return std::unexpected(depth.error());
+  if (!layout) return std::unexpected(layout.error());
+  if (!tiles) return std::unexpected(tiles.error());
+  if (!palettes) return std::unexpected(palettes.error());
+  if (!sprites) return std::unexpected(sprites.error());
+  return AtlasMembers{.id = std::move(*id),
+                      .image_id = std::move(*image_id),
+                      .depth = std::move(*depth),
+                      .source = *source,
+                      .context = *context,
+                      .layout = *layout,
+                      .tiles = *tiles,
+                      .palettes = *palettes,
+                      .sprites = *sprites};
+}
 }  // namespace
+
+HelpTopicName HelpTopicNameOf(std::uint32_t topic) noexcept {
+  if (topic == 0 || topic > kHelpTopicCount) return {};
+  return kTopicNames.at(topic - 1);
+}
+
+std::string HelpAtlasId(std::uint32_t topic, ImageDepth depth) {
+  return std::format("atlas.ui.help.{}.{}", SlugOf(topic),
+                     HelpAtlasDepthName(depth));
+}
+
+std::string HelpAtlasImageId(std::uint32_t topic, ImageDepth depth) {
+  return std::format("image.ui.help.{}.{}", SlugOf(topic),
+                     HelpAtlasDepthName(depth));
+}
+
+std::string HelpAtlasTileId(std::uint32_t topic, ImageDepth depth,
+                            std::uint32_t source_index) {
+  return std::format("tile.ui.help.{}.{}.source-{:03}", SlugOf(topic),
+                     HelpAtlasDepthName(depth), source_index);
+}
+
+std::string HelpAtlasPaletteId(std::uint32_t topic, ImageDepth depth,
+                               std::uint32_t source_clut) {
+  return std::format("palette.ui.help.{}.{}.clut-{:03}", SlugOf(topic),
+                     HelpAtlasDepthName(depth), source_clut);
+}
+
+std::string HelpAtlasSpriteId(std::uint32_t topic, std::uint32_t record_index) {
+  return std::format("sprite.ui.help.{}.illustration-{:03}", SlugOf(topic),
+                     record_index);
+}
 
 std::string_view HelpAtlasDepthName(ImageDepth depth) noexcept {
   switch (depth) {
@@ -220,15 +384,14 @@ std::string_view HelpAtlasDepthName(ImageDepth depth) noexcept {
   return "unknown";
 }
 
-std::expected<void, std::string> ValidateHelpAtlas(
-    const HelpAtlasDocument& atlas) {
-  auto topic = TopicOf(atlas.source.source, ".HF1");
-  if (!topic) return std::unexpected(topic.error());
+namespace {
+std::expected<void, std::string> ValidateAtlasHeader(
+    const HelpAtlasDocument& atlas, std::uint32_t topic) {
   const std::string expected_context =
-      std::format("SMALL/HELP{:02}.HF0", *topic);
+      std::format("SMALL/HELP{:02}.HF0", topic);
   if (!IsContentId(atlas.id) || !IsContentId(atlas.image_id) ||
-      atlas.id != AtlasId(*topic, atlas.depth) ||
-      atlas.image_id != ImageId(*topic, atlas.depth)) {
+      atlas.id != HelpAtlasId(topic, atlas.depth) ||
+      atlas.image_id != HelpAtlasImageId(topic, atlas.depth)) {
     return std::unexpected(atlas.id + ": invalid help atlas or image id");
   }
   if (!IsDataRelativePath(atlas.source.source) ||
@@ -259,13 +422,19 @@ std::expected<void, std::string> ValidateHelpAtlas(
     return std::unexpected(atlas.id +
                            ": atlas height disagrees with its tiles");
   }
+  return {};
+}
 
+std::expected<void, std::string> ValidateAtlasTiles(
+    const HelpAtlasDocument& atlas, std::uint32_t topic) {
   for (std::size_t index = 0; index < atlas.tiles.size(); ++index) {
     const HelpAtlasTile& tile = atlas.tiles.at(index);
     const std::uint32_t source_index = static_cast<std::uint32_t>(index);
-    const std::uint32_t u0 = (source_index % atlas.columns) * atlas.tile_width;
-    const std::uint32_t v0 = (source_index / atlas.columns) * atlas.tile_height;
-    if (tile.id != TileId(*topic, atlas.depth, source_index) ||
+    const std::uint32_t u0 =
+        (source_index % kHelpAtlasTilesPerRow) * atlas.tile_width;
+    const std::uint32_t v0 =
+        (source_index / kHelpAtlasTilesPerRow) * atlas.tile_height;
+    if (tile.id != HelpAtlasTileId(topic, atlas.depth, source_index) ||
         tile.source_index != source_index ||
         tile.uv_rect != HelpAtlasUvRect{.u0 = u0,
                                         .v0 = v0,
@@ -276,14 +445,19 @@ std::expected<void, std::string> ValidateHelpAtlas(
           atlas.id, index));
     }
   }
+  return {};
+}
 
+std::expected<void, std::string> ValidateAtlasPalettes(
+    const HelpAtlasDocument& atlas, std::uint32_t topic) {
   if (atlas.palettes.empty() || atlas.palettes.size() > kHelpClutLimit) {
     return std::unexpected(atlas.id + ": invalid palette row count");
   }
-  const std::uint32_t cluts_per_palette = four_bit ? 1 : 16;
-  const std::uint32_t entries = four_bit ? 16 : 256;
+  const bool four_bit = atlas.depth == ImageDepth::kIndexed4;
+  const std::uint32_t cluts_per_palette = four_bit ? 1 : kEightBitCluts;
+  const std::uint32_t entries = four_bit ? kFourBitEntries : kEightBitEntries;
   const std::uint32_t max_palette_rows =
-      four_bit ? kHelpClutLimit : kHelpClutLimit / 16;
+      four_bit ? kHelpClutLimit : kHelpClutLimit / kEightBitCluts;
   if (atlas.palettes.size() > max_palette_rows) {
     return std::unexpected(atlas.id + ": palette row count exceeds its depth");
   }
@@ -291,7 +465,7 @@ std::expected<void, std::string> ValidateHelpAtlas(
     const HelpAtlasPalette& palette = atlas.palettes.at(row);
     const std::uint32_t source_start =
         static_cast<std::uint32_t>(row) * cluts_per_palette;
-    if (palette.id != PaletteId(*topic, atlas.depth, source_start) ||
+    if (palette.id != HelpAtlasPaletteId(topic, atlas.depth, source_start) ||
         palette.row != row || palette.source_clut_start != source_start ||
         palette.source_clut_count != cluts_per_palette ||
         palette.entries != entries) {
@@ -300,13 +474,20 @@ std::expected<void, std::string> ValidateHelpAtlas(
                       atlas.id, row));
     }
   }
+  return {};
+}
 
+std::expected<void, std::string> ValidateAtlasSprites(
+    const HelpAtlasDocument& atlas, std::uint32_t topic) {
+  if (atlas.sprites.empty()) {
+    return std::unexpected(atlas.id + ": atlas has no HF0 sprite references");
+  }
   std::uint32_t previous_record = 0;
   bool first_record = true;
   for (const HelpAtlasSpriteReference& sprite : atlas.sprites) {
     if (!IsContentId(sprite.id) ||
-        sprite.id != SpriteId(*topic, sprite.source_record_index) ||
-        sprite.source_record_byte_offset < 16 ||
+        sprite.id != HelpAtlasSpriteId(topic, sprite.source_record_index) ||
+        sprite.source_record_byte_offset < kFirstRecordOffset ||
         (!first_record && sprite.source_record_index <= previous_record) ||
         sprite.tile_ids.empty() ||
         sprite.tile_ids.size() > kHelpAtlasTileLimit) {
@@ -325,10 +506,24 @@ std::expected<void, std::string> ValidateHelpAtlas(
       }
     }
   }
-  if (atlas.sprites.empty()) {
-    return std::unexpected(atlas.id + ": atlas has no HF0 sprite references");
-  }
   return {};
+}
+}  // namespace
+
+std::expected<void, std::string> ValidateHelpAtlas(
+    const HelpAtlasDocument& atlas) {
+  auto topic = TopicOf(atlas.source.source, ".HF1");
+  if (!topic) return std::unexpected(topic.error());
+  if (auto valid = ValidateAtlasHeader(atlas, *topic); !valid) {
+    return valid;
+  }
+  if (auto valid = ValidateAtlasTiles(atlas, *topic); !valid) {
+    return valid;
+  }
+  if (auto valid = ValidateAtlasPalettes(atlas, *topic); !valid) {
+    return valid;
+  }
+  return ValidateAtlasSprites(atlas, *topic);
 }
 
 std::expected<void, std::string> ValidateHelpAtlasImage(
@@ -348,7 +543,8 @@ std::expected<void, std::string> ValidateHelpAtlasImage(
     return std::unexpected(atlas.id +
                            ": atlas metadata disagrees with its image sidecar");
   }
-  const std::uint32_t entries = atlas.depth == ImageDepth::kIndexed4 ? 16 : 256;
+  const std::uint32_t entries =
+      atlas.depth == ImageDepth::kIndexed4 ? kFourBitEntries : kEightBitEntries;
   for (std::size_t row = 0; row < atlas.palettes.size(); ++row) {
     if (image.image.palettes.at(row).size() != entries) {
       return std::unexpected(std::format(
@@ -421,110 +617,43 @@ std::expected<HelpAtlasDocument, std::string> ReadHelpAtlas(
   auto parsed = ParseJsonText(bytes, name);
   if (!parsed) return std::unexpected(parsed.error());
   const JsonMembers members(*parsed, std::string(name));
-  if (auto valid = members.Only({"schema", "schema_version", "id", "image_id",
-                                 "source", "context", "depth", "layout",
-                                 "tiles", "palettes", "sprites"});
-      !valid) {
-    return std::unexpected(valid.error());
-  }
-  if (auto schema = CheckJsonSchema(members, name, kHelpAtlasSchema,
-                                    kHelpAtlasSchemaVersion);
-      !schema) {
-    return std::unexpected(schema.error());
-  }
-  auto id = members.String("id");
-  auto image_id = members.String("image_id");
-  auto source_json = members.Get("source");
-  auto context_json = members.Get("context");
-  auto depth_name = members.String("depth");
-  auto layout_json = members.Get("layout");
-  auto tiles_json = members.Get("tiles");
-  auto palettes_json = members.Get("palettes");
-  auto sprites_json = members.Get("sprites");
-  if (!id) return std::unexpected(id.error());
-  if (!image_id) return std::unexpected(image_id.error());
-  if (!source_json) return std::unexpected(source_json.error());
-  if (!context_json) return std::unexpected(context_json.error());
-  if (!depth_name) return std::unexpected(depth_name.error());
-  if (!layout_json) return std::unexpected(layout_json.error());
-  if (!tiles_json) return std::unexpected(tiles_json.error());
-  if (!palettes_json) return std::unexpected(palettes_json.error());
-  if (!sprites_json) return std::unexpected(sprites_json.error());
-  auto source = ReadSource(**source_json, members.Where("source"));
+  auto found = FindAtlasMembers(members, name);
+  if (!found) return std::unexpected(found.error());
+  auto source = ReadSource(*found->source, members.Where("source"));
   if (!source) return std::unexpected(source.error());
-  auto context = ReadSource(**context_json, members.Where("context"));
+  auto context = ReadSource(*found->context, members.Where("context"));
   if (!context) return std::unexpected(context.error());
-  auto depth = ParseDepth(*depth_name);
+  auto depth = ParseDepth(found->depth);
   if (!depth) return std::unexpected(depth.error());
-
-  const JsonMembers layout(**layout_json, members.Where("layout"));
-  if (auto valid = layout.Only(
-          {"width", "height", "tile_width", "tile_height", "columns"});
+  auto layout = ReadLayout(*found->layout, members.Where("layout"));
+  if (!layout) return std::unexpected(layout.error());
+  if (auto valid = CheckRecordArrays(members, *found->tiles, *found->palettes,
+                                     *found->sprites);
       !valid) {
     return std::unexpected(valid.error());
   }
-  auto width = layout.Unsigned("width", 768);
-  auto height = layout.Unsigned("height", 256);
-  auto tile_width = layout.Unsigned("tile_width", 16);
-  auto tile_height = layout.Unsigned("tile_height", 16);
-  auto columns = layout.Unsigned("columns", kHelpAtlasTilesPerRow);
-  if (!width) return std::unexpected(width.error());
-  if (!height) return std::unexpected(height.error());
-  if (!tile_width) return std::unexpected(tile_width.error());
-  if (!tile_height) return std::unexpected(tile_height.error());
-  if (!columns) return std::unexpected(columns.error());
-
-  if (!(**tiles_json).is_array() || (**tiles_json).empty() ||
-      (**tiles_json).size() > kHelpAtlasTileLimit) {
-    return std::unexpected(members.Where("tiles") +
-                           ": expected one to 768 tile records");
-  }
-  if (!(**palettes_json).is_array() || (**palettes_json).empty() ||
-      (**palettes_json).size() > kHelpClutLimit) {
-    return std::unexpected(members.Where("palettes") +
-                           ": expected one to 256 palette rows");
-  }
-  if (!(**sprites_json).is_array() || (**sprites_json).empty()) {
-    return std::unexpected(members.Where("sprites") +
-                           ": expected at least one sprite reference");
-  }
-  HelpAtlasDocument atlas{
-      .id = std::move(*id),
-      .image_id = std::move(*image_id),
-      .source = std::move(*source),
-      .context = std::move(*context),
-      .depth = *depth,
-      .width = static_cast<std::uint32_t>(*width),
-      .height = static_cast<std::uint32_t>(*height),
-      .tile_width = static_cast<std::uint32_t>(*tile_width),
-      .tile_height = static_cast<std::uint32_t>(*tile_height),
-      .columns = static_cast<std::uint32_t>(*columns),
-      .tiles = {},
-      .palettes = {},
-      .sprites = {}};
-  atlas.tiles.reserve((**tiles_json).size());
-  for (std::size_t index = 0; index < (**tiles_json).size(); ++index) {
-    auto tile = ReadTile((**tiles_json).at(index),
-                         std::format("{}[{}]", members.Where("tiles"), index));
-    if (!tile) return std::unexpected(tile.error());
-    atlas.tiles.push_back(std::move(*tile));
-  }
-  atlas.palettes.reserve((**palettes_json).size());
-  for (std::size_t index = 0; index < (**palettes_json).size(); ++index) {
-    auto palette =
-        ReadPalette((**palettes_json).at(index),
-                    std::format("{}[{}]", members.Where("palettes"), index));
-    if (!palette) return std::unexpected(palette.error());
-    atlas.palettes.push_back(std::move(*palette));
-  }
-  atlas.sprites.reserve((**sprites_json).size());
-  for (std::size_t index = 0; index < (**sprites_json).size(); ++index) {
-    auto sprite =
-        ReadSprite((**sprites_json).at(index),
-                   std::format("{}[{}]", members.Where("sprites"), index));
-    if (!sprite) return std::unexpected(sprite.error());
-    atlas.sprites.push_back(std::move(*sprite));
-  }
+  auto tiles = ReadRecords<HelpAtlasTile>(*found->tiles, members.Where("tiles"),
+                                          ReadTile);
+  if (!tiles) return std::unexpected(tiles.error());
+  auto palettes = ReadRecords<HelpAtlasPalette>(
+      *found->palettes, members.Where("palettes"), ReadPalette);
+  if (!palettes) return std::unexpected(palettes.error());
+  auto sprites = ReadRecords<HelpAtlasSpriteReference>(
+      *found->sprites, members.Where("sprites"), ReadSprite);
+  if (!sprites) return std::unexpected(sprites.error());
+  HelpAtlasDocument atlas{.id = std::move(found->id),
+                          .image_id = std::move(found->image_id),
+                          .source = std::move(*source),
+                          .context = std::move(*context),
+                          .depth = *depth,
+                          .width = layout->width,
+                          .height = layout->height,
+                          .tile_width = layout->tile_width,
+                          .tile_height = layout->tile_height,
+                          .columns = layout->columns,
+                          .tiles = std::move(*tiles),
+                          .palettes = std::move(*palettes),
+                          .sprites = std::move(*sprites)};
   if (auto valid = ValidateHelpAtlas(atlas); !valid) {
     return std::unexpected(std::format("{}: {}", name, valid.error()));
   }
