@@ -374,7 +374,13 @@ std::expected<TableConversionReport, std::string> ConvertDiscPuzzleChallenges(
   const auto source_entry =
       std::ranges::find(start->entries, Content::kPuzzleChallengeSource,
                         &Content::DataStore::Entry::path);
-  if (source_entry == start->entries.end()) return TableConversionReport{};
+  if (source_entry == start->entries.end()) {
+    const auto removed = PublishBatch(root, start->previous, batch, [] {
+      return std::expected<void, std::string>{};
+    });
+    if (!removed) return std::unexpected(removed.error());
+    return TableConversionReport{.removed = *removed};
+  }
   if (source_entry->form != "raw") {
     return std::unexpected(
         "puzzle challenges require raw SMALL/IQ.DIS under disc/");

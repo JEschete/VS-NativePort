@@ -50,6 +50,7 @@
 #include "Extract/GimConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
+#include "Extract/PuzzleChallengeConversion.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
@@ -589,7 +590,7 @@ void RequiredActorConversions(const fs::path& root, bool force) {
 // Converts root's images and records its workshop recipe tables, character
 // models, weapons, animation sets, actor textures, archetypes, sound banks, XA
 // tracks and movies (none in these stores), so the store's conversion check
-// covers the images alone.
+// has every required converter for the fixture's sources.
 Extract::ImageConversionReport RequiredConversion(const fs::path& root,
                                                   bool force) {
   auto report = Extract::ConvertDiscImages(root, force);
@@ -604,6 +605,9 @@ Extract::ImageConversionReport RequiredConversion(const fs::path& root,
   const auto rooms = Extract::ConvertDiscRooms(root, force);
   INFO((rooms ? std::string{} : rooms.error()));
   REQUIRE(rooms.has_value());
+  const auto challenges = Extract::ConvertDiscPuzzleChallenges(root, force);
+  INFO((challenges ? std::string{} : challenges.error()));
+  REQUIRE(challenges.has_value());
   const auto events = Extract::ConvertDiscEvents(root, force);
   INFO((events ? std::string{} : events.error()));
   REQUIRE(events.has_value());
@@ -1133,7 +1137,9 @@ TEST_CASE("FBC conversion removes the files of deleted sources",
 // The startup conversion check on `data`'s store: empty, or its error.
 std::string ConversionError(const TemporaryData& data) {
   Content::DataStore::ScopedOverride restore;
-  REQUIRE(Content::DataStore::Open(data.Root()).has_value());
+  const auto opened = Content::DataStore::Open(data.Root());
+  INFO((opened ? std::string{} : opened.error()));
+  REQUIRE(opened.has_value());
   const auto required = Content::DataStore::Get()->RequireConversions();
   return required ? std::string{} : required.error();
 }
@@ -2078,10 +2084,10 @@ TEST_CASE("extracted TIM corpus converts without changing its source bytes",
   TemporaryData converted_data;
   converted_data.WriteManifest(input_files);
   const auto report = RequiredConversion(converted_data.Root(), false);
-  CHECK(report.converted ==
-        std::ranges::count_if(input_files, [](const auto& item) {
-          return item.first.ends_with(".TIM");
-        }));
+  const auto tim_count = std::ranges::count_if(
+      input_files,
+      [](const auto& item) { return item.first.ends_with(".TIM"); });
+  CHECK(std::cmp_equal(report.converted, tim_count));
 
   const auto manifest = RequiredManifest(converted_data.Root());
   VerifyCorpusTimRoundTrips(converted_data.Root(), input_files, manifest);
@@ -2614,16 +2620,16 @@ TEST_CASE("Data stores require every image output of a DIS source",
           "[content-images]") {
   TemporaryData data;
   DataFiles files = ResultsDisFiles();
-  files.emplace("SMALL/IQ.DIS", IqDisBytes());
   data.WriteManifest(files);
-  REQUIRE(RequiredConversion(data.Root(), false).converted == 6);
+  REQUIRE(RequiredConversion(data.Root(), false).converted == 4);
   const fs::path path = data.Root() / "manifest.json";
   auto json = Content::ParseJsonText(ReadBytes(path), "manifest.json");
   REQUIRE(json.has_value());
   auto& outputs = (*json)["outputs"];
-  const auto removed = std::find_if(
-      outputs.begin(), outputs.end(),
-      [](const auto& output) { return output["id"] == "image.dis.iq.01"; });
+  const auto removed =
+      std::find_if(outputs.begin(), outputs.end(), [](const auto& output) {
+        return output["id"] == "image.results.labels";
+      });
   REQUIRE(removed != outputs.end());
   outputs.erase(removed);
   const std::string text = Content::FormatJsonText(*json) + "\n";
@@ -2631,7 +2637,7 @@ TEST_CASE("Data stores require every image output of a DIS source",
   OverwriteFile(path, Bytes(bytes.begin(), bytes.end()));
   const std::string error = ConversionError(data);
   INFO(error);
-  CHECK(error.find("SMALL/IQ.DIS has 1 dis-png outputs; 2 expected") !=
+  CHECK(error.find("SMALL/END.DIS has 2 dis-png outputs; 3 expected") !=
         std::string::npos);
 }
 

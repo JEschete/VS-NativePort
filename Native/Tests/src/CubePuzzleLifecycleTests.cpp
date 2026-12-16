@@ -745,6 +745,37 @@ TEST_CASE("puzzle challenge conversion rejects stale dependencies",
         changed_manifest);
 }
 
+TEST_CASE("puzzle challenge conversion retires output when source is absent",
+          "[puzzle-challenges]") {
+  PuzzleChallengeConversionFixture fixture;
+  auto first = CreateAndConvertPuzzleFixture(fixture);
+  REQUIRE(first.has_value());
+  CHECK(first->converted == 1);
+
+  REQUIRE(
+      std::filesystem::remove(fixture.Root() / "disc" / "SMALL" / "IQ.DIS"));
+  WriteText(fixture.Root() / content::DataStore::ManifestName,
+            "lba\tsize\tform\tpath\n"
+            "200\t2\traw\tMAP/ZONE004.ZND\n"
+            "300\t2\traw\tMAP/ZONES.BIN\n");
+  auto retired = extract::ConvertDiscPuzzleChallenges(fixture.Root(), false);
+  REQUIRE(retired.has_value());
+  CHECK(retired->converted == 0);
+  CHECK(retired->removed == 3);
+
+  const auto manifest = LoadFixtureManifest(fixture.Root());
+  REQUIRE(manifest.has_value());
+  CHECK(manifest->converters.contains(
+      std::string(content::kPuzzleChallengeConverter.name)));
+  CHECK(manifest->Find(content::kPuzzleChallengeOutputId) == nullptr);
+  CHECK_FALSE(
+      std::filesystem::exists(fixture.Root() / content::kPuzzleChallengePath));
+  CHECK_FALSE(std::filesystem::exists(
+      fixture.Root() / "catalogs/world/puzzle-challenges.schema.json"));
+  CHECK_FALSE(std::filesystem::exists(fixture.Root() /
+                                      extract::kPuzzleChallengeImportPath));
+}
+
 // ----- F03024 -----
 
 TEST_CASE("F03024 pulse mixes the fourth row over the third into the fifth",
