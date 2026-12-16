@@ -17,6 +17,7 @@
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
+#include "Extract/ZoneTableRead.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -31,32 +32,6 @@ constexpr std::size_t kPairBytes = 2;
 using source_bytes::Append;
 using source_bytes::Read;
 
-std::size_t ColumnOf(const Content::TableSpec& spec, std::string_view name) {
-  const auto found =
-      std::ranges::find(spec.columns, name, &Content::ColumnSpec::name);
-  return static_cast<std::size_t>(found - spec.columns.begin());
-}
-
-// Each room by its zone id and slot.
-using RoomIds =
-    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped type alias.
-    std::map<std::pair<std::string, std::int64_t>, std::string, std::less<>>;
-
-std::expected<RoomIds, std::string> RoomIdsOf(std::string_view rooms) {
-  const auto& spec = Content::ZoneTableSpec(Content::ZoneTable::kRooms);
-  auto rows = Content::ReadTable(
-      spec, rooms, Content::ZoneTablePath(Content::ZoneTable::kRooms));
-  if (!rows) return std::unexpected(rows.error());
-  const std::size_t zone = ColumnOf(spec, "zone");
-  const std::size_t slot = ColumnOf(spec, "slot");
-  const std::size_t room = ColumnOf(spec, "room");
-  RoomIds ids;
-  for (const auto& row : *rows) {
-    ids.emplace(std::pair{row.cells[zone], row.values[slot]}, row.cells[room]);
-  }
-  return ids;
-}
-
 // Each zone's id by its legacy_zone.
 std::expected<std::map<std::int64_t, std::string>, std::string> ZoneIdsOf(
     std::string_view zones) {
@@ -64,8 +39,8 @@ std::expected<std::map<std::int64_t, std::string>, std::string> ZoneIdsOf(
   auto rows = Content::ReadTable(
       spec, zones, Content::ZoneTablePath(Content::ZoneTable::kZones));
   if (!rows) return std::unexpected(rows.error());
-  const std::size_t id = ColumnOf(spec, "id");
-  const std::size_t number = ColumnOf(spec, "legacy_zone");
+  const std::size_t id = zone_table_read::ColumnOf(spec, "id");
+  const std::size_t number = zone_table_read::ColumnOf(spec, "legacy_zone");
   std::map<std::int64_t, std::string> ids;
   for (const auto& row : *rows) ids.emplace(row.values[number], row.cells[id]);
   return ids;
@@ -226,7 +201,7 @@ std::expected<ImportedFieldLocations, std::string> DecodeFieldLocations(
     std::string_view rooms) {
   auto source = DecodeFieldLocationsSource(locations, countable_rooms);
   if (!source) return std::unexpected(source.error());
-  auto room_ids = RoomIdsOf(rooms);
+  auto room_ids = zone_table_read::RoomIdsOf(rooms);
   if (!room_ids) return std::unexpected(room_ids.error());
   auto zone_ids = ZoneIdsOf(zones);
   if (!zone_ids) return std::unexpected(zone_ids.error());

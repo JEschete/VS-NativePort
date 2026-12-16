@@ -351,6 +351,9 @@
     <ClInclude Include="include\Extract\ZoneAuthoring.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
+    <ClInclude Include="include\Extract\ZoneTableRead.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
     <ClInclude Include="include\Extract\ZudConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>

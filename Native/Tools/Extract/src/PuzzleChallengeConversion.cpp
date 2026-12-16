@@ -20,6 +20,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/ZoneTableRead.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -43,39 +44,14 @@ void AppendInt16(std::vector<std::byte>& bytes, std::int16_t value) {
   bytes.push_back(static_cast<std::byte>(word >> kByteBits));
 }
 
-std::size_t ColumnOf(const Content::TableSpec& spec, std::string_view name) {
-  const auto found =
-      std::ranges::find(spec.columns, name, &Content::ColumnSpec::name);
-  return static_cast<std::size_t>(found - spec.columns.begin());
-}
-
-using RoomIds =
-    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped type alias.
-    std::map<std::pair<std::string, std::int64_t>, std::string, std::less<>>;
-
-std::expected<RoomIds, std::string> RoomIdsOf(std::string_view rooms) {
-  const auto& spec = Content::ZoneTableSpec(Content::ZoneTable::kRooms);
-  auto rows = Content::ReadTable(
-      spec, rooms, Content::ZoneTablePath(Content::ZoneTable::kRooms));
-  if (!rows) return std::unexpected(rows.error());
-  const std::size_t zone = ColumnOf(spec, "zone");
-  const std::size_t slot = ColumnOf(spec, "slot");
-  const std::size_t room = ColumnOf(spec, "room");
-  RoomIds ids;
-  for (const auto& row : *rows) {
-    ids.emplace(std::pair{row.cells[zone], row.values[slot]}, row.cells[room]);
-  }
-  return ids;
-}
-
 std::expected<std::map<std::int64_t, std::string>, std::string> ZoneIdsOf(
     std::string_view zones) {
   const auto& spec = Content::ZoneTableSpec(Content::ZoneTable::kZones);
   auto rows = Content::ReadTable(
       spec, zones, Content::ZoneTablePath(Content::ZoneTable::kZones));
   if (!rows) return std::unexpected(rows.error());
-  const std::size_t id = ColumnOf(spec, "id");
-  const std::size_t number = ColumnOf(spec, "legacy_zone");
+  const std::size_t id = zone_table_read::ColumnOf(spec, "id");
+  const std::size_t number = zone_table_read::ColumnOf(spec, "legacy_zone");
   std::map<std::int64_t, std::string> ids;
   for (const auto& row : *rows) {
     if (!ids.emplace(row.values[number], row.cells[id]).second) {
@@ -191,7 +167,7 @@ DecodePuzzleChallengeRecords(std::span<const std::byte> bytes,
   }
   auto zone_ids = ZoneIdsOf(zones);
   if (!zone_ids) return std::unexpected(zone_ids.error());
-  auto room_ids = RoomIdsOf(rooms);
+  auto room_ids = zone_table_read::RoomIdsOf(rooms);
   if (!room_ids) return std::unexpected(room_ids.error());
 
   DecodedPuzzleChallenges decoded;

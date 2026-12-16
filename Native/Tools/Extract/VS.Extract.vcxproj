@@ -162,6 +162,7 @@
     <ClInclude Include="include\Extract\WorkshopRecipeConversion.hpp" />
     <ClInclude Include="include\Extract\ZndConversion.hpp" />
     <ClInclude Include="include\Extract\ZoneAuthoring.hpp" />
+    <ClInclude Include="include\Extract\ZoneTableRead.hpp" />
     <ClInclude Include="include\Extract\ZudConversion.hpp" />
   </ItemGroup>
   <ItemGroup>
