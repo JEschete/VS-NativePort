@@ -476,7 +476,7 @@ std::expected<std::vector<ConvertedImage>, std::string> EncodeGimAssets(
   if (!expected) return std::unexpected(expected.error());
   const std::array documents{&assets.indexed4, &assets.indexed8};
   std::vector<ConvertedImage> converted;
-  converted.reserve(3);
+  converted.reserve(expected->size());
   for (std::size_t index = 0; index < documents.size(); ++index) {
     const std::string_view suffix =
         index == 0 ? kIndexed4Suffix : kIndexed8Suffix;

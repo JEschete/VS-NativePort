@@ -902,6 +902,15 @@ void WriteLegacyAuthoredGim(const fs::path& root,
   REQUIRE(Extract::WriteConversionManifest(root, manifest));
 }
 
+void CheckAuthoredGimUpgrade(const fs::path& root) {
+  const auto upgraded = Content::LoadGimCompositionAssets(
+      root, RequiredManifest(root), "asset.gim.manor-fire");
+  if (!upgraded) FAIL(upgraded.error());
+  CHECK(upgraded->composition.display_name == "Authored manor artwork");
+  CHECK(upgraded->composition.layers.front().cells.size() == 251);
+  CHECK(upgraded->indexed8.image.palettes.at(1).at(1) == 0x3456);
+}
+
 TEST_CASE("GIM identity upgrades preserve authored layouts and atlas colours",
           "[content-gim][content-images]") {
   TemporaryData data;
@@ -913,12 +922,7 @@ TEST_CASE("GIM identity upgrades preserve authored layouts and atlas colours",
   if (!assets) FAIL(assets.error());
   WriteLegacyAuthoredGim(data.Root(), std::move(*assets), manifest);
   REQUIRE(Extract::ConvertDiscImages(data.Root(), false).has_value());
-  const auto upgraded = Content::LoadGimCompositionAssets(
-      data.Root(), RequiredManifest(data.Root()), "asset.gim.manor-fire");
-  if (!upgraded) FAIL(upgraded.error());
-  CHECK(upgraded->composition.display_name == "Authored manor artwork");
-  CHECK(upgraded->composition.layers.front().cells.size() == 251);
-  CHECK(upgraded->indexed8.image.palettes.at(1).at(1) == 0x3456);
+  CheckAuthoredGimUpgrade(data.Root());
   const auto again = Extract::ConvertDiscImages(data.Root(), false);
   if (!again) FAIL(again.error());
   CHECK(again->converted == 0);

@@ -27,6 +27,7 @@ constexpr std::uint32_t kIndexed4Width = 256;
 constexpr std::uint32_t kIndexed8Width = 128;
 constexpr std::uint32_t kTileWidth = 64;
 constexpr std::uint32_t kTileHeight = 15;
+constexpr std::uint32_t kAtlasCellColumns = 4;
 bool IsKnownMode(GimPaletteMode mode) {
   return mode == GimPaletteMode::kIndexed4Layer ||
          mode == GimPaletteMode::kIndexed8Shared ||
@@ -339,7 +340,7 @@ std::expected<void, std::string> ValidateGimComposition(
           std::min<std::uint32_t>(kGimPagesPerStrip, remaining);
       if (cell.page_offset >= composition.page_count ||
           sampled_page >= composition.page_count || cell.row >= valid_rows ||
-          cell.column >= 4) {
+          cell.column >= kAtlasCellColumns) {
         return std::unexpected(std::format(
             "{}: atlas cell ({}, {}, {}) is outside the {} page rows",
             cell_where, cell.page_offset, cell.row, cell.column, valid_rows));

@@ -875,8 +875,9 @@ VS::Content::ConversionManifest GimCorpusManifest(
   }
   auto manifest = VS::Content::LoadConversionManifest(root);
   if (!manifest) FAIL(manifest.error());
-  if (!manifest->has_value())
+  if (!manifest->has_value()) {
     FAIL("Run VS.Extract images before GIM verification");
+  }
   return std::move(**manifest);
 }
 
@@ -1042,10 +1043,12 @@ VS::Content::GimCompositionAssets MakeSeventhPageAssets() {
   assets.indexed4.image.indices.assign(std::size_t{7} * 256 * 255, 0);
   assets.indexed8.image.width = 7 * 128;
   assets.indexed8.image.indices.assign(std::size_t{7} * 128 * 255, 0);
-  std::ranges::fill(
-      std::span(assets.indexed4.image.indices).subspan(6 * 256, 256), 1);
-  std::ranges::fill(
-      std::span(assets.indexed8.image.indices).subspan(6 * 128, 128), 17);
+  std::ranges::fill(std::span(assets.indexed4.image.indices)
+                        .subspan(std::size_t{6} * 256, 256),
+                    1);
+  std::ranges::fill(std::span(assets.indexed8.image.indices)
+                        .subspan(std::size_t{6} * 128, 128),
+                    17);
   assets.indexed8.image.palettes.front().front() = 0;
   auto& layer = assets.composition.layers.at(1);
   layer.backdrop_color_word = 0;
