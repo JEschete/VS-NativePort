@@ -2,45 +2,49 @@
 
 ## Verified code revision
 
-`a02e0419e` on `main` completes
-[#211](https://github.com/JEschete/VS-NativePort/issues/211) (closed): DIS
-images are named by screen and purpose, and the native puzzle-challenge table
-is tested past IQ.DIS's 64 records. The issue holds the play-through, edit
-demonstration, test, quality and CI evidence.
+`da1653a45` on `main` completes
+[#213](https://github.com/JEschete/VS-NativePort/issues/213) (closed): the
+manual loads its help art from the converted help atlases, with topic-named
+ids. The issue holds the capture comparison, edit demonstration, cold read,
+test, quality and CI evidence.
 
 ## Current state
 
-The game-clear, time-attack and cube-puzzle hosts load the converted
-`textures\dis\*.png` images by semantic id (`image.time-attack.*`,
-`image.cube-puzzle.*`, `image.game-clear.*`, `image.results.*`) and
-`catalogs\world\puzzle-challenges.csv`; no DIS file is read at runtime and
-EC-04-T-DIS is retired. Editing the challenge CSV or a DIS image changes the
-start card without repacking.
+Choosing a manual topic calls `Content::LoadHelpArt`, which packs the topic's
+`atlas.ui.help.<topic>.<depth>` atlases (`help-atlas-png` 3) into tile words
+and CLUT colours by grid slot; `UploadHelpArt` copies them to the manual's
+VRAM grids. No HF1 file is read and EC-04-T-HF1 is retired. Editing
+`textures\ui\help\help-<topic>-indexed8.png` together with its
+`.palettes.png` (row 0 must equal the PNG palette) changes the in-game
+illustrations without repacking.
 
-Scripted route to the Bloody Hallway start card (zone 13 room 10): from the
-first save, `--debug-zone-jump 4000:13:11:2:3` enters Faith Overcame Fear (its
-entry sets flag 242), then Left to room 10's west door, Cross, Left into
-room 8, Right, Cross, Right back into room 10. The card needs flags 284 = 1,
-285 = 0, 286 = 1 (room 8's door script) and 242 = 1.
+HF0 pages (text, sprite placement, CLUT binding, diagram lines, timing) still
+come from the disc HF0 files. Their illustration records name tiles by grid
+slot, so the atlas `source_index` and CLUT slot are the compatibility binding
+until #212.
+
+Manual captures: from the first save, `--press
+1000:Start,1300:Circle,1600:Circle,1800:Up,1900:Circle,2100:Triangle`, six
+Downs at 2200-2500, Circle at 2600 opens the topic list; Circle at 3000 opens
+Basic Controls, or nine Downs from 2900 then Circle at 3250 opens Puzzle
+Cubes. `T:Square,T+1:Square+Down` turns a page. Release builds disable the
+game log; use Debug for `menu.manual` refusals.
 
 Reference emulation uses RetroArch, not DuckStation.
 
 ## Next ordered work
 
-Continue with [#213](https://github.com/JEschete/VS-NativePort/issues/213)
-(production help-atlas adoption), then
-[#212](https://github.com/JEschete/VS-NativePort/issues/212) (typed HF0 page
-conversion and production help presentation), following #217. The
-`HelpAtlas.cpp` clang-tidy findings listed in
-[#630](https://github.com/JEschete/VS-NativePort/issues/630) belong to the
-#213 work.
+Continue with [#212](https://github.com/JEschete/VS-NativePort/issues/212)
+(typed HF0 page conversion and production help presentation, binding pages
+to the help-atlas sprite and palette ids), following #217.
 
 ## Open limits
 
-- The page-space renderer remains EC-01 compatibility debt, separate from DIS
-  and GIM format retirement.
-- DIS files cannot be repacked; converted images are the authoring format.
-- `quality.py --tidy` reports 96 committed findings missing from the baseline
-  (#630); CI runs without tidy.
+- The page-space renderer and the manual's VRAM grids remain EC-01
+  compatibility debt.
+- `quality.py --tidy` still reports committed findings missing from the
+  baseline outside `HelpAtlas.cpp`
+  ([#630](https://github.com/JEschete/VS-NativePort/issues/630)); CI runs
+  without tidy.
 - Debug shared-catalog startup cost remains; production capture evidence uses
   optimized builds alongside focused Debug validation.
