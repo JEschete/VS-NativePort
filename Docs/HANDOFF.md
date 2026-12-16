@@ -1,40 +1,35 @@
 # Current Handoff
 
-## Verified revision
+## Verified code revision
 
-Last verified code revision: `08ccced2168b2a914e409b85d6bd9c9319021e31` on
-`main`. Exact-revision CI passed for the HF1 converter checkpoint:
-[run 49714580833](https://github.com/JEschete/VS-NativePort/actions/runs/49714580833).
-The shared catalog registration blocker is resolved; #211 remains open for
-production challenge/result verification.
+`ca69e1783337acbce13e382ec5eb25eff367bb4a` on `main` implements native GIM
+artwork adoption. [#209](https://github.com/JEschete/VS-NativePort/issues/209)
+holds the preservation, production playback, native authoring, reference
+comparison and publication evidence.
 
-## Work in progress
+## Current state
 
-The native text palette checkpoint is locally verified and awaits
-exact-revision CI. It covers current-bank markup, per-glyph layout selection,
-CLUT binding/restoration and preservation of all eight Save-font palette rows.
-Debug and Release `[help-text]` each pass 1 case/10,615 assertions; Debug and
-Release `[native-text]` each pass 44 cases/4,886 assertions. The extracted HF0
-corpus test round-trips 1,650 lines, checks every imported palette word
-against `TITLE.PRG`, and parses each line as native text. A second text
-conversion preserved the manifest and Save text/font outputs byte-for-byte.
-This does not yet select the manual's source palette rows 4-7 in production,
-convert HF0 pages, or adopt the native help renderer.
+GIM compositions and atlases use semantic identities. The renderer consumes
+typed native assets without reconstructing GIM files. Identity upgrades retain
+authored data; resource refusals are atomic, and native atlas sampling respects
+the complete supported page range.
 
-## Next step
+Reference emulation uses RetroArch, not DuckStation.
+`tools\test\retroarch_capture.ps1` loads the project CUE through the CLI and
+sends controller input through Remote RetroPad; it does not navigate the GUI.
 
-Confirm exact-revision CI for this palette checkpoint and post its limited
-evidence on #212. Then return to the ordered #217 list at #209, followed by
-#211, #213 and #212. Investigate a usable reference-capture route for #209; do
-not claim visual parity without matched frames. Keep each issue open until its
-production/runtime acceptance and exact-revision CI pass.
+## Next ordered work
+
+Continue with #211, then #213 and #212, following #217. This batch does not
+claim completion of their remaining production adoption gates.
 
 ## Open limits
 
-- #209 lacks matched story/credits/background reference frames; the recent
-  DuckStation capture attempt timed out.
-- #211's production challenge/result flow and remaining acceptance are open.
-- #213 has HF1 conversion evidence, but production atlas adoption, page
-  lifetimes and runtime/reference parity remain open.
-- #212 has no typed HF0 page schema/converter or production help-page
-  adoption. Palette parser/layout/backend groundwork is not runtime parity.
+- The page-space renderer remains EC-01 compatibility debt, separate from GIM
+  format retirement.
+- Independent effect animation is not a GIM conversion or authoring contract.
+- Debug shared-catalog startup cost remains separate; production capture
+  evidence uses optimized builds alongside focused Debug validation.
+- #211 still needs its challenge/result-flow acceptance; #213 still needs
+  production help-atlas adoption; #212 still needs typed HF0 page conversion
+  and production help presentation.
