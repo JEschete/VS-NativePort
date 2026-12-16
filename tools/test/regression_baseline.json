@@ -6298,6 +6298,7 @@
    "Help art tiles fill the atlas 48 per row from their slots",
    "Help atlases are labeled by their manual topic and depth",
    "Help from an actor hostile to Ashley ends the alliance and needs that actor's state",
+   "Help page prompts show the logical button their text names",
    "Help pages refuse lines, sprites and palettes that name nothing",
    "Help pages refuse placement past the page and unusable blinks",
    "Help pages refuse stale pages, sources and atlases",

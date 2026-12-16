@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -355,6 +356,40 @@ TEST_CASE("A forced help page import replaces authored edits", "[help-page]") {
   INFO((restored ? std::string{} : restored.error()));
   REQUIRE(restored);
   CHECK(*restored == SamplePage());
+}
+
+TEST_CASE("Help page prompts show the logical button their text names",
+          "[help-page]") {
+  help_art_tests::HelpArtStore store;
+  OpenSample(store);
+  const auto set_prompt = [&store](const std::string& line) {
+    EditJson(store.Root(), content::kSaveTextPath,
+             [&line](content::JsonDocument& json) {
+               json["strings"][std::string(kFirstLineId)] = line;
+             });
+    return content::DataStore::Open(store.Root());
+  };
+  std::vector<Bytes> prompts;
+  for (const std::string_view button :
+       {"triangle", "square", "circle", "cross"}) {
+    const std::string line = std::format("Press {{btn:{}}}", button);
+    INFO(line);
+    REQUIRE(set_prompt(line));
+    const content::DataStore* const current = content::DataStore::Get();
+    REQUIRE(current != nullptr);
+    const auto page = content::LoadHelpPage(*current, 1);
+    INFO((page ? std::string{} : page.error()));
+    REQUIRE(page);
+    CHECK(page->lines.at(0) == HelpLine(line));
+    prompts.push_back(page->lines.at(0));
+  }
+  std::ranges::sort(prompts);
+  CHECK(std::ranges::adjacent_find(prompts) == prompts.end());
+  const auto refused = set_prompt("Press {btn:r2}");
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains(
+      "text.ui.help.basic-controls.line-000: text byte 6: unsupported "
+      "instant-text control {btn:r2}"));
 }
 
 TEST_CASE("Help pages refuse stale pages, sources and atlases", "[help-page]") {

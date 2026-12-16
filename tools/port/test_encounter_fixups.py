@@ -3798,9 +3798,10 @@ int func_800F9800(void) {
         # EnqueueBackgroundRead and EnqueueSceneRead keep the guard below. F02839 left it for the owned
         # EncyclopediaPreview.cpp QueueEnemyModelRead (#276 row 50), which completes a refused read through the
         # host's ReadRefused (EncyclopediaPreviewLive.cpp). F04163 (two reads) left it for the owned
-        # ManualScreen.cpp UpdateHelpPages (#276 row 52), whose ManualScreenLive.cpp RequestHelpFile keeps the
-        # guard below. F03046 and F03048 left it for the owned CubePuzzleLifecycle.cpp InitializeCubePuzzleStart
-        # and InitializeCubePuzzleQuit (#276 row 50); #211 now loads converted IQ.DIS and ESC.DIS images instead.
+        # ManualScreen.cpp UpdateHelpPages (#276 row 52); #213 and #212 now load its converted help atlases and
+        # pages, so no help file read remains. F03046 and F03048 left it for the owned CubePuzzleLifecycle.cpp
+        # InitializeCubePuzzleStart and InitializeCubePuzzleQuit (#276 row 50); #211 now loads converted IQ.DIS and
+        # ESC.DIS images instead.
         # F03010 moved to GameClearLifecycleLive.cpp and F03011/F03012 to TimeAttackTerminalLive.cpp;
         # #211 now loads their converted RANK, TIME and ATTACK images through ResultsScreenLive.cpp
         # LoadOwnedImages instead. F02803 now owns its MON fallback in
@@ -3912,10 +3913,13 @@ int func_800F9800(void) {
             self.assertNotIn(retired, map_terminal_live)
         self.assertNotIn("scene_buffer", map_loading_live)
         manual_live = "".join((root / r"Native\Game\src\Menu\ManualScreenLive.cpp").read_text(encoding="utf-8").split())
+        # #213 and #212: the manual loads its converted help atlases and pages, so no help file read remains.
         self.assertIn(
-            "request=Content::CompleteLiveRefusedDiscRequest(&disc_file,HelpBuffer(resources_,file));",
+            "autopage=VS::Content::LoadHelpPage(*store,static_cast<std::uint32_t>(topic)+1);",
             manual_live,
         )
+        for retired in ("EnqueueLiveDiscRequest(", "CompleteLiveRefusedDiscRequest(", "HelpBuffer(", "RequestHelpFile("):
+            self.assertNotIn(retired, manual_live)
         cube_live = "".join(
             (root / r"Native\Game\src\Menu\Results\CubePuzzleLifecycleLive.cpp").read_text(encoding="utf-8").split()
         )
@@ -4019,7 +4023,8 @@ int func_800F9800(void) {
         # EnqueueOverlayRead runs only for an allocated read. Row 52 moved Map.cpp's background and scene ARM
         # reads into MapLoadingLive.cpp EnqueueBackgroundRead and EnqueueSceneRead. Row 50 moved Encyclopedia.cpp's
         # ZUD read into the owned EncyclopediaPreview.cpp QueueEnemyModelRead, and row 52 moved Manual.cpp's help
-        # asset and text reads into ManualScreenLive.cpp RequestHelpFile, and row 50 moved CubePuzzle.cpp's IQ.DIS
+        # asset and text reads into ManualScreenLive.cpp, which #213 and #212 replaced with converted atlases and
+        # pages, and row 50 moved CubePuzzle.cpp's IQ.DIS
         # and ESC.DIS reads into CubePuzzleLifecycleLive.cpp. #202 replaced the event VM's EVT disc read with the
         # converted program LoadEventScript returns, so no event read remains to guard.
         event_source = (root / r"Native\Game\src\Event\ScriptVmLive.cpp").read_text(encoding="utf-8")
