@@ -250,12 +250,10 @@ validated by their respective catalogs. The complete EnemyDef loader and product
 remain pending. Items and their mutable durability/affinities belong to the actor, not the shared loot table.
 Carried-item drops remain part of room spawn definitions.
 
-Probabilities are exact integer fractions: `0 <= chance_num <= chance_den`, with a positive denominator
-no greater than `INT32_MAX`, the existing random API's positive draw bound. Enemy templates retain that
-fraction in native actor state through loot generation; byte-sized equipment `drop_rate` fields remain
-compatibility data and are not the draw source for catalog-authored chances. Do not reduce imported
-fractions: `0/255`, `37/255`, and `255/255` retain denominator 255. Changing the draw bound is not an
-equivalent replay operation even if the mathematical probability is unchanged.
+Probabilities are exact fractions (`0 <= chance_num <= chance_den`; `1 <= chance_den <= INT32_MAX`).
+Native actors retain catalog fractions for equipment rolls; byte `drop_rate` fields are compatibility
+data. Do not reduce imported fractions (`0/255`, `37/255`, `255/255` keep denominator 255): changing
+the draw bound can change replay results despite equal probability.
 
 The source behavior is defined by `Items::QueueEnemyLoot` and its roll helpers in
 `Native/Game/src/Items/Loot.cpp`: reserve a loot entry first, then roll weapon, shield and accessory,
