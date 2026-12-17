@@ -53,6 +53,7 @@ namespace {
 namespace actors = VS::Actors;
 namespace ai = VS::Battle::Ai;
 namespace content = VS::Content;
+namespace items = VS::Items;
 using actors::ActorDefinition;
 using actors::ActorResources;
 using actors::ActorShape;
@@ -150,6 +151,24 @@ TEST_CASE("Room enemy identity is copied into the actor handle",
   const auto published_identity = handles.EnemyIdentity(actor);
   REQUIRE(published_identity.has_value());
   CHECK(*published_identity == "enemy.training");
+}
+
+TEST_CASE("Actor drop chances follow the actor instance lifetime",
+          "[actors][actors-spawning]") {
+  actors::ActorInstanceTable handles;
+  const SpawnedActor actor = handles.Begin(3, 0x1000, kEquippedActor);
+  items::EquipmentDropChances chances{};
+  chances.weapon = {513, 1024};
+  chances.armor[0] = {257, 512};
+  REQUIRE(handles.SetDropChances(actor, chances));
+  CHECK(handles.DropChancesFor(actor) == chances);
+  REQUIRE(handles.Publish(3, actor));
+  REQUIRE(handles.Remove(3, actor));
+  CHECK_FALSE(handles.DropChancesFor(actor).has_value());
+
+  const SpawnedActor replacement = handles.Begin(3, 0x1000, kEquippedActor);
+  REQUIRE(replacement != SpawnedActor::kNone);
+  CHECK(handles.DropChancesFor(replacement) == items::EquipmentDropChances{});
 }
 
 TEST_CASE("Retiring a room enemy actor clears its identity",
@@ -2488,11 +2507,15 @@ TEST_CASE("Decoded spawn equipment outlives its source template",
   CHECK(equipment.weapon.blade.current_dp == 321);
   CHECK(equipment.weapon.gems[1].id == 270);
   CHECK(equipment.weapon.drop_rate == 77);
+  CHECK(equipment.drop_chances.weapon ==
+        items::DropChance{77, items::kLegacyDropChanceDenominator});
   CHECK(equipment.weapon.name[0] == 'X');
   CHECK(equipment.shield.base.current_dp == 322);
   CHECK(equipment.accessory.equipment.strength == 9);
   CHECK(equipment.armor[5].equipment.current_dp == 323);
   CHECK(equipment.armor[5].drop_rate == 123);
+  CHECK(equipment.drop_chances.armor[5] ==
+        items::DropChance{123, items::kLegacyDropChanceDenominator});
 }
 
 TEST_CASE("Spawn initialization receives independent owned equipment values",
@@ -2501,13 +2524,21 @@ TEST_CASE("Spawn initialization receives independent owned equipment values",
   auto changed = original;
   Required(changed.equipment).weapon.blade.current_dp = 12;
   Required(changed.equipment).armor[5].equipment.current_dp = 14;
+  const items::DropChance wider_chance{513, 1024};
+  Required(changed.equipment).drop_chances.weapon = wider_chance;
+  Required(changed.equipment).drop_chances.armor[5] = {257, 512};
   FakeSpawnHost host;
   host.table.at(3) = Handle(0x30);
   host.table.at(4) = Handle(0x40);
   actors::ApplyActorInitialStats(host, 3, original, false);
   CHECK(host.built_equipment == original.equipment);
+  REQUIRE(host.initial.has_value());
+  CHECK(host.initial->drop_chances == original.equipment->drop_chances);
   actors::ApplyActorInitialStats(host, 4, changed, false);
   CHECK(host.built_equipment == changed.equipment);
+  REQUIRE(host.initial.has_value());
+  CHECK(host.initial->drop_chances == changed.equipment->drop_chances);
+  CHECK(host.initial->drop_chances.weapon == wider_chance);
   CHECK(Required(original.equipment).weapon.blade.current_dp == 321);
   CHECK(Required(original.equipment).armor[5].equipment.current_dp == 323);
   actors::ApplyActorInitialStats(host, 4, actors::CharacterTemplate{}, false);

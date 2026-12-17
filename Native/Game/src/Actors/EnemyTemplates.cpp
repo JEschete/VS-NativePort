@@ -563,12 +563,6 @@ class TemplateBuilder {
     std::optional<std::size_t> last;
     for (const auto& roll : loot_->rolls) {
       scope_ = "loot roll " + roll.id + ": ";
-      if (roll.chance.denominator != Content::kImportedDropDenominator) {
-        Refuse(std::format("denominator {}; the live draw is out of {}",
-                           roll.chance.denominator,
-                           Content::kImportedDropDenominator));
-        return;
-      }
       const auto armor = roll.source == Content::EnemyLootSource::kArmor;
       std::size_t limb = 0;
       if (armor) {
@@ -586,8 +580,31 @@ class TemplateBuilder {
         return;
       }
       last = rank;
-      *DropRate(roll.source, limb) =
-          Fit<std::uint8_t>("chance", roll.chance.numerator);
+      const Items::DropChance chance{.numerator = roll.chance.numerator,
+                                     .denominator = roll.chance.denominator};
+      switch (roll.source) {
+        case Content::EnemyLootSource::kWeapon:
+          equipment_.drop_chances.weapon = chance;
+          break;
+        case Content::EnemyLootSource::kShield:
+          equipment_.drop_chances.shield = chance;
+          break;
+        case Content::EnemyLootSource::kAccessory:
+          equipment_.drop_chances.accessory = chance;
+          break;
+        case Content::EnemyLootSource::kArmor:
+          equipment_.drop_chances.armor.at(limb) = chance;
+          break;
+      }
+      std::uint8_t* const legacy_rate = DropRate(roll.source, limb);
+      if (legacy_rate == nullptr) {
+        Refuse("unknown equipment source");
+        return;
+      }
+      *legacy_rate =
+          roll.chance.denominator == Content::kImportedDropDenominator
+              ? static_cast<std::uint8_t>(roll.chance.numerator)
+              : 0;
     }
     scope_.clear();
   }

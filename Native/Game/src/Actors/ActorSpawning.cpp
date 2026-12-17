@@ -235,6 +235,9 @@ void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
   }
   stats.status_immunities = character.status_immunities;
   stats.statuses = InitialStatuses(character.status_immunities);
+  if (character.equipment) {
+    stats.drop_chances = character.equipment->drop_chances;
+  }
 
   host.WriteInitialStats(slot, stats);
   host.WriteAttackReach(slot, AttackReachFor(range, stats.reach));

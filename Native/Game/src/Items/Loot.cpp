@@ -12,8 +12,13 @@
 
 namespace VS::Items {
 namespace {
-bool DrawDrops(std::uint8_t drop_rate, ItemRandom& random) {
-  return random.NextBounded(kDropRateDraw) < drop_rate;
+bool DrawDrops(DropChance chance, ItemRandom& random) {
+  return random.NextBounded(static_cast<std::int32_t>(chance.denominator)) <
+         static_cast<std::int32_t>(chance.numerator);
+}
+
+DropChance LegacyDropChance(std::uint8_t drop_rate) {
+  return {.numerator = drop_rate, .denominator = kLegacyDropChanceDenominator};
 }
 
 void CopyPresentGems(std::span<InventoryGem, kWeaponGemCount> looted,
@@ -22,13 +27,10 @@ void CopyPresentGems(std::span<InventoryGem, kWeaponGemCount> looted,
     if (base[i].id != 0) WriteInventoryGemStats(looted[i], base[i]);
   }
 }
-}  // namespace
 
-// decomp: BATTLE.PRG dropWeaponRand (src/BATTLE/BATTLE.PRG/146C.c:1251; was
-// _dropWeaponRand)
-bool RollEnemyWeaponDrop(LootedWeapon& looted, const WeaponLoadout& base,
-                         ItemRandom& random) {
-  if (!DrawDrops(base.drop_rate, random)) return false;
+bool RollWeaponDrop(LootedWeapon& looted, const WeaponLoadout& base,
+                    DropChance chance, ItemRandom& random) {
+  if (!DrawDrops(chance, random)) return false;
   WriteInventoryBladeStats(looted.blade, base.blade);
   WriteInventoryGripStats(looted.grip, base.grip);
   CopyPresentGems(looted.gems, base.gems);
@@ -37,33 +39,27 @@ bool RollEnemyWeaponDrop(LootedWeapon& looted, const WeaponLoadout& base,
   return true;
 }
 
-// decomp: BATTLE.PRG dropShieldRand (src/BATTLE/BATTLE.PRG/146C.c:1275; was
-// _dropShieldRand)
-bool RollEnemyShieldDrop(LootedShield& looted, const ShieldLoadout& base,
-                         ItemRandom& random) {
-  if (!DrawDrops(base.drop_rate, random)) return false;
+bool RollShieldDrop(LootedShield& looted, const ShieldLoadout& base,
+                    DropChance chance, ItemRandom& random) {
+  if (!DrawDrops(chance, random)) return false;
   WriteInventoryArmorStats(looted.shield, base.base);
   CopyPresentGems(looted.gems, base.gems);
   looted.header.difficulty_flags = kLootDropped;
   return true;
 }
 
-// decomp: BATTLE.PRG dropAccessoryRand (src/BATTLE/BATTLE.PRG/146C.c:1295; was
-// _dropAccessoryRand)
-bool RollEnemyAccessoryDrop(LootedArmor& looted,
-                            const AccessorySpawnLoadout& base,
-                            ItemRandom& random) {
-  if (!DrawDrops(base.drop_rate, random)) return false;
+bool RollAccessoryDrop(LootedArmor& looted, const AccessorySpawnLoadout& base,
+                       DropChance chance, ItemRandom& random) {
+  if (!DrawDrops(chance, random)) return false;
   WriteInventoryArmorStats(looted.armor, base.accessory);
   looted.header.difficulty_flags = kLootDropped;
   return true;
 }
 
-// decomp: BATTLE.PRG dropArmorRand (src/BATTLE/BATTLE.PRG/146C.c:1308; was
-// _dropArmorRand)
-bool RollEnemyArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
-                        const ArmorLoadout& base, ItemRandom& random) {
-  if (!DrawDrops(base.drop_rate, random)) return false;
+bool RollArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
+                   const ArmorLoadout& base, DropChance chance,
+                   ItemRandom& random) {
+  if (!DrawDrops(chance, random)) return false;
   const auto empty =
       std::find_if(looted.begin(), looted.end(),
                    [](const LootedArmor& slot) { return slot.armor.id == 0; });
@@ -71,6 +67,38 @@ bool RollEnemyArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
   WriteInventoryArmorStats(empty->armor, base.armor);
   empty->header.difficulty_flags = kLootDropped;
   return true;
+}
+
+}  // namespace
+
+// decomp: BATTLE.PRG dropWeaponRand (src/BATTLE/BATTLE.PRG/146C.c:1251; was
+// _dropWeaponRand)
+bool RollEnemyWeaponDrop(LootedWeapon& looted, const WeaponLoadout& base,
+                         ItemRandom& random) {
+  return RollWeaponDrop(looted, base, LegacyDropChance(base.drop_rate), random);
+}
+
+// decomp: BATTLE.PRG dropShieldRand (src/BATTLE/BATTLE.PRG/146C.c:1275; was
+// _dropShieldRand)
+bool RollEnemyShieldDrop(LootedShield& looted, const ShieldLoadout& base,
+                         ItemRandom& random) {
+  return RollShieldDrop(looted, base, LegacyDropChance(base.drop_rate), random);
+}
+
+// decomp: BATTLE.PRG dropAccessoryRand (src/BATTLE/BATTLE.PRG/146C.c:1295; was
+// _dropAccessoryRand)
+bool RollEnemyAccessoryDrop(LootedArmor& looted,
+                            const AccessorySpawnLoadout& base,
+                            ItemRandom& random) {
+  return RollAccessoryDrop(looted, base, LegacyDropChance(base.drop_rate),
+                           random);
+}
+
+// decomp: BATTLE.PRG dropArmorRand (src/BATTLE/BATTLE.PRG/146C.c:1308; was
+// _dropArmorRand)
+bool RollEnemyArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
+                        const ArmorLoadout& base, ItemRandom& random) {
+  return RollArmorDrop(looted, base, LegacyDropChance(base.drop_rate), random);
 }
 
 // decomp: BATTLE.PRG dropMisc (src/BATTLE/BATTLE.PRG/146C.c:1327; was
@@ -96,7 +124,10 @@ bool RollEnemyItemDrop(BattleLoot& looted, const MiscItemDrop& base,
                        ItemRandom& random) {
   auto& item = looted.misc[kRandomDropSlot];
   item.item_id = base.id;
-  if (item.item_id == 0 || !DrawDrops(base.drop_rate, random)) return false;
+  if (item.item_id == 0 ||
+      !DrawDrops(LegacyDropChance(base.drop_rate), random)) {
+    return false;
+  }
   item.count = 1;
   item.difficulty_flags = kLootDropped;
   return true;
@@ -109,12 +140,17 @@ void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list,
                     ItemRandom& random) {
   if (!list.ReserveEntry()) return;
   BattleLoot loot{};
-  bool dropped = RollEnemyWeaponDrop(loot.weapon, enemy.weapon, random);
-  dropped |= RollEnemyShieldDrop(loot.shield, enemy.shield, random);
-  dropped |= RollEnemyAccessoryDrop(loot.accessory, enemy.accessory, random);
-  for (const auto& armor : enemy.limb_armor) {
+  bool dropped = RollWeaponDrop(loot.weapon, enemy.weapon,
+                                enemy.equipment_drop_chances.weapon, random);
+  dropped |= RollShieldDrop(loot.shield, enemy.shield,
+                            enemy.equipment_drop_chances.shield, random);
+  dropped |= RollAccessoryDrop(loot.accessory, enemy.accessory,
+                               enemy.equipment_drop_chances.accessory, random);
+  for (std::size_t limb = 0; limb < enemy.limb_armor.size(); ++limb) {
+    const auto& armor = enemy.limb_armor[limb];
     if (armor.armor.id != 0) {
-      dropped |= RollEnemyArmorDrop(loot.armor, armor, random);
+      dropped |= RollArmorDrop(
+          loot.armor, armor, enemy.equipment_drop_chances.armor[limb], random);
     }
   }
   dropped |= CopyGuaranteedEnemyItemDrops(loot, enemy.guaranteed_items);

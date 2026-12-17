@@ -10,6 +10,8 @@
 #include <string_view>
 #include <utility>
 
+#include "Items/ItemRecords.hpp"
+
 namespace VS::Battle {
 struct Actor;
 struct ActorStats;
@@ -151,6 +153,7 @@ class ActorInstanceTable {
     entry.removing = false;
     entry.owns_storage = owns_storage;
     entry.components = components;
+    entry.drop_chances = {};
     return Encode(slot, entry.generation);
   }
 
@@ -220,6 +223,20 @@ class ActorInstanceTable {
   EnemyArchetype(SpawnedActor actor) const {
     const Entry* entry = Find(actor);
     return entry != nullptr ? entry->archetype : nullptr;
+  }
+
+  [[nodiscard]] bool SetDropChances(SpawnedActor actor,
+                                    Items::EquipmentDropChances drop_chances) {
+    Entry* entry = Find(actor);
+    if (entry == nullptr || entry->removing) return false;
+    entry->drop_chances = drop_chances;
+    return true;
+  }
+
+  [[nodiscard]] std::optional<Items::EquipmentDropChances> DropChancesFor(
+      SpawnedActor actor) const {
+    const Entry* entry = Find(actor);
+    return entry != nullptr ? std::optional(entry->drop_chances) : std::nullopt;
   }
 
   [[nodiscard]] Battle::Ai::ActorAiState* AiState(SpawnedActor actor) const {
@@ -356,6 +373,7 @@ class ActorInstanceTable {
     ActorInstanceComponents components;
     std::string enemy_id{};
     std::shared_ptr<const Content::ActorArchetypeDefinition> archetype{};
+    Items::EquipmentDropChances drop_chances{};
     Battle::Ai::ActorAiState* ai_state = nullptr;
     std::uint64_t ai_generation = 0;
   };
@@ -424,6 +442,7 @@ class ActorInstanceTable {
     entry.removing = false;
     entry.owns_storage = false;
     entry.components = {};
+    entry.drop_chances = {};
     std::string{}.swap(entry.enemy_id);
     entry.archetype.reset();
     entry.ai_state = nullptr;

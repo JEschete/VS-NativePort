@@ -251,7 +251,9 @@ remain pending. Items and their mutable durability/affinities belong to the acto
 Carried-item drops remain part of room spawn definitions.
 
 Probabilities are exact integer fractions: `0 <= chance_num <= chance_den`, with a positive denominator
-no greater than `INT32_MAX`, the existing random API's positive draw bound. Do not reduce imported
+no greater than `INT32_MAX`, the existing random API's positive draw bound. Enemy templates retain that
+fraction in native actor state through loot generation; byte-sized equipment `drop_rate` fields remain
+compatibility data and are not the draw source for catalog-authored chances. Do not reduce imported
 fractions: `0/255`, `37/255`, and `255/255` retain denominator 255. Changing the draw bound is not an
 equivalent replay operation even if the mathematical probability is unchanged.
 

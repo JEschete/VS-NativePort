@@ -8,6 +8,7 @@
 
 #include "Actors/ActorInstances.hpp"
 #include "Actors/ActorSpawning.hpp"
+#include "Items/ItemRecords.hpp"
 
 namespace VS::Battle {
 struct Actor;
@@ -32,6 +33,8 @@ struct RoomActorRecord;
     std::shared_ptr<const Content::ActorArchetypeDefinition> archetype = {});
 [[nodiscard]] std::optional<std::string_view> LiveActorEnemyIdentity(
     SpawnedActor actor);
+[[nodiscard]] std::optional<Items::EquipmentDropChances>
+LiveActorEquipmentDropChances(const VS::Battle::Actor* actor);
 // The archetype a room enemy was spawned from; null for other actors.
 [[nodiscard]] std::shared_ptr<const Content::ActorArchetypeDefinition>
 LiveActorArchetype(SpawnedActor actor);

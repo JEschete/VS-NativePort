@@ -5857,19 +5857,33 @@ TEST_CASE("Enemy templates refuse values outside structural live limits",
     };
     refusal = "encodes to 31 bytes with its E7; a name holds 24";
   }
-  SECTION("a drop chance the live draw cannot roll") {
-    fixture.author_equipment = [](auto& imported) {
-      SetTemplateCell(content::EnemyLootRollTableSpec(),
-                      ImportedRows(imported, "loot-rolls").at(0), "chance_den",
-                      "256");
-    };
-    refusal = "denominator 256; the live draw is out of 255";
-  }
   const auto built = fixture.Build(true);
   REQUIRE_FALSE(built);
   CAPTURE(built.error());
   CHECK(built.error().starts_with(fixture.binding.enemy));
   CHECK(built.error().contains(refusal));
+}
+
+TEST_CASE("Enemy templates retain exact authored equipment drop chances",
+          "[enemy-templates][loot]") {
+  TemplateFixture fixture;
+  fixture.author_equipment = [](auto& imported) {
+    const auto& spec = content::EnemyLootRollTableSpec();
+    auto& rolls = ImportedRows(imported, "loot-rolls");
+    const auto weapon = std::ranges::find_if(rolls, [&](const auto& row) {
+      return TemplateCell(spec, row, "source") == "equipped-weapon";
+    });
+    REQUIRE(weapon != rolls.end());
+    SetTemplateCell(spec, *weapon, "chance_num", "300");
+    SetTemplateCell(spec, *weapon, "chance_den", "512");
+  };
+  const auto built = fixture.Build(true);
+  const auto& value = VS::test_support::Required(built);
+  if (!value.equipment.has_value()) FAIL("Expected equipped enemy template");
+  const auto& equipment = value.equipment.value();
+  const VS::Items::DropChance expected{300, 512};
+  CHECK(equipment.drop_chances.weapon == expected);
+  CHECK(equipment.weapon.drop_rate == 0);
 }
 
 TEST_CASE("Enemy templates retain authored 32-bit stats",

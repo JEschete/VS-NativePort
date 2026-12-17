@@ -13,6 +13,7 @@
 #include <span>
 #include <utility>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionFlow.hpp"
@@ -174,6 +175,9 @@ std::optional<EnemyDrops> ToEnemyDrops(const VS::Battle::Actor* enemy) {
   for (std::size_t i = 0; i < kLimbCount; ++i) {
     drops.limb_armor[i] = stats.limbs[i].armor;
   }
+  const auto drop_chances = Actors::LiveActorEquipmentDropChances(enemy);
+  if (!drop_chances) return std::nullopt;
+  drops.equipment_drop_chances = *drop_chances;
   drops.guaranteed_items = {stats.drop_item, stats.second_drop_item};
   drops.random_item = stats.random_drop_item;
   return drops;

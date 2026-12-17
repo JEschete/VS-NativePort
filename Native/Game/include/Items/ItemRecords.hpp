@@ -602,6 +602,23 @@ struct MiscItemDrop {
   std::uint8_t reserved03{};
 };
 
+inline constexpr std::uint32_t kLegacyDropChanceDenominator = 255;
+
+struct DropChance {
+  std::uint32_t numerator = 0;
+  std::uint32_t denominator = kLegacyDropChanceDenominator;
+  friend bool operator==(const DropChance&, const DropChance&) = default;
+};
+
+struct EquipmentDropChances {
+  DropChance weapon{};
+  DropChance shield{};
+  DropChance accessory{};
+  std::array<DropChance, kLimbCount> armor{};
+  friend bool operator==(const EquipmentDropChances&,
+                         const EquipmentDropChances&) = default;
+};
+
 // Dropped items. difficulty_flags is kLootDropped for an item that dropped.
 inline constexpr std::uint8_t kLootDropped = 3;
 inline constexpr std::size_t kLootHeaderPadding = 3;

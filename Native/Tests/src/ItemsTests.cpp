@@ -2357,18 +2357,52 @@ items::EnemyDrops ArmouredEnemy() {
   items::EnemyDrops enemy{};
   enemy.actor_id = 4;
   enemy.weapon = DroppingWeapon(1);
+  enemy.equipment_drop_chances.weapon = {1,
+                                         items::kLegacyDropChanceDenominator};
   enemy.shield.base = MakePart(0x41, 3);
   enemy.shield.drop_rate = 1;
+  enemy.equipment_drop_chances.shield = {1,
+                                         items::kLegacyDropChanceDenominator};
   enemy.accessory.accessory = MakePart(0x61, 1);
   enemy.accessory.drop_rate = 1;
+  enemy.equipment_drop_chances.accessory = {
+      1, items::kLegacyDropChanceDenominator};
   enemy.limb_armor[1].armor = MakePart(0x21, 2);
   enemy.limb_armor[1].drop_rate = 1;
+  enemy.equipment_drop_chances.armor[1] = {1,
+                                           items::kLegacyDropChanceDenominator};
   enemy.limb_armor[4].armor = MakePart(0x22, 2);
   enemy.limb_armor[4].drop_rate = 1;
+  enemy.equipment_drop_chances.armor[4] = {1,
+                                           items::kLegacyDropChanceDenominator};
   enemy.random_item = {0x170, 1, 0};
   return enemy;
 }
 }  // namespace
+
+TEST_CASE("Enemy loot uses exact equipment drop chance denominators",
+          "[items-slice][items]") {
+  items::EnemyDrops enemy{};
+  enemy.actor_id = 3;
+  enemy.weapon = DroppingWeapon(0);
+  enemy.equipment_drop_chances.weapon = {513, 1024};
+
+  FakeLootFlow dropped;
+  ScriptedHost below_threshold({512, 0, 0});
+  items::QueueEnemyLoot(enemy, dropped, below_threshold);
+  CHECK(below_threshold.bounds ==
+        std::vector<std::int32_t>{1024, items::kDropRateDraw,
+                                  items::kDropRateDraw});
+  REQUIRE(dropped.pushed.size() == 1);
+  CHECK(dropped.pushed.front().weapon == ExpectedLootedWeapon(enemy.weapon));
+
+  FakeLootFlow missed;
+  ScriptedHost at_threshold({513, 0, 0});
+  items::QueueEnemyLoot(enemy, missed, at_threshold);
+  CHECK(at_threshold.bounds == below_threshold.bounds);
+  CHECK(missed.calls == std::vector<std::string>{"reserve", "release"});
+  CHECK(missed.pushed.empty());
+}
 
 TEST_CASE("An enemy's loot is rolled into a reserved list entry",
           "[items-slice][items]") {

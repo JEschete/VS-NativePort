@@ -14,7 +14,7 @@
 namespace VS::Items {
 // Draws are in [0, kDropRateDraw); an item drops when the draw is below its
 // drop rate, so a rate of 255 always drops.
-inline constexpr std::int32_t kDropRateDraw = 0xFF;
+inline constexpr std::int32_t kDropRateDraw{kLegacyDropChanceDenominator};
 // The dropper id of loot a script presents.
 inline constexpr std::int32_t kScriptedLootDropper = 0xFF;
 // The reward stage (script flag 0xAB) past which defeated enemies' loot is
@@ -33,6 +33,7 @@ struct EnemyDrops {
   ShieldLoadout shield{};
   AccessorySpawnLoadout accessory{};
   std::array<ArmorLoadout, kLimbCount> limb_armor{};
+  EquipmentDropChances equipment_drop_chances{};
   std::array<MiscItemStack, kGuaranteedDropCount> guaranteed_items{};
   MiscItemDrop random_item{};
 };

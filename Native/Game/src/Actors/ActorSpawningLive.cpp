@@ -560,6 +560,10 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     WriteInitialLimbs(stats, *live);
     live->status_immunities = stats.status_immunities;
     live->statuses = stats.statuses;
+    if (!LiveActorHandles().SetDropChances(LiveActorHandles().AllocatedAt(slot),
+                                           stats.drop_chances)) {
+      WarnActorRefused(operation_, "drop chances have no allocated actor");
+    }
     std::fill_n(std::begin(live->status_timers), kInitialStatusTimers, 0);
     live->action_recovery_timer = 0;
   }
@@ -1201,6 +1205,11 @@ SpawnedActor LiveActorIdentity(const VS::Battle::Actor* actor) {
   return LiveActorHandles().Pending(ActorAddress(actor));
 }
 
+std::optional<Items::EquipmentDropChances> LiveActorEquipmentDropChances(
+    const VS::Battle::Actor* actor) {
+  return LiveActorHandles().DropChancesFor(LiveActorIdentity(actor));
+}
+
 void FinalizeLiveActorRemoval(SpawnedActor actor) {
   ActorInstanceTable& handles = LiveActorHandles();
   const auto slot = handles.Slot(actor);
@@ -1347,6 +1356,15 @@ CharacterTemplate DecodeCharacterTemplate(
   TemplateEquipment equipment{.weapon = init.weapon,
                               .shield = init.shield,
                               .accessory = init.accessory};
+  equipment.drop_chances.weapon = {
+      .numerator = init.weapon.drop_rate,
+      .denominator = Items::kLegacyDropChanceDenominator};
+  equipment.drop_chances.shield = {
+      .numerator = init.shield.drop_rate,
+      .denominator = Items::kLegacyDropChanceDenominator};
+  equipment.drop_chances.accessory = {
+      .numerator = init.accessory.drop_rate,
+      .denominator = Items::kLegacyDropChanceDenominator};
   CharacterTemplate decoded{
       .sub_type = init.sub_type,
       .model_id = init.model_id,
@@ -1380,6 +1398,9 @@ CharacterTemplate DecodeCharacterTemplate(
   for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
     decoded.limbs.at(limb) = DecodeLimb(init.limbs[limb]);
     equipment.armor.at(limb) = init.limbs[limb].armor;
+    equipment.drop_chances.armor.at(limb) = {
+        .numerator = init.limbs[limb].armor.drop_rate,
+        .denominator = Items::kLegacyDropChanceDenominator};
   }
   decoded.equipment = std::move(equipment);
   return decoded;

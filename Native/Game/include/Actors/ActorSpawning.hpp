@@ -263,6 +263,7 @@ struct TemplateEquipment {
   Items::ShieldSpawnLoadout shield{};
   Items::AccessoryInit accessory{};
   std::array<Items::ArmorInit, kActorLimbs> armor{};
+  Items::EquipmentDropChances drop_chances{};
 
   bool operator==(const TemplateEquipment&) const = default;
 };
@@ -431,6 +432,7 @@ struct InitialStats {
       dp_splash{};
   std::int32_t status_immunities = 0;
   std::int32_t statuses = 0;
+  Items::EquipmentDropChances drop_chances{};
 
   friend bool operator==(const InitialStats&, const InitialStats&) = default;
 };
