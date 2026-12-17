@@ -429,11 +429,7 @@ void LiveWorld::Animate(ActionPose pose, int actor, int parameter,
 std::uint8_t LiveWorld::SourceModel(int slot) {
   const auto& actor = ActorInSlot(slot);
   Require(actor.stats != nullptr);
-  const auto limb = static_cast<std::uint16_t>(actor.command_arg0);
-  constexpr int kHalfwordBits = 16;
-  const auto choice =
-      static_cast<std::uint32_t>(actor.command_arg0) >> kHalfwordBits;
-  const auto action = Actors::LiveActorLimbAction(&actor, limb, choice);
+  const auto action = Actors::LiveActorCommandAction(&actor);
   Require(action.has_value());
   // Imported char bitfields are signed; the original loaded the high nibble
   // with LBU/SRL, not a sign-extended four-bit value.

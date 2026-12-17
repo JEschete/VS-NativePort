@@ -13,6 +13,7 @@
 #include <span>
 #include <type_traits>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -59,7 +60,11 @@ const VS::Battle::Ai::ActorAiState& StateOf(
 ActionCandidate CandidateOf(
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
   Require(candidate != nullptr, "AI decision gate requires a candidate");
-  return ActionCandidate(std::bit_cast<ActionCandidate::Words>(*candidate));
+  ActionCandidate result(std::bit_cast<ActionCandidate::Words>(*candidate));
+  if (const auto index = VS::Actors::LiveActorCandidateActionSlot(candidate)) {
+    result.SetActionIndex(*index);
+  }
+  return result;
 }
 
 ActionCooldown CooldownOf(const VS::Battle::Ai::ActorAiState& state) {
@@ -211,6 +216,8 @@ class LiveFallbackCache final : public FallbackCandidateCache {
     if (index >= std::size(workspace_.fallback)) return false;
     std::span(workspace_.fallback)[index] =
         std::bit_cast<VS::Battle::Ai::CandidateEntryView>(candidate.RawWords());
+    std::span(workspace_.fallback_action_indices)[index] =
+        candidate.ActionIndex();
     return true;
   }
   void SetCount(int count) override {
@@ -309,10 +316,13 @@ int IsLiveActionBeneficialToActor(const VS::Battle::Ai::FrameContext& frame,
 void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     const ActionDefinition* action,
-    VS::Battle::Ai::PlanningWorkspace& workspace) {
+    VS::Battle::Ai::PlanningWorkspace& workspace,
+    std::optional<std::size_t> action_index) {
   Require(action != nullptr, "AI fallback cache requires an action");
   LiveFallbackCache cache(workspace);
-  Require(CacheFallbackActionCandidate(cache, CandidateOf(candidate),
+  auto value = CandidateOf(candidate);
+  if (action_index) value.SetActionIndex(*action_index);
+  Require(CacheFallbackActionCandidate(cache, value,
                                        action->ai_flags.fallback_eligible != 0)
               .has_value(),
           "AI fallback cache requires a valid slot, count and storage");

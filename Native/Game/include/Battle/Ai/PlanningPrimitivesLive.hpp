@@ -105,7 +105,8 @@ void ApplyLiveSimulatedStatDelta(std::int16_t* value,
 void AppendLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    VS::Battle::Ai::PlanningWorkspace& workspace);
+    VS::Battle::Ai::PlanningWorkspace& workspace,
+    std::optional<std::size_t> action_index = std::nullopt);
 void SortLiveActionCandidates(VS::Battle::Ai::ActionPlanView* state);
 // Resets the workspace's simulated stats, then plans into the workspace.
 void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
@@ -138,7 +139,7 @@ void RestoreLivePlanningActorStats(
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate, int actor_id);
 bool RefreshLiveAiActionUsability(VS::Battle::Ai::ActorAiState* state, int row,
-                                  int column);
+                                  std::size_t column);
 void RefreshLiveAiResourceRestrictions(VS::Battle::Ai::ActorAiState* state);
 // decomp: BATTLE.PRG func_800E5710 (src/BATTLE/BATTLE.PRG/7CD68.c:131); a
 // slot action outside the action table aborts with an error.

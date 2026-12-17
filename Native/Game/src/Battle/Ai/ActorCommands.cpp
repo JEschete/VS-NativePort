@@ -261,8 +261,10 @@ void StepToTile(ActorCommandRoom& room, ActorCommandState& state,
 
 void Attack(const ActorCommandRoom& room, ActorCommandPacket& packet) {
   const AttackSelection attack = room.SelectedAttack();
+  const auto action_index =
+      static_cast<std::uint16_t>(attack.action_index.value_or(attack.column));
   packet.arg0 =
-      Packed(static_cast<int>(attack.row), static_cast<int>(attack.column));
+      Packed(static_cast<int>(attack.row), static_cast<int>(action_index));
   if (attack.slot_kind == 1 || attack.slot_kind == 2) {
     packet.arg1 = Packed(static_cast<int>(attack.target_id),
                          static_cast<int>(attack.target_limb));

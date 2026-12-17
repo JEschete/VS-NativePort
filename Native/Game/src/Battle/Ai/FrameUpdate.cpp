@@ -36,8 +36,8 @@ void SetActorVerticalMovementSteps(VerticalMovementSteps& steps,
                                    std::int64_t walk_step,
                                    std::int64_t run_step) {
   const std::uint32_t packed =
-      (static_cast<std::uint32_t>(walk_step) & 0xFFU) |
-      ((static_cast<std::uint32_t>(run_step) & 0xFFU) << CHAR_BIT);
+      static_cast<std::uint32_t>(walk_step) |
+      (static_cast<std::uint32_t>(run_step) << CHAR_BIT);
   steps.walk_step = static_cast<std::uint8_t>(packed);
   steps.run_step = static_cast<std::uint8_t>(packed >> CHAR_BIT);
   steps.max_range = static_cast<std::uint8_t>(std::max(walk_step, run_step));

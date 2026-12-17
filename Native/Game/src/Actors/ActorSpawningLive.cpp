@@ -1231,6 +1231,16 @@ bool SetLiveActorLimbActions(
   return LiveActorHandles().SetLimbActions(actor, actions);
 }
 
+std::optional<std::size_t> LiveActorLimbActionCount(
+    const VS::Battle::Actor* actor, std::size_t limb) {
+  if (actor == nullptr || actor->stats == nullptr) return std::nullopt;
+  const auto count =
+      LiveActorHandles().LimbActionCountFor(LiveActorIdentity(actor), limb);
+  if (count) return count;
+  if (limb >= std::size(actor->stats->limb_actions)) return std::nullopt;
+  return std::size(actor->stats->limb_actions[limb]);
+}
+
 std::optional<ActorLimbAction> LiveActorLimbAction(
     const VS::Battle::Actor* actor, std::size_t limb, std::size_t index) {
   if (actor == nullptr || actor->stats == nullptr) return std::nullopt;
@@ -1252,6 +1262,87 @@ std::optional<ActorLimbAction> LiveActorLimbAction(
       .effect_model = static_cast<std::uint8_t>(
           static_cast<std::uint8_t>(slot.effect_model_id) & kNibbleMask),
   };
+}
+
+std::optional<ActorLimbActionMetadata> LiveActorLimbActionMetadata(
+    const VS::Battle::Actor* actor, std::size_t limb, std::size_t index) {
+  if (actor == nullptr) return std::nullopt;
+  return LiveActorHandles().LimbActionMetadataFor(LiveActorIdentity(actor),
+                                                  limb, index);
+}
+
+bool SetLiveActorLimbActionMetadata(const VS::Battle::Actor* actor,
+                                    std::size_t limb, std::size_t index,
+                                    ActorLimbActionMetadata metadata) {
+  return actor != nullptr &&
+         LiveActorHandles().SetLimbActionMetadata(LiveActorIdentity(actor),
+                                                  limb, index, metadata);
+}
+
+bool SetLiveActorCandidateActionSlot(
+    const VS::Battle::Actor* actor,
+    const Battle::Ai::ActionCandidateRecord* candidate, std::size_t index) {
+  return actor != nullptr && LiveActorHandles().SetCandidateActionSlot(
+                                 LiveActorIdentity(actor), candidate, index);
+}
+
+std::optional<std::size_t> LiveActorCandidateActionSlot(
+    const VS::Battle::Actor* actor,
+    const Battle::Ai::ActionCandidateRecord* candidate) {
+  if (actor == nullptr) return std::nullopt;
+  return LiveActorHandles().CandidateActionSlot(LiveActorIdentity(actor),
+                                                candidate);
+}
+
+std::optional<std::size_t> LiveActorCandidateActionSlot(
+    const Battle::Ai::ActionCandidateRecord* candidate) {
+  return LiveActorHandles().CandidateActionSlot(candidate);
+}
+
+bool CopyLiveActorCandidateActionSlot(
+    const Battle::Ai::ActionCandidateRecord* source,
+    const Battle::Ai::ActionCandidateRecord* destination) {
+  return LiveActorHandles().CopyCandidateActionSlot(source, destination);
+}
+
+void ClearLiveActorCandidateActionSlot(
+    const Battle::Ai::ActionCandidateRecord* candidate) {
+  LiveActorHandles().ClearCandidateActionSlot(candidate);
+}
+
+void ClearLiveActorCandidateActionSlots(const VS::Battle::Actor* actor) {
+  if (actor != nullptr) {
+    LiveActorHandles().ClearCandidateActionSlots(LiveActorIdentity(actor));
+  }
+}
+
+bool SetLiveActorCommandActionSlot(const VS::Battle::Actor* actor,
+                                   std::size_t limb, std::size_t index) {
+  return actor != nullptr && LiveActorHandles().SetCommandActionSlot(
+                                 LiveActorIdentity(actor), limb, index);
+}
+
+std::optional<ActorActionSlotSelection> LiveActorCommandActionSlot(
+    const VS::Battle::Actor* actor) {
+  if (actor == nullptr) return std::nullopt;
+  return LiveActorHandles().CommandActionSlot(LiveActorIdentity(actor));
+}
+
+std::optional<ActorLimbAction> LiveActorCommandAction(
+    const VS::Battle::Actor* actor) {
+  if (actor == nullptr) return std::nullopt;
+  constexpr unsigned kHalfwordBits = 16;
+  const auto packed = static_cast<std::uint32_t>(actor->command_arg0);
+  const auto selection = LiveActorCommandActionSlot(actor).value_or(
+      ActorActionSlotSelection{.limb = static_cast<std::uint16_t>(packed),
+                               .index = packed >> kHalfwordBits});
+  return LiveActorLimbAction(actor, selection.limb, selection.index);
+}
+
+void ClearLiveActorCommandActionSlot(const VS::Battle::Actor* actor) {
+  if (actor != nullptr) {
+    LiveActorHandles().ClearCommandActionSlot(LiveActorIdentity(actor));
+  }
 }
 
 void FinalizeLiveActorRemoval(SpawnedActor actor) {

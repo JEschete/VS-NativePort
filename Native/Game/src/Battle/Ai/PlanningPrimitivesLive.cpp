@@ -286,13 +286,118 @@ const VS::Battle::Ai::ActionTiming& ConditionRowOf(
 ActionCandidate CandidateOf(
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
   Require(candidate != nullptr, "AI planning requires a candidate");
-  return ActionCandidate(std::bit_cast<ActionCandidate::Words>(*candidate));
+  ActionCandidate result(std::bit_cast<ActionCandidate::Words>(*candidate));
+  if (const auto index = VS::Actors::LiveActorCandidateActionSlot(candidate)) {
+    result.SetActionIndex(*index);
+  }
+  return result;
 }
 
 VS::Battle::Ai::ActionCandidateRecord RecordOf(
     const ActionCandidate& candidate) {
   return std::bit_cast<VS::Battle::Ai::ActionCandidateRecord>(
       candidate.RawWords());
+}
+
+VS::Actors::ActorLimbActionMetadata NativeSlotMetadata(
+    const ActionSlotMetadata& slot, bool usable) {
+  return {.usable = usable,
+          .excludes_self = slot.excludes_self,
+          .ignores_obstruction = slot.ignores_obstruction,
+          .kind = static_cast<std::uint8_t>(slot.kind),
+          .long_range = slot.long_range,
+          .fallback_eligible = slot.fallback_eligible,
+          .radius = slot.radius,
+          .range_squared = slot.range_squared};
+}
+
+ActionSlotMetadata PlanningSlotMetadata(
+    const VS::Actors::ActorLimbActionMetadata& slot) {
+  return {.excludes_self = slot.excludes_self,
+          .ignores_obstruction = slot.ignores_obstruction,
+          .kind = static_cast<CandidateEnumerationKind>(slot.kind),
+          .long_range = slot.long_range,
+          .fallback_eligible = slot.fallback_eligible,
+          .radius = slot.radius,
+          .range_squared = slot.range_squared};
+}
+
+std::size_t LiveActionSlotCount(const VS::Battle::Actor* actor, int row) {
+  Require(row >= 0 && row < kLimbActionRows,
+          "AI action slots require a valid limb row");
+  const auto count = VS::Actors::LiveActorLimbActionCount(
+      actor, static_cast<std::size_t>(row));
+  Require(count.has_value(), "AI action slots require a live limb");
+  return *count;
+}
+
+unsigned LiveActionId(const VS::Battle::Actor* actor, int row,
+                      std::size_t column) {
+  const auto action = VS::Actors::LiveActorLimbAction(
+      actor, static_cast<std::size_t>(row), column);
+  return action ? action->action_id : 0;
+}
+
+const VS::Battle::Actor* LiveBattleActor(
+    const VS::Battle::Ai::ActorAiState* state) {
+  if (state == nullptr) return nullptr;
+  const FrameActorBinding binding(
+      const_cast<VS::Battle::Ai::ActorAiState*>(state));
+  return binding.BattleActorForCapture();
+}
+
+const VS::Battle::Actor* LiveBattleActor(
+    const VS::Battle::Ai::FrameContext& frame,
+    const VS::Battle::Ai::ActorAiState* state) {
+  if (state == nullptr) return nullptr;
+  if (state->actor_id < kBattleActorSlotCount) {
+    if (auto* actor = ResolveLiveFramePlanningActor(frame, state->actor_id)) {
+      return actor;
+    }
+  }
+  return LiveBattleActor(state);
+}
+
+std::size_t LiveActionSlotCount(const VS::Battle::Ai::ActorAiState* state,
+                                int row) {
+  return LiveActionSlotCount(LiveBattleActor(state), row);
+}
+
+std::size_t LiveActionSlotCount(const VS::Battle::Ai::FrameContext& frame,
+                                const VS::Battle::Ai::ActorAiState* state,
+                                int row) {
+  return LiveActionSlotCount(LiveBattleActor(frame, state), row);
+}
+
+unsigned LiveActionId(const VS::Battle::Ai::ActorAiState* state, int row,
+                      std::size_t column) {
+  if (state != nullptr && row >= 0 && row < kLimbActionRows &&
+      column < kLimbActionColumns && ReadablePlanningRecord(state->stats)) {
+    return state->stats->limb_actions[row][column].action_id;
+  }
+  return LiveActionId(LiveBattleActor(state), row, column);
+}
+
+unsigned LiveActionId(const VS::Battle::Ai::FrameContext& frame,
+                      const VS::Battle::Ai::ActorAiState* state, int row,
+                      std::size_t column) {
+  if (state != nullptr && row >= 0 && row < kLimbActionRows &&
+      column < kLimbActionColumns && ReadablePlanningRecord(state->stats)) {
+    return state->stats->limb_actions[row][column].action_id;
+  }
+  return LiveActionId(LiveBattleActor(frame, state), row, column);
+}
+
+void StoreLiveCandidate(const VS::Battle::Actor* actor,
+                        VS::Battle::Ai::ActionCandidateRecord& destination,
+                        const ActionCandidate& candidate) {
+  VS::Actors::ClearLiveActorCandidateActionSlot(&destination);
+  destination = RecordOf(candidate);
+  if (candidate.ActionIndex() >= kLimbActionColumns) {
+    Require(VS::Actors::SetLiveActorCandidateActionSlot(
+                actor, &destination, candidate.ActionIndex()),
+            "AI candidate action slot could not be retained");
+  }
 }
 
 class LiveCandidateSimulation final : public CandidateSimulationHost {
@@ -396,12 +501,14 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   }
   bool Simulate(ActionCandidate& candidate,
                 CandidateSimulationMode mode) override {
+    const std::size_t action_index = candidate.ActionIndex();
     candidate_ = RecordOf(candidate);
     if (!SimulateLiveActionCandidate(frame_, result_workspace_, &state_, rows_,
                                      &candidate_, mode)) {
       return false;
     }
     candidate = CandidateOf(&candidate_);
+    candidate.SetActionIndex(action_index);
     return true;
   }
   std::optional<std::span<const SimulatedActorEffect>> Hits() override {
@@ -453,7 +560,8 @@ bool EvaluateLiveActionCandidateInContext(
     VS::Battle::Ai::FrameContext& frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
-    const ActionDefinition* action) {
+    const ActionDefinition* action,
+    std::optional<std::size_t> action_index = std::nullopt) {
   if (!ReadablePlanningRecord(state) || !ReadablePlanningRecord(candidate) ||
       (action != nullptr && !ReadablePlanningRecord(action))) {
     return RefusePlanning(
@@ -469,9 +577,14 @@ bool EvaluateLiveActionCandidateInContext(
                              : CandidateSimulationMode::kLimb;
   }
   auto value = CandidateOf(candidate);
+  if (action_index) value.SetActionIndex(*action_index);
   LiveCandidateEvaluation host(frame, *state, *candidate, result_workspace);
   if (!EvaluateActionCandidate(value, options, host)) return false;
-  *candidate = RecordOf(value);
+  if (action_index) {
+    *candidate = RecordOf(value);
+  } else {
+    StoreLiveCandidate(LiveBattleActor(frame, state), *candidate, value);
+  }
   return true;
 }
 
@@ -560,12 +673,18 @@ class LiveCandidateList final : public CandidateList {
   LiveCandidateList(VS::Battle::Ai::ActorAiState& state,
                     std::uint8_t (*exclusions)[kCandidateExclusionBytes])
       : state_(state), exclusions_(exclusions) {}
+  LiveCandidateList(VS::Battle::Ai::FrameContext& frame,
+                    VS::Battle::Ai::ActorAiState& state,
+                    std::uint8_t (*exclusions)[kCandidateExclusionBytes])
+      : frame_(&frame), state_(state), exclusions_(exclusions) {}
 
   [[nodiscard]] int Count() const override { return state_.candidate_count; }
   void Store(std::size_t slot, const ActionCandidate& candidate) override {
     VS::Battle::Ai::ActionCandidateRecord& stored =
         std::span(state_.candidates)[slot];
-    stored = RecordOf(candidate);
+    StoreLiveCandidate(frame_ != nullptr ? LiveBattleActor(*frame_, &state_)
+                                         : LiveBattleActor(&state_),
+                       stored, candidate);
     std::span(state_.candidate_order)[slot] = &stored;
   }
   void SetCount(int count) override { state_.candidate_count = count; }
@@ -577,6 +696,7 @@ class LiveCandidateList final : public CandidateList {
   }
 
  private:
+  VS::Battle::Ai::FrameContext* frame_ = nullptr;
   VS::Battle::Ai::ActorAiState& state_;
   std::uint8_t (*exclusions_)[kCandidateExclusionBytes];
 };
@@ -589,12 +709,13 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
         state_(state),
         initial_stats_(state.stats),
         workspace_(workspace),
-        list_(state, workspace.exclusions) {}
+        list_(frame, state, workspace.exclusions) {}
 
   CandidateList& Candidates() override { return list_; }
   void ResetFallbackCache() override {
     workspace_.fallback_candidate_count = 0;
     workspace_.fallback_slot_mask = 0;
+    workspace_.fallback_action_indices.fill(0);
   }
   // Clears the deciding actor's configured actions for every member of the
   // battle list the frame captured.
@@ -606,9 +727,23 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
       return false;
     }
     const auto members = std::span(planning->entries).first(planning->count);
+    const auto* actor = LiveBattleActor(Frame(), &state_);
+    if (actor == nullptr) return false;
     for (int row = 0; row < kLimbActionRows; ++row) {
-      for (int column = 0; column < kLimbActionColumns; ++column) {
-        const auto action = initial_stats_->limb_actions[row][column].action_id;
+      const auto count = VS::Actors::LiveActorLimbActionCount(
+          actor, static_cast<std::size_t>(row));
+      if (!count) return false;
+      for (std::size_t column = 0; column < *count; ++column) {
+        unsigned action = 0;
+        if (column < kLimbActionColumns) {
+          if (!ReadablePlanningRecord(state_.stats)) return false;
+          action = state_.stats->limb_actions[row][column].action_id;
+        } else {
+          const auto slot = VS::Actors::LiveActorLimbAction(
+              actor, static_cast<std::size_t>(row), column);
+          if (!slot) return false;
+          action = slot->action_id;
+        }
         for (const auto& member : members) {
           if (!ClearExclusion(member.actor_id, action)) return false;
         }
@@ -637,6 +772,15 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     AdvanceLivePlanningSimulation(Frame(), step, workspace_);
   }
   void Enumerate(std::uint16_t threshold) override {
+    const auto fallback_index =
+        VS::Actors::LiveActorCandidateActionSlot(&state_.current_choice);
+    const auto* actor = LiveBattleActor(Frame(), &state_);
+    VS::Actors::ClearLiveActorCandidateActionSlots(actor);
+    if (fallback_index) {
+      Require(VS::Actors::SetLiveActorCandidateActionSlot(
+                  actor, &state_.current_choice, *fallback_index),
+              "AI fallback action slot could not be retained");
+    }
     Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster(
         Frame(), VS::Battle::Ai::LiveActorStateStore());
     EnumerateLiveActionCandidates(Frame(), &state_, threshold, workspace_);
@@ -652,13 +796,18 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     if (record == nullptr) return false;
     *record =
         std::bit_cast<VS::Battle::Ai::CandidateEntryView>(candidate.RawWords());
+    std::span(workspace_.candidate_action_indices[pass])[rank] =
+        candidate.ActionIndex();
     return true;
   }
   std::optional<ActionCandidate> Pass(std::size_t pass,
                                       std::size_t rank) const override {
     const auto* record = PassRecord(pass, rank);
     if (record == nullptr) return std::nullopt;
-    return ActionCandidate(std::bit_cast<ActionCandidate::Words>(*record));
+    ActionCandidate candidate(std::bit_cast<ActionCandidate::Words>(*record));
+    candidate.SetActionIndex(
+        std::span(workspace_.candidate_action_indices[pass])[rank]);
+    return candidate;
   }
   bool ClearExclusion(unsigned target, unsigned action) override {
     auto* exclusions = Exclusions();
@@ -680,8 +829,11 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
   }
   std::optional<ActionCandidate> Fallback(std::size_t rank) const override {
     if (rank >= kCandidateCapacity) return std::nullopt;
-    return ActionCandidate(std::bit_cast<ActionCandidate::Words>(
+    ActionCandidate candidate(std::bit_cast<ActionCandidate::Words>(
         std::span(workspace_.fallback)[rank]));
+    candidate.SetActionIndex(
+        std::span(workspace_.fallback_action_indices)[rank]);
+    return candidate;
   }
   void Promote(int count) override {
     PromoteLiveRandomizedActionCandidate(PlanView(), count);
@@ -867,6 +1019,9 @@ class LiveFrameTargeting final : public ActionTargetingHost {
       : frame_(frame), state_(state), relations_(relations) {}
 
   int ActorId() const override { return state_.actor_id; }
+  std::size_t SlotCount(int row) const override {
+    return LiveActionSlotCount(frame_, &state_, row);
+  }
   unsigned Classification(int actor_id) const override {
     Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
             "AI target classification requires a valid actor ID");
@@ -897,6 +1052,17 @@ class LiveFrameTargeting final : public ActionTargetingHost {
   bool SlotExcludesSelf(int row, int column) const override {
     return state_.action_slots[row][column].excludes_self != 0;
   }
+  bool SlotExcludesSelfAt(int row, std::size_t column) const override {
+    if (column < kLimbActionColumns) {
+      return SlotExcludesSelf(row, static_cast<int>(column));
+    }
+    const auto metadata = VS::Actors::LiveActorLimbActionMetadata(
+        LiveBattleActor(frame_, &state_), static_cast<std::size_t>(row),
+        column);
+    Require(metadata.has_value(),
+            "AI target eligibility requires dynamic slot metadata");
+    return metadata->excludes_self;
+  }
 
  private:
   const std::optional<FrameRosterInputs::TargetAi>& TargetAi(
@@ -915,11 +1081,21 @@ class LiveActionUsability final : public ActionUsabilityHost {
  public:
   LiveActionUsability(VS::Battle::Ai::ActorAiState& state,
                       const VS::Battle::ActorStats& stats,
+                      const VS::Battle::Actor& actor,
                       const PlanningSimulationStats* simulated = nullptr)
-      : state_(state), stats_(stats), simulated_(simulated) {}
+      : state_(state), stats_(stats), actor_(actor), simulated_(simulated) {}
 
+  std::size_t SlotCount(int row) const override {
+    return LiveActionSlotCount(&actor_, row);
+  }
   [[nodiscard]] unsigned SlotAction(int row, int column) const override {
     return stats_.limb_actions[row][column].action_id;
+  }
+  [[nodiscard]] unsigned SlotActionAt(int row,
+                                      std::size_t column) const override {
+    return column < kLimbActionColumns
+               ? stats_.limb_actions[row][column].action_id
+               : LiveActionId(&actor_, row, column);
   }
   [[nodiscard]] ActionCost Action(unsigned action_id) const override {
     const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
@@ -935,21 +1111,51 @@ class LiveActionUsability final : public ActionUsabilityHost {
   void SetSlotUsable(int row, int column, bool usable) override {
     state_.action_slots[row][column].usable = usable ? 1u : 0u;
   }
+  void SetSlotUsableAt(int row, std::size_t column, bool usable) override {
+    if (column < kLimbActionColumns) {
+      SetSlotUsable(row, static_cast<int>(column), usable);
+      return;
+    }
+    auto metadata = VS::Actors::LiveActorLimbActionMetadata(
+        &actor_, static_cast<std::size_t>(row), column);
+    Require(metadata.has_value(),
+            "AI action usability requires dynamic slot metadata");
+    metadata->usable = usable;
+    Require(VS::Actors::SetLiveActorLimbActionMetadata(
+                &actor_, static_cast<std::size_t>(row), column, *metadata),
+            "AI action usability could not store dynamic slot metadata");
+  }
 
  private:
   VS::Battle::Ai::ActorAiState& state_;
   const VS::Battle::ActorStats& stats_;
+  const VS::Battle::Actor& actor_;
   const PlanningSimulationStats* simulated_;
 };
 
 class FrameActionUsability final : public ActionUsabilityHost {
  public:
   FrameActionUsability(VS::Battle::Ai::ActorAiState& state,
-                       const FrameRosterInputs::ActionUsability& inputs)
-      : state_(state), inputs_(inputs) {}
+                       const FrameRosterInputs::ActionUsability& inputs,
+                       const VS::Battle::Actor& actor)
+      : state_(state), inputs_(inputs), actor_(actor) {}
 
+  std::size_t SlotCount(int row) const override {
+    return inputs_.has_dynamic_slots
+               ? inputs_.dynamic_slot_actions[static_cast<std::size_t>(row)]
+                     .size()
+               : kLimbActionColumns;
+  }
   unsigned SlotAction(int row, int column) const override {
     return inputs_.slot_actions[row][column];
+  }
+  unsigned SlotActionAt(int row, std::size_t column) const override {
+    const auto& dynamic =
+        inputs_.dynamic_slot_actions[static_cast<std::size_t>(row)];
+    if (inputs_.has_dynamic_slots) {
+      return column < dynamic.size() ? dynamic[column] : 0;
+    }
+    return column < kLimbActionColumns ? inputs_.slot_actions[row][column] : 0;
   }
   ActionCost Action(unsigned action_id) const override {
     const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
@@ -960,10 +1166,25 @@ class FrameActionUsability final : public ActionUsabilityHost {
   void SetSlotUsable(int row, int column, bool usable) override {
     state_.action_slots[row][column].usable = usable ? 1u : 0u;
   }
+  void SetSlotUsableAt(int row, std::size_t column, bool usable) override {
+    if (column < kLimbActionColumns) {
+      SetSlotUsable(row, static_cast<int>(column), usable);
+      return;
+    }
+    auto metadata = VS::Actors::LiveActorLimbActionMetadata(
+        &actor_, static_cast<std::size_t>(row), column);
+    Require(metadata.has_value(),
+            "AI frame usability requires dynamic slot metadata");
+    metadata->usable = usable;
+    Require(VS::Actors::SetLiveActorLimbActionMetadata(
+                &actor_, static_cast<std::size_t>(row), column, *metadata),
+            "AI frame usability could not store dynamic slot metadata");
+  }
 
  private:
   VS::Battle::Ai::ActorAiState& state_;
   const FrameRosterInputs::ActionUsability& inputs_;
+  const VS::Battle::Actor& actor_;
 };
 
 class LiveActionMetadata final : public ActionMetadataHost {
@@ -973,8 +1194,15 @@ class LiveActionMetadata final : public ActionMetadataHost {
       : state_(state), room_(room) {}
 
   [[nodiscard]] unsigned ActorId() const override { return state_.actor_id; }
+  [[nodiscard]] std::size_t SlotCount(int row) const override {
+    return LiveActionSlotCount(&state_, row);
+  }
   [[nodiscard]] unsigned SlotAction(int row, int column) const override {
     return Stats().limb_actions[row][column].action_id;
+  }
+  [[nodiscard]] unsigned SlotActionAt(int row,
+                                      std::size_t column) const override {
+    return LiveActionId(&state_, row, column);
   }
   [[nodiscard]] MetadataAction Action(unsigned action_id) const override {
     const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
@@ -1009,6 +1237,17 @@ class LiveActionMetadata final : public ActionMetadataHost {
             .radius = static_cast<std::uint16_t>(slot.radius),
             .range_squared = slot.range_squared};
   }
+  [[nodiscard]] ActionSlotMetadata SlotAt(int row,
+                                          std::size_t column) const override {
+    if (column < kLimbActionColumns) {
+      return Slot(row, static_cast<int>(column));
+    }
+    const auto metadata = VS::Actors::LiveActorLimbActionMetadata(
+        LiveBattleActor(&state_), static_cast<std::size_t>(row), column);
+    Require(metadata.has_value(),
+            "AI action metadata requires dynamic slot state");
+    return PlanningSlotMetadata(*metadata);
+  }
   // The usable bit and the reserved bits keep their values.
   void SetSlot(int row, int column, const ActionSlotMetadata& slot) override {
     VS::Battle::Ai::ActionSlotMetadataRecord& entry =
@@ -1020,6 +1259,21 @@ class LiveActionMetadata final : public ActionMetadataHost {
     entry.special = slot.fallback_eligible ? 1u : 0u;
     entry.radius = slot.radius;
     entry.range_squared = slot.range_squared;
+  }
+  void SetSlotAt(int row, std::size_t column,
+                 const ActionSlotMetadata& slot) override {
+    if (column < kLimbActionColumns) {
+      SetSlot(row, static_cast<int>(column), slot);
+      return;
+    }
+    const auto current = VS::Actors::LiveActorLimbActionMetadata(
+        LiveBattleActor(&state_), static_cast<std::size_t>(row), column);
+    Require(current.has_value(),
+            "AI action metadata requires dynamic slot state");
+    Require(VS::Actors::SetLiveActorLimbActionMetadata(
+                LiveBattleActor(&state_), static_cast<std::size_t>(row), column,
+                NativeSlotMetadata(slot, current->usable)),
+            "AI action metadata could not store dynamic slot state");
   }
   [[nodiscard]] std::uint8_t ActionCostThreshold() const override {
     return state_.max_spell_cost;
@@ -1041,25 +1295,46 @@ class LiveActionMetadata final : public ActionMetadataHost {
 };
 class LiveFallbackActionSelection final : public FallbackActionHost {
  public:
-  LiveFallbackActionSelection(VS::Battle::Ai::ActorAiState& state,
-                              const VS::Battle::ActorStats& stats)
-      : state_(state), stats_(stats) {}
+  explicit LiveFallbackActionSelection(VS::Battle::Ai::ActorAiState& state)
+      : state_(state) {}
 
+  std::size_t SlotCount(int row) const override {
+    return LiveActionSlotCount(&state_, row);
+  }
   std::optional<FallbackActionSlot> RefreshSlot(int row, int column) override {
-    const unsigned action = stats_.limb_actions[row][column].action_id;
-    if (!ReadablePlanningRecord(state_.actor) ||
-        !ReadablePlanningRecord(state_.actor->stats)) {
+    if (column < 0) return std::nullopt;
+    return RefreshSlotAt(row, static_cast<std::size_t>(column));
+  }
+  std::optional<FallbackActionSlot> RefreshSlotAt(int row,
+                                                  std::size_t column) override {
+    const auto* actor = LiveBattleActor(&state_);
+    if (!ReadablePlanningRecord(actor) ||
+        !ReadablePlanningRecord(actor->stats)) {
       return std::nullopt;
     }
-    LiveActionUsability usability(state_, *state_.actor->stats);
+    const unsigned action = LiveActionId(&state_, row, column);
+    LiveActionUsability usability(state_, *actor->stats, *actor);
     const auto usable = RefreshAiActionUsability(usability, row, column);
     if (!usable) return std::nullopt;
-    const auto& slot = state_.action_slots[row][column];
-    const bool eligible = *usable && slot.special != 0;
-    return FallbackActionSlot{
-        .action = action,
-        .range_squared = eligible ? slot.range_squared : 0,
-        .eligible = eligible};
+    std::optional<VS::Actors::ActorLimbActionMetadata> dynamic_metadata;
+    if (column >= kLimbActionColumns) {
+      dynamic_metadata = VS::Actors::LiveActorLimbActionMetadata(
+          actor, static_cast<std::size_t>(row), column);
+      Require(dynamic_metadata.has_value(),
+              "AI fallback requires dynamic slot metadata");
+    }
+    const bool fallback_eligible =
+        column < kLimbActionColumns
+            ? state_.action_slots[row][column].special != 0
+            : dynamic_metadata->fallback_eligible;
+    const auto range_squared =
+        column < kLimbActionColumns
+            ? state_.action_slots[row][column].range_squared
+            : dynamic_metadata->range_squared;
+    const bool eligible = *usable && fallback_eligible;
+    return FallbackActionSlot{.action = action,
+                              .range_squared = eligible ? range_squared : 0,
+                              .eligible = eligible};
   }
   bool IgnoresSight(unsigned action) const override {
     return VS::Battle::actionDefinitions[action].ai_flags.ignores_sight != 0;
@@ -1067,7 +1342,6 @@ class LiveFallbackActionSelection final : public FallbackActionHost {
 
  private:
   VS::Battle::Ai::ActorAiState& state_;
-  const VS::Battle::ActorStats& stats_;
 };
 
 class LivePlanningSimulation final : public PlanningSimulationHost {
@@ -1163,13 +1437,21 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
     return true;
   }
   bool RefreshSlot(std::size_t index, int row, int column) override {
+    if (column < 0) return false;
+    return RefreshSlotAt(index, row, static_cast<std::size_t>(column));
+  }
+  std::size_t SlotCount(std::size_t index, int row) const override {
+    return LiveActionSlotCount(&ActorAt(index), row);
+  }
+  bool RefreshSlotAt(std::size_t index, int row, std::size_t column) override {
     if (index >= count_ || state_ == nullptr || !Projected(index)) {
       return false;
     }
     auto& actor = ActorAt(index);
     if (!ReadablePlanningRecord(actor.stats)) return false;
     LiveActionUsability usability(
-        *state_, *actor.stats, &std::span(workspace_.simulated_stats)[index]);
+        *state_, *actor.stats, actor,
+        &std::span(workspace_.simulated_stats)[index]);
     return RefreshAiActionUsability(usability, row, column).has_value();
   }
 
@@ -1216,12 +1498,39 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
                            VS::Battle::Ai::PlanningWorkspace& workspace)
       : frame_(frame), state_(state), workspace_(workspace) {}
 
+  std::size_t SlotCount(int row) const override {
+    return LiveActionSlotCount(frame_, &state_, row);
+  }
   std::optional<EnumerationSlot> ReadSlot(int row, int column) override {
+    if (column < 0) return std::nullopt;
+    return ReadSlotAt(row, static_cast<std::size_t>(column));
+  }
+  std::optional<EnumerationSlot> ReadSlotAt(int row,
+                                            std::size_t column) override {
     if (!ReadablePlanningRecord(state_.stats)) return std::nullopt;
-    const auto& metadata = state_.action_slots[row][column];
-    EnumerationSlot slot{
-        .action = state_.stats->limb_actions[row][column].action_id,
-        .usable = metadata.usable != 0};
+    std::optional<VS::Actors::ActorLimbActionMetadata> dynamic_metadata;
+    if (column >= kLimbActionColumns) {
+      dynamic_metadata = VS::Actors::LiveActorLimbActionMetadata(
+          LiveBattleActor(frame_, &state_), static_cast<std::size_t>(row),
+          column);
+      if (!dynamic_metadata) return std::nullopt;
+    }
+    const auto action_id = LiveActionId(frame_, &state_, row, column);
+    const bool usable = column < kLimbActionColumns
+                            ? state_.action_slots[row][column].usable != 0
+                            : dynamic_metadata->usable;
+    const bool ignores_obstruction =
+        column < kLimbActionColumns
+            ? state_.action_slots[row][column].ignores_obstruction != 0
+            : dynamic_metadata->ignores_obstruction;
+    const auto radius = column < kLimbActionColumns
+                            ? state_.action_slots[row][column].radius
+                            : dynamic_metadata->radius;
+    const auto range_squared =
+        column < kLimbActionColumns
+            ? state_.action_slots[row][column].range_squared
+            : dynamic_metadata->range_squared;
+    EnumerationSlot slot{.action = action_id, .usable = usable};
     if (!slot.usable || slot.action == 0 ||
         slot.action >= kActionDefinitionCount) {
       return slot;
@@ -1230,9 +1539,9 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
     slot.minimum_range =
         action.ai_flags.shaped_area != 0 || action.ai_flags.radial_area != 0;
     slot.ignores_sight = action.ai_flags.ignores_sight != 0;
-    slot.ignores_obstruction = metadata.ignores_obstruction != 0;
-    slot.radius = static_cast<std::uint16_t>(metadata.radius);
-    slot.range_squared = metadata.range_squared;
+    slot.ignores_obstruction = ignores_obstruction;
+    slot.radius = static_cast<std::uint16_t>(radius);
+    slot.range_squared = range_squared;
     return slot;
   }
   void BeginTargets() override {
@@ -1266,6 +1575,17 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   bool LongRange(int row, int column) const override {
     return state_.action_slots[row][column].long_range != 0;
   }
+  bool LongRangeAt(int row, std::size_t column) const override {
+    if (column < kLimbActionColumns) {
+      return LongRange(row, static_cast<int>(column));
+    }
+    const auto metadata = VS::Actors::LiveActorLimbActionMetadata(
+        LiveBattleActor(frame_, &state_), static_cast<std::size_t>(row),
+        column);
+    Require(metadata.has_value(),
+            "AI enumeration requires dynamic slot metadata");
+    return metadata->long_range;
+  }
   bool CanAffect(const ActionCandidate& candidate, unsigned target) override {
     const LiveFrameTargeting host(frame_, state_);
     const auto affects =
@@ -1282,6 +1602,17 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   CandidateEnumerationKind Kind(int row, int column) const override {
     return static_cast<CandidateEnumerationKind>(
         state_.action_slots[row][column].kind);
+  }
+  CandidateEnumerationKind KindAt(int row, std::size_t column) const override {
+    if (column < kLimbActionColumns) {
+      return Kind(row, static_cast<int>(column));
+    }
+    const auto metadata = VS::Actors::LiveActorLimbActionMetadata(
+        LiveBattleActor(frame_, &state_), static_cast<std::size_t>(row),
+        column);
+    Require(metadata.has_value(),
+            "AI enumeration requires dynamic slot metadata");
+    return static_cast<CandidateEnumerationKind>(metadata->kind);
   }
   std::int32_t LimbMaximum(unsigned limb) const override {
     Require(current_id_.has_value() &&
@@ -1300,25 +1631,29 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   }
   bool Evaluate(ActionCandidate& candidate, CandidateEnumerationKind kind,
                 std::optional<unsigned> action) override {
+    const std::size_t action_index = candidate.ActionIndex();
     auto record = RecordOf(candidate);
     const auto* definition =
         action ? &VS::Battle::actionDefinitions[*action] : nullptr;
     if (!EvaluateLiveActionCandidateInContext(
             frame_, &workspace_.result, &state_, &record,
-            static_cast<int>(kind), definition)) {
+            static_cast<int>(kind), definition, action_index)) {
       return false;
     }
     candidate = CandidateOf(&record);
+    candidate.SetActionIndex(action_index);
     return true;
   }
   void Cache(const ActionCandidate& candidate, unsigned action) override {
     const auto record = RecordOf(candidate);
-    CacheLiveFallbackActionCandidate(
-        &record, &VS::Battle::actionDefinitions[action], workspace_);
+    CacheLiveFallbackActionCandidate(&record,
+                                     &VS::Battle::actionDefinitions[action],
+                                     workspace_, candidate.ActionIndex());
   }
   void Append(const ActionCandidate& candidate) override {
-    const auto record = RecordOf(candidate);
-    AppendLiveActionCandidate(&state_, &record, workspace_);
+    LiveCandidateList list(frame_, state_, workspace_.exclusions);
+    Require(AppendActionCandidate(list, candidate).has_value(),
+            "AI candidate append requires a valid count and exclusion table");
   }
   int Random() override { return VS::Core::NextBiosRand(); }
 
@@ -1386,7 +1721,14 @@ class LiveCandidateReadiness final
                                                static_cast<int>(target));
     return Valid() ? result : std::nullopt;
   }
+  std::size_t SlotCount(unsigned row) const override {
+    return LiveActionSlotCount(Frame(), &state_, static_cast<int>(row));
+  }
   std::optional<bool> RefreshUsability(unsigned row, unsigned column) override {
+    return RefreshUsabilityAt(row, column);
+  }
+  std::optional<bool> RefreshUsabilityAt(unsigned row,
+                                         std::size_t column) override {
     if (!Valid() || state_.actor_id >= kCandidateTargetSlots) {
       return std::nullopt;
     }
@@ -1395,9 +1737,11 @@ class LiveCandidateReadiness final
             .RosterInputs()
             .target_action_usability[static_cast<std::size_t>(state_.actor_id)];
     if (!inputs) return std::nullopt;
-    FrameActionUsability host(state_, *inputs);
-    const auto result = RefreshAiActionUsability(host, static_cast<int>(row),
-                                                 static_cast<int>(column));
+    const auto* actor = LiveBattleActor(Frame(), &state_);
+    if (actor == nullptr) return std::nullopt;
+    FrameActionUsability host(state_, *inputs, *actor);
+    const auto result =
+        RefreshAiActionUsability(host, static_cast<int>(row), column);
     return Valid() ? result : std::nullopt;
   }
   bool ClearWeight(std::size_t handle) override {
@@ -1681,11 +2025,11 @@ void ForgetLiveAiActionTarget(VS::Battle::Ai::ActorAiState* state) {
 void SelectLiveFallbackAction(VS::Battle::Ai::ActorAiState* state) {
   Require(ReadablePlanningRecord(state) && ReadablePlanningRecord(state->stats),
           "AI fallback selection requires a complete state and stats record");
-  LiveFallbackActionSelection host(*state, *state->stats);
+  LiveFallbackActionSelection host(*state);
   auto choice = CandidateOf(&state->current_choice);
   Require(SelectFallbackAction(choice, host),
           "AI fallback selection refused invalid input");
-  state->current_choice = RecordOf(choice);
+  StoreLiveCandidate(LiveBattleActor(state), state->current_choice, choice);
 }
 
 void CopyLiveActionCandidate(
@@ -1694,6 +2038,10 @@ void CopyLiveActionCandidate(
   Require(destination != nullptr, "AI candidate copy requires a destination");
   ActionCandidate copy;
   CopyActionCandidate(copy, CandidateOf(source));
+  const bool retained =
+      VS::Actors::CopyLiveActorCandidateActionSlot(source, destination);
+  Require(retained || copy.ActionIndex() < kLimbActionColumns,
+          "AI candidate copy lost its action slot");
   *destination = RecordOf(copy);
 }
 
@@ -1712,10 +2060,13 @@ void ApplyLiveSimulatedStatDelta(std::int16_t* value,
 void AppendLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    VS::Battle::Ai::PlanningWorkspace& workspace) {
+    VS::Battle::Ai::PlanningWorkspace& workspace,
+    std::optional<std::size_t> action_index) {
   Require(state != nullptr, "AI candidate append requires an actor state");
   LiveCandidateList list(*state, workspace.exclusions);
-  Require(AppendActionCandidate(list, CandidateOf(candidate)).has_value(),
+  auto value = CandidateOf(candidate);
+  if (action_index) value.SetActionIndex(*action_index);
+  Require(AppendActionCandidate(list, value).has_value(),
           "AI candidate append requires a valid count and exclusion table");
 }
 
@@ -1848,9 +2199,12 @@ bool CanLiveAiActionAffectActor(
 }
 
 bool RefreshLiveAiActionUsability(VS::Battle::Ai::ActorAiState* state, int row,
-                                  int column) {
+                                  std::size_t column) {
   Require(state != nullptr, "AI action usability requires an actor state");
-  LiveActionUsability host(*state, StatsOf(*state));
+  const auto* actor = LiveBattleActor(state);
+  Require(actor != nullptr && actor->stats != nullptr,
+          "AI action usability requires the actor's battle record");
+  LiveActionUsability host(*state, *actor->stats, *actor);
   const std::optional<bool> usable =
       RefreshAiActionUsability(host, row, column);
   Require(usable.has_value(),

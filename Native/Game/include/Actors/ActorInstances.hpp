@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -23,7 +24,8 @@ struct ActorArchetypeDefinition;
 }
 namespace VS::Battle::Ai {
 struct ActorAiState;
-}
+struct ActionCandidateRecord;
+}  // namespace VS::Battle::Ai
 namespace VS::Field {
 struct GimmickInstance;
 }
@@ -46,6 +48,28 @@ struct ActorLimbAction {
 
   friend bool operator==(const ActorLimbAction&,
                          const ActorLimbAction&) = default;
+};
+
+struct ActorLimbActionMetadata {
+  bool usable = false;
+  bool excludes_self = false;
+  bool ignores_obstruction = false;
+  std::uint8_t kind = 0;
+  bool long_range = false;
+  bool fallback_eligible = false;
+  std::uint16_t radius = 0;
+  std::uint32_t range_squared = 0;
+
+  friend bool operator==(const ActorLimbActionMetadata&,
+                         const ActorLimbActionMetadata&) = default;
+};
+
+struct ActorActionSlotSelection {
+  std::size_t limb = 0;
+  std::size_t index = 0;
+
+  friend constexpr bool operator==(const ActorActionSlotSelection&,
+                                   const ActorActionSlotSelection&) = default;
 };
 // The slots room actors, scripted actors and gimmicks use.
 inline constexpr std::size_t kSpawnActorSlots = 16;
@@ -167,6 +191,9 @@ class ActorInstanceTable {
     entry.drop_chances = {};
     std::string{}.swap(entry.display_name);
     entry.limb_actions.clear();
+    entry.limb_action_metadata.clear();
+    entry.candidate_action_slots.clear();
+    entry.command_action_slot.reset();
     return Encode(slot, entry.generation);
   }
 
@@ -280,6 +307,12 @@ class ActorInstanceTable {
     Entry* entry = Find(actor);
     if (entry == nullptr || entry->removing) return false;
     entry->limb_actions.assign(actions.begin(), actions.end());
+    entry->limb_action_metadata.clear();
+    entry->limb_action_metadata.resize(entry->limb_actions.size());
+    for (std::size_t limb = 0; limb < entry->limb_actions.size(); ++limb) {
+      entry->limb_action_metadata[limb].resize(
+          entry->limb_actions[limb].size());
+    }
     return true;
   }
 
@@ -290,6 +323,133 @@ class ActorInstanceTable {
       return std::nullopt;
     }
     return std::span<const ActorLimbAction>(entry->limb_actions[limb]);
+  }
+
+  [[nodiscard]] std::optional<std::size_t> LimbActionCountFor(
+      SpawnedActor actor, std::size_t limb) const {
+    const Entry* entry = Find(actor);
+    if (entry == nullptr || limb >= entry->limb_actions.size()) {
+      return std::nullopt;
+    }
+    return entry->limb_actions[limb].size();
+  }
+
+  [[nodiscard]] std::optional<ActorLimbActionMetadata> LimbActionMetadataFor(
+      SpawnedActor actor, std::size_t limb, std::size_t index) const {
+    const Entry* entry = Find(actor);
+    if (entry == nullptr || limb >= entry->limb_action_metadata.size() ||
+        index >= entry->limb_action_metadata[limb].size()) {
+      return std::nullopt;
+    }
+    return entry->limb_action_metadata[limb][index];
+  }
+
+  [[nodiscard]] bool SetLimbActionMetadata(SpawnedActor actor, std::size_t limb,
+                                           std::size_t index,
+                                           ActorLimbActionMetadata metadata) {
+    Entry* entry = Find(actor);
+    if (entry == nullptr || entry->removing ||
+        limb >= entry->limb_action_metadata.size() ||
+        index >= entry->limb_action_metadata[limb].size()) {
+      return false;
+    }
+    entry->limb_action_metadata[limb][index] = metadata;
+    return true;
+  }
+
+  [[nodiscard]] bool SetCandidateActionSlot(
+      SpawnedActor actor, const Battle::Ai::ActionCandidateRecord* candidate,
+      std::size_t index) {
+    Entry* entry = Find(actor);
+    if (entry == nullptr || entry->removing || candidate == nullptr) {
+      return false;
+    }
+    for (auto& binding : entry->candidate_action_slots) {
+      if (binding.candidate == candidate) {
+        binding.index = index;
+        return true;
+      }
+    }
+    entry->candidate_action_slots.push_back({candidate, index});
+    return true;
+  }
+
+  [[nodiscard]] std::optional<std::size_t> CandidateActionSlot(
+      SpawnedActor actor,
+      const Battle::Ai::ActionCandidateRecord* candidate) const {
+    const Entry* entry = Find(actor);
+    if (entry == nullptr || candidate == nullptr) return std::nullopt;
+    for (const auto& binding : entry->candidate_action_slots) {
+      if (binding.candidate == candidate) return binding.index;
+    }
+    return std::nullopt;
+  }
+
+  [[nodiscard]] std::optional<std::size_t> CandidateActionSlot(
+      const Battle::Ai::ActionCandidateRecord* candidate) const {
+    if (candidate == nullptr) return std::nullopt;
+    for (const Entry& entry : entries_) {
+      for (const auto& binding : entry.candidate_action_slots) {
+        if (binding.candidate == candidate) return binding.index;
+      }
+    }
+    return std::nullopt;
+  }
+
+  [[nodiscard]] bool CopyCandidateActionSlot(
+      const Battle::Ai::ActionCandidateRecord* source,
+      const Battle::Ai::ActionCandidateRecord* destination) {
+    if (destination == nullptr) return false;
+    Entry* owner = nullptr;
+    std::size_t index = 0;
+    for (Entry& entry : entries_) {
+      for (const auto& binding : entry.candidate_action_slots) {
+        if (binding.candidate == source) {
+          owner = &entry;
+          index = binding.index;
+          break;
+        }
+      }
+      if (owner != nullptr) break;
+    }
+    ClearCandidateActionSlot(destination);
+    if (owner == nullptr) return false;
+    owner->candidate_action_slots.push_back({destination, index});
+    return true;
+  }
+
+  void ClearCandidateActionSlot(
+      const Battle::Ai::ActionCandidateRecord* candidate) {
+    for (Entry& entry : entries_) {
+      std::erase_if(entry.candidate_action_slots,
+                    [candidate](const auto& slot) {
+                      return slot.candidate == candidate;
+                    });
+    }
+  }
+
+  void ClearCandidateActionSlots(SpawnedActor actor) {
+    Entry* entry = Find(actor);
+    if (entry != nullptr) entry->candidate_action_slots.clear();
+  }
+
+  [[nodiscard]] bool SetCommandActionSlot(SpawnedActor actor, std::size_t limb,
+                                          std::size_t index) {
+    Entry* entry = Find(actor);
+    if (entry == nullptr || entry->removing) return false;
+    entry->command_action_slot = ActorActionSlotSelection{limb, index};
+    return true;
+  }
+
+  [[nodiscard]] std::optional<ActorActionSlotSelection> CommandActionSlot(
+      SpawnedActor actor) const {
+    const Entry* entry = Find(actor);
+    return entry != nullptr ? entry->command_action_slot : std::nullopt;
+  }
+
+  void ClearCommandActionSlot(SpawnedActor actor) {
+    Entry* entry = Find(actor);
+    if (entry != nullptr) entry->command_action_slot.reset();
   }
 
   [[nodiscard]] Battle::Ai::ActorAiState* AiState(SpawnedActor actor) const {
@@ -429,6 +589,13 @@ class ActorInstanceTable {
     Items::EquipmentDropChances drop_chances{};
     std::string display_name{};
     std::vector<std::vector<ActorLimbAction>> limb_actions{};
+    std::vector<std::vector<ActorLimbActionMetadata>> limb_action_metadata{};
+    struct CandidateActionSlot {
+      const Battle::Ai::ActionCandidateRecord* candidate = nullptr;
+      std::size_t index = 0;
+    };
+    std::vector<CandidateActionSlot> candidate_action_slots{};
+    std::optional<ActorActionSlotSelection> command_action_slot{};
     Battle::Ai::ActorAiState* ai_state = nullptr;
     std::uint64_t ai_generation = 0;
   };
@@ -500,6 +667,11 @@ class ActorInstanceTable {
     entry.drop_chances = {};
     std::string{}.swap(entry.display_name);
     std::vector<std::vector<ActorLimbAction>>{}.swap(entry.limb_actions);
+    std::vector<std::vector<ActorLimbActionMetadata>>{}.swap(
+        entry.limb_action_metadata);
+    std::vector<Entry::CandidateActionSlot>{}.swap(
+        entry.candidate_action_slots);
+    entry.command_action_slot.reset();
     std::string{}.swap(entry.enemy_id);
     entry.archetype.reset();
     entry.ai_state = nullptr;

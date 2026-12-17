@@ -177,12 +177,7 @@ TEST_CASE("Actor display names follow the actor instance lifetime",
   const SpawnedActor actor = handles.Begin(3, 0x1000, kEquippedActor);
   const std::string name(30, 'A');
   REQUIRE(handles.SetDisplayName(actor, name));
-  const auto display_name = handles.DisplayNameFor(actor);
-  REQUIRE(display_name.has_value());
-  CHECK(*display_name == name);
-  const char* const display_name_data = handles.DisplayNameData(actor);
-  REQUIRE(display_name_data != nullptr);
-  CHECK(std::string_view(display_name_data) == name);
+  CHECK(handles.DisplayNameFor(actor) == name);
   REQUIRE(handles.Publish(3, actor));
   REQUIRE(handles.Remove(3, actor));
   CHECK_FALSE(handles.DisplayNameFor(actor).has_value());
@@ -193,34 +188,95 @@ TEST_CASE("Actor display names follow the actor instance lifetime",
   CHECK_FALSE(handles.DisplayNameFor(replacement).has_value());
 }
 
-TEST_CASE("Actor limb actions preserve dynamic lists across instance life",
+TEST_CASE("Actor display name buffers retain every encoded byte",
           "[actors][actors-spawning]") {
   actors::ActorInstanceTable handles;
   const SpawnedActor actor = handles.Begin(3, 0x1000, kEquippedActor);
-  std::array<std::vector<actors::ActorLimbAction>, actors::kActorLimbs>
-      action_lists{};
-  for (std::size_t index = 0; index < 5; ++index) {
-    action_lists[2].push_back(
-        {.action_id = static_cast<std::uint16_t>(0x40 + index),
-         .index = index,
-         .effect_model = static_cast<std::uint8_t>(index)});
-  }
-  REQUIRE(handles.SetLimbActions(actor, action_lists));
-  const auto actions = handles.LimbActionsFor(actor, 2);
-  REQUIRE(actions.has_value());
-  REQUIRE(actions->size() == 5);
-  CHECK((*actions)[4] == actors::ActorLimbAction{
-                             .action_id = 0x44, .index = 4, .effect_model = 4});
-  const auto empty_limb_actions = handles.LimbActionsFor(actor, 1);
-  REQUIRE(empty_limb_actions.has_value());
-  CHECK(empty_limb_actions->empty());
-  REQUIRE(handles.Publish(3, actor));
-  REQUIRE(handles.Remove(3, actor));
-  CHECK_FALSE(handles.LimbActionsFor(actor, 2).has_value());
+  const std::string name(30, 'A');
+  REQUIRE(handles.SetDisplayName(actor, name));
+  const char* const data = handles.DisplayNameData(actor);
+  REQUIRE(data != nullptr);
+  CHECK(std::string_view(data) == name);
+}
 
+namespace {
+struct ActorActionsFixture {
+  actors::ActorInstanceTable handles;
+  SpawnedActor actor = handles.Begin(3, 0x1000, kEquippedActor);
+
+  ActorActionsFixture() {
+    std::array<std::vector<actors::ActorLimbAction>, actors::kActorLimbs>
+        action_lists{};
+    for (std::size_t index = 0; index < 5; ++index) {
+      action_lists[2].push_back(
+          {.action_id = static_cast<std::uint16_t>(0x40 + index),
+           .index = index,
+           .effect_model = static_cast<std::uint8_t>(index)});
+    }
+    REQUIRE(handles.SetLimbActions(actor, action_lists));
+  }
+
+  void Retire() {
+    REQUIRE(handles.Publish(3, actor));
+    REQUIRE(handles.Remove(3, actor));
+  }
+};
+}  // namespace
+
+TEST_CASE("Actor limb actions preserve dynamic lists across instance life",
+          "[actors][actors-spawning]") {
+  ActorActionsFixture fixture;
+  auto& handles = fixture.handles;
+  const auto actor = fixture.actor;
+  const auto actions = Required(handles.LimbActionsFor(actor, 2));
+  REQUIRE(actions.size() == 5);
+  CHECK(actions[4] == actors::ActorLimbAction{
+                          .action_id = 0x44, .index = 4, .effect_model = 4});
+  CHECK(Required(handles.LimbActionsFor(actor, 1)).empty());
+  fixture.Retire();
+  CHECK_FALSE(handles.LimbActionsFor(actor, 2).has_value());
   const SpawnedActor replacement = handles.Begin(3, 0x1000, kEquippedActor);
   REQUIRE(replacement != SpawnedActor::kNone);
   CHECK_FALSE(handles.LimbActionsFor(replacement, 2).has_value());
+}
+
+TEST_CASE("Dynamic action metadata retires with its actor",
+          "[actors][actors-spawning]") {
+  ActorActionsFixture fixture;
+  auto& handles = fixture.handles;
+  const auto actor = fixture.actor;
+  const actors::ActorLimbActionMetadata metadata{.usable = true,
+                                                 .excludes_self = true,
+                                                 .kind = 3,
+                                                 .long_range = true,
+                                                 .radius = 12,
+                                                 .range_squared = 144};
+  REQUIRE(handles.SetLimbActionMetadata(actor, 2, 4, metadata));
+  CHECK(handles.LimbActionMetadataFor(actor, 2, 4) == metadata);
+  fixture.Retire();
+  CHECK_FALSE(handles.LimbActionMetadataFor(actor, 2, 4).has_value());
+  const SpawnedActor replacement = handles.Begin(3, 0x1000, kEquippedActor);
+  REQUIRE(replacement != SpawnedActor::kNone);
+  CHECK_FALSE(handles.LimbActionMetadataFor(replacement, 2, 4).has_value());
+}
+
+TEST_CASE("Dynamic action selections clear and retire with their actor",
+          "[actors][actors-spawning]") {
+  ActorActionsFixture fixture;
+  auto& handles = fixture.handles;
+  const auto actor = fixture.actor;
+  VS::Battle::Ai::ActionCandidateRecord candidate{};
+  REQUIRE(handles.SetCandidateActionSlot(actor, &candidate, 4));
+  CHECK(handles.CandidateActionSlot(actor, &candidate) == 4);
+  REQUIRE(handles.SetCommandActionSlot(actor, 2, 4));
+  CHECK(handles.CommandActionSlot(actor) ==
+        actors::ActorActionSlotSelection{2, 4});
+  handles.ClearCommandActionSlot(actor);
+  CHECK_FALSE(handles.CommandActionSlot(actor).has_value());
+  REQUIRE(handles.SetCommandActionSlot(actor, 2, 4));
+  fixture.Retire();
+  CHECK_FALSE(handles.CandidateActionSlot(actor, &candidate).has_value());
+  CHECK_FALSE(handles.CommandActionSlot(actor).has_value());
 }
 
 TEST_CASE("Live actor action lookup resolves slots beyond the legacy record",
@@ -258,9 +314,8 @@ TEST_CASE("Live actor action lookup resolves slots beyond the legacy record",
   }
   REQUIRE(actors::SetLiveActorLimbActions(handle, action_lists));
   const auto fifth = actors::LiveActorLimbAction(&actor, 2, 4);
-  REQUIRE(fifth.has_value());
-  CHECK(fifth->action_id == 0x44);
-  CHECK(fifth->index == 4);
+  CHECK(Required(fifth).action_id == 0x44);
+  CHECK(Required(fifth).index == 4);
   CHECK_FALSE(actors::LiveActorLimbAction(&actor, 2, 5).has_value());
 }
 
@@ -2629,6 +2684,14 @@ actors::CharacterTemplate OwnedEquipmentTemplate() {
   init.limbs[5].armor.drop_rate = 123;
   return actors::DecodeCharacterTemplate(init);
 }
+
+void CheckSpawnEquipment(FakeSpawnHost& host, std::size_t slot,
+                         const actors::CharacterTemplate& character) {
+  actors::ApplyActorInitialStats(host, slot, character, false);
+  CHECK(host.built_equipment == character.equipment);
+  CHECK(Required(host.initial).drop_chances ==
+        Required(character.equipment).drop_chances);
+}
 }  // namespace
 
 TEST_CASE("Decoded spawn equipment outlives its source template",
@@ -2638,13 +2701,19 @@ TEST_CASE("Decoded spawn equipment outlives its source template",
   CHECK(equipment.weapon.blade.current_dp == 321);
   CHECK(equipment.weapon.gems[1].id == 270);
   CHECK(equipment.weapon.drop_rate == 77);
-  CHECK(equipment.drop_chances.weapon ==
-        items::DropChance{77, items::kLegacyDropChanceDenominator});
   CHECK(equipment.weapon.name[0] == 'X');
   CHECK(equipment.shield.base.current_dp == 322);
   CHECK(equipment.accessory.equipment.strength == 9);
   CHECK(equipment.armor[5].equipment.current_dp == 323);
   CHECK(equipment.armor[5].drop_rate == 123);
+}
+
+TEST_CASE("Decoded equipment preserves the original drop chance scale",
+          "[actors][actors-spawning][spawn-equipment]") {
+  const auto character = OwnedEquipmentTemplate();
+  const auto& equipment = Required(character.equipment);
+  CHECK(equipment.drop_chances.weapon ==
+        items::DropChance{77, items::kLegacyDropChanceDenominator});
   CHECK(equipment.drop_chances.armor[5] ==
         items::DropChance{123, items::kLegacyDropChanceDenominator});
 }
@@ -2661,15 +2730,9 @@ TEST_CASE("Spawn initialization receives independent owned equipment values",
   FakeSpawnHost host;
   host.table.at(3) = Handle(0x30);
   host.table.at(4) = Handle(0x40);
-  actors::ApplyActorInitialStats(host, 3, original, false);
-  CHECK(host.built_equipment == original.equipment);
-  REQUIRE(host.initial.has_value());
-  CHECK(host.initial->drop_chances == original.equipment->drop_chances);
-  actors::ApplyActorInitialStats(host, 4, changed, false);
-  CHECK(host.built_equipment == changed.equipment);
-  REQUIRE(host.initial.has_value());
-  CHECK(host.initial->drop_chances == changed.equipment->drop_chances);
-  CHECK(host.initial->drop_chances.weapon == wider_chance);
+  CheckSpawnEquipment(host, 3, original);
+  CheckSpawnEquipment(host, 4, changed);
+  CHECK(Required(host.initial).drop_chances.weapon == wider_chance);
   CHECK(Required(original.equipment).weapon.blade.current_dp == 321);
   CHECK(Required(original.equipment).armor[5].equipment.current_dp == 323);
   actors::ApplyActorInitialStats(host, 4, actors::CharacterTemplate{}, false);

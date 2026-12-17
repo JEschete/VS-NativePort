@@ -40,8 +40,38 @@ LiveActorEquipmentDropChances(const VS::Battle::Actor* actor);
 [[nodiscard]] char* LiveActorDisplayName(const VS::Battle::Actor* actor);
 [[nodiscard]] bool SetLiveActorLimbActions(
     SpawnedActor actor, std::span<const std::vector<ActorLimbAction>> actions);
+[[nodiscard]] std::optional<std::size_t> LiveActorLimbActionCount(
+    const VS::Battle::Actor* actor, std::size_t limb);
 [[nodiscard]] std::optional<ActorLimbAction> LiveActorLimbAction(
     const VS::Battle::Actor* actor, std::size_t limb, std::size_t index);
+[[nodiscard]] std::optional<ActorLimbActionMetadata>
+LiveActorLimbActionMetadata(const VS::Battle::Actor* actor, std::size_t limb,
+                            std::size_t index);
+[[nodiscard]] bool SetLiveActorLimbActionMetadata(
+    const VS::Battle::Actor* actor, std::size_t limb, std::size_t index,
+    ActorLimbActionMetadata metadata);
+[[nodiscard]] bool SetLiveActorCandidateActionSlot(
+    const VS::Battle::Actor* actor,
+    const Battle::Ai::ActionCandidateRecord* candidate, std::size_t index);
+[[nodiscard]] std::optional<std::size_t> LiveActorCandidateActionSlot(
+    const VS::Battle::Actor* actor,
+    const Battle::Ai::ActionCandidateRecord* candidate);
+[[nodiscard]] std::optional<std::size_t> LiveActorCandidateActionSlot(
+    const Battle::Ai::ActionCandidateRecord* candidate);
+[[nodiscard]] bool CopyLiveActorCandidateActionSlot(
+    const Battle::Ai::ActionCandidateRecord* source,
+    const Battle::Ai::ActionCandidateRecord* destination);
+void ClearLiveActorCandidateActionSlot(
+    const Battle::Ai::ActionCandidateRecord* candidate);
+void ClearLiveActorCandidateActionSlots(const VS::Battle::Actor* actor);
+[[nodiscard]] bool SetLiveActorCommandActionSlot(const VS::Battle::Actor* actor,
+                                                 std::size_t limb,
+                                                 std::size_t index);
+[[nodiscard]] std::optional<ActorActionSlotSelection>
+LiveActorCommandActionSlot(const VS::Battle::Actor* actor);
+[[nodiscard]] std::optional<ActorLimbAction> LiveActorCommandAction(
+    const VS::Battle::Actor* actor);
+void ClearLiveActorCommandActionSlot(const VS::Battle::Actor* actor);
 // The archetype a room enemy was spawned from; null for other actors.
 [[nodiscard]] std::shared_ptr<const Content::ActorArchetypeDefinition>
 LiveActorArchetype(SpawnedActor actor);

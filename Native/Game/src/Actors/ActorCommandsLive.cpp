@@ -231,7 +231,7 @@ class LiveCommandHost final : public ActorCommandHost {
   }
   [[nodiscard]] std::optional<std::uint16_t> LimbActionId(
       int actor_id, unsigned limb, unsigned slot) const override {
-    const auto action = LiveActorLimbAction(&Required(actor_id), limb, slot);
+    const auto action = LiveActorCommandAction(&Required(actor_id));
     if (!action) {
       VS::Core::Debugf("actors.commands",
                        "Actor %d limb action [%u][%u] is outside its actions",

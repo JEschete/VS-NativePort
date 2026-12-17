@@ -71,6 +71,7 @@ class ActionCandidate {
   [[nodiscard]] std::int32_t Score() const;
   [[nodiscard]] unsigned Row() const;
   [[nodiscard]] unsigned Column() const;
+  [[nodiscard]] std::size_t ActionIndex() const;
   [[nodiscard]] unsigned Action() const;
   [[nodiscard]] unsigned Threshold() const;
   [[nodiscard]] std::int32_t DistanceSquared() const;
@@ -84,6 +85,7 @@ class ActionCandidate {
   // Each setter keeps only the field's width, as the record's bit-fields do.
   void SetScore(std::int32_t score);
   void SetSlot(unsigned row, unsigned column);
+  void SetActionIndex(std::size_t index);
   void SetAction(unsigned action);
   void SetThreshold(unsigned threshold);
   void SetDistanceSquared(std::int32_t distance_squared);
@@ -96,6 +98,8 @@ class ActionCandidate {
 
  private:
   Words words_{};
+  std::size_t action_index_ = 0;
+  bool action_index_set_ = false;
 };
 
 // A ranking entry: the candidate fields the ranking reads and the binding's
@@ -130,10 +134,18 @@ class CandidateReadinessHost {
   [[nodiscard]] virtual std::optional<ActionCandidate> Candidate(
       std::size_t handle) const = 0;
   [[nodiscard]] virtual std::uint16_t ReadinessLevel() const = 0;
+  [[nodiscard]] virtual std::size_t SlotCount(unsigned) const {
+    return kLimbActionColumns;
+  }
   virtual std::optional<bool> CanAffect(std::size_t handle,
                                         unsigned target) = 0;
   virtual std::optional<bool> RefreshUsability(unsigned row,
                                                unsigned column) = 0;
+  virtual std::optional<bool> RefreshUsabilityAt(unsigned row,
+                                                 std::size_t column) {
+    if (column >= kLimbActionColumns) return std::nullopt;
+    return RefreshUsability(row, static_cast<unsigned>(column));
+  }
   virtual bool ClearWeight(std::size_t handle) = 0;
   virtual bool SetFirstRank(std::size_t handle) = 0;
   virtual bool ClearCount() = 0;
@@ -308,13 +320,27 @@ bool EvaluateActionCandidate(ActionCandidate& candidate,
 class ActionUsabilityHost {
  public:
   virtual ~ActionUsabilityHost() = default;
+  [[nodiscard]] virtual std::size_t SlotCount(int) const {
+    return kLimbActionColumns;
+  }
   // The action ID a limb action slot holds.
   [[nodiscard]] virtual unsigned SlotAction(int row, int column) const = 0;
+  [[nodiscard]] virtual unsigned SlotActionAt(int row,
+                                              std::size_t column) const {
+    return column < kLimbActionColumns
+               ? SlotAction(row, static_cast<int>(column))
+               : 0;
+  }
   // Called only with an ID below kActionDefinitionCount.
   [[nodiscard]] virtual ActionCost Action(unsigned action_id) const = 0;
   [[nodiscard]] virtual std::int32_t LimbHp(int row) const = 0;
   [[nodiscard]] virtual ActorResources Resources() const = 0;
   virtual void SetSlotUsable(int row, int column, bool usable) = 0;
+  virtual void SetSlotUsableAt(int row, std::size_t column, bool usable) {
+    if (column < kLimbActionColumns) {
+      SetSlotUsable(row, static_cast<int>(column), usable);
+    }
+  }
 };
 
 struct FallbackActionSlot {
@@ -326,10 +352,18 @@ struct FallbackActionSlot {
 class FallbackActionHost {
  public:
   virtual ~FallbackActionHost() = default;
+  [[nodiscard]] virtual std::size_t SlotCount(int) const {
+    return kLimbActionColumns;
+  }
   // Capture the action before refreshing usability; read eligibility and
   // range afterwards. Nothing refuses an unreadable slot.
   virtual std::optional<FallbackActionSlot> RefreshSlot(int row,
                                                         int column) = 0;
+  virtual std::optional<FallbackActionSlot> RefreshSlotAt(int row,
+                                                          std::size_t column) {
+    if (column >= kLimbActionColumns) return std::nullopt;
+    return RefreshSlot(row, static_cast<int>(column));
+  }
   [[nodiscard]] virtual bool IgnoresSight(unsigned action) const = 0;
 };
 
@@ -372,6 +406,13 @@ class PlanningSimulationHost {
                           const PlanningSimulationStats& stats) = 0;
   virtual bool RefreshRestrictions(std::size_t index) = 0;
   virtual bool RefreshSlot(std::size_t index, int row, int column) = 0;
+  [[nodiscard]] virtual std::size_t SlotCount(std::size_t, int) const {
+    return kLimbActionColumns;
+  }
+  virtual bool RefreshSlotAt(std::size_t index, int row, std::size_t column) {
+    return column < kLimbActionColumns &&
+           RefreshSlot(index, row, static_cast<int>(column));
+  }
 };
 
 // decomp: func_800DE030 (src/BATTLE/BATTLE.PRG/74088.c:591), 237MIPS at
@@ -408,7 +449,15 @@ struct EnumerationTarget {
 class CandidateEnumerationHost {
  public:
   virtual ~CandidateEnumerationHost() = default;
+  [[nodiscard]] virtual std::size_t SlotCount(int) const {
+    return kLimbActionColumns;
+  }
   virtual std::optional<EnumerationSlot> ReadSlot(int row, int column) = 0;
+  virtual std::optional<EnumerationSlot> ReadSlotAt(int row,
+                                                    std::size_t column) {
+    if (column >= kLimbActionColumns) return std::nullopt;
+    return ReadSlot(row, static_cast<int>(column));
+  }
   // Restart the live actor traversal for each usable slot. Nothing from
   // NextTarget means the end of the list, never an unreadable actor.
   virtual void BeginTargets() = 0;
@@ -416,11 +465,20 @@ class CandidateEnumerationHost {
   virtual bool Harmful(unsigned action, unsigned target) = 0;
   virtual bool Beneficial(unsigned action, unsigned target) = 0;
   [[nodiscard]] virtual bool LongRange(int row, int column) const = 0;
+  [[nodiscard]] virtual bool LongRangeAt(int row, std::size_t column) const {
+    return column < kLimbActionColumns &&
+           LongRange(row, static_cast<int>(column));
+  }
   virtual bool CanAffect(const ActionCandidate& candidate, unsigned target) = 0;
   [[nodiscard]] virtual bool Excluded(unsigned target,
                                       unsigned action) const = 0;
   [[nodiscard]] virtual CandidateEnumerationKind Kind(int row,
                                                       int column) const = 0;
+  [[nodiscard]] virtual CandidateEnumerationKind KindAt(
+      int row, std::size_t column) const {
+    return column < kLimbActionColumns ? Kind(row, static_cast<int>(column))
+                                       : CandidateEnumerationKind::kNone;
+  }
   [[nodiscard]] virtual std::int32_t LimbMaximum(unsigned limb) const = 0;
   [[nodiscard]] virtual std::int16_t TargetHeight() const = 0;
   // kNone without an action is the baseline. Direct and limb passes both
@@ -447,6 +505,9 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
 class ActionTargetingHost {
  public:
   virtual ~ActionTargetingHost() = default;
+  [[nodiscard]] virtual std::size_t SlotCount(int) const {
+    return kLimbActionColumns;
+  }
   [[nodiscard]] virtual int ActorId() const = 0;
   [[nodiscard]] virtual unsigned Classification(int actor_id) const = 0;
   // Nothing when the actor slot holds no AI state.
@@ -455,6 +516,11 @@ class ActionTargetingHost {
   [[nodiscard]] virtual std::uint16_t ActionAiFlags(unsigned action) const = 0;
   // The limb action slot never targets its own actor (slot bit 1).
   [[nodiscard]] virtual bool SlotExcludesSelf(int row, int column) const = 0;
+  [[nodiscard]] virtual bool SlotExcludesSelfAt(int row,
+                                                std::size_t column) const {
+    return column < kLimbActionColumns &&
+           SlotExcludesSelf(row, static_cast<int>(column));
+  }
 };
 
 // decomp: func_800E4C8C (src/BATTLE/BATTLE.PRG/6E4CCShared.h:494).
@@ -550,7 +616,7 @@ bool RestorePlanningActorStats(const PlanningStatsSnapshot& snapshot,
 // statuses allow it, and the actor can pay its MP, HP or weapon PP cost.
 // Nothing refuses a slot or action ID outside its table.
 std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
-                                             int column);
+                                             std::size_t column);
 
 // decomp: func_800E4F14 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:498).
 // The actor's resource restrictions; a zero threshold disables the MP and
@@ -584,7 +650,16 @@ class ActionMetadataHost {
  public:
   virtual ~ActionMetadataHost() = default;
   [[nodiscard]] virtual unsigned ActorId() const = 0;
+  [[nodiscard]] virtual std::size_t SlotCount(int) const {
+    return kLimbActionColumns;
+  }
   [[nodiscard]] virtual unsigned SlotAction(int row, int column) const = 0;
+  [[nodiscard]] virtual unsigned SlotActionAt(int row,
+                                              std::size_t column) const {
+    return column < kLimbActionColumns
+               ? SlotAction(row, static_cast<int>(column))
+               : 0;
+  }
   // Called only with an ID below kActionDefinitionCount.
   [[nodiscard]] virtual MetadataAction Action(unsigned action_id) const = 0;
   // The actor's squared reach for the action (func_800E5698).
@@ -595,7 +670,18 @@ class ActionMetadataHost {
   // Read again for each slot, as the original does.
   [[nodiscard]] virtual bool RoomAllowsNonSpellActions() const = 0;
   [[nodiscard]] virtual ActionSlotMetadata Slot(int row, int column) const = 0;
+  [[nodiscard]] virtual ActionSlotMetadata SlotAt(int row,
+                                                  std::size_t column) const {
+    return column < kLimbActionColumns ? Slot(row, static_cast<int>(column))
+                                       : ActionSlotMetadata{};
+  }
   virtual void SetSlot(int row, int column, const ActionSlotMetadata& slot) = 0;
+  virtual void SetSlotAt(int row, std::size_t column,
+                         const ActionSlotMetadata& slot) {
+    if (column < kLimbActionColumns) {
+      SetSlot(row, static_cast<int>(column), slot);
+    }
+  }
   [[nodiscard]] virtual std::uint8_t ActionCostThreshold() const = 0;
   virtual void SetActionCostThreshold(std::uint8_t threshold) = 0;
 };

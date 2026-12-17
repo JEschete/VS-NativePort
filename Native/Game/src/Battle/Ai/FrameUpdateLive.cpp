@@ -319,15 +319,28 @@ void CaptureFrameRosterActorConditions(FrameRosterInputs& roster,
   roster.target_limb_max_hp[actor_id] = limb_max_hp;
 }
 
-FrameRosterInputs::ActionUsability CaptureFrameActionUsability(
-    const VS::Battle::ActorStats& stats) {
+std::optional<FrameRosterInputs::ActionUsability> CaptureFrameActionUsability(
+    const VS::Battle::Actor& actor) {
+  if (actor.stats == nullptr) return std::nullopt;
+  const VS::Battle::ActorStats& stats = *actor.stats;
   FrameRosterInputs::ActionUsability inputs;
+  inputs.has_dynamic_slots = true;
   for (std::size_t limb = 0; limb < inputs.limb_hp.size(); ++limb) {
     inputs.limb_hp[limb] = stats.limbs[limb].hp;
     for (std::size_t column = 0; column < inputs.slot_actions[limb].size();
          ++column) {
       inputs.slot_actions[limb][column] =
           stats.limb_actions[limb][column].action_id;
+    }
+    const auto action_count =
+        VS::Actors::LiveActorLimbActionCount(&actor, limb);
+    if (!action_count) return std::nullopt;
+    auto& dynamic_actions = inputs.dynamic_slot_actions[limb];
+    dynamic_actions.reserve(*action_count);
+    for (std::size_t index = 0; index < *action_count; ++index) {
+      const auto action = VS::Actors::LiveActorLimbAction(&actor, limb, index);
+      if (!action) return std::nullopt;
+      dynamic_actions.push_back(action->action_id);
     }
   }
   inputs.resources = {.hp = stats.current_hp,
@@ -350,8 +363,11 @@ std::expected<void, std::string> CaptureFrameRosterActorInputs(
 
   const auto actor_id = static_cast<std::size_t>(actor->id);
   CaptureFrameRosterActorConditions(roster, actor_id, *actor->stats);
-  roster.target_action_usability[actor_id] =
-      CaptureFrameActionUsability(*actor->stats);
+  const auto action_usability = CaptureFrameActionUsability(*actor);
+  if (!action_usability) {
+    return std::unexpected("AI roster could not capture limb action slots");
+  }
+  roster.target_action_usability[actor_id] = *action_usability;
   return {};
 }
 

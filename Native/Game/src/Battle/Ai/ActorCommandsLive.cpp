@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <limits>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
@@ -126,13 +127,34 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
     Require(candidate != nullptr && candidate->row < kLimbCount &&
                 candidate->column < kActionsPerLimb,
             "AI attack requires a valid selected action slot");
+    const auto selected_index =
+        Actors::LiveActorCandidateActionSlot(&actor_, candidate);
+    const std::size_t action_index = selected_index.value_or(candidate->column);
+    unsigned slot_kind = 0;
+    if (action_index < kActionsPerLimb) {
+      slot_kind = state_.action_slots[candidate->row][action_index].kind;
+    } else {
+      const auto metadata = Actors::LiveActorLimbActionMetadata(
+          &actor_, candidate->row, action_index);
+      Require(metadata.has_value(),
+              "AI attack requires dynamic action metadata");
+      slot_kind = metadata->kind;
+    }
+    selected_action_slot_ =
+        Actors::ActorActionSlotSelection{candidate->row, action_index};
     return AttackSelection{
-        candidate->row,
-        candidate->column,
-        candidate->target_id,
-        candidate->target_limb,
-        static_cast<int>(candidate->height_offset),
-        state_.action_slots[candidate->row][candidate->column].kind};
+        .row = candidate->row,
+        .column = candidate->column,
+        .target_id = candidate->target_id,
+        .target_limb = candidate->target_limb,
+        .height_offset = static_cast<int>(candidate->height_offset),
+        .slot_kind = slot_kind,
+        .action_index = action_index};
+  }
+
+  [[nodiscard]] std::optional<Actors::ActorActionSlotSelection>
+  SelectedActionSlot() const {
+    return selected_action_slot_;
   }
 
   [[nodiscard]] CommandPosition TargetPosition(
@@ -157,6 +179,7 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
  private:
   const VS::Battle::Ai::ActorAiState& state_;
   const VS::Battle::Actor& actor_;
+  mutable std::optional<Actors::ActorActionSlotSelection> selected_action_slot_;
 };
 
 ActorCommandState Snapshot(const VS::Battle::Ai::ActorAiState& state,
@@ -230,6 +253,18 @@ void IssueLiveActorCommand(VS::Battle::Ai::FrameContext& frame,
   ActorCommandState snapshot = Snapshot(*state, *actor);
   LiveActorCommandRoom room(frame, *state, *actor);
   IssueActorCommand(room, snapshot, packet, static_cast<CommandIntent>(action));
+  if (action == static_cast<int>(CommandIntent::kAttack)) {
+    const auto selected = room.SelectedActionSlot();
+    Require(selected.has_value(),
+            "AI attack command requires its selected action slot");
+    const bool retained = Actors::SetLiveActorCommandActionSlot(
+        actor, selected->limb, selected->index);
+    Require(retained ||
+                selected->index <= std::numeric_limits<std::uint16_t>::max(),
+            "AI attack command could not retain its full action slot");
+  } else {
+    Actors::ClearLiveActorCommandActionSlot(actor);
+  }
   Require(actor_identity == Actors::SpawnedActor::kNone ||
               Actors::ResolveLiveActorInstance(actor_identity) == actor,
           "AI actor command lost its battle actor");

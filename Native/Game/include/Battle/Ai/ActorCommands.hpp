@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "Field/TerrainHeight.hpp"
 
@@ -123,6 +125,7 @@ struct AttackSelection {
   unsigned target_limb{};
   int height_offset{};
   unsigned slot_kind{};
+  std::optional<std::size_t> action_index;
 };
 
 class ActorCommandRoom {

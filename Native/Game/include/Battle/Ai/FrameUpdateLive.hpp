@@ -174,6 +174,9 @@ struct FrameRosterInputs {
   struct ActionUsability {
     std::array<std::array<std::uint16_t, kLimbActionColumns>, kLimbActionRows>
         slot_actions{};
+    std::array<std::vector<std::uint16_t>, kLimbActionRows>
+        dynamic_slot_actions{};
+    bool has_dynamic_slots = false;
     std::array<std::int32_t, kLimbActionRows> limb_hp{};
     ActorResources resources{};
   };

@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -353,7 +354,7 @@ TEST_CASE("Actor command slice aims attacks at limbs or positions",
           "[ai][actor-commands][slice]") {
   FakeRoom room;
   auto state = Walker();
-  room.attack = AttackSelection{2, 3, 5, 1, 40, 1};
+  room.attack = AttackSelection{2, 3, 5, 1, 40, 1, std::nullopt};
 
   ActorCommandPacket packet{CommandOpcode::kStand, 0, 0, Packed(0, 0x66)};
   VS::Battle::Ai::IssueActorCommand(room, state, packet,
@@ -362,6 +363,11 @@ TEST_CASE("Actor command slice aims attacks at limbs or positions",
   CHECK(packet.arg0 == Packed(2, 3));
   CHECK(packet.arg1 == Packed(5, 1));
   CHECK(room.targets.empty());
+
+  room.attack.action_index = 0x10005;
+  VS::Battle::Ai::IssueActorCommand(room, state, packet,
+                                    CommandIntent::kAttack);
+  CHECK(packet.arg0 == Packed(2, 5));
 
   room.attack.slot_kind = 0;
   room.target = CommandPosition{100, -300, 700};

@@ -357,10 +357,11 @@ bool RevalidateReadinessCandidate(CandidateReadinessHost& host,
   if (*affects) {
     const auto fresh = host.Candidate(entry.handle);
     if (!fresh || fresh->Row() >= kLimbActionRows ||
-        fresh->Column() >= kLimbActionColumns) {
+        fresh->ActionIndex() >= host.SlotCount(fresh->Row())) {
       return false;
     }
-    const auto usable = host.RefreshUsability(fresh->Row(), fresh->Column());
+    const auto usable =
+        host.RefreshUsabilityAt(fresh->Row(), fresh->ActionIndex());
     if (!usable) return false;
     if (*usable) return true;
   }
@@ -664,6 +665,10 @@ unsigned ActionCandidate::Column() const {
   return Field(words_[kSlotWord], kColumnShift, kColumnBits);
 }
 
+std::size_t ActionCandidate::ActionIndex() const {
+  return action_index_set_ ? action_index_ : Column();
+}
+
 unsigned ActionCandidate::Action() const {
   return Field(words_[kSlotWord], kActionShift, kActionBits);
 }
@@ -708,6 +713,13 @@ void ActionCandidate::SetSlot(unsigned row, unsigned column) {
   auto& word = words_[kSlotWord];
   word = WithField(word, kRowShift, kRowBits, row);
   word = WithField(word, kColumnShift, kColumnBits, column);
+  action_index_ = column;
+  action_index_set_ = true;
+}
+
+void ActionCandidate::SetActionIndex(std::size_t index) {
+  action_index_ = index;
+  action_index_set_ = true;
 }
 
 void ActionCandidate::SetAction(unsigned action) {
@@ -768,8 +780,9 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
   auto candidate = baseline;
   candidate.SetThreshold(readiness_threshold);
   for (int row = 0; row < kLimbActionRows; ++row) {
-    for (int column = 0; column < kLimbActionColumns; ++column) {
-      const auto slot = host.ReadSlot(row, column);
+    const auto slot_count = host.SlotCount(row);
+    for (std::size_t column = 0; column < slot_count; ++column) {
+      const auto slot = host.ReadSlotAt(row, column);
       if (!slot) {
         VS::Core::Debugf("ai", "AI enumeration requires readable slot data");
         return false;
@@ -782,6 +795,7 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
       host.BeginTargets();
       candidate.SetSlot(static_cast<unsigned>(row),
                         static_cast<unsigned>(column));
+      candidate.SetActionIndex(column);
       candidate.SetAction(slot->action);
       candidate.SetOption(CandidateOption::kMinimumRange, slot->minimum_range);
       candidate.SetOption(CandidateOption::kIgnoresSight, slot->ignores_sight);
@@ -805,14 +819,14 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
         candidate.SetOption(CandidateOption::kBeneficial,
                             host.Beneficial(slot->action, target->id));
         candidate.SetOption(CandidateOption::kLongRangeHarmful,
-                            host.LongRange(row, column) &&
+                            host.LongRangeAt(row, column) &&
                                 candidate.Option(CandidateOption::kHarmful));
         if (!host.CanAffect(candidate, target->id) ||
             host.Excluded(target->id, slot->action)) {
           continue;
         }
         if (!EnumerateTargetCandidates(candidate, baseline, slot->action,
-                                       host.Kind(row, column), host)) {
+                                       host.KindAt(row, column), host)) {
           VS::Core::Debugf("ai", "AI enumeration could not evaluate a target");
           return false;
         }
@@ -850,8 +864,9 @@ bool AdvancePlanningSimulation(std::int32_t time_step,
       return false;
     }
     for (int row = 0; row < kLimbActionRows; ++row) {
-      for (int column = 0; column < kLimbActionColumns; ++column) {
-        if (!host.RefreshSlot(index, row, column)) {
+      const auto slot_count = host.SlotCount(index, row);
+      for (std::size_t column = 0; column < slot_count; ++column) {
+        if (!host.RefreshSlotAt(index, row, column)) {
           VS::Core::Debugf("ai",
                            "Planning simulation could not refresh a slot");
           return false;
@@ -865,8 +880,9 @@ bool AdvancePlanningSimulation(std::int32_t time_step,
 bool SelectFallbackAction(ActionCandidate& choice, FallbackActionHost& host) {
   std::uint32_t best = 0;
   for (int row = 0; row < kLimbActionRows; ++row) {
-    for (int column = 0; column < kLimbActionColumns; ++column) {
-      const auto slot = host.RefreshSlot(row, column);
+    const auto slot_count = host.SlotCount(row);
+    for (std::size_t column = 0; column < slot_count; ++column) {
+      const auto slot = host.RefreshSlotAt(row, column);
       if (!slot) {
         Refuse("AI fallback selection requires readable action slots");
         return false;
@@ -879,6 +895,7 @@ bool SelectFallbackAction(ActionCandidate& choice, FallbackActionHost& host) {
       best = slot->range_squared;
       choice.SetDistanceSquared(std::bit_cast<std::int32_t>(best));
       choice.SetSlot(static_cast<unsigned>(row), static_cast<unsigned>(column));
+      choice.SetActionIndex(column);
       choice.SetAction(slot->action);
       choice.SetOption(CandidateOption::kMinimumRange, false);
       const bool ignores_sight = host.IgnoresSight(slot->action);
@@ -1075,20 +1092,20 @@ std::optional<bool> CanAiActionAffectActor(const ActionTargetingHost& host,
     return false;
   }
   const auto row = static_cast<int>(candidate.Row());
-  const auto column = static_cast<int>(candidate.Column());
-  if (!IsSlot(row, column)) {
+  const auto column = candidate.ActionIndex();
+  if (!IsSlot(row, 0) || column >= host.SlotCount(row)) {
     return Refuse("AI target eligibility action slot is outside the table");
   }
-  return !(host.SlotExcludesSelf(row, column) && actor_id == host.ActorId());
+  return !(host.SlotExcludesSelfAt(row, column) && actor_id == host.ActorId());
 }
 
 // decomp: func_800E4DF8 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:497).
 std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
-                                             int column) {
-  if (!IsSlot(row, column)) {
+                                             std::size_t column) {
+  if (!IsSlot(row, 0) || column >= host.SlotCount(row)) {
     return Refuse("AI action usability slot is outside the table");
   }
-  const unsigned action_id = host.SlotAction(row, column);
+  const unsigned action_id = host.SlotActionAt(row, column);
   if (action_id >= kActionDefinitionCount) {
     return Refuse("AI action usability action ID is outside the table");
   }
@@ -1099,7 +1116,7 @@ std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
       action.type == kSpellAction || action.type == kAbilityAction;
   const bool usable = host.LimbHp(row) >= kMinimumLimbHp && status_allows &&
                       IsActionUsable(action, resources);
-  host.SetSlotUsable(row, column, usable);
+  host.SetSlotUsableAt(row, column, usable);
   return usable;
 }
 
@@ -1127,8 +1144,9 @@ bool BuildAiActionMetadata(ActionMetadataHost& host) {
     return true;
   }
   for (int row = 0; row < kLimbActionRows; ++row) {
-    for (int column = 0; column < kLimbActionColumns; ++column) {
-      const unsigned action_id = host.SlotAction(row, column);
+    const auto slot_count = host.SlotCount(row);
+    for (std::size_t column = 0; column < slot_count; ++column) {
+      const unsigned action_id = host.SlotActionAt(row, column);
       if (action_id >= kActionDefinitionCount) {
         Refuse("AI action metadata action ID is outside the table");
         return false;
@@ -1136,7 +1154,7 @@ bool BuildAiActionMetadata(ActionMetadataHost& host) {
       const MetadataAction action = host.Action(action_id);
       const std::uint32_t category = std::uint32_t{1}
                                      << (action.category & kActionCategoryMask);
-      ActionSlotMetadata slot = host.Slot(row, column);
+      ActionSlotMetadata slot = host.SlotAt(row, column);
       slot.range_squared = host.RangeSquared(action_id);
       const std::int32_t maximum_reach = Core::Math::SquareRootInteger(
           std::bit_cast<std::int32_t>(slot.range_squared));
@@ -1161,7 +1179,7 @@ bool BuildAiActionMetadata(ActionMetadataHost& host) {
                                action.type != kSpellAction &&
                                action.type != kBreakArtAction &&
                                (category & kFallbackCategories) != 0;
-      host.SetSlot(row, column, slot);
+      host.SetSlotAt(row, column, slot);
       if (action.type == kSpellAction &&
           host.ActionCostThreshold() < action.cost) {
         host.SetActionCostThreshold(action.cost);

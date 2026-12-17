@@ -1,6 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <optional>
+
 #include "Battle/Ai/DecisionPrimitives.hpp"
 
 namespace VS::Battle {
@@ -45,7 +47,8 @@ namespace VS::Battle::Ai {
 void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     const VS::Battle::ActionDefinition* action,
-    VS::Battle::Ai::PlanningWorkspace& workspace);
+    VS::Battle::Ai::PlanningWorkspace& workspace,
+    std::optional<std::size_t> action_index = std::nullopt);
 // Promotes one of the first `count` ranked candidates.
 void PromoteLiveRandomizedActionCandidate(VS::Battle::Ai::ActionPlanView* state,
                                           int count);

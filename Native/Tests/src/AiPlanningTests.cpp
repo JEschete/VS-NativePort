@@ -23,6 +23,8 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
+#include "Battle/Ai/ActorCommands.hpp"
+#include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
 #include "Battle/Ai/AiViews.hpp"
@@ -49,6 +51,11 @@ using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 
 namespace {
+template <typename T>
+auto ObjectBytes(const T& object) {
+  return std::bit_cast<std::array<std::byte, sizeof(T)>>(object);
+}
+
 struct VerticalMovementFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Battle::Actor actor{};
@@ -164,7 +171,7 @@ void AdvanceAndCheckPlanningProjection(
     const VS::Battle::ActorStats& original, std::int16_t expected_hp,
     std::int16_t expected_limb_hp, bool expected_low_hp) {
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, time_step, workspace);
-  CHECK(std::memcmp(&fixture.stats, &original, sizeof(original)) == 0);
+  CHECK(ObjectBytes(fixture.stats) == ObjectBytes(original));
   CHECK(workspace.simulated_stats_initialized[0]);
   CHECK(workspace.simulated_stats[0].hp.value == expected_hp);
   CHECK(workspace.simulated_stats[0].limbs[0].value == expected_limb_hp);
@@ -475,6 +482,45 @@ struct EnumerationFixture : ReadinessFixture {
   }
 };
 
+struct DynamicEnumerationFixture : EnumerationFixture {
+  struct RestoreAction {
+    ActionDefinition definition = VS::Battle::actionDefinitions[51];
+    ~RestoreAction() { VS::Battle::actionDefinitions[51] = definition; }
+  } restore_action;
+
+  explicit DynamicEnumerationFixture(std::size_t action_index = 4) {
+    VS::Battle::actionDefinitions[51] = VS::Battle::actionDefinitions[42];
+    for (auto& row : stats.limb_actions) {
+      for (auto& slot : row) slot.action_id = 0;
+    }
+    for (auto& row : target_stats.limb_actions) {
+      for (auto& slot : row) slot.action_id = 0;
+    }
+    std::array<std::vector<VS::Actors::ActorLimbAction>,
+               VS::Battle::Ai::kLimbActionRows>
+        actions{};
+    actions[2].resize(action_index + 1);
+    actions[2][action_index] = {
+        .action_id = 51, .index = action_index, .effect_model = 3};
+    REQUIRE(VS::Actors::SetLiveActorLimbActions(
+        VS::Actors::LiveActorIdentity(&battle_actor), actions));
+    REQUIRE(VS::Actors::SetLiveActorLimbActionMetadata(
+        &battle_actor, 2, action_index,
+        {.usable = true,
+         .kind = 1,
+         .fallback_eligible = true,
+         .radius = 12,
+         .range_squared = 144}));
+    CaptureEnumerationFrame();
+    frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
+  }
+
+  void Enumerate() {
+    VS::Battle::Ai::EnumerateLiveActionCandidates(frame, &state, -1, planning);
+    REQUIRE(state.candidate_count == 1);
+  }
+};
+
 struct ActorPlanFixture : EnumerationFixture {
   int saved_progress = VS::State::LiveScriptFlag(0xA6);
   VS::Battle::Ai::SceneStateStore scene;
@@ -776,7 +822,7 @@ TEST_CASE(
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 1, workspace);
   CHECK(fixture.room.readiness_level == 2881);
-  CHECK(std::memcmp(&fixture.stats, &original, sizeof(original)) == 0);
+  CHECK(ObjectBytes(fixture.stats) == ObjectBytes(original));
   REQUIRE(workspace.simulated_stats_initialized[0]);
   const auto& projected = workspace.simulated_stats[0];
   CHECK(projected.statuses == 0);
@@ -853,8 +899,8 @@ TEST_CASE(
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 480, workspace);
   REQUIRE(workspace.simulated_stats_initialized[0]);
   CHECK(workspace.simulated_stats[0].hp.value == 1);
-  CHECK(std::memcmp(&captured, &captured_before, sizeof(captured)) == 0);
-  CHECK(std::memcmp(&fixture.stats, &state_before, sizeof(state_before)) == 0);
+  CHECK(ObjectBytes(captured) == ObjectBytes(captured_before));
+  CHECK(ObjectBytes(fixture.stats) == ObjectBytes(state_before));
   CHECK(fixture.state.low_hp == 1);
 }
 
@@ -1319,7 +1365,7 @@ TEST_CASE("Native candidate simulation refuses aliased inputs before writes",
       reinterpret_cast<VS::Battle::Ai::ActionCandidateRecord*>(
           fixture.workspace),
       VS::Battle::Ai::CandidateSimulationMode::kLimb));
-  CHECK(std::memcmp(&before, fixture.request, sizeof(before)) == 0);
+  CHECK(ObjectBytes(before) == ObjectBytes(*fixture.request));
   CHECK(std::memcmp(rows_before.data(), fixture.rows.data(),
                     sizeof(rows_before)) == 0);
 }
@@ -1344,6 +1390,81 @@ TEST_CASE(
   CHECK(selected.weight == 40);
   CHECK(selected.target_limb == (kind == 2 ? 2 : 0));
   CHECK(selected.height_offset == (kind == 3 ? 225 : 0));
+}
+
+TEST_CASE("Live enumeration retains an action beyond the legacy slot columns",
+          "[ai][planning][dynamic-actions-live]") {
+  DynamicEnumerationFixture fixture;
+  fixture.Enumerate();
+  const auto candidate = VS::Battle::Ai::ActionCandidate(
+      std::bit_cast<VS::Battle::Ai::ActionCandidate::Words>(
+          fixture.state.candidates[0]));
+  CHECK(candidate.Action() == 51);
+  CHECK(candidate.Row() == 2);
+  CHECK(candidate.Column() == 0);
+  CHECK(VS::Actors::LiveActorCandidateActionSlot(
+            &fixture.battle_actor, &fixture.state.candidates[0]) == 4);
+}
+
+TEST_CASE("Live candidate copies clear replaced dynamic action selections",
+          "[ai][planning][dynamic-actions-live]") {
+  DynamicEnumerationFixture fixture;
+  fixture.Enumerate();
+  auto& choice = fixture.state.current_choice;
+  VS::Battle::Ai::CopyLiveActionCandidate(&choice,
+                                          &fixture.state.candidates[0]);
+  VS::Battle::Ai::CopyLiveActionCandidate(&choice, &choice);
+  CHECK(VS::Actors::LiveActorCandidateActionSlot(&choice) == 4);
+
+  VS::Battle::Ai::ActionCandidateRecord legacy{};
+  legacy.column = 1;
+  legacy.weight = 1;
+  VS::Battle::Ai::CopyLiveActionCandidate(&choice, &legacy);
+  CHECK_FALSE(VS::Actors::LiveActorCandidateActionSlot(&choice));
+  CHECK(choice.column == 1);
+
+  fixture.state.candidate_count = 0;
+  fixture.state.actor =
+      reinterpret_cast<VS::Battle::Ai::EngagementData*>(&fixture.battle_actor);
+  VS::Battle::Ai::AppendLiveActionCandidate(&fixture.state, &legacy,
+                                            fixture.planning);
+  CHECK_FALSE(
+      VS::Actors::LiveActorCandidateActionSlot(&fixture.state.candidates[0]));
+}
+
+TEST_CASE("Live AI commands retain full action indices and clear them",
+          "[ai][planning][actor-commands][dynamic-actions-live]") {
+  const auto action_index = GENERATE(std::size_t{4}, std::size_t{0x10005});
+  DynamicEnumerationFixture fixture(action_index);
+  fixture.Enumerate();
+  VS::Battle::Ai::CopyLiveActionCandidate(&fixture.state.current_choice,
+                                          &fixture.state.candidates[0]);
+  fixture.state.current_candidate = &fixture.state.current_choice;
+  fixture.state.actor =
+      reinterpret_cast<VS::Battle::Ai::EngagementData*>(&fixture.battle_actor);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(
+      fixture.frame, VS::Battle::Ai::LiveActorStateStore());
+  VS::Battle::Ai::IssueLiveActorCommand(
+      fixture.frame, &fixture.state,
+      static_cast<int>(VS::Battle::Ai::CommandIntent::kAttack));
+  CHECK(fixture.battle_actor.command_arg0 ==
+        static_cast<std::int32_t>(((action_index & 0xFFFFu) << 16) | 2u));
+  const auto selected =
+      VS::Actors::LiveActorCommandActionSlot(&fixture.battle_actor);
+  if (!selected) {
+    FAIL("the attack command must retain its full action selection");
+    return;
+  }
+  CHECK(selected->index == action_index);
+  const auto action = VS::Actors::LiveActorCommandAction(&fixture.battle_actor);
+  CHECK(action == VS::Actors::ActorLimbAction{.action_id = 51,
+                                              .index = action_index,
+                                              .effect_model = 3});
+
+  VS::Battle::Ai::IssueLiveActorCommand(
+      fixture.frame, &fixture.state,
+      static_cast<int>(VS::Battle::Ai::CommandIntent::kStand));
+  CHECK_FALSE(VS::Actors::LiveActorCommandActionSlot(&fixture.battle_actor));
 }
 
 TEST_CASE("Native enumeration caches and ranks without its old scratch records",

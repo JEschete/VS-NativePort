@@ -155,6 +155,7 @@ class FakeCandidateReadiness final : public ai::CandidateReadinessHost {
                                       : std::nullopt;
   }
   std::uint16_t ReadinessLevel() const override { return level; }
+  std::size_t SlotCount(unsigned) const override { return slot_count; }
   std::optional<bool> CanAffect(std::size_t handle, unsigned target) override {
     targeting.emplace_back(handle, target);
     if (slot_after_targeting) {
@@ -169,6 +170,11 @@ class FakeCandidateReadiness final : public ai::CandidateReadinessHost {
   }
   std::optional<bool> RefreshUsability(unsigned row, unsigned column) override {
     usability.emplace_back(row, column);
+    return usable;
+  }
+  std::optional<bool> RefreshUsabilityAt(unsigned row,
+                                         std::size_t column) override {
+    usability.emplace_back(row, static_cast<unsigned>(column));
     return usable;
   }
   bool ClearWeight(std::size_t handle) override {
@@ -204,6 +210,7 @@ class FakeCandidateReadiness final : public ai::CandidateReadinessHost {
   std::array<std::size_t, ai::kCandidateCapacity> order{};
   std::array<bool, ai::kCandidateCapacity> affects{};
   bool usable = true;
+  std::size_t slot_count = ai::kLimbActionColumns;
   bool accept_stores = true;
   bool clear_after_selection = false;
   int movement_selections = 0;
@@ -285,8 +292,22 @@ class FakeUsability final : public ai::ActionUsabilityHost {
   void SetSlotUsable(int row, int column, bool usable) override {
     updates.emplace_back(row, column, usable);
   }
+  std::size_t SlotCount(int) const override {
+    return std::max<std::size_t>(ai::kLimbActionColumns,
+                                 dynamic_action_ids.size());
+  }
+  unsigned SlotActionAt(int row, std::size_t column) const override {
+    if (column < dynamic_action_ids.size()) {
+      return dynamic_action_ids[column];
+    }
+    return SlotAction(row, static_cast<int>(column));
+  }
+  void SetSlotUsableAt(int row, std::size_t column, bool usable) override {
+    updates.emplace_back(row, static_cast<int>(column), usable);
+  }
 
   unsigned action_id = 42;
+  std::vector<unsigned> dynamic_action_ids;
   ai::ActionCost cost{.type = 0, .cost = 10};
   std::int32_t limb_hp = 2;
   ai::ActorResources resources{.hp = 100,
@@ -312,11 +333,27 @@ class FakeCandidateEnumeration final : public ai::CandidateEnumerationHost {
     maximums.fill(1);
     outcomes.fill({20, 128});
   }
+  std::size_t SlotCount(int row) const override {
+    return ai::kLimbActionColumns +
+           extra_slots.at(static_cast<std::size_t>(row)).size();
+  }
   std::optional<ai::EnumerationSlot> ReadSlot(int row, int column) override {
     slot_reads.emplace_back(row, column);
     const int index = row * 4 + column;
     if (index == failed_slot) return std::nullopt;
     return slots.at(static_cast<std::size_t>(index));
+  }
+  std::optional<ai::EnumerationSlot> ReadSlotAt(int row,
+                                                std::size_t column) override {
+    if (column < ai::kLimbActionColumns) {
+      return ReadSlot(row, static_cast<int>(column));
+    }
+    slot_reads.emplace_back(row, static_cast<int>(column));
+    const auto extra = column - ai::kLimbActionColumns;
+    if (extra >= extra_slots.at(static_cast<std::size_t>(row)).size()) {
+      return std::nullopt;
+    }
+    return extra_slots.at(static_cast<std::size_t>(row))[extra];
   }
   void BeginTargets() override {
     ++begins;
@@ -338,6 +375,10 @@ class FakeCandidateEnumeration final : public ai::CandidateEnumerationHost {
     checks.emplace_back("range");
     return long_range;
   }
+  bool LongRangeAt(int /*row*/, std::size_t /*column*/) const override {
+    checks.emplace_back("range");
+    return long_range;
+  }
   bool CanAffect(const ai::ActionCandidate& candidate,
                  unsigned /*target*/) override {
     checks.emplace_back("affect");
@@ -351,6 +392,11 @@ class FakeCandidateEnumeration final : public ai::CandidateEnumerationHost {
   }
   ai::CandidateEnumerationKind Kind(int /*row*/,
                                     int /*column*/) const override {
+    checks.emplace_back("kind");
+    return kind;
+  }
+  ai::CandidateEnumerationKind KindAt(int /*row*/,
+                                      std::size_t /*column*/) const override {
     checks.emplace_back("kind");
     return kind;
   }
@@ -397,6 +443,8 @@ class FakeCandidateEnumeration final : public ai::CandidateEnumerationHost {
   }
 
   std::array<ai::EnumerationSlot, 24> slots{};
+  std::array<std::vector<ai::EnumerationSlot>, ai::kLimbActionRows>
+      extra_slots{};
   std::vector<ai::EnumerationTarget> targets{{.id = 2}};
   ai::CandidateEnumerationKind kind = ai::CandidateEnumerationKind::kDirect;
   std::optional<ai::CandidateEnumerationKind> kind_after_eligibility;
@@ -446,6 +494,13 @@ class FakePlanningSimulation final : public ai::PlanningSimulationHost {
     refreshes.emplace_back(index, row, column);
     return row * 4 + column != failed_slot;
   }
+  std::size_t SlotCount(std::size_t, int) const override {
+    return std::max<std::size_t>(ai::kLimbActionColumns, dynamic_slot_count);
+  }
+  bool RefreshSlotAt(std::size_t index, int row, std::size_t column) override {
+    refreshes.emplace_back(index, row, static_cast<int>(column));
+    return row * 4 + static_cast<int>(column) != failed_slot;
+  }
 
   std::uint16_t readiness = 0;
   std::vector<ai::PlanningSimulationStats> actors{1};
@@ -456,10 +511,15 @@ class FakePlanningSimulation final : public ai::PlanningSimulationHost {
   std::size_t missing_actor = std::numeric_limits<std::size_t>::max();
   bool fail_restrictions = false;
   int failed_slot = -1;
+  std::size_t dynamic_slot_count = ai::kLimbActionColumns;
 };
 
 class FakeFallbackSelection final : public ai::FallbackActionHost {
  public:
+  std::size_t SlotCount(int row) const override {
+    return ai::kLimbActionColumns +
+           extra_slots.at(static_cast<std::size_t>(row)).size();
+  }
   std::optional<ai::FallbackActionSlot> RefreshSlot(int row,
                                                     int column) override {
     calls.emplace_back(row, column);
@@ -470,6 +530,21 @@ class FakeFallbackSelection final : public ai::FallbackActionHost {
     if (index == failed_slot) return std::nullopt;
     return slots[static_cast<std::size_t>(index)];
   }
+  std::optional<ai::FallbackActionSlot> RefreshSlotAt(
+      int row, std::size_t column) override {
+    if (column < ai::kLimbActionColumns) {
+      return RefreshSlot(row, static_cast<int>(column));
+    }
+    calls.emplace_back(row, static_cast<int>(column));
+    if (visible_choice != nullptr) {
+      observed.push_back(visible_choice->RawWords());
+    }
+    const auto extra = column - ai::kLimbActionColumns;
+    if (extra >= extra_slots.at(static_cast<std::size_t>(row)).size()) {
+      return std::nullopt;
+    }
+    return extra_slots.at(static_cast<std::size_t>(row))[extra];
+  }
   bool IgnoresSight(unsigned action) const override {
     definition_reads.push_back(action);
     return ignores_sight;
@@ -479,6 +554,8 @@ class FakeFallbackSelection final : public ai::FallbackActionHost {
              static_cast<std::size_t>(ai::kLimbActionRows) *
                  ai::kLimbActionColumns>
       slots{};
+  std::array<std::vector<ai::FallbackActionSlot>, ai::kLimbActionRows>
+      extra_slots{};
   std::vector<std::pair<int, int>> calls;
   mutable std::vector<unsigned> definition_reads;
   const ai::ActionCandidate* visible_choice = nullptr;
@@ -2130,9 +2207,20 @@ class FakeActionMetadata final : public ai::ActionMetadataHost {
   }
 
   [[nodiscard]] unsigned ActorId() const override { return actor_id; }
+  [[nodiscard]] std::size_t SlotCount(int row) const override {
+    return std::max<std::size_t>(
+        ai::kLimbActionColumns,
+        dynamic_actions.at(static_cast<std::size_t>(row)).size());
+  }
   [[nodiscard]] unsigned SlotAction(int row, int column) const override {
     return slot_actions[static_cast<std::size_t>(row)]
                        [static_cast<std::size_t>(column)];
+  }
+  [[nodiscard]] unsigned SlotActionAt(int row,
+                                      std::size_t column) const override {
+    const auto& dynamic = dynamic_actions.at(static_cast<std::size_t>(row));
+    return column < dynamic.size() ? dynamic[column]
+                                   : SlotAction(row, static_cast<int>(column));
   }
   [[nodiscard]] ai::MetadataAction Action(unsigned action_id) const override {
     action_reads.push_back(action_id);
@@ -2157,12 +2245,31 @@ class FakeActionMetadata final : public ai::ActionMetadataHost {
     return slots[static_cast<std::size_t>(row)]
                 [static_cast<std::size_t>(column)];
   }
+  [[nodiscard]] ai::ActionSlotMetadata SlotAt(
+      int row, std::size_t column) const override {
+    if (column < ai::kLimbActionColumns) {
+      return Slot(row, static_cast<int>(column));
+    }
+    return dynamic_slots.at(static_cast<std::size_t>(row))
+        .at(column - ai::kLimbActionColumns);
+  }
   void SetSlot(int row, int column,
                const ai::ActionSlotMetadata& slot) override {
     events.push_back("set " + std::to_string(row) + " " +
                      std::to_string(column));
     slots[static_cast<std::size_t>(row)][static_cast<std::size_t>(column)] =
         slot;
+  }
+  void SetSlotAt(int row, std::size_t column,
+                 const ai::ActionSlotMetadata& slot) override {
+    if (column < ai::kLimbActionColumns) {
+      SetSlot(row, static_cast<int>(column), slot);
+      return;
+    }
+    events.push_back("set " + std::to_string(row) + " " +
+                     std::to_string(column));
+    dynamic_slots.at(static_cast<std::size_t>(row))
+        .at(column - ai::kLimbActionColumns) = slot;
   }
   [[nodiscard]] std::uint8_t ActionCostThreshold() const override {
     return threshold;
@@ -2178,11 +2285,13 @@ class FakeActionMetadata final : public ai::ActionMetadataHost {
 
   unsigned actor_id = 4;
   std::array<std::array<unsigned, 4>, 6> slot_actions{};
+  std::array<std::vector<unsigned>, 6> dynamic_actions{};
   std::array<ai::MetadataAction, ai::kActionDefinitionCount> actions{};
   std::uint32_t range_squared = 0;
   std::int32_t area_reach = 0;
   bool room_allows_non_spell_actions = false;
   std::array<std::array<ai::ActionSlotMetadata, 4>, 6> slots{};
+  std::array<std::vector<ai::ActionSlotMetadata>, 6> dynamic_slots{};
   std::uint8_t threshold = 0;
   std::vector<std::uint8_t> thresholds;
   std::vector<std::string> events;
@@ -2344,4 +2453,79 @@ TEST_CASE(
   CHECK(host.slots[1][1].range_squared == 400);
   CHECK(host.slots[1][2].range_squared == 0);
   CHECK(host.threshold == 8);
+}
+
+TEST_CASE("Action enumeration retains dynamic action slot identity",
+          "[ai][planning][dynamic-actions]") {
+  FakeCandidateEnumeration host;
+  host.slots[0] = {};
+  host.extra_slots[0].push_back({.action = 43, .usable = true});
+  host.outcomes[0] = {20, 128};
+
+  REQUIRE(ai::EnumerateActionCandidates(0, host));
+  REQUIRE(host.appended.size() == 1);
+  CHECK(host.appended[0].Action() == 43);
+  CHECK(host.appended[0].Column() == 0);
+  CHECK(host.appended[0].ActionIndex() == 4);
+}
+
+TEST_CASE("Fallback selection retains a dynamic action slot index",
+          "[ai][planning][dynamic-actions]") {
+  FakeFallbackSelection host;
+  host.extra_slots[0].push_back(
+      {.action = 43, .range_squared = 100, .eligible = true});
+  ai::ActionCandidate choice;
+
+  REQUIRE(ai::SelectFallbackAction(choice, host));
+  CHECK(choice.Action() == 43);
+  CHECK(choice.Column() == 0);
+  CHECK(choice.ActionIndex() == 4);
+}
+
+TEST_CASE("Action usability refreshes dynamic action slots",
+          "[ai][planning][dynamic-actions]") {
+  FakeUsability host;
+  host.dynamic_action_ids = {42, 42, 42, 42, 51};
+
+  CHECK(ai::RefreshAiActionUsability(host, 0, 4) == std::optional<bool>{true});
+  CHECK(host.actions == std::vector<unsigned>{51});
+  CHECK(host.updates == std::vector<SlotUpdate>{{0, 4, true}});
+}
+
+TEST_CASE("Candidate readiness refreshes the full dynamic slot index",
+          "[ai][planning][dynamic-actions]") {
+  FakeCandidateReadiness host;
+  host.slot_count = 5;
+  host.level = 100;
+  host.candidates[0].SetActionIndex(4);
+
+  const auto refreshed = ai::RefreshActionCandidateReadiness(host);
+  REQUIRE(refreshed.has_value());
+  CHECK_FALSE(*refreshed);
+  CHECK(std::find(host.usability.begin(), host.usability.end(),
+                  std::pair{1u, 4u}) != host.usability.end());
+}
+
+TEST_CASE("Planning simulation refreshes every dynamic action slot",
+          "[ai][planning][dynamic-actions]") {
+  FakePlanningSimulation host;
+  host.dynamic_slot_count = 5;
+
+  REQUIRE(ai::AdvancePlanningSimulation(0, {}, host));
+  CHECK(std::find(host.refreshes.begin(), host.refreshes.end(),
+                  std::tuple<std::size_t, int, int>{0, 0, 4}) !=
+        host.refreshes.end());
+}
+
+TEST_CASE("Action metadata builds for dynamic action slots",
+          "[ai][planning][dynamic-actions]") {
+  FakeActionMetadata host;
+  host.dynamic_actions[0] = {7, 7, 7, 7, 8};
+  host.dynamic_slots[0].push_back({});
+  host.range_squared = 400;
+
+  REQUIRE(ai::BuildAiActionMetadata(host));
+  CHECK(std::find(host.events.begin(), host.events.end(), "set 0 4") !=
+        host.events.end());
+  CHECK(host.dynamic_slots[0][0].range_squared == 400);
 }
