@@ -1,9 +1,11 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Event/ScriptProgram.hpp"
 
+#include <cstddef>
 #include <format>
 #include <memory>
 #include <new>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,30 +13,25 @@
 namespace VS::Event {
 namespace {
 
-// The controller pattern (Input/Controller.cpp ReadVibrationPattern): the
-// large motor's start, then each motor's frames/level steps ending with a
-// zero-frame step that holds its end level.
-constexpr std::size_t kSmallMotorStart = 1;
-constexpr std::size_t kStepBytes = 2;
-
-void AppendEnvelope(std::vector<std::byte>& bytes,
-                    const Content::EventVibrationEnvelope& envelope) {
+Input::VibrationMotorSteps MotorStepsOf(
+    const Content::EventVibrationEnvelope& envelope) {
+  Input::VibrationMotorSteps motor;
+  motor.steps.reserve(envelope.steps.size());
   for (const Content::EventVibrationStep& step : envelope.steps) {
-    bytes.push_back(static_cast<std::byte>(step.frames));
-    bytes.push_back(static_cast<std::byte>(step.level));
+    motor.steps.push_back({.frames = step.frames, .level = step.level});
   }
-  bytes.push_back(std::byte{0});
-  bytes.push_back(static_cast<std::byte>(envelope.end_level));
+  motor.end_level = envelope.end_level;
+  return motor;
 }
 
-std::vector<std::byte> PatternOf(const Content::EventVibration& vibration) {
-  std::vector<std::byte> bytes;
-  bytes.push_back(static_cast<std::byte>(
-      kSmallMotorStart +
-      ((vibration.small_motor.steps.size() + 1) * kStepBytes)));
-  AppendEnvelope(bytes, vibration.small_motor);
-  AppendEnvelope(bytes, vibration.large_motor);
-  return bytes;
+Input::VibrationSteps VibrationStepsOf(
+    const Content::EventVibration& vibration) {
+  Input::VibrationSteps steps;
+  std::span(steps.motors)[static_cast<std::size_t>(Input::Motor::kSmall)] =
+      MotorStepsOf(vibration.small_motor);
+  std::span(steps.motors)[static_cast<std::size_t>(Input::Motor::kLarge)] =
+      MotorStepsOf(vibration.large_motor);
+  return steps;
 }
 
 Menu::FrameDefinition FrameOf(const Content::EventFrameShape& shape) {
@@ -114,7 +111,8 @@ MakeScriptProgram(const Content::EventScript& script, std::string_view where) {
     }
     for (std::size_t slot = 0; slot < script.vibrations.size(); ++slot) {
       if (script.vibrations.at(slot)) {
-        program->vibrations.at(slot) = PatternOf(*script.vibrations.at(slot));
+        program->vibrations.at(slot) =
+            VibrationStepsOf(*script.vibrations.at(slot));
       }
     }
     return std::shared_ptr<const ScriptProgram>{std::move(program)};
@@ -132,18 +130,22 @@ std::optional<std::span<const std::uint8_t>> ProgramDialogLine(
 const Menu::FrameDefinition* ProgramFrameStyle(const ScriptProgram& program,
                                                int style) {
   const int slot = style - Content::kEventFrameStyleFirst;
-  if (slot < 0 || static_cast<std::size_t>(slot) >= program.frame_styles.size())
+  if (slot < 0 ||
+      static_cast<std::size_t>(slot) >= program.frame_styles.size()) {
     return nullptr;
+  }
   const auto& frame = program.frame_styles.at(static_cast<std::size_t>(slot));
   return frame ? &*frame : nullptr;
 }
 
-std::span<const std::byte> ProgramVibration(const ScriptProgram& program,
-                                            int pattern) {
+const Input::VibrationSteps* ProgramVibration(const ScriptProgram& program,
+                                              int pattern) {
   if (pattern < 0 ||
-      static_cast<std::size_t>(pattern) >= program.vibrations.size())
-    return {};
-  return program.vibrations.at(static_cast<std::size_t>(pattern));
+      static_cast<std::size_t>(pattern) >= program.vibrations.size()) {
+    return nullptr;
+  }
+  const auto& steps = program.vibrations.at(static_cast<std::size_t>(pattern));
+  return steps ? &*steps : nullptr;
 }
 
 }  // namespace VS::Event

@@ -655,8 +655,19 @@ std::expected<EventVibration, std::string> DecodeVibration(
   return vibration;
 }
 
-void AppendVibration(std::vector<std::byte>& bytes,
-                     const EventVibration& vibration) {
+// The byte form names the large motor's stream by a one-byte offset, which
+// limits the small motor's steps; the typed form has no such limit.
+std::expected<void, std::string> AppendVibration(
+    std::vector<std::byte>& bytes, const EventVibration& vibration,
+    std::string_view where) {
+  constexpr std::size_t kMaximumSmallSteps =
+      ((kAllBits - kSmallMotorStart) / kVibrationStepBytes) - 1;
+  if (vibration.small_motor.steps.size() > kMaximumSmallSteps) {
+    return std::unexpected(std::format(
+        "{} has more than {} small motor steps; the original byte form holds "
+        "at most {}",
+        where, kMaximumSmallSteps, kMaximumSmallSteps));
+  }
   for (const std::uint8_t value : kVibrationHeader) Append(bytes, value);
   Append(bytes,
          static_cast<std::uint8_t>(
@@ -664,6 +675,7 @@ void AppendVibration(std::vector<std::byte>& bytes,
              ((vibration.small_motor.steps.size() + 1) * kVibrationStepBytes)));
   AppendEnvelope(bytes, vibration.small_motor);
   AppendEnvelope(bytes, vibration.large_motor);
+  return {};
 }
 
 // The entry `entry` of the table at the start of `table` (an offset from the
@@ -825,7 +837,12 @@ std::expected<std::vector<std::byte>, std::string> EncodeEventScriptBytes(
   for (std::size_t slot = 0; slot < kEventVibrationPatterns; ++slot) {
     if (!script.vibrations.at(slot)) continue;
     PutHalf(bytes, vibrations + (slot * kHalfBytes), bytes.size() - vibrations);
-    AppendVibration(bytes, *script.vibrations.at(slot));
+    if (auto appended =
+            AppendVibration(bytes, *script.vibrations.at(slot),
+                            std::format("{}: vibration {}", where, slot));
+        !appended) {
+      return std::unexpected(appended.error());
+    }
     Align<kAlignment>(bytes);
   }
   if (bytes.size() > kMaximumOriginalBytes) {
@@ -1031,12 +1048,6 @@ std::expected<void, std::string> ValidateFrame(const EventFrameShape& shape,
 
 std::expected<void, std::string> ValidateVibration(
     const EventVibration& vibration, std::string_view where) {
-  constexpr std::size_t kMaximumSmallSteps =
-      ((kAllBits - kSmallMotorStart) / kVibrationStepBytes) - 1;
-  if (vibration.small_motor.steps.size() > kMaximumSmallSteps) {
-    return std::unexpected(std::format("{} has more than {} small motor steps",
-                                       where, kMaximumSmallSteps));
-  }
   for (const auto* envelope :
        {&vibration.small_motor, &vibration.large_motor}) {
     if (std::ranges::any_of(

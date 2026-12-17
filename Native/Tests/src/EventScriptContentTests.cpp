@@ -21,9 +21,12 @@
 #include "Content/ItemCatalog.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Core/Sha256.hpp"
 #include "Extract/EventScriptConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/PublishedEvents.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
+#include "nlohmann/json.hpp"
 
 namespace {
 namespace content = VS::Content;
@@ -159,6 +162,48 @@ TEST_CASE("Event scripts round trip through JSON and the original encoding",
   }
 }
 
+namespace {
+constexpr std::size_t kByteFormSteps = 126;
+
+// `script` with pattern 0 a small-motor envelope of `steps` one-frame steps.
+content::EventScript WithSmallMotorSteps(content::EventScript script,
+                                         std::size_t steps) {
+  content::EventVibration vibration;
+  vibration.small_motor.steps.assign(steps, {.frames = 1, .level = 9});
+  script.vibrations[0] = vibration;
+  return script;
+}
+}  // namespace
+
+TEST_CASE("Event vibrations longer than the byte form holds stay typed",
+          "[event-script]") {
+  const auto loaded = Load(Document());
+  REQUIRE(loaded);
+  if (!loaded) return;
+  const auto longer = WithSmallMotorSteps(loaded->script, kByteFormSteps + 1);
+  CHECK(content::ValidateEventScript(longer, "long"));
+  const auto refused = content::EncodeEventScriptBytes(longer, nullptr, "long");
+  REQUIRE_FALSE(refused);
+  if (!refused) {
+    CHECK(refused.error().contains("the original byte form holds at most"));
+  }
+}
+
+TEST_CASE("Event vibrations the byte form holds round-trip through it",
+          "[event-script]") {
+  const auto loaded = Load(Document());
+  REQUIRE(loaded);
+  if (!loaded) return;
+  const auto fits = WithSmallMotorSteps(loaded->script, kByteFormSteps);
+  CHECK(content::ValidateEventScript(fits, "long"));
+  const auto encoded = content::EncodeEventScriptBytes(fits, nullptr, "long");
+  REQUIRE(encoded);
+  if (!encoded) return;
+  const auto decoded = content::DecodeEventScriptBytes(*encoded, "long");
+  REQUIRE(decoded);
+  if (decoded) CHECK(decoded->script == fits);
+}
+
 TEST_CASE("Event scripts refuse programs the VM cannot run", "[event-script]") {
   CHECK(Refusal(R"("target": "label-0")", R"("target": "label-9")")
             .contains("label-9"));
@@ -197,6 +242,32 @@ TEST_CASE("Committed event script schema matches the authoring contract",
   CHECK(schema == content::FormatEventScriptSchema());
 }
 
+namespace {
+// Checks event `id`'s disc file `source_path` rebuilds byte for byte from its
+// script and import record.
+void CheckEventRebuilt(const content::DataStore& store,
+                       const content::ImageFileReader& files,
+                       std::string_view source_path, const std::string& id,
+                       const content::EventScript& script) {
+  const auto* source = store.Find(source_path);
+  REQUIRE(source != nullptr);
+  if (source == nullptr) return;
+  const auto original = store.ReadAll(*source);
+  const auto import_text = files(content::EventImportPath(id));
+  REQUIRE(original);
+  REQUIRE(import_text);
+  if (!original || !import_text) return;
+  const auto import = content::ParseEventImport(*import_text, id, id);
+  REQUIRE(import);
+  if (!import) return;
+  const auto rebuilt = content::EncodeEventScriptBytes(script, &*import, id);
+  REQUIRE(rebuilt);
+  if (rebuilt) {
+    CHECK(std::ranges::equal(*rebuilt, std::as_bytes(std::span(*original))));
+  }
+}
+}  // namespace
+
 TEST_CASE("Converted event scripts load and rebuild their disc files",
           "[event-script][extract]") {
   const auto& store = ExtractedStore();
@@ -214,55 +285,85 @@ TEST_CASE("Converted event scripts load and rebuild their disc files",
     REQUIRE(script);
     if (!script || id == content::kEventSubroutineId) continue;
     ++events;
-    const auto* source = store.Find(output.source);
-    REQUIRE(source != nullptr);
-    if (source == nullptr) continue;
-    const auto original = store.ReadAll(*source);
-    const auto import_text = files(content::EventImportPath(id));
-    REQUIRE(original);
-    REQUIRE(import_text);
-    if (!original || !import_text) continue;
-    const auto import = content::ParseEventImport(*import_text, id, id);
-    REQUIRE(import);
-    if (!import) continue;
-    const auto rebuilt =
-        content::EncodeEventScriptBytes(**script, &*import, id);
-    REQUIRE(rebuilt);
-    if (rebuilt)
-      CHECK(std::ranges::equal(*rebuilt, std::as_bytes(std::span(*original))));
+    CheckEventRebuilt(store, files, output.source, id, **script);
   }
   CHECK(events == 101);
   CHECK(!content::LoadEventScript(store, "event-0999"));
 }
 
-// An event output records the disc files its ids come from: changing or
-// deleting one makes the runtime refuse the event until the converter runs
-// again, which replaces unedited files and keeps authored edits unless forced.
-TEST_CASE("Event outputs go stale with the zone files their ids name",
-          "[event-script][extract]") {
-  const std::filesystem::path extracted = ExtractedStore().Root();
-  const VS::test_support::ScratchDataRoot root("event-dependency");
-  WriteZoneEventSources(root, extracted);
-  const auto convert = [&root](bool force) -> std::string {
-    const auto report = VS::Extract::ConvertDiscEvents(root.Root(), force);
-    if (!report) return report.error();
-    CHECK(report->converted == 1);
-    return {};
-  };
-  const auto refusal = [&root]() -> std::string {
-    root.Open();
-    const auto* store = content::DataStore::Get();
-    REQUIRE(store != nullptr);
-    if (store == nullptr) return "no store";
-    const auto loaded = content::LoadEventScript(*store, kZoneEvent);
-    return loaded ? std::string() : loaded.error();
-  };
-  const auto change_zone = [&root, &extracted](char mask) {
-    auto bytes = ReadTestFile(extracted / "disc" / kZoneEventZone);
-    bytes.back() = static_cast<char>(bytes.back() ^ mask);
-    root.Write(std::format("disc/{}", kZoneEventZone), bytes);
-  };
-  REQUIRE(convert(false).empty());
+namespace {
+// Why the open store refuses event `id` (empty if it loads).
+std::string LoadRefusal(std::string_view id) {
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr) return "no store";
+  const auto loaded = content::LoadEventScript(*store, id);
+  return loaded ? std::string() : loaded.error();
+}
+}  // namespace
+
+// #624: an event no output publishes is authored. Its document names no disc
+// source and its file alone registers it. A converted document, one naming
+// its source, still needs its output, and the output its source's hash.
+TEST_CASE("Authored events load by id without a disc source",
+          "[event-script]") {
+  const auto authored = nlohmann::json::parse(Document());
+  const auto id = authored.at("id").get<std::string>();
+  REQUIRE_FALSE(authored.contains("source"));
+  const std::string source = "EVT bytes the loader never decodes";
+  auto converted = authored;
+  converted["source"] = "EVENT/0900.EVT";
+  converted["source_sha256"] = VS::Core::Sha256Hex(Bytes(source));
+  {
+    const VS::test_support::ScratchDataRoot root("event-authored");
+    VS::test_support::PublishAuthoredEvent(root, authored);
+    CHECK(LoadRefusal(id).empty());
+    CHECK(LoadRefusal("event-0901").contains("no authored event"));
+  }
+  {
+    const VS::test_support::ScratchDataRoot root("event-authored");
+    VS::test_support::PublishAuthoredEvent(root, converted);
+    CHECK(LoadRefusal(id).contains("converted from EVENT/0900.EVT"));
+  }
+  for (const bool current : {true, false}) {
+    CAPTURE(current);
+    const VS::test_support::ScratchDataRoot root("event-authored");
+    VS::test_support::PublishEvent(root, converted,
+                                   current ? source : source + " changed");
+    CHECK(LoadRefusal(id).empty() == current);
+  }
+}
+
+namespace {
+using VS::test_support::ScratchDataRoot;
+
+std::string ConvertEvents(const ScratchDataRoot& root, bool force) {
+  const auto report = VS::Extract::ConvertDiscEvents(root.Root(), force);
+  if (!report) return report.error();
+  CHECK(report->converted == 1);
+  return {};
+}
+
+// Why a store opened over `root` refuses event 0510 (empty if it does not).
+std::string EventRefusal(const ScratchDataRoot& root) {
+  root.Open();
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr) return "no store";
+  const auto loaded = content::LoadEventScript(*store, kZoneEvent);
+  return loaded ? std::string() : loaded.error();
+}
+
+// Changes event 0510's zone file under `root` from the extracted one.
+void ChangeZone(const ScratchDataRoot& root,
+                const std::filesystem::path& extracted, char mask) {
+  auto bytes = ReadTestFile(extracted / "disc" / kZoneEventZone);
+  bytes.back() = static_cast<char>(bytes.back() ^ mask);
+  root.Write(std::format("disc/{}", kZoneEventZone), bytes);
+}
+
+// Checks event 0510's output records its zone file as its one dependency.
+void CheckZoneDependency(const ScratchDataRoot& root) {
   const auto manifest = content::LoadConversionManifest(root.Root());
   REQUIRE(manifest);
   REQUIRE(*manifest);
@@ -272,36 +373,98 @@ TEST_CASE("Event outputs go stale with the zone files their ids name",
   if (output == nullptr) return;
   REQUIRE(output->dependencies.size() == 1);
   CHECK(output->dependencies[0].source == kZoneEventZone);
-  CHECK(refusal().empty());
+}
 
-  change_zone(1);
-  CHECK(refusal().contains(
-      std::format("stale evt-json dependency {}", kZoneEventZone)));
-  CHECK(convert(false).empty());
-  CHECK(refusal().empty());
-
+// Checks an authored edit survives a change of zone until a forced
+// conversion replaces it.
+void CheckEventEditKeptUntilForced(const ScratchDataRoot& root,
+                                   const std::filesystem::path& extracted) {
   const std::string path = content::EventPath(kZoneEvent);
   const std::string edited = ReplacedOnce(ReadTestFile(root.Root() / path),
                                           R"("operand": 0)", R"("operand": 7)");
   root.Write(path, edited);
-  change_zone(2);
-  CHECK(convert(false).contains("--force"));
+  ChangeZone(root, extracted, 2);
+  CHECK(ConvertEvents(root, false).contains("--force"));
   CHECK(ReadTestFile(root.Root() / path) == edited);
-  CHECK(convert(true).empty());
+  CHECK(ConvertEvents(root, true).empty());
   CHECK(ReadTestFile(root.Root() / path) != edited);
-  CHECK(refusal().empty());
+  CHECK(EventRefusal(root).empty());
+}
 
-  // A file an earlier converter spelled by number holds no authored edit.
+// Checks a file an earlier converter spelled by number, which holds no
+// authored edit, is replaced without forcing.
+void CheckNumberedZoneReplaced(const ScratchDataRoot& root,
+                               const std::filesystem::path& extracted) {
+  const std::string path = content::EventPath(kZoneEvent);
   const std::string converted = ReadTestFile(root.Root() / path);
   root.Write(path, ReplacedOnce(converted, R"("zone": "zone.untitled-250")",
                                 R"("zone": 250)"));
-  change_zone(4);
-  CHECK(convert(false).empty());
+  ChangeZone(root, extracted, 4);
+  CHECK(ConvertEvents(root, false).empty());
   CHECK(ReadTestFile(root.Root() / path) == converted);
+}
+}  // namespace
+
+// An event output records the disc files its ids come from: changing or
+// deleting one makes the runtime refuse the event until the converter runs
+// again, which replaces unedited files and keeps authored edits unless forced.
+TEST_CASE("Event outputs go stale with the zone files their ids name",
+          "[event-script][extract]") {
+  const std::filesystem::path extracted = ExtractedStore().Root();
+  const ScratchDataRoot root("event-dependency");
+  WriteZoneEventSources(root, extracted);
+  REQUIRE(ConvertEvents(root, false).empty());
+  CheckZoneDependency(root);
+  CHECK(EventRefusal(root).empty());
+
+  ChangeZone(root, extracted, 1);
+  CHECK(EventRefusal(root).contains(
+      std::format("stale evt-json dependency {}", kZoneEventZone)));
+  CHECK(ConvertEvents(root, false).empty());
+  CHECK(EventRefusal(root).empty());
+
+  CheckEventEditKeptUntilForced(root, extracted);
+  CheckNumberedZoneReplaced(root, extracted);
 
   std::filesystem::remove(root.Root() / "disc" / kZoneEventZone);
-  CHECK(refusal().contains("ZONE250.ZND"));
+  CHECK(EventRefusal(root).contains("ZONE250.ZND"));
 }
+
+namespace {
+// Checks the zone and room numbers the sample's three room changes name.
+void CheckRoomArguments(
+    const std::vector<content::EventInstruction>& instructions) {
+  CHECK(instructions[0].arguments[0] == 9);
+  CHECK(instructions[0].arguments[1] == 1);
+  CHECK(instructions[1].arguments[0] == 0);
+  CHECK(instructions[1].arguments[1] == 1);
+  CHECK(instructions[2].arguments[0] == 12);
+}
+
+// Checks the catalog numbers the sample's model, item, music and effect
+// instructions name.
+void CheckCatalogArguments(
+    const std::vector<content::EventInstruction>& instructions) {
+  CHECK(instructions[3].arguments[0] == 3);
+  CHECK(instructions[4].arguments[0] == 5);
+  CHECK(instructions[5].arguments[0] == 7);
+  CHECK(instructions[6].arguments[0] == 35);
+  CHECK(instructions[7].arguments[0] == 209);
+}
+
+// Checks each bound number is written as its id again, while the unbound
+// music and effect numbers stay numbers.
+void CheckWrittenIds(const std::string& written) {
+  CHECK(written.contains(R"("zone": "zone.mines")"));
+  CHECK(written.contains(R"("zone": "current")"));
+  CHECK(written.contains(R"("room": "room.town-a")"));
+  CHECK(written.contains(R"("model": "animation-set.crab")"));
+  CHECK(written.contains(R"("item": "key.steel-key")"));
+  CHECK(written.contains(R"("music": 7)"));
+  CHECK(written.contains(R"("effect": "effect.gust")"));
+  CHECK(written.contains(R"("effect": 209)"));
+}
+}  // namespace
 
 TEST_CASE("Event scripts name catalog numbers by id and keep the rest",
           "[event-script]") {
@@ -326,29 +489,12 @@ TEST_CASE("Event scripts name catalog numbers by id and keep the rest",
   if (!loaded) return;
   const auto& instructions = loaded->script.instructions;
   REQUIRE(instructions.size() == 9);
-  CHECK(instructions[0].arguments[0] == 9);
-  CHECK(instructions[0].arguments[1] == 1);
-  CHECK(instructions[1].arguments[0] == 0);
-  CHECK(instructions[1].arguments[1] == 1);
-  CHECK(instructions[2].arguments[0] == 12);
-  CHECK(instructions[3].arguments[0] == 3);
-  CHECK(instructions[4].arguments[0] == 5);
-  CHECK(instructions[5].arguments[0] == 7);
-  CHECK(instructions[6].arguments[0] == 35);
-  CHECK(instructions[7].arguments[0] == 209);
+  CheckRoomArguments(instructions);
+  CheckCatalogArguments(instructions);
 
-  // Written back, each bound number is its id again; the unbound music and
-  // effect numbers stay numbers.
   const std::string written =
       content::FormatEventDocument(*loaded, &references);
-  CHECK(written.contains(R"("zone": "zone.mines")"));
-  CHECK(written.contains(R"("zone": "current")"));
-  CHECK(written.contains(R"("room": "room.town-a")"));
-  CHECK(written.contains(R"("model": "animation-set.crab")"));
-  CHECK(written.contains(R"("item": "key.steel-key")"));
-  CHECK(written.contains(R"("music": 7)"));
-  CHECK(written.contains(R"("effect": "effect.gust")"));
-  CHECK(written.contains(R"("effect": 209)"));
+  CheckWrittenIds(written);
   const auto reread =
       content::ParseEventDocument(Bytes(written), "written", &references);
   REQUIRE(reread);

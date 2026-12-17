@@ -145,23 +145,24 @@ class LiveScriptEffectHost final : public event::ScriptEffectHost {
 
   [[nodiscard]] bool VibrationPatternLoaded(int pattern) const override {
     const auto lease = event::LeaseLiveScriptData();
-    return lease && !event::ProgramVibration(**lease, pattern).empty();
+    return lease && event::ProgramVibration(**lease, pattern) != nullptr;
   }
-  // Every request owns a bounded copy of the pattern, buffered or not, so no
-  // request reads the original shared scratch.
+  // Every request owns a copy of the pattern, buffered or not, so no request
+  // reads the script after it is released.
   void StartVibrationPattern(int pattern, bool /*buffered*/) override {
     const auto lease = event::LeaseLiveScriptData();
     if (!lease) {
       Refuse(event::ScriptEffectRefusal::kVibrationPattern, pattern);
       return;
     }
-    const auto bytes = event::ProgramVibration(**lease, pattern);
-    if (bytes.empty()) {
+    const VS::Input::VibrationSteps* const steps =
+        event::ProgramVibration(**lease, pattern);
+    if (steps == nullptr) {
       Refuse(event::ScriptEffectRefusal::kVibrationPattern, pattern);
       return;
     }
-    static_cast<void>(VS::Input::StartLiveOwnedVibrationPattern(
-        bytes, kAllMotors, kScriptVibrationOwner));
+    static_cast<void>(VS::Input::StartLiveOwnedVibrationSteps(
+        *steps, kAllMotors, kScriptVibrationOwner));
   }
   void StopVibration() override {
     static_cast<void>(

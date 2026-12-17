@@ -1,11 +1,10 @@
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,11 +12,14 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/EventScript.hpp"
 #include "Event/ScriptEffectCommands.hpp"
 #include "Event/ScriptEffectOpcodes.hpp"
 #include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
+#include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
+#include "TestSupport/RoomEvents.hpp"
 #include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
@@ -185,20 +187,44 @@ struct NativeVibrationFixture {
 };
 
 void BindNativeVibration(
-    Bytes bytes,
+    std::optional<VS::Input::VibrationSteps> steps,
     std::weak_ptr<const event::ScriptProgram>* lifetime = nullptr) {
   auto program = std::make_shared<event::ScriptProgram>();
   program->commands.push_back(
       VS::test_support::CommandFromBytes({kFinishEventOpcode}));
-  std::ranges::transform(
-      bytes, std::back_inserter(program->vibrations[0]),
-      [](std::uint8_t value) { return static_cast<std::byte>(value); });
+  program->vibrations[0] = std::move(steps);
   const auto start =
       VS::test_support::MountLiveEventScript(std::move(program), lifetime);
   event::LiveScriptVm().SetScriptData(start);
 }
 
-Bytes NativeVibrationBytes() { return {3, 1, 0x20, 0, 0}; }
+// One small-motor frame at `level`, then both motors end at 0.
+VS::Input::VibrationSteps NativeVibrationSteps(std::uint8_t level = 0x20) {
+  VS::Input::VibrationSteps steps;
+  steps.motors[0].steps = {{.frames = 1, .level = level}};
+  return steps;
+}
+
+// Mounts `script` and plays its pattern 0 into the first buffered slot.
+const VS::Input::VibrationSlot& PlayBufferedScriptVibration(
+    const VS::Content::EventScript& script) {
+  auto program = event::MakeScriptProgram(script, "script vibration");
+  REQUIRE(program);
+  event::LiveScriptVm().SetScriptData(
+      VS::test_support::MountLiveEventScript(std::move(*program)));
+  std::array<std::uint8_t, 2> command{kVibrationOpcode,
+                                      event::kBufferedVibrationBit};
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
+  return VS::Input::LiveVibrationState().slots[0];
+}
+
+std::uint8_t FirstSmallLevel(const VS::Input::VibrationSlot& slot) {
+  const VS::Input::VibrationSteps* const steps = slot.pattern.Steps();
+  REQUIRE(steps != nullptr);
+  REQUIRE_FALSE(steps->motors[0].steps.empty());
+  return steps->motors[0].steps.front().level;
+}
 }  // namespace
 
 TEST_CASE("Native script vibration owns both buffered and unbuffered playback",
@@ -206,96 +232,61 @@ TEST_CASE("Native script vibration owns both buffered and unbuffered playback",
   for (const std::uint8_t selector : {0, 8}) {
     NativeVibrationFixture fixture;
     std::weak_ptr<const event::ScriptProgram> lifetime;
-    BindNativeVibration(NativeVibrationBytes(), &lifetime);
+    BindNativeVibration(NativeVibrationSteps(), &lifetime);
     std::array<std::uint8_t, 2> command{kVibrationOpcode, selector};
     CHECK(VS::test_support::RunLiveOpcode(
               VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
     const auto& slot = VS::Input::LiveVibrationState().slots[0];
     REQUIRE(slot.active);
-    REQUIRE(slot.pattern.Bytes().size() == 5);
-    CHECK(slot.pattern.Bytes()[2] == std::byte{0x20});
+    CHECK(FirstSmallLevel(slot) == 0x20);
     event::ResetLiveScriptRuntime();
     CHECK(lifetime.expired());
     CHECK(slot.active);
-    CHECK(slot.pattern.Bytes()[2] == std::byte{0x20});
+    CHECK(FirstSmallLevel(slot) == 0x20);
   }
 }
 
 TEST_CASE(
-    "Native script vibration rejects empty patterns without replacing a slot",
+    "Native script vibration rejects absent patterns without replacing a slot",
     "[event-script-effects][input-controller][event-vm-live]") {
   NativeVibrationFixture fixture;
-  BindNativeVibration(NativeVibrationBytes());
+  BindNativeVibration(NativeVibrationSteps());
   std::array<std::uint8_t, 2> command{kVibrationOpcode,
                                       event::kBufferedVibrationBit};
   REQUIRE(VS::test_support::RunLiveOpcode(
               VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
-  const auto before = VS::Input::LiveVibrationState().slots[0].pattern.Bytes();
-  BindNativeVibration({});
+  const auto* const before =
+      VS::Input::LiveVibrationState().slots[0].pattern.Steps();
+  BindNativeVibration(std::nullopt);
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
   const auto& slots = VS::Input::LiveVibrationState().slots;
-  CHECK(slots[0].pattern.Bytes().data() == before.data());
+  CHECK(slots[0].pattern.Steps() == before);
   CHECK_FALSE(slots[1].active);
 }
 
-TEST_CASE("Native script vibration uses the complete bounded source extent",
+TEST_CASE("Native script vibration plays more than 126 small motor steps",
           "[event-script-effects][input-controller][event-vm-live]") {
+  // The original byte form holds at most 126 small-motor steps (#621).
+  constexpr std::size_t kSteps = 200;
   NativeVibrationFixture fixture;
-  constexpr std::size_t kPatternBytes = 124;
-  Bytes bytes(kPatternBytes, 1);
-  constexpr std::uint8_t kInitialFrames = 4;
-  bytes[0] = kInitialFrames;
-  bytes[1] = 0;
-  bytes[2] = 0;
-  bytes[bytes.size() - 2] = 0;
-  bytes.back() = 0;
-  BindNativeVibration(std::move(bytes));
-  std::array<std::uint8_t, 2> command{kVibrationOpcode,
-                                      event::kBufferedVibrationBit};
-  CHECK(VS::test_support::RunLiveOpcode(
-            VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
-  const auto& slot = VS::Input::LiveVibrationState().slots[0];
+  auto script = VS::test_support::TaggedScript({});
+  VS::Content::EventVibration vibration;
+  vibration.small_motor.steps.assign(kSteps, {.frames = 1, .level = 0x40});
+  script.vibrations[0] = vibration;
+  const auto& slot = PlayBufferedScriptVibration(script);
   REQUIRE(slot.active);
-  CHECK(slot.pattern.Bytes().size() == kPatternBytes);
-}
-
-TEST_CASE("Malformed native vibration preserves an already playing pattern",
-          "[event-script-effects][input-controller][event-vm-live]") {
-  for (const std::uint8_t selector : {0, 8}) {
-    NativeVibrationFixture fixture;
-    BindNativeVibration(NativeVibrationBytes());
-    std::array<std::uint8_t, 2> command{kVibrationOpcode, selector};
-    REQUIRE(VS::test_support::RunLiveOpcode(
-                VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
-    const auto before =
-        VS::Input::LiveVibrationState().slots[0].pattern.Bytes();
-    constexpr std::size_t kMalformedPatternBytes = 6;
-    BindNativeVibration(Bytes(kMalformedPatternBytes, 1));
-    const auto refusals = VS::Input::RefusedLiveControllerRequestCount();
-    CHECK(VS::test_support::RunLiveOpcode(
-              VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
-    const auto& slots = VS::Input::LiveVibrationState().slots;
-    CHECK(slots[0].active);
-    CHECK(slots[0].pattern.Bytes().data() == before.data());
-    CHECK(slots[0].pattern.Bytes()[2] == std::byte{0x20});
-    CHECK_FALSE(slots[1].active);
-    CHECK(VS::Input::RefusedLiveControllerRequestCount() == refusals + 1);
+  const VS::Input::VibrationSteps* const steps = slot.pattern.Steps();
+  REQUIRE(steps != nullptr);
+  CHECK(steps->motors[0].steps.size() == kSteps);
+  for (std::size_t tick = 0; tick < kSteps; ++tick) {
+    VS::Input::UpdateLiveVibrationPatterns();
   }
-}
-
-TEST_CASE("Live buffered script vibration cannot scan beyond its copy",
-          "[event-script-effects][input-controller][event-vm-live]") {
-  NativeVibrationFixture fixture;
-  constexpr std::size_t kUnterminatedPatternBytes = 120;
-  BindNativeVibration(Bytes(kUnterminatedPatternBytes, 1));
-  std::array<std::uint8_t, 2> command{kVibrationOpcode,
-                                      event::kBufferedVibrationBit};
-  const auto refusals = VS::Input::RefusedLiveControllerRequestCount();
-  CHECK(VS::test_support::RunLiveOpcode(
-            VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
-  CHECK_FALSE(VS::Input::LiveVibrationState().slots[0].active);
-  CHECK(VS::Input::RefusedLiveControllerRequestCount() == refusals + 1);
+  CHECK(slot.active);
+  CHECK(slot.envelopes[0].cursor == kSteps);
+  CHECK(VS::Input::LiveVibrationState().motor_levels[0] > 0);
+  VS::Input::UpdateLiveVibrationPatterns();
+  CHECK_FALSE(slot.active);
 }
 
 TEST_CASE("Live buffered vibration patterns do not overwrite each other",
@@ -304,17 +295,15 @@ TEST_CASE("Live buffered vibration patterns do not overwrite each other",
   std::array<std::uint8_t, 2> command{kVibrationOpcode,
                                       event::kBufferedVibrationBit};
   for (const std::uint8_t strength : {0x20, 0x60, 0x70}) {
-    Bytes bytes = NativeVibrationBytes();
-    bytes[2] = strength;
-    BindNativeVibration(std::move(bytes));
+    BindNativeVibration(NativeVibrationSteps(strength));
     CHECK(VS::test_support::RunLiveOpcode(
               VS::Event::CommandPlayVibrationPatternOpcode, command, 0) == 0);
   }
   const auto& slots = VS::Input::LiveVibrationState().slots;
-  CHECK(slots[0].pattern.Bytes().data() != slots[1].pattern.Bytes().data());
+  CHECK(slots[0].pattern.Steps() != slots[1].pattern.Steps());
   event::ResetLiveScriptRuntime();
-  CHECK(slots[0].pattern.Bytes()[2] == std::byte{0x20});
-  CHECK(slots[1].pattern.Bytes()[2] == std::byte{0x60});
+  CHECK(FirstSmallLevel(slots[0]) == 0x20);
+  CHECK(FirstSmallLevel(slots[1]) == 0x60);
 }
 
 TEST_CASE("Event script actor effects wait for their target's model",

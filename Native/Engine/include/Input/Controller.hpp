@@ -166,6 +166,8 @@ struct VibrationEnvelope {
 struct VibrationStep {
   std::uint8_t frames = 0;
   std::uint8_t level = 0;
+
+  friend bool operator==(const VibrationStep&, const VibrationStep&) = default;
 };
 // A motor's steps and the level of the step that ends them, which the motor
 // plays on each tick after the last step until the whole pattern ends. A step
@@ -173,10 +175,16 @@ struct VibrationStep {
 struct VibrationMotorSteps {
   std::vector<VibrationStep> steps;
   std::uint8_t end_level = 0;
+
+  friend bool operator==(const VibrationMotorSteps&,
+                         const VibrationMotorSteps&) = default;
 };
 // A typed pattern: one stream per Motor, indexed by the motor.
 struct VibrationSteps {
   std::array<VibrationMotorSteps, kMotorCount> motors{};
+
+  friend bool operator==(const VibrationSteps&,
+                         const VibrationSteps&) = default;
 };
 
 // Owned copies (bytes or typed steps) follow slot snapshots; borrowed

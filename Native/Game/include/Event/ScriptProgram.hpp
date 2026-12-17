@@ -18,6 +18,7 @@
 
 #include "Content/EventScript.hpp"
 #include "Event/ScriptCommand.hpp"
+#include "Input/Controller.hpp"
 #include "Menu/TextBoxFrames.hpp"
 
 namespace VS::Event {
@@ -30,8 +31,9 @@ struct ScriptProgram {
   // Text box frame styles kEventFrameStyleFirst.. (lower styles are built in).
   std::array<std::optional<Menu::FrameDefinition>, Content::kEventFrameStyles>
       frame_styles{};
-  // Vibration patterns as the controller reads them (empty when absent).
-  std::array<std::vector<std::byte>, Content::kEventVibrationPatterns>
+  // Vibration patterns as the controller plays them, by pattern number.
+  std::array<std::optional<Input::VibrationSteps>,
+             Content::kEventVibrationPatterns>
       vibrations{};
 };
 
@@ -46,8 +48,8 @@ MakeScriptProgram(const Content::EventScript& script, std::string_view where);
 // not define it.
 [[nodiscard]] const Menu::FrameDefinition* ProgramFrameStyle(
     const ScriptProgram& program, int style);
-// Vibration pattern `pattern`, empty when the program does not define it.
-[[nodiscard]] std::span<const std::byte> ProgramVibration(
+// Vibration pattern `pattern`, or null when the program does not define it.
+[[nodiscard]] const Input::VibrationSteps* ProgramVibration(
     const ScriptProgram& program, int pattern);
 
 }  // namespace VS::Event

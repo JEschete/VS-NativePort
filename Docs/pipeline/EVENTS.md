@@ -45,8 +45,9 @@ edits are kept. Of the 512 event files, 101 are scripts and 411 are all-zero pla
 - `frame_styles` `"9"` to `"15"`: text box frame shapes. Vertices are in 256ths of the box's width and height from its
   corner; the first `base_vertices` form the outline; `faces` list four vertices (a triangle ends with 255); a part
   replaces the outline from `start_edge` to `resume_edge`. Styles below 9 are built in.
-- `vibrations` `"0"` to `"7"`: per motor (`small_motor`, `large_motor`) the `steps` (`[frames, level]`) and
-  `end_level`.
+- `vibrations` `"0"` to `"7"`: per motor (`small_motor`, `large_motor`) the `steps` (`[frames, level]`, frames 1 to
+  255) and `end_level`. A motor may have any number of steps; only the original byte form holds at most 126
+  small-motor steps, so a longer envelope is refused when a script is encoded back to EVT or MPD bytes (#621).
 
 Argument kinds (`EventArgumentKind`, `Content/EventScript.hpp`):
 
@@ -74,7 +75,8 @@ frame styles, 57 vibration patterns and 2,048 labelled instructions. The largest
 
 #### Runtime
 
-`Content::LoadEventScript(store, id)` reads a published event: the manifest output must name it and be current, its
+`Content::LoadEventScript(store, id)` reads a published or authored event. A converted event's manifest output must
+name it and be current; an event no output publishes is authored and must name no disc source (#624). Its
 ids must resolve and `ValidateEventScript` must accept it (branch targets, line and style references, opcode ranges,
 pattern selectors). `Event::MakeScriptProgram` builds the `ScriptProgram`: the typed commands, addressed by instruction
 index, the dialog lines game-encoded for the text box, the frame styles as `Menu::FrameDefinition` and the vibration
@@ -92,13 +94,13 @@ plays its new value through production" and "An event file past the original byt
 (`Native\Tests\src\EventScriptVmLiveTests.cpp`) publish an edited event and run it through the live VM. The
 [cold read](EVENTS_COLD_READ.md) records ten seeded edits with their meanings.
 
+To add an event, write `events\event-NNNN.json` with an unused number, its `id` and no `source` or `source_sha256`:
+the file alone registers it, and `load_next_event` or a room trigger starts it by id. No conversion output lists it,
+so reconverting the disc keeps it. A document naming a disc source is a converted event and loads only while the
+manifest publishes it and the source still has its recorded hash. "An authored event without a disc source plays
+through production" runs one through the live VM.
+
 #### Limits
 
-- Vibration patterns reach the controller in its packed byte layout
-  ([#621](https://github.com/JEschete/VS-NativePort/issues/621)).
-- VS.CombatLab's `--scene-catalog` still decodes the disc's EVT and MPD bytes
-  ([#622](https://github.com/JEschete/VS-NativePort/issues/622)).
 - No event starts an XA stream; XA playback is still addressed by disc sector
   ([#623](https://github.com/JEschete/VS-NativePort/issues/623)).
-- A new event needs a disc source to load; authored events without one are
-  [#624](https://github.com/JEschete/VS-NativePort/issues/624).

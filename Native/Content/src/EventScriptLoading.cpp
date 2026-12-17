@@ -27,24 +27,37 @@ std::expected<std::shared_ptr<const EventScript>, std::string> LoadEventScript(
   const ConversionOutput* const output =
       manifest == nullptr ? nullptr : manifest->Find(output_id);
   const std::string path = EventPath(id);
-  if (output == nullptr || output->converter != kEventScriptConverter.name ||
-      std::ranges::find(output->files, path) == output->files.end()) {
-    return std::unexpected(std::format("no {} output publishes {}{}",
-                                       kEventScriptConverter.name, path,
-                                       kRerunEvents));
-  }
-  if (auto current = store.RequireConversion(output_id, kEventScriptConverter);
-      !current) {
-    return std::unexpected(current.error() + std::string(kRerunEvents));
+  if (output != nullptr) {
+    if (output->converter != kEventScriptConverter.name ||
+        std::ranges::find(output->files, path) == output->files.end()) {
+      return std::unexpected(std::format("no {} output publishes {}{}",
+                                         kEventScriptConverter.name, path,
+                                         kRerunEvents));
+    }
+    if (auto current =
+            store.RequireConversion(output_id, kEventScriptConverter);
+        !current) {
+      return std::unexpected(current.error() + std::string(kRerunEvents));
+    }
   }
   auto bytes = DirectoryFileReader(store.Root())(path);
   if (!bytes) {
-    return std::unexpected(std::format("cannot read {}{}", path, kRerunEvents));
+    return std::unexpected(
+        output != nullptr
+            ? std::format("cannot read {}{}", path, kRerunEvents)
+            : std::format("no {} output publishes {} and no authored event "
+                          "is there{}",
+                          kEventScriptConverter.name, path, kRerunEvents));
   }
   auto references = LoadEventReferences(store);
   if (!references) return std::unexpected(references.error());
   auto document = ParseEventDocument(*bytes, path, references->get());
   if (!document) return std::unexpected(document.error());
+  if (output == nullptr && document->origin) {
+    return std::unexpected(std::format(
+        "{}: converted from {}, but no {} output publishes it{}", path,
+        document->origin->source, kEventScriptConverter.name, kRerunEvents));
+  }
   if (document->id != id) {
     return std::unexpected(std::format("{}: its id is '{}'; expected '{}'",
                                        path, document->id, id));

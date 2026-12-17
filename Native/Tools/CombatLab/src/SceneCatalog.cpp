@@ -1,13 +1,11 @@
 #include "CombatLab/SceneCatalog.hpp"
 
-#include <algorithm>
-#include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -17,187 +15,210 @@
 #include <vector>
 
 #include "CombatLab/DoorTests.hpp"
+#include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedRooms.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EventScript.hpp"
+#include "Content/EventScriptLoading.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptVm.hpp"
 #include "Event/ScriptVmLive.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::combat_lab {
 namespace {
-using Bytes = std::span<const std::uint8_t>;
-constexpr std::size_t kScriptHeaderBytes = 16;
-constexpr std::size_t kRoomHeaderBytes = 48;
-constexpr std::size_t kLocalEventCount = 16;
-constexpr std::size_t kBitsPerByte = 8;
-constexpr std::size_t kRoomTriggersOffset = 8;
-constexpr std::size_t kRoomEntryOffset = 16;
-constexpr std::size_t kRoomLocalsOffset = 24;
-constexpr std::size_t kSectionLengthOffset = 4;
-constexpr std::uint8_t kFlagBranchOperand = 4;
-constexpr std::uint32_t kLocalEventBit = 0x8000;
-constexpr std::uint32_t kLocalEventMask = 0xF;
-constexpr std::size_t kTriggerHeaderBytes = 3;
-constexpr std::uint8_t kTriggerEnd = 0xFF;
-constexpr std::uint8_t kTriggerNegation = 0xFE;
+namespace event = VS::Event;
 
-Bytes Section(Bytes bytes, std::size_t offset, std::size_t size) {
-  if (offset > bytes.size() || size > bytes.size() - offset) {
+// How the production handler of an opcode moves the script cursor.
+enum class SceneFlow {
+  kRefused,
+  kNext,
+  kBranch,
+  kJump,
+  kLoop,
+  kThread,
+  kReturn,
+  kFinish,
+  kSpecial,
+};
+
+event::ScriptOpcode HandlerOf(std::uint8_t opcode) {
+  return event::RegisteredScriptOpcodes(event::ScriptDispatch::kNormal)[opcode];
+}
+
+SceneFlow FlowOf(event::ScriptOpcode handler) {
+  if (handler == nullptr || handler == event::ScriptReportInvalidOpcode) {
+    return SceneFlow::kRefused;
+  }
+  if (handler == event::ScriptBranchOnFlagImmediate ||
+      handler == event::ScriptBranchOnFlagPair ||
+      handler == event::ScriptBranchOnCachedFlag ||
+      handler == event::ScriptEndCutsceneAndJump) {
+    return SceneFlow::kBranch;
+  }
+  if (handler == event::ScriptJumpForward) return SceneFlow::kJump;
+  if (handler == event::ScriptLoopBackward) return SceneFlow::kLoop;
+  if (handler == event::CommandStartScriptContext) return SceneFlow::kThread;
+  if (handler == event::ScriptReturnToSavedAddress) return SceneFlow::kReturn;
+  if (handler == event::CommandFinishEvent ||
+      handler == event::CommandStopScriptContext) {
+    return SceneFlow::kFinish;
+  }
+  if (handler == event::CommandSpecialOperation) return SceneFlow::kSpecial;
+  return SceneFlow::kNext;
+}
+
+std::string Where(std::size_t index, const Content::EventOpcodeSpec& spec) {
+  return std::format("instruction {} ({})", index, spec.name);
+}
+
+// The value of `spec`'s argument `name` in `instruction`.
+std::int32_t ArgumentOf(const Content::EventOpcodeSpec& spec,
+                        const Content::EventInstruction& instruction,
+                        std::size_t index, std::string_view name) {
+  const auto argument = Content::EventArgumentIndex(spec, name);
+  if (!argument) {
     throw std::runtime_error(
-        std::format("scene section outside asset: offset {}, size {}, asset {}",
-                    offset, size, bytes.size()));
+        std::format("{} has no argument {}", Where(index, spec), name));
   }
-  return bytes.subspan(offset, size);
+  return instruction.arguments.at(*argument);
 }
 
-std::uint32_t ReadInteger(Bytes bytes, std::size_t offset,
-                          std::size_t width = 2) {
-  const auto source = Section(bytes, offset, width);
-  std::uint32_t value = 0;
-  for (std::size_t index = 0; index < width; ++index) {
-    value |= static_cast<std::uint32_t>(source[index])
-             << (index * kBitsPerByte);
-  }
-  return value;
-}
-
-SceneOpcodes ProductionOpcodes() {
-  SceneOpcodes result;
-  for (std::size_t index = 0; index < result.size(); ++index) {
-    auto& opcode = result[index];
-    // The original instruction length the opcode catalog records.
-    const auto* spec =
-        Content::FindEventOpcode(static_cast<std::uint8_t>(index));
-    opcode.size = spec == nullptr ? 0 : spec->length;
-    const auto handler = VS::Event::RegisteredScriptOpcodes(
-        VS::Event::ScriptDispatch::kNormal)[index];
-    if (handler == VS::Event::ScriptReportInvalidOpcode || handler == nullptr) {
-      opcode.size = 0;
-    } else if (handler == VS::Event::ScriptBranchOnFlagImmediate ||
-               handler == VS::Event::ScriptBranchOnFlagPair) {
-      opcode.flow = SceneFlow::kBranch;
-      opcode.branch_operand = kFlagBranchOperand;
-    } else if (handler == VS::Event::ScriptBranchOnCachedFlag) {
-      opcode.flow = SceneFlow::kBranch;
-      opcode.branch_operand = 2;
-    } else if (handler == VS::Event::ScriptEndCutsceneAndJump) {
-      opcode.flow = SceneFlow::kBranch;
-      opcode.branch_operand = 1;
-    } else if (handler == VS::Event::ScriptJumpForward) {
-      opcode.flow = SceneFlow::kJump;
-      opcode.branch_operand = 1;
-    } else if (handler == VS::Event::ScriptLoopBackward) {
-      opcode.flow = SceneFlow::kLoop;
-      opcode.branch_operand = 2;
-    } else if (handler == VS::Event::CommandStartScriptContext) {
-      opcode.flow = SceneFlow::kThread;
-      opcode.branch_operand = 2;
-    } else if (handler == VS::Event::ScriptReturnToSavedAddress) {
-      opcode.flow = SceneFlow::kReturn;
-    } else if (handler == VS::Event::CommandFinishEvent ||
-               handler == VS::Event::CommandStopScriptContext) {
-      opcode.flow = SceneFlow::kFinish;
-    } else if (handler == VS::Event::CommandSpecialOperation) {
-      opcode.flow = SceneFlow::kSpecial;
+// The instruction `spec`'s branch argument leads to.
+std::size_t BranchTargetOf(const Content::EventOpcodeSpec& spec,
+                           const Content::EventInstruction& instruction,
+                           std::size_t index, std::size_t instructions) {
+  for (std::size_t slot = 0; slot < spec.arguments.size(); ++slot) {
+    const auto kind = spec.arguments[slot].kind;
+    if (kind != Content::EventArgumentKind::kBranch &&
+        kind != Content::EventArgumentKind::kBranchBack) {
+      continue;
     }
-    if (handler == VS::Event::CommandLoadNextEvent) {
-      opcode.operation = SceneOperation::kChainEvent;
-    } else if (handler == VS::Event::ScriptChangeRoomOpcode) {
-      opcode.operation = SceneOperation::kChangeRoom;
+    const std::int32_t target = instruction.arguments.at(slot);
+    if (target < 0 || std::cmp_greater_equal(target, instructions)) {
+      throw std::runtime_error(
+          std::format("{} {} leads to instruction {}, outside the program",
+                      Where(index, spec), spec.arguments[slot].name, target));
     }
+    return static_cast<std::size_t>(target);
   }
-  return result;
+  throw std::runtime_error(
+      std::format("{} has no branch argument", Where(index, spec)));
 }
 
-nlohmann::json DescribeCommand(Bytes instruction, std::size_t offset,
-                               SceneOperation operation) {
-  nlohmann::json command = {{"offset", offset},
-                            {"opcode", instruction[0]},
-                            {"operands", instruction.subspan(1)}};
-  if (operation == SceneOperation::kChainEvent) {
+nlohmann::json DescribeRoomChange(const Content::EventOpcodeSpec& spec,
+                                  const Content::EventInstruction& instruction,
+                                  std::size_t index) {
+  const auto argument = [&](std::string_view name) {
+    return ArgumentOf(spec, instruction, index, name);
+  };
+  const std::int32_t zone = argument("zone");
+  return {{"destination",
+           {{"zone", zone},
+            {"room", argument("room")},
+            {"zone_mode", zone == 0 ? "current" : "explicit"}}},
+          {"entry",
+           {{"x", argument("tile_x")},
+            {"z", argument("tile_z")},
+            {"surface", argument("surface")},
+            {"facing", argument("facing")},
+            {"entry_step", argument("entry_step") != 0},
+            {"walks_in", argument("walks_in") != 0}}},
+          {"keep_event", argument("keep_event") != 0},
+          {"zone_music_switch", argument("zone_music_switch") != 0},
+          {"transition",
+           {{"effect", argument("effect")}, {"speed", argument("speed")}}}};
+}
+
+nlohmann::json DescribeInstruction(const Content::EventOpcodeSpec& spec,
+                                   const Content::EventInstruction& instruction,
+                                   std::size_t index,
+                                   event::ScriptOpcode handler) {
+  auto arguments = nlohmann::json::object();
+  for (std::size_t slot = 0; slot < spec.arguments.size(); ++slot) {
+    arguments[std::string(spec.arguments[slot].name)] =
+        instruction.arguments.at(slot);
+  }
+  nlohmann::json command = {{"index", index},
+                            {"op", spec.name},
+                            {"opcode", spec.code},
+                            {"arguments", std::move(arguments)}};
+  if (!instruction.label.empty()) command["label"] = instruction.label;
+  if (handler == event::CommandLoadNextEvent) {
     command["operation"] = "load_next_event";
-    command["event_id"] =
-        static_cast<std::int16_t>(ReadInteger(instruction, 1));
-  } else if (operation == SceneOperation::kChangeRoom) {
-    // func_800B98C0 (4A0A8.c:2018): zone 0 uses the room-only transition.
-    // vs_battle_script_68 reads the arrival surface before the tile z and the
-    // facing quadrant after it.
-    constexpr std::size_t kRoomHandoffOperands = 9;
-    std::array<std::uint8_t, kRoomHandoffOperands> operands{};
-    std::ranges::copy(Section(instruction, 1, operands.size()),
-                      operands.begin());
-    const auto [zone, room, x, surface, z, facing, flags, effect, speed] =
-        operands;
+    command["event_id"] = ArgumentOf(spec, instruction, index, "event");
+  } else if (handler == event::ScriptChangeRoomOpcode) {
     command["operation"] = "change_room";
-    command["destination"] = {
-        {"zone", zone},
-        {"room", room},
-        {"zone_mode", zone == 0 ? "current" : "explicit"}};
-    command["entry"] = {
-        {"x", x}, {"z", z}, {"surface", surface}, {"facing", facing}};
-    command["flags"] = flags;
-    command["transition"] = {{"effect", effect}, {"speed", speed}};
+    command.update(DescribeRoomChange(spec, instruction, index));
   }
   return command;
 }
 
-int ExternalEventId(const std::string& path) {
-  const auto stem = std::filesystem::path(path).stem().string();
-  int id = 0;
-  const auto parsed =
-      std::from_chars(stem.data(), stem.data() + stem.size(), id);
-  if (parsed.ec != std::errc() || parsed.ptr != stem.data() + stem.size() ||
-      id < 0 || id > Game::EncounterLimits::kLastExternalEvent) {
-    throw std::runtime_error("invalid external event asset ID: " + path);
+std::string_view EdgeKind(SceneFlow flow) {
+  switch (flow) {
+    case SceneFlow::kLoop:
+      return "loop";
+    case SceneFlow::kThread:
+      return "parent_thread";
+    default:
+      return "branch";
   }
-  return id;
 }
 
-nlohmann::json DescribeScript(Bytes bytes, const SceneOpcodes& opcodes) {
+nlohmann::json DescribeScript(const Content::EventScript& script,
+                              std::size_t& errors) {
   try {
-    return DecodeSceneScript(bytes, opcodes);
+    return DescribeSceneScript(script);
   } catch (const std::runtime_error& error) {
+    ++errors;
     return {{"status", "invalid"}, {"error", error.what()}};
   }
 }
 
-nlohmann::json ReadRoomScenes(Bytes bytes, const SceneOpcodes& opcodes) {
-  // _loadMpdRoom and _loadMpdClearedScriptDoorSections, 146C.c/4A0A8.c.
-  Section(bytes, 0, kRoomHeaderBytes);
-  nlohmann::json room = {{"scripts", nlohmann::json::array()},
-                         {"triggers", nlohmann::json::array()}};
-  const auto section = [bytes](std::size_t header) {
-    return Section(bytes, ReadInteger(bytes, header, sizeof(std::uint32_t)),
-                   ReadInteger(bytes, header + kSectionLengthOffset));
-  };
-  const auto triggers = section(kRoomTriggersOffset);
-  if (!triggers.empty()) room["triggers"] = DecodeSceneTriggers(triggers);
-  const auto entry = section(kRoomEntryOffset);
-  if (!entry.empty()) {
-    auto script = DescribeScript(entry, opcodes);
+nlohmann::json DescribeTriggers(
+    std::span<const Content::RoomTrigger> triggers) {
+  auto result = nlohmann::json::array();
+  for (std::size_t index = 0; index < triggers.size(); ++index) {
+    const auto& trigger = triggers[index];
+    const bool door = trigger.run == Content::RoomTriggerRun::kDoorScript;
+    nlohmann::json described = {{"index", index},
+                                {"requests", trigger.requests},
+                                {"run", door ? "door_script" : "event_file"},
+                                {"target", trigger.target},
+                                {"conditions", nlohmann::json::array()}};
+    if (!door) described["event"] = Content::EventId(trigger.target);
+    for (const auto& condition : trigger.conditions) {
+      described["conditions"].push_back({{"type", condition.type},
+                                         {"negated", condition.negated},
+                                         {"operands", condition.operands}});
+    }
+    result.push_back(std::move(described));
+  }
+  return result;
+}
+
+nlohmann::json DescribeRoomScripts(const Content::RoomGameplay& gameplay,
+                                   std::size_t& errors) {
+  nlohmann::json room = {{"triggers", DescribeTriggers(gameplay.triggers)},
+                         {"scripts", nlohmann::json::array()}};
+  if (gameplay.entry_script) {
+    auto script = DescribeScript(*gameplay.entry_script, errors);
     script["source"] = "room_entry";
-    script["offset"] =
-        ReadInteger(bytes, kRoomEntryOffset, sizeof(std::uint32_t));
     room["scripts"].push_back(std::move(script));
   }
-  const auto locals = section(kRoomLocalsOffset);
-  if (!locals.empty()) {
-    Section(locals, 0, kLocalEventCount * sizeof(std::uint16_t));
-    for (std::size_t index = 0; index < kLocalEventCount; ++index) {
-      const auto offset = ReadInteger(locals, index * sizeof(std::uint16_t));
-      if (offset == 0) continue;
-      auto script = DescribeScript(
-          Section(locals, offset, locals.size() - offset), opcodes);
-      script["source"] = "room_local";
-      script["selector"] = index;
-      script["offset"] =
-          ReadInteger(bytes, kRoomLocalsOffset, sizeof(std::uint32_t)) + offset;
-      room["scripts"].push_back(std::move(script));
-    }
+  for (std::size_t selector = 0; selector < gameplay.door_scripts.size();
+       ++selector) {
+    const auto& door = gameplay.door_scripts[selector];
+    if (!door) continue;
+    auto script = DescribeScript(*door, errors);
+    script["source"] = "door_script";
+    script["selector"] = selector;
+    room["scripts"].push_back(std::move(script));
   }
   return room;
 }
+
 nlohmann::json DescribeRoomContext(int zone, const Game::EncounterRoom& room) {
   nlohmann::json context{{"zone", zone}, {"room", room.index}};
   const auto start = FindRoomFixtureStart(room, room.entrance);
@@ -237,148 +258,146 @@ nlohmann::json DescribeRoomContext(int zone, const Game::EncounterRoom& room) {
   context["supported_tiles"] = std::move(supported);
   return context;
 }
-}  // namespace
 
-nlohmann::json DecodeSceneScript(Bytes bytes, const SceneOpcodes& opcodes) {
-  // func_800BF5F0/func_800BFBB8, BATTLE.PRG/4A0A8.c and 573B8.c.
-  if (bytes.empty() ||
-      std::ranges::all_of(bytes, [](auto byte) { return byte == 0; })) {
-    return {{"status", "empty"}, {"bytes", bytes.size()}};
-  }
-  Section(bytes, 0, kScriptHeaderBytes);
-  auto code_end = bytes.size();
-  for (const auto offset : {2, 4, 6}) {
-    const auto section = ReadInteger(bytes, offset);
-    if (section < kScriptHeaderBytes || section > bytes.size()) {
-      throw std::runtime_error("invalid scene script section offset");
-    }
-    code_end = std::min(code_end, static_cast<std::size_t>(section));
-  }
-  auto commands = nlohmann::json::array();
-  auto edges = nlohmann::json::array();
-  auto unresolved = nlohmann::json::array();
-  std::set<std::size_t> pending{kScriptHeaderBytes};
-  std::map<std::size_t, std::size_t> decoded;
-  while (!pending.empty()) {
-    const auto offset = *pending.begin();
-    pending.erase(pending.begin());
-    if (decoded.contains(offset)) continue;
-    if (offset < kScriptHeaderBytes || offset >= code_end) {
-      throw std::runtime_error("scene branch is outside script instructions");
-    }
-    const auto& opcode = opcodes[bytes[offset]];
-    if (opcode.size == 0 || opcode.size > code_end - offset) {
-      throw std::runtime_error(
-          std::format("invalid scene instruction at {}: opcode {:02X}, size {}",
-                      offset, bytes[offset], opcode.size));
-    }
-    for (const auto& [start, size] : decoded) {
-      if (offset < start + size && start < offset + opcode.size) {
-        throw std::runtime_error(
-            "scene branch overlaps an instruction operand");
-      }
-    }
-    decoded.emplace(offset, opcode.size);
-    commands.push_back(DescribeCommand(Section(bytes, offset, opcode.size),
-                                       offset, opcode.operation));
-    const auto link = [&](std::size_t target, std::string_view kind) {
-      edges.push_back({{"from", offset}, {"to", target}, {"kind", kind}});
-      pending.insert(target);
-    };
-    if (opcode.flow == SceneFlow::kReturn) {
-      unresolved.push_back(
-          {{"offset", offset}, {"kind", "saved_return_cursor"}});
-      continue;
-    }
-    if (opcode.flow == SceneFlow::kFinish) continue;
-    if (opcode.flow == SceneFlow::kSpecial) {
-      unresolved.push_back(
-          {{"offset", offset}, {"kind", "special_operation_preconditions"}});
-    }
-    if (opcode.flow == SceneFlow::kBranch || opcode.flow == SceneFlow::kJump ||
-        opcode.flow == SceneFlow::kLoop || opcode.flow == SceneFlow::kThread) {
-      const auto operand = opcode.branch_operand;
-      if (operand == 0 || operand + sizeof(std::uint16_t) > opcode.size) {
-        throw std::runtime_error("scene branch operand exceeds instruction");
-      }
-      const auto distance =
-          static_cast<std::int16_t>(ReadInteger(bytes, offset + operand));
-      const auto target =
-          static_cast<std::int64_t>(offset) +
-          (opcode.flow == SceneFlow::kLoop ? -distance : distance);
-      if (target < static_cast<std::int64_t>(kScriptHeaderBytes) ||
-          target >= static_cast<std::int64_t>(code_end)) {
-        throw std::runtime_error("scene branch is outside script instructions");
-      }
-      link(static_cast<std::size_t>(target),
-           opcode.flow == SceneFlow::kLoop     ? "loop"
-           : opcode.flow == SceneFlow::kThread ? "parent_thread"
-                                               : "branch");
-      if (opcode.flow == SceneFlow::kJump) continue;
-    }
-    link(offset + opcode.size,
-         opcode.flow == SceneFlow::kThread ? "child_thread" : "next");
-  }
-  return {{"status", "indexed"},
-          {"bytes", bytes.size()},
-          {"instruction_end", code_end},
-          {"commands", commands},
-          {"edges", edges},
-          {"unresolved", unresolved},
+nlohmann::json UnverifiedAsset(std::string_view asset, std::string_view kind) {
+  return {{"asset", asset},
+          {"kind", kind},
           {"playback", "unverified"},
           {"preconditions", "not_established"}};
 }
 
-nlohmann::json DecodeSceneTriggers(Bytes bytes) {
-  // func_800BEC58, BATTLE.PRG/4A0A8.c:4302. Conditions are not evaluated.
-  constexpr std::array<std::size_t, 17> kConditionBytes{
-      0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3};
-  std::vector<std::uint32_t> offsets;
-  std::size_t table_bytes = 0;
-  for (std::size_t index = 0; index < kLocalEventCount; ++index) {
-    const auto offset = ReadInteger(bytes, index * sizeof(std::uint16_t));
-    table_bytes = (index + 1) * sizeof(std::uint16_t);
-    constexpr std::uint32_t kEnd = 0xFFFF;
-    if (offset == kEnd) break;
-    offsets.push_back(offset);
+std::size_t ErrorsOf(const nlohmann::json& assets) {
+  std::size_t errors = 0;
+  for (const auto& asset : assets) {
+    errors += asset.value("errors", std::size_t{0});
   }
-  auto result = nlohmann::json::array();
-  for (std::size_t index = 0; index < offsets.size(); ++index) {
-    auto offset = offsets[index];
-    if (offset < table_bytes) {
-      throw std::runtime_error("scene trigger overlaps its offset table");
+  return errors;
+}
+}  // namespace
+
+nlohmann::json DescribeSceneScript(const Content::EventScript& script) {
+  const auto& instructions = script.instructions;
+  if (instructions.empty()) return {{"status", "empty"}, {"instructions", 0}};
+  auto commands = nlohmann::json::array();
+  auto edges = nlohmann::json::array();
+  auto unresolved = nlohmann::json::array();
+  std::set<std::size_t> pending{0};
+  std::set<std::size_t> visited;
+  while (!pending.empty()) {
+    const std::size_t index = *pending.begin();
+    pending.erase(pending.begin());
+    if (!visited.insert(index).second) continue;
+    const auto& instruction = instructions[index];
+    const auto handler = HandlerOf(instruction.opcode);
+    const auto flow = FlowOf(handler);
+    const auto* spec = Content::FindEventOpcode(instruction.opcode);
+    if (spec == nullptr || flow == SceneFlow::kRefused) {
+      throw std::runtime_error(
+          std::format("instruction {}: the VM refuses opcode {:02X}", index,
+                      instruction.opcode));
     }
-    const auto header = Section(bytes, offset, kTriggerHeaderBytes);
-    const auto event = ReadInteger(header, 1);
-    nlohmann::json trigger = {
-        {"index", index},
-        {"offset", offset},
-        {"type_mask", header[0]},
-        {"source", (event & kLocalEventBit) != 0 ? "room_local" : "external"},
-        {"selector",
-         (event & kLocalEventBit) != 0 ? event & kLocalEventMask : event},
-        {"conditions", nlohmann::json::array()}};
-    offset += kTriggerHeaderBytes;
-    while (true) {
-      const auto opcode = Section(bytes, offset, 1)[0];
-      if (opcode == kTriggerEnd) break;
-      const auto size = opcode == kTriggerNegation ? 1
-                        : opcode < kConditionBytes.size()
-                            ? kConditionBytes[opcode]
-                            : 0;
-      if (size == 0) {
-        throw std::runtime_error(
-            std::format("unknown scene trigger condition {:02X}", opcode));
-      }
-      trigger["conditions"].push_back(
-          {{"offset", offset},
-           {"opcode", opcode},
-           {"operands", Section(bytes, offset + 1, size - 1)}});
-      offset += static_cast<std::uint32_t>(size);
+    commands.push_back(DescribeInstruction(*spec, instruction, index, handler));
+    const auto link = [&](std::size_t target, std::string_view kind) {
+      edges.push_back({{"from", index}, {"to", target}, {"kind", kind}});
+      pending.insert(target);
+    };
+    if (flow == SceneFlow::kReturn) {
+      unresolved.push_back({{"index", index}, {"kind", "saved_return_cursor"}});
+      continue;
     }
-    result.push_back(std::move(trigger));
+    if (flow == SceneFlow::kFinish) continue;
+    if (flow == SceneFlow::kSpecial) {
+      unresolved.push_back(
+          {{"index", index}, {"kind", "special_operation_preconditions"}});
+    }
+    if (flow == SceneFlow::kBranch || flow == SceneFlow::kJump ||
+        flow == SceneFlow::kLoop || flow == SceneFlow::kThread) {
+      link(BranchTargetOf(*spec, instruction, index, instructions.size()),
+           EdgeKind(flow));
+      if (flow == SceneFlow::kJump) continue;
+    }
+    if (index + 1 >= instructions.size()) {
+      throw std::runtime_error(
+          std::format("{} runs past the program's end", Where(index, *spec)));
+    }
+    link(index + 1, flow == SceneFlow::kThread ? "child_thread" : "next");
   }
-  return result;
+  return {{"status", "indexed"},
+          {"instructions", instructions.size()},
+          {"text_lines", script.text.size()},
+          {"commands", std::move(commands)},
+          {"edges", std::move(edges)},
+          {"unresolved", std::move(unresolved)},
+          {"playback", "unverified"},
+          {"preconditions", "not_established"}};
+}
+
+nlohmann::json ReadSceneEvents(const Content::DataStore& store) {
+  auto assets = nlohmann::json::array();
+  const auto* manifest = store.Conversions();
+  if (manifest == nullptr) return assets;
+  for (const auto& output : manifest->outputs) {
+    if (output.converter != Content::kEventScriptConverter.name) continue;
+    const std::string id =
+        output.id.substr(Content::kEventScriptDirectory.size() + 1);
+    const auto number = Content::EventNumber(id);
+    if (!number) continue;
+    auto asset = UnverifiedAsset(id, "external_event");
+    asset["event_id"] = *number;
+    asset["source"] = output.source;
+    std::size_t errors = 0;
+    const auto script = Content::LoadEventScript(store, id);
+    if (script) {
+      asset["definition"] = DescribeScript(**script, errors);
+    } else {
+      ++errors;
+      asset["definition"] = {{"status", "invalid"}, {"error", script.error()}};
+    }
+    asset["errors"] = errors;
+    assets.push_back(std::move(asset));
+  }
+  return assets;
+}
+
+nlohmann::json ReadSceneRooms(const Content::DataStore& store,
+                              const std::vector<Game::EncounterZone>& catalog) {
+  std::map<std::string, nlohmann::json, std::less<>> contexts;
+  for (const auto& zone : catalog) {
+    for (const auto& room : zone.rooms) {
+      if (room.asset.empty()) continue;
+      auto& rooms = contexts[room.asset];
+      if (rooms.is_null()) rooms = nlohmann::json::array();
+      rooms.push_back(DescribeRoomContext(zone.id, room));
+    }
+  }
+  auto assets = nlohmann::json::array();
+  const auto* manifest = store.Conversions();
+  if (manifest == nullptr) return assets;
+  auto reader = Content::RoomRecordsReader::Open(store);
+  if (!reader) throw std::runtime_error(reader.error());
+  for (const auto& output : manifest->outputs) {
+    if (output.converter != Content::kRoomConverterName ||
+        !output.alias_of.empty()) {
+      continue;
+    }
+    auto asset = UnverifiedAsset(output.id, "room_events");
+    asset["source"] = output.source;
+    const auto found = contexts.find(output.source);
+    asset["rooms"] =
+        found == contexts.end() ? nlohmann::json::array() : found->second;
+    std::size_t errors = 0;
+    const auto records = reader->Load(output.id);
+    if (records) {
+      asset["zone"] = records->zone;
+      asset["definition"] = DescribeRoomScripts(records->gameplay, errors);
+    } else {
+      ++errors;
+      asset["definition"] = {{"status", "invalid"}, {"error", records.error()}};
+    }
+    asset["errors"] = errors;
+    assets.push_back(std::move(asset));
+  }
+  return assets;
 }
 
 nlohmann::json ReadSceneCatalog(
@@ -387,62 +406,25 @@ nlohmann::json ReadSceneCatalog(
   if (store == nullptr) {
     throw std::runtime_error("scene catalog has no data store");
   }
-  const auto opcodes = ProductionOpcodes();
-  std::map<std::string, nlohmann::json> references;
-  for (const auto& zone : catalog) {
-    for (const auto& room : zone.rooms) {
-      if (!room.asset.empty()) {
-        auto& rooms = references[room.asset];
-        if (rooms.is_null()) rooms = nlohmann::json::array();
-        rooms.push_back(DescribeRoomContext(zone.id, room));
-      }
-    }
+  auto assets = ReadSceneEvents(*store);
+  for (auto& room : ReadSceneRooms(*store, catalog)) {
+    assets.push_back(std::move(room));
   }
-  auto assets = nlohmann::json::array();
-  std::size_t errors = 0;
   for (const auto& entry : store->Entries()) {
-    const bool room = entry.path.ends_with(".MPD");
-    const bool event = entry.path.ends_with(".EVT");
     const bool animation =
         entry.path.ends_with(".SEQ") || entry.path.ends_with(".ESQ");
     const bool movie = entry.path.ends_with(".STR");
-    if (!room && !event && !animation && !movie) continue;
-    nlohmann::json asset = {{"asset", entry.path},
-                            {"lba", entry.lba},
-                            {"bytes", entry.size},
-                            {"kind", room        ? "room_events"
-                                     : event     ? "external_event"
-                                     : animation ? "actor_animation"
-                                                 : "movie"},
-                            {"playback", "unverified"},
-                            {"preconditions", "not_established"}};
-    if (event) asset["event_id"] = ExternalEventId(entry.path);
-    if (room || event) {
-      const auto bytes = store->ReadAll(entry);
-      if (!bytes) throw std::runtime_error(bytes.error());
-      try {
-        asset["definition"] = room ? ReadRoomScenes(*bytes, opcodes)
-                                   : DecodeSceneScript(*bytes, opcodes);
-      } catch (const std::runtime_error& error) {
-        asset["definition"] = {{"status", "invalid"}, {"error", error.what()}};
-      }
-      if (asset["definition"].value("status", "") == "invalid") ++errors;
-      if (room) {
-        asset["rooms"] = references.contains(entry.path)
-                             ? references.at(entry.path)
-                             : nlohmann::json::array();
-        for (const auto& script :
-             asset["definition"].value("scripts", nlohmann::json::array())) {
-          if (script.value("status", "") == "invalid") ++errors;
-        }
-      }
-    }
+    if (!animation && !movie) continue;
+    auto asset =
+        UnverifiedAsset(entry.path, animation ? "actor_animation" : "movie");
+    asset["lba"] = entry.lba;
+    asset["bytes"] = entry.size;
     assets.push_back(std::move(asset));
   }
-  return {{"schema", 1},
+  return {{"schema", 2},
           {"coverage", "static_scene_inventory"},
           {"data_root", store->Root().string()},
-          {"errors", errors},
-          {"assets", assets}};
+          {"errors", ErrorsOf(assets)},
+          {"assets", std::move(assets)}};
 }
 }  // namespace VS::combat_lab

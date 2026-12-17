@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -14,7 +15,6 @@
 
 #include "Battle/Hud.hpp"
 #include "Content/CdDriveLive.hpp"
-#include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
@@ -35,12 +35,12 @@
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/Triggers.hpp"
 #include "Event/TriggersLive.hpp"
-#include "Extract/ConversionManifestWriter.hpp"
 #include "Field/BackgroundLive.hpp"
 #include "Field/BackgroundLiveState.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/EnvironmentLive.hpp"
 #include "Field/TransitionsLive.hpp"
+#include "Input/Controller.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -55,6 +55,7 @@
 #include "State/ScriptFlagsLive.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/PublishedEvents.hpp"
 #include "TestSupport/RoomEvents.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/ScriptCommands.hpp"
@@ -225,9 +226,8 @@ void CheckTracePairs(const SceneLogCapture& capture, std::size_t count) {
   CHECK(std::ranges::adjacent_find(commands) == commands.end());
 }
 
-void CheckDispatchTrace(const SceneLogCapture& capture,
-                        event::ScriptLocation start, bool skip) {
-  CheckTracePairs(capture, 3);
+void CheckDispatchCommands(const SceneLogCapture& capture,
+                           event::ScriptLocation start, bool skip) {
   const std::array<std::string, 3> names{"set_tick_speed", "jump",
                                          "stop_script_thread"};
   for (std::size_t index = 0; index < capture.commands.size(); ++index) {
@@ -241,6 +241,12 @@ void CheckDispatchTrace(const SceneLogCapture& capture,
     CHECK(command.at("skip_state") == (skip ? 2 : 0));
     CHECK(command.at("op") == names.at(index));
   }
+}
+
+void CheckDispatchTrace(const SceneLogCapture& capture,
+                        event::ScriptLocation start, bool skip) {
+  CheckTracePairs(capture, 3);
+  CheckDispatchCommands(capture, start, skip);
   CHECK(nlohmann::json::parse(capture.commands[1]).at("arguments") ==
         nlohmann::json({{"target", 2}}));
   const auto jump = nlohmann::json::parse(capture.results[1]);
@@ -1692,7 +1698,9 @@ std::shared_ptr<const event::ScriptProgram> TaggedDataProgram(
   VS::Menu::FrameDefinition frame;
   frame.base_vertices = tag;
   program->frame_styles[0] = frame;
-  program->vibrations[7] = {std::byte{tag}};
+  VS::Input::VibrationSteps vibration;
+  vibration.motors[0].end_level = tag;
+  program->vibrations[7] = vibration;
   return program;
 }
 
@@ -1704,9 +1712,10 @@ void CheckDataTag(const event::ScriptProgram& program, std::uint8_t tag) {
   const VS::Menu::FrameDefinition* frame = event::ProgramFrameStyle(program, 9);
   REQUIRE(frame != nullptr);
   CHECK(frame->base_vertices == tag);
-  const auto pattern = event::ProgramVibration(program, 7);
-  REQUIRE(pattern.size() == 1);
-  CHECK(pattern.front() == std::byte{tag});
+  const VS::Input::VibrationSteps* pattern =
+      event::ProgramVibration(program, 7);
+  REQUIRE(pattern != nullptr);
+  CHECK(pattern->motors[0].end_level == tag);
 }
 
 void CheckDataError(
@@ -1819,6 +1828,16 @@ content::RoomEventScript InvalidEntryScript() {
   script.instructions.front().opcode = 0xFC;
   return script;
 }
+
+// Checks the live room holds `triggers` and the door scripts
+// CheckLiveDoorScripts names.
+void CheckLiveRoomSections(std::span<const content::RoomTrigger> triggers) {
+  const auto room = event::LiveRoomScriptSections();
+  REQUIRE(room);
+  if (!room) return;
+  CHECK(std::ranges::equal(room->Triggers(), triggers));
+  CheckLiveDoorScripts(*room);
+}
 }  // namespace
 
 TEST_CASE("Production room event boundary publishes exact owned script sources",
@@ -1841,10 +1860,7 @@ TEST_CASE("Production room event boundary publishes exact owned script sources",
   CHECK(test_support::ScriptTags(*source->Program()) == tags);
   entry.instructions.front().arguments[0] = 0;
   CHECK(test_support::ScriptTags(*source->Program()) == tags);
-  const auto room = event::LiveRoomScriptSections();
-  REQUIRE(room);
-  CHECK(std::ranges::equal(room->Triggers(), triggers));
-  CheckLiveDoorScripts(*room);
+  CheckLiveRoomSections(triggers);
   event::FreeLiveRoomScripts();
   CHECK(test_support::ScriptTags(*source->Program()) == tags);
 }
@@ -3497,7 +3513,7 @@ TEST_CASE("Live VM data access rejects absent data and invalid indices",
     CHECK(event::ProgramFrameStyle(*program, style) == nullptr);
   }
   for (const int pattern : {-1, 6, event::kVibrationPatternSlots}) {
-    CHECK(event::ProgramVibration(*program, pattern).empty());
+    CHECK(event::ProgramVibration(*program, pattern) == nullptr);
   }
 }
 
@@ -3593,18 +3609,11 @@ TEST_CASE("Production dispatch pairs repeated waits with their typed results",
   }
 }
 
-TEST_CASE("Dispatch snapshots arguments before a script source is replaced",
-          "[event-vm-live][diagnostics][event-dispatch]") {
-  const LiveVmFixture fixture;
-  SceneLogCapture capture;
-  std::weak_ptr<const event::ScriptProgram> lifetime;
-  const auto start = MountScript(
-      {test_support::CommandFromBytes({0x42, 0x34, 0x12})}, &lifetime);
-  NormalOpcodes()[0x42] = ReplaceTracedScript;
-  NormalOpcodes()[0xE6] = event::CommandStopScriptContext;
-  event::LiveScriptVm().SetThreadCursor(0, start);
-  CHECK_FALSE(event::ExecuteLiveScriptThread(0));
-  CHECK(lifetime.expired());
+namespace {
+// Checks the trace snapshots the jump's arguments under the generation it
+// ran in, and its result targets the replacement source.
+void CheckReplacedSourceTrace(const SceneLogCapture& capture,
+                              event::ScriptLocation start) {
   CheckTracePairs(capture, 2);
   const auto before = nlohmann::json::parse(capture.commands[0]);
   const auto after = nlohmann::json::parse(capture.commands[1]);
@@ -3619,6 +3628,22 @@ TEST_CASE("Dispatch snapshots arguments before a script source is replaced",
         nlohmann::json({{"region", "event_script"},
                         {"index", 0},
                         {"generation", start.generation + 1}}));
+}
+}  // namespace
+
+TEST_CASE("Dispatch snapshots arguments before a script source is replaced",
+          "[event-vm-live][diagnostics][event-dispatch]") {
+  const LiveVmFixture fixture;
+  SceneLogCapture capture;
+  std::weak_ptr<const event::ScriptProgram> lifetime;
+  const auto start = MountScript(
+      {test_support::CommandFromBytes({0x42, 0x34, 0x12})}, &lifetime);
+  NormalOpcodes()[0x42] = ReplaceTracedScript;
+  NormalOpcodes()[0xE6] = event::CommandStopScriptContext;
+  event::LiveScriptVm().SetThreadCursor(0, start);
+  CHECK_FALSE(event::ExecuteLiveScriptThread(0));
+  CHECK(lifetime.expired());
+  CheckReplacedSourceTrace(capture, start);
 }
 
 TEST_CASE("Live room import owns entry data and preserves ongoing room scripts",
@@ -3721,37 +3746,6 @@ TEST_CASE("Live room import runs an entry script past the original size limit",
 }
 
 namespace {
-// Publishes `document` as the only event of a scratch store, under the
-// manifest output the event conversion writes, and opens it. The store keeps
-// the event's original EVT file only as the source the manifest's hash names;
-// nothing reads its instructions.
-void PublishEvent(const test_support::ScratchDataRoot& root,
-                  const nlohmann::json& document, const std::string& source) {
-  const auto id = document.at("id").get<std::string>();
-  const auto path = document.at("source").get<std::string>();
-  root.Write("disc/" + path, source);
-  root.Write(content::DataStore::ManifestName,
-             "lba\tsize\tform\tpath\n0\t" + std::to_string(source.size()) +
-                 "\traw\t" + path + "\n");
-  root.Write(content::EventPath(id), document.dump(2));
-  content::ConversionManifest manifest;
-  manifest.converters.emplace(content::kEventScriptConverter.name,
-                              content::kEventScriptConverter.version);
-  manifest.outputs.push_back(
-      {.id = content::EventOutputId(id),
-       .source = path,
-       .source_sha256 = document.at("source_sha256").get<std::string>(),
-       .converter = std::string(content::kEventScriptConverter.name),
-       .files = {content::EventPath(id)},
-       .dependencies = {},
-       .note = {},
-       .alias_of = {}});
-  const auto written =
-      VS::Extract::WriteConversionManifest(root.Root(), manifest);
-  if (!written) FAIL(written.error());
-  root.Open();
-}
-
 // Plays event file `id` of the open store through the production phases: the
 // starting phase queues its program, the loading phase releases it to the
 // main thread, which then runs to its end.
@@ -3792,7 +3786,7 @@ TEST_CASE("An edited event file plays its new value through production",
     auto document = original;
     document["script"]["instructions"][0]["operand"] = operand;
     const test_support::ScratchDataRoot root("event-edit");
-    PublishEvent(root, document, source);
+    test_support::PublishEvent(root, document, source);
     const LiveVmFixture fixture;
     VS::State::SetLiveScriptFlag(kFlag, 0x55);
     PlayEventFile(404);
@@ -3829,11 +3823,40 @@ TEST_CASE("An event file past the original byte form plays through production",
   const int saved = VS::State::LiveScriptFlag(kFlag);
   {
     const test_support::ScratchDataRoot root("event-edit");
-    PublishEvent(root, document, source);
+    test_support::PublishEvent(root, document, source);
     const LiveVmFixture fixture;
     PlayEventFile(404);
     CHECK(VS::State::LiveScriptFlag(kFlag) ==
           static_cast<int>(kAdditions % 256));
+  }
+  VS::State::SetLiveScriptFlag(kFlag, saved);
+}
+
+// The authored event of #624: event 600 has no EVT on the disc and its
+// document names no source. Its file alone registers it, and production plays
+// it by id.
+TEST_CASE("An authored event without a disc source plays through production",
+          "[event-vm-live][event-script]") {
+  constexpr std::int16_t kEvent = 600;
+  constexpr int kFlag = 166;
+  constexpr int kValue = 9;
+  auto document = nlohmann::json::parse(content::FormatEventDocument(
+      {.id = content::EventId(kEvent), .origin = std::nullopt, .script = {}}));
+  REQUIRE_FALSE(document.contains("source"));
+  const nlohmann::json assign{{"op", "apply_flag_operation_immediate"},
+                              {"operation", "assign"},
+                              {"flag", kFlag},
+                              {"operand", kValue}};
+  const nlohmann::json finish{{"op", "finish_event"}};
+  document["script"]["instructions"] = nlohmann::json::array({assign, finish});
+  const int saved = VS::State::LiveScriptFlag(kFlag);
+  {
+    const test_support::ScratchDataRoot root("event-authored");
+    test_support::PublishAuthoredEvent(root, document);
+    const LiveVmFixture fixture;
+    VS::State::SetLiveScriptFlag(kFlag, 0x55);
+    PlayEventFile(kEvent);
+    CHECK(VS::State::LiveScriptFlag(kFlag) == kValue);
   }
   VS::State::SetLiveScriptFlag(kFlag, saved);
 }

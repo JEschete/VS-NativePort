@@ -88,7 +88,7 @@ Button names for `--press` are `Up Down Left Right Cross Circle Square Triangle 
 - `--door-case`, `--door-from`, `--door-limit` and `--door-resume` need `--door-transitions`. Door mode cannot be
   combined with `--scenario`, `--sequence`, `--start` or `--press`, or with both `--door-case` and `--door-from`.
   Door mode always ignores keyboard and gamepad game input.
-- `--scene-catalog` needs `--catalog-only`. `--trace-effect-paths` needs `--speed 1` and the default full logging.
+- `--trace-effect-paths` needs `--speed 1` and the default full logging.
 
 ## Encounter editor
 
@@ -354,10 +354,11 @@ build\Debug\VS.CombatLab.exe --door-transitions --door-resume $prev --door-case 
 build\Debug\VS.CombatLab.exe --data Native\data --catalog-only --scene-catalog
 ```
 
-This writes `scene-inventory.json` and a manifest without opening a window or running scripts. It lists every original
-MPD room script, external EVT, SEQ/ESQ animation bank and the movie, with script graphs and room handoffs. Malformed
-data is recorded and fails the command. Every playback status is `unverified`: indexing a scene does not prove it
-plays. Unit tests: `"[scenes][catalog]"`, and `"[disc-scene-inventory]"` with local data.
+This writes `scene-inventory.json` without a window or running scripts: each published event
+(`events\event-NNNN.json`), each converted room's triggers, entry and door scripts, the SEQ/ESQ banks and the movie,
+with script graphs and room handoffs. It reads converted documents, not disc EVT/MPD bytes, so edits show. Unloadable
+documents and refused programs fail the command. Playback stays `unverified`. Tests: `"[scenes][catalog]"`;
+`"[disc-scene-inventory]"` needs local data.
 
 ## Logging
 
