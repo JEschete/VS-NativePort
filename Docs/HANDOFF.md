@@ -2,30 +2,25 @@
 
 ## Verified code revision
 
-`64a6c56e61fbe2283c3122eced7f8a00522e5fd2` on `main` contains the #593
-HP/MP and STR/INT/AGI widening slice. Focused Debug and Release tests and the
-stats combat replay pass locally. #593 remains open until all inherited limits
-and their required controller replays are verified.
+`e92b342acfad16a13e41dae232f2fe8db9e570d0` on `main` contains the #593 enemy
+speed slice. Runtime `ActorStats` retain 32-bit speeds; movement consumers avoid
+the prior byte and arithmetic overflows by using bounded steps and wide range
+calculations.
 
 ## Current state
 
-The exact-revision Source Quality run failed because 39 behavior-ledger test
-references still used names changed by the stats widening. Sixteen
-verification records now reference the current tests; `gates.py --check`
-passes locally. The ledger repair still needs to be pushed and its exact CI
-confirmed. See [#593](https://github.com/JEschete/VS-NativePort/issues/593).
+The speed replay reaches combat, defeats Mandel and opens the reward UI. The
+exact reward item claim is not yet verified, so #593 remains open. See
+[#593](https://github.com/JEschete/VS-NativePort/issues/593) for evidence.
 
 ## Next ordered work
 
-Continue #593 in its established order: speeds, drop-chance scale, names
-longer than 24 bytes, dynamic actions per part, then dynamic parts per body
-plan. Trace every movement and AI consumer before widening speeds. After #593,
-continue with #604, then #520.
+Continue #593 with the drop-chance scale, names longer than 24 bytes, dynamic
+actions per part, then dynamic body-plan parts. After #593, continue with #604,
+then #520.
 
 ## Open limits
 
-- Enemy speed fields and movement/AI consumers still have inherited limits.
-- Drop-chance scale, names longer than 24 bytes, actions per part and parts per
-  body plan remain open under #593.
-- The required controller replays for every lifted limit remain acceptance
-  gates; do not close #593 on catalog or unit-test evidence alone.
+- #593 still requires a verified reward-item claim and the remaining lifted
+  limits with their controller replays.
+- Do not close #593 until its acceptance criteria are demonstrated.
