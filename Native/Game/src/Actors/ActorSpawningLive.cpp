@@ -19,6 +19,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "Actors/ActorAllocation.hpp"
 #include "Actors/ActorLoads.hpp"
@@ -341,11 +342,14 @@ void WriteInitialLimbs(const InitialStats& stats,
     target.chain_evasion = static_cast<char>(source.chain_evasion);
     std::ranges::copy(source.types, std::begin(target.types));
     std::ranges::copy(source.affinities, std::begin(target.affinities));
+    const auto& actions = stats.limb_actions.at(limb);
     for (std::size_t action = 0; action < kLimbActions; ++action) {
-      const LimbActionStats& from = stats.limb_actions.at(limb).at(action);
       ActionSlot& to = live.limb_actions[limb][action];
+      to = {};
+      if (action >= actions.size()) continue;
+      const LimbActionStats& from = actions[action];
       to.action_id = from.action_id;
-      to.index = Nibble(from.index);
+      to.index = Nibble(static_cast<int>(from.index));
       to.effect_model_id = Nibble(from.effect_model);
       to.opaque3 = 1;
     }
@@ -561,6 +565,9 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     const SpawnedActor actor = LiveActorHandles().AllocatedAt(slot);
     if (!LiveActorHandles().SetDisplayName(actor, stats.name)) {
       WarnActorRefused(operation_, "display name has no allocated actor");
+    }
+    if (!SetLiveActorLimbActions(actor, stats.limb_actions)) {
+      WarnActorRefused(operation_, "limb actions have no allocated actor");
     }
     if (!LiveActorHandles().SetDropChances(actor, stats.drop_chances)) {
       WarnActorRefused(operation_, "drop chances have no allocated actor");
@@ -1049,6 +1056,7 @@ LimbTemplate DecodeLimb(const VS::Actors::LimbInit& limb) {
                        .chain_evasion = limb.chain_evasion};
   std::ranges::copy(limb.types, decoded.types.begin());
   std::ranges::copy(limb.affinities, decoded.affinities.begin());
+  decoded.actions.resize(kLimbActions);
   for (std::size_t action = 0; action < kLimbActions; ++action) {
     const VS::Actors::LimbActionInit& source = limb.actions[action];
     decoded.actions.at(action) = {.action_id = source.action_id,
@@ -1216,6 +1224,34 @@ char* LiveActorDisplayName(const VS::Battle::Actor* actor) {
   char* const name =
       LiveActorHandles().DisplayNameData(LiveActorIdentity(actor));
   return name != nullptr ? name : actor->stats->name.data();
+}
+
+bool SetLiveActorLimbActions(
+    SpawnedActor actor, std::span<const std::vector<ActorLimbAction>> actions) {
+  return LiveActorHandles().SetLimbActions(actor, actions);
+}
+
+std::optional<ActorLimbAction> LiveActorLimbAction(
+    const VS::Battle::Actor* actor, std::size_t limb, std::size_t index) {
+  if (actor == nullptr || actor->stats == nullptr) return std::nullopt;
+  const auto actions =
+      LiveActorHandles().LimbActionsFor(LiveActorIdentity(actor), limb);
+  if (actions) {
+    if (index >= actions->size()) return std::nullopt;
+    return (*actions)[index];
+  }
+  if (limb >= std::size(actor->stats->limb_actions) ||
+      index >= std::size(actor->stats->limb_actions[limb])) {
+    return std::nullopt;
+  }
+  const VS::Battle::ActionSlot& slot = actor->stats->limb_actions[limb][index];
+  return ActorLimbAction{
+      .action_id = slot.action_id,
+      .index = static_cast<std::size_t>(static_cast<std::uint8_t>(slot.index) &
+                                        kNibbleMask),
+      .effect_model = static_cast<std::uint8_t>(
+          static_cast<std::uint8_t>(slot.effect_model_id) & kNibbleMask),
+  };
 }
 
 void FinalizeLiveActorRemoval(SpawnedActor actor) {

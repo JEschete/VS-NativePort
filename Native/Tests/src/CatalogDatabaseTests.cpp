@@ -5827,32 +5827,29 @@ TEST_CASE("Enemy templates refuse what the live template cannot hold",
   CHECK(built.error().contains(refusal));
 }
 
-TEST_CASE("Enemy templates refuse values outside structural live limits",
-          "[enemy-templates]") {
+TEST_CASE("Enemy templates retain more than four actions per part",
+          "[enemy-templates][actions]") {
   TemplateFixture fixture;
-  std::string refusal;
-  SECTION("more actions than the live limb holds") {
-    fixture.author = [](auto& imported) {
-      auto& rows = ImportedRows(imported, "enemy-actions");
-      const auto& spec = content::EnemyActionTableSpec();
-      const auto set = TemplateCell(spec, rows.at(0), "set");
-      const auto held = std::ranges::count_if(rows, [&](const auto& row) {
-        return TemplateCell(spec, row, "set") == set;
-      });
-      for (auto order = held; order <= 4; ++order) {
-        auto row = rows.at(0);
-        SetTemplateCell(spec, row, "id", std::format("{}.extra{}", set, order));
-        SetTemplateCell(spec, row, "order", std::to_string(order));
-        rows.push_back(std::move(row));
-      }
-    };
-    refusal = "actions; the live limb has 4";
-  }
+  fixture.author = [](auto& imported) {
+    auto& rows = ImportedRows(imported, "enemy-actions");
+    const auto& spec = content::EnemyActionTableSpec();
+    const auto set = TemplateCell(spec, rows.at(0), "set");
+    const auto held = std::ranges::count_if(rows, [&](const auto& row) {
+      return TemplateCell(spec, row, "set") == set;
+    });
+    for (auto order = held; order <= 4; ++order) {
+      auto row = rows.at(0);
+      SetTemplateCell(spec, row, "id", std::format("{}.extra{}", set, order));
+      SetTemplateCell(spec, row, "order", std::to_string(order));
+      rows.push_back(std::move(row));
+    }
+  };
   const auto built = fixture.Build(true);
-  REQUIRE_FALSE(built);
-  CAPTURE(built.error());
-  CHECK(built.error().starts_with(fixture.binding.enemy));
-  CHECK(built.error().contains(refusal));
+  REQUIRE(built);
+  const auto& actions = built->limbs.at(0).actions;
+  REQUIRE(actions.size() == 5);
+  CHECK(actions.at(4).index == 4);
+  CHECK(actions.at(4).action_id == actions.at(0).action_id);
 }
 
 TEST_CASE("Enemy templates retain names longer than the legacy name slot",

@@ -223,13 +223,14 @@ void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
     std::ranges::copy(source.types, target.types.begin());
     std::copy_n(source.affinities.begin(), kInitialLimbAffinities,
                 target.affinities.begin());
-    for (std::size_t action = 0; action < kLimbActions; ++action) {
-      const LimbActionTemplate& from = source.actions.at(action);
-      stats.limb_actions.at(limb).at(action) = {
+    auto& actions = stats.limb_actions.at(limb);
+    actions.reserve(source.actions.size());
+    for (const LimbActionTemplate& from : source.actions) {
+      actions.push_back({
           .action_id = from.action_id,
-          .index = static_cast<std::uint8_t>(from.index & kLimbActionFieldMask),
-          .effect_model = static_cast<std::uint8_t>(from.effect_model &
-                                                    kLimbActionFieldMask)};
+          .index = from.index,
+          .effect_model = from.effect_model,
+      });
     }
     stats.dp_splash.at(limb) = source.dp_splash;
   }

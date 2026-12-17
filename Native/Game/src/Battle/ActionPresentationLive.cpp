@@ -433,14 +433,12 @@ std::uint8_t LiveWorld::SourceModel(int slot) {
   constexpr int kHalfwordBits = 16;
   const auto choice =
       static_cast<std::uint32_t>(actor.command_arg0) >> kHalfwordBits;
-  Require(limb < std::size(actor.stats->limb_actions) &&
-          choice < std::size(actor.stats->limb_actions[limb]));
+  const auto action = Actors::LiveActorLimbAction(&actor, limb, choice);
+  Require(action.has_value());
   // Imported char bitfields are signed; the original loaded the high nibble
   // with LBU/SRL, not a sign-extended four-bit value.
   constexpr std::uint8_t kModelNibble = 0x0F;
-  return static_cast<std::uint8_t>(
-             actor.stats->limb_actions[limb][choice].effect_model_id) &
-         kModelNibble;
+  return static_cast<std::uint8_t>(action->effect_model) & kModelNibble;
 }
 }  // namespace
 // decomp: func_80070278 (src/BATTLE/BATTLE.PRG/146C.c:3219).

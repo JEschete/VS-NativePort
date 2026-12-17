@@ -13,6 +13,7 @@
 #include "Actors/ActorCommandsLiveState.hpp"
 #include "Actors/ActorMovementLive.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/AnimationControlLive.hpp"
@@ -230,15 +231,14 @@ class LiveCommandHost final : public ActorCommandHost {
   }
   [[nodiscard]] std::optional<std::uint16_t> LimbActionId(
       int actor_id, unsigned limb, unsigned slot) const override {
-    const VS::Battle::ActorStats& stats = *Required(actor_id).stats;
-    if (limb >= std::size(stats.limb_actions) ||
-        slot >= std::size(stats.limb_actions[0])) {
+    const auto action = LiveActorLimbAction(&Required(actor_id), limb, slot);
+    if (!action) {
       VS::Core::Debugf("actors.commands",
-                       "Actor %d limb action [%u][%u] is outside its table",
+                       "Actor %d limb action [%u][%u] is outside its actions",
                        actor_id, limb, slot);
       return std::nullopt;
     }
-    return stats.limb_actions[limb][slot].action_id;
+    return action->action_id;
   }
   bool BeginActionSelection(int actor_id, std::uint16_t action) override {
     VS::Battle::LiveBeginActorActionSelection(Required(actor_id).id, action);

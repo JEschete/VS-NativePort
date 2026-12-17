@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Actors/ActorInstances.hpp"
 #include "Actors/ActorRoster.hpp"
@@ -240,7 +241,7 @@ enum class SpawnRefusal : std::uint8_t {
 struct LimbActionTemplate {
   std::uint16_t action_id = 0;
   std::uint8_t effect_model = 0;
-  std::uint8_t index = 0;
+  std::size_t index = 0;
 
   friend bool operator==(const LimbActionTemplate&,
                          const LimbActionTemplate&) = default;
@@ -252,7 +253,7 @@ struct LimbTemplate {
   std::uint8_t chain_evasion = 0;
   std::array<std::int8_t, kLimbTypes> types{};
   std::array<std::int8_t, kLimbAffinities> affinities{};
-  std::array<LimbActionTemplate, kLimbActions> actions{};
+  std::vector<LimbActionTemplate> actions{};
   std::array<std::uint8_t, kDpSplashTargets> dp_splash{};
 
   friend bool operator==(const LimbTemplate&, const LimbTemplate&) = default;
@@ -395,15 +396,7 @@ struct LimbInitialStats {
                          const LimbInitialStats&) = default;
 };
 
-struct LimbActionStats {
-  std::uint16_t action_id = 0;
-  // The low four bits of each are kept.
-  std::uint8_t index = 0;
-  std::uint8_t effect_model = 0;
-
-  friend bool operator==(const LimbActionStats&,
-                         const LimbActionStats&) = default;
-};
+using LimbActionStats = ActorLimbAction;
 
 // func_80076784 (146C.c:6128): the stats a template sets. The weapon,
 // shield, accessory and armor come from the template's equipment parts.
@@ -426,8 +419,7 @@ struct InitialStats {
   std::array<std::uint8_t, 2> mobility_limbs{};
   std::uint8_t default_target_limb = 0;
   std::array<LimbInitialStats, kActorLimbs> limbs{};
-  std::array<std::array<LimbActionStats, kLimbActions>, kActorLimbs>
-      limb_actions{};
+  std::array<std::vector<LimbActionStats>, kActorLimbs> limb_actions{};
   std::array<std::array<std::uint8_t, kDpSplashTargets>, kActorLimbs>
       dp_splash{};
   std::int32_t status_immunities = 0;

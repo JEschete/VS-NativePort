@@ -193,6 +193,77 @@ TEST_CASE("Actor display names follow the actor instance lifetime",
   CHECK_FALSE(handles.DisplayNameFor(replacement).has_value());
 }
 
+TEST_CASE("Actor limb actions preserve dynamic lists across instance life",
+          "[actors][actors-spawning]") {
+  actors::ActorInstanceTable handles;
+  const SpawnedActor actor = handles.Begin(3, 0x1000, kEquippedActor);
+  std::array<std::vector<actors::ActorLimbAction>, actors::kActorLimbs>
+      action_lists{};
+  for (std::size_t index = 0; index < 5; ++index) {
+    action_lists[2].push_back(
+        {.action_id = static_cast<std::uint16_t>(0x40 + index),
+         .index = index,
+         .effect_model = static_cast<std::uint8_t>(index)});
+  }
+  REQUIRE(handles.SetLimbActions(actor, action_lists));
+  const auto actions = handles.LimbActionsFor(actor, 2);
+  REQUIRE(actions.has_value());
+  REQUIRE(actions->size() == 5);
+  CHECK((*actions)[4] == actors::ActorLimbAction{
+                             .action_id = 0x44, .index = 4, .effect_model = 4});
+  const auto empty_limb_actions = handles.LimbActionsFor(actor, 1);
+  REQUIRE(empty_limb_actions.has_value());
+  CHECK(empty_limb_actions->empty());
+  REQUIRE(handles.Publish(3, actor));
+  REQUIRE(handles.Remove(3, actor));
+  CHECK_FALSE(handles.LimbActionsFor(actor, 2).has_value());
+
+  const SpawnedActor replacement = handles.Begin(3, 0x1000, kEquippedActor);
+  REQUIRE(replacement != SpawnedActor::kNone);
+  CHECK_FALSE(handles.LimbActionsFor(replacement, 2).has_value());
+}
+
+TEST_CASE("Live actor action lookup resolves slots beyond the legacy record",
+          "[actors][actors-spawning]") {
+  struct RestoreLiveActors {
+    decltype(VS::Battle::actors) actors = VS::Battle::actors;
+    decltype(VS::Battle::actorMarkers) markers = VS::Battle::actorMarkers;
+    decltype(VS::Battle::actorMarkersHidden) hidden =
+        VS::Battle::actorMarkersHidden;
+
+    ~RestoreLiveActors() {
+      VS::Actors::ResetLiveActorHandles();
+      VS::Battle::actors = actors;
+      VS::Battle::actorMarkers = markers;
+      VS::Battle::actorMarkersHidden = hidden;
+    }
+  };
+  VS::Battle::ActorStats stats{};
+  VS::Battle::Actor actor{};
+  actor.stats = &stats;
+  const RestoreLiveActors restore;
+  actors::ResetLiveActorHandles();
+  std::ranges::fill(VS::Battle::actors, nullptr);
+  const SpawnedActor handle =
+      actors::InstallLiveActorInstance(3, &actor, ActorShape::kEquipped);
+  REQUIRE(handle != SpawnedActor::kNone);
+
+  std::array<std::vector<actors::ActorLimbAction>, actors::kActorLimbs>
+      action_lists{};
+  for (std::size_t index = 0; index < 5; ++index) {
+    action_lists[2].push_back(
+        {.action_id = static_cast<std::uint16_t>(0x40 + index),
+         .index = index,
+         .effect_model = static_cast<std::uint8_t>(index)});
+  }
+  REQUIRE(actors::SetLiveActorLimbActions(handle, action_lists));
+  const auto fifth = actors::LiveActorLimbAction(&actor, 2, 4);
+  REQUIRE(fifth.has_value());
+  CHECK(fifth->action_id == 0x44);
+  CHECK(fifth->index == 4);
+  CHECK_FALSE(actors::LiveActorLimbAction(&actor, 2, 5).has_value());
+}
+
 TEST_CASE("Retiring a room enemy actor clears its identity",
           "[actors][actors-spawning]") {
   actors::ActorInstanceTable handles;
@@ -1943,7 +2014,7 @@ TEST_CASE("A room enemy is refused outside the table or in an occupied slot",
 
 namespace {
 // A template whose stats saturate and whose limb 1 carries eight affinities
-// and a masked action.
+// and a native action whose compatibility view keeps only its low nibbles.
 actors::CharacterTemplate StatTemplate() {
   actors::CharacterTemplate character = EnemyTemplate();
   character.hp = 995;
@@ -1951,8 +2022,11 @@ actors::CharacterTemplate StatTemplate() {
   character.recovery_delay_bonus = 0xC5;
   character.status_immunities = -2;
   character.limbs.at(1).affinities = {1, 2, 3, 4, 5, 6, 7, 8};
+  character.limbs.at(1).actions.resize(4);
   character.limbs.at(1).actions.at(2) = {
       .action_id = 0x55, .effect_model = 0x9A, .index = 0x1B};
+  character.limbs.at(1).actions.at(3) = {
+      .action_id = 0x56, .effect_model = 0x0C, .index = 3};
   return character;
 }
 
@@ -2008,7 +2082,7 @@ TEST_CASE("Initial stats retain dynamic template names",
   CHECK(Required(host.initial).name == character.name);
 }
 
-TEST_CASE("Initial stats copy seven affinities and mask the limb actions",
+TEST_CASE("Initial stats retain dynamic limb actions and seven affinities",
           "[actors][actors-spawning]") {
   FakeSpawnHost host;
   ApplyRolledStats(host);
@@ -2018,10 +2092,33 @@ TEST_CASE("Initial stats copy seven affinities and mask the limb actions",
                                                                  6, 7});
   CHECK(stats.limbs.at(1).anchor_bone == 4);
   CHECK(stats.limbs.at(1).name_index == 0x44);
+  REQUIRE(stats.limb_actions.at(1).size() == 4);
   CHECK(stats.limb_actions.at(1).at(2) ==
         actors::LimbActionStats{
-            .action_id = 0x55, .index = 0xB, .effect_model = 0xA});
+            .action_id = 0x55, .index = 0x1B, .effect_model = 0x9A});
+  CHECK(stats.limb_actions.at(1).at(3).action_id == 0x56);
   CHECK(host.reach == actors::AttackReachFor(host.weapon_range, 3));
+}
+
+TEST_CASE("Initial stats retain more than four actions on a limb",
+          "[actors][actors-spawning]") {
+  FakeSpawnHost host;
+  auto character = EnemyTemplate();
+  for (std::size_t index = 0; index < 7; ++index) {
+    character.limbs.at(1).actions.push_back(
+        {.action_id = static_cast<std::uint16_t>(0x40 + index),
+         .effect_model = static_cast<std::uint8_t>(index),
+         .index = index});
+  }
+
+  host.table.at(4) = Handle(0x40);
+  actors::ApplyActorInitialStats(host, 4, character, false);
+
+  const auto& actions = Required(host.initial).limb_actions.at(1);
+  REQUIRE(actions.size() == 7);
+  CHECK(actions.back() == actors::LimbActionStats{.action_id = 0x46,
+                                                  .index = 6,
+                                                  .effect_model = 6});
 }
 
 TEST_CASE("Initial stats without a roll or a bone keep the template's values",

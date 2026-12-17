@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <vector>
 
 #include "Actors/ActorInstances.hpp"
 #include "Actors/ActorSpawning.hpp"
@@ -36,6 +38,10 @@ struct RoomActorRecord;
 [[nodiscard]] std::optional<Items::EquipmentDropChances>
 LiveActorEquipmentDropChances(const VS::Battle::Actor* actor);
 [[nodiscard]] char* LiveActorDisplayName(const VS::Battle::Actor* actor);
+[[nodiscard]] bool SetLiveActorLimbActions(
+    SpawnedActor actor, std::span<const std::vector<ActorLimbAction>> actions);
+[[nodiscard]] std::optional<ActorLimbAction> LiveActorLimbAction(
+    const VS::Battle::Actor* actor, std::size_t limb, std::size_t index);
 // The archetype a room enemy was spawned from; null for other actors.
 [[nodiscard]] std::shared_ptr<const Content::ActorArchetypeDefinition>
 LiveActorArchetype(SpawnedActor actor);

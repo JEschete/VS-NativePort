@@ -684,20 +684,15 @@ class TemplateBuilder {
       const auto& part = enemy_.parts[at];
       scope_ = "part " + part.part + ": ";
       auto& actions = result_.limbs.at(at).actions;
-      for (std::size_t slot = 0; slot < actions.size(); ++slot) {
-        actions.at(slot).index = static_cast<std::uint8_t>(slot);
-      }
-      if (part.actions.size() > actions.size()) {
-        Refuse(std::format("{} actions; the live limb has {}",
-                           part.actions.size(), actions.size()));
-        return;
-      }
+      actions.reserve(part.actions.size());
       for (std::size_t slot = 0; slot < part.actions.size(); ++slot) {
         const auto& binding = part.actions[slot];
-        auto& action = actions.at(slot);
-        action.action_id = ActionIndex(binding.action);
-        action.effect_model = SpecialSlot(binding, action.action_id);
+        const std::uint16_t action_id = ActionIndex(binding.action);
+        const std::uint8_t effect_model = SpecialSlot(binding, action_id);
         if (error_) return;
+        actions.push_back({.action_id = action_id,
+                           .effect_model = effect_model,
+                           .index = slot});
       }
     }
     scope_.clear();

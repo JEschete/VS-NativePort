@@ -6,9 +6,11 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Items/ItemRecords.hpp"
 
@@ -36,6 +38,15 @@ struct GimmickInstance;
 namespace VS::Actors {
 struct ActorRecord;
 struct ActorModelSlot;
+
+struct ActorLimbAction {
+  std::uint16_t action_id = 0;
+  std::size_t index = 0;
+  std::uint8_t effect_model = 0;
+
+  friend bool operator==(const ActorLimbAction&,
+                         const ActorLimbAction&) = default;
+};
 // The slots room actors, scripted actors and gimmicks use.
 inline constexpr std::size_t kSpawnActorSlots = 16;
 inline constexpr int kActorTableSlots = 17;
@@ -155,6 +166,7 @@ class ActorInstanceTable {
     entry.components = components;
     entry.drop_chances = {};
     std::string{}.swap(entry.display_name);
+    entry.limb_actions.clear();
     return Encode(slot, entry.generation);
   }
 
@@ -260,6 +272,24 @@ class ActorInstanceTable {
     return entry != nullptr && !entry->display_name.empty()
                ? entry->display_name.data()
                : nullptr;
+  }
+
+  [[nodiscard]] bool SetLimbActions(
+      SpawnedActor actor,
+      std::span<const std::vector<ActorLimbAction>> actions) {
+    Entry* entry = Find(actor);
+    if (entry == nullptr || entry->removing) return false;
+    entry->limb_actions.assign(actions.begin(), actions.end());
+    return true;
+  }
+
+  [[nodiscard]] std::optional<std::span<const ActorLimbAction>> LimbActionsFor(
+      SpawnedActor actor, std::size_t limb) const {
+    const Entry* entry = Find(actor);
+    if (entry == nullptr || limb >= entry->limb_actions.size()) {
+      return std::nullopt;
+    }
+    return std::span<const ActorLimbAction>(entry->limb_actions[limb]);
   }
 
   [[nodiscard]] Battle::Ai::ActorAiState* AiState(SpawnedActor actor) const {
@@ -398,6 +428,7 @@ class ActorInstanceTable {
     std::shared_ptr<const Content::ActorArchetypeDefinition> archetype{};
     Items::EquipmentDropChances drop_chances{};
     std::string display_name{};
+    std::vector<std::vector<ActorLimbAction>> limb_actions{};
     Battle::Ai::ActorAiState* ai_state = nullptr;
     std::uint64_t ai_generation = 0;
   };
@@ -468,6 +499,7 @@ class ActorInstanceTable {
     entry.components = {};
     entry.drop_chances = {};
     std::string{}.swap(entry.display_name);
+    std::vector<std::vector<ActorLimbAction>>{}.swap(entry.limb_actions);
     std::string{}.swap(entry.enemy_id);
     entry.archetype.reset();
     entry.ai_state = nullptr;
