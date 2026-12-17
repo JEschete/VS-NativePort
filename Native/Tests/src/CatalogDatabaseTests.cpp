@@ -5848,20 +5848,26 @@ TEST_CASE("Enemy templates refuse values outside structural live limits",
     };
     refusal = "actions; the live limb has 4";
   }
-  SECTION("a name longer than the live 24 bytes") {
-    fixture.author = [](auto& imported) {
-      const auto name =
-          TemplateCell(content::EnemyTableSpec(),
-                       ImportedRows(imported, "enemies").at(0), "name");
-      imported.strings.at(name) = std::string(30, 'A');
-    };
-    refusal = "encodes to 31 bytes with its E7; a name holds 24";
-  }
   const auto built = fixture.Build(true);
   REQUIRE_FALSE(built);
   CAPTURE(built.error());
   CHECK(built.error().starts_with(fixture.binding.enemy));
   CHECK(built.error().contains(refusal));
+}
+
+TEST_CASE("Enemy templates retain names longer than the legacy name slot",
+          "[enemy-templates][names]") {
+  TemplateFixture fixture;
+  fixture.author = [](auto& imported) {
+    const auto name =
+        TemplateCell(content::EnemyTableSpec(),
+                     ImportedRows(imported, "enemies").at(0), "name");
+    imported.strings.at(name) = std::string(30, 'A');
+  };
+  const auto built = fixture.Build(true);
+  const auto& value = VS::test_support::Required(built);
+  CHECK(value.name.size() == 31);
+  CHECK(std::bit_cast<std::uint8_t>(value.name.back()) == 0xE7);
 }
 
 TEST_CASE("Enemy templates retain exact authored equipment drop chances",

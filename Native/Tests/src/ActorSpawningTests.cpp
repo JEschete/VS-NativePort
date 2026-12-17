@@ -171,6 +171,28 @@ TEST_CASE("Actor drop chances follow the actor instance lifetime",
   CHECK(handles.DropChancesFor(replacement) == items::EquipmentDropChances{});
 }
 
+TEST_CASE("Actor display names follow the actor instance lifetime",
+          "[actors][actors-spawning]") {
+  actors::ActorInstanceTable handles;
+  const SpawnedActor actor = handles.Begin(3, 0x1000, kEquippedActor);
+  const std::string name(30, 'A');
+  REQUIRE(handles.SetDisplayName(actor, name));
+  const auto display_name = handles.DisplayNameFor(actor);
+  REQUIRE(display_name.has_value());
+  CHECK(*display_name == name);
+  const char* const display_name_data = handles.DisplayNameData(actor);
+  REQUIRE(display_name_data != nullptr);
+  CHECK(std::string_view(display_name_data) == name);
+  REQUIRE(handles.Publish(3, actor));
+  REQUIRE(handles.Remove(3, actor));
+  CHECK_FALSE(handles.DisplayNameFor(actor).has_value());
+  CHECK(handles.DisplayNameData(actor) == nullptr);
+
+  const SpawnedActor replacement = handles.Begin(3, 0x1000, kEquippedActor);
+  REQUIRE(replacement != SpawnedActor::kNone);
+  CHECK_FALSE(handles.DisplayNameFor(replacement).has_value());
+}
+
 TEST_CASE("Retiring a room enemy actor clears its identity",
           "[actors][actors-spawning]") {
   actors::ActorInstanceTable handles;
@@ -1972,6 +1994,18 @@ TEST_CASE("Initial stats preserve authored speeds above a byte",
   const actors::InitialStats& stats = Required(host.initial);
   CHECK(stats.walk_speed == 270);
   CHECK(stats.run_speed == 360);
+}
+
+TEST_CASE("Initial stats retain dynamic template names",
+          "[actors][actors-spawning]") {
+  FakeSpawnHost host;
+  host.table.at(4) = Handle(0x40);
+  auto character = EnemyTemplate();
+  character.name = std::string(30, 'A');
+
+  actors::ApplyActorInitialStats(host, 4, character, false);
+
+  CHECK(Required(host.initial).name == character.name);
 }
 
 TEST_CASE("Initial stats copy seven affinities and mask the limb actions",

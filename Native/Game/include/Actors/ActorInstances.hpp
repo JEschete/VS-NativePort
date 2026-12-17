@@ -154,6 +154,7 @@ class ActorInstanceTable {
     entry.owns_storage = owns_storage;
     entry.components = components;
     entry.drop_chances = {};
+    std::string{}.swap(entry.display_name);
     return Encode(slot, entry.generation);
   }
 
@@ -237,6 +238,28 @@ class ActorInstanceTable {
       SpawnedActor actor) const {
     const Entry* entry = Find(actor);
     return entry != nullptr ? std::optional(entry->drop_chances) : std::nullopt;
+  }
+
+  [[nodiscard]] bool SetDisplayName(SpawnedActor actor, std::string name) {
+    Entry* entry = Find(actor);
+    if (entry == nullptr || entry->removing) return false;
+    entry->display_name = std::move(name);
+    return true;
+  }
+
+  [[nodiscard]] std::optional<std::string_view> DisplayNameFor(
+      SpawnedActor actor) const {
+    const Entry* entry = Find(actor);
+    return entry != nullptr && !entry->display_name.empty()
+               ? std::optional<std::string_view>(entry->display_name)
+               : std::nullopt;
+  }
+
+  [[nodiscard]] char* DisplayNameData(SpawnedActor actor) {
+    Entry* entry = Find(actor);
+    return entry != nullptr && !entry->display_name.empty()
+               ? entry->display_name.data()
+               : nullptr;
   }
 
   [[nodiscard]] Battle::Ai::ActorAiState* AiState(SpawnedActor actor) const {
@@ -374,6 +397,7 @@ class ActorInstanceTable {
     std::string enemy_id{};
     std::shared_ptr<const Content::ActorArchetypeDefinition> archetype{};
     Items::EquipmentDropChances drop_chances{};
+    std::string display_name{};
     Battle::Ai::ActorAiState* ai_state = nullptr;
     std::uint64_t ai_generation = 0;
   };
@@ -443,6 +467,7 @@ class ActorInstanceTable {
     entry.owns_storage = false;
     entry.components = {};
     entry.drop_chances = {};
+    std::string{}.swap(entry.display_name);
     std::string{}.swap(entry.enemy_id);
     entry.archetype.reset();
     entry.ai_state = nullptr;

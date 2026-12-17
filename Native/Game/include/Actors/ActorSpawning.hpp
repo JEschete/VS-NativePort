@@ -283,7 +283,7 @@ struct CharacterTemplate {
   std::uint8_t model_id = 0;
   std::uint8_t reach = 0;
   std::uint8_t enemy_class = 0;
-  std::array<std::uint8_t, kActorNameBytes> name{};
+  std::string name{};
   // 32-bit (#593); the original's templates held 16-bit HP/MP and byte
   // attributes.
   std::int32_t hp = 0;
@@ -409,7 +409,7 @@ struct LimbActionStats {
 // shield, accessory and armor come from the template's equipment parts.
 struct InitialStats {
   std::uint8_t actor_id = 0;
-  std::array<std::uint8_t, kActorNameBytes> name{};
+  std::string name{};
   // Each is both the current and the maximum (or total) value.
   std::int32_t hp = 0;
   std::int32_t mp = 0;

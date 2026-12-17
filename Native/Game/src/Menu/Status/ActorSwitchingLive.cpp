@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
@@ -150,12 +151,19 @@ class LiveActorSwitchHost final : public ActorSwitchHost {
       : framework_(framework) {}
   void PlaySwitchSound() override { PlayOpenSound(); }
   void ShowActorName(std::int32_t slot, const ActorNameRow& row) override {
-    const VS::Battle::ActorStats* const stats = StatsOf(slot);
-    if (stats == nullptr) {
+    const VS::Battle::Actor* const actor =
+        slot >= 0 &&
+                static_cast<std::size_t>(slot) < std::size(VS::Battle::actors)
+            ? VS::Battle::actors[static_cast<std::size_t>(slot)]
+            : nullptr;
+    const char* const display_name = VS::Actors::LiveActorDisplayName(actor);
+    if (display_name == nullptr) {
       Refuse("AnimateActorSwitch", "no actor record to name");
       return;
     }
-    const auto name = std::as_bytes(std::span(stats->name));
+    const std::string_view encoded_name(display_name);
+    const auto name =
+        std::as_bytes(std::span(encoded_name.data(), encoded_name.size()));
     Framework::MenuRow& menu_row = Framework::SetMenuItemText(
         framework_,
         {.row = row.row,

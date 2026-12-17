@@ -35,6 +35,7 @@ struct RoomActorRecord;
     SpawnedActor actor);
 [[nodiscard]] std::optional<Items::EquipmentDropChances>
 LiveActorEquipmentDropChances(const VS::Battle::Actor* actor);
+[[nodiscard]] char* LiveActorDisplayName(const VS::Battle::Actor* actor);
 // The archetype a room enemy was spawned from; null for other actors.
 [[nodiscard]] std::shared_ptr<const Content::ActorArchetypeDefinition>
 LiveActorArchetype(SpawnedActor actor);

@@ -606,6 +606,11 @@ TEST_CASE("Zone names are text that rebuilds their slots",
   const auto gap = Required(content::EncodeZoneName("A B", "name"));
   CHECK(gap[1] == std::byte{0xFA});
   CHECK(gap[2] == std::byte{0x06});
+  const auto long_name =
+      Required(content::EncodeZoneNameText(std::string(30, 'x'), "name"));
+  CHECK(long_name.size() == 31);
+  CHECK(long_name.back() == std::byte{0xE7});
+  CHECK_FALSE(content::EncodeZoneName(std::string(30, 'x'), "name"));
 }
 
 TEST_CASE("Zone name bytes no text rebuilds are refused",

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "Actors/ActorRosterLive.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/AppearanceLive.hpp"
@@ -852,7 +853,7 @@ char* LiveTargetText(battle::TargetText text) {
     case TargetTextSource::kActorName:
       if (VS::Battle::Actor* actor = LiveActor(text.value);
           actor != nullptr && actor->stats != nullptr) {
-        return actor->stats->name.data();
+        return VS::Actors::LiveActorDisplayName(actor);
       }
       break;
     case TargetTextSource::kEmptyStatus:

@@ -2462,10 +2462,9 @@ std::expected<std::string, std::string> ZoneNameText(
   return text;
 }
 
-std::expected<ZoneNameBytes, std::string> EncodeZoneName(std::string_view text,
-                                                         std::string_view id) {
-  ZoneNameBytes name{};
-  if (text.empty()) return name;
+std::expected<std::vector<std::byte>, std::string> EncodeZoneNameText(
+    std::string_view text, std::string_view id) {
+  if (text.empty()) return std::vector<std::byte>{};
   std::string markup;
   for (const std::string_view unit : MarkupUnits(text)) {
     markup += unit == kSpace ? kWordGap : unit;
@@ -2476,6 +2475,15 @@ std::expected<ZoneNameBytes, std::string> EncodeZoneName(std::string_view text,
     return std::unexpected(
         std::format("{} (in its markup '{}')", bytes.error(), markup));
   }
+  return *bytes;
+}
+
+std::expected<ZoneNameBytes, std::string> EncodeZoneName(std::string_view text,
+                                                         std::string_view id) {
+  ZoneNameBytes name{};
+  if (text.empty()) return name;
+  const auto bytes = EncodeZoneNameText(text, id);
+  if (!bytes) return std::unexpected(bytes.error());
   if (bytes->size() > name.size()) {
     return std::unexpected(
         std::format("{}: encodes to {} bytes with its E7; a name holds {}", id,

@@ -718,6 +718,20 @@ TEST_CASE("Menu framework SetMenuItem copies the row text to its end",
   CHECK(f.host.refusals.empty());
 }
 
+TEST_CASE("Menu framework retains enemy names longer than the legacy slot",
+          "[menu-framework][menu]") {
+  Fixture f;
+  std::array<std::uint8_t, 31> long_name{};
+  std::ranges::fill(long_name, kGlyphA);
+  long_name.back() = kTerminator;
+  const fw::MenuRow& row =
+      fw::SetMenuItem(f.ctx, {.row = kSampleRow}, long_name);
+
+  CHECK(std::equal(long_name.begin(), long_name.end() - 1, row.text.begin()));
+  CHECK(row.text[long_name.size() - 1] == kRowEnd);
+  CHECK(f.host.refusals.empty());
+}
+
 TEST_CASE("Menu framework SetMenuItem stops at the end of an open source",
           "[menu-framework][menu]") {
   Fixture f;

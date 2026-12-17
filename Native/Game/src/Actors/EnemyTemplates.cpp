@@ -191,7 +191,7 @@ class TemplateBuilder {
         std::distance(Content::kMaterialIds.begin(), found));
   }
 
-  std::optional<Content::ZoneNameBytes> EncodedName(const std::string& id) {
+  std::optional<std::string> NameMarkup(const std::string& id) {
     const auto text = sources_.text.Find(id);
     if (!text) {
       Refuse(text.error());
@@ -202,12 +202,34 @@ class TemplateBuilder {
       Refuse(markup.error());
       return std::nullopt;
     }
+    return *markup;
+  }
+
+  std::optional<Content::ZoneNameBytes> EncodedName(const std::string& id) {
+    const auto markup = NameMarkup(id);
+    if (!markup) return std::nullopt;
     auto bytes = Content::EncodeZoneName(*markup, id);
     if (!bytes) {
       Refuse(bytes.error());
       return std::nullopt;
     }
     return *bytes;
+  }
+
+  std::optional<std::string> EncodedEnemyName(const std::string& id) {
+    const auto markup = NameMarkup(id);
+    if (!markup) return std::nullopt;
+    auto bytes = Content::EncodeZoneNameText(*markup, id);
+    if (!bytes) {
+      Refuse(bytes.error());
+      return std::nullopt;
+    }
+    std::string name;
+    name.reserve(bytes->size());
+    for (const std::byte byte : *bytes) {
+      name.push_back(std::bit_cast<char>(byte));
+    }
+    return name;
   }
 
   void Identify(const Content::ItemCatalog& items, Content::ItemRef ref,
@@ -302,9 +324,7 @@ class TemplateBuilder {
 
   void Name() {
     if (!enemy_.name) return;
-    if (const auto bytes = EncodedName(*enemy_.name)) {
-      result_.name = std::bit_cast<decltype(result_.name)>(*bytes);
-    }
+    if (const auto name = EncodedEnemyName(*enemy_.name)) result_.name = *name;
   }
 
   void Stats() {

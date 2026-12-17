@@ -174,9 +174,12 @@ using ZoneNameBytes = std::array<std::byte, kZoneNameBytes>;
 // for word gaps.
 [[nodiscard]] std::expected<std::string, std::string> ZoneNameText(
     std::span<const std::byte> source, std::string_view id);
-// The name slot `text` encodes to: all zeros for empty text, otherwise each
-// space as a word gap ({spacing:6}) and the rest as game text markup, an E7
-// and zero padding. Refuses text that does not fit with its E7.
+// `text` encoded as game text ending in E7, with each space as a word gap
+// ({spacing:6}); empty text has no bytes.
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+EncodeZoneNameText(std::string_view text, std::string_view id);
+// The fixed name slot encoding: zero padding after E7, refusing text that
+// does not fit in kZoneNameBytes.
 [[nodiscard]] std::expected<ZoneNameBytes, std::string> EncodeZoneName(
     std::string_view text, std::string_view id);
 

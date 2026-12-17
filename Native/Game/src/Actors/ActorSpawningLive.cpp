@@ -126,10 +126,6 @@ template <typename T, typename Id>
   return IdOf<AssetAddress>(pointer);
 }
 
-[[nodiscard]] std::uint8_t Byte(char value) {
-  return static_cast<std::uint8_t>(value);
-}
-
 // A four-bit `char` field takes the low nibble's bit pattern.
 [[nodiscard]] char Nibble(std::uint8_t value) {
   const int nibble = value & kNibbleMask;
@@ -322,10 +318,12 @@ template <typename T>
   return storage != nullptr ? std::construct_at(storage) : nullptr;
 }
 
-void WriteName(std::span<const std::uint8_t, kActorNameBytes> name,
-               VS::Battle::ActorStats& stats) {
-  for (std::size_t i = 0; i < kActorNameBytes; ++i) {
-    stats.name[i] = static_cast<char>(name[i]);
+void WriteName(std::string_view name, VS::Battle::ActorStats& stats) {
+  std::fill(std::begin(stats.name), std::end(stats.name), '\0');
+  const std::size_t count = std::min(name.size(), kActorNameBytes);
+  std::copy_n(name.begin(), count, std::begin(stats.name));
+  if (name.size() > kActorNameBytes) {
+    stats.name[kActorNameBytes - 1] = std::bit_cast<char>(std::uint8_t{0xE7});
   }
 }
 
@@ -560,8 +558,11 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     WriteInitialLimbs(stats, *live);
     live->status_immunities = stats.status_immunities;
     live->statuses = stats.statuses;
-    if (!LiveActorHandles().SetDropChances(LiveActorHandles().AllocatedAt(slot),
-                                           stats.drop_chances)) {
+    const SpawnedActor actor = LiveActorHandles().AllocatedAt(slot);
+    if (!LiveActorHandles().SetDisplayName(actor, stats.name)) {
+      WarnActorRefused(operation_, "display name has no allocated actor");
+    }
+    if (!LiveActorHandles().SetDropChances(actor, stats.drop_chances)) {
       WarnActorRefused(operation_, "drop chances have no allocated actor");
     }
     std::fill_n(std::begin(live->status_timers), kInitialStatusTimers, 0);
@@ -1210,6 +1211,13 @@ std::optional<Items::EquipmentDropChances> LiveActorEquipmentDropChances(
   return LiveActorHandles().DropChancesFor(LiveActorIdentity(actor));
 }
 
+char* LiveActorDisplayName(const VS::Battle::Actor* actor) {
+  if (actor == nullptr || actor->stats == nullptr) return nullptr;
+  char* const name =
+      LiveActorHandles().DisplayNameData(LiveActorIdentity(actor));
+  return name != nullptr ? name : actor->stats->name.data();
+}
+
 void FinalizeLiveActorRemoval(SpawnedActor actor) {
   ActorInstanceTable& handles = LiveActorHandles();
   const auto slot = handles.Slot(actor);
@@ -1392,9 +1400,7 @@ CharacterTemplate DecodeCharacterTemplate(
           static_cast<std::uint8_t>(init.shield.base.weapon_model_id),
       .shield_material = init.shield.material,
       .archetype = {}};
-  for (std::size_t i = 0; i < kActorNameBytes; ++i) {
-    decoded.name.at(i) = Byte(init.name[i]);
-  }
+  decoded.name.assign(std::begin(init.name), std::end(init.name));
   for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
     decoded.limbs.at(limb) = DecodeLimb(init.limbs[limb]);
     equipment.armor.at(limb) = init.limbs[limb].armor;

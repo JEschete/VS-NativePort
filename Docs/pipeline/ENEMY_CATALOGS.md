@@ -19,7 +19,7 @@ registration. Source emission and actor adoption remain separate gates.
 |---|---|
 | `id,extends` | Stable enemy identity and optional parent; `none` clears the parent. |
 | `species,loadout,loot` | Required after inheritance, including explicit empty loadout/loot definitions when appropriate. |
-| `name` | Optional native-text override. A blank root uses the species name; `none` explicitly makes the enemy unnamed. |
+| `name` | Optional native-text override; blank inherits species name, `none` leaves unnamed. Full encoded names live per actor, beyond the legacy 24-byte slot. |
 | `archetype` | Optional appearance override. A blank root uses the species archetype. |
 | `hp,mp,strength,intelligence,agility` | Initial values before the existing spawn variance and stat clamp. Zero MP consumes no variance draw in the native rule. |
 | `reach` | Added to each weapon range extent, in 32-world-unit steps. |
