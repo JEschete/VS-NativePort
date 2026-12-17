@@ -2,27 +2,36 @@
 
 ## Verified code revision
 
-`fb0eb5896ef5d702d7183591994173f16eccbbd7` on `main` contains the
-long-enemy-name slice. Names are dynamically encoded and retained per actor;
-live target and actor-switching labels read the actor-owned display name.
-Focused tests and scoped quality checks pass.
+`9dce02bde` on `main` carries native action indices through live AI planning,
+candidate selection, queued commands and presentation. Candidate replacement,
+command replacement and actor retirement clear retained selections. It also
+restores the signed vertical-step packing changed by the speed-widening slice.
+Evidence belongs on [#593](https://github.com/JEschete/VS-NativePort/issues/593).
 
-## Current state
+## Current work
 
-#593 remains open. The implementation is integrated, but the long-name
-controller replay is unverified. The saved replay catalog still reported
-`Mandel`; its active layer configuration did not include the long-name layer.
-An attempt to load the corrected catalog was stopped as memory approached 1 GiB
-without completing data load. Do not count those runs as long-name gameplay
-proof. See [#593](https://github.com/JEschete/VS-NativePort/issues/593).
+Work only on #593. The owner directed that work stop after this issue closes,
+without continuing to another issue.
 
-## Next ordered work
+The remaining structural change is variable-size enemy body plans. Templates,
+live limb state, damage/result projections, AI, targeting, equipment, room
+memory and persistence still contain six-part assumptions. Replace these
+consistently; accepting a seventh catalog row alone is not completion.
 
-Obtain bounded, valid controller replay evidence for the long-name enemy, then
-lift the per-part action limit and body-plan part limit. After #593, continue
-with #604, then #520.
+## Next step
+
+Implement and test variable body-part counts, including targeting and damaging
+an additional part, its action selection and drops, and save/room-memory
+round-trips. Then complete controller-driven acceptance for every lifted limit.
 
 ## Open limits
 
-Do not close #593 until every lifted limit has controller replay evidence for
-spawn, combat, kill and drops, and the remaining refusals are actionable.
+#593 is not ready to close. The action implementation has focused integration
+coverage but no accepted controller replay. The previous long-name runs did
+not load the intended layer. High-speed snapshots alone do not prove movement.
+Validate the active layer and actual behavior rather than reusing those runs
+as evidence.
+
+Retain the acceptance requirement for spawn, combat, kill and drops beyond
+each lifted limit, exact original values, actionable remaining refusals and
+successful CI on the pushed closing revision.
