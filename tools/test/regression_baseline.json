@@ -9919,6 +9919,7 @@
    "Script source reset refuses a previously prepared publication",
    "Script source uses release before an actual nonreturning transfer",
    "Script sources mount programs past the legacy VM buffer limit",
+   "Script sources name a splash image by semantic and catalog id",
    "Script weapon draw states refuse indexes past their table",
    "Script weapon mode also waits for the original queued idle",
    "Script weapon mode applies immediate and skipped final visibility",

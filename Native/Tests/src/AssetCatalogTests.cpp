@@ -31,6 +31,8 @@
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/SplashImages.hpp"
+#include "Extract/NamedSources.hpp"
 #include "State/PlayTime.hpp"
 #include "nlohmann/json.hpp"
 
@@ -311,6 +313,34 @@ TEST_CASE("Duplicate keys are found in wide objects without false positives",
       audio, root.Path(), 1);
   REQUIRE_FALSE(parsed);
   CHECK(parsed.error().find("duplicate JSON object key") != std::string::npos);
+}
+
+TEST_CASE("Script sources name a splash image by semantic and catalog id",
+          "[asset-catalog][extract-sources]") {
+  DataRoot root;
+  constexpr std::string_view kSplash = "GIM/N_LEA.GIM";
+  constexpr std::uint32_t kSplashBytes = 16;
+  root.WriteFile(kSplash, std::vector<std::uint8_t>(kSplashBytes));
+  auto assets = AssetsJson();
+  assets["assets"].push_back(
+      {{"id", IdOf(kSplash)},
+       {"file", "disc/" + std::string(kSplash)},
+       {"bytes", kSplashBytes},
+       {"provenance", {{"disc_path", std::string(kSplash)}, {"lba", 400}}}});
+  const auto catalog = Parse(root, assets, AudioJson());
+  REQUIRE(catalog.has_value());
+  if (!catalog) return;
+  VS::Extract::NamedSources sources;
+  sources.AddScriptAssets(*catalog);
+  const std::string semantic =
+      Required(Content::SplashImageIdForSource(kSplash));
+  CHECK(semantic == "asset.gim.lea-monde-caption");
+  for (const std::string& id : {semantic, IdOf(kSplash)}) {
+    CAPTURE(id);
+    const std::string* source = sources.Find(id);
+    REQUIRE(source != nullptr);
+    CHECK(*source == kSplash);
+  }
 }
 
 // A data root opened as the current store with valid catalogs.

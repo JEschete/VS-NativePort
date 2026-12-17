@@ -100,10 +100,18 @@ void NamedSources::AddScriptAssets(const Content::AssetCatalog& assets) {
   for (const Content::AssetHandle handle : audio.sfx_banks) {
     add(assets.Record(handle));
   }
+  // Documents name a splash image by its semantic id; older ones by the
+  // catalog's id.
   for (const std::string_view path : Content::kSplashImagePaths) {
     const auto id = Content::AssetIdForDiscPath(path);
     const auto handle = id ? assets.Find(*id) : std::nullopt;
-    if (handle) add(assets.Record(*handle));
+    const Content::AssetRecord* record =
+        handle ? assets.Record(*handle) : nullptr;
+    add(record);
+    if (record != nullptr && !record->provenance.disc_path.empty()) {
+      Add(Content::CanonicalSplashImageId(record->id),
+          record->provenance.disc_path);
+    }
   }
 }
 
