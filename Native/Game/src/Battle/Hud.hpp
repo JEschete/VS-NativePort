@@ -25,6 +25,8 @@ union StatusIconCarousel {
 inline constexpr std::size_t kStatusIconCarouselBytes = 0x4;
 static_assert(sizeof(StatusIconCarousel) == kStatusIconCarouselBytes,
               "StatusIconCarousel must keep its PS1 layout");
+// No icon in any slot and the scroll at rest: BATTLE.PRG's file value.
+inline constexpr std::int32_t kStatusIconCarouselIdle = 0xFFFFFF;
 
 inline constexpr std::size_t kLimbNameCount = 20;
 inline constexpr std::size_t kHudGaugeLabelTexUBytes = 20;

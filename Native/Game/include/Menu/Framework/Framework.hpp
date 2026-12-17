@@ -694,6 +694,9 @@ int DrawMainMenuCursor(Context& ctx, int step, int position);
 // Opening and closing the game menu.
 void InitGameInterface(Context& ctx,
                        std::span<const std::byte> interface_texture);
+// Returns the BATTLE.PRG globals InitGameInterface leaves alone to their
+// module-image value (zero), as each read of the program does (#616).
+void ResetBattleProgramState(State& state) noexcept;
 void ResumeAfterActionSelection(Context& ctx);
 [[nodiscard]] std::int32_t RestrictionFlagsOf(const RestrictionInputs& inputs,
                                               int mode);

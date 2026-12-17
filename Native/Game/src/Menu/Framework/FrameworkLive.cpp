@@ -155,8 +155,6 @@ constexpr std::uint32_t kBackgroundClutRow = 3;
 constexpr std::uint32_t kClutColors = 256;
 constexpr std::size_t kClutColorBytes = sizeof(std::uint16_t);
 constexpr std::size_t kBackgroundClutBytes = kClutColors * kClutColorBytes;
-// VS::Battle::statusIconCarousel with no icon highlighted.
-constexpr int kStatusIconCarouselIdle = 0xFFFFFF;
 // The information box and its portrait.
 constexpr int kInformationBox = 7;
 constexpr std::uint32_t kInformationPortrait = 32;
@@ -1229,7 +1227,7 @@ class LiveHost final : public Host {
     VS::Battle::hudHidden = 0;
     VS::Battle::hudBattleMode = 0;
     VS::Battle::battleModeIndicatorStep = 0;
-    VS::Battle::statusIconCarousel.word = kStatusIconCarouselIdle;
+    VS::Battle::statusIconCarousel.word = VS::Battle::kStatusIconCarouselIdle;
     sceneNotificationBuffer = nullptr;
     VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
     VS::Battle::actionSelection = &frameworkState.action_selection;
@@ -1598,6 +1596,8 @@ void InitLiveGameInterface(void* interface_texture) {
   LiveCall call;
   InitGameInterface(call.Ctx(), texture);
 }
+
+void ResetLiveBattleProgramState() { ResetBattleProgramState(frameworkState); }
 
 void ResumeLiveAfterActionSelection() {
   LiveCall call;

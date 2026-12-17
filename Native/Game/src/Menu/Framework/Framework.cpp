@@ -1376,6 +1376,18 @@ void InitGameInterface(Context& ctx,
   }
 }
 
+void ResetBattleProgramState(State& state) noexcept {
+  state.shortcut_invoked = 0;
+  state.opened_without_main_menu = 0;
+  state.unlocked_break_art = 0;
+  state.unlocked_battle_ability = 0;
+  state.save_location_id = 0;
+  state.action_restrictions = 0;
+  state.main_menu_cursor_animation = 0;
+  state.loot_lists = LootListId{};
+  state.loot_entry = LootEntryId{};
+}
+
 // decomp: BATTLE.PRG func_800CAB40 (src/BATTLE/BATTLE.PRG/5BF94.c:3084)
 void ResumeAfterActionSelection(Context& ctx) {
   ctx.state.action_selection.selection_kind = 0;

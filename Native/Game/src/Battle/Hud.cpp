@@ -18,7 +18,7 @@ std::int8_t hudBattleMode;
 std::int8_t battleModeIndicatorStep;
 // decomp: D_800EB9D0 (D_800EB9D0@BATTLE/BATTLE.PRG); module symbol
 // (ModulePointers.cpp)
-StatusIconCarousel statusIconCarousel;
+StatusIconCarousel statusIconCarousel{kStatusIconCarouselIdle};
 // decomp: D_800EBBDC (D_800EBBDC@BATTLE/BATTLE.PRG)
 std::array<std::int32_t, kHudGaugeCount> hudGaugePositions;
 // decomp: D_800EBBEC (D_800EBBEC@BATTLE/BATTLE.PRG)
@@ -66,7 +66,7 @@ LimbDisplaySpriteTexCoordTable limbDisplaySpriteTexCoords;
 std::uint16_t battleModeIndicatorWobble;
 // decomp: D_800EC258 (D_800EC258@BATTLE/BATTLE.PRG); module symbol
 // (ModulePointers.cpp)
-char* puzzleTimerTextPointer;
+char* puzzleTimerTextPointer = puzzleTimerText.data();
 // decomp: vs_battle_lowerScreenUiState
 // (vs_battle_lowerScreenUiState@BATTLE/BATTLE.PRG)
 std::int8_t lowerScreenUiState;

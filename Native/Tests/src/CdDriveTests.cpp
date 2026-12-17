@@ -13,7 +13,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/Movement.hpp"
+#include "Battle/Feedback.hpp"
+#include "Battle/Hud.hpp"
+#include "Battle/TargetingState.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscImage.hpp"
@@ -26,12 +31,21 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
 #include "Event/ScriptActors.hpp"
+#include "Event/ScriptAudio.hpp"
 #include "Event/ScriptEffectCommandsLive.hpp"
+#include "Event/ScriptEffects.hpp"
+#include "Event/ScriptVmLiveState.hpp"
+#include "Field/BackgroundLiveState.hpp"
 #include "Field/DoorMatchList.hpp"
+#include "Field/Doors.hpp"
 #include "Field/EnvironmentLive.hpp"
 #include "Field/EnvironmentLiveState.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/Minimap.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/TextBox.hpp"
 #include "Platform/GameFiber.hpp"
+#include "Render/GameFontLive.hpp"
 #include "State/PlayTime.hpp"
 
 namespace {
@@ -1271,12 +1285,104 @@ void CheckEventWeatherTweensRestored() {
   CHECK(VS::Event::LiveSplashTween(5).start_x == 0);
 }
 
+template <typename Global>
+std::span<std::byte> GlobalBytes(Global& global) {
+  return std::as_writable_bytes(std::span(&global, 1));
+}
+
+// BATTLE.PRG's zero-filed scalars the symbol map restores on reload (#616).
+std::array<std::span<std::byte>, 30> BattleProgramScalarGlobals() {
+  return {GlobalBytes(VS::Content::modelParseResetFlag),
+          GlobalBytes(VS::Battle::targetSelectionStep),
+          GlobalBytes(VS::Battle::hudStatusIconsHidden),
+          GlobalBytes(VS::Battle::hudHidden),
+          GlobalBytes(VS::Battle::battleModeIndicatorStep),
+          GlobalBytes(VS::Field::snapshotDoorFlagSource),
+          GlobalBytes(VS::Field::enteredDoorId),
+          GlobalBytes(VS::Field::isMinimapVisible),
+          GlobalBytes(VS::Field::pendingGimmickAnimationCount),
+          GlobalBytes(VS::Field::areMovingPlatformsPaused),
+          GlobalBytes(VS::Field::isPlatformFreezeTintActive),
+          GlobalBytes(VS::Field::backgroundOffsetY),
+          GlobalBytes(VS::Field::backgroundParallaxScaleYFixed12),
+          GlobalBytes(VS::Field::isSolidBackground),
+          GlobalBytes(VS::Field::isTiledBackgroundEnabled),
+          GlobalBytes(VS::Battle::abilityTimingCueFrames),
+          GlobalBytes(VS::Battle::ashleyStatusLabelsSuppressed),
+          GlobalBytes(VS::Battle::floatingLabelCount),
+          GlobalBytes(VS::Actors::pushedGimmickIndex),
+          GlobalBytes(VS::Event::isFieldCameraRestoreScripted),
+          GlobalBytes(VS::Event::isEffectWaitPending),
+          GlobalBytes(VS::Event::roomChangeState),
+          GlobalBytes(VS::Event::weaponTransitionPending),
+          GlobalBytes(VS::Event::eventId),
+          GlobalBytes(VS::Event::musicSlot),
+          GlobalBytes(VS::Event::isScriptBackdropEnabled),
+          GlobalBytes(VS::Battle::firstColumnEntryCount),
+          GlobalBytes(VS::Battle::secondColumnGroupCount),
+          GlobalBytes(VS::Battle::firstColumnGroupCount),
+          GlobalBytes(VS::Menu::sceneNotificationTimed)};
+}
+
 void CheckRoomWeatherRestored() {
   CHECK(std::ranges::all_of(VS::Field::weatherParameters,
                             [](std::int16_t word) { return word == 0; }));
   CHECK(VS::Field::LoadLiveRoomWeatherState() == VS::Field::RoomWeatherState{});
   CHECK(VS::Field::weatherParticles == nullptr);
   CHECK(VS::Field::screenWeatherFade == 0);
+}
+
+void FillGlobals(std::span<const std::span<std::byte>> globals,
+                 std::byte value) {
+  for (const std::span<std::byte> global : globals) {
+    std::ranges::fill(global, value);
+  }
+}
+
+void CheckGlobalsZero(std::span<const std::span<std::byte>> globals) {
+  for (std::size_t index = 0; index < globals.size(); ++index) {
+    CAPTURE(index);
+    CHECK(std::ranges::all_of(
+        globals[index], [](std::byte value) { return value == std::byte{0}; }));
+  }
+}
+
+// A previous session's shortcut, unlock notices, restrictions, loot and glyph
+// style; vs_battle_initUi resets none of them.
+void DirtyBattleProgramMenuState() {
+  auto& state = VS::Menu::Framework::SessionState();
+  state.shortcut_invoked = 2;
+  state.opened_without_main_menu = 1;
+  state.unlocked_break_art = 3;
+  state.unlocked_battle_ability = 4;
+  state.save_location_id = 5;
+  state.action_restrictions = 0x40;
+  state.main_menu_cursor_animation = 7;
+  state.loot_lists = VS::Menu::Framework::LootListId{8};
+  state.loot_entry = VS::Menu::Framework::LootEntryId{9};
+  VS::Render::LiveFontStyle() = {.table_select = 1,
+                                 .palette_offset = 2,
+                                 .color = VS::Render::kMenuFontColor};
+}
+
+void CheckBattleProgramMenuStateCleared() {
+  const auto& state = VS::Menu::Framework::SessionState();
+  CHECK(state.shortcut_invoked == 0);
+  CHECK(state.opened_without_main_menu == 0);
+  CHECK(state.unlocked_break_art == 0);
+  CHECK(state.unlocked_battle_ability == 0);
+  CHECK(state.save_location_id == 0);
+  CHECK(state.action_restrictions == 0);
+  CHECK(state.main_menu_cursor_animation == 0);
+  CHECK(state.loot_lists == VS::Menu::Framework::LootListId{});
+  CHECK(state.loot_entry == VS::Menu::Framework::LootEntryId{});
+}
+
+void CheckFontStyleCleared() {
+  const VS::Render::FontStyle& style = VS::Render::LiveFontStyle();
+  CHECK(style.table_select == 0);
+  CHECK(style.palette_offset == 0);
+  CHECK(style.color == 0);
 }
 
 void CheckPurgeOverlayLoaded() {
@@ -1367,6 +1473,50 @@ TEST_CASE("Live BATTLE.PRG load restores the captured image state",
   CHECK(std::ranges::all_of(VS::Event::scriptControlledActors,
                             [](char held) { return held == 0; }));
   CHECK(VS::Field::matchingDoorRecords.doors.empty());
+  CompleteModuleImage(*initialization);
+  CHECK_FALSE(fiber.Resume());
+  CHECK(fiber.Finished());
+}
+
+TEST_CASE("Live BATTLE.PRG load restores its live scalar globals",
+          "[session][module-images][battle-image]") {
+  const LiveDiscQueueFixture fixture;
+  const auto globals = BattleProgramScalarGlobals();
+  FillGlobals(globals, std::byte{0});
+  const auto frame_styles = std::to_array(VS::Event::textBoxFrameStyles);
+  REQUIRE(Content::CaptureModuleImageState() > 0);
+  // A previous session's door, minimap, HUD, script and targeting values.
+  FillGlobals(globals, std::byte{0x5A});
+  std::uint8_t event_frame = 0;
+  std::ranges::fill(VS::Event::textBoxFrameStyles, &event_frame);
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* battle = BeginModuleImage(fiber, false);
+  CHECK(VS::Event::eventId == 0x5A5A);
+  CompleteModuleImage(*battle);
+  REQUIRE(fiber.Resume());
+  auto* initialization =
+      CurrentModuleImage(Content::disc::Locate("BATTLE/INITBTL.PRG"));
+  CheckGlobalsZero(globals);
+  CHECK(std::ranges::equal(VS::Event::textBoxFrameStyles, frame_styles));
+  CompleteModuleImage(*initialization);
+  CHECK_FALSE(fiber.Resume());
+  CHECK(fiber.Finished());
+}
+
+TEST_CASE("Live BATTLE.PRG load clears the menu state its image held",
+          "[session][module-images][battle-image]") {
+  const LiveDiscQueueFixture fixture;
+  REQUIRE(Content::CaptureModuleImageState() > 0);
+  DirtyBattleProgramMenuState();
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* battle = BeginModuleImage(fiber, false);
+  CHECK(VS::Menu::Framework::SessionState().action_restrictions == 0x40);
+  CompleteModuleImage(*battle);
+  REQUIRE(fiber.Resume());
+  auto* initialization =
+      CurrentModuleImage(Content::disc::Locate("BATTLE/INITBTL.PRG"));
+  CheckBattleProgramMenuStateCleared();
+  CheckFontStyleCleared();
   CompleteModuleImage(*initialization);
   CHECK_FALSE(fiber.Resume());
   CHECK(fiber.Finished());

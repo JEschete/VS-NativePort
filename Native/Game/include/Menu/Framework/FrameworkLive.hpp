@@ -143,6 +143,8 @@ void DrawLiveMenuItem(MenuRow* row);
 int UpdateLiveMainMenuSelection(int mode);
 void UpdateLiveMenuOverlay();
 void InitLiveGameInterface(void* interface_texture);
+// ResetBattleProgramState on the session State.
+void ResetLiveBattleProgramState();
 void ResumeLiveAfterActionSelection();
 // Ends the framework-owned screens (Screen.hpp) without a menu frame: a scene
 // change, the session reset.

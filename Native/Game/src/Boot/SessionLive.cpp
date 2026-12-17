@@ -64,6 +64,7 @@
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/DisplayControlLive.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Save/NativeResume.hpp"
 #include "Save/RuntimeSnapshot.hpp"
@@ -219,6 +220,8 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     // Image state the symbol map does not hold.
     Event::ResetLiveEventImageTweens();
     Field::ResetLiveRoomWeatherImage();
+    Menu::Framework::ResetLiveBattleProgramState();
+    Render::LiveFontStyle() = {};
     Core::LogDebug("boot", "BATTLE.PRG load restored {} image globals",
                    restored);
   }
