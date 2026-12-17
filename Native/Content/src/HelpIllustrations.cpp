@@ -23,12 +23,16 @@ constexpr std::int16_t kEightBitColorCount = 256;
 constexpr std::size_t kTileHeight = 16;
 constexpr std::size_t kFourBitTileWidth = 16;
 constexpr std::size_t kEightBitTileWidth = 8;
+// An 8-bit palette's 256 colors span this many 16-color CLUTs.
+constexpr std::uint32_t kEightBitPaletteCluts = 256 / 16;
+constexpr unsigned kByteBits = 8U;
+constexpr unsigned kHalfBits = 16U;
 
 std::uint16_t ReadU16(std::span<const std::byte> bytes, std::size_t offset) {
   const auto low = std::to_integer<std::uint8_t>(bytes[offset]);
   const auto high = std::to_integer<std::uint8_t>(bytes[offset + 1]);
-  return static_cast<std::uint16_t>(low |
-                                    (static_cast<std::uint16_t>(high) << 8U));
+  return static_cast<std::uint16_t>(
+      low | (static_cast<std::uint16_t>(high) << kByteBits));
 }
 
 std::int16_t ReadI16(std::span<const std::byte> bytes, std::size_t offset) {
@@ -39,7 +43,7 @@ std::uint32_t ReadU32(std::span<const std::byte> bytes, std::size_t offset) {
   const auto low = ReadU16(bytes, offset);
   const auto high = ReadU16(bytes, offset + sizeof(std::uint16_t));
   return static_cast<std::uint32_t>(low) |
-         (static_cast<std::uint32_t>(high) << 16U);
+         (static_cast<std::uint32_t>(high) << kHalfBits);
 }
 
 bool Fits(std::size_t offset, std::size_t size, std::size_t limit) {
@@ -131,13 +135,19 @@ std::expected<HelpPageArtContext, std::string> DecodeHelpPageArtContext(
     const std::size_t fields_start =
         record_start +
         kHelpIllustrationAnimationHalfwords * sizeof(std::int16_t);
-    reference.x = ReadI16(bytes, fields_start);
-    reference.y = ReadI16(bytes, fields_start + 2);
-    reference.width = ReadI16(bytes, fields_start + 4);
-    reference.height = ReadI16(bytes, fields_start + 6);
-    reference.declared_tile_count = ReadI16(bytes, fields_start + 8);
-    reference.source_color_count = ReadI16(bytes, fields_start + 10);
-    reference.palette_index = ReadI16(bytes, fields_start + 12);
+    std::size_t field_at = fields_start;
+    const auto next_field = [&] {
+      const std::int16_t value = ReadI16(bytes, field_at);
+      field_at += sizeof(std::int16_t);
+      return value;
+    };
+    reference.x = next_field();
+    reference.y = next_field();
+    reference.width = next_field();
+    reference.height = next_field();
+    reference.declared_tile_count = next_field();
+    reference.source_color_count = next_field();
+    reference.palette_index = next_field();
 
     auto cells = IllustrationCellCount(reference.width, reference.height,
                                        reference.source_color_count);
@@ -261,7 +271,8 @@ std::expected<void, std::string> ValidateHelpAssetContext(
       }
     } else {
       uses_eight_bit = true;
-      if (palette % 16 != 0 || palette + 16 > asset.clut_count) {
+      if (palette % kEightBitPaletteCluts != 0 ||
+          palette + kEightBitPaletteCluts > asset.clut_count) {
         return std::unexpected(std::format(
             "HF0 illustration {} references an incomplete 8-bit palette at "
             "CLUT {}; HF1 has {}",
@@ -281,7 +292,7 @@ std::expected<void, std::string> ValidateHelpAssetContext(
     return std::unexpected(
         "HF1 contains artwork but paired HF0 has no sprite references");
   }
-  if (uses_eight_bit && asset.clut_count % 16 != 0) {
+  if (uses_eight_bit && asset.clut_count % kEightBitPaletteCluts != 0) {
     return std::unexpected(
         "HF1 has trailing 4-bit CLUTs outside the 8-bit palette groups");
   }

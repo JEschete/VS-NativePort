@@ -21,6 +21,7 @@
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/Triggers.hpp"
 #include "Event/TriggersLive.hpp"
+#include "Input/Controller.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomEvents.hpp"
@@ -499,6 +500,43 @@ TEST_CASE("Trigger masks keep their full halfword before special dispatch",
         Result::kStarted);
 }
 
+namespace {
+
+// Checks `program` is present and holds `tags`.
+void CheckProgramTags(const event::ScriptProgram* program, const Bytes& tags) {
+  REQUIRE(program != nullptr);
+  CHECK(ts::ScriptTags(*program) == tags);
+}
+
+// Checks the frame style the copied entry script names.
+void CheckCopiedFrame(const VS::Menu::FrameDefinition& frame) {
+  CHECK(frame.base_vertices == 3);
+  CHECK(frame.base_faces == 1);
+  CHECK(frame.vertices ==
+        std::vector<std::array<std::uint8_t, 2>>{{0, 0}, {255, 0}, {0, 255}});
+  CHECK(frame.faces == std::vector<VS::Menu::FrameFace>{{0, 1, 2, 255}});
+  CHECK(frame.parts.empty());
+}
+
+// Checks the entry program a lease copied keeps the copied script's tags,
+// dialog, frame style and vibration.
+void CheckCopiedEntryProgram(const event::ScriptProgram* program) {
+  REQUIRE(program != nullptr);
+  CHECK(ts::ScriptTags(*program) == Bytes{1, 2, 3});
+  CHECK(program->dialog == std::vector<Bytes>{{4, 5, 0xE7}});
+  REQUIRE(program->frame_styles[0]);
+  CheckCopiedFrame(*program->frame_styles[0]);
+  VS::Input::VibrationSteps vibration;
+  vibration.motors[0] = {.steps = {{.frames = 1, .level = 7}}, .end_level = 8};
+  vibration.motors[1] = {.steps = {{.frames = 2, .level = 9}}, .end_level = 10};
+  const VS::Input::VibrationSteps* copied =
+      event::ProgramVibration(*program, 0);
+  REQUIRE(copied != nullptr);
+  CHECK(*copied == vibration);
+}
+
+}  // namespace
+
 TEST_CASE("Room event leases own copies of the triggers and script programs",
           "[room-triggers][room-event-sections]") {
   Triggers triggers{Trigger({If(9)}, 5)};
@@ -522,26 +560,11 @@ TEST_CASE("Room event leases own copies of the triggers and script programs",
   entry.frame_styles[0].reset();
   entry.vibrations[0].reset();
   auto& door = doors.front();
-  REQUIRE(door);
-  door->instructions.front().arguments[0] = 0;
+  REQUIRE(door.has_value());
+  if (door) door->instructions.front().arguments[0] = 0;
   CHECK(std::ranges::equal((*copy)->Triggers(), Triggers{Trigger({If(9)}, 5)}));
-  const auto* program = (*copy)->EntryProgram();
-  REQUIRE(program != nullptr);
-  CHECK(ts::ScriptTags(*program) == Bytes{1, 2, 3});
-  CHECK(program->dialog == std::vector<Bytes>{{4, 5, 0xE7}});
-  REQUIRE(program->frame_styles[0]);
-  const auto& frame = *program->frame_styles[0];
-  CHECK(frame.base_vertices == 3);
-  CHECK(frame.base_faces == 1);
-  CHECK(frame.vertices ==
-        std::vector<std::array<std::uint8_t, 2>>{{0, 0}, {255, 0}, {0, 255}});
-  CHECK(frame.faces == std::vector<VS::Menu::FrameFace>{{0, 1, 2, 255}});
-  CHECK(frame.parts.empty());
-  const Bytes vibration{5, 1, 7, 0, 8, 2, 9, 0, 10};
-  CHECK(std::ranges::equal(event::ProgramVibration(*program, 0),
-                           std::as_bytes(std::span(vibration))));
-  REQUIRE((*copy)->DoorProgram(0) != nullptr);
-  CHECK(ts::ScriptTags(*(*copy)->DoorProgram(0)) == Bytes{9});
+  CheckCopiedEntryProgram((*copy)->EntryProgram());
+  CheckProgramTags((*copy)->DoorProgram(0), Bytes{9});
 }
 
 TEST_CASE("Door scripts keep one program for each entry",
@@ -765,14 +788,12 @@ TEST_CASE("An executing door lease survives room replacement and repeated free",
   REQUIRE(event::LoadRoomEventSections({.door_scripts = new_doors}, host));
   REQUIRE(host.sections);
   CHECK(host.sections != executing);
-  REQUIRE(host.sections->DoorProgram(0) != nullptr);
-  CHECK(ts::ScriptTags(*host.sections->DoorProgram(0)) == Bytes{10, 11});
+  CheckProgramTags(host.sections->DoorProgram(0), Bytes{10, 11});
   event::FreeRoomEventSections(host);
   event::FreeRoomEventSections(host);
   CHECK_FALSE(host.sections);
   CHECK_FALSE(old_owner.expired());
-  REQUIRE(executing->DoorProgram(0) != nullptr);
-  CHECK(ts::ScriptTags(*executing->DoorProgram(0)) == Bytes{7, 8, 9});
+  CheckProgramTags(executing->DoorProgram(0), Bytes{7, 8, 9});
   executing.reset();
   CHECK(old_owner.expired());
 }
@@ -822,8 +843,7 @@ TEST_CASE(
   CHECK(host.sections->EntryProgram() == nullptr);
   CHECK_FALSE(host.entry);
   CHECK(host.main_script == main);
-  REQUIRE(host.main_script->EntryProgram() != nullptr);
-  CHECK(ts::ScriptTags(*host.main_script->EntryProgram()) == Bytes{1, 2});
+  CheckProgramTags(host.main_script->EntryProgram(), Bytes{1, 2});
 }
 
 TEST_CASE("Live room import refuses invalid programs before publishing",
@@ -886,6 +906,24 @@ Bytes DiscDoorScript(const Bytes& section, std::size_t entry) {
           section.begin() + static_cast<std::ptrdiff_t>(end)};
 }
 
+// Checks `frame` matches `reference`, part by part.
+void CheckFrameStyle(const VS::Menu::FrameDefinition& frame,
+                     const VS::Menu::FrameDefinition& reference) {
+  CHECK(frame.base_vertices == reference.base_vertices);
+  CHECK(frame.base_faces == reference.base_faces);
+  CHECK(frame.vertices == reference.vertices);
+  CHECK(frame.faces == reference.faces);
+  REQUIRE(frame.parts.size() == reference.parts.size());
+  for (std::size_t index = 0; index < frame.parts.size(); ++index) {
+    const auto& part = frame.parts[index];
+    const auto& other = reference.parts[index];
+    CHECK(std::tie(part.start_edge, part.resume_edge, part.first_vertex,
+                   part.vertex_count, part.first_face, part.face_count) ==
+          std::tie(other.start_edge, other.resume_edge, other.first_vertex,
+                   other.vertex_count, other.first_face, other.face_count));
+  }
+}
+
 void CheckScriptProgram(const event::ScriptProgram* actual,
                         const content::RoomEventScript& script) {
   REQUIRE(actual != nullptr);
@@ -899,20 +937,7 @@ void CheckScriptProgram(const event::ScriptProgram* actual,
     const auto& frame = actual->frame_styles[style];
     const auto& reference = (*expected)->frame_styles[style];
     REQUIRE(frame.has_value() == reference.has_value());
-    if (!frame) continue;
-    CHECK(frame->base_vertices == reference->base_vertices);
-    CHECK(frame->base_faces == reference->base_faces);
-    CHECK(frame->vertices == reference->vertices);
-    CHECK(frame->faces == reference->faces);
-    REQUIRE(frame->parts.size() == reference->parts.size());
-    for (std::size_t index = 0; index < frame->parts.size(); ++index) {
-      const auto& part = frame->parts[index];
-      const auto& other = reference->parts[index];
-      CHECK(std::tie(part.start_edge, part.resume_edge, part.first_vertex,
-                     part.vertex_count, part.first_face, part.face_count) ==
-            std::tie(other.start_edge, other.resume_edge, other.first_vertex,
-                     other.vertex_count, other.first_face, other.face_count));
-    }
+    if (frame && reference) CheckFrameStyle(*frame, *reference);
   }
 }
 

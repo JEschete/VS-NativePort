@@ -92,6 +92,41 @@ void CheckOutsideIndices(const event::ScriptSource& source,
   cursor.index = 3;
   CHECK_FALSE(source.View(cursor));
 }
+
+void CheckRoomLeaseRegions(const event::ScriptSource& script,
+                           const event::ScriptSource& door) {
+  CHECK(Required(script.At(0)).region == event::ScriptRegion::kEventScript);
+  CHECK(Required(door.At(0)).region == event::ScriptRegion::kDoorEvents);
+}
+
+void CheckRoomLeasePrograms(const event::ScriptSource& script,
+                            const event::ScriptSource& door) {
+  REQUIRE(script.Program() != nullptr);
+  REQUIRE(door.Program() != nullptr);
+  CHECK(test_support::ScriptTags(*script.Program()) ==
+        std::vector<std::uint8_t>{0x11, 0x22});
+  CHECK(test_support::ScriptTags(*door.Program()) ==
+        std::vector<std::uint8_t>{0x33, 0x44, 0x55});
+}
+
+void CheckLargeSourceLease(const event::ScriptSource& source) {
+  const auto cursor = Required(source.At(5000));
+  CHECK(cursor.index == 5000);
+  const auto* command = source.View(cursor);
+  REQUIRE(command != nullptr);
+  CHECK(command->opcode == test_support::kEndOpcode);
+  CHECK_FALSE(source.At(5001));
+}
+
+void CheckLargeSourceBorrow(event::ScriptSourceMounts& mounts,
+                            event::ScriptRegion region) {
+  REQUIRE(mounts.BeginUse());
+  const auto* borrowed = Required(mounts.Borrow(region));
+  REQUIRE(borrowed != nullptr);
+  CHECK(test_support::ScriptTags(*borrowed) ==
+        std::vector<std::uint8_t>(5000, 1));
+  REQUIRE(mounts.EndUse());
+}
 }  // namespace
 
 TEST_CASE("Script leases retain replaced programs and reject stale locations",
@@ -197,16 +232,10 @@ TEST_CASE("Room script leases retain their original door and entry programs",
   auto door = event::ScriptSource::FromRoomDoor(*room, 0, serial);
   REQUIRE(script);
   REQUIRE(door);
-  CHECK(Required(script->At(0)).region == event::ScriptRegion::kEventScript);
-  CHECK(Required(door->At(0)).region == event::ScriptRegion::kDoorEvents);
+  CheckRoomLeaseRegions(*script, *door);
   room->reset();
   CHECK_FALSE(owner.expired());
-  REQUIRE(script->Program() != nullptr);
-  REQUIRE(door->Program() != nullptr);
-  CHECK(test_support::ScriptTags(*script->Program()) ==
-        std::vector<std::uint8_t>{0x11, 0x22});
-  CHECK(test_support::ScriptTags(*door->Program()) ==
-        std::vector<std::uint8_t>{0x33, 0x44, 0x55});
+  CheckRoomLeasePrograms(*script, *door);
   script = event::ScriptSource{};
   CHECK_FALSE(owner.expired());
   door = event::ScriptSource{};
@@ -238,18 +267,8 @@ TEST_CASE("Script sources mount programs past the legacy VM buffer limit",
   const auto region = event::ScriptRegion::kEventScript;
   REQUIRE(mounts.MountProgram(region, *program));
   const auto source = Required(mounts.Lease(region));
-  const auto cursor = Required(source.At(5000));
-  CHECK(cursor.index == 5000);
-  const auto* command = source.View(cursor);
-  REQUIRE(command != nullptr);
-  CHECK(command->opcode == test_support::kEndOpcode);
-  CHECK_FALSE(source.At(5001));
-  REQUIRE(mounts.BeginUse());
-  const auto* borrowed = Required(mounts.Borrow(region));
-  REQUIRE(borrowed != nullptr);
-  CHECK(test_support::ScriptTags(*borrowed) ==
-        std::vector<std::uint8_t>(5000, 1));
-  REQUIRE(mounts.EndUse());
+  CheckLargeSourceLease(source);
+  CheckLargeSourceBorrow(mounts, region);
 }
 
 TEST_CASE("Invalid script source preparation does not consume a generation",
@@ -269,21 +288,17 @@ TEST_CASE("Invalid script source preparation does not consume a generation",
 TEST_CASE("Invalid room script sources do not consume a generation",
           "[event-vm][script-sources]") {
   std::uint64_t serial = 7;
-  const auto no_room = event::ScriptSource::FromRoomEntry({}, serial);
-  REQUIRE_FALSE(no_room);
-  CHECK(no_room.error() == event::ScriptSourceError::kMissingOwner);
-  const auto no_door_room = event::ScriptSource::FromRoomDoor({}, 0, serial);
-  REQUIRE_FALSE(no_door_room);
-  CHECK(no_door_room.error() == event::ScriptSourceError::kMissingOwner);
+  CheckError(event::ScriptSource::FromRoomEntry({}, serial),
+             event::ScriptSourceError::kMissingOwner);
+  CheckError(event::ScriptSource::FromRoomDoor({}, 0, serial),
+             event::ScriptSourceError::kMissingOwner);
   const auto doors = test_support::DoorScripts({{0x33}});
   const auto room = event::RoomEventSections::Copy({.door_scripts = doors});
   REQUIRE(room);
-  const auto absent = event::ScriptSource::FromRoomDoor(*room, 1, serial);
-  REQUIRE_FALSE(absent);
-  CHECK(absent.error() == event::ScriptSourceError::kMissingScript);
-  const auto no_entry = event::ScriptSource::FromRoomEntry(*room, serial);
-  REQUIRE_FALSE(no_entry);
-  CHECK(no_entry.error() == event::ScriptSourceError::kMissingScript);
+  CheckError(event::ScriptSource::FromRoomDoor(*room, 1, serial),
+             event::ScriptSourceError::kMissingScript);
+  CheckError(event::ScriptSource::FromRoomEntry(*room, serial),
+             event::ScriptSourceError::kMissingScript);
   CHECK(serial == 7);
 }
 

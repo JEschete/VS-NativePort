@@ -21,6 +21,7 @@ namespace VS::Content {
 // effect references name (EffectCatalogIdentity).
 inline constexpr std::string_view kEffectCatalogTable = "effects";
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 class EffectIds {
  public:
   // Binds `id` to `number`; refuses an empty id and an id or number already

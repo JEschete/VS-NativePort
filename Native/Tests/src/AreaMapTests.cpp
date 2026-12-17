@@ -125,24 +125,18 @@ void WriteAreaSources(const VS::test_support::ScratchDataRoot& root,
   }
   root.Write(content::DataStore::ManifestName, listing);
 }
-}  // namespace
 
-TEST_CASE("Area maps round trip through JSON and the original encoding",
-          "[area-map]") {
-  const auto references = SampleReferences();
-  const std::string document = Document();
-  const content::AreaMap area = Sample();
+// Checks the fixture area's own fields.
+void CheckSampleHeader(const content::AreaMap& area) {
   CHECK(area.id == "area.sample-cellar");
   CHECK(area.scene == kSampleScene);
   CHECK(area.name == "Sample Cellar");
   CHECK_FALSE(area.origin);
-  REQUIRE(area.rooms.size() == 2);
-  const content::AreaMapRoom& hall = area.rooms[0];
-  const content::AreaMapRoom& vault = area.rooms[1];
-  CHECK(hall.zone == kSampleZone);
-  CHECK(vault.slot == 1);
-  CHECK(hall.next == 1U);
-  CHECK(vault.next == 0U);
+}
+
+// Checks the fixture's hall and vault markers.
+void CheckSampleMarkers(const content::AreaMapRoom& hall,
+                        const content::AreaMapRoom& vault) {
   REQUIRE(hall.markers.size() == 3);
   CHECK(hall.markers[1].leads_to == "area.sample-yard");
   CHECK(hall.markers[2].door_state == 65);
@@ -151,8 +145,33 @@ TEST_CASE("Area maps round trip through JSON and the original encoding",
         (content::AreaMapKindBit(content::AreaMapMarkerKind::kSave) |
          content::AreaMapKindBit(content::AreaMapMarkerKind::kWorkshop) |
          content::AreaMapKindBit(content::AreaMapMarkerKind::kChest)));
-  CHECK(content::FormatAreaMapDocument(area, references) == document);
+}
 
+// Checks the fixture's two rooms: the hall, then the vault NEXT shows.
+void CheckSampleRooms(const content::AreaMap& area) {
+  REQUIRE(area.rooms.size() == 2);
+  const content::AreaMapRoom& hall = area.rooms[0];
+  const content::AreaMapRoom& vault = area.rooms[1];
+  CHECK(hall.zone == kSampleZone);
+  CHECK(vault.slot == 1);
+  CHECK(hall.next == 1U);
+  CHECK(vault.next == 0U);
+  CheckSampleMarkers(hall, vault);
+}
+
+// Checks the fixture hall's encoded name appears in the disc file `bytes`.
+void CheckHallNameEncoded(const std::vector<std::byte>& bytes) {
+  const auto name = content::EncodeAreaRoomName("Sample Hall", "name");
+  REQUIRE(name);
+  if (!name) return;
+  const auto found = std::ranges::search(bytes, *name);
+  CHECK_FALSE(found.empty());
+}
+
+// Checks `area` encodes to a disc file that decodes back to its rooms with no
+// patches and, re-encoded with its import, to the same bytes.
+void CheckDiscRoundTrip(const content::AreaMap& area,
+                        const content::RoomReferences& references) {
   const auto bytes =
       content::EncodeAreaMapBytes(area, references, nullptr, "test");
   INFO((bytes ? std::string() : bytes.error()));
@@ -168,13 +187,31 @@ TEST_CASE("Area maps round trip through JSON and the original encoding",
                                                  &decoded->import, "test");
   REQUIRE(again);
   if (again) CHECK(*again == *bytes);
-
-  const auto name = content::EncodeAreaRoomName("Sample Hall", "name");
-  REQUIRE(name);
-  if (!name) return;
-  const auto found = std::ranges::search(*bytes, *name);
-  CHECK_FALSE(found.empty());
+  CheckHallNameEncoded(*bytes);
 }
+}  // namespace
+
+TEST_CASE("Area maps round trip through JSON and the original encoding",
+          "[area-map]") {
+  const auto references = SampleReferences();
+  const std::string document = Document();
+  const content::AreaMap area = Sample();
+  CheckSampleHeader(area);
+  CheckSampleRooms(area);
+  CHECK(content::FormatAreaMapDocument(area, references) == document);
+  CheckDiscRoundTrip(area, references);
+}
+
+namespace {
+// Checks validation refuses two rooms naming one zone slot.
+void CheckRepeatedSlotRefused() {
+  content::AreaMap repeated = Sample();
+  repeated.rooms[1].slot = 0;
+  const auto valid = content::ValidateAreaMap(repeated, "test");
+  REQUIRE_FALSE(valid);
+  if (!valid) CHECK(valid.error().contains("repeats zone 9 slot 0"));
+}
+}  // namespace
 
 TEST_CASE("Area map documents refuse what the map terminal cannot show",
           "[area-map]") {
@@ -195,11 +232,7 @@ TEST_CASE("Area map documents refuse what the map terminal cannot show",
             .contains("kinds[0] is not a known flag"));
   CHECK(Refusal("[8, -4, 8]", "[8, -4, 32768]").contains("32768"));
   CHECK_FALSE(Refusal(R"("rooms": [)", R"("extra": 1, "rooms": [)").empty());
-  content::AreaMap repeated = Sample();
-  repeated.rooms[1].slot = 0;
-  const auto valid = content::ValidateAreaMap(repeated, "test");
-  REQUIRE_FALSE(valid);
-  if (!valid) CHECK(valid.error().contains("repeats zone 9 slot 0"));
+  CheckRepeatedSlotRefused();
 }
 
 // The typed form holds what the disc format cannot; only the encoding to
@@ -259,6 +292,48 @@ TEST_CASE("Committed area map schema matches the authoring contract",
   CHECK(schema == content::FormatAreaMapSchema());
 }
 
+namespace {
+// Checks `area`'s disc file rebuilds byte for byte from the area and its
+// import record.
+void CheckRebuiltArea(const content::DataStore& store,
+                      const content::RoomReferences& references,
+                      const content::ImageFileReader& files,
+                      const content::AreaMap& area) {
+  INFO(area.id);
+  REQUIRE(area.origin);
+  if (!area.origin) return;
+  const auto* source = store.Find(area.origin->source);
+  REQUIRE(source != nullptr);
+  const auto original = store.ReadAll(*source);
+  const auto import_text = files(content::AreaMapImportPath(area.id));
+  REQUIRE(original);
+  REQUIRE(import_text);
+  if (!original || !import_text) return;
+  const auto import =
+      content::ParseAreaMapImport(*import_text, area.id, area.id);
+  REQUIRE(import);
+  if (!import) return;
+  const auto rebuilt =
+      content::EncodeAreaMapBytes(area, references, &*import, area.id);
+  INFO((rebuilt ? std::string() : rebuilt.error()));
+  REQUIRE(rebuilt);
+  if (rebuilt) {
+    CHECK(std::ranges::equal(*rebuilt, std::as_bytes(std::span(*original))));
+  }
+}
+
+// Checks the converted wine cellar keeps its scene, name and rooms.
+void CheckWineCellar(const content::AreaMapCatalog& catalog) {
+  const content::AreaMap* cellar = catalog.Find("area.wine-cellar");
+  REQUIRE(cellar != nullptr);
+  if (cellar == nullptr) return;
+  CHECK(cellar->scene == 1);
+  CHECK(cellar->name == "Wine Cellar");
+  CHECK(cellar->rooms.size() == 18);
+  CHECK(cellar->rooms[0].name == "Entrance to Darkness");
+}
+}  // namespace
+
 TEST_CASE("Converted area maps load and rebuild their disc files",
           "[area-map][extract]") {
   const auto& store = ExtractedStore();
@@ -275,66 +350,44 @@ TEST_CASE("Converted area maps load and rebuild their disc files",
     const content::AreaMap* area = catalog.FindScene(scene);
     REQUIRE(area != nullptr);
     if (area == nullptr) continue;
-    INFO(area->id);
     if (area->placeholder) placeholders.insert(scene);
-    REQUIRE(area->origin);
-    const auto* source = store.Find(area->origin->source);
-    REQUIRE(source != nullptr);
-    const auto original = store.ReadAll(*source);
-    const auto import_text = files(content::AreaMapImportPath(area->id));
-    REQUIRE(original);
-    REQUIRE(import_text);
-    if (!original || !import_text) continue;
-    const auto import =
-        content::ParseAreaMapImport(*import_text, area->id, area->id);
-    REQUIRE(import);
-    if (!import) continue;
-    const auto rebuilt =
-        content::EncodeAreaMapBytes(*area, references, &*import, area->id);
-    INFO((rebuilt ? std::string() : rebuilt.error()));
-    REQUIRE(rebuilt);
-    if (rebuilt) {
-      CHECK(std::ranges::equal(*rebuilt, std::as_bytes(std::span(*original))));
-    }
+    CheckRebuiltArea(store, references, files, *area);
   }
   CHECK(placeholders == std::set<std::uint32_t>{0, 18, 31});
-  const content::AreaMap* cellar = catalog.Find("area.wine-cellar");
-  REQUIRE(cellar != nullptr);
-  if (cellar == nullptr) return;
-  CHECK(cellar->scene == 1);
-  CHECK(cellar->name == "Wine Cellar");
-  CHECK(cellar->rooms.size() == 18);
-  CHECK(cellar->rooms[0].name == "Entrance to Darkness");
+  CheckWineCellar(catalog);
 }
 
-// An area output records the program its name comes from: changing it makes
-// the runtime refuse the maps until the converter runs again, which replaces
-// unedited files and keeps authored edits unless forced.
-TEST_CASE("Area outputs go stale with the names they come from",
-          "[area-map][extract]") {
-  const auto& extracted = ExtractedStore();
-  const VS::test_support::ScratchDataRoot root("area-dependency");
-  WriteAreaSources(root, extracted);
-  const auto convert = [&root](bool force) -> std::string {
-    const auto report = VS::Extract::ConvertDiscAreaMaps(root.Root(), force);
-    if (!report) return report.error();
-    CHECK(report->converted == kAreaCount);
-    return {};
-  };
-  const auto refusal = [&root]() -> std::string {
-    root.Open();
-    const auto* store = content::DataStore::Get();
-    REQUIRE(store != nullptr);
-    if (store == nullptr) return "no store";
-    const auto loaded = content::LoadAreaMaps(*store);
-    return loaded ? std::string() : loaded.error();
-  };
-  const auto change_names = [&root, &extracted](char mask) {
-    auto bytes = ReadTestFile(extracted.Root() / "disc" / kNamesSource);
-    bytes.back() = static_cast<char>(bytes.back() ^ mask);
-    root.Write(std::format("disc/{}", kNamesSource), bytes);
-  };
-  REQUIRE(convert(false).empty());
+namespace {
+using VS::test_support::ScratchDataRoot;
+
+std::string ConvertAreas(const ScratchDataRoot& root, bool force) {
+  const auto report = VS::Extract::ConvertDiscAreaMaps(root.Root(), force);
+  if (!report) return report.error();
+  CHECK(report->converted == kAreaCount);
+  return {};
+}
+
+// Why a store opened over `root` refuses its area maps (empty if it does not).
+std::string AreaRefusal(const ScratchDataRoot& root) {
+  root.Open();
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr) return "no store";
+  const auto loaded = content::LoadAreaMaps(*store);
+  return loaded ? std::string() : loaded.error();
+}
+
+// Changes the area names' program under `root` from the extracted one.
+void ChangeNames(const ScratchDataRoot& root,
+                 const content::DataStore& extracted, char mask) {
+  auto bytes = ReadTestFile(extracted.Root() / "disc" / kNamesSource);
+  bytes.back() = static_cast<char>(bytes.back() ^ mask);
+  root.Write(std::format("disc/{}", kNamesSource), bytes);
+}
+
+// Checks the wine cellar's output records the names' program as its one
+// dependency.
+void CheckNamesDependency(const ScratchDataRoot& root) {
   const auto manifest = content::LoadConversionManifest(root.Root());
   REQUIRE(manifest);
   REQUIRE(*manifest);
@@ -344,26 +397,46 @@ TEST_CASE("Area outputs go stale with the names they come from",
   if (output == nullptr) return;
   REQUIRE(output->dependencies.size() == 1);
   CHECK(output->dependencies[0].source == kNamesSource);
-  CHECK(refusal().empty());
+}
 
-  change_names(1);
-  CHECK(refusal().contains(
-      std::format("stale area-map-json dependency {}", kNamesSource)));
-  CHECK(convert(false).empty());
-  CHECK(refusal().empty());
-
+// Checks an authored edit survives a change of names until a forced
+// conversion replaces it.
+void CheckEditKeptUntilForced(const ScratchDataRoot& root,
+                              const content::DataStore& extracted) {
   const std::string path = content::AreaMapPath("area.wine-cellar");
   const std::string edited =
       ReplacedOnce(ReadTestFile(root.Root() / path), R"("door_state": 0)",
                    R"("door_state": 7)");
   root.Write(path, edited);
-  change_names(2);
-  CHECK(convert(false).contains("--force"));
+  ChangeNames(root, extracted, 2);
+  CHECK(ConvertAreas(root, false).contains("--force"));
   CHECK(ReadTestFile(root.Root() / path) == edited);
-  CHECK(convert(true).empty());
+  CHECK(ConvertAreas(root, true).empty());
   CHECK(ReadTestFile(root.Root() / path) != edited);
-  CHECK(refusal().empty());
+  CHECK(AreaRefusal(root).empty());
+}
+}  // namespace
+
+// An area output records the program its name comes from: changing it makes
+// the runtime refuse the maps until the converter runs again, which replaces
+// unedited files and keeps authored edits unless forced.
+TEST_CASE("Area outputs go stale with the names they come from",
+          "[area-map][extract]") {
+  const auto& extracted = ExtractedStore();
+  const ScratchDataRoot root("area-dependency");
+  WriteAreaSources(root, extracted);
+  REQUIRE(ConvertAreas(root, false).empty());
+  CheckNamesDependency(root);
+  CHECK(AreaRefusal(root).empty());
+
+  ChangeNames(root, extracted, 1);
+  CHECK(AreaRefusal(root).contains(
+      std::format("stale area-map-json dependency {}", kNamesSource)));
+  CHECK(ConvertAreas(root, false).empty());
+  CHECK(AreaRefusal(root).empty());
+
+  CheckEditKeptUntilForced(root, extracted);
 
   std::filesystem::remove(root.Root() / "disc" / kNamesSource);
-  CHECK(refusal().contains("MENU5.PRG"));
+  CHECK(AreaRefusal(root).contains("MENU5.PRG"));
 }

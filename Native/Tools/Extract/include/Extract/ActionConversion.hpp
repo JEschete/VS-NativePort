@@ -37,6 +37,7 @@ struct ActionSourceRecord {
 template <typename Record>
 using PerAction = std::array<Record, Content::kActionCount>;
 using ActionSourceRecords = PerAction<ActionSourceRecord>;
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct ImportedActions {
   ActionSourceRecords originals;
   Content::ActionCatalog definitions;

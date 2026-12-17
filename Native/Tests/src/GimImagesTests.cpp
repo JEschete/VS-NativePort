@@ -513,33 +513,41 @@ class FakeHost final : public Render::GimHost {
   }
 };
 
-VS::Content::GimCompositionAssets MakeAssets() {
-  using VS::Content::DataStore;
-  using VS::Content::GimCompositionDocument;
-  using VS::Content::GimCompositionLayer;
-  using VS::Content::GimPaletteMode;
-  using VS::Content::ImageDepth;
-  using VS::Content::ImageDocument;
-  using VS::Content::NativeImage;
-  constexpr std::uint8_t strip_rows = 20;
-  constexpr std::uint8_t page_count = 2;
-  constexpr std::uint32_t image_height = 255;
-  constexpr std::uint32_t words_per_row = page_count * 64;
+// The synthetic composition's strip rows, pages and atlas height, the packed
+// words in each atlas row, and its source.
+constexpr std::uint8_t kSyntheticStripRows = 20;
+constexpr std::uint8_t kSyntheticPages = 2;
+constexpr std::uint32_t kSyntheticImageHeight = 255;
+constexpr std::uint32_t kSyntheticWordsPerRow = kSyntheticPages * 64;
+constexpr std::string_view kSyntheticSource = "GIM/SYNTHETIC.GIM";
+// A SHA-256 hex digest of zeros.
+constexpr std::size_t kSyntheticHashDigits = 64;
 
-  NativeImage indexed4{.depth = ImageDepth::kIndexed4,
-                       .width = page_count * 256,
-                       .height = image_height,
-                       .indices = {},
-                       .texels = {},
-                       .palettes = {}};
-  NativeImage indexed8{.depth = ImageDepth::kIndexed8,
-                       .width = page_count * 128,
-                       .height = image_height,
-                       .indices = {},
-                       .texels = {},
-                       .palettes = {}};
+struct SyntheticAtlases {
+  VS::Content::NativeImage indexed4;
+  VS::Content::NativeImage indexed8;
+};
+
+// The synthetic 4-bit and 8-bit atlases: packed word n is 0x2000 + (n mod
+// 0x1000); four 16-color and two 256-color palettes of distinct colors.
+SyntheticAtlases MakeSyntheticAtlases() {
+  using VS::Content::ImageDepth;
+  SyntheticAtlases atlases{.indexed4 = {.depth = ImageDepth::kIndexed4,
+                                        .width = kSyntheticPages * 256,
+                                        .height = kSyntheticImageHeight,
+                                        .indices = {},
+                                        .texels = {},
+                                        .palettes = {}},
+                           .indexed8 = {.depth = ImageDepth::kIndexed8,
+                                        .width = kSyntheticPages * 128,
+                                        .height = kSyntheticImageHeight,
+                                        .indices = {},
+                                        .texels = {},
+                                        .palettes = {}}};
+  VS::Content::NativeImage& indexed4 = atlases.indexed4;
+  VS::Content::NativeImage& indexed8 = atlases.indexed8;
   const std::size_t packed_word_count =
-      std::size_t{words_per_row} * image_height;
+      std::size_t{kSyntheticWordsPerRow} * kSyntheticImageHeight;
   indexed4.indices.reserve(packed_word_count * 4);
   indexed8.indices.reserve(packed_word_count * 2);
   for (std::size_t index = 0; index < packed_word_count; ++index) {
@@ -566,87 +574,95 @@ VS::Content::GimCompositionAssets MakeAssets() {
     }
     indexed8.palettes.push_back(std::move(palette));
   }
-
-  constexpr std::string_view source = "GIM/SYNTHETIC.GIM";
-  constexpr std::string_view hash =
-      "0000000000000000000000000000000000000000000000000000000000000000";
   indexed4.palettes.shrink_to_fit();
   indexed8.palettes.shrink_to_fit();
-  ImageDocument image4{.id = "image.gim.synthetic.indexed4",
-                       .image = std::move(indexed4),
-                       .material = std::nullopt,
-                       .provenance = {.source = std::string(source),
-                                      .source_sha256 = std::string(hash),
-                                      .offset = 32,
-                                      .tim = std::nullopt,
-                                      .texture_page = std::nullopt,
-                                      .preview_palette = std::nullopt,
-                                      .dependencies = {},
-                                      .note = {}}};
-  ImageDocument image8{.id = "image.gim.synthetic.indexed8",
-                       .image = std::move(indexed8),
-                       .material = std::nullopt,
-                       .provenance = {.source = std::string(source),
-                                      .source_sha256 = std::string(hash),
-                                      .offset = 32,
-                                      .tim = std::nullopt,
-                                      .texture_page = std::nullopt,
-                                      .preview_palette = std::nullopt,
-                                      .dependencies = {},
-                                      .note = {}}};
-  GimCompositionDocument composition{
+  return atlases;
+}
+
+VS::Content::ImageDocument SyntheticImage(std::string id,
+                                          VS::Content::NativeImage image) {
+  return {
+      .id = std::move(id),
+      .image = std::move(image),
+      .material = std::nullopt,
+      .provenance = {.source = std::string(kSyntheticSource),
+                     .source_sha256 = std::string(kSyntheticHashDigits, '0'),
+                     .offset = 32,
+                     .tim = std::nullopt,
+                     .texture_page = std::nullopt,
+                     .preview_palette = std::nullopt,
+                     .dependencies = {},
+                     .note = {}}};
+}
+
+// Synthetic layer `index`: 0 a two-column 4-bit layer whose second cell is
+// empty, 1 a shared-palette 8-bit layer, 2 an owned-palette 8-bit layer.
+VS::Content::GimCompositionLayer SyntheticLayer(
+    std::size_t index, const VS::Content::ImageDocument& image4,
+    const VS::Content::ImageDocument& image8) {
+  using VS::Content::GimPaletteMode;
+  const GimPaletteMode mode = index == 0   ? GimPaletteMode::kIndexed4Layer
+                              : index == 1 ? GimPaletteMode::kIndexed8Shared
+                                           : GimPaletteMode::kIndexed8Owned;
+  const std::uint8_t palette_row = mode == GimPaletteMode::kIndexed4Layer
+                                       ? static_cast<std::uint8_t>(index)
+                                   : mode == GimPaletteMode::kIndexed8Owned ? 1
+                                                                            : 0;
+  const std::uint16_t backdrop =
+      mode == GimPaletteMode::kIndexed4Layer
+          ? image4.image.palettes.at(palette_row).front()
+          : image8.image.palettes.at(palette_row).front();
+  VS::Content::GimCompositionLayer layer{
+      .name = "layer-" + std::to_string(index),
+      .source_layer_index = static_cast<std::uint8_t>(index),
+      .source_palette_mode = mode,
+      .table_offset_words = static_cast<std::uint32_t>(index * 5),
+      .palette_mode = mode,
+      .image_id =
+          mode == GimPaletteMode::kIndexed4Layer ? image4.id : image8.id,
+      .palette_row = palette_row,
+      .columns = 1,
+      .rows = 1,
+      .backdrop_color_word = backdrop,
+      .cells = {{.empty = false,
+                 .page_offset = 0,
+                 .row = 0,
+                 .column = 0,
+                 .source_word = 0x0200}}};
+  if (index == 0) {
+    layer.columns = 2;
+    layer.cells.push_back({.empty = true,
+                           .page_offset = 0,
+                           .row = 0,
+                           .column = 0,
+                           .source_word = 0});
+  }
+  return layer;
+}
+
+VS::Content::GimCompositionAssets MakeAssets() {
+  using VS::Content::DataStore;
+  SyntheticAtlases atlases = MakeSyntheticAtlases();
+  VS::Content::ImageDocument image4 = SyntheticImage(
+      "image.gim.synthetic.indexed4", std::move(atlases.indexed4));
+  VS::Content::ImageDocument image8 = SyntheticImage(
+      "image.gim.synthetic.indexed8", std::move(atlases.indexed8));
+  VS::Content::GimCompositionDocument composition{
       .id = "asset.gim.synthetic",
       .display_name = "Synthetic GIM",
-      .source = std::string(source),
-      .source_sha256 = std::string(hash),
-      .source_bytes = 19 * DataStore::kDataSectorBytes,
+      .source = std::string(kSyntheticSource),
+      .source_sha256 = std::string(kSyntheticHashDigits, '0'),
+      .source_bytes = std::uint64_t{19} * DataStore::kDataSectorBytes,
       .palette_offset_words = 0,
       .strips_offset_words = 16,
       .source_strip_word = 0x0114,
-      .strip_rows = strip_rows,
-      .page_count = page_count,
+      .strip_rows = kSyntheticStripRows,
+      .page_count = kSyntheticPages,
       .indexed4_image_id = image4.id,
       .indexed8_image_id = image8.id,
       .layers = {}};
   for (std::size_t index = 0; index < 3; ++index) {
-    const GimPaletteMode mode = index == 0   ? GimPaletteMode::kIndexed4Layer
-                                : index == 1 ? GimPaletteMode::kIndexed8Shared
-                                             : GimPaletteMode::kIndexed8Owned;
-    const std::uint8_t palette_row = mode == GimPaletteMode::kIndexed4Layer
-                                         ? static_cast<std::uint8_t>(index)
-                                     : mode == GimPaletteMode::kIndexed8Owned
-                                         ? 1
-                                         : 0;
-    const std::uint16_t backdrop =
-        mode == GimPaletteMode::kIndexed4Layer
-            ? image4.image.palettes.at(palette_row).front()
-            : image8.image.palettes.at(palette_row).front();
-    GimCompositionLayer layer{
-        .name = "layer-" + std::to_string(index),
-        .source_layer_index = static_cast<std::uint8_t>(index),
-        .source_palette_mode = mode,
-        .table_offset_words = static_cast<std::uint32_t>(index * 5),
-        .palette_mode = mode,
-        .image_id =
-            mode == GimPaletteMode::kIndexed4Layer ? image4.id : image8.id,
-        .palette_row = palette_row,
-        .columns = 1,
-        .rows = 1,
-        .backdrop_color_word = backdrop,
-        .cells = {{.empty = false,
-                   .page_offset = 0,
-                   .row = 0,
-                   .column = 0,
-                   .source_word = 0x0200}}};
-    if (index == 0) {
-      layer.columns = 2;
-      layer.cells.push_back({.empty = true,
-                             .page_offset = 0,
-                             .row = 0,
-                             .column = 0,
-                             .source_word = 0});
-    }
-    composition.layers.push_back(std::move(layer));
+    composition.layers.push_back(SyntheticLayer(index, image4, image8));
   }
   return {.composition = std::move(composition),
           .indexed4 = std::move(image4),
@@ -1089,8 +1105,9 @@ TEST_CASE("GIM validation checks packed texels and backdrop palette values",
                   .has_value());
 }
 
-TEST_CASE("GIM native compositions exceed the legacy tile-table limit",
-          "[content-gim]") {
+// The synthetic assets with layer 0 widened past the legacy tile table to 251
+// columns, its first cell drawing palette row 1's edited color.
+VS::Content::GimCompositionAssets MakeWideAssets() {
   VS::Content::GimCompositionAssets assets = MakeAssets();
   auto& layer = assets.composition.layers.at(0);
   layer.columns = 251;
@@ -1105,7 +1122,12 @@ TEST_CASE("GIM native compositions exceed the legacy tile-table limit",
   assets.indexed4.image.palettes.at(1).at(0) = 0x4011;
   layer.palette_row = 1;
   layer.backdrop_color_word = 0x4011;
+  return assets;
+}
 
+// Checks `assets`' composition keeps its 251 cells through its JSON form and
+// still validates against its atlases.
+void CheckWideRoundTrip(const VS::Content::GimCompositionAssets& assets) {
   const auto json = VS::Content::WriteGimComposition(assets.composition);
   REQUIRE(json.has_value());
   const auto decoded = VS::Content::ReadGimComposition(
@@ -1116,6 +1138,12 @@ TEST_CASE("GIM native compositions exceed the legacy tile-table limit",
   CHECK(VS::Content::ValidateGimCompositionImages(*decoded, assets.indexed4,
                                                   assets.indexed8)
             .has_value());
+}
+
+TEST_CASE("GIM native compositions exceed the legacy tile-table limit",
+          "[content-gim]") {
+  VS::Content::GimCompositionAssets assets = MakeWideAssets();
+  CheckWideRoundTrip(assets);
 
   FakeHost host;
   Render::GimImageSet set = Render::MakeGimImageSet(25);
@@ -1171,14 +1199,9 @@ TEST_CASE("GIM image sets start loading at full brightness and unit scale",
 
 using PageRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
 
-TEST_CASE("GIM typed compositions upload palettes and atlas pages",
-          "[render-gim]") {
-  const VS::Content::GimCompositionAssets assets = MakeAssets();
-  FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
-  REQUIRE(set.usable);
-  CHECK(set.page_count == 2);
+// Checks the synthetic composition's layers after the typed upload: their
+// depths, palettes, backdrops and layer 0's first two tiles.
+void CheckTypedLayers(const Render::GimImageSet& set) {
   CHECK(set.layers[0].depth == Render::GimTexelDepth::kFourBit);
   CHECK(set.layers[0].backdrop_color == 0x4000);
   CHECK(set.layers[1].depth == Render::GimTexelDepth::kEightBit);
@@ -1188,6 +1211,11 @@ TEST_CASE("GIM typed compositions upload palettes and atlas pages",
   REQUIRE(set.layers[0].tiles.size() >= 2);
   CHECK(set.layers[0].tiles[0] == 0x0200);
   CHECK(set.layers[0].tiles[1] == 0);
+}
+
+// Checks the synthetic composition's palette rows and two atlas pages reach
+// their framebuffer areas.
+void CheckTypedUploads(const FakeHost& host) {
   CHECK(host.uploads.size() == 4);
   CHECK(host.uploads[0].area == Render::ScreenRect{576, 511, 64, 1});
   CHECK(host.uploads[0].pixels.size() == 64);
@@ -1196,6 +1224,18 @@ TEST_CASE("GIM typed compositions upload palettes and atlas pages",
   CHECK(host.uploads[3].area == Render::ScreenRect{640, 256, 64, 45});
   CHECK(host.uploads[2].pixels.size() == std::size_t{64} * 255);
   CHECK(host.uploads[3].pixels.size() == std::size_t{64} * 45);
+}
+
+TEST_CASE("GIM typed compositions upload palettes and atlas pages",
+          "[render-gim]") {
+  const VS::Content::GimCompositionAssets assets = MakeAssets();
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  REQUIRE(set.usable);
+  CHECK(set.page_count == 2);
+  CheckTypedLayers(set);
+  CheckTypedUploads(host);
   CHECK(host.clut_loads.size() == 1);
   CHECK(host.clut_loads.front() == assets.indexed8.image.palettes.front());
   CHECK(host.reserved == PageRanges{{25, 2}});
@@ -1238,6 +1278,15 @@ TEST_CASE("GIM reset retires reserved pages before the image is ready",
   CHECK_FALSE(set.workspace_page.has_value());
 }
 
+// Checks `host` refused invalid assets and received nothing for them.
+void CheckRefusedBeforeUpload(const FakeHost& host) {
+  CHECK(host.refusals ==
+        std::vector<Render::GimRefusal>{Render::GimRefusal::kInvalidAssets});
+  CHECK(host.uploads.empty());
+  CHECK(host.clut_loads.empty());
+  CHECK(host.reserved.empty());
+}
+
 TEST_CASE("GIM invalid native assets are refused before any upload",
           "[render-gim]") {
   VS::Content::GimCompositionAssets assets = MakeAssets();
@@ -1246,11 +1295,7 @@ TEST_CASE("GIM invalid native assets are refused before any upload",
   Render::GimImageSet set = Render::MakeGimImageSet(25);
   CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
   CHECK_FALSE(set.usable);
-  CHECK(host.refusals ==
-        std::vector<Render::GimRefusal>{Render::GimRefusal::kInvalidAssets});
-  CHECK(host.uploads.empty());
-  CHECK(host.clut_loads.empty());
-  CHECK(host.reserved.empty());
+  CheckRefusedBeforeUpload(host);
   CHECK_FALSE(Render::UpdateGimImageSet(set, nullptr, host));
   CHECK_FALSE(set.layers[0].loading);
   FakeQueue queue;
@@ -1259,11 +1304,9 @@ TEST_CASE("GIM invalid native assets are refused before any upload",
   CHECK(Render::ReleaseGimImageSet(set, host));
 }
 
-TEST_CASE("GIM crossfades reserve workspace after typed page count is known",
-          "[render-gim]") {
-  const VS::Content::GimCompositionAssets assets = MakeAssets();
-  FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
+// Configures layer 1 of `set` as a crossfade at brightness 64 and checks it
+// draws without reserving pages before the image loads.
+void ConfigureEarlyCrossfade(Render::GimImageSet& set, FakeHost& host) {
   REQUIRE(
       Render::ConfigureGimLayer(set, 1,
                                 {.routine = Render::GimDrawRoutine::kCrossfade,
@@ -1271,6 +1314,14 @@ TEST_CASE("GIM crossfades reserve workspace after typed page count is known",
                                 host));
   CHECK(set.layers[1].draw_enabled);
   CHECK(host.reserved.empty());
+}
+
+TEST_CASE("GIM crossfades reserve workspace after typed page count is known",
+          "[render-gim]") {
+  const VS::Content::GimCompositionAssets assets = MakeAssets();
+  FakeHost host;
+  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  ConfigureEarlyCrossfade(set, host);
   CHECK_FALSE(Render::ReleaseGimImageSet(set, host));
   CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
   CHECK(host.reserved == PageRanges{{25, 2}, {27, 1}});
@@ -1458,9 +1509,9 @@ void Put16At(std::vector<std::byte>& bytes, std::size_t offset,
 }
 
 std::vector<std::byte> LiveGimBytes() {
-  constexpr std::size_t palette_offset = 10;
-  constexpr std::size_t strips_offset = palette_offset + 36 * 16;
-  constexpr std::size_t strip_words = 64 * 15;
+  constexpr std::size_t kPaletteOffset = 10;
+  constexpr std::size_t kStripsOffset = kPaletteOffset + std::size_t{36} * 16;
+  constexpr std::size_t kStripWords = std::size_t{64} * 15;
   std::vector<std::byte> bytes(4096);
   Put16At(bytes, 0, 0x0105);
   Put16At(bytes, 2, 0x2401);
@@ -1470,16 +1521,16 @@ std::vector<std::byte> LiveGimBytes() {
     Put16At(bytes, (4 + cell) * sizeof(std::uint16_t), 0x0200);
   }
   for (std::size_t index = 0; index < 64 + 256; ++index) {
-    Put16At(bytes, (palette_offset + index) * 2,
+    Put16At(bytes, (kPaletteOffset + index) * 2,
             static_cast<std::uint16_t>(0x4000 + index));
   }
   for (std::size_t index = 0; index < 256; ++index) {
-    Put16At(bytes, (palette_offset + 320 + index) * 2,
+    Put16At(bytes, (kPaletteOffset + 320 + index) * 2,
             static_cast<std::uint16_t>(0x8000 + index));
   }
-  Put16At(bytes, (palette_offset + 320) * 2, 0x4000);
-  for (std::size_t index = 0; index < strip_words; ++index) {
-    Put16At(bytes, (strips_offset + index) * 2,
+  Put16At(bytes, (kPaletteOffset + 320) * 2, 0x4000);
+  for (std::size_t index = 0; index < kStripWords; ++index) {
+    Put16At(bytes, (kStripsOffset + index) * 2,
             static_cast<std::uint16_t>(0x2000 + (index & 0x0FFF)));
   }
   return bytes;
@@ -1619,6 +1670,7 @@ class TemporaryGimStore {
   TemporaryGimStore(const TemporaryGimStore&) = delete;
   TemporaryGimStore& operator=(const TemporaryGimStore&) = delete;
 
+  // NOLINTNEXTLINE(bugprone-exception-escape): cleanup uses the error_code API.
   ~TemporaryGimStore() {
     std::error_code error;
     fs::remove_all(root_, error);
@@ -1690,9 +1742,10 @@ struct LiveGimFixture {
   }
 };
 
-TEST_CASE("Live GIM requests without an image set do nothing", "[render-gim]") {
-  LiveGimFixture live;
-  const std::uint64_t refused = Render::RefusedLiveGimRequestCount();
+// Checks live GIM requests made while no image set is queued change nothing
+// but count one refusal past `refused`.
+void CheckRequestsWithoutImages(const LiveGimFixture& live,
+                                std::uint64_t refused) {
   CHECK_FALSE(Render::LiveGimImagesPresent());
   CHECK(Render::LiveGimImages() == nullptr);
   CHECK(Render::LiveGimImageLoading() == 0);
@@ -1704,6 +1757,12 @@ TEST_CASE("Live GIM requests without an image set do nothing", "[render-gim]") {
   Render::ReleaseLiveGimImages();
   CHECK(Render::LiveGimImages() == nullptr);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == live.storage.data());
+}
+
+TEST_CASE("Live GIM requests without an image set do nothing", "[render-gim]") {
+  LiveGimFixture live;
+  const std::uint64_t refused = Render::RefusedLiveGimRequestCount();
+  CheckRequestsWithoutImages(live, refused);
 
   Render::QueueLiveGimImage("asset.gim.missing.gim", 25);
   REQUIRE(Render::LiveGimImagesPresent());
@@ -1749,6 +1808,18 @@ std::vector<std::uint16_t> ReadLiveGimTextureStrip(bool edit_native_atlas) {
   return pixels;
 }
 
+// Checks the live image set after loading the edited composition: layer 0
+// holds its 251 authored columns, the other layers nothing.
+void CheckEditedLiveLayers(const Render::GimImageSet* updated) {
+  CHECK(updated != nullptr);
+  if (updated != nullptr) {
+    CHECK(updated->layers[0].columns == 251);
+    CHECK(updated->layers[0].tiles.size() == 251);
+    CHECK(updated->layers[1].tiles.empty());
+    CHECK(updated->layers[2].tiles.empty());
+  }
+}
+
 TEST_CASE("Live GIM images load stable-ID native compositions",
           "[render-gim]") {
   const LiveGimFixture live(true);
@@ -1762,14 +1833,7 @@ TEST_CASE("Live GIM images load stable-ID native compositions",
     CHECK(set->layers[0].columns == 0);
   }
   Render::UpdateLiveGimImages();
-  const Render::GimImageSet* const updated = Render::LiveGimImages();
-  CHECK(updated != nullptr);
-  if (updated != nullptr) {
-    CHECK(updated->layers[0].columns == 251);
-    CHECK(updated->layers[0].tiles.size() == 251);
-    CHECK(updated->layers[1].tiles.empty());
-    CHECK(updated->layers[2].tiles.empty());
-  }
+  CheckEditedLiveLayers(Render::LiveGimImages());
 }
 
 TEST_CASE("Live GIM drawing uses native composition edits", "[render-gim]") {

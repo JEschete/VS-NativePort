@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -147,7 +148,12 @@ struct ConvertedType {
 
 constexpr std::string_view kRawForm = "raw";
 
-std::size_t GimCompositionOutputCount(std::string_view) { return 3; }
+// The composition plus its indexed 4-bit and 8-bit atlas images.
+constexpr std::size_t kGimCompositionOutputs = 3;
+
+std::size_t GimCompositionOutputCount(std::string_view) {
+  return kGimCompositionOutputs;
+}
 
 constexpr std::array kConvertedTypes{
     ConvertedType{"", ".TIM", "tim-png", kRawForm},
@@ -530,69 +536,54 @@ struct CatalogFamilies {
   }
 };
 
+template <typename Catalog>
+using CatalogLoad = std::expected<Catalog, std::string>;
+template <typename Catalog>
+using CatalogLoader = CatalogLoad<Catalog> (*)(const CatalogDatabase&);
+
+// Loads one published family unless an earlier family already failed.
+template <typename Catalog>
+void ReadFamily(const CatalogDatabase& database, bool published,
+                std::optional<Catalog>& field,
+                std::type_identity_t<CatalogLoader<Catalog>> load,
+                std::optional<std::string>& error) {
+  if (error || !published) return;
+  auto loaded = load(database);
+  if (!loaded) {
+    error = std::move(loaded.error());
+    return;
+  }
+  field = std::move(*loaded);
+}
+
 std::expected<CatalogRecords, std::string> ReadCatalogRecords(
     const CatalogDatabase& database, const CatalogFamilies& families) {
   CatalogRecords records;
-  if (families.action_categories) {
-    auto loaded = LoadActionCategoryCatalog(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.action_categories = std::move(*loaded);
-  }
-  if (families.actions) {
-    auto loaded = LoadActionCatalog(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.actions = std::move(*loaded);
-  }
-  if (families.status) {
-    auto loaded = LoadStatusCatalog(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.status = std::move(*loaded);
-  }
-  if (families.ending_results) {
-    auto loaded = LoadEndingResultsCatalog(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.ending_results = std::move(*loaded);
-  }
-  if (families.credits_font) {
-    auto loaded = LoadCreditsFont(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.credits_font = std::move(*loaded);
-  }
-  if (families.field_locations) {
-    auto loaded = LoadFieldLocationCatalog(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.field_locations = std::move(*loaded);
-  }
-  if (families.puzzle_challenges) {
-    auto loaded = LoadPuzzleChallengeCatalog(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.puzzle_challenges = std::move(*loaded);
-  }
-  if (families.learning) {
-    auto loaded = LoadLearning(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.learning = std::move(*loaded);
-  }
-  if (families.recipes) {
-    auto loaded = LoadWorkshopRecipes(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.recipes = std::move(*loaded);
-  }
-  if (families.materials) {
-    auto loaded = LoadMaterials(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.materials = std::move(*loaded);
-  }
-  if (families.items) {
-    auto loaded = LoadItems(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.items = std::move(*loaded);
-  }
-  if (families.bestiary) {
-    auto loaded = LoadBestiary(database);
-    if (!loaded) return std::unexpected(loaded.error());
-    records.bestiary = std::move(*loaded);
-  }
+  std::optional<std::string> error;
+  ReadFamily(database, families.action_categories, records.action_categories,
+             &LoadActionCategoryCatalog, error);
+  ReadFamily(database, families.actions, records.actions, &LoadActionCatalog,
+             error);
+  ReadFamily(database, families.status, records.status, &LoadStatusCatalog,
+             error);
+  ReadFamily(database, families.ending_results, records.ending_results,
+             &LoadEndingResultsCatalog, error);
+  ReadFamily(database, families.credits_font, records.credits_font,
+             &LoadCreditsFont, error);
+  ReadFamily(database, families.field_locations, records.field_locations,
+             &LoadFieldLocationCatalog, error);
+  ReadFamily(database, families.puzzle_challenges, records.puzzle_challenges,
+             &LoadPuzzleChallengeCatalog, error);
+  ReadFamily(database, families.learning, records.learning, &LoadLearning,
+             error);
+  ReadFamily(database, families.recipes, records.recipes, &LoadWorkshopRecipes,
+             error);
+  ReadFamily(database, families.materials, records.materials, &LoadMaterials,
+             error);
+  ReadFamily(database, families.items, records.items, &LoadItems, error);
+  ReadFamily(database, families.bestiary, records.bestiary, &LoadBestiary,
+             error);
+  if (error) return std::unexpected(std::move(*error));
   return records;
 }
 

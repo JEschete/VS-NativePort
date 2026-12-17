@@ -34,10 +34,19 @@ constexpr std::size_t kSharedPaletteOffset = 64;
 constexpr std::size_t kPaletteColors = 256;
 constexpr std::size_t kOwnedPaletteOffset = 320;
 constexpr std::size_t kStripWords = 0x3FC0;
-constexpr std::size_t kStripWordsPerTileRow = 64 * 15;
+constexpr std::size_t kStripWordsPerTileRow = std::size_t{64} * 15;
 constexpr std::uint32_t kTileHeight = 15;
 constexpr std::uint32_t kIndexed4PageWidth = 256;
 constexpr std::uint32_t kIndexed8PageWidth = 128;
+constexpr std::uint32_t kStripRowWords = 64;
+constexpr std::uint32_t kAtlasColumns = 4;
+constexpr std::size_t kIndexed4PaletteRows = 4;
+constexpr std::size_t kIndexed4PaletteColors = 16;
+constexpr std::uint32_t kByteBits = 8;
+constexpr std::uint16_t kLowByteMask = 0xFFU;
+// Source tile words keep the atlas row in bits 2-6 and the column in bits 0-1.
+constexpr std::uint16_t kAtlasRowMask = 31U;
+constexpr std::uint16_t kAtlasColumnMask = 3U;
 constexpr std::string_view kIndexed4Suffix = ".indexed4";
 constexpr std::string_view kIndexed8Suffix = ".indexed8";
 
@@ -91,7 +100,7 @@ std::expected<std::string, std::string> GimStem(std::string_view path) {
 std::uint16_t Word(std::span<const std::byte> bytes, std::size_t offset) {
   return static_cast<std::uint16_t>(
       std::to_integer<std::uint16_t>(bytes[offset]) |
-      (std::to_integer<std::uint16_t>(bytes[offset + 1]) << 8U));
+      (std::to_integer<std::uint16_t>(bytes[offset + 1]) << kByteBits));
 }
 
 std::expected<std::vector<std::uint16_t>, std::string> ReadPaddedWords(
@@ -118,19 +127,9 @@ std::expected<std::vector<std::uint16_t>, std::string> ReadPaddedWords(
   return words;
 }
 
-std::expected<GimSourceLayout, std::string> ReadLayout(
-    const SourceFile& source, std::span<const std::uint16_t> words) {
-  if (words.size() < kLayerHeaderWords) {
-    return std::unexpected(std::format(
-        "{}: file is shorter than its first layer header", source.path));
-  }
-  const std::uint16_t extra_layers = words[3];
-  if (extra_layers > 2) {
-    return std::unexpected(std::format("{}: unsupported layer count {}",
-                                       source.path, extra_layers + 1));
-  }
-  GimSourceLayout layout;
-  const std::size_t layer_count = extra_layers + 1;
+std::expected<std::size_t, std::string> ReadLayers(
+    const SourceFile& source, std::span<const std::uint16_t> words,
+    std::size_t layer_count, GimSourceLayout& layout) {
   std::size_t offset = 0;
   layout.layers.reserve(layer_count);
   for (std::size_t index = 0; index < layer_count; ++index) {
@@ -172,10 +171,87 @@ std::expected<GimSourceLayout, std::string> ReadLayout(
     layout.layers.push_back(std::move(layer));
     offset += kLayerHeaderWords + count;
   }
+  return offset;
+}
+
+void ReadPalettes(std::span<const std::uint16_t> words, bool owned_palette,
+                  GimSourceLayout& layout) {
+  layout.palette4.assign(
+      words.begin() + static_cast<std::ptrdiff_t>(layout.palette_offset_words),
+      words.begin() + static_cast<std::ptrdiff_t>(layout.palette_offset_words +
+                                                  kLayerPaletteWords));
+  layout.palette8_shared.assign(
+      words.begin() + static_cast<std::ptrdiff_t>(layout.palette_offset_words +
+                                                  kSharedPaletteOffset),
+      words.begin() +
+          static_cast<std::ptrdiff_t>(layout.palette_offset_words +
+                                      kSharedPaletteOffset + kPaletteColors));
+  if (owned_palette) {
+    layout.palette8_owned.assign(
+        words.begin() + static_cast<std::ptrdiff_t>(
+                            layout.palette_offset_words + kOwnedPaletteOffset),
+        words.begin() +
+            static_cast<std::ptrdiff_t>(layout.palette_offset_words +
+                                        kOwnedPaletteOffset + kPaletteColors));
+  }
+}
+
+std::expected<void, std::string> ValidateTiles(const SourceFile& source,
+                                               const GimSourceLayout& layout) {
+  for (std::size_t layer_index = 0; layer_index < layout.layers.size();
+       ++layer_index) {
+    const GimLayerSource& layer = layout.layers.at(layer_index);
+    for (std::size_t cell_index = 0; cell_index < layer.tiles.size();
+         ++cell_index) {
+      const std::uint16_t tile = layer.tiles.at(cell_index);
+      if (tile == 0) continue;
+      const std::uint32_t page = (tile >> 8U) & 7U;
+      const std::uint32_t row = (tile >> 2U) & 31U;
+      const std::uint32_t column = tile & 3U;
+      if (page < Content::kGimPageBase ||
+          page - Content::kGimPageBase >= layout.page_count) {
+        return std::unexpected(std::format(
+            "{}: layer {} cell {} references texture page {} outside 0..{}",
+            source.path, layer_index, cell_index, page,
+            layout.page_count == 0 ? 0 : layout.page_count - 1));
+      }
+      const std::uint32_t page_first_row =
+          (page - Content::kGimPageBase) * Content::kGimPagesPerStrip;
+      const std::uint32_t valid_rows = std::min<std::uint32_t>(
+          Content::kGimPagesPerStrip, layout.strip_rows - page_first_row);
+      if (row >= valid_rows || column >= kAtlasColumns) {
+        return std::unexpected(std::format(
+            "{}: layer {} cell {} references atlas cell ({}, {}, {}) outside "
+            "its {} by 4 page",
+            source.path, layer_index, cell_index, page, row, column,
+            valid_rows));
+      }
+    }
+  }
+  return {};
+}
+
+std::expected<GimSourceLayout, std::string> ReadLayout(
+    const SourceFile& source, std::span<const std::uint16_t> words) {
+  if (words.size() < kLayerHeaderWords) {
+    return std::unexpected(std::format(
+        "{}: file is shorter than its first layer header", source.path));
+  }
+  const std::uint16_t extra_layers = words[3];
+  if (extra_layers > 2) {
+    return std::unexpected(std::format("{}: unsupported layer count {}",
+                                       source.path, extra_layers + 1));
+  }
+  GimSourceLayout layout;
+  const std::size_t layer_count = extra_layers + 1;
+  auto layers_end = ReadLayers(source, words, layer_count, layout);
+  if (!layers_end) return std::unexpected(layers_end.error());
+  const std::size_t offset = *layers_end;
   layout.palette_offset_words =
       static_cast<std::uint32_t>((offset + 1U) & ~std::size_t{1});
   layout.strip_word = words[1];
-  layout.strip_rows = static_cast<std::uint8_t>(layout.strip_word & 0xFFU);
+  layout.strip_rows =
+      static_cast<std::uint8_t>(layout.strip_word & kLowByteMask);
   const std::uint32_t page_count =
       (layout.strip_rows + Content::kGimPagesPerStrip - 1) /
       Content::kGimPagesPerStrip;
@@ -208,53 +284,9 @@ std::expected<GimSourceLayout, std::string> ReadLayout(
         std::format("{}: palette or strip data exceeds its sector-rounded file",
                     source.path));
   }
-  layout.palette4.assign(
-      words.begin() + static_cast<std::ptrdiff_t>(layout.palette_offset_words),
-      words.begin() + static_cast<std::ptrdiff_t>(layout.palette_offset_words +
-                                                  kLayerPaletteWords));
-  layout.palette8_shared.assign(
-      words.begin() + static_cast<std::ptrdiff_t>(layout.palette_offset_words +
-                                                  kSharedPaletteOffset),
-      words.begin() +
-          static_cast<std::ptrdiff_t>(layout.palette_offset_words +
-                                      kSharedPaletteOffset + kPaletteColors));
-  if (owned_palette) {
-    layout.palette8_owned.assign(
-        words.begin() + static_cast<std::ptrdiff_t>(
-                            layout.palette_offset_words + kOwnedPaletteOffset),
-        words.begin() +
-            static_cast<std::ptrdiff_t>(layout.palette_offset_words +
-                                        kOwnedPaletteOffset + kPaletteColors));
-  }
-  for (std::size_t layer_index = 0; layer_index < layout.layers.size();
-       ++layer_index) {
-    const GimLayerSource& layer = layout.layers.at(layer_index);
-    for (std::size_t cell_index = 0; cell_index < layer.tiles.size();
-         ++cell_index) {
-      const std::uint16_t tile = layer.tiles.at(cell_index);
-      if (tile == 0) continue;
-      const std::uint32_t page = (tile >> 8U) & 7U;
-      const std::uint32_t row = (tile >> 2U) & 31U;
-      const std::uint32_t column = tile & 3U;
-      if (page < Content::kGimPageBase ||
-          page - Content::kGimPageBase >= layout.page_count) {
-        return std::unexpected(std::format(
-            "{}: layer {} cell {} references texture page {} outside 0..{}",
-            source.path, layer_index, cell_index, page,
-            layout.page_count == 0 ? 0 : layout.page_count - 1));
-      }
-      const std::uint32_t page_first_row =
-          (page - Content::kGimPageBase) * Content::kGimPagesPerStrip;
-      const std::uint32_t valid_rows = std::min<std::uint32_t>(
-          Content::kGimPagesPerStrip, layout.strip_rows - page_first_row);
-      if (row >= valid_rows || column >= 4) {
-        return std::unexpected(std::format(
-            "{}: layer {} cell {} references atlas cell ({}, {}, {}) outside "
-            "its {} by 4 page",
-            source.path, layer_index, cell_index, page, row, column,
-            valid_rows));
-      }
-    }
+  ReadPalettes(words, owned_palette, layout);
+  if (auto valid = ValidateTiles(source, layout); !valid) {
+    return std::unexpected(valid.error());
   }
   return layout;
 }
@@ -278,8 +310,9 @@ std::vector<std::uint8_t> DecodeAtlas(std::span<const std::uint16_t> words,
     const std::size_t page_offset =
         layout.strips_offset_words + std::size_t{page} * kStripWords;
     for (std::uint32_t row = 0; row < page_rows * kTileHeight; ++row) {
-      for (std::uint32_t halfword = 0; halfword < 64; ++halfword) {
-        const std::uint16_t value = words[page_offset + row * 64 + halfword];
+      for (std::uint32_t halfword = 0; halfword < kStripRowWords; ++halfword) {
+        const std::uint16_t value =
+            words[page_offset + (std::size_t{row} * kStripRowWords) + halfword];
         const std::uint32_t texels_per_word = indexed4 ? 4 : 2;
         const std::uint32_t bits_per_texel = indexed4 ? 4 : 8;
         for (std::uint32_t packed = 0; packed < texels_per_word; ++packed) {
@@ -306,6 +339,8 @@ std::string LayerName(std::size_t layer_count, std::size_t index) {
       return "Overlay artwork";
     case 2:
       return "Top artwork";
+    default:
+      break;
   }
   return "Artwork";
 }
@@ -328,11 +363,13 @@ std::expected<Content::ImageDocument, std::string> MakeAtlas(
           kTileHeight);
   image.indices = DecodeAtlas(words, layout, indexed4);
   if (indexed4) {
-    for (std::size_t palette_row = 0; palette_row < 4; ++palette_row) {
-      const std::size_t begin = palette_row * 16;
+    for (std::size_t palette_row = 0; palette_row < kIndexed4PaletteRows;
+         ++palette_row) {
+      const std::size_t begin = palette_row * kIndexed4PaletteColors;
       image.palettes.emplace_back(
           layout.palette4.begin() + static_cast<std::ptrdiff_t>(begin),
-          layout.palette4.begin() + static_cast<std::ptrdiff_t>(begin + 16));
+          layout.palette4.begin() +
+              static_cast<std::ptrdiff_t>(begin + kIndexed4PaletteColors));
     }
   } else {
     image.palettes.push_back(layout.palette8_shared);
@@ -401,7 +438,7 @@ std::expected<Content::GimCompositionDocument, std::string> MakeComposition(
     switch (layer.palette_mode) {
       case 0:
         palette_row = static_cast<std::uint8_t>(layer_index);
-        backdrop = layout.palette4.at(layer_index * 16);
+        backdrop = layout.palette4.at(layer_index * kIndexed4PaletteColors);
         break;
       case 1:
         backdrop = layout.palette8_shared.front();
@@ -433,8 +470,8 @@ std::expected<Content::GimCompositionDocument, std::string> MakeComposition(
           {.empty = tile == 0,
            .page_offset = static_cast<std::uint8_t>(
                tile == 0 ? 0 : page - Content::kGimPageBase),
-           .row = static_cast<std::uint8_t>((tile >> 2U) & 31U),
-           .column = static_cast<std::uint8_t>(tile & 3U),
+           .row = static_cast<std::uint8_t>((tile >> 2U) & kAtlasRowMask),
+           .column = static_cast<std::uint8_t>(tile & kAtlasColumnMask),
            .source_word = tile});
     }
     composition.layers.push_back(std::move(converted));

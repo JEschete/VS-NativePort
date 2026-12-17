@@ -40,6 +40,7 @@
 #include "Extract/EventScriptConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/PuzzleChallengeConversion.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -489,6 +490,8 @@ class ModelRoot {
     auto zones = Required(Extract::ConvertDiscZones(root_, false));
     // The rooms name the zones.
     static_cast<void>(Required(Extract::ConvertDiscRooms(root_, false)));
+    static_cast<void>(
+        Required(Extract::ConvertDiscPuzzleChallenges(root_, false)));
     // The events name the zones, rooms and catalogs.
     static_cast<void>(Required(Extract::ConvertDiscEvents(root_, false)));
     static_cast<void>(Required(Extract::ConvertDiscAreaMaps(root_, false)));

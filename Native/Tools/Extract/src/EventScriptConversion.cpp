@@ -127,6 +127,42 @@ Content::ConversionOutput OutputOf(std::string_view id,
           .note = std::move(note),
           .alias_of = {}};
 }
+
+// Records each event with the files its ids come from, and keeps its files
+// to write unless the previous output is unchanged.
+struct EventRecorder {
+  const EventOutputs& outputs;
+  const Content::RoomReferences& references;
+  const NamedSources& sources;
+  SourceHashes& hashes;
+  TableConversionReport& report;
+  EventTexts& texts;
+
+  std::expected<void, std::string> Add(const ConvertedEvent& event,
+                                       Content::ConversionOutput output,
+                                       const EventTexts& extra) const {
+    const std::string& id = event.document.id;
+    auto files = FilesOf(event, references);
+    auto json = Content::ParseJsonText(TextBytes(files.document),
+                                       Content::EventPath(id));
+    if (!json) return std::unexpected(json.error());
+    auto dependencies = sources.DependenciesOf(*json, id, hashes);
+    if (!dependencies) return std::unexpected(dependencies.error());
+    output.dependencies = *std::move(dependencies);
+    EventTexts written{{Content::EventPath(id), std::move(files.document)},
+                       {Content::EventImportPath(id), std::move(files.import)}};
+    written.insert(written.end(), extra.begin(), extra.end());
+    auto write = outputs.Add(std::move(output), written, event.document);
+    if (!write) return std::unexpected(write.error());
+    if (!*write) {
+      ++report.unchanged;
+      return {};
+    }
+    ++report.converted;
+    std::ranges::move(written, std::back_inserter(texts));
+    return {};
+  }
+};
 }  // namespace
 
 std::optional<std::uint32_t> EventFileNumber(std::string_view path) {
@@ -209,6 +245,32 @@ std::expected<ConvertedEvent, std::string> ConvertEventSubroutine(
   return event;
 }
 
+namespace {
+// BATTLE.PRG's built-in subroutine, which also publishes the event script
+// schema.
+std::expected<void, std::string> AddEventSubroutine(
+    const std::filesystem::path& root, const EventRecorder& recorder) {
+  auto battle = ReadSource(root, Content::kEventSubroutineSource);
+  if (!battle) return std::unexpected(battle.error());
+  auto event = ConvertEventSubroutine(*battle, &recorder.references);
+  if (!event) return std::unexpected(event.error());
+  const EventTexts schema{{std::string(Content::kEventScriptSchemaPath),
+                           Content::FormatEventScriptSchema()}};
+  const auto id = Content::kEventSubroutineId;
+  return recorder.Add(
+      *event,
+      OutputOf(id, *battle,
+               {Content::EventPath(id), Content::EventImportPath(id),
+                std::string(Content::kEventScriptSchemaPath)},
+               std::format("BATTLE.PRG's built-in event subroutine: the {} "
+                           "code bytes at {:#x} only, with the event script "
+                           "schema. Not whole BATTLE.PRG conversion.",
+                           Content::kEventSubroutineBytes,
+                           Content::kEventSubroutineOffset)),
+      schema);
+}
+}  // namespace
+
 std::expected<TableConversionReport, std::string> ConvertDiscEvents(
     const std::filesystem::path& root, bool force) {
   auto start = StartRun(root);
@@ -224,32 +286,8 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
   TableConversionReport report;
   EventTexts texts;
   std::size_t placeholders = 0;
-  // Records the event with the files its ids come from, and keeps its files
-  // to write unless the previous output is unchanged.
-  const auto add =
-      [&](const ConvertedEvent& event, Content::ConversionOutput output,
-          const EventTexts& extra) -> std::expected<void, std::string> {
-    const std::string& id = event.document.id;
-    auto files = FilesOf(event, *references);
-    auto json = Content::ParseJsonText(TextBytes(files.document),
-                                       Content::EventPath(id));
-    if (!json) return std::unexpected(json.error());
-    auto dependencies = sources->DependenciesOf(*json, id, hashes);
-    if (!dependencies) return std::unexpected(dependencies.error());
-    output.dependencies = *std::move(dependencies);
-    EventTexts written{{Content::EventPath(id), std::move(files.document)},
-                       {Content::EventImportPath(id), std::move(files.import)}};
-    written.insert(written.end(), extra.begin(), extra.end());
-    auto write = outputs.Add(std::move(output), written, event.document);
-    if (!write) return std::unexpected(write.error());
-    if (!*write) {
-      ++report.unchanged;
-      return {};
-    }
-    ++report.converted;
-    std::ranges::move(written, std::back_inserter(texts));
-    return {};
-  };
+  const EventRecorder recorder{outputs, *references, *sources,
+                               hashes,  report,      texts};
   for (const auto& entry : start->entries) {
     const auto number = EventFileNumber(entry.path);
     if (!number) continue;
@@ -265,7 +303,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
     const std::string id = Content::EventId(*number);
     auto event = ConvertEventFile(*file, id, &*references);
     if (!event) return std::unexpected(event.error());
-    auto added = add(
+    auto added = recorder.Add(
         *event,
         OutputOf(id, *file,
                  {Content::EventPath(id), Content::EventImportPath(id)},
@@ -279,25 +317,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
       std::ranges::find(start->entries, Content::kEventSubroutineSource,
                         &Content::DataStore::Entry::path);
   if (battle_entry != start->entries.end()) {
-    auto battle = ReadSource(root, Content::kEventSubroutineSource);
-    if (!battle) return std::unexpected(battle.error());
-    auto event = ConvertEventSubroutine(*battle, &*references);
-    if (!event) return std::unexpected(event.error());
-    const EventTexts schema{{std::string(Content::kEventScriptSchemaPath),
-                             Content::FormatEventScriptSchema()}};
-    const auto id = Content::kEventSubroutineId;
-    auto added = add(
-        *event,
-        OutputOf(id, *battle,
-                 {Content::EventPath(id), Content::EventImportPath(id),
-                  std::string(Content::kEventScriptSchemaPath)},
-                 std::format("BATTLE.PRG's built-in event subroutine: the {} "
-                             "code bytes at {:#x} only, with the event script "
-                             "schema. Not whole BATTLE.PRG conversion.",
-                             Content::kEventSubroutineBytes,
-                             Content::kEventSubroutineOffset)),
-        schema);
-    if (!added) return std::unexpected(added.error());
+    if (auto added = AddEventSubroutine(root, recorder); !added) {
+      return std::unexpected(added.error());
+    }
   }
   if (auto written = WriteTextFiles(root, texts); !written) {
     return std::unexpected(written.error());

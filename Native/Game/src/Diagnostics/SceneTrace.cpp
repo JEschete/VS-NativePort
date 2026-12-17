@@ -15,6 +15,8 @@
 #include "nlohmann/json.hpp"
 
 namespace {
+// The event-command and event-result record layout version.
+constexpr int kTraceSchema = 3;
 std::atomic<std::uint64_t> nextCommand{0};
 
 std::string_view FlowName(VS::Event::ScriptFlowKind kind) {
@@ -78,7 +80,7 @@ std::uint64_t VS::Game::RecordSceneCommand(
       }
     }
     nlohmann::json record{
-        {"schema", 3},
+        {"schema", kTraceSchema},
         {"command", command},
         {"event", event_id},
         {"source", static_cast<std::uint16_t>(source)},
@@ -106,8 +108,9 @@ void VS::Game::RecordSceneResult(std::uint64_t command,
     return;
   }
   try {
-    nlohmann::json record{
-        {"schema", 3}, {"command", command}, {"flow", FlowName(result.kind)}};
+    nlohmann::json record{{"schema", kTraceSchema},
+                          {"command", command},
+                          {"flow", FlowName(result.kind)}};
     if (result.kind == Event::ScriptFlowKind::kBranch) {
       record["index"] = result.index;
     } else if (result.kind == Event::ScriptFlowKind::kJumpTo) {

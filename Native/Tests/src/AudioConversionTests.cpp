@@ -50,6 +50,7 @@
 #include "Extract/EtmConversion.hpp"
 #include "Extract/EventScriptConversion.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/PuzzleChallengeConversion.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
@@ -212,6 +213,7 @@ class AudioRoot {
   void ConvertWorld() const {
     REQUIRE(Extract::ConvertDiscZones(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscRooms(root_, false).has_value());
+    REQUIRE(Extract::ConvertDiscPuzzleChallenges(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscEvents(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscAreaMaps(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscEffects(root_, false).has_value());

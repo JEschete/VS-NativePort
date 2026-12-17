@@ -1278,6 +1278,29 @@ void CheckRoomWeatherRestored() {
   CHECK(VS::Field::weatherParticles == nullptr);
   CHECK(VS::Field::screenWeatherFade == 0);
 }
+
+void CheckPurgeOverlayLoaded() {
+  CHECK(VS::Effects::LiveLoadEffectPurgeOverlay() ==
+        VS::Effects::LoadProgress::kDone);
+  CHECK(VS::Effects::LoadLiveEffectResourceState().purge_overlay_loaded);
+  CHECK(Content::overlayWorkspaceOwner != 0);
+}
+
+// Checks plugin 2 loads with no disc request left waiting or reading.
+void CheckPluginLoadedWithoutDisc() {
+  auto state = VS::Effects::LoadLiveEffectResourceState();
+  VS::Effects::ConfigureEffectPluginLoad(state, 2);
+  VS::Effects::SetEffectPluginLoadState(
+      state, VS::Effects::PluginLoadState::kAcquireOverlay);
+  VS::Effects::StoreLiveEffectResourceState(state);
+  CHECK(VS::Effects::LiveUpdateEffectPluginLoading() ==
+        VS::Effects::LoadProgress::kDone);
+  CHECK(VS::Effects::LoadLiveEffectResourceState().plugin_state ==
+        VS::Effects::PluginLoadState::kLoaded);
+  CHECK(Content::discRequestCounts.waiting == 0);
+  CHECK(Content::discRequestCounts.reading == 0);
+  CHECK(Content::discDriveState.destination == nullptr);
+}
 }  // namespace
 
 TEST_CASE("Live effect overlays and plugins load without a disc read",
@@ -1285,22 +1308,8 @@ TEST_CASE("Live effect overlays and plugins load without a disc read",
   const LiveEffectResourceFixture fixture;
   for (int visit = 0; visit < 2; ++visit) {
     CAPTURE(visit);
-    CHECK(VS::Effects::LiveLoadEffectPurgeOverlay() ==
-          VS::Effects::LoadProgress::kDone);
-    CHECK(VS::Effects::LoadLiveEffectResourceState().purge_overlay_loaded);
-    CHECK(Content::overlayWorkspaceOwner != 0);
-    auto state = VS::Effects::LoadLiveEffectResourceState();
-    VS::Effects::ConfigureEffectPluginLoad(state, 2);
-    VS::Effects::SetEffectPluginLoadState(
-        state, VS::Effects::PluginLoadState::kAcquireOverlay);
-    VS::Effects::StoreLiveEffectResourceState(state);
-    CHECK(VS::Effects::LiveUpdateEffectPluginLoading() ==
-          VS::Effects::LoadProgress::kDone);
-    CHECK(VS::Effects::LoadLiveEffectResourceState().plugin_state ==
-          VS::Effects::PluginLoadState::kLoaded);
-    CHECK(Content::discRequestCounts.waiting == 0);
-    CHECK(Content::discRequestCounts.reading == 0);
-    CHECK(Content::discDriveState.destination == nullptr);
+    CheckPurgeOverlayLoaded();
+    CheckPluginLoadedWithoutDisc();
     VS::Effects::LiveAbandonEffectResourceLoads();
     CHECK_FALSE(
         VS::Effects::LoadLiveEffectResourceState().purge_overlay_loaded);

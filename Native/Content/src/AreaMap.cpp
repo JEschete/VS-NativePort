@@ -35,6 +35,11 @@ constexpr std::size_t kRecordMapAt = 10;
 // x, y and z halfwords and a pad halfword.
 constexpr std::size_t kVertexBytes = 8;
 constexpr std::size_t kEntryBytes = 4;
+// A marker entry: its vertex, destination, kind bits and door state bytes.
+constexpr std::size_t kMarkerVertexAt = 0;
+constexpr std::size_t kMarkerLinkAt = 1;
+constexpr std::size_t kMarkerKindsAt = 2;
+constexpr std::size_t kMarkerDoorAt = 3;
 // A name table entry: the name, then the previous and next room's indices.
 constexpr std::size_t kNameBytes = 32;
 constexpr std::size_t kNameEntryBytes = 36;
@@ -135,11 +140,12 @@ std::expected<std::vector<AreaMapMarker>, std::string> MarkersOf(
   std::vector<AreaMapMarker> markers;
   for (std::size_t index = 0; index < *count; ++index) {
     const auto entry = reader.Take(kEntryBytes);
-    const auto link = std::to_integer<std::uint8_t>(entry[1]);
-    AreaMapMarker marker{.vertex = std::to_integer<std::uint32_t>(entry[0]),
-                         .kinds = std::to_integer<std::uint8_t>(entry[2]),
-                         .leads_to = std::nullopt,
-                         .door_state = std::to_integer<std::uint8_t>(entry[3])};
+    const auto link = std::to_integer<std::uint8_t>(entry[kMarkerLinkAt]);
+    AreaMapMarker marker{
+        .vertex = std::to_integer<std::uint32_t>(entry[kMarkerVertexAt]),
+        .kinds = std::to_integer<std::uint8_t>(entry[kMarkerKindsAt]),
+        .leads_to = std::nullopt,
+        .door_state = std::to_integer<std::uint8_t>(entry[kMarkerDoorAt])};
     if ((marker.kinds & ~kAreaMapKnownKinds) != 0) {
       return std::unexpected(
           std::format("{} marker {}: unknown kind bits {:#04x}", reader.Where(),
@@ -172,10 +178,10 @@ std::expected<AreaMapRoom, std::string> DecodeRoom(
                              .y = ReadHalf(vertex, kHalfBytes),
                              .z = ReadHalf(vertex, 2 * kHalfBytes)});
   }
-  auto triangles = IndexTable<3>(reader, "triangles");
+  auto triangles = IndexTable<kAreaMapTriangleCorners>(reader, "triangles");
   if (!triangles) return std::unexpected(triangles.error());
   room.triangles = *std::move(triangles);
-  auto quads = IndexTable<4>(reader, "quads");
+  auto quads = IndexTable<kAreaMapQuadCorners>(reader, "quads");
   if (!quads) return std::unexpected(quads.error());
   room.quads = *std::move(quads);
   auto outlines = IndexTable<2>(reader, "outlines");
@@ -277,12 +283,13 @@ std::expected<void, std::string> CheckMarkers(const AreaMapRoom& room,
 std::expected<void, std::string> CheckRoom(const AreaMapRoom& room,
                                            std::string_view where) {
   const std::size_t vertices = room.vertices.size();
-  if (auto checked =
-          CheckIndices<3>(room.triangles, vertices, "triangle", where);
+  if (auto checked = CheckIndices<kAreaMapTriangleCorners>(
+          room.triangles, vertices, "triangle", where);
       !checked) {
     return checked;
   }
-  if (auto checked = CheckIndices<4>(room.quads, vertices, "quad", where);
+  if (auto checked = CheckIndices<kAreaMapQuadCorners>(room.quads, vertices,
+                                                       "quad", where);
       !checked) {
     return checked;
   }
@@ -328,8 +335,9 @@ std::expected<std::uint8_t, std::string> DestinationByte(
     std::string_view where) {
   if (!marker.leads_to) return kNowhere;
   auto scene = references.LegacyOf(kAreaDomain, *marker.leads_to);
-  if (!scene)
+  if (!scene) {
     return std::unexpected(std::format("{}: {}", where, scene.error()));
+  }
   if (*scene < 0 || *scene >= kNowhere) {
     return std::unexpected(std::format(
         "{}: scene {} of {} does not fit the format's destination byte", where,
@@ -372,8 +380,8 @@ std::expected<std::vector<std::byte>, std::string> EncodeRoom(
     }
     AppendHalf(bytes, 0);
   }
-  AppendIndices<3>(bytes, room.triangles);
-  AppendIndices<4>(bytes, room.quads);
+  AppendIndices<kAreaMapTriangleCorners>(bytes, room.triangles);
+  AppendIndices<kAreaMapQuadCorners>(bytes, room.quads);
   AppendIndices<2>(bytes, room.outlines);
   AppendIndices<2>(bytes, room.dim_edges);
   Append(bytes, static_cast<std::uint32_t>(room.markers.size()), kWordBytes);

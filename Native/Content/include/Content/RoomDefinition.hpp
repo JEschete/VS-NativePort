@@ -232,8 +232,9 @@ struct RoomImportDocument {
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
 // Version 12 writes the room scripts as typed event programs, 13 names
-// their catalog arguments by id (#202) and 14 their effects (#216).
-inline constexpr std::uint32_t kRoomConverterVersion = 14;
+// their catalog arguments by id (#202), 14 their effects (#216) and 15
+// their splash images by semantic id (#209).
+inline constexpr std::uint32_t kRoomConverterVersion = 15;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 inline constexpr std::string_view kRoomIdPrefix = "room.";

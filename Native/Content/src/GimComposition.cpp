@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Content/AssetCatalog.hpp"
 #include "Content/ConvertedImages.hpp"
@@ -28,6 +29,14 @@ constexpr std::uint32_t kIndexed8Width = 128;
 constexpr std::uint32_t kTileWidth = 64;
 constexpr std::uint32_t kTileHeight = 15;
 constexpr std::uint32_t kAtlasCellColumns = 4;
+constexpr std::uint32_t kMaxAtlasColumn = kAtlasCellColumns - 1;
+// The atlas row field of a source tile word is five bits wide.
+constexpr std::uint32_t kMaxAtlasRowField = 31;
+constexpr std::uint32_t kMaxPaletteRow = kIndexed4PaletteRows - 1;
+constexpr std::uint32_t kMaxByteValue = 0xFFU;
+constexpr std::size_t kIndexed4PaletteColors = 16;
+constexpr std::size_t kIndexed8PaletteColors = 256;
+
 bool IsKnownMode(GimPaletteMode mode) {
   return mode == GimPaletteMode::kIndexed4Layer ||
          mode == GimPaletteMode::kIndexed8Shared ||
@@ -71,6 +80,151 @@ JsonDocument LayerJson(const GimCompositionLayer& layer) {
         {"table_offset_words", layer.table_offset_words}}}};
 }
 
+struct LayerGrid {
+  std::uint32_t columns = 0;
+  std::uint32_t rows = 0;
+};
+
+std::expected<LayerGrid, std::string> ReadLayerGrid(
+    const JsonMembers& dimensions) {
+  if (auto valid =
+          dimensions.Only({"columns", "rows", "cell_width", "cell_height"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto columns = dimensions.Unsigned("columns", kMaxByteValue);
+  auto rows = dimensions.Unsigned("rows", kMaxByteValue);
+  auto width = dimensions.Unsigned("cell_width", kTileWidth);
+  auto height = dimensions.Unsigned("cell_height", kTileHeight);
+  if (!columns) return std::unexpected(columns.error());
+  if (!rows) return std::unexpected(rows.error());
+  if (!width) return std::unexpected(width.error());
+  if (!height) return std::unexpected(height.error());
+  if (*width != kTileWidth || *height != kTileHeight) {
+    return std::unexpected(
+        std::format("{}: GIM tile dimensions must be {} by {}",
+                    dimensions.Where("grid"), kTileWidth, kTileHeight));
+  }
+  return LayerGrid{.columns = static_cast<std::uint32_t>(*columns),
+                   .rows = static_cast<std::uint32_t>(*rows)};
+}
+
+std::expected<void, std::string> ReadAtlasLocation(const JsonMembers& location,
+                                                   GimTileCell& tile) {
+  if (auto valid = location.Only({"page_offset", "row", "column"}); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto page_offset = location.Unsigned("page_offset", kGimMaxPages - 1);
+  auto row = location.Unsigned("row", kMaxAtlasRowField);
+  auto column = location.Unsigned("column", kMaxAtlasColumn);
+  if (!page_offset) return std::unexpected(page_offset.error());
+  if (!row) return std::unexpected(row.error());
+  if (!column) return std::unexpected(column.error());
+  tile.empty = false;
+  tile.page_offset = static_cast<std::uint8_t>(*page_offset);
+  tile.row = static_cast<std::uint8_t>(*row);
+  tile.column = static_cast<std::uint8_t>(*column);
+  return {};
+}
+
+std::expected<GimTileCell, std::string> ReadCell(const JsonDocument& json,
+                                                 const std::string& cell_where,
+                                                 std::size_t index,
+                                                 std::uint32_t columns) {
+  const JsonMembers cell(json, cell_where);
+  if (auto valid = cell.Only({"screen", "atlas", "import_provenance"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto screen = cell.Get("screen");
+  auto atlas = cell.Get("atlas");
+  auto cell_origin = cell.Get("import_provenance");
+  if (!screen) return std::unexpected(screen.error());
+  if (!atlas) return std::unexpected(atlas.error());
+  if (!cell_origin) return std::unexpected(cell_origin.error());
+
+  const JsonMembers screen_position(**screen, cell.Where("screen"));
+  if (auto valid = screen_position.Only({"column", "row"}); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto screen_column = screen_position.Unsigned("column", kMaxGridCoordinate);
+  auto screen_row = screen_position.Unsigned("row", kMaxGridCoordinate);
+  if (!screen_column) return std::unexpected(screen_column.error());
+  if (!screen_row) return std::unexpected(screen_row.error());
+  if (*screen_column != index % columns || *screen_row != index / columns) {
+    return std::unexpected(std::format(
+        "{}: cells must be in row-major screen order", cell.Where("screen")));
+  }
+
+  const JsonMembers source(**cell_origin, cell.Where("import_provenance"));
+  if (auto valid = source.Only({"source_word"}); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto source_word = source.Unsigned("source_word", kMaxColorWord);
+  if (!source_word) return std::unexpected(source_word.error());
+  GimTileCell tile{.source_word = static_cast<std::uint16_t>(*source_word)};
+  if (!(**atlas).is_null()) {
+    const JsonMembers location(**atlas, cell.Where("atlas"));
+    if (auto read = ReadAtlasLocation(location, tile); !read) {
+      return std::unexpected(read.error());
+    }
+  }
+  return tile;
+}
+
+struct LayerOrigin {
+  std::uint8_t source_index = 0;
+  GimPaletteMode source_mode{};
+  std::uint32_t table_offset_words = 0;
+};
+
+std::expected<LayerOrigin, std::string> ReadLayerOrigin(
+    const JsonMembers& origin) {
+  if (auto valid = origin.Only(
+          {"source_layer_index", "source_palette_mode", "table_offset_words"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto source_index = origin.Unsigned("source_layer_index", kMaxSourceLayer);
+  auto source_mode_name = origin.String("source_palette_mode");
+  auto table_offset = origin.Unsigned(
+      "table_offset_words", std::numeric_limits<std::uint32_t>::max());
+  if (!source_index) return std::unexpected(source_index.error());
+  if (!source_mode_name) return std::unexpected(source_mode_name.error());
+  if (!table_offset) return std::unexpected(table_offset.error());
+  auto source_mode = ParseGimPaletteMode(*source_mode_name);
+  if (!source_mode) return std::unexpected(source_mode.error());
+  return LayerOrigin{
+      .source_index = static_cast<std::uint8_t>(*source_index),
+      .source_mode = *source_mode,
+      .table_offset_words = static_cast<std::uint32_t>(*table_offset)};
+}
+
+// The layer's cells, one per grid position in row-major screen order.
+std::expected<std::vector<GimTileCell>, std::string> ReadCells(
+    const JsonMembers& members, const JsonDocument& cells, LayerGrid grid) {
+  if (!cells.is_array()) {
+    return std::unexpected(members.Where("cells") + ": expected an array");
+  }
+  const std::size_t expected_cells = std::size_t{grid.columns} * grid.rows;
+  if (expected_cells > kGimMaxCompositionCells ||
+      cells.size() != expected_cells) {
+    return std::unexpected(std::format(
+        "{}: expected {} cells for a {} by {} grid", members.Where("cells"),
+        expected_cells, grid.columns, grid.rows));
+  }
+  std::vector<GimTileCell> tiles;
+  tiles.reserve(expected_cells);
+  for (std::size_t index = 0; index < expected_cells; ++index) {
+    const std::string cell_where =
+        std::format("{}[{}]", members.Where("cells"), index);
+    auto tile = ReadCell(cells.at(index), cell_where, index, grid.columns);
+    if (!tile) return std::unexpected(tile.error());
+    tiles.push_back(*tile);
+  }
+  return tiles;
+}
+
 std::expected<GimCompositionLayer, std::string> ReadLayer(
     const JsonDocument& json, std::string where) {
   const JsonMembers members(json, where);
@@ -83,7 +237,7 @@ std::expected<GimCompositionLayer, std::string> ReadLayer(
   auto name = members.String("name");
   auto image = members.String("image");
   auto mode_name = members.String("palette_mode");
-  auto palette_row = members.Unsigned("palette_row", 3);
+  auto palette_row = members.Unsigned("palette_row", kMaxPaletteRow);
   auto grid = members.Get("grid");
   auto backdrop = members.Unsigned("backdrop_color_word", kMaxColorWord);
   auto cells = members.Get("cells");
@@ -99,121 +253,83 @@ std::expected<GimCompositionLayer, std::string> ReadLayer(
   auto mode = ParseGimPaletteMode(*mode_name);
   if (!mode) return std::unexpected(mode.error());
 
-  const JsonMembers dimensions(**grid, members.Where("grid"));
-  if (auto valid =
-          dimensions.Only({"columns", "rows", "cell_width", "cell_height"});
-      !valid) {
-    return std::unexpected(valid.error());
-  }
-  auto columns = dimensions.Unsigned("columns", 255);
-  auto rows = dimensions.Unsigned("rows", 255);
-  auto width = dimensions.Unsigned("cell_width", kTileWidth);
-  auto height = dimensions.Unsigned("cell_height", kTileHeight);
-  if (!columns) return std::unexpected(columns.error());
-  if (!rows) return std::unexpected(rows.error());
-  if (!width) return std::unexpected(width.error());
-  if (!height) return std::unexpected(height.error());
-  if (*width != kTileWidth || *height != kTileHeight) {
-    return std::unexpected(
-        std::format("{}: GIM tile dimensions must be {} by {}",
-                    dimensions.Where("grid"), kTileWidth, kTileHeight));
-  }
-
-  const JsonMembers origin(**provenance, members.Where("import_provenance"));
-  if (auto valid = origin.Only(
-          {"source_layer_index", "source_palette_mode", "table_offset_words"});
-      !valid) {
-    return std::unexpected(valid.error());
-  }
-  auto source_index = origin.Unsigned("source_layer_index", kMaxSourceLayer);
-  auto source_mode_name = origin.String("source_palette_mode");
-  auto table_offset = origin.Unsigned(
-      "table_offset_words", std::numeric_limits<std::uint32_t>::max());
-  if (!source_index) return std::unexpected(source_index.error());
-  if (!source_mode_name) return std::unexpected(source_mode_name.error());
-  if (!table_offset) return std::unexpected(table_offset.error());
-  auto source_mode = ParseGimPaletteMode(*source_mode_name);
-  if (!source_mode) return std::unexpected(source_mode.error());
-
-  if (!(**cells).is_array()) {
-    return std::unexpected(members.Where("cells") + ": expected an array");
-  }
-  GimCompositionLayer layer{
+  auto dimensions = ReadLayerGrid(JsonMembers(**grid, members.Where("grid")));
+  if (!dimensions) return std::unexpected(dimensions.error());
+  auto origin = ReadLayerOrigin(
+      JsonMembers(**provenance, members.Where("import_provenance")));
+  if (!origin) return std::unexpected(origin.error());
+  auto tiles = ReadCells(members, **cells, *dimensions);
+  if (!tiles) return std::unexpected(tiles.error());
+  return GimCompositionLayer{
       .name = std::move(*name),
-      .source_layer_index = static_cast<std::uint8_t>(*source_index),
-      .source_palette_mode = *source_mode,
-      .table_offset_words = static_cast<std::uint32_t>(*table_offset),
+      .source_layer_index = origin->source_index,
+      .source_palette_mode = origin->source_mode,
+      .table_offset_words = origin->table_offset_words,
       .palette_mode = *mode,
       .image_id = std::move(*image),
       .palette_row = static_cast<std::uint8_t>(*palette_row),
-      .columns = static_cast<std::uint8_t>(*columns),
-      .rows = static_cast<std::uint8_t>(*rows),
+      .columns = static_cast<std::uint8_t>(dimensions->columns),
+      .rows = static_cast<std::uint8_t>(dimensions->rows),
       .backdrop_color_word = static_cast<std::uint16_t>(*backdrop),
-      .cells = {}};
+      .cells = std::move(*tiles)};
+}
 
-  const std::size_t expected_cells = *columns * *rows;
-  if (expected_cells > kGimMaxCompositionCells ||
-      (**cells).size() != expected_cells) {
-    return std::unexpected(
-        std::format("{}: expected {} cells for a {} by {} grid",
-                    members.Where("cells"), expected_cells, *columns, *rows));
+std::expected<void, std::string> ValidateSourceOffsets(
+    const GimCompositionDocument& composition) {
+  const std::uint32_t strip_blocks = composition.source_strip_word >> 8U;
+  const std::uint64_t expected_strips =
+      std::uint64_t{composition.palette_offset_words} +
+      (std::uint64_t{strip_blocks} * 16U);
+  const std::uint64_t padded_words =
+      ((composition.source_bytes / kGimSectorBytes) +
+       (composition.source_bytes % kGimSectorBytes != 0)) *
+      (kGimSectorBytes / sizeof(std::uint16_t));
+  const bool owned_palette = std::ranges::any_of(
+      composition.layers, [](const GimCompositionLayer& layer) {
+        return layer.source_palette_mode == GimPaletteMode::kIndexed8Owned;
+      });
+  const std::uint64_t palette_end =
+      std::uint64_t{composition.palette_offset_words} +
+      (owned_palette ? 576U : 320U);
+  const std::uint32_t source_strip_rows = composition.source_strip_word & 0xFFU;
+  const std::uint64_t source_strips_end =
+      std::uint64_t{composition.strips_offset_words} +
+      (std::uint64_t{source_strip_rows} * 15U * 64U);
+  if (expected_strips != composition.strips_offset_words ||
+      palette_end > padded_words || source_strips_end > padded_words) {
+    return std::unexpected(composition.id +
+                           ": source offsets exceed the sector-rounded file");
   }
-  layer.cells.reserve(expected_cells);
-  for (std::size_t index = 0; index < expected_cells; ++index) {
-    const std::string cell_where =
-        std::format("{}[{}]", members.Where("cells"), index);
-    const JsonMembers cell((**cells).at(index), cell_where);
-    if (auto valid = cell.Only({"screen", "atlas", "import_provenance"});
-        !valid) {
-      return std::unexpected(valid.error());
-    }
-    auto screen = cell.Get("screen");
-    auto atlas = cell.Get("atlas");
-    auto cell_origin = cell.Get("import_provenance");
-    if (!screen) return std::unexpected(screen.error());
-    if (!atlas) return std::unexpected(atlas.error());
-    if (!cell_origin) return std::unexpected(cell_origin.error());
+  return {};
+}
 
-    const JsonMembers screen_position(**screen, cell.Where("screen"));
-    if (auto valid = screen_position.Only({"column", "row"}); !valid) {
-      return std::unexpected(valid.error());
-    }
-    auto screen_column = screen_position.Unsigned("column", kMaxGridCoordinate);
-    auto screen_row = screen_position.Unsigned("row", kMaxGridCoordinate);
-    if (!screen_column) return std::unexpected(screen_column.error());
-    if (!screen_row) return std::unexpected(screen_row.error());
-    if (*screen_column != index % *columns || *screen_row != index / *columns) {
+std::expected<void, std::string> ValidateLayerCells(
+    const GimCompositionDocument& composition, const GimCompositionLayer& layer,
+    const std::string& where) {
+  const bool indexed4 = layer.palette_mode == GimPaletteMode::kIndexed4Layer;
+  for (std::size_t cell_index = 0; cell_index < layer.cells.size();
+       ++cell_index) {
+    const GimTileCell& cell = layer.cells.at(cell_index);
+    const std::string cell_where = std::format("{} cell {}", where, cell_index);
+    if (cell.empty) continue;
+    const std::uint32_t sampled_page =
+        std::uint32_t{cell.page_offset} +
+        (indexed4 ? 0U : std::uint32_t{cell.column} / 2U);
+    const std::uint32_t first_row = sampled_page * kGimPagesPerStrip;
+    const std::uint32_t remaining = composition.strip_rows > first_row
+                                        ? composition.strip_rows - first_row
+                                        : 0;
+    const std::uint32_t valid_rows =
+        std::min<std::uint32_t>(kGimPagesPerStrip, remaining);
+    if (cell.page_offset >= composition.page_count ||
+        sampled_page >= composition.page_count || cell.row >= valid_rows ||
+        cell.column >= kAtlasCellColumns) {
       return std::unexpected(std::format(
-          "{}: cells must be in row-major screen order", cell.Where("screen")));
+          "{}: atlas cell ({}, {}, {}) is outside the {} page rows", cell_where,
+          cell.page_offset, cell.row, cell.column, valid_rows));
     }
-
-    const JsonMembers source(**cell_origin, cell.Where("import_provenance"));
-    if (auto valid = source.Only({"source_word"}); !valid) {
-      return std::unexpected(valid.error());
-    }
-    auto source_word = source.Unsigned("source_word", kMaxColorWord);
-    if (!source_word) return std::unexpected(source_word.error());
-    GimTileCell tile{.source_word = static_cast<std::uint16_t>(*source_word)};
-    if (!(**atlas).is_null()) {
-      const JsonMembers location(**atlas, cell.Where("atlas"));
-      if (auto valid = location.Only({"page_offset", "row", "column"});
-          !valid) {
-        return std::unexpected(valid.error());
-      }
-      auto page_offset = location.Unsigned("page_offset", kGimMaxPages - 1);
-      auto row = location.Unsigned("row", 31);
-      auto column = location.Unsigned("column", 3);
-      if (!page_offset) return std::unexpected(page_offset.error());
-      if (!row) return std::unexpected(row.error());
-      if (!column) return std::unexpected(column.error());
-      tile.empty = false;
-      tile.page_offset = static_cast<std::uint8_t>(*page_offset);
-      tile.row = static_cast<std::uint8_t>(*row);
-      tile.column = static_cast<std::uint8_t>(*column);
-    }
-    layer.cells.push_back(tile);
   }
-  return layer;
+  return {};
 }
 
 }  // namespace
@@ -270,29 +386,8 @@ std::expected<void, std::string> ValidateGimComposition(
     return std::unexpected(composition.id +
                            ": strip row and page counts disagree");
   }
-  const std::uint32_t strip_blocks = composition.source_strip_word >> 8U;
-  const std::uint64_t expected_strips =
-      std::uint64_t{composition.palette_offset_words} +
-      (std::uint64_t{strip_blocks} * 16U);
-  const std::uint64_t padded_words =
-      ((composition.source_bytes / kGimSectorBytes) +
-       (composition.source_bytes % kGimSectorBytes != 0)) *
-      (kGimSectorBytes / sizeof(std::uint16_t));
-  const bool owned_palette = std::ranges::any_of(
-      composition.layers, [](const GimCompositionLayer& layer) {
-        return layer.source_palette_mode == GimPaletteMode::kIndexed8Owned;
-      });
-  const std::uint64_t palette_end =
-      std::uint64_t{composition.palette_offset_words} +
-      (owned_palette ? 576U : 320U);
-  const std::uint32_t source_strip_rows = composition.source_strip_word & 0xFFU;
-  const std::uint64_t source_strips_end =
-      std::uint64_t{composition.strips_offset_words} +
-      (std::uint64_t{source_strip_rows} * 15U * 64U);
-  if (expected_strips != composition.strips_offset_words ||
-      palette_end > padded_words || source_strips_end > padded_words) {
-    return std::unexpected(composition.id +
-                           ": source offsets exceed the sector-rounded file");
+  if (auto valid = ValidateSourceOffsets(composition); !valid) {
+    return valid;
   }
   if (composition.layers.empty() ||
       composition.layers.size() > kMaxSourceLayer + 1) {
@@ -323,28 +418,8 @@ std::expected<void, std::string> ValidateGimComposition(
       return std::unexpected(where +
                              ": 8-bit palette row disagrees with its mode");
     }
-    for (std::size_t cell_index = 0; cell_index < layer.cells.size();
-         ++cell_index) {
-      const GimTileCell& cell = layer.cells.at(cell_index);
-      const std::string cell_where =
-          std::format("{} cell {}", where, cell_index);
-      if (cell.empty) continue;
-      const std::uint32_t sampled_page =
-          std::uint32_t{cell.page_offset} +
-          (indexed4 ? 0U : std::uint32_t{cell.column} / 2U);
-      const std::uint32_t first_row = sampled_page * kGimPagesPerStrip;
-      const std::uint32_t remaining = composition.strip_rows > first_row
-                                          ? composition.strip_rows - first_row
-                                          : 0;
-      const std::uint32_t valid_rows =
-          std::min<std::uint32_t>(kGimPagesPerStrip, remaining);
-      if (cell.page_offset >= composition.page_count ||
-          sampled_page >= composition.page_count || cell.row >= valid_rows ||
-          cell.column >= kAtlasCellColumns) {
-        return std::unexpected(std::format(
-            "{}: atlas cell ({}, {}, {}) is outside the {} page rows",
-            cell_where, cell.page_offset, cell.row, cell.column, valid_rows));
-      }
+    if (auto valid = ValidateLayerCells(composition, layer, where); !valid) {
+      return valid;
     }
   }
   return {};
@@ -423,11 +498,12 @@ std::expected<void, std::string> ValidateGimCompositionImages(
       !valid) {
     return valid;
   }
-  if (std::ranges::any_of(
-          indexed4.image.palettes,
-          [](const auto& palette) { return palette.size() != 16; }) ||
+  if (std::ranges::any_of(indexed4.image.palettes,
+                          [](const auto& palette) {
+                            return palette.size() != kIndexed4PaletteColors;
+                          }) ||
       std::ranges::any_of(indexed8.image.palettes, [](const auto& palette) {
-        return palette.size() != 256;
+        return palette.size() != kIndexed8PaletteColors;
       })) {
     return std::unexpected(composition.id +
                            ": atlas palette entries are incomplete");
@@ -487,6 +563,105 @@ std::expected<std::string, std::string> WriteGimComposition(
   return FormatJsonText(document);
 }
 
+namespace {
+
+struct AtlasFields {
+  std::string indexed4;
+  std::string indexed8;
+  std::uint8_t strip_rows = 0;
+  std::uint8_t page_count = 0;
+};
+
+std::expected<AtlasFields, std::string> ReadAtlasFields(
+    const JsonDocument& json, const std::string& where) {
+  const JsonMembers atlas_members(json, where);
+  if (auto valid =
+          atlas_members.Only({"indexed4_image", "indexed8_image", "strip_rows",
+                              "page_count", "page_rows", "base_page"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto indexed4 = atlas_members.String("indexed4_image");
+  auto indexed8 = atlas_members.String("indexed8_image");
+  auto strip_rows = atlas_members.Unsigned("strip_rows", kMaxByteValue);
+  auto page_count = atlas_members.Unsigned("page_count", kGimMaxPages);
+  auto page_rows = atlas_members.Unsigned("page_rows", kGimPagesPerStrip);
+  auto base_page = atlas_members.Unsigned("base_page", kGimPageBase);
+  if (!indexed4) return std::unexpected(indexed4.error());
+  if (!indexed8) return std::unexpected(indexed8.error());
+  if (!strip_rows) return std::unexpected(strip_rows.error());
+  if (!page_count) return std::unexpected(page_count.error());
+  if (!page_rows) return std::unexpected(page_rows.error());
+  if (!base_page) return std::unexpected(base_page.error());
+  if (*page_rows != kGimPagesPerStrip || *base_page != kGimPageBase) {
+    return std::unexpected(where + ": unsupported page layout");
+  }
+  return AtlasFields{.indexed4 = std::move(*indexed4),
+                     .indexed8 = std::move(*indexed8),
+                     .strip_rows = static_cast<std::uint8_t>(*strip_rows),
+                     .page_count = static_cast<std::uint8_t>(*page_count)};
+}
+
+struct ImportOrigin {
+  std::uint32_t palette_offset_words = 0;
+  std::uint32_t strips_offset_words = 0;
+  std::uint16_t source_strip_word = 0;
+};
+
+std::expected<ImportOrigin, std::string> ReadImportOrigin(
+    const JsonDocument& json, const std::string& where) {
+  const JsonMembers origin(json, where);
+  if (auto valid = origin.Only(
+          {"palette_offset_words", "strips_offset_words", "source_strip_word"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto palette_offset = origin.Unsigned(
+      "palette_offset_words", std::numeric_limits<std::uint32_t>::max());
+  auto strips_offset = origin.Unsigned(
+      "strips_offset_words", std::numeric_limits<std::uint32_t>::max());
+  auto source_strip_word = origin.Unsigned("source_strip_word", kMaxColorWord);
+  if (!palette_offset) return std::unexpected(palette_offset.error());
+  if (!strips_offset) return std::unexpected(strips_offset.error());
+  if (!source_strip_word) return std::unexpected(source_strip_word.error());
+  return ImportOrigin{
+      .palette_offset_words = static_cast<std::uint32_t>(*palette_offset),
+      .strips_offset_words = static_cast<std::uint32_t>(*strips_offset),
+      .source_strip_word = static_cast<std::uint16_t>(*source_strip_word)};
+}
+
+struct SourceFields {
+  std::string path;
+  std::string sha256;
+};
+
+std::expected<SourceFields, std::string> ReadSourceFields(
+    const JsonMembers& source) {
+  if (auto valid = source.Only({"path", "sha256"}); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto path = source.String("path");
+  auto sha256 = source.String("sha256");
+  if (!path) return std::unexpected(path.error());
+  if (!sha256) return std::unexpected(sha256.error());
+  return SourceFields{.path = std::move(*path), .sha256 = std::move(*sha256)};
+}
+
+std::expected<void, std::string> ReadLayers(const JsonDocument& layers,
+                                            std::string_view name,
+                                            GimCompositionDocument& out) {
+  out.layers.reserve(layers.size());
+  for (std::size_t index = 0; index < layers.size(); ++index) {
+    auto layer =
+        ReadLayer(layers.at(index), std::format("{}.layers[{}]", name, index));
+    if (!layer) return std::unexpected(layer.error());
+    out.layers.push_back(std::move(*layer));
+  }
+  return {};
+}
+
+}  // namespace
+
 std::expected<GimCompositionDocument, std::string> ReadGimComposition(
     std::span<const std::byte> bytes, std::string_view name) {
   auto parsed = ParseJsonText(bytes, name);
@@ -518,77 +693,36 @@ std::expected<GimCompositionDocument, std::string> ReadGimComposition(
   if (!atlas) return std::unexpected(atlas.error());
   if (!layers) return std::unexpected(layers.error());
   if (!provenance) return std::unexpected(provenance.error());
-  const JsonMembers source_members(**source, members.Where("source"));
-  if (auto valid = source_members.Only({"path", "sha256"}); !valid) {
-    return std::unexpected(valid.error());
-  }
-  auto source_path = source_members.String("path");
-  auto source_hash = source_members.String("sha256");
-  if (!source_path) return std::unexpected(source_path.error());
-  if (!source_hash) return std::unexpected(source_hash.error());
+  auto source_fields =
+      ReadSourceFields(JsonMembers(**source, members.Where("source")));
+  if (!source_fields) return std::unexpected(source_fields.error());
 
-  const JsonMembers atlas_members(**atlas, members.Where("atlas"));
-  if (auto valid =
-          atlas_members.Only({"indexed4_image", "indexed8_image", "strip_rows",
-                              "page_count", "page_rows", "base_page"});
-      !valid) {
-    return std::unexpected(valid.error());
-  }
-  auto indexed4 = atlas_members.String("indexed4_image");
-  auto indexed8 = atlas_members.String("indexed8_image");
-  auto strip_rows = atlas_members.Unsigned("strip_rows", 255);
-  auto page_count = atlas_members.Unsigned("page_count", kGimMaxPages);
-  auto page_rows = atlas_members.Unsigned("page_rows", kGimPagesPerStrip);
-  auto base_page = atlas_members.Unsigned("base_page", kGimPageBase);
-  if (!indexed4) return std::unexpected(indexed4.error());
-  if (!indexed8) return std::unexpected(indexed8.error());
-  if (!strip_rows) return std::unexpected(strip_rows.error());
-  if (!page_count) return std::unexpected(page_count.error());
-  if (!page_rows) return std::unexpected(page_rows.error());
-  if (!base_page) return std::unexpected(base_page.error());
-  if (*page_rows != kGimPagesPerStrip || *base_page != kGimPageBase) {
-    return std::unexpected(members.Where("atlas") +
-                           ": unsupported page layout");
-  }
+  auto atlas_fields = ReadAtlasFields(**atlas, members.Where("atlas"));
+  if (!atlas_fields) return std::unexpected(atlas_fields.error());
   if (!(**layers).is_array()) {
     return std::unexpected(members.Where("layers") + ": expected an array");
   }
 
-  const JsonMembers origin(**provenance, members.Where("import_provenance"));
-  if (auto valid = origin.Only(
-          {"palette_offset_words", "strips_offset_words", "source_strip_word"});
-      !valid) {
-    return std::unexpected(valid.error());
-  }
-  auto palette_offset = origin.Unsigned(
-      "palette_offset_words", std::numeric_limits<std::uint32_t>::max());
-  auto strips_offset = origin.Unsigned(
-      "strips_offset_words", std::numeric_limits<std::uint32_t>::max());
-  auto source_strip_word = origin.Unsigned("source_strip_word", kMaxColorWord);
-  if (!palette_offset) return std::unexpected(palette_offset.error());
-  if (!strips_offset) return std::unexpected(strips_offset.error());
-  if (!source_strip_word) return std::unexpected(source_strip_word.error());
+  auto origin =
+      ReadImportOrigin(**provenance, members.Where("import_provenance"));
+  if (!origin) return std::unexpected(origin.error());
 
   GimCompositionDocument composition{
       .id = std::move(*id),
       .display_name = std::move(*display_name),
-      .source = std::move(*source_path),
-      .source_sha256 = std::move(*source_hash),
+      .source = std::move(source_fields->path),
+      .source_sha256 = std::move(source_fields->sha256),
       .source_bytes = *source_bytes,
-      .palette_offset_words = static_cast<std::uint32_t>(*palette_offset),
-      .strips_offset_words = static_cast<std::uint32_t>(*strips_offset),
-      .source_strip_word = static_cast<std::uint16_t>(*source_strip_word),
-      .strip_rows = static_cast<std::uint8_t>(*strip_rows),
-      .page_count = static_cast<std::uint8_t>(*page_count),
-      .indexed4_image_id = std::move(*indexed4),
-      .indexed8_image_id = std::move(*indexed8),
+      .palette_offset_words = origin->palette_offset_words,
+      .strips_offset_words = origin->strips_offset_words,
+      .source_strip_word = origin->source_strip_word,
+      .strip_rows = atlas_fields->strip_rows,
+      .page_count = atlas_fields->page_count,
+      .indexed4_image_id = std::move(atlas_fields->indexed4),
+      .indexed8_image_id = std::move(atlas_fields->indexed8),
       .layers = {}};
-  composition.layers.reserve((**layers).size());
-  for (std::size_t index = 0; index < (**layers).size(); ++index) {
-    auto layer = ReadLayer((**layers).at(index),
-                           std::format("{}.layers[{}]", name, index));
-    if (!layer) return std::unexpected(layer.error());
-    composition.layers.push_back(std::move(*layer));
+  if (auto read = ReadLayers(**layers, name, composition); !read) {
+    return std::unexpected(read.error());
   }
   if (auto valid = ValidateGimComposition(composition); !valid) {
     return std::unexpected(std::format("{}: {}", name, valid.error()));

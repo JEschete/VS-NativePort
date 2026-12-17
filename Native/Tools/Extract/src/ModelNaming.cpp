@@ -353,6 +353,73 @@ void MoveArchetype(const ConversionOutput& output, const std::string& id,
   }
 }
 
+// The identities PlanRenames names legacy outputs by.
+struct LegacyIds {
+  const ModelIdentities& identities;
+  const PathIdentities& archetypes;
+  const Renames& bank_ids;
+  bool legacy_archetypes = false;
+};
+
+// An earlier upgrade step writes the disc-path id a named output keeps as its
+// alias; it becomes the named id too.
+void RenameAlias(const ConversionManifest& manifest,
+                 const ConversionOutput& output, bool bank,
+                 IdRenames& renames) {
+  const ConversionOutput* target = manifest.Find(output.alias_of);
+  if (target == nullptr || target->source != output.source) return;
+  renames.ids.emplace(output.id, output.alias_of);
+  if (!bank) {
+    renames.ids.emplace(ModelImageId(output.id), ModelImageId(output.alias_of));
+  }
+}
+
+Check RenameOutput(const ConversionManifest& manifest,
+                   const ConversionOutput& output, const LegacyIds& legacy,
+                   IdRenames& renames) {
+  const bool model = output.converter == Content::kShpModelConverterName;
+  const bool weapon = output.converter == Content::kWepModelConverterName;
+  const bool bank = output.converter == Content::kSeqAnimationConverterName;
+  const bool archetype =
+      output.converter == Content::kZudArchetypeConverterName;
+  if (!output.alias_of.empty()) {
+    if (model || weapon || bank) RenameAlias(manifest, output, bank, renames);
+    return {};
+  }
+  if (model && AtVersion(manifest, output.converter, kLegacyShpModelVersion)) {
+    auto identity = IdentityOf(legacy.identities.characters, output.source);
+    if (!identity) return std::unexpected(identity.error());
+    const auto stem = DiscStemOf(output.source, Content::kShpExtension);
+    if (!stem) return std::unexpected(output.source + " is no SHP file");
+    if ((*identity)->id != output.id) {
+      RenameModel(output, (*identity)->id, *stem, renames);
+    }
+  } else if (weapon &&
+             AtVersion(manifest, output.converter, kLegacyWepModelVersion)) {
+    auto identity = IdentityOf(legacy.identities.weapons, output.source);
+    if (!identity) return std::unexpected(identity.error());
+    const auto stem = DiscStemOf(output.source, Content::kWepExtension);
+    if (!stem) return std::unexpected(output.source + " is no WEP file");
+    if ((*identity)->id != output.id) {
+      RenameModel(output, (*identity)->id, *stem, renames);
+    }
+  } else if (bank && AtVersion(manifest, output.converter,
+                               kLegacySeqAnimationVersion)) {
+    const auto id = legacy.bank_ids.find(output.source);
+    if (id == legacy.bank_ids.end()) {
+      return std::unexpected(output.source + " has no owner to name it by");
+    }
+    if (id->second != output.id) renames.ids.emplace(output.id, id->second);
+  } else if (archetype && legacy.legacy_archetypes) {
+    auto identity = IdentityOf(legacy.archetypes, output.source);
+    if (!identity) return std::unexpected(identity.error());
+    const auto stem = DiscStemOf(output.source, Content::kZudExtension);
+    if (!stem) return std::unexpected(output.source + " is no ZUD file");
+    MoveArchetype(output, (*identity)->id, *stem, renames);
+  }
+  return {};
+}
+
 Result<IdRenames> PlanRenames(const fs::path& root,
                               const ConversionManifest& manifest) {
   auto start = StartRun(root);
@@ -388,57 +455,14 @@ Result<IdRenames> PlanRenames(const fs::path& root,
     bank_ids = *std::move(read);
   }
   IdRenames renames;
+  const LegacyIds legacy{.identities = identities,
+                         .archetypes = archetypes,
+                         .bank_ids = bank_ids,
+                         .legacy_archetypes = legacy_archetypes};
   for (const ConversionOutput& output : manifest.outputs) {
-    const bool model = output.converter == Content::kShpModelConverterName;
-    const bool weapon = output.converter == Content::kWepModelConverterName;
-    const bool bank = output.converter == Content::kSeqAnimationConverterName;
-    const bool archetype =
-        output.converter == Content::kZudArchetypeConverterName;
-    if (!output.alias_of.empty()) {
-      // An earlier upgrade step writes the disc-path id a named output keeps
-      // as its alias; it becomes the named id too.
-      const ConversionOutput* target = manifest.Find(output.alias_of);
-      if ((model || weapon || bank) && target != nullptr &&
-          target->source == output.source) {
-        renames.ids.emplace(output.id, output.alias_of);
-        if (!bank) {
-          renames.ids.emplace(ModelImageId(output.id),
-                              ModelImageId(output.alias_of));
-        }
-      }
-      continue;
-    }
-    if (model &&
-        AtVersion(manifest, output.converter, kLegacyShpModelVersion)) {
-      auto identity = IdentityOf(identities.characters, output.source);
-      if (!identity) return std::unexpected(identity.error());
-      const auto stem = DiscStemOf(output.source, Content::kShpExtension);
-      if (!stem) return std::unexpected(output.source + " is no SHP file");
-      if ((*identity)->id != output.id) {
-        RenameModel(output, (*identity)->id, *stem, renames);
-      }
-    } else if (weapon &&
-               AtVersion(manifest, output.converter, kLegacyWepModelVersion)) {
-      auto identity = IdentityOf(identities.weapons, output.source);
-      if (!identity) return std::unexpected(identity.error());
-      const auto stem = DiscStemOf(output.source, Content::kWepExtension);
-      if (!stem) return std::unexpected(output.source + " is no WEP file");
-      if ((*identity)->id != output.id) {
-        RenameModel(output, (*identity)->id, *stem, renames);
-      }
-    } else if (bank && AtVersion(manifest, output.converter,
-                                 kLegacySeqAnimationVersion)) {
-      const auto id = bank_ids.find(output.source);
-      if (id == bank_ids.end()) {
-        return std::unexpected(output.source + " has no owner to name it by");
-      }
-      if (id->second != output.id) renames.ids.emplace(output.id, id->second);
-    } else if (archetype && legacy_archetypes) {
-      auto identity = IdentityOf(archetypes, output.source);
-      if (!identity) return std::unexpected(identity.error());
-      const auto stem = DiscStemOf(output.source, Content::kZudExtension);
-      if (!stem) return std::unexpected(output.source + " is no ZUD file");
-      MoveArchetype(output, (*identity)->id, *stem, renames);
+    if (auto renamed = RenameOutput(manifest, output, legacy, renames);
+        !renamed) {
+      return std::unexpected(renamed.error());
     }
   }
   return renames;

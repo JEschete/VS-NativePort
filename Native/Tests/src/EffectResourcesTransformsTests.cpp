@@ -2391,34 +2391,30 @@ std::vector<std::uint16_t> ExtractedPageWords(const ExtractedEffectData& data,
   return words;
 }
 
-// Loads `package`'s textures through the loader, its host loading each
-// palette and page from the converted images; the pages it uploaded.
-std::size_t LoadExtractedTextures(const ExtractedEffectData& data,
-                                  const Content::EffectPackage& package) {
-  Effects::EffectResourceState state{};
-  REQUIRE(Effects::ConfigureTextureLoads(state, &package) ==
-          Configuration::kNone);
-  FakeResourceHost host;
-  for (std::int32_t asset = 0; asset < state.textures.asset_count; ++asset) {
-    const auto& texture =
-        state.textures.assets[static_cast<std::size_t>(asset)];
-    INFO(texture.image);
-    if (texture.is_clut) {
-      auto palette = Effects::LoadLiveEffectPalette(texture.image);
-      INFO((palette ? std::string{} : palette.error()));
-      REQUIRE(palette.has_value());
-      host.palette = std::move(*palette);
-    } else {
-      auto page = Effects::LoadLiveEffectTexture(texture.image);
-      INFO((page ? std::string{} : page.error()));
-      REQUIRE(page.has_value());
-      // The converted image packs back to the FBT's bytes.
-      CHECK(*page == ExtractedPageWords(data, texture.image));
-      host.texture = std::move(*page);
-    }
-    REQUIRE(Effects::UpdateEffectTextureLoading(state, host).refusal ==
-            Effects::ResourceRefusal::kNone);
+// Loads `texture`'s palette or page from its converted image into `host`.
+void LoadExtractedAsset(const ExtractedEffectData& data,
+                        const Effects::TextureAsset& texture,
+                        FakeResourceHost& host) {
+  INFO(texture.image);
+  if (texture.is_clut) {
+    auto palette = Effects::LoadLiveEffectPalette(texture.image);
+    INFO((palette ? std::string{} : palette.error()));
+    REQUIRE(palette.has_value());
+    if (palette) host.palette = std::move(*palette);
+    return;
   }
+  auto page = Effects::LoadLiveEffectTexture(texture.image);
+  INFO((page ? std::string{} : page.error()));
+  REQUIRE(page.has_value());
+  if (!page) return;
+  // The converted image packs back to the FBT's bytes.
+  CHECK(*page == ExtractedPageWords(data, texture.image));
+  host.texture = std::move(*page);
+}
+
+// Checks `host` received `package`'s palette in its CLUT row and whole pages.
+void CheckTextureUploads(const FakeResourceHost& host,
+                         const Content::EffectPackage& package) {
   const auto& binding = package.texture_binding;
   CHECK(host.palette_uploads.size() == (binding.palette ? 1U : 0U));
   if (binding.palette && !host.palette_uploads.empty()) {
@@ -2428,6 +2424,23 @@ std::size_t LoadExtractedTextures(const ExtractedEffectData& data,
   CHECK(std::ranges::all_of(host.uploads, [](const auto& upload) {
     return upload.second.size() == std::size_t{64} * 256;
   }));
+}
+
+// Loads `package`'s textures through the loader, its host loading each
+// palette and page from the converted images; the pages it uploaded.
+std::size_t LoadExtractedTextures(const ExtractedEffectData& data,
+                                  const Content::EffectPackage& package) {
+  Effects::EffectResourceState state{};
+  REQUIRE(Effects::ConfigureTextureLoads(state, &package) ==
+          Configuration::kNone);
+  FakeResourceHost host;
+  for (std::int32_t asset = 0; asset < state.textures.asset_count; ++asset) {
+    LoadExtractedAsset(
+        data, state.textures.assets[static_cast<std::size_t>(asset)], host);
+    REQUIRE(Effects::UpdateEffectTextureLoading(state, host).refusal ==
+            Effects::ResourceRefusal::kNone);
+  }
+  CheckTextureUploads(host, package);
   return host.uploads.size();
 }
 }  // namespace

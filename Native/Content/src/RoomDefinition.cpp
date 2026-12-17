@@ -149,13 +149,14 @@ RoomEffectTarget RoomEffectTargetOf(const RoomEffects& effects,
   return {};
 }
 
-std::expected<RoomReferences, std::string> RoomReferencesOf(
-    const RoomCatalogs& catalogs, std::string_view room_id) {
-  RoomReferences references;
+namespace {
+
+// Binds every zone's room slots; returns the zone holding `room_id`, else null.
+std::expected<const ZoneRecord*, std::string> BindZoneRooms(
+    RoomReferences& references, const RoomCatalogs& catalogs,
+    std::string_view room_id) {
   const ZoneRecord* home = nullptr;
-  std::uint32_t home_zone = 0;
   for (const ZoneRecord& zone : catalogs.zones) {
-    const std::uint32_t number = zone.legacy_zone;
     for (std::size_t slot = 0; slot < zone.rooms.size(); ++slot) {
       const std::string& room = zone.rooms[slot];
       if (room.empty()) continue;
@@ -165,17 +166,19 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
                         room, slot, kRoomSlotLimit));
       }
       const std::int64_t key =
-          RoomZoneRoomKey(number, static_cast<std::uint32_t>(slot));
+          RoomZoneRoomKey(zone.legacy_zone, static_cast<std::uint32_t>(slot));
       if (auto bound = Bind(references, kRoomZoneRoomDomain, key, room);
           !bound) {
         return std::unexpected(bound.error());
       }
-      if (room == room_id) {
-        home = &zone;
-        home_zone = number;
-      }
+      if (room == room_id) home = &zone;
     }
   }
+  return home;
+}
+
+std::expected<void, std::string> BindCatalogReferences(
+    RoomReferences& references, const RoomCatalogs& catalogs) {
   for (const ItemDefinition& item : catalogs.items) {
     if (auto bound = Bind(references, kRoomItemDomain, item.legacy_id, item.id);
         !bound) {
@@ -205,9 +208,15 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
       !bound) {
     return std::unexpected(bound.error());
   }
-  if (home == nullptr) return references;
-  for (std::size_t slot = 0; slot < home->rooms.size(); ++slot) {
-    const std::string& room = home->rooms[slot];
+  return {};
+}
+
+// Binds the room's own zone: its room slots, enemy templates and images.
+std::expected<void, std::string> BindHomeZone(RoomReferences& references,
+                                              const RoomCatalogs& catalogs,
+                                              const ZoneRecord& home) {
+  for (std::size_t slot = 0; slot < home.rooms.size(); ++slot) {
+    const std::string& room = home.rooms[slot];
     if (room.empty()) continue;
     if (auto bound = Bind(references, kHomeZoneRoomDomain,
                           static_cast<std::int64_t>(slot), room);
@@ -216,20 +225,37 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
     }
   }
   for (const RoomEnemyImport& import : catalogs.enemy_imports) {
-    if (import.zone != home_zone) continue;
+    if (import.zone != home.legacy_zone) continue;
     if (auto bound =
             Bind(references, kRoomEnemyTemplateDomain, import.slot, import.id);
         !bound) {
       return std::unexpected(bound.error());
     }
   }
-  for (std::size_t index = 0; index < home->textures.size(); ++index) {
+  for (std::size_t index = 0; index < home.textures.size(); ++index) {
     if (auto bound =
             Bind(references, kRoomImageDomain, static_cast<std::int64_t>(index),
-                 home->textures[index]);
+                 home.textures[index]);
         !bound) {
       return std::unexpected(bound.error());
     }
+  }
+  return {};
+}
+
+}  // namespace
+
+std::expected<RoomReferences, std::string> RoomReferencesOf(
+    const RoomCatalogs& catalogs, std::string_view room_id) {
+  RoomReferences references;
+  const auto home = BindZoneRooms(references, catalogs, room_id);
+  if (!home) return std::unexpected(home.error());
+  if (auto bound = BindCatalogReferences(references, catalogs); !bound) {
+    return std::unexpected(bound.error());
+  }
+  if (*home == nullptr) return references;
+  if (auto bound = BindHomeZone(references, catalogs, **home); !bound) {
+    return std::unexpected(bound.error());
   }
   return references;
 }

@@ -24,6 +24,7 @@
 // changed one converts it again and the runtime refuses it until then.
 namespace VS::Extract {
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 class NamedSources {
  public:
   // Binds `id` to `source` unless `id` is bound already.
@@ -56,6 +57,7 @@ class NamedSources {
 };
 
 // The catalogs scripts name besides zones and items, when published.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct ScriptCatalogs {
   std::optional<Content::AnimationSetRequests> requests;
   std::optional<Content::AssetCatalog> assets;

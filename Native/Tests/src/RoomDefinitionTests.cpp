@@ -714,6 +714,7 @@ namespace {
 // effect in the room; the game starts nothing for them.
 constexpr std::size_t kRooms = 512;
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct ExtractedCatalogs {
   fs::path root;  // Native/data
   std::vector<content::ZoneRecord> zones;

@@ -100,7 +100,8 @@ void WriteBestiarySources(const support::ScratchDataRoot& root) {
     if (!encoded) FAIL(encoded.error());
     std::ranges::copy(*encoded, mcman.begin() + offset);
   }
-  const std::vector<std::byte> title(0x54A88);
+  // Through the base save font's eight palette rows.
+  const std::vector<std::byte> title(0x54B68);
   const std::array files{extract::OutputBytes{"disc/SMALL/MON.BIN", original},
                          extract::OutputBytes{"disc/MENU/MCMAN.BIN", mcman},
                          extract::OutputBytes{"disc/TITLE/TITLE.PRG", title}};
@@ -249,6 +250,24 @@ TEST_CASE("Bestiary CSV validates named policies identities and references",
   CHECK_FALSE(content::ParseBestiary(content::FormatBestiary(catalog)));
 }
 
+namespace {
+// Checks `named` still reads with the archetype ids the disc paths suggested,
+// as written before #200.
+void CheckDiscNamedPreviews(const std::string& named,
+                            const content::BestiaryCatalog& catalog) {
+  std::string disc_named = named;
+  for (std::size_t at = 0; at < content::kEnemyPreviews.size(); ++at) {
+    Respell(disc_named,
+            std::format(",{},", content::kEnemyPreviews.at(at).name),
+            std::format(",{},", content::kLegacyEnemyPreviews.at(at).name));
+  }
+  CHECK(disc_named.contains(",archetype.map.z009u16,"));
+  const auto disc_parsed = content::ParseBestiary(disc_named);
+  REQUIRE(disc_parsed);
+  if (disc_parsed) CHECK(*disc_parsed == catalog);
+}
+}  // namespace
+
 TEST_CASE("Bestiary names preview codes by archetype and refuses unlisted ones",
           "[bestiary][catalog]") {
   const auto catalog = Import(Original()).definitions;
@@ -260,17 +279,7 @@ TEST_CASE("Bestiary names preview codes by archetype and refuses unlisted ones",
   const auto parsed = content::ParseBestiary(legacy);
   REQUIRE(parsed);
   if (parsed) CHECK(*parsed == catalog);
-  // The archetype ids the disc paths suggested, as written before #200.
-  std::string disc_named = named;
-  for (std::size_t at = 0; at < content::kEnemyPreviews.size(); ++at) {
-    Respell(disc_named,
-            std::format(",{},", content::kEnemyPreviews.at(at).name),
-            std::format(",{},", content::kLegacyEnemyPreviews.at(at).name));
-  }
-  CHECK(disc_named.contains(",archetype.map.z009u16,"));
-  const auto disc_parsed = content::ParseBestiary(disc_named);
-  REQUIRE(disc_parsed);
-  if (disc_parsed) CHECK(*disc_parsed == catalog);
+  CheckDiscNamedPreviews(named, catalog);
   auto unlisted = catalog;
   unlisted[0].preview_table_index = 5;
   CHECK_FALSE(content::ParseBestiary(content::FormatBestiary(unlisted)));

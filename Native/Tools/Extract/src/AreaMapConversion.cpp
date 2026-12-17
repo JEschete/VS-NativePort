@@ -132,6 +132,35 @@ Content::ConversionOutput OutputOf(const AreaIdentity& identity,
           .alias_of = {}};
 }
 
+// An area's id comes from its scene's name.
+std::expected<void, std::string> RegisterAreaIds(
+    std::span<const AreaSource> areas, Content::RoomReferences& references,
+    NamedSources& sources) {
+  for (const AreaSource& area : areas) {
+    if (auto added = references.Add(Content::kAreaDomain, area.identity.scene,
+                                    area.identity.id);
+        !added) {
+      return std::unexpected(added.error());
+    }
+    sources.Add(area.identity.id, std::string(kAreaNamesSource));
+  }
+  return {};
+}
+
+// The area's document and import; the first area in path order also
+// publishes the schema.
+AreaTexts AreaTextsOf(const std::string& id, const ConvertedArea& converted,
+                      const std::string& document, bool with_schema) {
+  AreaTexts written{{Content::AreaMapPath(id), document},
+                    {Content::AreaMapImportPath(id),
+                     Content::FormatAreaMapImport(id, converted.import)}};
+  if (with_schema) {
+    written.emplace_back(std::string(Content::kAreaMapSchemaPath),
+                         Content::FormatAreaMapSchema());
+  }
+  return written;
+}
+
 }  // namespace
 
 std::expected<ConvertedArea, std::string> ConvertAreaMapFile(
@@ -174,14 +203,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscAreaMaps(
   if (!references) return std::unexpected(references.error());
   auto sources = ReadEventSources(root, start->previous);
   if (!sources) return std::unexpected(sources.error());
-  // An area's id comes from its scene's name.
-  for (const AreaSource& area : *areas) {
-    if (auto added = references->Add(Content::kAreaDomain, area.identity.scene,
-                                     area.identity.id);
-        !added) {
-      return std::unexpected(added.error());
-    }
-    sources->Add(area.identity.id, std::string(kAreaNamesSource));
+  if (auto registered = RegisterAreaIds(*areas, *references, *sources);
+      !registered) {
+    return std::unexpected(registered.error());
   }
   SourceHashes hashes(root);
   auto batch = StartBatch(start->previous, Content::kAreaMapConverter.name,
@@ -200,15 +224,8 @@ std::expected<TableConversionReport, std::string> ConvertDiscAreaMaps(
     auto json =
         Content::ParseJsonText(TextBytes(document), Content::AreaMapPath(id));
     if (!json) return std::unexpected(json.error());
-    AreaTexts written{{Content::AreaMapPath(id), document},
-                      {Content::AreaMapImportPath(id),
-                       Content::FormatAreaMapImport(id, converted->import)}};
-    // The first area in path order also publishes the schema.
-    if (schema_pending) {
-      written.emplace_back(std::string(Content::kAreaMapSchemaPath),
-                           Content::FormatAreaMapSchema());
-      schema_pending = false;
-    }
+    AreaTexts written = AreaTextsOf(id, *converted, document, schema_pending);
+    schema_pending = false;
     std::vector<std::string> files;
     for (const auto& text : written) files.push_back(text.first);
     auto output = OutputOf(source.identity, *file, std::move(files));

@@ -20,30 +20,27 @@
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace VS::test_support {
-// A valid 256-action table whose every field varies with the action's index,
-// with the offline bits the catalog does not keep. Names are letters only so
-// they are distinct; action 0 is the untitled placeholder.
-inline Extract::ImportedActions SyntheticActions() {
-  constexpr std::size_t kLetters = 26;
-  constexpr std::size_t kKinds = 8;
-  constexpr std::size_t kCategories = 16;
-  constexpr std::size_t kZooms = 4;
-  constexpr std::size_t kShapes = 8;
-  constexpr std::size_t kAngles = 32;
-  constexpr std::size_t kHighHitEffect = 69;
-  constexpr std::size_t kPrerequisites = 40;
-  constexpr std::size_t kHitFunctions = 8;
-  constexpr std::size_t kStatCalculators = 27;
-  constexpr std::size_t kDamageTypes = 4;
-  constexpr std::size_t kAffinities = 8;
-  constexpr std::size_t kSecondHitEvery = 5;
-  constexpr std::size_t kNoHitEvery = 3;
-  constexpr std::size_t kAiWordMask = 0xFFF;
-  constexpr unsigned kAiShift = 4;
-  constexpr std::size_t kLevelNamed = 7;
-  constexpr std::uint32_t kReservedStep = 0x01010101;
+namespace synthetic_actions {
+inline constexpr std::size_t kLetters = 26;
+inline constexpr std::size_t kKinds = 8;
+inline constexpr std::size_t kCategories = 16;
+inline constexpr std::size_t kZooms = 4;
+inline constexpr std::size_t kShapes = 8;
+inline constexpr std::size_t kAngles = 32;
+inline constexpr std::size_t kHighHitEffect = 69;
+inline constexpr std::size_t kPrerequisites = 40;
+inline constexpr std::size_t kHitFunctions = 8;
+inline constexpr std::size_t kStatCalculators = 27;
+inline constexpr std::size_t kDamageTypes = 4;
+inline constexpr std::size_t kAffinities = 8;
+inline constexpr std::size_t kSecondHitEvery = 5;
+inline constexpr std::size_t kNoHitEvery = 3;
+inline constexpr std::size_t kAiWordMask = 0xFFF;
+inline constexpr unsigned kAiShift = 4;
+inline constexpr std::size_t kLevelNamed = 7;
+inline constexpr std::uint32_t kReservedStep = 0x01010101;
 
-  Extract::ImportedActions imported;
+inline std::array<std::string, Content::kActionCount> Names() {
   std::array<std::string, Content::kActionCount> names;
   for (std::size_t index = 0; index < names.size(); ++index) {
     names[index] = index == 0 ? "untitled" : "Move ";
@@ -53,6 +50,71 @@ inline Extract::ImportedActions SyntheticActions() {
     }
   }
   names[kLevelNamed] = "Rend {level}";
+  return names;
+}
+
+inline Content::ActionHit Hit(std::size_t index, std::size_t shift) {
+  const auto at = index + shift;
+  return Content::ActionHit{
+      .effect = static_cast<std::uint8_t>(1 + at % kHighHitEffect),
+      .prerequisite = static_cast<std::uint8_t>(at % kPrerequisites),
+      .hit_function = static_cast<std::uint8_t>(at % kHitFunctions),
+      .stat_calculator = static_cast<std::uint8_t>(at % kStatCalculators),
+      .stat_factor = static_cast<std::uint8_t>(at % kAngles),
+      .damage_type = static_cast<std::uint8_t>(at % kDamageTypes),
+      .affinity = static_cast<std::uint8_t>(at % kAffinities)};
+}
+
+// Every field but the id, name and effect, varied with `index`.
+inline void FillRule(std::size_t index, Content::ActionRule& rule) {
+  const auto byte = [index](std::size_t step) {
+    return static_cast<std::uint8_t>(index * step);
+  };
+  rule.kind = static_cast<std::uint8_t>(index % kKinds);
+  rule.category = static_cast<std::uint8_t>(index % kCategories);
+  rule.cost = byte(1);
+  rule.recovery_delay = byte(3);
+  rule.camera_zoom = static_cast<std::uint8_t>(index % kZooms);
+  rule.behavior =
+      static_cast<std::uint32_t>(((index * 0x11) & kAiWordMask) << kAiShift) |
+      ((index & 1) != 0 ? Content::kBehaviorMenuAction : 0) |
+      ((index & 2) != 0 ? Content::kBehaviorHitsFirstObstruction : 0) |
+      ((index & 4) != 0 ? Content::kBehaviorStartsUnlocked : 0);
+  rule.range = {{byte(1), byte(2), byte(3)},
+                static_cast<std::uint8_t>(index % kShapes),
+                static_cast<std::uint8_t>(index % kAngles)};
+  rule.area = {{byte(7), byte(11), byte(13)},
+               static_cast<std::uint8_t>((index + 1) % kShapes),
+               static_cast<std::uint8_t>((index + 5) % kAngles)};
+  if (index % kNoHitEvery != 0) rule.hits[0] = Hit(index, 0);
+  if (index % kSecondHitEvery == 0) rule.hits[1] = Hit(index, kLetters);
+}
+
+// The offline bits of action `index` named `name`.
+inline void FillOriginal(std::size_t index, const std::string& name,
+                         Extract::ActionSourceRecord& original) {
+  const auto text = Content::EncodeActionName(name);
+  if (!text) FAIL(text.error());
+  const auto terminator =
+      std::ranges::find(*text, std::byte{0xE7}) - text->begin() + 1;
+  original.unused_ai_bits = static_cast<std::uint8_t>(index & 0xF);
+  original.reserved_d_bit0 = static_cast<std::uint8_t>((index >> 1) & 0xF);
+  original.reserved10 = std::bit_cast<std::int32_t>(
+      static_cast<std::uint32_t>(index) * kReservedStep);
+  for (auto at = static_cast<std::size_t>(terminator);
+       at < Content::kActionNameBytes; ++at) {
+    original.name_tail.push_back(
+        static_cast<std::byte>((index * 7 + at) & 0x7F));
+  }
+}
+}  // namespace synthetic_actions
+
+// A valid 256-action table whose every field varies with the action's index,
+// with the offline bits the catalog does not keep. Names are letters only so
+// they are distinct; action 0 is the untitled placeholder.
+inline Extract::ImportedActions SyntheticActions() {
+  Extract::ImportedActions imported;
+  const auto names = synthetic_actions::Names();
   const auto identities = Content::ActionIdentities(names);
   // Every action plays package 5 * index (mod 256); action 0 plays none.
   Extract::PerAction<std::uint8_t> effects{};
@@ -63,59 +125,15 @@ inline Extract::ImportedActions SyntheticActions() {
   if (!effect_ids) FAIL(effect_ids.error());
   imported.effects = *std::move(effect_ids);
   for (std::size_t index = 0; index < names.size(); ++index) {
-    const auto byte = [index](std::size_t step) {
-      return static_cast<std::uint8_t>(index * step);
-    };
     auto& rule = imported.definitions.actions[index];
     rule.id = identities[index];
     rule.name = names[index];
-    rule.kind = static_cast<std::uint8_t>(index % kKinds);
-    rule.category = static_cast<std::uint8_t>(index % kCategories);
-    rule.cost = byte(1);
-    rule.recovery_delay = byte(3);
-    rule.camera_zoom = static_cast<std::uint8_t>(index % kZooms);
+    synthetic_actions::FillRule(index, rule);
     if (effects[index] != 0) {
       rule.effect = Extract::PlayedEffectId(imported.effects, effects[index]);
     }
-    rule.behavior =
-        static_cast<std::uint32_t>(((index * 0x11) & kAiWordMask) << kAiShift) |
-        ((index & 1) != 0 ? Content::kBehaviorMenuAction : 0) |
-        ((index & 2) != 0 ? Content::kBehaviorHitsFirstObstruction : 0) |
-        ((index & 4) != 0 ? Content::kBehaviorStartsUnlocked : 0);
-    rule.range = {{byte(1), byte(2), byte(3)},
-                  static_cast<std::uint8_t>(index % kShapes),
-                  static_cast<std::uint8_t>(index % kAngles)};
-    rule.area = {{byte(7), byte(11), byte(13)},
-                 static_cast<std::uint8_t>((index + 1) % kShapes),
-                 static_cast<std::uint8_t>((index + 5) % kAngles)};
-    const auto hit = [index](std::size_t shift) {
-      const auto at = index + shift;
-      return Content::ActionHit{
-          .effect = static_cast<std::uint8_t>(1 + at % kHighHitEffect),
-          .prerequisite = static_cast<std::uint8_t>(at % kPrerequisites),
-          .hit_function = static_cast<std::uint8_t>(at % kHitFunctions),
-          .stat_calculator = static_cast<std::uint8_t>(at % kStatCalculators),
-          .stat_factor = static_cast<std::uint8_t>(at % kAngles),
-          .damage_type = static_cast<std::uint8_t>(at % kDamageTypes),
-          .affinity = static_cast<std::uint8_t>(at % kAffinities)};
-    };
-    if (index % kNoHitEvery != 0) rule.hits[0] = hit(0);
-    if (index % kSecondHitEvery == 0) rule.hits[1] = hit(kLetters);
-
-    const auto text = Content::EncodeActionName(rule.name);
-    if (!text) FAIL(text.error());
-    const auto terminator =
-        std::ranges::find(*text, std::byte{0xE7}) - text->begin() + 1;
-    auto& original = imported.originals[index];
-    original.unused_ai_bits = static_cast<std::uint8_t>(index & 0xF);
-    original.reserved_d_bit0 = static_cast<std::uint8_t>((index >> 1) & 0xF);
-    original.reserved10 = std::bit_cast<std::int32_t>(
-        static_cast<std::uint32_t>(index) * kReservedStep);
-    for (auto at = static_cast<std::size_t>(terminator);
-         at < Content::kActionNameBytes; ++at) {
-      original.name_tail.push_back(
-          static_cast<std::byte>((index * 7 + at) & 0x7F));
-    }
+    synthetic_actions::FillOriginal(index, rule.name,
+                                    imported.originals[index]);
   }
   return imported;
 }

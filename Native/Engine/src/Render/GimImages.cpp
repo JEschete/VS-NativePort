@@ -481,7 +481,9 @@ void UploadAtlasPages(const Content::NativeImage& atlas,
   const std::vector<std::uint16_t> words = Content::PackedWords(atlas);
   const std::size_t words_per_row =
       atlas.width / Content::PixelsPerHalfword(atlas.depth);
-  for (std::uint32_t page = 0; page < (strip_rows + 16) / 17; ++page) {
+  const auto pages = static_cast<std::uint32_t>(
+      (strip_rows + kGimTileRowsPerPage - 1) / kGimTileRowsPerPage);
+  for (std::uint32_t page = 0; page < pages; ++page) {
     const std::uint32_t first_row = page * kGimTileRowsPerPage;
     const std::uint32_t rows =
         std::min<std::uint32_t>(kGimTileRowsPerPage, strip_rows - first_row);
@@ -534,7 +536,7 @@ bool UploadComposition(GimImageSet& set,
       {.x = static_cast<std::int16_t>(
            (static_cast<int>(set.first_page) - kClutPageBase) * kPageWidth),
        .y = kClutStripY,
-       .width = 64,
+       .width = kPageWidth,
        .height = 1},
       layer_palettes);
   host.LoadClutColors(assets.indexed8.image.palettes.front());
@@ -570,8 +572,8 @@ bool UploadComposition(GimImageSet& set,
       if (tile.empty) continue;
       layer.tiles.at(cell) = static_cast<std::uint16_t>(
           (static_cast<std::uint16_t>(tile.page_offset + Content::kGimPageBase)
-           << 8U) |
-          (std::uint16_t{tile.row} << 2U) | tile.column);
+           << kCellPageShift) |
+          (std::uint16_t{tile.row} << kCellRowShift) | tile.column);
     }
   }
 

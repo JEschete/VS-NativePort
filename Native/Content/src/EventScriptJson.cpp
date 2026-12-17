@@ -1022,7 +1022,8 @@ Json ScriptSchema() {
 
 std::string FormatEventScriptSchema() {
   Json defs = Json::object();
-  defs["byte"] = {{"type", "integer"}, {"minimum", 0}, {"maximum", 255}};
+  defs["byte"] = {
+      {"type", "integer"}, {"minimum", 0}, {"maximum", kByteMaximum}};
   defs["label"] = {{"type", "string"}, {"minLength", 1}};
   defs["line_id"] = {{"type", "string"}, {"minLength", 1}};
   defs["event_id"] = {{"type", "string"}, {"pattern", "^event-[0-9]{4,}$"}};

@@ -876,6 +876,34 @@ std::expected<ConvertedZone, std::string> ConvertZone(
   return converted;
 }
 
+namespace {
+
+// Whether the previous run's zone authoring predates this converter version.
+bool NeedsAuthoringUpgrade(const ConversionManifest& previous, bool force) {
+  const auto version =
+      previous.converters.find(Content::kZndTableConverterName);
+  return !force && version != previous.converters.end() &&
+         version->second >= 1 &&
+         version->second < Content::kZndTableConverterVersion;
+}
+
+// Each zone's output, which also writes the shared zone tables, and its
+// legacy alias.
+void AddZoneOutputs(std::span<const ConvertedZone> zones,
+                    ConverterBatch& batch) {
+  const std::vector<std::string> table_files = TableFiles();
+  for (const ConvertedZone& zone : zones) {
+    ConversionOutput output = zone.output;
+    output.files.insert(output.files.end(), table_files.begin(),
+                        table_files.end());
+    std::ranges::sort(output.files);
+    batch.outputs.push_back(LegacyAliasOf(output, zone.record.legacy_zone));
+    batch.outputs.push_back(std::move(output));
+  }
+}
+
+}  // namespace
+
 std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     const fs::path& root, bool force) {
   auto start = StartRun(root);
@@ -892,11 +920,7 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     auto checked = CheckChangedInputs(start->previous, *inputs);
     if (!checked) return std::unexpected(checked.error());
   }
-  const auto version =
-      start->previous.converters.find(Content::kZndTableConverterName);
-  if (!force && version != start->previous.converters.end() &&
-      version->second >= 1 &&
-      version->second < Content::kZndTableConverterVersion) {
+  if (NeedsAuthoringUpgrade(start->previous, force)) {
     auto upgraded = UpgradeZoneAuthoring(root);
     if (!upgraded) return std::unexpected(upgraded.error());
     start = StartRun(root);
@@ -928,15 +952,7 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   if (!zones) return std::unexpected(zones.error());
   const auto tables = CheckedZoneTables(root, *zones);
   if (!tables) return std::unexpected(tables.error());
-  const std::vector<std::string> table_files = TableFiles();
-  for (ConvertedZone& zone : *zones) {
-    ConversionOutput output = zone.output;
-    output.files.insert(output.files.end(), table_files.begin(),
-                        table_files.end());
-    std::ranges::sort(output.files);
-    batch.outputs.push_back(LegacyAliasOf(output, zone.record.legacy_zone));
-    batch.outputs.push_back(std::move(output));
-  }
+  AddZoneOutputs(*zones, batch);
   auto removed = PublishBatch(
       root, previous, batch, [&] { return WriteZones(root, *zones, *tables); });
   if (!removed) return std::unexpected(removed.error());

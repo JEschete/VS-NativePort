@@ -175,13 +175,15 @@ Result<ArchetypeHeaderDocument> HeaderOf(const JsonMembers& members) {
   if (!blade) return std::unexpected(blade.error());
   auto shield = ItemOf(header, "shield");
   if (!shield) return std::unexpected(shield.error());
-  return ArchetypeHeaderDocument{.model_id = *bytes[0],
+  const auto& [model_id, weapon_category, weapon_material, shield_material,
+               movement_class] = bytes;
+  return ArchetypeHeaderDocument{.model_id = *model_id,
                                  .blade = std::move(*blade),
-                                 .weapon_category = *bytes[1],
-                                 .weapon_material = *bytes[2],
+                                 .weapon_category = *weapon_category,
+                                 .weapon_material = *weapon_material,
                                  .shield = std::move(*shield),
-                                 .shield_material = *bytes[3],
-                                 .movement_class = *bytes[4]};
+                                 .shield_material = *shield_material,
+                                 .movement_class = *movement_class};
 }
 
 // The header byte of item `id` of `kind`, whose legacy id minus `offset` it

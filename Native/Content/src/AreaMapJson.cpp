@@ -92,8 +92,8 @@ Json RoomJson(const AreaMap& area, const AreaMapRoom& room,
           {"name", room.name ? Json(*room.name) : Json()},
           {"next", std::move(next)},
           {"vertices", std::move(vertices)},
-          {"triangles", TuplesJson<3>(room.triangles)},
-          {"quads", TuplesJson<4>(room.quads)},
+          {"triangles", TuplesJson<kAreaMapTriangleCorners>(room.triangles)},
+          {"quads", TuplesJson<kAreaMapQuadCorners>(room.quads)},
           {"outlines", TuplesJson<2>(room.outlines)},
           {"dim_edges", TuplesJson<2>(room.dim_edges)},
           {"markers", std::move(markers)}};
@@ -143,10 +143,10 @@ ParsedRoom RoomOf(JsonErrors& errors, const Json& json,
   }
   room.vertices =
       VerticesOf(errors, fields.Member("vertices"), fields.Where("vertices"));
-  room.triangles = TuplesOf<3>(errors, fields.Member("triangles"),
-                               fields.Where("triangles"));
-  room.quads =
-      TuplesOf<4>(errors, fields.Member("quads"), fields.Where("quads"));
+  room.triangles = TuplesOf<kAreaMapTriangleCorners>(
+      errors, fields.Member("triangles"), fields.Where("triangles"));
+  room.quads = TuplesOf<kAreaMapQuadCorners>(errors, fields.Member("quads"),
+                                             fields.Where("quads"));
   room.outlines =
       TuplesOf<2>(errors, fields.Member("outlines"), fields.Where("outlines"));
   room.dim_edges = TuplesOf<2>(errors, fields.Member("dim_edges"),
@@ -286,8 +286,8 @@ Json RoomSchema() {
              {{"type", "integer"},
               {"minimum", kSignedWordMin},
               {"maximum", kSignedWordMax}}}}}}},
-        {"triangles", IndexRowsSchema(3)},
-        {"quads", IndexRowsSchema(4)},
+        {"triangles", IndexRowsSchema(kAreaMapTriangleCorners)},
+        {"quads", IndexRowsSchema(kAreaMapQuadCorners)},
         {"outlines", IndexRowsSchema(2)},
         {"dim_edges", IndexRowsSchema(2)},
         {"markers",
