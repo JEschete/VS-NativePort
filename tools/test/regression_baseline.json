@@ -6922,7 +6922,7 @@
    "Live image uploads write the packed VRAM rectangle",
    "Live immediate sprites count refused dimming",
    "Live impacts retain immutable results through repeated callbacks",
-   "Live infliction maps unsigned speed bytes and low-byte durations",
+   "Live infliction preserves full speeds and byte AI mirrors",
    "Live information backdrops emit bounded strips fill and header",
    "Live instant death preserves all other hit and stats fields",
    "Live instrument and LFO commands read their legacy tables",
