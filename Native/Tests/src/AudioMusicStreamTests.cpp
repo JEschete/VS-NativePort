@@ -6,7 +6,9 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -28,6 +30,7 @@
 #include "Audio/StreamLive.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/DiscReader.hpp"
 #include "Content/ModuleData.hpp"
 
 namespace {
@@ -636,15 +639,17 @@ TEST_CASE("Stopping the current music stops and frees the playing slot",
 }
 
 namespace {
-constexpr std::int32_t kXaSector = 0x1234;
-constexpr std::int32_t kXaBytes = 0x8000;
+constexpr std::int32_t kXaVolume = 0x4000;
 constexpr std::uint32_t kStaleCount = 0x11;
 constexpr std::uint8_t kStaleFailures = 3;
 
+Content::DiscXaRequest XaRequest(std::string stream) {
+  return {.stream = std::move(stream), .volume = kXaVolume};
+}
+
 Audio::XaStreamDrive StaleDrive(Content::DiscDriveState state) {
   return {.state = state,
-          .start_sector = 1,
-          .byte_count = 2,
+          .request = {.stream = "audio.xa.stale", .volume = 2},
           .failure_count = kStaleFailures,
           .sectors_received = kStaleCount,
           .destination_sector = kStaleCount,
@@ -659,13 +664,12 @@ TEST_CASE(
     "An XA stream begins only on an idle drive and resets the read counters",
     "[audio-music-streams][audio]") {
   Audio::XaStreamDrive drive = StaleDrive(Content::DiscDriveState::kIdle);
-  CHECK(Audio::BeginXaStream(drive, kXaSector, kXaBytes));
+  CHECK(Audio::BeginXaStream(drive, XaRequest("audio.xa.ending")));
   CHECK(drive ==
         Audio::XaStreamDrive{.state = Content::DiscDriveState::kReadXaInit,
-                             .start_sector = kXaSector,
-                             .byte_count = kXaBytes});
+                             .request = XaRequest("audio.xa.ending")});
   const Audio::XaStreamDrive busy = drive;
-  CHECK_FALSE(Audio::BeginXaStream(drive, 1, 2));
+  CHECK_FALSE(Audio::BeginXaStream(drive, XaRequest("audio.xa.other")));
   CHECK(drive == busy);
 }
 
@@ -1267,15 +1271,12 @@ TEST_CASE(
             {"room", 1}, {"weather", 1}, {"room", 0}, {"weather", 0}});
 }
 
-TEST_CASE("Live XA stream requests drive the disc drive record's state",
+TEST_CASE("Live XA stop requests drive the disc drive record's state",
           "[audio-music-streams][audio]") {
   const GlobalScope drive(VS::Content::discDriveState);
   const auto state = [] { return VS::Content::discDriveState.state; };
-  CHECK(Audio::LiveBeginXaStream(kXaSector, kXaBytes) == 1);
-  CHECK(state() == Content::DiscDriveState::kReadXaInit);
-  CHECK(VS::Content::discDriveState.start_sector == kXaSector);
-  CHECK(VS::Content::discDriveState.byte_count == kXaBytes);
-  CHECK(Audio::LiveBeginXaStream(1, 2) == 0);
+  CHECK(Audio::LiveRequestXaStreamStop() == 0);
+  CHECK(state() == Content::DiscDriveState::kIdle);
   VS::Content::discDriveState.state = Content::DiscDriveState::kStreamXa;
   CHECK(Audio::LiveRequestXaStreamStop() == 1);
   CHECK(state() == Content::DiscDriveState::kStreamXaEnd);

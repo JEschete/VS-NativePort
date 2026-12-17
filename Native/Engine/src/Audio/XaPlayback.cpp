@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <string>
@@ -20,6 +22,7 @@
 #include "Content/AudioStream.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/DiscReader.hpp"
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/Paths.hpp"
@@ -62,15 +65,14 @@ std::uint64_t PackControls(std::int16_t volume,
 
 class XaPlayback {
  public:
-  bool Start(const VS::Content::DataStore& store,
-             const VS::Content::DataStore::Entry& entry, unsigned sector) {
+  bool Start(const std::filesystem::path& path,
+             std::chrono::milliseconds start) {
     Stop();
     auto* device = VS::Audio::AudioDevice::Primary();
     if (!device || !device->IsOpen()) {
       VS::Core::LogError("audio", "XA playback requires an open audio device");
       return false;
     }
-    const auto path = VS::Content::XaAudioPath(store.Root(), entry.path);
     const std::unique_ptr<drflac, decltype(&drflac_close)> decoder(
         drflac_open_file_w(path.c_str(), nullptr), drflac_close);
     if (!decoder) {
@@ -94,11 +96,11 @@ class XaPlayback {
     }
     m_channels_ = channels;
     m_frames_ = frames;
-    const auto first_frame = static_cast<VS::u64>(sector - entry.lba) * rate /
-                             VS::Content::kXaSectorsPerSecond;
+    const auto first_frame = static_cast<VS::u64>(start.count()) * rate /
+                             std::chrono::milliseconds::period::den;
     if (first_frame >= m_frames_) {
-      VS::Core::LogError("audio", "XA sector {} is past decoded EOF: {}",
-                         sector, VS::Platform::PathText(path));
+      VS::Core::LogError("audio", "XA start {} ms is past decoded EOF: {}",
+                         start.count(), VS::Platform::PathText(path));
       return false;
     }
     m_samples_.resize(frames * channels);
@@ -124,9 +126,10 @@ class XaPlayback {
       Stop();
       return false;
     }
-    VS::Core::LogInfo(
-        "audio", "XA start: {} sector={} rate={} channels={} frames={}",
-        VS::Platform::PathText(path), sector, rate, m_channels_, m_frames_);
+    VS::Core::LogInfo("audio",
+                      "XA start: {} at={}ms rate={} channels={} frames={}",
+                      VS::Platform::PathText(path), start.count(), rate,
+                      m_channels_, m_frames_);
     return true;
   }
 
@@ -220,22 +223,31 @@ XaPlayback& XaOutput() {
 }  // namespace
 
 // decomp: func_800443CC, diskReadXaInit (SLUS_010.40/main.c:9164).
-// The second request field is initial CD volume, not a playback byte count.
-int VS::Audio::StartXaStream(int sector, int volume) {
+// The request names the converted track; the original's sector and its
+// byte-count word, which held the initial CD volume, are not used (#623).
+bool VS::Audio::StartXaStream(const VS::Content::DiscXaRequest& request) {
   const auto* store = VS::Content::DataStore::Get();
-  const auto* entry = store && sector >= 0
-                          ? store->FindBySector(static_cast<unsigned>(sector))
-                          : nullptr;
-  if (!entry || !entry->path.ends_with(".XA") || volume < 0 ||
-      static_cast<unsigned>(volume) > kMaximumVolume) {
-    VS::Core::LogError("audio", "invalid XA request: sector={} volume={}",
-                       sector, volume);
-    return 0;
+  if (store == nullptr) {
+    VS::Core::LogError("audio", "XA track {} refused: no data is open",
+                       request.stream);
+    return false;
   }
-  VS::Audio::Control::LiveSetDiscVolume(volume);
+  const auto source = VS::Content::ResolveXaStream(*store, request.stream);
+  if (!source) {
+    VS::Core::LogError("audio", "{}", source.error());
+    return false;
+  }
+  if (request.volume < 0 ||
+      static_cast<unsigned>(request.volume) > kMaximumVolume ||
+      request.start.count() < 0) {
+    VS::Core::LogError("audio", "invalid XA request: {} volume={} start={}ms",
+                       request.stream, request.volume, request.start.count());
+    return false;
+  }
+  VS::Audio::Control::LiveSetDiscVolume(request.volume);
   VS::Audio::Control::SetLiveDiscMixVolume(VS::Audio::kDefaultDiscMixVolume);
-  return XaOutput().Start(*store, *entry, static_cast<unsigned>(sector)) ? 1
-                                                                         : 0;
+  return XaOutput().Start(store->Root() / VS::Platform::Utf8Path(source->file),
+                          request.start);
 }
 
 void VS::Audio::StopXaStream(void) {

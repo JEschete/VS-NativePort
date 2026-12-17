@@ -29,6 +29,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Audio/Stream.hpp"
+#include "Audio/StreamLive.hpp"
 #include "Content/AudioBank.hpp"
 #include "Content/AudioBankLoading.hpp"
 #include "Content/AudioStream.hpp"
@@ -36,6 +37,9 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/Disc.hpp"
+#include "Content/DiscQueue.hpp"
+#include "Content/DiscReader.hpp"
+#include "Content/DiscReaderLive.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Core/Sha256.hpp"
@@ -932,14 +936,32 @@ const Content::DataStore& OpenRoot(const AudioRoot& root) {
   return *store;
 }
 
-// The drive state a started ENDING.XA request leaves in `store`'s root.
-VS::Audio::XaStreamDrive StartedEndingDrive(const Content::DataStore& store) {
-  const Content::DataStore::Entry* entry = store.Find(kXaPath);
-  REQUIRE(entry != nullptr);
+// The drive state a started ending music request leaves.
+VS::Audio::XaStreamDrive StartedEndingDrive() {
   return {.state = Content::DiscDriveState::kReadXaInit,
-          .start_sector = static_cast<std::int32_t>(entry->lba),
-          .byte_count = VS::Audio::kMaximumXaVolume};
+          .request = {.stream = "audio.xa.ending",
+                      .volume = VS::Audio::kMaximumXaVolume}};
 }
+
+// Saves the live drive record and its XA request, leaving the drive idle.
+class LiveXaDriveScope {
+ public:
+  LiveXaDriveScope() {
+    Content::discDriveState.state = Content::DiscDriveState::kIdle;
+  }
+  ~LiveXaDriveScope() {
+    Content::discDriveState = saved_drive_;
+    Content::SetLiveXaRequest(std::move(saved_request_));
+  }
+  LiveXaDriveScope(const LiveXaDriveScope&) = delete;
+  LiveXaDriveScope& operator=(const LiveXaDriveScope&) = delete;
+  LiveXaDriveScope(LiveXaDriveScope&&) = delete;
+  LiveXaDriveScope& operator=(LiveXaDriveScope&&) = delete;
+
+ private:
+  Content::DiscDrive saved_drive_ = Content::discDriveState;
+  Content::DiscXaRequest saved_request_ = Content::LiveXaRequest();
+};
 }  // namespace
 
 TEST_CASE("An XA track id resolves to its listed file and converted FLAC",
@@ -992,7 +1014,7 @@ TEST_CASE(
   PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
   Content::DataStore::ScopedOverride restore;
   const Content::DataStore& store = OpenRoot(root);
-  const VS::Audio::XaStreamDrive started = StartedEndingDrive(store);
+  const VS::Audio::XaStreamDrive started = StartedEndingDrive();
 
   VS::Audio::XaStreamDrive drive;
   CHECK(VS::Audio::BeginXaTrack(drive, store, VS::Ending::Credits::kEndingMusic)
@@ -1014,7 +1036,7 @@ TEST_CASE(
   PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
   Content::DataStore::ScopedOverride restore;
   const Content::DataStore& store = OpenRoot(root);
-  const VS::Audio::XaStreamDrive started = StartedEndingDrive(store);
+  const VS::Audio::XaStreamDrive started = StartedEndingDrive();
 
   VS::Audio::XaStreamDrive drive;
   REQUIRE(
@@ -1049,6 +1071,42 @@ TEST_CASE(
       VS::Audio::BeginXaTrack(idle, store, {.stream = "audio.xa.missing"});
   REQUIRE_FALSE(unknown.has_value());
   CHECK(idle == VS::Audio::XaStreamDrive{});
+}
+
+TEST_CASE(
+    "A live XA track request arms the drive beside the record's sector "
+    "words",
+    "[audio-music-streams][ending-music]") {
+  AudioRoot root;
+  PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
+  Content::DataStore::ScopedOverride restore;
+  static_cast<void>(OpenRoot(root));
+  const LiveXaDriveScope scope;
+  // A data read's words, which an XA request leaves alone.
+  constexpr std::int32_t kSector = 1234;
+  constexpr std::int32_t kBytes = 4096;
+  Content::discDriveState.start_sector = kSector;
+  Content::discDriveState.byte_count = kBytes;
+
+  const auto begun =
+      VS::Audio::LiveBeginXaTrack({.stream = "audio.xa.ending",
+                                   .volume = VS::Audio::kMaximumXaVolume,
+                                   .start = std::chrono::seconds(3)});
+  INFO((begun ? std::string{} : begun.error()));
+  REQUIRE(begun.has_value());
+  CHECK(Content::discDriveState.state == Content::DiscDriveState::kReadXaInit);
+  CHECK(Content::LiveXaRequest() ==
+        Content::DiscXaRequest{.stream = "audio.xa.ending",
+                               .volume = VS::Audio::kMaximumXaVolume,
+                               .start = std::chrono::seconds(3)});
+  CHECK(Content::discDriveState.start_sector == kSector);
+  CHECK(Content::discDriveState.byte_count == kBytes);
+
+  const auto busy =
+      VS::Audio::LiveBeginXaTrack({.stream = "audio.xa.ending", .volume = 1});
+  REQUIRE_FALSE(busy.has_value());
+  CHECK(Contains(busy.error(), "busy"));
+  CHECK(Content::LiveXaRequest().volume == VS::Audio::kMaximumXaVolume);
 }
 // The extracted disc's conversions, checked against their sources.
 namespace {

@@ -20,6 +20,7 @@
 #include "Content/CdDrive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/DiscReaderLive.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Audio {
@@ -29,10 +30,6 @@ static_assert(std::size(VS::Audio::soundState.sfx_stream_data) ==
 static_assert(sizeof(VS::Content::DiscDrive::state) == sizeof(std::uint8_t));
 static_assert(sizeof(VS::Content::DiscDrive::failure_count) ==
               sizeof(std::uint8_t));
-static_assert(sizeof(VS::Content::DiscDrive::start_sector) ==
-              sizeof(std::int32_t));
-static_assert(sizeof(VS::Content::DiscDrive::byte_count) ==
-              sizeof(std::int32_t));
 static_assert(sizeof(VS::Content::DiscDrive::buffered_sectors) ==
               sizeof(std::int32_t));
 
@@ -41,8 +38,7 @@ XaStreamDrive LoadDrive() {
   return {
       // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
       .state = drive.state,
-      .start_sector = drive.start_sector,
-      .byte_count = drive.byte_count,
+      .request = VS::Content::LiveXaRequest(),
       .failure_count = drive.failure_count,
       .sectors_received = drive.sectors_received,
       .destination_sector = drive.destination_sector,
@@ -56,8 +52,7 @@ XaStreamDrive LoadDrive() {
 void CommitDrive(const XaStreamDrive& typed) {
   VS::Content::DiscDrive& drive = VS::Content::discDriveState;
   drive.state = typed.state;
-  drive.start_sector = typed.start_sector;
-  drive.byte_count = typed.byte_count;
+  VS::Content::SetLiveXaRequest(typed.request);
   drive.failure_count = typed.failure_count;
   drive.sectors_received = typed.sectors_received;
   drive.destination_sector = typed.destination_sector;
@@ -98,14 +93,6 @@ class LiveEffectStreams final : public EffectStreamHost {
 // The original's unsigned slot comparison (`slot - 1u < 3`).
 std::uint32_t SlotNumber(int slot) { return static_cast<std::uint32_t>(slot); }
 }  // namespace
-
-// decomp: SLUS_010.40 vs_main_streamXa (src/SLUS_010.40/main.c:2324)
-int LiveBeginXaStream(int sector, int byte_count) {
-  XaStreamDrive drive = LoadDrive();
-  if (!BeginXaStream(drive, sector, byte_count)) return 0;
-  CommitDrive(drive);
-  return 1;
-}
 
 std::expected<void, std::string> LiveBeginXaTrack(
     const XaStreamRequest& request) {

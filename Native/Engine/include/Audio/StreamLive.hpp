@@ -10,7 +10,6 @@
 #include "Audio/Stream.hpp"
 
 namespace VS::Audio {
-int LiveBeginXaStream(int sector, int byte_count);
 // BeginXaTrack over the drive record and the open data store; the error says
 // why the track did not start (no store is open, or BeginXaTrack's reasons).
 [[nodiscard]] std::expected<void, std::string> LiveBeginXaTrack(

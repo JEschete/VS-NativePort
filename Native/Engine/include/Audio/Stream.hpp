@@ -1,6 +1,7 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -12,6 +13,7 @@
 #include "Audio/SoundControl.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/DiscReader.hpp"
 
 // The XA stream requests (vs_main_streamXa and vs_main_checkStreamXaEnd,
 // SLUS_010.40 main.c:9358-9385) over the disc drive record, and the sound
@@ -25,11 +27,12 @@ inline constexpr std::int32_t kMaximumXaVolume = 0x7FFF;
 // The reverb flag func_800464FC starts a stream with.
 inline constexpr std::int32_t kEffectStreamReverb = 1;
 
-// The drive record (vs_main_disk) fields vs_main_streamXa sets.
+// The drive record (vs_main_disk) fields vs_main_streamXa sets, with the XA
+// request kept beside the record (Content::LiveXaRequest) instead of in its
+// sector and byte-count words.
 struct XaStreamDrive {
   Content::DiscDriveState state = Content::DiscDriveState::kIdle;
-  std::int32_t start_sector = 0;
-  std::int32_t byte_count = 0;
+  Content::DiscXaRequest request;
   std::uint8_t failure_count = 0;
   std::uint32_t sectors_received = 0;
   std::uint32_t destination_sector = 0;
@@ -41,27 +44,28 @@ struct XaStreamDrive {
   friend bool operator==(const XaStreamDrive&, const XaStreamDrive&) = default;
 };
 
-// Starts streaming `byte_count` bytes of XA audio from `sector` when the
-// drive is idle: resets the read and ring counters and sets the XA read
-// state. False (and nothing changes) when the drive is busy.
-bool BeginXaStream(XaStreamDrive& drive, std::int32_t sector,
-                   std::int32_t byte_count);
+// Arms `request` when the drive is idle: resets the read and ring counters
+// and sets the XA read state. False (and nothing changes) when the drive is
+// busy.
+bool BeginXaStream(XaStreamDrive& drive, Content::DiscXaRequest request);
 // Asks a streaming drive to end its XA stream. False when it is not
 // streaming.
 bool RequestXaStreamStop(XaStreamDrive& drive);
 
 // A converted XA track to play by its conversion id (Content::ResolveXaStream,
-// e.g. "audio.xa.ending") and the disc volume it starts at, from 0 to
-// kMaximumXaVolume (the request word the original stored as a byte count).
+// e.g. "audio.xa.ending"), the disc volume it starts at, from 0 to
+// kMaximumXaVolume (the request word the original stored as a byte count),
+// and how far into the track it starts.
 struct XaStreamRequest {
   std::string_view stream;
   std::int32_t volume = kMaximumXaVolume;
+  std::chrono::milliseconds start{};
 };
 
-// Resolves the request's track in store and begins it from its first sector
-// as BeginXaStream does. The error names the track and says why it did not
-// start: an unresolved id, a volume out of range or a busy drive (nothing
-// changes then).
+// Resolves the request's track in store and arms it as BeginXaStream does.
+// The error names the track and says why it did not start: an unresolved id,
+// a volume out of range, a negative start or a busy drive (nothing changes
+// then).
 [[nodiscard]] std::expected<void, std::string> BeginXaTrack(
     XaStreamDrive& drive, const Content::DataStore& store,
     const XaStreamRequest& request);

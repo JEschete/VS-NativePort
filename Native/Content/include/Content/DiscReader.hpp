@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace VS::Content {
 
@@ -30,11 +32,15 @@ struct DiscReadPlan {
   std::uint32_t sector_count = 0;
 };
 
-// An XA request (vs_main_streamXa) stores the stream volume in the drive's
-// byte-count word.
+// An XA request names the converted track by its xa-flac conversion id (e.g.
+// "audio.xa.ending"), the disc volume it starts at (vs_main_streamXa kept it
+// in the drive's byte-count word) and how far into the track playback begins.
 struct DiscXaRequest {
-  std::int32_t start_sector = 0;
+  std::string stream;
   std::int32_t volume = 0;
+  std::chrono::milliseconds start{};
+
+  friend bool operator==(const DiscXaRequest&, const DiscXaRequest&) = default;
 };
 
 enum class XaStreamStatus : std::uint8_t { kPlaying, kFinished, kFailed };

@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "Content/AssetHandle.hpp"
+#include "Content/DiscReader.hpp"
 
 namespace VS::Content {
 
@@ -22,5 +23,10 @@ namespace VS::Content {
 void CancelLiveDiscRead(const void* destination);
 void UpdateLiveDiscCommands();
 void ResetLiveDiscDrive();
+// The XA request the drive record's XA read state starts (#623). The record
+// keeps the original's sector fields for data reads, so the request lives
+// beside it, as an asset read's handle does; a drive reset clears it.
+[[nodiscard]] const DiscXaRequest& LiveXaRequest() noexcept;
+void SetLiveXaRequest(DiscXaRequest request) noexcept;
 
 }  // namespace VS::Content

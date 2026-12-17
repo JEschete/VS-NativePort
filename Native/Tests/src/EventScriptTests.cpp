@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <span>
@@ -438,7 +439,14 @@ void TestsRestoreXaPlayback(void) {
 int TestsXaCommand(int command, int first, int second, int third) {
   switch (command) {
     case 0:
-      return VS::Audio::LiveBeginXaStream(first, second);
+      // The ending's track, `first` ms in, at volume `second`.
+      return VS::Audio::LiveBeginXaTrack(
+                 {.stream = "audio.xa.ending",
+                  .volume = second,
+                  .start = std::chrono::milliseconds(first)})
+                     .has_value()
+                 ? 1
+                 : 0;
     case 1:
       VS::Content::UpdateLiveDiscCommands();
       return std::to_underlying(VS::Content::discDriveState.state);

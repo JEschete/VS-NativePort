@@ -114,7 +114,7 @@ The game plays music and sound effects by sequencing sampled instruments at runt
 ### 6.6 XA streams → FLAC
 - **Source:** the shipped standalone XA track is `ENDING\ENDING.XA`. Raw mode-2 sectors are required; a cooked
   ISO-extracted folder loses the necessary subheaders. Original playback selects file 1/channel 0 at 75 sectors/s.
-  The second `BeginXaStream` argument is initial CD volume, not a byte count.
+  The original XA request's second argument is initial CD volume, not a byte count.
 - **Decode:** the `streams` command (also called by `extract`) validates sector/subheader bounds, coding and playback
   cadence before using the existing FFmpeg XA decoder and FLAC encoder. This track repeats each stereo payload four
   times; selecting one per playback period (not concatenating all copies) produces **443.52 seconds, 37800 Hz,
@@ -126,7 +126,8 @@ The game plays music and sound effects by sequencing sampled instruments at runt
   access, not availability of the separate native audio asset. The manifest records the FLAC as output
   `audio.xa.<name>` of converter `xa-flac`, with the hash of the file's raw 2352-byte sectors (§8); an unchanged
   source keeps its FLAC on the next extraction.
-- **Runtime:** the owned `XaPlayback` service uses the existing dr_flac dependency to decode on the control thread,
+- **Runtime:** a request names the track by id with its volume and start offset, not a disc sector (§6.6.1).
+  The owned `XaPlayback` service uses the existing dr_flac dependency to decode on the control thread,
   then supplies an independent SDL source on demand (about 67 MB of PCM while this track plays); there is no
   callback file I/O, decoder work or gameplay-thread refill. Signed CD gain, fades and original
   stereo/attenuated-mono mixing feed that source. EOF, requested stop, driver/disc reset, device close and re-entry

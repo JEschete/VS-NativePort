@@ -102,5 +102,4 @@ through production" runs one through the live VM.
 
 #### Limits
 
-- No event starts an XA stream; XA playback is still addressed by disc sector
-  ([#623](https://github.com/JEschete/VS-NativePort/issues/623)).
+- No event starts an XA stream. The ending starts its music by track id ([ENDING_MUSIC](ENDING_MUSIC.md)).

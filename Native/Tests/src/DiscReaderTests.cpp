@@ -1,3 +1,4 @@
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -140,15 +141,16 @@ TEST_CASE("Disc command update counts a failed read without delivering",
 
 TEST_CASE("Disc command update starts an XA stream with its volume",
           "[content][disc][xa][core]") {
-  constexpr std::int32_t kXaSector = 77;
   constexpr std::int32_t kVolume = 0x60;
+  constexpr std::chrono::milliseconds kStart{250};
+  const DiscXaRequest request{
+      .stream = "audio.xa.ending", .volume = kVolume, .start = kStart};
   FakeDiscDrive drive;
   drive.phase = DiscDrivePhase::kReadXaInit;
-  drive.xa_request = {.start_sector = kXaSector, .volume = kVolume};
+  drive.xa_request = request;
   VS::Content::UpdateDiscCommands(drive);
   CHECK(drive.phase == DiscDrivePhase::kStreamXa);
-  CHECK(drive.started.start_sector == kXaSector);
-  CHECK(drive.started.volume == kVolume);
+  CHECK(drive.started == request);
   CHECK(drive.events == std::vector<std::string>{"start xa", "xa markers 0"});
 }
 

@@ -5,6 +5,7 @@
 #include <limits>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "Audio/XaPlayback.hpp"
 #include "Content/AssetCatalog.hpp"
@@ -27,6 +28,8 @@ bool readCompleted = false;
 // The asset the armed read names; none for a sector read. The drive record
 // keeps the original's fields, so the handle lives beside it.
 AssetHandle armedAsset{};
+// The XA request the record's XA read state starts, kept beside it likewise.
+DiscXaRequest armedXa{};
 
 // Reads the armed asset's first `bytes` into `destination`.
 bool ReadArmedAsset(std::uint32_t bytes, void* destination) {
@@ -157,13 +160,10 @@ class LiveDiscDriveHost final : public DiscDriveHost {
   void CountFailure() override { ++discDriveState.failure_count; }
 
   [[nodiscard]] DiscXaRequest PendingXaRequest() const override {
-    return DiscXaRequest{
-        .start_sector = discDriveState.start_sector,
-        .volume = discDriveState.byte_count,
-    };
+    return armedXa;
   }
   [[nodiscard]] bool StartXaStream(const DiscXaRequest& request) override {
-    return VS::Audio::StartXaStream(request.start_sector, request.volume) != 0;
+    return VS::Audio::StartXaStream(request);
   }
   [[nodiscard]] XaStreamStatus PollXaStream() override {
     const int status = VS::Audio::XaStreamStatus();
@@ -259,9 +259,16 @@ void UpdateLiveDiscCommands() {
 void ResetLiveDiscDrive() {
   readCompleted = false;
   armedAsset = {};
+  armedXa = {};
   discDriveState.destination = nullptr;
   LiveDiscDriveHost host;
   ResetDiscDrive(host);
+}
+
+const DiscXaRequest& LiveXaRequest() noexcept { return armedXa; }
+
+void SetLiveXaRequest(DiscXaRequest request) noexcept {
+  armedXa = std::move(request);
 }
 
 }  // namespace VS::Content

@@ -16,6 +16,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -40,9 +41,13 @@
 #include "Content/AudioBankJson.hpp"
 #include "Content/AudioStream.hpp"
 #include "Content/AudioStreamJson.hpp"
+#include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/DiscReader.hpp"
 #include "Content/JsonText.hpp"
 #include "Core/Log.hpp"
+#include "Core/Sha256.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/Paths.hpp"
 #include "nlohmann/json.hpp"
@@ -486,9 +491,10 @@ struct StreamFixture {
 
 struct XaFixture {
   static constexpr int kSector = 270000;
+  static constexpr std::string_view kSource = "ENDING/ENDING.XA";
+  static constexpr std::string_view kTrack = "audio.xa.ending";
   AudioFixture files;
-  std::filesystem::path asset =
-      Content::XaAudioPath(files.root, "ENDING/ENDING.XA");
+  std::filesystem::path asset = Content::XaAudioPath(files.root, kSource);
 
   explicit XaFixture(bool stereo, bool unicode_path = false)
       : files(unicode_path) {
@@ -499,9 +505,25 @@ struct XaFixture {
     REQUIRE(std::filesystem::copy_file(source, asset));
     std::ofstream manifest(files.root / Content::DataStore::ManifestName);
     manifest << "lba\tsize\tform\tpath\n"
-             << kSector << "\t614400\tstream\tENDING/ENDING.XA\n";
+             << kSector << "\t614400\tstream\t" << kSource << "\n";
     manifest.close();
     REQUIRE(manifest.good());
+    Content::ConversionManifest conversions;
+    conversions.converters.emplace(Content::kXaFlacConverterName,
+                                   Content::kXaFlacConverterVersion);
+    conversions.outputs.push_back(
+        {.id = std::string(kTrack),
+         .source = std::string(kSource),
+         .source_sha256 = std::string(VS::Core::kSha256DigestBytes * 2, 'a'),
+         .converter = std::string(Content::kXaFlacConverterName),
+         .files = {Content::XaAudioFile(kSource)},
+         .dependencies = {},
+         .note = {},
+         .alias_of = {}});
+    const auto written =
+        VS::Extract::WriteConversionManifest(files.root, conversions);
+    INFO((written ? std::string{} : written.error()));
+    REQUIRE(written.has_value());
     REQUIRE(Content::DataStore::Open(files.root));
     TestsPrepareXaPlayback();
   }
@@ -513,8 +535,9 @@ struct XaFixture {
     return TestsXaCommand(command, first, second, third);
   }
 
-  static void Start(int volume = 0x7FFF, int sector = kSector) {
-    REQUIRE(Command(0, sector, volume) == 1);
+  // Starts the track `start` into it through the production disc queue.
+  static void Start(int volume = 0x7FFF, std::chrono::milliseconds start = {}) {
+    REQUIRE(Command(0, static_cast<int>(start.count()), volume) == 1);
     REQUIRE(Command(1) == 7);
     REQUIRE(VS::Audio::XaStreamStatus() == 1);
   }
@@ -525,8 +548,9 @@ struct XaFixture {
     REQUIRE(VS::Audio::XaStreamStatus() == 0);
   }
 
-  static std::vector<float> CaptureAt(SDL_AudioStream* source, int sector) {
-    Start(0x7FFF, sector);
+  static std::vector<float> CaptureAt(SDL_AudioStream* source,
+                                      std::chrono::milliseconds start) {
+    Start(0x7FFF, start);
     OutputProbe probe(source);
     probe.Wait();
     return probe.samples;
@@ -710,7 +734,7 @@ TEST_CASE(
   XaFixture fixture(false);
   for (int pass = 0; pass < 2; ++pass) {
     XaFixture::Start();
-    CHECK(XaFixture::Command(0, XaFixture::kSector, 0x7FFF) == 0);
+    CHECK(XaFixture::Command(0, 0, 0x7FFF) == 0);
     OutputProbe probe(device.source.get());
     probe.Wait();
     CheckStereoAudible(probe.samples);
@@ -753,17 +777,17 @@ TEST_CASE("Installed ending XA reaches native output and drains at EOF",
   REQUIRE(Content::DataStore::OpenShared(root));
   const auto* entry = Content::DataStore::Get()->Find("ENDING/ENDING.XA");
   REQUIRE(entry != nullptr);
-  REQUIRE(entry->lba == XaFixture::kSector);
+  // 33,264 sectors at 75 a second: 443.52 seconds.
   REQUIRE(entry->SectorCount() == 33264);
-  CheckStereoAudible(
-      XaFixture::CaptureAt(device.source.get(), XaFixture::kSector));
+  constexpr std::chrono::milliseconds kLength{443'520};
+  // The last 50 sectors.
+  constexpr std::chrono::milliseconds kTail{667};
+  CheckStereoAudible(XaFixture::CaptureAt(device.source.get(), {}));
   XaFixture::Stop();
   CheckStereoAudible(
-      XaFixture::CaptureAt(device.source.get(), XaFixture::kSector + 30 * 75));
+      XaFixture::CaptureAt(device.source.get(), std::chrono::seconds(30)));
   XaFixture::Stop();
-  const int last_sector =
-      XaFixture::kSector + static_cast<int>(entry->SectorCount()) - 50;
-  const auto tail = XaFixture::CaptureAt(device.source.get(), last_sector);
+  const auto tail = XaFixture::CaptureAt(device.source.get(), kLength - kTail);
   const bool finite = std::ranges::all_of(
       tail, [](float sample) { return std::isfinite(sample); });
   CHECK(finite);
@@ -771,10 +795,26 @@ TEST_CASE("Installed ending XA reaches native output and drains at EOF",
   CHECK(XaFixture::Command(1) == 0);
 }
 
+TEST_CASE("XA requests that cannot start are refused and leave XA stopped",
+          "[audio][xa-playback]") {
+  AudioDeviceFixture device;
+  XaFixture fixture(true);
+  Content::DiscXaRequest request{.stream = std::string(XaFixture::kTrack),
+                                 .volume = 0x7FFF};
+  SECTION("unknown track") { request.stream = "audio.xa.missing"; }
+  SECTION("invalid initial volume") { request.volume = 0x8000; }
+  SECTION("negative start") { request.start = std::chrono::milliseconds(-1); }
+  SECTION("start past the end") { request.start = std::chrono::hours(1); }
+  CHECK_FALSE(VS::Audio::StartXaStream(request));
+  CHECK(VS::Audio::XaStreamStatus() == 0);
+}
+
 TEST_CASE("XA failures reach the disc error state rather than false success",
           "[audio][xa-playback]") {
   AudioDeviceFixture device;
   XaFixture fixture(true);
+  // The request is armed; its file goes bad before the drive starts it.
+  REQUIRE(XaFixture::Command(0, 0, 0x7FFF) == 1);
   SECTION("missing converted file") {
     REQUIRE(std::filesystem::remove(fixture.asset));
   }
@@ -786,15 +826,6 @@ TEST_CASE("XA failures reach the disc error state rather than false success",
     std::filesystem::resize_file(fixture.asset,
                                  std::filesystem::file_size(fixture.asset) / 2);
   }
-  SECTION("invalid sector") {
-    CHECK_FALSE(VS::Audio::StartXaStream(-1, 0x7FFF));
-    return;
-  }
-  SECTION("invalid initial volume") {
-    CHECK_FALSE(VS::Audio::StartXaStream(XaFixture::kSector, 0x8000));
-    return;
-  }
-  REQUIRE(XaFixture::Command(0, XaFixture::kSector, 0x7FFF) == 1);
   CHECK(XaFixture::Command(1) == 4);
   CHECK(XaFixture::Command(9) == 1);
   CHECK(VS::Audio::XaStreamStatus() == 0);

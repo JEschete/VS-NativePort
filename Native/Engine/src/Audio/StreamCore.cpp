@@ -6,6 +6,7 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "Audio/Sfx.hpp"
 #include "Audio/SoundBanks.hpp"
@@ -14,6 +15,7 @@
 #include "Content/AudioStream.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/DiscReader.hpp"
 
 namespace VS::Audio {
 namespace {
@@ -29,11 +31,9 @@ std::optional<std::size_t> HeldStream(EffectStreamHost& host,
 }  // namespace
 
 // decomp: SLUS_010.40 vs_main_streamXa (src/SLUS_010.40/main.c:2324)
-bool BeginXaStream(XaStreamDrive& drive, std::int32_t sector,
-                   std::int32_t byte_count) {
+bool BeginXaStream(XaStreamDrive& drive, Content::DiscXaRequest request) {
   if (drive.state != Content::DiscDriveState::kIdle) return false;
-  drive.start_sector = sector;
-  drive.byte_count = byte_count;
+  drive.request = std::move(request);
   drive.ring_read_index = 0;
   drive.ring_write_index = 0;
   drive.destination_sector = 0;
@@ -62,8 +62,13 @@ std::expected<void, std::string> BeginXaTrack(XaStreamDrive& drive,
                                        request.stream, request.volume,
                                        kMaximumXaVolume));
   }
-  if (!BeginXaStream(drive, static_cast<std::int32_t>(source->entry->lba),
-                     request.volume)) {
+  if (request.start.count() < 0) {
+    return std::unexpected(std::format("XA track {}: start {} ms is negative",
+                                       request.stream, request.start.count()));
+  }
+  if (!BeginXaStream(drive, {.stream = std::string(request.stream),
+                             .volume = request.volume,
+                             .start = request.start})) {
     return std::unexpected(std::format(
         "XA track {}: the drive is busy with another request", request.stream));
   }

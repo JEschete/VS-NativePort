@@ -5,9 +5,9 @@
 ### 6.6.1 Ending music by semantic id (#62)
 
 The staff roll asks for its music as `Ending::Credits::kEndingMusic`, an `Audio::XaStreamRequest`. The request holds
-the stream id `audio.xa.ending` and the initial disc volume `Audio::kMaximumXaVolume` (0x7FFF). The original's second
-XA request argument, long described as a byte count, is that volume: the drive record carries it to
-`StartXaStream` as `.volume`. The game code holds no disc sector, `Locate` call or file name for the music.
+the stream id `audio.xa.ending`, the initial disc volume `Audio::kMaximumXaVolume` (0x7FFF) and a start offset (zero).
+The original's second XA request argument, long described as a byte count, is that volume. Neither the game code nor
+the drive holds a disc sector, `Locate` call or file name for the music (#623).
 
 How the request is resolved:
 
@@ -15,12 +15,15 @@ How the request is resolved:
   as `"audio.xa." + lowercase stem` (§6.6). The output's source must be a `.XA` file listed in `files.tsv`. Its
   only file must be `XaAudioFile(source)`, and that FLAC must exist under the data root. Each refusal names the id and
   why, for example "run VS.Extract streams".
-- `Audio::BeginXaTrack(drive, store, request)` rejects a volume outside 0..`kMaximumXaVolume`. It then starts the
-  shared XA drive at the resolved file's first sector, as `BeginXaStream` does. A busy drive refuses the request and
-  is left unchanged.
-- `Audio::LiveBeginXaTrack(request)` does the same on the live drive and the open data store. The ending logs a warning
-  and plays on without music when it is refused.
-- Playback is unchanged: `XaPlayback` maps the drive's sector back to the converted FLAC.
+- `Audio::BeginXaTrack(drive, store, request)` rejects a volume outside 0..`kMaximumXaVolume` or a negative start. It
+  then arms the shared XA drive with a `Content::DiscXaRequest` (track id, volume, start), as `BeginXaStream` does. A
+  busy drive refuses the request and is left unchanged.
+- `Audio::LiveBeginXaTrack(request)` does the same on the live drive and the open data store. The live drive keeps the
+  request beside its record (`Content::LiveXaRequest`), as it keeps an asset read's handle; the record's sector and
+  byte-count words stay with data reads. The ending logs a warning and plays on without music when it is refused.
+- The next drive update hands the request to `Audio::StartXaStream`, which resolves the id again and decodes that
+  FLAC from the start offset. A track that no longer resolves, decodes or fits the offset fails the read as a drive
+  error.
 
 Stopping is unchanged. `StopMusic` requests the stream stop. A Start-button skip fades the roll out, and the roll then
 stops the music, releases its images and stops it again (`WaitForMusicEnd`) before the clear is committed and the
@@ -32,9 +35,6 @@ the display host's reset and count hooks are removed.
 
 Limits:
 
-- The drive record still carries a start sector: `LiveBeginXaTrack` passes the catalogued track's sector to the
-  drive, and the sector-addressed `LiveBeginXaStream` remains for tests. No event script starts XA (#202); moving the
-  drive to track ids is [#623](https://github.com/JEschete/VS-NativePort/issues/623).
 - `RequestXaStreamStop` acts only on a streaming drive. The roll cannot ask earlier: each frame's clock tick
   (`UpdateLivePlayTimeAndLoading`) serves the drive's commands, so the drive streams from the roll's first frame, and
   a Start skip ends the roll only after its 128-frame fade (the `[ending-music]` skip test counts 129 frames).
