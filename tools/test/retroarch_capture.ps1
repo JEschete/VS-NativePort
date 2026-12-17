@@ -3,8 +3,11 @@
     Run the configured PS1 disc in RetroArch using CLI and Remote RetroPad input.
 .DESCRIPTION
     Uses an isolated configuration, saves and screenshots below -Out. Input and
-    capture times are wall-clock seconds, not native-port ticks. Keep the output
-    local: it includes disc-derived captures and core diagnostics.
+    capture times are wall-clock seconds, not native-port ticks. -Record also
+    writes video and audio to recordings\*.mkv; RetroArch starts a new file,
+    named by its wall-clock start, whenever the core changes its video timing.
+    Keep the output local: it includes disc-derived captures and core
+    diagnostics.
 #>
 param(
     [string]$Out = 'build\reference-capture',
@@ -12,6 +15,7 @@ param(
     [string]$At = '84,88,92',
     [ValidateRange(1, 3600)]
     [int]$Seconds = 100,
+    [switch]$Record,
     [string]$RetroArchRoot = 'F:\Emulators\LaunchBox\Emulators\RetroArch'
 )
 $ErrorActionPreference = 'Stop'
@@ -45,7 +49,7 @@ foreach ($port in @($commandPort, $inputPort)) {
     $probe.Dispose()
 }
 New-Item -ItemType Directory -Path $output | Out-Null
-foreach ($name in @('captures', 'saves', 'states', 'config')) {
+foreach ($name in @('captures', 'saves', 'states', 'config', 'recordings')) {
     New-Item -ItemType Directory -Path (Join-Path $output $name) | Out-Null
 }
 $config = @"
@@ -80,6 +84,7 @@ network_remote_enable_user_p1 = "true"
 network_remote_base_port = "$inputPort"
 system_directory = "$RetroArchRoot\system"
 screenshot_directory = "$output\captures"
+recording_output_directory = "$output\recordings"
 savefile_directory = "$output\saves"
 savestate_directory = "$output\states"
 rgui_config_directory = "$output\config"
@@ -125,6 +130,10 @@ $process.StartInfo.Arguments = (
     $configPath, (Join-Path $RetroArchRoot 'cores\mednafen_psx_libretro.dll'),
     (($Seconds + 15) * 60), (Join-Path $repo 'disks\SLUS-01040.cue')
 )
+if ($Record) {
+    $process.StartInfo.Arguments += ' --record "{0}"' -f (
+        Join-Path $output 'recordings\capture.mkv')
+}
 $started = $false
 $stdout = $null
 $stderr = $null

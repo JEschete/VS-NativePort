@@ -116,7 +116,7 @@ Mirrors in `tools\PSX\Asset-Tools\jpsxdec`, `tools\PSX\Emulators\{DuckStation,PC
 | `scaffold\gen_solution.py` | Generates the solution, including the `Tools` folder's item projects for `tools\` and `C:\Tools` (`scaffold\projects\`, entry files only for untracked trees). |
 | `test\run_native.ps1` | Copy, build and run the port with captures and scripted input (`-SkipIntro` presses Start during the movie). |
 | `test\verify_ending.ps1` | Live ending routes (#62) from the first save: credits, Start skip, results, clear save accepted or declined, Title and Continue; captures, ordered log checks, saves and `summary.json`, nonzero exit on failure. |
-| `test\retroarch_capture.ps1` | Bounded CLI reference runs of the local CUE with Beetle PSX software rendering, isolated configuration/saves and UDP Remote RetroPad input. `-Press` and `-At` are wall-clock seconds; no GUI navigation or keyboard focus is required. |
+| `test\retroarch_capture.ps1` | Bounded CLI reference runs of the local CUE with Beetle PSX software rendering, isolated configuration/saves and UDP Remote RetroPad input. `-Press` and `-At` are wall-clock seconds; `-Record` adds video and audio files to `recordings\` (a new file at each core video-timing change); no GUI navigation or keyboard focus is required. |
 | `test\duckstation_setup.ps1`, `test\duckstation_capture.ps1` | Superseded reference helpers; use RetroArch instead. |
 
 RetroArch has two different UDP interfaces. The command interface handles
