@@ -7,10 +7,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -33,6 +35,7 @@
 #include "Movie/IntroPlayerLive.hpp"
 #include "Platform/App.hpp"
 #include "Platform/CrashHandler.hpp"
+#include "Platform/Enhancements.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/Device.hpp"
 #include "Render/PageSpace.hpp"
@@ -56,9 +59,13 @@ namespace {
 #ifdef VS_RELEASE_BUILD
 constexpr bool kEnableDetailedGameLogging = false;
 constexpr std::string_view kBuildConfiguration = "Release";
+// The player package admits no development enhancement switches or fixtures
+// (#605).
+constexpr bool kDevelopmentEnhancements = false;
 #else
 constexpr bool kEnableDetailedGameLogging = true;
 constexpr std::string_view kBuildConfiguration = "Debug";
+constexpr bool kDevelopmentEnhancements = true;
 #endif
 
 bool ConfigureLogging(int argc, char** argv, Game::GameplayTrace* trace) {
@@ -427,6 +434,42 @@ std::optional<DebugZoneJump> ParseDebugZoneJump(int argc, char** argv) {
   return jump;
 }
 
+// --dev-enhancement <tick:feature:mode,...>: development switches requested
+// at the start of a logical tick (#605). Only a development registry admits
+// them, so the player package refuses every one.
+struct DevelopmentSwitch {
+  u64 tick = 0;
+  std::string feature;
+  std::string mode;
+};
+
+std::vector<DevelopmentSwitch> ParseDevelopmentSwitches(int argc, char** argv) {
+  std::vector<DevelopmentSwitch> switches;
+  const std::string text = Option(argc, argv, "--dev-enhancement").value_or("");
+  std::string_view list = text;
+  while (!list.empty()) {
+    const usize comma = list.find(',');
+    const std::string_view item = list.substr(0, comma);
+    const usize first = item.find(':');
+    const usize second =
+        first == std::string_view::npos ? first : item.find(':', first + 1);
+    const auto tick = ParseTick(item.substr(0, first));
+    if (!tick || second == std::string_view::npos || second == first + 1 ||
+        second + 1 == item.size()) {
+      throw std::runtime_error(
+          "--dev-enhancement expects tick:feature:mode entries");
+    }
+    switches.push_back(
+        {.tick = *tick,
+         .feature = std::string(item.substr(first + 1, second - first - 1)),
+         .mode = std::string(item.substr(second + 1))});
+    list = comma == std::string_view::npos ? std::string_view{}
+                                           : list.substr(comma + 1);
+  }
+  std::ranges::stable_sort(switches, {}, &DevelopmentSwitch::tick);
+  return switches;
+}
+
 struct RunSettings {
   u64 max_ticks = 0;
   u32 speed = 1;
@@ -439,6 +482,9 @@ struct RunSettings {
   std::optional<fs::path> save_directory;
   // The key and gamepad bindings, read only when the devices are.
   fs::path input_config;
+  // Phase 2 preferences; --scripted runs read only an explicit file.
+  std::optional<fs::path> enhancement_config;
+  std::vector<DevelopmentSwitch> development_switches;
   std::optional<Render::EffectPathTraceRange> effect_paths;
   std::vector<std::string> arguments;
 };
@@ -459,6 +505,7 @@ RunSettings ParseRunSettings(int argc, char** argv) {
   settings.capture = ParseCapture(argc, argv);
   settings.script = ParseInputScript(argc, argv);
   settings.zone_jump = ParseDebugZoneJump(argc, argv);
+  settings.development_switches = ParseDevelopmentSwitches(argc, argv);
   for (int i = 1; i < argc; ++i) {
     const std::string_view option = argv[i];
     if (option == "--fixed-frame-ticks") {
@@ -482,7 +529,10 @@ RunSettings ParseRunSettings(int argc, char** argv) {
       settings.effect_paths = *range;
       continue;
     }
-    if (option != "--save-dir" && option != "--input-config") continue;
+    if (option != "--save-dir" && option != "--input-config" &&
+        option != "--enhancement-config") {
+      continue;
+    }
     if (i + 1 == argc || std::string_view(argv[i + 1]).empty() ||
         std::string_view(argv[i + 1]).starts_with("--")) {
       throw std::runtime_error(
@@ -493,14 +543,20 @@ RunSettings ParseRunSettings(int argc, char** argv) {
     const fs::path path(std::u8string(text.begin(), text.end()));
     if (option == "--save-dir") {
       settings.save_directory = path;
-    } else {
+    } else if (option == "--input-config") {
       settings.input_config = path;
+    } else {
+      settings.enhancement_config = path;
     }
   }
   settings.devices =
       std::none_of(argv + 1, argv + argc, [](const char* argument) {
         return std::string_view(argument) == "--scripted";
       });
+  if (!settings.enhancement_config && settings.devices) {
+    settings.enhancement_config =
+        Platform::ExecutableDir() / "config" / "enhancements.json";
+  }
   if (settings.effect_paths &&
       ParseTick(Option(argc, argv, "--speed").value_or("1")) != 1) {
     throw std::runtime_error("--trace-effect-paths requires normal --speed 1");
@@ -561,6 +617,134 @@ bool UpdatePresentedFrame(PresentedFrame& frame) {
   return Render::GamePages().Present(frame.pixels, frame.width, frame.height);
 }
 
+// The development fixture of the shared enhancement path (#605).
+constexpr Platform::EnhancementFeature kProbeFeature{
+    .id = "dev-probe",
+    .issue = 605,
+    .category = Platform::EnhancementCategory::kFixture,
+    .availability = Platform::EnhancementAvailability::kPreparation,
+};
+
+// While on, marks the top-left corner of the presented image so captures show
+// each live switch. "broken" always fails to apply.
+class PresentationProbe {
+ public:
+  Platform::EnhancementApplier Applier() {
+    return [this](std::string_view /*from*/,
+                  std::string_view to) -> std::expected<void, std::string> {
+      if (to == "broken") {
+        return std::unexpected("the probe refuses this mode by design");
+      }
+      on_ = to == "on";
+      return {};
+    };
+  }
+
+  void Mark(PresentedFrame& frame) const {
+    if (!on_ || frame.pixels.size() != static_cast<usize>(frame.width) *
+                                           static_cast<usize>(frame.height)) {
+      return;
+    }
+    constexpr i32 kSide = 16;
+    constexpr u32 kMagenta = 0xFFFF00FFu;
+    for (i32 y = 0; y < std::min(kSide, frame.height); ++y) {
+      for (i32 x = 0; x < std::min(kSide, frame.width); ++x) {
+        frame.pixels[(static_cast<usize>(y) * static_cast<usize>(frame.width)) +
+                     static_cast<usize>(x)] = kMagenta;
+      }
+    }
+  }
+
+ private:
+  bool on_ = false;
+};
+
+// The shared enhancement path as the desktop drives it (#605). Saved
+// preferences are requested at startup and every switch applies at the start
+// of a logical tick, before that tick's input and game update.
+class HostEnhancements {
+ public:
+  HostEnhancements(const RunSettings& run, Game::GameplayTrace* trace)
+      : settings_(kDevelopmentEnhancements, std::span(&kProbeFeature, 1)),
+        switches_(run.development_switches),
+        trace_(trace) {
+    if constexpr (kDevelopmentEnhancements) {
+      auto attached = settings_.Attach(
+          kProbeFeature.id, {"off", "on", "broken"}, probe_.Applier());
+      if (!attached) throw std::logic_error(attached.error());
+    }
+    if (!run.enhancement_config) return;
+    const auto problems = Platform::LoadEnhancementPreferences(
+        settings_, *run.enhancement_config);
+    if (trace_ != nullptr) {
+      trace_->Event("enhancement.preferences",
+                    {{"path", Platform::PathText(*run.enhancement_config)},
+                     {"problems", problems}});
+    }
+  }
+  HostEnhancements(const HostEnhancements&) = delete;
+  HostEnhancements& operator=(const HostEnhancements&) = delete;
+
+  void ApplyAt(u64 tick) {
+    for (; !switches_.empty() && switches_.front().tick <= tick;
+         switches_ = switches_.subspan(1)) {
+      Request(switches_.front(), tick);
+    }
+    for (const auto& change : settings_.ApplyPending()) {
+      Report(change, tick);
+    }
+  }
+
+  void Mark(PresentedFrame& frame) const { probe_.Mark(frame); }
+
+ private:
+  void Request(const DevelopmentSwitch& request, u64 tick) {
+    const auto queued =
+        settings_.Request(request.feature, request.mode,
+                          Platform::EnhancementSource::kDevelopment);
+    if (!queued) {
+      Core::LogWarn("enhancement", "{} -> {} refused: {}", request.feature,
+                    request.mode, queued.error());
+    }
+    if (trace_ != nullptr) {
+      trace_->Event("enhancement.request",
+                    {{"feature", request.feature},
+                     {"mode", request.mode},
+                     {"source", "development"},
+                     {"refused", queued ? nlohmann::json()
+                                        : nlohmann::json(queued.error())}},
+                    tick);
+    }
+  }
+
+  void Report(const Platform::EnhancementChange& change, u64 tick) {
+    const std::string source(Platform::EnhancementSourceName(change.source));
+    if (change.error) {
+      Core::LogWarn("enhancement", "{} {} -> {} ({}) failed; {} stays: {}",
+                    change.id, change.from, change.to, source, change.from,
+                    *change.error);
+    } else {
+      Core::LogInfo("enhancement", "{} {} -> {} ({})", change.id, change.from,
+                    change.to, source);
+    }
+    if (trace_ != nullptr) {
+      trace_->Event("enhancement.apply",
+                    {{"feature", change.id},
+                     {"from", change.from},
+                     {"to", change.to},
+                     {"source", source},
+                     {"error", change.error ? nlohmann::json(*change.error)
+                                            : nlohmann::json()}},
+                    tick);
+    }
+  }
+
+  Platform::EnhancementSettings settings_;
+  PresentationProbe probe_;
+  std::span<const DevelopmentSwitch> switches_;
+  Game::GameplayTrace* trace_ = nullptr;
+};
+
 // Reads the player's key and gamepad bindings. A rejected file leaves the
 // defaults in force; the player hears why from the log, or from a warning in a
 // build without one.
@@ -593,10 +777,12 @@ void LoadInputBindings(Input::InputSystem& input, const fs::path& path,
 bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
                     Platform::ProgressWatchdog& watchdog,
                     const RunSettings& settings, DebugZoneJump* zone_jump,
-                    Game::GameplayTrace* trace, PresentedFrame& frame) {
+                    HostEnhancements& enhancements, Game::GameplayTrace* trace,
+                    PresentedFrame& frame) {
   watchdog.Pulse(game.Ticks() + 1);
   const bool trace_frames = trace != nullptr && trace->FramesEnabled();
   BeginLogicalTick(game.Ticks() + 1, trace_frames);
+  enhancements.ApplyAt(game.Ticks() + 1);
   input.Inject(settings.script.MaskAt(game.Ticks() + 1));
   if (zone_jump != nullptr) {
     zone_jump->Poll(game.Ticks() + 1, settings.capture.dir);
@@ -620,6 +806,7 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
     }
   }
   const bool shown = UpdatePresentedFrame(frame);
+  enhancements.Mark(frame);
   if (trace_frames) {
     VS::Core::LogTrace("frame", "end tick; presented={}, image={}x{}", shown,
                        frame.width, frame.height);
@@ -677,6 +864,7 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
     VS::Core::LogInfo("input", "--scripted: keyboard and gamepad ignored");
   }
   Game::GameApp game({settings.save_directory});
+  HostEnhancements enhancements(settings, trace);
   Platform::ProgressWatchdog watchdog(settings.max_ticks != 0);
   Core::FrameClock clock;
   double last = app.NowSeconds();
@@ -704,10 +892,12 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
         break;
       }
       shown = RunLogicalTick(game, input, watchdog, settings,
-                             zone_jump ? &*zone_jump : nullptr, trace, frame);
+                             zone_jump ? &*zone_jump : nullptr, enhancements,
+                             trace, frame);
     }
     if (ticks == 0) {
       shown = UpdatePresentedFrame(frame);
+      enhancements.Mark(frame);
     }
     if (shown) {
       gpu.PresentImage(frame.pixels.data(), frame.width, frame.height,

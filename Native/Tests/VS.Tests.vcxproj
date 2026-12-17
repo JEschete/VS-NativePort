@@ -222,6 +222,7 @@
     <ClCompile Include="src\EnemyTemplateTests.cpp" />
     <ClCompile Include="src\EngagementCoreTests.cpp" />
     <ClCompile Include="src\EngagementTests.cpp" />
+    <ClCompile Include="src\EnhancementsTests.cpp" />
     <ClCompile Include="src\EquipmentDetailControllersLiveTests.cpp" />
     <ClCompile Include="src\EquipmentDetailControllersModuleTests.cpp" />
     <ClCompile Include="src\EquipmentDetailControllersTests.cpp" />

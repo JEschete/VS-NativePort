@@ -522,6 +522,9 @@
     <ClCompile Include="src\Platform\CrashHandler.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
+    <ClCompile Include="src\Platform\Enhancements.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
     <ClCompile Include="src\Platform\GameFiber.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
@@ -1072,6 +1075,9 @@
       <Filter>include\Platform</Filter>
     </ClInclude>
     <ClInclude Include="include\Platform\CrashHandler.hpp">
+      <Filter>include\Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Platform\Enhancements.hpp">
       <Filter>include\Platform</Filter>
     </ClInclude>
     <ClInclude Include="include\Platform\GameFiber.hpp">

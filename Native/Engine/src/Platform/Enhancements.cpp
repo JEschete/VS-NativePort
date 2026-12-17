@@ -1,0 +1,380 @@
+#include "Platform/Enhancements.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "Core/Log.hpp"
+#include "Platform/AtomicFile.hpp"
+#include "Platform/Paths.hpp"
+#include "nlohmann/json.hpp"
+
+namespace VS::Platform {
+
+namespace {
+
+using Json = nlohmann::ordered_json;
+
+constexpr std::string_view kChannel = "enhancement";
+constexpr int kPreferencesVersion = 1;
+constexpr int kJsonIndent = 2;
+constexpr std::size_t kMaximumFileBytes = std::size_t{64} * 1024;
+constexpr std::streamsize kReadChunkBytes = 4096;
+
+constexpr EnhancementFeature Improvement(std::string_view id,
+                                         std::uint16_t issue) {
+  return {.id = id,
+          .issue = issue,
+          .category = EnhancementCategory::kImprovement,
+          .availability = EnhancementAvailability::kPlanned};
+}
+
+constexpr EnhancementFeature Mod(std::string_view id, std::uint16_t issue) {
+  return {.id = id,
+          .issue = issue,
+          .category = EnhancementCategory::kMod,
+          .availability = EnhancementAvailability::kPlanned};
+}
+
+// #95 (timing) and #106 (chain input) are baseline correctness with no switch.
+// Each #97 effect treatment gets its own row once that ticket names it.
+constexpr std::array kPhaseTwo{
+    Improvement("frame-interpolation", 89),
+    Improvement("widescreen", 90),
+    Improvement("resolution-scale", 91),
+    Improvement("aspect-ratio", 92),
+    Improvement("image-filtering", 93),
+    Improvement("frame-pacing", 94),
+    Improvement("loading-prefetch", 96),
+    Mod("control-remapping", 98),
+    Improvement("control-help", 99),
+    Improvement("device-prompts", 100),
+    Mod("stick-dead-zone", 101),
+    Mod("free-look", 102),
+    Mod("mouse-controls", 103),
+    Improvement("controller-notices", 104),
+    Mod("background-input", 105),
+    Improvement("combat-meters", 107),
+    Improvement("limb-feedback", 108),
+    Mod("menu-responsiveness", 109),
+    Mod("weapon-shortcut", 110),
+    Mod("container-access", 111),
+    Improvement("equipment-compare", 112),
+    Improvement("card-import-export", 113),
+    Improvement("interface-scale", 114),
+};
+
+constexpr bool Approved(std::string_view id) {
+  return std::ranges::any_of(kPhaseTwo, [id](const EnhancementFeature& row) {
+    return row.id == id &&
+           row.availability == EnhancementAvailability::kApproved;
+  });
+}
+static_assert(!Approved("widescreen"),
+              "widescreen stays preparation-only until an owner decision "
+              "(#88, #90, #605)");
+
+std::expected<std::string, std::string> ReadPreferencesText(
+    const std::filesystem::path& path) {
+  std::ifstream stream(path, std::ios::binary);
+  if (!stream) return std::unexpected("cannot open");
+  std::string text;
+  std::array<char, static_cast<std::size_t>(kReadChunkBytes)> chunk{};
+  while (stream.read(chunk.data(), kReadChunkBytes) || stream.gcount() > 0) {
+    text.append(chunk.data(), static_cast<std::size_t>(stream.gcount()));
+    if (text.size() > kMaximumFileBytes) {
+      return std::unexpected(
+          std::format("larger than {} bytes", kMaximumFileBytes));
+    }
+  }
+  if (stream.bad()) return std::unexpected("cannot read");
+  return text;
+}
+
+}  // namespace
+
+std::span<const EnhancementFeature> PhaseTwoEnhancements() { return kPhaseTwo; }
+
+std::string_view EnhancementSourceName(EnhancementSource source) {
+  switch (source) {
+    case EnhancementSource::kPlayer:
+      return "player";
+    case EnhancementSource::kPreferences:
+      return "preferences";
+    case EnhancementSource::kDevelopment:
+      return "development";
+  }
+  return {};
+}
+
+std::string_view EnhancementAvailabilityName(
+    EnhancementAvailability availability) {
+  switch (availability) {
+    case EnhancementAvailability::kPlanned:
+      return "planned";
+    case EnhancementAvailability::kPreparation:
+      return "preparation";
+    case EnhancementAvailability::kApproved:
+      return "approved";
+  }
+  return {};
+}
+
+EnhancementSettings::EnhancementSettings(
+    bool development, std::span<const EnhancementFeature> fixtures)
+    : development_(development) {
+  const auto add = [this](const EnhancementFeature& feature) {
+    if (feature.id.empty() || IndexOf(feature.id)) {
+      throw std::invalid_argument(std::format(
+          "enhancement \"{}\" is unnamed or registered twice", feature.id));
+    }
+    entries_.push_back(
+        {.feature = feature, .modes = {}, .applier = {}, .mode = 0});
+  };
+  std::ranges::for_each(PhaseTwoEnhancements(), add);
+  if (development_) std::ranges::for_each(fixtures, add);
+}
+
+std::optional<std::size_t> EnhancementSettings::IndexOf(
+    std::string_view id) const {
+  const auto found = std::ranges::find(
+      entries_, id, [](const Entry& entry) { return entry.feature.id; });
+  if (found == entries_.end()) return std::nullopt;
+  return static_cast<std::size_t>(found - entries_.begin());
+}
+
+std::expected<void, std::string> EnhancementSettings::Attach(
+    std::string_view id, std::vector<std::string> modes,
+    EnhancementApplier applier) {
+  const auto index = IndexOf(id);
+  if (!index) return std::unexpected(std::format("unknown feature \"{}\"", id));
+  Entry& entry = entries_[*index];
+  if (entry.feature.availability == EnhancementAvailability::kPlanned) {
+    return std::unexpected(
+        std::format("\"{}\" is planned (#{})", id, entry.feature.issue));
+  }
+  if (entry.applier) {
+    return std::unexpected(std::format("\"{}\" already has a consumer", id));
+  }
+  if (!applier || modes.size() < 2) {
+    return std::unexpected(
+        std::format("\"{}\" needs an applier, a base mode and another", id));
+  }
+  std::vector<std::string_view> seen;
+  for (const auto& mode : modes) {
+    if (mode.empty() || std::ranges::find(seen, mode) != seen.end()) {
+      return std::unexpected(
+          std::format("\"{}\" has an empty or repeated mode", id));
+    }
+    seen.emplace_back(mode);
+  }
+  entry.modes = std::move(modes);
+  entry.applier = std::move(applier);
+  entry.mode = 0;
+  return {};
+}
+
+std::expected<void, std::string> EnhancementSettings::Admits(
+    const Entry& entry, EnhancementSource source) const {
+  const auto& feature = entry.feature;
+  if (source == EnhancementSource::kDevelopment && !development_) {
+    return std::unexpected("development switches are not part of this build");
+  }
+  switch (feature.availability) {
+    case EnhancementAvailability::kPlanned:
+      return std::unexpected(
+          std::format("\"{}\" is planned (#{}) and cannot be switched",
+                      feature.id, feature.issue));
+    case EnhancementAvailability::kPreparation:
+      if (source != EnhancementSource::kDevelopment) {
+        return std::unexpected(std::format(
+            "\"{}\" is in preparation (#{}); only development switches "
+            "reach it",
+            feature.id, feature.issue));
+      }
+      break;
+    case EnhancementAvailability::kApproved:
+      break;
+  }
+  if (!entry.applier) {
+    return std::unexpected(std::format("\"{}\" has no consumer", feature.id));
+  }
+  return {};
+}
+
+std::expected<void, std::string> EnhancementSettings::Request(
+    std::string_view id, std::string_view mode, EnhancementSource source) {
+  const auto index = IndexOf(id);
+  if (!index) return std::unexpected(std::format("unknown feature \"{}\"", id));
+  const Entry& entry = entries_[*index];
+  const auto admitted = Admits(entry, source);
+  if (!admitted) return admitted;
+  const auto found = std::ranges::find(entry.modes, mode);
+  if (found == entry.modes.end()) {
+    return std::unexpected(std::format("\"{}\" has no mode \"{}\"", id, mode));
+  }
+  const Pending request{
+      .entry = *index,
+      .mode = static_cast<std::size_t>(found - entry.modes.begin()),
+      .source = source};
+  const auto queued = std::ranges::find(pending_, *index, &Pending::entry);
+  if (queued == pending_.end()) {
+    pending_.push_back(request);
+  } else {
+    *queued = request;
+  }
+  return {};
+}
+
+std::vector<EnhancementChange> EnhancementSettings::ApplyPending() {
+  std::vector<EnhancementChange> changes;
+  for (const auto& request : std::exchange(pending_, {})) {
+    Entry& entry = entries_[request.entry];
+    if (request.mode == entry.mode) continue;
+    EnhancementChange change{.id = std::string(entry.feature.id),
+                             .from = entry.modes[entry.mode],
+                             .to = entry.modes[request.mode],
+                             .source = request.source,
+                             .error = std::nullopt};
+    try {
+      if (auto applied = entry.applier(change.from, change.to); applied) {
+        entry.mode = request.mode;
+      } else {
+        change.error = std::move(applied.error());
+      }
+    } catch (const std::exception& failure) {
+      change.error = std::format("the consumer failed: {}", failure.what());
+    }
+    changes.push_back(std::move(change));
+  }
+  return changes;
+}
+
+std::string_view EnhancementSettings::Mode(std::string_view id) const {
+  const auto index = IndexOf(id);
+  if (!index || !entries_[*index].applier) return {};
+  const Entry& entry = entries_[*index];
+  return entry.modes[entry.mode];
+}
+
+bool EnhancementSettings::IsBase(std::string_view id) const {
+  const auto index = IndexOf(id);
+  return !index || entries_[*index].mode == 0;
+}
+
+std::vector<std::string> EnhancementSettings::RequestPreferences(
+    std::string_view text) {
+  std::vector<std::string> problems;
+  Json root;
+  try {
+    root = Json::parse(text);
+  } catch (const Json::exception& error) {
+    problems.push_back(std::format("not valid JSON: {}", error.what()));
+    return problems;
+  }
+  if (!root.is_object()) {
+    problems.emplace_back("not a JSON object");
+    return problems;
+  }
+  const auto version = root.find("version");
+  if (version == root.end() || !version->is_number_integer() ||
+      version->get<std::int64_t>() != kPreferencesVersion) {
+    problems.push_back(
+        std::format("\"version\" must be {}", kPreferencesVersion));
+    return problems;
+  }
+  const auto features = root.find("features");
+  if (features == root.end() || !features->is_object()) {
+    problems.emplace_back("\"features\" must map feature names to modes");
+    return problems;
+  }
+  for (const auto& item : root.items()) {
+    if (item.key() != "version" && item.key() != "features") {
+      problems.push_back(
+          std::format("unknown setting \"{}\" ignored", item.key()));
+    }
+  }
+  for (const auto& [id, mode] : features->items()) {
+    if (!mode.is_string()) {
+      problems.push_back(
+          std::format("\"{}\" ignored: its mode is not text", id));
+      continue;
+    }
+    const auto requested = Request(id, mode.get_ref<const std::string&>(),
+                                   EnhancementSource::kPreferences);
+    if (!requested) {
+      problems.push_back(
+          std::format("\"{}\" ignored: {}", id, requested.error()));
+    }
+  }
+  return problems;
+}
+
+std::string EnhancementSettings::FormatPreferences() const {
+  Json features = Json::object();
+  for (const auto& entry : entries_) {
+    if (entry.feature.availability == EnhancementAvailability::kApproved &&
+        entry.applier) {
+      features[std::string(entry.feature.id)] = entry.modes[entry.mode];
+    }
+  }
+  Json root = Json::object();
+  root["version"] = kPreferencesVersion;
+  root["features"] = std::move(features);
+  return root.dump(kJsonIndent) + "\n";
+}
+
+std::vector<std::string> LoadEnhancementPreferences(
+    EnhancementSettings& settings, const std::filesystem::path& path) {
+  const auto text_path = PathText(path);
+  std::vector<std::string> problems;
+  std::error_code error;
+  const bool exists = std::filesystem::exists(path, error);
+  if (error) {
+    problems.push_back(std::format("cannot check for it: {}", error.message()));
+  } else if (!exists) {
+    Core::LogInfo(kChannel,
+                  "preferences {}: none; every feature is at its base",
+                  text_path);
+    return problems;
+  } else if (auto text = ReadPreferencesText(path); !text) {
+    problems.push_back(text.error());
+  } else {
+    problems = settings.RequestPreferences(*text);
+  }
+  for (const auto& problem : problems) {
+    Core::LogWarn(kChannel, "preferences {}: {}", text_path, problem);
+  }
+  Core::LogInfo(kChannel, "preferences {}: read with {} problem(s)", text_path,
+                problems.size());
+  return problems;
+}
+
+std::expected<void, std::string> SaveEnhancementPreferences(
+    const EnhancementSettings& settings, const std::filesystem::path& path) {
+  if (path.has_parent_path()) {
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    if (error) {
+      return std::unexpected(
+          std::format("cannot create its folder: {}", error.message()));
+    }
+  }
+  return WriteFileAtomically(path, settings.FormatPreferences());
+}
+
+}  // namespace VS::Platform

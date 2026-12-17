@@ -241,6 +241,7 @@
     <ClCompile Include="src\Platform\App.cpp" />
     <ClCompile Include="src\Platform\AtomicFile.cpp" />
     <ClCompile Include="src\Platform\CrashHandler.cpp" />
+    <ClCompile Include="src\Platform\Enhancements.cpp" />
     <ClCompile Include="src\Platform\GameFiber.cpp" />
     <ClCompile Include="src\Platform\LogicalTicks.cpp" />
     <ClCompile Include="src\Platform\Sha256.cpp" />
@@ -505,6 +506,7 @@
     <ClInclude Include="include\Platform\App.hpp" />
     <ClInclude Include="include\Platform\AtomicFile.hpp" />
     <ClInclude Include="include\Platform\CrashHandler.hpp" />
+    <ClInclude Include="include\Platform\Enhancements.hpp" />
     <ClInclude Include="include\Platform\GameFiber.hpp" />
     <ClInclude Include="include\Platform\LogicalTicks.hpp" />
     <ClInclude Include="include\Platform\Paths.hpp" />

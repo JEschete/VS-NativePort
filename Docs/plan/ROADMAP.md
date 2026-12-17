@@ -31,6 +31,13 @@ alongside each slice, not only at Phase 2e.
 | **2d Developer tooling** | In-game inspector (actors, rooms, items), catalog hot-reload, replay recorder UI, effect previewer. |
 | **2e Retirement closure** | Final audit of retirement performed throughout M3–M10: **all T-shims deleted**, **all `.c` promoted to `.cpp`**, all `Legacy\` folders empty and removed. SDK ledger 100 % `[x]`, with no renamed hardware model outside `Legacy`. Any approved retained backend requires an explicit amendment to this gate. |
 
+Phase 2 features share one live settings path, `Platform::EnhancementSettings`
+([#605](https://github.com/JEschete/VS-NativePort/issues/605)). Every feature starts at the base game. A planned
+feature cannot switch, and one in preparation answers only Debug development switches. Only an owner decision approves
+a feature for player controls and `config\enhancements.json`. A switch applies at the start of a logical tick without a
+restart; a consumer that refuses it keeps the previous mode. Widescreen
+([#90](https://github.com/JEschete/VS-NativePort/issues/90)) stays at most in preparation until the owner approves it.
+
 ### Phase 3: Go wild
 
 | Sub-phase | Scope |
