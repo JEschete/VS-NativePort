@@ -106,7 +106,7 @@ struct FrameActorInputs {
   Actors::MotionVector next_position{};
   std::uint16_t radius = 0;
   std::uint16_t collision_radius = 0;
-  std::uint8_t max_range = 0;
+  std::uint32_t max_range = 0;
   std::int16_t body_height = 0;
   std::int16_t point_height = 0;
   std::array<std::uint32_t, kFrameActorSlots> distances_squared{};
@@ -399,6 +399,8 @@ class LiveFrameOperation final : public FrameContext {
 // imported room payload. Refuses coordinates outside the room or its payload.
 [[nodiscard]] std::uint8_t* FindTerrainRegionCell(FrameContext& frame,
                                                   int tile_x, int tile_z);
+[[nodiscard]] const std::uint8_t* FindTerrainRegionCell(
+    const FrameContext& frame, int tile_x, int tile_z);
 
 // Captures actor bindings and owned room/navigation inputs; returns packed
 // bounds. An auxiliary section shorter than the region header is refused.
@@ -428,11 +430,12 @@ void RestoreLiveMovementRandomState(std::uint32_t state);
 void RunLiveActorAiUpdateStages();
 void TickLiveActorDecisionTimers(VS::Battle::Ai::PerceptionUpdateView* view);
 void InitializeLiveActorLocomotionMode(VS::Battle::Ai::AiCreationView* view);
-void SetActorAiVerticalMovementSteps(ActorAiState& state, int walk_step,
-                                     int run_step);
+void SetActorAiVerticalMovementSteps(ActorAiState& state,
+                                     std::int64_t walk_step,
+                                     std::int64_t run_step);
 // An invalid actor ID aborts; an identity without owned AI is left alone.
-void SetLiveActorVerticalMovementSteps(int actor_id, int walk_step,
-                                       int run_step);
+void SetLiveActorVerticalMovementSteps(int actor_id, std::int64_t walk_step,
+                                       std::int64_t run_step);
 // The room's direction codes cached in the frame context.
 [[nodiscard]] NavigationDirectionCodes LiveDirectionCodes(
     const FrameContext& frame);

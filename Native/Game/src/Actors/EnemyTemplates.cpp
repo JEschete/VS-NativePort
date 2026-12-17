@@ -322,9 +322,9 @@ class TemplateBuilder {
     const auto& movement = enemy_.movement;
     result_.material =
         Fit<std::uint8_t>("movement class", movement.movement_class);
-    result_.walk_speed = Fit<std::uint8_t>("walk speed", movement.walk_speed);
+    result_.walk_speed = Fit<std::uint32_t>("walk speed", movement.walk_speed);
     result_.gait_class = Fit<std::uint8_t>("gait class", movement.gait_class);
-    result_.run_speed = Fit<std::uint8_t>("run speed", movement.run_speed);
+    result_.run_speed = Fit<std::uint32_t>("run speed", movement.run_speed);
     result_.status_immunities =
         std::bit_cast<std::int32_t>(enemy_.status_immunities);
   }

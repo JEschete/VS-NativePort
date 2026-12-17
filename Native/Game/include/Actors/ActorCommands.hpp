@@ -78,9 +78,9 @@ struct CommandPlacement {
 // The speeds and gait class (VS::Battle::ActorStats 0x31-0x33) a command moves
 // at.
 struct CommandActorGait {
-  std::uint8_t walk_speed = 0;
+  std::uint32_t walk_speed = 0;
   std::uint8_t gait_class = 0;
-  std::uint8_t run_speed = 0;
+  std::uint32_t run_speed = 0;
 };
 
 // Which motion request a jump command starts.

@@ -68,9 +68,15 @@ static_assert(offsetof(VS::Battle::ActorStats, current_hp) ==
               kSnapshotVitals.offset);
 static_assert(offsetof(VS::Battle::ActorStats, risk) ==
               kSnapshotVitals.offset + kSnapshotVitals.size);
-static_assert(offsetof(VS::Battle::ActorStats, movement_class) ==
+static_assert(offsetof(VS::Battle::ActorStats, walk_speed) ==
               kSnapshotMovement.offset);
-static_assert(offsetof(VS::Battle::ActorStats, run_speed) + 1 ==
+static_assert(offsetof(VS::Battle::ActorStats, run_speed) ==
+              kSnapshotMovement.offset + 4);
+static_assert(offsetof(VS::Battle::ActorStats, movement_class) ==
+              kSnapshotMovement.offset + 8);
+static_assert(offsetof(VS::Battle::ActorStats, gait_class) ==
+              kSnapshotMovement.offset + 9);
+static_assert(offsetof(VS::Battle::ActorStats, gait_class) + 1 ==
               kSnapshotMovement.offset + kSnapshotMovement.size);
 static_assert(offsetof(VS::Battle::ActorStats, limbs) == kSnapshotLimbs.offset);
 static_assert(sizeof(VS::Battle::ActorStats::limbs) == kSnapshotLimbs.size);

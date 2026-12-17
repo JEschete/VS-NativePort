@@ -62,28 +62,45 @@ VS::Battle::Ai::LiveFrameOperation::~LiveFrameOperation() {
       {.work = *this, .room_generation = room_generation}));
 }
 
-std::uint8_t* VS::Battle::Ai::FindTerrainRegionCell(FrameContext& frame,
-                                                    int tile_x, int tile_z) {
+namespace {
+std::optional<std::size_t> TerrainRegionCellIndex(
+    const VS::Battle::Ai::FrameContext& frame, int tile_x, int tile_z) {
   const unsigned width = frame.roomBounds & 0xFFu;
   const unsigned height = (frame.roomBounds >> 8) & 0xFFu;
-  auto& regions = frame.terrainRegions;
-  if (!regions || width == 0 || width > kNavigationGridSide || height == 0 ||
-      height > kNavigationGridSide || static_cast<unsigned>(tile_x) >= width ||
+  const auto& regions = frame.terrainRegions;
+  if (!regions || width == 0 || width > VS::Battle::Ai::kNavigationGridSide ||
+      height == 0 || height > VS::Battle::Ai::kNavigationGridSide ||
+      static_cast<unsigned>(tile_x) >= width ||
       static_cast<unsigned>(tile_z) >= height) {
     VS::Core::Errorf("ai", "Invalid AI direction cell: tile=%d,%d grid=%u,%u",
                      tile_x, tile_z, width, height);
-    return nullptr;
+    return std::nullopt;
   }
-  const size_t index =
-      static_cast<size_t>(tile_z) * width + static_cast<unsigned>(tile_x);
+  const std::size_t index =
+      static_cast<std::size_t>(tile_z) * width + static_cast<unsigned>(tile_x);
   if (index >= regions->size()) {
     VS::Core::Errorf("ai",
                      "AI direction cell exceeds source payload: tile=%d,%d "
                      "index=%zu bytes=%zu",
                      tile_x, tile_z, index, regions->size());
-    return nullptr;
+    return std::nullopt;
   }
-  return regions->data() + index;
+  return index;
+}
+}  // namespace
+
+std::uint8_t* VS::Battle::Ai::FindTerrainRegionCell(FrameContext& frame,
+                                                    int tile_x, int tile_z) {
+  const auto index = TerrainRegionCellIndex(frame, tile_x, tile_z);
+  if (!index) return nullptr;
+  return frame.terrainRegions->data() + *index;
+}
+
+const std::uint8_t* VS::Battle::Ai::FindTerrainRegionCell(
+    const FrameContext& frame, int tile_x, int tile_z) {
+  const auto index = TerrainRegionCellIndex(frame, tile_x, tile_z);
+  if (!index) return nullptr;
+  return frame.terrainRegions->data() + *index;
 }
 
 namespace {
@@ -230,7 +247,10 @@ FrameActorSlot CaptureFrameActorInputs(const ActorAiState* source) {
       .next_position = Actors::LiveMotionVector(source->next_position),
       .radius = source->radius,
       .collision_radius = source->collision_radius,
-      .max_range = source->max_range,
+      .max_range =
+          source->stats != nullptr
+              ? std::max(source->stats->walk_speed, source->stats->run_speed)
+              : source->max_range,
       .body_height = source->body_height,
       .point_height = source->point_height,
       .distances_squared = source->distances_squared};
@@ -1063,8 +1083,9 @@ void InitializeLiveActorLocomotionMode(VS::Battle::Ai::AiCreationView* view) {
   state->locomotion_mode = locomotion.mode;
 }
 
-void SetActorAiVerticalMovementSteps(ActorAiState& state, int walk_step,
-                                     int run_step) {
+void SetActorAiVerticalMovementSteps(ActorAiState& state,
+                                     std::int64_t walk_step,
+                                     std::int64_t run_step) {
   VerticalMovementSteps steps;
   SetActorVerticalMovementSteps(steps, walk_step, run_step);
   state.walk_step = steps.walk_step;
@@ -1073,8 +1094,8 @@ void SetActorAiVerticalMovementSteps(ActorAiState& state, int walk_step,
 }
 
 // decomp: BATTLE.PRG func_800E685C (src/BATTLE/BATTLE.PRG/7DDDC.s:182).
-void SetLiveActorVerticalMovementSteps(int actor_id, int walk_step,
-                                       int run_step) {
+void SetLiveActorVerticalMovementSteps(int actor_id, std::int64_t walk_step,
+                                       std::int64_t run_step) {
   if (static_cast<unsigned>(actor_id) >= kFrameActorSlots) {
     VS::Core::Errorf("ai", "Vertical movement steps for invalid actor %d",
                      actor_id);

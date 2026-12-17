@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <optional>
 
+#include "Actors/ActorMotion.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -275,10 +276,10 @@ int NeighborDirection(Tile from, Tile to) {
 
 std::optional<int> ProbeBlocker(GroundNavigationWorld& world,
                                 const GroundNavigator& navigator, Tile delta) {
-  const int x =
-      static_cast<std::uint16_t>(navigator.x) + (navigator.max_range * delta.x);
-  const int z =
-      static_cast<std::uint16_t>(navigator.z) + (navigator.max_range * delta.z);
+  const int range =
+      static_cast<int>(VS::Actors::ActorMotionStepSpeed(navigator.max_range));
+  const int x = static_cast<std::uint16_t>(navigator.x) + (range * delta.x);
+  const int z = static_cast<std::uint16_t>(navigator.z) + (range * delta.z);
   const Tile point{x >> kTileShift, z >> kTileShift};
   const auto grid = ActiveGrid(world);
   if (!grid.has_value()) return std::nullopt;
@@ -1375,11 +1376,14 @@ std::optional<VerticalMovementStep> SelectActorVerticalMovementStep(
     if ((navigator.locomotion_flags & (bit | (bit << kByteShift))) == 0) {
       continue;
     }
-    return VerticalMovementStep{.selected = true,
-                                .value = (navigator.locomotion_flags & bit) != 0
-                                             ? navigator.walk_step
-                                             : navigator.run_step,
-                                .code = kVerticalCodes[index]};
+    return VerticalMovementStep{
+        .selected = true,
+        .value = (navigator.locomotion_flags & bit) != 0
+                     ? static_cast<int>(VS::Actors::ActorMotionStepSpeed(
+                           navigator.walk_step))
+                     : static_cast<int>(VS::Actors::ActorMotionStepSpeed(
+                           navigator.run_step)),
+        .code = kVerticalCodes[index]};
   }
   if (navigator.gait != 0) {
     VS::Core::Warnf("ai",
@@ -1595,9 +1599,10 @@ bool ResolveDirectionalMovement(GroundNavigationWorld& world,
                              Unpack(navigator.tile),
                              Unpack(navigator.destination)};
   const int distance = std::min<int>(
-      navigator.max_range, std::abs((static_cast<unsigned>(nearest) & 2U) != 0
-                                        ? move.target.x - move.current.x
-                                        : move.target.z - move.current.z));
+      static_cast<int>(VS::Actors::ActorMotionStepSpeed(navigator.max_range)),
+      std::abs((static_cast<unsigned>(nearest) & 2U) != 0
+                   ? move.target.x - move.current.x
+                   : move.target.z - move.current.z));
   const Tile point{move.current.x + delta->x, move.current.z + delta->z};
   const auto descent =
       FindAiDescentTile(world, navigator, Pack(point), nearest, distance);

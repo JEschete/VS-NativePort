@@ -148,8 +148,8 @@ struct LiveFixture {
     stats.action_recovery_timer = 0x1234;
     stats.cancels_hit_results = 1;
     stats.recovery_delay_bonus = 63;
-    stats.base_walk_speed = std::bit_cast<char>(std::uint8_t{205});
-    stats.base_run_speed = std::bit_cast<char>(std::uint8_t{255});
+    stats.base_walk_speed = 205;
+    stats.base_run_speed = 255;
     stats.total_strength = 65535;
     VS::Extract::StatusSourceRecords source{};
     source[5].duration_word = 0x12FF;
@@ -315,7 +315,7 @@ TEST_CASE(
   World world;
   world.movement = [](auto& current) { current.intelligence.current = 200; };
   battle::InflictActorStatuses(state, 0x100800, kDurations, world);
-  CHECK(world.events.at(0) == Event{2, 0, 0, 62});
+  CHECK(world.events.at(0) == Event{2, 0, 256, 318});
   CHECK(world.observations.at(0).statuses == 0x100800);
   CHECK(state.weapon.attributes.current_strength == 114);
   state.statuses |= 0x10;
@@ -454,15 +454,15 @@ TEST_CASE("Live preservation resolves Ashley rather than the actor table",
   CHECK(std::bit_cast<std::array<std::byte, sizeof(stats)>>(stats) == before);
 }
 
-TEST_CASE("Live infliction maps unsigned speed bytes and low-byte durations",
+TEST_CASE("Live infliction preserves full speeds and byte AI mirrors",
           "[status-lifecycle][F00520][live]") {
   LiveFixture fixture;
   battle::InflictLiveActorStatuses(0x20024840, &fixture.stats);
   CHECK(fixture.stats.status_timers[0] == 255);
   CHECK(fixture.stats.status_timers[1] == 1);
   CHECK(fixture.stats.status_timers[5] == 2);
-  CHECK(static_cast<std::uint8_t>(fixture.stats.walk_speed) == 0);
-  CHECK(static_cast<std::uint8_t>(fixture.stats.run_speed) == 62);
+  CHECK(fixture.stats.walk_speed == 256);
+  CHECK(fixture.stats.run_speed == 318);
   CHECK(fixture.ai.run_step == 62);
   CHECK(fixture.stats.strength == 72088);
   CHECK(fixture.stats.is_analyzed == 1);

@@ -45,10 +45,10 @@ StatusLifecycleState Load(const VS::Battle::ActorStats& stats) {
       .strength = {stats.strength, stats.total_strength},
       .intelligence = {stats.intelligence, stats.total_intelligence},
       .agility = {stats.agility, stats.total_agility},
-      .base_walk = static_cast<std::uint8_t>(stats.base_walk_speed),
-      .base_run = static_cast<std::uint8_t>(stats.base_run_speed),
-      .walk = static_cast<std::uint8_t>(stats.walk_speed),
-      .run = static_cast<std::uint8_t>(stats.run_speed),
+      .base_walk = stats.base_walk_speed,
+      .base_run = stats.base_run_speed,
+      .walk = stats.walk_speed,
+      .run = stats.run_speed,
       .mobility_limbs = {static_cast<std::uint8_t>(stats.mobility_limb0),
                          static_cast<std::uint8_t>(stats.mobility_limb1)},
       .actor_id = stats.actor_id,
@@ -75,10 +75,10 @@ void Store(const StatusLifecycleState& state, VS::Battle::ActorStats& stats) {
   stats.total_intelligence = state.intelligence.total;
   stats.agility = state.agility.current;
   stats.total_agility = state.agility.total;
-  stats.base_walk_speed = std::bit_cast<char>(state.base_walk);
-  stats.base_run_speed = std::bit_cast<char>(state.base_run);
-  stats.walk_speed = std::bit_cast<char>(state.walk);
-  stats.run_speed = std::bit_cast<char>(state.run);
+  stats.base_walk_speed = state.base_walk;
+  stats.base_run_speed = state.base_run;
+  stats.walk_speed = state.walk;
+  stats.run_speed = state.run;
   stats.mobility_limb0 = state.mobility_limbs.at(0);
   stats.mobility_limb1 = state.mobility_limbs.at(1);
   stats.actor_id = state.actor_id;
@@ -113,9 +113,8 @@ class LiveStatusWorld final : public StatusLifecycleWorld {
     Require(state.actor_id < Ai::kFrameActorSlots,
             "Status movement requires a valid AI slot");
     Call(state, [&] {
-      Ai::SetLiveActorVerticalMovementSteps(
-          stats_.actor_id, static_cast<std::uint8_t>(stats_.walk_speed),
-          static_cast<std::uint8_t>(stats_.run_speed));
+      Ai::SetLiveActorVerticalMovementSteps(stats_.actor_id, stats_.walk_speed,
+                                            stats_.run_speed);
     });
   }
   void EquipmentLabel(StatusLifecycleState& state, int label, int stat,

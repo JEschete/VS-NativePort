@@ -495,8 +495,8 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     stats->action_recovery_timer = 0;
     stats->movement_class = static_cast<char>(defaults.gait.movement_class);
     stats->gait_class = static_cast<char>(defaults.gait.gait_class);
-    stats->walk_speed = static_cast<char>(kDefaultWalkSpeed);
-    stats->run_speed = static_cast<char>(kDefaultRunSpeed);
+    stats->walk_speed = kDefaultWalkSpeed;
+    stats->run_speed = kDefaultRunSpeed;
     stats->weapon.recovery_delay = kDefaultRecoveryDelay;
     stats->weapon.range.range = kDefaultWeaponRange[0];
     stats->weapon.range.range_y = kDefaultWeaponRange[1];
@@ -545,10 +545,10 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     live->agility = stats.agility;
     live->movement_class = static_cast<char>(stats.gait.movement_class);
     live->gait_class = static_cast<char>(stats.gait.gait_class);
-    live->walk_speed = static_cast<char>(stats.walk_speed);
-    live->base_walk_speed = static_cast<char>(stats.walk_speed);
-    live->run_speed = static_cast<char>(stats.run_speed);
-    live->base_run_speed = static_cast<char>(stats.run_speed);
+    live->walk_speed = stats.walk_speed;
+    live->base_walk_speed = stats.walk_speed;
+    live->run_speed = stats.run_speed;
+    live->base_run_speed = stats.run_speed;
     live->enemy_class = stats.enemy_class;
     live->reach = stats.reach;
     live->recovery_delay_bonus = stats.recovery_delay_bonus;
@@ -604,8 +604,8 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     SpawnedState state{.kind = actor->kind,
                        .weapon_drawn = actor->weapon_drawn};
     if (const VS::Battle::ActorStats* stats = actor->stats; stats != nullptr) {
-      state.walk_speed = Byte(stats->walk_speed);
-      state.run_speed = Byte(stats->run_speed);
+      state.walk_speed = stats->walk_speed;
+      state.run_speed = stats->run_speed;
     }
     return state;
   }
@@ -720,8 +720,10 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     static_cast<void>(
         PlayLiveActorAnimation(static_cast<int>(slot), animation, 0, 0));
   }
-  void SetWalkRunSpeeds(std::size_t slot, int walk, int run) override {
-    SetLiveActorWalkRunSpeeds(static_cast<int>(slot), walk, run);
+  void SetWalkRunSpeeds(std::size_t slot, std::uint64_t walk_speed_fixed,
+                        std::uint64_t run_speed_fixed) override {
+    SetLiveActorWalkRunSpeeds(static_cast<int>(slot), walk_speed_fixed,
+                              run_speed_fixed);
   }
   void SetCombatPose(std::size_t slot, int pose) override {
     Battle::SetLiveEnemyCombatPose(static_cast<int>(slot), pose);

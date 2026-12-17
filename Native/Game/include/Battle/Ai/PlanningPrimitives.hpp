@@ -26,7 +26,7 @@ inline constexpr int kLimbActionRows = 6;
 inline constexpr int kLimbActionColumns = 4;
 inline constexpr unsigned kActionDefinitionCount = 256;
 // A VS::Battle::ActorStats record (native: 32-bit HP, MP and attributes).
-inline constexpr std::size_t kActorStatsRecordBytes = 0x994;
+inline constexpr std::size_t kActorStatsRecordBytes = 0x9A0;
 inline constexpr std::uint16_t kTargetMemoryFrames = 900;
 // The previous-tile word of a forgotten target (AI state 0x38). It is negative,
 // so readers take no remembered target ID from its high byte.
@@ -39,9 +39,9 @@ struct StatsByteRange {
 // The stats record fields a planning snapshot copies: HP and MP, the movement
 // bytes, the six limb records and the status word.
 inline constexpr StatsByteRange kSnapshotVitals{.offset = 0x18, .size = 16};
-inline constexpr StatsByteRange kSnapshotMovement{.offset = 0x46, .size = 4};
-inline constexpr StatsByteRange kSnapshotLimbs{.offset = 0x3B0, .size = 0x540};
-inline constexpr StatsByteRange kSnapshotStatuses{.offset = 0x978, .size = 4};
+inline constexpr StatsByteRange kSnapshotMovement{.offset = 0x4C, .size = 10};
+inline constexpr StatsByteRange kSnapshotLimbs{.offset = 0x3BC, .size = 0x540};
+inline constexpr StatsByteRange kSnapshotStatuses{.offset = 0x984, .size = 4};
 inline constexpr auto kPlanningStatSnapshot = std::to_array(
     {kSnapshotVitals, kSnapshotMovement, kSnapshotLimbs, kSnapshotStatuses});
 

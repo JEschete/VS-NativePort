@@ -556,9 +556,10 @@ std::int32_t ClampInitialStat(std::int32_t base, std::int32_t roll) {
   return VS::Battle::SaturateStat(value);
 }
 
-std::uint8_t ScaledSpeed(std::uint8_t speed) {
-  return static_cast<std::uint8_t>((speed * kSpeedScaleNumerator) /
-                                   kSpeedScaleDenominator);
+std::uint32_t ScaledSpeed(std::uint32_t speed) {
+  const std::uint64_t scaled =
+      std::uint64_t{speed} * kSpeedScaleNumerator / kSpeedScaleDenominator;
+  return static_cast<std::uint32_t>(scaled);
 }
 
 std::int32_t InitialStatuses(std::int32_t immunities) {
@@ -976,8 +977,9 @@ void DiscardRoomEnemy(ActorSpawnHost& host, SpawnedActor actor,
   const SpawnedState state = host.State(slot);
   host.SetDisplayFlags(slot, SettledDisplayFlags(state.weapon_drawn));
   host.PlayAnimation(slot, kIdleAnimation);
-  host.SetWalkRunSpeeds(slot, state.walk_speed << kSpeedFractionBits,
-                        state.run_speed << kSpeedFractionBits);
+  host.SetWalkRunSpeeds(slot,
+                        std::uint64_t{state.walk_speed} << kSpeedFractionBits,
+                        std::uint64_t{state.run_speed} << kSpeedFractionBits);
   if ((state.kind & kListedActorKinds) != 0) {
     host.LinkAfterLeader(slot);
   }

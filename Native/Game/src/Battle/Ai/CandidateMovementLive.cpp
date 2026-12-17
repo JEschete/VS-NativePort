@@ -96,25 +96,30 @@ bool ValidTarget(int target) {
   return target >= 0 && target < kCandidateTargetSlots;
 }
 
-CandidateMover Load(const State& state) {
-  CandidateMover mover{.gait = state.run_requested,
-                       .fleeing = state.should_flee,
-                       .guarding = state.guarding,
-                       .linked_actor = state.linked_actor,
-                       .alerted = state.opaque18,
-                       .guard_delay = state.guard_delay,
-                       .position = Core::Math::PositionOf(state.position),
-                       .point_height = state.point_height,
-                       .actor_id = state.actor_id,
-                       .max_range = state.max_range,
-                       .range_mode = state.range_band,
-                       .plan_mode = state.plan_mode,
-                       .action_status = state.action_status,
-                       .planned_tile = state.planned_tile.word,
-                       .movement_target = state.movement_target,
-                       .movement_flags = state.movement_flags,
-                       .destination = state.destination.word,
-                       .candidate_count = state.candidate_count};
+CandidateMover Load(const State& state, const VS::Battle::ActorStats* stats) {
+  CandidateMover mover{
+      .gait = state.run_requested,
+      .fleeing = state.should_flee,
+      .guarding = state.guarding,
+      .linked_actor = state.linked_actor,
+      .alerted = state.opaque18,
+      .guard_delay = state.guard_delay,
+      .position = Core::Math::PositionOf(state.position),
+      .point_height = state.point_height,
+      .actor_id = state.actor_id,
+      .max_range = state.max_range,
+      .range_mode = state.range_band,
+      .plan_mode = state.plan_mode,
+      .action_status = state.action_status,
+      .planned_tile = state.planned_tile.word,
+      .movement_target = state.movement_target,
+      .movement_flags = state.movement_flags,
+      .destination = state.destination.word,
+      .candidate_count = state.candidate_count,
+      .movement_range =
+          stats != nullptr
+              ? std::optional(std::max(stats->walk_speed, stats->run_speed))
+              : std::nullopt};
   for (int id = 0; id < kCandidateTargetSlots; ++id) {
     mover.relations.at(id) = std::bit_cast<std::uint32_t>(state.relations[id]);
     mover.distances_squared.at(id) = state.distances_squared[id];
@@ -142,6 +147,10 @@ class LiveCandidateMovementWorld final
 
   [[nodiscard]] State& StateForMutation() const {
     return binding_.RequireCurrent();
+  }
+
+  [[nodiscard]] CandidateMover CaptureMover() const {
+    return Load(StateForMutation(), binding_.DirectStatsForCapture());
   }
 
   std::optional<std::size_t> Handle(
@@ -298,10 +307,10 @@ class LiveCandidateMovementWorld final
     Store(mover, StateForMutation());
     if constexpr (std::is_void_v<decltype(operation())>) {
       operation();
-      mover = Load(StateForMutation());
+      mover = CaptureMover();
     } else {
       auto result = operation();
-      mover = Load(StateForMutation());
+      mover = CaptureMover();
       return result;
     }
   }
@@ -314,7 +323,7 @@ template <typename Operation>
 int Run(FrameContext& frame, State* state, Operation operation) {
   State& actor = StateOf(state);
   LiveCandidateMovementWorld world(frame, actor);
-  auto mover = Load(world.StateForMutation());
+  auto mover = world.CaptureMover();
   const auto result = operation(world, mover);
   Store(mover, world.StateForMutation());
   return RequireValue(result, "AI candidate movement refused its inputs");

@@ -293,9 +293,9 @@ struct CharacterTemplate {
   std::uint8_t recovery_delay_bonus = 0;
   // Movement capabilities, passed through the body request for placement.
   std::uint8_t material = 0;
-  std::uint8_t walk_speed = 0;
+  std::uint32_t walk_speed = 0;
   std::uint8_t gait_class = 0;
-  std::uint8_t run_speed = 0;
+  std::uint32_t run_speed = 0;
   std::int32_t status_immunities = 0;
   // Packed AI settings word, copied to the battle actor's template_word2c.
   std::int32_t ai_settings = 0;
@@ -360,8 +360,8 @@ struct ActorDefaults {
 
 // The default stats ActorDefaults implies (146C.c:6334-6363).
 inline constexpr std::int16_t kDefaultVitals = 100;
-inline constexpr std::uint8_t kDefaultWalkSpeed = 9;
-inline constexpr std::uint8_t kDefaultRunSpeed = 18;
+inline constexpr std::uint32_t kDefaultWalkSpeed = 9;
+inline constexpr std::uint32_t kDefaultRunSpeed = 18;
 inline constexpr std::uint8_t kDefaultRecoveryDelay = 20;
 inline constexpr std::array<std::uint8_t, 3> kDefaultWeaponRange{5, 4, 5};
 
@@ -417,8 +417,8 @@ struct InitialStats {
   std::int32_t agility = 0;
   MovementGait gait;
   // Each is both the base and the current speed.
-  std::uint8_t walk_speed = 0;
-  std::uint8_t run_speed = 0;
+  std::uint32_t walk_speed = 0;
+  std::uint32_t run_speed = 0;
   std::uint8_t enemy_class = 0;
   std::uint8_t reach = 0;
   std::uint8_t recovery_delay_bonus = 0;
@@ -465,8 +465,8 @@ inline constexpr std::uint8_t kLimbActionFieldMask = 0xF;
 struct SpawnedState {
   std::uint16_t kind = 0;
   std::int32_t weapon_drawn = 0;
-  std::uint8_t walk_speed = 0;
-  std::uint8_t run_speed = 0;
+  std::uint32_t walk_speed = 0;
+  std::uint32_t run_speed = 0;
 
   friend bool operator==(const SpawnedState&, const SpawnedState&) = default;
 };
@@ -667,7 +667,7 @@ struct EquippedModels {
 [[nodiscard]] std::int32_t ClampInitialStat(std::int32_t base,
                                             std::int32_t roll);
 // A template speed scaled to 90% (146C.c:6186).
-[[nodiscard]] std::uint8_t ScaledSpeed(std::uint8_t speed);
+[[nodiscard]] std::uint32_t ScaledSpeed(std::uint32_t speed);
 // The statuses of an actor with these immunities: the sign bit when the
 // immunity word is negative.
 [[nodiscard]] std::int32_t InitialStatuses(std::int32_t immunities);
@@ -801,7 +801,9 @@ class ActorSpawnHost {
   virtual void DrawWeapon(std::size_t slot, int mode) = 0;
   virtual void SetDisplayFlags(std::size_t slot, std::uint32_t flags) = 0;
   virtual void PlayAnimation(std::size_t slot, int animation) = 0;
-  virtual void SetWalkRunSpeeds(std::size_t slot, int walk, int run) = 0;
+  virtual void SetWalkRunSpeeds(std::size_t slot,
+                                std::uint64_t walk_speed_fixed,
+                                std::uint64_t run_speed_fixed) = 0;
   virtual void SetCombatPose(std::size_t slot, int pose) = 0;
   // CreateLiveActorAiState: 1 when the actor was remembered as idle, else 0
   // (also for an actor without an AI state).

@@ -42,7 +42,7 @@ struct GroundNavigator {
   std::uint16_t collision_radius = 0;
   std::uint16_t step_height = 0;
   std::uint8_t tile_step_limit = 0;
-  std::uint8_t max_range = 0;
+  std::uint32_t max_range = 0;
   std::int16_t body_height = 0;
   std::uint8_t fine_x = 0;
   std::uint8_t fine_z = 0;
@@ -68,8 +68,8 @@ struct GroundNavigator {
   std::uint8_t route_gate = 0;
   std::uint32_t route_exit = 0;
   std::uint16_t locomotion_flags = 0;
-  std::uint8_t walk_step = 0;
-  std::uint8_t run_step = 0;
+  std::uint32_t walk_step = 0;
+  std::uint32_t run_step = 0;
   std::int32_t stall_counter = 0;
   std::array<std::uint8_t, kMovementModeCounterCount> mode_counters{};
   std::uint8_t reaction_pending = 0;

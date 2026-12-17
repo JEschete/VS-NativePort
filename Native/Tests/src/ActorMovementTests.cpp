@@ -396,6 +396,20 @@ TEST_CASE("Steps blocked before any probe climb nothing for both pads",
   }
 }
 
+TEST_CASE("Ground movement scales speeds above a byte without fixed-point wrap",
+          "[actors][actors-movement]") {
+  for (const int speed : {300, 400}) {
+    FakeMovementHost host;
+    MovementActor& actor = host.Add(kAshley);
+    actor.motion.walk_speed = 300;
+    actor.motion.run_speed = 400;
+    actors::MoveActorWithCollision(host, kAshley, 0, speed << kFixedShift,
+                                   MoveInput{.x = 0, .pad = 1});
+    CHECK(actor.motion.root_motion.x == 0);
+    CHECK(actor.motion.root_motion.z == -speed);
+  }
+}
+
 TEST_CASE("Airborne rejects keep the support gimmick the move began with",
           "[actors][actors-movement]") {
   // #294: the original restored an unset previous gimmick when an airborne

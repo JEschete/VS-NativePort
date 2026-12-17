@@ -33,7 +33,7 @@ struct FlightMover {
   std::optional<bool> flies;
   std::uint8_t actor_id = 0;          // 0x88
   std::uint16_t radius = 0;           // 0x92
-  std::uint8_t max_range = 0;         // 0xB3
+  std::uint32_t max_range = 0;        // 0xB3
   std::int16_t body_height = 0;       // 0xB8
   std::int16_t ground_clearance = 0;  // 0xBC
   std::int16_t flight_height = 0;     // 0xBE
@@ -72,7 +72,7 @@ struct FlightPoint {
 struct FlightObstacle {
   std::uint8_t actor_id = 0;     // 0x88: 0 for an inactive state
   std::uint16_t radius = 0;      // 0x92
-  std::uint8_t max_range = 0;    // 0xB3
+  std::uint32_t max_range = 0;   // 0xB3
   std::int16_t body_height = 0;  // 0xB8
   // Its model's position; nothing without a model.
   std::optional<FlightPoint> position;

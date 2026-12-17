@@ -733,8 +733,10 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   void PlayAnimation(std::size_t slot, int animation) override {
     Log(std::format("Animation {} {}", slot, animation));
   }
-  void SetWalkRunSpeeds(std::size_t slot, int walk, int run) override {
-    Log(std::format("Speeds {} {:#x} {:#x}", slot, walk, run));
+  void SetWalkRunSpeeds(std::size_t slot, std::uint64_t walk_speed_fixed,
+                        std::uint64_t run_speed_fixed) override {
+    Log(std::format("Speeds {} {:#x} {:#x}", slot, walk_speed_fixed,
+                    run_speed_fixed));
   }
   void SetCombatPose(std::size_t slot, int pose) override {
     Log(std::format("CombatPose {} {}", slot, pose));
@@ -1069,6 +1071,8 @@ TEST_CASE("Spawn stat, speed and reach rules follow the original",
   }
   CHECK(actors::ScaledSpeed(18) == 16);
   CHECK(actors::ScaledSpeed(255) == 229);
+  CHECK(actors::ScaledSpeed(300) == 270);
+  CHECK(actors::ScaledSpeed(400) == 360);
   CHECK(actors::InitialStatuses(-1) == static_cast<std::int32_t>(0x80000000U));
   CHECK(actors::InitialStatuses(5) == 0);
 
@@ -1934,6 +1938,21 @@ TEST_CASE("Initial stats roll and clamp the template's stats",
   CHECK(stats.reach == 3);
   CHECK(stats.recovery_delay_bonus == 5);
   CHECK(stats.statuses == static_cast<std::int32_t>(0x80000000U));
+}
+
+TEST_CASE("Initial stats preserve authored speeds above a byte",
+          "[actors][actors-spawning]") {
+  FakeSpawnHost host;
+  host.table.at(4) = Handle(0x40);
+  auto character = EnemyTemplate();
+  character.walk_speed = 300;
+  character.run_speed = 400;
+
+  actors::ApplyActorInitialStats(host, 4, character, false);
+
+  const actors::InitialStats& stats = Required(host.initial);
+  CHECK(stats.walk_speed == 270);
+  CHECK(stats.run_speed == 360);
 }
 
 TEST_CASE("Initial stats copy seven affinities and mask the limb actions",

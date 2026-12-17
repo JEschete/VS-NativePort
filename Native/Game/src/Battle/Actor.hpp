@@ -135,12 +135,12 @@ struct ActorStats {
   std::int32_t total_intelligence;
   std::int32_t agility;
   std::int32_t total_agility;
-  std::int8_t base_walk_speed;
-  std::int8_t base_run_speed;
+  std::uint32_t base_walk_speed;
+  std::uint32_t base_run_speed;
+  std::uint32_t walk_speed;
+  std::uint32_t run_speed;
   std::int8_t movement_class;
-  std::int8_t walk_speed;
   std::int8_t gait_class;
-  std::int8_t run_speed;
   std::uint32_t mobility_limb0 : 8;
   std::uint32_t mobility_limb1 : 8;
   std::uint32_t default_target_limb : 8;

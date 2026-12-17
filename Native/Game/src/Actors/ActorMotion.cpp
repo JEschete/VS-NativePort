@@ -21,7 +21,6 @@ constexpr int kTileCentre = 64;
 constexpr int kQuarterTurns3 = 0xC00;
 constexpr int kFacingUnits = 16;
 constexpr std::uint8_t kTileKeepsFacing = 0xFF;
-constexpr std::uint8_t kUnlimitedRunSpeed = 0xFF;
 constexpr int kFallReach = 0x3F;
 constexpr int kAshleySlot = 0;
 constexpr std::uint8_t kAshleyRequestMode = 0;
@@ -203,11 +202,11 @@ void ResetActorRunMomentum(ActorMotion& actor) {
 }
 
 // decomp: BATTLE.PRG func_800A0AFC (src/BATTLE/BATTLE.PRG/30DB0.c:4144)
-void SetActorWalkRunSpeeds(ActorMotion& actor, int walk_speed_fixed,
-                           int run_speed_fixed) {
-  actor.walk_speed = static_cast<std::uint8_t>(walk_speed_fixed / kAngleOne);
-  actor.run_speed = static_cast<std::uint8_t>(run_speed_fixed / kAngleOne);
-  if (walk_speed_fixed >= run_speed_fixed) actor.run_speed = kUnlimitedRunSpeed;
+void SetActorWalkRunSpeeds(ActorMotion& actor, std::uint64_t walk_speed_fixed,
+                           std::uint64_t run_speed_fixed) {
+  actor.walk_speed = static_cast<std::uint32_t>(walk_speed_fixed / kAngleOne);
+  actor.run_speed = static_cast<std::uint32_t>(run_speed_fixed / kAngleOne);
+  actor.run_speed_is_unlimited = walk_speed_fixed >= run_speed_fixed;
 }
 
 // decomp: BATTLE.PRG func_800A0B5C (src/BATTLE/BATTLE.PRG/30DB0.c:4156)

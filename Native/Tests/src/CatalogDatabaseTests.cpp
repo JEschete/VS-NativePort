@@ -5882,6 +5882,8 @@ TEST_CASE("Enemy templates retain authored 32-bit stats",
     SetEnemyCell(enemy, "strength", "300");
     SetEnemyCell(enemy, "intelligence", "300");
     SetEnemyCell(enemy, "agility", "300");
+    SetEnemyCell(enemy, "walk_speed", "300");
+    SetEnemyCell(enemy, "run_speed", "400");
     SetTemplateCell(content::EnemyPartTableSpec(),
                     ImportedRows(imported, "enemy-parts").at(0), "hp", "40000");
   };
@@ -5892,6 +5894,8 @@ TEST_CASE("Enemy templates retain authored 32-bit stats",
   CHECK(built->strength == 300);
   CHECK(built->intelligence == 300);
   CHECK(built->agility == 300);
+  CHECK(built->walk_speed == 300);
+  CHECK(built->run_speed == 400);
   CHECK(built->limbs.front().hp == 40000);
 }
 

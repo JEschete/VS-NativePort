@@ -2,6 +2,7 @@
 // Live binding for VS::Battle::Ai::IssueActorCommand (ActorCommands.cpp).
 #include "Battle/Ai/ActorCommandsLive.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstdlib>
@@ -67,9 +68,11 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
 
   [[nodiscard]] bool IsCornerBlocked(std::uint32_t tile, int dx,
                                      int dz) const override {
-    const unsigned direction = DirectionForOffset(Frame(), dx, dz);
     const auto& frame = Frame();
+    if (dx == 0 && dz == 0) return false;
     if (!LiveHasRoomData(frame)) {
+      if (std::abs(dx) > 1 || std::abs(dz) > 1) return true;
+      const unsigned direction = DirectionForOffset(frame, dx, dz);
       return IsLiveAdjacentTileStepBlocked(Frame(), tile,
                                            static_cast<int>(direction));
     }
@@ -86,13 +89,30 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
         z + dz >= kNavigationGridSide) {
       return true;
     }
-    const auto current =
-        (terrain.Cell(x, z) >> kTerrainLayerShift) & kTerrainLayerMask;
-    const auto next = (terrain.Cell(x + dx, z + dz) >> kTerrainLayerShift) &
-                      kTerrainLayerMask;
-    const std::uint8_t* cell = FindTerrainRegionCell(Frame(), x, z);
-    Require(cell != nullptr, "AI regional movement leaves the terrain regions");
-    return ((*cell >> direction) & 1u) != 0 || current < next;
+    const int steps = std::max(std::abs(dx), std::abs(dz));
+    int from_x = x;
+    int from_z = z;
+    for (int step = 1; step <= steps; ++step) {
+      const int to_x =
+          x + static_cast<int>((static_cast<std::int64_t>(dx) * step) / steps);
+      const int to_z =
+          z + static_cast<int>((static_cast<std::int64_t>(dz) * step) / steps);
+      const int step_x = to_x - from_x;
+      const int step_z = to_z - from_z;
+      const unsigned direction = DirectionForOffset(frame, step_x, step_z);
+      const auto current =
+          (terrain.Cell(from_x, from_z) >> kTerrainLayerShift) &
+          kTerrainLayerMask;
+      const auto next =
+          (terrain.Cell(to_x, to_z) >> kTerrainLayerShift) & kTerrainLayerMask;
+      const std::uint8_t* cell = FindTerrainRegionCell(frame, from_x, from_z);
+      Require(cell != nullptr,
+              "AI regional movement leaves the terrain regions");
+      if (((*cell >> direction) & 1u) != 0 || current < next) return true;
+      from_x = to_x;
+      from_z = to_z;
+    }
+    return false;
   }
 
   [[nodiscard]] ActorFacing Facing() const override {
@@ -161,8 +181,10 @@ ActorCommandState Snapshot(const VS::Battle::Ai::ActorAiState& state,
   snapshot.move_z = state.move_z;
   snapshot.may_run = state.run_requested != 0;
   snapshot.locomotion_flags = state.locomotion_flags;
-  snapshot.walk_step = state.walk_step;
-  snapshot.run_step = state.run_step;
+  snapshot.walk_step =
+      actor.stats != nullptr ? actor.stats->walk_speed : state.walk_step;
+  snapshot.run_step =
+      actor.stats != nullptr ? actor.stats->run_speed : state.run_step;
   snapshot.movement_flags = state.movement_flags;
   std::memcpy(&snapshot.step_height, state.step_height_bytes.data(),
               sizeof(snapshot.step_height));

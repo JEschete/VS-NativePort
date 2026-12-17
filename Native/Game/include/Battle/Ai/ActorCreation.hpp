@@ -53,9 +53,9 @@ struct CreationModel {
 // The actor stats bytes 0x30-0x33.
 struct CreationStats {
   std::uint8_t movement_class = 0;
-  std::uint8_t walk_speed = 0;
+  std::uint32_t walk_speed = 0;
   std::uint8_t gait_class = 0;
-  std::uint8_t run_speed = 0;
+  std::uint32_t run_speed = 0;
 };
 
 // The AI state fields creation writes or reads, by PS1 AI state offset. The

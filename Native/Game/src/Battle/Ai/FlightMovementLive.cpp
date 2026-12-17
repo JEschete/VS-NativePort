@@ -43,7 +43,8 @@ static_assert(offsetof(VS::Battle::Ai::TargetApproachView, target_id) ==
               offsetof(AiState, actor_id) + kApproachTargetOffset -
                   kActorIdOffset);
 
-FlightMover Load(const AiState& state, std::optional<bool> flies) {
+FlightMover Load(const AiState& state, std::optional<bool> flies,
+                 const VS::Battle::ActorStats* stats) {
   const auto& approach =
       *reinterpret_cast<const VS::Battle::Ai::TargetApproachView*>(&state);
   return {.close_approach = static_cast<std::uint8_t>(state.close_approach),
@@ -56,7 +57,9 @@ FlightMover Load(const AiState& state, std::optional<bool> flies) {
           .flies = flies,
           .actor_id = state.actor_id,
           .radius = state.radius,
-          .max_range = state.max_range,
+          .max_range = stats != nullptr
+                           ? std::max(stats->walk_speed, stats->run_speed)
+                           : state.max_range,
           .body_height = state.body_height,
           .ground_clearance = state.ground_clearance,
           .flight_height = state.flight_height,
@@ -95,7 +98,8 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
   }
 
   [[nodiscard]] FlightMover CaptureMover() const {
-    return Load(binding_.SourceForCapture(), binding_.CaptureFlightFlag());
+    return Load(binding_.SourceForCapture(), binding_.CaptureFlightFlag(),
+                binding_.DirectStatsForCapture());
   }
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
@@ -238,7 +242,8 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
     Store(mover, StateForMutation());
     call();
     const auto& state = StateForMutation();
-    mover = Load(state, binding_.CaptureFlightFlag());
+    mover = Load(state, binding_.CaptureFlightFlag(),
+                 binding_.DirectStatsForCapture());
     actor_id_ = mover.actor_id;
   }
 

@@ -584,6 +584,18 @@ TEST_CASE("Planned target approach excludes the exact enlarged range boundary",
   CHECK_FALSE(ai::TryApproachPlannedTarget(world, mover, 0));
 }
 
+TEST_CASE("Candidate approach uses the full movement range without overflow",
+          "[candidate-movement]") {
+  World world;
+  auto mover = Mover();
+  mover.movement_range = std::numeric_limits<std::uint32_t>::max();
+  mover.relations.at(2) = 1;
+  mover.distances_squared.at(2) = 2'000'000;
+
+  CHECK(ai::TryApproachPlannedTarget(world, mover, 0) == 0);
+  CHECK(world.Count(CallKind::kEngage) == 1);
+}
+
 TEST_CASE(
     "Close follow first tries the planned action and preserves its candidate "
     "handle",
@@ -812,6 +824,20 @@ TEST_CASE(
   CHECK(state.guarding == 9);
   CHECK(state.guard_delay == 10);
   CHECK(state.movement_target == 7);
+}
+
+TEST_CASE("Frame actor inputs preserve the full stats movement range",
+          "[candidate-movement][live]") {
+  VS::Battle::ActorStats stats{};
+  stats.walk_speed = 300;
+  stats.run_speed = std::numeric_limits<std::uint32_t>::max();
+  ai::ActorAiState state{};
+  state.stats = &stats;
+
+  const auto inputs = ai::CaptureFrameActorInputs(&state);
+
+  REQUIRE(inputs);
+  CHECK(inputs->max_range == std::numeric_limits<std::uint32_t>::max());
 }
 
 TEST_CASE(

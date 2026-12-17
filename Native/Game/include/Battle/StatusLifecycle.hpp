@@ -36,10 +36,10 @@ struct StatusLifecycleState {
   StatusAttributes strength{};
   StatusAttributes intelligence{};
   StatusAttributes agility{};
-  std::uint8_t base_walk{};
-  std::uint8_t base_run{};
-  std::uint8_t walk{};
-  std::uint8_t run{};
+  std::uint32_t base_walk{};
+  std::uint32_t base_run{};
+  std::uint32_t walk{};
+  std::uint32_t run{};
   std::array<std::uint8_t, 2> mobility_limbs{};
   std::uint8_t actor_id{};
   bool analyzed{};

@@ -230,8 +230,8 @@ void CheckItemAttributes(const nlohmann::json& snapshot) {
   CHECK(snapshot.at("total_intelligence") == 105);
   CHECK(snapshot.at("agility") == 99);
   CHECK(snapshot.at("total_agility") == 99);
-  CHECK(snapshot.at("walk_speed") == 4);
-  CHECK(snapshot.at("run_speed") == 6);
+  CHECK(snapshot.at("walk_speed") == 300);
+  CHECK(snapshot.at("run_speed") == 400);
 }
 
 nlohmann::json DescribeScript(const VS::combat_lab::EncounterScript& script) {
@@ -679,8 +679,8 @@ TEST_CASE("Combat Lab trace records item effect observables",
   actor.total_strength = 100;
   actor.intelligence = actor.total_intelligence = 105;
   actor.agility = actor.total_agility = 99;
-  actor.walk_speed = 4;
-  actor.run_speed = 6;
+  actor.walk_speed = 300;
+  actor.run_speed = 400;
   actor.statuses = 0x4000;
   actor.status_timers[5] = 30;
   state.learned_actions = {54, 97};

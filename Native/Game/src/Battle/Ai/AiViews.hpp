@@ -1524,21 +1524,6 @@ struct CreationModelView {
   std::uint16_t opaque_63e;
 };
 
-// The movement bytes' offset in the native VS::Battle::ActorStats.
-inline constexpr std::size_t kCreationStatsViewReserved0Bytes = 0x46;
-
-// decomp: actorInitializationStats (src/BATTLE/BATTLE.PRG/7CD68.c:840)
-struct CreationStatsView {
-  std::array<std::uint8_t, kCreationStatsViewReserved0Bytes> reserved0;
-  std::uint8_t opaque30;
-  std::uint8_t opaque31;
-  std::uint8_t opaque32;
-  std::uint8_t opaque33;
-};
-inline constexpr std::size_t kCreationStatsViewBytes = 0x4A;
-static_assert(sizeof(CreationStatsView) == kCreationStatsViewBytes,
-              "CreationStatsView must mirror ActorStats's movement bytes");
-
 inline constexpr std::size_t kPerceivedObjectViewReserved0Bytes = 8;
 inline constexpr std::size_t kPerceivedObjectViewReservedCBytes = 8;
 inline constexpr std::size_t kPerceivedObjectViewReserved16Bytes = 6;

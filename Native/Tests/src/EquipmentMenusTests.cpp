@@ -1414,7 +1414,6 @@ template <typename T>
     const VS::Battle::ActorStats& stats) {
   using VS::Battle::ActorStats;
   using VS::Battle::LimbStats;
-  constexpr std::size_t kSpeedBytes = 6;
   constexpr std::size_t kRangeWordBytes = 8;
   constexpr std::size_t kLimbTailOffset =
       offsetof(LimbStats, agility_defense_bonus);
@@ -1440,7 +1439,14 @@ template <typename T>
         stats.total_intelligence, stats.agility, stats.total_agility}) {
     half(value);
   }
-  copy(whole.subspan(offsetof(ActorStats, base_walk_speed), kSpeedBytes));
+  for (const std::uint32_t speed :
+       {stats.base_walk_speed, stats.base_run_speed}) {
+    bytes.push_back(static_cast<std::uint8_t>(speed));
+  }
+  bytes.push_back(static_cast<std::uint8_t>(stats.movement_class));
+  bytes.push_back(static_cast<std::uint8_t>(stats.walk_speed));
+  bytes.push_back(static_cast<std::uint8_t>(stats.gait_class));
+  bytes.push_back(static_cast<std::uint8_t>(stats.run_speed));
   const std::size_t range_words =
       offsetof(ActorStats, weapon) - kRangeWordBytes;
   copy(whole.subspan(range_words, offsetof(ActorStats, limbs) - range_words));

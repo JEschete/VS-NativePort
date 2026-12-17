@@ -18,6 +18,8 @@ inline constexpr int kTileUnits = 128;
 inline constexpr int kAngleOne = 0x1000;
 inline constexpr int kAngleMask = 0xFFF;
 inline constexpr int kHalfTurn = 0x800;
+inline constexpr std::uint32_t kUnlimitedRunSpeed = 0xFF;
+inline constexpr std::uint32_t kMaxActorMotionStepSpeed = 0x7FFF;
 // A route target or move target whose facing (w) keeps the travel heading,
 // and a move target whose height (y) takes the floor height.
 inline constexpr std::uint16_t kKeepFacing = 0x8000;
@@ -64,8 +66,9 @@ struct ActorMotion {
   bool is_running = false;
   bool action_locked = false;
   std::uint8_t jump_profile = 0;  // 2 bits
-  std::uint8_t run_speed = 0;
-  std::uint8_t walk_speed = 0;
+  std::uint32_t run_speed = 0;
+  std::uint32_t walk_speed = 0;
+  bool run_speed_is_unlimited = false;
   std::uint16_t turn_rate = 0;
   std::uint16_t move_rate = 0;
   std::uint16_t route_move_rate = 0;
@@ -85,6 +88,28 @@ struct ActorMotion {
 
   friend bool operator==(const ActorMotion&, const ActorMotion&) = default;
 };
+
+[[nodiscard]] inline std::uint32_t ActorRunSpeedThreshold(
+    const ActorMotion& actor) {
+  return actor.run_speed_is_unlimited ? kUnlimitedRunSpeed : actor.run_speed;
+}
+
+// Motion steps use signed halfwords; retain full stats and cap each requested
+// step to the representable range.
+[[nodiscard]] inline constexpr std::uint32_t ActorMotionStepSpeed(
+    std::uint32_t speed) {
+  return speed > kMaxActorMotionStepSpeed ? kMaxActorMotionStepSpeed : speed;
+}
+
+[[nodiscard]] inline constexpr int ActorMotionDistanceFixed(
+    std::uint32_t speed) {
+  return static_cast<int>(ActorMotionStepSpeed(speed) << 12U);
+}
+
+[[nodiscard]] inline std::uint32_t ActorMotionRunSpeedThreshold(
+    const ActorMotion& actor) {
+  return ActorMotionStepSpeed(ActorRunSpeedThreshold(actor));
+}
 
 // The terrain the tile and position moves sample for their target height.
 enum class SupportProbe : std::uint8_t {
@@ -129,8 +154,8 @@ void ResetActorRunMomentum(ActorMotion& actor);
 // func_800A0AFC: the walk and run speeds from Q12 speeds; no run speed limit
 // when walking is as fast.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-void SetActorWalkRunSpeeds(ActorMotion& actor, int walk_speed_fixed,
-                           int run_speed_fixed);
+void SetActorWalkRunSpeeds(ActorMotion& actor, std::uint64_t walk_speed_fixed,
+                           std::uint64_t run_speed_fixed);
 // func_800A0B5C: the move and turn rates; a negative rate becomes 1.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void SetActorTravelStepCounts(ActorMotion& actor, int move_steps_per_tile,

@@ -977,8 +977,14 @@ TEST_CASE("AI vertical steps prefer the current gait",
   CHECK(Same(StepFor(navigator), {.selected = true, .value = 3, .code = 9}));
   navigator.gait = 1;
   CHECK(Same(StepFor(navigator), {.selected = true, .value = 7, .code = 10}));
+  navigator.walk_step = 300;
+  navigator.run_step = 400;
+  navigator.gait = 0;
+  CHECK(Same(StepFor(navigator), {.selected = true, .value = 300, .code = 9}));
+  navigator.gait = 1;
+  CHECK(Same(StepFor(navigator), {.selected = true, .value = 400, .code = 10}));
   navigator.locomotion_flags = 0x1000;
-  CHECK(Same(StepFor(navigator), {.selected = true, .value = 7, .code = 9}));
+  CHECK(Same(StepFor(navigator), {.selected = true, .value = 400, .code = 9}));
   navigator.locomotion_flags = 0;
   CHECK_FALSE(ai::SelectActorVerticalMovementStep(navigator));
 }

@@ -2,6 +2,7 @@
 // Live binding for the ground navigation (GroundNavigation.cpp).
 #include "Battle/Ai/GroundNavigationLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -197,6 +198,14 @@ GroundNavigator Load(const VS::Battle::Ai::ActorAiState& state) {
   LoadFlags(state, navigator);
   LoadPlacement(state, navigator);
   LoadMovement(state, navigator);
+  if (state.actor_id < std::size(VS::Battle::actors)) {
+    const VS::Battle::Actor* const actor = VS::Battle::actors[state.actor_id];
+    if (actor != nullptr && actor->stats != nullptr) {
+      navigator.walk_step = actor->stats->walk_speed;
+      navigator.run_step = actor->stats->run_speed;
+      navigator.max_range = std::max(navigator.walk_step, navigator.run_step);
+    }
+  }
   return navigator;
 }
 
@@ -222,8 +231,8 @@ void StoreFlags(const GroundNavigator& nav,
   state.reserved154_area = nav.area_exception;
   state.movement_target = nav.movement_target;
   state.locomotion_flags = nav.locomotion_flags;
-  state.walk_step = nav.walk_step;
-  state.run_step = nav.run_step;
+  state.walk_step = static_cast<std::uint8_t>(nav.walk_step);
+  state.run_step = static_cast<std::uint8_t>(nav.run_step);
   state.facing_hesitation_count = nav.reaction_pending;
 }
 
@@ -238,7 +247,7 @@ void StorePlacement(const GroundNavigator& nav,
   std::memcpy(state.step_height_bytes.data(), &nav.step_height,
               sizeof(nav.step_height));
   state.reserved_b2 = nav.tile_step_limit;
-  state.max_range = nav.max_range;
+  state.max_range = static_cast<std::uint8_t>(nav.max_range);
   state.body_height = nav.body_height;
   state.fine_x = nav.fine_x;
   state.fine_z = nav.fine_z;

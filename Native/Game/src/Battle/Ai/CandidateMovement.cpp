@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 
+#include "Actors/ActorMotion.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -85,10 +86,18 @@ std::optional<std::size_t> FirstCandidate(const CandidateMovementWorld& world) {
   return handle;
 }
 
-std::uint32_t RangeSquared(int distance, std::uint8_t range) {
-  const auto limit = static_cast<std::uint32_t>(distance) +
-                     static_cast<std::uint32_t>(range) * kRangeUnits;
-  return limit * limit;
+std::uint32_t RangeSquared(int distance, std::uint32_t range) {
+  const auto limit = static_cast<std::uint64_t>(distance) +
+                     static_cast<std::uint64_t>(range) * kRangeUnits;
+  if (limit > std::numeric_limits<std::uint16_t>::max()) {
+    return std::numeric_limits<std::uint32_t>::max();
+  }
+  return static_cast<std::uint32_t>(limit * limit);
+}
+
+std::uint32_t MovementRange(const CandidateMover& mover) {
+  return VS::Actors::ActorMotionStepSpeed(
+      mover.movement_range.value_or(mover.max_range));
 }
 
 void CountAndEngage(CandidateMovementWorld& world, CandidateMover& mover,
@@ -110,7 +119,7 @@ std::optional<int> NormalApproach(CandidateMovementWorld& world,
       (mover.movement_flags & kIgnoreActionRange) != 0
           ? kUnboundedRange * kUnboundedRange
           : RangeSquared(SquareRootInteger(candidate.value().DistanceSquared()),
-                         mover.max_range);
+                         MovementRange(mover));
   const bool allied = Classification(mover, static_cast<int>(target)) == kAlly;
   const bool active = allied || world.CanApproach(mover, handle);
   if (active) {
@@ -358,7 +367,7 @@ std::optional<int> TryApproachPlannedTarget(CandidateMovementWorld& world,
   const unsigned target = candidate.value().TargetId();
   const int distance = SquareRootInteger(candidate.value().DistanceSquared());
   CountAndEngage(world, mover, candidate.value(), target,
-                 RangeSquared(distance, mover.max_range));
+                 RangeSquared(distance, MovementRange(mover)));
   return ApproachOrTrack(
       world, mover,
       {.target = static_cast<int>(target), .distance = distance, .option = 1});

@@ -62,10 +62,9 @@ constexpr std::uint8_t kNoPreviewSelected = 0xFF;
 static_assert(std::size(ashleyMoveInput) > kMoveInputForward);
 
 CommandActorGait GaitOf(const VS::Battle::ActorStats& stats) {
-  // The stats bytes are unsigned (the original builds with unsigned char).
-  return {.walk_speed = static_cast<std::uint8_t>(stats.walk_speed),
+  return {.walk_speed = stats.walk_speed,
           .gait_class = static_cast<std::uint8_t>(stats.gait_class),
-          .run_speed = static_cast<std::uint8_t>(stats.run_speed)};
+          .run_speed = stats.run_speed};
 }
 
 PackedTile TileOf(const VS::Actors::TileTarget& tile) {

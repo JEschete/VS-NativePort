@@ -210,10 +210,13 @@ void InflictMovement(StatusLifecycleState& state, std::uint32_t requested,
     state.walk = state.base_walk >> 1U;
     state.run = state.base_run >> 1U;
   } else if ((state.statuses & kQuicken) != 0) {
-    state.walk =
-        static_cast<std::uint8_t>(state.base_walk + (state.base_walk >> 2U));
-    state.run =
-        static_cast<std::uint8_t>(state.base_run + (state.base_run >> 2U));
+    const auto boosted = [](std::uint32_t speed) {
+      const std::uint64_t value = std::uint64_t{speed} + (speed >> 2U);
+      return static_cast<std::uint32_t>(std::min(
+          value, std::uint64_t{std::numeric_limits<std::uint32_t>::max()}));
+    };
+    state.walk = boosted(state.base_walk);
+    state.run = boosted(state.base_run);
   }
   world.UpdateMovement(state);
 }

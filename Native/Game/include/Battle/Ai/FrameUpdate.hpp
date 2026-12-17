@@ -45,8 +45,9 @@ struct VerticalMovementSteps {
   std::uint8_t run_step = 0;
   std::uint8_t max_range = 0;
 };
-void SetActorVerticalMovementSteps(VerticalMovementSteps& steps, int walk_step,
-                                   int run_step);
+void SetActorVerticalMovementSteps(VerticalMovementSteps& steps,
+                                   std::int64_t walk_step,
+                                   std::int64_t run_step);
 
 // The second perception target advances to the next actor slot in
 // `attribute_mask` after `previous`, wrapping at kFrameActorSlots; it is 0

@@ -220,8 +220,8 @@ struct EncounterActorState {
   int total_strength = 0;
   int total_intelligence = 0;
   int total_agility = 0;
-  int walk_speed = 0;
-  int run_speed = 0;
+  std::uint32_t walk_speed = 0;
+  std::uint32_t run_speed = 0;
   std::uint32_t statuses = 0;
   std::array<std::uint8_t, EncounterLimits::kStatusTimers> status_timers{};
   int command = 0;

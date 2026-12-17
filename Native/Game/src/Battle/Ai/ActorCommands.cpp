@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <optional>
 
+#include "Actors/ActorMotion.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -138,7 +139,8 @@ void Move(const ActorCommandRoom& room, ActorCommandState& state,
   packet.opcode = gait->opcode;
   const auto turned =
       static_cast<std::int32_t>((kForwardAngle - angle) & kAngleMask);
-  const int speed = static_cast<int>(gait->speed);
+  const int speed =
+      static_cast<int>(VS::Actors::ActorMotionStepSpeed(gait->speed));
   const int new_x = Unsigned(state.position_x) +
                     ((Core::Math::Cosine(turned) * speed) >> kFixedPointShift);
   const int new_z = Unsigned(state.position_z) +

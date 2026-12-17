@@ -47,7 +47,7 @@ struct CombatEquipmentFlush {
 
 struct CombatMovementChange {
   Actors::SpawnedActor actor = Actors::SpawnedActor::kNone;
-  std::uint8_t walk{}, run{};
+  std::uint32_t walk{}, run{};
   friend bool operator==(const CombatMovementChange&,
                          const CombatMovementChange&) = default;
 };

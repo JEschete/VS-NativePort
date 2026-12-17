@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -254,6 +255,23 @@ TEST_CASE("Flight obstruction finds a platform within reach along a direction",
   CHECK(ai::FlightDirectionObstruction(outside, mover, kEast, true) == 0);
   CHECK(outside.cache.obstruction_tested == 0x40);
   CHECK(outside.cache.obstruction[kEast] == 0);
+}
+
+TEST_CASE("Flight obstruction uses the full movement range safely",
+          "[ai][flight-movement]") {
+  FakeFlightWorld world;
+  auto mover = Flier();
+  mover.x = 1000;
+  mover.z = 1000;
+  mover.max_range = 300;
+  world.platforms = {{.x = 1300, .height = 0, .z = 1000}};
+  CHECK(ai::FlightDirectionObstruction(world, mover, kEast, true) == 1);
+
+  FakeFlightWorld maximum;
+  mover.x = std::numeric_limits<std::int16_t>::min();
+  mover.max_range = std::numeric_limits<std::uint32_t>::max();
+  maximum.platforms = {{.x = -1, .height = 0, .z = mover.z}};
+  CHECK(ai::FlightDirectionObstruction(maximum, mover, kEast, true) == 1);
 }
 
 TEST_CASE("Flight obstruction ignores what lies behind an ahead probe",

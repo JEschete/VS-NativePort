@@ -240,11 +240,19 @@ TEST_CASE("Walk and run speeds drop the fraction and unlimit an equal run",
   actors::SetActorWalkRunSpeeds(actor, 0x2800, 0x5000);
   CHECK(actor.walk_speed == 2);
   CHECK(actor.run_speed == 5);
+  CHECK(actors::ActorRunSpeedThreshold(actor) == 5);
   actors::SetActorWalkRunSpeeds(actor, 0x5000, 0x5000);
   CHECK(actor.walk_speed == 5);
-  CHECK(actor.run_speed == 0xFF);
+  CHECK(actor.run_speed == 5);
+  CHECK(actors::ActorRunSpeedThreshold(actor) == 0xFF);
   actors::SetActorWalkRunSpeeds(actor, 0x3000, 0x1000);
-  CHECK(actor.run_speed == 0xFF);
+  CHECK(actor.run_speed == 1);
+  CHECK(actors::ActorRunSpeedThreshold(actor) == 0xFF);
+  actors::SetActorWalkRunSpeeds(actor, std::uint64_t{300} << 12,
+                                std::uint64_t{400} << 12);
+  CHECK(actor.walk_speed == 300);
+  CHECK(actor.run_speed == 400);
+  CHECK(actors::ActorRunSpeedThreshold(actor) == 400);
 }
 
 TEST_CASE("Travel step counts turn a negative rate into 1 and read back",

@@ -98,8 +98,8 @@ struct ActorCommandState {
   std::int32_t move_z{};
   bool may_run{};
   std::uint16_t locomotion_flags{};
-  std::uint8_t walk_step{};
-  std::uint8_t run_step{};
+  std::uint32_t walk_step{};
+  std::uint32_t run_step{};
   std::uint16_t movement_flags{};
   std::uint16_t step_height{};
   std::int16_t flight_height{};

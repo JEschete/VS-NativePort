@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
+#include "Actors/ActorMotion.hpp"
 #include "Battle/Ai/ActorCommands.hpp"
 #include "Battle/Ai/SpecialTerrain.hpp"
 #include "Core/Diagnostics.hpp"
@@ -175,8 +177,10 @@ std::optional<int> BlockingActor(FlightMovementWorld& world,
     const auto dy = WrappingSubtract(obstacle->position->y, probe.y);
     const auto dz = WrappingSubtract(obstacle->position->z, probe.z);
     if (ahead && Behind(step, dx, dz)) continue;
-    const auto reach = static_cast<std::uint32_t>(obstacle->radius) +
-                       mover.radius + obstacle->max_range;
+    const auto reach = static_cast<std::uint32_t>(
+        std::min<std::uint64_t>(static_cast<std::uint64_t>(obstacle->radius) +
+                                    mover.radius + obstacle->max_range,
+                                std::numeric_limits<std::uint32_t>::max()));
     const auto height = static_cast<std::uint32_t>(
         (mover.body_height + obstacle->body_height) >> 1);
     if (Within(dx, reach) && Within(dz, reach) && Within(dy, height)) {
@@ -603,7 +607,10 @@ std::optional<int> FlightDirectionObstruction(FlightMovementWorld& world,
     return cache.obstruction[index];
   }
   const auto step = DecodeDirectionCode(world.DirectionCodes()[index]);
-  const int reach = ahead ? mover.max_range : 0;
+  const int reach =
+      ahead
+          ? static_cast<int>(VS::Actors::ActorMotionStepSpeed(mover.max_range))
+          : 0;
   const Probe probe{
       .x = WrappingAdd(mover.x, WrappingMultiply(reach, step.dx)),
       .y = mover.y,

@@ -33,6 +33,7 @@ struct CandidateMover {
   std::array<std::uint32_t, kCandidateTargetSlots>
       distances_squared{};           // 0x1E4
   std::int32_t candidate_count = 0;  // 0x470
+  std::optional<std::uint32_t> movement_range;
 };
 
 struct PursuitTarget {

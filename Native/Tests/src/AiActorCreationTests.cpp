@@ -413,6 +413,21 @@ TEST_CASE("AI creation decodes the saved settings flags when enabled",
   CHECK(host.steps[3] == "relations");
 }
 
+TEST_CASE("AI creation keeps wide speeds in derived movement distance",
+          "[ai][actor-creation]") {
+  FakeCreationHost host;
+  host.stats = CreationStats{.movement_class = 8,
+                             .walk_speed = 300,
+                             .gait_class = 0,
+                             .run_speed = 400};
+
+  REQUIRE(CreateActorAiState(host, AiActor(), 0x20).has_value());
+
+  CHECK(host.decoded.move_distance == 300 << 7);
+  CHECK(host.decoded.walk_step == static_cast<std::uint8_t>(300));
+  CHECK(host.decoded.run_step == static_cast<std::uint8_t>(400));
+}
+
 TEST_CASE("A room placement's template override reaches the AI settings",
           "[ai][actor-creation][settings]") {
   constexpr std::uint32_t kTemplate = 0x12345678u;

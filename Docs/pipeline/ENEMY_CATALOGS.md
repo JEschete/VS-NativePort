@@ -31,10 +31,10 @@ registration. Source emission and actor adoption remain separate gates.
 
 Layers merge before scalar inheritance; blank values inherit, explicit zero/`none` overrides.
 Species name/archetype defaults resolve after inheritance. All numeric/capability/status fields
-must be complete afterward. Quantities have unsigned 32-bit storage rather than the original
-byte/halfword limits. This is a storage contract, not wider live arithmetic or changed gameplay
-clamps. Movement uses the same eight named capabilities as the import tables; status names
-come from `StatusFlags`.
+must be complete afterward. Enemy quantities use unsigned 32-bit storage rather than the original
+byte/halfword limits. `ActorStats` keeps full runtime speeds; root-motion components are capped
+to `-32768..32767`. AI speed bytes are compatibility mirrors. Movement capabilities and status
+names are unchanged.
 
 `Parse` and `Load` resolve species, loadout and loot handles into the owned dependency snapshot,
 then call `EquipmentTemplateCatalog::ValidateEnemyBinding`. Both default and overridden

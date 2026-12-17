@@ -105,11 +105,9 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
     plan.opaque_e8 = 0;
     plan.opaque_e7 = 0;
     plan.recovery_frames = 0;
-    // The original loads both speeds with lbu.
+    // The actor-state bytes mirror the full-width speeds in ActorStats.
     const auto& stats = StatsOf(ActorOf(actor.slot));
-    SetActorAiVerticalMovementSteps(
-        plan, static_cast<unsigned char>(stats.walk_speed),
-        static_cast<unsigned char>(stats.run_speed));
+    SetActorAiVerticalMovementSteps(plan, stats.walk_speed, stats.run_speed);
     RefreshLiveFrameActorInputs(Frame(), actor.actor_id);
     SelectLiveFallbackAction(&plan);
   }

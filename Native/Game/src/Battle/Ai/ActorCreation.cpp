@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 
+#include "Actors/ActorMotion.hpp"
 #include "Battle/Ai/ActorCommands.hpp"
 #include "Battle/Ai/ActorSettings.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
@@ -105,18 +106,24 @@ void SizeBody(int actor_id, std::uint16_t model_radius, CreatedAiState& state) {
 void ApplyStats(const CreationStats& stats, CreatedAiState& state) {
   state.locomotion_flags = static_cast<std::uint16_t>(
       stats.movement_class | (stats.gait_class << kByteBits));
-  state.walk_step = stats.walk_speed;
-  state.run_step = stats.run_speed;
+  // AI-state step bytes are compatibility mirrors; movement reads ActorStats.
+  state.walk_step = static_cast<std::uint8_t>(stats.walk_speed);
+  state.run_step = static_cast<std::uint8_t>(stats.run_speed);
   if ((stats.movement_class & kFixedStepClass) != 0) {
-    state.move_distance = state.walk_step << kMoveDistanceShift;
+    state.move_distance =
+        static_cast<int>(VS::Actors::ActorMotionStepSpeed(stats.walk_speed))
+        << kMoveDistanceShift;
   } else if ((stats.gait_class & kFixedStepClass) != 0) {
-    state.move_distance = state.run_step << kMoveDistanceShift;
+    state.move_distance =
+        static_cast<int>(VS::Actors::ActorMotionStepSpeed(stats.run_speed))
+        << kMoveDistanceShift;
   }
   LocomotionState locomotion{.locomotion_flags = state.locomotion_flags};
   InitializeActorLocomotionMode(locomotion);
   state.movement_flags = locomotion.movement_flags;
   state.locomotion_mode = locomotion.mode;
-  state.max_range = std::max(state.walk_step, state.run_step);
+  state.max_range =
+      static_cast<std::uint8_t>(std::max(stats.walk_speed, stats.run_speed));
 }
 
 // Allocates the state and derives its size and locomotion from the model

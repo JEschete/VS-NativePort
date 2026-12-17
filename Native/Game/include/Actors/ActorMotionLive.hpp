@@ -46,8 +46,8 @@ int LiveActorFacingDeltaToPoint(VS::Actors::ActorRecord* actor,
                                 VS::Core::Math::SVECTOR* target_point);
 void ResetLiveActorRunMomentum(int actor_id);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-void SetLiveActorWalkRunSpeeds(int actor_id, int walk_speed_fixed,
-                               int run_speed_fixed);
+void SetLiveActorWalkRunSpeeds(int actor_id, std::uint64_t walk_speed_fixed,
+                               std::uint64_t run_speed_fixed);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void SetLiveActorTravelStepCounts(int actor_id, int move_steps_per_tile,
                                   int turn_steps_per_revolution);

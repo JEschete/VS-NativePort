@@ -8,12 +8,12 @@
 #include <cstdint>
 #include <optional>
 
+#include "Actors/ActorMotion.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Actors {
 namespace {
 constexpr std::int32_t kQ12One = 4096;
-constexpr int kQ12Shift = 12;
 // A Q12 argument up to this size is taken whole; a larger one in chunks.
 constexpr std::int32_t kWholeOffsetLimit = 0x7FFF;
 constexpr std::int32_t kOffsetChunk = 0x8000;
@@ -110,7 +110,7 @@ int FacingTowards(ActorCommandHost& host, std::uint8_t target,
 }
 
 int GaitSpeed(const CommandActorGait& gait, bool runs) {
-  return (runs ? gait.run_speed : gait.walk_speed) << kQ12Shift;
+  return ActorMotionDistanceFixed(runs ? gait.run_speed : gait.walk_speed);
 }
 
 std::uint8_t WhileMoving(ActorCommandHost& host, int actor_id) {
@@ -556,7 +556,7 @@ void UpdateAshleyMovementInput(AshleyMovementHost& host) {
       // A quadrant in the 4096-unit direction circle.
       constexpr int kQuadrantShift = 10;
       host.SetDirectMovement(*facing << kQuadrantShift,
-                             gait.walk_speed * kQ12One / 2);
+                             ActorMotionDistanceFixed(gait.walk_speed) / 2);
     } else {
       host.SetDirectMovement(0, 0);
     }
@@ -578,8 +578,8 @@ void UpdateAshleyMovementInput(AshleyMovementHost& host) {
   const bool walk_only = (state_flags & kStateActionPose) != 0;
   if (input != AshleyMoveInput{}) {
     const int direction = AshleyMoveDirection(input, host.CameraYaw());
-    const int walk = gait.walk_speed * kQ12One;
-    const int run = gait.run_speed * kQ12One;
+    const int walk = ActorMotionDistanceFixed(gait.walk_speed);
+    const int run = ActorMotionDistanceFixed(gait.run_speed);
     if (walk_only) {
       host.SetDirectMovement(direction, walk);
     } else if (controls.walk_held) {

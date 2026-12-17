@@ -242,6 +242,18 @@ ActorMotion LoadLiveActorMotion(const VS::Actors::ActorRecord& live) {
   motion.jump_profile = live.jump_profile;
   motion.run_speed = live.run_speed;
   motion.walk_speed = live.walk_speed;
+  if (instance.slot < std::size(VS::Battle::actors)) {
+    const VS::Battle::Actor* const actor = VS::Battle::actors[instance.slot];
+    if (actor != nullptr && actor->stats != nullptr) {
+      motion.run_speed = actor->stats->run_speed;
+      motion.walk_speed = actor->stats->walk_speed;
+      motion.run_speed_is_unlimited = motion.walk_speed >= motion.run_speed;
+    } else {
+      motion.run_speed_is_unlimited = motion.run_speed == kUnlimitedRunSpeed;
+    }
+  } else {
+    motion.run_speed_is_unlimited = motion.run_speed == kUnlimitedRunSpeed;
+  }
   motion.turn_rate = live.turn_rate;
   motion.move_rate = live.move_rate;
   motion.route_move_rate = live.route_move_rate;
@@ -296,8 +308,9 @@ void StoreLiveActorMotion(const ActorMotion& motion,
   live.is_running = motion.is_running ? 1 : 0;
   live.action_locked = motion.action_locked ? 1 : 0;
   live.jump_profile = motion.jump_profile;
-  live.run_speed = motion.run_speed;
-  live.walk_speed = motion.walk_speed;
+  // ActorRecord speeds are byte compatibility mirrors.
+  live.run_speed = static_cast<std::uint8_t>(ActorRunSpeedThreshold(motion));
+  live.walk_speed = static_cast<std::uint8_t>(motion.walk_speed);
   live.turn_rate = motion.turn_rate;
   live.move_rate = motion.move_rate;
   live.route_move_rate = motion.route_move_rate;
@@ -364,8 +377,8 @@ void ResetLiveActorRunMomentum(int actor_id) {
             [](ActorMotion& motion) { ResetActorRunMomentum(motion); });
 }
 
-void SetLiveActorWalkRunSpeeds(int actor_id, int walk_speed_fixed,
-                               int run_speed_fixed) {
+void SetLiveActorWalkRunSpeeds(int actor_id, std::uint64_t walk_speed_fixed,
+                               std::uint64_t run_speed_fixed) {
   WithActor(actor_id, [&](ActorMotion& motion) {
     SetActorWalkRunSpeeds(motion, walk_speed_fixed, run_speed_fixed);
   });

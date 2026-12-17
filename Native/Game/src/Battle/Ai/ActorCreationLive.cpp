@@ -40,7 +40,6 @@ using AiState = VS::Battle::Ai::ActorAiState;
 using CreationView = VS::Battle::Ai::AiCreationView;
 using ActorView = VS::Battle::Ai::AiActorView;
 using ModelView = VS::Battle::Ai::CreationModelView;
-using StatsView = VS::Battle::Ai::CreationStatsView;
 using BoneTagKind = VS::Actors::BoneTagKind;
 
 // The far perception range (AI state 0xAC) within reservedA0 (0xA0).
@@ -97,16 +96,6 @@ static_assert(offsetof(ModelView, radius) ==
               offsetof(VS::Actors::ActorRecord, collision_radius));
 static_assert(offsetof(ModelView, opaque_63e) ==
               offsetof(VS::Actors::ActorRecord, collision_height));
-
-// ...its stats through the creation stats view...
-static_assert(offsetof(StatsView, opaque30) ==
-              offsetof(VS::Battle::ActorStats, movement_class));
-static_assert(offsetof(StatsView, opaque31) ==
-              offsetof(VS::Battle::ActorStats, walk_speed));
-static_assert(offsetof(StatsView, opaque32) ==
-              offsetof(VS::Battle::ActorStats, gait_class));
-static_assert(offsetof(StatsView, opaque33) ==
-              offsetof(VS::Battle::ActorStats, run_speed));
 
 // ...and wrote the AI state through the creation view.
 static_assert(offsetof(CreationView, has_tagged_bone3) ==
@@ -346,14 +335,15 @@ class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
   }
   [[nodiscard]] std::optional<CreationStats> Stats(
       BattleActorHandle actor) const override {
+    // decomp: actorInitializationStats (src/BATTLE/BATTLE.PRG/7CD68.c:840)
     const auto components = Actors::LiveActorComponents(actor);
     if (!components || components->stats == nullptr) return std::nullopt;
     const auto* stats = components->stats;
     return CreationStats{
         .movement_class = static_cast<std::uint8_t>(stats->movement_class),
-        .walk_speed = static_cast<std::uint8_t>(stats->walk_speed),
+        .walk_speed = stats->walk_speed,
         .gait_class = static_cast<std::uint8_t>(stats->gait_class),
-        .run_speed = static_cast<std::uint8_t>(stats->run_speed)};
+        .run_speed = stats->run_speed};
   }
   [[nodiscard]] bool AllocateAiState(int actor_id,
                                      BattleActorHandle actor) override {

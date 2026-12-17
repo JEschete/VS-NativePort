@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -983,6 +984,17 @@ TEST_CASE("Ashley runs, walks or jumps by the direction pad and her state",
   host.controls.walk_held = false;
   host.controls.jump_pressed = true;
   CHECK(RunAshley(host) == DirectMove{false, direction, 5 * 4096});
+}
+
+TEST_CASE("Ashley movement does not wrap maximum gait speeds",
+          "[actors][ashley-input]") {
+  FakeAshleyHost host = AshleyPadHost();
+  host.gait.walk_speed = std::numeric_limits<std::uint32_t>::max();
+  host.gait.run_speed = std::numeric_limits<std::uint32_t>::max();
+
+  const DirectMove move = RunAshley(host);
+
+  CHECK(move.speed == std::numeric_limits<std::int16_t>::max() * 4096);
 }
 
 TEST_CASE("Ashley's stick wins over the direction pad outside its dead zone",

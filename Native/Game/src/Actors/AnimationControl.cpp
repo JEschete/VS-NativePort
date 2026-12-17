@@ -980,7 +980,7 @@ void UpdateActorLocomotionAnimation(AnimationControlHost& host,
   if (motion.is_jumping) {
     int next = kIdleAnimation;
     int blend_frames = kJumpIdleBlend;
-    if (speed >= motion.run_speed) {
+    if (speed >= static_cast<int>(ActorRunSpeedThreshold(motion))) {
       next = host.QuadrantMoveAnimation(true, quadrant);
       blend_frames = kJumpBlend;
     } else if (speed > 0) {
@@ -992,7 +992,7 @@ void UpdateActorLocomotionAnimation(AnimationControlHost& host,
   }
   if (motion.is_running) {
     UpdateRunAnimation(host, actor, animation);
-  } else if (speed >= motion.run_speed - 1) {
+  } else if (speed >= static_cast<int>(ActorRunSpeedThreshold(motion)) - 1) {
     UpdateFastAnimation(host, actor, animation);
   } else if (speed > 0) {
     UpdateWalkAnimation(host, actor, animation, quadrant);

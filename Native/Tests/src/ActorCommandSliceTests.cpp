@@ -1,6 +1,7 @@
 // Hand-maintained tests for the typed actor command slice (#247).
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <utility>
 #include <vector>
@@ -167,6 +168,14 @@ TEST_CASE("Actor command slice walks freely or stands without a gait",
   CHECK(packet.arg0 == Packed(0, 0x77));
   CHECK(room.corners.empty());
 
+  state.walk_step = 300;
+  VS::Battle::Ai::IssueActorCommand(room, state, packet,
+                                    CommandIntent::kMoveHeading);
+  CHECK(packet.opcode == CommandOpcode::kWalk);
+  REQUIRE(room.corners.size() >= 4);
+  CHECK(room.corners.front().second.first == 0);
+  CHECK(room.corners.front().second.second == -2);
+
   // Without a gait the actor stands.
   state.locomotion_flags = 0;
   state.walk_step = 0;
@@ -174,6 +183,21 @@ TEST_CASE("Actor command slice walks freely or stands without a gait",
   VS::Battle::Ai::IssueActorCommand(room, state, packet,
                                     CommandIntent::kMoveHeading);
   CHECK(packet.opcode == CommandOpcode::kStand);
+}
+
+TEST_CASE("Actor command slice does not wrap maximum gait speeds",
+          "[ai][actor-commands][slice]") {
+  FakeRoom room;
+  auto state = Walker();
+  state.walk_step = std::numeric_limits<std::uint32_t>::max();
+  ActorCommandPacket packet{};
+
+  VS::Battle::Ai::IssueActorCommand(room, state, packet,
+                                    CommandIntent::kMoveHeading);
+
+  CHECK(packet.opcode == CommandOpcode::kWalk);
+  REQUIRE_FALSE(room.corners.empty());
+  CHECK(room.corners.front().second.second < -1);
 }
 
 TEST_CASE("Actor command slice slides once per tile at a blocked corner",

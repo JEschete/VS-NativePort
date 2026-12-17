@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 
 #include "Core/Log.hpp"
@@ -650,8 +651,9 @@ Flow HandleHang(MoveContext& ctx) {
   }
   if (motion.move_frames != 0) return Flow::kReturn;
   ctx.direction = actor.move_facing;
-  if (ctx.distance >= motion.run_speed << kFixedShift) {
-    ctx.distance = motion.walk_speed << kFixedShift;
+  if (ctx.distance >=
+      ActorMotionDistanceFixed(ActorRunSpeedThreshold(motion))) {
+    ctx.distance = ActorMotionDistanceFixed(motion.walk_speed);
   }
   return Flow::kContinue;
 }
@@ -680,8 +682,11 @@ Flow HandleJumpMode(MoveContext& ctx) {
   const ActorMotion& motion = actor.motion;
   if (motion.movement_mode == kModeNone) return Flow::kContinue;
   if (ctx.id != kAshleySlot) return Flow::kReturn;
-  if (ctx.distance / kFixedOne >= motion.run_speed) {
-    if (!actor.jump_started) ctx.distance = motion.walk_speed << kFixedShift;
+  if (ctx.distance / kFixedOne >=
+      static_cast<int>(ActorMotionRunSpeedThreshold(motion))) {
+    if (!actor.jump_started) {
+      ctx.distance = ActorMotionDistanceFixed(motion.walk_speed);
+    }
   } else {
     actor.jump_started = false;
   }
@@ -701,7 +706,7 @@ Flow StickStep(MoveContext& ctx) {
   }
   ctx.motion.x = ctx.input.x;
   ctx.motion.z = ctx.input.z;
-  ctx.speed = ctx.actor.motion.walk_speed << kFixedShift;
+  ctx.speed = ActorMotionDistanceFixed(ctx.actor.motion.walk_speed);
   return Flow::kMove;
 }
 
@@ -727,7 +732,8 @@ Flow IdleStep(MoveContext& ctx) {
     Coast(ctx);
     return Flow::kScale;
   }
-  if (motion.momentum_distance >= motion.run_speed) {
+  if (motion.momentum_distance >=
+      static_cast<int>(ActorMotionRunSpeedThreshold(motion))) {
     if (motion.run_frames >= kRunStartFrames &&
         actor.slow_ticks < kRunStartTurns) {
       motion.run_frames = 0;
@@ -771,8 +777,12 @@ void RunStep(MoveContext& ctx) {
   ActorMotion& motion = actor.motion;
   const int half_ticks = ctx.host.TickSpeed() / 2;
   motion.is_running = false;
-  motion.momentum_distance = Narrow16(ctx.distance / kFixedOne);
-  if (ctx.distance >= motion.run_speed << kFixedShift) {
+  motion.momentum_distance = static_cast<std::int16_t>(
+      std::clamp(ctx.distance / kFixedOne,
+                 static_cast<int>(std::numeric_limits<std::int16_t>::min()),
+                 static_cast<int>(kMaxActorMotionStepSpeed)));
+  if (ctx.distance >=
+      ActorMotionDistanceFixed(ActorRunSpeedThreshold(motion))) {
     actor.momentum_direction = Narrow16(ctx.direction);
     motion.run_frames = AddTicks(motion.run_frames, half_ticks);
     actor.slow_ticks = 0;
@@ -783,6 +793,14 @@ void RunStep(MoveContext& ctx) {
   if (ctx.distance != 0 && motion.locomotion_state == kLocomotionFree) {
     UpdateActorSteering(actor, ctx.facing, ctx.input.pad != 0);
   }
+}
+
+std::int16_t ScaleMotionComponent(int component, int speed) {
+  const std::int64_t scaled =
+      static_cast<std::int64_t>(component) * speed / kFlightScale;
+  return static_cast<std::int16_t>(
+      std::clamp<std::int64_t>(scaled, std::numeric_limits<std::int16_t>::min(),
+                               std::numeric_limits<std::int16_t>::max()));
 }
 
 Flow ChooseStep(MoveContext& ctx) {
@@ -808,9 +826,8 @@ Flow ScaleStep(MoveContext& ctx) {
     return Flow::kReturn;
   }
   const int angle = kThreeQuarterTurn - ctx.direction;
-  ctx.motion.x =
-      Narrow16(WrappingMultiply(Cosine(angle), speed) / kFlightScale);
-  ctx.motion.z = Narrow16(WrappingMultiply(Sine(angle), speed) / kFlightScale);
+  ctx.motion.x = ScaleMotionComponent(Cosine(angle), speed);
+  ctx.motion.z = ScaleMotionComponent(Sine(angle), speed);
   return Flow::kMove;
 }
 
@@ -1175,7 +1192,7 @@ Flow BeginFall(MoveContext& ctx) {
   motion.movement_mode = kModeAirborne;
   actor.jump_started = false;
   motion.jump_profile = 1;
-  if (ctx.distance >= motion.run_speed) {
+  if (ctx.distance >= static_cast<int>(ActorMotionRunSpeedThreshold(motion))) {
     motion.jump_profile = 2;
     actor.jump_started = true;
   }
@@ -1264,7 +1281,9 @@ void BeginActorJumpToTile(MovementHost& host, MovementActor& actor,
   }
   motion.jump_countdown = kJumpCountdownWalk;
   actor.jump_speed_raised = false;
-  if (speed >= motion.run_speed) motion.jump_countdown = kJumpCountdownRun;
+  if (speed >= static_cast<int>(ActorMotionRunSpeedThreshold(motion))) {
+    motion.jump_countdown = kJumpCountdownRun;
+  }
   if (speed < kMinimumJumpSpeed) {
     speed = kMinimumJumpSpeed;
     actor.jump_speed_raised = true;
@@ -1537,7 +1556,8 @@ void BeginActorJumpMovement(MovementHost& host, int id, int direction,
     motion.movement_mode = kModeTakeoff;
   } else {
     motion.jump_profile = 1;
-    if (distance / kFixedOne >= motion.run_speed) {
+    if (distance / kFixedOne >=
+        static_cast<int>(ActorMotionRunSpeedThreshold(motion))) {
       motion.jump_profile = 2;
       actor->jump_started = true;
     }

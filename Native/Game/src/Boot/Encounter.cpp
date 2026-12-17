@@ -257,8 +257,8 @@ EncounterActorState InspectActor(
   snapshot.total_strength = stats.total_strength;
   snapshot.total_intelligence = stats.total_intelligence;
   snapshot.total_agility = stats.total_agility;
-  snapshot.walk_speed = static_cast<unsigned char>(stats.walk_speed);
-  snapshot.run_speed = static_cast<unsigned char>(stats.run_speed);
+  snapshot.walk_speed = stats.walk_speed;
+  snapshot.run_speed = stats.run_speed;
   snapshot.statuses = static_cast<std::uint32_t>(stats.statuses);
   std::ranges::copy(stats.status_timers, snapshot.status_timers.begin());
   snapshot.command = actor.command_opcode;
