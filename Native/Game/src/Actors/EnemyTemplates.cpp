@@ -309,12 +309,12 @@ class TemplateBuilder {
 
   void Stats() {
     const auto& stats = enemy_.stats;
-    result_.hp = Fit<std::int16_t>("hp", stats.hp);
-    result_.mp = Fit<std::int16_t>("mp", stats.mp);
-    result_.strength = Fit<std::uint8_t>("strength", stats.strength);
+    result_.hp = Fit<std::int32_t>("hp", stats.hp);
+    result_.mp = Fit<std::int32_t>("mp", stats.mp);
+    result_.strength = Fit<std::int32_t>("strength", stats.strength);
     result_.intelligence =
-        Fit<std::uint8_t>("intelligence", stats.intelligence);
-    result_.agility = Fit<std::uint8_t>("agility", stats.agility);
+        Fit<std::int32_t>("intelligence", stats.intelligence);
+    result_.agility = Fit<std::int32_t>("agility", stats.agility);
     result_.reach = Within<std::uint8_t>("reach", stats.reach, 0, kReachMask);
     result_.recovery_delay_bonus =
         Within<std::uint8_t>("recovery delay bonus", stats.recovery_delay_bonus,
@@ -330,7 +330,7 @@ class TemplateBuilder {
   }
 
   void Limb(const Content::EnemyPartDefinition& part, LimbTemplate& limb) {
-    limb.hp = Fit<std::uint16_t>("hp", part.hp);
+    limb.hp = Fit<std::int32_t>("hp", part.hp);
     limb.agility_defense_bonus = std::bit_cast<std::uint8_t>(
         Fit<std::int8_t>("agility defense bonus", part.agility_defense_bonus));
     limb.chain_evasion = Fit<std::uint8_t>("chain evasion", part.chain_evasion);

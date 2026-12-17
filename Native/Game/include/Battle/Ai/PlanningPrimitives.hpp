@@ -25,8 +25,8 @@ inline constexpr int kCandidateTargetSlots = 16;
 inline constexpr int kLimbActionRows = 6;
 inline constexpr int kLimbActionColumns = 4;
 inline constexpr unsigned kActionDefinitionCount = 256;
-// A VS::Battle::ActorStats record (0x964 bytes).
-inline constexpr std::size_t kActorStatsRecordBytes = 0x964;
+// A VS::Battle::ActorStats record (native: 32-bit HP, MP and attributes).
+inline constexpr std::size_t kActorStatsRecordBytes = 0x994;
 inline constexpr std::uint16_t kTargetMemoryFrames = 900;
 // The previous-tile word of a forgotten target (AI state 0x38). It is negative,
 // so readers take no remembered target ID from its high byte.
@@ -38,10 +38,10 @@ struct StatsByteRange {
 };
 // The stats record fields a planning snapshot copies: HP and MP, the movement
 // bytes, the six limb records and the status word.
-inline constexpr StatsByteRange kSnapshotVitals{.offset = 0x18, .size = 8};
-inline constexpr StatsByteRange kSnapshotMovement{.offset = 0x30, .size = 4};
-inline constexpr StatsByteRange kSnapshotLimbs{.offset = 0x398, .size = 0x528};
-inline constexpr StatsByteRange kSnapshotStatuses{.offset = 0x948, .size = 4};
+inline constexpr StatsByteRange kSnapshotVitals{.offset = 0x18, .size = 16};
+inline constexpr StatsByteRange kSnapshotMovement{.offset = 0x46, .size = 4};
+inline constexpr StatsByteRange kSnapshotLimbs{.offset = 0x3B0, .size = 0x540};
+inline constexpr StatsByteRange kSnapshotStatuses{.offset = 0x978, .size = 4};
 inline constexpr auto kPlanningStatSnapshot = std::to_array(
     {kSnapshotVitals, kSnapshotMovement, kSnapshotLimbs, kSnapshotStatuses});
 
@@ -173,10 +173,10 @@ class TargetMemoryHost {
 
 // An actor's HP, MP, weapon PP and status words as its stats store them.
 struct ActorResources {
-  std::uint16_t hp = 0;
-  std::uint16_t max_hp = 0;
-  std::uint16_t mp = 0;
-  std::uint16_t max_mp = 0;
+  std::int32_t hp = 0;
+  std::int32_t max_hp = 0;
+  std::int32_t mp = 0;
+  std::int32_t max_mp = 0;
   std::uint16_t weapon_pp = 0;
   std::uint32_t statuses = 0;
 };
@@ -195,7 +195,7 @@ struct ActionCost {
 };
 
 struct SimulatedStatChange {
-  std::int16_t delta = 0;
+  std::int32_t delta = 0;
   std::uint8_t operation = 1;
 };
 
@@ -312,7 +312,7 @@ class ActionUsabilityHost {
   [[nodiscard]] virtual unsigned SlotAction(int row, int column) const = 0;
   // Called only with an ID below kActionDefinitionCount.
   [[nodiscard]] virtual ActionCost Action(unsigned action_id) const = 0;
-  [[nodiscard]] virtual std::int16_t LimbHp(int row) const = 0;
+  [[nodiscard]] virtual std::int32_t LimbHp(int row) const = 0;
   [[nodiscard]] virtual ActorResources Resources() const = 0;
   virtual void SetSlotUsable(int row, int column, bool usable) = 0;
 };
@@ -340,8 +340,8 @@ class FallbackActionHost {
 bool SelectFallbackAction(ActionCandidate& choice, FallbackActionHost& host);
 
 struct PlanningVital {
-  std::int16_t value = 0;
-  std::int16_t maximum = 0;
+  std::int32_t value = 0;
+  std::int32_t maximum = 0;
 };
 
 inline constexpr std::size_t kPlanningTimedStatuses = 5;
@@ -421,7 +421,7 @@ class CandidateEnumerationHost {
                                       unsigned action) const = 0;
   [[nodiscard]] virtual CandidateEnumerationKind Kind(int row,
                                                       int column) const = 0;
-  [[nodiscard]] virtual std::int16_t LimbMaximum(unsigned limb) const = 0;
+  [[nodiscard]] virtual std::int32_t LimbMaximum(unsigned limb) const = 0;
   [[nodiscard]] virtual std::int16_t TargetHeight() const = 0;
   // kNone without an action is the baseline. Direct and limb passes both
   // use the limb preview, but retain their original distinct mode arguments.
@@ -477,8 +477,8 @@ void CopyActionCandidate(ActionCandidate& destination,
 // [0, maximum]; a negative maximum is stored when the result is not negative.
 // The subtraction is always evaluated, as the original's trapping `sub` is;
 // nothing refuses a result outside the signed 32-bit range.
-[[nodiscard]] std::optional<std::int16_t> ApplySimulatedStatDelta(
-    std::int16_t value, std::int16_t maximum, std::int32_t delta,
+[[nodiscard]] std::optional<std::int32_t> ApplySimulatedStatDelta(
+    std::int32_t value, std::int32_t maximum, std::int32_t delta,
     bool restores);
 
 // decomp: func_800DC344 (src/BATTLE/BATTLE.PRG/7399C.s:130).

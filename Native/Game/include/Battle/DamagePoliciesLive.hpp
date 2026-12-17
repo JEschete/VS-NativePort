@@ -1,8 +1,7 @@
 #pragma once
 
-#include <cstdint>
-
 #include "Battle/ResolutionContext.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 
@@ -12,26 +11,25 @@ struct HitResult;
 }  // namespace VS::Battle
 
 namespace VS::Battle {
-std::int16_t LiveApplyDamageGemMultiplier(VS::Battle::ActionDefinition* action,
-                                          std::int16_t damage,
-                                          VS::Battle::ActorStats* source,
-                                          VS::Battle::ActorStats* target);
+StatValue LiveApplyDamageGemMultiplier(VS::Battle::ActionDefinition* action,
+                                       StatValue damage,
+                                       VS::Battle::ActorStats* source,
+                                       VS::Battle::ActorStats* target);
 void LiveDistributeHitLimbDamage(VS::Battle::ActionDefinition* action,
-                                 VS::Battle::HitResult* hit,
-                                 std::int16_t amount,
+                                 VS::Battle::HitResult* hit, StatValue amount,
                                  ResolutionContext& resolution);
 void LiveDistributeLimbRecovery(VS::Battle::ActionDefinition* action,
-                                VS::Battle::HitResult* hit, std::int16_t amount,
+                                VS::Battle::HitResult* hit, StatValue amount,
                                 ResolutionContext& resolution);
-std::int16_t LiveLastActionStatValue(VS::Battle::ActionDefinition*,
-                                     VS::Battle::HitResult*,
-                                     VS::Battle::HitResult*, int, int,
-                                     VS::Battle::ResolutionContext& resolution);
-std::int16_t LiveScaleLastActionStatValue(
+StatValue LiveLastActionStatValue(VS::Battle::ActionDefinition*,
+                                  VS::Battle::HitResult*,
+                                  VS::Battle::HitResult*, int, int,
+                                  VS::Battle::ResolutionContext& resolution);
+StatValue LiveScaleLastActionStatValue(
     VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-std::int16_t LiveTargetRisk(VS::Battle::ActionDefinition*,
-                            VS::Battle::HitResult*, VS::Battle::HitResult*, int,
-                            int, VS::Battle::ResolutionContext& resolution);
+StatValue LiveTargetRisk(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+                         VS::Battle::HitResult*, int, int,
+                         VS::Battle::ResolutionContext& resolution);
 }  // namespace VS::Battle

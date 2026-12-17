@@ -85,12 +85,12 @@ struct HudStatusView {
 };
 
 struct HudLimbHealthView {
-  constexpr HudLimbHealthView(std::int16_t hp, std::int16_t max_hp)
+  constexpr HudLimbHealthView(std::int32_t hp, std::int32_t max_hp)
       : hp(hp), max_hp(max_hp) {}
   explicit constexpr HudLimbHealthView(const StatusLimb& owner)
       : HudLimbHealthView(owner.hp, owner.max_hp) {}
-  std::int16_t hp;
-  std::int16_t max_hp;
+  std::int32_t hp;
+  std::int32_t max_hp;
 };
 
 // Only set status bits require their corresponding table entries. An empty
@@ -100,7 +100,7 @@ struct HudLimbHealthView {
 std::optional<std::uint32_t> StatusIconFlags(
     HudStatusView status, std::span<const std::uint16_t> upper_status_icons);
 
-// Signed halfword HP, strict quarter/three-quarter comparisons; no division,
+// Signed 32-bit HP, strict quarter/three-quarter comparisons; no division,
 // clamp, or positive-max-HP precondition. Equipment and other limb data are
 // unused. decomp: F01357 vs_battle_getLimbStatus
 // (src/BATTLE/BATTLE.PRG/5BF94.c:2725).

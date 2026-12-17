@@ -15,6 +15,7 @@
 #include <type_traits>
 
 #include "Battle/Ai/DecisionPrimitives.hpp"
+#include "Battle/StatValues.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/PointerSort.hpp"
@@ -186,20 +187,20 @@ bool EnumerateTargetCandidates(ActionCandidate& candidate,
 }
 
 void RecoverPlanningVital(PlanningVital& vital, std::int32_t amount) {
-  vital.value = std::min(
-      vital.maximum,
-      Core::Math::WrapSigned16(static_cast<std::uint32_t>(vital.value) +
-                               static_cast<std::uint32_t>(amount)));
+  vital.value =
+      std::min(vital.maximum, SaturateStat(std::int64_t{vital.value} + amount));
 }
 
 void ApplyPlanningStatusTick(PlanningVital& hp, std::int32_t ticks,
                              std::uint16_t interval, bool restores) {
-  const auto count = Core::Math::R3000Quotient(ticks, interval);
-  const auto amount = Core::Math::WrappingMultiply(count, hp.maximum * 5) / 100;
-  const auto next = restores ? Core::Math::WrappingAdd(hp.value, amount)
-                             : Core::Math::WrappingSubtract(hp.value, amount);
-  hp.value = std::max<std::int16_t>(
-      0, Core::Math::WrapSigned16(static_cast<std::uint32_t>(next)));
+  constexpr std::int64_t kStatusTickPercent = 5;
+  constexpr std::int64_t kPercent = 100;
+  const std::int64_t count = Core::Math::R3000Quotient(ticks, interval);
+  const std::int64_t amount =
+      count * (std::int64_t{hp.maximum} * kStatusTickPercent) / kPercent;
+  const std::int64_t next = restores ? std::int64_t{hp.value} + amount
+                                     : std::int64_t{hp.value} - amount;
+  hp.value = std::max(0, SaturateStat(next));
 }
 
 bool AdvanceSimulationStats(PlanningSimulationStats& stats,
@@ -244,14 +245,17 @@ bool AdvanceSimulationStats(PlanningSimulationStats& stats,
   return true;
 }
 
-bool ApplyConditionDelta(std::int16_t& value, std::int16_t maximum,
+// HP and MP are 32-bit; equipment DP stays 16-bit. The result lies between 0
+// and the maximum, or is the maximum, so it fits the stored type.
+template <typename Value>
+bool ApplyConditionDelta(Value& value, Value maximum,
                          const SimulatedStatChange& change) {
   constexpr std::uint8_t kRestoreSimulationOperation = 2;
   const auto next =
       ApplySimulatedStatDelta(value, maximum, change.delta,
                               change.operation == kRestoreSimulationOperation);
   if (!next) return false;
-  value = *next;
+  value = static_cast<Value>(*next);
   return true;
 }
 
@@ -277,7 +281,7 @@ bool ApplySimulationCost(ActorCondition& row, const ActionCost& action) {
   constexpr unsigned kSimulationBreakArt = 3;
   constexpr unsigned kSimulationBaseAttack = 6;
   const SimulatedStatChange cost{.delta =
-                                     static_cast<std::int16_t>(action.cost)};
+                                     static_cast<std::int32_t>(action.cost)};
   switch (action.type) {
     case kSimulationSpell:
       return ApplyConditionDelta(row.mp, row.max_mp, cost);
@@ -434,20 +438,21 @@ std::optional<std::int32_t> CheckedInt32(std::int64_t value) {
 
 // The value scaled to 128 at the maximum, truncated toward zero; zero without
 // a maximum.
-constexpr std::int32_t ConditionRatio(std::int16_t value,
-                                      std::int16_t maximum) {
+constexpr std::int32_t ConditionRatio(std::int32_t value,
+                                      std::int32_t maximum) {
   return maximum == 0 ? 0
-                      : std::int32_t{value} * kConditionRatioScale / maximum;
+                      : SaturateStat(std::int64_t{value} *
+                                     kConditionRatioScale / maximum);
 }
 
 bool IsActionUsable(const ActionCost& action, const ActorResources& resources) {
   switch (action.type) {
     case kSpellAction:
-      return std::bit_cast<std::int16_t>(resources.mp) >=
-                 static_cast<int>(action.cost) &&
+      return std::int64_t{resources.mp} >= std::int64_t{action.cost} &&
              (resources.statuses & kSpellBlockingStatus) == 0;
     case kBreakArtAction:
-      return unsigned{resources.hp} >= action.cost + (resources.max_hp / 2u);
+      return std::int64_t{resources.hp} >=
+             std::int64_t{action.cost} + (resources.max_hp / 2);
     case kWeaponPpAction:
       return std::bit_cast<std::int16_t>(resources.weapon_pp) >=
              static_cast<int>(action.cost);
@@ -599,7 +604,8 @@ std::int32_t ActorStatusConditionScore(const ActorCondition& condition,
     }
   }
   if (condition.hp == 0) score -= kZeroHpScorePenalty;
-  if (condition.hp * kConditionRatioScale < condition.max_hp * kLowHpPer128) {
+  if (std::int64_t{condition.hp} * kConditionRatioScale <
+      std::int64_t{condition.max_hp} * kLowHpPer128) {
     score -= kLowHpScorePenalty;
   }
   return score;
@@ -924,8 +930,8 @@ void CopyActionCandidate(ActionCandidate& destination,
 }
 
 // decomp: func_800DC30C (src/BATTLE/BATTLE.PRG/7399C.s:111).
-std::optional<std::int16_t> ApplySimulatedStatDelta(std::int16_t value,
-                                                    std::int16_t maximum,
+std::optional<std::int32_t> ApplySimulatedStatDelta(std::int32_t value,
+                                                    std::int32_t maximum,
                                                     std::int32_t delta,
                                                     bool restores) {
   const std::optional<std::int32_t> spent =
@@ -936,9 +942,9 @@ std::optional<std::int16_t> ApplySimulatedStatDelta(std::int16_t value,
     return Refuse("AI simulated stat delta overflows");
   }
   const std::int32_t next = restores ? *restored : *spent;
-  if (next < 0) return std::int16_t{0};
+  if (next < 0) return 0;
   if (maximum < next) return maximum;
-  return static_cast<std::int16_t>(next);
+  return next;
 }
 
 // decomp: func_800DC344 (src/BATTLE/BATTLE.PRG/7399C.s:130).
@@ -1100,17 +1106,17 @@ std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
 // decomp: func_800E4F14 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:498).
 ActorResourceConditions RefreshAiResourceRestrictions(
     const ActorResources& resources, std::uint8_t action_cost_threshold) {
-  const unsigned hp = resources.hp;
-  const unsigned mp = resources.mp;
+  const std::int64_t hp = resources.hp;
+  const std::int64_t mp = resources.mp;
   const bool thresholds_enabled = action_cost_threshold != 0;
   return {
       .status_restricted =
           (resources.statuses & kResourceRestrictingStatuses) != 0 ||
           (thresholds_enabled &&
            (resources.statuses & kSpellBlockingStatus) != 0),
-      .low_mp = thresholds_enabled && (mp < unsigned{action_cost_threshold} ||
-                                       mp * 2u < unsigned{resources.max_mp}),
-      .low_hp = hp * 2u < unsigned{resources.max_hp},
+      .low_mp = thresholds_enabled &&
+                (mp < action_cost_threshold || mp * 2 < resources.max_mp),
+      .low_hp = hp * 2 < resources.max_hp,
   };
 }
 

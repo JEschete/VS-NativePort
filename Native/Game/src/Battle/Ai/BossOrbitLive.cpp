@@ -62,6 +62,10 @@ static_assert(offsetof(Tracking, movement_target) ==
 static_assert(offsetof(Tracking, move_x) == offsetof(AiState, move_x));
 static_assert(offsetof(Tracking, move_z) == offsetof(AiState, move_z));
 static_assert(offsetof(Tracking, move_y) == offsetof(AiState, move_y));
+static_assert(offsetof(VS::Battle::Ai::OrbitStatsView, current_hp) ==
+              offsetof(VS::Battle::ActorStats, current_hp));
+static_assert(offsetof(VS::Battle::Ai::OrbitStatsView, max_hp) ==
+              offsetof(VS::Battle::ActorStats, max_hp));
 
 // The position and stats are only read.
 OrbitingBoss Load(const AiState& state, std::optional<bool> model_flag,

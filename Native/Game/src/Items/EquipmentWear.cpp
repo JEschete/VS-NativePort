@@ -21,11 +21,7 @@ bool HasPpGem(std::span<const EquipmentPart, kWeaponGemCount> gems) {
   });
 }
 
-// The R3000 wraps the 32-bit products and sums below (mult/mflo, addu, subu).
-constexpr std::int32_t WrappingProduct(std::int32_t lhs, std::int32_t rhs) {
-  return static_cast<std::int32_t>(static_cast<std::int64_t>(lhs) * rhs);
-}
-
+// The R3000 wraps the 32-bit sum below (addu).
 constexpr std::int32_t WrappingSum(std::int32_t lhs, std::int32_t rhs) {
   return static_cast<std::int32_t>(static_cast<std::uint32_t>(lhs) +
                                    static_cast<std::uint32_t>(rhs));
@@ -39,8 +35,12 @@ constexpr std::uint16_t LessDp(std::uint16_t dp, std::int32_t loss) {
                                           static_cast<std::uint32_t>(loss));
 }
 
+// Damage amounts are 32-bit (#593), so the gain's product runs in 64 bits
+// where the original wrapped at 32; a 16-bit amount never reached the wrap.
 constexpr std::int32_t PpGain(std::int32_t dp_amount, std::int32_t percent) {
-  return WrappingProduct(dp_amount / kDpPerPp, percent) / kWholePercent;
+  return static_cast<std::int32_t>(
+      static_cast<std::int64_t>(dp_amount / kDpPerPp) * percent /
+      kWholePercent);
 }
 
 // PP after a gain; it stops at the maximum.

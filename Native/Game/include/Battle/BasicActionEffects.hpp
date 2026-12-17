@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "Battle/ActionResults.hpp"
+#include "Battle/StatValues.hpp"
 #include "Battle/StatusQueue.hpp"
 
 namespace VS::Battle {
@@ -18,7 +19,7 @@ class InstantDeathQueue {
  public:
   virtual ~InstantDeathQueue() = default;
   virtual void RemoveStatuses(StatusRuleId rule) = 0;
-  [[nodiscard]] virtual std::uint16_t CurrentHp() = 0;
+  [[nodiscard]] virtual StatValue CurrentHp() = 0;
   virtual void QueueHp(ActionResultChange change) = 0;
 };
 
@@ -48,10 +49,10 @@ class TriggeredRecoveryQueue {
   virtual ~TriggeredRecoveryQueue() = default;
   [[nodiscard]] virtual std::uint8_t SelectedActionType() = 0;
   [[nodiscard]] virtual std::uint8_t SelectedAffinity() = 0;
-  [[nodiscard]] virtual std::int16_t Calculate() = 0;
+  [[nodiscard]] virtual StatValue Calculate() = 0;
   [[nodiscard]] virtual ActionResultChange ReadHp() = 0;
   virtual void WriteHp(ActionResultChange change) = 0;
-  virtual void RecoverLimbs(std::int16_t amount) = 0;
+  virtual void RecoverLimbs(StatValue amount) = 0;
 };
 
 // decomp: func_80084390 (src/BATTLE/BATTLE.PRG/146C.c:12476).

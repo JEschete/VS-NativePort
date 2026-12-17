@@ -16,6 +16,7 @@
 #include <span>
 #include <string_view>
 
+#include "Actors/RoomActorCache.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
@@ -106,11 +107,22 @@ static_assert(offsetof(VS::Input::Settings, save_file_generation) ==
               kSettingsGenerationOffset);
 static_assert(offsetof(VS::State::StateFlags, puzzle_mode) ==
               kStateFlagsPuzzleModeOffset);
-static_assert(sizeof(VS::State::RoomEnemyStates) == kRoomEnemyStatesBytes);
-static_assert(offsetof(VS::State::RoomEnemyStates, next_slot) ==
+// One room of the card's recent-room section (D_80061078_t). The live rooms
+// hold native records; only this adapter converts them.
+struct LegacyRoomEnemyStates {
+  std::uint8_t recency;
+  std::uint8_t zone_id;
+  std::uint16_t map_id;
+  std::uint32_t next_slot;
+  std::array<VS::Actors::LegacyRoomActorRecord, VS::State::kRoomActorStateSlots>
+      actor_states;
+};
+static_assert(sizeof(LegacyRoomEnemyStates) == kRoomEnemyStatesBytes);
+static_assert(offsetof(LegacyRoomEnemyStates, next_slot) ==
               kRoomEnemyNextSlotOffset);
 static_assert(std::extent_v<decltype(VS::State::recentRoomEnemyStates)> ==
               kRoomStateSlotCount);
+using LegacySection = std::array<LegacyRoomEnemyStates, kRoomStateSlotCount>;
 static_assert(Content::kSaveFileIconCount == kFileIconCount);
 static_assert(Content::kSaveFileIconColors * sizeof(std::uint16_t) ==
               kIconPaletteBytes);
@@ -160,7 +172,7 @@ static_assert(LaysOut(SaveSection::kRoomStateSlot,
 static_assert(LaysOut(SaveSection::kRecentRoomEnemyStates,
                       offsetof(VS::Save::GameSaveImage,
                                recent_room_enemy_states),
-                      sizeof(VS::State::recentRoomEnemyStates)));
+                      sizeof(LegacySection)));
 static_assert(LaysOut(SaveSection::kArtsStatus,
                       offsetof(VS::Save::GameSaveImage, arts_status),
                       sizeof(VS::State::artsStatus)));
@@ -168,6 +180,47 @@ static_assert(LaysOut(SaveSection::kArtsStatus,
 template <typename T>
 std::span<std::byte> BytesOf(T& value) {
   return std::as_writable_bytes(std::span<T, 1>{&value, 1});
+}
+
+// The live rooms in the card layout. A value beyond a halfword saturates and
+// is reported, since the card format cannot hold it (#593).
+LegacySection EncodeLiveRooms() {
+  LegacySection section{};
+  bool exact = true;
+  for (std::size_t index = 0; index < section.size(); ++index) {
+    const VS::State::RoomEnemyStates& room =
+        VS::State::recentRoomEnemyStates[index];
+    LegacyRoomEnemyStates& legacy = section[index];
+    legacy.recency = room.recency;
+    legacy.zone_id = room.zone_id;
+    legacy.map_id = room.map_id;
+    legacy.next_slot = room.next_slot;
+    std::ranges::transform(room.actor_states, legacy.actor_states.begin(),
+                           [&exact](const VS::Actors::RoomActorRecord& record) {
+                             return VS::Actors::ToLegacy(record, exact);
+                           });
+  }
+  if (!exact) {
+    VS::Core::Warnf(kDiagnosticChannel,
+                    "A remembered enemy's vitals exceed the memory card's "
+                    "halfwords; the card save keeps the nearest values");
+  }
+  return section;
+}
+
+void ApplyLegacyRooms(const LegacySection& section) {
+  for (std::size_t index = 0; index < section.size(); ++index) {
+    const LegacyRoomEnemyStates& legacy = section[index];
+    VS::State::RoomEnemyStates& room = VS::State::recentRoomEnemyStates[index];
+    room.recency = legacy.recency;
+    room.zone_id = legacy.zone_id;
+    room.map_id = legacy.map_id;
+    room.next_slot = legacy.next_slot;
+    std::ranges::transform(legacy.actor_states, room.actor_states.begin(),
+                           [](const VS::Actors::LegacyRoomActorRecord& record) {
+                             return VS::Actors::FromLegacy(record);
+                           });
+  }
 }
 
 const char* SaveErrorName(SaveImageError error) {
@@ -364,8 +417,7 @@ class LiveSaveState final : public SaveStateHost {
       case SaveSection::kRoomStateSlot:
         return BytesOf(VS::State::currentRoomStateSlot);
       case SaveSection::kRecentRoomEnemyStates:
-        return std::as_writable_bytes(
-            std::span{VS::State::recentRoomEnemyStates});
+        return std::as_writable_bytes(std::span{rooms_});
       case SaveSection::kArtsStatus:
         return BytesOf(VS::State::artsStatus);
     }
@@ -378,6 +430,10 @@ class LiveSaveState final : public SaveStateHost {
     VS::State::playTime = VS::State::UnpackPlayTime(play_time);
   }
   void CaptureSnapshot() override { VS::Save::CaptureLiveAshleySnapshot(); }
+  // The card section is staged: a package reads the live rooms converted, and
+  // an applied load converts the section back.
+  void StageLiveRooms() { rooms_ = EncodeLiveRooms(); }
+  void CommitLoadedRooms() const { ApplyLegacyRooms(rooms_); }
   void SetSoundOutput(VS::Input::SoundOutput output) override {
     VS::Audio::LiveSetSoundOutput(output);
   }
@@ -424,6 +480,7 @@ class LiveSaveState final : public SaveStateHost {
   }
 
   LiveKeystream keystream_;
+  LegacySection rooms_{};
 };
 
 // _loadIntroSaveFile's disc request and high-end image.
@@ -614,10 +671,13 @@ int ValidateAndApplyLiveLoadedSave(int apply) {
     return kLiveFailure;
   }
   LiveSaveState state{LiveKeystream::kInterface};
-  return ValidateAndApplyLoadedSave(state, workspace->incoming, apply != 0)
-                 .has_value()
-             ? 0
-             : kLiveFailure;
+  if (!ValidateAndApplyLoadedSave(state, workspace->incoming, apply != 0)) {
+    return kLiveFailure;
+  }
+  if (apply != 0) {
+    state.CommitLoadedRooms();
+  }
+  return 0;
 }
 
 void PackageLiveGameSave(int target_file) {
@@ -627,6 +687,7 @@ void PackageLiveGameSave(int target_file) {
     return;
   }
   LiveSaveState state{LiveKeystream::kInterface};
+  state.StageLiveRooms();
   ReportPackageError(
       PackageGameSave(state, *workspace, *summaries, target_file));
 }
@@ -666,10 +727,12 @@ int WriteLiveSaveStep(int request) {
 
 int LoadLiveIntroSnapshotStep(int action) {
   LiveSaveState state{LiveKeystream::kInterface};
-  return LoadIntroSnapshotStep(liveIntro, state, action) ==
-                 IntroSnapshotResult::kPending
-             ? 0
-             : 1;
+  const IntroSnapshotResult result =
+      LoadIntroSnapshotStep(liveIntro, state, action);
+  if (result == IntroSnapshotResult::kApplied) {
+    state.CommitLoadedRooms();
+  }
+  return result == IntroSnapshotResult::kPending ? 0 : 1;
 }
 
 std::uint32_t NextLiveTitleCipherBits(int bits) {
@@ -683,6 +746,7 @@ void PackageLiveClearSave(int target_file) {
     return;
   }
   LiveSaveState state{LiveKeystream::kTitleCipher};
+  state.StageLiveRooms();
   ReportPackageError(
       PackageClearSave(state, *workspace, *summaries, target_file));
 }

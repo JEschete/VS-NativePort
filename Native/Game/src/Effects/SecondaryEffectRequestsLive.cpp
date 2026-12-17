@@ -37,12 +37,14 @@ void Refuse(const char* what) {
 }
 
 [[nodiscard]] ImpactTarget LiveImpactTarget(const VS::Battle::HitResult& hit) {
+  // Position hits keep their sign-extended z and w halfwords in the 32-bit HP
+  // and MP fields (#593); actor hits' pending amounts are not read here.
   return {.actor = hit.target.target_actor,
           .limb = hit.target.target_limb,
           .threshold = hit.target.hit_threshold,
           .impact = hit.target.impact_kind,
-          .hp = hit.target.hp,
-          .mp = hit.target.mp,
+          .hp = static_cast<std::int16_t>(hit.target.hp),
+          .mp = static_cast<std::int16_t>(hit.target.mp),
           .at_position = hit.targets_position != 0};
 }
 

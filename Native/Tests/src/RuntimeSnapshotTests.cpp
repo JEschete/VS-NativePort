@@ -1573,6 +1573,15 @@ void CheckRestoredCacheFlags() {
   CHECK(VS::State::recentRoomEnemyStates[0].next_slot == 0);
   CHECK(static_cast<unsigned char>(
             VS::State::recentRoomEnemyStates[3].zone_id) == 12);
+  const auto& actor = VS::State::recentRoomEnemyStates[0].actor_states[7];
+  CHECK(actor.current_hp == 40000);
+  CHECK(actor.max_hp == 50000);
+  CHECK(actor.current_mp == 30000);
+  CHECK(actor.max_mp == 60000);
+  CHECK(actor.strength == 70000);
+  CHECK(actor.intelligence == 80000);
+  CHECK(actor.agility == 90000);
+  CHECK(actor.limb_hp[5] == 100000);
 }
 
 void CheckCompletedResumeStable(const RuntimeFixture& fixture,
@@ -1690,7 +1699,24 @@ TEST_CASE("Room-ready resume restores exact clocks camera RNG and cached state",
           "[save][runtime-snapshot]") {
   RuntimeFixture fixture;
   fixture.AddEnemy();
+  fixture.enemy_stats.current_hp = 40000;
+  fixture.enemy_stats.max_hp = 50000;
+  fixture.enemy_stats.current_mp = 30000;
+  fixture.enemy_stats.max_mp = 60000;
+  fixture.enemy_stats.total_strength = 70000;
+  fixture.enemy_stats.total_intelligence = 80000;
+  fixture.enemy_stats.total_agility = 90000;
+  fixture.enemy_stats.limbs[5].hp = 100000;
   auto state = fixture.Capture();
+  const auto& actor = state.room_cache[0].actors[7];
+  CHECK(actor.current_hp == 40000);
+  CHECK(actor.max_hp == 50000);
+  CHECK(actor.current_mp == 30000);
+  CHECK(actor.max_mp == 60000);
+  CHECK(actor.strength == 70000);
+  CHECK(actor.intelligence == 80000);
+  CHECK(actor.agility == 90000);
+  CHECK(actor.limb_hp[5] == 100000);
   for (unsigned index = 1; index < 4; ++index) {
     state.room_cache[index] = state.room_cache[0];
     state.room_cache[index].zone = static_cast<std::uint8_t>(9 + index);

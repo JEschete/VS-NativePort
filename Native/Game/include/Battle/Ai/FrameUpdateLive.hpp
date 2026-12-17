@@ -174,12 +174,12 @@ struct FrameRosterInputs {
   struct ActionUsability {
     std::array<std::array<std::uint16_t, kLimbActionColumns>, kLimbActionRows>
         slot_actions{};
-    std::array<std::int16_t, kLimbActionRows> limb_hp{};
+    std::array<std::int32_t, kLimbActionRows> limb_hp{};
     ActorResources resources{};
   };
   std::array<std::optional<ActionUsability>, kFrameActorSlots>
       target_action_usability{};
-  std::array<std::optional<std::array<std::int16_t, kLimbActionRows>>,
+  std::array<std::optional<std::array<std::int32_t, kLimbActionRows>>,
              kFrameActorSlots>
       target_limb_max_hp{};
 };

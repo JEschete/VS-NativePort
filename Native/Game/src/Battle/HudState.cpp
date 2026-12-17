@@ -51,10 +51,10 @@ std::optional<std::uint32_t> StatusIconFlags(
 
 // decomp: F01357 vs_battle_getLimbStatus (src/BATTLE/BATTLE.PRG/5BF94.c:2725).
 HudLimbCondition LimbCondition(HudLimbHealthView limb) {
-  const std::int32_t hp = limb.hp;
-  const std::int32_t max_hp = limb.max_hp;
+  const std::int64_t hp = limb.hp;
+  const std::int64_t max_hp = limb.max_hp;
   if (hp < kCriticalHpEnd) return HudLimbCondition::kCritical;
-  const std::int32_t scaled_hp = hp * kHpQuarterScale;
+  const std::int64_t scaled_hp = hp * kHpQuarterScale;
   if (scaled_hp < max_hp) return HudLimbCondition::kDamaged;
   if (scaled_hp < max_hp * kWoundedMaxHpScale) {
     return HudLimbCondition::kWounded;

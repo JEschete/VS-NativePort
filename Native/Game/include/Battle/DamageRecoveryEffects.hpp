@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "Battle/ActionResults.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 // Capture retains stats owners, not snapshots. Calculations and limb services
@@ -15,20 +16,20 @@ class DamageRecoveryQueue {
   virtual void CaptureTargetOwner() = 0;
   virtual void ClearCriticalHit() = 0;
   [[nodiscard]] virtual bool CriticalHit() = 0;
-  [[nodiscard]] virtual std::int16_t Calculate() = 0;
+  [[nodiscard]] virtual StatValue Calculate() = 0;
   [[nodiscard]] virtual ActionResultChange ReadChange(
       ActionResultField field) = 0;
   virtual void WriteChange(ActionResultField field,
                            ActionResultChange change) = 0;
   [[nodiscard]] virtual bool TargetsPosition() = 0;
-  virtual void DistributeDamage(std::int16_t amount) = 0;
-  virtual void RecoverLimbs(std::int16_t amount) = 0;
+  virtual void DistributeDamage(StatValue amount) = 0;
+  virtual void RecoverLimbs(StatValue amount) = 0;
   [[nodiscard]] virtual std::uint32_t TargetRemovalStatuses() = 0;
   virtual void QueueRemovalStatuses(std::uint32_t statuses) = 0;
-  virtual void ConsumeEquipmentDp(std::int16_t amount) = 0;
-  virtual void AccumulateEquipmentPp(std::int16_t amount) = 0;
-  [[nodiscard]] virtual std::int16_t TargetMp() = 0;
-  virtual void StoreLastValue(std::int16_t amount) = 0;
+  virtual void ConsumeEquipmentDp(StatValue amount) = 0;
+  virtual void AccumulateEquipmentPp(StatValue amount) = 0;
+  [[nodiscard]] virtual StatValue TargetMp() = 0;
+  virtual void StoreLastValue(StatValue amount) = 0;
   [[nodiscard]] virtual bool HasWeapon() = 0;
   [[nodiscard]] virtual bool HasShield() = 0;
   [[nodiscard]] virtual std::uint16_t WeaponPp() = 0;

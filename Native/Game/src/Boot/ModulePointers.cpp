@@ -1409,7 +1409,7 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"SLUS_010.40", 0x80061074u, 4u, &VS::State::playTime,
      sizeof VS::State::playTime, 0u, 0u},
     {"SLUS_010.40", 0x80061078u, 1312u, &VS::State::recentRoomEnemyStates,
-     sizeof VS::State::recentRoomEnemyStates, 1u, 1u},
+     sizeof VS::State::recentRoomEnemyStates, 0u, 0u},
     {"SLUS_010.40", 0x80061598u, 1088u, &VS::State::stateFlags,
      sizeof VS::State::stateFlags, 1u, 1u},
     {"SLUS_010.40", 0x800619D8u, 176u, &VS::Items::inventoryIndices,

@@ -173,7 +173,7 @@ class LiveDefeatWorld final : public ActorDefeatWorld {
   void SetCommandState(int actor, std::uint8_t state) override {
     ActorInSlot(actor).command_state = state;
   }
-  std::int16_t Hp(int actor) override {
+  StatValue Hp(int actor) override {
     auto* stats = ActorInSlot(actor).stats;
     Require(stats != nullptr);
     return stats->current_hp;

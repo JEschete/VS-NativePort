@@ -36,7 +36,7 @@ struct World final : battle::StatFactorWorld {
   std::optional<battle::StatFactorHit> previous;
   std::optional<battle::StatFactorVital> hp;
   std::optional<battle::StatFactorVital> mp;
-  std::optional<std::int16_t> target = -101;
+  std::optional<battle::StatValue> target = -101;
   std::optional<std::uint16_t> pp = 65535;
   std::optional<std::uint8_t> type = 1;
   std::optional<std::uint8_t> effect = 1;
@@ -71,7 +71,7 @@ struct World final : battle::StatFactorWorld {
     reads.push_back(3);
     return resource == battle::StatFactorResource::kHp ? hp : mp;
   }
-  std::optional<std::int16_t> TargetHp() override {
+  std::optional<battle::StatValue> TargetHp() override {
     reads.push_back(4);
     return target;
   }
@@ -151,14 +151,13 @@ void CheckPrevious() {
   CHECK(battle::ScalePreviousTargetHit(0, world) == -15);
   CHECK(battle::ScalePreviousTargetHit(1, world) == -158);
   world.previous.emplace(-32768, -32768);
-  CHECK(battle::ScalePreviousTargetHit(1, world) == -6553);
+  CHECK(battle::ScalePreviousTargetHit(1, world) == -203161);
   world.previous.emplace(32767, 32767);
-  CHECK(battle::ScalePreviousTargetHit(1, world) == 6547);
+  CHECK(battle::ScalePreviousTargetHit(1, world) == 203155);
   world.factors.at(0) = 0;
   const auto queue = GENERATE(0, 1, 32768, 65535);
   world.queue = static_cast<std::uint16_t>(queue);
-  CHECK(battle::ScalePreviousTargetHit(0, world) ==
-        std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(queue - 1)));
+  CHECK(battle::ScalePreviousTargetHit(0, world) == queue - 1);
 }
 void CheckPreviousRefusals() {
   World world;
@@ -200,9 +199,9 @@ void CheckMissing(Calculator calculator, battle::StatFactorResource resource) {
   CHECK(calculator(0, world) == -30);
   CHECK(calculator(1, world) == -313);
   vital.emplace(-32768, 32767);
-  CHECK(calculator(1, world) == 6550);
+  CHECK(calculator(1, world) == 203158);
   vital.emplace(32767, -32768);
-  CHECK(calculator(1, world) == -6550);
+  CHECK(calculator(1, world) == -203158);
   world.factors.at(0) = 0;
   world.queue = 0;
   CHECK(calculator(0, world) == -1);
@@ -274,7 +273,7 @@ TEST_CASE("Missing MP refuses required inputs but not selected action",
           "[stat-factors][F00419]") {
   CheckMissingRefusals(battle::ScaleSourceMissingMp);
 }
-TEST_CASE("Target HP uses percentage signed truncation and queue wrap",
+TEST_CASE("Target HP uses percentage signed truncation and 32-bit queue offset",
           "[stat-factors][F00415]") {
   World world;
   CHECK(battle::ScaleTargetCurrentHp(0, world) == -3);
@@ -283,9 +282,9 @@ TEST_CASE("Target HP uses percentage signed truncation and queue wrap",
   CHECK(battle::ScaleTargetCurrentHp(1, world) == -10158);
   world.target = 32767;
   world.queue = 65535;
-  CHECK(battle::ScaleTargetCurrentHp(1, world) == 10155);
+  CHECK(battle::ScaleTargetCurrentHp(1, world) == 75691);
   world.factors.at(0) = 0;
-  CHECK(battle::ScaleTargetCurrentHp(0, world) == -2);
+  CHECK(battle::ScaleTargetCurrentHp(0, world) == 65534);
   world.target.reset();
   CHECK_FALSE(battle::ScaleTargetCurrentHp(0, world));
 }
@@ -304,13 +303,13 @@ TEST_CASE("Target HP refuses only its used inputs", "[stat-factors][F00415]") {
 TEST_CASE("Weapon PP keeps unsigned value and only queue offset",
           "[stat-factors][F00416]") {
   World world;
-  CHECK(battle::WeaponPpWithChainOffset(world) == -1);
+  CHECK(battle::WeaponPpWithChainOffset(world) == 65535);
   world.queue = 0;
-  CHECK(battle::WeaponPpWithChainOffset(world) == -2);
+  CHECK(battle::WeaponPpWithChainOffset(world) == 65534);
   world.queue = 32768;
-  CHECK(battle::WeaponPpWithChainOffset(world) == 32766);
+  CHECK(battle::WeaponPpWithChainOffset(world) == 98302);
   world.queue = 65535;
-  CHECK(battle::WeaponPpWithChainOffset(world) == -3);
+  CHECK(battle::WeaponPpWithChainOffset(world) == 131069);
   CHECK(world.reads == std::vector<int>{5, 0, 5, 0, 5, 0, 5, 0});
 }
 TEST_CASE("Weapon PP refuses missing stats value and state only",
@@ -339,14 +338,14 @@ TEST_CASE("Incoming spell gates every action type and HP effect lazily",
           : (active ? std::vector<int>{6, 7, 8, 1} : std::vector<int>{6, 7});
   CHECK(world.reads == expected);
 }
-TEST_CASE("Incoming spell narrows only after signed sum and division",
+TEST_CASE("Incoming spell keeps a widened signed sum through division",
           "[stat-factors][F00417]") {
   World world;
   CHECK(battle::ScaleIncomingSpellDamage(0, world) == -15);
   world.primary.emplace(-32768, -32768);
-  CHECK(battle::ScaleIncomingSpellDamage(1, world) == -6553);
+  CHECK(battle::ScaleIncomingSpellDamage(1, world) == -203161);
   world.primary.emplace(32767, 32767);
-  CHECK(battle::ScaleIncomingSpellDamage(1, world) == 6547);
+  CHECK(battle::ScaleIncomingSpellDamage(1, world) == 203155);
   world.factors.at(0) = 0;
   CHECK(battle::ScaleIncomingSpellDamage(0, world) == 0);
   world.primary.reset();
@@ -416,11 +415,11 @@ TEST_CASE("Live weapon PP ignores equipment presence action and hit index",
   const auto index = GENERATE(-1, 0, 1, 2);
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveWeaponPpWithChainOffset(nullptr, &fixture.source, nullptr,
-                                            index, -1, resolution) == -1);
+                                            index, -1, resolution) == 65535);
   fixture.state->queue_index = 0xFFFF0000;
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveWeaponPpWithChainOffset(nullptr, &fixture.source, nullptr,
-                                            index, 0, resolution) == -2);
+                                            index, 0, resolution) == 65534);
 }
 TEST_CASE("Live spell selected and input actions are independent owners",
           "[stat-factors][F00417]") {
@@ -476,9 +475,9 @@ TEST_CASE("Original SHORT table relocates and dispatches all eight factors",
   fixture.stats.current_mp = 301;
   fixture.stats.max_mp = 200;
   fixture.stats.weapon.current_pp = 65535;
-  constexpr std::array<int, 19> kExpected{0,  0,  0,    0, -158, -313, -158,
-                                          62, -1, -158, 0, -313, 0,    0,
-                                          0,  0,  0,    0, -158};
+  constexpr std::array<int, 19> kExpected{0,  0,     0,    0, -158, -313, -158,
+                                          62, 65535, -158, 0, -313, 0,    0,
+                                          0,  0,     0,    0, -158};
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveCalculateActionStatChange(
             &fixture.action, &fixture.source, &fixture.target, 1, -1,
@@ -521,9 +520,9 @@ void CheckIncomingArithmetic(Calculator calculator, IncomingGate gate) {
   world.type = gate == IncomingGate::kSpell ? 1 : 7;
   CHECK(calculator(0, world) == -15);
   world.primary.emplace(-32768, -32768);
-  CHECK(calculator(1, world) == -6553);
+  CHECK(calculator(1, world) == -203161);
   world.primary.emplace(32767, 32767);
-  CHECK(calculator(1, world) == 6547);
+  CHECK(calculator(1, world) == 203155);
   world.factors.at(0) = 0;
   CHECK(calculator(0, world) == 0);
   world.primary.reset();
@@ -584,9 +583,9 @@ void CheckTargetMissing(VitalCalculator calculator,
   vital.emplace(201, 100);
   CHECK(calculator(world) == -101);
   vital.emplace(-32768, 32767);
-  CHECK(calculator(world) == -1);
+  CHECK(calculator(world) == 65535);
   vital.emplace(32767, -32768);
-  CHECK(calculator(world) == 1);
+  CHECK(calculator(world) == -65535);
   vital.emplace(0, 0);
   CHECK(calculator(world) == 0);
   CHECK(world.reads == std::vector<int>{9, 9, 9, 9});
@@ -627,22 +626,22 @@ TEST_CASE("F00430 only primary effect gates the hit and factor lattice",
           "[stat-factors][stat-factors-b8][F00430]") {
   CheckIncomingGates(battle::ScaleIncomingDamage, IncomingGate::kAny);
 }
-TEST_CASE("F00418 signed sum truncation and narrowing",
+TEST_CASE("F00418 signed sum truncation with widened results",
           "[stat-factors][stat-factors-b8][F00418]") {
   CheckIncomingArithmetic(battle::ScaleIncomingPhysicalDamage,
                           IncomingGate::kPhysical);
 }
-TEST_CASE("F00428 signed sum truncation and narrowing",
+TEST_CASE("F00428 signed sum truncation with widened results",
           "[stat-factors][stat-factors-b8][F00428]") {
   CheckIncomingArithmetic(battle::ScaleIncomingPhysicalDamage,
                           IncomingGate::kPhysical);
 }
-TEST_CASE("F00427 signed sum truncation and narrowing",
+TEST_CASE("F00427 signed sum truncation with widened results",
           "[stat-factors][stat-factors-b8][F00427]") {
   CheckIncomingArithmetic(battle::ScaleIncomingSpellDamage,
                           IncomingGate::kSpell);
 }
-TEST_CASE("F00430 signed sum truncation and narrowing",
+TEST_CASE("F00430 signed sum truncation with widened results",
           "[stat-factors][stat-factors-b8][F00430]") {
   CheckIncomingArithmetic(battle::ScaleIncomingDamage, IncomingGate::kAny);
 }

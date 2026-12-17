@@ -294,7 +294,7 @@ TEST_CASE(
   state.strength.total = 65535;
   World world;
   battle::InflictActorStatuses(state, 0x7E0 | 0x20000, kDurations, world);
-  CHECK(state.strength.current == 6552);
+  CHECK(state.strength.current == 72088);
   CHECK(state.intelligence.current == 122);
   CHECK(state.agility.current == 133);
   CHECK(state.timers.at(5) == 5);
@@ -364,7 +364,7 @@ TEST_CASE("Poison wins regeneration resets interval and floors signed HP",
   CHECK(world.events.size() == 2);
 }
 
-TEST_CASE("Regeneration stores signed halfwords before upper clamps",
+TEST_CASE("Regeneration clamps widened HP at the maximum",
           "[status-lifecycle][F00523]") {
   auto state = Actor();
   state.statuses = 0x20000;
@@ -374,8 +374,8 @@ TEST_CASE("Regeneration stores signed halfwords before upper clamps",
   World world;
   REQUIRE(
       battle::UpdateActorStatusTimers(state, kDurations, kLimbStatuses, world));
-  CHECK(state.hp == -31133);
-  CHECK(state.limbs.at(0).hp == -32565);
+  CHECK(state.hp == 32767);
+  CHECK(state.limbs.at(0).hp == 32767);
   CHECK(world.events.back() == Event{4, 0, 1636, 0});
   state.max_hp = 0;
   state.timers.at(5) = 1;
@@ -464,7 +464,7 @@ TEST_CASE("Live infliction maps unsigned speed bytes and low-byte durations",
   CHECK(static_cast<std::uint8_t>(fixture.stats.walk_speed) == 0);
   CHECK(static_cast<std::uint8_t>(fixture.stats.run_speed) == 62);
   CHECK(fixture.ai.run_step == 62);
-  CHECK(fixture.stats.strength == 6552);
+  CHECK(fixture.stats.strength == 72088);
   CHECK(fixture.stats.is_analyzed == 1);
 }
 

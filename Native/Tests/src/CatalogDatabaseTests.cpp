@@ -5827,22 +5827,10 @@ TEST_CASE("Enemy templates refuse what the live template cannot hold",
   CHECK(built.error().contains(refusal));
 }
 
-TEST_CASE("Enemy templates refuse authored values beyond the live actor",
+TEST_CASE("Enemy templates refuse values outside structural live limits",
           "[enemy-templates]") {
   TemplateFixture fixture;
   std::string refusal;
-  SECTION("hp beyond the live 16 bits") {
-    fixture.author = [](auto& imported) {
-      SetEnemyCell(ImportedRows(imported, "enemies").at(0), "hp", "40000");
-    };
-    refusal = "hp 40000 is outside the live -32768..32767";
-  }
-  SECTION("strength beyond the live byte") {
-    fixture.author = [](auto& imported) {
-      SetEnemyCell(ImportedRows(imported, "enemies").at(0), "strength", "300");
-    };
-    refusal = "strength 300 is outside the live 0..255";
-  }
   SECTION("more actions than the live limb holds") {
     fixture.author = [](auto& imported) {
       auto& rows = ImportedRows(imported, "enemy-actions");
@@ -5882,6 +5870,29 @@ TEST_CASE("Enemy templates refuse authored values beyond the live actor",
   CAPTURE(built.error());
   CHECK(built.error().starts_with(fixture.binding.enemy));
   CHECK(built.error().contains(refusal));
+}
+
+TEST_CASE("Enemy templates retain authored 32-bit stats",
+          "[enemy-templates][stat-values]") {
+  TemplateFixture fixture;
+  fixture.author = [](auto& imported) {
+    auto& enemy = ImportedRows(imported, "enemies").at(0);
+    SetEnemyCell(enemy, "hp", "40000");
+    SetEnemyCell(enemy, "mp", "40000");
+    SetEnemyCell(enemy, "strength", "300");
+    SetEnemyCell(enemy, "intelligence", "300");
+    SetEnemyCell(enemy, "agility", "300");
+    SetTemplateCell(content::EnemyPartTableSpec(),
+                    ImportedRows(imported, "enemy-parts").at(0), "hp", "40000");
+  };
+  const auto built = fixture.Build();
+  REQUIRE(built);
+  CHECK(built->hp == 40000);
+  CHECK(built->mp == 40000);
+  CHECK(built->strength == 300);
+  CHECK(built->intelligence == 300);
+  CHECK(built->agility == 300);
+  CHECK(built->limbs.front().hp == 40000);
 }
 
 TEST_CASE("Enemy templates refuse a reference their catalog did not issue",

@@ -7,8 +7,15 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Actors/RoomActorCache.hpp"
+#include "Battle/StatValues.hpp"
+
 namespace VS::Actors {
 namespace {
+std::int16_t NarrowHalfword(std::int32_t value, bool& exact) {
+  return VS::Battle::NarrowStat<std::int16_t>(value, exact);
+}
+
 // The record tag a spawn index is stored under; it wraps like the original's
 // byte store, so index 255 takes the unused tag 0.
 std::uint8_t SpawnTag(int spawn_index) {
@@ -94,7 +101,7 @@ bool RememberEnemy(RoomEnemyMemory& memory, const EnemyStanding& enemy,
     return false;
   }
   record->spawn_tag = SpawnTag(enemy.spawn_index);
-  record->current_hp = enemy.fading ? std::int16_t{1} : enemy.current_hp;
+  record->current_hp = enemy.fading ? std::int32_t{1} : enemy.current_hp;
   record->max_hp = enemy.max_hp;
   record->current_mp = enemy.current_mp;
   record->max_mp = enemy.max_mp;
@@ -113,5 +120,52 @@ bool IsCurrentRememberedRoom(const RoomEnemyMemory& memory, int zone, int map) {
   const RememberedRoom* room = CurrentRememberedRoom(memory);
   return room != nullptr && static_cast<int>(room->zone) == zone &&
          static_cast<int>(room->map) == map;
+}
+
+RoomActorRecord FromLegacy(const LegacyRoomActorRecord& legacy) {
+  RoomActorRecord record{.spawn_slot = legacy.spawn_slot,
+                         .hidden = legacy.hidden,
+                         .ai_flags = legacy.ai_flags,
+                         .current_hp = legacy.current_hp,
+                         .max_hp = legacy.max_hp,
+                         .current_mp = legacy.current_mp,
+                         .max_mp = legacy.max_mp,
+                         .strength = legacy.strength,
+                         .intelligence = legacy.intelligence,
+                         .agility = legacy.agility,
+                         .limb_hp = {},
+                         .reserved_1e = legacy.reserved_1e,
+                         .statuses = legacy.statuses,
+                         .tile_x = legacy.tile_x,
+                         .surface = legacy.surface,
+                         .tile_z = legacy.tile_z,
+                         .facing = legacy.facing};
+  std::ranges::copy(legacy.limb_hp, record.limb_hp.begin());
+  return record;
+}
+
+LegacyRoomActorRecord ToLegacy(const RoomActorRecord& record, bool& exact) {
+  LegacyRoomActorRecord legacy{
+      .spawn_slot = record.spawn_slot,
+      .hidden = record.hidden,
+      .ai_flags = record.ai_flags,
+      .current_hp = NarrowHalfword(record.current_hp, exact),
+      .max_hp = NarrowHalfword(record.max_hp, exact),
+      .current_mp = NarrowHalfword(record.current_mp, exact),
+      .max_mp = NarrowHalfword(record.max_mp, exact),
+      .strength = NarrowHalfword(record.strength, exact),
+      .intelligence = NarrowHalfword(record.intelligence, exact),
+      .agility = NarrowHalfword(record.agility, exact),
+      .limb_hp = {},
+      .reserved_1e = record.reserved_1e,
+      .statuses = record.statuses,
+      .tile_x = record.tile_x,
+      .surface = record.surface,
+      .tile_z = record.tile_z,
+      .facing = record.facing};
+  std::ranges::transform(
+      record.limb_hp, legacy.limb_hp.begin(),
+      [&exact](std::int32_t hp) { return NarrowHalfword(hp, exact); });
+  return legacy;
 }
 }  // namespace VS::Actors

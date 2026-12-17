@@ -59,7 +59,7 @@ class LiveInjuryQueue final : public LimbInjuryQueue {
   std::uint8_t MobilityLimb(std::size_t index) override {
     return index == 0 ? stats_.mobility_limb0 : stats_.mobility_limb1;
   }
-  std::int16_t CurrentHp(std::uint8_t limb) override {
+  StatValue CurrentHp(std::uint8_t limb) override {
     Require(limb < std::size(stats_.limbs));
     return stats_.limbs[limb].hp;
   }
@@ -119,8 +119,8 @@ class LiveEffectWorld final : public ActionEffectWorld {
   void QueueExemptDamage() override {
     constexpr int kExemptDamage = 999;
     target_.hp_effect = 1;
-    target_.target.hp = std::bit_cast<std::int16_t>(
-        static_cast<std::uint16_t>(target_.target.hp + kExemptDamage));
+    target_.target.hp =
+        SaturateStat(std::int64_t{target_.target.hp} + kExemptDamage);
   }
   void ClearLastValue() override { resolution_.last_value = 0; }
   void Dispatch(int hit, int execute) override {
@@ -142,10 +142,10 @@ class LiveEffectWorld final : public ActionEffectWorld {
   std::uint8_t SourceSlot() override {
     return HitOf(source_).target.target_actor;
   }
-  std::int16_t TargetHp() override {
+  StatValue TargetHp() override {
     return StatsOf(target_, resolution_).current_hp;
   }
-  std::int16_t PendingHp() override { return target_.target.hp; }
+  StatValue PendingHp() override { return target_.target.hp; }
   std::uint8_t TargetSlot() override { return target_.target.target_actor; }
   bool KillCounted() override { return ActorOf(target_).kill_counted != 0; }
   void MarkKillCounted() override { ActorOf(target_).kill_counted = 1; }

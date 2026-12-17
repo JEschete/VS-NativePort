@@ -60,6 +60,24 @@ TEST_CASE("F01354 fixed point rounding and division wrap as signed words",
   CHECK(world.events[1][3] == 0xFF800000);
 }
 
+TEST_CASE("F01354 widened HP and MP gauges keep full int32 values",
+          "[hud-rendering][F01354]") {
+  for (const auto kind : {b::HudGaugeKind::kHp, b::HudGaugeKind::kMp}) {
+    auto world = World();
+    CHECK(b::DrawHudStatGauge(
+        world, {.kind = kind,
+                .current = std::numeric_limits<std::int32_t>::max(),
+                .maximum = std::numeric_limits<std::int32_t>::max()}));
+    REQUIRE_FALSE(world.events.empty());
+    CHECK(world.events[0][2] == 64);
+    REQUIRE(world.events.size() == 5);
+    CHECK(world.events[1][3] ==
+          static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()));
+    CHECK(world.events[3][3] ==
+          static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()));
+  }
+}
+
 TEST_CASE("F01354 absent maximum leaves unused label and render services alone",
           "[hud-rendering][F01354]") {
   auto world = World();

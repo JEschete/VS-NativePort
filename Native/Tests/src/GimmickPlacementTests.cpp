@@ -586,7 +586,7 @@ namespace {
 
 struct RecordingAshleyFallHost final : VS::Field::AshleyFallHost {
   std::optional<VS::Field::ScriptedFallDestination> destination;
-  std::optional<std::int16_t> hp = 21;
+  std::optional<std::int32_t> hp = 21;
   VS::Field::DoorRecord reload{.destination_zone_id = 9,
                                .destination_room_id = 4};
   std::optional<VS::Field::DoorRecord> transition;
@@ -600,12 +600,12 @@ struct RecordingAshleyFallHost final : VS::Field::AshleyFallHost {
     calls.push_back(0);
     return destination;
   }
-  std::optional<std::int16_t> CurrentHp(std::int32_t) override {
+  std::optional<std::int32_t> CurrentHp(std::int32_t) override {
     calls.push_back(1);
     return hp;
   }
   void ShowFallDamage(std::int32_t) override { calls.push_back(2); }
-  void SetHp(std::int32_t, std::int16_t value) override {
+  void SetHp(std::int32_t, std::int32_t value) override {
     calls.push_back(3);
     hp = value;
   }

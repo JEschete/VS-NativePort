@@ -286,8 +286,8 @@ struct LinkedPoint {
 };
 
 struct PerceivedHp {
-  std::uint16_t current = 0;
-  std::uint16_t max = 0;
+  std::int32_t current = 0;
+  std::int32_t max = 0;
 };
 
 // One listed actor's world: its model and links, the frame budget, the

@@ -36,7 +36,6 @@ using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
-using VS::Battle::HitStatusView;
 using VS::Battle::TargetVolume;
 
 namespace VS::Battle {
@@ -434,11 +433,11 @@ void InitializeLiveActionHit(VS::Battle::HitResult* hit) {
   *hit = std::bit_cast<VS::Battle::HitResult>(value);
 }
 // decomp: func_80085A34 (src/BATTLE/BATTLE.PRG/146C.c:13024).
-void FinalizeLiveActionHit(HitStatusView* hit) {
+void FinalizeLiveActionHit(VS::Battle::HitResult* hit) {
   if (hit == nullptr) Refuse();
   auto value = std::bit_cast<ActionHit>(*hit);
   FinalizeActionHit(value);
-  *hit = std::bit_cast<HitStatusView>(value);
+  *hit = std::bit_cast<VS::Battle::HitResult>(value);
 }
 // decomp: func_80085B10 (src/BATTLE/BATTLE.PRG/146C.c:13221).
 void ResolveLiveActionTargets(int action, ActionRequestRecord* result,

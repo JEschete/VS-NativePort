@@ -126,10 +126,10 @@ class LiveFieldModeHost final : public FieldModeHost {
                                              request.tile_x, request.tile_z,
                                              request.effect, request.speed));
   }
-  [[nodiscard]] std::int16_t AshleyMp() const override {
+  [[nodiscard]] std::int32_t AshleyMp() const override {
     return VS::Battle::characterState->stats->current_mp;
   }
-  void SetAshleyMp(std::int16_t mp) override {
+  void SetAshleyMp(std::int32_t mp) override {
     VS::Battle::characterState->stats->current_mp = mp;
   }
   void PlayAshleyActionPose(int pose) override {

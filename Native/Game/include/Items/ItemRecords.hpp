@@ -727,7 +727,7 @@ struct ItemAction {
 
 // The equipment of an actor that is hit (decomp: vs_battle_actorStats).
 struct DefenderLimb {
-  std::int16_t max_hp{};
+  std::int32_t max_hp{};
   // The limb's name, which also labels its armour's stat-change notices.
   std::uint8_t name_index{};
   ArmorLoadout armor{};

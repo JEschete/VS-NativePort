@@ -177,7 +177,7 @@ struct LiveFixture {
     hit.stat_status_effect = 3;
     hit.weapon_dp_effect = 2;
     hit.reserved_bits28 = 10;
-    hit.limbs[5].packed = 0xAABBCCDD;
+    hit.limbs[5].effects = {-123456, -21829};
     hit.targets_position = 0x12345678;
   }
   ~LiveFixture() {

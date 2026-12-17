@@ -300,15 +300,14 @@ TEST_CASE(
   const int mode = GENERATE(0, 16);
   const int modifier = GENERATE(-20, 0, 15);
   fixture.stats.strength = fixture.stats.intelligence = fixture.stats.agility =
-      static_cast<int16_t>(100 + modifier);
+      100 + modifier;
   VS::Menu::Framework::SetLiveActorComparisonStats(mode);
   const auto& details = VS::Menu::Framework::SessionEquipmentDetails();
-  const std::array<int16_t, 4> totals = details.comparison_totals;
-  const int16_t expected =
-      static_cast<int16_t>(modifier + (mode == 0 ? 0 : 100));
-  const int16_t expected_total = mode == 0 ? 0 : 100;
-  const std::array<int16_t, 4> expected_totals{expected_total, expected_total,
-                                               expected_total, 0};
+  const std::array<std::int32_t, 4> totals = details.comparison_totals;
+  const std::int32_t expected = modifier + (mode == 0 ? 0 : 100);
+  const std::int32_t expected_total = mode == 0 ? 0 : 100;
+  const std::array<std::int32_t, 4> expected_totals{
+      expected_total, expected_total, expected_total, 0};
   CHECK(totals == expected_totals);
   CHECK(details.comparison_deltas[0] == expected);
   CHECK(details.comparison_deltas[1] == expected);

@@ -98,7 +98,7 @@ std::optional<ActionCost> ActionCostAndAvailability(std::uint32_t action,
   const auto resource = Resource(type);
   if (update != 0 && resource != CostResource::kNone) {
     const auto value = type == kRisk ? kRiskMaximum - available : available;
-    actor->Pay(resource, static_cast<std::uint16_t>(value));
+    actor->Pay(resource, value);
   }
   return ActionCost{enough || type == kRisk, type, cost, resource};
 }

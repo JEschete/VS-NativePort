@@ -60,9 +60,9 @@ class AshleyFallHost {
  public:
   virtual ~AshleyFallHost() = default;
   virtual std::optional<ScriptedFallDestination> ScriptedDestination() = 0;
-  virtual std::optional<std::int16_t> CurrentHp(std::int32_t actor) = 0;
+  virtual std::optional<std::int32_t> CurrentHp(std::int32_t actor) = 0;
   virtual void ShowFallDamage(std::int32_t actor) = 0;
-  virtual void SetHp(std::int32_t actor, std::int16_t hp) = 0;
+  virtual void SetHp(std::int32_t actor, std::int32_t hp) = 0;
   virtual void BeginDefeat(std::int32_t actor) = 0;
   virtual DoorRecord StoreEntranceForReload() = 0;
   virtual std::uint8_t CurrentZoneId() const = 0;

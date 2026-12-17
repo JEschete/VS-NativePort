@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <limits>
 
 #include "Core/Math/ScalarMath.hpp"
 
@@ -19,18 +21,23 @@ bool HasGem(DamageGems gems, std::uint8_t effect) {
 std::int16_t Narrow(std::uint32_t value) {
   return Core::Math::WrapSigned16(value);
 }
+// Armor DP stays 16-bit: a wider share saturates there.
+std::int16_t ArmorLoss(std::int64_t share) {
+  return static_cast<std::int16_t>(
+      std::clamp<std::int64_t>(share, std::numeric_limits<std::int16_t>::min(),
+                               std::numeric_limits<std::int16_t>::max()));
+}
 void AddShare(HitLimbAmounts hit, ArmorLossAmounts armor_loss, std::size_t limb,
-              std::int32_t share, int hp_multiplier = 1) {
-  armor_loss[limb] = Narrow(share);
-  hit[limb] = Narrow(hit[limb] + armor_loss[limb] * hp_multiplier);
+              std::int64_t share, int hp_multiplier = 1) {
+  armor_loss[limb] = ArmorLoss(share);
+  hit[limb] = SaturateStat(hit[limb] + share * hp_multiplier);
 }
 }  // namespace
 
 // decomp: func_8007FE5C (src/BATTLE/BATTLE.PRG/146C.c:10469).
 // Original [0x8007FE5C,0x8007FF8C): presence, not a stacking per-gem bonus.
-std::int16_t ApplyDamageGemMultiplier(std::uint8_t action_type,
-                                      std::int16_t damage, DamageGems weapon,
-                                      DamageGems shield) {
+StatValue ApplyDamageGemMultiplier(std::uint8_t action_type, StatValue damage,
+                                   DamageGems weapon, DamageGems shield) {
   constexpr std::uint8_t kPhysicalSource = 3, kSpellSource = 4;
   constexpr std::uint8_t kPhysicalTarget = 7, kSpellTarget = 8;
   const bool spell = action_type == 1;
@@ -40,7 +47,7 @@ std::int16_t ApplyDamageGemMultiplier(std::uint8_t action_type,
                                                               : 0) -
       (HasGem(shield, spell ? kSpellTarget : kPhysicalTarget) ? kGemAdjustment
                                                               : 0);
-  return Narrow(damage * percent / kPercent);
+  return SaturateStat(std::int64_t{damage} * percent / kPercent);
 }
 
 LimbDistribution DamageDistribution(std::uint8_t category) {
@@ -58,7 +65,7 @@ void ClearHitLimbArmorLoss(ArmorLossAmounts armor_loss) {
 // decomp: func_80080000 (src/BATTLE/BATTLE.PRG/146C.c:10547).
 // Original [0x80080000,0x800801E0), SLUS jump table at 0x80068A90.
 bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
-                             std::int16_t amount,
+                             StatValue amount,
                              std::span<const StatFactorVital> vitals,
                              std::span<const std::uint8_t> splash,
                              HitLimbAmounts hit, ArmorLossAmounts armor_loss) {
@@ -88,7 +95,7 @@ bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
   }
   if (splash.size() != Items::kLimbCount) return false;
   for (std::size_t i = 0; i < hit.size(); ++i) {
-    AddShare(hit, armor_loss, i, amount * splash[i] / kPercent);
+    AddShare(hit, armor_loss, i, std::int64_t{amount} * splash[i] / kPercent);
   }
   return true;
 }
@@ -96,36 +103,39 @@ bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
 // decomp: func_800801E0 (src/BATTLE/BATTLE.PRG/146C.c:10599).
 // Original [0x800801E0,0x800802C4): no DP reset, including total cancellation.
 void DistributeLimbRecovery(
-    std::int16_t amount,
+    StatValue amount,
     std::span<const StatFactorVital, Items::kLimbCount> vitals,
     HitLimbAmounts hit, ArmorLossAmounts armor_loss) {
-  int total = 0;
+  std::int64_t total = 0;
   for (const auto vital : vitals) {
-    if (vital.maximum != 0) total += vital.maximum - vital.current;
+    if (vital.maximum != 0)
+      total += std::int64_t{vital.maximum} - vital.current;
   }
   if (total == 0) return;
   for (std::size_t i = 0; i < hit.size(); ++i) {
     if (vitals[i].maximum != 0) {
-      const auto share =
-          amount * (vitals[i].maximum - vitals[i].current) / total;
-      // SLL 16/SRA 15 doubles the sign-extended low half, not the full DIV.
+      const auto share = std::int64_t{amount} *
+                         (std::int64_t{vitals[i].maximum} - vitals[i].current) /
+                         total;
+      // The original doubled the share it stored (SLL 16/SRA 15).
       AddShare(hit, armor_loss, i, share, 2);
     }
   }
 }
 
 // decomp: getLastValue (src/BATTLE/BATTLE.PRG/146C.c:11170; was _getLastValue).
-std::int16_t LastActionStatValue(std::uint32_t last_value) {
-  return Narrow(last_value);
+StatValue LastActionStatValue(std::uint32_t last_value) {
+  return std::bit_cast<StatValue>(last_value);
 }
 // decomp: factorLastValue (src/BATTLE/BATTLE.PRG/146C.c:12144; was
 // _factorLastValue).
-std::int16_t ScaleLastActionStatValue(std::uint32_t last_value,
-                                      std::uint8_t factor) {
+StatValue ScaleLastActionStatValue(std::uint32_t last_value,
+                                   std::uint8_t factor) {
   constexpr std::uint32_t kTenths = 10;
-  const std::uint32_t product = last_value * factor;
-  return Narrow(product / kTenths);
+  const auto amount = std::bit_cast<StatValue>(last_value);
+  if (amount < 0) return Narrow(last_value * factor / kTenths);
+  return SaturateStat(std::int64_t{amount} * factor / kTenths);
 }
 // decomp: getRisk (src/BATTLE/BATTLE.PRG/146C.c:12156; was _getRisk).
-std::int16_t TargetRisk(std::uint16_t risk) { return Narrow(risk); }
+StatValue TargetRisk(std::uint16_t risk) { return Narrow(risk); }
 }  // namespace VS::Battle

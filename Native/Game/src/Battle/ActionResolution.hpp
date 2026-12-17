@@ -15,18 +15,18 @@ struct ActionDefinition;
 
 struct HitResult;
 
+// A position hit keeps the position's x and y in the four byte fields and its
+// z and w in hp and mp. HP and MP are 32-bit (#593), so it keeps no PS1
+// layout.
 // decomp: func_8008631C_t2 (src/BATTLE/BATTLE.PRG/hitEntity.h:5-12)
 struct HitTargetWord {
   std::uint8_t target_actor;
   std::int8_t target_limb;
   std::uint8_t hit_threshold;
   std::uint8_t impact_kind;
-  std::int16_t hp;
-  std::int16_t mp;
+  std::int32_t hp;
+  std::int32_t mp;
 };
-inline constexpr std::size_t kHitTargetWordBytes = 0x8;
-static_assert(sizeof(HitTargetWord) == kHitTargetWordBytes,
-              "HitTargetWord must keep its PS1 layout");
 
 // The table's entries return void, as upstream declares it, even where the
 // decomp's handlers declare int; a promoted mediator must match this type.

@@ -2,6 +2,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -113,6 +114,20 @@ struct ProjectionReset {
   }
 };
 using Point = std::array<std::int16_t, 4>;
+// A position hit's target word: x and y in the byte fields, low byte first,
+// and z and w in hp and mp.
+b::HitTargetWord PositionWord(Point point) {
+  constexpr unsigned kByteBits = 8;
+  const auto x = std::bit_cast<std::uint16_t>(point[0]);
+  const auto y = std::bit_cast<std::uint16_t>(point[1]);
+  return {.target_actor = static_cast<std::uint8_t>(x),
+          .target_limb = std::bit_cast<std::int8_t>(
+              static_cast<std::uint8_t>(x >> kByteBits)),
+          .hit_threshold = static_cast<std::uint8_t>(y),
+          .impact_kind = static_cast<std::uint8_t>(y >> kByteBits),
+          .hp = point[2],
+          .mp = point[3]};
+}
 static_assert(std::is_same_v<decltype(&b::LiveActionTargetLimbPosition),
                              void (*)(int, int, SVECTOR*)>);
 static_assert(
@@ -149,8 +164,7 @@ TEST_CASE(
   CHECK(b::LiveActionTargetDistance() == 0);
   queue.target_count = 65535;
   queue.targets[0].targets_position = -1;
-  queue.targets[0].target =
-      std::bit_cast<decltype(queue.targets[0].target)>(Point{2, -1, 9, 71});
+  queue.targets[0].target = PositionWord(Point{2, -1, 9, 71});
   CHECK(b::LiveActionTargetDistance() == 5);
   queue.targets[0].targets_position = 0;
   queue.targets[0].target.target_actor = 0;
@@ -160,8 +174,7 @@ TEST_CASE(
   fixture->actor.bone_matrices[0].t[1] = 7487;
   fixture->actor.bone_matrices[0].t[2] = 1009;
   queue.targets[0].targets_position = 1;
-  queue.targets[0].target = std::bit_cast<decltype(queue.targets[0].target)>(
-      Point{-892, 4966, -6156, 4966});
+  queue.targets[0].target = PositionWord(Point{-892, 4966, -6156, 4966});
   CHECK(b::LiveActionTargetDistance() == 7731);
 }
 TEST_CASE(

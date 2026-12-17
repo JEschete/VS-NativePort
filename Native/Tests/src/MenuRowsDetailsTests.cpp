@@ -939,9 +939,9 @@ TEST_CASE("Live item row statics reset the hand table",
 // ---------------------------------------------------------------- details
 
 using Stats = std::array<std::int16_t, fw::kEquipmentStatCount>;
-using Primary = std::array<std::int16_t, fw::kPrimaryStatCount>;
+using Primary = std::array<std::int32_t, fw::kPrimaryStatCount>;
 using RangeRisk = std::array<std::uint8_t, fw::kRangeRiskBytes>;
-using Comparison = std::array<std::int16_t, fw::kComparisonStatCount>;
+using Comparison = std::array<std::int32_t, fw::kComparisonStatCount>;
 
 constexpr std::uint32_t kGray = fw::kStatTextGray;
 constexpr std::uint32_t kDim = fw::kStatTextDim;

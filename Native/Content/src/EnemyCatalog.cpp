@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <functional>
 #include <limits>
@@ -249,6 +250,13 @@ std::expected<Imports, std::string> ReadImports(
     });
   }
   return imports;
+}
+
+// HP, MP and the attributes the live actor holds as signed 32-bit values.
+constexpr ColumnSpec Stat(std::string_view name, std::string_view description) {
+  ColumnSpec column = equipment_fields::Quantity(name, description);
+  column.maximum = std::numeric_limits<std::int32_t>::max();
+  return column;
 }
 
 constexpr ColumnSpec Ref(std::string_view name, std::string_view target,
@@ -799,18 +807,21 @@ std::vector<ColumnSpec> EnemyColumns() {
       Ref("loot", "loot",
           "Required equipment-loot definition; use an empty definition for no "
           "rolls."),
-      Quantity("hp",
-               "Initial hit points before the existing spawn variance and stat "
-               "clamp."),
-      Quantity("mp",
-               "Initial magic points; zero stays zero without a spawn-variance "
-               "draw."),
-      Quantity("strength",
-               "Base strength before spawn variance and stat clamping."),
-      Quantity("intelligence",
-               "Base intelligence before spawn variance and stat clamping."),
-      Quantity("agility",
-               "Base agility before spawn variance and stat clamping."),
+      Stat("hp",
+           "Initial hit points before spawn variance; up to 999 the result "
+           "clamps to 0-999 as originally, above it the value is kept."),
+      Stat("mp",
+           "Initial magic points; zero stays zero without a spawn-variance "
+           "draw."),
+      Stat("strength",
+           "Base strength before spawn variance; up to 999 the result clamps "
+           "to 0-999 as originally, above it the value is kept."),
+      Stat("intelligence",
+           "Base intelligence before spawn variance; up to 999 the result "
+           "clamps to 0-999 as originally, above it the value is kept."),
+      Stat("agility",
+           "Base agility before spawn variance; up to 999 the result clamps "
+           "to 0-999 as originally, above it the value is kept."),
       Quantity("reach",
                "Added to each weapon range extent in 32-world-unit steps."),
       Quantity("recovery_delay_bonus",
@@ -948,7 +959,6 @@ const TableSpec& EnemyTableSpec() {
 }
 
 const TableSpec& EnemyPartTableSpec() {
-  using equipment_fields::Quantity;
   using equipment_fields::Rating;
   static constexpr std::array kColumns{
       ColumnSpec{.name = "id",
@@ -965,8 +975,7 @@ const TableSpec& EnemyPartTableSpec() {
           .references = {},
           .description =
               "Semantic body-plan part; evaluation follows body-plan order."},
-      Quantity("hp",
-               "Initial part hit points; zero does not discard the part."),
+      Stat("hp", "Initial part hit points; zero does not discard the part."),
       Rating("agility_defense_bonus",
              "Signed addition to agility or intelligence in limb hit-chance "
              "calculations."),

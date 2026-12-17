@@ -135,8 +135,8 @@ class LiveAbilityHost final : public battle::AbilityHost {
       int index) const override;
   void CopySelectionTargetToPrimary(int index) override;
   void SetSelectionPrimaryVitals(int hp, int mp) override {
-    state_->selection.primary_target.target.hp = static_cast<std::int16_t>(hp);
-    state_->selection.primary_target.target.mp = static_cast<std::int16_t>(mp);
+    state_->selection.primary_target.target.hp = hp;
+    state_->selection.primary_target.target.mp = mp;
   }
   void SavePrimaryTarget() override {
     saved_primary_ = state_->selection.primary_target;

@@ -96,11 +96,12 @@ inline constexpr std::size_t kLimbTypeCount = 4;
 inline constexpr std::size_t kLimbAffinityCount = 8;
 
 // One limb of an actor: its HP, bone, name, types, affinities and armor.
+// A native record: HP is 32-bit (#593), so it keeps no PS1 layout.
 // decomp: vs_UiEquipment_limb (src/BATTLE/BATTLE.PRG/uiEquipment.h:121-132;
 // formerly vs_battle_uiEquipment_limb)
 struct LimbStats {
-  std::int16_t hp;
-  std::int16_t max_hp;
+  std::int32_t hp;
+  std::int32_t max_hp;
   std::int8_t agility_defense_bonus;
   std::int8_t anchor_bone;
   std::uint8_t name_index;
@@ -109,12 +110,6 @@ struct LimbStats {
   std::array<std::int16_t, kLimbAffinityCount> affinities;
   VS::Items::ArmorLoadout armor;
 };
-inline constexpr std::size_t kLimbStatsArmorOffset = 0x20;
-inline constexpr std::size_t kLimbStatsBytes = 0xDC;
-static_assert(offsetof(LimbStats, armor) == kLimbStatsArmorOffset,
-              "LimbStats::armor must keep its PS1 offset");
-static_assert(sizeof(LimbStats) == kLimbStatsBytes,
-              "LimbStats must keep its PS1 layout");
 
 inline constexpr std::size_t kActorNameBytes = 24;
 inline constexpr std::size_t kActorLimbCount = 6;
@@ -123,22 +118,23 @@ inline constexpr std::size_t kDpSplashCount = 6;
 inline constexpr std::size_t kActorStatusTimerCount = 8;
 
 // An actor's stats: name, HP/MP and attributes, movement, reach, equipment,
-// limbs and their actions, statuses and drops.
+// limbs and their actions, statuses and drops. A native record: HP, MP and
+// the attributes are 32-bit (#593), so it keeps no PS1 layout.
 // decomp: vs_ActorStats (src/BATTLE/BATTLE.PRG/actor.h:56-102; formerly
 // vs_battle_actor2)
 struct ActorStats {
   std::array<char, kActorNameBytes> name;
-  std::int16_t current_hp;
-  std::int16_t max_hp;
-  std::int16_t current_mp;
-  std::int16_t max_mp;
+  std::int32_t current_hp;
+  std::int32_t max_hp;
+  std::int32_t current_mp;
+  std::int32_t max_mp;
   std::uint16_t risk;
-  std::uint16_t strength;
-  std::uint16_t total_strength;
-  std::uint16_t intelligence;
-  std::uint16_t total_intelligence;
-  std::uint16_t agility;
-  std::uint16_t total_agility;
+  std::int32_t strength;
+  std::int32_t total_strength;
+  std::int32_t intelligence;
+  std::int32_t total_intelligence;
+  std::int32_t agility;
+  std::int32_t total_agility;
   std::int8_t base_walk_speed;
   std::int8_t base_run_speed;
   std::int8_t movement_class;
@@ -175,37 +171,5 @@ struct ActorStats {
   VS::Items::MiscItemStack second_drop_item;
   VS::Items::MiscItemDrop random_drop_item;
 };
-inline constexpr std::size_t kActorStatsWeaponOffset = 0x3C;
-inline constexpr std::size_t kActorStatsShieldOffset = 0x1D4;
-inline constexpr std::size_t kActorStatsAccessoryOffset = 0x338;
-inline constexpr std::size_t kActorStatsLimbsOffset = 0x398;
-inline constexpr std::size_t kActorStatsLimbActionsOffset = 0x8C0;
-inline constexpr std::size_t kActorStatsDpSplashOffset = 0x920;
-inline constexpr std::size_t kActorStatsStatusImmunitiesOffset = 0x944;
-inline constexpr std::size_t kActorStatsStatusTimersOffset = 0x94C;
-inline constexpr std::size_t kActorStatsActionRecoveryTimerOffset = 0x954;
-inline constexpr std::size_t kActorStatsActorIdOffset = 0x957;
-inline constexpr std::size_t kActorStatsDropItemOffset = 0x958;
-inline constexpr std::size_t kActorStatsRandomDropItemOffset = 0x960;
-inline constexpr std::size_t kActorStatsBytes = 0x964;
-static_assert(offsetof(ActorStats, weapon) == kActorStatsWeaponOffset);
-static_assert(offsetof(ActorStats, shield) == kActorStatsShieldOffset);
-static_assert(offsetof(ActorStats, accessory) == kActorStatsAccessoryOffset);
-static_assert(offsetof(ActorStats, limbs) == kActorStatsLimbsOffset);
-static_assert(offsetof(ActorStats, limb_actions) ==
-              kActorStatsLimbActionsOffset);
-static_assert(offsetof(ActorStats, dp_splash) == kActorStatsDpSplashOffset);
-static_assert(offsetof(ActorStats, status_immunities) ==
-              kActorStatsStatusImmunitiesOffset);
-static_assert(offsetof(ActorStats, status_timers) ==
-              kActorStatsStatusTimersOffset);
-static_assert(offsetof(ActorStats, action_recovery_timer) ==
-              kActorStatsActionRecoveryTimerOffset);
-static_assert(offsetof(ActorStats, actor_id) == kActorStatsActorIdOffset);
-static_assert(offsetof(ActorStats, drop_item) == kActorStatsDropItemOffset);
-static_assert(offsetof(ActorStats, random_drop_item) ==
-              kActorStatsRandomDropItemOffset);
-static_assert(sizeof(ActorStats) == kActorStatsBytes,
-              "ActorStats must keep its PS1 layout");
 
 }  // namespace VS::Battle

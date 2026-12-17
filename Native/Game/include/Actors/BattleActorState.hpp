@@ -41,18 +41,18 @@ struct BattleActorState {
 };
 
 struct LimbVitals {
-  std::int16_t hp = 0;
-  std::int16_t max_hp = 0;  // read
+  std::int32_t hp = 0;
+  std::int32_t max_hp = 0;  // read
 
   friend bool operator==(const LimbVitals&, const LimbVitals&) = default;
 };
 
 // The stats the vitals restore and the HP percentage use.
 struct ActorVitals {
-  std::int16_t current_hp = 0;
-  std::int16_t max_hp = 0;  // read
-  std::int16_t current_mp = 0;
-  std::int16_t max_mp = 0;  // read
+  std::int32_t current_hp = 0;
+  std::int32_t max_hp = 0;  // read
+  std::int32_t current_mp = 0;
+  std::int32_t max_mp = 0;  // read
   std::uint16_t risk = 0;
   std::uint16_t action_recovery_timer = 0;
   std::array<LimbVitals, kActorLimbs> limbs{};

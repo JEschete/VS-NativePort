@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1042,16 +1043,29 @@ TEST_CASE("Spawn dispositions, gaits and weapon categories follow the original",
 
 TEST_CASE("Spawn stat, speed and reach rules follow the original",
           "[actors][actors-spawning]") {
-  // The original's short sum wrapped; the int sum clamps.
-  const std::array<std::pair<int, std::int16_t>, 4> clamps{{
-      {-5, 0},
-      {500, 500},
-      {1200, 999},
-      {0x7FFF + 10, 999},
+  // A stat authored within 0-999 clamps its roll to that range as the original
+  // did; one authored above 999 keeps its rolled value (#593), saturated to 32
+  // bits instead of wrapping as the original's short sum did.
+  struct Clamp {
+    std::int32_t base;
+    std::int32_t roll;
+    std::int32_t clamped;
+  };
+  constexpr auto kMax = std::numeric_limits<std::int32_t>::max();
+  const std::array<Clamp, 9> clamps{{
+      {5, -10, 0},
+      {-32765, 0, 0},
+      {500, 0, 500},
+      {500, 7, 507},
+      {995, 10, 999},
+      {1200, -10, 1190},
+      {0x7FFF, 10, 0x7FFF + 10},
+      {40000, 0, 40000},
+      {kMax, 10, kMax},
   }};
-  for (const auto& [value, clamped] : clamps) {
-    CAPTURE(value);
-    CHECK(actors::ClampInitialStat(value) == clamped);
+  for (const auto& [base, roll, clamped] : clamps) {
+    CAPTURE(base, roll);
+    CHECK(actors::ClampInitialStat(base, roll) == clamped);
   }
   CHECK(actors::ScaledSpeed(18) == 16);
   CHECK(actors::ScaledSpeed(255) == 229);
@@ -1950,23 +1964,25 @@ TEST_CASE("Initial stats without a roll or a bone keep the template's values",
   CHECK(stats.hp == 995);
 }
 
-TEST_CASE("Rolled HP and MP saturate at 0-999 instead of wrapping at 16 bits",
+TEST_CASE("Rolled HP and MP clamp within 0-999 and keep larger values whole",
           "[actors][actors-spawning]") {
   actors::CharacterTemplate character = EnemyTemplate();
   character.hp = -32765;
   character.mp = 32765;
 
-  // With a roll of 0 the original's short wraps -32765 - 10 to +32761 (999);
-  // the int sum stays negative. With a roll of 20 it wraps 32765 + 10 to
-  // -32761 (0).
+  // With a roll of 0 the original's short wrapped -32765 - 10 to +32761 (999);
+  // the int sum stays negative and clamps to 0. With a roll of 20 the
+  // original wrapped 32765 + 10 to -32761 (0); MP authored above 999 now keeps
+  // its rolled value (#593).
   struct RollCase {
     int roll;
     bool rolled;
+    std::int32_t mp;
   };
   const std::array<RollCase, 3> rolls{{
-      {.roll = 0, .rolled = true},
-      {.roll = 20, .rolled = true},
-      {.roll = 0, .rolled = false},
+      {.roll = 0, .rolled = true, .mp = 32755},
+      {.roll = 20, .rolled = true, .mp = 32775},
+      {.roll = 0, .rolled = false, .mp = 32765},
   }};
   for (const RollCase& entry : rolls) {
     CAPTURE(entry.roll, entry.rolled);
@@ -1976,7 +1992,7 @@ TEST_CASE("Rolled HP and MP saturate at 0-999 instead of wrapping at 16 bits",
     actors::ApplyActorInitialStats(host, 4, character, entry.rolled);
     const actors::InitialStats& stats = Required(host.initial);
     CHECK(stats.hp == 0);
-    CHECK(stats.mp == 999);
+    CHECK(stats.mp == entry.mp);
   }
 }
 
@@ -2545,7 +2561,7 @@ void CheckRoomSpawn(const actors::RoomSpawn& room) {
   CHECK(room.enemy_id == "enemy.training");
 }
 
-VS::Actors::RoomActorRecord LegacyRoomRecord() {
+VS::Actors::RoomActorRecord SavedRoomRecord() {
   VS::Actors::RoomActorRecord record{};
   record.ai_flags = -2;
   record.current_hp = 10;
@@ -2587,7 +2603,7 @@ TEST_CASE("Live spawn codecs decode room spawns, placements and memories",
   CHECK(actors::PackPlacement(kPlacement) == kPlacementWord);
 
   const actors::RememberedSpawn remembered =
-      actors::DecodeRemembered(LegacyRoomRecord());
+      actors::DecodeRemembered(SavedRoomRecord());
   CheckDecodedRememberedStats(remembered);
   CHECK(remembered.limb_hp.at(5) == 66);
   CHECK(remembered.statuses == 0x1000);

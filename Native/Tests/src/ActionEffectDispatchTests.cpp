@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,7 +24,7 @@ namespace {
 namespace battle = VS::Battle;
 struct Injuries final : battle::LimbInjuryQueue {
   std::array<std::uint8_t, 2> mobility{4, 5};
-  std::array<std::int16_t, 6> hp{2, 2, 2, 2, 2, 2};
+  std::array<std::int32_t, 6> hp{2, 2, 2, 2, 2, 2};
   std::array<battle::ActionResultChange, 6> pending{};
   std::array<std::uint8_t, 4> ids{1, 2, 3, 5};
   std::array<std::uint32_t, 32> masks{};
@@ -33,7 +34,7 @@ struct Injuries final : battle::LimbInjuryQueue {
   std::vector<std::pair<unsigned, bool>> calls;
   std::function<void()> callback;
   std::uint8_t MobilityLimb(std::size_t i) override { return mobility.at(i); }
-  std::int16_t CurrentHp(std::uint8_t limb) override {
+  std::int32_t CurrentHp(std::uint8_t limb) override {
     reads.push_back(limb);
     return hp.at(limb);
   }
@@ -63,20 +64,26 @@ TEST_CASE("F00506 predicts zero mobility entries before the logical none gate",
   battle::DeriveLimbInjuryStatuses(queue);
   CHECK(queue.calls == std::vector<std::pair<unsigned, bool>>{{4, false}});
 }
-TEST_CASE("F00506 narrows signed predicted HP before the mobility threshold",
+// Limb HP is 32-bit (#593): a recovery past 32767 no longer wraps negative.
+TEST_CASE("F00506 predicts 32-bit limb HP before the mobility threshold",
           "[resource-dispatch][F00506]") {
   Injuries queue;
   queue.hp.at(4) = 32767;
   queue.hp.at(5) = 1;
   queue.pending.at(4) = {1, 2};
   battle::DeriveLimbInjuryStatuses(queue);
+  CHECK(queue.calls.empty());
+  queue.hp.at(4) = std::numeric_limits<std::int32_t>::max();
+  queue.pending.at(4) = {std::numeric_limits<std::int32_t>::max(), 2};
+  battle::DeriveLimbInjuryStatuses(queue);
+  CHECK(queue.calls.empty());
+  queue.hp.at(4) = 40000;
+  queue.pending.at(4) = {39999, 1};
+  battle::DeriveLimbInjuryStatuses(queue);
   CHECK(queue.calls == std::vector<std::pair<unsigned, bool>>{{4, false}});
   queue.calls.clear();
   queue.active = 0x10;
-  queue.pending.at(4) = {-1, 3};
-  battle::DeriveLimbInjuryStatuses(queue);
-  CHECK(queue.calls.empty());
-  queue.pending.at(5) = {-1, 1};
+  queue.pending.at(4) = {39998, 3};
   battle::DeriveLimbInjuryStatuses(queue);
   CHECK(queue.calls == std::vector<std::pair<unsigned, bool>>{{4, true}});
 }
@@ -100,7 +107,7 @@ TEST_CASE("F00506 rereads player identity modes active statuses and rules",
 struct EffectWorld final : battle::ActionEffectWorld {
   bool target_position{}, source_position{}, counted{};
   std::uint8_t actor_id = 1, type = 2, source_slot{}, target_slot = 1;
-  std::int16_t hp = 2, pending = 2;
+  std::int32_t hp = 2, pending = 2;
   std::uint32_t statuses{}, removed{}, flag = 10, last = 99;
   std::uint8_t category = 29, learned{};
   std::uint16_t kills = 1;
@@ -123,8 +130,8 @@ struct EffectWorld final : battle::ActionEffectWorld {
   void QueueStatusRemoval(std::uint32_t mask) override { removed |= mask; }
   bool SourcePosition() override { return source_position; }
   std::uint8_t SourceSlot() override { return source_slot; }
-  std::int16_t TargetHp() override { return hp; }
-  std::int16_t PendingHp() override { return pending; }
+  std::int32_t TargetHp() override { return hp; }
+  std::int32_t PendingHp() override { return pending; }
   std::uint8_t TargetSlot() override { return target_slot; }
   bool KillCounted() override { return counted; }
   void MarkKillCounted() override {
@@ -309,7 +316,11 @@ TEST_CASE("F00507 live exemption ignores genuinely unused action and source",
   fixture.hit.hp_effect = 3;
   battle::ApplyLiveActionHitEffect(nullptr, nullptr, &fixture.hit, 0, -1,
                                    resolution);
-  CHECK(fixture.hit.target.hp == -31770);
+  CHECK(fixture.hit.target.hp == 32767 + 999);
   CHECK(fixture.hit.hp_effect == 1);
+  fixture.hit.target.hp = std::numeric_limits<std::int32_t>::max() - 1;
+  battle::ApplyLiveActionHitEffect(nullptr, nullptr, &fixture.hit, 0, -1,
+                                   resolution);
+  CHECK(fixture.hit.target.hp == std::numeric_limits<std::int32_t>::max());
 }
 }  // namespace

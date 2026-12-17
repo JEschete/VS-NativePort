@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/HudRendering.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -52,6 +53,13 @@ std::uint32_t Word(std::int32_t value) {
 }
 
 std::int32_t GaugeFill(const HudGaugeValue& gauge) {
+  if (gauge.kind == HudGaugeKind::kHp || gauge.kind == HudGaugeKind::kMp) {
+    if (gauge.maximum <= 0) return 0;
+    const auto maximum = static_cast<std::int64_t>(gauge.maximum);
+    const auto current = std::clamp<std::int64_t>(gauge.current, 0, maximum);
+    const auto scale = std::int64_t{1} << kGaugeScaleShift;
+    return static_cast<std::int32_t>((current * scale + maximum - 1) / maximum);
+  }
   const auto numerator = Signed((Word(gauge.current) << kGaugeScaleShift) +
                                 Word(gauge.maximum) - 1U);
   const auto quotient = static_cast<std::int64_t>(numerator) / gauge.maximum;

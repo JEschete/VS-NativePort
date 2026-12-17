@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstring>
 #include <deque>
 #include <optional>
 #include <utility>
@@ -9,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/RoomActorCache.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Event/EventSceneTransition.hpp"
 #include "Event/ScriptCommand.hpp"
@@ -159,11 +159,13 @@ TEST_CASE("ScriptClearRoomActorCache opcode clears the live room records",
           "[event][scene-transition]") {
   const auto saved = std::to_array(VS::State::recentRoomEnemyStates);
   const int saved_slot = VS::State::currentRoomStateSlot;
-  constexpr unsigned char kRemembered = 0x5A;
+  // A remembered enemy whose HP exceeds a halfword (#593).
+  constexpr VS::Actors::RoomActorRecord kRemembered{
+      .spawn_slot = 3, .current_hp = 40000, .max_hp = 40000};
   for (VS::State::RoomEnemyStates& record : VS::State::recentRoomEnemyStates) {
     record.map_id = 9;
     record.zone_id = 12;
-    std::memset(record.actor_states, kRemembered, sizeof(record.actor_states));
+    record.actor_states.fill(kRemembered);
   }
   VS::State::recentRoomEnemyStates[1].zone_id = 13;
   VS::State::recentRoomEnemyStates[2].map_id = 8;
@@ -171,15 +173,16 @@ TEST_CASE("ScriptClearRoomActorCache opcode clears the live room records",
   std::array<std::uint8_t, 3> bytes{0x53, 12, 9};
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptClearRoomActorCacheOpcode, bytes, 0) == 0);
-  const auto first_byte = [](const VS::State::RoomEnemyStates& record) {
-    unsigned char value = 0;
-    std::memcpy(&value, record.actor_states, sizeof(value));
-    return value;
+  const auto holds = [](const VS::State::RoomEnemyStates& record,
+                        const VS::Actors::RoomActorRecord& expected) {
+    return std::ranges::all_of(
+        record.actor_states,
+        [&expected](const auto& actor) { return actor == expected; });
   };
-  CHECK(first_byte(VS::State::recentRoomEnemyStates[0]) == 0);
-  CHECK(first_byte(VS::State::recentRoomEnemyStates[1]) == kRemembered);
-  CHECK(first_byte(VS::State::recentRoomEnemyStates[2]) == kRemembered);
-  CHECK(first_byte(VS::State::recentRoomEnemyStates[3]) == 0);
+  CHECK(holds(VS::State::recentRoomEnemyStates[0], {}));
+  CHECK(holds(VS::State::recentRoomEnemyStates[1], kRemembered));
+  CHECK(holds(VS::State::recentRoomEnemyStates[2], kRemembered));
+  CHECK(holds(VS::State::recentRoomEnemyStates[3], {}));
   CHECK(VS::State::currentRoomStateSlot == 0);
   std::copy(saved.begin(), saved.end(), VS::State::recentRoomEnemyStates);
   VS::State::currentRoomStateSlot = saved_slot;

@@ -6,16 +6,26 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "Battle/ActionPreview.hpp"
+#include "Battle/StatValues.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Battle {
 namespace {
 constexpr auto kEquipmentResultStart = 2 + kActionStatChangeCount;
 constexpr unsigned kResultEffectMask = 3;
-constexpr unsigned kResultHalfwordBits = 16;
+
+unsigned EffectShift(std::size_t field) {
+  return static_cast<unsigned>(field * 2 +
+                               (field >= kEquipmentResultStart ? 2 : 0));
+}
+
+std::int16_t EquipmentChange(std::int32_t amount) {
+  return ClampHalfword(amount);
+}
 }  // namespace
 
 ActorActionResult ReadActionHitResult(const ActionHit& hit) {
@@ -24,24 +34,19 @@ ActorActionResult ReadActionHitResult(const ActionHit& hit) {
                            .impact = hit.impact,
                            .inflict_statuses = hit.inflict_statuses,
                            .remove_statuses = hit.remove_statuses};
-  std::array<std::int16_t, static_cast<std::size_t>(ActionResultField::kCount)>
+  std::array<std::int32_t, static_cast<std::size_t>(ActionResultField::kCount)>
       amounts{hit.hp, hit.mp};
   std::copy(hit.stat_changes.begin(), hit.stat_changes.end(),
             amounts.begin() + 2);
   std::copy(hit.equipment_changes.begin(), hit.equipment_changes.end(),
             amounts.begin() + kEquipmentResultStart);
   for (std::size_t i = 0; i < amounts.size(); ++i) {
-    const auto shift = i * 2 + (i >= kEquipmentResultStart ? 2 : 0);
-    result.changes.at(i) = {
-        amounts.at(i),
-        static_cast<std::uint8_t>((hit.effects >> shift) & kResultEffectMask)};
+    result.changes.at(i) = {amounts.at(i), static_cast<std::uint8_t>(
+                                               (hit.effects >> EffectShift(i)) &
+                                               kResultEffectMask)};
   }
   for (std::size_t i = 0; i < result.limbs.size(); ++i) {
-    result.limbs.at(i) = {
-        std::bit_cast<std::int16_t>(
-            static_cast<std::uint16_t>(hit.limbs.at(i))),
-        std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(
-            hit.limbs.at(i) >> kResultHalfwordBits))};
+    result.limbs.at(i) = {hit.limbs.at(i).hp, hit.limbs.at(i).armor_dp};
   }
   return result;
 }
@@ -52,11 +57,11 @@ void WriteActionHitResult(const ActorActionResult& result, ActionHit& hit) {
   hit.impact = result.impact;
   hit.inflict_statuses = result.inflict_statuses;
   hit.remove_statuses = result.remove_statuses;
-  std::array<std::int16_t, static_cast<std::size_t>(ActionResultField::kCount)>
+  std::array<std::int32_t, static_cast<std::size_t>(ActionResultField::kCount)>
       amounts{};
   for (std::size_t i = 0; i < amounts.size(); ++i) {
     amounts.at(i) = result.changes.at(i).amount;
-    const auto shift = i * 2 + (i >= kEquipmentResultStart ? 2 : 0);
+    const auto shift = EffectShift(i);
     hit.effects = (hit.effects & ~(kResultEffectMask << shift)) |
                   ((static_cast<std::uint32_t>(result.changes.at(i).mode) &
                     kResultEffectMask)
@@ -66,14 +71,11 @@ void WriteActionHitResult(const ActorActionResult& result, ActionHit& hit) {
   hit.mp = amounts.at(1);
   std::copy_n(amounts.begin() + 2, hit.stat_changes.size(),
               hit.stat_changes.begin());
-  std::copy_n(amounts.begin() + kEquipmentResultStart,
-              hit.equipment_changes.size(), hit.equipment_changes.begin());
+  std::transform(amounts.begin() + kEquipmentResultStart, amounts.end(),
+                 hit.equipment_changes.begin(), EquipmentChange);
   for (std::size_t i = 0; i < hit.limbs.size(); ++i) {
     const auto& limb = result.limbs.at(i);
-    hit.limbs.at(i) =
-        std::bit_cast<std::uint16_t>(limb.hp) |
-        (static_cast<std::uint32_t>(std::bit_cast<std::uint16_t>(limb.armor_dp))
-         << kResultHalfwordBits);
+    hit.limbs.at(i) = {.hp = limb.hp, .armor_dp = limb.armor_dp};
   }
 }
 
@@ -110,7 +112,6 @@ Reaction NextReaction(Reaction current, std::uint8_t impact_kind,
 }
 
 using Field = ActionResultField;
-constexpr std::uint16_t kMaximumStat = 999;
 constexpr std::uint32_t kReductionLabel = 0x80000000;
 constexpr std::uint8_t kAlternateHpReduction = 3;
 constexpr std::array kValueLabels{0, 1, 8, 5, 6, 7, 3, 4};
@@ -119,34 +120,56 @@ ActionResultChange Change(const ActorActionResult& hit, Field field) {
   return hit.changes.at(static_cast<std::size_t>(field));
 }
 
+// HP, MP and attributes are 32-bit and saturate (#593); the 16-bit
+// equipment and risk fields keep the original halfword wrap.
 template <typename Value>
-Value AddClamped(Value value, std::int16_t amount, Value maximum) {
-  const auto sum = static_cast<std::uint16_t>(
-      static_cast<std::uint32_t>(value) + static_cast<std::uint32_t>(amount));
-  if constexpr (std::is_signed_v<Value>) {
-    return std::min(Core::Math::WrapSigned16(sum), maximum);
+Value AddClamped(Value value, std::int32_t amount, Value maximum) {
+  if constexpr (sizeof(Value) > sizeof(std::uint16_t)) {
+    return std::min(SaturateStat(std::int64_t{value} + amount), maximum);
   } else {
-    return std::min(sum, maximum);
+    const auto sum = static_cast<std::uint16_t>(
+        static_cast<std::uint32_t>(value) + static_cast<std::uint32_t>(amount));
+    if constexpr (std::is_signed_v<Value>) {
+      return std::min(Core::Math::WrapSigned16(sum), maximum);
+    } else {
+      return std::min(sum, maximum);
+    }
   }
 }
 
 template <typename Value>
-Value SubtractFloored(Value value, std::int16_t amount) {
+Value SubtractFloored(Value value, std::int32_t amount) {
   if (value <= amount) return 0;
-  const auto difference = static_cast<std::uint16_t>(
-      static_cast<std::uint32_t>(value) - static_cast<std::uint32_t>(amount));
-  if constexpr (std::is_signed_v<Value>) {
-    return Core::Math::WrapSigned16(difference);
+  if constexpr (sizeof(Value) > sizeof(std::uint16_t)) {
+    return SaturateStat(std::int64_t{value} - amount);
   } else {
-    return difference;
+    const auto difference = static_cast<std::uint16_t>(
+        static_cast<std::uint32_t>(value) - static_cast<std::uint32_t>(amount));
+    if constexpr (std::is_signed_v<Value>) {
+      return Core::Math::WrapSigned16(difference);
+    } else {
+      return difference;
+    }
   }
+}
+
+// Growth stops at the original 999, but never lowers a value authored above
+// it (#593).
+StatValue RaiseStat(StatValue value, std::int32_t amount) {
+  return AddClamped(value, amount, StatCeiling(value));
+}
+
+// Attributes were unsigned halfwords: a raise that went below zero wrapped
+// past the cap, so it still ends at the cap.
+StatValue RaiseAttribute(StatValue value, std::int32_t amount) {
+  return std::int64_t{value} + amount < 0 ? StatCeiling(value)
+                                          : RaiseStat(value, amount);
 }
 
 void ApplyAttribute(StatusAttributes& attribute, ActionResultChange change) {
   if (change.mode == 2) {
-    attribute.total = AddClamped(attribute.total, change.amount, kMaximumStat);
-    attribute.current =
-        AddClamped(attribute.current, change.amount, kMaximumStat);
+    attribute.total = RaiseAttribute(attribute.total, change.amount);
+    attribute.current = RaiseAttribute(attribute.current, change.amount);
   } else {
     attribute.total = SubtractFloored(attribute.total, change.amount);
     attribute.current = SubtractFloored(attribute.current, change.amount);
@@ -199,12 +222,10 @@ void ApplyValue(ActorVitalsState& state, const ActorActionResult& hit,
       ApplyAttribute(state.status.agility, change);
       break;
     case Field::kMaxHp:
-      state.status.max_hp = AddClamped(state.status.max_hp, change.amount,
-                                       static_cast<std::int16_t>(kMaximumStat));
+      state.status.max_hp = RaiseStat(state.status.max_hp, change.amount);
       break;
     case Field::kMaxMp:
-      state.max_mp = AddClamped(state.max_mp, change.amount,
-                                static_cast<std::int16_t>(kMaximumStat));
+      state.max_mp = RaiseStat(state.max_mp, change.amount);
       break;
     default:
       break;

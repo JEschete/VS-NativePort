@@ -35,7 +35,7 @@ const VS::Battle::ActorStats* StatsOf(const VS::Battle::HitResult* hit,
   return resolution.BindStats(actor->stats);
 }
 auto HitAmounts(const VS::Battle::HitResult& hit) {
-  std::array<std::int16_t, Items::kLimbCount> result{};
+  std::array<StatValue, Items::kLimbCount> result{};
   for (std::size_t i = 0; i < result.size(); ++i) {
     result[i] = hit.limbs[i].effects.hp_change;
   }
@@ -56,10 +56,10 @@ auto Vitals(const VS::Battle::ActorStats& stats) {
 }  // namespace
 
 // decomp: func_8007FE5C (src/BATTLE/BATTLE.PRG/146C.c:10469).
-std::int16_t LiveApplyDamageGemMultiplier(ActionDefinition* action,
-                                          std::int16_t damage,
-                                          VS::Battle::ActorStats* source,
-                                          VS::Battle::ActorStats* target) {
+StatValue LiveApplyDamageGemMultiplier(ActionDefinition* action,
+                                       StatValue damage,
+                                       VS::Battle::ActorStats* source,
+                                       VS::Battle::ActorStats* target) {
   Require(action != nullptr && source != nullptr && target != nullptr);
   std::array<Items::EquipmentPart, Items::kWeaponGemCount> weapon{}, shield{};
   for (std::size_t i = 0; i < weapon.size(); ++i) {
@@ -72,8 +72,7 @@ std::int16_t LiveApplyDamageGemMultiplier(ActionDefinition* action,
 
 // decomp: func_80080000 (src/BATTLE/BATTLE.PRG/146C.c:10547).
 void LiveDistributeHitLimbDamage(ActionDefinition* action,
-                                 VS::Battle::HitResult* hit,
-                                 std::int16_t amount,
+                                 VS::Battle::HitResult* hit, StatValue amount,
                                  ResolutionContext& resolution) {
   // The original clears before resolving any required actor/action input.
   ClearHitLimbArmorLoss(VS::Battle::limbArmorDpLoss);
@@ -109,7 +108,7 @@ void LiveDistributeHitLimbDamage(ActionDefinition* action,
 
 // decomp: func_800801E0 (src/BATTLE/BATTLE.PRG/146C.c:10599).
 void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
-                                std::int16_t amount,
+                                StatValue amount,
                                 ResolutionContext& resolution) {
   const auto* stats = StatsOf(hit, resolution);
   Require(stats != nullptr);
@@ -119,14 +118,14 @@ void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
   CommitAmounts(*hit, amounts);
 }
 // decomp: getLastValue (src/BATTLE/BATTLE.PRG/146C.c:11170; was _getLastValue).
-std::int16_t LiveLastActionStatValue(
-    ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*, int, int,
-    VS::Battle::ResolutionContext& resolution) {
+StatValue LiveLastActionStatValue(ActionDefinition*, VS::Battle::HitResult*,
+                                  VS::Battle::HitResult*, int, int,
+                                  VS::Battle::ResolutionContext& resolution) {
   return LastActionStatValue(resolution.last_value);
 }
 // decomp: factorLastValue (src/BATTLE/BATTLE.PRG/146C.c:12144; was
 // _factorLastValue).
-std::int16_t LiveScaleLastActionStatValue(
+StatValue LiveScaleLastActionStatValue(
     ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
     int hit, int, VS::Battle::ResolutionContext& resolution) {
   Require(action != nullptr && hit >= 0 &&
@@ -136,9 +135,9 @@ std::int16_t LiveScaleLastActionStatValue(
       static_cast<std::uint8_t>(action->hits[hit].stat_factor));
 }
 // decomp: getRisk (src/BATTLE/BATTLE.PRG/146C.c:12156; was _getRisk).
-std::int16_t LiveTargetRisk(ActionDefinition*, VS::Battle::HitResult*,
-                            VS::Battle::HitResult* target, int, int,
-                            VS::Battle::ResolutionContext& resolution) {
+StatValue LiveTargetRisk(ActionDefinition*, VS::Battle::HitResult*,
+                         VS::Battle::HitResult* target, int, int,
+                         VS::Battle::ResolutionContext& resolution) {
   const auto* stats = StatsOf(target, resolution);
   Require(stats != nullptr);
   return TargetRisk(stats->risk);

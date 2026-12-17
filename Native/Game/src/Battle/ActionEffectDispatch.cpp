@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/ActionEffectDispatch.hpp"
 
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 
@@ -17,16 +16,16 @@ constexpr std::uint8_t kArtsPerWeapon = 4;
 constexpr std::uint8_t kCriticalDamage = 3;
 constexpr std::uint8_t kBreakArt = 3;
 
+// Limb HP is 32-bit (#593): the prediction no longer wraps at 16 bits.
 bool Healthy(LimbInjuryQueue& queue, std::uint8_t limb) {
   const auto current = queue.CurrentHp(limb);
   const auto pending = queue.PendingHp(limb);
-  int predicted = current;
+  std::int64_t predicted = current;
   if (pending.mode == 2) predicted += pending.amount;
   if (pending.mode == 1 || pending.mode == kCriticalDamage) {
     predicted -= pending.amount;
   }
-  return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(predicted)) >=
-         2;
+  return predicted >= 2;
 }
 
 void CountWeaponKill(ActionEffectWorld& world, int execute) {

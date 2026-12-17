@@ -5,10 +5,11 @@
 #include <optional>
 
 #include "Battle/HitModifiers.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 struct HitAttributes {
-  std::uint16_t base{};
+  StatValue base{};
   std::int16_t accessory{};
   std::int16_t weapon{};
   std::int16_t shield{};
@@ -17,8 +18,8 @@ struct HitAttributes {
 struct HitAttributeStats {
   std::uint8_t actor_id{};
   std::uint16_t risk{};
-  std::int16_t hp{};
-  std::int16_t max_hp{};
+  StatValue hp{};
+  StatValue max_hp{};
   HitAttributes agility{};
   HitAttributes intelligence{};
   std::array<std::int8_t, kHitModifierLimbCount> defense{};
@@ -72,7 +73,7 @@ class ActionCalculationWorld {
   virtual std::optional<std::uint8_t> ActionType() = 0;
   // Refuse a missing action, used hit index, sentinel or missing callback.
   virtual std::optional<int> HitCalculator(int hit, int execute) = 0;
-  virtual std::optional<std::int16_t> StatCalculator(int hit, int execute) = 0;
+  virtual std::optional<StatValue> StatCalculator(int hit, int execute) = 0;
   virtual std::uint32_t Prerequisite() = 0;
   virtual void StoreThreshold(std::uint8_t threshold) = 0;
   virtual void StoreLastValue(std::uint32_t value) = 0;
@@ -80,6 +81,6 @@ class ActionCalculationWorld {
 };
 std::optional<int> RollActionHit(int hit, int execute,
                                  ActionCalculationWorld& world);
-std::optional<std::int16_t> CalculateActionStatChange(
+std::optional<StatValue> CalculateActionStatChange(
     int hit, int execute, ActionCalculationWorld& world);
 }  // namespace VS::Battle

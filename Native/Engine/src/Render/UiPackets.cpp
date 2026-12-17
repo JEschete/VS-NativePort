@@ -154,6 +154,25 @@ bool DrawNumericGlyph(PacketQueue& queue, const NumericGlyph& glyph) {
 RightAlignedNumber DrawIntegerRightAligned(PacketQueue& queue,
                                            const NumberRequest& request) {
   using Core::Math::WrappingSubtract;
+  // Ten-digit positive values do not fit in the legacy packed-BCD word.
+  if (request.value >= 0) {
+    std::uint32_t value = static_cast<std::uint32_t>(request.value);
+    std::int32_t position = request.position;
+    for (int digit = 0; digit < kMaxDecimalDigits; ++digit) {
+      const auto decimal = value % 10U;
+      value /= 10U;
+      DrawNumericGlyph(queue, {.font = request.font,
+                               .position = position,
+                               .digit = static_cast<std::int32_t>(decimal)});
+      position = WrappingSubtract(WrappingSubtract(position, kDigitAdvance),
+                                  request.font);
+      if (value == 0) {
+        return {.next_position = position, .truncated = false};
+      }
+    }
+    return {.next_position = position, .truncated = true};
+  }
+
   std::int32_t value = request.value;
   std::int32_t position = request.position;
   for (int digit = 0; digit < kMaxDecimalDigits; ++digit) {

@@ -250,11 +250,10 @@ class LiveAshleyFallHost final : public VS::Field::AshleyFallHost {
         .zone_id = static_cast<std::uint8_t>(destination->zone),
         .room_id = static_cast<std::uint8_t>(destination->slot)};
   }
-  std::optional<std::int16_t> CurrentHp(std::int32_t actor) override {
+  std::optional<std::int32_t> CurrentHp(std::int32_t actor) override {
     const auto* record = TileTriggerActor(static_cast<std::size_t>(actor));
     if (record == nullptr || record->stats == nullptr) return std::nullopt;
-    return std::bit_cast<std::int16_t>(
-        static_cast<std::uint16_t>(record->stats->current_hp));
+    return record->stats->current_hp;
   }
   void ShowFallDamage(std::int32_t actor) override {
     const auto* record = TileTriggerActor(static_cast<std::size_t>(actor));
@@ -263,7 +262,7 @@ class LiveAshleyFallHost final : public VS::Field::AshleyFallHost {
     VS::Battle::LiveQueueActorValueLabel(record->stats->actor_id, 0,
                                          kFallValueLabel, 0);
   }
-  void SetHp(std::int32_t actor, std::int16_t hp) override {
+  void SetHp(std::int32_t actor, std::int32_t hp) override {
     auto* record = TileTriggerActor(static_cast<std::size_t>(actor));
     if (record == nullptr || record->stats == nullptr) return;
     record->stats->current_hp = hp;

@@ -639,7 +639,7 @@ TEST_CASE("Nested compatibility previews preserve active resolution scratch",
   resolution.previous = 91;
   b::statCalculators[26] =
       +[](ActionDefinition*, b::HitResult*, b::HitResult*, int, int,
-          b::ResolutionContext& active) -> std::int16_t {
+          b::ResolutionContext& active) -> b::StatValue {
     ActionRequestRecord output{};
     REQUIRE(b::PreviewLiveActionAgainstLimb(23, 0, 1, 4, &output) ==
             0x01000000);
@@ -678,7 +678,7 @@ TEST_CASE("Preview calculators and cost share owned aliased stats",
   const auto before = std::bit_cast<StatsBytes>(f.stats);
   b::statCalculators[26] =
       +[](ActionDefinition* action, b::HitResult* source, b::HitResult* target,
-          int hit, int execute, b::ResolutionContext& active) -> std::int16_t {
+          int hit, int execute, b::ResolutionContext& active) -> b::StatValue {
     auto* stats = active.StatsAt(source->target.target_actor);
     REQUIRE(stats != nullptr);
     stats->current_hp = 50;

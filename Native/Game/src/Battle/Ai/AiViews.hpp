@@ -1524,7 +1524,8 @@ struct CreationModelView {
   std::uint16_t opaque_63e;
 };
 
-inline constexpr std::size_t kCreationStatsViewReserved0Bytes = 48;
+// The movement bytes' offset in the native VS::Battle::ActorStats.
+inline constexpr std::size_t kCreationStatsViewReserved0Bytes = 0x46;
 
 // decomp: actorInitializationStats (src/BATTLE/BATTLE.PRG/7CD68.c:840)
 struct CreationStatsView {
@@ -1534,9 +1535,9 @@ struct CreationStatsView {
   std::uint8_t opaque32;
   std::uint8_t opaque33;
 };
-inline constexpr std::size_t kCreationStatsViewBytes = 0x34;
+inline constexpr std::size_t kCreationStatsViewBytes = 0x4A;
 static_assert(sizeof(CreationStatsView) == kCreationStatsViewBytes,
-              "CreationStatsView must keep its PS1 layout");
+              "CreationStatsView must mirror ActorStats's movement bytes");
 
 inline constexpr std::size_t kPerceivedObjectViewReserved0Bytes = 8;
 inline constexpr std::size_t kPerceivedObjectViewReservedCBytes = 8;
@@ -1699,12 +1700,12 @@ inline constexpr std::size_t kOrbitStatsViewReserved0Bytes = 0x18;
 // decomp: trackingMotionStats (src/BATTLE/BATTLE.PRG/7EE98.c:570)
 struct OrbitStatsView {
   std::array<std::uint8_t, kOrbitStatsViewReserved0Bytes> reserved0;
-  std::int16_t current_hp;
-  std::int16_t max_hp;
+  std::int32_t current_hp;
+  std::int32_t max_hp;
 };
-inline constexpr std::size_t kOrbitStatsViewBytes = 0x1C;
+inline constexpr std::size_t kOrbitStatsViewBytes = 0x20;
 static_assert(sizeof(OrbitStatsView) == kOrbitStatsViewBytes,
-              "OrbitStatsView must keep its PS1 layout");
+              "OrbitStatsView must mirror ActorStats's HP");
 
 inline constexpr std::size_t kWanderRecordViewReserved0Bytes = 8;
 

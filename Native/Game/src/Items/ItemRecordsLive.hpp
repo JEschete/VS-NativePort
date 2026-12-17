@@ -27,42 +27,9 @@
 
 namespace VS::Items::Live {
 // The battle actor records the bindings read and write by name.
-inline constexpr std::size_t kActorStatsWeaponOffset = 0x3C;
-static_assert(offsetof(VS::Battle::ActorStats, weapon) ==
-              kActorStatsWeaponOffset);
-inline constexpr std::size_t kActorStatsShieldOffset = 0x1D4;
-static_assert(offsetof(VS::Battle::ActorStats, shield) ==
-              kActorStatsShieldOffset);
-inline constexpr std::size_t kActorStatsAccessoryOffset = 0x338;
-static_assert(offsetof(VS::Battle::ActorStats, accessory) ==
-              kActorStatsAccessoryOffset);
-inline constexpr std::size_t kActorStatsLimbsOffset = 0x398;
-static_assert(offsetof(VS::Battle::ActorStats, limbs) ==
-              kActorStatsLimbsOffset);
-inline constexpr std::size_t kActorStatsStatusesOffset = 0x948;
-static_assert(offsetof(VS::Battle::ActorStats, statuses) ==
-              kActorStatsStatusesOffset);
-inline constexpr std::size_t kActorStatsActorIdOffset = 0x957;
-static_assert(offsetof(VS::Battle::ActorStats, actor_id) ==
-              kActorStatsActorIdOffset);
-inline constexpr std::size_t kActorStatsDropItemOffset = 0x958;
-static_assert(offsetof(VS::Battle::ActorStats, drop_item) ==
-              kActorStatsDropItemOffset);
 static_assert(offsetof(VS::Battle::ActorStats, second_drop_item) ==
               offsetof(VS::Battle::ActorStats, drop_item) +
                   sizeof(MiscItemStack));
-inline constexpr std::size_t kActorStatsRandomDropItemOffset = 0x960;
-static_assert(offsetof(VS::Battle::ActorStats, random_drop_item) ==
-              kActorStatsRandomDropItemOffset);
-inline constexpr std::size_t kLimbStatsBytes = 0xDC;
-static_assert(sizeof(VS::Battle::LimbStats) == kLimbStatsBytes);
-inline constexpr std::size_t kLimbStatsMaxHpOffset = 0x02;
-static_assert(offsetof(VS::Battle::LimbStats, max_hp) == kLimbStatsMaxHpOffset);
-inline constexpr std::size_t kLimbStatsNameIndexOffset = 0x06;
-static_assert(offsetof(VS::Battle::LimbStats, name_index) ==
-              kLimbStatsNameIndexOffset);
-inline constexpr std::size_t kLimbStatsArmorOffset = 0x20;
-static_assert(offsetof(VS::Battle::LimbStats, armor) == kLimbStatsArmorOffset);
 static_assert(std::tuple_size_v<decltype(VS::Battle::ActorStats::limbs)> ==
               kLimbCount);
 static_assert(std::tuple_size_v<decltype(VS::Battle::ActionDefinition::hits)> ==

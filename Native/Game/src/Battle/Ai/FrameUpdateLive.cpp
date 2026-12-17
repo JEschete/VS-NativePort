@@ -292,7 +292,7 @@ void CaptureFrameRosterActorConditions(FrameRosterInputs& roster,
                      static_cast<std::int16_t>(stats.weapon.max_dp),
                      static_cast<std::int16_t>(stats.shield.current_dp),
                      static_cast<std::int16_t>(stats.shield.max_dp)};
-  std::array<std::int16_t, kLimbActionRows> limb_max_hp{};
+  std::array<std::int32_t, kLimbActionRows> limb_max_hp{};
   for (std::size_t limb = 0; limb < limb_max_hp.size(); ++limb) {
     limb_max_hp[limb] = stats.limbs[limb].max_hp;
   }
@@ -310,10 +310,10 @@ FrameRosterInputs::ActionUsability CaptureFrameActionUsability(
           stats.limb_actions[limb][column].action_id;
     }
   }
-  inputs.resources = {.hp = static_cast<std::uint16_t>(stats.current_hp),
-                      .max_hp = static_cast<std::uint16_t>(stats.max_hp),
-                      .mp = static_cast<std::uint16_t>(stats.current_mp),
-                      .max_mp = static_cast<std::uint16_t>(stats.max_mp),
+  inputs.resources = {.hp = stats.current_hp,
+                      .max_hp = stats.max_hp,
+                      .mp = stats.current_mp,
+                      .max_mp = stats.max_mp,
                       .weapon_pp = stats.weapon.current_pp,
                       .statuses = static_cast<std::uint32_t>(stats.statuses)};
   return inputs;

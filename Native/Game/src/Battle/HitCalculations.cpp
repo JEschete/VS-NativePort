@@ -14,42 +14,43 @@ constexpr std::uint8_t kExemptActor = 128;
 constexpr std::uint32_t kDoubleHitStatus = 4;
 enum class AttributeKind { kAgility, kIntelligence, kCostAdjusted };
 
-int Sum(const HitAttributes& attributes, std::uint32_t drawn) {
-  int sum = attributes.base + attributes.accessory;
+// Attribute stats are 32-bit (#593), so the chance runs in 64 bits where the
+// original wrapped at 32; original ranges never reached the wrap.
+std::int64_t Sum(const HitAttributes& attributes, std::uint32_t drawn) {
+  std::int64_t sum = std::int64_t{attributes.base} + attributes.accessory;
   for (const auto armor : attributes.armor) sum += armor;
   if ((drawn & 1U) != 0) sum += attributes.weapon + attributes.shield;
   return sum;
 }
 
-std::optional<int> Difference(const HitAttributeStats& source,
-                              const HitAttributeStats& target, std::size_t limb,
-                              AttributeKind kind, HitAttributeWorld& world) {
+std::optional<std::int64_t> Difference(const HitAttributeStats& source,
+                                       const HitAttributeStats& target,
+                                       std::size_t limb, AttributeKind kind,
+                                       HitAttributeWorld& world) {
   const auto from_drawn = world.WeaponDrawn(source.actor_id);
   const auto to_drawn = world.WeaponDrawn(target.actor_id);
   if (!from_drawn || !to_drawn) return std::nullopt;
   const bool intelligence = kind == AttributeKind::kIntelligence;
-  const int from = Sum(intelligence ? source.intelligence : source.agility,
-                       from_drawn.value());
-  const int to = Sum(intelligence ? target.intelligence : target.agility,
-                     to_drawn.value()) +
-                 target.defense.at(limb);
-  const int source_scaled =
-      math::WrappingMultiply(from, kPercent - source.risk) / kPercent;
-  int target_scaled =
-      math::WrappingMultiply(to, kPercent - target.risk) / kPercent;
+  const std::int64_t from = Sum(
+      intelligence ? source.intelligence : source.agility, from_drawn.value());
+  const std::int64_t to =
+      Sum(intelligence ? target.intelligence : target.agility,
+          to_drawn.value()) +
+      target.defense.at(limb);
+  const std::int64_t source_scaled = from * (kPercent - source.risk) / kPercent;
+  std::int64_t target_scaled = to * (kPercent - target.risk) / kPercent;
   if (intelligence) {
-    target_scaled = math::R3000Quotient(
-        math::WrappingMultiply(target_scaled, target.hp), target.max_hp);
+    target_scaled = StatQuotient(
+        std::int64_t{SaturateStat(target_scaled)} * target.hp, target.max_hp);
   }
-  int result = math::WrappingSubtract(source_scaled, target_scaled);
+  std::int64_t result = source_scaled - target_scaled;
   if (kind == AttributeKind::kAgility) {
-    result = math::WrappingAdd(result, kPercent);
+    result += kPercent;
   } else if (kind == AttributeKind::kCostAdjusted) {
     const auto cost = world.Cost();
     if (!cost) return std::nullopt;
     constexpr int kCostOffset = 130;
-    result = math::WrappingSubtract(math::WrappingAdd(result, kCostOffset),
-                                    cost.value());
+    result += kCostOffset - cost.value();
   }
   return result;
 }
@@ -69,23 +70,23 @@ std::optional<int> AttributeChance(const HitModifierTarget* source,
       Difference(from->Read(), to->Read(),
                  static_cast<std::size_t>(target->limb), kind, world);
   if (!difference) return std::nullopt;
-  int result = difference.value();
+  std::int64_t result = difference.value();
   if (variance != 0) {
     constexpr int kVarianceRange = 11;
     constexpr int kVarianceOffset = 5;
     const auto draw = world.RandomAveraged(kVarianceRange);
-    result = math::WrappingAdd(math::WrappingSubtract(result, kVarianceOffset),
-                               draw);
+    result += std::int64_t{draw} - kVarianceOffset;
   }
   // Read the cached owners again: the callback may change gems, type or drawn.
   const auto attack = from->AttackBonus();
   if (!attack) return std::nullopt;
-  result = math::WrappingAdd(result, attack.value());
+  result += attack.value();
   const auto defense = to->DefenseBonus(hit);
   if (!defense) return std::nullopt;
-  result = math::WrappingSubtract(result, defense.value());
+  result -= defense.value();
   if (result < 0) return 0;
-  return result == kFailure ? kFailure - 1 : result;
+  const int chance = SaturateStat(result);
+  return chance == kFailure ? kFailure - 1 : chance;
 }
 
 std::optional<bool> Exempt(ActionCalculationWorld& world) {
@@ -186,16 +187,15 @@ std::optional<int> RollActionHit(int hit, int execute,
 }
 // decomp: calculateStatChange (src/BATTLE/BATTLE.PRG/146C.c:12162; was
 // _calculateStatChange).
-std::optional<std::int16_t> CalculateActionStatChange(
+std::optional<StatValue> CalculateActionStatChange(
     int hit, int execute, ActionCalculationWorld& world) {
   const auto exempt = Exempt(world);
   if (!exempt) return std::nullopt;
-  constexpr std::int16_t kExemptAmount = 999;
+  constexpr StatValue kExemptAmount = 999;
   const auto amount = exempt.value() ? std::optional{kExemptAmount}
                                      : world.StatCalculator(hit, execute);
   if (!amount) return std::nullopt;
-  world.StoreLastValue(
-      static_cast<std::uint32_t>(static_cast<std::int32_t>(amount.value())));
+  world.StoreLastValue(static_cast<std::uint32_t>(amount.value()));
   return amount;
 }
 }  // namespace VS::Battle

@@ -128,15 +128,18 @@ std::optional<Calculation> Prepare(const DamageTarget* source,
   }
   return c;
 }
-std::optional<int> Attack(const Calculation& c, Kind kind, DamageWorld& world) {
+// The attack and defense stats are 32-bit (#593) and run in 64 bits; the
+// rating factors keep the original's halfword arithmetic.
+std::optional<std::int64_t> Attack(const Calculation& c, Kind kind,
+                                   DamageWorld& world) {
   const bool physical = kind == Kind::kPhysical;
   const auto& weapon = c.from.weapon;
   const auto& accessory = c.from.accessory;
-  auto stat = Narrow(physical ? c.from.strength : c.from.intelligence);
+  std::int64_t stat = physical ? c.from.strength : c.from.intelligence;
   std::int16_t factor = 0;
   if (c.source_drawn) {
-    stat = Narrow(stat + (physical ? weapon.attributes.current_strength
-                                   : weapon.attributes.current_intelligence));
+    stat += physical ? weapon.attributes.current_strength
+                     : weapon.attributes.current_intelligence;
     factor = weapon.class_affinity.affinities.at(0).at(c.source_affinity);
     if (physical) {
       factor = Narrow(factor + weapon.damage_type_value +
@@ -152,17 +155,16 @@ std::optional<int> Attack(const Calculation& c, Kind kind, DamageWorld& world) {
     factor = Narrow(WrappingAdd(
         factor, PpBonus(weapon.current_pp, weapon.max_pp, coefficient)));
   }
-  stat = Narrow(stat + (physical ? accessory.current_strength
-                                 : accessory.current_intelligence));
+  stat +=
+      physical ? accessory.current_strength : accessory.current_intelligence;
   factor = Narrow(factor + accessory.types.at(c.hit.type) +
                   accessory.affinities.at(c.source_affinity) +
                   (physical ? accessory.classes.at(c.to.enemy_class) : 0));
   factor = Narrow(factor / kRatingDivisor + kPercent);
-  const auto attack = WrappingMultiply(stat, factor) / kPercent;
-  return WrappingMultiply(attack, kPercent + kStatFactorScale * c.hit.factor) /
-         kPercent;
+  const std::int64_t attack = stat * factor / kPercent;
+  return attack * (kPercent + kStatFactorScale * c.hit.factor) / kPercent;
 }
-int Defense(const Calculation& c, Kind kind) {
+std::int64_t Defense(const Calculation& c, Kind kind) {
   const bool physical = kind == Kind::kPhysical;
   const bool use_type = physical || c.hit.type != 0;
   const bool use_affinity = kind != Kind::kHealing || c.source_affinity != 0;
@@ -205,27 +207,28 @@ int Defense(const Calculation& c, Kind kind) {
                            PpBonus(shield.current_pp, shield.max_pp, kPercent) /
                                kRatingDivisor);
   }
-  auto stat = Narrow(physical ? c.to.strength : c.to.intelligence);
-  stat = Narrow(stat + (physical ? accessory.current_strength
-                                 : accessory.current_intelligence));
+  std::int64_t stat = physical ? c.to.strength : c.to.intelligence;
+  stat +=
+      physical ? accessory.current_strength : accessory.current_intelligence;
   base_factor =
       Narrow(base_factor + accessory.types.at(c.hit.type) +
              accessory.affinities.at(c.source_affinity) +
              (physical ? accessory.classes.at(c.from.enemy_class) : 0));
   const auto armor_stat = physical ? armor.attributes.current_strength
                                    : armor.attributes.current_intelligence;
-  auto defense = WrappingMultiply(stat - kDefenseOffset, base_factor);
-  defense = WrappingAdd(defense, WrappingMultiply(shield_stat, shield_factor));
-  defense = WrappingAdd(defense, WrappingMultiply(armor_stat, armor_factor));
-  return R3000Quotient(defense, (c.to.risk >> 1) + kPercent);
+  std::int64_t defense = (stat - kDefenseOffset) * base_factor;
+  defense += std::int64_t{shield_stat} * shield_factor;
+  defense += std::int64_t{armor_stat} * armor_factor;
+  // The divisor is at least 100, so this is the original's DIV.
+  return defense / ((c.to.risk >> 1) + kPercent);
 }
-std::optional<std::int16_t> BaseAmount(const Calculation& c, Kind kind,
-                                       DamageWorld& world) {
+std::optional<StatValue> BaseAmount(const Calculation& c, Kind kind,
+                                    DamageWorld& world) {
   const auto attack = Attack(c, kind, world);
   const auto type = world.ActionType();
   if (!attack || !type) return std::nullopt;
-  const auto raw = Narrow(WrappingSubtract(attack.value(), Defense(c, kind)));
-  return std::max<std::int16_t>(
+  const auto raw = SaturateStat(attack.value() - Defense(c, kind));
+  return std::max<StatValue>(
       0, ApplyDamageGemMultiplier(type.value(), raw, c.from.weapon.gems,
                                   c.to.shield.gems));
 }
@@ -240,9 +243,11 @@ void GrowSpellDefense(const Calculation& c, int hit, int random,
 
 // decomp: getPhysicalAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11202; was
 // _getPhysicalAttackDamage).
-std::optional<std::int16_t> CalculatePhysicalHitDamage(
-    const DamageTarget* source, const DamageTarget* target, int hit, int random,
-    bool apply_statuses, DamageWorld& world) {
+std::optional<StatValue> CalculatePhysicalHitDamage(const DamageTarget* source,
+                                                    const DamageTarget* target,
+                                                    int hit, int random,
+                                                    bool apply_statuses,
+                                                    DamageWorld& world) {
   const auto prepared = Prepare(source, target, hit, Kind::kPhysical, world);
   if (!prepared) return std::nullopt;
   const auto& c = prepared.value();
@@ -250,11 +255,11 @@ std::optional<std::int16_t> CalculatePhysicalHitDamage(
   if (!base) return std::nullopt;
   auto value = base.value();
   if (random != 0) {
-    value =
-        Narrow(WrappingAdd(value + 1, world.RandomBounded(kDamageVariance)));
+    value = SaturateStat(std::int64_t{value} + 1 +
+                         world.RandomBounded(kDamageVariance));
   }
   if (apply_statuses && (c.source->Statuses() & 2) != 0) {
-    value = Narrow(value / 2);
+    value /= 2;
   }
   if (random != 0) {
     const auto id = world.ActionId();
@@ -263,7 +268,7 @@ std::optional<std::int16_t> CalculatePhysicalHitDamage(
       const auto draw = world.RandomBounded(kPercent);
       if (draw <
           c.source->Risk() / kCriticalRiskDivisor + kCriticalBaseChance) {
-        value = Narrow(value * 2);
+        value = SaturateStat(std::int64_t{value} * 2);
         world.SetCriticalHit();
       }
     }
@@ -278,17 +283,17 @@ std::optional<std::int16_t> CalculatePhysicalHitDamage(
 // decomp: getPhysicalAttackDamageWithoutStatusModifiers
 // (src/BATTLE/BATTLE.PRG/146C.c:11398; was
 // _getPhysicalAttackDamageWithoutStatusModifiers).
-std::optional<std::int16_t> PhysicalDamageWithoutDebuffs(
+std::optional<StatValue> PhysicalDamageWithoutDebuffs(
     const DamageTarget* source, const DamageTarget* target, int hit, int random,
     DamageWorld& world) {
   return CalculatePhysicalHitDamage(source, target, hit, random, false, world);
 }
 // decomp: getMagicAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11404; was
 // _getMagicAttackDamage).
-std::optional<std::int16_t> CalculateSpellHitDamage(const DamageTarget* source,
-                                                    const DamageTarget* target,
-                                                    int hit, int random,
-                                                    DamageWorld& world) {
+std::optional<StatValue> CalculateSpellHitDamage(const DamageTarget* source,
+                                                 const DamageTarget* target,
+                                                 int hit, int random,
+                                                 DamageWorld& world) {
   const auto prepared = Prepare(source, target, hit, Kind::kSpell, world);
   if (!prepared) return std::nullopt;
   const auto& c = prepared.value();
@@ -296,18 +301,18 @@ std::optional<std::int16_t> CalculateSpellHitDamage(const DamageTarget* source,
   if (!base) return std::nullopt;
   auto value = base.value();
   if (random != 0) {
-    value =
-        Narrow(WrappingAdd(value + 1, world.RandomBounded(kDamageVariance)));
+    value = SaturateStat(std::int64_t{value} + 1 +
+                         world.RandomBounded(kDamageVariance));
   }
   GrowSpellDefense(c, hit, random, world);
   return value;
 }
 // decomp: calculateHpHealed (src/BATTLE/BATTLE.PRG/146C.c:11774; was
 // _hpHealed).
-std::optional<std::int16_t> CalculateSpellHealing(const DamageTarget* source,
-                                                  const DamageTarget* target,
-                                                  int hit, int random,
-                                                  DamageWorld& world) {
+std::optional<StatValue> CalculateSpellHealing(const DamageTarget* source,
+                                               const DamageTarget* target,
+                                               int hit, int random,
+                                               DamageWorld& world) {
   const auto prepared = Prepare(source, target, hit, Kind::kHealing, world);
   if (!prepared) return std::nullopt;
   const auto& c = prepared.value();
@@ -317,17 +322,18 @@ std::optional<std::int16_t> CalculateSpellHealing(const DamageTarget* source,
       random != 0 ? WrappingSubtract(world.RandomAveraged(kHealingVariance),
                                      kHealingVarianceOffset)
                   : 0;
-  const auto value =
-      std::max<std::int16_t>(0, Narrow(WrappingAdd(base.value(), variance)));
+  const auto value = std::max<StatValue>(
+      0, SaturateStat(std::int64_t{base.value()} + variance));
   GrowSpellDefense(c, hit, random, world);
   return value;
 }
 // decomp: getPhysicalAttackDamageWithStatusModifiers
 // (src/BATTLE/BATTLE.PRG/146C.c:12150; was
 // _getPhysicalAttackDamageWithStatusModifiers).
-std::optional<std::int16_t> PhysicalDamageWithDebuffs(
-    const DamageTarget* source, const DamageTarget* target, int hit, int random,
-    DamageWorld& world) {
+std::optional<StatValue> PhysicalDamageWithDebuffs(const DamageTarget* source,
+                                                   const DamageTarget* target,
+                                                   int hit, int random,
+                                                   DamageWorld& world) {
   return CalculatePhysicalHitDamage(source, target, hit, random, true, world);
 }
 }  // namespace VS::Battle

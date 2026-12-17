@@ -47,10 +47,10 @@ inline constexpr std::int32_t kHudFullyHiddenOffset = 0x200000;
 
 // The vitals one actor's stats record shows (vs_battle_actor2).
 struct ActorVitals {
-  std::int16_t current_hp = 0;
-  std::int16_t max_hp = 0;
-  std::int16_t current_mp = 0;
-  std::int16_t max_mp = 0;
+  std::int32_t current_hp = 0;
+  std::int32_t max_hp = 0;
+  std::int32_t current_mp = 0;
+  std::int32_t max_mp = 0;
   std::uint16_t risk = 0;
   bool analyzed = false;
 };

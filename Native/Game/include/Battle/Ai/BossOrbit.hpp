@@ -34,9 +34,9 @@ enum class ArenaProgress : std::uint8_t {
 
 // The boss's stats (+0x5C); only read.
 struct BossStats {
-  std::int16_t current_hp = 0;  // +0x18
-  std::int16_t max_hp = 0;      // +0x1A
-  std::int16_t core_hp = 0;     // limb 4's HP, +0x708
+  std::int32_t current_hp = 0;
+  std::int32_t max_hp = 0;
+  std::int32_t core_hp = 0;  // limb 4's HP
 
   friend bool operator==(const BossStats&, const BossStats&) = default;
 };
@@ -104,7 +104,7 @@ struct BossPlayer {
 
 // The boss's battle actor: its core limb's HP and its queued command.
 struct BossBattleActor {
-  std::int16_t core_hp = 0;  // its stats' limb 4 HP
+  std::int32_t core_hp = 0;  // its stats' limb 4 HP
   ActorCommandPacket command;
 };
 

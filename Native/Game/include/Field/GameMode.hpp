@@ -116,8 +116,8 @@ class FieldModeHost {
   virtual void SpawnTrapTileEffectAtAshley() = 0;
   virtual void SetScriptFlag(int flag, int value) = 0;
   virtual void TeleportToLocation(const TeleportRequest& request) = 0;
-  [[nodiscard]] virtual std::int16_t AshleyMp() const = 0;
-  virtual void SetAshleyMp(std::int16_t mp) = 0;
+  [[nodiscard]] virtual std::int32_t AshleyMp() const = 0;
+  virtual void SetAshleyMp(std::int32_t mp) = 0;
   virtual void PlayAshleyActionPose(int pose) = 0;
 };
 

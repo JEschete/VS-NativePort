@@ -452,8 +452,8 @@ class FakeModeHost final : public fx::FieldModeHost {
     Add(std::format("Teleport {} {} {} {} {}", r.location_id, r.tile_x,
                     r.tile_z, r.effect, r.speed));
   }
-  [[nodiscard]] std::int16_t AshleyMp() const override { return mp; }
-  void SetAshleyMp(std::int16_t value) override {
+  [[nodiscard]] std::int32_t AshleyMp() const override { return mp; }
+  void SetAshleyMp(std::int32_t value) override {
     Add(std::format("Mp {}", value));
   }
   void PlayAshleyActionPose(int pose) override {
@@ -463,7 +463,7 @@ class FakeModeHost final : public fx::FieldModeHost {
   void Add(std::string call) { calls.push_back(std::move(call)); }
 
   bool weapon_drawn = false;
-  std::int16_t mp = 0;
+  std::int32_t mp = 0;
   Calls calls;
 };
 

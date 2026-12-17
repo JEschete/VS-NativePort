@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Battle/StatValues.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Battle {
@@ -19,8 +20,8 @@ struct DamageTarget {
 struct DamageStats {
   std::uint8_t actor_id{};
   std::uint8_t enemy_class{};
-  std::uint16_t strength{};
-  std::uint16_t intelligence{};
+  StatValue strength{};
+  StatValue intelligence{};
   std::uint16_t risk{};
   Items::WeaponLoadout weapon{};
   Items::ShieldLoadout shield{};
@@ -59,23 +60,27 @@ class DamageWorld {
   virtual std::int32_t RandomAveraged(int bound) = 0;
   virtual void SetCriticalHit() = 0;
 };
-std::optional<std::int16_t> CalculatePhysicalHitDamage(
-    const DamageTarget* source, const DamageTarget* target, int hit, int random,
-    bool apply_statuses, DamageWorld& world);
-std::optional<std::int16_t> PhysicalDamageWithoutDebuffs(
-    const DamageTarget* source, const DamageTarget* target, int hit, int random,
-    DamageWorld& world);
-std::optional<std::int16_t> CalculateSpellHitDamage(const DamageTarget* source,
+// Damage and healing amounts are 32-bit and saturate (#593).
+std::optional<StatValue> CalculatePhysicalHitDamage(const DamageTarget* source,
                                                     const DamageTarget* target,
                                                     int hit, int random,
+                                                    bool apply_statuses,
                                                     DamageWorld& world);
-// Refuses encoded zero (index 255), and drawn encoded one (original unwritten
-// stack halfword, #351). Undrawn encoded one is defined and remains supported.
-std::optional<std::int16_t> CalculateSpellHealing(const DamageTarget* source,
-                                                  const DamageTarget* target,
-                                                  int hit, int random,
-                                                  DamageWorld& world);
-std::optional<std::int16_t> PhysicalDamageWithDebuffs(
+std::optional<StatValue> PhysicalDamageWithoutDebuffs(
     const DamageTarget* source, const DamageTarget* target, int hit, int random,
     DamageWorld& world);
+std::optional<StatValue> CalculateSpellHitDamage(const DamageTarget* source,
+                                                 const DamageTarget* target,
+                                                 int hit, int random,
+                                                 DamageWorld& world);
+// Refuses encoded zero (index 255), and drawn encoded one (original unwritten
+// stack halfword, #351). Undrawn encoded one is defined and remains supported.
+std::optional<StatValue> CalculateSpellHealing(const DamageTarget* source,
+                                               const DamageTarget* target,
+                                               int hit, int random,
+                                               DamageWorld& world);
+std::optional<StatValue> PhysicalDamageWithDebuffs(const DamageTarget* source,
+                                                   const DamageTarget* target,
+                                                   int hit, int random,
+                                                   DamageWorld& world);
 }  // namespace VS::Battle

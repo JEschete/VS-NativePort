@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "Battle/ResolutionContext.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 
@@ -25,12 +26,12 @@ int RollLiveRiskLockBreak();
 // signature. A missing record, a hit index outside the action's hits, a target
 // outside the actor table or limbs, or an unauthored affinity takes nothing
 // (0).
-std::int16_t CalculateLiveTrapPanelDamage(
+VS::Battle::StatValue CalculateLiveTrapPanelDamage(
     VS::Battle::ActionDefinition* action,
     VS::Battle::HitResult* attacker_result,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution);
-std::int16_t CalculateLiveHealingPanelRecovery(
+VS::Battle::StatValue CalculateLiveHealingPanelRecovery(
     VS::Battle::ActionDefinition* action,
     VS::Battle::HitResult* attacker_result,
     VS::Battle::HitResult* target_result, int hit_index,

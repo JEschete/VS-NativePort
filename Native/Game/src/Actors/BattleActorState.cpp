@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "Battle/StatValues.hpp"
 #include "Core/Log.hpp"
 
 namespace VS::Actors {
@@ -38,7 +39,8 @@ int HpPercentage(int current_hp, int max_hp) {
         current_hp);
     return 1;
   }
-  const int percentage = current_hp * kFullPercentage / max_hp;
+  const int percentage = VS::Battle::SaturateStat(std::int64_t{current_hp} *
+                                                  kFullPercentage / max_hp);
   return percentage == 0 ? 1 : percentage;
 }
 

@@ -115,16 +115,17 @@ struct EquipmentDetailsState {
   // comparison and 63 enables it.
   std::array<std::int16_t, kEquipmentStatCount> stats{};
   // vs_mainMenu_strIntAgi: strength, intelligence, agility and whether the
-  // values are known, then the totals they compare with.
-  std::array<std::int16_t, kPrimaryStatCount> primary{};
+  // values are known, then the totals they compare with. The halfwords are
+  // widened to the actors' signed 32-bit statistics (#593).
+  std::array<std::int32_t, kPrimaryStatCount> primary{};
   // _rangeRiskData: range, risk, an unread byte and whether they show.
   std::array<std::uint8_t, kRangeRiskBytes> range_risk{};
   // D_80102488: the actor's base minus total strength, intelligence and
   // agility, then the actor id.
-  std::array<std::int16_t, kComparisonStatCount> comparison_deltas{};
+  std::array<std::int32_t, kComparisonStatCount> comparison_deltas{};
   // D_80102490 and D_80102498.
-  std::array<std::int16_t, kComparisonStatCount> comparison_totals{};
-  std::array<std::int16_t, kComparisonStatCount> comparison_accessory{};
+  std::array<std::int32_t, kComparisonStatCount> comparison_totals{};
+  std::array<std::int32_t, kComparisonStatCount> comparison_accessory{};
   std::uint8_t subtype = 0;
   // vs_mainMenu_currentStatusViewItem: the 1-based item shown.
   std::uint8_t item = 0;
@@ -168,8 +169,8 @@ struct ActorComparisonStats {
   // The accessory's current strength, intelligence and agility.
   std::array<std::int16_t, kPrimaryStats> accessory{};
   // Strength, intelligence and agility, and their equipment totals.
-  std::array<std::uint16_t, kPrimaryStats> base{};
-  std::array<std::uint16_t, kPrimaryStats> totals{};
+  std::array<std::int32_t, kPrimaryStats> base{};
+  std::array<std::int32_t, kPrimaryStats> totals{};
   bool analyzed = false;
   // The actor's current range and its weapon's.
   std::uint8_t current_range = 0;

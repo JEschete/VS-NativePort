@@ -137,8 +137,8 @@ inline constexpr int kPlaceholderMarkerFlags = 0x8;
 // The stats of a placeholder actor; every other stat is zero.
 struct PlaceholderActorStats {
   std::array<std::uint8_t, kActorNameBytes> name{};
-  std::int16_t current_hp = 1;
-  std::int16_t max_hp = 1;
+  std::int32_t current_hp = 1;
+  std::int32_t max_hp = 1;
   bool cancels_hit_results = false;
   // Battle_SetActorMarker flags for the slot, when it is marked.
   std::optional<int> marker_flags;

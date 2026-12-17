@@ -6,6 +6,7 @@
 
 #include "Battle/ActionPreview.hpp"
 #include "Battle/ActionResults.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 class EnemyDefeatRecord {
@@ -45,7 +46,7 @@ class ActorDefeatWorld {
   virtual void RefreshReservations(int actor) = 0;
   virtual bool HasActor(int actor) = 0;
   virtual void SetCommandState(int actor, std::uint8_t state) = 0;
-  virtual std::int16_t Hp(int actor) = 0;
+  virtual StatValue Hp(int actor) = 0;
   virtual void HideMarker(int actor) = 0;
   virtual bool Retained(int actor) = 0;
   // Uses the current action state's range origin at call entry.

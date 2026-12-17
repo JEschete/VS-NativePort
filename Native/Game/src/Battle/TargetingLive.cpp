@@ -144,7 +144,6 @@ static_assert(sizeof(VS::Render::ColorCode) ==
 static_assert(sizeof(HalfwordPair) ==
               sizeof(VS::Battle::TargetSphereRecord::cursor_xy));
 static_assert(sizeof(HalfwordPair) == sizeof(VS::Battle::Actor::command_arg2));
-static_assert(sizeof(SVECTOR) == sizeof(VS::Battle::HitTargetWord));
 
 template <typename Array>
 bool InRange(const Array& array, int index) {
@@ -159,6 +158,21 @@ TargetPoint ToPoint(const SVECTOR& vector) {
 
 SVECTOR ToSvector(TargetPoint point) {
   return {point.x, point.y, point.z, point.pad};
+}
+
+// A position hit's target word: x and y in the byte fields, low byte first,
+// and z and w in hp and mp.
+VS::Battle::HitTargetWord PositionWord(TargetPoint point) {
+  constexpr unsigned kByteBits = 8;
+  const auto x = std::bit_cast<std::uint16_t>(point.x);
+  const auto y = std::bit_cast<std::uint16_t>(point.y);
+  return {.target_actor = static_cast<std::uint8_t>(x),
+          .target_limb = std::bit_cast<std::int8_t>(
+              static_cast<std::uint8_t>(x >> kByteBits)),
+          .hit_threshold = static_cast<std::uint8_t>(y),
+          .impact_kind = static_cast<std::uint8_t>(y >> kByteBits),
+          .hp = point.z,
+          .mp = point.pad};
 }
 
 TargetPoint PositionOf(const TargetVolume& volume) {
@@ -454,7 +468,7 @@ class LiveActionTargetingHost final : public battle::ActionTargetingHost {
       return;
     }
     target->targets_position = mode;
-    target->target = std::bit_cast<VS::Battle::HitTargetWord>(ToSvector(point));
+    target->target = PositionWord(point);
   }
   [[nodiscard]] TargetPoint FocusPosition() const override {
     return ToPoint(state_.selection.focus_position);
@@ -1264,10 +1278,9 @@ int LiveCalculateActionAreaReach(std::intptr_t /*unused*/, int action_id,
 int LiveCalculateActionRangeSquared(
     VS::Battle::Ai::ActionRangeView* actor_range_view, int action_id) {
   return ActionRangeSquared(
-      action_id,
-      actor_range_view != nullptr && actor_range_view->stats
-          ? std::optional(RangeOf(actor_range_view->stats->weapon_range))
-          : std::nullopt);
+      action_id, actor_range_view != nullptr && actor_range_view->stats
+                     ? std::optional(WeaponRangeOf(*actor_range_view->stats))
+                     : std::nullopt);
 }
 
 int LiveCalculateActorActionRangeSquared(const VS::Battle::ActorStats* stats,

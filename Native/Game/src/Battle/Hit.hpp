@@ -12,25 +12,25 @@
 namespace VS::Battle {
 
 inline constexpr int kHitLimbCount = 6;
-inline constexpr std::size_t kHitResultBytes = 0x44;
 
-// One limb's hit result: its two effect values, or both read as one word.
+// One limb's hit result.
 // decomp: the limbs union of HitEntity (src/BATTLE/BATTLE.PRG/hitEntity.h:47)
-union HitLimbResult {
+struct HitLimbResult {
   VS::Battle::LimbEffects effects;
-  std::uint32_t packed;
 };
 
+// A native record: the HP, MP and attribute changes are 32-bit (#593), so it
+// keeps no PS1 layout. ActionHit mirrors it field for field.
 // decomp: _hitEntity_t, upstream HitEntity
 // (src/BATTLE/BATTLE.PRG/hitEntity.h:56)
 struct HitResult {
   HitTargetWord target;
-  std::int16_t risk_change;
-  std::int16_t strength_change;
-  std::int16_t intelligence_change;
-  std::int16_t agility_change;
-  std::int16_t max_hp_change;
-  std::int16_t max_mp_change;
+  std::int32_t risk_change;
+  std::int32_t strength_change;
+  std::int32_t intelligence_change;
+  std::int32_t agility_change;
+  std::int32_t max_hp_change;
+  std::int32_t max_mp_change;
   std::int32_t remove_statuses;
   std::int32_t inflict_statuses;
   std::uint32_t hp_effect : 2;
@@ -55,7 +55,5 @@ struct HitResult {
   std::int16_t shield_pp_change;
   std::int32_t targets_position;
 };
-static_assert(sizeof(HitResult) == kHitResultBytes,
-              "HitResult must keep its PS1 layout");
 
 }  // namespace VS::Battle

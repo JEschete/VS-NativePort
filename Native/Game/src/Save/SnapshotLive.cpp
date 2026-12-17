@@ -19,6 +19,8 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/StatValues.hpp"
+#include "Core/Diagnostics.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Doors.hpp"
@@ -76,9 +78,24 @@ std::span<std::byte, sizeof(T)> BytesOf(T& value) {
   return std::as_writable_bytes(std::span<T, 1>{&value, 1});
 }
 
+// Ashley's stats keep the original 999 caps (#593), so they fit the
+// snapshot's halfwords; a value that does not is reported and clamped.
+template <typename Half>
+Half SnapshotHalf(std::int32_t value, const char* field) {
+  bool exact = true;
+  const Half half = VS::Battle::NarrowStat<Half>(value, exact);
+  if (!exact) {
+    VS::Core::Warnf("save.snapshot",
+                    "Ashley's %s %d exceeds its snapshot halfword", field,
+                    value);
+  }
+  return half;
+}
+
 SnapshotLimb LimbOf(const LimbStats& limb) {
-  SnapshotLimb copy{.hp = static_cast<std::uint16_t>(limb.hp),
-                    .max_hp = static_cast<std::uint16_t>(limb.max_hp)};
+  SnapshotLimb copy{
+      .hp = SnapshotHalf<std::uint16_t>(limb.hp, "limb HP"),
+      .max_hp = SnapshotHalf<std::uint16_t>(limb.max_hp, "limb maximum HP")};
   std::ranges::transform(limb.types, copy.types.begin(), [](auto type) {
     return static_cast<std::uint16_t>(type);
   });
@@ -90,17 +107,21 @@ SnapshotLimb LimbOf(const LimbStats& limb) {
 
 AshleyCombatStats StatsOf(const VS::Battle::Actor& actor,
                           const VS::Battle::ActorStats& stats) {
+  const auto half = [](std::int32_t value, const char* field) {
+    return SnapshotHalf<std::int16_t>(value, field);
+  };
   AshleyCombatStats copy{
-      .current_hp = stats.current_hp,
-      .max_hp = stats.max_hp,
-      .current_mp = stats.current_mp,
-      .max_mp = stats.max_mp,
-      .strength = static_cast<std::int16_t>(stats.strength),
-      .total_strength = static_cast<std::int16_t>(stats.total_strength),
-      .intelligence = static_cast<std::int16_t>(stats.intelligence),
-      .total_intelligence = static_cast<std::int16_t>(stats.total_intelligence),
-      .agility = static_cast<std::int16_t>(stats.agility),
-      .total_agility = static_cast<std::int16_t>(stats.total_agility),
+      .current_hp = half(stats.current_hp, "HP"),
+      .max_hp = half(stats.max_hp, "maximum HP"),
+      .current_mp = half(stats.current_mp, "MP"),
+      .max_mp = half(stats.max_mp, "maximum MP"),
+      .strength = half(stats.strength, "strength"),
+      .total_strength = half(stats.total_strength, "total strength"),
+      .intelligence = half(stats.intelligence, "intelligence"),
+      .total_intelligence =
+          half(stats.total_intelligence, "total intelligence"),
+      .agility = half(stats.agility, "agility"),
+      .total_agility = half(stats.total_agility, "total agility"),
       .risk = static_cast<std::int16_t>(stats.risk),
       .action_recovery_timer = stats.action_recovery_timer,
       .statuses = stats.statuses,

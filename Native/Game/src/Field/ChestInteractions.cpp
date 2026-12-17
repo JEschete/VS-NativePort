@@ -170,7 +170,7 @@ AshleyFallResult CheckAshleyFall(std::int32_t actor,
     host.BeginDefeat(actor);
     return AshleyFallResult::kHandled;
   }
-  host.SetHp(actor, static_cast<std::int16_t>(*hp - kFallDamage));
+  host.SetHp(actor, *hp - kFallDamage);
   const auto door = host.StoreEntranceForReload();
   host.BeginTransition(door, AshleyTransitionRoute::kRoom);
   host.ShowFallDamage(actor);

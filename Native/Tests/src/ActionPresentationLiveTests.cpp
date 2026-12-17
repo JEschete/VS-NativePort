@@ -86,8 +86,14 @@ struct LivePresentation {
   void WorldHit(std::size_t index) {
     auto& hit = action.targets[index];
     hit.targets_position = 1;
-    constexpr std::array<std::int16_t, 4> kPoint{2, -3, 17, -99};
-    hit.target = std::bit_cast<decltype(hit.target)>(kPoint);
+    // The point (2, -3, 17, -99): x and y in the byte fields, low byte first,
+    // and z and w in hp and mp.
+    hit.target = {.target_actor = 2,
+                  .target_limb = 0,
+                  .hit_threshold = 0xFD,
+                  .impact_kind = 0xFF,
+                  .hp = 17,
+                  .mp = -99};
   }
   void Build() {
     b::BuildLiveActionPresentationRequest(&action, &output.request);

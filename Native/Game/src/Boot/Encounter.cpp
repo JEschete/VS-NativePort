@@ -38,6 +38,7 @@
 #include "Battle/EncounterHooks.hpp"
 #include "Battle/Feedback.hpp"
 #include "Battle/Sphere.hpp"
+#include "Battle/StatValues.hpp"
 #include "Battle/StatusCatalogLive.hpp"
 #include "Battle/StatusLifecycleLive.hpp"
 #include "Battle/StatusQueueLive.hpp"
@@ -434,12 +435,14 @@ std::expected<void, std::string> ApplyAdjustment(
   constexpr int kHpStep = 50, kMpStep = 25, kRiskStep = 25, kMaxRisk = 100;
   switch (adjustment) {
     case EncounterAdjustment::kLowerHp:
-      stats.current_hp =
-          static_cast<std::int16_t>(std::max(1, stats.current_hp - kHpStep));
+      stats.current_hp = std::max<VS::Battle::StatValue>(
+          1,
+          VS::Battle::SaturateStat(std::int64_t{stats.current_hp} - kHpStep));
       return {};
     case EncounterAdjustment::kLowerMp:
-      stats.current_mp =
-          static_cast<std::int16_t>(std::max(0, stats.current_mp - kMpStep));
+      stats.current_mp = std::max<VS::Battle::StatValue>(
+          0,
+          VS::Battle::SaturateStat(std::int64_t{stats.current_mp} - kMpStep));
       return {};
     case EncounterAdjustment::kRestoreMp:
       stats.current_mp = stats.max_mp;
@@ -737,25 +740,16 @@ void InitializeEncounterPlayerStats(const EncounterStatOverrides& overrides) {
     throw std::runtime_error("Ashley is unavailable for encounter stat setup");
   }
   auto& stats = *actor->stats;
-  if (overrides.max_hp) {
-    stats.current_hp = stats.max_hp =
-        static_cast<std::int16_t>(*overrides.max_hp);
-  }
-  if (overrides.max_mp) {
-    stats.current_mp = stats.max_mp =
-        static_cast<std::int16_t>(*overrides.max_mp);
-  }
+  if (overrides.max_hp) stats.current_hp = stats.max_hp = *overrides.max_hp;
+  if (overrides.max_mp) stats.current_mp = stats.max_mp = *overrides.max_mp;
   if (overrides.strength) {
-    stats.strength = stats.total_strength =
-        static_cast<std::uint16_t>(*overrides.strength);
+    stats.strength = stats.total_strength = *overrides.strength;
   }
   if (overrides.intelligence) {
-    stats.intelligence = stats.total_intelligence =
-        static_cast<std::uint16_t>(*overrides.intelligence);
+    stats.intelligence = stats.total_intelligence = *overrides.intelligence;
   }
   if (overrides.agility) {
-    stats.agility = stats.total_agility =
-        static_cast<std::uint16_t>(*overrides.agility);
+    stats.agility = stats.total_agility = *overrides.agility;
   }
   VS::Core::LogInfo(
       "encounter.stats", "starting HP={}/{} MP={}/{} STR={} INT={} AGI={}",

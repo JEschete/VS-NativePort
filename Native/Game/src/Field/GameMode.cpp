@@ -25,9 +25,9 @@ void CastTeleport(FieldModeHost& host, const ActionMenuResult& result) {
       .effect = kTeleportEffect,
       .speed = kTeleportSpeed,
   });
-  const int mp = host.AshleyMp();
+  const std::int32_t mp = host.AshleyMp();
   if (mp >= result.mp_cost) {
-    host.SetAshleyMp(static_cast<std::int16_t>(mp - result.mp_cost));
+    host.SetAshleyMp(mp - result.mp_cost);
   }
   host.PlayAshleyActionPose(kTeleportActionPose);
 }

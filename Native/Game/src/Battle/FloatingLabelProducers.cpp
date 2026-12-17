@@ -108,7 +108,8 @@ std::optional<ValueLabelStack> ScanValueLabels(
 }  // namespace
 
 std::uint16_t EncodeLabelValue(std::uint32_t encoded_amount) {
-  const std::uint32_t amount = encoded_amount & kLabelAmountMask;
+  constexpr std::uint32_t kEncodedAmountMask = 0x7FFFFFFF;
+  const std::uint32_t amount = encoded_amount & kEncodedAmountMask;
   const auto sign = static_cast<std::uint16_t>(
       (encoded_amount >> kNegativeAmountShift) & kLabelNegativeBit);
   const auto shown = static_cast<std::uint16_t>(

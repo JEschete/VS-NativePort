@@ -1,6 +1,6 @@
 #pragma once
-// Battle record views: the hit status view, the targeting sphere's volumes,
-// label lines and shape vertices, and a limb's effect pair.
+// Battle record views: the targeting sphere's volumes, label lines and shape
+// vertices, and a limb's effect pair.
 
 #include <array>
 #include <cstddef>
@@ -9,30 +9,6 @@
 #include "Core/Math/Records.hpp"
 
 namespace VS::Battle {
-
-inline constexpr std::size_t kHitStatusViewReservedWords = 8;
-
-// The hit record as the hit-status finalizer reads it.
-// decomp: HitEntity (src/BATTLE/BATTLE.PRG/hitEntity.h:19-56), as read by
-// func_80085A34 (src/BATTLE/BATTLE.PRG/146C.c:13024)
-struct HitStatusView {
-  std::int8_t reserved0;
-  std::int8_t reserved1;
-  std::int8_t opaque2;
-  std::int8_t opaque3;
-  std::int32_t reserved4;
-  std::int32_t reserved8;
-  std::int32_t reserved_c;
-  std::int32_t reserved10;
-  std::int32_t opaque14;
-  std::int32_t opaque18;
-  std::int32_t opaque1c;
-  std::array<std::int32_t, kHitStatusViewReservedWords> reserved20;
-  std::int32_t opaque40;
-};
-inline constexpr std::size_t kHitStatusViewBytes = 0x44;
-static_assert(sizeof(HitStatusView) == kHitStatusViewBytes,
-              "HitStatusView must keep its PS1 layout");
 
 // TargetVolume::scale read as four flag bytes.
 // decomp: func_800C1564_flags (src/BATTLE/BATTLE.PRG/57B1C.h:4-9)
@@ -164,15 +140,12 @@ struct TargetSphereLabelView {
   std::array<char, kTargetSphereTextBufferBytes> text_buffer;
 };
 
-// A limb's pair of effect values inside a hit result.
+// A limb's pair of effect values inside a hit result. HP is 32-bit (#593).
 // decomp: LimbEffects (src/BATTLE/BATTLE.PRG/hitEntity.h:14-17)
 struct LimbEffects {
-  std::int16_t hp_change;
+  std::int32_t hp_change;
   std::int16_t armor_dp_change;
 };
-inline constexpr std::size_t kLimbEffectsBytes = 0x4;
-static_assert(sizeof(LimbEffects) == kLimbEffectsBytes,
-              "LimbEffects must keep its PS1 layout");
 
 inline constexpr std::size_t kShapeVertexAxisCount = 3;
 

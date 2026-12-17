@@ -276,7 +276,7 @@ class FakeUsability final : public ai::ActionUsabilityHost {
     actions.push_back(id);
     return cost;
   }
-  [[nodiscard]] std::int16_t LimbHp(int /*row*/) const override {
+  [[nodiscard]] std::int32_t LimbHp(int /*row*/) const override {
     return limb_hp;
   }
   [[nodiscard]] ai::ActorResources Resources() const override {
@@ -288,7 +288,7 @@ class FakeUsability final : public ai::ActionUsabilityHost {
 
   unsigned action_id = 42;
   ai::ActionCost cost{.type = 0, .cost = 10};
-  std::int16_t limb_hp = 2;
+  std::int32_t limb_hp = 2;
   ai::ActorResources resources{.hp = 100,
                                .max_hp = 100,
                                .mp = 100,
@@ -354,7 +354,7 @@ class FakeCandidateEnumeration final : public ai::CandidateEnumerationHost {
     checks.emplace_back("kind");
     return kind;
   }
-  std::int16_t LimbMaximum(unsigned limb) const override {
+  std::int32_t LimbMaximum(unsigned limb) const override {
     limb_reads.push_back(limb);
     return maximums.at(limb);
   }
@@ -400,7 +400,7 @@ class FakeCandidateEnumeration final : public ai::CandidateEnumerationHost {
   std::vector<ai::EnumerationTarget> targets{{.id = 2}};
   ai::CandidateEnumerationKind kind = ai::CandidateEnumerationKind::kDirect;
   std::optional<ai::CandidateEnumerationKind> kind_after_eligibility;
-  std::array<std::int16_t, 6> maximums{};
+  std::array<std::int32_t, 6> maximums{};
   std::int16_t height = 0;
   ai::ActionCandidate baseline{
       Words{10, 0xE0000000, 0x80000000, 0xF8000070, 0xFFC00000}};
@@ -451,7 +451,7 @@ class FakePlanningSimulation final : public ai::PlanningSimulationHost {
   std::vector<ai::PlanningSimulationStats> actors{1};
   mutable std::vector<std::pair<std::size_t, std::size_t>> reads;
   std::vector<std::size_t> writes;
-  std::vector<std::int16_t> observed_hp;
+  std::vector<std::int32_t> observed_hp;
   std::vector<std::tuple<std::size_t, int, int>> refreshes;
   std::size_t missing_actor = std::numeric_limits<std::size_t>::max();
   bool fail_restrictions = false;
@@ -526,10 +526,10 @@ std::array<bool, 3> Restrictions(
 }
 
 bool CopiedStatByte(std::size_t offset) {
-  return (offset >= 0x18 && offset < 0x20) ||
-         (offset >= 0x30 && offset < 0x34) ||
-         (offset >= 0x398 && offset < 0x8C0) ||
-         (offset >= 0x948 && offset < 0x94C);
+  return std::ranges::any_of(
+      ai::kPlanningStatSnapshot, [offset](const auto& range) {
+        return offset >= range.offset && offset < range.offset + range.size;
+      });
 }
 
 using StatsRecord = std::array<std::byte, ai::kActorStatsRecordBytes>;
@@ -557,13 +557,21 @@ StatsRecord RestoredStats(const StatsRecord& saved, std::byte fill) {
   return bytes;
 }
 
-// Saved fields: vitals 0x18, movement 0x30, limbs 0x398, statuses 0x948.
+// Check the copied byte fields against the same ranges used by the snapshot.
 bool SavesStats(const ai::PlanningStatsRow& row,
                 std::span<const std::byte> stats) {
-  return std::ranges::equal(row.vitals, stats.subspan(0x18, 8)) &&
-         std::ranges::equal(row.movement, stats.subspan(0x30, 4)) &&
-         std::ranges::equal(row.limbs, stats.subspan(0x398, 0x528)) &&
-         std::ranges::equal(row.statuses, stats.subspan(0x948, 4));
+  return std::ranges::equal(row.vitals,
+                            stats.subspan(ai::kSnapshotVitals.offset,
+                                          ai::kSnapshotVitals.size)) &&
+         std::ranges::equal(row.movement,
+                            stats.subspan(ai::kSnapshotMovement.offset,
+                                          ai::kSnapshotMovement.size)) &&
+         std::ranges::equal(row.limbs,
+                            stats.subspan(ai::kSnapshotLimbs.offset,
+                                          ai::kSnapshotLimbs.size)) &&
+         std::ranges::equal(row.statuses,
+                            stats.subspan(ai::kSnapshotStatuses.offset,
+                                          ai::kSnapshotStatuses.size));
 }
 }  // namespace
 
@@ -782,7 +790,7 @@ TEST_CASE("Planning simulation advances an empty wrapping clock",
 }
 
 TEST_CASE(
-    "Planning simulation recovers limbs after the exact readiness threshold",
+    "Planning simulation recovers limbs after the threshold without wrapping",
     "[ai][planning][simulation-advance]") {
   const bool recover = GENERATE(false, true);
   FakePlanningSimulation host;
@@ -794,7 +802,7 @@ TEST_CASE(
   stats.statuses = 0x80000010;
   REQUIRE(ai::AdvancePlanningSimulation(0, {}, host));
   const auto expected = recover
-                            ? std::array<int, 6>{1, 1, 3, -32768, -32767, 5}
+                            ? std::array<int, 6>{1, 1, 3, 32767, 32767, 5}
                             : std::array<int, 6>{-1, 0, 1, 32766, 32767, 10};
   for (std::size_t index = 0; index < expected.size(); ++index) {
     CHECK(stats.limbs[index].value == expected[index]);
@@ -817,14 +825,14 @@ TEST_CASE("Planning simulation uses independent HP and MP recovery periods",
   CHECK(host.actors[0].mp.value == mp);
 }
 
-TEST_CASE("Planning simulation stores halfwords before signed resource clamps",
+TEST_CASE("Planning simulation clamps widened resources at their maxima",
           "[ai][planning][simulation-advance]") {
   FakePlanningSimulation host;
   host.actors[0].hp = {32767, 32767};
   host.actors[0].mp = {32767, 32767};
   REQUIRE(ai::AdvancePlanningSimulation(480, {}, host));
-  CHECK(host.actors[0].hp.value == -32768);
-  CHECK(host.actors[0].mp.value == -32768);
+  CHECK(host.actors[0].hp.value == 32767);
+  CHECK(host.actors[0].mp.value == 32767);
   host.actors[0].hp = {150, 100};
   host.actors[0].mp = {0, -1};
   REQUIRE(ai::AdvancePlanningSimulation(0, {}, host));
@@ -879,7 +887,7 @@ TEST_CASE(
   host.actors[1].hp = {7, 10};
   REQUIRE(ai::AdvancePlanningSimulation(480, {}, host));
   CHECK(host.writes == std::vector<std::size_t>{0, 1});
-  CHECK(host.observed_hp == std::vector<std::int16_t>{6, 8});
+  CHECK(host.observed_hp == std::vector<std::int32_t>{6, 8});
   CHECK(host.reads ==
         std::vector<std::pair<std::size_t, std::size_t>>{{0, 0}, {1, 25}});
   std::vector<std::tuple<std::size_t, int, int>> expected;
@@ -1956,12 +1964,12 @@ TEST_CASE(
   CHECK(host.actions == std::vector<unsigned>{42, 42});
 }
 
-TEST_CASE("Action usability reads MP and PP as signed and HP as unsigned",
+TEST_CASE("Action usability reads widened MP, signed PP and positive HP",
           "[ai][planning]") {
   FakeUsability host;
   host.cost.type = 1;
   host.resources.mp = 0xFFFF;
-  CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{false});
+  CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{true});
   host.cost.type = 4;
   host.resources.weapon_pp = 0xFFFF;
   CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{false});
@@ -1982,7 +1990,7 @@ TEST_CASE("Action usability applies status and damaged-limb restrictions",
   CHECK(ai::RefreshAiActionUsability(host, 2, 1) ==
         std::optional<bool>{type != 1});
   host.resources.statuses = 0;
-  host.limb_hp = GENERATE(std::int16_t{1}, std::int16_t{-1});
+  host.limb_hp = GENERATE(1, -1);
   CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{false});
   CHECK_FALSE(std::get<2>(host.updates.back()));
 }

@@ -6,8 +6,10 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
+#include "Battle/StatValues.hpp"
 #include "Items/EquipmentAffinity.hpp"
 
 namespace VS::Battle {
@@ -183,23 +185,21 @@ void InflictAttributes(StatusLifecycleState& state, std::uint32_t requested) {
   constexpr std::array<std::uint32_t, 3> kDownMasks{0x20, 0x80, 0x200};
   const std::array attributes{&state.strength, &state.intelligence,
                               &state.agility};
+  const auto lowered = [](const StatusAttributes& attribute) {
+    return SaturateStat(std::int64_t{attribute.total} -
+                        attribute.total / kAttributeDivisor);
+  };
   for (std::size_t index = 0; index < attributes.size(); ++index) {
     auto& attribute = *attributes.at(index);
     const auto down = kDownMasks.at(index);
-    if ((requested & down) != 0) {
-      attribute.current = static_cast<std::uint16_t>(
-          attribute.total - attribute.total / kAttributeDivisor);
-    }
+    if ((requested & down) != 0) attribute.current = lowered(attribute);
     if ((requested & (down << 1U)) != 0) {
-      attribute.current = static_cast<std::uint16_t>(
-          attribute.total + attribute.total / kAttributeDivisor);
+      attribute.current = SaturateStat(std::int64_t{attribute.total} +
+                                       attribute.total / kAttributeDivisor);
     }
   }
   if ((requested & kCurse) != 0) {
-    for (auto* attribute : attributes) {
-      attribute->current = static_cast<std::uint16_t>(
-          attribute->total - attribute->total / kAttributeDivisor);
-    }
+    for (auto* attribute : attributes) attribute->current = lowered(*attribute);
   }
 }
 
@@ -220,16 +220,22 @@ void InflictMovement(StatusLifecycleState& state, std::uint32_t requested,
 
 void InflictEquipment(StatusLifecycleState& state, std::uint32_t requested,
                       StatusLifecycleWorld& world) {
+  const std::int64_t intelligence =
+      std::int64_t{state.intelligence.current} +
+      state.weapon.attributes.current_intelligence;
   for (const auto mask : {kEquipmentDown, kEquipmentUp}) {
     if ((requested & mask) == 0) continue;
-    const int amount =
-        std::max(0, (state.intelligence.current +
-                     state.weapon.attributes.current_intelligence) *
-                        kGearPercent / kPercentDivisor);
+    const std::int64_t amount = std::max<std::int64_t>(
+        0, intelligence * kGearPercent / kPercentDivisor);
     EquippedAttributes(state, [&](auto& attributes) {
+      // Equipment attributes stay 16-bit: a wide caster's change saturates
+      // there instead of wrapping (#593).
       attributes.current_strength =
-          Halfword(attributes.current_strength +
-                   (mask == kEquipmentDown ? -amount : amount));
+          static_cast<std::int16_t>(std::clamp<std::int64_t>(
+              attributes.current_strength +
+                  (mask == kEquipmentDown ? -amount : amount),
+              std::numeric_limits<std::int16_t>::min(),
+              std::numeric_limits<std::int16_t>::max()));
     });
   }
   if ((requested & kAnalyze) != 0) state.analyzed = true;
@@ -237,16 +243,12 @@ void InflictEquipment(StatusLifecycleState& state, std::uint32_t requested,
   constexpr int kArmorShift = 25;
   if (auto pair = ElementPair((requested & kWeaponElements) >> kWeaponShift)) {
     pair.value().amount =
-        std::max(0, (state.intelligence.current +
-                     state.weapon.attributes.current_intelligence) /
-                        2);
+        SaturateStat(std::max<std::int64_t>(0, intelligence / 2));
     world.EnchantWeapon(state, pair.value());
   }
   if (auto pair = ElementPair((requested & kArmorElements) >> kArmorShift)) {
     pair.value().amount =
-        std::max(0, (state.intelligence.current +
-                     state.weapon.attributes.current_intelligence) /
-                        2);
+        SaturateStat(std::max<std::int64_t>(0, intelligence / 2));
     world.EnchantArmor(state, pair.value());
   }
 }
@@ -256,20 +258,23 @@ void TickHealth(StatusLifecycleState& state, const StatusDurations& durations,
   if ((state.statuses & kPoison) != 0) {
     state.timers.at(kHealthTimer) = durations.poison_interval;
     const int draw = world.RandomBounded(state, kPoisonDraw);
-    const int damage = std::max(1, state.hp / kHpDivisor + draw);
-    state.hp = state.hp < damage ? 0 : Halfword(state.hp - damage);
+    const StatValue damage = std::max(1, state.hp / kHpDivisor + draw);
+    state.hp = state.hp < damage ? 0 : state.hp - damage;
     world.ValueLabel(state,
                      static_cast<std::uint32_t>(damage) | kNegativeLabel);
   } else if ((state.statuses & kRegeneration) != 0) {
     state.timers.at(kHealthTimer) = durations.regeneration_interval;
     const int draw = world.RandomAveraged(state, kRegenerationDraw);
-    const int healing = state.max_hp / kHpDivisor - 2 + draw;
-    // SH precedes signed LH/comparison: wrapping is before the upper clamp.
-    state.hp = std::min(Halfword(state.hp + healing), state.max_hp);
+    const StatValue healing = state.max_hp / kHpDivisor - 2 + draw;
+    // The original's halfword store wrapped before the upper clamp; 32-bit
+    // HP saturates instead (#593).
+    state.hp =
+        std::min(SaturateStat(std::int64_t{state.hp} + healing), state.max_hp);
     for (auto& limb : state.limbs) {
       if (limb.max_hp != 0) {
-        limb.hp = std::min(Halfword(limb.hp + healing / kLimbHealingDivisor),
-                           limb.max_hp);
+        limb.hp = std::min(
+            SaturateStat(std::int64_t{limb.hp} + healing / kLimbHealingDivisor),
+            limb.max_hp);
       }
     }
     world.ValueLabel(state, static_cast<std::uint32_t>(healing));

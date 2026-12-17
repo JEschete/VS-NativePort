@@ -11,6 +11,7 @@
 
 #include "Actors/ActorRoster.hpp"
 #include "Actors/BattleActorState.hpp"
+#include "Battle/StatValues.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
 
@@ -168,12 +169,11 @@ class OwnedSpawnAssets {
   std::size_t count_ = 0;
 };
 
-[[nodiscard]] std::int16_t RollStat(ActorSpawnHost& host, int value,
+[[nodiscard]] std::int32_t RollStat(ActorSpawnHost& host, std::int32_t value,
                                     bool randomize) {
-  if (randomize) {
-    value += host.RandomAveraged(kStatRollRange) - kStatRollBias;
-  }
-  return ClampInitialStat(value);
+  const std::int32_t roll =
+      randomize ? host.RandomAveraged(kStatRollRange) - kStatRollBias : 0;
+  return ClampInitialStat(value, roll);
 }
 
 [[nodiscard]] std::uint32_t SettledDisplayFlags(std::int32_t weapon_drawn) {
@@ -188,8 +188,7 @@ void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
   stats.name = character.name;
   stats.hp = RollStat(host, character.hp, randomize);
   // A template without MP keeps none and draws no roll.
-  stats.mp = character.mp != 0 ? RollStat(host, character.mp, randomize)
-                               : std::int16_t{0};
+  stats.mp = character.mp != 0 ? RollStat(host, character.mp, randomize) : 0;
   stats.strength = RollStat(host, character.strength, randomize);
   stats.intelligence = RollStat(host, character.intelligence, randomize);
   stats.agility = RollStat(host, character.agility, randomize);
@@ -548,8 +547,13 @@ std::uint8_t EquippedWeaponCategory(
   return static_cast<std::uint8_t>(kWeaponCategoryBounds);
 }
 
-std::int16_t ClampInitialStat(int value) {
-  return static_cast<std::int16_t>(std::clamp(value, 0, kMaxInitialStat));
+std::int32_t ClampInitialStat(std::int32_t base, std::int32_t roll) {
+  const std::int64_t value = std::int64_t{base} + roll;
+  if (base <= kMaxInitialStat) {
+    return static_cast<std::int32_t>(
+        std::clamp<std::int64_t>(value, 0, kMaxInitialStat));
+  }
+  return VS::Battle::SaturateStat(value);
 }
 
 std::uint8_t ScaledSpeed(std::uint8_t speed) {

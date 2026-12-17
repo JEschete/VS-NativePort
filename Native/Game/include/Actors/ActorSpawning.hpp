@@ -247,7 +247,7 @@ struct LimbActionTemplate {
 };
 
 struct LimbTemplate {
-  std::uint16_t hp = 0;
+  std::int32_t hp = 0;
   std::uint8_t agility_defense_bonus = 0;
   std::uint8_t chain_evasion = 0;
   std::array<std::int8_t, kLimbTypes> types{};
@@ -283,11 +283,13 @@ struct CharacterTemplate {
   std::uint8_t reach = 0;
   std::uint8_t enemy_class = 0;
   std::array<std::uint8_t, kActorNameBytes> name{};
-  std::int16_t hp = 0;
-  std::int16_t mp = 0;
-  std::uint8_t strength = 0;
-  std::uint8_t intelligence = 0;
-  std::uint8_t agility = 0;
+  // 32-bit (#593); the original's templates held 16-bit HP/MP and byte
+  // attributes.
+  std::int32_t hp = 0;
+  std::int32_t mp = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
   std::uint8_t recovery_delay_bonus = 0;
   // Movement capabilities, passed through the body request for placement.
   std::uint8_t material = 0;
@@ -380,7 +382,7 @@ struct TemplateIdentity {
 
 struct LimbInitialStats {
   // Both the current and the maximum HP.
-  std::uint16_t hp = 0;
+  std::int32_t hp = 0;
   std::uint8_t agility_defense_bonus = 0;
   std::uint8_t anchor_bone = 0;
   std::uint8_t name_index = 0;
@@ -408,11 +410,11 @@ struct InitialStats {
   std::uint8_t actor_id = 0;
   std::array<std::uint8_t, kActorNameBytes> name{};
   // Each is both the current and the maximum (or total) value.
-  std::int16_t hp = 0;
-  std::int16_t mp = 0;
-  std::int16_t strength = 0;
-  std::int16_t intelligence = 0;
-  std::int16_t agility = 0;
+  std::int32_t hp = 0;
+  std::int32_t mp = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
   MovementGait gait;
   // Each is both the base and the current speed.
   std::uint8_t walk_speed = 0;
@@ -522,14 +524,14 @@ struct SpawnDetails {
 // A room enemy's remembered state (VS::Actors::RoomActorRecord).
 struct RememberedSpawn {
   std::int16_t ai_flags = 0;
-  std::int16_t current_hp = 0;
-  std::int16_t max_hp = 0;
-  std::int16_t current_mp = 0;
-  std::int16_t max_mp = 0;
-  std::int16_t strength = 0;
-  std::int16_t intelligence = 0;
-  std::int16_t agility = 0;
-  std::array<std::int16_t, kActorLimbs> limb_hp{};
+  std::int32_t current_hp = 0;
+  std::int32_t max_hp = 0;
+  std::int32_t current_mp = 0;
+  std::int32_t max_mp = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
+  std::array<std::int32_t, kActorLimbs> limb_hp{};
   std::int32_t statuses = 0;
   SpawnPlacement placement;
 
@@ -658,10 +660,12 @@ struct EquippedModels {
 [[nodiscard]] std::uint8_t EquippedWeaponCategory(
     int blade_model,
     std::span<const std::uint8_t, kWeaponCategoryBounds> bounds);
-// A template stat, randomized by -10 to +10 when asked and clamped to
-// 0-999. The original summed in a short; this sums in an int, so a stat
-// near the short limit clamps to 999 instead of wrapping to 0.
-[[nodiscard]] std::int16_t ClampInitialStat(int value);
+// A template stat plus its roll (-10 to +10 when asked, else 0). A stat
+// authored within the original's 0-999 range clamps to it as the original
+// did; one authored above 999 (#593) keeps its rolled value, saturated to
+// 32 bits.
+[[nodiscard]] std::int32_t ClampInitialStat(std::int32_t base,
+                                            std::int32_t roll);
 // A template speed scaled to 90% (146C.c:6186).
 [[nodiscard]] std::uint8_t ScaledSpeed(std::uint8_t speed);
 // The statuses of an actor with these immunities: the sign bit when the

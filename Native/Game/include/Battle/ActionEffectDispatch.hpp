@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "Battle/ActionResults.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 // Implementations retain the initial stats owner, but read its fields and
@@ -15,7 +16,7 @@ class LimbInjuryQueue {
  public:
   virtual ~LimbInjuryQueue() = default;
   [[nodiscard]] virtual std::uint8_t MobilityLimb(std::size_t index) = 0;
-  [[nodiscard]] virtual std::int16_t CurrentHp(std::uint8_t limb) = 0;
+  [[nodiscard]] virtual StatValue CurrentHp(std::uint8_t limb) = 0;
   [[nodiscard]] virtual ActionResultChange PendingHp(std::uint8_t limb) = 0;
   [[nodiscard]] virtual std::uint32_t ActiveStatuses() = 0;
   [[nodiscard]] virtual bool PlayerTarget() = 0;
@@ -38,8 +39,8 @@ class ActionEffectWorld {
   virtual void QueueStatusRemoval(std::uint32_t mask) = 0;
   [[nodiscard]] virtual bool SourcePosition() = 0;
   [[nodiscard]] virtual std::uint8_t SourceSlot() = 0;
-  [[nodiscard]] virtual std::int16_t TargetHp() = 0;
-  [[nodiscard]] virtual std::int16_t PendingHp() = 0;
+  [[nodiscard]] virtual StatValue TargetHp() = 0;
+  [[nodiscard]] virtual StatValue PendingHp() = 0;
   [[nodiscard]] virtual std::uint8_t TargetSlot() = 0;
   [[nodiscard]] virtual bool KillCounted() = 0;
   virtual void MarkKillCounted() = 0;

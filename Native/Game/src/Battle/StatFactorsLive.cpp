@@ -16,7 +16,7 @@ using VS::Battle::ActionDefinition;
 
 namespace VS::Battle {
 namespace {
-std::int16_t Checked(std::optional<std::int16_t> result) {
+StatValue Checked(std::optional<StatValue> result) {
   if (!result) {
     VS::Core::Errorf("battle",
                      "Stat factor refused missing required state, actor, "
@@ -64,7 +64,7 @@ class LiveStatFactorWorld final : public StatFactorWorld {
     }
     return StatFactorVital{stats->current_mp, stats->max_mp};
   }
-  std::optional<std::int16_t> TargetHp() override {
+  std::optional<StatValue> TargetHp() override {
     const auto* stats = StatsOf(target_, resolution_);
     return stats ? std::optional{stats->current_hp} : std::nullopt;
   }
@@ -117,31 +117,31 @@ class LiveStatFactorWorld final : public StatFactorWorld {
 // decomp: previousHitFactor0 (src/BATTLE/BATTLE.PRG/146C.c:11571; was
 // _previousHitFactor0), _previousHitFactor1 (:11659), _previousHitFactor2
 // (:12146).
-std::int16_t LiveScalePreviousTargetHit(
+StatValue LiveScalePreviousTargetHit(
     ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
     int hit, int, VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, nullptr, nullptr, resolution);
   return Checked(ScalePreviousTargetHit(hit, world));
 }
 // decomp: hpLostFactor (src/BATTLE/BATTLE.PRG/146C.c:11581; was _hpLostFactor).
-std::int16_t LiveScaleSourceMissingHp(
-    ActionDefinition* action, VS::Battle::HitResult* source,
-    VS::Battle::HitResult*, int hit, int,
-    VS::Battle::ResolutionContext& resolution) {
+StatValue LiveScaleSourceMissingHp(ActionDefinition* action,
+                                   VS::Battle::HitResult* source,
+                                   VS::Battle::HitResult*, int hit, int,
+                                   VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, source, nullptr, resolution);
   return Checked(ScaleSourceMissingHp(hit, world));
 }
 // decomp: factorCurrentHp (src/BATTLE/BATTLE.PRG/146C.c:11599; was
 // _factorCurrentHp).
-std::int16_t LiveScaleTargetCurrentHp(
-    ActionDefinition* action, VS::Battle::HitResult*,
-    VS::Battle::HitResult* target, int hit, int,
-    VS::Battle::ResolutionContext& resolution) {
+StatValue LiveScaleTargetCurrentHp(ActionDefinition* action,
+                                   VS::Battle::HitResult*,
+                                   VS::Battle::HitResult* target, int hit, int,
+                                   VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, nullptr, target, resolution);
   return Checked(ScaleTargetCurrentHp(hit, world));
 }
 // decomp: getWeaponPp (src/BATTLE/BATTLE.PRG/146C.c:11607; was _getWeaponPp).
-std::int16_t LiveWeaponPpWithChainOffset(
+StatValue LiveWeaponPpWithChainOffset(
     ActionDefinition*, VS::Battle::HitResult* source, VS::Battle::HitResult*,
     int, int, VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(nullptr, source, nullptr, resolution);
@@ -150,24 +150,24 @@ std::int16_t LiveWeaponPpWithChainOffset(
 // decomp: factorMagicDamageReceived (src/BATTLE/BATTLE.PRG/146C.c:11614; was
 // _factorMagicDamageReceived), _factorMagicDamageReceivedOfType (:12156);
 // F00417/F00427 share this binding.
-std::int16_t LiveScaleIncomingSpellDamage(
+StatValue LiveScaleIncomingSpellDamage(
     ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
     int hit, int, VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, nullptr, nullptr, resolution);
   return Checked(ScaleIncomingSpellDamage(hit, world));
 }
 // decomp: mpLostFactor (src/BATTLE/BATTLE.PRG/146C.c:11646; was _mpLostFactor).
-std::int16_t LiveScaleSourceMissingMp(
-    ActionDefinition* action, VS::Battle::HitResult* source,
-    VS::Battle::HitResult*, int hit, int,
-    VS::Battle::ResolutionContext& resolution) {
+StatValue LiveScaleSourceMissingMp(ActionDefinition* action,
+                                   VS::Battle::HitResult* source,
+                                   VS::Battle::HitResult*, int hit, int,
+                                   VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, source, nullptr, resolution);
   return Checked(ScaleSourceMissingMp(hit, world));
 }
 // decomp: factorPhysicalDamageReceived0 (src/BATTLE/BATTLE.PRG/146C.c:11630;
 // was _factorPhysicalDamageReceived0), _factorPhysicalDamageReceived1 (:12174);
 // F00418/F00428 share this binding.
-std::int16_t LiveScaleIncomingPhysicalDamage(
+StatValue LiveScaleIncomingPhysicalDamage(
     ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
     int hit, int, VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, nullptr, nullptr, resolution);
@@ -175,23 +175,23 @@ std::int16_t LiveScaleIncomingPhysicalDamage(
 }
 // decomp: getRecoverableHp (src/BATTLE/BATTLE.PRG/146C.c:12053; was
 // _getRecoverableHp).
-std::int16_t LiveTargetMissingHp(ActionDefinition*, VS::Battle::HitResult*,
-                                 VS::Battle::HitResult* target, int, int,
-                                 VS::Battle::ResolutionContext& resolution) {
+StatValue LiveTargetMissingHp(ActionDefinition*, VS::Battle::HitResult*,
+                              VS::Battle::HitResult* target, int, int,
+                              VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(nullptr, nullptr, target, resolution);
   return Checked(TargetMissingHp(world));
 }
 // decomp: getRecoverableMp (src/BATTLE/BATTLE.PRG/146C.c:12060; was
 // _getRecoverableMp).
-std::int16_t LiveTargetMissingMp(ActionDefinition*, VS::Battle::HitResult*,
-                                 VS::Battle::HitResult* target, int, int,
-                                 VS::Battle::ResolutionContext& resolution) {
+StatValue LiveTargetMissingMp(ActionDefinition*, VS::Battle::HitResult*,
+                              VS::Battle::HitResult* target, int, int,
+                              VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(nullptr, nullptr, target, resolution);
   return Checked(TargetMissingMp(world));
 }
 // decomp: factorSpellCost (src/BATTLE/BATTLE.PRG/146C.c:12110; was
 // _factorSpellCost).
-std::int16_t LiveScaleIncomingSpellCost(
+StatValue LiveScaleIncomingSpellCost(
     ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
     int hit, int, VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, nullptr, nullptr, resolution);
@@ -199,18 +199,18 @@ std::int16_t LiveScaleIncomingSpellCost(
 }
 // decomp: factorDamageReceived (src/BATTLE/BATTLE.PRG/146C.c:12126; was
 // _factorDamageReceived).
-std::int16_t LiveScaleIncomingDamage(
-    ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
-    int hit, int, VS::Battle::ResolutionContext& resolution) {
+StatValue LiveScaleIncomingDamage(ActionDefinition* action,
+                                  VS::Battle::HitResult*,
+                                  VS::Battle::HitResult*, int hit, int,
+                                  VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(action, nullptr, nullptr, resolution);
   return Checked(ScaleIncomingDamage(hit, world));
 }
 // decomp: getEquippedShieldDp (src/BATTLE/BATTLE.PRG/146C.c:12138; was
 // _getEquippedShieldDp).
-std::int16_t LiveSourceShieldPp(ActionDefinition*,
-                                VS::Battle::HitResult* source,
-                                VS::Battle::HitResult*, int, int,
-                                VS::Battle::ResolutionContext& resolution) {
+StatValue LiveSourceShieldPp(ActionDefinition*, VS::Battle::HitResult* source,
+                             VS::Battle::HitResult*, int, int,
+                             VS::Battle::ResolutionContext& resolution) {
   LiveStatFactorWorld world(nullptr, source, nullptr, resolution);
   return Checked(SourceShieldPp(world));
 }

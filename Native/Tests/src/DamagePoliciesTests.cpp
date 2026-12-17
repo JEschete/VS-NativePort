@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iterator>
+#include <limits>
 #include <span>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,6 +18,7 @@
 #include "Battle/DamagePolicies.hpp"
 #include "Battle/DamagePoliciesLive.hpp"
 #include "Battle/Hit.hpp"
+#include "Battle/StatValues.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Items/EquipmentLive.hpp"
@@ -27,9 +29,11 @@ using VS::Battle::ActionState;
 namespace {
 namespace b = VS::Battle;
 using Vitals = std::array<b::StatFactorVital, 6>;
-using Amounts = std::array<std::int16_t, 6>;
+using Amounts = std::array<b::StatValue, 6>;
 using Loss = std::array<std::int16_t, 8>;
 using Gems = std::array<VS::Items::EquipmentPart, 3>;
+constexpr b::StatValue kStaleHp = 32767;
+constexpr std::int16_t kStaleDp = -13570;
 std::int16_t LowHalf(int value) {
   return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
 }
@@ -56,7 +60,7 @@ struct Fixture {
     for (int i = 0; i < 8; ++i) {
       VS::Battle::limbArmorDpLoss[i] = static_cast<std::int16_t>(200 + i);
     }
-    for (auto& limb : hit.limbs) limb.packed = 0xCAFE7FFFU;
+    for (auto& limb : hit.limbs) limb.effects = {kStaleHp, kStaleDp};
   }
   ~Fixture() {
     std::copy(saved.begin(), saved.end(), VS::Battle::actors.begin());
@@ -109,7 +113,8 @@ TEST_CASE("F00394 scans all three slots without stacking or equipment IDs",
   weapon = {};
   CHECK(b::ApplyDamageGemMultiplier(type, 100, weapon, shield) == 95);
 }
-TEST_CASE("F00394 wrong codes negative truncation and overflow",
+// The original wrapped the scaled damage at 16 bits; it saturates at 32 (#593).
+TEST_CASE("F00394 wrong codes negative truncation and 32-bit range",
           "[damage-policies][F00394]") {
   Gems weapon{}, shield{};
   weapon.at(0).gem_effects = 4;
@@ -117,8 +122,11 @@ TEST_CASE("F00394 wrong codes negative truncation and overflow",
   CHECK(b::ApplyDamageGemMultiplier(0, -101, weapon, shield) == -101);
   shield = {};
   CHECK(b::ApplyDamageGemMultiplier(1, -101, weapon, shield) == -106);
-  CHECK(b::ApplyDamageGemMultiplier(1, 32767, weapon, shield) == -31131);
-  CHECK(b::ApplyDamageGemMultiplier(1, -32768, weapon, shield) == 31130);
+  CHECK(b::ApplyDamageGemMultiplier(1, 32767, weapon, shield) == 34405);
+  CHECK(b::ApplyDamageGemMultiplier(1, -32768, weapon, shield) == -34406);
+  CHECK(b::ApplyDamageGemMultiplier(1, 40000, weapon, shield) == 42000);
+  CHECK(b::ApplyDamageGemMultiplier(1, std::numeric_limits<int>::max(), weapon,
+                                    shield) == std::numeric_limits<int>::max());
   weapon.at(0).gem_effects = 9;
   CHECK(b::ApplyDamageGemMultiplier(1, 100, weapon, shield) == 100);
 }
@@ -170,26 +178,28 @@ TEST_CASE("F00396 all categories and active signed maximum masks",
       share = -101;
     }
     CHECK(dp.at(i) == share);
-    CHECK(hp.at(i) == LowHalf(32760 + share));
+    CHECK(hp.at(i) == 32760 + share);
   }
   CHECK(dp.at(6) == -123);
   CHECK(dp.at(7) == -123);
 }
-TEST_CASE("F00396 splash unsigned percentages and all selected limbs wrap",
+// Armor DP stays 16-bit and saturates; limb HP is 32-bit (#593).
+TEST_CASE("F00396 splash unsigned percentages saturate the selected limb DP",
           "[damage-policies][F00396]") {
   const auto limb = GENERATE(0, 1, 2, 3, 4, 5);
   const auto percent = GENERATE(0, 100, 128, 255);
-  const auto amount = GENERATE(-32768, -101, 32767);
+  const auto amount = GENERATE(-32768, -101, 32767, 40000);
   std::array<std::uint8_t, 6> splash{};
   splash.fill(static_cast<std::uint8_t>(percent));
   Amounts hp{};
   hp.fill(32767);
   Loss dp{};
   REQUIRE(b::DistributeHitLimbDamage(5, limb, amount, {}, splash, hp, dp));
-  CHECK(dp.at(limb) == LowHalf(amount * percent / 100));
-  CHECK(hp.at(limb) == LowHalf(32767 + amount * percent / 100));
+  const auto share = amount * percent / 100;
+  CHECK(dp.at(limb) == b::ClampHalfword(share));
+  CHECK(hp.at(limb) == 32767 + share);
   REQUIRE(b::DistributeHitLimbDamage(6, limb, amount, {}, {}, hp, dp));
-  CHECK(dp.at(limb) == amount);
+  CHECK(dp.at(limb) == b::ClampHalfword(amount));
 }
 TEST_CASE("F00396 only used indices and stats are required",
           "[damage-policies][F00396]") {
@@ -215,8 +225,9 @@ TEST_CASE("F00396 live unused stats stay null and neighboring DP stays intact",
   f.hit.target.target_limb = selected ? 5 : -128;
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 2, f.resolution);
   for (int i = 0; i < 6; ++i) {
-    CHECK(f.hit.limbs[i].packed ==
-          (selected && i == 5 ? 0xCAFE8001U : 0xCAFE7FFFU));
+    CHECK(f.hit.limbs[i].effects.hp_change ==
+          (selected && i == 5 ? kStaleHp + 2 : kStaleHp));
+    CHECK(f.hit.limbs[i].effects.armor_dp_change == kStaleDp);
     CHECK(VS::Battle::limbArmorDpLoss[i] == (selected && i == 5 ? 2 : 0));
   }
   CHECK(VS::Battle::limbArmorDpLoss[6] == 206);
@@ -232,8 +243,9 @@ TEST_CASE("F00396 live splash selects each unsigned row ignoring position",
   f.hit.target.target_limb = static_cast<signed char>(limb);
   f.stats.dp_splash[limb][2] = static_cast<char>(255);
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767, f.resolution);
-  CHECK(VS::Battle::limbArmorDpLoss[2] == 18019);
-  CHECK(f.hit.limbs[2].packed == 0xCAFEC662U);
+  CHECK(VS::Battle::limbArmorDpLoss[2] == 32767);
+  CHECK(f.hit.limbs[2].effects.hp_change == kStaleHp + 32767 * 255 / 100);
+  CHECK(f.hit.limbs[2].effects.armor_dp_change == kStaleDp);
   CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
 }
 TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
@@ -247,13 +259,13 @@ TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
   CHECK(VS::Battle::limbArmorDpLoss[0] == 50);
   CHECK(VS::Battle::limbArmorDpLoss[4] == 50);
   CHECK(VS::Battle::limbArmorDpLoss[2] == 0);
-  CHECK(f.hit.limbs[0].packed == 0xCAFE8031U);
-  CHECK(f.hit.limbs[2].packed == 0xCAFE7FFFU);
+  CHECK(f.hit.limbs[0].effects.hp_change == kStaleHp + 50);
+  CHECK(f.hit.limbs[2].effects.hp_change == kStaleHp);
   f.stats.limbs[0].max_hp = 0;
   f.stats.limbs[4].max_hp = 0;
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101, f.resolution);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 0);
-  CHECK(f.hit.limbs[0].packed == 0xCAFE8031U);
+  CHECK(f.hit.limbs[0].effects.hp_change == kStaleHp + 50);
 }
 
 TEST_CASE("F00397 zero and cancelling totals preserve every stale amount",
@@ -282,7 +294,9 @@ TEST_CASE("F00397 negative totals include nonzero negative maxima",
   CHECK(dp == Loss{-100, 20, 30, 40, 50, 0, 70, 80});
   CHECK(hp == Amounts{32567, 2, 3, 4, 5, -32768});
 }
-TEST_CASE("F00397 narrows large signed quotient before doubled HP addition",
+// The original wrapped the quotient at 16 bits; DP saturates there and the
+// doubled HP share saturates at 32 bits (#593).
+TEST_CASE("F00397 saturates large signed quotients and doubled HP shares",
           "[damage-policies][F00397]") {
   Vitals vitals{};
   vitals.at(0) = {-32768, 32767};
@@ -290,11 +304,13 @@ TEST_CASE("F00397 narrows large signed quotient before doubled HP addition",
   Amounts hp{};
   Loss dp{};
   const auto amount = GENERATE(-32768, -1, 1, 32767);
-  b::DistributeLimbRecovery(static_cast<std::int16_t>(amount), vitals, hp, dp);
-  CHECK(dp.at(0) == LowHalf(amount * 65535));
-  CHECK(dp.at(1) == LowHalf(amount * -65534));
-  CHECK(hp.at(0) == LowHalf(2 * LowHalf(amount * 65535)));
-  CHECK(hp.at(1) == LowHalf(2 * LowHalf(amount * -65534)));
+  b::DistributeLimbRecovery(amount, vitals, hp, dp);
+  const auto first = std::int64_t{amount} * 65535;
+  const auto second = std::int64_t{amount} * -65534;
+  CHECK(dp.at(0) == b::ClampHalfword(first));
+  CHECK(dp.at(1) == b::ClampHalfword(second));
+  CHECK(hp.at(0) == b::SaturateStat(first * 2));
+  CHECK(hp.at(1) == b::SaturateStat(second * 2));
 }
 TEST_CASE("F00397 live ignores action and preserves inactive hit neighbors",
           "[damage-policies][F00397]") {
@@ -306,8 +322,9 @@ TEST_CASE("F00397 live ignores action and preserves inactive hit neighbors",
   CHECK(VS::Battle::limbArmorDpLoss[2] == 32767);
   CHECK(VS::Battle::limbArmorDpLoss[0] == 200);
   CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
-  CHECK(f.hit.limbs[2].packed == 0xCAFE7FFDU);
-  CHECK(f.hit.limbs[0].packed == 0xCAFE7FFFU);
+  CHECK(f.hit.limbs[2].effects.hp_change == kStaleHp + 32767 * 2);
+  CHECK(f.hit.limbs[2].effects.armor_dp_change == kStaleDp);
+  CHECK(f.hit.limbs[0].effects.hp_change == kStaleHp);
   CheckBinding(0x800801E0,
                reinterpret_cast<void*>(b::LiveDistributeLimbRecovery));
 }
@@ -348,16 +365,18 @@ TEST_CASE(
   CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
 }
 
-TEST_CASE("F00408 last value ignores high word and every callback argument",
+// The original read the low halfword; stat values are 32-bit (#593).
+TEST_CASE("F00408 last value keeps the full word and ignores callback inputs",
           "[damage-policies][F00408]") {
   VS::Battle::ResolutionContext resolution{};
   Fixture f;
   const auto high = GENERATE(0U, 0x12340000U, 0xFFFF0000U);
   const auto low = GENERATE(0U, 1U, 0x7FFFU, 0x8000U, 0xFFFFU);
   resolution.last_value = high | low;
-  CHECK(b::LastActionStatValue(high | low) == LowHalf(low));
+  const auto expected = std::bit_cast<b::StatValue>(high | low);
+  CHECK(b::LastActionStatValue(high | low) == expected);
   CHECK(b::LiveLastActionStatValue(nullptr, nullptr, nullptr, -1, -1,
-                                   resolution) == LowHalf(low));
+                                   resolution) == expected);
   CheckBinding(0x80081138, reinterpret_cast<void*>(b::LiveLastActionStatValue));
 }
 TEST_CASE("F00432 full unsigned last value wraps product before division",
@@ -369,6 +388,9 @@ TEST_CASE("F00432 full unsigned last value wraps product before division",
   f.action.hits[1].stat_factor = 31;
   CHECK(b::ScaleLastActionStatValue(0x80000001U, 2) == 0);
   CHECK(b::ScaleLastActionStatValue(0xFFFFFFFFU, 31) == -26218);
+  CHECK(b::ScaleLastActionStatValue(40000U, 31) == 124000);
+  CHECK(b::ScaleLastActionStatValue(0x7FFFFFFFU, 31) ==
+        std::numeric_limits<int>::max());
   CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, 0, -1,
                                         resolution) == 0);
   CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, 1, -1,
@@ -404,7 +426,7 @@ TEST_CASE("F00434 risk uses target slot and signed half without caps or gates",
         LowHalf(risk));
   CheckBinding(0x800838BC, reinterpret_cast<void*>(b::LiveTargetRisk));
 }
-TEST_CASE("C6 stat callbacks retain actual SHORT ABI in relocated table",
+TEST_CASE("C6 stat callbacks keep the 32-bit ABI in the relocated table",
           "[damage-policies][F00408][F00432][F00434]") {
   VS::Battle::ResolutionContext resolution{};
   Fixture f;

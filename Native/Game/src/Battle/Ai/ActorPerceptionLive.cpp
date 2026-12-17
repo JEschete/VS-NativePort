@@ -450,9 +450,8 @@ class LiveActorPerceptionWorld final
   [[nodiscard]] std::optional<PerceivedHp> Hp() const override {
     const auto* actor = binding_.BattleActorForCapture();
     if (actor == nullptr || actor->stats == nullptr) return std::nullopt;
-    return PerceivedHp{
-        .current = static_cast<std::uint16_t>(actor->stats->current_hp),
-        .max = static_cast<std::uint16_t>(actor->stats->max_hp)};
+    return PerceivedHp{.current = actor->stats->current_hp,
+                       .max = actor->stats->max_hp};
   }
   [[nodiscard]] std::vector<int> ListedActorIds() const override {
     const auto ids = Frame().RosterInputs().order.Ids();

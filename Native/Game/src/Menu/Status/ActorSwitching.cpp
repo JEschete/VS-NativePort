@@ -7,12 +7,12 @@
 #include <optional>
 #include <span>
 
+#include "Battle/StatValues.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
 namespace {
-using Core::Math::R3000Quotient;
 using Core::Math::WrappingAdd;
 using Core::Math::WrappingMultiply;
 using Core::Math::WrappingSubtract;
@@ -322,9 +322,8 @@ void DrawVitalBar(VitalsHost& host, std::int32_t color_index,
   if ((color_index >> kAnalyzedShift) == 0) {
     current = max;
   }
-  current = WrappingMultiply(current, kGaugeScale);
-  const std::int32_t fill =
-      R3000Quotient(WrappingSubtract(WrappingAdd(current, max), 1), max);
+  const std::int32_t fill = Battle::StatQuotient(
+      (std::int64_t{current} * kGaugeScale) + max - 1, max);
   host.DrawGauge(color_index & kColorMask, fill, xy);
 }
 

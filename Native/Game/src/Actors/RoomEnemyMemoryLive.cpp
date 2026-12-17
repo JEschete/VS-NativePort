@@ -6,7 +6,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
 
 #include "Actors/ActorRoster.hpp"
@@ -26,8 +25,6 @@ namespace {
 static_assert(std::size(VS::State::recentRoomEnemyStates) == kRememberedRooms);
 static_assert(std::size(VS::State::recentRoomEnemyStates[0].actor_states) ==
               kRememberedEnemiesPerRoom);
-static_assert(sizeof VS::State::recentRoomEnemyStates[0].actor_states[0] ==
-              sizeof(VS::Actors::RoomActorRecord));
 static_assert(std::size(VS::Actors::RoomActorRecord{}.limb_hp) ==
               kRememberedLimbs);
 static_assert(std::size(VS::Battle::ActorStats{}.limbs) == kRememberedLimbs);
@@ -90,9 +87,7 @@ RoomEnemyMemory LoadLiveRoomEnemyMemory() {
     room.map = saved.map_id;
     room.next_slot = saved.next_slot;
     for (std::size_t slot = 0; slot < room.enemies.size(); ++slot) {
-      VS::Actors::RoomActorRecord record{};
-      std::memcpy(&record, saved.actor_states[slot], sizeof record);
-      room.enemies[slot] = Decode(record);
+      room.enemies[slot] = Decode(saved.actor_states[slot]);
     }
   }
   return memory;
@@ -108,8 +103,7 @@ void StoreLiveRoomEnemyMemory(const RoomEnemyMemory& memory) {
     saved.map_id = room.map;
     saved.next_slot = room.next_slot;
     for (std::size_t slot = 0; slot < room.enemies.size(); ++slot) {
-      const VS::Actors::RoomActorRecord record = Encode(room.enemies[slot]);
-      std::memcpy(saved.actor_states[slot], &record, sizeof record);
+      saved.actor_states[slot] = Encode(room.enemies[slot]);
     }
   }
 }
@@ -137,9 +131,9 @@ EnemyStanding StandingOf(SpawnedActor identity, const VS::Battle::Actor& actor,
   standing.max_hp = stats.max_hp;
   standing.current_mp = stats.current_mp;
   standing.max_mp = stats.max_mp;
-  standing.strength = std::bit_cast<std::int16_t>(stats.total_strength);
-  standing.intelligence = std::bit_cast<std::int16_t>(stats.total_intelligence);
-  standing.agility = std::bit_cast<std::int16_t>(stats.total_agility);
+  standing.strength = stats.total_strength;
+  standing.intelligence = stats.total_intelligence;
+  standing.agility = stats.total_agility;
   for (std::size_t limb = 0; limb < standing.limb_hp.size(); ++limb) {
     standing.limb_hp[limb] = stats.limbs[limb].hp;
   }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Battle/StatValues.hpp"
 #include "Items/ItemRecords.hpp"
 
 // Room trap rules: the risk roll that breaks a lock, and the HP a trap panel
@@ -65,10 +66,10 @@ struct TrapAccessoryDefense {
 // What a panel reads from the actor standing on it. The shield only counts
 // while it is raised (the actor's weapon is drawn).
 struct TrapPanelTarget {
-  std::int16_t current_hp = 0;
-  std::int16_t max_hp = 0;
+  VS::Battle::StatValue current_hp = 0;
+  VS::Battle::StatValue max_hp = 0;
   std::uint16_t risk = 0;
-  std::uint16_t strength = 0;
+  VS::Battle::StatValue strength = 0;
   TrapLimbDefense limb{};
   bool shield_raised = false;
   TrapShieldDefense shield{};
@@ -79,14 +80,17 @@ struct TrapPanelTarget {
 // HP plus ten per trap level above -1) less the target's defense, never below
 // 0, then (when `add_random_variation`) an averaged draw in [-5, 5], never
 // below 0; the result is clamped to leave the target at least 1 HP. The
-// intermediate values wrap to 16 bits as the original's halfword fields do.
-// Empty for a damage type past 3 or an affinity outside 1..7.
-[[nodiscard]] std::optional<std::int16_t> CalculateTrapPanelDamage(
+// HP and strength terms are 32-bit and saturate (#593); the original's
+// halfword fields never wrapped within its 999 cap, so its results are
+// unchanged. Empty for a damage type past 3 or an affinity outside 1..7.
+[[nodiscard]] std::optional<VS::Battle::StatValue> CalculateTrapPanelDamage(
     const TrapPanelHit& hit, const TrapPanelTarget& target,
     std::int32_t trap_level, bool add_random_variation, TrapRandom& random);
 
 // The same amount without the HP clamp: the HP a healing panel restores.
-[[nodiscard]] std::optional<std::int16_t> CalculateHealingPanelRecovery(
-    const TrapPanelHit& hit, const TrapPanelTarget& target,
-    std::int32_t trap_level, bool add_random_variation, TrapRandom& random);
+[[nodiscard]] std::optional<VS::Battle::StatValue>
+CalculateHealingPanelRecovery(const TrapPanelHit& hit,
+                              const TrapPanelTarget& target,
+                              std::int32_t trap_level,
+                              bool add_random_variation, TrapRandom& random);
 }  // namespace VS::Field

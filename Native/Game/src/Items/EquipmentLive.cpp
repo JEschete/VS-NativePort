@@ -470,7 +470,7 @@ void GrowLiveAttackerWeaponRatings(const ActionDefinition* action,
 
 // decomp: BATTLE.PRG itemRecovery (src/BATTLE/BATTLE.PRG/146C.c:12032; was
 // _itemRecovery)
-std::int16_t CalculateLiveItemRecovery(
+VS::Battle::StatValue CalculateLiveItemRecovery(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* /*target_result*/, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext&) {

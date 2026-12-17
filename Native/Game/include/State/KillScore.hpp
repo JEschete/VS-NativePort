@@ -34,10 +34,10 @@ struct KillScore {
   friend bool operator==(const KillScore&, const KillScore&) = default;
 };
 
-// A defeated hostile enemy's scoring stats.
+// A defeated hostile enemy's scoring stats. Max HP is 32-bit (#593).
 struct ScoredEnemy {
   std::uint8_t enemy_class = 0;
-  std::int16_t max_hp = 0;
+  std::int32_t max_hp = 0;
 };
 
 struct DefeatedEnemy {

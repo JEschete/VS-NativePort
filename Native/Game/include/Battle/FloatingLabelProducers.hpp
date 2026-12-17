@@ -133,8 +133,9 @@ class FloatingLabelProducerWorld {
   FloatingLabelProducerWorld& operator=(FloatingLabelProducerWorld&&) = default;
 };
 
-// The 16-bit value a value label shows: the amount's low 15 bits capped at
-// 999, with bit 31 of `encoded_amount` as the negative bit.
+// The 16-bit value a value label shows: the amount in the low 31 bits capped
+// at 999, with bit 31 of `encoded_amount` as the negative bit. Amounts are
+// 32-bit (#593), so a wide one shows the cap instead of its low bits.
 [[nodiscard]] std::uint16_t EncodeLabelValue(std::uint32_t encoded_amount);
 
 // func_80093B68 (2842C.c:1544): the value label at `actor_slot`'s limb with

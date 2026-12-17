@@ -1,17 +1,21 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstring>
-#include <span>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/RoomActorCache.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/RoomMemory.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
+// A remembered enemy whose HP exceeds a halfword (#593).
+constexpr VS::Actors::RoomActorRecord RememberedActor() {
+  return {.spawn_slot = 3, .hidden = 1, .current_hp = 40000, .max_hp = 40000};
+}
+
 struct RoomActorCacheFixture {
   decltype(std::to_array(VS::State::recentRoomEnemyStates)) saved =
       std::to_array(VS::State::recentRoomEnemyStates);
@@ -28,7 +32,7 @@ struct RoomActorCacheFixture {
       auto& record = VS::State::recentRoomEnemyStates[index];
       record.map_id = kRooms[index];
       record.zone_id = kZones[index];
-      std::memset(record.actor_states, 0x5A, sizeof(record.actor_states));
+      record.actor_states.fill(RememberedActor());
     }
     VS::State::currentRoomStateSlot = 1;
   }
@@ -40,13 +44,13 @@ struct RoomActorCacheFixture {
 };
 
 void CheckRoomActorCache(std::size_t index, int room, int zone,
-                         std::byte expected) {
+                         const VS::Actors::RoomActorRecord& expected) {
   const auto& record = VS::State::recentRoomEnemyStates[index];
   CHECK(record.map_id == room);
   CHECK(record.zone_id == zone);
-  const auto bytes = std::as_bytes(std::span(record.actor_states));
   CHECK(std::ranges::all_of(
-      bytes, [expected](std::byte value) { return value == expected; }));
+      record.actor_states,
+      [&expected](const auto& actor) { return actor == expected; }));
 }
 }  // namespace
 
@@ -86,16 +90,16 @@ TEST_CASE("Room cache opcode clears matching room and zone without loading",
   std::array<std::uint8_t, 3> command{0x53, 31, 7};
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptClearRoomActorCacheOpcode, command, 2) == 0);
-  CheckRoomActorCache(0, 7, 31, std::byte{0});
-  CheckRoomActorCache(1, 7, 32, std::byte{0x5A});
-  CheckRoomActorCache(2, 8, 31, std::byte{0x5A});
-  CheckRoomActorCache(3, 7, 31, std::byte{0});
+  CheckRoomActorCache(0, 7, 31, {});
+  CheckRoomActorCache(1, 7, 32, RememberedActor());
+  CheckRoomActorCache(2, 8, 31, RememberedActor());
+  CheckRoomActorCache(3, 7, 31, {});
   CHECK(VS::State::currentRoomStateSlot == 1);
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptClearRoomActorCacheOpcode, command, 0) == 0);
   command = {0x53, 255, 255};
   CHECK(VS::test_support::RunLiveOpcode(
             VS::Event::ScriptClearRoomActorCacheOpcode, command, 3) == 0);
-  CheckRoomActorCache(0, 7, 31, std::byte{0});
-  CheckRoomActorCache(1, 7, 32, std::byte{0x5A});
+  CheckRoomActorCache(0, 7, 31, {});
+  CheckRoomActorCache(1, 7, 32, RememberedActor());
 }

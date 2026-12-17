@@ -20,22 +20,26 @@ void ExtendStreak(std::uint8_t& streak_key, std::uint8_t& streak,
   }
 }
 
-[[nodiscard]] int StreakBonus(int max_hp, int streak) noexcept {
+[[nodiscard]] std::int64_t StreakBonus(std::int64_t max_hp,
+                                       int streak) noexcept {
   return (max_hp * streak) / kStreakBonusDivisor;
 }
 
+// The bonus runs in 64 bits for 32-bit max HP (#593). A total outside the
+// score's range caps it, as the original's unsigned wrap of a negative bonus
+// did.
 void ScoreEnemy(KillScore& score, const ScoredEnemy& enemy) noexcept {
   ExtendStreak(score.kill_streak_enemy_class, score.kill_streak_enemy_count,
                enemy.enemy_class);
-  const int max_hp = enemy.max_hp;
-  const int bonus = max_hp +
-                    StreakBonus(max_hp, score.kill_streak_enemy_count) +
-                    StreakBonus(max_hp, score.weapon_kill_streak) +
-                    StreakBonus(max_hp, score.chain_streak);
-  score.streak_score += static_cast<std::uint32_t>(bonus);
-  if (score.streak_score > kMaxStreakScore) {
-    score.streak_score = kMaxStreakScore;
-  }
+  const std::int64_t max_hp = enemy.max_hp;
+  const std::int64_t bonus =
+      max_hp + StreakBonus(max_hp, score.kill_streak_enemy_count) +
+      StreakBonus(max_hp, score.weapon_kill_streak) +
+      StreakBonus(max_hp, score.chain_streak);
+  const std::int64_t total = std::int64_t{score.streak_score} + bonus;
+  score.streak_score = total < 0 || total > kMaxStreakScore
+                           ? kMaxStreakScore
+                           : static_cast<std::uint32_t>(total);
 }
 }  // namespace
 

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "Battle/StatValues.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
@@ -166,8 +167,8 @@ void CollapseDefenseSelection(AbilityHost& host) {
   }
   host.CopySelectionTargetToPrimary(chosen);
   const int primary_actor = host.SelectionTarget(chosen).actor;
-  int hp = 0;
-  int mp = 0;
+  std::int64_t hp = 0;
+  std::int64_t mp = 0;
   for (int index = 0; index < count; ++index) {
     const SelectionTargetView target = host.SelectionTarget(index);
     if (target.actor == primary_actor) {
@@ -175,7 +176,7 @@ void CollapseDefenseSelection(AbilityHost& host) {
       mp += target.mp;
     }
   }
-  host.SetSelectionPrimaryVitals(hp, mp);
+  host.SetSelectionPrimaryVitals(SaturateStat(hp), SaturateStat(mp));
   host.RestoreSavedTargetAsFirst(host.ActorDefaultTargetLimb(saved_actor));
   host.SetSelectionTargetCount(1);
   host.FocusSelectionOnActor(saved_actor);

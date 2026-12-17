@@ -66,8 +66,12 @@ static_assert(offsetof(VS::Battle::Ai::EngagementData, stats) ==
               offsetof(VS::Battle::Actor, stats));
 static_assert(offsetof(VS::Battle::ActorStats, current_hp) ==
               kSnapshotVitals.offset);
+static_assert(offsetof(VS::Battle::ActorStats, risk) ==
+              kSnapshotVitals.offset + kSnapshotVitals.size);
 static_assert(offsetof(VS::Battle::ActorStats, movement_class) ==
               kSnapshotMovement.offset);
+static_assert(offsetof(VS::Battle::ActorStats, run_speed) + 1 ==
+              kSnapshotMovement.offset + kSnapshotMovement.size);
 static_assert(offsetof(VS::Battle::ActorStats, limbs) == kSnapshotLimbs.offset);
 static_assert(sizeof(VS::Battle::ActorStats::limbs) == kSnapshotLimbs.size);
 static_assert(offsetof(VS::Battle::ActorStats, statuses) ==
@@ -89,6 +93,20 @@ static_assert(std::tuple_size_v<decltype(ActionRequestRecord::targets)> ==
 static_assert(kTargetOffset == offsetof(ActionRequestRecord, targets));
 static_assert(sizeof(VS::Battle::Ai::EngagementActor) ==
               sizeof(VS::Battle::HitResult));
+static_assert(offsetof(VS::Battle::Ai::EngagementActor, hp) ==
+              offsetof(VS::Battle::HitResult, target.hp));
+static_assert(offsetof(VS::Battle::Ai::EngagementActor, mp) ==
+              offsetof(VS::Battle::HitResult, target.mp));
+static_assert(offsetof(VS::Battle::Ai::EngagementActor, added_statuses) ==
+              offsetof(VS::Battle::HitResult, remove_statuses));
+static_assert(offsetof(VS::Battle::Ai::EngagementActor, removed_statuses) ==
+              offsetof(VS::Battle::HitResult, inflict_statuses));
+static_assert(offsetof(VS::Battle::Ai::EngagementActor, reserved30) ==
+              offsetof(VS::Battle::HitResult, limbs));
+static_assert(offsetof(VS::Battle::Ai::EngagementActor, weapon_dp_change) ==
+              offsetof(VS::Battle::HitResult, weapon_dp_change));
+static_assert(offsetof(VS::Battle::Ai::EngagementActor, armor_dp_change) ==
+              offsetof(VS::Battle::HitResult, armor_dp_change));
 // func_800DEB10 reads the completed request through func_800DEEA4_t and the
 // performer's command argument as two halves (lhu +0x0C, lhu +0x0E).
 static_assert(offsetof(VS::Battle::Ai::ReactionRecord, primary_target) ==
@@ -459,21 +477,16 @@ const VS::Battle::ActorStats& StatsOf(VS::Battle::Ai::ActorAiState& state) {
   return *actor->stats;
 }
 
-std::uint16_t Half(int value) { return static_cast<std::uint16_t>(value); }
-
 ActorResources ResourcesOf(const VS::Battle::ActorStats& stats,
                            const PlanningSimulationStats* simulated = nullptr) {
-  return {
-      .hp = Half(simulated != nullptr ? simulated->hp.value : stats.current_hp),
-      .max_hp =
-          Half(simulated != nullptr ? simulated->hp.maximum : stats.max_hp),
-      .mp = Half(simulated != nullptr ? simulated->mp.value : stats.current_mp),
-      .max_mp =
-          Half(simulated != nullptr ? simulated->mp.maximum : stats.max_mp),
-      .weapon_pp = Half(stats.weapon.current_pp),
-      .statuses = simulated != nullptr
-                      ? simulated->statuses
-                      : static_cast<std::uint32_t>(stats.statuses)};
+  return {.hp = simulated != nullptr ? simulated->hp.value : stats.current_hp,
+          .max_hp = simulated != nullptr ? simulated->hp.maximum : stats.max_hp,
+          .mp = simulated != nullptr ? simulated->mp.value : stats.current_mp,
+          .max_mp = simulated != nullptr ? simulated->mp.maximum : stats.max_mp,
+          .weapon_pp = static_cast<std::uint16_t>(stats.weapon.current_pp),
+          .statuses = simulated != nullptr
+                          ? simulated->statuses
+                          : static_cast<std::uint32_t>(stats.statuses)};
 }
 
 constexpr unsigned kTileLayerShift = 8;
@@ -906,7 +919,7 @@ class LiveActionUsability final : public ActionUsabilityHost {
     const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
     return {.type = action.type, .cost = action.cost};
   }
-  [[nodiscard]] std::int16_t LimbHp(int row) const override {
+  [[nodiscard]] std::int32_t LimbHp(int row) const override {
     return simulated_ != nullptr ? simulated_->limbs[row].value
                                  : stats_.limbs[row].hp;
   }
@@ -936,7 +949,7 @@ class FrameActionUsability final : public ActionUsabilityHost {
     const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
     return {.type = action.type, .cost = action.cost};
   }
-  std::int16_t LimbHp(int row) const override { return inputs_.limb_hp[row]; }
+  std::int32_t LimbHp(int row) const override { return inputs_.limb_hp[row]; }
   ActorResources Resources() const override { return inputs_.resources; }
   void SetSlotUsable(int row, int column, bool usable) override {
     state_.action_slots[row][column].usable = usable ? 1u : 0u;
@@ -1264,7 +1277,7 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
     return static_cast<CandidateEnumerationKind>(
         state_.action_slots[row][column].kind);
   }
-  std::int16_t LimbMaximum(unsigned limb) const override {
+  std::int32_t LimbMaximum(unsigned limb) const override {
     Require(current_id_.has_value() &&
                 limb < static_cast<unsigned>(kLimbActionRows),
             "AI enumeration requires readable target limbs");
@@ -1683,10 +1696,11 @@ void ApplyLiveSimulatedStatDelta(std::int16_t* value,
                                  int operation) {
   Require(value != nullptr && maximum != nullptr,
           "AI simulated stat delta requires a value and its maximum");
-  const std::optional<std::int16_t> next = ApplySimulatedStatDelta(
+  const std::optional<std::int32_t> next = ApplySimulatedStatDelta(
       *value, *maximum, delta, operation == kRestoreOperation);
   Require(next.has_value(), "AI simulated stat delta overflows");
-  *value = *next;
+  // Between 0 and the 16-bit maximum, or the maximum itself.
+  *value = static_cast<std::int16_t>(*next);
 }
 
 void AppendLiveActionCandidate(

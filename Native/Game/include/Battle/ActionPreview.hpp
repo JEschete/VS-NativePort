@@ -16,12 +16,19 @@ struct ActionPoint {
   std::int16_t x{}, y{}, z{}, tag{};
   friend bool operator==(const ActionPoint&, const ActionPoint&) = default;
 };
+struct ActionHitLimb {
+  std::int32_t hp{};
+  std::int16_t armor_dp{};
+  friend bool operator==(const ActionHitLimb&, const ActionHitLimb&) = default;
+};
+// HP, MP and the attribute changes are 32-bit (#593). A position hit keeps
+// the position's x and y in the four byte fields and z and w in hp and mp.
 struct ActionHit {
   std::uint8_t actor{}, limb{}, threshold{}, impact{};
-  std::int16_t hp{}, mp{};
-  std::array<std::int16_t, kActionStatChangeCount> stat_changes{};
+  std::int32_t hp{}, mp{};
+  std::array<std::int32_t, kActionStatChangeCount> stat_changes{};
   std::uint32_t remove_statuses{}, inflict_statuses{}, effects{};
-  std::array<std::uint32_t, kActionLimbCount> limbs{};
+  std::array<ActionHitLimb, kActionLimbCount> limbs{};
   std::array<std::int16_t, kActionEquipmentChangeCount> equipment_changes{};
   std::int32_t position_kind{};
 

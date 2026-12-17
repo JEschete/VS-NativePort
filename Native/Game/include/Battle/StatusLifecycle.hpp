@@ -14,15 +14,15 @@ inline constexpr std::size_t kStatusTimerCount = 8;
 inline constexpr std::size_t kPlayerLimbStatusCount = 4;
 using LimbStatusMasks = std::array<std::uint32_t, kPlayerLimbStatusCount>;
 struct StatusAttributes {
-  std::uint16_t current{};
-  std::uint16_t total{};
+  std::int32_t current{};
+  std::int32_t total{};
   friend bool operator==(const StatusAttributes&,
                          const StatusAttributes&) = default;
 };
 
 struct StatusLimb {
-  std::int16_t hp{};
-  std::int16_t max_hp{};
+  std::int32_t hp{};
+  std::int32_t max_hp{};
   std::uint8_t name_index{};
   Items::ArmorLoadout armor{};
   friend bool operator==(const StatusLimb&, const StatusLimb&) = default;
@@ -31,8 +31,8 @@ struct StatusLimb {
 struct StatusLifecycleState {
   std::uint32_t statuses{};
   std::array<std::uint8_t, kStatusTimerCount> timers{};
-  std::int16_t hp{};
-  std::int16_t max_hp{};
+  std::int32_t hp{};
+  std::int32_t max_hp{};
   StatusAttributes strength{};
   StatusAttributes intelligence{};
   StatusAttributes agility{};

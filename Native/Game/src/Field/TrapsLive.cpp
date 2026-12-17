@@ -146,16 +146,15 @@ std::optional<PanelInputs> ReadPanelInputs(
           (owner->weapon_drawn & 1) != 0)};
 }
 
-using PanelRule = std::optional<std::int16_t> (*)(const TrapPanelHit&,
-                                                  const TrapPanelTarget&,
-                                                  std::int32_t, bool,
-                                                  VS::Field::TrapRandom&);
+using PanelRule = std::optional<VS::Battle::StatValue> (*)(
+    const TrapPanelHit&, const TrapPanelTarget&, std::int32_t, bool,
+    VS::Field::TrapRandom&);
 
-std::int16_t RunPanelRule(const char* rule, PanelRule calculate,
-                          const ActionDefinition* action,
-                          const VS::Battle::HitResult* target_result,
-                          int hit_index, int add_random_variation,
-                          VS::Battle::ResolutionContext& resolution) {
+VS::Battle::StatValue RunPanelRule(const char* rule, PanelRule calculate,
+                                   const ActionDefinition* action,
+                                   const VS::Battle::HitResult* target_result,
+                                   int hit_index, int add_random_variation,
+                                   VS::Battle::ResolutionContext& resolution) {
   const auto inputs =
       ReadPanelInputs(rule, action, target_result, hit_index, resolution);
   if (!inputs.has_value()) return 0;
@@ -181,7 +180,7 @@ int RollLiveRiskLockBreak() {
   return RollRiskLockBreak(stats->risk, random) ? 1 : 0;
 }
 
-std::int16_t CalculateLiveTrapPanelDamage(
+VS::Battle::StatValue CalculateLiveTrapPanelDamage(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution) {
@@ -190,7 +189,7 @@ std::int16_t CalculateLiveTrapPanelDamage(
                       resolution);
 }
 
-std::int16_t CalculateLiveHealingPanelRecovery(
+VS::Battle::StatValue CalculateLiveHealingPanelRecovery(
     ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution) {

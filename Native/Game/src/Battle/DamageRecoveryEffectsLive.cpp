@@ -67,7 +67,7 @@ class LiveQueue final : public DamageRecoveryQueue {
   }
   void ClearCriticalHit() override { VS::Battle::criticalHitOccurred = 0; }
   bool CriticalHit() override { return VS::Battle::criticalHitOccurred != 0; }
-  std::int16_t Calculate() override {
+  StatValue Calculate() override {
     return LiveCalculateActionStatChange(action_, source_, target_, hit_,
                                          execute_, resolution_);
   }
@@ -108,7 +108,7 @@ class LiveQueue final : public DamageRecoveryQueue {
         break;
       case ActionResultField::kWeaponDp:
         hit.weapon_dp_effect = change.mode;
-        hit.weapon_dp_change = change.amount;
+        hit.weapon_dp_change = ClampHalfword(change.amount);
         break;
       case ActionResultField::kRisk:
         hit.risk_effect = change.mode;
@@ -116,11 +116,11 @@ class LiveQueue final : public DamageRecoveryQueue {
         break;
       case ActionResultField::kWeaponPp:
         hit.weapon_pp_effect = change.mode;
-        hit.weapon_pp_change = change.amount;
+        hit.weapon_pp_change = ClampHalfword(change.amount);
         break;
       case ActionResultField::kShieldPp:
         hit.shield_pp_effect = change.mode;
-        hit.shield_pp_change = change.amount;
+        hit.shield_pp_change = ClampHalfword(change.amount);
         break;
       default:
         Require(false);
@@ -129,10 +129,10 @@ class LiveQueue final : public DamageRecoveryQueue {
   bool TargetsPosition() override {
     return HitOf(target_).targets_position != 0;
   }
-  void DistributeDamage(std::int16_t amount) override {
+  void DistributeDamage(StatValue amount) override {
     LiveDistributeHitLimbDamage(action_, target_, amount, resolution_);
   }
-  void RecoverLimbs(std::int16_t amount) override {
+  void RecoverLimbs(StatValue amount) override {
     LiveDistributeLimbRecovery(action_, target_, amount, resolution_);
   }
   std::uint32_t TargetRemovalStatuses() override {
@@ -147,20 +147,19 @@ class LiveQueue final : public DamageRecoveryQueue {
     hit.inflict_statuses = std::bit_cast<std::int32_t>(
         std::bit_cast<std::uint32_t>(hit.inflict_statuses) | statuses);
   }
-  void ConsumeEquipmentDp(std::int16_t amount) override {
+  void ConsumeEquipmentDp(StatValue amount) override {
     Require(action_ != nullptr);
     Items::ConsumeLiveHitEquipmentDp(action_, &StatsOf(source_stats_),
                                      &StatsOf(target_stats_), amount);
   }
-  void AccumulateEquipmentPp(std::int16_t amount) override {
+  void AccumulateEquipmentPp(StatValue amount) override {
     Require(action_ != nullptr);
     Items::AccumulateLiveHitEquipmentPp(action_, &StatsOf(source_stats_),
                                         &StatsOf(target_stats_), amount);
   }
-  std::int16_t TargetMp() override { return StatsOf(target_stats_).current_mp; }
-  void StoreLastValue(std::int16_t amount) override {
-    resolution_.last_value =
-        static_cast<std::uint32_t>(static_cast<std::int32_t>(amount));
+  StatValue TargetMp() override { return StatsOf(target_stats_).current_mp; }
+  void StoreLastValue(StatValue amount) override {
+    resolution_.last_value = static_cast<std::uint32_t>(amount);
   }
   bool HasWeapon() override {
     return StatsOf(target_stats_).weapon.blade.id != 0;

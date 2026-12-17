@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "Battle/ResolutionContext.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 
@@ -17,9 +18,8 @@ struct Actor;
 
 struct HitResult;
 
-using StatCalculator = std::int16_t (*)(VS::Battle::ActionDefinition*,
-                                        HitResult*, HitResult*, int, int,
-                                        ResolutionContext&);
+using StatCalculator = StatValue (*)(VS::Battle::ActionDefinition*, HitResult*,
+                                     HitResult*, int, int, ResolutionContext&);
 
 inline constexpr std::size_t kBladeCategoryCount = 12;
 inline constexpr std::size_t kStatCalculatorCount = 27;

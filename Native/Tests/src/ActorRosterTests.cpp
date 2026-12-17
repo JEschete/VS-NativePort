@@ -626,21 +626,14 @@ TEST_CASE("Actor removal clears owned partial equipment without a bound body",
   CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
 }
 
-constexpr std::size_t kRoomBytes = sizeof VS::State::recentRoomEnemyStates;
-using RoomBytes = std::array<unsigned char, kRoomBytes>;
+using SavedRooms = decltype(std::to_array(VS::State::recentRoomEnemyStates));
 
-RoomBytes SavedRoomBytes() {
-  RoomBytes bytes{};
-  std::memcpy(bytes.data(), VS::State::recentRoomEnemyStates, bytes.size());
-  return bytes;
+SavedRooms SavedRoomStates() {
+  return std::to_array(VS::State::recentRoomEnemyStates);
 }
 
 VS::Actors::RoomActorRecord SavedRecord(std::size_t room, std::size_t slot) {
-  VS::Actors::RoomActorRecord record{};
-  std::memcpy(&record,
-              VS::State::recentRoomEnemyStates[room].actor_states[slot],
-              sizeof record);
-  return record;
+  return VS::State::recentRoomEnemyStates[room].actor_states[slot];
 }
 
 // An enemy in actor slot 3 from room spawn 5, standing on tile (7, 3) of
@@ -723,7 +716,7 @@ VS::Actors::RoomActorRecord StoredLiveEnemy() {
   record.intelligence = 44;
   record.agility = 55;
   for (std::size_t limb = 0; limb < 6; ++limb) {
-    record.limb_hp[limb] = static_cast<std::int16_t>(10 + limb);
+    record.limb_hp[limb] = static_cast<std::int32_t>(10 + limb);
   }
   record.statuses = 0x12345;
   record.tile_x = 7;
@@ -733,30 +726,24 @@ VS::Actors::RoomActorRecord StoredLiveEnemy() {
   return record;
 }
 
-bool SameRecord(const VS::Actors::RoomActorRecord& first,
-                const VS::Actors::RoomActorRecord& second) {
-  return std::memcmp(&first, &second, sizeof first) == 0;
-}
-
 // Forgetting map 12 in zone 3 cleared saved room 1's enemies and kept its
 // recency and next slot; room 0 kept the pattern.
 void CheckLiveRoomForgotten(const VS::State::RoomEnemyStates& before,
-                            const RoomBytes& pattern) {
+                            const SavedRooms& pattern) {
   CHECK(VS::State::recentRoomEnemyStates[1].recency == before.recency);
   CHECK(VS::State::recentRoomEnemyStates[1].next_slot == before.next_slot);
-  CHECK(std::ranges::all_of(
-      std::as_bytes(
-          std::span(VS::State::recentRoomEnemyStates[1].actor_states)),
-      [](std::byte value) { return value == std::byte{0}; }));
-  CHECK(std::memcmp(&VS::State::recentRoomEnemyStates[0], pattern.data(),
-                    sizeof(VS::State::RoomEnemyStates)) == 0);
+  CHECK(std::ranges::all_of(VS::State::recentRoomEnemyStates[1].actor_states,
+                            [](const VS::Actors::RoomActorRecord& record) {
+                              return record == VS::Actors::RoomActorRecord{};
+                            }));
+  CHECK(VS::State::recentRoomEnemyStates[0] == pattern[0]);
 }
 
 // Copying the remembered spawn 5 gives its saved record; spawn 4 has none.
 void CheckLiveRememberedCopy(const VS::Actors::RoomActorRecord& saved) {
   VS::Actors::RoomActorRecord copy{};
   CHECK(VS::Actors::CopyLiveRememberedEnemy(5, &copy) == &copy);
-  CHECK(SameRecord(copy, saved));
+  CHECK(copy == saved);
   CHECK(VS::Actors::CopyLiveRememberedEnemy(4, &copy) == nullptr);
 }
 
@@ -775,16 +762,17 @@ void CheckLiveRememberedHidden() {
 TEST_CASE("The live room enemy memory round-trips the saved rooms",
           "[actors-room-memory]") {
   const LiveRosterFixture fixture;
-  RoomBytes pattern{};
-  for (std::size_t index = 0; index < pattern.size(); ++index) {
-    pattern[index] = static_cast<unsigned char>(index * 7 + 3);
+  std::array<unsigned char, sizeof VS::State::recentRoomEnemyStates> bytes{};
+  for (std::size_t index = 0; index < bytes.size(); ++index) {
+    bytes[index] = static_cast<unsigned char>(index * 7 + 3);
   }
-  std::memcpy(VS::State::recentRoomEnemyStates, pattern.data(), pattern.size());
+  std::memcpy(VS::State::recentRoomEnemyStates, bytes.data(), bytes.size());
+  const SavedRooms pattern = SavedRoomStates();
   VS::State::currentRoomStateSlot = 2;
 
   ChannelWarnings warnings("actors");
   VS::Actors::ForgetLiveRoomEnemies(-1, -1);
-  CHECK(SavedRoomBytes() == pattern);
+  CHECK(SavedRoomStates() == pattern);
   CHECK(VS::State::currentRoomStateSlot == 2);
   CHECK(warnings.messages.empty());
 
@@ -795,7 +783,7 @@ TEST_CASE("The live room enemy memory round-trips the saved rooms",
   CheckLiveRoomForgotten(before, pattern);
 
   VS::Actors::ClearLiveRoomEnemyMemory();
-  CHECK(SavedRoomBytes() == RoomBytes{});
+  CHECK(SavedRoomStates() == SavedRooms{});
   CHECK(VS::State::currentRoomStateSlot == 0);
 }
 
@@ -809,7 +797,7 @@ TEST_CASE("Storing a live enemy remembers it in the current saved room",
   ChannelWarnings warnings("actors");
 
   VS::Actors::StoreLiveRoomActorState(3, 1);
-  CHECK(SameRecord(SavedRecord(1, 0), StoredLiveEnemy()));
+  CHECK(SavedRecord(1, 0) == StoredLiveEnemy());
   CHECK(VS::State::recentRoomEnemyStates[1].next_slot == 1);
 
   // A fading enemy keeps 1 HP and reuses its record.
@@ -818,7 +806,7 @@ TEST_CASE("Storing a live enemy remembers it in the current saved room",
   VS::Actors::RoomActorRecord faded = StoredLiveEnemy();
   faded.hidden = 0;
   faded.current_hp = 1;
-  CHECK(SameRecord(SavedRecord(1, 0), faded));
+  CHECK(SavedRecord(1, 0) == faded);
   CHECK(VS::State::recentRoomEnemyStates[1].next_slot == 1);
 
   CheckLiveRememberedCopy(faded);
@@ -834,7 +822,7 @@ TEST_CASE("Storing a live enemy refuses what the original indexed past",
   const LiveRosterFixture fixture;
   LiveEnemy enemy;
   ChannelWarnings warnings("actors");
-  const RoomBytes empty = SavedRoomBytes();
+  const SavedRooms empty = SavedRoomStates();
 
   VS::Actors::StoreLiveRoomActorState(17, 0);
   enemy.actor.room_spawn_index = actors::kNoRoomSpawn;
@@ -857,7 +845,7 @@ TEST_CASE("Storing a live enemy refuses what the original indexed past",
   VS::Actors::StoreLiveRoomActorState(3, 0);
   VS::State::recentRoomEnemyStates[0].next_slot = 0;
 
-  CHECK(SavedRoomBytes() == empty);
+  CHECK(SavedRoomStates() == empty);
   const std::string store = "StoreLiveRoomActorState";
   const std::string outside = "the current saved room is outside the four";
   CHECK(warnings.messages ==

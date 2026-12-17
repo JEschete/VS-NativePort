@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -209,10 +210,22 @@ TEST_CASE("Right-aligned numbers stop after ten digits", "[render-display]") {
   CHECK(DrawnDigits(largest) ==
         std::vector<std::uint32_t>{9, 7, 2, 7, 7, 1, 2, 4, 3, 1});
 
+  for (const auto& [value, digits] :
+       std::array<std::pair<std::int32_t, std::vector<std::uint32_t>>, 2>{
+           {{1342177280, {0, 8, 2, 7, 7, 1, 2, 4, 3, 1}},
+            {std::numeric_limits<std::int32_t>::max(),
+             {7, 4, 6, 3, 8, 4, 7, 4, 1, 2}}}}) {
+    FakeQueue queue;
+    const Render::RightAlignedNumber number =
+        Render::DrawIntegerRightAligned(queue, {0, 100, value});
+    CHECK_FALSE(number.truncated);
+    CHECK(queue.packets.size() == Render::kMaxDecimalDigits);
+    CHECK(DrawnDigits(queue) == digits);
+  }
+
   // The original's loop never ended for these values.
   for (const std::int32_t value :
-       {1342177280, std::numeric_limits<std::int32_t>::max(), -1,
-        std::numeric_limits<std::int32_t>::min()}) {
+       {-1, std::numeric_limits<std::int32_t>::min()}) {
     FakeQueue queue;
     const Render::RightAlignedNumber number =
         Render::DrawIntegerRightAligned(queue, {0, 100, value});

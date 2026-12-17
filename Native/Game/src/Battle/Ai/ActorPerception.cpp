@@ -542,7 +542,7 @@ std::optional<bool> EvaluateAlert(const ActorPerceptionWorld& world,
     if (!hp) return std::nullopt;
     const int factor =
         actor.alert_rule == kLowHpRule ? kLowHpFactor : kHalfHpFactor;
-    alert = hp->current * factor < hp->max;
+    alert = std::int64_t{hp->current} * factor < hp->max;
   } else if (actor.flee_timer != 0) {
     alert = true;
   } else {

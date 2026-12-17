@@ -17,23 +17,24 @@ namespace VS::Battle {
 [[nodiscard]] std::optional<DamageLimb> ReadLiveDamageLimb(
     const ActorStats& stats, int limb);
 
-std::int16_t LiveCalculatePhysicalHitDamage(
+StatValue LiveCalculatePhysicalHitDamage(
     VS::Battle::ActionDefinition* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random, int apply_statuses,
     VS::Battle::ResolutionContext& resolution);
-std::int16_t LivePhysicalDamageWithoutDebuffs(
+StatValue LivePhysicalDamageWithoutDebuffs(
     VS::Battle::ActionDefinition* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random,
     VS::Battle::ResolutionContext& resolution);
-std::int16_t LiveCalculateSpellHitDamage(
+StatValue LiveCalculateSpellHitDamage(
     VS::Battle::ActionDefinition* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random,
     VS::Battle::ResolutionContext& resolution);
-std::int16_t LiveCalculateSpellHealing(
-    VS::Battle::ActionDefinition* action, VS::Battle::HitResult* source,
-    VS::Battle::HitResult* target, int hit, int random,
-    VS::Battle::ResolutionContext& resolution);
-std::int16_t LivePhysicalDamageWithDebuffs(
+StatValue LiveCalculateSpellHealing(VS::Battle::ActionDefinition* action,
+                                    VS::Battle::HitResult* source,
+                                    VS::Battle::HitResult* target, int hit,
+                                    int random,
+                                    VS::Battle::ResolutionContext& resolution);
+StatValue LivePhysicalDamageWithDebuffs(
     VS::Battle::ActionDefinition* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random,
     VS::Battle::ResolutionContext& resolution);

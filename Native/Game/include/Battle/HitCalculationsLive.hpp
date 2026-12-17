@@ -1,8 +1,7 @@
 #pragma once
 
-#include <cstdint>
-
 #include "Battle/ResolutionContext.hpp"
+#include "Battle/StatValues.hpp"
 
 namespace VS::Battle {
 
@@ -25,7 +24,7 @@ int LiveCostAdjustedAgilityHitChance(VS::Battle::ActionDefinition*,
 int LiveRollActionHit(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
                       VS::Battle::HitResult*, int, int,
                       VS::Battle::ResolutionContext& resolution);
-std::int16_t LiveCalculateActionStatChange(
+StatValue LiveCalculateActionStatChange(
     VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
@@ -36,7 +35,7 @@ std::int16_t LiveCalculateActionStatChange(
     VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-[[noreturn]] std::int16_t RejectLiveStatSelector(
+[[noreturn]] StatValue RejectLiveStatSelector(
     VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);

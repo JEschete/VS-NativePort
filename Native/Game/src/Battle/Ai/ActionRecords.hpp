@@ -6,6 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace VS::Battle {
+struct ActorStats;
+}  // namespace VS::Battle
+
 namespace VS::Battle::Ai {
 
 struct ActionRangeView2;
@@ -37,27 +41,27 @@ inline constexpr std::size_t kCandidateEntryViewBytes = 0x14;
 static_assert(sizeof(CandidateEntryView) == kCandidateEntryViewBytes,
               "CandidateEntryView must keep its PS1 layout");
 
+// A native row: HP and MP are 32-bit (#593).
 // decomp: func_800DC888_t (src/BATTLE/BATTLE.PRG/6E4CCShared.h:37)
 struct ActionTiming {
   std::uint32_t actor_id : 4;
   std::uint32_t reserved0_bit4 : 28;
-  std::int16_t hp;
-  std::int16_t max_hp;
-  std::int16_t mp;
-  std::int16_t max_mp;
+  std::int32_t hp;
+  std::int32_t max_hp;
+  std::int32_t mp;
+  std::int32_t max_mp;
   std::uint32_t statuses;
   std::int16_t weapon_dp;
   std::int16_t weapon_max_dp;
   std::int16_t shield_dp;
   std::int16_t shield_max_dp;
 };
-inline constexpr std::size_t kActionTimingBytes = 0x18;
-static_assert(sizeof(ActionTiming) == kActionTimingBytes,
-              "ActionTiming must keep its PS1 layout");
 
-inline constexpr std::size_t kEngagementActorReserved8Bytes = 0xC;
-inline constexpr std::size_t kEngagementActorReserved20Bytes = 0x18;
+inline constexpr std::size_t kEngagementActorReservedCBytes = 0x18;
+inline constexpr std::size_t kEngagementActorReserved30Bytes = 0x30;
 
+// The planner's view of VS::Battle::HitResult; PlanningPrimitivesLive.cpp
+// asserts that the two agree.
 // decomp: func_800DEB10 (src/BATTLE/BATTLE.PRG/74088.c:856-906; was
 // func_800DEB10_t)
 struct EngagementActor {
@@ -65,9 +69,9 @@ struct EngagementActor {
   std::uint8_t reserved1;
   std::uint8_t hit_threshold;
   std::uint8_t reserved3;
-  std::int16_t hp;
-  std::int16_t mp;
-  std::array<std::uint8_t, kEngagementActorReserved8Bytes> reserved8;
+  std::int32_t hp;
+  std::int32_t mp;
+  std::array<std::uint8_t, kEngagementActorReservedCBytes> reserved_c;
   std::uint32_t added_statuses;
   std::uint32_t removed_statuses;
   std::uint32_t hp_effect : 2;
@@ -77,30 +81,25 @@ struct EngagementActor {
   std::uint32_t reserved_1e_bit4 : 2;
   std::uint32_t armor_dp_effect : 2;
   std::uint32_t reserved_1f_bit0 : 8;
-  std::array<std::uint8_t, kEngagementActorReserved20Bytes> reserved20;
+  std::array<std::uint8_t, kEngagementActorReserved30Bytes> reserved30;
   std::int16_t weapon_dp_change;
-  std::array<std::uint8_t, 2> reserved_3a;
+  std::array<std::uint8_t, 2> reserved_62;
   std::int16_t armor_dp_change;
-  std::array<std::uint8_t, 2> reserved_3e;
+  std::array<std::uint8_t, 2> reserved_66;
   std::int32_t targets_position;
 };
-inline constexpr std::size_t kEngagementActorBytes = 0x44;
-static_assert(sizeof(EngagementActor) == kEngagementActorBytes,
-              "EngagementActor must keep its PS1 layout");
 
+// The planner's view of VS::Battle::ActionRequestRecord's header.
 // decomp: func_800DEEA4 (src/BATTLE/BATTLE.PRG/74088.c:969-982; was
 // func_800DEEA4_t)
 struct ReactionRecord {
   std::uint16_t action_id;
   std::array<std::uint8_t, 2> reserved2;
   EngagementActor primary_target;
-  std::array<std::uint8_t, 2> reserved48;
+  std::array<std::uint8_t, 2> reserved_after_primary;
   std::uint16_t target_count;
   EngagementActor targets[0];
 };
-inline constexpr std::size_t kReactionRecordBytes = 0x4C;
-static_assert(sizeof(ReactionRecord) == kReactionRecordBytes,
-              "ReactionRecord must keep its PS1 layout");
 
 // decomp: func_800E5568_t (src/BATTLE/BATTLE.PRG/7CD68.c:48)
 struct ActionRangeShape {
@@ -121,7 +120,7 @@ struct ActionRangeView {
   std::array<std::uint8_t, kActionRangeViewReserved00Bytes> reserved0_0;
   void* native_pointer54;  // PS1 pointer slot 0x54
   void* native_pointer58;  // PS1 pointer slot 0x58
-  ActionRangeView2* stats;
+  VS::Battle::ActorStats* stats;
 };
 
 inline constexpr std::size_t kActionRangeView2Reserved0Bytes = 0x38;

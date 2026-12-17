@@ -15,6 +15,7 @@
 #include "Battle/DamagePoliciesLive.hpp"
 #include "Battle/Hit.hpp"
 #include "Battle/HitCalculationsLive.hpp"
+#include "Battle/StatValues.hpp"
 #include "Battle/StatusQueueLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
@@ -61,7 +62,7 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
   std::uint8_t SelectedPrimaryHpMode() const {
     return Selection().primary_hp_effect;
   }
-  std::int16_t Calculate() override {
+  StatValue Calculate() override {
     return LiveCalculateActionStatChange(action_, source_, target_, hit_,
                                          execute_, resolution_);
   }
@@ -74,7 +75,7 @@ class LiveTriggeredRecoveryQueue final : public TriggeredRecoveryQueue {
     target.hp_effect = change.mode;
     target.target.hp = change.amount;
   }
-  void RecoverLimbs(std::int16_t amount) override {
+  void RecoverLimbs(StatValue amount) override {
     LiveDistributeLimbRecovery(action_, target_, amount, resolution_);
   }
 
@@ -101,11 +102,11 @@ class LiveInstantDeathQueue final : public InstantDeathQueue {
   void RemoveStatuses(StatusRuleId rule) override {
     QueueLiveStatusRemovalMask(static_cast<int>(rule), &hit_, resolution_);
   }
-  std::uint16_t CurrentHp() override {
+  StatValue CurrentHp() override {
     const auto* stats = resolution_.StatsAt(hit_.target.target_actor);
     Require(stats != nullptr,
             "Instant death requires the target actor's stats");
-    return static_cast<std::uint16_t>(stats->current_hp);
+    return stats->current_hp;
   }
   void QueueHp(ActionResultChange change) override {
     hit_.hp_effect = change.mode;
@@ -434,7 +435,7 @@ void QueueLiveDamageBasedArmorWear(ActionDefinition*, VS::Battle::HitResult*,
           "Armor wear requires a target limb in [0, 6)");
   const auto& armor =
       queued.changes.at(static_cast<std::size_t>(ActionResultField::kArmorDp));
-  hit.armor_dp_change = armor.amount;
+  hit.armor_dp_change = ClampHalfword(armor.amount);
   hit.limbs[queued.limb].effects.armor_dp_change =
       queued.limbs.at(static_cast<std::size_t>(queued.limb)).armor_dp;
   hit.armor_dp_effect = armor.mode;

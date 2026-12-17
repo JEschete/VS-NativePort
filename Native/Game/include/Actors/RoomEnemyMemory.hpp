@@ -31,14 +31,14 @@ struct RememberedEnemy {
   std::uint8_t spawn_tag = 0;
   std::uint8_t hidden = 0;
   std::int16_t ai_flags = 0;
-  std::int16_t current_hp = 0;
-  std::int16_t max_hp = 0;
-  std::int16_t current_mp = 0;
-  std::int16_t max_mp = 0;
-  std::int16_t strength = 0;
-  std::int16_t intelligence = 0;
-  std::int16_t agility = 0;
-  std::array<std::int16_t, kRememberedLimbs> limb_hp{};
+  std::int32_t current_hp = 0;
+  std::int32_t max_hp = 0;
+  std::int32_t current_mp = 0;
+  std::int32_t max_mp = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
+  std::array<std::int32_t, kRememberedLimbs> limb_hp{};
   // Never written by the originals; kept so a record round-trips unchanged.
   std::int16_t reserved = 0;
   std::int32_t statuses = 0;
@@ -77,14 +77,14 @@ struct EnemyStanding {
   // enemy is remembered with 1 HP.
   bool fading = false;
   std::int16_t ai_flags = 0;
-  std::int16_t current_hp = 0;
-  std::int16_t max_hp = 0;
-  std::int16_t current_mp = 0;
-  std::int16_t max_mp = 0;
-  std::int16_t strength = 0;
-  std::int16_t intelligence = 0;
-  std::int16_t agility = 0;
-  std::array<std::int16_t, kRememberedLimbs> limb_hp{};
+  std::int32_t current_hp = 0;
+  std::int32_t max_hp = 0;
+  std::int32_t current_mp = 0;
+  std::int32_t max_mp = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
+  std::array<std::int32_t, kRememberedLimbs> limb_hp{};
   std::int32_t statuses = 0;
   RememberedPlacement placement;
 };

@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -93,7 +94,7 @@ struct DefeatWorld final : b::ActorDefeatWorld {
   struct Record {
     bool present = true, retained{};
     std::uint8_t command = 77, spawn = 1;
-    std::int16_t hp{};
+    std::int32_t hp{};
   } first, replacement;
   Record* current = &first;
   std::vector<AnimationCall> calls;
@@ -112,7 +113,7 @@ struct DefeatWorld final : b::ActorDefeatWorld {
   void SetCommandState(int, std::uint8_t state) override {
     current->command = state;
   }
-  std::int16_t Hp(int) override { return current->hp; }
+  std::int32_t Hp(int) override { return current->hp; }
   void HideMarker(int actor) override {
     RecordCall(AnimationCall::kMarker, actor);
   }
@@ -322,9 +323,11 @@ TEST_CASE("F00156 refresh can create or remove the actor before its first read",
 }
 TEST_CASE("F00156 living and negative HP clear only the command",
           "[action-outcomes][F00156]") {
-  const auto hp = GENERATE(-32768, -1, 1, 32767);
+  const auto hp =
+      GENERATE(std::numeric_limits<std::int32_t>::min(), -32768, -1, 1, 32767,
+               40000, std::numeric_limits<std::int32_t>::max());
   DefeatWorld world;
-  world.first.hp = static_cast<std::int16_t>(hp);
+  world.first.hp = hp;
   CHECK(b::BeginActorDefeatAnimation(1, world) == 0);
   CHECK(world.first.command == 0);
   CHECK(world.calls == std::vector{AnimationCall::kRefresh});

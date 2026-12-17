@@ -164,7 +164,7 @@ class LiveCalculationWorld final : public ActionCalculationWorld {
     return hitFunctions[selector](action_, source_, target_, hit, execute,
                                   resolution_);
   }
-  std::optional<std::int16_t> StatCalculator(int hit, int execute) override {
+  std::optional<StatValue> StatCalculator(int hit, int execute) override {
     if (!HasHit(hit)) return std::nullopt;
     const auto selector = action_->hits[hit].stat_calculator_id;
     if (selector == 0 || selector >= std::size(VS::Battle::statCalculators) ||
@@ -235,7 +235,7 @@ int LiveRollActionHit(ActionDefinition* action, VS::Battle::HitResult* source,
 }
 // decomp: calculateStatChange (src/BATTLE/BATTLE.PRG/146C.c:12162; was
 // _calculateStatChange).
-std::int16_t LiveCalculateActionStatChange(
+StatValue LiveCalculateActionStatChange(
     ActionDefinition* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int execute,
     VS::Battle::ResolutionContext& resolution) {
@@ -249,9 +249,9 @@ int RejectLiveHitSelector(ActionDefinition*, VS::Battle::HitResult*,
   Refuse();
 }
 // Retired _statCalculatorNop (146C.c:11230); see #350 routing evidence.
-std::int16_t RejectLiveStatSelector(ActionDefinition*, VS::Battle::HitResult*,
-                                    VS::Battle::HitResult*, int, int,
-                                    VS::Battle::ResolutionContext&) {
+StatValue RejectLiveStatSelector(ActionDefinition*, VS::Battle::HitResult*,
+                                 VS::Battle::HitResult*, int, int,
+                                 VS::Battle::ResolutionContext&) {
   Refuse();
 }
 // Retired func_80083990 (146C.c:12265); effect table has a void contract.

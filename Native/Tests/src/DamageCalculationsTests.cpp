@@ -104,7 +104,7 @@ struct World final : b::DamageWorld {
     return average;
   }
   void SetCriticalHit() override { critical = 1; }
-  std::optional<std::int16_t> Run(Calculator calculate, int hit = 0,
+  std::optional<b::StatValue> Run(Calculator calculate, int hit = 0,
                                   int random = 0) {
     return calculate(&source, &target, hit, random, *this);
   }
@@ -244,12 +244,12 @@ TEST_CASE("Physical keeps critical flag and no second negative floor",
   World w;
   w.owners.at(0).state.strength = 32767;
   CHECK(b::CalculatePhysicalHitDamage(&w.source, &w.target, 1, 1, 0, w) ==
-        -32768);
+        32768);
   CHECK(w.critical == -7);
   CHECK(w.position_reads == 0);
   w.owners.at(0).statuses = 2;
   CHECK(b::CalculatePhysicalHitDamage(&w.source, &w.target, 1, 1, 1, w) ==
-        -16384);
+        16384);
 }
 TEST_CASE("Without debuffs forwards the second hit and nonboolean random flag",
           "[damage-calculations][F00410]") {
@@ -271,7 +271,7 @@ TEST_CASE("With debuffs divides signed short toward zero and forwards preview",
   CHECK(w.Run(b::PhysicalDamageWithDebuffs, 0, 0) == 50);
   w.owners.at(0).state.strength = 32766;
   w.draw = 2;
-  CHECK(w.Run(b::PhysicalDamageWithDebuffs, 0, 1) == -16383);
+  CHECK(w.Run(b::PhysicalDamageWithDebuffs, 0, 1) == 16384);
   CHECK_FALSE(w.Run(b::PhysicalDamageWithDebuffs, -1));
 }
 TEST_CASE("Spell zero type omits limb armor shield type but keeps accessories",
@@ -315,9 +315,9 @@ TEST_CASE("Spell overfull DP is signed and PP guards ignore unused category",
   CHECK(w.Run(b::CalculateSpellHitDamage) == 102);
   CHECK(w.bonus_reads == 0);
   w.owners.at(0).state.intelligence = 65535;
-  CHECK(w.Run(b::CalculateSpellHitDamage) == 0);
+  CHECK(w.Run(b::CalculateSpellHitDamage) == 66845);
 }
-TEST_CASE("Spell variance wraps negative without post callback recalculation",
+TEST_CASE("Spell variance keeps widened damage through callback mutation",
           "[damage-calculations][F00411]") {
   World w;
   w.owners.at(0).state.intelligence = 32767;
@@ -326,7 +326,7 @@ TEST_CASE("Spell variance wraps negative without post callback recalculation",
     w.owners.at(0).state.intelligence = 0;
     w.hits.at(0).affinity = 1;
   };
-  CHECK(w.Run(b::CalculateSpellHitDamage, 0, -1) == -32768);
+  CHECK(w.Run(b::CalculateSpellHitDamage, 0, -1) == 32768);
   CHECK(w.owners.at(1).growth.empty());
   CHECK(w.critical == -7);
 }
@@ -355,8 +355,9 @@ TEST_CASE("Healing physical affinity omits defense affinity but not accessory",
   CHECK(w.position_reads == 0);
   CHECK(w.owners.at(1).growth.empty());
 }
-TEST_CASE("Healing averages eleven and floors negative variance and overflow",
-          "[damage-calculations][F00421]") {
+TEST_CASE(
+    "Healing averages eleven and floors negative variance without wrapping",
+    "[damage-calculations][F00421]") {
   World w;
   w.average = 0;
   w.owners.at(0).state.intelligence = 3;
@@ -364,7 +365,7 @@ TEST_CASE("Healing averages eleven and floors negative variance and overflow",
   CHECK(w.calls == std::vector<int>{-11});
   w.owners.at(0).state.intelligence = 32767;
   w.average = 10;
-  CHECK(w.Run(b::CalculateSpellHealing, 1, 1) == 0);
+  CHECK(w.Run(b::CalculateSpellHealing, 1, 1) == 32772);
   CHECK(w.Run(b::CalculateSpellHealing, 1, 0) == 32767);
 }
 TEST_CASE("Healing retains affinity limb and owner through aliased callback",
@@ -482,12 +483,12 @@ TEST_CASE("Physical PP wraps before signed division rather than after it",
   w.bonuses.at(0) = 100;
   CHECK(w.Run(b::PhysicalDamageWithoutDebuffs) == 88);
 }
-TEST_CASE("Physical critical doubling preserves negative low half",
+TEST_CASE("Physical critical doubling preserves widened positive damage",
           "[damage-calculations][F00409]") {
   World w;
   w.action_id = 0;
   w.owners.at(0).state.strength = 20000;
-  CHECK(w.Run(b::PhysicalDamageWithoutDebuffs, 1, 1) == -25534);
+  CHECK(w.Run(b::PhysicalDamageWithoutDebuffs, 1, 1) == 40002);
   CHECK(w.critical == 1);
   w.action_id.reset();
   CHECK(w.Run(b::PhysicalDamageWithoutDebuffs, 1, 0) == 20000);

@@ -42,19 +42,19 @@ class LiveCostActor final : public ActionCostActor {
             static_cast<std::uint8_t>(actor_->weapon.action_type),
             static_cast<std::uint8_t>(actor_->weapon.risk)};
   }
-  void Pay(CostResource resource, std::uint16_t value) override {
+  void Pay(CostResource resource, std::int32_t value) override {
     switch (resource) {
       case CostResource::kMp:
-        actor_->current_mp = std::bit_cast<std::int16_t>(value);
+        actor_->current_mp = value;
         break;
       case CostResource::kRisk:
-        actor_->risk = value;
+        actor_->risk = static_cast<std::uint16_t>(value);
         break;
       case CostResource::kHp:
-        actor_->current_hp = std::bit_cast<std::int16_t>(value);
+        actor_->current_hp = value;
         break;
       case CostResource::kWeaponPp:
-        actor_->weapon.current_pp = value;
+        actor_->weapon.current_pp = static_cast<std::uint16_t>(value);
         break;
       case CostResource::kNone:
         break;

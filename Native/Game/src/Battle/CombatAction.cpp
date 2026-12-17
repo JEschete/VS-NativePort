@@ -338,7 +338,7 @@ class Calculation final : public ActionCalculationWorld {
                                    target_.position_kind};
     return AgilityHitChance(&source, &target, hit, execute, world);
   }
-  std::optional<std::int16_t> StatCalculator(int hit, int execute) override {
+  std::optional<StatValue> StatCalculator(int hit, int execute) override {
     DamageAdapter world(rules_, target_);
     const DamageTarget source{source_.actor,
                               std::bit_cast<std::int8_t>(source_.limb)};
@@ -385,7 +385,7 @@ class DamageQueue final : public DamageRecoveryQueue {
   }
   void ClearCriticalHit() override { rules_.critical = false; }
   bool CriticalHit() override { return rules_.critical; }
-  std::int16_t Calculate() override {
+  StatValue Calculate() override {
     Calculation world(rules_, source_, target_);
     return RequireValue(CalculateActionStatChange(hit_, execute_, world),
                         "physical damage calculation refused its inputs");
@@ -401,11 +401,11 @@ class DamageQueue final : public DamageRecoveryQueue {
     WriteActionHitResult(result, target_);
   }
   bool TargetsPosition() override { return target_.position_kind != 0; }
-  void DistributeDamage(std::int16_t amount) override {
+  void DistributeDamage(StatValue amount) override {
     auto& actor = rules_.Actor(target_.actor);
     auto result = ReadActionHitResult(target_);
     std::array<StatFactorVital, Items::kLimbCount> vitals{};
-    std::array<std::int16_t, Items::kLimbCount> limbs{};
+    std::array<StatValue, Items::kLimbCount> limbs{};
     for (std::size_t i = 0; i < limbs.size(); ++i) {
       vitals.at(i) = actor.limbs.at(i).hp;
       limbs.at(i) = result.limbs.at(i).hp;
@@ -426,7 +426,7 @@ class DamageQueue final : public DamageRecoveryQueue {
     }
     WriteActionHitResult(result, target_);
   }
-  void RecoverLimbs(std::int16_t) override {
+  void RecoverLimbs(StatValue) override {
     throw RuleRefusal("physical damage cannot dispatch limb recovery");
   }
   std::uint32_t TargetRemovalStatuses() override {
@@ -438,7 +438,7 @@ class DamageQueue final : public DamageRecoveryQueue {
   void QueueRemovalStatuses(std::uint32_t statuses) override {
     target_.inflict_statuses |= statuses;
   }
-  void ConsumeEquipmentDp(std::int16_t amount) override {
+  void ConsumeEquipmentDp(StatValue amount) override {
     auto& target = TargetOwner();
     auto defender = Defender(target);
     RequireItems(Items::ConsumeHitEquipmentDp(
@@ -446,15 +446,15 @@ class DamageQueue final : public DamageRecoveryQueue {
         std::span(rules_.armor_loss).first<Items::kLimbCount>(), amount));
     CommitDefender(target, defender);
   }
-  void AccumulateEquipmentPp(std::int16_t amount) override {
+  void AccumulateEquipmentPp(StatValue amount) override {
     auto& target = TargetOwner();
     auto defender = Defender(target);
     RequireItems(Items::AccumulateHitEquipmentPp(
         rules_.ItemAction(), SourceOwner().damage.weapon, defender, amount));
     CommitDefender(target, defender);
   }
-  std::int16_t TargetMp() override { return TargetOwner().mp; }
-  void StoreLastValue(std::int16_t amount) override {
+  StatValue TargetMp() override { return TargetOwner().mp; }
+  void StoreLastValue(StatValue amount) override {
     rules_.last_value = static_cast<std::uint32_t>(amount);
   }
   bool HasWeapon() override {
@@ -503,8 +503,7 @@ class Effects final : public ActionEffectWorld {
   std::uint8_t ActionType() override { return rules_.inputs.definition.kind; }
   void QueueExemptDamage() override {
     target_.effects = (target_.effects & ~kEffectMask) | 1U;
-    target_.hp = std::bit_cast<std::int16_t>(
-        static_cast<std::uint16_t>(target_.hp + kExemptDamage));
+    target_.hp = SaturateStat(std::int64_t{target_.hp} + kExemptDamage);
   }
   void ClearLastValue() override { rules_.last_value = 0; }
   void Dispatch(int hit, int execute) override {
@@ -516,8 +515,8 @@ class Effects final : public ActionEffectWorld {
   }
   bool SourcePosition() override { return source_.position_kind != 0; }
   std::uint8_t SourceSlot() override { return source_.actor; }
-  std::int16_t TargetHp() override { return TargetState().hp; }
-  std::int16_t PendingHp() override { return target_.hp; }
+  StatValue TargetHp() override { return TargetState().hp; }
+  StatValue PendingHp() override { return target_.hp; }
   std::uint8_t TargetSlot() override { return target_.actor; }
   bool KillCounted() override { return TargetState().kill_counted; }
   void MarkKillCounted() override { TargetState().kill_counted = true; }
@@ -555,7 +554,7 @@ class InjuryQueue final : public LimbInjuryQueue {
   std::uint8_t MobilityLimb(std::size_t index) override {
     return actor_.mobility.at(index);
   }
-  std::int16_t CurrentHp(std::uint8_t limb) override {
+  StatValue CurrentHp(std::uint8_t limb) override {
     Require(limb < actor_.limbs.size(), "injury requires a valid limb");
     return actor_.limbs.at(limb).hp.current;
   }
@@ -617,19 +616,19 @@ class CostActor final : public ActionCostActor {
             static_cast<std::uint8_t>(weapon.action_type),
             static_cast<std::uint8_t>(weapon.risk)};
   }
-  void Pay(CostResource resource, std::uint16_t value) override {
+  void Pay(CostResource resource, std::int32_t value) override {
     switch (resource) {
       case CostResource::kMp:
-        actor_.mp = std::bit_cast<std::int16_t>(value);
+        actor_.mp = value;
         break;
       case CostResource::kRisk:
-        actor_.damage.risk = value;
+        actor_.damage.risk = static_cast<std::uint16_t>(value);
         break;
       case CostResource::kHp:
-        actor_.hp = std::bit_cast<std::int16_t>(value);
+        actor_.hp = value;
         break;
       case CostResource::kWeaponPp:
-        actor_.damage.weapon.current_pp = value;
+        actor_.damage.weapon.current_pp = static_cast<std::uint16_t>(value);
         break;
       case CostResource::kNone:
         break;

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -40,20 +41,20 @@ struct CostActorStub final : battle::ActionCostActor {
   std::uint32_t statuses{};
   int payments{}, timer_writes{};
   battle::ActionResources Resources() override { return resources; }
-  void Pay(battle::CostResource resource, std::uint16_t value) override {
+  void Pay(battle::CostResource resource, std::int32_t value) override {
     ++payments;
     switch (resource) {
       case battle::CostResource::kMp:
-        resources.mp = std::bit_cast<std::int16_t>(value);
+        resources.mp = value;
         break;
       case battle::CostResource::kRisk:
-        resources.risk = value;
+        resources.risk = static_cast<std::uint16_t>(value);
         break;
       case battle::CostResource::kHp:
-        resources.hp = std::bit_cast<std::int16_t>(value);
+        resources.hp = value;
         break;
       case battle::CostResource::kWeaponPp:
-        resources.weapon_pp = value;
+        resources.weapon_pp = static_cast<std::uint16_t>(value);
         break;
       case battle::CostResource::kNone:
         FAIL("no resource must not be paid");
@@ -270,11 +271,13 @@ TEST_CASE("Outer no-resource definitions retain defined zero balance",
 TEST_CASE("Signed MP and HP and unsigned PP keep their full widths",
           "[action-costs][F00510]") {
   World world;
-  const int value = GENERATE(-32768, -1, 0, 9, 10, 11, 32767);
+  // HP and MP are signed 32-bit (#593); PP keeps its halfword.
+  const int value = GENERATE(-32768, -1, 0, 9, 10, 11, 32767, 40000,
+                             std::numeric_limits<std::int32_t>::max());
   const int type = GENERATE(1, 3, 4);
   world.definition.type = static_cast<std::uint8_t>(type);
-  world.actor.resources.hp = static_cast<std::int16_t>(value);
-  world.actor.resources.mp = static_cast<std::int16_t>(value);
+  world.actor.resources.hp = value;
+  world.actor.resources.mp = value;
   world.actor.resources.weapon_pp = static_cast<std::uint16_t>(value);
   const auto result = world.Cost(22, 7);
   REQUIRE(result);

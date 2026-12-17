@@ -16,6 +16,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/ActionFlow.hpp"
+#include "Battle/ActionPreview.hpp"
 #include "Battle/ActionResolution.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -26,6 +27,7 @@
 #include "Battle/DamageRecoveryEffectsLive.hpp"
 #include "Battle/Hit.hpp"
 #include "Battle/HitCalculationsLive.hpp"
+#include "Battle/StatValues.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
@@ -52,6 +54,20 @@ constexpr int kUnusedIndex = -991;
 template <typename T>
 auto Bytes(const T& value) {
   return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+}
+
+// The hit's typed view; it compares fields, not padding.
+battle::ActionHit Typed(const VS::Battle::HitResult& hit) {
+  return std::bit_cast<battle::ActionHit>(hit);
+}
+
+// A halfword field seeded from `value`, wrapping as the test's setup.
+std::int16_t Half(int value) {
+  return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
+}
+
+battle::StatValue Sum(std::int64_t first, std::int64_t second) {
+  return battle::SaturateStat(first + second);
 }
 
 VS::Battle::HitResult SeedHit() {
@@ -93,13 +109,11 @@ void CheckSourceSuccess() {
     battle::MarkSourceActionSuccess(outcome);
     CHECK(outcome == battle::SourceActionOutcome::kSuccess);
     fixture.hit.source_result = old;
-    auto expected = std::bit_cast<
-        std::array<std::uint32_t, sizeof(VS::Battle::HitResult) / 4>>(
-        fixture.hit);
-    expected.at(7) = (expected.at(7) & ~kSourceMask) | kSourceSuccess;
+    auto expected = Typed(fixture.hit);
+    expected.effects = (expected.effects & ~kSourceMask) | kSourceSuccess;
     battle::MarkLiveSourceActionSuccess(nullptr, &fixture.hit, nullptr,
                                         kUnusedIndex, -1, resolution);
-    CHECK(Bytes(fixture.hit) == Bytes(expected));
+    CHECK(Typed(fixture.hit) == expected);
   }
 }
 
@@ -121,8 +135,8 @@ struct DeathQueue final : battle::InstantDeathQueue {
   battle::StatusTarget target{};
   battle::QueuedStatuses statuses{};
   battle::ActionResultChange hp{};
-  std::uint16_t current_hp = 1;
-  std::optional<std::uint16_t> hp_after_removal;
+  battle::StatValue current_hp = 1;
+  std::optional<battle::StatValue> hp_after_removal;
   std::vector<int> calls;
 
   void RemoveStatuses(battle::StatusRuleId rule) override {
@@ -133,7 +147,7 @@ struct DeathQueue final : battle::InstantDeathQueue {
       current_hp = hp_after_removal.value();
     }
   }
-  std::uint16_t CurrentHp() override {
+  battle::StatValue CurrentHp() override {
     calls.push_back(-1);
     return current_hp;
   }
@@ -149,30 +163,30 @@ TEST_CASE("Instant death removes rule thirty and then reads current HP",
   queue.rules.at(kInstantDeathRule) = {0x80000005, 0x40, 0xFFFFFFFF};
   queue.target = {0x80000007, 0xFFFFFFFF, false};
   queue.statuses = {0x20, 0x10, battle::StatusFeedback::kNegative};
-  queue.hp_after_removal.emplace(0xFEDC);
+  queue.hp_after_removal.emplace(40000);
   battle::QueueInstantDeath(queue);
   CHECK(queue.calls == std::vector<int>{30, -1, -2});
   CHECK(queue.statuses ==
         battle::QueuedStatuses{0x20, 0x80000015,
                                battle::StatusFeedback::kNegative});
-  CHECK(queue.hp == battle::ActionResultChange{-292, 1});
-  CHECK(queue.current_hp == 0xFEDC);
+  CHECK(queue.hp == battle::ActionResultChange{40000, 1});
+  CHECK(queue.current_hp == 40000);
 }
 
 TEST_CASE("Instant death queues HP even when exempt or without active statuses",
           "[basic-action-effects][F00470]") {
   for (const auto exempt : {false, true}) {
-    for (const auto hp : {0, 1, 32767, 32768, 65535}) {
+    for (const auto hp :
+         {0, 1, 32767, 32768, 65535, std::numeric_limits<int>::max()}) {
       DeathQueue queue;
       queue.target = {.exempt = exempt};
       queue.rules.at(kInstantDeathRule).statuses = 0xFFFFFFFF;
       queue.statuses = {7, 9, battle::StatusFeedback::kPositive};
-      queue.current_hp = static_cast<std::uint16_t>(hp);
+      queue.current_hp = hp;
       battle::QueueInstantDeath(queue);
       CHECK(queue.statuses ==
             battle::QueuedStatuses{7, 9, battle::StatusFeedback::kPositive});
-      CHECK(queue.hp == battle::ActionResultChange{
-                            std::bit_cast<std::int16_t>(queue.current_hp), 1});
+      CHECK(queue.hp == battle::ActionResultChange{hp, 1});
       CHECK(queue.current_hp == hp);
     }
   }
@@ -185,8 +199,7 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
     for (const auto hp : {-65537, -1, 0, 32768, 65535, 65536}) {
       LiveFixture fixture;
       fixture.stats.actor_id = static_cast<unsigned char>(identity);
-      fixture.stats.current_hp =
-          std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(hp));
+      fixture.stats.current_hp = hp;
       fixture.stats.statuses = 0x11;
       fixture.stats.status_immunities = -1;
       fixture.catalog.definitions.rules[kInstantDeathRule].statuses = 0x10;
@@ -195,33 +208,33 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
       fixture.catalog.Publish();
       const auto stats = Bytes(fixture.stats);
       auto expected = fixture.hit;
-      expected.target.hp =
-          std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(hp));
+      expected.target.hp = hp;
       expected.hp_effect = 1;
       if (identity != 128) {
         expected.inflict_statuses |= 0x10;
       }
       battle::QueueLiveInstantDeath(nullptr, nullptr, &fixture.hit,
                                     kUnusedIndex, 0, resolution);
-      CHECK(Bytes(fixture.hit) == Bytes(expected));
+      CHECK(Typed(fixture.hit) == Typed(expected));
       CHECK(Bytes(fixture.stats) == stats);
     }
   }
 }
 
-TEST_CASE("Armor wear doubles signed HP with halfword wrap and replaces wear",
+// Armor DP stays a halfword, so the doubled HP saturates there (#593); the
+// original wrapped it.
+TEST_CASE("Armor wear doubles signed HP saturating the halfword wear",
           "[basic-action-effects][F00471]") {
   for (std::int8_t limb = 0; limb < 6; ++limb) {
-    for (const auto hp : {-32768, -16385, -7, 0, 16384, 32767}) {
+    for (const auto hp : {-32768, -16385, -7, 0, 16384, 32767, 40000}) {
       battle::ActorActionResult hit{};
       hit.target = 255;
       hit.limb = limb;
       hit.changes.fill({-13, 3});
       hit.limbs.fill({11, 23});
-      hit.changes.at(kHp).amount = static_cast<std::int16_t>(hp);
+      hit.changes.at(kHp).amount = hp;
       auto expected = hit;
-      const auto doubled =
-          std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(hp * 2));
+      const auto doubled = battle::ClampHalfword(std::int64_t{hp} * 2);
       expected.changes.at(kArmor) = {doubled, 1};
       expected.limbs.at(static_cast<std::size_t>(limb)).armor_dp = doubled;
       CHECK(battle::QueueDamageBasedArmorWear(hit));
@@ -252,18 +265,17 @@ TEST_CASE("Live armor wear changes only selected DP and its two effect bits",
   std::ranges::fill(VS::Battle::actors, nullptr);
   fixture.hit.target.target_actor = 255;
   for (std::int8_t limb = 0; limb < 6; ++limb) {
-    for (const auto hp : {-32768, -16385, -7, 0, 16384, 32767}) {
+    for (const auto hp : {-32768, -16385, -7, 0, 16384, 32767, 40000}) {
       fixture.hit.target.target_limb = limb;
-      fixture.hit.target.hp = static_cast<std::int16_t>(hp);
+      fixture.hit.target.hp = hp;
       auto expected = fixture.hit;
-      const auto doubled =
-          std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(hp * 2));
+      const auto doubled = battle::ClampHalfword(std::int64_t{hp} * 2);
       expected.armor_dp_change = doubled;
       expected.limbs[limb].effects.armor_dp_change = doubled;
       expected.armor_dp_effect = 1;
       battle::QueueLiveDamageBasedArmorWear(nullptr, nullptr, &fixture.hit,
                                             kUnusedIndex, -1, resolution);
-      CHECK(Bytes(fixture.hit) == Bytes(expected));
+      CHECK(Typed(fixture.hit) == Typed(expected));
     }
   }
 }
@@ -403,7 +415,7 @@ void CheckRelocatedSource(std::uint32_t address) {
   expected.source_result = 2;
   Relocated(address, battle::MarkLiveSourceActionSuccess)(
       nullptr, &fixture.hit, nullptr, kUnusedIndex, 0, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(Typed(fixture.hit) == Typed(expected));
 }
 
 TEST_CASE(
@@ -485,32 +497,41 @@ struct RandomEffect {
   Field field;
   std::uint8_t mode;
   std::uint32_t address;
-  std::size_t offset;
+  std::size_t stat;  // The ActionHit::stat_changes index.
   unsigned shift;
 };
 constexpr std::array<RandomEffect, 8> kRandomEffects{{
     {battle::QueueRandomStrengthIncrease,
      battle::QueueLiveRandomStrengthIncrease, Field::kStrength, 2, 0x8008490C,
-     0x0A, 6},
+     1, 6},
     {battle::QueueRandomIntelligenceIncrease,
      battle::QueueLiveRandomIntelligenceIncrease, Field::kIntelligence, 2,
-     0x80084958, 0x0C, 8},
+     0x80084958, 2, 8},
     {battle::QueueRandomAgilityIncrease, battle::QueueLiveRandomAgilityIncrease,
-     Field::kAgility, 2, 0x800849A4, 0x0E, 10},
+     Field::kAgility, 2, 0x800849A4, 3, 10},
     {battle::QueueRandomMaxHpIncrease, battle::QueueLiveRandomMaxHpIncrease,
-     Field::kMaxHp, 2, 0x800849F0, 0x10, 12},
+     Field::kMaxHp, 2, 0x800849F0, 4, 12},
     {battle::QueueRandomMaxMpIncrease, battle::QueueLiveRandomMaxMpIncrease,
-     Field::kMaxMp, 2, 0x80084A3C, 0x12, 14},
+     Field::kMaxMp, 2, 0x80084A3C, 5, 14},
     {battle::QueueRandomStrengthDecrease,
      battle::QueueLiveRandomStrengthDecrease, Field::kStrength, 1, 0x80084A8C,
-     0x0A, 6},
+     1, 6},
     {battle::QueueRandomIntelligenceDecrease,
      battle::QueueLiveRandomIntelligenceDecrease, Field::kIntelligence, 1,
-     0x80084AD8, 0x0C, 8},
+     0x80084AD8, 2, 8},
     {battle::QueueRandomAgilityDecrease, battle::QueueLiveRandomAgilityDecrease,
-     Field::kAgility, 1, 0x80084B24, 0x0E, 10},
+     Field::kAgility, 1, 0x80084B24, 3, 10},
 }};
-constexpr std::array kPendingAmounts{0, 19, -17, 32767, 32768, 65535};
+constexpr auto PendingAmounts() {
+  return std::array{0,
+                    19,
+                    -17,
+                    32767,
+                    32768,
+                    65535,
+                    std::numeric_limits<int>::max() - 1,
+                    std::numeric_limits<int>::min()};
+}
 
 battle::ActorActionResult SeedQueuedResult() {
   battle::ActorActionResult hit{};
@@ -536,9 +557,8 @@ void CheckRandomPolicySample(const RandomEffect& effect, bool mutate,
   queue.draw = sample.draw;
   queue.hit = SeedQueuedResult();
   auto expected = queue.hit;
-  expected.changes.at(static_cast<std::size_t>(effect.field)) = {
-      std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(sample.pending)),
-      sample.mode};
+  expected.changes.at(static_cast<std::size_t>(effect.field)) = {sample.pending,
+                                                                 sample.mode};
   if (mutate) {
     expected.inflict_statuses ^= 0x76543210;
     expected.changes.at(kHp) = {-789, 1};
@@ -547,9 +567,7 @@ void CheckRandomPolicySample(const RandomEffect& effect, bool mutate,
     queue.hit = expected;
   }
   expected.changes.at(static_cast<std::size_t>(effect.field)) = {
-      std::bit_cast<std::int16_t>(
-          static_cast<std::uint16_t>(sample.pending + sample.draw + 1)),
-      effect.mode};
+      Sum(sample.pending, sample.draw + 1), effect.mode};
   effect.policy(queue);
   CHECK(queue.hit == expected);
   CHECK(queue.bound == 4);
@@ -559,7 +577,7 @@ void CheckRandomPolicySample(const RandomEffect& effect, bool mutate,
 
 void CheckRandomPolicy(const RandomEffect& effect, bool mutate) {
   for (int draw = 0; draw < 4; ++draw) {
-    for (const auto pending : kPendingAmounts) {
+    for (const auto pending : PendingAmounts()) {
       for (std::uint8_t mode = 0; mode < 4; ++mode) {
         CheckRandomPolicySample(effect, mutate, {draw, pending, mode});
       }
@@ -580,14 +598,12 @@ struct RandomStateFixture {
 };
 
 void SetPending(VS::Battle::HitResult& hit, const RandomEffect& effect,
-                int amount, unsigned mode) {
-  auto halves = std::bit_cast<
-      std::array<std::uint16_t, sizeof(VS::Battle::HitResult) / 2>>(hit);
-  halves.at(effect.offset / 2) = static_cast<std::uint16_t>(amount);
-  auto words = std::bit_cast<
-      std::array<std::uint32_t, sizeof(VS::Battle::HitResult) / 4>>(halves);
-  words.at(7) = (words.at(7) & ~(3U << effect.shift)) | (mode << effect.shift);
-  hit = std::bit_cast<VS::Battle::HitResult>(words);
+                battle::StatValue amount, unsigned mode) {
+  auto typed = Typed(hit);
+  typed.stat_changes.at(effect.stat) = amount;
+  typed.effects =
+      (typed.effects & ~(3U << effect.shift)) | (mode << effect.shift);
+  hit = std::bit_cast<VS::Battle::HitResult>(typed);
 }
 
 void CheckLiveRandomSample(Handler handler, const RandomEffect& effect,
@@ -599,7 +615,8 @@ void CheckLiveRandomSample(Handler handler, const RandomEffect& effect,
     auto hit = SeedHit();
     SetPending(hit, effect, sample.pending, sample.mode);
     auto expected = hit;
-    SetPending(expected, effect, sample.pending + sample.draw + 1, effect.mode);
+    SetPending(expected, effect, Sum(sample.pending, sample.draw + 1),
+               effect.mode);
     std::ranges::fill(VS::Core::randomShuffleTable, 0);
     VS::Core::randomShuffleIndex = 96;
     VS::Core::randomShuffleTable[0] = 32767 - sample.draw * 8192;
@@ -609,7 +626,7 @@ void CheckLiveRandomSample(Handler handler, const RandomEffect& effect,
     expected_table.fill(0);
     expected_table.at(0) = expected_bios.Next();
     handler(nullptr, nullptr, &hit, unused, unused, resolution);
-    CHECK(Bytes(hit) == Bytes(expected));
+    CHECK(Typed(hit) == Typed(expected));
     CHECK(VS::Core::BiosRand().State() == expected_bios.State());
     CHECK(VS::Core::randomShuffleIndex == 0);
     CHECK(std::to_array(VS::Core::randomShuffleTable) == expected_table);
@@ -622,7 +639,7 @@ void CheckLiveRandom(const RandomEffect& effect) {
   const auto handler = Relocated(effect.address, effect.live);
   std::ranges::fill(VS::Battle::actors, nullptr);
   for (int draw = 0; draw < 4; ++draw) {
-    for (const auto pending : kPendingAmounts) {
+    for (const auto pending : PendingAmounts()) {
       for (std::uint8_t mode = 0; mode < 4; ++mode) {
         CheckLiveRandomSample(handler, effect, {draw, pending, mode});
       }
@@ -630,23 +647,23 @@ void CheckLiveRandom(const RandomEffect& effect) {
   }
 }
 
-TEST_CASE("F00486 queues all random strength increases with halfword wrap",
+TEST_CASE("F00486 saturates all random strength increases at 32 bits",
           "[random-stat-effects][F00486]") {
   CheckRandomPolicy(kRandomEffects.at(0), false);
 }
-TEST_CASE("F00487 queues all random intelligence increases with halfword wrap",
+TEST_CASE("F00487 saturates all random intelligence increases at 32 bits",
           "[random-stat-effects][F00487]") {
   CheckRandomPolicy(kRandomEffects.at(1), false);
 }
-TEST_CASE("F00488 queues all random agility increases with halfword wrap",
+TEST_CASE("F00488 saturates all random agility increases at 32 bits",
           "[random-stat-effects][F00488]") {
   CheckRandomPolicy(kRandomEffects.at(2), false);
 }
-TEST_CASE("F00489 queues all random maximum HP increases with halfword wrap",
+TEST_CASE("F00489 saturates all random maximum HP increases at 32 bits",
           "[random-stat-effects][F00489]") {
   CheckRandomPolicy(kRandomEffects.at(3), false);
 }
-TEST_CASE("F00490 queues all random maximum MP increases with halfword wrap",
+TEST_CASE("F00490 saturates all random maximum MP increases at 32 bits",
           "[random-stat-effects][F00490]") {
   CheckRandomPolicy(kRandomEffects.at(4), false);
 }
@@ -759,7 +776,7 @@ struct RecoveryQueue final : battle::TriggeredRecoveryQueue {
   std::optional<battle::ActorActionResult> during;
   battle::ActorActionResult observed{};
   std::uint8_t type{}, affinity{};
-  std::int16_t amount{}, recovered{};
+  battle::StatValue amount{}, recovered{};
   std::vector<int> events;
   std::uint8_t SelectedActionType() override {
     events.push_back(1);
@@ -769,7 +786,7 @@ struct RecoveryQueue final : battle::TriggeredRecoveryQueue {
     events.push_back(2);
     return affinity;
   }
-  std::int16_t Calculate() override {
+  battle::StatValue Calculate() override {
     events.push_back(3);
     type ^= 1;
     affinity ^= 1;
@@ -784,7 +801,7 @@ struct RecoveryQueue final : battle::TriggeredRecoveryQueue {
     events.push_back(5);
     target.changes.at(kHp) = change;
   }
-  void RecoverLimbs(std::int16_t value) override {
+  void RecoverLimbs(battle::StatValue value) override {
     events.push_back(6);
     recovered = value;
     observed = target;
@@ -816,23 +833,19 @@ void CheckRecoveryGates(std::size_t function) {
   }
 }
 
-std::int16_t RecoveryHalf(int value) {
-  return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
-}
-
 void CheckRecoveryCallbackSample(std::size_t function, int amount, int pending,
                                  std::uint8_t mode) {
   RecoveryQueue queue;
   queue.type = function == 0 ? 1 : 7;
   queue.affinity = static_cast<std::uint8_t>(function - 2);
-  queue.amount = RecoveryHalf(amount);
+  queue.amount = amount;
   auto changed = SeedQueuedResult();
-  changed.changes.at(kHp) = {RecoveryHalf(pending), mode};
+  changed.changes.at(kHp) = {pending, mode};
   changed.inflict_statuses ^= 0xFEDCBA98;
   changed.limbs.at(3).armor_dp = 997;
   queue.during.emplace(changed);
   auto expected = changed;
-  expected.changes.at(kHp) = {RecoveryHalf(pending + amount), 2};
+  expected.changes.at(kHp) = {Sum(pending, amount), 2};
   kRecoveryEffects.at(function).policy(queue);
   CHECK(queue.target == expected);
   CHECK(queue.observed == expected);
@@ -841,9 +854,10 @@ void CheckRecoveryCallbackSample(std::size_t function, int amount, int pending,
 }
 
 void CheckRecoveryCallback(std::size_t function) {
-  constexpr std::array kAmounts{-32768, -19, -1, 0, 1, 32767};
+  constexpr std::array kAmounts{
+      -32768, -19, -1, 0, 1, 32767, 40000, std::numeric_limits<int>::max()};
   for (const int amount : kAmounts) {
-    for (const int pending : kPendingAmounts) {
+    for (const int pending : PendingAmounts()) {
       for (std::uint8_t mode = 0; mode < 4; ++mode) {
         CheckRecoveryCallbackSample(function, amount, pending, mode);
       }
@@ -867,7 +881,7 @@ struct RecoveryFixture : LiveFixture {
   VS::Battle::HitResult source = SeedHit();
   VS::Battle::HitResult changed = SeedHit();
   VS::Battle::HitResult* expected_source{};
-  std::int16_t amount{};
+  battle::StatValue amount{};
   int index{}, execute{}, calls{};
   bool arguments_match{};
 
@@ -898,8 +912,8 @@ struct RecoveryFixture : LiveFixture {
   }
   void Prepare(std::size_t function, int value, int pending) {
     Select(function);
-    amount = RecoveryHalf(value);
-    changed.target.hp = RecoveryHalf(pending);
+    amount = value;
+    changed.target.hp = pending;
     changed.hp_effect = static_cast<unsigned>(pending) & 3U;
     hit = SeedHit();
     hit.target.target_actor = 41;
@@ -911,10 +925,11 @@ struct RecoveryFixture : LiveFixture {
   }
 };
 
-std::int16_t RecoveryCalculator(ActionDefinition* action,
-                                VS::Battle::HitResult* source,
-                                VS::Battle::HitResult* target, int index,
-                                int execute, VS::Battle::ResolutionContext&) {
+battle::StatValue RecoveryCalculator(ActionDefinition* action,
+                                     VS::Battle::HitResult* source,
+                                     VS::Battle::HitResult* target, int index,
+                                     int execute,
+                                     VS::Battle::ResolutionContext&) {
   auto& fixture = *activeRecoveryFixture;
   ++fixture.calls;
   fixture.arguments_match = action == &fixture.input &&
@@ -934,22 +949,21 @@ void CheckLiveRecoverySample(RecoveryFixture& fixture, Handler handler,
   fixture.Prepare(function, amount, pending);
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   auto expected = fixture.changed;
-  expected.target.hp = RecoveryHalf(pending + amount);
+  expected.target.hp = Sum(pending, amount);
   expected.hp_effect = 2;
   expected.limbs[5].effects.hp_change =
-      RecoveryHalf(expected.limbs[5].effects.hp_change + amount * 2);
+      Sum(expected.limbs[5].effects.hp_change, std::int64_t{amount} * 2);
   auto expected_armor = VS::Battle::limbArmorDpLoss;
-  expected_armor.at(5) = RecoveryHalf(amount);
-  const auto source = Bytes(fixture.source);
+  expected_armor.at(5) = battle::ClampHalfword(amount);
+  const auto source = Typed(fixture.source);
   handler(&fixture.input, fixture.expected_source, &fixture.hit, fixture.index,
           fixture.execute, resolution);
   CHECK(fixture.arguments_match);
   CHECK(fixture.calls == 1);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
-  CHECK(Bytes(fixture.source) == source);
+  CHECK(Typed(fixture.hit) == Typed(expected));
+  CHECK(Typed(fixture.source) == source);
   CHECK(VS::Battle::limbArmorDpLoss == expected_armor);
-  CHECK(resolution.last_value ==
-        static_cast<std::uint32_t>(static_cast<std::int32_t>(fixture.amount)));
+  CHECK(resolution.last_value == static_cast<std::uint32_t>(fixture.amount));
   CHECK(fixture.stats.current_hp == 123);
   CHECK(fixture.replacement_stats.current_hp == 321);
 }
@@ -963,8 +977,8 @@ void CheckLiveRecovery(std::size_t function) {
     fixture.execute = execute;
     for (const auto index : {0, 1}) {
       fixture.index = index;
-      for (const auto amount : {-32768, -19, 0, 1, 32767}) {
-        for (const auto pending : kPendingAmounts) {
+      for (const auto amount : {-32768, -19, 0, 1, 32767, 40000}) {
+        for (const auto pending : PendingAmounts()) {
           CheckLiveRecoverySample(fixture, handler, function, amount, pending);
         }
       }
@@ -1207,10 +1221,11 @@ struct DamageFixture : RecoveryFixture {
     activeDamageFixture = nullptr;
   }
 };
-std::int16_t DamageCalculator(ActionDefinition* action,
-                              VS::Battle::HitResult* source,
-                              VS::Battle::HitResult* target, int hit,
-                              int execute, VS::Battle::ResolutionContext&) {
+battle::StatValue DamageCalculator(ActionDefinition* action,
+                                   VS::Battle::HitResult* source,
+                                   VS::Battle::HitResult* target, int hit,
+                                   int execute,
+                                   VS::Battle::ResolutionContext&) {
   auto& fixture = *activeDamageFixture;
   ++fixture.calls;
   fixture.arguments_match =
@@ -1237,7 +1252,7 @@ TEST_CASE("F00494 caches stats owners but distributes to the current hit actor",
       resolution);
   CHECK(fixture.arguments_match);
   CHECK(fixture.critical_seen == 0);
-  CHECK(fixture.hit.target.hp == RecoveryHalf(32767 + 30));
+  CHECK(fixture.hit.target.hp == 32767 + 30);
   CHECK(fixture.hit.hp_effect == 3);
   CHECK(fixture.hit.inflict_statuses == 0x8010);
   CHECK(fixture.stats.weapon.current_dp == 70);
@@ -1283,7 +1298,7 @@ TEST_CASE("F00495 caps against current MP of the cached owner without flooring",
   fixture.changed.target.mp = -32768;
   Relocated(0x80084CAC, battle::QueueLiveMpDrain)(
       &fixture.input, &fixture.source, &fixture.hit, 1, 0, resolution);
-  CHECK(fixture.hit.target.mp == 32749);
+  CHECK(fixture.hit.target.mp == -32768 - 19);
   CHECK(fixture.hit.mp_effect == 1);
   CHECK(resolution.last_value == static_cast<std::uint32_t>(-19));
   CHECK(fixture.stats.current_mp == -19);
@@ -1307,16 +1322,17 @@ TEST_CASE(
   battle::ResolutionContext resolution{};
   DamageFixture fixture;
   auto handler = Relocated(0x80084D44, battle::QueueLiveWeaponPpDrain);
-  const auto before = Bytes(fixture.hit);
+  const auto before = Typed(fixture.hit);
   handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
-  CHECK(Bytes(fixture.hit) == before);
+  CHECK(Typed(fixture.hit) == before);
   fixture.stats.weapon.blade.id = 65535;
   fixture.stats.weapon.current_pp = 65535;
   auto expected = fixture.hit;
-  expected.weapon_pp_change = RecoveryHalf(expected.weapon_pp_change - 1);
+  expected.weapon_pp_change =
+      battle::ClampHalfword(expected.weapon_pp_change - 1);
   expected.weapon_pp_effect = 1;
   handler(nullptr, nullptr, &fixture.hit, -99, -1, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(Typed(fixture.hit) == Typed(expected));
 }
 TEST_CASE(
     "F00497 shield gate permits unused null stats and preserves no shield",
@@ -1324,26 +1340,27 @@ TEST_CASE(
   battle::ResolutionContext resolution{};
   DamageFixture fixture;
   auto handler = Relocated(0x80084DA8, battle::QueueLiveShieldPpDrain);
-  const auto before = Bytes(fixture.hit);
+  const auto before = Typed(fixture.hit);
   fixture.actor.stats = nullptr;
   for (auto mode : {0U, 2U}) {
     fixture.state.selection.primary_target.hp_effect = mode;
     resolution.action_queue = battle::CaptureLiveActionQueueInputs();
     handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
-    CHECK(Bytes(fixture.hit) == before);
+    CHECK(Typed(fixture.hit) == before);
   }
   fixture.actor.stats = &fixture.stats;
   fixture.state.selection.primary_target.hp_effect = 3;
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   handler(nullptr, nullptr, &fixture.hit, -99, -1, resolution);
-  CHECK(Bytes(fixture.hit) == before);
+  CHECK(Typed(fixture.hit) == before);
   fixture.stats.shield.base.id = 1;
   fixture.stats.shield.current_pp = 65535;
   auto expected = fixture.hit;
-  expected.shield_pp_change = RecoveryHalf(expected.shield_pp_change - 1);
+  expected.shield_pp_change =
+      battle::ClampHalfword(expected.shield_pp_change - 1);
   expected.shield_pp_effect = 1;
   handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(Typed(fixture.hit) == Typed(expected));
 }
 TEST_CASE("F00498 post-calculation position controls real limb recovery",
           "[damage-recovery][F00498]") {
@@ -1360,18 +1377,18 @@ TEST_CASE("F00498 post-calculation position controls real limb recovery",
   CHECK(fixture.hit.limbs[5].effects.hp_change == limbs);
   CHECK(fixture.hit.hp_effect == 2);
 }
-TEST_CASE("F00499 MP recovery wraps current queue and preserves neighbors",
+TEST_CASE("F00499 MP recovery adds to the current queue and keeps neighbors",
           "[damage-recovery][F00499]") {
   battle::ResolutionContext resolution{};
   DamageFixture fixture;
   VS::Battle::statCalculators[1] = DamageCalculator;
   fixture.changed.target.mp = 32767;
   auto expected = fixture.changed;
-  expected.target.mp = RecoveryHalf(32767 + 30);
+  expected.target.mp = 32767 + 30;
   expected.mp_effect = 2;
   Relocated(0x80084EA0, battle::QueueLiveMpRecovery)(
       &fixture.input, &fixture.source, &fixture.hit, 1, 0, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(Typed(fixture.hit) == Typed(expected));
   CHECK(fixture.stats.current_mp == -19);
 }
 
@@ -1380,11 +1397,13 @@ void CheckResourceRecoverySample(RecoveryFixture& fixture, Handler handler,
   battle::ResolutionContext resolution{};
   constexpr std::size_t kUnusedSelection = 8;
   fixture.Prepare(kUnusedSelection, amount, pending);
-  fixture.changed.weapon_pp_change = RecoveryHalf(pending);
-  fixture.changed.weapon_dp_change = RecoveryHalf(pending);
-  fixture.changed.risk_change = RecoveryHalf(pending);
+  fixture.changed.weapon_pp_change = Half(pending);
+  fixture.changed.weapon_dp_change = Half(pending);
+  fixture.changed.risk_change = pending;
   auto expected = fixture.changed;
-  const auto value = RecoveryHalf(pending + amount);
+  // Equipment PP and DP stay halfwords; risk is 32-bit.
+  const auto value =
+      battle::ClampHalfword(std::int64_t{Half(pending)} + amount);
   if (resource == 0) {
     expected.weapon_pp_change = value;
     expected.weapon_pp_effect = 2;
@@ -1392,14 +1411,14 @@ void CheckResourceRecoverySample(RecoveryFixture& fixture, Handler handler,
     expected.weapon_dp_change = value;
     expected.weapon_dp_effect = 2;
   } else if (amount != 0) {
-    expected.risk_change = value;
+    expected.risk_change = Sum(pending, amount);
     expected.risk_effect = 2;
   }
   handler(&fixture.input, fixture.expected_source, &fixture.hit, 1,
           fixture.execute, resolution);
   CHECK(fixture.arguments_match);
   CHECK(fixture.calls == 1);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(Typed(fixture.hit) == Typed(expected));
 }
 
 void CheckResourceRecovery(unsigned resource) {
@@ -1413,7 +1432,7 @@ void CheckResourceRecovery(unsigned resource) {
   const auto handler =
       Relocated(kAddresses.at(resource), kHandlers.at(resource));
   for (const auto amount : {-32768, -1, 0, 1, 32767}) {
-    for (const auto pending : kPendingAmounts) {
+    for (const auto pending : PendingAmounts()) {
       for (const int execute : {0, -1, 1}) {
         fixture.index = 1;
         fixture.execute = execute;
@@ -1423,7 +1442,7 @@ void CheckResourceRecovery(unsigned resource) {
     }
   }
 }
-TEST_CASE("F00500 restores PP after calculation with full halfword wrapping",
+TEST_CASE("F00500 restores PP after calculation saturating the halfword",
           "[resource-dispatch][F00500]") {
   CheckResourceRecovery(0);
 }

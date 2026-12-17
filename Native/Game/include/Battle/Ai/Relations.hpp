@@ -188,7 +188,7 @@ class ActorReactionHost {
 // One hit of an applied action (actionStatDelta, 74088.c:446).
 struct ReactionHit {
   int actor = 0;
-  std::int16_t hp_change = 0;
+  std::int32_t hp_change = 0;
   // Bits 0-1 of the effect word: 1 damages, 2 restores, 3 damages both ways.
   unsigned hp_effect = 0;
   // The nonzero word at 0x40 that excludes the hit.

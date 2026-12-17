@@ -3,12 +3,14 @@
 #include <cstdint>
 #include <optional>
 
+#include "Battle/StatValues.hpp"
+
 namespace VS::Battle {
 enum class CostResource { kNone, kMp, kRisk, kHp, kWeaponPp };
 
 struct ActionResources {
-  std::int16_t hp{};
-  std::int16_t mp{};
+  StatValue hp{};
+  StatValue mp{};
   std::uint16_t risk{};
   std::uint16_t weapon_pp{};
   std::uint8_t weapon_type{};
@@ -30,7 +32,8 @@ class ActionCostActor {
  public:
   virtual ~ActionCostActor() = default;
   virtual ActionResources Resources() = 0;
-  virtual void Pay(CostResource resource, std::uint16_t value) = 0;
+  // HP and MP take the whole value; risk and weapon PP keep its halfword.
+  virtual void Pay(CostResource resource, std::int32_t value) = 0;
   virtual std::uint16_t RecoveryTimer() = 0;
   virtual void SetRecoveryTimer(std::uint16_t value) = 0;
   virtual std::uint8_t RecoveryBonus() = 0;

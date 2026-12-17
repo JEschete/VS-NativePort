@@ -64,8 +64,8 @@ struct CombatActorState {
   bool cancels_results{};
   bool kill_counted{};
   DamageStats damage{};
-  std::int16_t hp{}, max_hp{}, mp{}, max_mp{};
-  std::uint16_t agility{};
+  StatValue hp{}, max_hp{}, mp{}, max_mp{};
+  StatValue agility{};
   std::uint32_t statuses{}, immunities{};
   std::array<CombatLimbState, Items::kLimbCount> limbs{};
   std::array<std::array<std::uint8_t, Items::kLimbCount>, Items::kLimbCount>

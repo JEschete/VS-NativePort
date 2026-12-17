@@ -7,15 +7,16 @@
 namespace VS::Battle {
 namespace {
 constexpr std::uint8_t kCriticalHpDamage = 3;
-ActionResultChange AddedChange(ActionResultChange change, std::int16_t amount,
+// Pending changes saturate in 32 bits (#593) where the original wrapped its
+// halfwords; the writers clamp the equipment fields to their halfwords.
+ActionResultChange AddedChange(ActionResultChange change, StatValue amount,
                                std::uint8_t mode) {
-  change.amount = std::bit_cast<std::int16_t>(
-      static_cast<std::uint16_t>(change.amount + amount));
+  change.amount = SaturateStat(std::int64_t{change.amount} + amount);
   change.mode = mode;
   return change;
 }
 void AddChange(DamageRecoveryQueue& queue, ActionResultField field,
-               std::int16_t amount, std::uint8_t mode) {
+               StatValue amount, std::uint8_t mode) {
   queue.WriteChange(field, AddedChange(queue.ReadChange(field), amount, mode));
 }
 }  // namespace

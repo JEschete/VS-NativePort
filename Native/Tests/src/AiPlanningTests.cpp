@@ -524,10 +524,10 @@ struct TargetMemoryFixture {
 };
 
 bool CopiedStatByte(std::size_t offset) {
-  return (offset >= 0x18 && offset < 0x20) ||
-         (offset >= 0x30 && offset < 0x34) ||
-         (offset >= 0x398 && offset < 0x8C0) ||
-         (offset >= 0x948 && offset < 0x94C);
+  return std::ranges::any_of(
+      VS::Battle::Ai::kPlanningStatSnapshot, [offset](const auto& range) {
+        return offset >= range.offset && offset < range.offset + range.size;
+      });
 }
 
 // A completed action 42 by performer 2, whose plan ranks the matching limb
@@ -2675,7 +2675,7 @@ TEST_CASE("AI simulated stat deltas clamp add and subtract at real bounds",
   CHECK(maximum == 100);
 }
 
-TEST_CASE("AI planning snapshots copy only the original simulation stat ranges",
+TEST_CASE("AI planning snapshots copy only the simulation stat ranges",
           "[ai][planning]") {
   VS::Battle::ActorStats source;
   VS::Battle::ActorStats destination;
@@ -2883,9 +2883,8 @@ TEST_CASE("AI sorting covers empty/full lists and signed extremes without RNG",
   CHECK(VS::Core::interfaceRandomState == interface_random);
 }
 
-TEST_CASE(
-    "AI resource comparisons retain signed MP/PP and unsigned HP semantics",
-    "[ai][planning]") {
+TEST_CASE("AI resource comparisons retain signed MP/PP and positive 32-bit HP",
+          "[ai][planning]") {
   PlanningFixture fixture;
   auto& action = VS::Battle::actionDefinitions[42];
   action.cost = 10;
@@ -2903,7 +2902,7 @@ TEST_CASE(
   CHECK_FALSE(
       VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
   action.type = 3;
-  fixture.stats.current_hp = -1;
+  fixture.stats.current_hp = 65535;
   CHECK(VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
 }
 

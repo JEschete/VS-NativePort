@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "Battle/Ai/ActorCommands.hpp"
+#include "Battle/StatValues.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
@@ -13,7 +14,6 @@ namespace VS::Battle::Ai {
 namespace {
 using Core::Math::Arctangent2;
 using Core::Math::Cosine;
-using Core::Math::R3000Quotient;
 using Core::Math::Sine;
 using Core::Math::SquaredVectorLength;
 using Core::Math::SquareRootInteger;
@@ -136,9 +136,10 @@ int AngularDelta(int velocity, int current_angle, int heading, bool tracking,
 // requests one at random. Only while the move cooldown is spent.
 void RequestMove(BossOrbitWorld& world, const BossStats& stats,
                  ArenaOrbit& orbit, bool tracking) {
-  // The original divides without testing for zero HP.
-  const int ratio = R3000Quotient(
-      WrappingMultiply(stats.current_hp, kVelocityOne), stats.max_hp);
+  // The original divides without testing for zero HP. 32-bit HP (#593) scales
+  // in 64 bits.
+  const int ratio =
+      StatQuotient(std::int64_t{stats.current_hp} * kVelocityOne, stats.max_hp);
   if (orbit.cooldown != 0) return;
   if ((orbit.health_phase == 0 && ratio < kFirstHealthMark) ||
       (orbit.health_phase == 1 && ratio < kSecondHealthMark)) {

@@ -1407,6 +1407,54 @@ template <typename T>
   return hash;
 }
 
+// The stats in their former PS1 byte layout. #593 widened HP, MP and the
+// attributes to 32 bits; the menus keep them in halfword range, so the frozen
+// digests keep covering the same bytes.
+[[nodiscard]] std::vector<std::uint8_t> LegacyStatsBytes(
+    const VS::Battle::ActorStats& stats) {
+  using VS::Battle::ActorStats;
+  using VS::Battle::LimbStats;
+  constexpr std::size_t kSpeedBytes = 6;
+  constexpr std::size_t kRangeWordBytes = 8;
+  constexpr std::size_t kLimbTailOffset =
+      offsetof(LimbStats, agility_defense_bonus);
+  const std::vector<std::uint8_t> raw = Bytes(stats);
+  const std::span<const std::uint8_t> whole{raw};
+  std::vector<std::uint8_t> bytes;
+  const auto copy = [&bytes](std::span<const std::uint8_t> range) {
+    bytes.insert(bytes.end(), range.begin(), range.end());
+  };
+  const auto half = [&bytes](std::int32_t value) {
+    const auto bits = static_cast<std::uint16_t>(value);
+    bytes.push_back(static_cast<std::uint8_t>(bits & kByteMask));
+    bytes.push_back(static_cast<std::uint8_t>(bits >> 8U));
+  };
+  copy(whole.first(sizeof stats.name));
+  for (const std::int32_t value :
+       {stats.current_hp, stats.max_hp, stats.current_mp, stats.max_mp}) {
+    half(value);
+  }
+  copy(whole.subspan(offsetof(ActorStats, risk), sizeof stats.risk));
+  for (const std::int32_t value :
+       {stats.strength, stats.total_strength, stats.intelligence,
+        stats.total_intelligence, stats.agility, stats.total_agility}) {
+    half(value);
+  }
+  copy(whole.subspan(offsetof(ActorStats, base_walk_speed), kSpeedBytes));
+  const std::size_t range_words =
+      offsetof(ActorStats, weapon) - kRangeWordBytes;
+  copy(whole.subspan(range_words, offsetof(ActorStats, limbs) - range_words));
+  std::size_t limb_tail = offsetof(ActorStats, limbs) + kLimbTailOffset;
+  for (const LimbStats& limb : stats.limbs) {
+    half(limb.hp);
+    half(limb.max_hp);
+    copy(whole.subspan(limb_tail, sizeof(LimbStats) - kLimbTailOffset));
+    limb_tail += sizeof(LimbStats);
+  }
+  copy(whole.subspan(offsetof(ActorStats, limb_actions)));
+  return bytes;
+}
+
 // The state a menu frame leaves behind.
 struct Snapshot {
   std::vector<std::uint8_t> inventory;
@@ -1424,7 +1472,7 @@ struct Snapshot {
   const auto indices = Bytes(VS::Items::inventoryIndices);
   snapshot.inventory.insert(snapshot.inventory.end(), indices.begin(),
                             indices.end());
-  snapshot.stats = Bytes(fixture.stats);
+  snapshot.stats = LegacyStatsBytes(fixture.stats);
   constexpr std::size_t kRowBytes =
       offsetof(fw::MenuRow, text) + sizeof(fw::MenuRow{}.text);
   for (const fw::MenuRow& row : fixture.rows) {
@@ -1450,8 +1498,11 @@ struct Snapshot {
                       details.subtype,
                       details.item,
                       fw::LiveHighlightedRow()};
-  const auto append = [&snapshot](std::span<const std::int16_t> values) {
-    snapshot.panels.insert(snapshot.panels.end(), values.begin(), values.end());
+  // The panels hash as halfwords, as they did before #593 widened them.
+  const auto append = [&snapshot](const auto& values) {
+    for (const auto value : values) {
+      snapshot.panels.push_back(static_cast<std::int16_t>(value));
+    }
   };
   append(details.stats);
   append(details.primary);

@@ -5,7 +5,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <functional>
 #include <limits>
@@ -33,6 +32,7 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/StatValues.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
@@ -393,10 +393,7 @@ void CopyCachesToSnapshot(Snapshot& target) {
     cache.zone = source.zone_id;
     cache.map = source.map_id;
     cache.next_slot = source.next_slot;
-    for (std::size_t slot = 0; slot < cache.actors.size(); ++slot) {
-      std::memcpy(&cache.actors[slot], source.actor_states[slot],
-                  sizeof(cache.actors[slot]));
-    }
+    cache.actors = source.actor_states;
   }
 }
 
@@ -409,10 +406,7 @@ void ApplyCaches(const Snapshot& source) {
     target.zone_id = cache.zone;
     target.map_id = cache.map;
     target.next_slot = cache.next_slot;
-    for (std::size_t slot = 0; slot < cache.actors.size(); ++slot) {
-      std::memcpy(target.actor_states[slot], &cache.actors[slot],
-                  sizeof(cache.actors[slot]));
-    }
+    target.actor_states = cache.actors;
   }
 }
 
@@ -625,17 +619,19 @@ void CaptureAshley(Snapshot& state, const VS::Battle::Actor& character,
                    const VS::Battle::ActorStats& source) {
   auto& target = state.ashley;
   target.is_pending = 1;
-  target.current_hp = source.current_hp;
-  target.max_hp = source.max_hp;
-  target.current_mp = source.current_mp;
-  target.max_mp = source.max_mp;
-  target.strength = std::bit_cast<std::int16_t>(source.strength);
-  target.total_strength = std::bit_cast<std::int16_t>(source.total_strength);
-  target.intelligence = std::bit_cast<std::int16_t>(source.intelligence);
+  // Ashley's stats keep the original 999 caps, so the snapshot's original
+  // halfwords hold them exactly.
+  target.current_hp = VS::Battle::ClampHalfword(source.current_hp);
+  target.max_hp = VS::Battle::ClampHalfword(source.max_hp);
+  target.current_mp = VS::Battle::ClampHalfword(source.current_mp);
+  target.max_mp = VS::Battle::ClampHalfword(source.max_mp);
+  target.strength = VS::Battle::ClampHalfword(source.strength);
+  target.total_strength = VS::Battle::ClampHalfword(source.total_strength);
+  target.intelligence = VS::Battle::ClampHalfword(source.intelligence);
   target.total_intelligence =
-      std::bit_cast<std::int16_t>(source.total_intelligence);
-  target.agility = std::bit_cast<std::int16_t>(source.agility);
-  target.total_agility = std::bit_cast<std::int16_t>(source.total_agility);
+      VS::Battle::ClampHalfword(source.total_intelligence);
+  target.agility = VS::Battle::ClampHalfword(source.agility);
+  target.total_agility = VS::Battle::ClampHalfword(source.total_agility);
   target.risk = std::bit_cast<std::int16_t>(source.risk);
   target.action_recovery_timer = source.action_recovery_timer;
   target.statuses = source.statuses;
@@ -646,8 +642,9 @@ void CaptureAshley(Snapshot& state, const VS::Battle::Actor& character,
   for (std::size_t index = 0; index < std::size(source.limbs); ++index) {
     const auto& limb = source.limbs[index];
     auto& saved = target.limbs[index];
-    saved.hp = static_cast<std::uint16_t>(limb.hp);
-    saved.max_hp = static_cast<std::uint16_t>(limb.max_hp);
+    saved.hp = static_cast<std::uint16_t>(VS::Battle::ClampHalfword(limb.hp));
+    saved.max_hp =
+        static_cast<std::uint16_t>(VS::Battle::ClampHalfword(limb.max_hp));
     for (std::size_t type = 0; type < std::size(limb.types); ++type) {
       saved.types[type] = static_cast<std::uint16_t>(limb.types[type]);
     }
@@ -671,13 +668,12 @@ void RestoreAshleyValues(const VS::State::AshleyStatsSnapshot& source,
   target.max_hp = source.max_hp;
   target.current_mp = source.current_mp;
   target.max_mp = source.max_mp;
-  target.strength = static_cast<std::uint16_t>(source.strength);
-  target.total_strength = static_cast<std::uint16_t>(source.total_strength);
-  target.intelligence = static_cast<std::uint16_t>(source.intelligence);
-  target.total_intelligence =
-      static_cast<std::uint16_t>(source.total_intelligence);
-  target.agility = static_cast<std::uint16_t>(source.agility);
-  target.total_agility = static_cast<std::uint16_t>(source.total_agility);
+  target.strength = source.strength;
+  target.total_strength = source.total_strength;
+  target.intelligence = source.intelligence;
+  target.total_intelligence = source.total_intelligence;
+  target.agility = source.agility;
+  target.total_agility = source.total_agility;
   target.risk = static_cast<std::uint16_t>(source.risk);
   target.action_recovery_timer = source.action_recovery_timer;
   target.statuses = source.statuses;
@@ -756,9 +752,9 @@ Result CaptureActors(Snapshot& state) {
     found->max_hp = stats.max_hp;
     found->current_mp = stats.current_mp;
     found->max_mp = stats.max_mp;
-    found->strength = std::bit_cast<std::int16_t>(stats.total_strength);
-    found->intelligence = std::bit_cast<std::int16_t>(stats.total_intelligence);
-    found->agility = std::bit_cast<std::int16_t>(stats.total_agility);
+    found->strength = stats.total_strength;
+    found->intelligence = stats.total_intelligence;
+    found->agility = stats.total_agility;
     for (std::size_t limb = 0; limb < std::size(stats.limbs); ++limb) {
       found->limb_hp[limb] = stats.limbs[limb].hp;
     }

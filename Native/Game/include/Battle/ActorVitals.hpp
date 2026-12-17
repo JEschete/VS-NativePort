@@ -9,8 +9,8 @@
 namespace VS::Battle {
 struct ActorVitalsState {
   StatusLifecycleState status{};
-  std::int16_t mp{};
-  std::int16_t max_mp{};
+  std::int32_t mp{};
+  std::int32_t max_mp{};
   std::uint16_t risk{};
   std::uint16_t recovery{};
   friend bool operator==(const ActorVitalsState&,

@@ -84,7 +84,7 @@ struct DispatchWorld final : battle::ActionCalculationWorld {
   std::array<std::optional<battle::CalculationActor>, 2> actors{};
   std::optional<std::uint8_t> type = 0;
   std::optional<int> threshold = 50;
-  std::optional<std::int16_t> amount = -3;
+  std::optional<battle::StatValue> amount = -3;
   std::uint32_t prerequisite = 1;
   std::uint32_t last{};
   int draw = 50;
@@ -120,7 +120,8 @@ struct DispatchWorld final : battle::ActionCalculationWorld {
     if (calculator) calculator();
     return threshold;
   }
-  std::optional<std::int16_t> StatCalculator(int hit, int execute) override {
+  std::optional<battle::StatValue> StatCalculator(int hit,
+                                                  int execute) override {
     events.insert(events.end(), {2, hit, execute});
     if (calculator) calculator();
     return amount;
@@ -243,7 +244,7 @@ TEST_CASE("Agility drawn checks use each stats owner not input hit slot",
   w.drawn.at(40) = 2;
   CHECK(w.Calculate(battle::AgilityHitChance) == 80);
 }
-TEST_CASE("Attribute functions wrap products before signed truncating division",
+TEST_CASE("Widened attribute products floor below-zero hit chances",
           "[hit-calculations][F00344][F00345][F00346]") {
   const auto function =
       GENERATE(battle::AgilityHitChance, battle::IntelligenceHitChance,
@@ -252,10 +253,7 @@ TEST_CASE("Attribute functions wrap products before signed truncating division",
   auto& a = w.actors.at(0).state;
   a.agility.base = a.intelligence.base = 65535;
   a.risk = 65535;
-  const int offset = function == battle::AgilityHitChance        ? 100
-                     : function == battle::IntelligenceHitChance ? 0
-                                                                 : 130;
-  CHECK(w.Calculate(function) == 66845 + offset);
+  CHECK(w.Calculate(function) == 0);
 }
 TEST_CASE("Intelligence uses target HP and signed agility limb defense",
           "[hit-calculations][F00345]") {
@@ -466,10 +464,12 @@ TEST_CASE("Roll refuses only required actor and source paths",
   w.source.reset();
   CHECK_FALSE(battle::RollActionHit(0, 0, w));
 }
-TEST_CASE("Stat dispatcher sign extends the short and final global write wins",
+TEST_CASE("Stat dispatcher keeps the 32-bit amount and final global write wins",
           "[hit-calculations][F00435]") {
   DispatchWorld w;
-  const auto amount = static_cast<std::int16_t>(GENERATE(-32768, -1, 0, 32767));
+  const battle::StatValue amount =
+      GENERATE(std::numeric_limits<battle::StatValue>::min(), -32768, -1, 0,
+               32767, 40000, std::numeric_limits<battle::StatValue>::max());
   w.amount = amount;
   w.calculator = [&] { w.last = 123; };
   CHECK(battle::CalculateActionStatChange(1, -1, w) == w.amount);
@@ -533,21 +533,24 @@ TEST_CASE("Original tables relocate active calculators and distinct sentinels",
   CHECK(VS::Battle::hitFunctions[5] ==
         &battle::LiveCostAdjustedAgilityHitChance);
 }
-TEST_CASE("Live stat dispatch invokes actual short table ABI",
+TEST_CASE("Live stat dispatch invokes the actual 32-bit table ABI",
           "[hit-calculations][F00435][battle][action][typed]") {
   VS::Battle::ResolutionContext resolution{.prerequisite = 1};
   LiveFixture f;
   VS::Battle::statCalculators[26] =
       +[](ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*,
           int hit, int execute,
-          VS::Battle::ResolutionContext& resolution) -> std::int16_t {
+          VS::Battle::ResolutionContext& resolution) -> battle::StatValue {
     resolution.last_value = 123;
-    return static_cast<std::int16_t>(hit + execute);
+    return hit + execute;
   };
   f.action.hits[1].stat_calculator_id = 26;
   CHECK(battle::LiveCalculateActionStatChange(&f.action, nullptr, &f.target, 1,
                                               -32769, resolution) == -32768);
   CHECK(resolution.last_value == 0xFFFF8000U);
+  CHECK(battle::LiveCalculateActionStatChange(&f.action, nullptr, &f.target, 1,
+                                              40000, resolution) == 40001);
+  CHECK(resolution.last_value == 40001U);
   f.owners.at(1).actor_id = 128;
   CHECK(battle::LiveCalculateActionStatChange(nullptr, nullptr, &f.target, -1,
                                               -1, resolution) == 999);

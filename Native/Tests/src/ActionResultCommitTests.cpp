@@ -313,7 +313,7 @@ TEST_CASE("HP result modes affect all six limbs with signed subtraction",
   }
 }
 
-TEST_CASE("Signed HP MP and maxima wrap halfwords before their upper clamps",
+TEST_CASE("Widened HP MP and maxima apply their upper clamps",
           "[actor-vitals][action-result-commit][F00522]") {
   World world;
   world.stats.state.status.hp = 32767;
@@ -325,11 +325,11 @@ TEST_CASE("Signed HP MP and maxima wrap halfwords before their upper clamps",
   world.Change(Field::kMaxHp, 1, 2);
   world.Change(Field::kMaxMp, 1, 2);
   REQUIRE(battle::ApplyActorActionResult(world));
-  CHECK(world.stats.state.status.hp == -32768);
-  CHECK(world.stats.state.mp == -32768);
-  CHECK(world.stats.state.status.max_hp == -32768);
-  CHECK(world.stats.state.max_mp == -32768);
-  CHECK(world.snapshots.at(1).status.hp == -32768);
+  CHECK(world.stats.state.status.hp == 32767);
+  CHECK(world.stats.state.mp == 32767);
+  CHECK(world.stats.state.status.max_hp == 32767);
+  CHECK(world.stats.state.max_mp == 32767);
+  CHECK(world.snapshots.at(1).status.hp == 32767);
 }
 
 TEST_CASE(
@@ -370,7 +370,7 @@ TEST_CASE("MP risk and maximum modes preserve their asymmetric no-op branches",
   CHECK(world.stats.state.max_mp == (mode == 2 ? 23 : 20));
 }
 
-TEST_CASE("All attributes use unsigned halfword wrap and signed delta floors",
+TEST_CASE("Widened attributes preserve over-cap values and clamp increases",
           "[actor-vitals][action-result-commit][F00522]") {
   World world;
   const auto mode = GENERATE(0, 1, 2, 3);
@@ -382,13 +382,10 @@ TEST_CASE("All attributes use unsigned halfword wrap and signed delta floors",
     world.Change(field, 2, static_cast<std::uint8_t>(mode));
   }
   REQUIRE(battle::ApplyActorActionResult(world));
-  const battle::StatusAttributes expected{
-      static_cast<std::uint16_t>(mode == 1   ? 65533
-                                 : mode == 2 ? 1
-                                             : 65535),
-      static_cast<std::uint16_t>(mode == 1   ? 996
-                                 : mode == 2 ? 999
-                                             : 998)};
+  const battle::StatusAttributes expected{mode == 1 ? 65533 : 65535,
+                                          mode == 1   ? 996
+                                          : mode == 2 ? 999
+                                                      : 998};
   CHECK(world.stats.state.status.strength == expected);
   CHECK(world.stats.state.status.intelligence == expected);
   CHECK(world.stats.state.status.agility == expected);

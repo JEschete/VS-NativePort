@@ -70,13 +70,13 @@ enum class ActionResultField : std::size_t {
   kCount
 };
 struct ActionResultChange {
-  std::int16_t amount{};
+  std::int32_t amount{};
   std::uint8_t mode{};
   friend bool operator==(const ActionResultChange&,
                          const ActionResultChange&) = default;
 };
 struct ActionResultLimb {
-  std::int16_t hp{};
+  std::int32_t hp{};
   std::int16_t armor_dp{};
   friend bool operator==(const ActionResultLimb&,
                          const ActionResultLimb&) = default;

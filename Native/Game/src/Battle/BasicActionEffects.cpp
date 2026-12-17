@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/BasicActionEffects.hpp"
 
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 
@@ -17,12 +16,13 @@ constexpr std::uint8_t kLightAffinity = 5;
 constexpr std::uint8_t kDarkAffinity = 6;
 constexpr std::uint8_t kCriticalHpDamage = 3;
 
+// Pending HP and stat changes saturate in 32 bits (#593) where the original
+// wrapped its halfwords.
 void QueueTriggeredRecovery(TriggeredRecoveryQueue& queue) {
   const auto amount = queue.Calculate();
   auto change = queue.ReadHp();
   change.mode = 2;
-  change.amount = std::bit_cast<std::int16_t>(
-      static_cast<std::uint16_t>(change.amount + amount));
+  change.amount = SaturateStat(std::int64_t{change.amount} + amount);
   queue.WriteHp(change);
   queue.RecoverLimbs(amount);
 }
@@ -32,17 +32,17 @@ void QueueRandomStat(RandomStatQueue& queue, ActionResultField field,
   constexpr std::int32_t kRandomBound = 4;
   const auto amount = queue.DrawBounded(kRandomBound) + 1;
   auto change = queue.ReadChange(field);
-  change.amount = std::bit_cast<std::int16_t>(
-      static_cast<std::uint16_t>(change.amount + amount));
+  change.amount = SaturateStat(std::int64_t{change.amount} + amount);
   change.mode = static_cast<std::uint8_t>(direction);
   queue.WriteChange(field, change);
 }
 
+// Armor DP stays 16-bit, so the doubled HP change saturates there.
 std::int16_t DoubledHp(const ActorActionResult& target) {
   const auto hp =
       target.changes.at(static_cast<std::size_t>(ActionResultField::kHp))
           .amount;
-  return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(hp * 2));
+  return ClampHalfword(std::int64_t{hp} * 2);
 }
 }  // namespace
 
@@ -170,8 +170,7 @@ void MarkSourceActionSuccess(SourceActionOutcome& outcome) {
 // decomp: func_80084248 (src/BATTLE/BATTLE.PRG/146C.c:12432).
 void QueueInstantDeath(InstantDeathQueue& queue) {
   queue.RemoveStatuses(StatusRuleId::kInstantDefeat);
-  const auto hp = queue.CurrentHp();
-  queue.QueueHp({std::bit_cast<std::int16_t>(hp), 1});
+  queue.QueueHp({queue.CurrentHp(), 1});
 }
 
 // decomp: func_800842AC (src/BATTLE/BATTLE.PRG/146C.c:12440).

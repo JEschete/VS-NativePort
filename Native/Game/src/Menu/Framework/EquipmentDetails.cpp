@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 
+#include "Battle/StatValues.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
@@ -874,15 +875,17 @@ void DrawPrimaryStatRows(EquipmentDetailsContext& ctx, std::uint32_t position,
                            detail_layer::kPrimaryPanel);
       continue;
     }
-    const int stat = state.primary[i];
-    host.DrawComparedInteger(stat, position + kPanelOriginalX,
+    const std::int64_t stat = state.primary[i];
+    host.DrawComparedInteger(state.primary[i], position + kPanelOriginalX,
                              state.primary[kComparedPrimaryStats + i],
                              detail_layer::kPrimaryPanel);
-    const int total = stat + state.comparison_totals[i];
-    const int accessory = (known & 1) != 0 ? state.comparison_accessory[i] : 0;
-    host.DrawComparedInteger(stat + state.comparison_deltas[i] + accessory,
-                             position + kPanelEquippedX, total + accessory,
-                             detail_layer::kPrimaryPanel);
+    const std::int64_t total = stat + state.comparison_totals[i];
+    const std::int64_t accessory =
+        (known & 1) != 0 ? state.comparison_accessory[i] : 0;
+    host.DrawComparedInteger(
+        VS::Battle::SaturateStat(stat + state.comparison_deltas[i] + accessory),
+        position + kPanelEquippedX, VS::Battle::SaturateStat(total + accessory),
+        detail_layer::kPrimaryPanel);
   }
 }
 }  // namespace
@@ -1299,7 +1302,7 @@ void SetRangeAndRisk(EquipmentDetailsState& state,
 void SetPrimaryStats(EquipmentDetailsState& state,
                      const PrimaryStatValues& primary) {
   for (std::size_t i = 0; i < primary.size(); ++i) {
-    state.primary[i] = static_cast<std::int16_t>(primary[i]);
+    state.primary[i] = primary[i];
   }
   SetRangeAndRisk(state, {0, 0, 0, 0});
   for (std::size_t i = 0; i < primary.size(); ++i) {
@@ -1317,19 +1320,19 @@ void SetActorComparisonStats(EquipmentDetailsContext& ctx, int actor) {
     ctx.host.Refuse("comparison stats of an absent actor");
     return;
   }
-  state.comparison_deltas[kComparisonActor] = static_cast<std::int16_t>(id);
+  state.comparison_deltas[kComparisonActor] = id;
   for (std::size_t i = 0; i < kPrimaryStats; ++i) {
     state.comparison_accessory[i] = stats->accessory[i];
-    state.comparison_deltas[i] = static_cast<std::int16_t>(stats->base[i]);
-    state.comparison_totals[i] = static_cast<std::int16_t>(stats->totals[i]);
+    state.comparison_deltas[i] = stats->base[i];
+    state.comparison_totals[i] = stats->totals[i];
   }
   state.subtype = 0;
   if (actor >= kBattleActorCount) {
     return;
   }
   for (std::size_t i = 0; i < kPrimaryStats; ++i) {
-    state.comparison_deltas[i] = static_cast<std::int16_t>(
-        state.comparison_deltas[i] - state.comparison_totals[i]);
+    state.comparison_deltas[i] = VS::Battle::SaturateStat(
+        std::int64_t{state.comparison_deltas[i]} - state.comparison_totals[i]);
   }
   SetPrimaryStats(state, {stats->totals[0], stats->totals[1], stats->totals[2],
                           (stats->analyzed || actor == 0) ? 1 : 0});

@@ -21,6 +21,7 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionFlow.hpp"
+#include "Battle/ActionPreview.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
@@ -3800,11 +3801,11 @@ TEST_CASE("Live single target carries a position group's id in the pad",
   battle::LiveSetSingleActionTarget();
   CHECK(selection.target_count == 1);
   CHECK(hit.targets_position == 4);
-  const auto point = std::bit_cast<SVECTOR>(hit.target);
-  CHECK(point.vx == 10);
-  CHECK(point.vy == -20);
-  CHECK(point.vz == 30);
-  CHECK(point.pad == 0x30);
+  const auto point = std::bit_cast<battle::ActionHit>(hit).Position();
+  CHECK(point.x == 10);
+  CHECK(point.y == -20);
+  CHECK(point.z == 30);
+  CHECK(point.tag == 0x30);
 }
 
 TEST_CASE("Live single target focuses on a position group's point",
@@ -3861,9 +3862,9 @@ TEST_CASE("Live action range borrows the attacker's weapon range",
   action.range_z = 4;
   action.shape = 1;
   const BattleLog log;
-  VS::Battle::Ai::ActionRangeView2 weapon{};
-  weapon.weapon_range.range_z = 4;
-  weapon.weapon_range.shape = 1;
+  VS::Battle::ActorStats weapon{};
+  weapon.current_range_z = 4;
+  weapon.current_attack_shape = 1;
   VS::Battle::Ai::ActionRangeView view{};
   view.stats = &weapon;
   CHECK(battle::LiveCalculateActionRangeSquared(&view, 250) == 96 * 96);
