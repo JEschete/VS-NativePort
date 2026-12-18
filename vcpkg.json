@@ -8,6 +8,7 @@
   },
   "dependencies": [
     "sdl3",
+    "sdl3-shadercross",
     "sfizz",
     "catch2",
     "nlohmann-json",

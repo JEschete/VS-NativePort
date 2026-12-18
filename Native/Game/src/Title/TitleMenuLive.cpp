@@ -11,9 +11,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
+#include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #include "Audio/SfxLive.hpp"
 #include "Audio/SoundBanksLive.hpp"
@@ -36,6 +41,7 @@
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/NativeRenderer.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
@@ -53,6 +59,7 @@
 #include "Title/NewGame.hpp"
 #include "Title/SaveFiles.hpp"
 #include "Title/TitleArt.hpp"
+#include "Title/TitleLogos.hpp"
 #include "Title/TitleMenu.hpp"  // NOLINT(build/include): typed API
 
 using VS::Legacy::DISPENV;
@@ -176,6 +183,23 @@ class LiveHost final : public Host {
     ::VS::State::UpdateLivePlayTimeAndLoading(ticks);
   }
 
+  void BeginLogos() override {
+    auto* renderer = Render::LiveNativeRenderer();
+    if (renderer == nullptr || logos_) {
+      throw std::runtime_error("title logos require an idle native renderer");
+    }
+    auto logos = std::make_unique<TitleLogos>(*renderer);
+    RequireLogos(logos->Load(StoreTitleImageLoader()));
+    logos_ = std::move(logos);
+  }
+  void DrawLogo(Logo logo, std::uint8_t brightness) override {
+    RequireLogos(Logos().Draw(logo, brightness));
+  }
+  void PresentLogoFrame(std::size_t buffer) override {
+    RequireLogos(Logos().Present(buffer));
+  }
+  void EndLogos() noexcept override { logos_.reset(); }
+
   // The image must fill the area exactly; a missing or malformed image is
   // refused, not uploaded.
   void UploadImage(Image image, const Render::ScreenRect& area) override {
@@ -212,6 +236,10 @@ class LiveHost final : public Host {
     VS::Legacy::ClearImage(&rect, 0, 0, 0);
   }
   void SetDisplayEnabled(bool enabled) override {
+    if (logos_) {
+      RequireLogos(logos_->SetVisible(enabled));
+      return;
+    }
     SetDispMask(enabled ? 1 : 0);
   }
   void PutDisplay(const DisplaySetup& setup) override {
@@ -433,6 +461,14 @@ class LiveHost final : public Host {
   }
 
  private:
+  static void RequireLogos(const std::expected<void, std::string>& result) {
+    if (!result) throw std::runtime_error("title logos: " + result.error());
+  }
+  TitleLogos& Logos() {
+    if (!logos_) throw std::logic_error("title logo scene is not open");
+    return *logos_;
+  }
+
   VS::Game::Save::FileMenuLiveResources& FileMenuResources() {
     file_menu_resources_.files_state = &title_file_state_;
     return file_menu_resources_;
@@ -442,6 +478,7 @@ class LiveHost final : public Host {
   VS::Game::Save::FileMenuLiveResources file_menu_resources_{};
   std::optional<VS::Boot::ClearSaveOffer> clear_save_;
   TitleArt art_{StoreTitleImageLoader()};
+  std::unique_ptr<TitleLogos> logos_;
 };
 
 struct TitleScreenInstance {

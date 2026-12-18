@@ -40,6 +40,8 @@ setup.
    the launcher. No Visual Studio, Python or Node.js installation is needed.
    Keep the bundled `sqlite3.dll` beside the executables; it compiles native
    gameplay catalogs and requires no separate database installation.
+   `SDL3_shadercross.dll` and `dxcompiler.dll` are also required: the native
+   renderer compiles its embedded shaders locally, without a developer SDK.
    On first launch saves default to the local `saves` folder; disc and FFmpeg
    fields are blank. No developer configuration or personal paths are included.
 3. Use **Choose disc...** beside the disc field to select your `.cue`, `.bin` or

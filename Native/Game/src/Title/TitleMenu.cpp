@@ -222,30 +222,11 @@ constexpr int kLoadMenuFadeIn = 2;
 constexpr int kClearSaveFadeFrames = 30;
 
 // _displayPublisherAndDeveloper's logos (22C.c:3579).
-constexpr ScreenRect kLogoClear{0, 0, 320, 512};
-constexpr ScreenRect kPublisherPaletteArea{320, 64, 16, 1};
-constexpr ScreenRect kPublisherPixelsArea{320, 0, 64, 48};
-constexpr ScreenRect kDeveloperArea{0, 240, 32, 14};
-constexpr std::int16_t kLogoWidth = 320;
-constexpr std::int16_t kLogoHeight = 240;
-constexpr int kLogoBufferRow = 256;
-constexpr ScreenRect kLogoScreen{0, 8, 0, 224};
 constexpr int kLogoFrames = 364;
 constexpr int kLogoFadeFrames = 32;
 constexpr int kLogoFadeOutStart = 331;
 constexpr int kLogoFadeStep = 4;
-constexpr Render::ImmediateSpriteRequest kPublisherSprite{
-    .position = Pack(32, 88),
-    .uv_clut = UvClut(0, 0, 320, 64),
-    .size = Pack(256, 48),
-    .texture_page = 320 / 64,
-};
-constexpr Render::ImmediateSpriteRequest kDeveloperSprite{
-    .position = Pack(96, 104),
-    .uv_clut = UvClut(0, 240, 0, 253),
-    .size = Pack(128, 13),
-    .texture_page = 0,
-};
+constexpr int kLogoNeutralBrightness = 128;
 
 // The halfwords (pixels) an area of VRAM holds.
 [[nodiscard]] constexpr std::size_t Halfwords(ScreenRect area) noexcept {
@@ -504,21 +485,6 @@ bool StepClearSaveScreen(Host& host, ClearSaveScreen& screen) {
   return false;
 }
 
-[[nodiscard]] DisplaySetup LogoDisplay(int display_y, int draw_y) noexcept {
-  return {
-      .display = {0, static_cast<std::int16_t>(display_y), kLogoWidth,
-                  kLogoHeight},
-      .screen = kLogoScreen,
-      .interlaced = false,
-      .draw = {0, static_cast<std::int16_t>(draw_y), kLogoWidth, kLogoHeight}};
-}
-
-// Frame `frame` shows one buffer while the other is drawn.
-[[nodiscard]] DisplaySetup LogoFrameDisplay(int frame) noexcept {
-  const int shown = frame & 1;
-  return LogoDisplay(shown * kLogoBufferRow, (1 - shown) * kLogoBufferRow);
-}
-
 // The dimming of logo frame `frame`: fading in over the first 32 frames and
 // out after frame 331.
 [[nodiscard]] int LogoAttenuation(int frame) noexcept {
@@ -531,16 +497,16 @@ bool StepClearSaveScreen(Host& host, ClearSaveScreen& screen) {
   return 0;
 }
 
-void DrawLogo(Host& host, Render::ImmediateSpriteRequest sprite, int frame) {
-  sprite.texture_page |= LogoAttenuation(frame) << kHalfwordShift;
-  Render::DrawImmediateSprite(host, sprite);
+void DrawLogo(Host& host, Logo logo, int frame) {
+  host.DrawLogo(logo, static_cast<std::uint8_t>(kLogoNeutralBrightness -
+                                                LogoAttenuation(frame)));
 }
 
 void ShowPublisher(Host& host) {
   for (int frame = 0; frame < kLogoFrames; ++frame) {
-    DrawLogo(host, kPublisherSprite, frame);
+    DrawLogo(host, Logo::kPublisher, frame);
     host.WaitTick();
-    host.PutDisplay(LogoFrameDisplay(frame));
+    host.PresentLogoFrame(static_cast<std::size_t>(frame & 1));
   }
 }
 
@@ -551,10 +517,10 @@ void ShowDeveloper(Host& host) {
         MenuCommandsFor(host.Actions()).any) {
       frame = kLogoFadeOutStart;
     }
-    DrawLogo(host, kDeveloperSprite, frame);
+    DrawLogo(host, Logo::kDeveloper, frame);
     host.WaitTick();
     host.UpdateControllers();
-    host.PutDisplay(LogoFrameDisplay(frame));
+    host.PresentLogoFrame(static_cast<std::size_t>(frame & 1));
   }
 }
 
@@ -1056,14 +1022,14 @@ void ShowClearSaveScreen(Host& host) {
 // decomp: TITLE.PRG displayPublisherAndDeveloper
 // (src/TITLE/TITLE.PRG/22C.c:590; was _displayPublisherAndDeveloper)
 void ShowPublisherAndDeveloper(Host& host) {
-  host.ClearImage(kLogoClear);
-  host.UploadImage(Image::kPublisherPalette, kPublisherPaletteArea);
-  host.UploadImage(Image::kPublisherPixels, kPublisherPixelsArea);
-  host.PutDisplay(LogoDisplay(kLogoBufferRow, 0));
+  host.BeginLogos();
+  struct LogoScope {
+    Host& host;
+    ~LogoScope() { host.EndLogos(); }
+  } scope{host};
   host.WaitTick();
   host.SetDisplayEnabled(true);
   ShowPublisher(host);
-  host.UploadImage(Image::kDeveloperLogo, kDeveloperArea);
   ShowDeveloper(host);
   host.SetDisplayEnabled(false);
 }

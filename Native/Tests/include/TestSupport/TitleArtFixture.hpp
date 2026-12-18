@@ -18,10 +18,30 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/TitleImageConversion.hpp"
+#include "Title/TitleMenu.hpp"
 
 // Title art (#62, #498) converted in memory from a module, for tests that
 // load it through Title::ManifestTitleImageLoader.
 namespace VS::test_support {
+
+// The pre-native logo submissions, retained only for fidelity comparisons.
+inline Render::ImmediateSpriteRequest CompatibilityLogoSprite(
+    Title::Logo logo, std::uint8_t brightness) {
+  const bool publisher = logo == Title::Logo::kPublisher;
+  const auto pack = [](int x, int y) { return x | (y << 16); };
+  return {
+      .position = publisher ? pack(32, 88) : pack(96, 104),
+      .uv_clut = publisher ? pack(0, 64 * 64 + 20) : pack(240 << 8, 253 * 64),
+      .size = publisher ? pack(256, 48) : pack(128, 13),
+      .texture_page = (publisher ? 5 : 0) | ((128 - brightness) << 16)};
+}
+
+inline Title::DisplaySetup CompatibilityLogoDisplay(std::size_t buffer) {
+  return {.display = {0, static_cast<std::int16_t>(buffer * 256), 320, 240},
+          .screen = {0, 8, 0, 224},
+          .interlaced = false,
+          .draw = {0, static_cast<std::int16_t>((1 - buffer) * 256), 320, 240}};
+}
 
 // Every byte of TITLE.PRG's images ends by 0x74068 (the save menu
 // background's last pixel row).

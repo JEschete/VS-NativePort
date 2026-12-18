@@ -41,7 +41,7 @@ step must update this file in the same commit (plan D19).
 | VS workload | **Desktop development with C++** | |
 | VS components | **C++ Clang Compiler for Windows**, **MSBuild support for LLVM (clang-cl) toolset**, **vcpkg package manager** | All projects use the `ClangCL` toolset. vcpkg is the copy bundled with VS (`$(VCInstallDir)vcpkg`); you do not need a separate vcpkg install or `vcpkg integrate`. |
 | Git | any recent | |
-| Internet on the first build | | vcpkg downloads and builds the dependencies (SDL3, Catch2, nlohmann-json, dav1d, libwebm, dr_libs, sfizz, libchdr, lodepng, SQLite). This takes several minutes the first time and is cached after that. |
+| Internet on the first build | | vcpkg builds and caches SDL3, SDL_shadercross/DXC, Catch2, nlohmann-json, dav1d, libwebm, dr_libs, sfizz, libchdr, lodepng and SQLite. Allow several minutes initially. |
 | **Your own copy of the game** | Vagrant Story (USA), **SLUS-01040** | See §3. No game data is in this repository. |
 | FFmpeg | 6.0+ with the `psxstr` demuxer and `libsvtav1` (preferred) or `libaom-av1` | Needed only by the extractor, to convert the intro movie (ASSET_PIPELINE §6.7); found on `PATH` or given with `--ffmpeg`. `winget install Gyan.FFmpeg` gives a suitable build. Gyan's "essentials" build has no `libsvtav1`, so it uses the slower `libaom-av1`. It is never linked or shipped. |
 
@@ -215,7 +215,7 @@ Everything goes to `build\<Config>\` (git-ignored):
 
 | File | What it is |
 |---|---|
-| `VS.Desktop.exe` + `SDL3.dll`, `dav1d.dll`, `webm.dll`, `sfizz.dll`, `chdr.dll` | the game |
+| `VS.Desktop.exe` + runtime DLLs | the game; native GPU drawing also requires `SDL3_shadercross.dll` and `dxcompiler.dll` |
 | `VS.Extract.exe` | the asset extractor (§5) |
 | `VS.Launcher.exe` | native Windows tester setup, asset verification and Play |
 | `VS.Tests.exe` | unit tests |

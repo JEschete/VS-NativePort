@@ -33,9 +33,10 @@ sequencing can be legitimate native game behavior.
 
 **Planning assumption:** preserve the source-port plan's existing final goal of retiring hardware-shaped runtime
 bridges. Existing implementations are recorded here, not retroactively declared compliant with that goal.
-The `PageSpace` header records a page-image owner decision; its long-term shipping status must be reconciled with
-plan D1/D8 and §2.2. Retaining an optional compatibility renderer requires an explicit decision, separate verification
-and a dependency boundary. No such new approval is implied by this register.
+The migration policy in [#604](https://github.com/JEschete/VS-NativePort/issues/604) resolves ROADMAP Q4:
+compatibility stays for unmigrated consumers and isolated development/test comparisons, then leaves shipping
+after the family and consumer-report gates pass. Native base presentation is independent of it, even with
+enhancements Off. No optional player-selectable compatibility backend is approved.
 
 **Asset adoption clarification (owner, 2026-11-23):** reconstructing a legacy asset in memory is still a T-shim.
 Native JSON/CSV/glTF input, native allocation, or a passing byte comparison does not retire the original-layout
@@ -53,8 +54,9 @@ format; deliberate gameplay limits must be distinguished from format limits.
 - `Native/Engine/src/Input/Pad.cpp`: SDL device input and native pad-state processing.
 - `Native/Engine/src/Core/FrameClock.cpp` and `Random.cpp`: native timing/RNG implementations. Preserving original
   sequences and logical rates is intentional fidelity, not a reason to replace their algorithms.
-- `Native/Engine/src/Render/Device.cpp`: native GPU resource management and presentation. The game image is currently
-  produced elsewhere; this is not evidence that the game primitives are rendered by the host GPU.
+- `Native/Engine/src/Render/NativeRenderer.cpp` and `Device.cpp`: owned SDL3 GPU targets, textures/materials,
+  ordered triangle/quad rendering, capture, reconfiguration and direct GPU presentation; adopted by the complete
+  publisher/developer-logo sequence in #604. Other families still use compatibility.
 - `Native/Engine/src/Audio/AudioDevice.cpp`: SDL output and source-stream infrastructure. Output availability and
   actual sequenced music/SFX playback are separate gates.
 - `Native/Content/src/DataStore.cpp`: native filesystem access. Its callers still depend on legacy resource addressing.
@@ -63,7 +65,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
 
 | ID | Area | Current classification | Owning systems | Plan packages |
 |---|---|---|---|---|
-| EC-01 | GPU packets, ordering tables and page image | Behavioral emulation | Engine/Render | M3, M4, M7, M10 |
+| EC-01 | GPU packets, ordering tables and page image | Active: native GPU foundation/logo slice (#604); remaining compatibility families below | Engine/Render | M3, M4, M7, M10 |
 | EC-02 | SPU registers, sample memory and transfers | Retired (#253): typed voice operations, decoded banks, typed driver arguments and a device-loss contract; parity limits in M5 | Engine/Audio | M5, M10 |
 | EC-03 | Stateful GTE-style math interface | Retired (#495): explicit transforms, projections and results; the register bridge is deleted | Engine/Core, Render, Game/Actors | M4, M7, M10 |
 | EC-04 | Sector requests and module-address relocation | Storage adapter plus original data-layout coupling | Content, Game/Boot | M1, M4-M9, M10 |
@@ -82,7 +84,7 @@ EC_REGISTER_2.md and [EC-05–EC-09](EC_REGISTER_3.md) in EC_REGISTER_3.md.
 `Native/Engine/include/Render/PageSpace.hpp`, `Native/Engine/src/Render/PageSpace.cpp`, and
 `Native/Engine/src/Render/Device.cpp` (`PresentImage`).
 
-The game builds PS1 command packets. The shim follows ordering-table links and executes command words against a
+Unmigrated game callers build PS1 command packets. The shim follows ordering-table links and executes command words against a
 1024x512 space of 16-bit pixels, preserving texture-page, palette, mask, blend, upload/readback and display behavior.
 The desktop uploads the resulting RGBA image and presents it through SDL GPU. It is a functional compatibility
 renderer, not just a texture lookup table and not a complete cycle-accurate GPU emulator.
@@ -96,13 +98,37 @@ buffers' primitive and ordering-table memory are frame-relative and generation-c
 stale link instead of following it. Static and heap packets outside those regions keep run-lifetime handles until
 their callers migrate.
 
+**Native foundation (#604):** `NativeRenderer` and `Device::PresentNative` implement the independent GPU path
+described in [§6.2](SYSTEMS.md#62-graphics-enginerender). `TitleLogos` owns the complete publisher/developer
+sequence's targets, decoded images and materials; its draw, display and cleanup path emits no GP0 or OT links
+and never draws into PageSpace. Its comparison renderer lives only in test fixtures. This does not migrate
+the rest of `TitleMenuLive` or retire EC-01.
+
+**Remaining production ownership:**
+
+| Family | Remaining boundary | Owner |
+|---|---|---|
+| Room, sky and far backgrounds | `RoomDrawLive`, room/sky `FrameDrawList` submissions, `GameplayLoopLive`'s PageSpace target | [#635](https://github.com/JEschete/VS-NativePort/issues/635); reuse #50/#210 content work |
+| Actors, attachments, equipment, gimmicks, shadows and model previews | `ModelGeometryLive` packet and frame-list queues, model/shadow live bindings | [#638](https://github.com/JEschete/VS-NativePort/issues/638); not another #203 conversion |
+| Effects, particles, trails/rings/surfaces and weather | Effect live queues and `WeatherRenderLive` packet links | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
+| Framebuffer-dependent effects and transitions | `ScreenOverlaysLive`, `FrameCaptureLive`, screen-transition packets and capture lifetimes | #639 with the shared integration gate #637 |
+| HUD, targeting/labels, menus, text/fonts, maps, save/file UI | `HudRenderingLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
+| Remaining title and ending | `TitleMenuLive` menu/capture/palette paths; `EndingLive` illustrations, ripple and results | [#556](https://github.com/JEschete/VS-NativePort/issues/556), using #604's native API |
+| Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
+
+The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles
+and broad legacy-header dependencies, so file counts are not producer counts. #637 must classify and detach
+incidental non-rendering dependencies rather than exclude them to make the gate pass. Evidence belongs on
+the linked issues; the register records ownership/status, not a frozen report.
+
 **Retain:** draw order, palette animation, blending, clipping, required readbacks and selectable original visual rules.
 **Replace:** packet construction/traversal with typed draw items and explicit sort keys; use texture/material handles
 and a defined render-target capture API. Preserve an isolated comparison path until replacement outputs are verified.
 
 **Retirement gate:** migrated callers emit no GP0 packets or ordering-table links. Captures cover title/UI, room and
-actor geometry, all blend modes in use, palette updates, clipping and framebuffer-dependent effects. Shipping the old
-backend, if later approved, must not make the modern path depend on it.
+actor geometry, all blend modes in use, palette updates, clipping and framebuffer-dependent effects. The EC-01
+consumer report must show no shipping-path dependency before bridge removal; comparison code stays isolated
+from shipping linkage. A later optional-backend decision must not make the native base path depend on it.
 
 #### EC-02: SPU register and sample-memory model
 

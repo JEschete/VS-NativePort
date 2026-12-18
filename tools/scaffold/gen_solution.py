@@ -64,15 +64,16 @@ PROJECTS = [
     Project("VS.Content", "Content", refs=["VS.Engine"], legacy=True),
     Project("VS.Game", "Game", refs=["VS.Engine", "VS.Content"], folders=GAME_MODULES),
     Project("VS.Desktop", "Desktop", kind="exe", refs=["VS.Engine", "VS.Content", "VS.Game"],
-            libs=["sdl3", "movie", "audio", "crypto", "disc", "image", "catalog"]),
+            libs=["sdl3", "renderer", "movie", "audio", "crypto", "disc", "image", "catalog"]),
     Project("VS.CombatLab", "Tools\\CombatLab", kind="exe",
-            refs=["VS.Engine", "VS.Content", "VS.Game"], libs=["sdl3", "movie", "audio", "crypto", "disc", "image", "catalog"]),
+            refs=["VS.Engine", "VS.Content", "VS.Game"],
+            libs=["sdl3", "renderer", "movie", "audio", "crypto", "disc", "image", "catalog"]),
     Project("VS.Extract", "Tools\\Extract", kind="exe", console=True, refs=["VS.Engine", "VS.Content"],
             libs=["sdl3", "crypto", "disc", "image", "catalog"]),
     Project("VS.Launcher", "Tools\\Launcher", kind="exe",
             refs=["VS.Engine", "VS.Content"], libs=["sdl3", "shell", "crypto", "http", "disc", "image", "catalog"]),
     Project("VS.Tests", "Tests", kind="exe", console=True, refs=["VS.Engine", "VS.Content", "VS.Game"],
-            libs=["sdl3", "catch2", "movie", "audio", "crypto", "http", "disc", "image", "catalog"],
+            libs=["sdl3", "renderer", "catch2", "movie", "audio", "crypto", "http", "disc", "image", "catalog"],
             whole_archive=["VS.Engine", "VS.Content", "VS.Game"],
             see=["VS.CombatLab", "VS.Launcher", "VS.Extract"], extra_sources=[
                 r"Tools\Extract\src\AnimationAuthoring.cpp",
@@ -149,6 +150,7 @@ BY_NAME = {p.name: p for p in PROJECTS}
 # Import libraries per vcpkg package (vcpkg's lib\*.lib autolink does not reach the link line here).
 VCPKG_LIBS = {
     "sdl3": {"Debug": ["SDL3.lib"], "Release": ["SDL3.lib"]},
+    "renderer": {"Debug": ["SDL3_shadercross.lib"], "Release": ["SDL3_shadercross.lib"]},
     "shell": {"Debug": ["ole32.lib", "shell32.lib", "uuid.lib", "comctl32.lib", "uxtheme.lib"],
               "Release": ["ole32.lib", "shell32.lib", "uuid.lib", "comctl32.lib", "uxtheme.lib"]},
     "crypto": {"Debug": ["bcrypt.lib"], "Release": ["bcrypt.lib"]},

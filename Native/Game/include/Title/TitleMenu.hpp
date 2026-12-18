@@ -88,6 +88,8 @@ enum class Image : std::uint8_t {
   kCopyright
 };
 
+enum class Logo : std::uint8_t { kPublisher, kDeveloper };
+
 // A display area with its screen window (SetDefDispEnv) and a draw area
 // (SetDefDrawEnv), put together.
 struct DisplaySetup {
@@ -215,6 +217,11 @@ class Host : public Render::ImmediatePacketTarget {
   [[nodiscard]] virtual int ElapsedTicks() = 0;
   // Waits `ticks` ticks, then advances pending loads and play time.
   virtual void AdvanceFrameClock(int ticks) = 0;
+
+  virtual void BeginLogos() = 0;
+  virtual void DrawLogo(Logo logo, std::uint8_t brightness) = 0;
+  virtual void PresentLogoFrame(std::size_t buffer) = 0;
+  virtual void EndLogos() noexcept = 0;
 
   // Uploads the image into the VRAM area, which it must fill exactly.
   virtual void UploadImage(Image image, const Render::ScreenRect& area) = 0;

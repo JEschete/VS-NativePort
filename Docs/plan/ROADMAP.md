@@ -62,9 +62,11 @@ restart; a consumer that refuses it keeps the previous mode. Widescreen
 - ~~**Q1** Renderer backend~~: **SDL3 GPU**, optional direct D3D12 later behind `Engine\Render` (D14).
 - ~~**Q2** Contribute renames upstream~~: **No** (owner, 2026-10-15). Renames live only in our ledgers and `Native\`.
 - ~~**Q3** Enemy data location~~: **Answered.** ZND (records), ZUD (models), MPD (spawns), MON.BIN (bestiary); see [ENEMY_DATA_SCHEME.md (archived)](https://github.com/JEschete/VS-NativePort/blob/0e3ae7d8df169bc684c8155fa44b90e731bb4e69/Docs/ENEMY_DATA_SCHEME.md).
-- **Q4 Compatibility renderer lifetime:** reconcile the page-image decision recorded in `PageSpace.hpp` with
-  D1/D8 and §2.2. Working assumption: retain it for comparison while replacing callers, then retire it from the shipping
-  path. An optional fidelity backend needs explicit approval, isolated dependencies and its own verification coverage.
+- ~~**Q4 Compatibility renderer lifetime**~~: [#604](https://github.com/JEschete/VS-NativePort/issues/604) retains
+  compatibility only for unmigrated consumers and isolated development/test comparisons. Verified native slices
+  use the native base path without a player backend selector or enhancement toggle. Remove compatibility from
+  shipping after every family has migrated and the EC-01 report has no shipping-path dependency; #637 owns
+  that final gate. An optional shipping fidelity backend still requires a separate owner decision.
 - **Q5 Audio backend:** resolved by D23 (sfizz with SFZ+WAV instruments driven by the existing AKAO sequencer).
   M5 still defines the supported fidelity rules and unsupported modes; no competing synthesis backend is authorized.
 - **Q6 Save encoding and migration:** the initial native-only milestone uses versioned JSON with semantic

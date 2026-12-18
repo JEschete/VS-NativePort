@@ -140,6 +140,8 @@ class FakeHost final : public title::Host {
   int ticks = 0;
   int tick_limit = kTickLimit;
   int clock_advances = 0;
+  int logo_runs = 0;
+  int logo_ends = 0;
 
   std::vector<std::vector<std::uint32_t>> packets;
   int packet_count = 0;
@@ -217,6 +219,25 @@ class FakeHost final : public title::Host {
       packets.emplace_back(packet.begin(), packet.end());
     }
   }
+
+  // Isolated compatibility comparison: the production logo API never builds
+  // these packets, page addresses or display environments.
+  void BeginLogos() override {
+    ++logo_runs;
+    ClearImage({0, 0, 320, 512});
+    UploadImage(title::Image::kPublisherPalette, {320, 64, 16, 1});
+    UploadImage(title::Image::kPublisherPixels, {320, 0, 64, 48});
+    UploadImage(title::Image::kDeveloperLogo, {0, 240, 32, 14});
+    PresentLogoFrame(1);
+  }
+  void DrawLogo(title::Logo logo, std::uint8_t brightness) override {
+    VS::Render::DrawImmediateSprite(
+        *this, VS::test_support::CompatibilityLogoSprite(logo, brightness));
+  }
+  void PresentLogoFrame(std::size_t buffer) override {
+    PutDisplay(VS::test_support::CompatibilityLogoDisplay(buffer));
+  }
+  void EndLogos() noexcept override { ++logo_ends; }
 
   void Refuse(std::string_view what) override {
     Log("Refuse");
@@ -939,6 +960,15 @@ TEST_CASE("Title developer logo skips to its fade on a button",
   CHECK(host.packet_count == 429);
   CHECK(host.polls == 65);
   CHECK(host.displays.size() == 430);
+}
+
+TEST_CASE("Title logos release their scene when a wait is cancelled",
+          "[title][title-menu]") {
+  FakeHost host;
+  host.tick_limit = 30;
+  CHECK_THROWS_AS(title::ShowPublisherAndDeveloper(host), std::runtime_error);
+  CHECK(host.logo_runs == 1);
+  CHECK(host.logo_ends == 1);
 }
 
 TEST_CASE("Title menu captures its strips and copyright",

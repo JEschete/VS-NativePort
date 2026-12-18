@@ -22,16 +22,42 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
 ### 6.2 Graphics (`Engine\Render`)
 - **Responsibility:** everything visible. The game submits *what* to draw, and the backend decides *how*.
 - **Model:**
-  - `RenderQueue` per frame. Draw items carry a `SortKey { layer, depth, sequence }`, which replaces OT index + `AddPrim` order. Reverse-depth ordering is reproduced by the key, not by a linked list.
-  - Draw items: `Triangle/Quad` (flat, gouraud, textured, textured-gouraud), `Sprite`, `Tile`, `Line`, `Fill`.
-  - Materials: `BlendMode { Opaque, Half, Add, Sub, AddQuarter }`, `TextureRef`, `Palette`, semi-transparency flags.
-  - **Texture page space:** the original data refers to textures by tpage/clut coordinates. `Engine\Render` keeps a *logical* 1024×512 texture-page space that maps those coordinates to real GPU textures and palettes. It is a lookup structure (rect → texture + palette), not emulated VRAM. TIM uploads (`LoadImage`) register textures in that space.
-  - **Capture API:** `Capture(rect) → TextureHandle` replaces `StoreImage`/`MoveImage` readbacks (title menu background, screen effects, battle transitions).
-  - Display: `SetDisplayArea`, `SetClearColor`, fades, letterbox, all as typed calls.
+  - `NativeRenderer` owns SDL3 GPU targets, textures and materials. A frame copies submitted triangle/quad
+    vertices and sorts `NativeSortKey` by ascending layer, descending depth, then ascending sequence; exact ties
+    retain submission order. Sprites and tiles use quads. No ordering-table slots or links enter this API.
+  - Materials select flat/Gouraud shading, point-sampled owned images, modulation/raw colour, dithering,
+    blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.
+  - **Images:** decoded native images, with an explicit palette row, or RGBA plus a coverage mask become
+    texture handles. Handles are never recycled, including after reset or across renderer instances.
+    Texture updates replace GPU storage transactionally. Texture-page/CLUT lookup belongs only to the
+    remaining compatibility adapters, not the native destination.
+  - **Targets/capture:** targets have independent physical and logical extents; viewport and clip are physical
+    rectangles. `Capture(target, rect)` owns a GPU texture independent of subsequent target draws/reconfiguration;
+    `Readback` returns owned pixels. Neither API addresses PageSpace.
+  - **Lifetime:** the device and renderer share an owning thread. Resource changes and capture require a closed
+    frame; `AbortFrame` drops pending draws, and reset releases all handles and presentation state. Failed
+    submissions report errors rather than falling back to compatibility. SDL retains in-flight GPU resources
+    until submitted work no longer needs them.
+  - **Live reconfiguration:** at a closed-frame safe point, `Reconfigure` allocates and fills a replacement target
+    before swapping its handle and selected presentation. Failure retains the old target, output and history
+    epoch. Success nearest-scales the prior image, retires the old target and advances the epoch; consumers
+    must discard interpolation history and derive their next viewport from the new description. Owned captures
+    remain independent. No restart or game reload is required.
+  - **Presentation:** `Device::PresentNative` blits the selected native target to the swapchain with letterboxing.
+    Desktop captures read that target, not compatibility pages. CPU-image presentation remains for movies and
+    unmigrated consumers.
+- **Adoption:** [#604](https://github.com/JEschete/VS-NativePort/issues/604) adopts the complete publisher/developer
+  logo sequence through `TitleLogos`, including fades, skip timing, double buffering and cancellation cleanup.
+  Base presentation uses this path without an enhancement toggle. Compatibility comparisons are test-only;
+  remaining title/ending rendering belongs to [#556](https://github.com/JEschete/VS-NativePort/issues/556), and
+  the complete family inventory/retirement gates are in [EC-01](EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer).
 - **Absorbs:** libgpu (78 symbols, 1,742 uses) via `Legacy\gpu_*.cpp` shims, then migrated; `Graphics` (121 rows).
 - **Phase 1:** native resolution 320×240 (and the 512/640 modes the game uses), point sampling, affine mapping, dithering optional. Parity first.
 - **Phase 2:** resolution scale, widescreen, perspective-correct mapping, sub-pixel vertices, 60 fps interpolation (the queue stores previous transforms).
-- **Tests:** capture comparison of title, menu and first room against DuckStation reference images with a tolerance metric.
+- **Tests:** native GPU output and lifetime fixtures, isolated compatibility comparisons, and matched native
+  captures; original-game reference captures use RetroArch. Native reconfiguration fixtures exercise the
+  preparation-only enhancement path; players and preferences cannot enable them. Widescreen/aspect preparation
+  (#90/#92) remains hidden and disabled.
 
 ### 6.3 Audio (`Engine\Audio`, `Audio::Seq`)
 - **Responsibility:** music, SFX, voice/XA streams.

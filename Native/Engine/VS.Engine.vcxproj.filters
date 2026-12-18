@@ -633,6 +633,12 @@
     <ClCompile Include="src\Render\ModelWorkspace.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\NativeRenderer.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Render\NativeRendererShaders.hpp">
+      <Filter>src\Render</Filter>
+    </ClInclude>
     <ClCompile Include="src\Render\NativeTextDraw.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -1168,6 +1174,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\ModelWorkspace.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\NativeRenderer.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\NativeTextDraw.hpp">

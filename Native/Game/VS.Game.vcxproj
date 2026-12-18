@@ -1525,6 +1525,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Title\TitleArt.cpp" />
+    <ClCompile Include="src\Title\TitleLogos.cpp" />
     <ClCompile Include="src\Title\TitleMenu.cpp" />
     <ClCompile Include="src\Title\TitleMenuLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1969,6 +1970,7 @@
     <ClInclude Include="include\Battle\StatusLifecycleLive.hpp" />
     <ClInclude Include="include\Battle\StatusQueue.hpp" />
     <ClInclude Include="include\Battle\StatusQueueLive.hpp" />
+    <ClInclude Include="include\Battle\StatValues.hpp" />
     <ClInclude Include="include\Battle\StringContextLive.hpp" />
     <ClInclude Include="include\Battle\Targeting.hpp" />
     <ClInclude Include="include\Battle\TargetingDraw.hpp" />
@@ -2369,6 +2371,7 @@
     <ClInclude Include="include\State\ScriptFlags.hpp" />
     <ClInclude Include="include\State\ScriptFlagsLive.hpp" />
     <ClInclude Include="include\Title\TitleArt.hpp" />
+    <ClInclude Include="include\Title\TitleLogos.hpp" />
     <ClInclude Include="include\Title\TitleMenu.hpp" />
     <ClInclude Include="include\Title\TitleMenuLive.hpp" />
   </ItemGroup>

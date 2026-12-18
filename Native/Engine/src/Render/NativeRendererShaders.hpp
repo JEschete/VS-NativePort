@@ -1,0 +1,89 @@
+#pragma once
+
+namespace VS::Render::native_shaders {
+
+inline constexpr char kVertex[] = R"(
+cbuffer View : register(b0, space1) {
+    float2 logicalSize;
+    float2 viewportSize;
+};
+struct Input {
+    float2 position : TEXCOORD0;
+    float2 uv : TEXCOORD1;
+    float3 color : TEXCOORD2;
+};
+struct Output {
+    float4 position : SV_Position;
+    noperspective float2 uv : TEXCOORD0;
+    noperspective float3 color : TEXCOORD1;
+};
+Output main(Input input) {
+    Output output;
+    float2 position = input.position / logicalSize + 0.5 / viewportSize;
+    output.position = float4(position.x * 2.0 - 1.0,
+                             1.0 - position.y * 2.0, 0.0, 1.0);
+    output.uv = input.uv;
+    output.color = input.color;
+    return output;
+}
+)";
+
+inline constexpr char kFragment[] = R"(
+Texture2D<float4> image : register(t0, space2);
+Texture2D<float4> previous : register(t1, space2);
+SamplerState imageSampler : register(s0, space2);
+SamplerState previousSampler : register(s1, space2);
+cbuffer Material : register(b0, space3) {
+    uint textured;
+    uint rawTexture;
+    uint translucent;
+    uint blend;
+    uint blendAll;
+    uint dither;
+    uint2 imageSize;
+    float2 targetSize;
+    float2 unused;
+};
+struct Input {
+    float4 position : SV_Position;
+    noperspective float2 uv : TEXCOORD0;
+    noperspective float3 color : TEXCOORD1;
+};
+float4 main(Input input) : SV_Target0 {
+    int3 color = int3(floor(input.color + 0.5));
+    bool composite = translucent != 0;
+    if (textured != 0) {
+        int2 texel = int2(floor(input.uv + 0.5));
+        if (any(texel < 0) || any(texel >= int2(imageSize))) discard;
+        float4 sampleValue = image.SampleLevel(
+            imageSampler, (float2(texel) + 0.5) / float2(imageSize), 0);
+        uint4 sampleBits = uint4(floor(sampleValue * 255.0 + 0.5));
+        if (sampleBits.a == 0) discard;
+        composite = composite && (blendAll != 0 || sampleBits.a < 255);
+        int3 channels = int3(sampleBits.rgb >> 3) << 3;
+        color = rawTexture != 0 ? channels : (channels * color) >> 7;
+    }
+    if (dither != 0) {
+        static const int offsets[16] = {
+            -4, 0, -3, 1, 2, -2, 3, -1,
+            -3, 1, -4, 0, 3, -1, 2, -2
+        };
+        uint2 pixel = uint2(input.position.xy);
+        color += offsets[(pixel.y & 3) * 4 + (pixel.x & 3)];
+    }
+    color = clamp(color, 0, 255) >> 3;
+    if (composite) {
+        float4 old = previous.SampleLevel(
+            previousSampler, input.position.xy / targetSize, 0);
+        int3 destination = int3(floor(old.rgb * 255.0 + 0.5)) >> 3;
+        if (blend == 0) color = (destination + color) >> 1;
+        else if (blend == 1) color = min(31, destination + color);
+        else if (blend == 2) color = max(0, destination - color);
+        else color = min(31, destination + color / 4);
+    }
+    int3 expanded = (color << 3) | (color >> 2);
+    return float4(float3(expanded) / 255.0, 1.0);
+}
+)";
+
+}  // namespace VS::Render::native_shaders

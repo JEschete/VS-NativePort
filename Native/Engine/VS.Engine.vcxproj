@@ -293,6 +293,7 @@
     <ClCompile Include="src\Render\ModelGeometry.cpp" />
     <ClCompile Include="src\Render\ModelMesh.cpp" />
     <ClCompile Include="src\Render\ModelWorkspace.cpp" />
+    <ClCompile Include="src\Render\NativeRenderer.cpp" />
     <ClCompile Include="src\Render\NativeTextDraw.cpp" />
     <ClCompile Include="src\Render\NativeTextLayout.cpp" />
     <ClCompile Include="src\Render\NativeTextQueue.cpp" />
@@ -392,6 +393,7 @@
     <ClInclude Include="src\Render\LegacyPackets.hpp" />
     <ClInclude Include="src\Render\Loading.hpp" />
     <ClInclude Include="src\Render\ModelDraw.hpp" />
+    <ClInclude Include="src\Render\NativeRendererShaders.hpp" />
     <ClInclude Include="src\Render\Primitives.hpp" />
     <ClInclude Include="src\Render\Render.hpp" />
     <ClInclude Include="src\Render\ScreenTransition.hpp" />
@@ -537,6 +539,7 @@
     <ClInclude Include="include\Render\ModelGeometryLive.hpp" />
     <ClInclude Include="include\Render\ModelMesh.hpp" />
     <ClInclude Include="include\Render\ModelWorkspace.hpp" />
+    <ClInclude Include="include\Render\NativeRenderer.hpp" />
     <ClInclude Include="include\Render\NativeTextDraw.hpp" />
     <ClInclude Include="include\Render\NativeTextLayout.hpp" />
     <ClInclude Include="include\Render\PageSpace.hpp" />

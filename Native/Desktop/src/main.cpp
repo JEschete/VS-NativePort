@@ -38,6 +38,7 @@
 #include "Platform/Enhancements.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/Device.hpp"
+#include "Render/NativeRenderer.hpp"
 #include "Render/PageSpace.hpp"
 
 namespace fs = std::filesystem;
@@ -173,6 +174,16 @@ std::optional<u64> ParseTick(std::string_view text) {
   return value;
 }
 
+Render::NativePixels ReadNativeFrame(Render::NativeTargetHandle target) {
+  auto* renderer = Render::LiveNativeRenderer();
+  if (renderer == nullptr) {
+    throw std::logic_error("native capture has no renderer");
+  }
+  auto pixels = renderer->Readback(target);
+  if (!pixels) throw std::runtime_error(pixels.error());
+  return std::move(*pixels);
+}
+
 struct Capture {
   fs::path dir;
   std::vector<u64> ticks;
@@ -223,7 +234,15 @@ struct Capture {
     Write(tick, black, kClearWidth, kClearHeight);
   }
 
-  void Write(u64 tick, const std::vector<u32>& rgba, i32 w, i32 h) const {
+  void WriteNative(u64 tick, Render::NativeTargetHandle target) const {
+    if (dir.empty() || !Selects(tick)) return;
+    const auto pixels = ReadNativeFrame(target);
+    Write(tick, pixels.rgba, static_cast<i32>(pixels.size.width),
+          static_cast<i32>(pixels.size.height), false);
+  }
+
+  void Write(u64 tick, const std::vector<u32>& rgba, i32 w, i32 h,
+             bool compatibility_pages = true) const {
     if (dir.empty() || !Selects(tick)) {
       return;
     }
@@ -239,7 +258,7 @@ struct Capture {
     } else {
       VS::Core::LogInfo("capture", "{} ({}x{})", file.string(), w, h);
     }
-    if (pages) {
+    if (pages && compatibility_pages) {
       constexpr u32 kChannelBits = 5;
       constexpr u32 kChannelMaximum = (1u << kChannelBits) - 1;
       constexpr u32 kByteMaximum = (1u << CHAR_BIT) - 1;
@@ -601,9 +620,11 @@ struct PresentedFrame {
   i32 width = 0;
   i32 height = 0;
   float aspect = Render::Device::kDefaultDisplayAspect;
+  std::optional<Render::NativeTargetHandle> native;
 };
 
 bool UpdatePresentedFrame(PresentedFrame& frame) {
+  frame.native.reset();
   const auto movie = VS::Movie::Intro::CurrentVideoFrame();
   if (!movie.rgba.empty()) {
     frame.pixels.assign(movie.rgba.begin(), movie.rgba.end());
@@ -614,6 +635,18 @@ bool UpdatePresentedFrame(PresentedFrame& frame) {
     return true;
   }
   frame.aspect = Render::Device::kDefaultDisplayAspect;
+  auto* renderer = Render::LiveNativeRenderer();
+  const auto presentation =
+      renderer != nullptr ? renderer->Presentation() : std::nullopt;
+  if (presentation) {
+    const auto description = renderer->Describe(presentation->target);
+    if (!description) throw std::runtime_error(description.error());
+    frame.pixels.clear();
+    frame.width = static_cast<i32>(description->pixels.width);
+    frame.height = static_cast<i32>(description->pixels.height);
+    frame.native = presentation->target;
+    return presentation->enabled;
+  }
   return Render::GamePages().Present(frame.pixels, frame.width, frame.height);
 }
 
@@ -641,8 +674,13 @@ class PresentationProbe {
   }
 
   void Mark(PresentedFrame& frame) const {
-    if (!on_ || frame.pixels.size() != static_cast<usize>(frame.width) *
-                                           static_cast<usize>(frame.height)) {
+    if (!on_) return;
+    if (frame.native) {
+      frame.pixels = ReadNativeFrame(*frame.native).rgba;
+      frame.native.reset();
+    }
+    if (frame.pixels.size() !=
+        static_cast<usize>(frame.width) * static_cast<usize>(frame.height)) {
       return;
     }
     constexpr i32 kSide = 16;
@@ -811,13 +849,30 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
     VS::Core::LogTrace("frame", "end tick; presented={}, image={}x{}", shown,
                        frame.width, frame.height);
   }
-  if (shown) {
+  if (shown && frame.native) {
+    settings.capture.WriteNative(game.Ticks(), *frame.native);
+  } else if (shown) {
     settings.capture.Write(game.Ticks(), frame.pixels, frame.width,
                            frame.height);
   } else {
     settings.capture.WriteClear(game.Ticks());
   }
   return shown;
+}
+
+void PresentFrame(Render::Device& gpu, const PresentedFrame& frame,
+                  bool shown) {
+  if (shown && frame.native) {
+    if (auto presented = gpu.PresentNative(*frame.native, frame.aspect);
+        !presented) {
+      throw std::runtime_error(presented.error());
+    }
+  } else if (shown) {
+    gpu.PresentImage(frame.pixels.data(), frame.width, frame.height,
+                     frame.aspect);
+  } else {
+    gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
+  }
 }
 
 int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
@@ -842,6 +897,7 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
                          app.Window());
     return 1;
   }
+  const Render::ScopedNativeRenderer native_scope(gpu.Native());
   if (trace != nullptr) {
     trace->Event("render.gpu",
                  {{"backend", gpu.BackendName()},
@@ -899,12 +955,7 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
       shown = UpdatePresentedFrame(frame);
       enhancements.Mark(frame);
     }
-    if (shown) {
-      gpu.PresentImage(frame.pixels.data(), frame.width, frame.height,
-                       frame.aspect);
-    } else {
-      gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
-    }
+    PresentFrame(gpu, frame, shown);
     if (settings.max_ticks != 0 && game.Ticks() >= settings.max_ticks) {
       VS::Core::LogInfo("boot", "stopping after {} ticks (--frames)",
                         game.Ticks());
