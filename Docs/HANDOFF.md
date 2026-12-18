@@ -2,34 +2,38 @@
 
 ## Code checkpoint
 
-`83b0e9d33` retires the legacy live controller storage for
-[#489](https://github.com/JEschete/VS-NativePort/issues/489), following the
-native-settings codec and typed-reader checkpoints. Commands, results,
-exact CI revisions and closure evidence belong on that issue.
+`e05e45eaa` adds checked native assembly and gem mutations for
+[#542](https://github.com/JEschete/VS-NativePort/issues/542), following the
+stack/order and invalid-table correction in `2129628b0`.
+[#489](https://github.com/JEschete/VS-NativePort/issues/489) is closed; EC-07
+retirement is recorded in `df7fc4278`. Evidence belongs on the issues.
 
 ## Work in progress
 
-The owner authorizes the agreed completion queue. EC-07's legacy input view
-is deleted: readers and poll/reset writers share native controller state,
-and player settings have explicit save-layout codecs. Input behavior and
-controller replays are verified; #489 owns its publication and closure gate.
-The next inventory migration has been scoped but no live inventory consumer
-is migrated by this checkpoint.
+The owner authorizes the agreed completion queue. #542 is active.
+`InventoryModel` now supports checked consumption, order repair, assembly,
+in-place staged reassembly, disassembly and gem attachment. These operations
+retain part ownership and reject invalid changes before publishing state.
+The live game still uses the record inventory; this is a native-model
+capability checkpoint, not live-consumer adoption or issue completion.
 
 ## Next step
 
-After #489's final checkpoint is green and the issue is closed, continue
-with #542: handle-based live inventory operations, equipment/menu/loot and
-workshop consumers, native save capture/restore, and retirement of the live
-record adapter. Preserve capacity policies and supported old saves. Then
-complete #499's remaining catalog/runtime/authoring gates. Apply #520's
-authoring rules throughout; its aggregate acceptance comes later.
+Complete checked transfer/stacking and combination operations, then switch
+the live owner and equipment/menu/loot/workshop consumers to handles without
+adding a mirrored record inventory. Move new-game initialization and native
+save capture/restore to the owned model; retain old-save decoding at import
+boundaries. Retire the affected hazards only after the actual callers are
+migrated, then verify controller-driven failure/re-entry and save behavior.
+Continue with #499 after #542's complete acceptance and CI gates pass.
+Apply #520's authoring rules throughout.
 
 ## Open limits
 
-Inventory remains PS1-shaped in live memory; #542 must not be closed for
-the existing persistence-only `InventoryModel` slice. Physical input
-behavior is unchanged; the camera still consumes the physical left stick.
+Inventory remains PS1-shaped in live memory. Workshop stat-byte and material
+kind restrictions, raw new-game inventory initialization and the live save
+record adapter remain #542 work. Default gameplay capacities must not change.
+Physical input behavior is unchanged; the camera uses the physical left stick.
 The native renderer foundation is closed under #604, but EC-01's remaining
 families stay with #635/#638/#636/#556/#639 and final retirement #637.
 Phase 2 follows the base-game gates and live-toggle contract. Widescreen
