@@ -97,6 +97,16 @@ items::WeaponDelivery Weapon(std::vector<items::GemItem> gems = {}) {
   return {.blade = Blade(), .grip = Grip(), .gems = std::move(gems)};
 }
 
+void CheckCopiedWeapon(const items::WeaponItem& weapon,
+                       const items::ItemName& name) {
+  CHECK(weapon.blade == 1);
+  CHECK(weapon.grip == 1);
+  CHECK_FALSE(weapon.gems[0]);
+  CHECK(weapon.gems[1] == 1);
+  CHECK(weapon.name == name);
+  CHECK_FALSE(weapon.equipped);
+}
+
 void CheckExportedBlade(const items::InventoryRecords& records) {
   const auto& blade = records.items.blades[0];
   CHECK(blade.id == 1);
@@ -496,6 +506,169 @@ TEST_CASE("Native weapon sockets reject excess and differently owned gems",
       model.SetGems(weapon, {std::nullopt, std::nullopt, std::nullopt, second}),
       "4 sockets exceed 3");
   CHECK(model.State() == before);
+}
+
+TEST_CASE("Native inventory copies own independent parts and sparse sockets",
+          "[inventory-model][inventory-native-transfer]") {
+  auto source = Carried();
+  const auto blade = RequireValue(source.Add(Blade()));
+  const auto grip = RequireValue(source.Add(Grip()));
+  const auto gem = RequireValue(source.Add(Gem()));
+  items::ItemName name{};
+  name[0] = 'A';
+  const auto weapon =
+      RequireValue(source.Assemble({blade, grip, {std::nullopt, gem}, name}));
+  RequireOk(source.SetEquipped(weapon, true));
+  const auto before = source.State();
+  auto target = Carried();
+  const auto held = RequireValue(target.Add(Blade(2)));
+  RequireValue(target.Add(Grip(97)));
+  RequireValue(target.Add(Gem(262)));
+  const auto copied = RequireValue(target.CopyFrom(source, weapon));
+  const auto* received = target.Weapon(copied);
+  if (received == nullptr) FAIL("copied weapon is missing");
+  CheckCopiedWeapon(*received, name);
+  CHECK(source.State() == before);
+  CHECK(target.Blade(held) != nullptr);
+}
+
+TEST_CASE("Native shield copies retain saved base metadata but not equipment",
+          "[inventory-model][inventory-native-transfer]") {
+  items::InventoryState state;
+  state.shields.push_back({0,
+                           {.base = Armor("shield.item-127"),
+                            .equipped = true,
+                            .legacy_index = 41}});
+  auto source = RequireValue(InventoryModel::FromState(
+      Catalog(), items::kCarriedPolicy, std::move(state)));
+  const auto shield = source.HandleAt(InventoryTable::kShield, 0);
+  if (!shield) FAIL("missing source shield");
+  auto target =
+      RequireValue(InventoryModel::Create(Catalog(), items::kStoragePolicy));
+  const auto copied = RequireValue(target.CopyFrom(source, *shield));
+  const auto* received = target.Shield(copied);
+  if (received == nullptr) FAIL("copied shield is missing");
+  CHECK(received->legacy_index == 41);
+  CHECK(received->base == source.State().shields.front().item.base);
+  CHECK_FALSE(received->equipped);
+}
+
+TEST_CASE("Native weapon copy capacity failure leaves no copied parts",
+          "[inventory-model][inventory-native-transfer]") {
+  auto source = Carried();
+  const auto weapon = RequireValue(source.Deliver(Weapon({Gem()})));
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(InventoryTable::kWeapon)] = 0;
+  auto target = RequireValue(InventoryModel::Create(Catalog(), policy));
+  const auto before = target.State();
+  const auto original = source.State();
+  RequireRefusal(target.CopyFrom(source, weapon), "all 0 slots are full");
+  CHECK(target.State() == before);
+  CHECK(source.State() == original);
+}
+
+TEST_CASE("Native misc copies merge in carried display order",
+          "[inventory-model][inventory-native-transfer]") {
+  auto source = Carried();
+  const auto incoming = RequireValue(source.Add(Misc(7)));
+  auto target = Carried();
+  const auto first = RequireValue(target.Add(Misc(95)));
+  const auto second = RequireValue(target.Add(Misc(95)));
+  RequireOk(target.SetOrder(InventoryTable::kMisc, std::array{second, first}));
+  const auto received = RequireValue(target.CopyFrom(source, incoming));
+  CHECK(received == second);
+  const auto* first_stack = target.Misc(first);
+  const auto* second_stack = target.Misc(second);
+  if (first_stack == nullptr || second_stack == nullptr) {
+    FAIL("merge lost a receiving stack");
+  }
+  CHECK(first_stack->count == 97);
+  CHECK(second_stack->count == 100);
+  CHECK(target.State().misc.size() == 2);
+  CHECK(source.State().misc.front().item.count == 7);
+}
+
+TEST_CASE(
+    "Native misc copy refuses a partial merge when the remainder cannot fit",
+    "[inventory-model][inventory-native-transfer]") {
+  auto source = Carried();
+  const auto incoming = RequireValue(source.Add(Misc(7)));
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(InventoryTable::kMisc)] = 1;
+  auto target = RequireValue(InventoryModel::Create(Catalog(), policy));
+  RequireValue(target.Add(Misc(95)));
+  const auto before = target.State();
+  RequireRefusal(target.CopyFrom(source, incoming), "all 1 slots are full");
+  CHECK(target.State() == before);
+  CHECK(source.State().misc.front().item.count == 7);
+}
+
+TEST_CASE(
+    "Native storage misc copies merge in slot order and allocate remainders",
+    "[inventory-model][inventory-native-transfer]") {
+  auto source = Carried();
+  const auto incoming = RequireValue(source.Add(Misc(12)));
+  auto target =
+      RequireValue(InventoryModel::Create(Catalog(), items::kStoragePolicy));
+  RequireValue(target.Add(Misc(95)));
+  RequireValue(target.Add(Misc(95)));
+  const auto received = RequireValue(target.CopyFrom(source, incoming));
+  const auto* remainder = target.Misc(received);
+  if (remainder == nullptr) FAIL("missing remainder stack");
+  CHECK(received.slot == 2);
+  CHECK(remainder->count == 2);
+  CHECK(target.State().misc[0].item.count == 100);
+  CHECK(target.State().misc[1].item.count == 100);
+  CHECK(target.State().order.misc.empty());
+}
+
+TEST_CASE(
+    "Native transfers invalidate moved identities and retain target handles",
+    "[inventory-model][inventory-native-transfer]") {
+  auto source = Carried();
+  const auto weapon = RequireValue(source.Deliver(Weapon({Gem()})));
+  const auto gem = source.HandleAt(InventoryTable::kGem, 0);
+  if (!gem) FAIL("missing source gem");
+  RequireOk(source.SetOrder(InventoryTable::kWeapon, std::array{weapon}));
+  auto target = Carried();
+  const auto held = RequireValue(target.Add(Misc()));
+  const auto received = RequireValue(target.TransferFrom(source, weapon));
+  RequireRefusal(source.Check(weapon), "stale item handle");
+  RequireRefusal(source.Check(*gem), "stale item handle");
+  CHECK(source.State().blades.empty());
+  CHECK(source.State().order.weapons.empty());
+  CHECK(target.Weapon(received) != nullptr);
+  CHECK(target.Misc(held) != nullptr);
+}
+
+TEST_CASE(
+    "Native transfers roll back copied parts when source removal is refused",
+    "[inventory-model][inventory-native-transfer]") {
+  auto source = Carried();
+  RequireValue(source.Deliver(Weapon()));
+  const auto blade = source.HandleAt(InventoryTable::kBlade, 0);
+  if (!blade) FAIL("missing attached blade");
+  auto target = Carried();
+  const auto before_source = source.State();
+  const auto before_target = target.State();
+  RequireRefusal(target.TransferFrom(source, *blade), "attached to");
+  CHECK(source.State() == before_source);
+  CHECK(target.State() == before_target);
+}
+
+TEST_CASE("Native copies reject stale handles and isolate self-copy reads",
+          "[inventory-model][inventory-native-transfer]") {
+  auto model = Carried();
+  const auto stale = RequireValue(model.Add(Gem()));
+  RequireOk(model.Remove(stale));
+  RequireRefusal(model.CopyFrom(model, stale), "stale item handle");
+  const auto stack = RequireValue(model.Add(Misc(4)));
+  const auto received = RequireValue(model.CopyFrom(model, stack));
+  CHECK(received == stack);
+  const auto* doubled = model.Misc(stack);
+  if (doubled == nullptr) FAIL("self-copy invalidated its source stack");
+  CHECK(doubled->count == 8);
+  RequireRefusal(model.TransferFrom(model, stack), "same inventory");
 }
 
 TEST_CASE("Inventory model updates keep the definition and placement",

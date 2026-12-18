@@ -324,6 +324,15 @@ class InventoryModel {
   // Removes an item; a weapon takes its blade, grip and gems with it and a
   // shield its gems. A part attached to a weapon or shield is refused.
   [[nodiscard]] Result<void> Remove(ItemHandle handle);
+  // Copies the instance and its attached parts. Misc items merge in the
+  // carried list order (storage uses slot order), then occupy a free slot.
+  // Returns the new instance or the first receiving stack when fully merged.
+  [[nodiscard]] Result<ItemHandle> CopyFrom(const InventoryModel& source,
+                                            ItemHandle handle);
+  // Both inventories change together, or neither does. Existing target
+  // handles remain valid; handles of removed source instances become stale.
+  [[nodiscard]] Result<ItemHandle> TransferFrom(InventoryModel& source,
+                                                ItemHandle handle);
   // Takes one from a misc stack and removes the exhausted instance.
   [[nodiscard]] Result<void> Consume(ItemHandle stack);
   // Replaces an item's values; its definition and placement are kept and a
@@ -359,6 +368,12 @@ class InventoryModel {
   [[nodiscard]] Result<void> RequireKind(ItemHandle handle,
                                          InventoryTable table) const;
   [[nodiscard]] Result<GemSockets> ResolveGems(const GemHandles& gems) const;
+  [[nodiscard]] Result<GemHandles> CopyGems(const InventoryState& source,
+                                            const GemSockets& gems);
+  [[nodiscard]] Result<ItemHandle> CopyInstance(const InventoryModel& source,
+                                                ItemHandle handle);
+  [[nodiscard]] Result<ItemHandle> ReceiveMisc(MiscItem item);
+  void ApplyPrepared(InventoryModel&& prepared) noexcept;
 
   Catalog m_catalog_;
   InventoryPolicy m_policy_;

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -13,6 +14,7 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/MaterialCatalog.hpp"
+#include "Items/Inventory.hpp"
 #include "State/Progress.hpp"
 
 namespace VS::Items {
@@ -1539,6 +1541,147 @@ InventoryModel::Result<void> InventoryModel::SetGems(ItemHandle equipment,
     ItemAt(next.shields, equipment.slot)->gems = *sockets;
   }
   return Commit(std::move(next));
+}
+
+InventoryModel::Result<GemHandles> InventoryModel::CopyGems(
+    const InventoryState& source, const GemSockets& gems) {
+  GemHandles copied;
+  copied.reserve(gems.size());
+  for (const auto& slot : gems) {
+    if (!slot) {
+      copied.push_back(std::nullopt);
+      continue;
+    }
+    const auto gem = Add(*ItemAt(source.gems, *slot));
+    if (!gem) return std::unexpected(gem.error());
+    copied.push_back(*gem);
+  }
+  return copied;
+}
+
+InventoryModel::Result<ItemHandle> InventoryModel::ReceiveMisc(MiscItem item) {
+  Slots order;
+  if (m_policy_.carried) {
+    const auto rebuilt = RebuildOrder(InventoryTable::kMisc);
+    if (!rebuilt) return std::unexpected(rebuilt.error());
+    order = m_state_.order.misc;
+  } else {
+    for (const auto& entry : m_state_.misc) order.push_back(entry.slot);
+  }
+  using Count = decltype(item.count);
+  std::uint64_t remaining = item.count;
+  std::optional<std::uint16_t> first;
+  for (const auto slot : order) {
+    auto& stack = *ItemAt(m_state_.misc, slot);
+    if (stack.definition != item.definition) continue;
+    const auto total = remaining + stack.count;
+    const auto stored =
+        std::min<std::uint64_t>(total, Inventory::kMiscStackLimit);
+    if (!first && stored != stack.count) first = slot;
+    stack.count = static_cast<Count>(stored);
+    remaining = total - stored;
+  }
+  if (remaining == 0) {
+    if (!first) {
+      return std::unexpected(
+          std::format("{}: no stack received the misc item", m_policy_.scope));
+    }
+    return MakeHandle(InventoryTable::kMisc, *first);
+  }
+  if (remaining > std::numeric_limits<Count>::max()) {
+    return std::unexpected(
+        std::format("{}: misc remainder {} exceeds instance count storage",
+                    m_policy_.scope, remaining));
+  }
+  item.count = static_cast<Count>(remaining);
+  return Add(std::move(item));
+}
+
+InventoryModel::Result<ItemHandle> InventoryModel::CopyInstance(
+    const InventoryModel& source, ItemHandle handle) {
+  const auto& state = source.m_state_;
+  switch (handle.table) {
+    case InventoryTable::kBlade:
+      return Add(*ItemAt(state.blades, handle.slot));
+    case InventoryTable::kGrip:
+      return Add(*ItemAt(state.grips, handle.slot));
+    case InventoryTable::kArmor:
+      return Add(*ItemAt(state.armor, handle.slot));
+    case InventoryTable::kGem:
+      return Add(*ItemAt(state.gems, handle.slot));
+    case InventoryTable::kMisc:
+      return ReceiveMisc(*ItemAt(state.misc, handle.slot));
+    case InventoryTable::kWeapon: {
+      const auto& weapon = *ItemAt(state.weapons, handle.slot);
+      const auto copied =
+          Deliver(WeaponDelivery{.blade = *ItemAt(state.blades, weapon.blade),
+                                 .grip = *ItemAt(state.grips, weapon.grip),
+                                 .gems = {},
+                                 .name = weapon.name});
+      if (!copied) return copied;
+      const auto gems = CopyGems(state, weapon.gems);
+      if (!gems) return std::unexpected(gems.error());
+      const auto socketed = SetGems(*copied, *gems);
+      if (!socketed) return std::unexpected(socketed.error());
+      return copied;
+    }
+    case InventoryTable::kShield: {
+      const auto& shield = *ItemAt(state.shields, handle.slot);
+      const auto copied =
+          Deliver(ShieldDelivery{.base = shield.base, .gems = {}});
+      if (!copied) return copied;
+      const auto gems = CopyGems(state, shield.gems);
+      if (!gems) return std::unexpected(gems.error());
+      const auto socketed = SetGems(*copied, *gems);
+      if (!socketed) return std::unexpected(socketed.error());
+      ItemAt(m_state_.shields, copied->slot)->legacy_index =
+          shield.legacy_index;
+      return copied;
+    }
+  }
+  return std::unexpected("invalid inventory table");
+}
+
+void InventoryModel::ApplyPrepared(InventoryModel&& prepared) noexcept {
+  static_assert(std::is_nothrow_move_assignable_v<InventoryState>);
+  static_assert(std::is_nothrow_move_assignable_v<decltype(m_generations_)>);
+  m_state_ = std::move(prepared.m_state_);
+  m_generations_ = std::move(prepared.m_generations_);
+}
+
+InventoryModel::Result<ItemHandle> InventoryModel::CopyFrom(
+    const InventoryModel& source, ItemHandle handle) {
+  const auto valid = source.Check(handle);
+  if (!valid) return std::unexpected(valid.error());
+  auto prepared = *this;
+  const auto copied = prepared.CopyInstance(source, handle);
+  if (!copied) return std::unexpected(copied.error());
+  const auto accepted = Validate(prepared.m_state_, m_policy_, *m_catalog_);
+  if (!accepted) return std::unexpected(accepted.error());
+  ApplyPrepared(std::move(prepared));
+  return MakeHandle(copied->table, copied->slot);
+}
+
+InventoryModel::Result<ItemHandle> InventoryModel::TransferFrom(
+    InventoryModel& source, ItemHandle handle) {
+  if (&source == this) {
+    return std::unexpected("source and target are the same inventory");
+  }
+  const auto valid = source.Check(handle);
+  if (!valid) return std::unexpected(valid.error());
+  auto prepared_source = source;
+  auto prepared_target = *this;
+  const auto staged = prepared_source.MakeHandle(handle.table, handle.slot);
+  const auto copied = prepared_target.CopyInstance(prepared_source, staged);
+  if (!copied) return std::unexpected(copied.error());
+  const auto removed = prepared_source.Remove(staged);
+  if (!removed) return std::unexpected(removed.error());
+  const auto accepted =
+      Validate(prepared_target.m_state_, m_policy_, *m_catalog_);
+  if (!accepted) return std::unexpected(accepted.error());
+  source.ApplyPrepared(std::move(prepared_source));
+  ApplyPrepared(std::move(prepared_target));
+  return MakeHandle(copied->table, copied->slot);
 }
 
 InventoryModel::Result<void> InventoryModel::Remove(ItemHandle handle) {
