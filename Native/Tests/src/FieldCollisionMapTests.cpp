@@ -677,6 +677,21 @@ TEST_CASE("Trap panels leave one HP and healing panels restore the amount",
                                             center) == 120);
 }
 
+TEST_CASE("Trap defense retains wide armor shield and accessory attributes",
+          "[field-collision-map][field][wide-loadout-attributes]") {
+  auto target = PanelTarget();
+  target.current_hp = target.max_hp = 1000000;
+  target.limb.armor_strength = 70000;
+  target.shield_raised = true;
+  target.shield.strength = 80000;
+  target.accessory.strength = 90000;
+  FixedRandom center(5);
+  CHECK(VS::Field::CalculateTrapPanelDamage(kPanelHit, target, 2, false,
+                                            center) == 160010);
+  CHECK(VS::Field::CalculateTrapPanelDamage(kPanelHit, target, INT32_MAX, false,
+                                            center) == 999999);
+}
+
 TEST_CASE("Panel amounts vary with the averaged draw and never go below 0",
           "[field-collision-map][field]") {
   auto healthy = PanelTarget();

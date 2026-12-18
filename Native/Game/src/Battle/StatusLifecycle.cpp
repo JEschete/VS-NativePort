@@ -45,10 +45,6 @@ constexpr int kWater = 4;
 constexpr auto kTimerStatuses = std::to_array<std::uint32_t>(
     {0x7E0, 0x810, 0x1FF80000, 0x2000, 0x8000, 0x24000});
 
-std::int16_t Halfword(int value) {
-  return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
-}
-
 bool ValidMobility(const StatusLifecycleState& state) {
   return std::ranges::all_of(state.mobility_limbs, [&](auto index) {
     return index < state.limbs.size();
@@ -231,14 +227,9 @@ void InflictEquipment(StatusLifecycleState& state, std::uint32_t requested,
     const std::int64_t amount = std::max<std::int64_t>(
         0, intelligence * kGearPercent / kPercentDivisor);
     EquippedAttributes(state, [&](auto& attributes) {
-      // Equipment attributes stay 16-bit: a wide caster's change saturates
-      // there instead of wrapping (#593).
       attributes.current_strength =
-          static_cast<std::int16_t>(std::clamp<std::int64_t>(
-              attributes.current_strength +
-                  (mask == kEquipmentDown ? -amount : amount),
-              std::numeric_limits<std::int16_t>::min(),
-              std::numeric_limits<std::int16_t>::max()));
+          SaturateStat(std::int64_t{attributes.current_strength} +
+                       (mask == kEquipmentDown ? -amount : amount));
     });
   }
   if ((requested & kAnalyze) != 0) state.analyzed = true;
@@ -328,8 +319,8 @@ bool RemoveActorStatuses(StatusLifecycleState& state, std::uint32_t requested,
   RestoreMovement(state, requested, world);
   if ((requested & (kEquipmentDown | kEquipmentUp)) != 0) {
     EquippedAttributes(state, [](auto& attributes) {
-      attributes.current_strength = Halfword(attributes.base_strength);
-      attributes.current_intelligence = Halfword(attributes.base_intelligence);
+      attributes.current_strength = attributes.base_strength;
+      attributes.current_intelligence = attributes.base_intelligence;
     });
   }
   RemoveElements(state, requested, world);

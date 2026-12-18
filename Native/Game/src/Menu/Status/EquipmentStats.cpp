@@ -102,10 +102,9 @@ void SetPrimary(Framework::EquipmentDetailsState& state,
 
 void SetBasePrimary(Framework::EquipmentDetailsState& state,
                     const Items::LoadoutAttributes& attributes) {
-  state.primary[kBaselineStrengthIndex] = SignedWord(attributes.base_strength);
-  state.primary[kBaselineIntelligenceIndex] =
-      SignedWord(attributes.base_intelligence);
-  state.primary[kBaselineAgilityIndex] = SignedWord(attributes.base_agility);
+  state.primary[kBaselineStrengthIndex] = attributes.base_strength;
+  state.primary[kBaselineIntelligenceIndex] = attributes.base_intelligence;
+  state.primary[kBaselineAgilityIndex] = attributes.base_agility;
 }
 
 void SetRangeRisk(Framework::EquipmentDetailsState& state,

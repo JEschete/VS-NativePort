@@ -19,7 +19,9 @@ enum class AttributeKind { kAgility, kIntelligence, kCostAdjusted };
 std::int64_t Sum(const HitAttributes& attributes, std::uint32_t drawn) {
   std::int64_t sum = std::int64_t{attributes.base} + attributes.accessory;
   for (const auto armor : attributes.armor) sum += armor;
-  if ((drawn & 1U) != 0) sum += attributes.weapon + attributes.shield;
+  if ((drawn & 1U) != 0) {
+    sum += std::int64_t{attributes.weapon} + attributes.shield;
+  }
   return sum;
 }
 

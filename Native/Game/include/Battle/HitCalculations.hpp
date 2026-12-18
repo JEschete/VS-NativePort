@@ -11,11 +11,10 @@
 namespace VS::Battle {
 struct HitAttributes {
   StatValue base{};
-  std::int16_t accessory{};
-  std::int16_t weapon{};
-  std::int16_t shield{};
-  std::vector<std::int16_t> armor =
-      std::vector<std::int16_t>(kHitModifierLimbCount);
+  StatValue accessory{};
+  StatValue weapon{};
+  StatValue shield{};
+  std::vector<StatValue> armor = std::vector<StatValue>(kHitModifierLimbCount);
 };
 struct HitAttributeStats {
   std::uint8_t actor_id{};

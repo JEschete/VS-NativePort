@@ -202,6 +202,16 @@ TEST_CASE("Physical accepts all stored classes and unsigned shield types",
   w.owners.at(1).state.shield.class_affinity.classes.at(0).at(enemy) = 45;
   CHECK(b::CalculatePhysicalHitDamage(&w.source, &w.target, 0, 0, 0, w) == 60);
 }
+TEST_CASE("Physical defense retains wide shield attributes",
+          "[damage-calculations][wide-loadout-attributes]") {
+  World world;
+  world.owners.at(0).state.strength = 100000;
+  world.owners.at(1).state.shield.attributes.current_strength = 70000;
+  world.drawn.at(41) = 1;
+  CHECK(b::CalculatePhysicalHitDamage(&world.source, &world.target, 0, 0, 0,
+                                      world) == 30000);
+}
+
 TEST_CASE("Physical stages signed shorts and wrapped unsigned PP product",
           "[damage-calculations][F00409]") {
   World w;

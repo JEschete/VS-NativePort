@@ -35,13 +35,12 @@ std::int32_t QuarterPercent(std::int32_t numerator, std::int32_t denominator) {
   return percent >> kQuarterShift;
 }
 
-// The halfword fields of _hitIntermediate the panel rules fill. The attack
-// and the mediating strength carry 32-bit stats (#593).
+// Rating factors retain their gameplay widths; attribute math runs in 64 bits.
 struct PanelCalculation {
   std::int64_t attack = 0;
   std::int64_t mediating = 0;
-  std::int16_t shield_stat = 0;
-  std::int16_t armor_stat = 0;
+  std::int32_t shield_stat = 0;
+  std::int32_t armor_stat = 0;
   std::int16_t stat_factor = kNeutralFactor;
   std::int16_t shield_factor = kNeutralFactor;
   std::int16_t armor_factor = kNeutralFactor;
@@ -111,7 +110,7 @@ std::optional<VS::Battle::StatValue> PanelAmount(const TrapPanelHit& hit,
   PanelCalculation calc;
   calc.attack = target.max_hp / kAttackHpDivisor;
   calc.attack *= hit.stat_factor;
-  calc.attack += (trap_level + 1) * kAttackPerTrapLevel;
+  calc.attack += (std::int64_t{trap_level} + 1) * kAttackPerTrapLevel;
   calc.mediating = target.strength;
   calc.armor_stat = target.limb.armor_strength;
   ApplyLimbDefense(calc, target.limb, type, affinity);

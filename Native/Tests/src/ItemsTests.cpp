@@ -455,7 +455,7 @@ items::WeaponLoadout ExpectedWeapon(const items::WeaponSpawnLoadout& spawn) {
   weapon.max_pp = 90;
   weapon.current_dp = 300;
   weapon.max_dp = 400;
-  weapon.attributes = {5, 5, 10, 10, -5, 0xFFFB};
+  weapon.attributes = {5, 5, 10, 10, -5, -5};
   weapon.range = {10, 20, 30, 0x2D};
   weapon.class_affinity = RampCurrent({6, 4}, {6, -4});
   weapon.baseline = RampBaseline({6, 4}, {6, -4});
@@ -609,7 +609,7 @@ TEST_CASE("A shield loadout totals its base and gems", "[items-slice][items]") {
   expected.max_pp = 90;
   expected.current_dp = 300;
   expected.max_dp = 400;
-  expected.attributes = {3, 3, 6, 6, -3, 0xFFFD};
+  expected.attributes = {3, 3, 6, 6, -3, -3};
   expected.types = {255, 2, 253, 4};
   expected.class_affinity = RampCurrent({3, 3}, {3, -3});
   expected.baseline = RampBaseline({3, 3}, {3, -3});
@@ -648,7 +648,7 @@ TEST_CASE("An armour loadout copies its part's ratings",
   expected.armor.material = 7;
   expected.current_dp = 300;
   expected.max_dp = 400;
-  expected.attributes = {2, 2, 4, 4, -2, 0xFFFE};
+  expected.attributes = {2, 2, 4, 4, -2, -2};
   expected.types = {1, 0xFFFE, 3, 0xFFFC};
   expected.class_affinity = RampCurrent({2, 1}, {2, -1});
   expected.affinity_modifiers[7] = 5;

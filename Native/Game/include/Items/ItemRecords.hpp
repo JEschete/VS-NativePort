@@ -10,10 +10,9 @@
 #include <vector>
 
 // Typed item records: equipment parts, the loadouts an actor fights with, the
-// inventory tables the menus edit and the loot an enemy or chest drops. Each
-// record keeps the byte layout the game stores (so a binding can move it in
-// and out of the original memory unchanged) but is a plain value type that a
-// modded item table can build without any PS1 structure.
+// inventory tables the menus edit and the loot an enemy or chest drops.
+// Legacy inventory records retain their saved layouts; combat loadouts are
+// native values and do not share that storage contract.
 namespace VS::Items {
 // Record extents.
 inline constexpr std::size_t kNameBytes = 24;
@@ -232,12 +231,12 @@ struct ClassAffinityBaseline {
 // The strength, intelligence and agility a loadout carries: current values
 // (after boosts) and equipment totals.
 struct LoadoutAttributes {
-  std::int16_t current_strength{};
-  std::uint16_t base_strength{};
-  std::int16_t current_intelligence{};
-  std::uint16_t base_intelligence{};
-  std::int16_t current_agility{};
-  std::uint16_t base_agility{};
+  std::int32_t current_strength{};
+  std::int32_t base_strength{};
+  std::int32_t current_intelligence{};
+  std::int32_t base_intelligence{};
+  std::int32_t current_agility{};
+  std::int32_t base_agility{};
   friend bool operator==(const LoadoutAttributes&,
                          const LoadoutAttributes&) = default;
 };
@@ -311,9 +310,9 @@ struct ArmorLoadout {
 // decomp: vs_battle_accessoryInfo.
 struct AccessorySpawnLoadout {
   EquipmentPart accessory{};
-  std::int16_t current_strength{};
-  std::int16_t current_intelligence{};
-  std::int16_t current_agility{};
+  std::int32_t current_strength{};
+  std::int32_t current_intelligence{};
+  std::int32_t current_agility{};
   std::uint8_t drop_rate{};
   std::uint8_t index{};
   std::array<std::uint16_t, kPartTypeSlots> types{};
@@ -780,83 +779,6 @@ inline constexpr std::size_t kClassAffinityCurrentBytes = 0x40;
 static_assert(sizeof(ClassAffinityCurrent) == kClassAffinityCurrentBytes);
 inline constexpr std::size_t kClassAffinityBaselineBytes = 0x20;
 static_assert(sizeof(ClassAffinityBaseline) == kClassAffinityBaselineBytes);
-inline constexpr std::size_t kWeaponLoadoutBytes = 0x198;
-static_assert(sizeof(WeaponLoadout) == kWeaponLoadoutBytes);
-inline constexpr std::size_t kWeaponLoadoutWeaponModelIdOffset = 0x108;
-static_assert(offsetof(WeaponLoadout, weapon_model_id) ==
-              kWeaponLoadoutWeaponModelIdOffset);
-inline constexpr std::size_t kWeaponLoadoutCurrentPpOffset = 0x110;
-static_assert(offsetof(WeaponLoadout, current_pp) ==
-              kWeaponLoadoutCurrentPpOffset);
-inline constexpr std::size_t kWeaponLoadoutAttributesOffset = 0x118;
-static_assert(offsetof(WeaponLoadout, attributes) ==
-              kWeaponLoadoutAttributesOffset);
-inline constexpr std::size_t kWeaponLoadoutRangeOffset = 0x124;
-static_assert(offsetof(WeaponLoadout, range) == kWeaponLoadoutRangeOffset);
-inline constexpr std::size_t kWeaponLoadoutClassAffinityOffset = 0x128;
-static_assert(offsetof(WeaponLoadout, class_affinity) ==
-              kWeaponLoadoutClassAffinityOffset);
-inline constexpr std::size_t kWeaponLoadoutAffinityModifiersOffset = 0x168;
-static_assert(offsetof(WeaponLoadout, affinity_modifiers) ==
-              kWeaponLoadoutAffinityModifiersOffset);
-inline constexpr std::size_t kWeaponLoadoutBaselineOffset = 0x178;
-static_assert(offsetof(WeaponLoadout, baseline) ==
-              kWeaponLoadoutBaselineOffset);
-inline constexpr std::size_t kShieldLoadoutBytes = 0x164;
-static_assert(sizeof(ShieldLoadout) == kShieldLoadoutBytes);
-inline constexpr std::size_t kShieldLoadoutBaseOffset = 0x18;
-static_assert(offsetof(ShieldLoadout, base) == kShieldLoadoutBaseOffset);
-inline constexpr std::size_t kShieldLoadoutWeaponModelIdOffset = 0xD8;
-static_assert(offsetof(ShieldLoadout, weapon_model_id) ==
-              kShieldLoadoutWeaponModelIdOffset);
-inline constexpr std::size_t kShieldLoadoutCurrentPpOffset = 0xDC;
-static_assert(offsetof(ShieldLoadout, current_pp) ==
-              kShieldLoadoutCurrentPpOffset);
-inline constexpr std::size_t kShieldLoadoutAttributesOffset = 0xE4;
-static_assert(offsetof(ShieldLoadout, attributes) ==
-              kShieldLoadoutAttributesOffset);
-inline constexpr std::size_t kShieldLoadoutTypesOffset = 0xF0;
-static_assert(offsetof(ShieldLoadout, types) == kShieldLoadoutTypesOffset);
-inline constexpr std::size_t kShieldLoadoutClassAffinityOffset = 0xF4;
-static_assert(offsetof(ShieldLoadout, class_affinity) ==
-              kShieldLoadoutClassAffinityOffset);
-inline constexpr std::size_t kShieldLoadoutAffinityModifiersOffset = 0x134;
-static_assert(offsetof(ShieldLoadout, affinity_modifiers) ==
-              kShieldLoadoutAffinityModifiersOffset);
-inline constexpr std::size_t kShieldLoadoutBaselineOffset = 0x144;
-static_assert(offsetof(ShieldLoadout, baseline) ==
-              kShieldLoadoutBaselineOffset);
-inline constexpr std::size_t kArmorLoadoutBytes = 0xBC;
-static_assert(sizeof(ArmorLoadout) == kArmorLoadoutBytes);
-inline constexpr std::size_t kArmorLoadoutCurrentDpOffset = 0x30;
-static_assert(offsetof(ArmorLoadout, current_dp) ==
-              kArmorLoadoutCurrentDpOffset);
-inline constexpr std::size_t kArmorLoadoutAttributesOffset = 0x34;
-static_assert(offsetof(ArmorLoadout, attributes) ==
-              kArmorLoadoutAttributesOffset);
-inline constexpr std::size_t kArmorLoadoutTypesOffset = 0x40;
-static_assert(offsetof(ArmorLoadout, types) == kArmorLoadoutTypesOffset);
-inline constexpr std::size_t kArmorLoadoutClassAffinityOffset = 0x48;
-static_assert(offsetof(ArmorLoadout, class_affinity) ==
-              kArmorLoadoutClassAffinityOffset);
-inline constexpr std::size_t kArmorLoadoutAffinityModifiersOffset = 0x88;
-static_assert(offsetof(ArmorLoadout, affinity_modifiers) ==
-              kArmorLoadoutAffinityModifiersOffset);
-inline constexpr std::size_t kArmorLoadoutDropRateOffset = 0x98;
-static_assert(offsetof(ArmorLoadout, drop_rate) == kArmorLoadoutDropRateOffset);
-inline constexpr std::size_t kArmorLoadoutBaselineOffset = 0x9C;
-static_assert(offsetof(ArmorLoadout, baseline) == kArmorLoadoutBaselineOffset);
-inline constexpr std::size_t kAccessorySpawnLoadoutBytes = 0x60;
-static_assert(sizeof(AccessorySpawnLoadout) == kAccessorySpawnLoadoutBytes);
-inline constexpr std::size_t kAccessorySpawnLoadoutDropRateOffset = 0x36;
-static_assert(offsetof(AccessorySpawnLoadout, drop_rate) ==
-              kAccessorySpawnLoadoutDropRateOffset);
-inline constexpr std::size_t kAccessorySpawnLoadoutTypesOffset = 0x38;
-static_assert(offsetof(AccessorySpawnLoadout, types) ==
-              kAccessorySpawnLoadoutTypesOffset);
-inline constexpr std::size_t kAccessorySpawnLoadoutAffinitiesOffset = 0x50;
-static_assert(offsetof(AccessorySpawnLoadout, affinities) ==
-              kAccessorySpawnLoadoutAffinitiesOffset);
 inline constexpr std::size_t kWeaponSpawnLoadoutBytes = 0x10C;
 static_assert(sizeof(WeaponSpawnLoadout) == kWeaponSpawnLoadoutBytes);
 inline constexpr std::size_t kWeaponSpawnLoadoutMaterialOffset = 0xF0;

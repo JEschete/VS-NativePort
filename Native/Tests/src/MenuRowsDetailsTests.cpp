@@ -1104,13 +1104,13 @@ std::vector<std::uint32_t> Body(const std::vector<std::uint32_t>& packet) {
   return {std::next(packet.begin()), packet.end()};
 }
 
-items::LoadoutAttributes Attributes(std::array<std::int16_t, 6> values) {
+items::LoadoutAttributes Attributes(std::array<std::int32_t, 6> values) {
   return {.current_strength = values[0],
-          .base_strength = static_cast<std::uint16_t>(values[1]),
+          .base_strength = values[1],
           .current_intelligence = values[2],
-          .base_intelligence = static_cast<std::uint16_t>(values[3]),
+          .base_intelligence = values[3],
           .current_agility = values[4],
-          .base_agility = static_cast<std::uint16_t>(values[5])};
+          .base_agility = values[5]};
 }
 
 // A weapon loadout with every stat the details copy set.

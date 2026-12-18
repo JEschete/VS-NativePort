@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 
+#include "Battle/StatValues.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Items {
@@ -44,27 +45,28 @@ constexpr Wide SignExtend(std::int8_t value) {
 }
 
 struct AttributeTotals {
-  std::int16_t strength{};
-  std::int16_t intelligence{};
-  std::int16_t agility{};
+  std::int32_t strength{};
+  std::int32_t intelligence{};
+  std::int32_t agility{};
 };
 
-// The parts' attribute totals, in the 16 bits a loadout stores.
 template <typename... Parts>
 constexpr AttributeTotals SumAttributes(const Parts&... parts) {
-  return {.strength = Total(parts.strength...),
-          .intelligence = Total(parts.intelligence...),
-          .agility = Total(parts.agility...)};
+  return {.strength = Battle::SaturateStat(
+              (static_cast<std::int64_t>(parts.strength) + ...)),
+          .intelligence = Battle::SaturateStat(
+              (static_cast<std::int64_t>(parts.intelligence) + ...)),
+          .agility = Battle::SaturateStat(
+              (static_cast<std::int64_t>(parts.agility) + ...))};
 }
 
 constexpr void SetAttributes(LoadoutAttributes& attributes,
                              const AttributeTotals& totals) {
-  attributes.base_strength = static_cast<std::uint16_t>(totals.strength);
+  attributes.base_strength = totals.strength;
   attributes.current_strength = totals.strength;
-  attributes.base_intelligence =
-      static_cast<std::uint16_t>(totals.intelligence);
+  attributes.base_intelligence = totals.intelligence;
   attributes.current_intelligence = totals.intelligence;
-  attributes.base_agility = static_cast<std::uint16_t>(totals.agility);
+  attributes.base_agility = totals.agility;
   attributes.current_agility = totals.agility;
 }
 
@@ -176,9 +178,9 @@ void BuildAccessoryStatsFromPart(AccessorySpawnLoadout& target,
                                  const AccessoryInit& source) {
   const auto& part = source.equipment;
   target.accessory = part;
-  target.current_strength = SignExtend<std::int16_t>(part.strength);
-  target.current_intelligence = SignExtend<std::int16_t>(part.intelligence);
-  target.current_agility = SignExtend<std::int16_t>(part.agility);
+  target.current_strength = SignExtend<std::int32_t>(part.strength);
+  target.current_intelligence = SignExtend<std::int32_t>(part.intelligence);
+  target.current_agility = SignExtend<std::int32_t>(part.agility);
   target.drop_rate = source.drop_rate;
   target.index = source.index;
   for (std::size_t i = 0; i < kPartTypeSlots; ++i) {

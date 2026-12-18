@@ -167,7 +167,7 @@ struct EquipmentDetailsDisplay {
 // What the comparison reads of a battle actor's statistics.
 struct ActorComparisonStats {
   // The accessory's current strength, intelligence and agility.
-  std::array<std::int16_t, kPrimaryStats> accessory{};
+  std::array<std::int32_t, kPrimaryStats> accessory{};
   // Strength, intelligence and agility, and their equipment totals.
   std::array<std::int32_t, kPrimaryStats> base{};
   std::array<std::int32_t, kPrimaryStats> totals{};

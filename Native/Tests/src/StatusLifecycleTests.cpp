@@ -208,7 +208,7 @@ TEST_CASE("Removal restores curse gear and independent movement callbacks",
           "[status-lifecycle][F00517]") {
   auto state = Actor();
   state.weapon.blade.id = 1;
-  state.weapon.attributes = {5, 65535, 7, 32768, 9, 10};
+  state.weapon.attributes = {5, -1, 7, -32768, 9, 10};
   state.limbs.at(4).hp = -1;
   state.limbs.at(5).max_hp = 0;
   World world;
@@ -323,6 +323,24 @@ TEST_CASE(
   CHECK(state.walk == 102);
   CHECK(state.run == 127);
   CHECK(state.intelligence.current == 200);
+}
+
+TEST_CASE(
+    "Equipment effects retain wide totals and restore signed native bases",
+    "[status-lifecycle][wide-loadout-attributes]") {
+  auto state = Actor();
+  state.weapon.blade.id = 1;
+  state.intelligence.current = 1000000;
+  state.weapon.attributes = {70000, 70000, 0, -70000, 0, 0};
+  World world;
+  battle::InflictActorStatuses(state, 0x100000, kDurations, world);
+  CHECK(state.weapon.attributes.current_strength == 140000);
+  REQUIRE(battle::RemoveActorStatuses(state, 0x100000, world));
+  CHECK(state.weapon.attributes.current_strength == 70000);
+  CHECK(state.weapon.attributes.current_intelligence == -70000);
+  state.weapon.attributes.current_strength = battle::kMaxStatValue - 1;
+  battle::InflictActorStatuses(state, 0x100000, kDurations, world);
+  CHECK(state.weapon.attributes.current_strength == battle::kMaxStatValue);
 }
 
 TEST_CASE(

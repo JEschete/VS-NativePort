@@ -40,7 +40,7 @@ struct TrapPanelHit {
 struct TrapLimbDefense {
   TrapTypeRatings<std::int16_t> types{};
   TrapAffinityRatings<std::int16_t> affinities{};
-  std::int16_t armor_strength = 0;
+  std::int32_t armor_strength = 0;
   TrapTypeRatings<std::uint16_t> armor_types{};
   TrapAffinityRatings<std::int16_t> armor_affinities{};
   std::uint16_t armor_current_dp = 0;
@@ -48,7 +48,7 @@ struct TrapLimbDefense {
 };
 
 struct TrapShieldDefense {
-  std::int16_t strength = 0;
+  std::int32_t strength = 0;
   TrapTypeRatings<std::uint8_t> types{};
   TrapAffinityRatings<std::int16_t> affinities{};
   std::uint16_t current_dp = 0;
@@ -58,7 +58,7 @@ struct TrapShieldDefense {
 };
 
 struct TrapAccessoryDefense {
-  std::int16_t strength = 0;
+  std::int32_t strength = 0;
   TrapTypeRatings<std::uint16_t> types{};
   TrapAffinityRatings<std::uint16_t> affinities{};
 };

@@ -277,12 +277,9 @@ void CopyTypes(EquipmentDetailsState& state, const Types& types) {
 
 void SetBaseStats(EquipmentDetailsState& state,
                   const Items::LoadoutAttributes& attributes) {
-  state.primary[kComparedPrimaryStats] =
-      static_cast<std::int16_t>(attributes.base_strength);
-  state.primary[kComparedPrimaryStats + 1] =
-      static_cast<std::int16_t>(attributes.base_intelligence);
-  state.primary[kComparedPrimaryStats + 2] =
-      static_cast<std::int16_t>(attributes.base_agility);
+  state.primary[kComparedPrimaryStats] = attributes.base_strength;
+  state.primary[kComparedPrimaryStats + 1] = attributes.base_intelligence;
+  state.primary[kComparedPrimaryStats + 2] = attributes.base_agility;
 }
 
 void SetCurrentStats(EquipmentDetailsState& state,

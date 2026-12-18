@@ -243,6 +243,24 @@ TEST_CASE("Hit chance includes armor and defense beyond the sixth part",
   w.target.limb = 300;
   CHECK_FALSE(w.Calculate(battle::AgilityHitChance));
 }
+TEST_CASE(
+    "Hit attributes retain wide equipment and sum it without word overflow",
+    "[hit-calculations][wide-loadout-attributes]") {
+  AttributeWorld world;
+  auto& stats = world.actors.at(0).state.agility;
+  stats.weapon = 70000;
+  stats.shield = 80000;
+  stats.accessory = 90000;
+  stats.armor.at(0) = 100000;
+  world.drawn.at(40) = 1;
+  CHECK(world.Calculate(battle::AgilityHitChance) == 340100);
+  stats.weapon = battle::kMaxStatValue;
+  stats.shield = battle::kMaxStatValue;
+  stats.accessory = 0;
+  std::ranges::fill(stats.armor, 0);
+  CHECK(world.Calculate(battle::AgilityHitChance) == battle::kMaxStatValue);
+}
+
 TEST_CASE("Agility drawn checks use each stats owner not input hit slot",
           "[hit-calculations][F00344]") {
   AttributeWorld w;

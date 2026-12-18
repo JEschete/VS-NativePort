@@ -62,6 +62,23 @@ TEST_CASE("weapon status details populate loadout and comparison fields",
   CHECK((state.range_risk[0] == 6 && state.range_risk[1] == 7));
 }
 
+TEST_CASE(
+    "Equipment details retain wide current and signed baseline attributes",
+    "[equipment-stat-details][wide-loadout-attributes]") {
+  items::WeaponLoadout weapon{};
+  weapon.blade.id = 1;
+  weapon.attributes = {70000, -70000, 80000, -80000, 90000, -90000};
+  framework::EquipmentDetailsState state{};
+  framework::EquipmentDetailsDisplay display{};
+  static_cast<void>(status::PopulateWeaponStats(state, display, weapon, true));
+  CHECK(state.primary[0] == 70000);
+  CHECK(state.primary[1] == 80000);
+  CHECK(state.primary[2] == 90000);
+  CHECK(state.primary[4] == -70000);
+  CHECK(state.primary[5] == -80000);
+  CHECK(state.primary[6] == -90000);
+}
+
 TEST_CASE("empty weapon resets stats but keeps its range panel enabled",
           "[equipment-stat-details]") {
   items::WeaponLoadout weapon{};

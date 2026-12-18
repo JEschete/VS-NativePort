@@ -189,7 +189,7 @@ std::int64_t Defense(const Calculation& c, Kind kind) {
   armor_factor =
       Narrow(armor_factor -
              DpPenalty(armor.current_dp, armor.max_dp) / kRatingDivisor);
-  std::int16_t shield_stat = 0;
+  StatValue shield_stat = 0;
   if (c.target_drawn) {
     shield_stat = physical ? shield.attributes.current_strength
                            : shield.attributes.current_intelligence;
