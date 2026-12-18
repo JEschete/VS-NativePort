@@ -310,6 +310,22 @@ TEST_CASE("Native snapshots encode semantic state rather than native objects",
   CheckCameraAndPlacement(decoded->state, original.state);
 }
 
+TEST_CASE("Native snapshots preserve wide item attributes as semantic numbers",
+          "[native-snapshot][inventory-wide-attributes]") {
+  auto document = SampleDocument();
+  const VS::Items::Attributes attributes{
+      .strength = 70000, .intelligence = -500, .agility = 1000};
+  document.state.inventory.blades.front().item.attributes = attributes;
+  document.state.inventory.shields.front().item.base.attributes = attributes;
+  const auto encoded = Save::Encode(document);
+  if (!encoded) FAIL(encoded.error());
+  const auto decoded = Save::Decode(*encoded);
+  if (!decoded) FAIL(decoded.error());
+  CHECK(decoded->state.inventory.blades.front().item.attributes == attributes);
+  CHECK(decoded->state.inventory.shields.front().item.base.attributes ==
+        attributes);
+}
+
 TEST_CASE("Native snapshots retain variable enemy body parts",
           "[save][native-snapshot][dynamic-body-plans]") {
   auto original = SampleDocument();

@@ -778,6 +778,43 @@ TEST_CASE("Native combination refuses repeated and foreign ingredients",
   CHECK(model.State() == before);
 }
 
+TEST_CASE(
+    "Native item attributes survive combination and transfer beyond signed "
+    "bytes",
+    "[inventory-model][inventory-wide-attributes]") {
+  auto model = Carried();
+  const auto first = RequireValue(model.Add(Blade()));
+  const auto second = RequireValue(model.Add(Blade(2)));
+  auto result = Blade(3);
+  result.attributes = {
+      .strength = 70000, .intelligence = -500, .agility = 1000};
+  const auto combined = RequireValue(model.Combine(first, second, result));
+  auto storage =
+      RequireValue(InventoryModel::Create(Catalog(), items::kStoragePolicy));
+  const auto transferred = RequireValue(storage.TransferFrom(model, combined));
+  const auto* received = storage.Blade(transferred);
+  if (received == nullptr) FAIL("missing transferred result");
+  CHECK(received->attributes == result.attributes);
+  RequireRefusal(storage.ToContainerRecords(),
+                 "strength 70000 exceeds legacy signed-byte storage");
+  CHECK(model.State().blades.empty());
+}
+
+TEST_CASE(
+    "Legacy inventory export refuses wide shield attributes without truncation",
+    "[inventory-model][inventory-wide-attributes]") {
+  auto model = Carried();
+  auto base = Armor("shield.item-127");
+  base.attributes.intelligence = -129;
+  const auto shield = RequireValue(
+      model.Deliver(items::ShieldDelivery{.base = base, .gems = {}}));
+  const auto before = model.State();
+  RequireRefusal(model.ToInventoryRecords(),
+                 "intelligence -129 exceeds legacy signed-byte storage");
+  CHECK(model.State() == before);
+  CHECK(model.Shield(shield) != nullptr);
+}
+
 TEST_CASE("Inventory model updates keep the definition and placement",
           "[inventory-model]") {
   auto model = Carried();

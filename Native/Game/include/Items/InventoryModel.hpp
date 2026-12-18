@@ -50,9 +50,9 @@ struct Durability {
 };
 
 struct Attributes {
-  std::int8_t strength{};
-  std::int8_t intelligence{};
-  std::int8_t agility{};
+  std::int32_t strength{};
+  std::int32_t intelligence{};
+  std::int32_t agility{};
   bool operator==(const Attributes&) const = default;
 };
 
@@ -287,7 +287,7 @@ class InventoryModel {
   [[nodiscard]] const Content::ItemCatalog& Items() const {
     return *m_catalog_;
   }
-  // The records the game reads; each refuses the other policy's model.
+  // The legacy records; refuse another policy or unrepresentable values.
   [[nodiscard]] Result<InventoryRecords> ToInventoryRecords() const;
   [[nodiscard]] Result<ContainerData> ToContainerRecords() const;
 

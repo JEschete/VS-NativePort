@@ -962,6 +962,40 @@ Result<InventoryOrder> ImportOrder(const InventoryContents& records,
   return order;
 }
 
+Result<void> CheckRecordAttributes(const Attributes& attributes,
+                                   std::string_view scope, InventoryTable table,
+                                   std::uint16_t slot) {
+  for (const auto& [name, value] :
+       {std::pair{"strength", attributes.strength},
+        std::pair{"intelligence", attributes.intelligence},
+        std::pair{"agility", attributes.agility}}) {
+    if (!std::in_range<std::int8_t>(value)) {
+      return SlotError(
+          scope, table, slot,
+          std::format("{} {} exceeds legacy signed-byte storage", name, value));
+    }
+  }
+  return {};
+}
+
+Result<void> CheckRecordAttributes(const InventoryState& state,
+                                   const InventoryPolicy& policy) {
+  Result<void> valid;
+  ForEachTable(state, [&](InventoryTable table, const auto& entries) {
+    for (const auto& entry : entries) {
+      if (!valid) return;
+      if constexpr (requires { entry.item.attributes; }) {
+        valid = CheckRecordAttributes(entry.item.attributes, policy.scope,
+                                      table, entry.slot);
+      } else if constexpr (requires { entry.item.base.attributes; }) {
+        valid = CheckRecordAttributes(entry.item.base.attributes, policy.scope,
+                                      table, entry.slot);
+      }
+    }
+  });
+  return valid;
+}
+
 std::uint32_t LegacyId(const Content::ItemCatalog& catalog,
                        std::string_view id) {
   const auto* definition = Resolve(catalog, id);
@@ -982,9 +1016,9 @@ InventoryArmor ArmorRecord(const ArmorItem& item,
       .current_dp = item.durability.dp,
       .current_pp = item.durability.pp,
       .gem_slots = item.gem_capacity,
-      .strength = item.attributes.strength,
-      .intelligence = item.attributes.intelligence,
-      .agility = item.attributes.agility,
+      .strength = static_cast<std::int8_t>(item.attributes.strength),
+      .intelligence = static_cast<std::int8_t>(item.attributes.intelligence),
+      .agility = static_cast<std::int8_t>(item.attributes.agility),
       .types = item.types,
       .classes = item.classes,
       .affinities = item.affinities,
@@ -1011,9 +1045,9 @@ InventoryBlade BladeRecord(const BladeItem& blade,
       .max_pp = blade.durability.max_pp,
       .current_dp = blade.durability.dp,
       .current_pp = blade.durability.pp,
-      .strength = blade.attributes.strength,
-      .intelligence = blade.attributes.intelligence,
-      .agility = blade.attributes.agility,
+      .strength = static_cast<std::int8_t>(blade.attributes.strength),
+      .intelligence = static_cast<std::int8_t>(blade.attributes.intelligence),
+      .agility = static_cast<std::int8_t>(blade.attributes.agility),
       .cost = blade.cost,
       .recovery_delay = blade.recovery_delay,
       .range = blade.range,
@@ -1038,9 +1072,9 @@ InventoryGrip GripRecord(const GripItem& grip,
       .sub_id = static_cast<std::uint8_t>(id - SubIdBase(ItemKind::kGrip)),
       .category = grip.category,
       .gem_slots = grip.gem_capacity,
-      .strength = grip.attributes.strength,
-      .intelligence = grip.attributes.intelligence,
-      .agility = grip.attributes.agility,
+      .strength = static_cast<std::int8_t>(grip.attributes.strength),
+      .intelligence = static_cast<std::int8_t>(grip.attributes.intelligence),
+      .agility = static_cast<std::int8_t>(grip.attributes.agility),
       .types = grip.types,
       .assembled_weapon_index = static_cast<std::uint16_t>(parent),
       .index = static_cast<std::uint16_t>(slot + 1),
@@ -1054,9 +1088,9 @@ InventoryGem GemRecord(const GemItem& gem, const Content::ItemCatalog& catalog,
       .id = static_cast<std::uint16_t>(id),
       .sub_id = static_cast<std::uint8_t>(id - SubIdBase(ItemKind::kGem)),
       .gem_effects = gem.effects,
-      .strength = gem.attributes.strength,
-      .intelligence = gem.attributes.intelligence,
-      .agility = gem.attributes.agility,
+      .strength = static_cast<std::int8_t>(gem.attributes.strength),
+      .intelligence = static_cast<std::int8_t>(gem.attributes.intelligence),
+      .agility = static_cast<std::int8_t>(gem.attributes.agility),
       .classes = gem.classes,
       .affinities = gem.affinities,
       .set_item_index = static_cast<std::uint16_t>(parent),
@@ -1280,6 +1314,8 @@ InventoryModel::Result<InventoryRecords> InventoryModel::ToInventoryRecords()
         std::format("{} is not the carried inventory", m_policy_.scope));
   }
   InventoryRecords records;
+  const auto exact = CheckRecordAttributes(m_state_, m_policy_);
+  if (!exact) return std::unexpected(exact.error());
   Export(m_state_, m_policy_, *m_catalog_, records.items);
   ExportOrder(m_state_.order, records.order);
   return records;
@@ -1292,6 +1328,8 @@ InventoryModel::Result<ContainerData> InventoryModel::ToContainerRecords()
         std::format("{} is not the storage container", m_policy_.scope));
   }
   ContainerData records;
+  const auto exact = CheckRecordAttributes(m_state_, m_policy_);
+  if (!exact) return std::unexpected(exact.error());
   Export(m_state_, m_policy_, *m_catalog_, records);
   return records;
 }
