@@ -912,7 +912,7 @@ struct ClearInputsFixture {
     VS::State::roomVisitProgress = visits;
     VS::State::scoreData = score;
     VS::State::playTime = time;
-    std::copy(caches.begin(), caches.end(), VS::State::recentRoomEnemyStates);
+    std::move(caches.begin(), caches.end(), VS::State::recentRoomEnemyStates);
     std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
     VS::State::currentRoomStateSlot = cache_slot;
   }
