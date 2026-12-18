@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Input/ControllerLive.hpp"
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/ContainerPendingRowsLiveFixture.hpp"
@@ -198,7 +199,8 @@ TEST_CASE(
   fixture.Frame(VS::Input::Down);
   fixture.Frame();
   REQUIRE(fixture.Frame(VS::Input::Circle) == 1);
-  REQUIRE((VS::Input::buttonsPressed & VS::Input::Circle) != 0);
+  REQUIRE((VS::Input::LiveControllerState().buttons.pressed &
+           VS::Input::Circle) != 0);
 }
 
 TEST_CASE(

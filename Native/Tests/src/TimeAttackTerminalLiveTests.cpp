@@ -16,7 +16,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/NativeImage.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
@@ -113,7 +113,7 @@ void AdvanceCountdownToExit(LiveFixture& fixture) {
   REQUIRE(r::LiveInitializeTimeAttackStartFor(fixture.screen) == 1);
   fixture.screen.record.screen.phase = 2;
   REQUIRE(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 0);
-  VS::Input::buttonsPressed = 0x20;
+  VS::Input::LiveControllerState().buttons.pressed = 0x20;
   for (int tick = 0; tick < 62; ++tick) {
     fixture.BeginFrame();
     CHECK(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 0);

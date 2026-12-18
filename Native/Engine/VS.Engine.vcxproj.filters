@@ -468,18 +468,12 @@
     <ClCompile Include="src\Input\Bindings.cpp">
       <Filter>src\Input</Filter>
     </ClCompile>
-    <ClInclude Include="src\Input\Buttons.hpp">
-      <Filter>src\Input</Filter>
-    </ClInclude>
     <ClCompile Include="src\Input\Controller.cpp">
       <Filter>src\Input</Filter>
     </ClCompile>
     <ClCompile Include="src\Input\ControllerLive.cpp">
       <Filter>src\Input</Filter>
     </ClCompile>
-    <ClInclude Include="src\Input\Controllers.hpp">
-      <Filter>src\Input</Filter>
-    </ClInclude>
     <ClCompile Include="src\Input\Pad.cpp">
       <Filter>src\Input</Filter>
     </ClCompile>
@@ -1051,9 +1045,6 @@
       <Filter>include\Input</Filter>
     </ClInclude>
     <ClInclude Include="include\Input\ControllerLive.hpp">
-      <Filter>include\Input</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Input\ControllerLiveState.hpp">
       <Filter>include\Input</Filter>
     </ClInclude>
     <ClInclude Include="include\Input\Pad.hpp">

@@ -32,7 +32,6 @@
 #include "Field/Manual.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -886,9 +885,11 @@ struct LiveManualFixture {
       VS::Menu::Framework::SessionState().main_menu.background_fade_step;
   int saved_selected =
       VS::Menu::Framework::SessionState().main_menu.selected_row;
-  std::uint32_t saved_pressed = VS::Input::buttonsPressed;
-  int saved_previous = VS::Input::previousButtons;
-  int saved_repeat = VS::Input::buttonRepeat;
+  std::uint32_t saved_pressed =
+      VS::Input::LiveControllerState().buttons.pressed;
+  std::uint32_t saved_previous =
+      VS::Input::LiveControllerState().buttons.previous;
+  std::uint32_t saved_repeat = VS::Input::LiveControllerState().buttons.repeat;
   int saved_step = manual::showMenuState;
   int saved_scroll = manual::scrollPosition;
   int saved_line_count = manual::totalLineCount;
@@ -915,9 +916,9 @@ struct LiveManualFixture {
                       VS::Content::DiscQueueSlot{});
     VS::Content::discRequestCounts = VS::Content::DiscRequestCounts{};
     VS::Menu::Framework::SessionWorkspace().rows = rows;
-    VS::Input::buttonsPressed = 0;
-    VS::Input::previousButtons = 0;
-    VS::Input::buttonRepeat = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
+    VS::Input::LiveControllerState().buttons.previous = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
     manual::showMenuState = manual::kHelpStart;
     manual::scrollPosition = 0;
     manual::totalLineCount = 0;
@@ -952,9 +953,9 @@ struct LiveManualFixture {
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Input::LiveSettings() = saved_settings;
-    VS::Input::buttonsPressed = saved_pressed;
-    VS::Input::previousButtons = saved_previous;
-    VS::Input::buttonRepeat = saved_repeat;
+    VS::Input::LiveControllerState().buttons.pressed = saved_pressed;
+    VS::Input::LiveControllerState().buttons.previous = saved_previous;
+    VS::Input::LiveControllerState().buttons.repeat = saved_repeat;
     VS::Field::manualDisplayState = saved_display;
     manual::showMenuState = saved_step;
     manual::scrollPosition = saved_scroll;
@@ -1565,7 +1566,8 @@ TEST_CASE("F04163 LiveUpdateHelpPages draws a page into the frame",
                                .arrow_frame = 15,
                                .load_counter = 0};
   VS::Field::manualDisplayState.current_manual = 2;
-  VS::Input::buttonRepeat = static_cast<int>(manual::kButtonDown);
+  VS::Input::LiveControllerState().buttons.repeat =
+      static_cast<int>(manual::kButtonDown);
   const std::uint64_t refusals = manual::LiveManualScreenRefusalCount();
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);
@@ -1588,7 +1590,8 @@ TEST_CASE("F04163 LiveUpdateHelpPages composes the text from the new line",
                                .arrow_frame = 15,
                                .load_counter = 0};
   VS::Field::manualDisplayState.current_manual = 2;
-  VS::Input::buttonRepeat = static_cast<int>(manual::kButtonDown);
+  VS::Input::LiveControllerState().buttons.repeat =
+      static_cast<int>(manual::kButtonDown);
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);
   // Lines 11 to 20: the page text is composed from the new position.
@@ -1643,7 +1646,7 @@ TEST_CASE("F04163 LiveUpdateHelpPages leaves the page and releases it",
                                .line_count = 0,
                                .arrow_frame = 0,
                                .load_counter = 3};
-  VS::Input::buttonsPressed = manual::kButtonCircle;
+  VS::Input::LiveControllerState().buttons.pressed = manual::kButtonCircle;
   VS::Menu::LiveTextBox(manual::kPageTextBox)->state = 3;
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);

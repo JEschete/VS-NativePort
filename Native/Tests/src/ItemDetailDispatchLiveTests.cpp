@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/ItemDetailDispatchLiveFixture.hpp"
@@ -70,7 +71,7 @@ TEST_CASE("F02579 paging integrates the real armor formatter and cursor memory",
   fixture.AddArmor();
   fixture.Open(inv::UpdateLiveArmorDetails);
   fixture.Wait(inv::UpdateLiveArmorDetails);
-  VS::Input::buttonRepeat = VS::Input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = VS::Input::R1;
   CHECK(inv::UpdateLiveArmorDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(VS::Menu::Framework::SessionMenuMemory()
@@ -102,7 +103,7 @@ TEST_CASE(
   fixture.AddGems();
   fixture.Open(inv::UpdateLiveGemDetails);
   fixture.Wait(inv::UpdateLiveGemDetails);
-  VS::Input::buttonRepeat = VS::Input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = VS::Input::R1;
   CHECK(inv::UpdateLiveGemDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(VS::Menu::Framework::SessionMenuMemory()
@@ -161,9 +162,9 @@ TEST_CASE("F02581 normal close restores list commands and Ashley presentation",
   fixture.IdleRows();
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
   fixture.Wait(inv::UpdateLiveGemDetails);
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   fixture.IdleRows();
   CHECK(inv::UpdateLiveItemDetails(0) == 1);
   CHECK(VS::Menu::Inventory::itemCategoryIconsEnabled == 1);
@@ -180,9 +181,9 @@ TEST_CASE("F02581 battle close consumes the actual triangle return intent",
   fixture.IdleRows();
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
   fixture.Wait(inv::UpdateLiveGemDetails);
-  VS::Input::buttonsPressed = VS::Input::Triangle;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Triangle;
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   fixture.IdleRows();
   CHECK(inv::UpdateLiveItemDetails(0) == -2);
   CHECK(VS::Menu::Inventory::exitToBattle ==

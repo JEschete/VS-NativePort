@@ -28,7 +28,7 @@
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
 #include "Field/Interactions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Render/Display.hpp"

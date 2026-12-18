@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/ContainerDetailControllersLiveFixture.hpp"
@@ -76,7 +77,7 @@ TEST_CASE("F02953 live weapon uses container records beyond inventory capacity",
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
         kWeaponStrength);
   fixture.Advance(detail::UpdateLiveWeaponDetails);
-  VS::Input::buttonRepeat = input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = input::R1;
   CHECK(detail::UpdateLiveWeaponDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(fixture.rows[kContainerRow].sub_text == nullptr);
@@ -94,7 +95,7 @@ TEST_CASE(
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
         equipment_detail_tests::kSecondBladeStrength);
   fixture.Advance(detail::UpdateLiveBladeDetails);
-  VS::Input::buttonRepeat = input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = input::R1;
   CHECK(detail::UpdateLiveBladeDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
         equipment_detail_tests::kBladeStrength);
@@ -122,7 +123,7 @@ TEST_CASE(
       nullptr);
   CHECK(actual == fixture.Sprites());
   fixture.ResetFrame();
-  VS::Input::buttonRepeat = input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = input::R1;
   CHECK(detail::UpdateLiveGripDetails(0) == 0);
   CHECK(fixture.CountLabel(fixture.Sprites()) == "X     2");
 }
@@ -135,7 +136,7 @@ TEST_CASE("F02956 actual shield helpers support unoccupied container gem slots",
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
         kContainerWeapon + 1);
   fixture.Advance(detail::UpdateLiveShieldDetails);
-  VS::Input::buttonRepeat = input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = input::R1;
   CHECK(detail::UpdateLiveShieldDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(fixture.rows[kHeader].item_page == 2);
@@ -150,7 +151,7 @@ TEST_CASE("F02957 actual armor paging reaches container record sixty four",
   fixture.Open(detail::UpdateLiveArmorDetails);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   fixture.Advance(detail::UpdateLiveArmorDetails);
-  VS::Input::buttonRepeat = input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = input::R1;
   CHECK(detail::UpdateLiveArmorDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
         kContainerPart + 1);
@@ -230,7 +231,7 @@ TEST_CASE("F02958 gem statistics preserve container reference one ninety two",
         kContainerGem + 1);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 9);
   fixture.Advance(detail::UpdateLiveGemDetails);
-  VS::Input::buttonRepeat = input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = input::R1;
   CHECK(detail::UpdateLiveGemDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 5);
   CHECK(fixture.rows[kHeader].item_page == 2);
@@ -298,7 +299,7 @@ TEST_CASE(
   fixture.IdleRows();
   CHECK(detail::UpdateLiveItemDetails(0) == 0);
   fixture.Advance(detail::UpdateLiveItemDetails);
-  VS::Input::buttonsPressed = input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = input::Cross;
   CHECK(detail::UpdateLiveItemDetails(0) == 0);
   fixture.IdleRows();
   CHECK(detail::UpdateLiveItemDetails(0) == 1);

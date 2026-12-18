@@ -1041,10 +1041,11 @@ void PressForFrame(int frame) {
   constexpr int kDownFrame = 24;
   constexpr int kUpFrame = 27;
   constexpr int kCircleFrame = 31;
-  VS::Input::buttonRepeat = frame == kDownFrame ? static_cast<int>(kDown)
-                            : frame == kUpFrame ? static_cast<int>(kUp)
-                                                : 0;
-  VS::Input::buttonsPressed =
+  VS::Input::LiveControllerState().buttons.repeat =
+      frame == kDownFrame ? static_cast<int>(kDown)
+      : frame == kUpFrame ? static_cast<int>(kUp)
+                          : 0;
+  VS::Input::LiveControllerState().buttons.pressed =
       frame == kCircleFrame ? static_cast<int>(kCircle) : 0;
 }
 

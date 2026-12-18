@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Input/ControllerLive.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Status/ActorStatus.hpp"
@@ -58,10 +59,10 @@ TEST_CASE("Status navigation module entry reads the current framework map",
   auto& link = VS::Menu::Framework::StatusViewNavigationTable()[3][0];
   ValueRestore saved_link{link};
   link = 9;
-  VS::Input::buttonRepeat = 0x1000;
+  VS::Input::LiveControllerState().buttons.repeat = 0x1000;
   auto entry = ModuleEntry(0x801034BC, &status::NavigateLiveDetailElements);
   CHECK(entry(3, 0x76) == 9);
-  VS::Input::buttonRepeat = 0;
+  VS::Input::LiveControllerState().buttons.repeat = 0;
   CHECK(entry(9, 0) == 9);
   CHECK(entry(21, 0) == 21);
   CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==

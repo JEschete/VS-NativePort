@@ -41,7 +41,7 @@
 #include "Field/EnvironmentLive.hpp"
 #include "Field/TransitionsLive.hpp"
 #include "Input/Controller.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GimImagesLive.hpp"
@@ -139,8 +139,8 @@ struct LiveVmFixture {
   std::uint8_t phase = event::playbackPhase;
   std::uint8_t confirmed = event::isStartConfirmed;
   std::int16_t chained = event::isChainedEventLoaded;
-  std::uint32_t pressed = VS::Input::buttonsPressed;
-  int previous = VS::Input::previousButtons;
+  std::uint32_t pressed = VS::Input::LiveControllerState().buttons.pressed;
+  std::uint32_t previous = VS::Input::LiveControllerState().buttons.previous;
   VS::State::SceneTimer timer = VS::State::sceneTimer;
   char timer_hud = VS::Battle::lowerScreenUiState;
   std::int16_t event_id = event::eventId;
@@ -166,8 +166,8 @@ struct LiveVmFixture {
     event::playbackPhase = phase;
     event::isStartConfirmed = confirmed;
     event::isChainedEventLoaded = chained;
-    VS::Input::buttonsPressed = pressed;
-    VS::Input::previousButtons = previous;
+    VS::Input::LiveControllerState().buttons.pressed = pressed;
+    VS::Input::LiveControllerState().buttons.previous = previous;
     VS::State::sceneTimer = timer;
     VS::Battle::lowerScreenUiState = timer_hud;
     event::eventId = event_id;
@@ -569,7 +569,7 @@ bool CompareFrozenButtonWait(const ButtonWaitSample& sample,
   auto& wait_frames = event::LiveScriptExecution().wait_frames.at(
       static_cast<std::size_t>(sample.thread));
   wait_frames = sample.remaining;
-  VS::Input::buttonsPressed = sample.buttons;
+  VS::Input::LiveControllerState().buttons.pressed = sample.buttons;
   if (mutation == 1) command[1] ^= 4;
   if (mutation == 2) ++wait_frames;
   const event::ScriptInstruction instruction{
@@ -580,8 +580,9 @@ bool CompareFrozenButtonWait(const ButtonWaitSample& sample,
                                            instruction, event::LiveScriptVm());
   const auto result = WaitResultCode(native);
   const auto wait = wait_frames;
-  if (mutation == 3) VS::Input::buttonsPressed = sample.buttons;
-  const auto buttons = VS::Input::buttonsPressed;
+  if (mutation == 3)
+    VS::Input::LiveControllerState().buttons.pressed = sample.buttons;
+  const auto buttons = VS::Input::LiveControllerState().buttons.pressed;
   AddResultDigest(fingerprints[0], static_cast<std::uint32_t>(original));
   AddResultDigest(fingerprints[0], static_cast<std::uint16_t>(expected_wait));
   AddResultDigest(fingerprints[0], expected_buttons);
@@ -812,7 +813,7 @@ event::ScriptLocation PrepareTraceDispatch(bool skip) {
   event::LiveScriptExecution().skip =
       static_cast<event::CutsceneSkip>(skip ? 2 : 0);
   event::LiveScriptExecution().skip_forced = false;
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   VS::State::tickSpeed = 2;
   for (event::ScriptOpcodeTable* handlers :
        {&NormalOpcodes(), &SkipOpcodes()}) {
@@ -1235,12 +1236,12 @@ void CheckLiveButtonWait(ButtonWaitSample sample, bool guarded, int skip) {
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
   host.SetWaitFrames(sample.thread, sample.remaining);
-  VS::Input::buttonsPressed = sample.buttons;
+  VS::Input::LiveControllerState().buttons.pressed = sample.buttons;
   host.SetThreadCursor(sample.thread, start);
   const auto expected = FrozenButtonWaitResult(sample);
   CHECK_FALSE(event::ExecuteLiveScriptThread(sample.thread));
   CHECK(host.WaitFrames(sample.thread) == expected.wait);
-  CHECK(VS::Input::buttonsPressed == expected.buttons);
+  CHECK(VS::Input::LiveControllerState().buttons.pressed == expected.buttons);
   CHECK(host.ThreadCursor(sample.thread) ==
         (expected.code == 0
              ? event::ScriptLocation{}
@@ -1397,8 +1398,9 @@ void CheckLiveButtonStore(int operand, bool guarded, int skip) {
   event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
   for (int value = 0; value < 256; ++value) {
-    VS::Input::previousButtons = 0x345600 | value;
-    VS::Input::buttonsPressed = 0xABCD0000 | (value ^ 0x80);
+    VS::Input::LiveControllerState().buttons.previous = 0x345600 | value;
+    VS::Input::LiveControllerState().buttons.pressed =
+        0xABCD0000 | (value ^ 0x80);
     host.SetFlag(operand & 1023, 0x55);
     host.SetThreadCursor(0, start);
     CHECK_FALSE(event::ExecuteLiveScriptThread(0));

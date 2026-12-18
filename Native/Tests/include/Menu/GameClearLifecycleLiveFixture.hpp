@@ -42,7 +42,7 @@
 #include "Content/NativeImage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
@@ -129,12 +129,14 @@ class SavedModuleData {
 
 struct SavedRuntime {
   unsigned random = VS::Core::BiosRand().State();
+  std::uint32_t pressed = VS::Input::LiveControllerState().buttons.pressed;
   render::TexturePageTable pages = render::LiveTexturePages();
   render::PageSpace image = render::GamePages();
   ~SavedRuntime() {
     render::LiveTexturePages() = pages;
     render::GamePages() = std::move(image);
     VS::Core::SeedBiosRand(random);
+    VS::Input::LiveControllerState().buttons.pressed = pressed;
   }
 };
 
@@ -209,9 +211,8 @@ class Fixture {
       VS::Audio::Samples::musicSampleBankIds, VS::State::scoreData,
       VS::State::stateFlags, VS::State::roomVisitProgress,
       VS::Battle::characterState, VS::Battle::submenuState,
-      VS::Input::buttonsPressed, VS::Content::discRequestSlots,
-      VS::Content::discRequestCounts, VS::Content::discDriveState,
-      VS::Render::legacyDrawEnvironments>
+      VS::Content::discRequestSlots, VS::Content::discRequestCounts,
+      VS::Content::discDriveState, VS::Render::legacyDrawEnvironments>
       saved_;
   SavedRuntime saved_runtime_;
   // The music loader names its file through the extracted data's catalog, and
@@ -244,7 +245,7 @@ class Fixture {
     content::InitializeLiveDiscQueue();
     render::InitializeLiveTexturePages();
     VS::Battle::submenuState = 0;
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     VS::State::scoreData = {};
     VS::State::stateFlags = {};
     VS::State::roomVisitProgress = {};

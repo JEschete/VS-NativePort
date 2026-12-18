@@ -41,6 +41,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Field/RoomStateLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/AreaScene.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -104,12 +105,14 @@ struct LiveWorld {
       VS::State::stateFlags};
   ValueRestore<decltype(VS::State::roomVisitProgress)> saved_visits{
       VS::State::roomVisitProgress};
-  ValueRestore<decltype(VS::Input::buttonsPressed)> saved_pressed{
-      VS::Input::buttonsPressed};
-  ValueRestore<int> saved_previous{VS::Input::previousButtons};
-  ValueRestore<int> saved_repeat{VS::Input::buttonRepeat};
-  ValueRestore<decltype(VS::Input::stickPosBuf)> saved_sticks{
-      VS::Input::stickPosBuf};
+  ValueRestore<decltype(VS::Input::LiveControllerState().buttons.pressed)>
+      saved_pressed{VS::Input::LiveControllerState().buttons.pressed};
+  ValueRestore<std::uint32_t> saved_previous{
+      VS::Input::LiveControllerState().buttons.previous};
+  ValueRestore<std::uint32_t> saved_repeat{
+      VS::Input::LiveControllerState().buttons.repeat};
+  ValueRestore<decltype(VS::Input::LiveControllerState().sticks)> saved_sticks{
+      VS::Input::LiveControllerState().sticks};
   menu_session_tests::SavedMenuControl saved_menu;
   ValueRestore<std::span<VS::Menu::Framework::MenuRow>> saved_rows{
       VS::Menu::Framework::SessionWorkspace().rows};
@@ -163,13 +166,13 @@ struct LiveWorld {
     VS::Battle::hudHidden = 0;
     VS::Battle::hudSlideOffset = 0;
     VS::Field::isFieldRenderingEnabled = 1;
-    VS::Input::buttonsPressed = 0;
-    VS::Input::previousButtons = 0;
-    VS::Input::buttonRepeat = 0;
-    VS::Input::stickPosBuf.l_stick_x = 128;
-    VS::Input::stickPosBuf.l_stick_y = 128;
-    VS::Input::stickPosBuf.r_stick_x = 128;
-    VS::Input::stickPosBuf.r_stick_y = 128;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
+    VS::Input::LiveControllerState().buttons.previous = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
+    VS::Input::LiveControllerState().sticks.right.x = 128;
+    VS::Input::LiveControllerState().sticks.right.y = 128;
+    VS::Input::LiveControllerState().sticks.left.x = 128;
+    VS::Input::LiveControllerState().sticks.left.y = 128;
     sound_offsets.fill(std::numeric_limits<std::uint32_t>::max());
     std::ranges::fill(VS::State::stateFlags.map_paling, 0);
     std::ranges::fill(VS::Menu::textBoxes, VS::Menu::TextBoxState{});
@@ -231,9 +234,9 @@ struct LiveWorld {
   int Tick(map::MapScreenInstance& screen, std::uint32_t pressed = 0,
            int held = 0, int repeat = 0, bool framework_tick = false) {
     ResetFrame();
-    VS::Input::buttonsPressed = pressed;
-    VS::Input::previousButtons = held;
-    VS::Input::buttonRepeat = repeat;
+    VS::Input::LiveControllerState().buttons.pressed = pressed;
+    VS::Input::LiveControllerState().buttons.previous = held;
+    VS::Input::LiveControllerState().buttons.repeat = repeat;
     if (framework_tick) framework::UpdateLiveScreen();
     return map::LiveUpdateOwnedScreen(screen);
   }
@@ -350,9 +353,9 @@ void OpenFrameworkAreaChooser(LiveWorld& world) {
   VS::State::roomVisitProgress.area_flags[0] = (1 << 1) | (1 << 11);
   world.ResetFrame();
   framework::UpdateLiveScreen();
-  VS::Input::buttonsPressed = 0x20;
+  VS::Input::LiveControllerState().buttons.pressed = 0x20;
   framework::UpdateLiveMainMenu(kMapScreen);
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   REQUIRE(map::AreaMap().menu_state == 2);
   CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 2);
   for (std::size_t tick = 0; tick < 40; ++tick) {
@@ -366,9 +369,9 @@ void OpenFrameworkAreaChooser(LiveWorld& world) {
 bool ExitFrameworkMapThroughTriangle(LiveWorld& world) {
   world.ResetFrame();
   framework::UpdateLiveScreen();
-  VS::Input::buttonsPressed = 0x10;
+  VS::Input::LiveControllerState().buttons.pressed = 0x10;
   framework::UpdateLiveMainMenu(kMapScreen);
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   for (std::size_t tick = 0; tick < kTickBudget; ++tick) {
     world.ResetFrame();
     framework::UpdateLiveScreen();
@@ -415,9 +418,9 @@ bool ReachOwnedInput(LiveWorld& world, map::MapScreenInstance& screen) {
 }
 
 void ExitOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
-  VS::Input::buttonsPressed = 0x10;
+  VS::Input::LiveControllerState().buttons.pressed = 0x10;
   REQUIRE(map::LiveUpdateOwnedScreen(screen) == 0);
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   int result = 0;
   for (std::size_t tick = 0; tick < kTickBudget && result == 0; ++tick) {
     world.ResetFrame();
@@ -854,9 +857,10 @@ TEST_CASE("Owned Map room stepping uses its view's current room",
 
   world.ResetFrame();
   framework::UpdateLiveScreen();
-  VS::Input::buttonRepeat = static_cast<int>(map::MapButton::kR1);
+  VS::Input::LiveControllerState().buttons.repeat =
+      static_cast<int>(map::MapButton::kR1);
   REQUIRE(map::LiveUpdateOwnedScreen(screen) == 0);
-  VS::Input::buttonRepeat = 0;
+  VS::Input::LiveControllerState().buttons.repeat = 0;
 
   CHECK(screen.menu.view.current_room == next);
   CHECK(map::AreaMap().current_room_index == next);

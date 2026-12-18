@@ -53,7 +53,6 @@
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/Categories.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
@@ -104,8 +103,9 @@ struct MenuFixture {
   fs::path root;
   VS::Input::Settings settings = VS::Input::LiveSettings();
   bool active = VS::Boot::LiveSessionState().gameplay_active;
-  decltype(VS::Input::buttonsPressed) pressed = VS::Input::buttonsPressed;
-  int repeat = VS::Input::buttonRepeat;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) pressed =
+      VS::Input::LiveControllerState().buttons.pressed;
+  std::uint32_t repeat = VS::Input::LiveControllerState().buttons.repeat;
   std::array<std::uint32_t, 12> sound_offsets{};
   std::array<std::uint16_t, 12> sound_selectors{};
   VS::Audio::Playback::ScopedLiveEffectTables sound_tables{
@@ -132,8 +132,8 @@ struct MenuFixture {
     REQUIRE(fs::create_directory(root));
     Save::ConfigureDirectory(root);
     VS::Boot::LiveSessionState().gameplay_active = false;
-    VS::Input::buttonsPressed = 0;
-    VS::Input::buttonRepeat = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
     sound_selectors.fill(0x8000);
     VS::Audio::Mixer::kCommandHandlers[0x20] = CountSound;
     VS::Audio::nextSfxChannelGroup7E = 2;
@@ -145,8 +145,8 @@ struct MenuFixture {
       Save::ShutdownFileMenus();
       VS::Input::LiveSettings() = settings;
       VS::Boot::LiveSessionState().gameplay_active = active;
-      VS::Input::buttonsPressed = pressed;
-      VS::Input::buttonRepeat = repeat;
+      VS::Input::LiveControllerState().buttons.pressed = pressed;
+      VS::Input::LiveControllerState().buttons.repeat = repeat;
       VS::Audio::Mixer::kCommandHandlers[0x20] = sound_handler;
       VS::Audio::Driver::commandArguments = sound_arguments;
       VS::Audio::Mixer::commandParams = sound_params;
@@ -406,8 +406,8 @@ std::string Text(const char* text) {
 }
 
 void Buttons(int pressed, int repeat = 0) {
-  VS::Input::buttonsPressed = pressed;
-  VS::Input::buttonRepeat = repeat;
+  VS::Input::LiveControllerState().buttons.pressed = pressed;
+  VS::Input::LiveControllerState().buttons.repeat = repeat;
 }
 
 void ConfirmSave() {

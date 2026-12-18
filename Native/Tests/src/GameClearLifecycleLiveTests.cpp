@@ -17,7 +17,7 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/NativeImage.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"

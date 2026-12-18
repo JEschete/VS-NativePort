@@ -9,7 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBoxTextLive.hpp"
@@ -37,7 +37,8 @@ struct TextTransitionFixture {
       std::to_array(VS::Render::kGlyphPixelExpansion);
   VS::Render::FontStyle font_style = VS::Render::LiveFontStyle();
   int frame_buffer = VS::Render::frameBuf;
-  decltype(VS::Input::buttonsPressed) buttons = VS::Input::buttonsPressed;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) buttons =
+      VS::Input::LiveControllerState().buttons.pressed;
   RECT target{32, 32, kWidth, kHeight};
   RECT atlas{832, 108, 63, 12};
   std::vector<std::uint16_t> saved_target =
@@ -63,7 +64,7 @@ struct TextTransitionFixture {
                                       kBackground);
     LoadImage(&target, reinterpret_cast<std::uint32_t*>(pixels.data()));
     VS::Render::frameBuf = 0;
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     box.x = box.x_indent = target.x;
     box.y = box.y_indent = target.y;
     box.chars_per_line = 4;
@@ -80,7 +81,7 @@ struct TextTransitionFixture {
               std::begin(VS::Render::kGlyphPixelExpansion));
     VS::Render::LiveFontStyle() = font_style;
     VS::Render::frameBuf = frame_buffer;
-    VS::Input::buttonsPressed = buttons;
+    VS::Input::LiveControllerState().buttons.pressed = buttons;
   }
 
   void Glyph(unsigned code, std::uint16_t index) {

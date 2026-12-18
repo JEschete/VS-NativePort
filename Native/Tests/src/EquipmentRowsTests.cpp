@@ -21,7 +21,7 @@
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/Heap.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -913,9 +913,10 @@ struct LiveRowsFixture {
   Restore<std::uint8_t> saved_equipped{VS::Menu::Inventory::equippedItem};
   Restore<std::span<fw::MenuRow>> saved_rows{
       VS::Menu::Framework::SessionWorkspace().rows};
-  Restore<decltype(VS::Input::buttonsPressed)> saved_pressed{
-      VS::Input::buttonsPressed};
-  Restore<int> saved_repeat{VS::Input::buttonRepeat};
+  Restore<decltype(VS::Input::LiveControllerState().buttons.pressed)>
+      saved_pressed{VS::Input::LiveControllerState().buttons.pressed};
+  Restore<std::uint32_t> saved_repeat{
+      VS::Input::LiveControllerState().buttons.repeat};
   GlobalArrayRestore<VS::Menu::textBoxes> saved_text_boxes;
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 256> arena{};
@@ -929,8 +930,8 @@ struct LiveRowsFixture {
   LiveRowsFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Inventory::itemsText = nullptr;
-    VS::Input::buttonsPressed = 0;
-    VS::Input::buttonRepeat = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
     texts[0] = reinterpret_cast<std::uint16_t*>(first.name.data());
     texts[1] = reinterpret_cast<std::uint16_t*>(first.description.data());
     texts[2] = reinterpret_cast<std::uint16_t*>(second.name.data());
@@ -1016,7 +1017,7 @@ TEST_CASE("UpdateLiveEquipmentChoices slides rows in and closes on Cross",
   inv::UpdateLiveEquipmentChoices(0);
   CHECK(VS::Menu::Inventory::equipListStep == inv::kEquipmentRowsWaiting);
   VS::Menu::Inventory::equipListStep = inv::kEquipmentRowsInput;
-  VS::Input::buttonsPressed = kCross;
+  VS::Input::LiveControllerState().buttons.pressed = kCross;
   inv::UpdateLiveEquipmentChoices(0);
   CHECK(VS::Menu::Inventory::itemsText == nullptr);
   CHECK(VS::Menu::Inventory::selectedItemRow == inv::kEquipmentChoiceCancel);

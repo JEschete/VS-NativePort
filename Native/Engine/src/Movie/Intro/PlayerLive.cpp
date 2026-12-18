@@ -5,7 +5,6 @@
 
 #include "Core/Log.hpp"
 #include "Input/Actions.hpp"
-#include "Input/Buttons.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Movie/Intro/Playback.hpp"

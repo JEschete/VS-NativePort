@@ -9,7 +9,6 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
 
@@ -234,7 +233,7 @@ struct QuitFixture : DispatchFixture {
   static constexpr char kQuitBattle = 14;
   static constexpr int kFrameLimit = 64;
   status_terminal_live_tests::ValueRestore<std::uint32_t> saved_pressed{
-      VS::Input::buttonsPressed};
+      VS::Input::LiveControllerState().buttons.pressed};
   status_terminal_live_tests::ValueRestore<
       decltype(fw::SessionState().main_menu.cursor_color)>
       saved_cursor{fw::SessionState().main_menu.cursor_color};
@@ -248,12 +247,12 @@ struct QuitFixture : DispatchFixture {
     VS::Battle::limbNames[1] = limb_name.data();
     fw::SessionState().control.current_menu = kOpenStatus;
     fw::SessionState().main_menu.cursor_color = 1;
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
   }
 
   // Holds Triangle on Inspect until its shown limb panel takes it.
   char QuitFromInspect() {
-    VS::Input::buttonsPressed = kTriangle;
+    VS::Input::LiveControllerState().buttons.pressed = kTriangle;
     return DrawWhile(kInspect, kFrameLimit);
   }
 };
@@ -301,7 +300,7 @@ TEST_CASE("Framework status frames borrow fields their owners keep",
           "[status-terminal][status-terminal-framework][F02682]") {
   DispatchFixture fixture;
   status_terminal_live_tests::ValueRestore<std::uint32_t> saved_pressed{
-      VS::Input::buttonsPressed};
+      VS::Input::LiveControllerState().buttons.pressed};
   status_terminal_live_tests::ValueRestore<VS::Input::Settings> saved_settings{
       VS::Input::LiveSettings()};
   constexpr std::uint8_t kOpenStatus = 0x42;
@@ -310,7 +309,7 @@ TEST_CASE("Framework status frames borrow fields their owners keep",
   fw::SessionState().control.current_menu = kOpenStatus;
   VS::Input::LiveSettings().cursor_memory = 1;
   fw::SessionState().equipment_row = 3;
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   REQUIRE(DispatchFixture::Run(3) == 5);
   CHECK(fw::SessionState().control.current_menu == kOpenStatus);
   CHECK(VS::Input::LiveSettings().cursor_memory == 1);
@@ -321,7 +320,7 @@ TEST_CASE("Framework status frames borrow fields their owners keep",
   }
   REQUIRE(state == 8);
   // Defense reads this frame's press before its first call-out.
-  VS::Input::buttonsPressed = kTriangle;
+  VS::Input::LiveControllerState().buttons.pressed = kTriangle;
   CHECK(DispatchFixture::Run(9) == kWaitQuitBattle);
 }
 

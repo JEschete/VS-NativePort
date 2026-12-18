@@ -56,11 +56,12 @@ struct DialogLiveFixture : equipment::LiveFixture {
   container_transfers_tests::LiveFixture containers;
   std::vector<std::byte> heap_bytes = std::vector<std::byte>(kDialogHeapBytes);
   VS::Core::Memory::ScopedLiveGameHeap heap{heap_bytes};
-  equipment::ValueRestore<int> saved_previous{VS::Input::previousButtons};
+  equipment::ValueRestore<std::uint32_t> saved_previous{
+      VS::Input::LiveControllerState().buttons.previous};
   equipment::ValueRestore<decltype(VS::State::tickSpeed)> saved_tick{
       VS::State::tickSpeed};
-  equipment::ArrayRestore<std::uint32_t, std::size(VS::Input::buttonHeldFrames)>
-      saved_held{VS::Input::buttonHeldFrames};
+  equipment::ArrayRestore<std::uint32_t, VS::Input::kButtonCount> saved_held{
+      VS::Input::LiveControllerState().buttons.held_ticks};
   equipment::ArrayRestore<std::uint16_t,
                           std::size(VS::Menu::container::menuText)>
       saved_container_text{VS::Menu::container::menuText};
@@ -82,8 +83,8 @@ struct DialogLiveFixture : equipment::LiveFixture {
     VS::Menu::container::containerData = &containers.storage->container;
     VS::Menu::container::otherStorage = &containers.storage->gadget_bag;
     VS::Menu::container::browsingGadgetBag = 0;
-    VS::Input::previousButtons = 0;
-    std::ranges::fill(VS::Input::buttonHeldFrames, 0U);
+    VS::Input::LiveControllerState().buttons.previous = 0;
+    std::ranges::fill(VS::Input::LiveControllerState().buttons.held_ticks, 0U);
     VS::State::tickSpeed = 2;
     VS::Menu::SessionTextBoxOrdering().Begin(0);
     VS::Input::ResetLivePadLinks();

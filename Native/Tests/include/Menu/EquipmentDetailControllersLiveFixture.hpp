@@ -17,7 +17,7 @@
 #include "Battle/TargetingState.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -105,6 +105,8 @@ struct ArrayRestore {
   explicit ArrayRestore(T* value) : target(value, Count) {
     std::copy(target.begin(), target.end(), previous.begin());
   }
+  explicit ArrayRestore(std::array<T, Count>& value)
+      : ArrayRestore(value.data()) {}
   ~ArrayRestore() {
     std::copy(previous.begin(), previous.end(), target.begin());
   }
@@ -131,10 +133,12 @@ struct LiveFixture {
       VS::Menu::Framework::SessionMenuMemory()};
   ValueRestore<VS::Menu::Inventory::CategoryOrderTable> saved_orders{
       VS::Menu::Inventory::CategoryOrders()};
-  ValueRestore<int> saved_held{VS::Input::buttonsState};
-  ValueRestore<int> saved_repeat{VS::Input::buttonRepeat};
-  ValueRestore<decltype(VS::Input::buttonsPressed)> saved_pressed{
-      VS::Input::buttonsPressed};
+  ValueRestore<std::uint32_t> saved_held{
+      VS::Input::LiveControllerState().buttons.held};
+  ValueRestore<std::uint32_t> saved_repeat{
+      VS::Input::LiveControllerState().buttons.repeat};
+  ValueRestore<decltype(VS::Input::LiveControllerState().buttons.pressed)>
+      saved_pressed{VS::Input::LiveControllerState().buttons.pressed};
   ValueRestore<int> saved_preview{
       VS::Menu::Inventory::AshleyPreview().render_state};
   ValueRestore<int> saved_y{VS::Menu::Inventory::AshleyPreview().y_offset};
@@ -239,9 +243,9 @@ struct LiveFixture {
         VS::Items::inventoryIndices.gems.data(),
         VS::Items::inventoryIndices.misc.data()};
     VS::Menu::Inventory::CategoryOrders() = orders;
-    VS::Input::buttonsState = 0;
-    VS::Input::buttonRepeat = 0;
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.held = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     VS::Menu::Inventory::selectedItemCategoryIconOnTop = 1;
     VS::Menu::Inventory::exitToBattle = 0;
     VS::Menu::Inventory::AshleyPreview().render_state = 0;

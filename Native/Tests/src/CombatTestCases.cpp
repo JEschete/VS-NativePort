@@ -55,9 +55,7 @@
 #include "Extract/EffectBehaviorNaming.hpp"
 #include "Field/Interactions.hpp"
 #include "Input/Actions.hpp"
-#include "Input/Buttons.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/Inventory.hpp"
@@ -147,7 +145,8 @@ struct AbilityFixture {
   std::array<VS::Actors::ActorRecord*, 2> saved_records{
       VS::Actors::actorRecords[0], VS::Actors::actorRecords[1]};
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
-  decltype(VS::Input::buttonsPressed) saved_pressed = VS::Input::buttonsPressed;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) saved_pressed =
+      VS::Input::LiveControllerState().buttons.pressed;
   decltype(VS::State::scoreData) saved_score = VS::State::scoreData;
   decltype(VS::Battle::floatingLabels) saved_labels =
       VS::Battle::floatingLabels;
@@ -193,7 +192,7 @@ struct AbilityFixture {
       VS::Input::LiveSettings().mapped_defense_abilities[index] =
           static_cast<char>(40 + index);
     }
-    VS::Input::buttonsPressed = VS::Input::Circle;
+    VS::Input::LiveControllerState().buttons.pressed = VS::Input::Circle;
     VS::Battle::floatingLabels = &labels;
     VS::Battle::floatingLabelCount = 0;
     VS::State::tickSpeed = 2;
@@ -211,7 +210,7 @@ struct AbilityFixture {
       VS::Actors::actorRecords[index] = saved_records[index];
     }
     VS::Input::LiveSettings() = saved_settings;
-    VS::Input::buttonsPressed = saved_pressed;
+    VS::Input::LiveControllerState().buttons.pressed = saved_pressed;
     VS::State::scoreData = saved_score;
     VS::Battle::floatingLabels = saved_labels;
     VS::Battle::floatingLabelCount = saved_label_count;
@@ -1167,8 +1166,10 @@ struct EquipmentStagingFixture : EnemyLootFixture {
 
 struct LootPagingMenuFixture : EquipmentStagingFixture {
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
-  decltype(VS::Input::buttonsPressed) saved_buttons = VS::Input::buttonsPressed;
-  decltype(VS::Input::buttonRepeat) saved_repeat = VS::Input::buttonRepeat;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) saved_buttons =
+      VS::Input::LiveControllerState().buttons.pressed;
+  decltype(VS::Input::LiveControllerState().buttons.repeat) saved_repeat =
+      VS::Input::LiveControllerState().buttons.repeat;
   std::span<VS::Menu::Framework::MenuRow> saved_menu_rows =
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::ItemNameRows saved_names =
@@ -1232,8 +1233,8 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
         VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Inventory::ResetInventoryTerminalSession();
     VS::Input::LiveSettings() = saved_settings;
-    VS::Input::buttonsPressed = saved_buttons;
-    VS::Input::buttonRepeat = saved_repeat;
+    VS::Input::LiveControllerState().buttons.pressed = saved_buttons;
+    VS::Input::LiveControllerState().buttons.repeat = saved_repeat;
     VS::Menu::Framework::SessionWorkspace().rows = saved_menu_rows;
     VS::Menu::Framework::ItemNames() = saved_names;
     VS::Battle::stringContext = saved_string_context;
@@ -1251,8 +1252,10 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
   }
 
   static int Tick(int buttons = 0) {
-    VS::Input::buttonsPressed = static_cast<std::uint16_t>(buttons);
-    VS::Input::buttonRepeat = static_cast<std::uint16_t>(buttons);
+    VS::Input::LiveControllerState().buttons.pressed =
+        static_cast<std::uint16_t>(buttons);
+    VS::Input::LiveControllerState().buttons.repeat =
+        static_cast<std::uint16_t>(buttons);
     return VS::Menu::Loot::UpdateLiveLootSelection(0);
   }
 
@@ -2085,7 +2088,7 @@ TEST_CASE("Ability timing honors exact difficulty and chain-depth boundaries",
     fixture.Prepare(defense, action_id, depth);
     constexpr std::array kButtons{VS::Input::Circle, VS::Input::Triangle,
                                   VS::Input::Square};
-    VS::Input::buttonsPressed = kButtons[slot - 1];
+    VS::Input::LiveControllerState().buttons.pressed = kButtons[slot - 1];
     VS::State::SetLiveScriptFlag(1, static_cast<char>(difficulty));
     fixture.action.ability_timer = 100 + delta;
     constexpr int kStreak = 7;
@@ -2141,7 +2144,7 @@ TEST_CASE("Unmapped buttons and no input cannot start an ability",
     CHECK(VS::Battle::floatingLabelCount == 0);
   }
   SECTION("no button") {
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     VS::Battle::LiveUpdateBattleAbilityTiming();
     CHECK(fixture.action.ability_input_attempted == 0);
     CHECK(VS::Battle::floatingLabelCount == 0);
@@ -2160,7 +2163,7 @@ TEST_CASE("Simultaneous ability buttons keep the original input priority",
           VS::Input::Circle | VS::Input::Triangle | VS::Input::Square, 3));
   AbilityFixture fixture;
   fixture.action.ability_timer = 102;
-  VS::Input::buttonsPressed = buttons;
+  VS::Input::LiveControllerState().buttons.pressed = buttons;
   VS::Battle::LiveUpdateBattleAbilityTiming();
   fixture.CheckInputResult(1, slot);
 }

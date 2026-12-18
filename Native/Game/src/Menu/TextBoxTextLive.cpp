@@ -12,7 +12,7 @@
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Input/Buttons.hpp"
+#include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Menu/Framework/TextBoxes.hpp"

@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the controller service (Controller.cpp): the legacy port,
-// button, stick and settings globals, the submitted pad samples and motor
-// links that replace libpad, and the typed vibration slots.
+// Owns sampled controller state, player settings, submitted pad links and
+// vibration slots used by Controller.cpp.
 #include "Input/ControllerLive.hpp"
 
 #include <algorithm>
@@ -20,7 +19,6 @@
 #include "Boot/SessionLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Input/Controller.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Input/Vibration.hpp"
 #include "State/Timers.hpp"
@@ -29,56 +27,14 @@
 // _buttonHeldFrameCount, vs_main_stickPosBuf, vs_main_buttonRepeat,
 // vs_main_buttonsPreviousState, vs_main_buttonsPressed, vs_main_buttonsState
 // and vs_main_settings (src/SLUS_010.40/main.c:1042), zero like the PS1 BSS.
-VS::Input::LegacyControllerPort
-    VS::Input::controllerPorts[VS::Input::kControllerPortCount]{};
-int VS::Input::releasedButtons = 0;
-std::uint32_t VS::Input::buttonHeldFrames[VS::Input::kButtonCount]{};
-VS::Input::StickPosition VS::Input::stickPosBuf{};
-int VS::Input::buttonRepeat = 0;
-int VS::Input::previousButtons = 0;
-std::uint32_t VS::Input::buttonsPressed = 0;
-int VS::Input::buttonsState = 0;
-
 namespace VS::Input {
 namespace {
-constexpr std::size_t kLegacyPortBytes = 0xB;
-constexpr std::size_t kLegacyRightStickX = 3;
-constexpr std::size_t kLegacyRightStickY = 4;
-constexpr std::size_t kLegacyLeftStickX = 5;
-constexpr std::size_t kLegacyLeftStickY = 6;
-constexpr std::size_t kLegacyModeLock = 7;
-constexpr std::size_t kLegacyActuators = 8;
-constexpr std::size_t kLegacyConnected = 0xA;
-static_assert(sizeof(LegacyControllerPort) == kLegacyPortBytes);
-static_assert(offsetof(LegacyControllerPort, controller_type) == 0);
-static_assert(offsetof(LegacyControllerPort, extended_type) == 1);
-static_assert(offsetof(LegacyControllerPort, button_bits) == 2);
-static_assert(offsetof(LegacyControllerPort, right_stick_x) ==
-              kLegacyRightStickX);
-static_assert(offsetof(LegacyControllerPort, right_stick_y) ==
-              kLegacyRightStickY);
-static_assert(offsetof(LegacyControllerPort, left_stick_x) ==
-              kLegacyLeftStickX);
-static_assert(offsetof(LegacyControllerPort, left_stick_y) ==
-              kLegacyLeftStickY);
-static_assert(offsetof(LegacyControllerPort, mode_lock) == kLegacyModeLock);
-static_assert(offsetof(LegacyControllerPort, actuator_levels) ==
-              kLegacyActuators);
-static_assert(offsetof(LegacyControllerPort, connected) == kLegacyConnected);
-static_assert(
-    std::tuple_size_v<decltype(LegacyControllerPort::actuator_levels)> ==
-    kMotorCount);
-static_assert(std::size(controllerPorts) == kControllerPortCount);
-static_assert(std::size(buttonHeldFrames) == kButtonCount);
-
-constexpr std::size_t kLegacyStickBytes = 0x10;
-constexpr std::size_t kLegacyStickRightX = 8;
-constexpr std::size_t kLegacyStickRightY = 0xC;
-static_assert(sizeof(StickPosition) == kLegacyStickBytes);
-static_assert(offsetof(StickPosition, l_stick_x) == 0);
-static_assert(offsetof(StickPosition, r_stick_x) == kLegacyStickRightX);
-static_assert(offsetof(StickPosition, r_stick_y) == kLegacyStickRightY);
-
+ControllerState liveController{
+    .ports = {ControllerPortState{.left_stick = {0, 0}, .right_stick = {0, 0}},
+              ControllerPortState{.left_stick = {0, 0}, .right_stick = {0, 0}}},
+    .buttons = {},
+    .sticks = {.left = {0, 0}, .right = {0, 0}},
+};
 Settings liveSettings;
 
 // libpad port IDs: port index << 4.
@@ -166,41 +122,17 @@ std::optional<ControllerPort> PortFromId(int port_id) noexcept {
 }
 
 ControllerPortState LoadPort(ControllerPort port) noexcept {
-  const LegacyControllerPort& legacy =
-      std::span(controllerPorts)[PortIndex(port)];
-  return {
-      .kind = static_cast<ControllerKind>(legacy.controller_type),
-      .extended_id = legacy.extended_type,
-      .button_bits = legacy.button_bits,
-      .left_stick = {.x = legacy.right_stick_x, .y = legacy.right_stick_y},
-      .right_stick = {.x = legacy.left_stick_x, .y = legacy.left_stick_y},
-      .mode_lock = legacy.mode_lock,
-      .motor_commands = legacy.actuator_levels,
-      .connected = legacy.connected != 0,
-  };
+  return liveController.ports[PortIndex(port)];
 }
 
 void StorePort(ControllerPort port, const ControllerPortState& state) noexcept {
-  LegacyControllerPort& legacy = std::span(controllerPorts)[PortIndex(port)];
-  legacy.controller_type = static_cast<std::uint8_t>(state.kind);
-  legacy.extended_type = state.extended_id;
-  legacy.button_bits = state.button_bits;
-  legacy.right_stick_x = state.left_stick.x;
-  legacy.right_stick_y = state.left_stick.y;
-  legacy.left_stick_x = state.right_stick.x;
-  legacy.left_stick_y = state.right_stick.y;
-  legacy.mode_lock = state.mode_lock;
-  legacy.actuator_levels = state.motor_commands;
-  legacy.connected = state.connected ? 1 : 0;
+  liveController.ports[PortIndex(port)] = state;
 }
 
-ControllerPorts LoadPorts() noexcept {
-  return {LoadPort(ControllerPort::kFirst), LoadPort(ControllerPort::kSecond)};
-}
+ControllerPorts LoadPorts() noexcept { return liveController.ports; }
 
 void StorePorts(const ControllerPorts& ports) noexcept {
-  StorePort(ControllerPort::kFirst, ports[0]);
-  StorePort(ControllerPort::kSecond, ports[1]);
+  liveController.ports = ports;
 }
 
 PadLink& LinkFor(ControllerPort port) noexcept {
@@ -292,26 +224,12 @@ std::span<const std::byte> ReadVibrationPattern(
 }
 
 ButtonState LoadButtons() noexcept {
-  ButtonState buttons;
-  buttons.previous = static_cast<std::uint32_t>(previousButtons);
-  std::ranges::copy(buttonHeldFrames, buttons.held_ticks.begin());
-  return buttons;
+  return {.previous = liveController.buttons.previous,
+          .held_ticks = liveController.buttons.held_ticks};
 }
 
 void StoreControllerState(const ControllerState& state) noexcept {
-  StorePorts(state.ports);
-  const ButtonState& buttons = state.buttons;
-  buttonsState = static_cast<int>(buttons.held);
-  buttonsPressed = buttons.pressed;
-  releasedButtons = static_cast<int>(buttons.released);
-  previousButtons = static_cast<int>(buttons.previous);
-  buttonRepeat = static_cast<int>(buttons.repeat);
-  std::ranges::copy(buttons.held_ticks, std::begin(buttonHeldFrames));
-  // The legacy r fields are the physical left stick (ControllerLiveState.hpp).
-  stickPosBuf.r_stick_x = state.sticks.left.x;
-  stickPosBuf.r_stick_y = state.sticks.left.y;
-  stickPosBuf.l_stick_x = state.sticks.right.x;
-  stickPosBuf.l_stick_y = state.sticks.right.y;
+  liveController = state;
 }
 
 ControllerFrame PollLiveControllers() {
@@ -333,29 +251,16 @@ ControllerFrame PollLiveControllers() {
 }  // namespace
 
 ActionState LiveActions() noexcept {
-  return {
-      .held = ActionSet::FromPadWord(static_cast<std::uint32_t>(buttonsState)),
-      .pressed = ActionSet::FromPadWord(buttonsPressed)};
+  return {.held = ActionSet::FromPadWord(liveController.buttons.held),
+          .pressed = ActionSet::FromPadWord(liveController.buttons.pressed)};
 }
 
-ButtonState LiveButtons() noexcept {
-  ButtonState buttons = LoadButtons();
-  buttons.held = static_cast<std::uint32_t>(buttonsState);
-  buttons.pressed = buttonsPressed;
-  buttons.released = static_cast<std::uint32_t>(releasedButtons);
-  buttons.repeat = static_cast<std::uint32_t>(buttonRepeat);
-  return buttons;
-}
+ButtonState LiveButtons() noexcept { return liveController.buttons; }
 
-StickPositions LiveSticks() noexcept {
-  // The legacy r fields are the physical left stick (ControllerLiveState.hpp).
-  return {.left = {.x = static_cast<std::uint8_t>(stickPosBuf.r_stick_x),
-                   .y = static_cast<std::uint8_t>(stickPosBuf.r_stick_y)},
-          .right = {.x = static_cast<std::uint8_t>(stickPosBuf.l_stick_x),
-                    .y = static_cast<std::uint8_t>(stickPosBuf.l_stick_y)}};
-}
+StickPositions LiveSticks() noexcept { return liveController.sticks; }
 
 ControllerPorts LivePorts() noexcept { return LoadPorts(); }
+ControllerState& LiveControllerState() noexcept { return liveController; }
 Settings& LiveSettings() noexcept { return liveSettings; }
 
 DeviceSettings LiveDeviceSettings() {
@@ -392,8 +297,7 @@ Rumble LiveRumble(ControllerPort port) {
   }
   constexpr unsigned kByteToLevel = 257;
   constexpr std::uint8_t kSmallMotorOn = 1;
-  const auto& commands =
-      std::span(controllerPorts)[PortIndex(port)].actuator_levels;
+  const auto& commands = liveController.ports[PortIndex(port)].motor_commands;
   const std::uint8_t large = commands[static_cast<std::size_t>(Motor::kLarge)];
   const std::uint8_t small = commands[static_cast<std::size_t>(Motor::kSmall)];
   return {

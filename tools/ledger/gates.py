@@ -67,7 +67,14 @@ RETIRED_BRIDGE_TOKENS = dict.fromkeys((
     "legacySpuAllocationTable", "legacySpuTransferBusy", "LegacyCommandArguments", "LegacyBankStreamState",
     "bankChunkHeader", "kChunkHeaderWords",
 ), "#253")
-RETIRED_BRIDGE_INCLUDES = {"Legacy/Audio/LibSpu.hpp": "#253", "Audio/Legacy.hpp": "#253"}
+RETIRED_BRIDGE_TOKENS.update(dict.fromkeys((
+    "LegacyControllerPort", "controllerPorts", "releasedButtons", "buttonHeldFrames", "stickPosBuf",
+    "buttonRepeat", "previousButtons", "buttonsPressed", "buttonsState",
+), "#489"))
+RETIRED_BRIDGE_INCLUDES = {
+    "Legacy/Audio/LibSpu.hpp": "#253", "Audio/Legacy.hpp": "#253",
+    "Input/ControllerLiveState.hpp": "#489", "Input/Controllers.hpp": "#489", "Input/Buttons.hpp": "#489",
+}
 
 LEGACY_SIGNATURE_TYPES = re.compile(r"\b(?:u_char|u_short|u_int|u_long|ushort|uint|quad)\b|\bvoid\s*\*")
 SIGNATURE_TOKEN = re.compile(r"[A-Za-z_]\w*|::|&&|\S")

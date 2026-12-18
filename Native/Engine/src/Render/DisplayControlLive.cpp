@@ -11,10 +11,8 @@
 
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
-#include "Input/Buttons.hpp"
+#include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
-#include "Input/Controllers.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/FrameProjection.hpp"
@@ -139,21 +137,21 @@ class LiveFieldFrame final : public FieldFrameHost {
   void ToggleFrameStepPause() override { isFrameStepPaused ^= 1; }
   // The original polled both pads inline (146C.c:5998-6008).
   std::uint32_t PollSecondControllerPressed() override {
+    auto& buttons = Input::LiveControllerState().buttons;
     const auto first =
         static_cast<std::uint16_t>(VS::Input::ReadLiveControllerPort(0));
-    VS::Input::buttonsState = first;
+    buttons.held = first;
     const auto second = static_cast<std::uint32_t>(
         VS::Input::ReadLiveControllerPort(kSecondPortShift));
     const std::uint32_t state = first | (second << kSecondPortShift);
-    VS::Input::buttonsState = static_cast<int>(state);
+    buttons.held = state;
     VS::Input::UpdateLiveControllerConnection(0);
     VS::Input::UpdateLiveControllerConnection(kSecondPortShift);
-    const auto previous =
-        static_cast<std::uint32_t>(VS::Input::previousButtons);
+    const auto previous = buttons.previous;
     const std::uint32_t pressed = ~previous & state;
-    VS::Input::buttonsPressed = pressed;
-    VS::Input::releasedButtons = static_cast<int>(previous & ~state);
-    VS::Input::previousButtons = VS::Input::buttonsState;
+    buttons.pressed = pressed;
+    buttons.released = previous & ~state;
+    buttons.previous = buttons.held;
     return pressed >> kSecondPortShift;
   }
   void PresentFrameBuffer(int index) override {

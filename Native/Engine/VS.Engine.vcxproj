@@ -381,8 +381,6 @@
     <ClInclude Include="src\Audio\Voices.hpp" />
     <ClInclude Include="src\Core\Legacy.hpp" />
     <ClInclude Include="src\Core\Math\FixedPoint.hpp" />
-    <ClInclude Include="src\Input\Buttons.hpp" />
-    <ClInclude Include="src\Input\Controllers.hpp" />
     <ClInclude Include="src\Input\Vibration.hpp" />
     <ClInclude Include="src\Movie\Intro\Playback.hpp" />
     <ClInclude Include="src\Movie\Intro.hpp" />
@@ -498,7 +496,6 @@
     <ClInclude Include="include\Input\Bindings.hpp" />
     <ClInclude Include="include\Input\Controller.hpp" />
     <ClInclude Include="include\Input\ControllerLive.hpp" />
-    <ClInclude Include="include\Input\ControllerLiveState.hpp" />
     <ClInclude Include="include\Input\Pad.hpp" />
     <ClInclude Include="include\Input\Settings.hpp" />
     <ClInclude Include="include\Movie\IntroPlayer.hpp" />

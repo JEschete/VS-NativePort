@@ -14,8 +14,7 @@
 #include "Core/RandomLive.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Input/Actions.hpp"
-#include "Input/Buttons.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
@@ -57,8 +56,10 @@ files::Context LiveFiles() {
 }
 
 struct EmptySlotsFixture {
-  decltype(VS::Input::buttonsPressed) saved_pressed = VS::Input::buttonsPressed;
-  decltype(VS::Input::buttonRepeat) saved_repeat = VS::Input::buttonRepeat;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) saved_pressed =
+      VS::Input::LiveControllerState().buttons.pressed;
+  decltype(VS::Input::LiveControllerState().buttons.repeat) saved_repeat =
+      VS::Input::LiveControllerState().buttons.repeat;
   std::uint16_t* saved_table = VS::Menu::Files::textTable;
   char* saved_message = VS::Menu::Files::memoryCardMessage;
   int saved_cursor = VS::Menu::Files::selectCursorXy;
@@ -82,8 +83,8 @@ struct EmptySlotsFixture {
     VS::Menu::Files::textTable = text.data();
     // Input feedback needs a bound bank, even when no sound programs exist.
     sfx_offsets.fill(UINT32_MAX);
-    VS::Input::buttonsPressed = 0;
-    VS::Input::buttonRepeat = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
   }
 
   ~EmptySlotsFixture() {
@@ -92,20 +93,20 @@ struct EmptySlotsFixture {
     VS::Menu::Files::textTable = saved_table;
     VS::Menu::Files::memoryCardMessage = saved_message;
     VS::Menu::Files::selectCursorXy = saved_cursor;
-    VS::Input::buttonsPressed = saved_pressed;
-    VS::Input::buttonRepeat = saved_repeat;
+    VS::Input::LiveControllerState().buttons.pressed = saved_pressed;
+    VS::Input::LiveControllerState().buttons.repeat = saved_repeat;
   }
 
   void CheckEmptySlotInput() const {
     files::Context context = LiveFiles();
     for (size_t index = 0; index < kSummarySlots; ++index) {
-      VS::Input::buttonsPressed = VS::Input::Circle;
+      VS::Input::LiveControllerState().buttons.pressed = VS::Input::Circle;
       CHECK(files::UpdateLoadFiles(context, 0) == 0);
       CHECK(VS::Menu::Files::selectCursorXy != 0);
-      VS::Input::buttonsPressed = 0;
-      VS::Input::buttonRepeat = VS::Input::Down;
+      VS::Input::LiveControllerState().buttons.pressed = 0;
+      VS::Input::LiveControllerState().buttons.repeat = VS::Input::Down;
       CHECK(files::UpdateLoadFiles(context, 0) == 0);
-      VS::Input::buttonRepeat = 0;
+      VS::Input::LiveControllerState().buttons.repeat = 0;
     }
   }
 };
@@ -248,15 +249,15 @@ TEST_CASE("Game Over fade links packets through native handles",
   files::UpdateGameOverChoices(context, screen, true);
   files::UpdateGameOverChoices(context, other_screen, true);
   for (int frame = 0; frame < 16; ++frame) {
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
   }
   CHECK(screen.choices.color1 != other_screen.choices.color1);
 
-  VS::Input::buttonsPressed = VS::Input::Start;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Start;
   CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
   CHECK(other_screen.choices.color1 == 0);
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   const auto* fade_packet = VS::Render::FrameScratchpad().primitive_cursor;
   CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
   CHECK(nextPrim(render.ordering.data() + 2) == fade_packet);
@@ -276,7 +277,7 @@ TEST_CASE("Empty Load summaries remain unavailable and can be cancelled",
     CHECK(files::LiveFilesState().elements[index + 5].slot_unavailable != 0);
   }
   fixture.CheckEmptySlotInput();
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(files::UpdateLoadFiles(context, 0) == -1);
   CHECK(VS::Menu::Files::selectCursorXy == 0);
 }

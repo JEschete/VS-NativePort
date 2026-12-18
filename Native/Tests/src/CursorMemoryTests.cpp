@@ -27,9 +27,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
-#include "Input/Buttons.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -514,8 +512,9 @@ struct WorkshopChoicesFixture {
 
 struct WorkshopRepairFixture {
   WorkshopChoicesFixture setup;
-  decltype(VS::Input::buttonsPressed) saved_pressed = VS::Input::buttonsPressed;
-  int saved_repeat = VS::Input::buttonRepeat;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) saved_pressed =
+      VS::Input::LiveControllerState().buttons.pressed;
+  std::uint32_t saved_repeat = VS::Input::LiveControllerState().buttons.repeat;
   VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[7];
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[0];
@@ -552,12 +551,12 @@ struct WorkshopRepairFixture {
     for (int category : {1, 3, 4}) {
       VS::Items::Inventory::RebuildLiveDisplayIndices(category);
     }
-    VS::Input::buttonRepeat = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
   }
 
   ~WorkshopRepairFixture() {
-    VS::Input::buttonsPressed = saved_pressed;
-    VS::Input::buttonRepeat = saved_repeat;
+    VS::Input::LiveControllerState().buttons.pressed = saved_pressed;
+    VS::Input::LiveControllerState().buttons.repeat = saved_repeat;
     VS::Menu::textBoxes[7] = saved_box;
     VS::Battle::characterState = saved_character;
     VS::Battle::actors[0] = saved_actor;
@@ -595,7 +594,8 @@ struct WorkshopRepairFixture {
     REQUIRE(setup.Run([](setup::Context& c) {
       return setup::UpdateRepair(c, true);
     }) == 0);
-    VS::Input::buttonsPressed = static_cast<std::uint16_t>(button);
+    VS::Input::LiveControllerState().buttons.pressed =
+        static_cast<std::uint16_t>(button);
     for (int step = 0; step < 5; ++step) {
       CAPTURE(step);
       REQUIRE(Tick() == 0);

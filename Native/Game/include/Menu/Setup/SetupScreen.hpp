@@ -93,8 +93,7 @@ inline constexpr int kCombineBladesIndex = 73;
 inline constexpr int kNewBladeIndex = 79;
 }  // namespace menu12
 
-// The pad bits the menu reads (VS::Input::buttonsPressed /
-// VS::Input::buttonRepeat).
+// The logical button edges and repeat events the menu reads.
 namespace pad {
 inline constexpr std::uint32_t kTriangle = 0x10;
 inline constexpr std::uint32_t kCircle = 0x20;

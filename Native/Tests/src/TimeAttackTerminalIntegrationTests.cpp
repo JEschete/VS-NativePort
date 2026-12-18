@@ -10,6 +10,7 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/NativeImage.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
@@ -154,10 +155,10 @@ struct ReloadFixture : tests::OwnedResultsFixture {
 template <typename Step>
 void EnterCountdown(tests::Fixture& fixture,
                     const results::ResultsScreen& screen, Step step) {
-  VS::Input::buttonsPressed = 0x20;
+  VS::Input::LiveControllerState().buttons.pressed = 0x20;
   REQUIRE(step() == 0);
   REQUIRE(screen.record.screen.phase == 2);
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   fixture.BeginFrame();
   REQUIRE(step() == 0);
   REQUIRE(results::LiveTimeAttackOwnsCountdownControls(screen.resources));

@@ -6,7 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
@@ -30,10 +30,11 @@ struct LiveFixture {
   VS::Menu::Framework::MenuMemory previous_memory =
       VS::Menu::Framework::SessionMenuMemory();
   VS::Items::InventoryContents previous_inventory = VS::Items::inventory;
-  int previous_held = VS::Input::buttonsState;
-  int previous_repeat = VS::Input::buttonRepeat;
-  decltype(VS::Input::buttonsPressed) previous_pressed =
-      VS::Input::buttonsPressed;
+  std::uint32_t previous_held = VS::Input::LiveControllerState().buttons.held;
+  std::uint32_t previous_repeat =
+      VS::Input::LiveControllerState().buttons.repeat;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) previous_pressed =
+      VS::Input::LiveControllerState().buttons.pressed;
   int previous_preview = VS::Menu::Inventory::AshleyPreview().render_state;
   int previous_y = VS::Menu::Inventory::AshleyPreview().y_offset;
   int previous_return = VS::Menu::Inventory::exitToBattle;
@@ -54,9 +55,9 @@ struct LiveFixture {
     }
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Items::inventory = {};
-    VS::Input::buttonsState = 0;
-    VS::Input::buttonRepeat = 0;
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.held = 0;
+    VS::Input::LiveControllerState().buttons.repeat = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     VS::Menu::Inventory::AshleyPreview().render_state = 0;
     VS::Menu::Inventory::AshleyPreview().y_offset = 5;
     VS::Menu::Inventory::secondaryTitleEnabled = 7;
@@ -69,9 +70,9 @@ struct LiveFixture {
     VS::Menu::Framework::SessionWorkspace().rows = previous_rows;
     VS::Menu::Framework::SessionMenuMemory() = previous_memory;
     VS::Items::inventory = previous_inventory;
-    VS::Input::buttonsState = previous_held;
-    VS::Input::buttonRepeat = previous_repeat;
-    VS::Input::buttonsPressed = previous_pressed;
+    VS::Input::LiveControllerState().buttons.held = previous_held;
+    VS::Input::LiveControllerState().buttons.repeat = previous_repeat;
+    VS::Input::LiveControllerState().buttons.pressed = previous_pressed;
     VS::Menu::Inventory::AshleyPreview().render_state = previous_preview;
     VS::Menu::Inventory::AshleyPreview().y_offset = previous_y;
     VS::Menu::Inventory::exitToBattle = previous_return;
@@ -110,11 +111,11 @@ TEST_CASE("F02567 live paging uses the production inventory count lazily",
   LiveFixture fixture;
   VS::Items::inventory.weapons[0].blade = 1;
   VS::Items::inventory.weapons[7].blade = 16;
-  VS::Input::buttonRepeat = VS::Input::L1;
+  VS::Input::LiveControllerState().buttons.repeat = VS::Input::L1;
   CHECK(inventory::PollLiveDetailsPaging(0, 0) == 1);
-  VS::Input::buttonRepeat = VS::Input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = VS::Input::R1;
   CHECK(inventory::PollLiveDetailsPaging(0, 1) == 0);
-  VS::Input::buttonsState = VS::Input::L1 | VS::Input::R1;
+  VS::Input::LiveControllerState().buttons.held = VS::Input::L1 | VS::Input::R1;
   VS::Menu::Framework::SessionWorkspace().rows = {};
   CHECK(inventory::PollLiveDetailsPaging(-1, 17) == 17);
 }
@@ -175,14 +176,14 @@ TEST_CASE("F02574 live close integrates rows and retains the source exit mask",
   LiveFixture fixture;
   fixture.rows[31].state = fw::RowState::kIdle;
   fixture.rows[31].w = 164;
-  VS::Input::buttonsPressed = VS::Input::Triangle;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Triangle;
   inventory::ExitLiveDetailsView(1);
   CHECK(fixture.rows[31].state == fw::RowState::kDismiss);
   CHECK(fixture.rows[31].target0 == -164);
   CHECK(VS::Menu::Inventory::selectedItemCategoryIconOnTop == 2);
   CHECK(VS::Menu::Inventory::exitToBattle ==
         static_cast<int>(VS::Input::Triangle));
-  VS::Input::buttonsPressed = VS::Input::Circle;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Circle;
   inventory::ExitLiveDetailsView(0);
   CHECK(VS::Menu::Inventory::exitToBattle == 0);
 }

@@ -19,8 +19,6 @@
 #include "Input/Actions.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
-#include "Input/Controllers.hpp"
 #include "Input/Pad.hpp"
 #include "Input/Settings.hpp"
 #include "State/Timers.hpp"
@@ -234,17 +232,17 @@ void CheckSameMotorFrames(Input::VibrationState& expected,
 
 // Saves and restores every legacy global the Live binding writes.
 struct LiveControllerGlobals {
-  std::array<VS::Input::LegacyControllerPort, 2> ports =
-      std::to_array(VS::Input::controllerPorts);
+  std::array<VS::Input::ControllerPortState, 2> ports =
+      VS::Input::LiveControllerState().ports;
   std::array<std::uint32_t, Input::kButtonCount> held_frames =
-      std::to_array(VS::Input::buttonHeldFrames);
+      VS::Input::LiveControllerState().buttons.held_ticks;
   Input::VibrationState vibration = Input::LiveVibrationState();
-  int released = VS::Input::releasedButtons;
-  VS::Input::StickPosition sticks = VS::Input::stickPosBuf;
-  int repeat = VS::Input::buttonRepeat;
-  int previous = VS::Input::previousButtons;
-  std::uint32_t pressed = VS::Input::buttonsPressed;
-  int held = VS::Input::buttonsState;
+  std::uint32_t released = VS::Input::LiveControllerState().buttons.released;
+  VS::Input::StickPositions sticks = VS::Input::LiveControllerState().sticks;
+  std::uint32_t repeat = VS::Input::LiveControllerState().buttons.repeat;
+  std::uint32_t previous = VS::Input::LiveControllerState().buttons.previous;
+  std::uint32_t pressed = VS::Input::LiveControllerState().buttons.pressed;
+  std::uint32_t held = VS::Input::LiveControllerState().buttons.held;
   VS::Input::Settings settings = VS::Input::LiveSettings();
   int tick_speed = VS::State::tickSpeed;
   bool soft_reset = VS::Boot::LiveSessionState().soft_reset.enabled;
@@ -257,15 +255,15 @@ struct LiveControllerGlobals {
 
   ~LiveControllerGlobals() {
     Input::ResetLivePadLinks();
-    std::ranges::copy(ports, std::begin(VS::Input::controllerPorts));
-    std::ranges::copy(held_frames, std::begin(VS::Input::buttonHeldFrames));
+    VS::Input::LiveControllerState().ports = ports;
+    VS::Input::LiveControllerState().buttons.held_ticks = held_frames;
     Input::LiveVibrationState() = vibration;
-    VS::Input::releasedButtons = released;
-    VS::Input::stickPosBuf = sticks;
-    VS::Input::buttonRepeat = repeat;
-    VS::Input::previousButtons = previous;
-    VS::Input::buttonsPressed = pressed;
-    VS::Input::buttonsState = held;
+    VS::Input::LiveControllerState().buttons.released = released;
+    VS::Input::LiveControllerState().sticks = sticks;
+    VS::Input::LiveControllerState().buttons.repeat = repeat;
+    VS::Input::LiveControllerState().buttons.previous = previous;
+    VS::Input::LiveControllerState().buttons.pressed = pressed;
+    VS::Input::LiveControllerState().buttons.held = held;
     VS::Input::LiveSettings() = settings;
     VS::State::tickSpeed = tick_speed;
     VS::Boot::LiveSessionState().soft_reset.enabled = soft_reset;
@@ -276,8 +274,8 @@ struct LiveControllerGlobals {
 void PrepareLiveControllers() {
   VS::State::tickSpeed = 1;
   VS::Boot::LiveSessionState().soft_reset.enabled = false;
-  VS::Input::previousButtons = 0;
-  std::ranges::fill(VS::Input::buttonHeldFrames, 0U);
+  VS::Input::LiveControllerState().buttons.previous = 0;
+  std::ranges::fill(VS::Input::LiveControllerState().buttons.held_ticks, 0U);
   Input::ResetLivePadLinks();
 }
 
@@ -1052,7 +1050,7 @@ TEST_CASE("Live controller requests refuse unknown ports motors and patterns",
   CHECK_FALSE(Input::LiveVibrationState().slots[0].active);
 
   Input::SetLiveMotorCommand(1, 1, 0x77);
-  CHECK(VS::Input::controllerPorts[1].actuator_levels[1] == 0x77);
+  CHECK(VS::Input::LiveControllerState().ports[1].motor_commands[1] == 0x77);
   CHECK(Input::RefusedLiveControllerRequestCount() == refusals + 6);
 }
 
@@ -1124,16 +1122,20 @@ TEST_CASE("Live controller updates publish the legacy button state",
   PrepareLiveControllers();
   FeedLivePad(kButtonCross);
   CHECK(Input::UpdateLiveControllers() == 1);
-  CHECK(VS::Input::buttonsState == static_cast<int>(kButtonCross));
-  CHECK(VS::Input::buttonsPressed == kButtonCross);
-  CHECK(VS::Input::buttonRepeat == static_cast<int>(kButtonCross));
-  CHECK(VS::Input::previousButtons == static_cast<int>(kButtonCross));
-  CHECK(VS::Input::buttonHeldFrames[6] == 1U);
+  CHECK(VS::Input::LiveControllerState().buttons.held ==
+        static_cast<int>(kButtonCross));
+  CHECK(VS::Input::LiveControllerState().buttons.pressed == kButtonCross);
+  CHECK(VS::Input::LiveControllerState().buttons.repeat ==
+        static_cast<int>(kButtonCross));
+  CHECK(VS::Input::LiveControllerState().buttons.previous ==
+        static_cast<int>(kButtonCross));
+  CHECK(VS::Input::LiveControllerState().buttons.held_ticks[6] == 1U);
 
   FeedLivePad(0);
   CHECK(Input::UpdateLiveControllers() == 1);
-  CHECK(VS::Input::releasedButtons == static_cast<int>(kButtonCross));
-  CHECK(VS::Input::buttonHeldFrames[6] == 0U);
+  CHECK(VS::Input::LiveControllerState().buttons.released ==
+        static_cast<int>(kButtonCross));
+  CHECK(VS::Input::LiveControllerState().buttons.held_ticks[6] == 0U);
 }
 
 TEST_CASE("Live actions report the last update's held and new buttons",
@@ -1162,12 +1164,13 @@ TEST_CASE("Live controller updates publish the legacy stick and port state",
   FeedLivePad(0);
   CHECK(Input::UpdateLiveControllers() == 1);
   // The legacy r fields hold the physical left stick (main.c:8803).
-  CHECK(VS::Input::stickPosBuf.r_stick_x == 200);
-  CHECK(VS::Input::stickPosBuf.r_stick_y == 100);
-  CHECK(VS::Input::stickPosBuf.l_stick_x == 128);
-  CHECK(VS::Input::controllerPorts[0].controller_type == 7);
-  CHECK(VS::Input::controllerPorts[0].connected == 1);
-  CHECK(VS::Input::controllerPorts[0].right_stick_x == 200);
+  CHECK(VS::Input::LiveControllerState().sticks.left.x == 200);
+  CHECK(VS::Input::LiveControllerState().sticks.left.y == 100);
+  CHECK(VS::Input::LiveControllerState().sticks.right.x == 128);
+  CHECK(VS::Input::LiveControllerState().ports[0].kind ==
+        VS::Input::ControllerKind::kAnalogPad);
+  CHECK(VS::Input::LiveControllerState().ports[0].connected == 1);
+  CHECK(VS::Input::LiveControllerState().ports[0].left_stick.x == 200);
 }
 
 TEST_CASE("Live buttons and sticks report the last update by physical side",

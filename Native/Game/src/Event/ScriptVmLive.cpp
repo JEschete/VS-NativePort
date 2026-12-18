@@ -68,7 +68,6 @@
 #include "Field/TransitionsLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/DisplayControlLive.hpp"
@@ -350,7 +349,9 @@ class LiveVmHost final : public ScriptVmHost {
   std::uint32_t HeldButtons() const override {
     return VS::Input::LiveButtons().pressed;
   }
-  void ClearHeldButtons() override { VS::Input::buttonsPressed = 0; }
+  void ClearHeldButtons() override {
+    VS::Input::LiveControllerState().buttons.pressed = 0;
+  }
   bool StartPressed() const override {
     return VS::Input::LiveActions().pressed.Contains(VS::Input::Action::kStart);
   }

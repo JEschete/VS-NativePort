@@ -90,7 +90,6 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Field/Zone.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
@@ -909,11 +908,12 @@ class LiveRoomLoadHost final
     VS::Effects::effectBusyFlags = 0;
     static_cast<void>(Actors::SetOtherLiveActorLogicEnabled(1));
     // The original also zeroes vs_main_unused0-2 here; nothing reads them.
-    VS::Input::buttonRepeat = 0;
-    VS::Input::releasedButtons = 0;
-    VS::Input::buttonsPressed = 0;
-    VS::Input::previousButtons = 0;
-    VS::Input::buttonsState = 0;
+    auto& buttons = Input::LiveControllerState().buttons;
+    buttons.repeat = 0;
+    buttons.released = 0;
+    buttons.pressed = 0;
+    buttons.previous = 0;
+    buttons.held = 0;
     Scratch().camera.far_clip = kQ12Unit;
   }
 

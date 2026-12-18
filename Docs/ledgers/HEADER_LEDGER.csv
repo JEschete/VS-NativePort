@@ -38,7 +38,7 @@ H0036,header,Native/Engine/include/Core/Text/TextCode.hpp,generated,no,pragma-on
 H0037,header,Native/Engine/include/Core/Unported.h,owned,no,pragma-once,0,0,0,0,0,1,2,0,0,retired,merged into Core/Unported.hpp and Core/Diagnostics.hpp (#441)
 H0038,header,Native/Engine/include/Core/Unported.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0039,header,Native/Engine/include/Core/WordPair.h,generated,yes,pragma-once,0,0,0,0,0,0,1,0,0,retired,deleted: Core_WordPair had no native users; TYPE T00473 retired (#441)
-H0040,header,Native/Engine/include/Input/ControllerLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0040,header,Native/Engine/include/Input/ControllerLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#489: native ControllerState and player settings are owned behind ControllerLive; the legacy globals and view are removed.
 H0041,header,Native/Engine/include/Movie/MoviePlayer.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0042,header,Native/Engine/include/Render/EncodedTextLive.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0043,header,Native/Engine/include/Render/GameFontLive.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -70,8 +70,8 @@ H0068,header,Native/Engine/src/Core/Legacy.hpp,generated,no,pragma-once,0,0,0,0,
 H0069,header,Native/Engine/src/Core/Math/FixedPoint.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0070,header,Native/Engine/src/Core/Overlays.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Original slot table replaced by owned screen/menu/effect/module images (#488).
 H0071,header,Native/Engine/src/Core/Random.h,generated,yes,pragma-once,0,0,0,0,0,0,3,0,0,retired,merged into Core/RandomLive.hpp (#441)
-H0072,header,Native/Engine/src/Input/Buttons.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0073,header,Native/Engine/src/Input/Controllers.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0072,header,Native/Engine/src/Input/Buttons.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#489: the legacy stick layout is removed; LowButtonByte and its frozen provenance moved to Input/Actions.hpp.
+H0073,header,Native/Engine/src/Input/Controllers.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#489: the live owner stores ControllerPortState directly instead of legacy port-layout records.
 H0074,header,Native/Engine/src/Input/Vibration.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0075,header,Native/Engine/src/Movie/Intro.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0076,header,Native/Engine/src/Movie/Intro/Playback.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,

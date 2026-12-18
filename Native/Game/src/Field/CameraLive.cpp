@@ -106,8 +106,6 @@ namespace Math = VS::Core::Math;
 constexpr std::string_view kChannel = "field.camera";
 // VS::Battle::ActionState::cameraPreview when no preview is framed.
 constexpr std::uint8_t kNoCameraPreview = 0xFF;
-// LegacyControllerPort::controller_type (decomp: portInfo_t) of an analog
-// (DualShock) pad.
 
 std::uint64_t refusedCalls = 0;
 

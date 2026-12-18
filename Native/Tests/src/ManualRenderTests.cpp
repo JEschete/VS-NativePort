@@ -10,7 +10,7 @@
 
 #include "Content/HelpPage.hpp"
 #include "Core/Text/TextCode.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualPageLive.hpp"

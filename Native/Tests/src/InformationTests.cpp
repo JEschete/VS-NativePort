@@ -9,7 +9,6 @@
 
 #include "Core/Text/TextCode.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -39,7 +38,7 @@ struct InformationFixture {
   VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
   VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[7];
   std::uint8_t saved_setting = VS::Input::LiveSettings().information;
-  int saved_buttons = VS::Input::buttonsState;
+  std::uint32_t saved_buttons = VS::Input::LiveControllerState().buttons.held;
   std::span<std::int32_t> saved_rows =
       VS::Menu::Framework::SessionWorkspace().row_types;
   std::span<VS::Menu::Framework::MenuRow> saved_items =
@@ -62,7 +61,7 @@ struct InformationFixture {
     VS::Menu::SessionTextBoxOrdering().Begin(0);
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
-    VS::Input::buttonsState = 0;
+    VS::Input::LiveControllerState().buttons.held = 0;
     VS::Menu::textBoxes[7] = {};
     VS::Menu::InitLiveInformationTextBox(
         VS::Menu::InformationHeader::kInformation);
@@ -77,7 +76,7 @@ struct InformationFixture {
     VS::Menu::SessionTextBoxOrdering() = saved_ordering;
     VS::Render::LiveFontStyle() = saved_style;
     VS::Input::LiveSettings().information = saved_setting;
-    VS::Input::buttonsState = saved_buttons;
+    VS::Input::LiveControllerState().buttons.held = saved_buttons;
     VS::Menu::Framework::SessionWorkspace().row_types = saved_rows;
     VS::Menu::Framework::SessionWorkspace().rows = saved_items;
   }

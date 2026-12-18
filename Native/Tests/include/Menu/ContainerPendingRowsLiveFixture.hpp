@@ -49,11 +49,12 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
   VS::Core::Memory::ScopedLiveGameHeap heap{heap_bytes};
   equipment::ValueRestore<std::span<int>> saved_types{
       VS::Menu::Framework::SessionWorkspace().row_types};
-  equipment::ValueRestore<int> saved_previous{VS::Input::previousButtons};
+  equipment::ValueRestore<std::uint32_t> saved_previous{
+      VS::Input::LiveControllerState().buttons.previous};
   equipment::ValueRestore<decltype(VS::State::tickSpeed)> saved_tick{
       VS::State::tickSpeed};
-  equipment::ArrayRestore<std::uint32_t, std::size(VS::Input::buttonHeldFrames)>
-      saved_held{VS::Input::buttonHeldFrames};
+  equipment::ArrayRestore<std::uint32_t, VS::Input::kButtonCount> saved_held{
+      VS::Input::LiveControllerState().buttons.held_ticks};
   equipment::ValueRestore<VS::Menu::TextBoxOrdering> saved_text_ordering{
       VS::Menu::SessionTextBoxOrdering()};
   std::array<int, framework::kRowTypeCount> row_types{};
@@ -69,8 +70,8 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     VS::Menu::container::containerData = &containers.storage->container;
     VS::Menu::container::otherStorage = &containers.storage->container;
-    VS::Input::previousButtons = 0;
-    std::ranges::fill(VS::Input::buttonHeldFrames, 0U);
+    VS::Input::LiveControllerState().buttons.previous = 0;
+    std::ranges::fill(VS::Input::LiveControllerState().buttons.held_ticks, 0U);
     VS::State::tickSpeed = 2;
     VS::Menu::SessionTextBoxOrdering().Begin(0);
     VS::Input::ResetLivePadLinks();

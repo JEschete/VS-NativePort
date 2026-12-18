@@ -904,6 +904,19 @@ class RetirementGateTests(GateTestCase):
              ("retired-bridge-name", "Native/Engine/src/Audio/Mixer.cpp")],
         )
 
+    def test_retired_input_view_cannot_return(self) -> None:
+        self.fixture.files["Native/Game/src/InputConsumer.cpp"] = (
+            '#include "Input/ControllerLiveState.hpp"\n'
+            '// buttonsPressed in a comment is history\n'
+            'void Read() { auto buttons = VS::Input::buttonsPressed; }\n'
+        )
+        issues = self.report().issues
+        self.assertEqual(
+            sorted((issue.rule, issue.subject) for issue in issues if issue.gate == "retirement"),
+            [("retired-bridge-include", "Native/Game/src/InputConsumer.cpp"),
+             ("retired-bridge-name", "Native/Game/src/InputConsumer.cpp")],
+        )
+
     def test_slice_after_count_must_match_the_measured_consumers(self) -> None:
         self.fixture.slices = [slice_record(after="0")]
         self.fixture.files["Native/Game/src/Gen/Generated.cpp"] = "int a(void) { return Sys_OldBridge(); }\n"

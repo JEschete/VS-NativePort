@@ -16,8 +16,7 @@
 #include "Battle/Actor.hpp"
 #include "Core/RandomLive.hpp"
 #include "Input/Actions.hpp"
-#include "Input/Buttons.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/Results.hpp"
@@ -32,7 +31,8 @@ struct RouletteFixture {
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
   unsigned saved_random = VS::Core::BiosRand().State();
-  decltype(VS::Input::buttonsPressed) saved_input = VS::Input::buttonsPressed;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) saved_input =
+      VS::Input::LiveControllerState().buttons.pressed;
   VS::Render::TexturePageTable saved_pages = VS::Render::LiveTexturePages();
   decltype(std::to_array(VS::Audio::Mixer::kCommandHandlers)) saved_handlers =
       std::to_array(VS::Audio::Mixer::kCommandHandlers);
@@ -56,14 +56,14 @@ struct RouletteFixture {
     std::fill(std::begin(VS::Audio::Mixer::kCommandHandlers),
               std::end(VS::Audio::Mixer::kCommandHandlers), IgnoreAudio);
     VS::Audio::nextSfxChannelGroup7E = 2;
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     screen.record.screen.timer = -4096;
   }
 
   ~RouletteFixture() {
     VS::Battle::characterState = saved_actor;
     VS::Core::SeedBiosRand(saved_random);
-    VS::Input::buttonsPressed = saved_input;
+    VS::Input::LiveControllerState().buttons.pressed = saved_input;
     VS::Render::LiveTexturePages() = saved_pages;
     std::copy(saved_handlers.begin(), saved_handlers.end(),
               VS::Audio::Mixer::kCommandHandlers);
@@ -77,9 +77,9 @@ struct RouletteFixture {
   void PrimeStateTimer(int ticks) {
     screen.record.screen.timer = -4096;
     screen.record.screen.phase = 2;
-    VS::Input::buttonsPressed = VS::Input::Circle;
+    VS::Input::LiveControllerState().buttons.pressed = VS::Input::Circle;
     REQUIRE(VS::Menu::Results::LiveUpdateGameClearFor(screen) == 0);
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     for (int tick = 1; tick < ticks; ++tick) {
       screen.record.screen.phase = 2;
       REQUIRE(VS::Menu::Results::LiveUpdateGameClearFor(screen) == 0);
@@ -169,7 +169,7 @@ TEST_CASE(
   fixture.screen.record.screen.timer = 0;
   fixture.screen.record.screen.reel.speed = 0;
   fixture.screen.record.screen.reel.selection = 248;
-  VS::Input::buttonsPressed = VS::Input::Circle;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Circle;
   const auto random = VS::Core::BiosRand().State();
   CHECK(VS::Menu::Results::LiveUpdateGameClearFor(fixture.screen) == 0);
   CHECK(fixture.screen.record.screen.phase == 0);

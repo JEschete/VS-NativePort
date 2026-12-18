@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Items/ContainerTransfersLiveFixture.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
@@ -271,14 +272,14 @@ TEST_CASE(
   auto& owner = fixture.containers.storage->container;
   owner.items.weapons[0].blade = 1;
   std::span(owner.items.weapons).back().blade = samples::kWeapon.blade;
-  VS::Input::buttonRepeat = VS::Input::L1;
+  VS::Input::LiveControllerState().buttons.repeat = VS::Input::L1;
   CHECK(detail::PollLiveDetailsPaging(0, 0) == 1);
   VS::Menu::container::containerData =
       &fixture.containers.replacement->container;
   fixture.containers.replacement->container.items.weapons[0].blade = 1;
   CHECK(detail::PollLiveDetailsPaging(0, 0) == 0);
   VS::Menu::container::containerData = nullptr;
-  VS::Input::buttonsState = VS::Input::L1 | VS::Input::R1;
+  VS::Input::LiveControllerState().buttons.held = VS::Input::L1 | VS::Input::R1;
   CHECK(detail::PollLiveDetailsPaging(-1, -17) == -17);
 }
 
@@ -382,13 +383,13 @@ TEST_CASE("F02950 real exit retains container phase and full triangle mask",
   detail::InitializeLiveDetailsLayout(kSelected, samples::kClassAffinityPages);
   fixture.IdleRows();
   fixture.rows[kHeader].w = samples::kHeaderWidth;
-  VS::Input::buttonsPressed = VS::Input::Triangle;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Triangle;
   detail::ExitLiveDetailsView(1);
   CHECK(fixture.rows[kHeader].target0 == -164);
   CHECK(VS::Menu::container::detailsViewPhase == 2);
   CHECK(VS::Menu::container::detailsClosedWithTriangle ==
         static_cast<int>(VS::Input::Triangle));
-  VS::Input::buttonsPressed = VS::Input::Circle;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Circle;
   detail::ExitLiveDetailsView(0);
   CHECK(VS::Menu::container::detailsClosedWithTriangle == 0);
   CHECK(VS::Menu::Inventory::selectedItemCategoryIconOnTop == 1);

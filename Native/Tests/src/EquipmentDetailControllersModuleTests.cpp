@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -56,12 +57,12 @@ TEST_CASE("F02576 MENU3 reload retains zero-initialized controller state",
   fixture.AddParts();
   fixture.Open(inventory::UpdateLiveBladeDetails);
   fixture.Wait(inventory::UpdateLiveBladeDetails);
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 0);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenu3);
   fixture.IdleRows();
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 1);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 3);
 }
@@ -73,12 +74,12 @@ TEST_CASE(
   fixture.AddParts();
   fixture.Open(inventory::UpdateLiveBladeDetails);
   fixture.Wait(inventory::UpdateLiveBladeDetails);
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 0);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuB);
   fixture.IdleRows();
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 1);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 3);
 }

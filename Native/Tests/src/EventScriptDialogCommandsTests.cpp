@@ -19,7 +19,7 @@
 #include "Event/ScriptDialogOpcodes.hpp"
 #include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "State/StateFlags.hpp"
@@ -48,14 +48,15 @@ struct LiveDialogFixture {
   std::array<VS::Menu::TextBoxState, event::kTextBoxCount> boxes{};
   VS::Menu::TextBoxSelectorState selector = VS::Menu::textBoxSelector;
   decltype(VS::State::stateFlags) audio_flags = VS::State::stateFlags;
-  decltype(VS::Input::buttonsPressed) pressed = VS::Input::buttonsPressed;
+  decltype(VS::Input::LiveControllerState().buttons.pressed) pressed =
+      VS::Input::LiveControllerState().buttons.pressed;
 
   LiveDialogFixture() {
     std::ranges::copy(VS::Menu::textBoxes, boxes.begin());
     event::ReleaseLiveScriptDialogText();
     event::ResetLiveScriptRuntime();
     VS::Menu::textBoxSelector = {};
-    VS::Input::buttonsPressed = {};
+    VS::Input::LiveControllerState().buttons.pressed = {};
     VS::State::stateFlags.text_box_default_choice = 1;
     for (auto& box : VS::Menu::textBoxes) {
       box = {};
@@ -69,7 +70,7 @@ struct LiveDialogFixture {
     std::ranges::copy(boxes, VS::Menu::textBoxes);
     VS::Menu::textBoxSelector = selector;
     VS::State::stateFlags = audio_flags;
-    VS::Input::buttonsPressed = pressed;
+    VS::Input::LiveControllerState().buttons.pressed = pressed;
   }
 };
 

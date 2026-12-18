@@ -13,8 +13,6 @@
 
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
-#include "Input/Controllers.hpp"
 #include "Input/Pad.hpp"
 #include "Input/Vibration.hpp"
 
@@ -98,8 +96,8 @@ void SubmitAnalogPad() {
 // InitializeControllers; Set writes the game's motor command bytes.
 struct ActuatorLease {
   std::uint8_t saved_setting = VS::Input::LiveSettings().vibration_on;
-  std::array<VS::Input::LegacyControllerPort, 2> saved_ports =
-      std::to_array(VS::Input::controllerPorts);
+  std::array<VS::Input::ControllerPortState, 2> saved_ports =
+      VS::Input::LiveControllerState().ports;
 
   ActuatorLease() {
     VS::Input::LiveSettings().vibration_on = 1;
@@ -115,12 +113,12 @@ struct ActuatorLease {
 
   ~ActuatorLease() {
     VS::Input::ResetLivePadLinks();
-    std::ranges::copy(saved_ports, std::begin(VS::Input::controllerPorts));
+    VS::Input::LiveControllerState().ports = saved_ports;
     VS::Input::LiveSettings().vibration_on = saved_setting;
   }
 
   static void Set(std::uint8_t small, std::uint8_t large) {
-    VS::Input::controllerPorts[0].actuator_levels = {small, large};
+    VS::Input::LiveControllerState().ports[0].motor_commands = {small, large};
   }
 };
 
@@ -196,8 +194,8 @@ struct RumbleFixture {
 
 struct PatternState {
   VS::Input::VibrationState saved_vibration = VS::Input::LiveVibrationState();
-  std::array<VS::Input::LegacyControllerPort, 2> saved_ports =
-      std::to_array(VS::Input::controllerPorts);
+  std::array<VS::Input::ControllerPortState, 2> saved_ports =
+      VS::Input::LiveControllerState().ports;
   std::array<unsigned char, 11> pattern{5, 2, 1, 0, 0, 2, 128, 2, 128, 0, 0};
 
   PatternState() {
@@ -207,8 +205,7 @@ struct PatternState {
 
   ~PatternState() {
     VS::Input::LiveVibrationState() = saved_vibration;
-    std::copy(saved_ports.begin(), saved_ports.end(),
-              VS::Input::controllerPorts);
+    VS::Input::LiveControllerState().ports = saved_ports;
   }
 
   int Start(unsigned int slot, int owner_tag = 0x80) {
@@ -451,7 +448,7 @@ TEST_CASE("A pad sample before the game configures its ports is absent",
   CHECK(VS::Input::ReadLiveControllerPort(0) == 0);
   VS::Input::ConfigureLiveControllerActuators(0);
   // Configuring an absent pad keeps the digital small-motor command.
-  CHECK(VS::Input::controllerPorts[0].actuator_levels[0] == 0x40);
+  CHECK(VS::Input::LiveControllerState().ports[0].motor_commands[0] == 0x40);
   CHECK(VS::Input::LiveRumble(ControllerPort::kFirst) == VS::Input::Rumble{});
 }
 
@@ -546,8 +543,8 @@ TEST_CASE("Original vibration reset clears slots and controller connections",
   PatternState pattern;
   REQUIRE(pattern.Start(1) == 1);
   REQUIRE(pattern.Start(2) == 2);
-  VS::Input::controllerPorts[0].connected = 1;
-  VS::Input::controllerPorts[1].connected = 1;
+  VS::Input::LiveControllerState().ports[0].connected = 1;
+  VS::Input::LiveControllerState().ports[1].connected = 1;
   VS::Input::ResetLiveVibrationPatterns();
   for (const auto& slot : VS::Input::LiveVibrationState().slots) {
     CHECK(slot.pattern.Bytes().empty());
@@ -555,8 +552,8 @@ TEST_CASE("Original vibration reset clears slots and controller connections",
     CHECK(slot.envelopes[0].level == 0);
     CHECK(slot.envelopes[1].level == 0);
   }
-  CHECK(VS::Input::controllerPorts[0].connected == 0);
-  CHECK(VS::Input::controllerPorts[1].connected == 0);
+  CHECK(VS::Input::LiveControllerState().ports[0].connected == 0);
+  CHECK(VS::Input::LiveControllerState().ports[1].connected == 0);
 }
 
 namespace {

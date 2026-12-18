@@ -48,8 +48,6 @@
 #include "Field/EnvironmentLive.hpp"
 #include "Field/GimmickResourcesLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
-#include "Input/Controllers.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -317,7 +315,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     VS::Audio::LiveInitializeMenuSoundBanks();
   }
   void ResetButtonHeldFrames() override {
-    std::ranges::fill(VS::Input::buttonHeldFrames, 0U);
+    Input::LiveControllerState().buttons.held_ticks.fill(0);
   }
   void ResetPlayTime() override { VS::State::playTime = {}; }
   void ClearAshleySnapshotPending() override {

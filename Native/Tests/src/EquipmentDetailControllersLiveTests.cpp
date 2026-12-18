@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
@@ -64,7 +65,7 @@ TEST_CASE(
   fixture.AddParts();
   fixture.Open(inventory::UpdateLiveBladeDetails);
   fixture.Wait(inventory::UpdateLiveBladeDetails);
-  VS::Input::buttonRepeat = VS::Input::R1;
+  VS::Input::LiveControllerState().buttons.repeat = VS::Input::R1;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 0);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(VS::Menu::Framework::SessionMenuMemory()
@@ -124,7 +125,7 @@ TEST_CASE("F02577 exit draws current grip count through actual presentation",
   fixture.Open(inventory::UpdateLiveGripDetails);
   fixture.Wait(inventory::UpdateLiveGripDetails);
   fixture.ResetFrame();
-  VS::Input::buttonsPressed = VS::Input::Triangle;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Triangle;
   CHECK(inventory::UpdateLiveGripDetails(0) == 0);
   CHECK(VS::Menu::Inventory::exitToBattle ==
         static_cast<int>(VS::Input::Triangle));
@@ -154,7 +155,7 @@ TEST_CASE("F02578 live shield waits for real row idle before accepting exit",
   fixture.AddShield();
   fixture.Open(inventory::UpdateLiveShieldDetails);
   fixture.Wait(inventory::UpdateLiveShieldDetails);
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(inventory::UpdateLiveShieldDetails(0) == 0);
   CHECK(VS::Menu::Inventory::selectedItemCategoryIconOnTop == 1);
   fixture.IdleRows();

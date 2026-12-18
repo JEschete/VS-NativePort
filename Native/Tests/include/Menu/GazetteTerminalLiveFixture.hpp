@@ -27,7 +27,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -86,11 +85,11 @@ class SavedRegions {
 };
 
 inline auto ControlOwners() {
-  return std::array{BytesOf(VS::Input::buttonsPressed),
-                    BytesOf(VS::Input::buttonRepeat),
-                    BytesOf(VS::Input::previousButtons),
-                    BytesOf(VS::Input::releasedButtons),
-                    BytesOf(VS::Input::stickPosBuf),
+  return std::array{BytesOf(VS::Input::LiveControllerState().buttons.pressed),
+                    BytesOf(VS::Input::LiveControllerState().buttons.repeat),
+                    BytesOf(VS::Input::LiveControllerState().buttons.previous),
+                    BytesOf(VS::Input::LiveControllerState().buttons.released),
+                    BytesOf(VS::Input::LiveControllerState().sticks),
                     BytesOf(VS::Input::LiveSettings()),
                     BytesOf(VS::State::stateFlags),
                     BytesOf(VS::Audio::nextSfxChannelGroup7E),
@@ -217,14 +216,17 @@ class TerminalFixture
 
   static void Input(unsigned pressed = 0, unsigned repeated = 0,
                     unsigned held = 0, unsigned released = 0) {
-    VS::Input::buttonsPressed = pressed;
-    VS::Input::buttonRepeat = std::bit_cast<std::int32_t>(repeated);
-    VS::Input::previousButtons = std::bit_cast<std::int32_t>(held);
-    VS::Input::releasedButtons = std::bit_cast<std::int32_t>(released);
-    VS::Input::stickPosBuf.l_stick_x = 128;
-    VS::Input::stickPosBuf.l_stick_y = 128;
-    VS::Input::stickPosBuf.r_stick_x = 128;
-    VS::Input::stickPosBuf.r_stick_y = 128;
+    VS::Input::LiveControllerState().buttons.pressed = pressed;
+    VS::Input::LiveControllerState().buttons.repeat =
+        std::bit_cast<std::int32_t>(repeated);
+    VS::Input::LiveControllerState().buttons.previous =
+        std::bit_cast<std::int32_t>(held);
+    VS::Input::LiveControllerState().buttons.released =
+        std::bit_cast<std::int32_t>(released);
+    VS::Input::LiveControllerState().sticks.right.x = 128;
+    VS::Input::LiveControllerState().sticks.right.y = 128;
+    VS::Input::LiveControllerState().sticks.left.x = 128;
+    VS::Input::LiveControllerState().sticks.left.y = 128;
   }
 
   void BorrowMon() {

@@ -9,7 +9,7 @@
 
 #include "Content/HelpPage.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualIllustration.hpp"
@@ -411,13 +411,13 @@ class PageGlobalsSnapshot {
         ordering_(VS::Render::legacyOrderingTables[0]),
         frame_index_(VS::Render::frameBuf),
         arrow_state_(manual::pageArrowAnimState),
-        held_(VS::Input::previousButtons) {}
+        held_(VS::Input::LiveControllerState().buttons.previous) {}
   PageGlobalsSnapshot(const PageGlobalsSnapshot&) = delete;
   PageGlobalsSnapshot& operator=(const PageGlobalsSnapshot&) = delete;
   PageGlobalsSnapshot(PageGlobalsSnapshot&&) = delete;
   PageGlobalsSnapshot& operator=(PageGlobalsSnapshot&&) = delete;
   ~PageGlobalsSnapshot() {
-    VS::Input::previousButtons = held_;
+    VS::Input::LiveControllerState().buttons.previous = held_;
     manual::pageArrowAnimState = arrow_state_;
     VS::Render::frameBuf = frame_index_;
     VS::Render::legacyOrderingTables[0] = ordering_;
@@ -455,7 +455,7 @@ struct PageFrame {
         ordering.data() + kFrameSlotBase;
     VS::Render::FrameScratchpad().primitive_cursor = storage.data();
     VS::Render::frameBuf = 0;
-    VS::Input::previousButtons = 0;
+    VS::Input::LiveControllerState().buttons.previous = 0;
     manual::pageArrowAnimState = 0;
   }
 
@@ -526,12 +526,12 @@ TEST_CASE(
     "Live scroll fades link the arrow rows tiles and page into the fade slot",
     "[manual-page-live]") {
   PageFrame frame;
-  VS::Input::previousButtons = VS::Input::Square;
+  VS::Input::LiveControllerState().buttons.previous = VS::Input::Square;
   manual::pageArrowAnimState = 4;
   manual::LiveDrawUpperScrollFade();
   CheckLiveUpperFade(frame);
 
-  VS::Input::previousButtons = 0;
+  VS::Input::LiveControllerState().buttons.previous = 0;
   manual::LiveDrawLowerScrollFade();
   CheckLiveLowerFade(frame);
 }

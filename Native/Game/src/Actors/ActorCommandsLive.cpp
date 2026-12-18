@@ -54,7 +54,6 @@ namespace {
 // VS::Actors::ashleyMoveInput words the movement input writes.
 constexpr std::size_t kMoveInputLateral = 1;
 constexpr std::size_t kMoveInputForward = 3;
-// VS::Input::LegacyControllerPort::controller_type of an analog controller.
 // func_8001B200 code a waiting command with an unknown opcode reports.
 constexpr int kUnknownWaitingOpcodeDiagnostic = 0xC1;
 constexpr std::uint8_t kNoPreviewSelected = 0xFF;

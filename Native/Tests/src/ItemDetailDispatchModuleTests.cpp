@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/ItemDetailDispatchLiveFixture.hpp"
@@ -50,12 +51,12 @@ TEST_CASE("F02579 real MENU3 reset retains armor return-stage BSS",
   fixture.AddArmor();
   fixture.Open(inv::UpdateLiveArmorDetails);
   fixture.Wait(inv::UpdateLiveArmorDetails);
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(inv::UpdateLiveArmorDetails(0) == 0);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenu3);
   fixture.IdleRows();
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   CHECK(inv::UpdateLiveArmorDetails(0) == 1);
   CHECK(inv::UpdateLiveArmorDetails((20 << 8) | 2) == 0);
 }
@@ -66,12 +67,12 @@ TEST_CASE("F02580 real MENUB reset retains gem return-stage until a new entry",
   fixture.AddGems();
   fixture.Open(inv::UpdateLiveGemDetails);
   fixture.Wait(inv::UpdateLiveGemDetails);
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(inv::UpdateLiveGemDetails(0) == 0);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuB);
   fixture.IdleRows();
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   CHECK(inv::UpdateLiveGemDetails(0) == 1);
   CHECK(inv::UpdateLiveGemDetails((20 << 8) | 2) == 0);
 }
@@ -84,11 +85,11 @@ TEST_CASE("F02581 real MENUB reset does not forget the active gem dispatcher",
   fixture.IdleRows();
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
   fixture.Wait(inv::UpdateLiveGemDetails);
-  VS::Input::buttonsPressed = VS::Input::Cross;
+  VS::Input::LiveControllerState().buttons.pressed = VS::Input::Cross;
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuB);
   fixture.IdleRows();
-  VS::Input::buttonsPressed = 0;
+  VS::Input::LiveControllerState().buttons.pressed = 0;
   CHECK(inv::UpdateLiveItemDetails(0) == 1);
 }

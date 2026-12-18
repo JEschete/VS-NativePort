@@ -336,9 +336,10 @@ struct LootFixture : TextLoadingFixture {
     REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
   }
   static void AnswerConsolidation(bool confirm) {
-    VS::Input::buttonsPressed = confirm ? kConfirm : kCancel;
+    VS::Input::LiveControllerState().buttons.pressed =
+        confirm ? kConfirm : kCancel;
     REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
-    VS::Input::buttonsPressed = 0;
+    VS::Input::LiveControllerState().buttons.pressed = 0;
     loot::lootLeftEdge = 6;
     REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
   }

@@ -35,6 +35,13 @@ enum Button : std::uint32_t {
   Left = 1U << 15U,
 };
 
+// decomp: vs_main_buttonsPressed.ports[0].lowByte (src/SLUS_010.40/main.c:907):
+// the first pad's L2, R2, L1, R1, Triangle, Circle, Cross and Square bits.
+[[nodiscard]] constexpr std::uint8_t LowButtonByte(
+    std::uint32_t buttons) noexcept {
+  return static_cast<std::uint8_t>(buttons);
+}
+
 // One logical action; the value is its bit index in the pad word.
 enum class Action : std::uint8_t {
   kL2,
