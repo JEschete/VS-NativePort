@@ -2,7 +2,7 @@
 
 ## Code checkpoint
 
-`d6e729518` on `main` integrates native body-part targeting, authored
+`931dd53f7` on `main` integrates native body-part targeting, authored
 anchors and names, full-width forecasts, paged status/equipment views and
 native equipment cursors. The temporary six-part spawn gate is removed.
 Framework-owned row text retains complete encoded actor names, including
