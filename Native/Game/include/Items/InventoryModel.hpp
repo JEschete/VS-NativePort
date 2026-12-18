@@ -222,7 +222,7 @@ struct ItemHandle {
   bool operator==(const ItemHandle&) const = default;
 };
 
-using GemHandles = std::array<std::optional<ItemHandle>, kWeaponGemCount>;
+using GemHandles = std::vector<std::optional<ItemHandle>>;
 
 struct WeaponAssembly {
   ItemHandle blade;

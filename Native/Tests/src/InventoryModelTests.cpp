@@ -492,6 +492,9 @@ TEST_CASE("Native weapon sockets reject excess and differently owned gems",
   RequireRefusal(model.SetGems(weapon, {first}), "duplicate");
   RequireRefusal(model.SetGems(weapon, {std::nullopt, second}), "excess");
   RequireRefusal(model.SetGems(weapon, {blade}), "expected the gems table");
+  RequireRefusal(
+      model.SetGems(weapon, {std::nullopt, std::nullopt, std::nullopt, second}),
+      "4 sockets exceed 3");
   CHECK(model.State() == before);
 }
 

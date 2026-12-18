@@ -1465,6 +1465,11 @@ InventoryModel::Result<void> InventoryModel::RequireKind(
 InventoryModel::Result<GemSockets> InventoryModel::ResolveGems(
     const GemHandles& gems) const {
   GemSockets sockets{};
+  if (gems.size() > sockets.size()) {
+    return std::unexpected(std::format("{}.gems: {} sockets exceed {}",
+                                       m_policy_.scope, gems.size(),
+                                       sockets.size()));
+  }
   for (std::size_t socket = 0; socket < gems.size(); ++socket) {
     const auto& gem = gems[socket];
     if (!gem) continue;
