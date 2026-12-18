@@ -360,6 +360,8 @@ StickPositions LiveSticks() noexcept {
                     .y = static_cast<std::uint8_t>(stickPosBuf.l_stick_y)}};
 }
 
+ControllerPorts LivePorts() noexcept { return LoadPorts(); }
+
 DeviceSettings LiveDeviceSettings() {
   const DecodedDeviceSettings decoded =
       DecodeDeviceSettings(VS::Input::settings);

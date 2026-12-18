@@ -7,7 +7,6 @@
 #include "Input/Actions.hpp"
 #include "Input/Buttons.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Movie/Intro/Playback.hpp"
 #include "Movie/IntroPlayer.hpp"
@@ -46,8 +45,8 @@ class LiveHost final : public Host {
   void WaitTick() override { VS::Platform::WaitTicks(); }
   void UpdateControllers() override { VS::Input::UpdateLiveControllers(); }
   [[nodiscard]] bool SkipRequested() const override {
-    return (VS::Input::buttonsPressed &
-            (VS::Input::Circle | VS::Input::Start)) != 0;
+    return VS::Input::LiveActions().pressed.ContainsAny(
+        {VS::Input::Action::kCircle, VS::Input::Action::kStart});
   }
 
   void ClearPicturePages() override {

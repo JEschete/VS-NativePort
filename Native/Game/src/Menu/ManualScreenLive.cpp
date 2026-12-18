@@ -21,6 +21,7 @@
 #include "Core/Log.hpp"
 #include "Field/Manual.hpp"
 #include "Field/RoomRenderingLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -326,13 +327,13 @@ class LiveHelpPagesHost final : public HelpPagesHost {
     return manual::LastPageLineOffset(resources_.help_page->lines.size());
   }
   [[nodiscard]] std::uint32_t PressedButtons() const override {
-    return VS::Input::buttonsPressed;
+    return VS::Input::LiveButtons().pressed;
   }
   [[nodiscard]] std::uint32_t PreviousButtons() const override {
-    return static_cast<std::uint32_t>(VS::Input::previousButtons);
+    return VS::Input::LiveButtons().previous;
   }
   [[nodiscard]] std::uint32_t RepeatedButtons() const override {
-    return static_cast<std::uint32_t>(VS::Input::buttonRepeat);
+    return VS::Input::LiveButtons().repeat;
   }
   void PlaySfx(std::int32_t group, std::int32_t effect) override {
     Audio::LivePlaySfxCentered(group, effect);

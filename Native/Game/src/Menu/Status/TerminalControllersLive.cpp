@@ -13,6 +13,7 @@
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
@@ -103,11 +104,11 @@ TerminalFrame LoadFrame() {
           static_cast<std::uint8_t>(VS::Input::settings.cursor_memory),
       .hud_hidden = static_cast<std::uint8_t>(VS::Battle::hudStatusIconsHidden),
       .current_menu = VS::Menu::Framework::SessionState().control.current_menu,
-      .pressed = VS::Input::buttonsPressed,
-      .held = static_cast<std::uint32_t>(VS::Input::buttonsState),
-      .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-      .stick_x = VS::Input::stickPosBuf.r_stick_x,
-      .stick_y = VS::Input::stickPosBuf.r_stick_y};
+      .pressed = VS::Input::LiveButtons().pressed,
+      .held = VS::Input::LiveButtons().held,
+      .repeat = VS::Input::LiveButtons().repeat,
+      .stick_x = VS::Input::LiveSticks().left.x,
+      .stick_y = VS::Input::LiveSticks().left.y};
 }
 TerminalFrame BorrowFrame(const TerminalFrame& owned) {
   TerminalFrame frame = LoadFrame();

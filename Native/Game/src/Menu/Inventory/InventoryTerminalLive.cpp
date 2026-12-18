@@ -24,6 +24,7 @@
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryLiveState.hpp"
@@ -325,9 +326,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   TerminalRuntime& Runtime() override { return runtime_; }
   Input::PadState Buttons() override {
-    return {.held = static_cast<std::uint32_t>(VS::Input::buttonsState),
-            .pressed = VS::Input::buttonsPressed,
-            .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
+    const auto buttons = VS::Input::LiveButtons();
+    return {.held = buttons.held,
+            .pressed = buttons.pressed,
+            .repeat = buttons.repeat,
             .sticks = {}};
   }
   bool RowsReady() override {

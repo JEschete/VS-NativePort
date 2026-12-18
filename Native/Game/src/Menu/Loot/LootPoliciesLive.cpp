@@ -19,6 +19,7 @@
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -432,8 +433,9 @@ class LivePromptHost final : public PromptHost {
 };
 
 [[nodiscard]] PromptInput LiveInput() {
-  return {.pressed = VS::Input::buttonsPressed,
-          .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
+  const auto buttons = VS::Input::LiveButtons();
+  return {.pressed = buttons.pressed,
+          .repeat = buttons.repeat,
           .information_shown = VS::Input::settings.information != 0};
 }
 

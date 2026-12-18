@@ -42,6 +42,7 @@
 #include "Field/GameModeLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/PlatformPlacementLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -239,7 +240,7 @@ class LiveAbilityHost final : public battle::AbilityHost {
     battle::LiveQueueAbilityTimingResult(result);
   }
   [[nodiscard]] std::uint32_t PressedButtons() const override {
-    return VS::Input::buttonsPressed;
+    return VS::Input::LiveButtons().pressed;
   }
   [[nodiscard]] bool EffectsBusy() const override {
     return (static_cast<std::uint32_t>(VS::Effects::effectBusyFlags) &

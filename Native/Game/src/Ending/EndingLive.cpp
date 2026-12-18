@@ -351,7 +351,7 @@ class LiveDisplay : public Host {
   }
   void UpdateControllers() override { Input::UpdateLiveControllers(); }
   [[nodiscard]] std::uint32_t ButtonsPressed() const override {
-    return static_cast<std::uint32_t>(VS::Input::buttonsPressed);
+    return VS::Input::LiveButtons().pressed;
   }
 
   void BeginOrderingTables(const OrderingTableLayout& layout) override {

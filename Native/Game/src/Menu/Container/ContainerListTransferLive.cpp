@@ -19,6 +19,7 @@
 #include "Core/Memory/CopyLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/ContainerIndexingLive.hpp"
 #include "Items/ContainerTransfersLive.hpp"
@@ -289,13 +290,11 @@ class LiveTransferWorld final : public TransferWorld {
     control.return_state = return_state;
   }
   std::uint32_t PressedButtons() override {
-    return static_cast<std::uint32_t>(VS::Input::buttonsPressed);
+    return VS::Input::LiveButtons().pressed;
   }
-  std::uint32_t HeldButtons() override {
-    return static_cast<std::uint32_t>(VS::Input::buttonsState);
-  }
+  std::uint32_t HeldButtons() override { return VS::Input::LiveButtons().held; }
   std::uint32_t RepeatedButtons() override {
-    return static_cast<std::uint32_t>(VS::Input::buttonRepeat);
+    return VS::Input::LiveButtons().repeat;
   }
   std::uint16_t MenuTextEntry(std::size_t index) override {
     if (index >= std::size(menuText)) {

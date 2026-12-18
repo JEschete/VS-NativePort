@@ -79,6 +79,7 @@
 #include "Field/TransitionsLive.hpp"
 #include "Field/TransitionsLiveState.hpp"
 #include "Field/Zone.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -916,8 +917,9 @@ EncounterState InspectGameplay() {
   }
   state.frame_buffer = VS::Render::frameBuf;
   state.transition = VS::Field::screenTransitionStep;
-  state.native_buttons = VS::Input::buttonsState;
-  state.native_pressed = VS::Input::buttonsPressed;
+  const auto buttons = VS::Input::LiveButtons();
+  state.native_buttons = buttons.held;
+  state.native_pressed = buttons.pressed;
   state.action_phase = VS::Battle::actionFlowMode;
   InspectLearnedActions(state);
   constexpr int kLootFlag = 0xAB;

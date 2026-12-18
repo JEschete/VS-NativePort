@@ -14,7 +14,7 @@
 #include "Battle/TargetPages.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/CopyLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 
 using VS::Battle::TargetVolume;
 
@@ -278,6 +278,6 @@ void ClearSphereTargetsEntry() {
 int SphereInteractionModeEntry() {
   return LiveSphereInteractionMode(
       VS::Battle::targetSphere,
-      (VS::Input::buttonsState & kSphereOverrideButtonMask) != 0);
+      (VS::Input::LiveButtons().held & kSphereOverrideButtonMask) != 0);
 }
 }  // namespace VS::Battle

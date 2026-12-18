@@ -42,7 +42,7 @@
 #include "Field/Mpd.hpp"
 #include "Field/TransitionsLiveState.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 
 using VS::Core::Math::SVECTOR;
 
@@ -55,7 +55,6 @@ namespace {
 constexpr std::size_t kMoveInputLateral = 1;
 constexpr std::size_t kMoveInputForward = 3;
 // VS::Input::LegacyControllerPort::controller_type of an analog controller.
-constexpr std::uint8_t kAnalogController = 7;
 // func_8001B200 code a waiting command with an unknown opcode reports.
 constexpr int kUnknownWaitingOpcodeDiagnostic = 0xC1;
 constexpr std::uint8_t kNoPreviewSelected = 0xFF;
@@ -288,8 +287,9 @@ class LiveAshleyHost final : public AshleyMovementHost {
   }
   void UpdateCameraOrbit() override { VS::Field::LiveUpdateCameraOrbitInput(); }
   [[nodiscard]] AshleyControls Controls() const override {
-    const VS::Input::LegacyControllerPort& port = VS::Input::controllerPorts[0];
-    const auto held = static_cast<std::uint32_t>(VS::Input::previousButtons);
+    const auto port = VS::Input::LivePorts().front();
+    const auto buttons = VS::Input::LiveButtons();
+    const auto held = buttons.previous;
     const auto has = [held](std::uint32_t button) {
       return (held & button) != 0;
     };
@@ -300,10 +300,10 @@ class LiveAshleyHost final : public AshleyMovementHost {
                  .left = has(VS::Input::Left),
                  .right = has(VS::Input::Right)},
         .walk_held = has(VS::Input::R2),
-        .jump_pressed = (VS::Input::buttonsPressed & VS::Input::Square) != 0};
-    if (port.controller_type == kAnalogController) {
+        .jump_pressed = (buttons.pressed & VS::Input::Square) != 0};
+    if (port.kind == VS::Input::ControllerKind::kAnalogPad) {
       controls.stick =
-          AshleyStick{.x = port.right_stick_x, .y = port.right_stick_y};
+          AshleyStick{.x = port.left_stick.x, .y = port.left_stick.y};
     }
     return controls;
   }

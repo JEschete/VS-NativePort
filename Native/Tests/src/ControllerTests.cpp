@@ -1201,3 +1201,24 @@ TEST_CASE("Live buttons report a release on the next update",
   CHECK(buttons.released == kButtonCross);
   CHECK(buttons.held_ticks[6] == 0U);
 }
+
+TEST_CASE("Live ports publish physical stick sides and connection state",
+          "[input-controller][input]") {
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  Input::PadState pad;
+  pad.analog = true;
+  pad.sticks = {.lx = 200, .ly = 100, .rx = 60, .ry = 220};
+  Input::SubmitLivePad(ControllerPort::kFirst, pad, true);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  const auto ports = Input::LivePorts();
+  CHECK(ports[0].kind == ControllerKind::kAnalogPad);
+  CHECK(ports[0].connected);
+  CHECK(ports[0].left_stick == Input::AnalogStick{200, 100});
+  CHECK(ports[0].right_stick == Input::AnalogStick{60, 220});
+  Input::SubmitLivePad(ControllerPort::kFirst, pad, false);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK(Input::LivePorts()[0].left_stick == Input::AnalogStick{});
+  Input::InvalidateLiveControllerConnections();
+  CHECK_FALSE(Input::LivePorts()[0].connected);
+}

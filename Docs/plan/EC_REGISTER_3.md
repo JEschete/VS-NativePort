@@ -83,9 +83,10 @@ submits each tick's pad as a typed `PadSample` to a native pad link, which answe
 (`ControllerHost`), and registered motor commands become a `Rumble` request applied through
 `InputSystem::RequestRumble`. Hosts reset the link when their game ends. Physical controls resolve to logical actions
 through validated `Input::Bindings` ([§6.5](SYSTEMS.md#65-input-engineinput)); the title menu reads `LiveActions()` and
-typed `DeviceSettings` and no legacy controller globals. Copied gameplay, menu, event and ending files still read the
-legacy view (`ControllerLiveState.hpp`: pad-word masks, sticks, ports and the packed settings record).
-Open work: #489.
+typed `DeviceSettings` and no legacy controller globals. Under #489, gameplay, menu, event, camera, movie and
+ending readers use `LiveButtons`, `LiveSticks`, `LivePorts` or logical actions. Legacy input storage/writers
+and the packed gameplay settings still remain behind `ControllerLiveState.hpp`; #489 stays open until those
+are replaced and its complete retirement gates pass.
 
 **Issue:** game input still depends on the pad-word bit layout, port IDs and legacy connection/mode conventions.
 **Retain:** button edges/repeat timings, analog behavior, disconnect semantics and game-specific input rules.

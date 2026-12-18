@@ -47,6 +47,7 @@
 #include "Effects/ScreenEffectState.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -1555,9 +1556,10 @@ MenuRow& LiveMenuRow(int row) {
 }
 
 Buttons LiveButtons() {
-  return {.pressed = VS::Input::buttonsPressed,
-          .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-          .held = static_cast<std::uint32_t>(VS::Input::buttonsState)};
+  const auto buttons = VS::Input::LiveButtons();
+  return {.pressed = buttons.pressed,
+          .repeat = buttons.repeat,
+          .held = buttons.held};
 }
 
 int LiveGradientStopColor(std::uint32_t gradient, std::uint32_t color_index,

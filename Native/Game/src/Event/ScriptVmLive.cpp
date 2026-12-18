@@ -348,16 +348,18 @@ class LiveVmHost final : public ScriptVmHost {
     State::SetLiveScriptFlag(flag, value);
   }
   std::uint32_t HeldButtons() const override {
-    return VS::Input::buttonsPressed;
+    return VS::Input::LiveButtons().pressed;
   }
   void ClearHeldButtons() override { VS::Input::buttonsPressed = 0; }
   bool StartPressed() const override {
-    return (VS::Input::buttonsPressed & VS::Input::Start) != 0;
+    return VS::Input::LiveActions().pressed.Contains(VS::Input::Action::kStart);
   }
   std::uint8_t PressedButtonsLowByte() const override {
-    return VS::Input::LowButtonByte(VS::Input::buttonsPressed);
+    return VS::Input::LowButtonByte(VS::Input::LiveButtons().pressed);
   }
-  int PreviousButtons() const override { return VS::Input::previousButtons; }
+  int PreviousButtons() const override {
+    return static_cast<int>(VS::Input::LiveButtons().previous);
+  }
   int CountInventoryItem(int item) override {
     return Items::CountLiveInventoryItem(item);
   }

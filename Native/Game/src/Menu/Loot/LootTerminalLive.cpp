@@ -21,6 +21,7 @@
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -365,9 +366,8 @@ class LiveTerminalHost final : public LootTerminalHost {
     return VS::Items::inventory;
   }
   Input::PadState Buttons() override {
-    return {.pressed = VS::Input::buttonsPressed,
-            .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-            .sticks = {}};
+    const auto buttons = VS::Input::LiveButtons();
+    return {.pressed = buttons.pressed, .repeat = buttons.repeat, .sticks = {}};
   }
   bool RowsReady() override {
     RequireRows();

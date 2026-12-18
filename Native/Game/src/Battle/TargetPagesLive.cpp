@@ -19,7 +19,7 @@
 #include "Core/Log.hpp"
 #include "Field/Interactions.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Sounds.hpp"
 #include "Render/GameFontLive.hpp"
@@ -146,7 +146,7 @@ int VS::Battle::AdvanceTargetPage(int direction) {
 
 int VS::Battle::HandleTargetPageButtons(void) {
   const auto pressed =
-      VS::Input::buttonsPressed & (VS::Input::L1 | VS::Input::R1);
+      VS::Input::LiveButtons().pressed & (VS::Input::L1 | VS::Input::R1);
   int changed = 0;
   if (pressed == VS::Input::L1) changed = VS::Battle::AdvanceTargetPage(-1);
   if (pressed == VS::Input::R1) changed = VS::Battle::AdvanceTargetPage(1);

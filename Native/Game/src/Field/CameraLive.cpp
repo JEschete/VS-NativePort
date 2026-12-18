@@ -41,7 +41,7 @@
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Field/Zone.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
@@ -108,7 +108,6 @@ constexpr std::string_view kChannel = "field.camera";
 constexpr std::uint8_t kNoCameraPreview = 0xFF;
 // LegacyControllerPort::controller_type (decomp: portInfo_t) of an analog
 // (DualShock) pad.
-constexpr int kAnalogControllerType = 7;
 
 std::uint64_t refusedCalls = 0;
 
@@ -376,19 +375,20 @@ void LiveCameraHost::SetActorMarkersHidden(bool hidden) {
 }
 
 std::uint32_t LiveCameraHost::HeldButtons() {
-  return static_cast<std::uint32_t>(VS::Input::previousButtons);
+  return VS::Input::LiveButtons().previous;
 }
 
 std::uint32_t LiveCameraHost::PressedButtons() {
-  return VS::Input::buttonsPressed;
+  return VS::Input::LiveButtons().pressed;
 }
 
 std::optional<StickPosition> LiveCameraHost::AnalogRightStick() {
-  const VS::Input::LegacyControllerPort& port = VS::Input::controllerPorts[0];
-  if (port.controller_type != kAnalogControllerType) {
+  const auto port = VS::Input::LivePorts().front();
+  if (port.kind != VS::Input::ControllerKind::kAnalogPad) {
     return std::nullopt;
   }
-  return StickPosition{.x = port.right_stick_x, .y = port.right_stick_y};
+  // This existing camera route consumes the physical left stick.
+  return StickPosition{.x = port.left_stick.x, .y = port.left_stick.y};
 }
 
 std::int32_t LiveCameraHost::ProjectToScreen(

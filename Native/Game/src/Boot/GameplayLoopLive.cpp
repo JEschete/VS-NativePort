@@ -74,7 +74,6 @@
 #include "Field/RoomRenderingLive.hpp"
 #include "Field/TransitionsLiveState.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -158,10 +157,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Field::isMenuRequestQueued = queued ? 1 : 0;
   }
   [[nodiscard]] std::uint32_t ButtonsPressed() const override {
-    return VS::Input::buttonsPressed;
+    return VS::Input::LiveButtons().pressed;
   }
   [[nodiscard]] std::uint32_t PreviousButtons() const override {
-    return static_cast<std::uint32_t>(VS::Input::previousButtons);
+    return VS::Input::LiveButtons().previous;
   }
   [[nodiscard]] std::uint32_t ActorStateFlags(int slot) override {
     return VS::Actors::LiveActorStateFlags(slot);

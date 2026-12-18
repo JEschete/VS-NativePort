@@ -67,7 +67,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/Controller.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -1055,17 +1055,18 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
   }
 
   [[nodiscard]] std::uint32_t ButtonsHeld() const override {
-    return static_cast<std::uint32_t>(VS::Input::buttonsState);
+    return VS::Input::LiveButtons().held;
   }
   [[nodiscard]] std::uint32_t ButtonsPressed() const override {
-    return VS::Input::buttonsPressed;
+    return VS::Input::LiveButtons().pressed;
   }
   [[nodiscard]] std::uint32_t ButtonsRepeated() const override {
-    return static_cast<std::uint32_t>(VS::Input::buttonRepeat);
+    return VS::Input::LiveButtons().repeat;
   }
   [[nodiscard]] battle::StickInput RightStick() const override {
-    return {VS::Input::MapStickDeadZone(VS::Input::stickPosBuf.r_stick_x),
-            VS::Input::MapStickDeadZone(VS::Input::stickPosBuf.r_stick_y)};
+    const auto stick = VS::Input::LiveSticks().left;
+    return {VS::Input::MapStickDeadZone(stick.x),
+            VS::Input::MapStickDeadZone(stick.y)};
   }
   void PlayLeaveSound() override { VS::Menu::PlayLeaveSound(); }
   void PlaySelectSound() override { VS::Menu::PlaySelectSound(); }

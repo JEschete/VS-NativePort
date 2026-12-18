@@ -28,6 +28,7 @@
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Input/Actions.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
@@ -538,12 +539,13 @@ using PickerEntry = file_menu::FileMenuResult (*)(
     const file_menu::FileMenuInput&);
 
 int RunPicker(PickerEntry entry, int init, FileMenuLiveResources& picker) {
-  const auto pressed = VS::Input::buttonsPressed;
+  const auto buttons = VS::Input::LiveButtons();
+  const auto pressed = buttons.pressed;
   const file_menu::FileMenuInput input{
       .accept = (pressed & VS::Input::Circle) != 0,
       .cancel = (pressed & VS::Input::Cross) != 0,
-      .up = (VS::Input::buttonRepeat & VS::Input::Up) != 0,
-      .down = (VS::Input::buttonRepeat & VS::Input::Down) != 0};
+      .up = (buttons.repeat & VS::Input::Up) != 0,
+      .down = (buttons.repeat & VS::Input::Down) != 0};
   LiveFileMenuHost host(picker);
   const auto result = entry(picker.session, host, init, input);
   if (picker.session.menu.phase == file_menu::FileMenuPhase::kInactive) {

@@ -37,6 +37,9 @@ void ResetLivePadLinks();
 [[nodiscard]] ButtonState LiveButtons() noexcept;
 // Both sticks from the last controller update, named by physical side.
 [[nodiscard]] StickPositions LiveSticks() noexcept;
+// Includes the actuator-handshake latch; physical absence centers the sticks
+// but does not itself invalidate that latch.
+[[nodiscard]] ControllerPorts LivePorts() noexcept;
 
 // The sound output and vibration in the settings record. A byte other than 0
 // or 1 is read as the devices applied it (Settings.hpp) and reported once.
