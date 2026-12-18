@@ -31,6 +31,7 @@
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Field/Manual.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -896,7 +897,7 @@ struct LiveManualFixture {
   int saved_topic_step = manual::topMenuState;
   int saved_topic_row = manual::menuSelectedRow;
   int saved_frame_index = VS::Render::frameBuf;
-  VS::Input::Settings saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   DRAWENV saved_back_env = VS::Render::legacyDrawEnvironments[1];
   VS::Content::DiscRequestCounts saved_request_counts =
       VS::Content::discRequestCounts;
@@ -950,7 +951,7 @@ struct LiveManualFixture {
     VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Input::buttonsPressed = saved_pressed;
     VS::Input::previousButtons = saved_previous;
     VS::Input::buttonRepeat = saved_repeat;
@@ -1197,7 +1198,7 @@ TEST_CASE("F04161 LiveUpdateScreen fades in and arms the open delay",
 TEST_CASE("F04161 LiveUpdateScreen initializes the help and hides the HUD",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
-  VS::Input::settings.cursor_memory = 1;
+  VS::Input::LiveSettings().cursor_memory = 1;
   manual::showMenuState = 5;
   VS::Battle::hudHidden = 0;
   VS::Field::isFieldRenderingEnabled = 1;
@@ -1360,7 +1361,7 @@ TEST_CASE("Manual framework path leaves through the framework State",
 TEST_CASE("F04162 LiveInitHelpState resets the statics and lends the pages",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
-  VS::Input::settings.cursor_memory = 0;
+  VS::Input::LiveSettings().cursor_memory = 0;
   VS::Field::manualDisplayState.current_manual = 3;
   VS::Field::manualDisplayState.scroll_positions[3] = 20;
   manual::showMenuState = 5;
@@ -1386,7 +1387,7 @@ TEST_CASE("F04162 LiveInitHelpState resets the statics and lends the pages",
 TEST_CASE("F04162 LiveInitHelpState keeps the display state with memory on",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
-  VS::Input::settings.cursor_memory = 1;
+  VS::Input::LiveSettings().cursor_memory = 1;
   VS::Field::manualDisplayState.current_manual = 3;
   VS::Field::manualDisplayState.scroll_positions[3] = 20;
   CHECK(manual::LiveInitHelpState() == 1);

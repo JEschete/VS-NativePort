@@ -57,7 +57,7 @@
 #include "Field/TransitionsLive.hpp"
 #include "Field/TransitionsLiveState.hpp"
 #include "Field/TrapsLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLive.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -835,7 +835,7 @@ class LiveTrapSelectionHost final : public VS::Field::TrapSelectionHost {
   }
   void ShowInformation(VS::Field::TrapTarget target) override {
     const auto* trap = VS::Field::ResolveLiveTrapTarget(target);
-    if (trap != nullptr && VS::Input::settings.information != 0) {
+    if (trap != nullptr && VS::Input::LiveSettings().information != 0) {
       VS::Menu::ShowLiveSceneNotification(
           kTrapNotification,
           VS::Field::TriggerKind(trap->record) + kTrapActionOffset, 1);

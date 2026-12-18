@@ -25,7 +25,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryLiveState.hpp"
 #include "Items/ItemRecords.hpp"
@@ -222,7 +221,7 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
                  VS::Menu::Framework::ExecuteAbilityItem(use),
                  VS::Items::miscItemInvoked};
   runtime.cursor_memory_enabled =
-      static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+      static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   runtime.freeze_tabs = VS::Menu::Inventory::FreezeTabArrows();
   runtime.restrictions = state.action_restrictions;
   runtime.hud_slide_offset = VS::Battle::hudSlideOffset;
@@ -257,7 +256,7 @@ void WriteRuntime(const TerminalRuntime& runtime,
   VS::Menu::Framework::SetExecuteAbility(use, runtime.use.action,
                                          runtime.use.item);
   VS::Items::miscItemInvoked = runtime.use.slot;
-  VS::Input::settings.cursor_memory =
+  VS::Input::LiveSettings().cursor_memory =
       static_cast<char>(runtime.cursor_memory_enabled);
   VS::Menu::Inventory::FreezeTabArrows() = runtime.freeze_tabs;
   state.action_restrictions = runtime.restrictions;

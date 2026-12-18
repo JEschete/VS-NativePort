@@ -25,5 +25,4 @@ extern int previousButtons;
 // shoulder byte.
 extern std::uint32_t buttonsPressed;
 extern int buttonsState;
-extern VS::Input::Settings settings;
 }  // namespace VS::Input

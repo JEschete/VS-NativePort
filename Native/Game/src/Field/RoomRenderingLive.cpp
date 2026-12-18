@@ -30,7 +30,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Field/RoomTriggerMarkersLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
@@ -292,8 +292,8 @@ class LiveSceneHost final : public RoomSceneHost {
   MinimapSettings Minimap() override {
     const RoomInstance* instance = CurrentRoomInstance();
     return MinimapSettings{
-        .shown = (VS::Input::settings.simple_map & 1) != 0,
-        .framed = (VS::Input::settings.simple_map & 2) != 0,
+        .shown = (VS::Input::LiveSettings().simple_map & 1) != 0,
+        .framed = (VS::Input::LiveSettings().simple_map & 2) != 0,
         .has_scene =
             instance != nullptr && !instance->room.gameplay.minimap.empty()};
   }

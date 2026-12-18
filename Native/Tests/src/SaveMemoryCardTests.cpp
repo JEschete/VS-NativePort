@@ -23,7 +23,7 @@
 
 #include "Content/ModuleData.hpp"
 #include "Field/Mpd.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
 #include "Save/MemoryCard/GameFiles.hpp"
@@ -922,12 +922,12 @@ TEST_CASE("The newest and the current save slot come from the summaries",
 
 TEST_CASE("The live slot lookups read the published summaries and settings",
           "[save][save-memory-card]") {
-  Restore settings_global{VS::Input::settings};
+  Restore settings_global{VS::Input::LiveSettings()};
   const Summaries table = SlotTable();
   Files::ResetLiveCardWorkspace();
   std::memcpy(Files::LiveCardSummary(0), table.data(), table.size());
   const auto settings = SettingsFor(kCurrentSlot);
-  std::memcpy(&VS::Input::settings, settings.data(), settings.size());
+  VS::Input::LiveSettings() = Files::DecodeSettings(settings);
   CHECK(Files::NewestLiveSaveSlot() == 3);
   CHECK(Files::FindLiveMatchingSaveSlot() == 4);
   Files::CloseLiveCardWorkspace();
@@ -1797,18 +1797,70 @@ TEST_CASE("The live save check decodes the workspace's incoming image",
 
 TEST_CASE("Live packaging refuses a save without the save menu's icons",
           "[save][save-memory-card]") {
-  Restore settings_global{VS::Input::settings};
+  Restore settings_global{VS::Input::LiveSettings()};
   REQUIRE(Files::LiveSaveScreenAssets() == nullptr);
   Files::ResetLiveCardWorkspace();
   const std::span<std::byte> images{Files::LiveCardWorkspaceImage(0),
                                     2 * kImageBytes};
   std::ranges::fill(images, std::byte{0x5A});
-  const VS::Input::Settings settings = VS::Input::settings;
+  const VS::Input::Settings settings = VS::Input::LiveSettings();
   Files::PackageLiveGameSave(1);
   Files::PackageLiveClearSave(1);
   CHECK(AllEqual(images, std::byte{0x5A}));
-  CHECK(std::memcmp(&settings, &VS::Input::settings, sizeof(settings)) == 0);
+  CHECK(settings == VS::Input::LiveSettings());
   Files::CloseLiveCardWorkspace();
+}
+
+TEST_CASE("Native settings encode the existing memory-card field layout",
+          "[save][save-memory-card][input-settings]") {
+  const VS::Input::Settings settings{.mode_flags = 5,
+                                     .container_empty = true,
+                                     .weapon_stat_change = true,
+                                     .cursor_memory = 2,
+                                     .menu_flags = 0x02D8,
+                                     .slot_state = 0x12345678,
+                                     .information = 3,
+                                     .simple_map = 3,
+                                     .mono_sound = 2,
+                                     .vibration_on = 7,
+                                     .mapped_chain_abilities = {1, 2, 3, 4},
+                                     .mapped_defense_abilities = {5, 6, 7, 8},
+                                     .key = 0x89ABCDEF,
+                                     .cumulative_save_count = 0x1234,
+                                     .current_game_save_count = 0x5678,
+                                     .save_file_generation = 0x9ABCDEF0};
+  constexpr std::array<std::uint8_t, Files::kSettingsBytes> kExpected{
+      0x55, 2,    0xD8, 2,    0x78, 0x56, 0x34, 0x12, 3,    3,    2,
+      7,    1,    2,    3,    4,    5,    6,    7,    8,    0xEF, 0xCD,
+      0xAB, 0x89, 0x34, 0x12, 0x78, 0x56, 0xF0, 0xDE, 0xBC, 0x9A};
+  const auto encoded = Files::EncodeSettings(settings);
+  if (!encoded) FAIL(encoded.error());
+  CHECK(std::ranges::equal(*encoded, std::as_bytes(std::span(kExpected))));
+  CHECK(Files::DecodeSettings(*encoded) == settings);
+}
+
+TEST_CASE(
+    "Native settings preserve every saved flag and noncanonical device byte",
+    "[save][save-memory-card][input-settings]") {
+  Files::SettingsImage bytes;
+  bytes.fill(std::byte{0xA5});
+  for (unsigned flags = 0; flags <= 0xFF; ++flags) {
+    CAPTURE(flags);
+    bytes[Files::kSettingsFlagsOffset] = static_cast<std::byte>(flags);
+    const auto decoded = Files::DecodeSettings(bytes);
+    const auto encoded = Files::EncodeSettings(decoded);
+    if (!encoded) FAIL(encoded.error());
+    CHECK(*encoded == bytes);
+  }
+}
+
+TEST_CASE("Native settings refuse unrepresentable saved mode flags",
+          "[save][save-memory-card][input-settings]") {
+  const auto encoded =
+      Files::EncodeSettings(VS::Input::Settings{.mode_flags = 16});
+  CHECK_FALSE(encoded);
+  if (encoded) FAIL("mode flags were silently truncated");
+  CHECK(encoded.error().contains("mode flags"));
 }
 
 TEST_CASE("The snapshot routines are no longer resident module exports",

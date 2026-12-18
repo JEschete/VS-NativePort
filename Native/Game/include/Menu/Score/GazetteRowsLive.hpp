@@ -12,7 +12,7 @@ struct MenuRow;
 // and overlay ordering table (VS::Render::FrameScratchpad()), vs_main_frameBuf
 // (VS::Render::frameBuf), the menu framework's rows and cursor memory
 // (VS::Menu::Framework::SessionMenuMemory()), the cursor memory setting
-// (VS::Input::settings), the gazette's remembered row
+// (Input::LiveSettings), the gazette's remembered row
 // (VS::Battle::menu9CursorMemory) and the top menu strings
 // (Score::menuText), in the shapes the copied score screen calls. The arrow
 // animation and the top menu's step are MENU9.PRG program state, which the

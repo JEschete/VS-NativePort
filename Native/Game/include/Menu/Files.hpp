@@ -33,8 +33,6 @@ inline constexpr int kFirstSlotElement = 5;
 inline constexpr std::size_t kPlayTimeBytes = 12;
 // _printCharacter's widths (MENU7.PRG 0x8010A338 onwards).
 inline constexpr std::size_t kGlyphCount = 377;
-// VS::Input::Settings (VS::Input::settings).
-inline constexpr std::size_t kSettingsBytes = 0x20;
 inline constexpr std::size_t kClutColors = 16;
 // _gameOverClutBuf: one 256-colour CLUT row.
 inline constexpr std::size_t kClutRowColors = 256;
@@ -223,7 +221,7 @@ struct GameOverScreen {
   std::int32_t load_step = 0;
   GameOverChoices choices{};
   std::array<std::uint16_t, kClutRowColors> clut{};
-  std::array<std::uint8_t, kSettingsBytes> settings{};
+  VS::Input::Settings settings{};
   std::int32_t delay = 0;
   std::int32_t difficulty = 0;
 };
@@ -270,7 +268,7 @@ struct State {
   std::uint8_t format_step = 0;
   std::uint8_t format_port = 0;
   FileList save_files{};
-  std::array<std::uint8_t, kSettingsBytes> save_settings_backup{};
+  VS::Input::Settings save_settings_backup{};
   CardPicker save_card{};
   FileList load_files{};
   std::uint32_t load_time_backup = 0;
@@ -374,8 +372,7 @@ class Host : public Render::ImmediatePacketTarget, public CardHost {
   // put back.
   virtual void StashSaveImage() = 0;
   virtual void RestoreSaveImage() = 0;
-  // VS::Input::settings as bytes.
-  [[nodiscard]] virtual std::span<std::uint8_t> Settings() = 0;
+  [[nodiscard]] virtual VS::Input::Settings& Settings() = 0;
   virtual void ClearDoorEntered() = 0;
   [[nodiscard]] virtual std::uint32_t PlayTime() = 0;
   virtual void SetPlayTime(std::uint32_t time) = 0;

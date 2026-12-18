@@ -13,7 +13,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Container/ItemView.hpp"
@@ -93,7 +93,7 @@ class LiveContainerSave final : public ContainerSaveHost {
   void BeginSession() override {
     VS::Menu::PlayOpenSound();
     VS::Menu::Framework::SessionContainer().empty_backup =
-        static_cast<char>(VS::Input::settings.container_empty);
+        static_cast<char>(VS::Input::LiveSettings().container_empty);
     VS::Menu::Framework::SessionContainer().storage =
         static_cast<VS::Menu::container::InventoryStorage*>(
             VS::Core::Memory::AllocateLiveFromHighEnd(
@@ -256,7 +256,7 @@ class LiveContainerSave final : public ContainerSaveHost {
 
   void RestoreInventory() override {
     VS::Menu::container::InventoryStorage& storage = Storage();
-    VS::Input::settings.container_empty =
+    VS::Input::LiveSettings().container_empty =
         VS::Menu::Framework::SessionContainer().empty_backup;
     VS::Core::Memory::CopyLiveHalfwordBlocks(&VS::Items::inventory,
                                              &storage.saved_inventory,

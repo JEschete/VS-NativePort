@@ -14,7 +14,7 @@
 #include "Battle/StatusEffects.hpp"
 #include "Core/Memory/Heap.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -463,7 +463,7 @@ struct LiveMenuFixture {
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::SessionMenuMemory();
-  VS::Input::Settings saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   score::CursorMemory saved_cursor = VS::Battle::menu9CursorMemory;
   std::array<std::uint16_t, std::size(score::menuText)> saved_text{};
   score::TopMenuState saved_top_menu = score::LiveTopMenuState();
@@ -477,7 +477,7 @@ struct LiveMenuFixture {
   LiveMenuFixture() {
     std::copy_n(score::menuText, saved_text.size(), saved_text.begin());
     VS::Menu::Framework::SessionWorkspace().rows = rows;
-    VS::Input::settings.cursor_memory = 0;
+    VS::Input::LiveSettings().cursor_memory = 0;
     for (std::size_t i = 0; i < names.size(); ++i) {
       names[i][0] = static_cast<char>(10 + i);
       names[i][1] = static_cast<char>(0xE7);
@@ -495,7 +495,7 @@ struct LiveMenuFixture {
     std::ranges::copy(saved_text, score::menuText);
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::SessionMenuMemory() = saved_memory;
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Battle::menu9CursorMemory = saved_cursor;
     score::LiveTopMenuState() = saved_top_menu;
   }
@@ -509,7 +509,7 @@ TEST_CASE("RestoreLiveTopMenuCursor recalls the row and restores the setting",
   score::RestoreLiveTopMenuCursor(4, 2, fixture.text.data());
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] == 2);
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[3] == 0);
-  CHECK(VS::Input::settings.cursor_memory == 0);
+  CHECK(VS::Input::LiveSettings().cursor_memory == 0);
   CHECK(fw::LiveSelectedRow() == -1);
   CHECK(fw::LiveHighlightedRow() == 2);
 }

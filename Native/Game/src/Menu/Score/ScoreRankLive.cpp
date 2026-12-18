@@ -17,7 +17,7 @@
 #include "Core/Log.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Field/LocationCatalogLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/Records.hpp"
@@ -107,7 +107,7 @@ ProgressWorld ReadLiveProgressWorld() {
   }
   world.clear_count =
       static_cast<std::uint8_t>(VS::State::stateFlags.clear_count);
-  world.cursor_memory = IsSet(VS::Input::settings.cursor_memory);
+  world.cursor_memory = IsSet(VS::Input::LiveSettings().cursor_memory);
   world.conditions = ReadLiveTitleConditions();
   world.record = ReadLiveScoreRecord();
   return world;

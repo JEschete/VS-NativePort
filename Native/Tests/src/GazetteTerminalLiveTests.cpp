@@ -11,6 +11,7 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/GazetteTerminalLiveFixture.hpp"
 #include "Menu/GazetteTerminalPreviewFixture.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
@@ -75,7 +76,7 @@ TEST_CASE(
     "[bestiary][gazette-terminal-live][information]") {
   live::Fixture fixture;
   fixture.BorrowMon();
-  VS::Input::settings.information = 1;
+  VS::Input::LiveSettings().information = 1;
   fw::InitializeLiveInformationBox();
   const std::array<std::uint8_t, 3> old_text{0x10, 0x11, 0xE7};
   fw::SetLiveInformationMessageText(old_text);
@@ -89,9 +90,9 @@ TEST_CASE(
   VS::Menu::WriteLiveTextBox(VS::Menu::kInformationTextBox, box);
   score::ScoreScreen().hide_ui = 1;
   CHECK(score::LiveBestiaryInformationVisible());
-  VS::Input::settings.information = 0;
+  VS::Input::LiveSettings().information = 0;
   CHECK_FALSE(score::LiveBestiaryInformationVisible());
-  VS::Input::settings.information = 1;
+  VS::Input::LiveSettings().information = 1;
   fw::DismissLiveInformationBox();
   CHECK_FALSE(score::LiveBestiaryInformationVisible());
 }
@@ -409,9 +410,9 @@ TEST_CASE("A cleared Encyclopaedia bookmark reopens the list at the top",
           "[gazette-enemy-cursor]") {
   live::PreviewFixture fixture;
   RememberThirdEnemy(fixture);
-  VS::Input::settings.cursor_memory = 0;
+  VS::Input::LiveSettings().cursor_memory = 0;
   static_cast<void>(score::CalculateLiveProgress());
-  VS::Input::settings.cursor_memory = 1;
+  VS::Input::LiveSettings().cursor_memory = 1;
   CHECK(VS::Battle::menu9CursorMemory.encyclopaedia_row == 0);
   CHECK(ReopenedEnemyRow(fixture) == 0);
   CHECK(fixture.GuardsIntact());

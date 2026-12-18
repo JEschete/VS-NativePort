@@ -19,7 +19,7 @@
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Event/ScriptVmLiveState.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -437,8 +437,8 @@ int CheckMenuWorkspaceReset(void) {
   const auto saved_items = VS::Menu::Framework::SessionWorkspace().rows;
   const auto saved_strings = VS::Menu::Framework::SessionWorkspace().strings;
   const auto saved_types = VS::Menu::Framework::SessionWorkspace().row_types;
-  const std::uint16_t saved_flags = VS::Input::settings.menu_flags;
-  const unsigned int saved_memory = VS::Input::settings.cursor_memory;
+  const std::uint16_t saved_flags = VS::Input::LiveSettings().menu_flags;
+  const unsigned int saved_memory = VS::Input::LiveSettings().cursor_memory;
   const std::uint8_t saved_selection =
       VS::Menu::Framework::SessionState().submenu_states[0];
   const int saved_cursor =
@@ -454,8 +454,8 @@ int CheckMenuWorkspaceReset(void) {
   workspace.strings = {strings, kStringBytes};
   workspace.row_types = {reinterpret_cast<int*>(strings + kStringBytes),
                          (kScratchBytes - kStringBytes) / sizeof(int)};
-  VS::Input::settings.menu_flags = 1;
-  VS::Input::settings.cursor_memory = 0;
+  VS::Input::LiveSettings().menu_flags = 1;
+  VS::Input::LiveSettings().cursor_memory = 0;
   VS::Menu::Framework::SessionState().submenu_states[0] = 0;
 
   int passed = VS::Menu::Framework::UpdateLiveMainMenuSelection(2) == 0 &&
@@ -472,8 +472,8 @@ int CheckMenuWorkspaceReset(void) {
   VS::Menu::Framework::SessionWorkspace().rows = saved_items;
   VS::Menu::Framework::SessionWorkspace().strings = saved_strings;
   VS::Menu::Framework::SessionWorkspace().row_types = saved_types;
-  VS::Input::settings.menu_flags = saved_flags;
-  VS::Input::settings.cursor_memory = saved_memory;
+  VS::Input::LiveSettings().menu_flags = saved_flags;
+  VS::Input::LiveSettings().cursor_memory = saved_memory;
   VS::Menu::Framework::SessionState().submenu_states[0] = saved_selection;
   VS::Menu::Framework::SessionState().main_menu_cursor_animation = saved_cursor;
   free(storage);

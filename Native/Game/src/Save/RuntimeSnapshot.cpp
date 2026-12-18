@@ -50,7 +50,7 @@
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -423,7 +423,7 @@ void CapturePersistent(Snapshot& state, bool packed_actions = false) {
                (kLearnedFirstBit >> (index % kLearnedBitsPerByte))) != 0
             : VS::Battle::actionDefinitions[index].unlocked != 0;
   }
-  state.settings = VS::Input::settings;
+  state.settings = VS::Input::LiveSettings();
   state.visits = VS::State::roomVisitProgress;
   state.score = VS::State::scoreData;
   state.arts = VS::State::artsStatus;
@@ -478,7 +478,7 @@ void ApplyPersistent(const Snapshot& state) {
           static_cast<char>(value);
     }
   }
-  VS::Input::settings = state.settings;
+  VS::Input::LiveSettings() = state.settings;
   VS::State::roomVisitProgress = state.visits;
   VS::State::scoreData = state.score;
   VS::State::artsStatus = state.arts;

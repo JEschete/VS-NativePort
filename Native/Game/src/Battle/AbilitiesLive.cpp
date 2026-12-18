@@ -43,7 +43,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/PlatformPlacementLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -348,8 +347,8 @@ void LiveAbilityHost::FocusSelectionOnActor(int actor) {
 
 int LiveAbilityHost::MappedAbility(AbilityKind kind, int index) const {
   const auto& mapped = kind == AbilityKind::kChain
-                           ? VS::Input::settings.mapped_chain_abilities
-                           : VS::Input::settings.mapped_defense_abilities;
+                           ? VS::Input::LiveSettings().mapped_chain_abilities
+                           : VS::Input::LiveSettings().mapped_defense_abilities;
   if (!InRange(mapped, index)) {
     VS::Core::LogWarn("battle.ability", "mapped ability index={} out of range",
                       index);

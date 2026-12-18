@@ -20,7 +20,7 @@
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomStateLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -145,10 +145,10 @@ class LiveHost final : public Host {
     memory[kTeleportCursorScroll] = scroll;
   }
   std::uint8_t CursorMemorySetting() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void SetCursorMemorySetting(std::uint8_t value) override {
-    VS::Input::settings.cursor_memory = ToStorageChar(value);
+    VS::Input::LiveSettings().cursor_memory = ToStorageChar(value);
   }
   void CreateRows(int row_info, std::span<const TeleportRow> rows) override {
     if (rows.size() > kSavePointCount) {

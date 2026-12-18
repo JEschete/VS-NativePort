@@ -56,6 +56,7 @@
 #include "Field/Interactions.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Buttons.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Items/EquipmentLive.hpp"
@@ -145,7 +146,7 @@ struct AbilityFixture {
                                                  VS::Battle::actors[1]};
   std::array<VS::Actors::ActorRecord*, 2> saved_records{
       VS::Actors::actorRecords[0], VS::Actors::actorRecords[1]};
-  VS::Input::Settings saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::Input::buttonsPressed) saved_pressed = VS::Input::buttonsPressed;
   decltype(VS::State::scoreData) saved_score = VS::State::scoreData;
   decltype(VS::Battle::floatingLabels) saved_labels =
@@ -185,11 +186,11 @@ struct AbilityFixture {
     VS::Battle::actionDefinitions[54].type = kActionTypeSpell;
     VS::Battle::actionDefinitions[99].type = kActionTypeSpell;
     VS::Battle::actionDefinitions[141].type = kActionTypeBreakArt;
-    VS::Input::settings = {};
+    VS::Input::LiveSettings() = {};
     for (int index = 0; index < 3; ++index) {
-      VS::Input::settings.mapped_chain_abilities[index] =
+      VS::Input::LiveSettings().mapped_chain_abilities[index] =
           static_cast<char>(22 + index);
-      VS::Input::settings.mapped_defense_abilities[index] =
+      VS::Input::LiveSettings().mapped_defense_abilities[index] =
           static_cast<char>(40 + index);
     }
     VS::Input::buttonsPressed = VS::Input::Circle;
@@ -209,7 +210,7 @@ struct AbilityFixture {
       VS::Battle::actors[index] = saved_actors[index];
       VS::Actors::actorRecords[index] = saved_records[index];
     }
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Input::buttonsPressed = saved_pressed;
     VS::State::scoreData = saved_score;
     VS::Battle::floatingLabels = saved_labels;
@@ -1165,7 +1166,7 @@ struct EquipmentStagingFixture : EnemyLootFixture {
 };
 
 struct LootPagingMenuFixture : EquipmentStagingFixture {
-  VS::Input::Settings saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::Input::buttonsPressed) saved_buttons = VS::Input::buttonsPressed;
   decltype(VS::Input::buttonRepeat) saved_repeat = VS::Input::buttonRepeat;
   std::span<VS::Menu::Framework::MenuRow> saved_menu_rows =
@@ -1213,7 +1214,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Menu::InitLiveInformationTextBox(
         VS::Menu::InformationHeader::kInformation);
     sfx_offsets.fill(UINT32_MAX);
-    VS::Input::settings.information = 0;
+    VS::Input::LiveSettings().information = 0;
     VS::Menu::Loot::lootClaimed = 0;
     VS::Menu::Loot::lootLeftEdge = 0;
     VS::Render::frameBuf = 0;
@@ -1230,7 +1231,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Inventory::ResetInventoryTerminalSession();
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Input::buttonsPressed = saved_buttons;
     VS::Input::buttonRepeat = saved_repeat;
     VS::Menu::Framework::SessionWorkspace().rows = saved_menu_rows;
@@ -1986,13 +1987,14 @@ TEST_CASE("Ability eligibility requires mapped input",
   REQUIRE(VS::Battle::LiveCanTriggerBattleAbility(1) == 1);
 
   SECTION("no mapped offensive buttons") {
-    std::fill_n(VS::Input::settings.mapped_chain_abilities, 3, 0);
+    std::fill_n(VS::Input::LiveSettings().mapped_chain_abilities.begin(), 3, 0);
     CHECK(VS::Battle::LiveCanTriggerBattleAbility(0) == 0);
   }
   SECTION("no mapped defensive buttons") {
     fixture.Prepare(true);
     REQUIRE(VS::Battle::LiveCanTriggerBattleAbility(0) == 1);
-    std::fill_n(VS::Input::settings.mapped_defense_abilities, 3, 0);
+    std::fill_n(VS::Input::LiveSettings().mapped_defense_abilities.begin(), 3,
+                0);
     CHECK(VS::Battle::LiveCanTriggerBattleAbility(0) == 0);
   }
 }
@@ -2133,7 +2135,7 @@ TEST_CASE("Unmapped buttons and no input cannot start an ability",
   AbilityFixture fixture;
   fixture.action.ability_timer = 102;
   SECTION("unmapped button") {
-    VS::Input::settings.mapped_chain_abilities[0] = 0;
+    VS::Input::LiveSettings().mapped_chain_abilities[0] = 0;
     VS::Battle::LiveUpdateBattleAbilityTiming();
     CHECK(fixture.action.ability_input_attempted == 0);
     CHECK(VS::Battle::floatingLabelCount == 0);

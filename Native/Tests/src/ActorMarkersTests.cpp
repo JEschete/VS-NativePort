@@ -18,7 +18,7 @@
 #include "Battle/Feedback.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -443,7 +443,7 @@ struct LiveMarkerFixture {
       VS::Battle::abilityTimingCueFrames;
   SVECTOR saved_cue = VS::Battle::abilityTimingCuePosition;
   std::array<char, 40> saved_markers{};
-  decltype(VS::Input::settings) saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
   VS::Core::Math::MATRIX saved_bone_camera = VS::Actors::boneMatrixScratch;
@@ -501,7 +501,7 @@ struct LiveMarkerFixture {
     VS::Battle::actorMarkersHidden = saved_hidden;
     VS::Battle::abilityTimingCueFrames = saved_frames;
     VS::Battle::abilityTimingCuePosition = saved_cue;
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
   }
   LiveMarkerFixture(const LiveMarkerFixture&) = delete;
   LiveMarkerFixture& operator=(const LiveMarkerFixture&) = delete;
@@ -627,10 +627,10 @@ TEST_CASE("Live ability timing cue follows the display setting",
   LiveMarkerFixture fixture;
   VS::Battle::abilityTimingCueFrames = 7;
   VS::Battle::abilityTimingCuePosition = {.vx = 1, .vy = 2, .vz = 3, .pad = 99};
-  VS::Input::settings.ability_timing_display = 0;
+  VS::Input::LiveSettings().ability_timing_display = 0;
   VS::Battle::LiveShowAbilityTimingCue(30);
   CHECK(VS::Battle::abilityTimingCueFrames == 7);
-  VS::Input::settings.ability_timing_display = 1;
+  VS::Input::LiveSettings().ability_timing_display = 1;
   const SVECTOR player = LiveAnchor(0);
   REQUIRE(player.vy >= 40);
   VS::Battle::LiveShowAbilityTimingCue(30);

@@ -16,7 +16,7 @@
 
 #include "Battle/StatusEffects.hpp"
 #include "Core/Log.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -180,10 +180,10 @@ class LiveGazetteMenu final : public GazetteMenuHost {
         .cursor_memories[kTopMenuCursorRow];
   }
   std::uint8_t CursorMemorySetting() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void SetCursorMemorySetting(std::uint8_t setting) override {
-    VS::Input::settings.cursor_memory = static_cast<char>(setting);
+    VS::Input::LiveSettings().cursor_memory = static_cast<char>(setting);
   }
   void ShowRows(std::int32_t row_info,
                 std::span<const std::int32_t> row_types) override {

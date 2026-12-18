@@ -8,6 +8,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Core/Math/ScalarMath.hpp"
@@ -25,6 +26,11 @@ constexpr unsigned kBitsPerByte = 8;
 constexpr std::uint32_t kByteMask = 0xFF;
 constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
 constexpr std::size_t kHalfBytes = sizeof(std::uint16_t);
+constexpr std::uint8_t kSettingsModeMask = 0x0F;
+constexpr std::uint8_t kSettingsContainerBit = 0x10;
+constexpr std::uint8_t kSettingsTimingBit = 0x20;
+constexpr std::uint8_t kSettingsWeaponBit = 0x40;
+constexpr std::uint8_t kSettingsArmorBit = 0x80;
 
 // VS::Save::CardFileSlotStatus below the in-use states.
 constexpr std::uint32_t kSlotUnavailable = 0;
@@ -779,6 +785,76 @@ constexpr std::array kPolledEvents = {
 };
 
 }  // namespace
+
+std::expected<SettingsImage, std::string> EncodeSettings(
+    const Input::Settings& settings) {
+  if (settings.mode_flags > kSettingsModeMask) {
+    return std::unexpected("memory-card settings: mode flags exceed four bits");
+  }
+  SettingsImage bytes{};
+  bytes[kSettingsFlagsOffset] = static_cast<std::byte>(
+      settings.mode_flags |
+      (settings.container_empty ? kSettingsContainerBit : 0) |
+      (settings.ability_timing_display ? kSettingsTimingBit : 0) |
+      (settings.weapon_stat_change ? kSettingsWeaponBit : 0) |
+      (settings.armor_stat_change ? kSettingsArmorBit : 0));
+  bytes[kSettingsCursorMemoryOffset] =
+      static_cast<std::byte>(settings.cursor_memory);
+  StoreHalf(bytes, kSettingsMenuFlagsOffset, settings.menu_flags);
+  StoreWord(bytes, kSettingsSlotStateOffset, settings.slot_state);
+  bytes[kSettingsInformationOffset] =
+      static_cast<std::byte>(settings.information);
+  bytes[kSettingsSimpleMapOffset] = static_cast<std::byte>(settings.simple_map);
+  bytes[kSettingsMonoSoundOffset] = static_cast<std::byte>(settings.mono_sound);
+  bytes[kSettingsVibrationOffset] =
+      static_cast<std::byte>(settings.vibration_on);
+  for (std::size_t slot = 0; slot < Input::kMappedAbilitySlots; ++slot) {
+    bytes[kSettingsChainBindingsOffset + slot] =
+        static_cast<std::byte>(settings.mapped_chain_abilities[slot]);
+    bytes[kSettingsDefenseBindingsOffset + slot] =
+        static_cast<std::byte>(settings.mapped_defense_abilities[slot]);
+  }
+  StoreWord(bytes, kSettingsKeyOffset, settings.key);
+  StoreHalf(bytes, kSettingsCumulativeSavesOffset,
+            settings.cumulative_save_count);
+  StoreHalf(bytes, kSettingsCurrentGameSavesOffset,
+            settings.current_game_save_count);
+  StoreWord(bytes, kSettingsGenerationOffset, settings.save_file_generation);
+  return bytes;
+}
+
+Input::Settings DecodeSettings(
+    std::span<const std::byte, kSettingsBytes> bytes) {
+  const auto byte = [bytes](std::size_t at) {
+    return std::to_integer<std::uint8_t>(bytes[at]);
+  };
+  const auto flags = byte(kSettingsFlagsOffset);
+  Input::Settings settings{
+      .mode_flags = static_cast<std::uint8_t>(flags & kSettingsModeMask),
+      .container_empty = (flags & kSettingsContainerBit) != 0,
+      .ability_timing_display = (flags & kSettingsTimingBit) != 0,
+      .weapon_stat_change = (flags & kSettingsWeaponBit) != 0,
+      .armor_stat_change = (flags & kSettingsArmorBit) != 0,
+      .cursor_memory = byte(kSettingsCursorMemoryOffset),
+      .menu_flags = LoadHalf(bytes, kSettingsMenuFlagsOffset),
+      .slot_state = LoadWord(bytes, kSettingsSlotStateOffset),
+      .information = byte(kSettingsInformationOffset),
+      .simple_map = byte(kSettingsSimpleMapOffset),
+      .mono_sound = byte(kSettingsMonoSoundOffset),
+      .vibration_on = byte(kSettingsVibrationOffset),
+      .key = LoadWord(bytes, kSettingsKeyOffset),
+      .cumulative_save_count = LoadHalf(bytes, kSettingsCumulativeSavesOffset),
+      .current_game_save_count =
+          LoadHalf(bytes, kSettingsCurrentGameSavesOffset),
+      .save_file_generation = LoadWord(bytes, kSettingsGenerationOffset)};
+  for (std::size_t slot = 0; slot < Input::kMappedAbilitySlots; ++slot) {
+    settings.mapped_chain_abilities[slot] =
+        byte(kSettingsChainBindingsOffset + slot);
+    settings.mapped_defense_abilities[slot] =
+        byte(kSettingsDefenseBindingsOffset + slot);
+  }
+  return settings;
+}
 
 // decomp: MENU7.PRG testMemcardEvents (src/MENU/memcard.h:67; was
 // _testMemcardEvents), TITLE.PRG testMemcardEvents (src/MENU/memcard.h:67; was

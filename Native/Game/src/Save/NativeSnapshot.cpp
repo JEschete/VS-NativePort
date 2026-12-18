@@ -402,10 +402,10 @@ void Fields(VS::Input::Settings& r, V&& v) {
   v("weapon_status", weapon);
   v("armor_status", armor);
   r.mode_flags = static_cast<std::uint8_t>(mode.value);
-  r.container_empty = static_cast<std::uint8_t>(container.value);
-  r.ability_timing_display = static_cast<std::uint8_t>(timing.value);
-  r.weapon_stat_change = static_cast<std::uint8_t>(weapon.value);
-  r.armor_stat_change = static_cast<std::uint8_t>(armor.value);
+  r.container_empty = container.value != 0;
+  r.ability_timing_display = timing.value != 0;
+  r.weapon_stat_change = weapon.value != 0;
+  r.armor_stat_change = armor.value != 0;
   v("cursor_memory", r.cursor_memory);
   v("menu_flags", r.menu_flags);
   v("campaign_identity", r.slot_state);

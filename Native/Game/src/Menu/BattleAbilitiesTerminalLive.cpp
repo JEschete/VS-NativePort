@@ -12,7 +12,7 @@
 #include "Battle/LearningLive.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/BattleAbilitiesTerminal.hpp"
 #include "Menu/BattleAbilitiesUnlockLive.hpp"
@@ -78,14 +78,10 @@ class LiveAssignmentHost final : public AssignmentHost {
   }
   std::span<std::uint8_t> Mappings(AbilityMenuType type) override {
     if (type == AbilityMenuType::kChain) {
-      return {reinterpret_cast<std::uint8_t*>(
-                  VS::Input::settings.mapped_chain_abilities),
-              kAssignmentButtonCount};
+      return VS::Input::LiveSettings().mapped_chain_abilities;
     }
     if (type == AbilityMenuType::kDefense) {
-      return {reinterpret_cast<std::uint8_t*>(
-                  VS::Input::settings.mapped_defense_abilities),
-              kAssignmentButtonCount};
+      return VS::Input::LiveSettings().mapped_defense_abilities;
     }
     return {};
   }

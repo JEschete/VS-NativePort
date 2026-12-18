@@ -22,7 +22,6 @@
 #include "Field/Manual.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -205,7 +204,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   void Publish() const { StoreHelpState(state_); }
 
   [[nodiscard]] std::uint8_t CursorMemorySetting() const override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void ClearDisplayState() override { VS::Field::manualDisplayState = {}; }
   void ReserveTexturePages(std::uint32_t first, std::uint32_t count,

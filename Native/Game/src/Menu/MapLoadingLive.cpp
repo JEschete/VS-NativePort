@@ -22,7 +22,7 @@
 #include "Core/Math/Records.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/AreaScene.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -100,7 +100,17 @@ void Refuse(std::string_view call, std::string_view reason) {
   return {.lba = file.sector, .size = file.bytes};
 }
 
-class LiveAreaMenu final : public AreaMenuHost {
+class PlayerSettingsAreaMenu : public AreaMenuHost {
+ public:
+  std::uint8_t CursorMemorySetting() override {
+    return Input::LiveSettings().cursor_memory;
+  }
+  void SetCursorMemorySetting(std::uint8_t setting) override {
+    Input::LiveSettings().cursor_memory = setting;
+  }
+};
+
+class LiveAreaMenu final : public PlayerSettingsAreaMenu {
  public:
   explicit LiveAreaMenu(char** menu_text) : menu_text_(menu_text) {}
 
@@ -118,12 +128,6 @@ class LiveAreaMenu final : public AreaMenuHost {
   }
   std::uint8_t AreaCursorRow() override {
     return VS::Menu::Framework::SessionMenuMemory().cursor_memories[0];
-  }
-  std::uint8_t CursorMemorySetting() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
-  }
-  void SetCursorMemorySetting(std::uint8_t setting) override {
-    VS::Input::settings.cursor_memory = static_cast<char>(setting);
   }
   void ShowAreaRows(std::int32_t row_info,
                     std::span<const std::int32_t> row_types) override {
@@ -146,7 +150,7 @@ class LiveAreaMenu final : public AreaMenuHost {
   std::vector<char*> listed_text_;
 };
 
-class ContextAreaMenu final : public AreaMenuHost {
+class ContextAreaMenu final : public PlayerSettingsAreaMenu {
  public:
   explicit ContextAreaMenu(Framework::Context& context) : context_(context) {}
 
@@ -172,12 +176,6 @@ class ContextAreaMenu final : public AreaMenuHost {
       return 0;
     }
     return memory[0];
-  }
-  std::uint8_t CursorMemorySetting() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
-  }
-  void SetCursorMemorySetting(std::uint8_t setting) override {
-    VS::Input::settings.cursor_memory = static_cast<char>(setting);
   }
   void ShowAreaRows(std::int32_t row_info,
                     std::span<const std::int32_t> row_types) override {

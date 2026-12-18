@@ -7,6 +7,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Input/Settings.hpp"
@@ -88,16 +89,28 @@ inline constexpr std::size_t kStatsMapCompletionOffset = 0xE;
 inline constexpr std::size_t kStatsMpOffset = 0x10;
 inline constexpr std::size_t kStatsMaxMpOffset = 0x12;
 
-// Byte offsets in the settings section (VS::Input::Settings).
+// Byte offsets in the memory-card settings section, not the native value.
 inline constexpr std::size_t kSettingsBytes = 0x20;
 inline constexpr std::size_t kSettingsFlagsOffset = 0;
+inline constexpr std::size_t kSettingsCursorMemoryOffset = 1;
 inline constexpr std::size_t kSettingsMenuFlagsOffset = 2;
 inline constexpr std::size_t kSettingsSlotStateOffset = 4;
+inline constexpr std::size_t kSettingsInformationOffset = 8;
+inline constexpr std::size_t kSettingsSimpleMapOffset = 9;
 inline constexpr std::size_t kSettingsMonoSoundOffset = 0xA;
+inline constexpr std::size_t kSettingsVibrationOffset = 0xB;
+inline constexpr std::size_t kSettingsChainBindingsOffset = 0xC;
+inline constexpr std::size_t kSettingsDefenseBindingsOffset = 0x10;
 inline constexpr std::size_t kSettingsKeyOffset = 0x14;
 inline constexpr std::size_t kSettingsCumulativeSavesOffset = 0x18;
 inline constexpr std::size_t kSettingsCurrentGameSavesOffset = 0x1A;
 inline constexpr std::size_t kSettingsGenerationOffset = 0x1C;
+
+using SettingsImage = std::array<std::byte, kSettingsBytes>;
+[[nodiscard]] std::expected<SettingsImage, std::string> EncodeSettings(
+    const Input::Settings& settings);
+[[nodiscard]] Input::Settings DecodeSettings(
+    std::span<const std::byte, kSettingsBytes> bytes);
 
 // Byte offsets in the Ashley snapshot section (VS::State::AshleySnapshot).
 inline constexpr std::size_t kSnapshotHpOffset = 4;

@@ -19,7 +19,7 @@
 #include "Core/Log.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -124,10 +124,10 @@ class LiveHost final : public MenuHost {
   int SelectedRow() override { return Framework::GetSelectedRow(context_); }
   int HighlightedRow() override { return Framework::HighlightedRow(context_); }
   std::uint8_t CursorMemory() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void SetCursorMemory(std::uint8_t value) override {
-    VS::Input::settings.cursor_memory = StorageByte(value);
+    VS::Input::LiveSettings().cursor_memory = StorageByte(value);
   }
   bool CreateRows(int style, std::span<const SpellRow> rows) override {
     if (rows.size() > AvailableSpellList::kCapacity) {

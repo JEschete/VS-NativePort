@@ -47,7 +47,7 @@
 #include "Field/CameraLive.hpp"
 #include "Field/MapLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -191,9 +191,9 @@ class LiveWorld final : public ActionPresentationWorld {
     return static_cast<std::uint8_t>(State().chain_ability_slot);
   }
   std::uint8_t MappedChain(std::size_t slot) override {
-    Require(slot < std::size(VS::Input::settings.mapped_chain_abilities));
+    Require(slot < std::size(VS::Input::LiveSettings().mapped_chain_abilities));
     return static_cast<std::uint8_t>(
-        VS::Input::settings.mapped_chain_abilities[slot]);
+        VS::Input::LiveSettings().mapped_chain_abilities[slot]);
   }
   bool HasPresentation(std::uint16_t action) override {
     return Definition(action).returns_to_menu_on_cancel != 0;
@@ -351,7 +351,7 @@ class LiveWorld final : public ActionPresentationWorld {
   }
   void HideHud() override { VS::Battle::SetLiveHudHidden(1); }
   bool InformationEnabled() override {
-    return VS::Input::settings.information != 0;
+    return VS::Input::LiveSettings().information != 0;
   }
   void ShowAction(std::uint16_t action) override {
     constexpr int kActionNotification = 0xB;

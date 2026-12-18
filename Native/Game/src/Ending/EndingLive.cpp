@@ -43,7 +43,6 @@
 #include "Field/LocationCatalogLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
@@ -457,7 +456,7 @@ ClearProgress LoadProgress() {
                     .minutes = VS::State::playTime.minutes},
       .score = LoadScore(),
       .flags = LoadFlags(),
-      .save_count = VS::Input::settings.current_game_save_count,
+      .save_count = VS::Input::LiveSettings().current_game_save_count,
       .entry_zone = VS::State::savedEntryDoor.destination_zone_id,
       .entry_room = VS::State::savedEntryDoor.destination_room_id};
   static_assert(std::size(VS::State::roomVisitProgress.room_flags) ==

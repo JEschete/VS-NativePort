@@ -80,7 +80,6 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Field/Zone.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -499,9 +498,9 @@ void LearnProfileBattleAbilities(bool all_abilities) {
     LearnAction(chain);
     LearnAction(defense);
     if (slot < kMappedAbilities) {
-      VS::Input::settings.mapped_chain_abilities[slot] =
+      VS::Input::LiveSettings().mapped_chain_abilities[slot] =
           static_cast<char>(chain);
-      VS::Input::settings.mapped_defense_abilities[slot] =
+      VS::Input::LiveSettings().mapped_defense_abilities[slot] =
           static_cast<char>(defense);
     }
   }
@@ -576,7 +575,7 @@ void InitializeEncounterPlayerProfile(EncounterProfile profile) {
   constexpr int kPostPrologueStage = 3;
   constexpr unsigned kPostPrologueMenus = 0x120;
   VS::State::stateFlags.intro_state = kPostPrologueStage;
-  VS::Input::settings.menu_flags |= kPostPrologueMenus;
+  VS::Input::LiveSettings().menu_flags |= kPostPrologueMenus;
   if (profile == EncounterProfile::kAllItemsA ||
       profile == EncounterProfile::kAllItemsB) {
     StockEncounterItems(profile);

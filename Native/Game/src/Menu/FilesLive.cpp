@@ -28,7 +28,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -90,7 +89,6 @@ char VS::Menu::Files::frameBuf;
 
 namespace VS::Menu::Files {
 namespace {
-static_assert(sizeof(VS::Input::Settings) == kSettingsBytes);
 static_assert(sizeof(containerStrings) ==
               kContainerStringHalfwords * sizeof(std::uint16_t));
 static_assert(Locate("MENU/GAMEOVER.BIN").size >=
@@ -513,10 +511,7 @@ class LiveCardHost : public LiveGpuHost {
   }
   void StashSaveImage() override { MoveSaveImage(2, 1); }
   void RestoreSaveImage() override { MoveSaveImage(1, 2); }
-  std::span<std::uint8_t> Settings() override {
-    return {reinterpret_cast<std::uint8_t*>(&VS::Input::settings),
-            sizeof VS::Input::settings};
-  }
+  VS::Input::Settings& Settings() override { return Input::LiveSettings(); }
   void ClearDoorEntered() override { VS::State::stateFlags.door_entered = 0; }
   std::uint32_t PlayTime() override {
     return VS::State::PackPlayTime(VS::State::playTime);
@@ -703,10 +698,10 @@ class LiveHost : public LiveCardHost {
     VS::State::stateFlags.difficulty = static_cast<char>(difficulty);
   }
   std::uint8_t CursorMemory() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void SetCursorMemory(std::uint8_t memory) override {
-    VS::Input::settings.cursor_memory = static_cast<char>(memory);
+    VS::Input::LiveSettings().cursor_memory = static_cast<char>(memory);
   }
   Input::SoundOutput CurrentSoundOutput() override {
     return Input::LiveDeviceSettings().sound_output;

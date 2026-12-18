@@ -46,7 +46,7 @@
 #include "Field/Collision.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -1367,7 +1367,7 @@ TEST_CASE(
 
 namespace {
 struct ReactionInspectionFixture : GameplayInspectionFixture {
-  decltype(VS::Input::settings) saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::Battle::characterState) saved_character =
       VS::Battle::characterState;
   decltype(VS::Battle::actionFlowMode) saved_phase = VS::Battle::actionFlowMode;
@@ -1410,9 +1410,9 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     action->queue[0].targets[0].target.target_actor = 2;
     for (std::size_t slot = 0;
          slot < VS::Game::EncounterReactionTimingState::kSlots; ++slot) {
-      VS::Input::settings.mapped_chain_abilities[slot] =
+      VS::Input::LiveSettings().mapped_chain_abilities[slot] =
           static_cast<char>(22 + slot);
-      VS::Input::settings.mapped_defense_abilities[slot] =
+      VS::Input::LiveSettings().mapped_defense_abilities[slot] =
           static_cast<char>(40 + slot);
       for (const auto id : {22 + slot, 40 + slot}) {
         VS::Battle::actionDefinitions[id].type = kActionTypeAbility;
@@ -1424,7 +1424,7 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
 
   ~ReactionInspectionFixture() {
     VS::Actors::InvalidateLiveActorHandle(2, &enemy);
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Battle::characterState = saved_character;
     VS::Battle::actionFlowMode = saved_phase;
     VS::State::tickSpeed = saved_tick_speed;

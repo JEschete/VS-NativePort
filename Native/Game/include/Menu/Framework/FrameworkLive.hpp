@@ -39,7 +39,7 @@ enum class MenuImageKind { kMainMenu, kSubmenu };
 [[nodiscard]] Content::DiscQueueSlot* BeginLiveMenuImageRead(
     MenuImageKind kind, Content::DiscFileExtent file);
 
-// The live pad state (Input/ControllerLiveState.hpp) in the menus' shape.
+// The typed live button snapshot in the menus' shape.
 [[nodiscard]] Buttons LiveButtons();
 
 // Work a registered entry runs on a context over the session's State.

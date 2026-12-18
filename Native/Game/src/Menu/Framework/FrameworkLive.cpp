@@ -48,7 +48,6 @@
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -662,13 +661,13 @@ class LiveHost final : public Host {
   Buttons Input() override { return LiveButtons(); }
 
   Settings MenuSettings() override {
-    return {.cursor_memory = VS::Input::settings.cursor_memory,
-            .information = VS::Input::settings.information,
-            .menu_flags = VS::Input::settings.menu_flags};
+    return {.cursor_memory = VS::Input::LiveSettings().cursor_memory,
+            .information = VS::Input::LiveSettings().information,
+            .menu_flags = VS::Input::LiveSettings().menu_flags};
   }
 
   void SetMenuFlags(std::uint32_t flags) override {
-    VS::Input::settings.menu_flags = static_cast<std::uint16_t>(flags);
+    VS::Input::LiveSettings().menu_flags = static_cast<std::uint16_t>(flags);
   }
 
   void PlaySound(MenuSound sound) override {

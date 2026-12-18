@@ -17,7 +17,7 @@
 #include "Battle/FloatingLabelQueueLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 
 namespace VS::test_support::live_floating_labels {
 using LabelWords = std::array<std::uint32_t, 6>;
@@ -112,12 +112,12 @@ class Producers {
     actor.bone_matrices[0].m[2][2] = 4096;
     VS::Actors::boneMatrixScratch = actor.bone_matrices[0];
     VS::Actors::actorRecords[kActor] = &actor;
-    VS::Input::settings.weapon_stat_change = 1;
+    VS::Input::LiveSettings().weapon_stat_change = 1;
   }
   ~Producers() {
     VS::Actors::actorRecords[kActor] = saved_actor_;
     VS::Actors::boneMatrixScratch = saved_matrix_;
-    VS::Input::settings = saved_settings_;
+    VS::Input::LiveSettings() = saved_settings_;
     VS::Field::areRoomUpdatesPaused = saved_pause_;
   }
   Producers(const Producers&) = delete;
@@ -149,7 +149,7 @@ class Producers {
   static constexpr int kActor = 1;
   VS::Actors::ActorRecord* saved_actor_ = VS::Actors::actorRecords[kActor];
   VS::Core::Math::MATRIX saved_matrix_ = VS::Actors::boneMatrixScratch;
-  decltype(VS::Input::settings) saved_settings_ = VS::Input::settings;
+  VS::Input::Settings saved_settings_ = VS::Input::LiveSettings();
   decltype(VS::Field::areRoomUpdatesPaused) saved_pause_ =
       VS::Field::areRoomUpdatesPaused;
   alignas(VS::Actors::ShpModel)

@@ -24,7 +24,7 @@
 #include "Content/DataStore.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/EncounterSpawnProfile.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -41,7 +41,7 @@ using VS::Battle::kActionTypeItem;
 
 namespace {
 struct ProfileFixture {
-  decltype(VS::Input::settings) saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
   decltype(VS::State::artsStatus) saved_arts = VS::State::artsStatus;
   decltype(VS::Items::inventory) saved_inventory = VS::Items::inventory;
@@ -62,8 +62,8 @@ struct ProfileFixture {
   std::array<std::uint8_t, 4> spells{97, 54, 60, 84};
 
   ProfileFixture() {
-    VS::Input::settings = {};
-    VS::Input::settings.menu_flags = 0x2D8;
+    VS::Input::LiveSettings() = {};
+    VS::Input::LiveSettings().menu_flags = 0x2D8;
     VS::State::stateFlags.intro_state = 0;
     VS::Items::inventory = {};
     VS::Items::inventory.weapons[0].is_equipped = 1;
@@ -82,7 +82,7 @@ struct ProfileFixture {
   }
 
   ~ProfileFixture() {
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::State::stateFlags = saved_flags;
     VS::State::artsStatus = saved_arts;
     VS::Items::inventory = saved_inventory;
@@ -199,7 +199,7 @@ TEST_CASE("Prologue Lab profiles preserve normal starting restrictions",
   ProfileFixture fixture;
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kPrologue);
-  CHECK(VS::Input::settings.menu_flags == 0x2D8);
+  CHECK(VS::Input::LiveSettings().menu_flags == 0x2D8);
   CHECK(VS::State::stateFlags.intro_state == 0);
   CHECK(std::all_of(std::begin(VS::State::learnedActionFlags),
                     std::end(VS::State::learnedActionFlags),
@@ -211,9 +211,9 @@ TEST_CASE("Post-prologue Lab profiles enable original Setup and Score gates",
   ProfileFixture fixture;
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kPostPrologue);
-  CHECK(VS::Input::settings.menu_flags == 0x3F8);
+  CHECK(VS::Input::LiveSettings().menu_flags == 0x3F8);
   CHECK(VS::State::stateFlags.intro_state == 3);
-  CHECK(VS::Input::settings.mapped_chain_abilities[0] == 0);
+  CHECK(VS::Input::LiveSettings().mapped_chain_abilities[0] == 0);
 }
 
 TEST_CASE("Post-Minotaur Lab profiles grant only representative native actions",
@@ -227,8 +227,8 @@ TEST_CASE("Post-Minotaur Lab profiles grant only representative native actions",
   CHECK(VS::Battle::actionDefinitions[97].unlocked == 1);
   CHECK(VS::Battle::actionDefinitions[192].unlocked == 1);
   CHECK(VS::Battle::actionDefinitions[193].unlocked == 0);
-  CHECK(VS::Input::settings.mapped_chain_abilities[0] == 22);
-  CHECK(VS::Input::settings.mapped_defense_abilities[2] == 42);
+  CHECK(VS::Input::LiveSettings().mapped_chain_abilities[0] == 22);
+  CHECK(VS::Input::LiveSettings().mapped_defense_abilities[2] == 42);
 }
 
 TEST_CASE("Encounter presets persist Ashley profiles and accept older presets",
@@ -276,9 +276,9 @@ TEST_CASE("All-spells profile preserves inventory equipment and resources",
   CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices, sizeof indices) ==
         0);
   CHECK(stats == actor.stats);
-  CHECK(VS::Input::settings.mapped_chain_abilities[0] == 0);
-  CHECK(VS::Input::settings.mapped_defense_abilities[0] == 0);
-  CHECK(VS::Input::settings.menu_flags == 0x3F8);
+  CHECK(VS::Input::LiveSettings().mapped_chain_abilities[0] == 0);
+  CHECK(VS::Input::LiveSettings().mapped_defense_abilities[0] == 0);
+  CHECK(VS::Input::LiveSettings().menu_flags == 0x3F8);
   CHECK(VS::State::stateFlags.intro_state == 3);
 }
 
@@ -323,9 +323,9 @@ TEST_CASE("All-abilities profile grants the original 28 abilities only",
           expected.contains(action));
   }
   for (unsigned slot = 0; slot < 3; ++slot) {
-    CHECK(VS::Input::settings.mapped_chain_abilities[slot] ==
+    CHECK(VS::Input::LiveSettings().mapped_chain_abilities[slot] ==
           static_cast<std::uint8_t>(VS::Battle::chainAbilityActionIds[slot]));
-    CHECK(VS::Input::settings.mapped_defense_abilities[slot] ==
+    CHECK(VS::Input::LiveSettings().mapped_defense_abilities[slot] ==
           static_cast<std::uint8_t>(VS::Battle::defenseAbilityActionIds[slot]));
   }
 }
@@ -358,7 +358,7 @@ TEST_CASE("Ability profiles preserve resources and story progression",
   CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices, sizeof indices) ==
         0);
   CHECK(stats == actor.stats);
-  CHECK(VS::Input::settings.menu_flags == 0x3F8);
+  CHECK(VS::Input::LiveSettings().menu_flags == 0x3F8);
 }
 
 TEST_CASE("All-abilities profile supports repeat entry and saved presets",
@@ -424,15 +424,14 @@ TEST_CASE("All-Break-Arts profile preserves existing ability mappings",
           "[combat][profile][break-arts]") {
   ProfileFixture fixture;
   BindBreakArts();
-  VS::Input::settings.mapped_chain_abilities[0] = 22;
-  VS::Input::settings.mapped_defense_abilities[0] = 40;
-  const auto chain = std::to_array(VS::Input::settings.mapped_chain_abilities);
-  const auto defense =
-      std::to_array(VS::Input::settings.mapped_defense_abilities);
+  VS::Input::LiveSettings().mapped_chain_abilities[0] = 22;
+  VS::Input::LiveSettings().mapped_defense_abilities[0] = 40;
+  const auto chain = VS::Input::LiveSettings().mapped_chain_abilities;
+  const auto defense = VS::Input::LiveSettings().mapped_defense_abilities;
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllBreakArts);
-  CHECK(std::to_array(VS::Input::settings.mapped_chain_abilities) == chain);
-  CHECK(std::to_array(VS::Input::settings.mapped_defense_abilities) == defense);
+  CHECK(VS::Input::LiveSettings().mapped_chain_abilities == chain);
+  CHECK(VS::Input::LiveSettings().mapped_defense_abilities == defense);
 }
 
 TEST_CASE(
@@ -449,7 +448,7 @@ TEST_CASE(
     CHECK(std::memcmp(&equipment, &VS::Items::inventory,
                       offsetof(VS::Items::InventoryContents, misc)) == 0);
     CHECK(std::to_array(VS::State::learnedActionFlags) == learned);
-    CHECK(VS::Input::settings.menu_flags == 0x3F8);
+    CHECK(VS::Input::LiveSettings().menu_flags == 0x3F8);
     CHECK(VS::State::stateFlags.intro_state == 3);
     CAPTURE(profile);
     CheckStockedSlots(supplied);

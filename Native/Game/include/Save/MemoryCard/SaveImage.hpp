@@ -109,7 +109,7 @@ struct GameSaveImage {
   char state_flags[kStateFlagBytes];
   char learned_actions[kLearnedActionBytes];
   char map_status[kMapStatusBytes];
-  VS::Input::Settings settings;
+  MemoryCard::SettingsImage settings;
   VS::State::AshleySnapshot ashley_snapshot;
   VS::Items::InventoryContents inventory;
   VS::Items::InventoryIndices inventory_indices;

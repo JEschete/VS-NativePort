@@ -29,7 +29,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Sounds.hpp"
@@ -293,11 +292,13 @@ std::expected<Document, std::string> BuildDocument(
 
 void AdoptSettings(const Document& document) {
   const auto& settings = document.state.settings;
-  VS::Input::settings.cumulative_save_count = settings.cumulative_save_count;
-  VS::Input::settings.current_game_save_count =
+  VS::Input::LiveSettings().cumulative_save_count =
+      settings.cumulative_save_count;
+  VS::Input::LiveSettings().current_game_save_count =
       settings.current_game_save_count;
-  VS::Input::settings.save_file_generation = settings.save_file_generation;
-  VS::Input::settings.container_empty = settings.container_empty;
+  VS::Input::LiveSettings().save_file_generation =
+      settings.save_file_generation;
+  VS::Input::LiveSettings().container_empty = settings.container_empty;
 }
 
 class LiveFileMenuHost final : public file_menu::FileMenuHost {
@@ -364,7 +365,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
       const file_menu::FileMenu& menu, VS::Save::WriteConsent consent) override;
   void OpenEmptyContainer() override {
     stagedStorage.emplace();
-    VS::Input::settings.container_empty = 1;
+    VS::Input::LiveSettings().container_empty = 1;
   }
   std::expected<void, std::string> OpenConfirmedContainer() override;
   std::expected<void, std::string> ResumeConfirmedSelection() override;
@@ -512,7 +513,7 @@ std::expected<void, std::string> LiveFileMenuHost::OpenConfirmedContainer() {
   auto records = StorageRecords(document.state.storage);
   if (!records) return std::unexpected(records.error());
   stagedStorage = *records;
-  VS::Input::settings.container_empty = BankEmpty(*stagedStorage);
+  VS::Input::LiveSettings().container_empty = BankEmpty(*stagedStorage);
   VS::Core::LogInfo("save", "Opened native container in slot {} recovered {}",
                     current.slot, current.status == FileStatus::kRecovered);
   return {};

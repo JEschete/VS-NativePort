@@ -15,7 +15,7 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -592,7 +592,7 @@ TEST_CASE("Magic CreateHeader refuses a label outside the menu strings",
 
 namespace {
 struct TeleportLiveFixture {
-  VS::Input::Settings saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::SessionMenuMemory();
   menu_session_tests::SavedWorkspace saved_workspace;
@@ -624,8 +624,8 @@ struct TeleportLiveFixture {
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
-    VS::Input::settings.menu_flags = 0x3FF;
-    VS::Input::settings.cursor_memory = 0;
+    VS::Input::LiveSettings().menu_flags = 0x3FF;
+    VS::Input::LiveSettings().cursor_memory = 0;
     VS::Battle::characterState = &actor;
     actor.stats = &stats;
     stats.current_mp = 500;
@@ -640,7 +640,7 @@ struct TeleportLiveFixture {
               VS::State::stateFlags.save_point_states);
     std::copy(saved_strings.begin(), saved_strings.end(),
               magic::teleportationStrings);
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
@@ -704,11 +704,11 @@ TEST_CASE("Magic owned teleport update packs the confirmed destination",
   magic::TeleportMenuState state;
   VS::State::stateFlags.save_point_states[3] = 1;
   VS::State::stateFlags.save_point_states[10] = 2;
-  VS::Input::settings.cursor_memory = 0;
+  VS::Input::LiveSettings().cursor_memory = 0;
   CHECK(magic::UpdateOwnedTeleportMenuLive(1, state) == 0);
   fixture.FinishRowAnimations();
   CHECK(magic::UpdateOwnedTeleportMenuLive(0, state) == 0);
-  CHECK(VS::Input::settings.cursor_memory == 0);
+  CHECK(VS::Input::LiveSettings().cursor_memory == 0);
 
   VS::Menu::Framework::SessionState().main_menu.selected_row = 1;
   VS::Menu::Framework::CloseLiveRowsAndRememberCursor();

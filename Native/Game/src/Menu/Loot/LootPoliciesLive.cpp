@@ -20,7 +20,6 @@
 #include "Core/Log.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -436,7 +435,7 @@ class LivePromptHost final : public PromptHost {
   const auto buttons = VS::Input::LiveButtons();
   return {.pressed = buttons.pressed,
           .repeat = buttons.repeat,
-          .information_shown = VS::Input::settings.information != 0};
+          .information_shown = VS::Input::LiveSettings().information != 0};
 }
 
 [[nodiscard]] bool HaveLootList(const char* operation) {

@@ -98,7 +98,7 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     bindable, and the launcher does not forward `--input-config`.
   - Rumble (the title's Vibration option) maps to SDL rumble.
   - Typed device settings (`Input/Settings.hpp`, #52): `DeviceSettings` holds a `SoundOutput` and a `Vibration`,
-    decoded from the packed record's bytes the way the devices applied them. `Sound_SetSpeakerMode` selects mono only
+    decoded from the native settings' preserved byte values the way the devices applied them. `Sound_SetSpeakerMode` selects mono only
     for 1 (25AC.c:451), and the motors run for any nonzero vibration byte (main.c:1653). `LiveDeviceSettings` reports
     a byte other than 0 or 1 once per distinct pair, and writes store 0 or 1. A soft reset restores
     `DeviceSettings{}`, stereo with vibration on (main.c:1764-1765). Divergence: a corrupt mono byte of 2 stays stereo,
@@ -108,11 +108,12 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     (`Audio::LiveSetSoundOutput`, from the title Sound menu, the Options menu and a loaded save) and the pad motors
     (`LiveRumble`, gated by vibration and applied through `InputSystem::RequestRumble`). **Session/gameplay consumers**
     read the Options flags (`Menu::Options::Settings`: puzzle mode, ability timing, weapon and armour status, cursor
-    memory, information, simple map) when they act; these persist with the save. Gameplay still reads those flags
-    through the packed record (#489).
+    memory, information, simple map) through the owned `Input::LiveSettings()` value when they act (#489).
+    Its flags are native fields, its ability bindings are arrays, and menu backups copy the value rather than bytes.
+    Explicit memory-card codecs preserve the original 32-byte settings layout; native JSON retains its existing schema.
   - The title menu reads `LiveActions()` (player 1's held and newly pressed `ActionState`) and turns it into
-    `Title::MenuCommands` through `MenuCommandsFor`, so it reads no legacy controller globals. The other copied
-    consumers move off `ControllerLiveState.hpp` under #489.
+    `Title::MenuCommands` through `MenuCommandsFor`, so it reads no legacy controller globals. Other readers use typed
+    buttons/sticks/ports. The remaining input writers and legacy state storage retire under #489.
 - **Absorbs:** libpad (25 symbols, 544 uses), rewritten at copy time (R); `Input` (17 rows).
 - **Phase 2:** remapping UI, per-device prompts.
 - **Tests:** binding resolution and file validation (`[input-bindings]`); pad edge detection (pressed/held/repeat) matching the original repeat timings.

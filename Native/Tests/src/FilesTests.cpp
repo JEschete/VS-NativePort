@@ -103,7 +103,7 @@ class FakeHost final : public FakeCard<files::Host> {
  public:
   FakeQueue queue;
   std::array<framework::MenuRow, framework::kNoRow> rows{};
-  std::array<std::uint8_t, files::kSettingsBytes> settings{};
+  VS::Input::Settings settings{};
   std::vector<std::uint16_t> info_messages;
   std::int32_t cursor = -1;
   std::int32_t progress = -1;
@@ -152,7 +152,7 @@ class FakeHost final : public FakeCard<files::Host> {
   void PackageGameSave(int) override {}
   void StashSaveImage() override {}
   void RestoreSaveImage() override {}
-  std::span<std::uint8_t> Settings() override { return settings; }
+  VS::Input::Settings& Settings() override { return settings; }
   void ClearDoorEntered() override {}
   std::uint32_t PlayTime() override { return 0; }
   void SetPlayTime(std::uint32_t) override {}

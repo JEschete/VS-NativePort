@@ -16,7 +16,7 @@
 #include "Content/HelpPage.hpp"
 #include "Core/Log.hpp"
 #include "Field/Manual.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -64,10 +64,10 @@ class LiveTopicMenuHost final : public TopicMenuHost {
         .cursor_memories[kCursorRowMemory];
   }
   [[nodiscard]] std::uint8_t CursorMemorySetting() const override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void SetCursorMemorySetting(std::uint8_t value) override {
-    VS::Input::settings.cursor_memory = static_cast<char>(value);
+    VS::Input::LiveSettings().cursor_memory = static_cast<char>(value);
   }
   void CreateRows(std::int32_t row_count, std::int32_t row_info,
                   std::span<const std::uint32_t> text_offsets,

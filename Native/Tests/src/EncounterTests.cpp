@@ -31,7 +31,7 @@
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Platform/Sha256.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/RoomInstances.hpp"
@@ -671,18 +671,18 @@ TEST_CASE("Encounter catalog hostility is independent of defeat retention",
 
 TEST_CASE("Direct entry and title share usable player menu defaults",
           "[combat][encounter]") {
-  const auto saved = VS::Input::settings;
+  const auto saved = VS::Input::LiveSettings();
   VS::Boot::InitializePlayerSettings();
-  CHECK(VS::Input::settings.menu_flags == 0x2D8);
-  CHECK(VS::Input::settings.information == 1);
-  CHECK(VS::Input::settings.simple_map == 3);
-  CHECK(VS::Input::settings.container_empty == 1);
-  CHECK(VS::Input::settings.ability_timing_display == 1);
-  CHECK(VS::Input::settings.cursor_memory == 1);
-  VS::Input::settings.menu_flags = 0;
+  CHECK(VS::Input::LiveSettings().menu_flags == 0x2D8);
+  CHECK(VS::Input::LiveSettings().information == 1);
+  CHECK(VS::Input::LiveSettings().simple_map == 3);
+  CHECK(VS::Input::LiveSettings().container_empty == 1);
+  CHECK(VS::Input::LiveSettings().ability_timing_display == 1);
+  CHECK(VS::Input::LiveSettings().cursor_memory == 1);
+  VS::Input::LiveSettings().menu_flags = 0;
   VS::Boot::InitializePlayerSettings();
-  CHECK(VS::Input::settings.menu_flags == 0x2D8);
-  VS::Input::settings = saved;
+  CHECK(VS::Input::LiveSettings().menu_flags == 0x2D8);
+  VS::Input::LiveSettings() = saved;
 }
 
 namespace {

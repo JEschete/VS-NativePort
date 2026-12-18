@@ -17,6 +17,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/RoomStateLive.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
@@ -65,8 +66,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
   ValueRestore<VS::Battle::Actor*> saved_ashley{VS::Battle::actors[0]};
   ValueRestore<decltype(VS::State::stateFlags)> saved_flags{
       VS::State::stateFlags};
-  ValueRestore<decltype(VS::Input::settings)> saved_settings{
-      VS::Input::settings};
+  ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
   menu_session_tests::SavedMenuControl saved_control;
   ValueRestore<decltype(VS::Menu::Framework::SessionState().action_selection)>
       saved_action{VS::Menu::Framework::SessionState().action_selection};
@@ -111,7 +111,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     actor.stats = &stats;
     stats.current_mp = 500;
     VS::State::stateFlags = {};
-    VS::Input::settings.cursor_memory = 0;
+    VS::Input::LiveSettings().cursor_memory = 0;
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::SessionState().shortcut_invoked = 0;
@@ -318,7 +318,7 @@ TEST_CASE("Magic framework opens populated restricted school rows",
   VS::Menu::Framework::SessionState().action_restrictions = 7;
   fixture.OpenSchool(school);
   fixture.CheckSchoolRow(school, 1);
-  CHECK(VS::Input::settings.cursor_memory == 0);
+  CHECK(VS::Input::LiveSettings().cursor_memory == 0);
   CHECK(magic::RefusedMagicMenuCount() == refusals);
 }
 

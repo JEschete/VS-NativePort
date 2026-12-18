@@ -21,7 +21,7 @@
 #include "Battle/LearningLive.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/BreakArts.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/Menus.hpp"
@@ -204,10 +204,10 @@ class FrameworkHost final : public Host {
   }
 
   std::uint8_t CursorMemory() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void SetCursorMemory(std::uint8_t value) override {
-    VS::Input::settings.cursor_memory = ToStorageChar(value);
+    VS::Input::LiveSettings().cursor_memory = ToStorageChar(value);
   }
   bool RowsIdle() override { return Framework::AreMenuRowsIdle(ctx_); }
   int SelectedRow() override { return Framework::GetSelectedRow(ctx_); }

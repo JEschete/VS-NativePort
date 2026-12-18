@@ -10,14 +10,13 @@
 #include "Input/Pad.hpp"
 #include "Input/Settings.hpp"
 
-// Live binding for Controller.hpp. The ports, buttons, sticks and settings
-// stay in the legacy globals the copied code reads (ControllerLiveState.hpp);
-// each adapter loads them into the typed state, runs the core and stores them
-// back. The host is the pad state the desktop loop submits each logical tick
-// (SubmitLivePad) and the motor links the game configures; it replaces libpad.
-// Port IDs are libpad's: 0x00 and 0x10. The vibration slots are typed state
-// owned here. Invalid ports, motors and patterns are refused, reported and
-// leave the state unchanged.
+// Live binding for Controller.hpp. Player settings are an owned native value;
+// ports, buttons and sticks still use the remaining ControllerLiveState.hpp
+// storage until that bridge retires. The host is the pad state submitted each
+// tick (SubmitLivePad) and the motor links the game configures; it replaces
+// libpad. Port IDs are libpad's: 0x00 and 0x10. The vibration slots are typed
+// state owned here. Invalid ports, motors and patterns are refused, reported
+// and leave the state unchanged.
 namespace VS::Input {
 // The desktop loop's report for a port, before the game's tick reads it.
 // `connected` false reports an empty port.
@@ -40,6 +39,7 @@ void ResetLivePadLinks();
 // Includes the actuator-handshake latch; physical absence centers the sticks
 // but does not itself invalidate that latch.
 [[nodiscard]] ControllerPorts LivePorts() noexcept;
+[[nodiscard]] Settings& LiveSettings() noexcept;
 
 // The sound output and vibration in the settings record. A byte other than 0
 // or 1 is read as the devices applied it (Settings.hpp) and reported once.

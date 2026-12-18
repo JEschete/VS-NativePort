@@ -27,7 +27,7 @@
 #include "Core/Text/TextCode.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Render/Display.hpp"
@@ -697,7 +697,7 @@ class LiveHostGuard {
   LiveHostGuard(LiveHostGuard&&) = delete;
   LiveHostGuard& operator=(LiveHostGuard&&) = delete;
   ~LiveHostGuard() {
-    VS::Input::settings = settings_;
+    VS::Input::LiveSettings() = settings_;
     VS::Boot::LiveSessionState().title_visits = visits_;
     std::ranges::copy(draw_, std::begin(VS::Render::legacyDrawEnvironments));
     std::ranges::copy(display_,
@@ -705,7 +705,7 @@ class LiveHostGuard {
   }
 
  private:
-  VS::Input::Settings settings_ = VS::Input::settings;
+  VS::Input::Settings settings_ = VS::Input::LiveSettings();
   int visits_ = VS::Boot::LiveSessionState().title_visits;
   std::array<DRAWENV, 2> draw_{};
   std::array<DISPENV, 2> display_{};
@@ -1912,8 +1912,8 @@ TEST_CASE("Title live host binds settings and visits", "[title][title-menu]") {
   CHECK(&title::LiveTitleHost() == &host);
   host.SetSettings(
       {.sound_output = SoundOutput::kMono, .vibration = Vibration::kOff});
-  CHECK(VS::Input::settings.mono_sound == 1);
-  CHECK(VS::Input::settings.vibration_on == 0);
+  CHECK(VS::Input::LiveSettings().mono_sound == 1);
+  CHECK(VS::Input::LiveSettings().vibration_on == 0);
   CHECK(host.Settings() == DeviceSettings{.sound_output = SoundOutput::kMono,
                                           .vibration = Vibration::kOff});
   host.SetVisitCount(5);

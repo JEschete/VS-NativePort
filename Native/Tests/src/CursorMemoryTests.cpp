@@ -28,6 +28,7 @@
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Buttons.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -66,7 +67,7 @@ namespace menu1_strings = VS::Content::text::menu1_prg::strings;
 
 namespace {
 struct CursorFixture {
-  VS::Input::Settings saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::SessionMenuMemory();
   std::span<VS::Menu::Framework::MenuRow> saved_items =
@@ -105,7 +106,7 @@ struct CursorFixture {
     VS::Menu::Framework::SessionWorkspace().rows = workspace.rows;
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionMenuMemory() = {};
-    VS::Input::settings.menu_flags = 0x3FF;
+    VS::Input::LiveSettings().menu_flags = 0x3FF;
   }
 
   ~CursorFixture() {
@@ -113,7 +114,7 @@ struct CursorFixture {
       VS::Core::Memory::FreeLiveFromHighEnd(
           VS::Menu::Framework::SessionItemRows().items);
     }
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionWorkspace().rows = saved_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
@@ -353,7 +354,7 @@ struct WorkshopGateFixture {
     VS::Content::RoomEnvironment environment;
     environment.workshop = static_cast<std::uint32_t>(workshop);
     room.Room().gameplay.environment = environment;
-    VS::Input::settings.cursor_memory = static_cast<char>(cursor_memory);
+    VS::Input::LiveSettings().cursor_memory = static_cast<char>(cursor_memory);
     for (int index = 0; index < weapon_count; ++index) {
       VS::Items::inventory.weapons[index].index = static_cast<char>(index + 1);
       VS::Items::inventory.weapons[index].blade =
@@ -1211,7 +1212,7 @@ TEST_CASE("Setup actions obey original workshop and weapon-capacity gates",
   REQUIRE(VS::Items::Inventory::CountLiveItems(0, nullptr) == weapon_count);
   const auto* rows = fixture.Open();
   REQUIRE(fixture.session.state.combination.workshop == workshop);
-  CHECK(VS::Input::settings.cursor_memory == cursor_memory);
+  CHECK(VS::Input::LiveSettings().cursor_memory == cursor_memory);
   for (int row = 0; row < 6; ++row) {
     CAPTURE(row);
     const bool disabled = (row == 0 && (workshop == 0 || weapon_count == 8)) ||
@@ -1314,14 +1315,14 @@ TEST_CASE("Cursor Memory controls the actual root selection consumer",
   const std::uint16_t flags =
       GENERATE(std::uint16_t{0x3FF}, std::uint16_t{0x3F8});
   CursorFixture fixture;
-  VS::Input::settings.cursor_memory = enabled;
-  VS::Input::settings.menu_flags = flags;
+  VS::Input::LiveSettings().cursor_memory = enabled;
+  VS::Input::LiveSettings().menu_flags = flags;
   for (int visit = 0; visit < 3; ++visit) {
     VS::Menu::Framework::SessionState().submenu_states[0] = 7;
     CHECK(VS::Menu::Framework::UpdateLiveMainMenuSelection(2) == 0);
     CHECK(VS::Menu::Framework::SessionState().submenu_states[0] ==
           (enabled ? 7 : (flags == 0x3F8 ? 3 : 0)));
-    CHECK(VS::Input::settings.cursor_memory == enabled);
+    CHECK(VS::Input::LiveSettings().cursor_memory == enabled);
   }
 }
 
@@ -1329,7 +1330,7 @@ TEST_CASE("Cursor Memory restores shared row and scroll positions",
           "[menu][options][cursor]") {
   const std::uint8_t enabled = GENERATE(std::uint8_t{0}, std::uint8_t{1});
   CursorFixture fixture;
-  VS::Input::settings.cursor_memory = enabled;
+  VS::Input::LiveSettings().cursor_memory = enabled;
   VS::Menu::Framework::SessionMenuMemory().cursor_memories[0] = 3;
   VS::Menu::Framework::SessionMenuMemory().cursor_memories[1] = 5;
   fixture.OpenRows(20);
@@ -1349,7 +1350,7 @@ TEST_CASE("Cursor Memory restores shared row and scroll positions",
 TEST_CASE("Cursor Memory clamps a remembered selection after rows shrink",
           "[menu][options][cursor]") {
   CursorFixture fixture;
-  VS::Input::settings.cursor_memory = 1;
+  VS::Input::LiveSettings().cursor_memory = 1;
   VS::Menu::Framework::SessionMenuMemory().cursor_memories[0] = 4;
   VS::Menu::Framework::SessionMenuMemory().cursor_memories[1] = 6;
   fixture.OpenRows(3);
@@ -1362,13 +1363,13 @@ TEST_CASE("Options retain the real Puzzle Mode availability gate",
   const char disabled = GENERATE(char{0}, char{1});
   PuzzleOptionsFixture fixture;
   VS::State::stateFlags.puzzle_mode_disabled = disabled;
-  VS::Input::settings.cursor_memory = 0;
+  VS::Input::LiveSettings().cursor_memory = 0;
   VS::Menu::Framework::DestroyLiveMenuScreens();
   VS::Menu::Framework::SessionState().submenu_states[0] = 4;
   CHECK(VS::Menu::Framework::RunLiveSubmenu(
             static_cast<int>(VS::Menu::Framework::Submenu::kOptions), 0) == 0);
   CHECK(VS::Menu::Framework::SessionState().submenu_states[0] == 4);
-  CHECK(VS::Input::settings.cursor_memory == 0);
+  CHECK(VS::Input::LiveSettings().cursor_memory == 0);
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   for (int row = 0; row < 9; ++row) {
@@ -1389,7 +1390,7 @@ TEST_CASE(
   const auto cursor_memory = static_cast<std::uint8_t>((flags >> 2) & 1);
   BreakArtMenuFixture fixture(category);
   VS::Menu::Framework::SessionState().shortcut_invoked = shortcut;
-  VS::Input::settings.cursor_memory = cursor_memory;
+  VS::Input::LiveSettings().cursor_memory = cursor_memory;
   VS::Menu::Framework::SessionMenuMemory()
       .cursor_memories[static_cast<std::size_t>(category + 11) * 2] = 3;
   // Another equipped weapon disables the listed category's arts.
@@ -1403,7 +1404,7 @@ TEST_CASE(
   REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
           (shortcut ? 4 : 5));
   REQUIRE(VS::Menu::Framework::LiveHighlightedRow() == (cursor_memory ? 3 : 0));
-  CHECK(VS::Input::settings.cursor_memory == cursor_memory);
+  CHECK(VS::Input::LiveSettings().cursor_memory == cursor_memory);
   const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   for (int index = 0; index < 4; ++index) {
     CHECK(rows[index].flags ==

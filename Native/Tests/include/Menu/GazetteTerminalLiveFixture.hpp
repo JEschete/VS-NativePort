@@ -26,6 +26,7 @@
 #include "Content/EndingResultsCatalog.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
@@ -90,7 +91,7 @@ inline auto ControlOwners() {
                     BytesOf(VS::Input::previousButtons),
                     BytesOf(VS::Input::releasedButtons),
                     BytesOf(VS::Input::stickPosBuf),
-                    BytesOf(VS::Input::settings),
+                    BytesOf(VS::Input::LiveSettings()),
                     BytesOf(VS::State::stateFlags),
                     BytesOf(VS::Audio::nextSfxChannelGroup7E),
                     BytesOf(VS::Menu::Framework::SessionItemRows()),
@@ -166,7 +167,7 @@ class TerminalFixture
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
     score::ScoreScreen().character_rank = 0;
-    VS::Input::settings.cursor_memory = 1;
+    VS::Input::LiveSettings().cursor_memory = 1;
     VS::State::stateFlags.intro_state = 3;
     sound_offsets_.fill(std::numeric_limits<std::uint32_t>::max());
     VS::State::tickSpeed = 4;

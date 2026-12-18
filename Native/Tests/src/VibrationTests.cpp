@@ -97,12 +97,12 @@ void SubmitAnalogPad() {
 // An analog first pad whose motors the game registered, as after boot's
 // InitializeControllers; Set writes the game's motor command bytes.
 struct ActuatorLease {
-  std::uint8_t saved_setting = VS::Input::settings.vibration_on;
+  std::uint8_t saved_setting = VS::Input::LiveSettings().vibration_on;
   std::array<VS::Input::LegacyControllerPort, 2> saved_ports =
       std::to_array(VS::Input::controllerPorts);
 
   ActuatorLease() {
-    VS::Input::settings.vibration_on = 1;
+    VS::Input::LiveSettings().vibration_on = 1;
     VS::Input::ResetLivePadLinks();
     SubmitAnalogPad();
     VS::Input::ConfigureLiveControllerActuators(0);
@@ -116,7 +116,7 @@ struct ActuatorLease {
   ~ActuatorLease() {
     VS::Input::ResetLivePadLinks();
     std::ranges::copy(saved_ports, std::begin(VS::Input::controllerPorts));
-    VS::Input::settings.vibration_on = saved_setting;
+    VS::Input::LiveSettings().vibration_on = saved_setting;
   }
 
   static void Set(std::uint8_t small, std::uint8_t large) {
@@ -278,10 +278,10 @@ TEST_CASE("Vibration Off and scripted input stop an active SDL effect",
   RumbleFixture fixture;
   fixture.Apply(1, 255);
   CheckLast(fixture.commands, 65535, 65535);
-  VS::Input::settings.vibration_on = 0;
+  VS::Input::LiveSettings().vibration_on = 0;
   Tick(fixture.input);
   CheckLast(fixture.commands, 0, 0);
-  VS::Input::settings.vibration_on = 1;
+  VS::Input::LiveSettings().vibration_on = 1;
   Tick(fixture.input);
   CheckLast(fixture.commands, 65535, 65535);
   fixture.input.SetDevicesEnabled(false);
@@ -440,7 +440,7 @@ TEST_CASE("Unregistered digital and absent pads report no rumble",
   CHECK(VS::Input::LiveRumble(ControllerPort::kFirst) == VS::Input::Rumble{});
   SubmitAnalogPad();
   CHECK(VS::Input::LiveRumble(ControllerPort::kFirst) == kFull);
-  VS::Input::settings.vibration_on = 0;
+  VS::Input::LiveSettings().vibration_on = 0;
   CHECK(VS::Input::LiveRumble(ControllerPort::kFirst) == VS::Input::Rumble{});
 }
 

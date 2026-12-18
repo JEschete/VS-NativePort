@@ -4,14 +4,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <string_view>
 
 #include "Audio/SoundBanksLive.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -28,16 +26,7 @@ namespace {
 static_assert(sizeof(menuStrings) ==
               kMenuStringHalfwords * sizeof(std::uint16_t));
 
-// The bits of Settings' first byte: mode_flags bit 3 and the display flags.
 constexpr std::uint8_t kPuzzleModeOffBit = 0x08;
-constexpr std::uint8_t kAbilityTimingBit = 0x20;
-constexpr std::uint8_t kWeaponStatusBit = 0x40;
-constexpr std::uint8_t kArmorStatusBit = 0x80;
-std::uint8_t FlagByte() {
-  std::uint8_t flags = 0;
-  std::memcpy(&flags, &VS::Input::settings, sizeof flags);
-  return flags;
-}
 
 void SetFlag(std::uint8_t& flags, std::uint8_t bit, bool on) {
   flags = static_cast<std::uint8_t>(on ? (flags | bit) : (flags & ~bit));
@@ -100,26 +89,25 @@ class LiveHost final : public Host {
     ctx_.host.SetInformationBoxState(static_cast<std::uint8_t>(state));
   }
   Settings LoadSettings() override {
-    const std::uint8_t flags = FlagByte();
-    return {.puzzle_mode_off = (flags & kPuzzleModeOffBit) != 0,
-            .ability_timing = (flags & kAbilityTimingBit) != 0,
-            .weapon_status = (flags & kWeaponStatusBit) != 0,
-            .armor_status = (flags & kArmorStatusBit) != 0,
-            .cursor_memory = VS::Input::settings.cursor_memory,
-            .information = VS::Input::settings.information,
-            .simple_map = VS::Input::settings.simple_map,
+    const auto& live = Input::LiveSettings();
+    return {.puzzle_mode_off = (live.mode_flags & kPuzzleModeOffBit) != 0,
+            .ability_timing = live.ability_timing_display,
+            .weapon_status = live.weapon_stat_change,
+            .armor_status = live.armor_stat_change,
+            .cursor_memory = live.cursor_memory,
+            .information = live.information,
+            .simple_map = live.simple_map,
             .device = Input::LiveDeviceSettings()};
   }
   void StoreSettings(const Settings& settings) override {
-    std::uint8_t flags = FlagByte();
-    SetFlag(flags, kPuzzleModeOffBit, settings.puzzle_mode_off);
-    SetFlag(flags, kAbilityTimingBit, settings.ability_timing);
-    SetFlag(flags, kWeaponStatusBit, settings.weapon_status);
-    SetFlag(flags, kArmorStatusBit, settings.armor_status);
-    std::memcpy(&VS::Input::settings, &flags, sizeof flags);
-    VS::Input::settings.cursor_memory = settings.cursor_memory;
-    VS::Input::settings.information = settings.information;
-    VS::Input::settings.simple_map = settings.simple_map;
+    auto& live = Input::LiveSettings();
+    SetFlag(live.mode_flags, kPuzzleModeOffBit, settings.puzzle_mode_off);
+    live.ability_timing_display = settings.ability_timing;
+    live.weapon_stat_change = settings.weapon_status;
+    live.armor_stat_change = settings.armor_status;
+    live.cursor_memory = settings.cursor_memory;
+    live.information = settings.information;
+    live.simple_map = settings.simple_map;
     Input::SetLiveDeviceSettings(settings.device);
   }
   bool PuzzleModeDisabled() override {

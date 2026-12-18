@@ -27,7 +27,7 @@
 #include "Core/Log.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -387,9 +387,11 @@ class LiveHost final : public Host {
         VS::Menu::Framework::SessionWorkspace().strings;
     return {reinterpret_cast<std::uint8_t*>(strings.data()), strings.size()};
   }
-  int CursorMemory() override { return VS::Input::settings.cursor_memory; }
+  int CursorMemory() override {
+    return VS::Input::LiveSettings().cursor_memory;
+  }
   void SetCursorMemory(int value) override {
-    VS::Input::settings.cursor_memory = static_cast<char>(value);
+    VS::Input::LiveSettings().cursor_memory = static_cast<char>(value);
   }
 
   void InitInformationTextBox(int header) override {

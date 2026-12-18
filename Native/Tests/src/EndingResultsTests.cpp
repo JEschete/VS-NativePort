@@ -30,7 +30,7 @@
 #include "Core/Log.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/EndingLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "State/Location.hpp"
 #include "State/PlayTime.hpp"
@@ -1314,7 +1314,7 @@ class LiveClearRecords {
     VS::State::playTime = {};
     VS::State::roomVisitProgress = {};
     VS::State::savedEntryDoor = {};
-    VS::Input::settings = {};
+    VS::Input::LiveSettings() = {};
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
   }
   LiveClearRecords(const LiveClearRecords&) = delete;
@@ -1327,7 +1327,7 @@ class LiveClearRecords {
     VS::State::playTime = play_time_;
     VS::State::roomVisitProgress = rooms_;
     VS::State::savedEntryDoor = door_;
-    VS::Input::settings = settings_;
+    VS::Input::LiveSettings() = settings_;
     std::ranges::copy(actions_, std::begin(VS::Battle::actionDefinitions));
   }
 
@@ -1338,7 +1338,7 @@ class LiveClearRecords {
   VS::State::PlayTime play_time_ = VS::State::playTime;
   VS::State::RoomVisitFlags rooms_ = VS::State::roomVisitProgress;
   VS::Field::MpdDoorRecord door_ = VS::State::savedEntryDoor;
-  VS::Input::Settings settings_ = VS::Input::settings;
+  VS::Input::Settings settings_ = VS::Input::LiveSettings();
   decltype(VS::Battle::actionDefinitions) actions_ =
       VS::Battle::actionDefinitions;
 };

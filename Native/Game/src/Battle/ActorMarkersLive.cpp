@@ -17,7 +17,7 @@
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
 #include "Field/GimmickPlacementLive.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
@@ -211,7 +211,8 @@ void LiveShowAbilityTimingCue(int cue_duration_frames) {
       .anchor = {.screen = {.x = position.vx, .y = position.vy},
                  .depth = position.vz},
       .frames = VS::Battle::abilityTimingCueFrames};
-  ShowAbilityTimingCue(world, VS::Input::settings.ability_timing_display != 0,
+  ShowAbilityTimingCue(world,
+                       VS::Input::LiveSettings().ability_timing_display != 0,
                        cue, cue_duration_frames);
   position.vx = cue.anchor.screen.x;
   position.vy = cue.anchor.screen.y;

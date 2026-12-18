@@ -38,7 +38,6 @@ int VS::Input::buttonRepeat = 0;
 int VS::Input::previousButtons = 0;
 std::uint32_t VS::Input::buttonsPressed = 0;
 int VS::Input::buttonsState = 0;
-VS::Input::Settings VS::Input::settings{};
 
 namespace VS::Input {
 namespace {
@@ -80,11 +79,7 @@ static_assert(offsetof(StickPosition, l_stick_x) == 0);
 static_assert(offsetof(StickPosition, r_stick_x) == kLegacyStickRightX);
 static_assert(offsetof(StickPosition, r_stick_y) == kLegacyStickRightY);
 
-constexpr std::size_t kSettingsMonoSound = 10;
-constexpr std::size_t kSettingsVibrationOn = 11;
-static_assert(offsetof(VS::Input::Settings, mono_sound) == kSettingsMonoSound);
-static_assert(offsetof(VS::Input::Settings, vibration_on) ==
-              kSettingsVibrationOn);
+Settings liveSettings;
 
 // libpad port IDs: port index << 4.
 constexpr int kPortIdShift = 4;
@@ -136,8 +131,8 @@ void ReportInexactDeviceSettings(const DecodedDeviceSettings& decoded) {
     reportedInexactDevice.reset();
     return;
   }
-  const std::array<std::uint8_t, 2> bytes{VS::Input::settings.mono_sound,
-                                          VS::Input::settings.vibration_on};
+  const std::array<std::uint8_t, 2> bytes{liveSettings.mono_sound,
+                                          liveSettings.vibration_on};
   if (reportedInexactDevice == bytes) {
     return;
   }
@@ -361,16 +356,16 @@ StickPositions LiveSticks() noexcept {
 }
 
 ControllerPorts LivePorts() noexcept { return LoadPorts(); }
+Settings& LiveSettings() noexcept { return liveSettings; }
 
 DeviceSettings LiveDeviceSettings() {
-  const DecodedDeviceSettings decoded =
-      DecodeDeviceSettings(VS::Input::settings);
+  const DecodedDeviceSettings decoded = DecodeDeviceSettings(liveSettings);
   ReportInexactDeviceSettings(decoded);
   return decoded.settings;
 }
 
 void SetLiveDeviceSettings(DeviceSettings device) {
-  EncodeDeviceSettings(device, VS::Input::settings);
+  EncodeDeviceSettings(device, liveSettings);
 }
 
 void SubmitLivePad(ControllerPort port, const PadState& pad, bool connected) {

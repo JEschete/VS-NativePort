@@ -20,7 +20,6 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/ContainerIndexingLive.hpp"
 #include "Items/ContainerTransfersLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -244,13 +243,13 @@ class LiveTransferWorld final : public TransferWorld {
     *FlagByte(flag) = value;
   }
   std::uint8_t CursorMemorySetting() override {
-    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+    return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void SetCursorMemorySetting(std::uint8_t value) override {
-    VS::Input::settings.cursor_memory = static_cast<char>(value);
+    VS::Input::LiveSettings().cursor_memory = static_cast<char>(value);
   }
   void SetContainerEmpty(bool empty) override {
-    VS::Input::settings.container_empty = empty ? 1U : 0U;
+    VS::Input::LiveSettings().container_empty = empty ? 1U : 0U;
   }
   void SetFreezeTabArrows(std::uint8_t value) override {
     VS::Menu::Inventory::FreezeTabArrows() = value;

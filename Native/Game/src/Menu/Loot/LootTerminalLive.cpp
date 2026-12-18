@@ -22,7 +22,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -151,7 +150,7 @@ void ReadRuntime(LootTerminalRuntime& runtime,
   runtime.previewed = previewedLoot;
   runtime.claimed = lootClaimed;
   runtime.information_shown =
-      static_cast<std::uint8_t>(VS::Input::settings.information);
+      static_cast<std::uint8_t>(VS::Input::LiveSettings().information);
   runtime.hud_hidden = static_cast<std::uint8_t>(VS::Battle::hudHidden);
   runtime.hud_slide_offset = VS::Battle::hudSlideOffset;
   runtime.result_kind =
@@ -189,7 +188,7 @@ void WriteRuntime(const LootTerminalRuntime& runtime,
   ScreenControls().controls_enabled = runtime.controls_enabled;
   previewedLoot = runtime.previewed;
   lootClaimed = runtime.claimed;
-  VS::Input::settings.information =
+  VS::Input::LiveSettings().information =
       static_cast<char>(runtime.information_shown);
   VS::Battle::hudHidden = static_cast<char>(runtime.hud_hidden);
   VS::Battle::hudSlideOffset = runtime.hud_slide_offset;

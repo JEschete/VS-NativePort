@@ -61,8 +61,8 @@ LogScope RecordInputWarnings(std::vector<std::string>& warnings) {
 
 // Reads the live settings after storing bytes the devices never write.
 DeviceSettings ReadInexactDeviceSettings() {
-  VS::Input::settings.mono_sound = 2;
-  VS::Input::settings.vibration_on = 7;
+  VS::Input::LiveSettings().mono_sound = 2;
+  VS::Input::LiveSettings().vibration_on = 7;
   return Input::LiveDeviceSettings();
 }
 
@@ -245,7 +245,7 @@ struct LiveControllerGlobals {
   int previous = VS::Input::previousButtons;
   std::uint32_t pressed = VS::Input::buttonsPressed;
   int held = VS::Input::buttonsState;
-  VS::Input::Settings settings = VS::Input::settings;
+  VS::Input::Settings settings = VS::Input::LiveSettings();
   int tick_speed = VS::State::tickSpeed;
   bool soft_reset = VS::Boot::LiveSessionState().soft_reset.enabled;
 
@@ -266,7 +266,7 @@ struct LiveControllerGlobals {
     VS::Input::previousButtons = previous;
     VS::Input::buttonsPressed = pressed;
     VS::Input::buttonsState = held;
-    VS::Input::settings = settings;
+    VS::Input::LiveSettings() = settings;
     VS::State::tickSpeed = tick_speed;
     VS::Boot::LiveSessionState().soft_reset.enabled = soft_reset;
   }
@@ -982,13 +982,13 @@ TEST_CASE("Live device settings write exact bytes",
           "[input-controller][input]") {
   const LiveControllerGlobals saved;
   Input::SetLiveDeviceSettings({});
-  CHECK(VS::Input::settings.mono_sound == 0);
-  CHECK(VS::Input::settings.vibration_on == 1);
+  CHECK(VS::Input::LiveSettings().mono_sound == 0);
+  CHECK(VS::Input::LiveSettings().vibration_on == 1);
   CHECK(Input::LiveDeviceSettings() == DeviceSettings{});
   Input::SetLiveDeviceSettings(
       {.sound_output = SoundOutput::kMono, .vibration = Vibration::kOff});
-  CHECK(VS::Input::settings.mono_sound == 1);
-  CHECK(VS::Input::settings.vibration_on == 0);
+  CHECK(VS::Input::LiveSettings().mono_sound == 1);
+  CHECK(VS::Input::LiveSettings().vibration_on == 0);
   CHECK(Input::LiveDeviceSettings() ==
         DeviceSettings{SoundOutput::kMono, Vibration::kOff});
 }

@@ -28,6 +28,7 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
@@ -115,8 +116,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
   ValueRestore<int> saved_sound_group{VS::Audio::nextSfxChannelGroup7E};
   ValueRestore<decltype(VS::State::stateFlags)> saved_flags{
       VS::State::stateFlags};
-  ValueRestore<decltype(VS::Input::settings)> saved_settings{
-      VS::Input::settings};
+  ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
   menu_session_tests::SavedMenuControl saved_control;
   ValueRestore<decltype(VS::Menu::Framework::SessionState().action_selection)>
       saved_action{VS::Menu::Framework::SessionState().action_selection};
@@ -164,7 +164,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
     actor.stats = &stats;
     sound_offsets.fill(std::numeric_limits<std::uint32_t>::max());
     VS::State::stateFlags.intro_state = 3;
-    VS::Input::settings.cursor_memory = 0;
+    VS::Input::LiveSettings().cursor_memory = 0;
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;

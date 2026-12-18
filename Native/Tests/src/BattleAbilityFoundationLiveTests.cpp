@@ -20,6 +20,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Diagnostics/PlayerObservation.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Menu/BattleAbilities.hpp"
 #include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/BattleAbilitiesTerminal.hpp"
@@ -71,8 +72,7 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
       VS::Battle::characterState};
   ValueRestore<decltype(VS::State::artsStatus)> saved_progress{
       VS::State::artsStatus};
-  ValueRestore<decltype(VS::Input::settings)> saved_settings{
-      VS::Input::settings};
+  ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
   ArrayRestore<ActionDefinition, std::size(VS::Battle::actionDefinitions)>
       saved_actions{VS::Battle::actionDefinitions.data()};
   ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityStrings)>
@@ -102,7 +102,7 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     VS::State::artsStatus = {};
     VS::State::artsStatus.kills.weapon_category_kills[1] = 65535;
     VS::State::artsStatus.kills.total_kills = 65535;
-    VS::Input::settings.cursor_memory = 0;
+    VS::Input::LiveSettings().cursor_memory = 0;
     framework::SessionMenuMemory() = {};
     framework::SessionItemRows() = {};
     framework::SessionWorkspace().row_types = types;
@@ -288,12 +288,12 @@ TEST_CASE("Completed MENU2 loads end the ability screen before reentry",
   const auto& screen = fixture.RequireList(defense);
   const auto& learned = defense ? screen.defense_actions : screen.chain_actions;
   CHECK(learned[0] == (defense ? kDefenseAction : kAction));
-  VS::Input::settings.mapped_chain_abilities[0] = kAction;
+  VS::Input::LiveSettings().mapped_chain_abilities[0] = kAction;
   CHECK(load.Poll() == 0);
   CHECK(framework::LiveBattleAbilitiesScreen() == &screen);
   CHECK(load.Complete() == 1);
   CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
-  CHECK(VS::Input::settings.mapped_chain_abilities[0] == kAction);
+  CHECK(VS::Input::LiveSettings().mapped_chain_abilities[0] == kAction);
   REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
   CHECK(framework::LiveBattleAbilitiesScreen() != nullptr);
 }
@@ -302,11 +302,11 @@ TEST_CASE("A cold session ends the ability screen and keeps mapped abilities",
           "[battle-ability-terminal-live][session-ui]") {
   LiveTerminalFixture fixture;
   static_cast<void>(fixture.RequireList(false));
-  VS::Input::settings.mapped_chain_abilities[0] = kAction;
+  VS::Input::LiveSettings().mapped_chain_abilities[0] = kAction;
   const auto entry = +[] { return 0; };
   REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
   CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
-  CHECK(VS::Input::settings.mapped_chain_abilities[0] == kAction);
+  CHECK(VS::Input::LiveSettings().mapped_chain_abilities[0] == kAction);
   // The rows lived on the heap the session replaced.
   framework::SessionItemRows() = {};
 }

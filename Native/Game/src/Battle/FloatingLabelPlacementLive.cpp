@@ -22,7 +22,7 @@
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
@@ -347,8 +347,8 @@ int LiveQueueEquipmentStatChange(int equipment_kind, int stat_label_kind,
                                  int encoded_amount) {
   LiveLabelRecords queue;
   const EquipmentStatChangeSettings settings{
-      .weapon = VS::Input::settings.weapon_stat_change != 0,
-      .armor = VS::Input::settings.armor_stat_change != 0};
+      .weapon = VS::Input::LiveSettings().weapon_stat_change != 0,
+      .armor = VS::Input::LiveSettings().armor_stat_change != 0};
   const auto result = QueueEquipmentStatChange(
       equipment_kind, stat_label_kind,
       static_cast<std::uint32_t>(encoded_amount), settings, queue);

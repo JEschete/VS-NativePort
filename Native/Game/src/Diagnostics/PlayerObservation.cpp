@@ -47,7 +47,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -360,7 +360,7 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
                                  .cursor_memories[kRankCountMemory];
   if (result.selected_menu == 0) {
     for (int index = 0; index < kMainMenuEntries; ++index) {
-      if ((VS::Input::settings.menu_flags & (1u << index)) == 0) continue;
+      if ((VS::Input::LiveSettings().menu_flags & (1u << index)) == 0) continue;
       const auto& row = VS::Menu::Framework::SessionWorkspace()
                             .rows[static_cast<std::size_t>(index)];
       result.rows.push_back(
@@ -462,9 +462,9 @@ EncounterReactionTimingState InspectReactionTiming(
   snapshot.story_timing = VS::State::LiveScriptFlag(1) != 0;
   for (std::size_t slot = 0; slot < snapshot.chain_actions.size(); ++slot) {
     snapshot.chain_actions[slot] = static_cast<unsigned char>(
-        VS::Input::settings.mapped_chain_abilities[slot]);
+        VS::Input::LiveSettings().mapped_chain_abilities[slot]);
     snapshot.defense_actions[slot] = static_cast<unsigned char>(
-        VS::Input::settings.mapped_defense_abilities[slot]);
+        VS::Input::LiveSettings().mapped_defense_abilities[slot]);
   }
   constexpr unsigned kAbilityTimingPhase = 7, kQueueIndexMask = 3;
   if (VS::Battle::actionState == nullptr) return snapshot;

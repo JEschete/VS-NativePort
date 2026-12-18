@@ -8,6 +8,7 @@
 
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
@@ -302,17 +303,17 @@ TEST_CASE("Framework status frames borrow fields their owners keep",
   status_terminal_live_tests::ValueRestore<std::uint32_t> saved_pressed{
       VS::Input::buttonsPressed};
   status_terminal_live_tests::ValueRestore<VS::Input::Settings> saved_settings{
-      VS::Input::settings};
+      VS::Input::LiveSettings()};
   constexpr std::uint8_t kOpenStatus = 0x42;
   constexpr std::uint32_t kTriangle = 16;
   constexpr char kWaitQuitBattle = 13;
   fw::SessionState().control.current_menu = kOpenStatus;
-  VS::Input::settings.cursor_memory = 1;
+  VS::Input::LiveSettings().cursor_memory = 1;
   fw::SessionState().equipment_row = 3;
   VS::Input::buttonsPressed = 0;
   REQUIRE(DispatchFixture::Run(3) == 5);
   CHECK(fw::SessionState().control.current_menu == kOpenStatus);
-  CHECK(VS::Input::settings.cursor_memory == 1);
+  CHECK(VS::Input::LiveSettings().cursor_memory == 1);
   CHECK(fw::SessionState().equipment_row == 3);
   char state = 7;
   for (int frame = 0; frame < 64 && state == 7; ++frame) {

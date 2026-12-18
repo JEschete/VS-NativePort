@@ -1100,9 +1100,6 @@ constexpr int kEventMaskIgnoreNoEvent = 0x30;
 // flag.
 constexpr int kPortShift = 16;
 constexpr int kReadRequestFlag = 256;
-// VS::Input::settings' first word: the bit _containerDataEmpty forces.
-constexpr std::uint8_t kMainSettingBit = 0x10;
-constexpr int kMainSettingShift = 4;
 // ValidateAndApplyLiveLoadedSave's results.
 constexpr int kLoadValid = 0;
 constexpr int kLoadCorrupt = 1;
@@ -1415,32 +1412,12 @@ void ClearSlotElements(Context& ctx) {
   return (host.Input().pressed & kPadFirstByte) != 0;
 }
 
-// VS::Input::settings copied out and back; refused unless it is the 32 bytes
-// the backups hold.
-[[nodiscard]] std::span<std::uint8_t> WholeSettings(Host& host) {
-  const std::span<std::uint8_t> settings = host.Settings();
-  if (settings.size() != kSettingsBytes) {
-    host.Refuse(std::format("Input_settings holds {} bytes, not {}",
-                            settings.size(), kSettingsBytes));
-    return {};
-  }
-  return settings;
+void BackUpSettings(Host& host, VS::Input::Settings& backup) {
+  backup = host.Settings();
 }
 
-void BackUpSettings(Host& host,
-                    std::array<std::uint8_t, kSettingsBytes>& backup) {
-  const std::span<std::uint8_t> settings = WholeSettings(host);
-  if (!settings.empty()) {
-    std::ranges::copy(settings, backup.begin());
-  }
-}
-
-void RestoreSettings(Host& host,
-                     const std::array<std::uint8_t, kSettingsBytes>& backup) {
-  const std::span<std::uint8_t> settings = WholeSettings(host);
-  if (!settings.empty()) {
-    std::ranges::copy(backup, settings.begin());
-  }
+void RestoreSettings(Host& host, const VS::Input::Settings& backup) {
+  host.Settings() = backup;
 }
 
 // _showSaveFilesMenu's list: Cross leaves, Circle picks a slot.
@@ -1523,12 +1500,9 @@ void BeginSaveWrite(Context& ctx) {
   BackUpSettings(host, state.save_settings_backup);
   host.StashSaveImage();
   if (state.container_data_empty) {
-    const std::span<std::uint8_t> settings = WholeSettings(host);
-    if (!settings.empty()) {
-      state.backup_main_setting =
-          static_cast<std::uint8_t>((settings[0] >> kMainSettingShift) & 1);
-      settings[0] = static_cast<std::uint8_t>(settings[0] | kMainSettingBit);
-    }
+    auto& settings = host.Settings();
+    state.backup_main_setting = settings.container_empty ? 1 : 0;
+    settings.container_empty = true;
   }
   host.PackageGameSave(slot);
   host.WriteSaveStep((slot + 1) | ((list.port - 1) << kPortShift));
@@ -1545,13 +1519,8 @@ void FinishSaveWrite(Context& ctx, int written) {
   const int slot = CurrentSlot(list);
   Element& element = ElementAt(state, slot + kFirstSlotElement);
   if (written < 0) {
-    const std::span<std::uint8_t> settings = state.container_data_empty
-                                                 ? WholeSettings(host)
-                                                 : std::span<std::uint8_t>{};
-    if (!settings.empty()) {
-      settings[0] = static_cast<std::uint8_t>(
-          (settings[0] & ~kMainSettingBit) |
-          ((state.backup_main_setting & 1) * kMainSettingBit));
+    if (state.container_data_empty) {
+      host.Settings().container_empty = (state.backup_main_setting & 1) != 0;
     }
     host.ZeroSummary(slot);
     host.SetSummaryStatus(slot, kSlotTemporary);

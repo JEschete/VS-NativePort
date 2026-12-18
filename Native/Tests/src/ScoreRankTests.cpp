@@ -18,7 +18,7 @@
 #include "Content/EndingResultsCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Core/String/GameText.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/GazetteTerminalLive.hpp"
@@ -152,7 +152,7 @@ class LiveGlobals {
       : scoredata_(VS::State::scoreData),
         flags_(VS::State::stateFlags),
         rooms_(VS::State::roomVisitProgress),
-        settings_(VS::Input::settings),
+        settings_(VS::Input::LiveSettings()),
         cursor_(VS::Battle::menu9CursorMemory),
         screen_(s::ScoreScreen()),
         frame_(VS::Render::FrameScratchpad()) {
@@ -180,7 +180,7 @@ class LiveGlobals {
     VS::State::scoreData = scoredata_;
     VS::State::stateFlags = flags_;
     VS::State::roomVisitProgress = rooms_;
-    VS::Input::settings = settings_;
+    VS::Input::LiveSettings() = settings_;
     VS::Battle::menu9CursorMemory = cursor_;
     s::ScoreScreen() = screen_;
     std::memcpy(VS::Battle::actionDefinitions.data(), actions_.data(),
@@ -593,7 +593,7 @@ TEST_CASE("F04157 live progress binds the room chest and score globals",
           "[score-rank-live][F04157]") {
   LiveGlobals globals;
   SetLiveProgressInputs(globals);
-  VS::Input::settings.cursor_memory = 0;
+  VS::Input::LiveSettings().cursor_memory = 0;
   constexpr std::uint8_t kStaleCursor = 0xA5;
   VS::Battle::menu9CursorMemory = {kStaleCursor, kStaleCursor, kStaleCursor,
                                    kStaleCursor, kStaleCursor, kStaleCursor,

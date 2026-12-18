@@ -52,6 +52,7 @@
 #include "Extract/ZndConversion.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/Categories.hpp"
 #include "Items/InventoryLive.hpp"
@@ -101,7 +102,7 @@ void CountSound(VS::Audio::CommandParams* parameters) {
 
 struct MenuFixture {
   fs::path root;
-  VS::Input::Settings settings = VS::Input::settings;
+  VS::Input::Settings settings = VS::Input::LiveSettings();
   bool active = VS::Boot::LiveSessionState().gameplay_active;
   decltype(VS::Input::buttonsPressed) pressed = VS::Input::buttonsPressed;
   int repeat = VS::Input::buttonRepeat;
@@ -142,7 +143,7 @@ struct MenuFixture {
   ~MenuFixture() {
     try {
       Save::ShutdownFileMenus();
-      VS::Input::settings = settings;
+      VS::Input::LiveSettings() = settings;
       VS::Boot::LiveSessionState().gameplay_active = active;
       VS::Input::buttonsPressed = pressed;
       VS::Input::buttonRepeat = repeat;
@@ -566,11 +567,11 @@ void CheckFirstTwoFiles(std::array<Save::FileStatus, 2> expected) {
 void CheckFailedSave(const MenuFixture& fixture) {
   REQUIRE(VS::Menu::LiveFileMenuStatusId() == "text.save.save-failed");
   CHECK(fixture.sounds[8] == 0);
-  CHECK(VS::Input::settings.cumulative_save_count ==
+  CHECK(VS::Input::LiveSettings().cumulative_save_count ==
         fixture.settings.cumulative_save_count);
-  CHECK(VS::Input::settings.current_game_save_count ==
+  CHECK(VS::Input::LiveSettings().current_game_save_count ==
         fixture.settings.current_game_save_count);
-  CHECK(VS::Input::settings.save_file_generation ==
+  CHECK(VS::Input::LiveSettings().save_file_generation ==
         fixture.settings.save_file_generation);
   CHECK_FALSE(fs::exists(fixture.root / "slot00.vssave"));
 }
@@ -617,17 +618,17 @@ TEST_CASE("Native file screens have three cards without generic row panels",
 TEST_CASE("Native Save cannot bypass production save-point eligibility",
           "[save-menu]") {
   MenuFixture fixture;
-  const auto before = VS::Input::settings;
+  const auto before = VS::Input::LiveSettings();
   REQUIRE(VS::Menu::UpdateLiveDataSaveMenu(1) == 0);
   REQUIRE(VS::Menu::UpdateLiveDataSaveMenu(0) == 0);
   ConfirmSave();
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.save-failed");
   CHECK(!fs::exists(fixture.root / "slot00.vssave"));
-  CHECK(VS::Input::settings.cumulative_save_count ==
+  CHECK(VS::Input::LiveSettings().cumulative_save_count ==
         before.cumulative_save_count);
-  CHECK(VS::Input::settings.current_game_save_count ==
+  CHECK(VS::Input::LiveSettings().current_game_save_count ==
         before.current_game_save_count);
-  CHECK(VS::Input::settings.save_file_generation ==
+  CHECK(VS::Input::LiveSettings().save_file_generation ==
         before.save_file_generation);
 }
 
@@ -667,7 +668,7 @@ TEST_CASE("Container selection owns typed storage beyond picker reentry",
   REQUIRE(VS::Game::Save::SelectContainer(0) == 1);
   auto* bank = VS::Game::Save::ContainerData();
   REQUIRE(bank != nullptr);
-  CHECK(VS::Input::settings.container_empty == 1);
+  CHECK(VS::Input::LiveSettings().container_empty == 1);
   bank->misc[255].id = 308;
   bank->misc[255].count = 2;
   REQUIRE(VS::Menu::UpdateLiveDataSaveMenu(2) == 0);
@@ -897,10 +898,10 @@ struct ClearInputsFixture {
     std::fill_n(VS::State::learnedActionFlags,
                 std::size(VS::State::learnedActionFlags), 0);
     VS::State::learnedActionFlags[0] = static_cast<char>(0x80);
-    VS::Input::settings = {};
-    VS::Input::settings.current_game_save_count = 7;
-    VS::Input::settings.cumulative_save_count = 19;
-    VS::Input::settings.save_file_generation = 3;
+    VS::Input::LiveSettings() = {};
+    VS::Input::LiveSettings().current_game_save_count = 7;
+    VS::Input::LiveSettings().cumulative_save_count = 19;
+    VS::Input::LiveSettings().save_file_generation = 3;
   }
 
   ~ClearInputsFixture() {
@@ -949,8 +950,8 @@ void CheckClearSaveCarryover(const Save::Document& document) {
 }
 
 void CheckClearSaveSession() {
-  CHECK(VS::Input::settings.cumulative_save_count == 20);
-  CHECK(VS::Input::settings.current_game_save_count == 0);
+  CHECK(VS::Input::LiveSettings().cumulative_save_count == 20);
+  CHECK(VS::Input::LiveSettings().current_game_save_count == 0);
   CHECK(VS::Menu::Files::dataNotSaved == 1);
   CHECK(Text(Screen().summaries[0].room_name.data()) == "CLEAR GAME");
 }
@@ -1016,9 +1017,9 @@ void CheckReplacedRecoveredFile(const fs::path& root) {
 void CheckFailedClearSaveChangedNothing(const fs::path& path,
                                         const std::string& bytes) {
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.save-failed");
-  CHECK(VS::Input::settings.cumulative_save_count == 19);
-  CHECK(VS::Input::settings.current_game_save_count == 7);
-  CHECK(VS::Input::settings.save_file_generation == 3);
+  CHECK(VS::Input::LiveSettings().cumulative_save_count == 19);
+  CHECK(VS::Input::LiveSettings().current_game_save_count == 7);
+  CHECK(VS::Input::LiveSettings().save_file_generation == 3);
   CHECK(FileBytes(path) == bytes);
 }
 }  // namespace
@@ -1055,8 +1056,8 @@ TEST_CASE("Clear-save consent rejects changed content and reset releases input",
   Tick(VS::Menu::UpdateLiveSaveMenu);
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.changed");
   CHECK(FileBytes(fixture.root / "slot00.vssave") == original);
-  CHECK(VS::Input::settings.cumulative_save_count == 19);
-  CHECK(VS::Input::settings.current_game_save_count == 7);
+  CHECK(VS::Input::LiveSettings().cumulative_save_count == 19);
+  CHECK(VS::Input::LiveSettings().current_game_save_count == 7);
   Save::ResetFileMenuSession();
   REQUIRE(VS::Menu::UpdateLiveSaveMenu(1) == 0);
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.no-clear-save");
@@ -1114,7 +1115,7 @@ TEST_CASE("Clear-save failure leaves counters and original bytes unchanged",
   ChooseYes(VS::Menu::UpdateLiveSaveMenu);
   Press(0, VS::Menu::UpdateLiveSaveMenu);
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.complete");
-  CHECK(VS::Input::settings.cumulative_save_count == 20);
+  CHECK(VS::Input::LiveSettings().cumulative_save_count == 20);
 }
 
 TEST_CASE(
@@ -1660,8 +1661,8 @@ struct LoadedState {
             .hp = VS::State::ashleySnapshot.stats.current_hp,
             .ashley_pending = VS::State::ashleySnapshot.stats.is_pending,
             .first_misc = VS::Items::inventory.misc[0].id,
-            .cumulative_saves =
-                static_cast<int>(VS::Input::settings.cumulative_save_count)};
+            .cumulative_saves = static_cast<int>(
+                VS::Input::LiveSettings().cumulative_save_count)};
   }
 };
 
@@ -1919,7 +1920,7 @@ class FlowSession final : public VS::Boot::SessionHost,
     }
     record.save_status = VS::Menu::LiveFileMenuStatusId();
     record.cumulative_after_save =
-        static_cast<int>(VS::Input::settings.cumulative_save_count);
+        static_cast<int>(VS::Input::LiveSettings().cumulative_save_count);
     record.entries_after_save = SaveEntries(root_);
     record.save_result = LeavePicker(VS::Menu::UpdateLiveSaveMenu);
     if (plan.fail_write) {

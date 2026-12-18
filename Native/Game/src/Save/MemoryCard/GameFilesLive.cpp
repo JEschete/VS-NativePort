@@ -14,6 +14,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 
 #include "Actors/RoomActorCache.hpp"
@@ -26,7 +27,7 @@
 #include "Core/RandomLive.hpp"
 #include "Field/MapLive.hpp"
 #include "Field/Mpd.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -91,20 +92,7 @@ static_assert(offsetof(VS::Save::SaveProtectedHeader, summary) ==
 static_assert(sizeof(VS::Save::SaveFileStats) == kStatsBytes);
 static_assert(offsetof(VS::Save::SaveFileStats, map_completion) ==
               kStatsMapCompletionOffset);
-static_assert(sizeof(VS::Input::Settings) == kSettingsBytes);
-static_assert(offsetof(VS::Input::Settings, menu_flags) ==
-              kSettingsMenuFlagsOffset);
-static_assert(offsetof(VS::Input::Settings, slot_state) ==
-              kSettingsSlotStateOffset);
-static_assert(offsetof(VS::Input::Settings, mono_sound) ==
-              kSettingsMonoSoundOffset);
-static_assert(offsetof(VS::Input::Settings, key) == kSettingsKeyOffset);
-static_assert(offsetof(VS::Input::Settings, cumulative_save_count) ==
-              kSettingsCumulativeSavesOffset);
-static_assert(offsetof(VS::Input::Settings, current_game_save_count) ==
-              kSettingsCurrentGameSavesOffset);
-static_assert(offsetof(VS::Input::Settings, save_file_generation) ==
-              kSettingsGenerationOffset);
+static_assert(sizeof(VS::Save::GameSaveImage::settings) == kSettingsBytes);
 static_assert(offsetof(VS::State::StateFlags, puzzle_mode) ==
               kStateFlagsPuzzleModeOffset);
 // One room of the card's recent-room section (D_80061078_t). The live rooms
@@ -150,7 +138,7 @@ static_assert(LaysOut(SaveSection::kMapStatus,
                       sizeof(VS::State::roomVisitProgress)));
 static_assert(LaysOut(SaveSection::kSettings,
                       offsetof(VS::Save::GameSaveImage, settings),
-                      sizeof(VS::Input::settings)));
+                      kSettingsBytes));
 static_assert(LaysOut(SaveSection::kAshleySnapshot,
                       offsetof(VS::Save::GameSaveImage, ashley_snapshot),
                       sizeof(VS::State::ashleySnapshot)));
@@ -286,9 +274,10 @@ std::optional<SummaryTable> LiveSummaries() {
   return std::as_writable_bytes(std::span{liveWorkspace.summaries});
 }
 
-std::span<const std::byte, kSettingsBytes> LiveSettings() {
-  return std::as_bytes(
-      std::span<const VS::Input::Settings, 1>{&VS::Input::settings, 1});
+SettingsImage LiveSettingsImage() {
+  auto encoded = EncodeSettings(Input::LiveSettings());
+  if (!encoded) throw std::runtime_error(encoded.error());
+  return *encoded;
 }
 
 CardDirectoryEntry EntryOf(const DIRENTRY& entry) {
@@ -392,7 +381,8 @@ CipherState titleCipher;
 
 class LiveSaveState final : public SaveStateHost {
  public:
-  explicit LiveSaveState(LiveKeystream keystream) : keystream_(keystream) {}
+  explicit LiveSaveState(LiveKeystream keystream)
+      : keystream_(keystream), settings_(LiveSettingsImage()) {}
 
   std::span<std::byte> Section(SaveSection section) override {
     switch (section) {
@@ -403,7 +393,7 @@ class LiveSaveState final : public SaveStateHost {
       case SaveSection::kMapStatus:
         return BytesOf(VS::State::roomVisitProgress);
       case SaveSection::kSettings:
-        return BytesOf(VS::Input::settings);
+        return settings_;
       case SaveSection::kAshleySnapshot:
         return BytesOf(VS::State::ashleySnapshot);
       case SaveSection::kInventory:
@@ -434,6 +424,9 @@ class LiveSaveState final : public SaveStateHost {
   // an applied load converts the section back.
   void StageLiveRooms() { rooms_ = EncodeLiveRooms(); }
   void CommitLoadedRooms() const { ApplyLegacyRooms(rooms_); }
+  void CommitSettings() const {
+    Input::LiveSettings() = DecodeSettings(settings_);
+  }
   void SetSoundOutput(VS::Input::SoundOutput output) override {
     VS::Audio::LiveSetSoundOutput(output);
   }
@@ -480,6 +473,7 @@ class LiveSaveState final : public SaveStateHost {
   }
 
   LiveKeystream keystream_;
+  SettingsImage settings_{};
   LegacySection rooms_{};
 };
 
@@ -592,7 +586,7 @@ int FindLiveMatchingSaveSlot() {
   if (!summaries.has_value()) {
     return 0;
   }
-  const auto slot = FindMatchingSaveSlot(*summaries, LiveSettings());
+  const auto slot = FindMatchingSaveSlot(*summaries, LiveSettingsImage());
   return slot.has_value() ? static_cast<int>(*slot) + 1 : 0;
 }
 
@@ -675,6 +669,7 @@ int ValidateAndApplyLiveLoadedSave(int apply) {
     return kLiveFailure;
   }
   if (apply != 0) {
+    state.CommitSettings();
     state.CommitLoadedRooms();
   }
   return 0;
@@ -688,8 +683,10 @@ void PackageLiveGameSave(int target_file) {
   }
   LiveSaveState state{LiveKeystream::kInterface};
   state.StageLiveRooms();
-  ReportPackageError(
-      PackageGameSave(state, *workspace, *summaries, target_file));
+  const auto result =
+      PackageGameSave(state, *workspace, *summaries, target_file);
+  state.CommitSettings();
+  ReportPackageError(result);
 }
 
 int ReadLiveSaveStep(int request) {
@@ -730,6 +727,7 @@ int LoadLiveIntroSnapshotStep(int action) {
   const IntroSnapshotResult result =
       LoadIntroSnapshotStep(liveIntro, state, action);
   if (result == IntroSnapshotResult::kApplied) {
+    state.CommitSettings();
     state.CommitLoadedRooms();
   }
   return result == IntroSnapshotResult::kPending ? 0 : 1;
@@ -747,8 +745,10 @@ void PackageLiveClearSave(int target_file) {
   }
   LiveSaveState state{LiveKeystream::kTitleCipher};
   state.StageLiveRooms();
-  ReportPackageError(
-      PackageClearSave(state, *workspace, *summaries, target_file));
+  const auto result =
+      PackageClearSave(state, *workspace, *summaries, target_file);
+  state.CommitSettings();
+  ReportPackageError(result);
 }
 
 void ResetLiveCardWorkspace() {

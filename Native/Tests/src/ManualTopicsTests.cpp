@@ -14,7 +14,7 @@
 #include "Content/HelpPage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Manual.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -388,7 +388,7 @@ TEST_CASE("Page text composes pages past the original's 1024-byte buffer",
 
 namespace {
 struct LiveTopicFixture {
-  VS::Input::Settings saved_settings = VS::Input::settings;
+  VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::SessionMenuMemory();
   menu_session_tests::SavedWorkspace saved_workspace;
@@ -415,7 +415,7 @@ struct LiveTopicFixture {
     VS::Menu::Framework::SessionWorkspace().rows = workspace.rows;
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionMenuMemory() = {};
-    VS::Input::settings.menu_flags = 0x3FF;
+    VS::Input::LiveSettings().menu_flags = 0x3FF;
     std::fill(std::begin(manual::menuTextTable),
               std::end(manual::menuTextTable), std::uint16_t{0});
     const std::vector<std::uint16_t> table = TopicTable();
@@ -427,7 +427,7 @@ struct LiveTopicFixture {
   LiveTopicFixture& operator=(LiveTopicFixture&&) = delete;
   ~LiveTopicFixture() {
     ReleaseRows();
-    VS::Input::settings = saved_settings;
+    VS::Input::LiveSettings() = saved_settings;
     VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
@@ -483,7 +483,7 @@ TEST_CASE("Live topic menu lists the module's topic rows then polls",
   CHECK(manual::topMenuState == 1);
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[4] == 5);
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[5] == 5);
-  CHECK(VS::Input::settings.cursor_memory ==
+  CHECK(VS::Input::LiveSettings().cursor_memory ==
         fixture.saved_settings.cursor_memory);
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(manual::LiveUpdateTopicMenu(0) == -1);

@@ -12,6 +12,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/Actions.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
 #include "Menu/Container/ContainerListTransfer.hpp"
@@ -1173,8 +1174,8 @@ TEST_CASE("F02986 live reset restores the first-entry direction reset",
           "[container-transfer-live][F02986]") {
   LiveFixture fixture;
   live::equipment::ValueRestore<std::uint8_t> memory{
-      VS::Input::settings.cursor_memory};
-  VS::Input::settings.cursor_memory = 0;
+      VS::Input::LiveSettings().cursor_memory};
+  VS::Input::LiveSettings().cursor_memory = 0;
   ReloadMenud();
   VS::Menu::Framework::SessionMenuMemory().direction_selection = 2;
   REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
@@ -1269,13 +1270,13 @@ struct ContainerOwnerFixture : LiveFixture {
   live::equipment::ValueRestore<std::uint8_t> saved_state{
       VS::Menu::Framework::SessionState().submenu_states[kStateIndex]};
   live::equipment::ValueRestore<std::uint8_t> saved_memory{
-      VS::Input::settings.cursor_memory};
+      VS::Input::LiveSettings().cursor_memory};
   std::uint64_t refusals = transfer::RefusedLiveContainerTransferCount();
 
   ContainerOwnerFixture() {
     VS::Menu::Framework::DestroyLiveMenuScreens();
     ReloadMenud();
-    VS::Input::settings.cursor_memory = 0;
+    VS::Input::LiveSettings().cursor_memory = 0;
   }
   ~ContainerOwnerFixture() {
     VS::Menu::Framework::DestroyLiveMenuScreens();

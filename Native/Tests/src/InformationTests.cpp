@@ -8,6 +8,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Core/Text/TextCode.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
@@ -37,7 +38,7 @@ struct InformationFixture {
   VS::Menu::TextBoxOrdering saved_ordering = VS::Menu::SessionTextBoxOrdering();
   VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
   VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[7];
-  std::uint8_t saved_setting = VS::Input::settings.information;
+  std::uint8_t saved_setting = VS::Input::LiveSettings().information;
   int saved_buttons = VS::Input::buttonsState;
   std::span<std::int32_t> saved_rows =
       VS::Menu::Framework::SessionWorkspace().row_types;
@@ -75,7 +76,7 @@ struct InformationFixture {
     VS::Render::frameBuf = saved_framebuffer;
     VS::Menu::SessionTextBoxOrdering() = saved_ordering;
     VS::Render::LiveFontStyle() = saved_style;
-    VS::Input::settings.information = saved_setting;
+    VS::Input::LiveSettings().information = saved_setting;
     VS::Input::buttonsState = saved_buttons;
     VS::Menu::Framework::SessionWorkspace().row_types = saved_rows;
     VS::Menu::Framework::SessionWorkspace().rows = saved_items;
@@ -153,18 +154,18 @@ TEST_CASE("Information control repair does not accelerate ordinary dialogue",
 TEST_CASE("Information toggles hide normal help but retain required cautions",
           "[render][text][information]") {
   InformationFixture fixture;
-  VS::Input::settings.information = 1;
+  VS::Input::LiveSettings().information = 1;
   VS::Menu::Framework::UpdateLiveInformationVisibility(0, 16);
   CHECK(VS::Menu::textBoxes[7].state == 11);
   CHECK(VS::Menu::textBoxes[7].flags.kind == 4);
-  VS::Input::settings.information = 0;
+  VS::Input::LiveSettings().information = 0;
   VS::Menu::Framework::UpdateLiveInformationVisibility(0, 16);
   CHECK(VS::Menu::textBoxes[7].state == 0);
   fixture.row_types[0] = 1;
   VS::Menu::Framework::UpdateLiveInformationVisibility(0, 16);
   CHECK(VS::Menu::textBoxes[7].state == 11);
   fixture.row_types[0] = 0;
-  VS::Input::settings.information = 1;
+  VS::Input::LiveSettings().information = 1;
   VS::Menu::Framework::UpdateLiveInformationVisibility(0, 16);
   CHECK(VS::Menu::textBoxes[7].state == 11);
 }

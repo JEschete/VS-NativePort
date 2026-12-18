@@ -67,7 +67,7 @@
 #include "Field/Interactions.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Items/Categories.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -260,7 +260,7 @@ struct RuntimeFixture {
   decltype(VS::State::stateFlags) flags = VS::State::stateFlags;
   decltype(VS::Items::inventory) inventory = VS::Items::inventory;
   decltype(VS::Items::inventoryIndices) order = VS::Items::inventoryIndices;
-  decltype(VS::Input::settings) settings = VS::Input::settings;
+  VS::Input::Settings settings = VS::Input::LiveSettings();
   decltype(VS::State::roomVisitProgress) visits = VS::State::roomVisitProgress;
   decltype(VS::State::artsStatus) arts = VS::State::artsStatus;
   decltype(VS::State::scoreData) score = VS::State::scoreData;
@@ -393,8 +393,9 @@ struct RuntimeFixture {
     VS::State::SetLiveScriptFlag(0x43F, static_cast<char>(0xAB));
     VS::State::SetLiveScriptFlag(64, 99);
     VS::State::SetLiveScriptFlag(161, 17);
-    VS::Input::settings = {};
-    VS::Input::settings.mapped_chain_abilities[3] = static_cast<char>(255);
+    VS::Input::LiveSettings() = {};
+    VS::Input::LiveSettings().mapped_chain_abilities[3] =
+        static_cast<char>(255);
     VS::State::roomVisitProgress = {};
     VS::State::roomVisitProgress.room_flags[3] = 0x10203040;
     VS::State::artsStatus = {};
@@ -635,10 +636,10 @@ struct RuntimeFixture {
     VS::State::savedEntryDoor.entry_facing = 1;
     VS::State::savedEntryDoor.tile_location.entry_surface = 1;
     VS::State::savedEntryDoor.required_flag_id = 37;
-    VS::Input::settings.current_game_save_count = 7;
-    VS::Input::settings.cumulative_save_count = 19;
-    VS::Input::settings.menu_flags = 0xFFFF;
-    VS::Input::settings.mode_flags = 8;
+    VS::Input::LiveSettings().current_game_save_count = 7;
+    VS::Input::LiveSettings().cumulative_save_count = 19;
+    VS::Input::LiveSettings().menu_flags = 0xFFFF;
+    VS::Input::LiveSettings().mode_flags = 8;
     const auto clear = VS::Ending::LiveCommitClearProgress();
     if (!clear) throw std::runtime_error("the fixture's clear was refused");
     VS::Boot::LiveSessionState().gameplay_active = false;
@@ -657,7 +658,7 @@ struct RuntimeFixture {
     VS::State::stateFlags = flags;
     VS::Items::inventory = inventory;
     VS::Items::inventoryIndices = order;
-    VS::Input::settings = settings;
+    VS::Input::LiveSettings() = settings;
     VS::State::roomVisitProgress = visits;
     VS::State::artsStatus = arts;
     VS::State::scoreData = score;
@@ -727,7 +728,7 @@ LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, VS::State::stateFlags);
   Append(bytes, VS::Items::inventory);
   Append(bytes, VS::Items::inventoryIndices);
-  Append(bytes, VS::Input::settings);
+  Append(bytes, VS::Input::LiveSettings());
   Append(bytes, VS::State::roomVisitProgress);
   Append(bytes, VS::State::artsStatus);
   Append(bytes, VS::State::scoreData);
@@ -1449,11 +1450,11 @@ TEST_CASE("Only an actually paused field menu permits residual walking",
 
 namespace {
 void CheckAudioSettings(bool mono) {
-  CHECK((VS::Input::settings.mono_sound == 1) == mono);
+  CHECK((VS::Input::LiveSettings().mono_sound == 1) == mono);
   CHECK(((VS::Audio::Driver::controlLatches.mix_behavior & 2) != 0) == mono);
   CHECK((VS::Audio::Driver::controlLatches.mix_behavior & 0x10) != 0);
-  CHECK(VS::Input::settings.slot_state == 0xFEDCBA98u);
-  CHECK(VS::Input::settings.key == 0xF00DCAFEu);
+  CHECK(VS::Input::LiveSettings().slot_state == 0xFEDCBA98u);
+  CHECK(VS::Input::LiveSettings().key == 0xF00DCAFEu);
 }
 }  // namespace
 
@@ -1464,7 +1465,7 @@ TEST_CASE(
   RuntimeFixture fixture;
   auto state = fixture.Capture();
   const bool mono = GENERATE(false, true);
-  VS::Input::settings.mono_sound = static_cast<std::uint8_t>(!mono);
+  VS::Input::LiveSettings().mono_sound = static_cast<std::uint8_t>(!mono);
   VS::Audio::LiveSetMonoOutput(mono ? 0 : 1);
   VS::Audio::Driver::controlLatches.mix_behavior |= 0x10;
   const auto before = LiveFingerprint(fixture);
@@ -1510,7 +1511,7 @@ TEST_CASE("Failed room-ready audio validation leaves cancellation safe",
   Save::CancelResume();
   CHECK_FALSE(Save::ResumePending());
   CHECK((VS::Audio::Driver::controlLatches.mix_behavior & 2) == 0);
-  CHECK(VS::Input::settings.mono_sound == 0);
+  CHECK(VS::Input::LiveSettings().mono_sound == 0);
 }
 
 TEST_CASE("Resume staging can be canceled repeatedly without leaking inputs",
@@ -1861,7 +1862,7 @@ TEST_CASE("A committed clear offer does not reread later session state",
   }
   SECTION("Persistent progress changes") {
     VS::State::scoreData.completion_time_minutes = 0;
-    VS::Input::settings.cumulative_save_count = 0;
+    VS::Input::LiveSettings().cumulative_save_count = 0;
   }
   const auto captured = Save::CaptureClearGame(fixture.clear_offer);
   if (!captured) FAIL(captured.error());

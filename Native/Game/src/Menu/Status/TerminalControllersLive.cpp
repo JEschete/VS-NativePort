@@ -14,7 +14,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
@@ -101,7 +100,7 @@ TerminalFrame LoadFrame() {
                             VS::Menu::Framework::SessionState().equipment_page,
       .equipment_page = VS::Menu::Framework::SessionState().equipment_page,
       .cursor_memory =
-          static_cast<std::uint8_t>(VS::Input::settings.cursor_memory),
+          static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory),
       .hud_hidden = static_cast<std::uint8_t>(VS::Battle::hudStatusIconsHidden),
       .current_menu = VS::Menu::Framework::SessionState().control.current_menu,
       .pressed = VS::Input::LiveButtons().pressed,
@@ -153,7 +152,8 @@ void StoreFrame(const TerminalFrame& frame) {
   VS::Menu::Framework::SessionState().equipment_row =
       frame.selected_equipment - frame.equipment_page;
   VS::Menu::Framework::SessionState().equipment_page = frame.equipment_page;
-  VS::Input::settings.cursor_memory = static_cast<char>(frame.cursor_memory);
+  VS::Input::LiveSettings().cursor_memory =
+      static_cast<char>(frame.cursor_memory);
   VS::Battle::hudStatusIconsHidden = static_cast<char>(frame.hud_hidden);
   VS::Menu::Framework::SessionState().control.current_menu = frame.current_menu;
 }

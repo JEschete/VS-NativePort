@@ -15,7 +15,7 @@
 #include "Battle/FloatingLabelPlacementLive.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
-#include "Input/ControllerLiveState.hpp"
+#include "Input/ControllerLive.hpp"
 #include "Render/FrameProjection.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/FloatingLabelRenderingLiveFixture.hpp"
@@ -160,7 +160,7 @@ class SavedState {
     VS::Battle::ashleyStatusLabelsSuppressed = suppressed_;
     VS::Field::areRoomUpdatesPaused = paused_;
     VS::State::tickSpeed = tick_;
-    VS::Input::settings = settings_;
+    VS::Input::LiveSettings() = settings_;
   }
   SavedState(const SavedState&) = delete;
   SavedState& operator=(const SavedState&) = delete;
@@ -170,7 +170,7 @@ class SavedState {
   std::int16_t suppressed_ = VS::Battle::ashleyStatusLabelsSuppressed;
   std::uint16_t paused_ = VS::Field::areRoomUpdatesPaused;
   int tick_ = VS::State::tickSpeed;
-  VS::Input::Settings settings_ = VS::Input::settings;
+  VS::Input::Settings settings_ = VS::Input::LiveSettings();
 };
 
 struct WorldLabelFixture {
@@ -386,8 +386,8 @@ std::uint64_t EquipmentQueueDigest(EquipmentQueue queue, Commit commit) {
   Digest digest;
   for (const bool weapon : {false, true}) {
     for (const bool armor : {false, true}) {
-      VS::Input::settings.weapon_stat_change = weapon ? 1 : 0;
-      VS::Input::settings.armor_stat_change = armor ? 1 : 0;
+      VS::Input::LiveSettings().weapon_stat_change = weapon ? 1 : 0;
+      VS::Input::LiveSettings().armor_stat_change = armor ? 1 : 0;
       digest.Add(RunEquipment(frame, queue, commit));
     }
   }

@@ -28,7 +28,6 @@
 #include "Core/String/GameText.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -1047,7 +1046,7 @@ std::string_view LiveBestiaryDescription() {
 bool LiveBestiaryInformationVisible() {
   const auto& session = EnemiesSession();
   if (!session || session->description.empty() ||
-      VS::Input::settings.information == 0) {
+      VS::Input::LiveSettings().information == 0) {
     return false;
   }
   const auto box = Menu::ReadLiveTextBox(Menu::kInformationTextBox);
