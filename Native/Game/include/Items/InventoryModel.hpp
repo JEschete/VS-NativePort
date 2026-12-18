@@ -333,6 +333,13 @@ class InventoryModel {
   // handles remain valid; handles of removed source instances become stale.
   [[nodiscard]] Result<ItemHandle> TransferFrom(InventoryModel& source,
                                                 ItemHandle handle);
+  // Consumes two distinct ingredients and places the unequipped result in
+  // the first slot. Blade owners are disassembled; their other parts and
+  // shield gems stay held. Actor loadout updates belong to the caller.
+  [[nodiscard]] Result<ItemHandle> Combine(ItemHandle first, ItemHandle second,
+                                           BladeItem result);
+  [[nodiscard]] Result<ItemHandle> Combine(ItemHandle first, ItemHandle second,
+                                           ArmorItem result);
   // Takes one from a misc stack and removes the exhausted instance.
   [[nodiscard]] Result<void> Consume(ItemHandle stack);
   // Replaces an item's values; its definition and placement are kept and a
@@ -373,6 +380,10 @@ class InventoryModel {
   [[nodiscard]] Result<ItemHandle> CopyInstance(const InventoryModel& source,
                                                 ItemHandle handle);
   [[nodiscard]] Result<ItemHandle> ReceiveMisc(MiscItem item);
+  [[nodiscard]] Result<void> DetachCombinationIngredient(ItemHandle handle);
+  template <class T>
+  [[nodiscard]] Result<ItemHandle> CombineItems(ItemHandle first,
+                                                ItemHandle second, T result);
   void ApplyPrepared(InventoryModel&& prepared) noexcept;
 
   Catalog m_catalog_;

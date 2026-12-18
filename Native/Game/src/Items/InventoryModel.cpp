@@ -1684,6 +1684,75 @@ InventoryModel::Result<ItemHandle> InventoryModel::TransferFrom(
   return MakeHandle(copied->table, copied->slot);
 }
 
+InventoryModel::Result<void> InventoryModel::DetachCombinationIngredient(
+    ItemHandle handle) {
+  if (handle.table == InventoryTable::kBlade) {
+    const auto owner =
+        std::ranges::find(m_state_.weapons, handle.slot,
+                          [](const auto& entry) { return entry.item.blade; });
+    if (owner != m_state_.weapons.end()) {
+      return Disassemble(MakeHandle(InventoryTable::kWeapon, owner->slot));
+    }
+  } else if (handle.table == InventoryTable::kShield) {
+    return SetGems(handle, {});
+  }
+  return {};
+}
+
+template <class T>
+InventoryModel::Result<ItemHandle> InventoryModel::CombineItems(
+    ItemHandle first, ItemHandle second, T result) {
+  constexpr auto kTable = kTableOf<T>;
+  auto valid = RequireKind(first, kTable);
+  if (valid) valid = RequireKind(second, kTable);
+  if (!valid) return std::unexpected(valid.error());
+  if (first.slot == second.slot) {
+    return std::unexpected("combination needs two distinct ingredients");
+  }
+  if constexpr (std::is_same_v<T, ArmorItem>) result.worn_limb = kNotWorn;
+  const auto order = m_state_.order.Rows(kTable);
+  auto prepared = *this;
+  const auto left = prepared.MakeHandle(kTable, first.slot);
+  const auto right = prepared.MakeHandle(kTable, second.slot);
+  valid = prepared.DetachCombinationIngredient(left);
+  if (valid) valid = prepared.DetachCombinationIngredient(right);
+  if (valid) valid = prepared.Remove(left);
+  if (valid) valid = prepared.Remove(right);
+  if (!valid) return std::unexpected(valid.error());
+  auto& table = TableOf<T>(prepared.m_state_);
+  const auto at =
+      std::ranges::lower_bound(table, first.slot, {}, &Slotted<T>::slot);
+  table.insert(at, Slotted<T>{first.slot, std::move(result)});
+  prepared.m_state_.order.Rows(kTable) = order;
+  PruneOrder(prepared.m_state_, m_policy_);
+  if (m_policy_.carried) valid = prepared.RebuildOrder(kTable);
+  if (valid) valid = Validate(prepared.m_state_, m_policy_, *m_catalog_);
+  if (!valid) return std::unexpected(valid.error());
+  ApplyPrepared(std::move(prepared));
+  return MakeHandle(kTable, first.slot);
+}
+
+InventoryModel::Result<ItemHandle> InventoryModel::Combine(ItemHandle first,
+                                                           ItemHandle second,
+                                                           BladeItem result) {
+  return CombineItems(first, second, std::move(result));
+}
+
+InventoryModel::Result<ItemHandle> InventoryModel::Combine(ItemHandle first,
+                                                           ItemHandle second,
+                                                           ArmorItem result) {
+  const auto valid = Check(first);
+  if (!valid) return std::unexpected(valid.error());
+  if (first.table == InventoryTable::kShield) {
+    return CombineItems(
+        first, second,
+        ShieldItem{.base = std::move(result),
+                   .legacy_index =
+                       ItemAt(m_state_.shields, first.slot)->legacy_index});
+  }
+  return CombineItems(first, second, std::move(result));
+}
+
 InventoryModel::Result<void> InventoryModel::Remove(ItemHandle handle) {
   auto valid = Check(handle);
   if (!valid) return valid;

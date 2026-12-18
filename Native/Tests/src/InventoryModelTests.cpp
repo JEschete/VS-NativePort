@@ -671,6 +671,113 @@ TEST_CASE("Native copies reject stale handles and isolate self-copy reads",
   RequireRefusal(model.TransferFrom(model, stack), "same inventory");
 }
 
+TEST_CASE(
+    "Native combination replaces the first identity without taking an earlier "
+    "hole",
+    "[inventory-model][inventory-native-combination]") {
+  auto model = Carried();
+  const auto hole = RequireValue(model.Add(Blade()));
+  const auto first = RequireValue(model.Add(Blade(2)));
+  const auto second = RequireValue(model.Add(Blade(3)));
+  RequireOk(model.Remove(hole));
+  RequireOk(model.SetOrder(InventoryTable::kBlade, std::array{first, second}));
+  const auto combined = RequireValue(model.Combine(first, second, Blade(4)));
+  CHECK(combined.slot == first.slot);
+  CHECK(combined.generation != first.generation);
+  RequireRefusal(model.Check(first), "stale item handle");
+  RequireRefusal(model.Check(second), "stale item handle");
+  CHECK(model.State().blades.size() == 1);
+  CHECK(model.State().order.blades ==
+        std::vector<std::uint16_t>{combined.slot});
+}
+
+TEST_CASE(
+    "Native blade combination retains the disassembled weapon's other parts",
+    "[inventory-model][inventory-native-combination]") {
+  auto model = Carried();
+  const auto weapon = RequireValue(model.Deliver(Weapon({Gem()})));
+  RequireOk(model.SetEquipped(weapon, true));
+  const auto first = model.HandleAt(InventoryTable::kBlade, 0);
+  const auto grip = model.HandleAt(InventoryTable::kGrip, 0);
+  const auto gem = model.HandleAt(InventoryTable::kGem, 0);
+  if (!first || !grip || !gem) FAIL("missing assembled ingredients");
+  const auto second = RequireValue(model.Add(Blade(2)));
+  const auto result = RequireValue(model.Combine(*first, second, Blade(3)));
+  CHECK(model.Blade(result) != nullptr);
+  CHECK(model.State().weapons.empty());
+  CHECK(model.Grip(*grip) != nullptr);
+  CHECK(model.Gem(*gem) != nullptr);
+  RequireRefusal(model.Check(weapon), "stale item handle");
+}
+
+TEST_CASE(
+    "Native shield combination detaches rather than deletes both sets of gems",
+    "[inventory-model][inventory-native-combination]") {
+  auto model = Carried();
+  const auto first = RequireValue(model.Deliver(items::ShieldDelivery{
+      .base = Armor("shield.item-127"), .gems = {Gem()}}));
+  const auto second = RequireValue(model.Deliver(items::ShieldDelivery{
+      .base = Armor("shield.item-128"), .gems = {Gem(262)}}));
+  RequireOk(model.SetEquipped(first, true));
+  const auto result =
+      RequireValue(model.Combine(first, second, Armor("shield.item-129")));
+  const auto* shield = model.Shield(result);
+  if (shield == nullptr) FAIL("missing combined shield");
+  CHECK_FALSE(shield->equipped);
+  CHECK_FALSE(shield->gems[0]);
+  CHECK(model.State().gems.size() == 2);
+  const auto gem = model.HandleAt(InventoryTable::kGem, 0);
+  if (!gem) FAIL("detachment deleted the gem");
+  RequireOk(model.Remove(*gem));
+  CHECK(model.State().gems.size() == 1);
+}
+
+TEST_CASE("Native armor combination clears worn placement from the result",
+          "[inventory-model][inventory-native-combination]") {
+  auto model = Carried();
+  const auto first = RequireValue(model.Add(Armor()));
+  const auto second = RequireValue(model.Add(Armor("helm.item-144")));
+  RequireOk(model.Wear(first, 1));
+  RequireOk(model.Wear(second, 2));
+  auto result = Armor("helm.item-145");
+  result.worn_limb = 1;
+  const auto combined = RequireValue(model.Combine(first, second, result));
+  const auto* armor = model.Armor(combined);
+  if (armor == nullptr) FAIL("missing combined armor");
+  CHECK(armor->worn_limb == items::kNotWorn);
+  CHECK(armor->definition == result.definition);
+}
+
+TEST_CASE(
+    "Native combination failure preserves equipped owners and ingredients",
+    "[inventory-model][inventory-native-combination]") {
+  auto model = Carried();
+  const auto weapon = RequireValue(model.Deliver(Weapon({Gem()})));
+  RequireOk(model.SetEquipped(weapon, true));
+  const auto first = model.HandleAt(InventoryTable::kBlade, 0);
+  if (!first) FAIL("missing blade");
+  const auto second = RequireValue(model.Add(Blade(2)));
+  auto result = Blade(3);
+  result.definition = "blade.missing";
+  const auto before = model.State();
+  RequireRefusal(model.Combine(*first, second, result),
+                 "unknown item definition");
+  CHECK(model.State() == before);
+  CHECK(model.Weapon(weapon) != nullptr);
+}
+
+TEST_CASE("Native combination refuses repeated and foreign ingredients",
+          "[inventory-model][inventory-native-combination]") {
+  auto model = Carried();
+  const auto first = RequireValue(model.Add(Blade()));
+  auto other = Carried();
+  const auto foreign = RequireValue(other.Add(Blade(2)));
+  const auto before = model.State();
+  RequireRefusal(model.Combine(first, first, Blade(3)), "distinct ingredients");
+  RequireRefusal(model.Combine(first, foreign, Blade(3)), "another inventory");
+  CHECK(model.State() == before);
+}
+
 TEST_CASE("Inventory model updates keep the definition and placement",
           "[inventory-model]") {
   auto model = Carried();
