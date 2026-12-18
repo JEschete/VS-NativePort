@@ -2,37 +2,33 @@
 
 ## Code checkpoint
 
-`0a2ef187e` on `main` carries variable body plans through native combat
-results, damage, equipment wear, injury/status handling, regeneration and
-AI result snapshots. Hit records own their limb results; action resolution
-owns its armor-damage shares. The obsolete AI request-layout aliases and
-shared fixed-size armor-damage binding are retired.
+`61468bba4` on `main` integrates native body-part targeting, authored
+anchors and names, full-width forecasts, paged status/equipment views and
+native equipment cursors. The temporary six-part spawn gate is removed.
+Framework-owned row text retains complete encoded actor names, including
+zero-valued glyphs; long status headers scroll within the original layout.
 
-Evidence and remaining acceptance gates belong on
-[#593](https://github.com/JEschete/VS-NativePort/issues/593).
+[#593](https://github.com/JEschete/VS-NativePort/issues/593) owns the
+verification evidence, exact-revision CI and closure state.
 
 ## Current work
 
-Work only on #593. Stop after it closes; do not continue to another issue.
-
-The storage and combat-core checkpoints do not establish extra-part gameplay.
-`BuildLiveEnemyTemplate` still deliberately refuses non-six-part spawning
-until targeting, presentation and menus are integrated.
+Only #593 is authorized. Its implementation and focused verification are
+integrated; package acceptance is tracked on the issue, not duplicated here.
 
 ## Next step
 
-Use authored part anchors and labels in targeting and presentation. Widen
-target-preview limb indices and amounts, then expose all parts through
-status/equipment navigation without changing the original six-part layout.
-Verify selection, damage, extra-part actions, drops and persistence before
-removing the live spawn gate.
+If #593 is open, finish its package validation and controller acceptance
+gates, confirm exact-revision CI, post the evidence and close it. Once it is
+closed, stop and await the owner; do not start another issue.
 
 ## Open limits
 
-#593 remains open. Its controller gates still require correctly layered
-spawn/combat/kill/drop replays beyond every lifted limit. Earlier long-name
-runs loaded the wrong layer; speed snapshots did not establish working
-movement. Do not reuse those runs as acceptance evidence.
+Lifting the listed record limits does not make every engine quantity
+unbounded. Signed 32-bit combat quantities, valid model anchors, the shared
+target-preview budget and other compatibility contracts still apply;
+out-of-range native definitions must remain actionable refusals.
 
-Variable actor and hit records contain owned C++ values. Reset, snapshot and
-teardown paths must not treat them as byte layouts.
+Actor statistics, hit results and framework state contain owned C++ values.
+Copy, reset, snapshot and teardown them by value, not as byte layouts. Menu
+row records remain trivial views; their long text belongs to framework state.
