@@ -348,6 +348,153 @@ TEST_CASE("Inventory order repair refuses invalid tables and storage orders",
                  "only the carried inventory");
 }
 
+TEST_CASE("Native assembly joins held parts without duplicating them",
+          "[inventory-model][inventory-native-assembly]") {
+  auto model = Carried();
+  const auto blade = RequireValue(model.Add(Blade()));
+  const auto grip = RequireValue(model.Add(Grip()));
+  const auto gem = RequireValue(model.Add(Gem()));
+  const auto weapon = RequireValue(model.Assemble({blade, grip, {gem}}));
+  const auto* assembled = model.Weapon(weapon);
+  if (assembled == nullptr) FAIL("assembled weapon is missing");
+  CHECK(assembled->blade == blade.slot);
+  CHECK(assembled->grip == grip.slot);
+  CHECK(assembled->gems[0] == gem.slot);
+  CHECK(model.State().blades.size() == 1);
+  CHECK(model.State().grips.size() == 1);
+  CHECK(model.State().gems.size() == 1);
+}
+
+TEST_CASE("Native assembly preserves part references above a byte",
+          "[inventory-model][inventory-native-assembly]") {
+  auto policy = items::kCarriedPolicy;
+  for (const auto table :
+       {InventoryTable::kBlade, InventoryTable::kGrip, InventoryTable::kGem}) {
+    policy.capacities[static_cast<std::size_t>(table)] = 300;
+  }
+  items::InventoryState state;
+  state.blades.push_back({260, Blade()});
+  state.grips.push_back({270, Grip(96, 1)});
+  state.gems.push_back({280, Gem()});
+  auto model = RequireValue(
+      InventoryModel::FromState(Catalog(), policy, std::move(state)));
+  const auto blade = model.HandleAt(InventoryTable::kBlade, 260);
+  const auto grip = model.HandleAt(InventoryTable::kGrip, 270);
+  const auto gem = model.HandleAt(InventoryTable::kGem, 280);
+  if (!blade || !grip || !gem) FAIL("missing wide-slot parts");
+  const auto weapon = RequireValue(model.Assemble({*blade, *grip, {*gem}}));
+  const auto* assembled = model.Weapon(weapon);
+  if (assembled == nullptr) FAIL("assembled weapon is missing");
+  CHECK(assembled->blade == 260);
+  CHECK(assembled->grip == 270);
+  CHECK(assembled->gems[0] == 280);
+}
+
+TEST_CASE("Native reassembly keeps its slot and releases unused parts",
+          "[inventory-model][inventory-native-assembly]") {
+  auto model = Carried();
+  const auto old_blade = RequireValue(model.Add(Blade()));
+  const auto grip = RequireValue(model.Add(Grip()));
+  const auto gem = RequireValue(model.Add(Gem()));
+  const auto weapon = RequireValue(model.Assemble({old_blade, grip, {gem}}));
+  RequireOk(model.SetEquipped(weapon, true));
+  const auto blade = RequireValue(model.Add(Blade(2)));
+  const auto rebuilt = RequireValue(model.Assemble({blade, grip}, weapon));
+  CHECK(rebuilt == weapon);
+  const auto* assembled = model.Weapon(rebuilt);
+  if (assembled == nullptr) FAIL("rebuilt weapon is missing");
+  CHECK(assembled->blade == blade.slot);
+  CHECK_FALSE(assembled->equipped);
+  CHECK_FALSE(assembled->gems[0]);
+  RequireOk(model.Remove(old_blade));
+  RequireOk(model.Remove(gem));
+  CHECK(model.Blade(blade) != nullptr);
+}
+
+TEST_CASE("Native assembly refuses shared parts without changing either weapon",
+          "[inventory-model][inventory-native-assembly]") {
+  auto model = Carried();
+  const auto blade = RequireValue(model.Add(Blade()));
+  const auto grip = RequireValue(model.Add(Grip()));
+  const auto spare_grip = RequireValue(model.Add(Grip(97)));
+  RequireValue(model.Assemble({blade, grip}));
+  const auto before = model.State();
+  RequireRefusal(model.Assemble({blade, spare_grip}), "shared part");
+  CHECK(model.State() == before);
+}
+
+TEST_CASE("Native assembly refuses foreign and wrong-kind handles atomically",
+          "[inventory-model][inventory-native-assembly]") {
+  auto model = Carried();
+  const auto blade = RequireValue(model.Add(Blade()));
+  const auto grip = RequireValue(model.Add(Grip()));
+  auto other = Carried();
+  const auto foreign = RequireValue(other.Add(Blade()));
+  const auto before = model.State();
+  RequireRefusal(model.Assemble({foreign, grip}), "another inventory");
+  RequireRefusal(model.Assemble({grip, blade}), "expected the blades table");
+  CHECK(model.State() == before);
+}
+
+TEST_CASE("Native disassembly keeps parts and invalidates only the assembly",
+          "[inventory-model][inventory-native-assembly]") {
+  auto model = Carried();
+  const auto blade = RequireValue(model.Add(Blade()));
+  const auto grip = RequireValue(model.Add(Grip()));
+  const auto gem = RequireValue(model.Add(Gem()));
+  const items::WeaponAssembly parts{blade, grip, {gem}};
+  const auto weapon = RequireValue(model.Assemble(parts));
+  RequireOk(model.SetOrder(InventoryTable::kWeapon, std::array{weapon}));
+  RequireOk(model.Disassemble(weapon));
+  CHECK(model.State().order.weapons.empty());
+  RequireRefusal(model.Check(weapon), "stale item handle");
+  const auto rebuilt = RequireValue(model.Assemble(parts));
+  CHECK(rebuilt.slot == weapon.slot);
+  CHECK(rebuilt.generation != weapon.generation);
+  CHECK(model.Blade(blade) != nullptr);
+  CHECK(model.Grip(grip) != nullptr);
+  CHECK(model.Gem(gem) != nullptr);
+}
+
+TEST_CASE("Native shield sockets keep holes and detach without removing gems",
+          "[inventory-model][inventory-native-assembly]") {
+  auto model = Carried();
+  auto base = Armor("shield.item-127");
+  base.gem_capacity = 2;
+  const auto shield = RequireValue(
+      model.Deliver(items::ShieldDelivery{.base = base, .gems = {}}));
+  const auto gem = RequireValue(model.Add(Gem()));
+  RequireOk(model.SetGems(shield, {std::nullopt, gem}));
+  const auto* socketed = model.Shield(shield);
+  if (socketed == nullptr) FAIL("shield disappeared");
+  CHECK_FALSE(socketed->gems[0]);
+  CHECK(socketed->gems[1] == gem.slot);
+  const auto before = model.State();
+  RequireRefusal(model.SetGems(shield, {gem, gem}), "duplicate");
+  CHECK(model.State() == before);
+  RequireOk(model.SetGems(shield, {}));
+  RequireOk(model.Remove(gem));
+  CHECK(model.Shield(shield) != nullptr);
+}
+
+TEST_CASE("Native weapon sockets reject excess and differently owned gems",
+          "[inventory-model][inventory-native-assembly]") {
+  auto model = Carried();
+  const auto blade = RequireValue(model.Add(Blade()));
+  const auto grip = RequireValue(model.Add(Grip(96, 1)));
+  const auto first = RequireValue(model.Add(Gem()));
+  const auto second = RequireValue(model.Add(Gem(262)));
+  const auto weapon = RequireValue(model.Assemble({blade, grip}));
+  const auto shield = RequireValue(model.Deliver(
+      items::ShieldDelivery{.base = Armor("shield.item-127"), .gems = {}}));
+  RequireOk(model.SetGems(shield, {first}));
+  const auto before = model.State();
+  RequireRefusal(model.SetGems(weapon, {first}), "duplicate");
+  RequireRefusal(model.SetGems(weapon, {std::nullopt, second}), "excess");
+  RequireRefusal(model.SetGems(weapon, {blade}), "expected the gems table");
+  CHECK(model.State() == before);
+}
+
 TEST_CASE("Inventory model updates keep the definition and placement",
           "[inventory-model]") {
   auto model = Carried();

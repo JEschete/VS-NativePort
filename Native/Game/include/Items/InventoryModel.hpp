@@ -222,6 +222,15 @@ struct ItemHandle {
   bool operator==(const ItemHandle&) const = default;
 };
 
+using GemHandles = std::array<std::optional<ItemHandle>, kWeaponGemCount>;
+
+struct WeaponAssembly {
+  ItemHandle blade;
+  ItemHandle grip;
+  GemHandles gems{};
+  ItemName name{};
+};
+
 // What a looted or bought weapon brings: its parts, assembled on delivery.
 struct WeaponDelivery {
   BladeItem blade;
@@ -303,6 +312,15 @@ class InventoryModel {
   // Adds every part and assembles them, or refuses when any table is full.
   [[nodiscard]] Result<ItemHandle> Deliver(WeaponDelivery delivery);
   [[nodiscard]] Result<ItemHandle> Deliver(ShieldDelivery delivery);
+  // Assembles existing parts, optionally rebuilding an in-progress weapon in
+  // its current slot. A rebuilt weapon is unequipped; unused parts stay held.
+  [[nodiscard]] Result<ItemHandle> Assemble(
+      const WeaponAssembly& assembly,
+      std::optional<ItemHandle> replacing = std::nullopt);
+  // Removes only the assembly, keeping its blade, grip and gems.
+  [[nodiscard]] Result<void> Disassemble(ItemHandle weapon);
+  [[nodiscard]] Result<void> SetGems(ItemHandle equipment,
+                                     const GemHandles& gems);
   // Removes an item; a weapon takes its blade, grip and gems with it and a
   // shield its gems. A part attached to a weapon or shield is refused.
   [[nodiscard]] Result<void> Remove(ItemHandle handle);
@@ -338,6 +356,9 @@ class InventoryModel {
   template <class T>
   [[nodiscard]] Result<void> UpdateItem(ItemHandle handle, T item);
   [[nodiscard]] Result<void> RequireCarried(std::string_view operation) const;
+  [[nodiscard]] Result<void> RequireKind(ItemHandle handle,
+                                         InventoryTable table) const;
+  [[nodiscard]] Result<GemSockets> ResolveGems(const GemHandles& gems) const;
 
   Catalog m_catalog_;
   InventoryPolicy m_policy_;

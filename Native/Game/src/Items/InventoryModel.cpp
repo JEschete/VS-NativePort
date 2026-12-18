@@ -1450,6 +1450,92 @@ InventoryModel::Result<ItemHandle> InventoryModel::Deliver(
   return MakeHandle(InventoryTable::kShield, *shield);
 }
 
+InventoryModel::Result<void> InventoryModel::RequireKind(
+    ItemHandle handle, InventoryTable table) const {
+  const auto valid = Check(handle);
+  if (!valid) return valid;
+  if (handle.table != table) {
+    return HandleError(
+        m_policy_.scope, handle,
+        std::format("expected the {} table", InventoryTableName(table)));
+  }
+  return {};
+}
+
+InventoryModel::Result<GemSockets> InventoryModel::ResolveGems(
+    const GemHandles& gems) const {
+  GemSockets sockets{};
+  for (std::size_t socket = 0; socket < gems.size(); ++socket) {
+    const auto& gem = gems[socket];
+    if (!gem) continue;
+    const auto valid = RequireKind(*gem, InventoryTable::kGem);
+    if (!valid) return std::unexpected(valid.error());
+    sockets[socket] = gem->slot;
+  }
+  return sockets;
+}
+
+InventoryModel::Result<ItemHandle> InventoryModel::Assemble(
+    const WeaponAssembly& assembly, std::optional<ItemHandle> replacing) {
+  auto valid = RequireKind(assembly.blade, InventoryTable::kBlade);
+  if (valid) valid = RequireKind(assembly.grip, InventoryTable::kGrip);
+  if (valid && replacing) {
+    valid = RequireKind(*replacing, InventoryTable::kWeapon);
+  }
+  if (!valid) return std::unexpected(valid.error());
+  const auto gems = ResolveGems(assembly.gems);
+  if (!gems) return std::unexpected(gems.error());
+  const WeaponItem weapon{.blade = assembly.blade.slot,
+                          .grip = assembly.grip.slot,
+                          .gems = *gems,
+                          .name = assembly.name};
+  if (replacing && *ItemAt(m_state_.weapons, replacing->slot) == weapon) {
+    return *replacing;
+  }
+  auto next = m_state_;
+  std::uint16_t slot = 0;
+  if (replacing) {
+    slot = replacing->slot;
+    *ItemAt(next.weapons, slot) = weapon;
+  } else {
+    const auto placed = Insert(next.weapons, m_policy_, weapon);
+    if (!placed) return std::unexpected(placed.error());
+    slot = *placed;
+  }
+  const auto committed = Commit(std::move(next));
+  if (!committed) return std::unexpected(committed.error());
+  return MakeHandle(InventoryTable::kWeapon, slot);
+}
+
+InventoryModel::Result<void> InventoryModel::Disassemble(ItemHandle weapon) {
+  const auto valid = RequireKind(weapon, InventoryTable::kWeapon);
+  if (!valid) return valid;
+  auto next = m_state_;
+  EraseSlots(next.weapons, {weapon.slot});
+  PruneOrder(next, m_policy_);
+  return Commit(std::move(next));
+}
+
+InventoryModel::Result<void> InventoryModel::SetGems(ItemHandle equipment,
+                                                     const GemHandles& gems) {
+  const auto valid = Check(equipment);
+  if (!valid) return valid;
+  if (equipment.table != InventoryTable::kWeapon &&
+      equipment.table != InventoryTable::kShield) {
+    return HandleError(m_policy_.scope, equipment,
+                       "only a weapon or shield has gem sockets");
+  }
+  const auto sockets = ResolveGems(gems);
+  if (!sockets) return std::unexpected(sockets.error());
+  auto next = m_state_;
+  if (equipment.table == InventoryTable::kWeapon) {
+    ItemAt(next.weapons, equipment.slot)->gems = *sockets;
+  } else {
+    ItemAt(next.shields, equipment.slot)->gems = *sockets;
+  }
+  return Commit(std::move(next));
+}
+
 InventoryModel::Result<void> InventoryModel::Remove(ItemHandle handle) {
   auto valid = Check(handle);
   if (!valid) return valid;
