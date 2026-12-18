@@ -41,6 +41,14 @@ std::size_t Index(InventoryTable table) {
   return static_cast<std::size_t>(table);
 }
 
+Result<void> CheckTable(InventoryTable table, std::string_view scope) {
+  if (Index(table) >= kInventoryTableCount) {
+    return std::unexpected(
+        std::format("{}: invalid inventory table {}", scope, Index(table)));
+  }
+  return {};
+}
+
 std::unexpected<std::string> SlotError(std::string_view scope,
                                        InventoryTable table, std::size_t slot,
                                        std::string_view reason) {
@@ -1298,6 +1306,8 @@ std::optional<ItemHandle> InventoryModel::HandleAt(InventoryTable table,
 }
 
 InventoryModel::Result<void> InventoryModel::Check(ItemHandle handle) const {
+  const auto valid = CheckTable(handle.table, m_policy_.scope);
+  if (!valid) return valid;
   if (handle.owner != m_owner_) {
     return HandleError(m_policy_.scope, handle,
                        "the handle belongs to another inventory");
@@ -1484,6 +1494,19 @@ InventoryModel::Result<void> InventoryModel::Remove(ItemHandle handle) {
   return Commit(std::move(next));
 }
 
+InventoryModel::Result<void> InventoryModel::Consume(ItemHandle stack) {
+  const auto valid = Check(stack);
+  if (!valid) return valid;
+  if (stack.table != InventoryTable::kMisc) {
+    return HandleError(m_policy_.scope, stack,
+                       "only a misc stack can be consumed");
+  }
+  auto item = *ItemAt(m_state_.misc, stack.slot);
+  if (item.count == 1) return Remove(stack);
+  --item.count;
+  return Update(stack, std::move(item));
+}
+
 template <class T>
 InventoryModel::Result<void> InventoryModel::UpdateItem(ItemHandle handle,
                                                         T item) {
@@ -1586,6 +1609,7 @@ InventoryModel::Result<void> InventoryModel::Wear(ItemHandle armor,
 InventoryModel::Result<void> InventoryModel::SetOrder(
     InventoryTable table, std::span<const ItemHandle> rows) {
   auto valid = RequireCarried("a list order");
+  if (valid) valid = CheckTable(table, m_policy_.scope);
   if (!valid) return valid;
   Slots slots;
   slots.reserve(rows.size());
@@ -1601,6 +1625,24 @@ InventoryModel::Result<void> InventoryModel::SetOrder(
   }
   auto next = m_state_;
   next.order.Rows(table) = std::move(slots);
+  return Commit(std::move(next));
+}
+
+InventoryModel::Result<void> InventoryModel::RebuildOrder(
+    InventoryTable table) {
+  auto valid = RequireCarried("a list order");
+  if (valid) valid = CheckTable(table, m_policy_.scope);
+  if (!valid) return valid;
+  auto next = m_state_;
+  auto& rows = next.order.Rows(table);
+  ForEachTable(next, [&](InventoryTable current, const auto& entries) {
+    if (current != table) return;
+    for (const auto& entry : entries) {
+      if (std::ranges::find(rows, entry.slot) == rows.end()) {
+        rows.push_back(entry.slot);
+      }
+    }
+  });
   return Commit(std::move(next));
 }
 

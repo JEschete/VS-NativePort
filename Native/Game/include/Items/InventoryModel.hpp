@@ -306,6 +306,8 @@ class InventoryModel {
   // Removes an item; a weapon takes its blade, grip and gems with it and a
   // shield its gems. A part attached to a weapon or shield is refused.
   [[nodiscard]] Result<void> Remove(ItemHandle handle);
+  // Takes one from a misc stack and removes the exhausted instance.
+  [[nodiscard]] Result<void> Consume(ItemHandle stack);
   // Replaces an item's values; its definition and placement are kept and a
   // different definition is refused.
   [[nodiscard]] Result<void> Update(ItemHandle handle, BladeItem item);
@@ -322,6 +324,8 @@ class InventoryModel {
   [[nodiscard]] Result<void> Wear(ItemHandle armor, std::uint8_t limb);
   [[nodiscard]] Result<void> SetOrder(InventoryTable table,
                                       std::span<const ItemHandle> rows);
+  // Keeps the existing row order and appends unlisted occupied slots.
+  [[nodiscard]] Result<void> RebuildOrder(InventoryTable table);
 
  private:
   InventoryModel(Catalog catalog, const InventoryPolicy& policy,

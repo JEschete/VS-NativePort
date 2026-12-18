@@ -257,6 +257,97 @@ TEST_CASE("Inventory model handles belong to the model that issued them",
   CHECK(moved.Misc(misc) != nullptr);
 }
 
+TEST_CASE("Inventory model refuses invalid list tables without changing order",
+          "[inventory-model][inventory-table-validation]") {
+  auto model = Carried();
+  const auto misc = RequireValue(model.Add(Misc()));
+  RequireOk(model.SetOrder(InventoryTable::kMisc, std::array{misc}));
+  const auto before = model.State();
+  const auto result = model.SetOrder(
+      static_cast<InventoryTable>(items::kInventoryTableCount), {});
+  CHECK_FALSE(result.has_value());
+  CHECK(model.State() == before);
+  if (!result) CHECK(result.error().contains("invalid inventory table"));
+}
+
+TEST_CASE("Inventory model rejects handles with invalid tables before indexing",
+          "[inventory-model][inventory-table-validation]") {
+  auto model = Carried();
+  const auto misc = RequireValue(model.Add(Misc()));
+  auto invalid = misc;
+  invalid.table = static_cast<InventoryTable>(items::kInventoryTableCount);
+  RequireRefusal(model.Check(invalid), "invalid inventory table");
+  RequireRefusal(model.Remove(invalid), "invalid inventory table");
+  CHECK(model.Misc(misc) != nullptr);
+}
+
+TEST_CASE("Inventory consumption keeps wide-slot handles until exhaustion",
+          "[inventory-model][inventory-native-operations]") {
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(InventoryTable::kMisc)] = 300;
+  items::InventoryState state;
+  state.misc.push_back({260, Misc(2)});
+  state.order.misc = {260};
+  auto model = RequireValue(
+      InventoryModel::FromState(Catalog(), policy, std::move(state)));
+  const auto handle = model.HandleAt(InventoryTable::kMisc, 260);
+  if (!handle) FAIL("missing wide-slot stack");
+  RequireOk(model.Consume(*handle));
+  const auto* remaining = model.Misc(*handle);
+  if (remaining == nullptr) FAIL("consuming one invalidated a live stack");
+  CHECK(remaining->count == 1);
+  RequireOk(model.Consume(*handle));
+  CHECK(model.State().misc.empty());
+  CHECK(model.State().order.misc.empty());
+  RequireRefusal(model.Consume(*handle), "stale item handle");
+}
+
+TEST_CASE("Inventory consumption refuses other item kinds and foreign handles",
+          "[inventory-model][inventory-native-operations]") {
+  auto model = Carried();
+  const auto blade = RequireValue(model.Add(Blade()));
+  auto other = Carried();
+  const auto foreign = RequireValue(other.Add(Misc()));
+  const auto before = model.State();
+  RequireRefusal(model.Consume(blade), "only a misc stack");
+  RequireRefusal(model.Consume(foreign), "another inventory");
+  CHECK(model.State() == before);
+}
+
+TEST_CASE("Inventory order repair retains survivors and appends reused slots",
+          "[inventory-model][inventory-native-operations]") {
+  auto model = Carried();
+  const auto first = RequireValue(model.Add(Gem()));
+  const auto second = RequireValue(model.Add(Gem(262)));
+  const auto third = RequireValue(model.Add(Gem(263)));
+  RequireOk(model.SetOrder(InventoryTable::kGem, std::array{third}));
+  RequireOk(model.RebuildOrder(InventoryTable::kGem));
+  CHECK(model.State().order.gems ==
+        std::vector<std::uint16_t>{third.slot, first.slot, second.slot});
+  RequireOk(model.Remove(first));
+  const auto replacement = RequireValue(model.Add(Gem(264)));
+  RequireOk(model.RebuildOrder(InventoryTable::kGem));
+  CHECK(model.State().order.gems ==
+        std::vector<std::uint16_t>{third.slot, second.slot, replacement.slot});
+  RequireRefusal(model.Check(first), "stale item handle");
+}
+
+TEST_CASE("Inventory order repair refuses invalid tables and storage orders",
+          "[inventory-model][inventory-native-operations]") {
+  auto model = Carried();
+  const auto misc = RequireValue(model.Add(Misc()));
+  RequireOk(model.SetOrder(InventoryTable::kMisc, std::array{misc}));
+  const auto before = model.State();
+  RequireRefusal(model.RebuildOrder(
+                     static_cast<InventoryTable>(items::kInventoryTableCount)),
+                 "invalid inventory table");
+  CHECK(model.State() == before);
+  auto storage =
+      RequireValue(InventoryModel::Create(Catalog(), items::kStoragePolicy));
+  RequireRefusal(storage.RebuildOrder(InventoryTable::kMisc),
+                 "only the carried inventory");
+}
+
 TEST_CASE("Inventory model updates keep the definition and placement",
           "[inventory-model]") {
   auto model = Carried();
