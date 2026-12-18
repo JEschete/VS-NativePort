@@ -13,6 +13,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/ActorSwitching.hpp"
 #include "Menu/Status/ActorSwitchingLive.hpp"
@@ -325,11 +326,11 @@ TEST_CASE("Limb and equipment row counts stop at the first unnamed limb",
   constexpr std::array<std::uint8_t, 6> kThree{1, 2, 3, 0, 5, 6};
   constexpr std::array<std::uint8_t, 8> kAll{1, 1, 1, 1, 1, 1, 1, 1};
   CHECK(st::LimbCount(kThree) == 3);
-  CHECK(st::LimbCount(kAll) == 6);
-  CHECK(st::LimbCount({}) == 0);
+  CHECK(st::LimbCount(kAll) == 8);
+  CHECK(st::LimbCount(std::span<const std::uint8_t>{}) == 0);
   CHECK(st::EquipmentRowCount(kThree, 0) == 5);
   CHECK(st::EquipmentRowCount(kThree, 0x8001) == 6);
-  CHECK(st::EquipmentRowCount(kAll, 1) == 9);
+  CHECK(st::EquipmentRowCount(kAll, 1) == 11);
 }
 
 namespace {
@@ -362,6 +363,8 @@ struct LiveActorSlot {
 // A local menu table over a freshly loaded MENU4.PRG's state, both restored
 // when the test ends.
 struct LiveSwitchScene {
+  menu_session_tests::SavedMenuState saved_menu;
+
   LiveSwitchScene() {
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     fw::EndProgramState(fw::MenuProgram::kMenu4);
@@ -437,6 +440,21 @@ TEST_CASE("Live actor switch names only an actor with a record",
   CHECK(st::LiveAnimateActorSwitch(2) == 0);
   CHECK(st::StatusScreen().selected_actor == 2);
   CHECK(row.x == 180);
+}
+
+TEST_CASE("Live actor headers preserve zero-valued glyphs before the name ends",
+          "[status-switching-live][names]") {
+  LiveSwitchScene scene;
+  const LiveActorSlot named(1);
+  named.stats->name[0] = 0;
+  named.stats->name[1] = 0x10;
+  named.stats->name[2] = static_cast<char>(0xE7);
+  REQUIRE(st::LiveAnimateActorSwitch(2) == 0);
+  const auto text = fw::MenuRowText(fw::SessionState(), scene.rows[4]);
+  REQUIRE(text.size() >= 3);
+  CHECK(text[0] == 0);
+  CHECK(text[1] == 0x10);
+  CHECK(text[2] == 0xFF);
 }
 
 TEST_CASE("Live vitals refuse a selected actor without a record",

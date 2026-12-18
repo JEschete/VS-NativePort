@@ -18,6 +18,7 @@ inline constexpr std::size_t kVariableFontGlyphCount = 413;
 inline constexpr std::uint32_t kVariableFontGlyphsPerTable = 189;
 inline constexpr std::uint32_t kVariableFontGlyphsPerRow = 21;
 inline constexpr int kVariableFontSpaceAdvance = 6;
+inline constexpr int kVariableFontCellSize = 12;
 // The continuation arrow's three animation glyphs end at this code.
 inline constexpr std::uint32_t kTextArrowGlyph = 0xBC;
 
@@ -36,6 +37,10 @@ inline constexpr std::uint32_t kMenuFontColor = 384;
 // BATTLE.PRG vs_battle_setFontStyle (5BF94.c:1699): table 0, the menu
 // brightness and the palette.
 void SetMenuFontStyle(FontStyle& style, std::uint8_t palette_offset) noexcept;
+
+[[nodiscard]] int VariableWidthGlyphAdvance(
+    const FontStyle& style, std::span<const std::uint8_t> glyph_widths,
+    std::uint32_t glyph) noexcept;
 
 // BATTLE.PRG vs_battle_printVariableWidthFontChar (5BF94.c:1678): queues the
 // glyph's sprite at (x, y) and returns the next pen x. Space advances six

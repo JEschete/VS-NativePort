@@ -24,6 +24,7 @@ class DetailTransitionHost {
   virtual ~DetailTransitionHost() = default;
   virtual void Refuse(std::string_view reason) = 0;
   [[nodiscard]] virtual std::span<Framework::MenuRow> Rows() = 0;
+  [[nodiscard]] virtual int EquipmentPage() const { return 0; }
   [[nodiscard]] virtual std::span<const std::uint8_t> StatusText() = 0;
   virtual Framework::MenuRow* CreateTitle(
       const Framework::RowPlacement& placement,

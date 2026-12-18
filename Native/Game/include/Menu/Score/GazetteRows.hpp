@@ -90,6 +90,8 @@ class ScrollableRowHost {
 
   // vs_main_frameBuf.
   [[nodiscard]] virtual int FrameBufferIndex() = 0;
+  [[nodiscard]] virtual std::span<const std::uint8_t> Text(
+      const Framework::MenuRow& row) = 0;
   // vs_main_setSpriteDefaultTexPage before the row's ordering entry.
   virtual void DrawScrollArrow(const ScrollArrowSprite& arrow) = 0;
   // vs_mainMenu_renderRowLabel: the pen after `character`.

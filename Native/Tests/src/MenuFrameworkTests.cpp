@@ -30,6 +30,7 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace {
@@ -271,9 +272,11 @@ class FakeQueue final : public VS::Render::PacketQueue {
   [[nodiscard]] std::uint32_t ChainLink() const override { return 0; }
   bool Emit(std::span<const std::uint32_t> packet) override {
     words += packet.size();
+    packets.emplace_back(packet.begin(), packet.end());
     return true;
   }
   std::size_t words = 0;
+  std::vector<std::vector<std::uint32_t>> packets;
 };
 
 // Every request lands in the fake's records; nothing touches a live global.
@@ -445,6 +448,22 @@ TEST_CASE("Menu framework can force cursor memory for a screen",
   CHECK(fixture.state.main_menu.selected_row == 0);
 }
 
+TEST_CASE("Equipment cursor memory retains pages beyond a byte",
+          "[menu-framework][dynamic-body-plans]") {
+  Fixture f;
+  f.host.settings.cursor_memory = 1;
+  f.state.equipment_row = 299;
+  std::vector<fw::RowText> texts(300);
+  std::vector<std::int32_t> types(300);
+  fw::CreateMenuRows(f.ctx, 300, 0x19142, texts, types);
+  CHECK(fw::HighlightedRow(f.ctx) == 299);
+  CHECK(f.state.main_menu.sub_menu_page > 255);
+  static_cast<void>(fw::CloseRowsAndRememberCursor(f.ctx));
+  fw::CreateMenuRows(f.ctx, 300, 0x19142, texts, types);
+  CHECK(fw::HighlightedRow(f.ctx) == 299);
+  CHECK(f.state.equipment_row + f.state.equipment_page == 299);
+}
+
 TEST_CASE("Owned Status detail transitions use Context rows",
           "[menu-framework][status-terminal-framework]") {
   Fixture fixture;
@@ -483,6 +502,19 @@ TEST_CASE("Owned Status item rows use Context storage",
   CHECK(row->y == kRowY);
   CHECK(row->text[0] == kGlyphA);
   CHECK(row->text[1] == kGlyphB);
+}
+
+TEST_CASE("Status detail transitions resolve the selected equipment page",
+          "[menu-framework][status-terminal-framework][dynamic-body-plans]") {
+  Fixture f;
+  f.state.equipment_page = 291;
+  auto& row = f.host.rows[18];
+  row.x = 47;
+  VS::Menu::Status::HoistOwnedEquipmentRow(f.ctx, 299);
+  CHECK(row.state == fw::RowState::kSlideX);
+  CHECK(row.target0 == 155);
+  CHECK(row.selected == 1);
+  CHECK(f.host.rows[10].selected == 0);
 }
 
 // The door-name table and label row the map labels read, restored after.
@@ -721,15 +753,74 @@ TEST_CASE("Menu framework SetMenuItem copies the row text to its end",
 TEST_CASE("Menu framework retains enemy names longer than the legacy slot",
           "[menu-framework][menu]") {
   Fixture f;
-  std::array<std::uint8_t, 31> long_name{};
-  std::ranges::fill(long_name, kGlyphA);
+  std::vector<std::uint8_t> long_name(GENERATE(31, 39, 96), kGlyphA);
+  long_name[5] = 0;
   long_name.back() = kTerminator;
   const fw::MenuRow& row =
       fw::SetMenuItem(f.ctx, {.row = kSampleRow}, long_name);
 
-  CHECK(std::equal(long_name.begin(), long_name.end() - 1, row.text.begin()));
-  CHECK(row.text[long_name.size() - 1] == kRowEnd);
+  const auto text = fw::MenuRowText(f.state, row);
+  REQUIRE(text.size() >= long_name.size());
+  CHECK(std::equal(long_name.begin(), long_name.end() - 1, text.begin()));
+  CHECK(text[long_name.size() - 1] == kRowEnd);
   CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("Native menu names survive state copies and clear on reuse and exit",
+          "[menu-framework][menu]") {
+  Fixture f;
+  std::vector<std::uint8_t> name(96, kGlyphA);
+  name.back() = kTerminator;
+  const auto original = fw::SetMenuItem(f.ctx, {.row = kSampleRow}, name);
+  const auto saved = f.state;
+  const auto& replacement =
+      fw::SetMenuItem(f.ctx, {.row = kSampleRow}, kSampleText);
+  CHECK(replacement.native_text_slot == 0);
+  CHECK(fw::MenuRowText(f.state, replacement)[0] == kGlyphA);
+  CHECK(fw::MenuRowText(f.state, replacement)[5] == kRowEnd);
+  CHECK(fw::MenuRowText(saved, original).size() == name.size());
+  CHECK(fw::MenuRowText(saved, original).back() == kRowEnd);
+  fw::SetMenuItem(f.ctx, {.row = kSampleRow}, name);
+  fw::ReleaseMenuRows(f.ctx);
+  CHECK(f.state.row_text[kSampleRow].overflow.empty());
+  CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("Long actor headers reveal their final glyph within the row",
+          "[menu-framework][menu][names]") {
+  Fixture f;
+  std::array<std::uint8_t, VS::Render::kVariableFontGlyphCount> widths{};
+  std::ranges::fill(widths, 7);
+  f.tables.glyph_widths = widths;
+  std::vector<std::uint8_t> name(40, kGlyphA);
+  name.push_back(kGlyphC);
+  name.push_back(kTerminator);
+  auto& row =
+      fw::SetMenuItem(f.ctx, {.row = kSampleRow, .x = 180, .w = 140}, name);
+  row.scroll_text = true;
+  bool inside = true;
+  bool saw_tail = false;
+  for (int frame = 0; frame < 400; ++frame) {
+    f.host.queue.packets.clear();
+    fw::DrawMenuItem(f.ctx, row);
+    for (const auto& packet : f.host.queue.packets) {
+      if (packet.size() != VS::Render::kSpritePacketWords ||
+          packet[VS::Render::kSpriteDrawModeWord] != 0xE100002D) {
+        continue;
+      }
+      const int x = static_cast<std::int16_t>(
+          packet[VS::Render::kSpritePositionWord] & 0xFFFF);
+      const int width =
+          static_cast<int>(packet[VS::Render::kSpriteSizeWord] & 0xFFFF);
+      inside = inside && x >= row.x && x + width <= row.x + row.w;
+      saw_tail =
+          saw_tail || (packet[VS::Render::kSpriteTextureWord] & 0xFFFF) == 216;
+    }
+  }
+  CHECK(inside);
+  CHECK(saw_tail);
+  CHECK(f.host.refusals.empty());
+  CHECK(fw::MenuRowText(f.state, row).size() == name.size());
 }
 
 TEST_CASE("Menu framework SetMenuItem stops at the end of an open source",
@@ -740,6 +831,16 @@ TEST_CASE("Menu framework SetMenuItem stops at the end of an open source",
   const fw::MenuRow& refused = fw::SetMenuItem(f.ctx, {.row = 0}, open);
   CHECK(refused.text[0] == kGlyphA);
   CHECK(refused.text[2] == kRowEnd);
+  CHECK(f.host.refusals.size() == 1);
+}
+
+TEST_CASE("Menu row text refuses a missing spacing argument without leaking it",
+          "[menu-framework][menu]") {
+  Fixture f;
+  const std::array<std::uint8_t, 2> open{kGlyphA, kSpacing};
+  const auto& row = fw::SetMenuItem(f.ctx, {.row = 0}, open);
+  CHECK(row.text[0] == kGlyphA);
+  CHECK(row.text[1] == kRowEnd);
   CHECK(f.host.refusals.size() == 1);
 }
 

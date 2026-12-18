@@ -4644,7 +4644,7 @@
    "F02675 Live uses real transition rows and diagnoses missing actors",
    "F02675 enters rows before accepting input",
    "F02675 equipment cycling skips empty rows and favors R1",
-   "F02675 narrows entry row but keeps word request and return",
+   "F02675 retains native entry row and word request and return",
    "F02675 refuses missing owners without indexing invalid actor",
    "F02675 shield help retains signed limb comparison and byte cursor",
    "F02676 Live enters real list phase and resets before repeated entry",

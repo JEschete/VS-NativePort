@@ -86,7 +86,6 @@ using VS::Core::Math::SVECTOR;
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
-using VS::Battle::TargetLabelLine;
 using VS::Battle::TargetSphereLabelView;
 using VS::Battle::TargetVolume;
 
@@ -101,6 +100,8 @@ using battle::TargetPoint;
 // The area shape byte keeps the shape in its low bits and the angle above.
 constexpr int kAreaShapeMask = 7;
 constexpr int kAreaAngleShift = 3;
+constexpr int kCommandLimbSignBit = 128;
+constexpr int kCommandLimbByteRange = 256;
 // The text box the target list describes its targets in.
 constexpr int kInformationTextBox = 7;
 // The frame of the "no targets" message.
@@ -122,12 +123,6 @@ static_assert(std::tuple_size_v<decltype(ActionState::previews)> ==
               static_cast<std::size_t>(battle::kTargetPreviewCapacity));
 static_assert(std::tuple_size_v<decltype(ActionRequestRecord::targets)> ==
               static_cast<std::size_t>(battle::kSelectionTargetCapacity));
-// The sphere's area previews are read as label lines by its highlights.
-static_assert(sizeof(VS::Battle::TargetPreview) == sizeof(TargetLabelLine));
-static_assert(offsetof(VS::Battle::TargetPreview, actor_id) ==
-              offsetof(TargetLabelLine, opaque9));
-static_assert(offsetof(VS::Battle::TargetPreview, limb) ==
-              offsetof(TargetLabelLine, opaque_a));
 // A sphere spec is a targeting volume in the action state's byte order.
 static_assert(sizeof(VS::Battle::TargetSphereSpec) == sizeof(TargetVolume));
 // The label and text views share the sphere allocation.
@@ -191,13 +186,22 @@ VS::Battle::TargetSphereRecord* LiveSphere() {
       VS::Battle::targetSphere);
 }
 
+VS::Battle::LimbStats* NativeBodyPart(battle::ActorLimbTarget part) {
+  const auto* actor = LiveActor(part.actor);
+  if (actor == nullptr || actor->stats == nullptr || part.limb < 0 ||
+      static_cast<std::size_t>(part.limb) >= actor->stats->limbs.size()) {
+    return nullptr;
+  }
+  return &actor->stats->limbs[part.limb];
+}
+
 ActionTargetPreview ReadPreview(const VS::Battle::TargetPreview& raw) {
   return {.position = ToPoint(raw.position),
           .kind = raw.kind,
           .actor_id = raw.actor_id,
           .limb = raw.limb,
           .effect = static_cast<std::uint8_t>(raw.effect),
-          .preview_amount = static_cast<std::uint16_t>(raw.preview_amount),
+          .preview_amount = raw.preview_amount,
           .hit_chance = raw.hit_chance,
           .removed_statuses = static_cast<std::uint32_t>(raw.removed_statuses),
           .action_kind = static_cast<std::uint8_t>(raw.action_kind),
@@ -213,7 +217,7 @@ void WritePreview(VS::Battle::TargetPreview& raw,
   raw.actor_id = preview.actor_id;
   raw.limb = preview.limb;
   raw.effect = static_cast<char>(preview.effect);
-  raw.preview_amount = static_cast<std::int16_t>(preview.preview_amount);
+  raw.preview_amount = preview.preview_amount;
   raw.hit_chance = preview.hit_chance;
   raw.removed_statuses = static_cast<int>(preview.removed_statuses);
   raw.action_kind = static_cast<char>(preview.action_kind);
@@ -368,7 +372,15 @@ battle::TargetingActor ActorView(const VS::Battle::Actor& actor,
   view.command_limb = actor.command_arg1.halves[1];
   view.command_point = CommandPoint(actor);
   view.command_target_byte = actor.command_arg1.bytes[0];
-  view.command_limb_byte = actor.command_arg1.bytes[2];
+  const int limb_byte = actor.command_arg1.bytes[2];
+  view.command_limb_byte = limb_byte < kCommandLimbSignBit
+                               ? limb_byte
+                               : limb_byte - kCommandLimbByteRange;
+  if (const auto selected = VS::Actors::LiveActorCommandActionSlot(&actor)) {
+    view.command_limb = static_cast<int>(selected->target_limb);
+    view.command_limb_byte = view.command_limb;
+  }
+  view.limb_count = static_cast<int>(stats.limbs.size());
   return view;
 }
 
@@ -460,7 +472,7 @@ class LiveActionTargetingHost final : public battle::ActionTargetingHost {
     }
     hit->targets_position = 0;
     hit->target.target_actor = static_cast<std::uint8_t>(target.actor);
-    hit->target.target_limb = static_cast<std::int8_t>(target.limb);
+    hit->target.target_limb = target.limb;
   }
   void SetSelectionPositionTarget(int index, int mode,
                                   TargetPoint point) override {
@@ -596,10 +608,14 @@ class LiveActionTargetingHost final : public battle::ActionTargetingHost {
   [[nodiscard]] int BoneTag(int slot, int bone, int kind) const override {
     return VS::Actors::LiveActorBoneTag(slot, bone, kind);
   }
+  [[nodiscard]] int BodyPartBone(int slot, int limb) const override {
+    return VS::Actors::FindLiveActorTargetPartBone(slot, limb);
+  }
   [[nodiscard]] TargetPoint LowGroupBonePosition(
       int slot, int limb, TargetPoint current) const override {
     SVECTOR position = ToSvector(current);
-    VS::Actors::LiveActorLowGroupBonePosition(slot, limb, &position, 0);
+    const int bone = BodyPartBone(slot, limb);
+    if (bone >= 0) VS::Actors::LiveActorBonePosition(slot, bone, &position, 0);
     return ToPoint(position);
   }
   [[nodiscard]] TargetPoint TaggedBonePosition(
@@ -856,6 +872,12 @@ char* LiveTargetText(battle::TargetText text) {
         return VS::Actors::LiveActorDisplayName(actor);
       }
       break;
+    case TargetTextSource::kBodyPartName:
+      if (auto* part = NativeBodyPart({text.value, text.limb});
+          part != nullptr && !part->display_name.empty()) {
+        return part->display_name.data();
+      }
+      break;
     case TargetTextSource::kEmptyStatus:
       return VS::Battle::emptyStatusString.data();
     case TargetTextSource::kStatusLineTemplate:
@@ -981,8 +1003,7 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
                          count);
       return;
     }
-    VS::Battle::UpdateSphereTargetHighlightsEntry(
-        reinterpret_cast<TargetLabelLine*>(list), count);
+    VS::Battle::UpdateSphereTargetHighlightsEntry(list, count);
   }
   void DrawTerrainIntersection(TargetPoint point, int scale) override {
     if (!transform_) {
@@ -1008,10 +1029,13 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
   }
 
   void DisablePalettePulse(int actor, int pulse_slot) override {
-    VS::Actors::DisableLiveModelPalettePulse(actor, pulse_slot);
+    VS::Actors::DisableLiveModelPalettePulse(
+        actor, VS::Actors::LiveActorBodyPartPaletteGroup(actor, pulse_slot));
   }
   void EnablePalettePulse(int actor, int pulse_flags, int pulse_slot) override {
-    VS::Actors::EnableLiveModelPalettePulse(actor, pulse_flags, pulse_slot);
+    VS::Actors::EnableLiveModelPalettePulse(
+        actor, pulse_flags,
+        VS::Actors::LiveActorBodyPartPaletteGroup(actor, pulse_slot));
   }
   void SetActorTint(int actor, bool tinted) override {
     if (!tinted) {
@@ -1099,6 +1123,14 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
     raw.world_position = ToSvector(label.world_position);
   }
   void SetLabelText(int index, battle::TargetLabelText text) override {
+    if (InRange(sphere_.labels, index) && text.body_part) {
+      if (auto* part = NativeBodyPart(*text.body_part);
+          part != nullptr && !part->compact_name.empty()) {
+        sphere_.labels[index].text =
+            part->compact_name.data() + (text.skip_first_character ? 1 : 0);
+        return;
+      }
+    }
     if (!InRange(sphere_.labels, index) ||
         !InRange(VS::Battle::limbNames, text.limb_name) ||
         VS::Battle::limbNames[text.limb_name] == nullptr) {
@@ -1109,6 +1141,10 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
     const std::span name(VS::Battle::limbNames[text.limb_name], 2);
     sphere_.labels[index].text =
         text.skip_first_character ? &name[1] : &name[0];
+  }
+  bool HasBodyPartName(battle::ActorLimbTarget part) const override {
+    const auto* body = NativeBodyPart(part);
+    return body != nullptr && !body->display_name.empty();
   }
   [[nodiscard]] bool LabelsSettled() const override {
     return VS::Battle::AreTargetLabelsSettledEntry() != 0;

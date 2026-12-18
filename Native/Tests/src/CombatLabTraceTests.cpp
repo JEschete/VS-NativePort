@@ -1552,6 +1552,24 @@ TEST_CASE(
   CheckReactionActor(state.player_actors[1]);
 }
 
+TEST_CASE("Player observations retain an extra part's fifth action",
+          "[player][diagnostics][inspection][dynamic-body-plans]") {
+  ReactionInspectionFixture fixture;
+  fixture.enemy_stats.ResizeBodyParts(9);
+  std::vector<std::vector<VS::Actors::ActorLimbAction>> actions(9);
+  actions.back().resize(5);
+  actions.back().back() = {.action_id = 97, .index = 4};
+  VS::Battle::actionDefinitions[97].type = kActionTypeSpell;
+  REQUIRE(VS::Actors::SetLiveActorLimbActions(
+      VS::Actors::LiveActorIdentity(&fixture.enemy), actions));
+  const auto observed =
+      VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
+  REQUIRE(observed.player_actors.size() == 2);
+  CHECK(observed.player_actors[1].action_ids == std::vector<int>{97});
+  CHECK(observed.player_actors[1].spell_action_ids == std::vector<int>{97});
+  CHECK(fixture.enemy_stats.limb_actions.back().front().action_id == 0);
+}
+
 TEST_CASE(
     "Observations see absent AI after actor slot reuse",
     "[player][diagnostics][inspection][ai-owner-observation][issue-540]") {

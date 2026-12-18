@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/TerminalControllers.hpp"
@@ -15,12 +16,12 @@ constexpr std::uint32_t kNextActor = 8;
 constexpr std::uint32_t kShoulders = kPreviousActor | kNextActor;
 constexpr std::uint32_t kTriangle = 16;
 constexpr std::uint32_t kCross = 64;
-constexpr int kRows = 9;
 constexpr int kEquipmentRowBase = 10;
 constexpr int kFirstComponent = 21;
 constexpr int kComponentEnd = 26;
 constexpr int kTitleRow = 32;
 constexpr int kNameRow = 4;
+constexpr std::uint8_t kNoLimbSelected = 0xFF;
 constexpr int kAnimationFrames = 10;
 constexpr int kModelSlide = 128;
 constexpr int kMainElement = 9;
@@ -139,7 +140,11 @@ constexpr std::uint8_t kDetails = 5;
       return false;
     }
   }
-  state.selected_row = static_cast<std::uint8_t>(row);
+  state.selected_row = row;
+  auto& frame = host.Frame();
+  frame.selected_equipment = row;
+  frame.equipment_page = std::clamp(
+      frame.equipment_page, std::max(0, row - kStatusEquipmentRows + 1), row);
   if (!ShowEquipment(host, row, limbs, true)) {
     return false;
   }
@@ -150,9 +155,9 @@ constexpr std::uint8_t kDetails = 5;
   if (!text || text->name.empty() || text->description.empty()) {
     return false;
   }
-  auto* item = host.CreateRow(
-      {row + kEquipmentRowBase, kDetailX, kDetailY, kDetailWidth, 0},
-      text->name);
+  auto* item = host.CreateRow({row - frame.equipment_page + kEquipmentRowBase,
+                               kDetailX, kDetailY, kDetailWidth, 0},
+                              text->name);
   if (item == nullptr) {
     return false;
   }
@@ -329,11 +334,10 @@ constexpr std::uint8_t kDetails = 5;
   if (none.empty() || nothing.empty()) {
     return std::unexpected(TerminalError::kMissingText);
   }
-  std::array<TerminalRowText, kRows> rows{};
-  std::array<std::int32_t, kRows> flags{};
-  std::array<std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes>,
-             kRows>
-      descriptions{};
+  std::vector<TerminalRowText> rows(count);
+  std::vector<std::int32_t> flags(count);
+  std::vector<std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes>>
+      descriptions(count);
   const std::uint32_t disabled =
       static_cast<std::uint32_t>(!actor.analyzed && frame.selected_actor != 1);
   for (int index = 0; index < count; ++index) {
@@ -351,10 +355,11 @@ constexpr std::uint8_t kDetails = 5;
     if (index < 2) {
       style = (index == 0 ? kWeaponStyle : kShieldStyle) | disabled;
     } else if (index - 2 < limbs) {
-      style = ((static_cast<std::uint32_t>(actor.limb_names[row - 2]) +
-                kLimbLabelBase)
-               << kRowLabelShift) +
-              disabled;
+      style =
+          ((static_cast<std::uint32_t>(actor.limb_names[row - 2].legacy_index) +
+            kLimbLabelBase)
+           << kRowLabelShift) +
+          disabled;
     }
     flags[row] = static_cast<std::int32_t>(rows[row].flags | style);
   }
@@ -393,7 +398,12 @@ constexpr std::uint8_t kDetails = 5;
       if (limb >= limbs) {
         limb = limbs - 1;
       }
-      frame.selected_element = static_cast<std::uint8_t>(limb);
+      frame.first_limb = limb < 0 ? 0
+                                  : static_cast<std::size_t>(limb) /
+                                        kStatusLimbSlots * kStatusLimbSlots;
+      frame.selected_element =
+          limb < 0 ? kNoLimbSelected
+                   : static_cast<std::uint8_t>(limb % kStatusLimbSlots);
       return result;
     }
     const auto entered = UpdateEquipmentDetails(detail, host, result);
@@ -446,10 +456,10 @@ TerminalResult UpdateEquipmentDetails(EquipmentDetailState& state,
   if (!actor) {
     return std::unexpected(TerminalError::kMissingActor);
   }
-  const auto requested =
-      static_cast<std::uint8_t>(static_cast<std::uint32_t>(row) - 1U);
-  if ((row != 0 && requested >= Count(*actor)) ||
-      (row == 0 && state.phase <= 2 && state.selected_row >= Count(*actor))) {
+  const auto requested = Core::Math::WrappingSubtract(row, 1);
+  if ((row != 0 && (row < 0 || requested >= Count(*actor))) ||
+      (row == 0 && state.phase <= 2 &&
+       (state.selected_row < 0 || state.selected_row >= Count(*actor)))) {
     return std::unexpected(TerminalError::kInvalidSelection);
   }
   if (row != 0) {
@@ -506,8 +516,8 @@ TerminalResult UpdateEquipmentList(EquipmentListState& state,
     return std::unexpected(TerminalError::kMissingActor);
   }
   if (element != 0) {
-    frame.selected_equipment =
-        static_cast<std::uint8_t>(static_cast<std::uint32_t>(element) + 1U);
+    frame.selected_equipment = Core::Math::WrappingAdd(element, 1);
+    frame.equipment_page = 0;
     state.phase = 0;
     return 0;
   }
@@ -567,7 +577,7 @@ TerminalResult UpdateEquipmentList(EquipmentListState& state,
         return -2;
       }
       if (*result != 0) {
-        frame.selected_equipment = static_cast<std::uint8_t>(*result - 1);
+        frame.selected_equipment = *result - 1;
         state.phase = list_phase::kReturningRow;
       }
       break;

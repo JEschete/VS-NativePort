@@ -13,16 +13,26 @@ using fixture::Event;
 using fixture::World;
 }  // namespace
 
-TEST_CASE("F02675 narrows entry row but keeps word request and return",
-          "[status-terminal][F02675]") {
-  World world;
+TEST_CASE("F02675 retains native entry row and word request and return",
+          "[status-terminal][F02675][dynamic-body-plans]") {
+  World world(0, 300);
   world.frame.vitals_phase = 7;
   REQUIRE(st::UpdateEquipmentDetails(world.detail, world, 257) == 0);
-  CHECK(world.detail.selected_row == 0);
+  CHECK(world.detail.selected_row == 256);
   CHECK(world.detail.selected_element == 9);
   CHECK(world.frame.vitals_phase == 0);
   CHECK(world.Count(Event::kHoist) == 1);
   CHECK(world.Count(Event::kCommand) == 1);
+}
+
+TEST_CASE("Status equipment lists include every native body part",
+          "[status-terminal][dynamic-body-plans]") {
+  World world(0, 9);
+  REQUIRE(st::UpdateEquipmentList(world.list, world.detail, world, 0) == 0);
+  CHECK(world.events.back()[1] == 12);
+  CHECK(world.Count(Event::kFormat) == 12);
+  REQUIRE(st::UpdateEquipmentList(world.list, world.detail, world, 9) == 0);
+  CHECK(world.frame.selected_equipment == 10);
 }
 
 TEST_CASE("F02675 enters rows before accepting input",
@@ -126,7 +136,7 @@ TEST_CASE("F02676 negative selection preserves word result and zero-limb byte",
   World world;
   world.list.phase = 2;
   world.selected_row = -3;
-  world.actors[0].limb_names.fill(0);
+  std::ranges::fill(world.actors[0].limb_names, st::LimbName{});
   REQUIRE(st::UpdateEquipmentList(world.list, world.detail, world, 0) == -2);
   CHECK(world.frame.selected_element == 255);
   CHECK(world.Count(Event::kComparison) == 1);

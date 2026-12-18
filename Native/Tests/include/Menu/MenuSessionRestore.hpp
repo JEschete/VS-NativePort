@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #include "Content/DiscQueue.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -32,7 +34,7 @@ class SavedMenuState {
   SavedMenuState(const SavedMenuState&) = delete;
   SavedMenuState& operator=(const SavedMenuState&) = delete;
   ~SavedMenuState() {
-    VS::Menu::Framework::SessionState() = state_;
+    VS::Menu::Framework::SessionState() = std::move(state_);
     VS::Menu::Framework::MenuOverlayRequest() = request_;
   }
 

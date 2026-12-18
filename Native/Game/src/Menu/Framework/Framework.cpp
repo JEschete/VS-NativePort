@@ -16,7 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
@@ -29,6 +31,8 @@ constexpr std::uint8_t kTextTerminator = 0xE7;
 constexpr std::uint8_t kTextChunkSize = 0xF8;
 constexpr std::uint8_t kTextSpacing = 0xFA;
 constexpr std::uint8_t kRowTextEnd = 0xFF;
+constexpr int kRowTextScrollPause = 30;
+constexpr int kRowTextScrollStep = 6;
 // A text chunk opens with its code and a zero byte.
 constexpr std::size_t kChunkHeaderBytes = 2;
 constexpr auto kDescriptionEnd = kChunkHeaderBytes + kRowDescriptionCopyBytes;
@@ -225,6 +229,9 @@ struct CursorMemory {
   if (!at) {
     return {};
   }
+  if (*at == menu_memory_layout::kSelectedEquipmentOffset) {
+    return {.row = ctx.state.equipment_row, .page = ctx.state.equipment_page};
+  }
   const auto memory = ctx.host.MenuMemory();
   return {.row = memory[*at], .page = memory[*at + 1]};
 }
@@ -232,6 +239,11 @@ struct CursorMemory {
 void RememberCursor(Context& ctx, int menu, const CursorMemory& cursor) {
   const auto at = MemoryIndex(ctx, menu);
   if (!at) {
+    return;
+  }
+  if (*at == menu_memory_layout::kSelectedEquipmentOffset) {
+    ctx.state.equipment_row = cursor.row;
+    ctx.state.equipment_page = cursor.page;
     return;
   }
   const auto memory = ctx.host.MenuMemory();
@@ -301,30 +313,112 @@ void ShowItemDescription(Context& ctx, ItemList list, int index) {
   }
 }
 
+void AppendRowText(MenuRow& row, RowTextState& owned, std::size_t slot,
+                   std::size_t& at, std::uint8_t code) {
+  if (at < row.text.size()) {
+    row.text[at] = code;
+  } else {
+    if (owned.overflow.empty()) {
+      owned.overflow.assign(row.text.begin(), row.text.end());
+      row.text.back() = kRowTextEnd;
+      row.native_text_slot = static_cast<std::uint32_t>(slot + 1);
+    }
+    owned.overflow.push_back(code);
+  }
+  ++at;
+}
+
+void CopyRowText(Context& ctx, MenuRow& row, std::size_t slot,
+                 std::span<const std::uint8_t> text) {
+  RowTextState& owned = ctx.state.row_text[slot];
+  std::size_t output = 0;
+  for (std::size_t source = 0; source < text.size(); ++source) {
+    const auto code = text[source];
+    if (code == kTextSpacing) {
+      if (++source == text.size()) break;
+      AppendRowText(row, owned, slot, output, code);
+      AppendRowText(row, owned, slot, output, text[source]);
+    } else if (code == kTextTerminator) {
+      AppendRowText(row, owned, slot, output, kRowTextEnd);
+      return;
+    } else if (code < kTextNonPrinting) {
+      AppendRowText(row, owned, slot, output, code);
+    }
+  }
+  ctx.host.Refuse("menu row source text without an end");
+  AppendRowText(row, owned, slot, output, kRowTextEnd);
+}
+
+void AdvanceRowTextScroll(RowTextState& state,
+                          std::span<const std::uint8_t> text, bool ended) {
+  if (ended && state.scroll_start == 0) return;
+  const int delay = ended || state.scroll_start == 0 ? kRowTextScrollPause
+                                                     : kRowTextScrollStep;
+  if (++state.scroll_frames < delay) return;
+  state.scroll_frames = 0;
+  state.scroll_start =
+      ended ? 0
+            : state.scroll_start +
+                  (text[state.scroll_start] == kTextSpacing ? 2 : 1);
+}
+
 // The glyphs of a row's text up to its end; 0xFA moves the pen.
 void DrawRowGlyphs(Context& ctx, const MenuRow& row, int pen) {
-  std::size_t i = 0;
+  const auto text = MenuRowText(ctx.state, row);
+  RowTextState* scrolling = nullptr;
+  if (row.scroll_text) {
+    if (row.native_text_slot == 0 ||
+        row.native_text_slot > ctx.state.row_text.size()) {
+      ctx.host.Refuse("scrolling row without its native text state");
+      return;
+    }
+    scrolling = &ctx.state.row_text[row.native_text_slot - 1];
+  }
+  std::size_t i = scrolling != nullptr ? scrolling->scroll_start : 0;
+  bool ended = false;
   while (true) {
-    if (i >= row.text.size()) {
+    if (i >= text.size()) {
       ctx.host.Refuse("menu row text without an end");
       return;
     }
-    const std::uint8_t c = row.text[i++];
+    const auto first = i;
+    const std::uint8_t c = text[i++];
     if (c == kRowTextEnd) {
-      return;
+      ended = true;
+      break;
     }
+    int advance = 0;
     if (c == kTextSpacing) {
-      if (i >= row.text.size()) {
+      if (i >= text.size()) {
         ctx.host.Refuse("menu row text without an end");
         return;
       }
-      pen += row.text[i++];
+      advance = text[i++];
+    } else if (scrolling != nullptr) {
+      advance = Render::VariableWidthGlyphAdvance(ctx.host.FontStyle(),
+                                                  ctx.tables.glyph_widths, c);
+    }
+    if (scrolling != nullptr) {
+      const int extent = c == kTextSpacing || c == Render::kTextSpaceGlyph
+                             ? advance
+                             : std::max(advance, Render::kVariableFontCellSize);
+      if (pen > row.x + row.w - extent) {
+        if (first == scrolling->scroll_start && c != kTextSpacing) {
+          ctx.host.Refuse("scrolling row is narrower than its glyph");
+          return;
+        }
+        break;
+      }
+    }
+    if (c == kTextSpacing) {
+      pen += advance;
     } else {
       pen = Render::DrawVariableWidthGlyph(
           ctx.host.Queue(kRowLayer), ctx.host.FontStyle(),
           ctx.tables.glyph_widths, c, pen, row.y);
     }
   }
+  if (scrolling != nullptr) AdvanceRowTextScroll(*scrolling, text, ended);
 }
 
 // The row loops refuse a missing table once rather than per row.
@@ -336,6 +430,20 @@ void DrawRowGlyphs(Context& ctx, const MenuRow& row, int pen) {
   return true;
 }
 }  // namespace
+
+std::span<const std::uint8_t> MenuRowText(const State& state,
+                                          const MenuRow& row) {
+  if (row.native_text_slot > state.row_text.size()) {
+    Core::LogWarn("menu.framework", "native row text slot {} is out of range",
+                  row.native_text_slot);
+    return {};
+  }
+  if (row.native_text_slot != 0) {
+    const auto& text = state.row_text[row.native_text_slot - 1].overflow;
+    if (!text.empty()) return text;
+  }
+  return row.text;
+}
 
 // decomp: BATTLE.PRG vs_battle_getMenuItem (src/BATTLE/BATTLE.PRG/5BF94.c:2209)
 MenuRow& MenuItem(Context& ctx, int row) {
@@ -352,6 +460,13 @@ MenuRow& MenuItem(Context& ctx, int row) {
 MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
                      std::span<const std::uint8_t> text) {
   MenuRow& row = MenuItem(ctx, placement.row);
+  if (&row == &ctx.state.discard_row) return row;
+  if (static_cast<std::size_t>(placement.row) >= ctx.state.row_text.size()) {
+    ctx.host.Refuse("menu row has no native text slot");
+    return row;
+  }
+  const auto slot = static_cast<std::size_t>(placement.row);
+  ctx.state.row_text[slot] = {};
   const MenuRow cleared;
   row.state = RowState::kIdle;
   row.w = static_cast<std::uint8_t>(placement.w);
@@ -374,39 +489,12 @@ MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
   row.target1 = cleared.target1;
   row.text = cleared.text;
   row.sub_text = cleared.sub_text;
+  row.native_text_slot = 0;
+  row.scroll_text = false;
   row.x = static_cast<std::int16_t>(placement.x);
   row.y = static_cast<std::int16_t>(placement.y);
 
-  std::size_t source = 0;
-  const auto next = [&]() -> std::optional<std::uint8_t> {
-    if (source >= text.size()) {
-      return std::nullopt;
-    }
-    return text[source++];
-  };
-  for (std::size_t i = 0; i < kRowTextCharacters;) {
-    std::optional<std::uint8_t> c = next();
-    if (!c) {
-      ctx.host.Refuse("menu row source text without an end");
-      row.text[i] = kRowTextEnd;
-      break;
-    }
-    if (*c == kTextSpacing) {
-      row.text[i++] = *c;
-      c = next();
-      if (!c) {
-        ctx.host.Refuse("menu row source text without an end");
-        row.text[i] = kRowTextEnd;
-        break;
-      }
-    } else if (*c == kTextTerminator) {
-      row.text[i] = kRowTextEnd;
-      break;
-    } else if (*c >= kTextNonPrinting) {
-      continue;
-    }
-    row.text[i++] = *c;
-  }
+  CopyRowText(ctx, row, slot, text);
   return row;
 }
 
@@ -1317,6 +1405,7 @@ constexpr int kChestLocationBase = 0x40;
 
 void PrepareWorkspace(Context& ctx) {
   ctx.state.loaded_sub_menu = -1;
+  ctx.state.row_text = {};
   if (!ctx.host.AllocateWorkspace()) {
     ctx.host.Refuse("menu workspace allocation failed");
     return;
@@ -1356,6 +1445,7 @@ void InitGameInterface(Context& ctx,
   ctx.state.loaded_sub_menu = 0;
   ctx.state.unused_interface_flag = 0;
   ctx.host.ForgetWorkspace();
+  ctx.state.row_text = {};
   ctx.host.ForgetBackgroundBuffer();
   ctx.state.control = MenuControl{};
   ctx.host.ForgetOverlayLoad();
@@ -1506,6 +1596,7 @@ void ReleaseMenuRows(Context& ctx) {
   if (!ctx.host.Rows().empty()) {
     ctx.host.ReleaseWorkspace();
   }
+  ctx.state.row_text = {};
 }
 
 // decomp: BATTLE.PRG func_800CB158 (src/BATTLE/BATTLE.PRG/5BF94.c:3289)
@@ -1570,7 +1661,7 @@ constexpr int kListCancelled = -2;
 // and the visible rows.
 struct ListCursor {
   std::int32_t& selected;
-  std::uint8_t& page;
+  std::int32_t& page;
   int count = 0;
   int visible = 0;
 };
@@ -1586,7 +1677,7 @@ void MoveCursorUp(const ListCursor& cursor, std::uint32_t pressed) {
       --cursor.selected;
     } else if ((pressed & kPadLUp) != 0) {
       cursor.selected = cursor.visible - 1;
-      cursor.page = static_cast<std::uint8_t>(cursor.count - cursor.visible);
+      cursor.page = cursor.count - cursor.visible;
     }
   } else if (cursor.selected == 1) {
     --cursor.page;
@@ -1803,7 +1894,7 @@ void CreateActionRows(Context& ctx, int row_count, int sub_menu_id,
   }
   cursor = PlaceActionCursor(cursor, count);
   menu.selected_item_action = cursor.row;
-  menu.item_action_list_offset = static_cast<std::uint8_t>(cursor.page);
+  menu.item_action_list_offset = cursor.page;
   menu.item_action_count = static_cast<std::uint8_t>(count);
   menu.action_menu_state = 0;
   FillList(ctx, ItemList::kActions, count, texts, row_types);
@@ -1885,6 +1976,11 @@ constexpr int kListCursorY = 10;
 
 [[nodiscard]] CursorMemory PlaceListCursor(CursorMemory cursor, int count,
                                            int info) {
+  const int visible = kListRows - info;
+  if (cursor.row >= visible) {
+    cursor.page += cursor.row - visible + 1;
+    cursor.row = visible - 1;
+  }
   const int max_page = count - kListRows + info;
   if (max_page < 0) {
     cursor.row += cursor.page;
@@ -2016,8 +2112,8 @@ void CreateMenuRows(Context& ctx, int row_count, int row_info,
   }
   cursor = PlaceListCursor(cursor, row_count, info);
   menu.selected_row = cursor.row;
-  menu.sub_menu_page = static_cast<std::uint8_t>(cursor.page);
-  menu.sub_menu_row_count = static_cast<std::uint16_t>(row_count);
+  menu.sub_menu_page = cursor.page;
+  menu.sub_menu_row_count = row_count;
   menu.sub_menu_row_info = static_cast<std::uint8_t>(info);
   menu.items_list_row = 0;
   FillList(ctx, ItemList::kRows, row_count, texts, row_types);
@@ -2298,24 +2394,25 @@ void DrawScrollArrow(Context& ctx, const MenuRow& row, int scroll, int bob) {
 }
 
 void DrawScrollableGlyphs(Context& ctx, const MenuRow& row, int scroll) {
+  const auto text = MenuRowText(ctx.state, row);
   int pen = row.x + (row.row_icon != 0 ? kIconRowTextIndent : kRowTextIndent);
   const std::uint32_t reversed = Word(scroll) << kReversedShift;
   std::size_t i = 0;
   while (true) {
-    if (i >= row.text.size()) {
+    if (i >= text.size()) {
       ctx.host.Refuse("menu row text without an end");
       return;
     }
-    const std::uint8_t c = row.text[i++];
+    const std::uint8_t c = text[i++];
     if (c == kRowTextEnd) {
       return;
     }
     if (c == kTextSpacing) {
-      if (i >= row.text.size()) {
+      if (i >= text.size()) {
         ctx.host.Refuse("menu row text without an end");
         return;
       }
-      pen += row.text[i++];
+      pen += text[i++];
     } else {
       pen = DrawFeatheredRowCharacter(ctx, c | reversed, pen, row, kRowLayer);
     }

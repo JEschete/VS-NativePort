@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Prompts.hpp"
@@ -27,7 +28,7 @@
 namespace VS::Menu::Framework {
 inline constexpr std::size_t kRowCount = 40;
 inline constexpr std::size_t kRowTextBytes = 32;
-// The characters a row keeps before its text stops.
+// Inline capacity; longer row text belongs to State.
 inline constexpr std::size_t kRowTextCharacters = kRowTextBytes - 1;
 // vs_battle_stringBuf and vs_battle_rowTypeBuf follow the menu table.
 inline constexpr std::size_t kStringBufferBytes = 0x60;
@@ -139,6 +140,9 @@ struct MenuRow {
   std::int16_t target1 = 0;
   std::array<std::uint8_t, kRowTextBytes> text{};
   const char* sub_text = nullptr;
+  // One-based key into State::row_text; zero uses the inline text.
+  std::uint32_t native_text_slot = 0;
+  bool scroll_text = false;
 };
 
 // One entry of _itemsText and _sortItemsTextBuf (MAINMENU.PRG 58EC.c): the
@@ -253,8 +257,8 @@ struct MenuMemory {
   // The status limb panel's step and selection (MENU4.PRG 120.c:1172, 1239).
   std::uint8_t limb_selection_and_dimming = 0;
   std::uint8_t reserved_83 = 0;
-  // The status screen's equipment row (MENU4.PRG 120.c:1912).
-  std::uint8_t selected_equipment = 0;
+  // The equipment cursor is a native value in State.
+  std::uint8_t reserved_84 = 0;
   std::array<std::uint8_t, menu_memory_layout::kReserved85Bytes> reserved_85{};
   // The file menu's selected file (MENU7.PRG 260.c:50-52).
   std::uint8_t file_cursor = 0;
@@ -274,7 +278,7 @@ static_assert(offsetof(MenuMemory, inventory_cursors) ==
               menu_memory_layout::kInventoryCursorsOffset);
 static_assert(offsetof(MenuMemory, limb_selection_and_dimming) ==
               menu_memory_layout::kLimbSelectionOffset);
-static_assert(offsetof(MenuMemory, selected_equipment) ==
+static_assert(offsetof(MenuMemory, reserved_84) ==
               menu_memory_layout::kSelectedEquipmentOffset);
 static_assert(offsetof(MenuMemory, file_cursor) ==
               menu_memory_layout::kFileCursorOffset);
@@ -300,15 +304,15 @@ struct MainMenuStatics {
   std::uint8_t background_fade_state = 0;
   std::int16_t background_ot_offset = kInitialBackgroundOtOffset;
   std::uint8_t item_action_count = 0;
-  std::uint8_t item_action_list_offset = 0;
+  std::int32_t item_action_list_offset = 0;
   std::uint8_t menu_action_current = 0;
   std::uint8_t menu_action_next = 0;
   std::uint8_t menu_row_y_offset = 0;
   std::int32_t selected_item_action = 0;
   std::int32_t selected_row = 0;
   std::uint8_t sub_menu_id = 0;
-  std::uint8_t sub_menu_page = 0;
-  std::uint16_t sub_menu_row_count = 0;
+  std::int32_t sub_menu_page = 0;
+  std::int32_t sub_menu_row_count = 0;
   std::uint8_t sub_menu_row_info = 0;
   std::uint8_t action_menu_state = 0;
   std::int32_t background_fade_step = 0;
@@ -337,8 +341,17 @@ struct AshleyPreviewStatics {
 enum class LootListId : std::uintptr_t {};
 enum class LootEntryId : std::uintptr_t {};
 
+struct RowTextState {
+  std::vector<std::uint8_t> overflow;
+  std::size_t scroll_start = 0;
+  std::uint16_t scroll_frames = 0;
+};
+
 // The framework's variables.
 struct State {
+  std::array<RowTextState, kRowCount> row_text{};
+  std::int32_t equipment_row = 0;
+  std::int32_t equipment_page = 0;
   std::int8_t loaded_sub_menu = 0;
   MenuControl control;
   ActionSelection action_selection;
@@ -646,6 +659,8 @@ struct MiscSortStats {
 
 // The rows.
 [[nodiscard]] MenuRow& MenuItem(Context& ctx, int row);
+[[nodiscard]] std::span<const std::uint8_t> MenuRowText(const State& state,
+                                                        const MenuRow& row);
 MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
                      std::span<const std::uint8_t> text);
 [[nodiscard]] std::uint32_t GradientStopColor(Context& ctx,

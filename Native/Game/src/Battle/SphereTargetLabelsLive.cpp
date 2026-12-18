@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Actors/AppearanceLive.hpp"
+#include "Actors/SkeletonLive.hpp"
 #include "Battle/BattleTypes.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereContainmentLive.hpp"
@@ -30,8 +31,6 @@
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
-using VS::Battle::TargetLabelLine;
-
 namespace VS::Battle {
 namespace {
 namespace math = Core::Math;
@@ -48,7 +47,6 @@ static_assert(std::size(VS::Battle::TargetSphereRecord{}.labels) ==
               kSphereTargetLabelCount);
 static_assert(std::size(VS::Menu::Framework::rowAnimationSteps) >=
               kTargetLabelSlideStepCount);
-static_assert(sizeof(TargetLabelLine) == sizeof(VS::Battle::TargetPreview));
 
 std::uint64_t unorderedLabels = 0;
 
@@ -208,18 +206,20 @@ class LiveHighlightHost final : public SphereTargetHighlightHost {
   }
 
   void EnablePalettePulse(int actor_id, int pulse_slot) override {
-    Actors::EnableLiveModelPalettePulse(actor_id, kNoPulseFlags, pulse_slot);
+    Actors::EnableLiveModelPalettePulse(
+        actor_id, kNoPulseFlags,
+        Actors::LiveActorBodyPartPaletteGroup(actor_id, pulse_slot));
   }
 
   void DisablePalettePulse(int actor_id, int pulse_slot) override {
-    Actors::DisableLiveModelPalettePulse(actor_id, pulse_slot);
+    Actors::DisableLiveModelPalettePulse(
+        actor_id, Actors::LiveActorBodyPartPaletteGroup(actor_id, pulse_slot));
   }
 };
 
 // func_800C4650 reads its records as target previews
 // (VS::Battle::TargetPreview).
-ActionTargetPreview ReadTarget(const TargetLabelLine& line) noexcept {
-  const auto target = std::bit_cast<VS::Battle::TargetPreview>(line);
+ActionTargetPreview ReadTarget(const TargetPreview& target) noexcept {
   return {.position = {.x = target.position.vx,
                        .y = target.position.vy,
                        .z = target.position.vz,
@@ -288,15 +288,16 @@ void UpdateSphereTargetLabelsEntry() {
 
 // decomp: BATTLE.PRG func_800C4650 (src/BATTLE/BATTLE.PRG/58578.c:1071),
 // F01310.
-void UpdateSphereTargetHighlightsEntry(TargetLabelLine* targets, int count) {
+void UpdateSphereTargetHighlightsEntry(const TargetPreview* targets,
+                                       int count) {
   if (count <= 0) return;
   if (targets == nullptr) {
     VS::Core::LogError("battle.sphere", "{} highlight targets without a list",
                        count);
     return;
   }
-  const std::span<const TargetLabelLine> lines(targets,
-                                               static_cast<std::size_t>(count));
+  const std::span<const TargetPreview> lines(targets,
+                                             static_cast<std::size_t>(count));
   std::vector<ActionTargetPreview> previews;
   previews.reserve(lines.size());
   std::ranges::transform(lines, std::back_inserter(previews), ReadTarget);

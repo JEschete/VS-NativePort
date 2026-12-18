@@ -59,6 +59,9 @@ int ProjectLiveActorBone(int actor_id, int bone, int* screen_out, int endpoint);
 // func_800A152C: the first bone whose label of `kind` matches `tag`, or
 // kSkeletonTagNotFound.
 int FindLiveActorBoneTag(int actor_id, int tag, int kind);
+[[nodiscard]] int FindLiveActorBodyPartBone(int actor_id, int part);
+[[nodiscard]] int FindLiveActorTargetPartBone(int actor_id, int part);
+[[nodiscard]] int LiveActorBodyPartPaletteGroup(int actor_id, int part);
 // func_800A1648: the bone's label of `kind`, or kSkeletonNoLimbGroup for a
 // bone outside every limb group.
 int LiveActorBoneTag(int actor_id, int bone, int kind);

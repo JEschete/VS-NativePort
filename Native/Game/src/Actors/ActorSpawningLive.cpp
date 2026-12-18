@@ -360,6 +360,8 @@ void WriteInitialLimbs(const InitialStats& stats,
     target.anchor_bone = source.anchor_bone;
     target.name_index = source.name_index;
     target.display_name = source.display_name;
+    target.authored_anchor = source.authored_anchor;
+    target.compact_name = source.compact_name;
     target.chain_evasion = static_cast<char>(source.chain_evasion);
     std::ranges::copy(source.types, std::begin(target.types));
     std::ranges::copy(source.affinities, std::begin(target.affinities));
@@ -1252,6 +1254,13 @@ char* LiveActorDisplayName(const VS::Battle::Actor* actor) {
   char* const name =
       LiveActorHandles().DisplayNameData(LiveActorIdentity(actor));
   return name != nullptr ? name : actor->stats->name.data();
+}
+
+std::string_view LiveActorDisplayNameView(const VS::Battle::Actor* actor) {
+  if (actor == nullptr || actor->stats == nullptr) return {};
+  const auto name = LiveActorHandles().DisplayNameFor(LiveActorIdentity(actor));
+  if (name) return *name;
+  return {actor->stats->name.data(), actor->stats->name.size()};
 }
 
 bool SetLiveActorLimbActions(

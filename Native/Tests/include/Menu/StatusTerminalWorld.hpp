@@ -82,12 +82,22 @@ class World final : public status::EquipmentTerminalHost,
                     public status::StatusTerminalHost,
                     public status::TerminalFrameHost {
  public:
-  explicit World(std::uint32_t seed = 0) : seed(seed) {
+  explicit World(std::uint32_t seed = 0, std::size_t body_parts = 6)
+      : seed(seed),
+        row_flags(body_parts + 3),
+        names(body_parts + 3),
+        descriptions(body_parts + 3),
+        component_text((body_parts + 3) * 7) {
     frame.selected_actor = 1;
     frame.stick_x = frame.stick_y = 128;
     for (auto& actor : actors) {
-      actor.limb_names = {1, 2, 3, 4, 5, 6};
-      actor.equipment_ids.fill(1);
+      actor.limb_names.resize(body_parts);
+      actor.equipment_ids.resize(body_parts + 2);
+      for (std::size_t part = 0; part < body_parts; ++part) {
+        actor.limb_names[part].legacy_index =
+            static_cast<std::uint8_t>(part % status::kStatusLimbSlots + 1);
+      }
+      std::ranges::fill(actor.equipment_ids, 1);
       actor.accessory_id = 1;
       actor.analyzed = true;
       actor.weapon_gem_slots = actor.shield_gem_slots = 3;
@@ -142,13 +152,13 @@ class World final : public status::EquipmentTerminalHost,
   std::array<std::uint8_t, 244> animation{};
   std::array<std::uint32_t, 21> cursors{};
   std::array<std::uint8_t, 96> description{};
-  std::array<std::uint32_t, 9> row_flags{};
+  std::vector<std::uint32_t> row_flags;
   std::array<Text, kStatusEntries> status_text{};
   std::array<Text, kHelpEntries> help_text{};
-  std::array<Text, 9> names{};
+  std::vector<Text> names;
   std::array<Text, status::kInspectableActorSlots> weapon_names{};
-  std::array<Text, 9> descriptions{};
-  std::array<Text, std::size_t{9} * 7> component_text{};
+  std::vector<Text> descriptions;
+  std::vector<Text> component_text;
   status_limb_tests::PacketStore packets;
   std::vector<std::vector<std::uint32_t>> events;
   bool services = true;

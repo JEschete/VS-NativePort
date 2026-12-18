@@ -64,14 +64,14 @@ struct ActorLimbTarget {
 };
 
 // One target candidate (VS::Battle::TargetPreview): what the list shows and
-// what the hit list is built from. Fields keep the original byte widths.
+// what the hit list is built from. Part indices and amounts are native values.
 struct ActionTargetPreview {
   TargetPoint position{};
   std::uint8_t kind = 0;
   std::uint8_t actor_id = 0;
-  std::int8_t limb = 0;
+  std::int32_t limb = 0;
   std::uint8_t effect = 0;
-  std::uint16_t preview_amount = 0;
+  std::int32_t preview_amount = 0;
   std::int16_t hit_chance = 0;
   std::uint32_t removed_statuses = 0;
   std::uint8_t action_kind = 0;
@@ -170,6 +170,7 @@ struct TargetingActor {
   TargetPoint command_point{};
   int command_target_byte = 0;
   int command_limb_byte = 0;
+  int limb_count = kTargetLimbCount;
 };
 
 // One treasure chest of the room.
@@ -261,6 +262,13 @@ class ActionTargetingHost {
   [[nodiscard]] virtual std::optional<TargetPoint> ActorPlacement(
       int slot) const = 0;
   [[nodiscard]] virtual int FindBoneTag(int slot, int tag, int kind) const = 0;
+  [[nodiscard]] virtual int BodyPartBone(int slot, int limb) const {
+    return FindBoneTag(slot, limb, 2);
+  }
+  [[nodiscard]] virtual int BodyPartCount(int slot) const {
+    const auto actor = Actor(slot);
+    return actor ? actor->limb_count : kTargetLimbCount;
+  }
   [[nodiscard]] virtual int BoneTag(int slot, int bone, int kind) const = 0;
   // Bone positions overwrite x, y and z of `current`.
   [[nodiscard]] virtual TargetPoint LowGroupBonePosition(
@@ -377,6 +385,7 @@ struct TargetSelectionLabel {
 struct TargetLabelText {
   int limb_name = 0;
   bool skip_first_character = false;
+  std::optional<ActorLimbTarget> body_part{};
 
   friend bool operator==(const TargetLabelText&,
                          const TargetLabelText&) = default;
@@ -413,10 +422,12 @@ enum class TargetTextSource : std::uint8_t {
   kEmptyStatus,
   // VS::Battle::targetStatusLineTemplate.
   kStatusLineTemplate,
+  kBodyPartName,
 };
 struct TargetText {
   TargetTextSource source = TargetTextSource::kEmptyStatus;
   int value = 0;
+  int limb = 0;
 
   friend bool operator==(const TargetText&, const TargetText&) = default;
 };
@@ -486,6 +497,9 @@ class TargetSelectionHost {
   [[nodiscard]] virtual TargetSelectionLabel Label(int index) const = 0;
   virtual void SetLabel(int index, const TargetSelectionLabel& label) = 0;
   virtual void SetLabelText(int index, TargetLabelText text) = 0;
+  [[nodiscard]] virtual bool HasBodyPartName(ActorLimbTarget) const {
+    return false;
+  }
   [[nodiscard]] virtual bool LabelsSettled() const = 0;
   [[nodiscard]] virtual bool HandlePageButtons() = 0;
   [[nodiscard]] virtual int MapPageIndex(int index) const = 0;

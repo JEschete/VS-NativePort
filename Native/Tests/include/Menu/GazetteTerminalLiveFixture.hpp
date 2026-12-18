@@ -93,8 +93,6 @@ inline auto ControlOwners() {
                     BytesOf(VS::Input::settings),
                     BytesOf(VS::State::stateFlags),
                     BytesOf(VS::Audio::nextSfxChannelGroup7E),
-                    BytesOf(VS::Menu::Framework::SessionState()),
-                    BytesOf(VS::Menu::Framework::MenuOverlayRequest()),
                     BytesOf(VS::Menu::Framework::SessionItemRows()),
                     BytesOf(VS::Menu::Framework::SessionWorkspace().row_types),
                     BytesOf(VS::Menu::textBoxSelector),
@@ -137,6 +135,7 @@ class TerminalFixture
        .program_data = {}}};
   VS::Render::ScreenOffset projection_ =
       VS::Render::GetLiveProjectionScreenOffset();
+  menu_session_tests::SavedMenuState saved_menu_;
 
  public:
   TerminalFixture() {

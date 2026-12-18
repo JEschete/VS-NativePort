@@ -38,6 +38,8 @@ struct RoomActorRecord;
 [[nodiscard]] std::optional<Items::EquipmentDropChances>
 LiveActorEquipmentDropChances(const VS::Battle::Actor* actor);
 [[nodiscard]] char* LiveActorDisplayName(const VS::Battle::Actor* actor);
+[[nodiscard]] std::string_view LiveActorDisplayNameView(
+    const VS::Battle::Actor* actor);
 [[nodiscard]] bool SetLiveActorLimbActions(
     SpawnedActor actor, std::span<const std::vector<ActorLimbAction>> actions);
 [[nodiscard]] std::optional<std::size_t> LiveActorLimbActionCount(

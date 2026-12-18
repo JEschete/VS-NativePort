@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/Actor.hpp"
@@ -100,8 +101,10 @@ void Report(std::string_view call, const LimbControllerResult& result) {
   if (stats == nullptr) {
     return std::unexpected(LimbControllerError::kMissingActor);
   }
-  const std::uint8_t element = StatusScreen().selected_element;
-  if (element >= kStatusLimbSlots) {
+  const auto element =
+      StatusScreen().first_limb + StatusScreen().selected_element;
+  if (StatusScreen().selected_element >= kStatusLimbSlots ||
+      element >= stats->limbs.size()) {
     return std::unexpected(LimbControllerError::kInvalidLimb);
   }
   return &stats->limbs[element];
@@ -177,9 +180,11 @@ class LivePanel final : public LimbPanelHost {
   std::optional<LimbNameIndices> Names(std::uint8_t actor_slot) override {
     const VS::Battle::ActorStats* const stats = StatsOf(actor_slot);
     if (stats == nullptr) return std::nullopt;
-    LimbNameIndices names{};
+    LimbNameIndices names(stats->limbs.size());
     for (std::size_t limb = 0; limb < names.size(); ++limb) {
-      names[limb] = stats->limbs[limb].name_index;
+      names[limb] = {stats->limbs[limb].name_index,
+                     stats->limbs[limb].display_name,
+                     stats->limbs[limb].compact_name};
     }
     return names;
   }
@@ -191,13 +196,18 @@ class LivePanel final : public LimbPanelHost {
   bool DrawIcons(std::uint8_t actor_slot, std::int32_t slide) override {
     return DrawLiveIcons(StatsOf(actor_slot), slide).has_value();
   }
-  bool DrawName(std::uint8_t name, std::int32_t position,
+  bool DrawName(const LimbName& name, std::int32_t position,
                 std::optional<std::uint32_t> color) override {
-    if (name >= std::size(VS::Battle::limbNames) ||
-        VS::Battle::limbNames[name] == nullptr) {
+    if (!name.encoded.empty()) {
+      if (name.compact.empty()) return false;
+      DrawLabel(name.compact.c_str(), position, color);
+      return true;
+    }
+    if (name.legacy_index >= std::size(VS::Battle::limbNames) ||
+        VS::Battle::limbNames[name.legacy_index] == nullptr) {
       return false;
     }
-    DrawLabel(VS::Battle::limbNames[name], position, color);
+    DrawLabel(VS::Battle::limbNames[name.legacy_index], position, color);
     return true;
   }
   std::optional<std::uint8_t> Condition(std::uint8_t actor_slot,
@@ -229,11 +239,12 @@ class LivePanel final : public LimbPanelHost {
       return std::nullopt;
     }
     std::array<int, 2> screen{};
-    // The original uses LBU for this char, including anchors >= 128.
-    const auto anchor =
-        static_cast<std::uint8_t>(stats->limbs[limb].anchor_bone);
-    if (Actors::ProjectLiveActorBone(kPreviewActor, anchor, screen.data(), 0) <
-        0) {
+    const auto anchor = stats->limbs[limb].anchor_bone;
+    if (!std::in_range<int>(anchor)) {
+      return std::nullopt;
+    }
+    if (Actors::ProjectLiveActorBone(kPreviewActor, static_cast<int>(anchor),
+                                     screen.data(), 0) < 0) {
       return std::nullopt;
     }
     return screen.front();
@@ -274,7 +285,8 @@ class LiveNavigation final : public StatusEffectNavigationHost {
           VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming,
       .fade_screen = screen.fade_screen,
       .background_first = screen.draw_background_first,
-      .row_offsets = VS::Menu::Framework::rowAnimationSteps};
+      .row_offsets = VS::Menu::Framework::rowAnimationSteps,
+      .first_limb = screen.first_limb};
 }
 [[nodiscard]] std::expected<std::int32_t, LimbControllerError> UpdateLivePanel(
     int request) {
@@ -433,7 +445,12 @@ void ShowOwnedSelectedLimbCondition(Framework::Context& framework) {
     return;
   }
   const SelectedLimbText text{
-      .name = IndexedText(VS::Battle::statusStrings, limb->name_index),
+      .name = limb->display_name.empty()
+                  ? IndexedText(VS::Battle::statusStrings, limb->name_index)
+                  : std::span<const std::uint8_t>(
+                        reinterpret_cast<const std::uint8_t*>(
+                            limb->display_name.data()),
+                        limb->display_name.size()),
       .condition =
           IndexedText(statusStrings,
                       static_cast<std::size_t>(menu4_status::index::kCritical) +

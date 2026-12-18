@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Items/EquipmentStats.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -37,9 +38,11 @@ constexpr std::int32_t kEquipmentListStyle = 0x19142;
   return Encoded(bank.subspan(address - start));
 }
 [[nodiscard]] int LimbRows(const VS::Battle::ActorStats& actor) {
-  std::array<std::uint8_t, kStatusLimbSlots> names{};
+  std::vector<LimbName> names(actor.limbs.size());
   for (std::size_t index = 0; index < names.size(); ++index) {
-    names[index] = actor.limbs[index].name_index;
+    names[index] = {actor.limbs[index].name_index,
+                    actor.limbs[index].display_name,
+                    actor.limbs[index].compact_name};
   }
   return LimbCount(names);
 }
@@ -214,14 +217,12 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
   }
   bool CreateList(std::span<const TerminalRowText> rows,
                   std::span<const std::int32_t> flags) override {
-    constexpr std::size_t kMaxEquipmentRows = 9;
-    if (!Workspace() || rows.empty() || rows.size() > kMaxEquipmentRows ||
-        rows.size() != flags.size()) {
+    if (!Workspace() || rows.empty() || rows.size() != flags.size()) {
       return false;
     }
-    std::array<Framework::RowText, kMaxEquipmentRows> row_text{};
-    std::array<char*, kMaxEquipmentRows * 2> strings{};
-    std::array<int, kMaxEquipmentRows> types{};
+    std::vector<Framework::RowText> row_text(rows.size());
+    std::vector<char*> strings(rows.size() * 2);
+    std::vector<int> types(rows.size());
     for (std::size_t index = 0; index < rows.size(); ++index) {
       if (Encoded(rows[index].name).empty() ||
           Encoded(rows[index].description).empty()) {

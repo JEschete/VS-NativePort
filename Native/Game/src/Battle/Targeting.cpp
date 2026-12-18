@@ -77,7 +77,6 @@ constexpr int kHalfTurn = 2048;
 constexpr int kSourceRootBone = 0;
 constexpr int kActorCentreTag = 255;
 constexpr int kVolumeOriginTag = 250;
-constexpr int kBodyPartTagKind = 2;
 constexpr int kBoneTagKind = 0;
 
 // Actors a collector may target.
@@ -178,7 +177,6 @@ constexpr int kLeftLabelX = -72;
 constexpr int kByteMask = 0xFF;
 constexpr int kPulsePhaseWrap = 0x22;
 constexpr int kPulsePhaseRestart = 0x12;
-constexpr int kLargestGroup = 6;
 constexpr int kReusedRangeKind = 2;
 // Target list steps: rows reveal one per step below kNoTargetsStep.
 constexpr int kNoTargetsStep = 16;
@@ -309,8 +307,9 @@ struct CandidateScan {
 // The body parts of one actor that fall inside the scanned volume.
 int CollectBodyPartTargets(ActionTargetingHost& host, const CandidateScan& scan,
                            int actor, int count) {
-  for (int limb = 0; limb < kTargetLimbCount; ++limb) {
-    const int part = host.FindBoneTag(actor, limb, kBodyPartTagKind);
+  const int parts = host.BodyPartCount(actor);
+  for (int limb = 0; limb < parts; ++limb) {
+    const int part = host.BodyPartBone(actor, limb);
     if (part < 0) {
       continue;
     }
@@ -325,7 +324,7 @@ int CollectBodyPartTargets(ActionTargetingHost& host, const CandidateScan& scan,
     }
     preview.kind =
         static_cast<std::uint8_t>(host.BoneTag(actor, part, kBoneTagKind));
-    preview.limb = static_cast<std::int8_t>(limb);
+    preview.limb = limb;
     preview.actor_id = static_cast<std::uint8_t>(actor);
     host.SetPreview(count,
                     PreviewAgainst(host, preview, scan.action, actor, limb));
@@ -376,8 +375,9 @@ int CollectWholeActorTarget(ActionTargetingHost& host,
 // Body parts placed without a volume test (ground areas and the test
 // action).
 int PlaceBodyPartTargets(ActionTargetingHost& host, int actor, int count) {
-  for (int limb = 0; limb < kTargetLimbCount; ++limb) {
-    const int part = host.FindBoneTag(actor, limb, kBodyPartTagKind);
+  const int parts = host.BodyPartCount(actor);
+  for (int limb = 0; limb < parts; ++limb) {
+    const int part = host.BodyPartBone(actor, limb);
     if (part < 0) {
       continue;
     }
@@ -388,7 +388,7 @@ int PlaceBodyPartTargets(ActionTargetingHost& host, int actor, int count) {
     preview.position = host.LowGroupBonePosition(actor, limb, preview.position);
     preview.kind =
         static_cast<std::uint8_t>(host.BoneTag(actor, part, kBoneTagKind));
-    preview.limb = static_cast<std::int8_t>(limb);
+    preview.limb = limb;
     preview.actor_id = static_cast<std::uint8_t>(actor);
     host.SetPreview(count, preview);
     ++count;
@@ -626,10 +626,10 @@ void PopulateActionTargetPreview(const ActionTargetingHost& host,
                                  const ActionPreviewResult& result) {
   const TargetingActionView action = host.Action(result.action_id);
   if (action.effect == kHpAmountEffect || action.effect == kHpAmountEffectAlt) {
-    preview.preview_amount = static_cast<std::uint16_t>(result.target_hp);
+    preview.preview_amount = result.target_hp;
   } else if (action.effect == kMpAmountEffect ||
              action.effect == kMpAmountEffectAlt) {
-    preview.preview_amount = static_cast<std::uint16_t>(result.target_mp);
+    preview.preview_amount = result.target_mp;
   }
   preview.effect = static_cast<std::uint8_t>(action.effect);
   preview.hit_chance = Halfword(result.hit_threshold);
@@ -995,7 +995,7 @@ void BeginActorActionSelection(ActionTargetingHost& host, int source_slot,
   host.SetCameraPreview(kNoPreviewSelected);
   ActionTargetPreview first = host.Preview(0);
   first.actor_id = static_cast<std::uint8_t>(source->command_target_byte);
-  first.limb = static_cast<std::int8_t>(source->command_limb_byte);
+  first.limb = source->command_limb_byte;
   host.SetPreview(0, first);
   host.SetSelectionTargetCount(0);
   host.ResetSelectionTimers();
@@ -1425,16 +1425,17 @@ void UpdateTargetSelectionHighlight(TargetSelectionHost& host, int mode) {
 // decomp: BATTLE.PRG func_800C5360 (src/BATTLE/BATTLE.PRG/5BF94.c:757)
 void AppendTargetGroupToColumn(const TargetSelectionHost& host,
                                TargetColumns& columns, int group) {
-  TargetColumn& column =
+  TargetColumn& group_column =
       columns.columns[0].entry_count > columns.columns[1].entry_count
           ? columns.columns[1]
           : columns.columns[0];
-  if (column.group_count >= kTargetColumnGroupCapacity) {
+  if (group_column.group_count >= kTargetColumnGroupCapacity) {
     VS::Core::LogError("battle.targeting",
                        "target column groups are full; group {} dropped",
                        group);
     return;
   }
+  auto* column = &group_column;
   int first = 0;
   const int count = host.TargetCount();
   for (int index = 0; index < count; ++index) {
@@ -1444,16 +1445,21 @@ void AppendTargetGroupToColumn(const TargetSelectionHost& host,
     if (first == 0) {
       first = index + 1;
     }
-    if (column.entry_count >= kTargetColumnCapacity) {
+    if (column->entry_count >= kTargetColumnCapacity) {
+      column = column == &columns.columns[0] ? &columns.columns[1]
+                                             : &columns.columns[0];
+    }
+    if (column->entry_count >= kTargetColumnCapacity) {
       VS::Core::LogError("battle.targeting",
                          "target column is full; target {} dropped", index);
       continue;
     }
-    column.entries[column.entry_count++] = static_cast<std::uint8_t>(index);
+    column->entries[column->entry_count++] = static_cast<std::uint8_t>(index);
   }
-  column.group_first_targets[column.group_count] =
+  group_column.group_first_targets[group_column.group_count] =
       static_cast<std::uint8_t>(first - 1);
-  column.groups[column.group_count++] = static_cast<std::uint8_t>(group);
+  group_column.groups[group_column.group_count++] =
+      static_cast<std::uint8_t>(group);
 }
 
 // decomp: BATTLE.PRG func_800C553C (src/BATTLE/BATTLE.PRG/5BF94.c:788)
@@ -1473,7 +1479,7 @@ TargetColumns BuildTargetSelectionColumns(const TargetSelectionHost& host) {
     }
     return size;
   };
-  for (int size = kLargestGroup; size > 0; --size) {
+  for (int size = count; size > 0; --size) {
     for (int group = 0; group < kTargetGroupCount; ++group) {
       if (group_size(group) == size) {
         AppendTargetGroupToColumn(host, columns, group);
@@ -1524,14 +1530,21 @@ void InitTargetSelectionRow(TargetSelectionHost& host, int target_index,
   label.screen_x = from_right ? kRightLabelX : kLeftLabelX;
   label.fade = from_right ? 0 : 1;
   host.SetLabel(target_index, label);
-  if (target.kind >= kTargetLimbNameCount) {
+  if (target.kind >= kTargetLimbNameCount &&
+      (target.limb < 0 ||
+       !host.HasBodyPartName({target.actor_id, target.limb}))) {
     VS::Core::LogError("battle.targeting", "target kind {} has no limb name",
                        target.kind);
     return;
   }
-  host.SetLabelText(target_index,
-                    TargetLabelText{.limb_name = target.kind,
-                                    .skip_first_character = from_right});
+  host.SetLabelText(
+      target_index,
+      TargetLabelText{.limb_name = target.kind,
+                      .skip_first_character = from_right,
+                      .body_part = target.limb < 0
+                                       ? std::nullopt
+                                       : std::optional{ActorLimbTarget{
+                                             target.actor_id, target.limb}}});
 }
 
 // decomp: BATTLE.PRG getStatusString (src/BATTLE/BATTLE.PRG/5BF94.c:863; was
@@ -1713,7 +1726,15 @@ void DescribeTarget(TargetSelectionHost& host, int selected) {
   const ActionTargetPreview entry = host.SphereTarget(kTargetList, selected);
   const int group = entry.actor_id;
   const int kind = entry.kind;
-  host.SetContextText(kNameString, TargetNameText(group, kind));
+  const bool authored_name =
+      kind != kWholeActorTargetKind && group < kFirstPositionTargetId &&
+      entry.limb >= 0 && host.HasBodyPartName({group, entry.limb});
+  host.SetContextText(
+      kNameString, authored_name
+                       ? TargetText{.source = TargetTextSource::kBodyPartName,
+                                    .value = group,
+                                    .limb = entry.limb}
+                       : TargetNameText(group, kind));
   for (int slot = kDetailString; slot < kStatusString; ++slot) {
     host.SetContextText(slot, TargetText{});
   }

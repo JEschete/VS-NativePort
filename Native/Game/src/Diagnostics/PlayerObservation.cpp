@@ -92,18 +92,27 @@ const VS::Field::CollisionMapHeader* LiveCollisionGrid() {
 bool KnownPassability(const VS::Content::RoomTileCell& cell) {
   return cell.passability <= VS::Content::RoomPassability::kClosed;
 }
-void InspectActorActions(const VS::Battle::ActorStats& stats,
+void InspectActorActions(const VS::Battle::Actor& actor,
+                         const VS::Battle::ActorStats& stats,
                          PlayerActorObservation& snapshot) {
-  for (const auto& limb : stats.limb_actions) {
-    for (const auto& action : limb) {
-      if (action.action_id != 0 &&
-          action.action_id < std::size(VS::Battle::actionDefinitions) &&
-          std::ranges::find(snapshot.action_ids, action.action_id) ==
+  for (std::size_t limb = 0; limb < stats.limbs.size(); ++limb) {
+    const auto count = VS::Actors::LiveActorLimbActionCount(&actor, limb);
+    if (!count) {
+      throw std::runtime_error("diagnostic actor action list is unavailable");
+    }
+    for (std::size_t index = 0; index < *count; ++index) {
+      const auto action = VS::Actors::LiveActorLimbAction(&actor, limb, index);
+      if (!action) {
+        throw std::runtime_error("diagnostic actor action slot is unavailable");
+      }
+      if (action->action_id != 0 &&
+          action->action_id < std::size(VS::Battle::actionDefinitions) &&
+          std::ranges::find(snapshot.action_ids, action->action_id) ==
               snapshot.action_ids.end()) {
-        snapshot.action_ids.push_back(action.action_id);
-        if (VS::Battle::actionDefinitions[action.action_id].type ==
+        snapshot.action_ids.push_back(action->action_id);
+        if (VS::Battle::actionDefinitions[action->action_id].type ==
             kActionTypeSpell) {
-          snapshot.spell_action_ids.push_back(action.action_id);
+          snapshot.spell_action_ids.push_back(action->action_id);
         }
       }
     }
@@ -126,7 +135,7 @@ PlayerActorObservation InspectPlayerActor(
   }
   snapshot.status_immunities =
       static_cast<std::uint32_t>(stats.status_immunities);
-  InspectActorActions(stats, snapshot);
+  InspectActorActions(*actor, stats, snapshot);
   snapshot.base_attack_type = stats.weapon.action_type;
   snapshot.shield_pp = stats.shield.current_pp;
   snapshot.weapon_pp = stats.weapon.current_pp;
@@ -355,22 +364,22 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
       const auto& row = VS::Menu::Framework::SessionWorkspace()
                             .rows[static_cast<std::size_t>(index)];
       result.rows.push_back(
-          {index, InspectGameText(std::as_bytes(std::span(row.text))),
+          {index,
+           InspectGameText(std::as_bytes(VS::Menu::Framework::MenuRowText(
+               VS::Menu::Framework::SessionState(), row))),
            row.unselectable != 0, row.selected != 0});
       if (row.selected != 0) result.selected_row = index;
     }
   } else if (!result.loading &&
              VS::Menu::Framework::SessionItemRows().items != nullptr) {
-    constexpr unsigned kMaximumObservedRows = 256;
-    if (VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count >
-        kMaximumObservedRows) {
-      throw std::runtime_error("menu inspection exceeds supported row count");
+    const int count =
+        VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
+    if (count < 0 || static_cast<std::size_t>(count) >
+                         VS::Menu::Framework::SessionItemRows().count) {
+      throw std::runtime_error("menu inspection exceeds its owned row list");
     }
     const auto* text = VS::Menu::Framework::SessionItemRows().items;
-    for (unsigned index = 0;
-         index <
-         VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
-         ++index) {
+    for (int index = 0; index < count; ++index) {
       result.rows.push_back(
           {static_cast<int>(index),
            InspectGameText(std::as_bytes(std::span(text[index].name))),
@@ -960,7 +969,7 @@ nlohmann::json EncodeTargetForecasts(const EncounterState& base) {
                                {"hit_threshold", target.hit_chance},
                                {"amount", nullptr}};
     if (std::ranges::find(kAmountEffects, effect) != kAmountEffects.end()) {
-      forecast["amount"] = std::bit_cast<std::uint16_t>(target.preview_amount);
+      forecast["amount"] = target.preview_amount;
     }
     forecasts.push_back(std::move(forecast));
   }

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -29,6 +30,8 @@
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponGeometry.hpp"
 #include "Actors/WeaponModel.hpp"
+#include "Battle/Actor.hpp"
+#include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
@@ -619,6 +622,58 @@ int FindLiveActorBoneTag(int actor_id, int tag, int kind) {
   const std::optional<std::size_t> bone =
       SearchBoneTag(skeleton, tag, ClassifyBoneTagKind(kind), kOperation);
   return bone ? static_cast<int>(*bone) : kSkeletonTagNotFound;
+}
+
+int FindLiveActorBodyPartBone(int actor_id, int part) {
+  if (actor_id >= 0 &&
+      static_cast<std::size_t>(actor_id) < Battle::actors.size()) {
+    const auto* actor = Battle::actors[actor_id];
+    if (actor != nullptr && actor->stats != nullptr) {
+      const auto anchor =
+          actor->stats->BodyPartAnchor(static_cast<std::size_t>(part));
+      if (anchor) {
+        if (*anchor >
+            static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+          WarnActorRefused("BodyPartBone",
+                           "anchor exceeds the bone index range");
+          return kSkeletonNoOwner;
+        }
+        return static_cast<int>(*anchor);
+      }
+    }
+  }
+  return FindLiveActorBoneTag(actor_id, part,
+                              static_cast<int>(BoneTagKind::kLowLimb));
+}
+
+int FindLiveActorTargetPartBone(int actor_id, int part) {
+  if (actor_id >= 0 &&
+      static_cast<std::size_t>(actor_id) < Battle::actors.size()) {
+    const auto* actor = Battle::actors[actor_id];
+    if (actor != nullptr && actor->stats != nullptr &&
+        actor->stats->HasBodyPartLabel(static_cast<std::size_t>(part))) {
+      return FindLiveActorBodyPartBone(actor_id, part);
+    }
+  }
+  return FindLiveActorBoneTag(actor_id, part,
+                              static_cast<int>(BoneTagKind::kLowLimb));
+}
+
+int LiveActorBodyPartPaletteGroup(int actor_id, int part) {
+  if (part < 0 || actor_id < 0 ||
+      static_cast<std::size_t>(actor_id) >= Battle::actors.size()) {
+    return part;
+  }
+  const auto* actor = Battle::actors[actor_id];
+  if (actor == nullptr || actor->stats == nullptr ||
+      !actor->stats->BodyPartAnchor(static_cast<std::size_t>(part))) {
+    return part;
+  }
+  const int bone = FindLiveActorBodyPartBone(actor_id, part);
+  if (bone < 0) return bone;
+  const int group =
+      LiveActorBoneTag(actor_id, bone, static_cast<int>(BoneTagKind::kLowLimb));
+  return group > 0 ? group - 1 : kEveryPalettePulseSlot;
 }
 
 // decomp: BATTLE.PRG func_800A1648 (src/BATTLE/BATTLE.PRG/38C1C.c:161)

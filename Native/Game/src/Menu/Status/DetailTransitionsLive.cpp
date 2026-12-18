@@ -50,6 +50,10 @@ class LiveTransitionHost final : public DetailTransitionHost {
     }
     return VS::Menu::Framework::SessionWorkspace().rows;
   }
+  int EquipmentPage() const override {
+    return context_ != nullptr ? context_->state.equipment_page
+                               : Framework::SessionState().equipment_page;
+  }
   std::span<const std::uint8_t> StatusText() override {
     const auto bytes = std::as_bytes(std::span(statusStrings));
     return {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};

@@ -135,6 +135,7 @@ constexpr std::uint8_t kQuitBattle = 14;
     return Unavailable();
   }
   frame.selected_element = 0;
+  frame.first_limb = 0;
   frame.enabled_pages = 0;
   if (!host.Condition()) {
     return Unavailable();
@@ -170,6 +171,7 @@ constexpr std::uint8_t kQuitBattle = 14;
         host.SwitchActor(slot + direction))) {
     return Unavailable();
   }
+  frame.first_limb = 0;
   state.animation_wait = 1;
   if (effects) {
     const auto actor = host.Actor(slot);
@@ -204,23 +206,47 @@ void Rotate(TerminalFrame& frame) {
   frame.pitch =
       std::clamp(math::WrappingSubtract(frame.pitch, vertical), 0, kMaxPitch);
 }
+bool MoveLimbPage(TerminalFrame& frame, int limbs, int& selected) {
+  const int first = static_cast<int>(frame.first_limb);
+  const int shown = std::min(static_cast<int>(kStatusLimbSlots), limbs - first);
+  if (selected == shown - 1 && (frame.repeat & kDown) != 0 &&
+      first + shown < limbs) {
+    frame.first_limb += kStatusLimbSlots;
+    selected = 0;
+    return true;
+  }
+  if (selected == 0 && (frame.repeat & kUp) != 0 && first != 0) {
+    frame.first_limb -= kStatusLimbSlots;
+    selected = static_cast<int>(kStatusLimbSlots) - 1;
+    return true;
+  }
+  return false;
+}
+
 [[nodiscard]] TerminalResult NavigateLimbGrid(StatusTerminalState& state,
                                               StatusTerminalHost& host,
                                               std::uint8_t& menu_state,
                                               int limbs) {
   auto& frame = host.Frame();
   int selected = frame.selected_element;
+  const int first = static_cast<int>(frame.first_limb);
+  if (first < 0 || first >= limbs) {
+    return std::unexpected(TerminalError::kInvalidSelection);
+  }
+  const bool changed_page = MoveLimbPage(frame, limbs, selected);
+  limbs = std::min(static_cast<int>(kStatusLimbSlots),
+                   limbs - static_cast<int>(frame.first_limb));
   if (static_cast<std::size_t>(selected) >= kNavigation.size()) {
     return std::unexpected(TerminalError::kInvalidSelection);
   }
   const std::uint32_t links = kNavigation[frame.selected_element];
-  if ((frame.repeat & kUp) != 0) {
+  if (!changed_page && (frame.repeat & kUp) != 0) {
     selected = static_cast<std::uint8_t>(links);
-  } else if ((frame.repeat & kDown) != 0) {
+  } else if (!changed_page && (frame.repeat & kDown) != 0) {
     selected = static_cast<std::uint8_t>(links >> kNavigationByte);
-  } else if ((frame.repeat & kLeft) != 0) {
+  } else if (!changed_page && (frame.repeat & kLeft) != 0) {
     selected = static_cast<std::uint8_t>(links >> kNavigationThirdByte);
-  } else if ((frame.repeat & kRight) != 0) {
+  } else if (!changed_page && (frame.repeat & kRight) != 0) {
     selected = static_cast<std::uint8_t>(links >> kNavigationLastByte);
   }
   if (!host.LimbPanel(kHighlightSelectedLimb)) {
@@ -267,7 +293,7 @@ void Rotate(TerminalFrame& frame) {
     return Unavailable();
   }
   state.cursor_animation = *cursor;
-  if (selected != frame.selected_element) {
+  if (changed_page || selected != frame.selected_element) {
     if (!host.Sound(TerminalSound::kChange)) {
       return Unavailable();
     }
@@ -292,6 +318,8 @@ void Rotate(TerminalFrame& frame) {
   if (*panel != 2) {
     return 0;
   }
+  const int shown = std::clamp(limbs - static_cast<int>(frame.first_limb), 0,
+                               static_cast<int>(kStatusLimbSlots));
   if ((frame.pressed & (kTriangle | kCross)) != 0) {
     if (!host.Sound(TerminalSound::kLeave)) {
       return Unavailable();
@@ -300,7 +328,7 @@ void Rotate(TerminalFrame& frame) {
                                                   : phase::kWaitQuitMenu;
     return 1;
   }
-  if ((frame.pressed & kCircle) != 0 && frame.selected_element < limbs) {
+  if ((frame.pressed & kCircle) != 0 && frame.selected_element < shown) {
     if (!(host.Sound(TerminalSound::kSelect) && host.PrimaryStats(2) &&
           host.LimbPanel(-2))) {
       return Unavailable();
@@ -309,7 +337,7 @@ void Rotate(TerminalFrame& frame) {
     menu_state = phase::kWaitEquipment;
     return 1;
   }
-  available = details && frame.selected_element < limbs;
+  available = details && frame.selected_element < shown;
   if ((frame.pressed & kSquare) != 0) {
     if (available) {
       if (!(host.Sound(TerminalSound::kSelect) && host.Defense() &&
@@ -355,7 +383,9 @@ void Rotate(TerminalFrame& frame) {
         if (!current) {
           return std::unexpected(TerminalError::kMissingActor);
         }
-        const int last = LimbCount(current->limb_names) - 1;
+        const int last = std::min(static_cast<int>(kStatusLimbSlots),
+                                  LimbCount(current->limb_names)) -
+                         1;
         if (last < 0) {
           return std::unexpected(TerminalError::kInvalidSelection);
         }
@@ -390,7 +420,9 @@ void Rotate(TerminalFrame& frame) {
     return std::unexpected(TerminalError::kMissingActor);
   }
   frame.cursor_color = static_cast<std::uint8_t>(
-      frame.selected_element >= LimbCount(current->limb_names));
+      frame.selected_element >= kStatusLimbSlots ||
+      frame.first_limb + frame.selected_element >=
+          static_cast<std::size_t>(LimbCount(current->limb_names)));
   return 0;
 }
 
@@ -470,11 +502,13 @@ void Rotate(TerminalFrame& frame) {
     return std::unexpected(TerminalError::kMissingActor);
   }
   const int limbs = LimbCount(actor->limb_names);
-  if (limbs == 0 || frame.selected_element >= limbs || frame.stat_page > 2) {
+  const int current =
+      static_cast<int>(frame.first_limb) + frame.selected_element;
+  if (limbs == 0 || current >= limbs || frame.stat_page > 2) {
     return std::unexpected(TerminalError::kInvalidSelection);
   }
   if ((frame.held & (kL1 | kR1)) != (kL1 | kR1)) {
-    int limb = frame.selected_element;
+    int limb = current;
     if ((frame.repeat & kL1) != 0) {
       limb = limb - 1 + limbs;
     }
@@ -484,11 +518,14 @@ void Rotate(TerminalFrame& frame) {
     if (limb >= limbs) {
       limb -= limbs;
     }
-    if (limb != frame.selected_element) {
+    if (limb != current) {
       if (!host.Sound(TerminalSound::kChange)) {
         return Unavailable();
       }
-      frame.selected_element = static_cast<std::uint8_t>(limb);
+      frame.first_limb =
+          static_cast<std::size_t>(limb) / kStatusLimbSlots * kStatusLimbSlots;
+      frame.selected_element =
+          static_cast<std::uint8_t>(limb % kStatusLimbSlots);
       if (!host.Defense()) {
         return Unavailable();
       }
@@ -627,7 +664,8 @@ void Rotate(TerminalFrame& frame) {
       if (state.animation_wait != 0) {
         state.animation_wait = math::WrappingSubtract(state.animation_wait, 1);
       } else {
-        if (!host.EquipmentList(host.Frame().selected_element + 1)) {
+        if (!host.EquipmentList(static_cast<int>(host.Frame().first_limb) +
+                                host.Frame().selected_element + 1)) {
           return Unavailable();
         }
         menu_state = phase::kEquipment;

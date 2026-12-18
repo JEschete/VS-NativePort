@@ -144,7 +144,9 @@ class LiveWorld final : public ActionImpactWorld {
   }
   std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
                        std::int32_t kind) override {
-    return Actors::FindLiveActorBoneTag(actor, limb, kind);
+    return kind == kHitEffectBoneTagKind
+               ? Actors::FindLiveActorBodyPartBone(actor, limb)
+               : Actors::FindLiveActorBoneTag(actor, limb, kind);
   }
   void PlayWeaponHitSounds(std::int32_t attacker) override {
     static_cast<void>(Battle::PlayLiveWeaponHitSounds(attacker));

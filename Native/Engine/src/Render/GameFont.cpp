@@ -19,8 +19,8 @@ namespace VS::Render {
 namespace {
 // Texture page 13 (x 832) with additive blending.
 constexpr std::uint32_t kVariableGlyphDrawMode = 0xE100002DU;
-constexpr std::uint32_t kVariableGlyphSize = 12U | (12U << 16);
-constexpr std::uint32_t kGlyphCellSize = 12;
+constexpr std::uint32_t kGlyphCellSize = kVariableFontCellSize;
+constexpr auto kVariableGlyphSize = kGlyphCellSize | (kGlyphCellSize << 16);
 constexpr std::uint32_t kGlyphRowTexels = kGlyphCellSize << 8;
 // getClut(832 + 16 * palette offset, 222): row 222 in bits 6-14 and x / 16 in
 // the low six bits.
@@ -146,6 +146,15 @@ void SetMenuFontStyle(FontStyle& style, std::uint8_t palette_offset) noexcept {
   style.palette_offset = palette_offset;
 }
 
+int VariableWidthGlyphAdvance(const FontStyle& style,
+                              std::span<const std::uint8_t> glyph_widths,
+                              std::uint32_t glyph) noexcept {
+  if (glyph == kTextSpaceGlyph) return kVariableFontSpaceAdvance;
+  const std::uint32_t id =
+      glyph + (std::uint32_t{style.table_select} * kVariableFontGlyphsPerTable);
+  return id < glyph_widths.size() ? glyph_widths[id] : 0;
+}
+
 int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
                            std::span<const std::uint8_t> glyph_widths,
                            std::uint32_t glyph, int x, int y) {
@@ -171,7 +180,7 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
       ((id / kVariableFontGlyphsPerRow) * kGlyphRowTexels) |
       (clut << kHalfShift);
   queue.Emit(packet);
-  return x + glyph_widths[id];
+  return x + VariableWidthGlyphAdvance(style, glyph_widths, glyph);
 }
 
 bool DrawCompactText(PacketQueue& queue, const CompactFontTables& tables,

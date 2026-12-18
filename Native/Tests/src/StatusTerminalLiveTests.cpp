@@ -559,7 +559,7 @@ TEST_CASE("F02676 Live enters real list phase and resets before repeated entry",
   CHECK(st::StatusScreen().selected_stat_row == 0);
   st::StatusScreen().selected_actor = 1;
   REQUIRE(st::LiveUpdateEquipmentList(257) == 0);
-  CHECK(VS::Menu::Framework::SessionMenuMemory().selected_equipment == 2);
+  CHECK(VS::Menu::Framework::SessionState().equipment_row == 258);
 }
 
 TEST_CASE("Live equipment list names an equipped weapon from the actor",

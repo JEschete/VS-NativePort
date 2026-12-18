@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -236,7 +237,7 @@ TEST_CASE("F02668 commands preserve byte truncation and six staggered steps",
 TEST_CASE("F02668 entering completion follows the last named limb only",
           "[status-limbs][F02668]") {
   World world;
-  world.names = {1, 2, 0, 0, 0, 0};
+  world.names = {{1}, {2}, {}, {}, {}, {}};
   world.panel.phase = 1;
   world.panel.animation_steps = {4, 0, 19, 20, 21, 22};
   CHECK(status::UpdateLimbPanel(world.panel, world.panel_frame, 0, world) == 0);
@@ -251,12 +252,12 @@ TEST_CASE("F02668 refuses zero limbs and invalid animation before drawing",
           "[status-limbs][F02668]") {
   World world;
   world.panel.phase = 1;
-  world.names.fill(0);
+  std::ranges::fill(world.names, status::LimbName{});
   const auto empty =
       status::UpdateLimbPanel(world.panel, world.panel_frame, 0, world);
   REQUIRE_FALSE(empty.has_value());
   CHECK(empty.error() == status::LimbControllerError::kEmptyEnteringPanel);
-  world.names[0] = 1;
+  world.names[0].legacy_index = 1;
   world.panel.animation_steps[0] = -1;
   CHECK_FALSE(status::UpdateLimbPanel(world.panel, world.panel_frame, 0, world)
                   .has_value());
@@ -268,7 +269,7 @@ TEST_CASE("F02668 refuses zero limbs and invalid animation before drawing",
 TEST_CASE("F02668 dimming suppresses lines but not projection",
           "[status-limbs][F02668]") {
   World world;
-  world.names = {1, 2, 0, 0, 0, 0};
+  world.names = {{1}, {2}, {}, {}, {}, {}};
   world.panel.phase = 2;
   world.panel_frame.selection_and_dimming = 0x81;
   CHECK(status::UpdateLimbPanel(world.panel, world.panel_frame, 0, world) == 0);
@@ -285,7 +286,7 @@ TEST_CASE("F02668 dimming suppresses lines but not projection",
 TEST_CASE("F02668 leaving becomes idle when any limb already reached eight",
           "[status-limbs][F02668]") {
   World world;
-  world.names = {1, 2, 3, 0, 0, 0};
+  world.names = {{1}, {2}, {3}, {}, {}, {}};
   world.panel.phase = 3;
   world.panel.animation_steps = {7, 8, 0, 12, 13, 14};
   CHECK(status::UpdateLimbPanel(world.panel, world.panel_frame, 0, world) == 0);
@@ -294,6 +295,22 @@ TEST_CASE("F02668 leaving becomes idle when any limb already reached eight",
         std::array<std::int32_t, 6>{8, 8, 1, 12, 13, 14});
   CHECK(world.packets.words.size() == 14);
   CHECK(world.events.size() == 4);
+}
+
+TEST_CASE("Native status pages draw authored names and anchors beyond part six",
+          "[status-limbs][dynamic-body-plans]") {
+  World world(9);
+  world.names[8] = {0, std::string("\x21\x22\xE7", 3), "#TALON"};
+  world.panel.phase = 2;
+  world.panel_frame.first_limb = 6;
+  REQUIRE(status::UpdateLimbPanel(world.panel, world.panel_frame, 0, world) ==
+          0);
+  CHECK(world.panel.first_limb == 6);
+  REQUIRE(world.events.size() == 9);
+  CHECK(world.events[2][2] == 6);
+  CHECK(world.events[5][2] == 7);
+  CHECK(world.events[8][2] == 8);
+  CHECK(world.events[6].back() == 'N');
 }
 
 TEST_CASE("F02680 formats borrowed arguments before selecting the limb",

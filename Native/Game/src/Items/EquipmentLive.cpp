@@ -347,7 +347,8 @@ void RebuildLiveArmorClassAffinity(VS::Battle::ActorStats* actor_stats,
     WarnNullRecord("RebuildArmorClassAffinity");
     return;
   }
-  if (limb_index < 0 || static_cast<std::size_t>(limb_index) >= kLimbCount) {
+  if (limb_index < 0 ||
+      static_cast<std::size_t>(limb_index) >= actor_stats->limbs.size()) {
     WarnRefusal("RebuildArmorClassAffinity", ItemsStatus::kBodyPartOutOfRange);
     return;
   }

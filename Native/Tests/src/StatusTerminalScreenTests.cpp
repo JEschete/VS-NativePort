@@ -103,3 +103,34 @@ TEST_CASE("F02682 defense wraps valid rows and retains full cursor word",
   CHECK(world.screen.cursor_animation == 0x12345678);
   CHECK(world.Count(Event::kInformation) == 1);
 }
+
+TEST_CASE(
+    "Status navigation pages extra parts without changing the six-row grid",
+    "[status-terminal][dynamic-body-plans]") {
+  World world(0, 9);
+  world.frame.selected_element = 5;
+  world.frame.repeat = 0x4000;
+  std::uint8_t phase = 5;
+  REQUIRE(st::UpdateStatusTerminal(world.screen, world, phase) == 0);
+  CHECK(world.frame.first_limb == 6);
+  CHECK(world.frame.selected_element == 0);
+  world.frame.repeat = 0x1000;
+  REQUIRE(st::UpdateStatusTerminal(world.screen, world, phase) == 0);
+  CHECK(world.frame.first_limb == 0);
+  CHECK(world.frame.selected_element == 5);
+}
+
+TEST_CASE("Status defense and equipment retain the actual paged body part",
+          "[status-terminal][dynamic-body-plans]") {
+  World world(0, 9);
+  world.frame.first_limb = 6;
+  world.frame.selected_element = 2;
+  std::uint8_t phase = 7;
+  REQUIRE(st::UpdateStatusTerminal(world.screen, world, phase) == 0);
+  CHECK(world.frame.selected_equipment == 10);
+  phase = 9;
+  world.frame.repeat = 8;
+  REQUIRE(st::UpdateStatusTerminal(world.screen, world, phase) == 0);
+  CHECK(world.frame.first_limb == 0);
+  CHECK(world.frame.selected_element == 0);
+}

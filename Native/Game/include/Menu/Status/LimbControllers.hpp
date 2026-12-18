@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Menu/Status/ActorSwitching.hpp"
 #include "Render/EncodedText.hpp"
@@ -115,6 +116,7 @@ struct LimbPanelState {
   std::uint8_t phase = 0;  // 0 idle, 1 entering, 2 shown, 3 leaving
   std::uint8_t actor_slot = 0;
   std::array<std::int32_t, kStatusLimbSlots> animation_steps{};
+  std::size_t first_limb = 0;
 };
 struct LimbPanelFrame {
   std::int32_t selected_actor = 0;  // one-based
@@ -122,8 +124,9 @@ struct LimbPanelFrame {
   std::int32_t fade_screen = 0;
   std::int32_t background_first = 0;
   std::span<const std::uint8_t> row_offsets;
+  std::size_t first_limb = 0;
 };
-using LimbNameIndices = std::array<std::uint8_t, kStatusLimbSlots>;
+using LimbNameIndices = std::vector<LimbName>;
 
 class LimbPanelHost {
  public:
@@ -134,7 +137,8 @@ class LimbPanelHost {
       std::uint8_t actor_slot) = 0;
   [[nodiscard]] virtual bool DrawIcons(std::uint8_t actor_slot,
                                        std::int32_t slide) = 0;
-  [[nodiscard]] virtual bool DrawName(std::uint8_t name, std::int32_t position,
+  [[nodiscard]] virtual bool DrawName(const LimbName& name,
+                                      std::int32_t position,
                                       std::optional<std::uint32_t> color) = 0;
   [[nodiscard]] virtual std::optional<std::uint8_t> Condition(
       std::uint8_t actor_slot, std::size_t limb) = 0;

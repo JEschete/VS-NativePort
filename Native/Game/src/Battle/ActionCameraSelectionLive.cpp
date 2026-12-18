@@ -90,7 +90,7 @@ class LiveCamera final : public ActionCameraWorld {
     return queues_.emplace_back(std::make_unique<LiveQueue>(record)).get();
   }
   int BoneTag(int actor, int limb) override {
-    return Actors::FindLiveActorBoneTag(actor, limb, 2);
+    return Actors::FindLiveActorBodyPartBone(actor, limb);
   }
   bool BonePosition(int actor, int bone, ActionPoint& output) override {
     auto point = std::bit_cast<SVECTOR>(output);

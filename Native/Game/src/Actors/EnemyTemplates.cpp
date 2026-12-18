@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
 #include <charconv>
 #include <concepts>
 #include <cstddef>
@@ -378,6 +379,11 @@ class TemplateBuilder {
         }
         for (const auto byte : *encoded) {
           limb.display_name.push_back(std::bit_cast<char>(byte));
+        }
+        limb.compact_name = "#";
+        for (const auto symbol : part.name) {
+          limb.compact_name.push_back(static_cast<char>(
+              std::toupper(static_cast<unsigned char>(symbol))));
         }
       }
     }

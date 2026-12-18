@@ -70,6 +70,7 @@ std::optional<std::uint8_t> StepToSelectable(const DetailNavigation& input,
 }
 
 Framework::MenuRow* EquipmentRow(DetailTransitionHost& host, int row) {
+  row = Core::Math::WrappingSubtract(row, host.EquipmentPage());
   const auto rows = host.Rows();
   if (row < 0 ||
       row >= static_cast<int>(Framework::kRowCount) - kEquipmentRowBase ||

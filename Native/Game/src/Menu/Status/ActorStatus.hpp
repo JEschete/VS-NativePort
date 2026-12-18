@@ -45,6 +45,7 @@ struct StatusScreenState {
   std::uint8_t delay_screen_update = 0;
   // decomp: selectedElement (src/MENU/MENU4.PRG/120.c:958)
   std::uint8_t selected_element = 0;
+  std::size_t first_limb = 0;
   // decomp: selectedStatRow (src/MENU/MENU4.PRG/120.c:2264)
   std::uint8_t selected_stat_row = 0;
 };

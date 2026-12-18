@@ -17,7 +17,7 @@ catalogs transactionally with `DataStore`; source emission and actor adoption ar
 |---|---|
 | `id,extends` | Stable enemy identity and optional parent; `none` clears the parent. |
 | `species,loadout,loot` | Required after inheritance, including explicit empty loadout/loot definitions when appropriate. |
-| `name` | Optional native-text override; blank inherits species name, `none` leaves unnamed. Full encoded names live per actor, beyond the legacy 24-byte slot. |
+| `name` | Optional native-text override; blank inherits species name, `none` leaves unnamed. Actor-owned names have no legacy slot cap; long status headers scroll at the original font size. |
 | `archetype` | Optional appearance override. A blank root uses the species archetype. |
 | `hp,mp,strength,intelligence,agility` | Initial values before the existing spawn variance and stat clamp. Zero MP consumes no variance draw in the native rule. |
 | `reach` | Added to each weapon range extent, in 32-world-unit steps. |
@@ -32,7 +32,8 @@ Species name/archetype defaults resolve after inheritance. All numeric/capabilit
 must be complete afterward. Enemy quantities use unsigned 32-bit storage rather than the original
 byte/halfword limits. `ActorStats` keeps full runtime speeds; root-motion components are capped
 to `-32768..32767`. AI speed bytes are compatibility mirrors. Movement capabilities and status
-names are unchanged.
+names are unchanged. Native combat quantities use signed 32-bit values; template construction
+explicitly refuses HP, MP, attributes or part HP above `INT32_MAX` rather than narrowing them.
 
 `Parse` and `Load` resolve species, loadout and loot handles into the owned dependency snapshot,
 then call `EquipmentTemplateCatalog::ValidateEnemyBinding`. Both default and overridden
@@ -108,15 +109,16 @@ applies the source part's shares to each target's HP and armor DP for the native
 the actor's HP loses the original hit once. Other action categories retain their even, selected-part
 or no-distribution rules.
 
-Native templates, actor/AI state and saves retain variable parts; live spawning stays six-part gated
-pending combat/menu migration in [#593](https://github.com/JEschete/VS-NativePort/issues/593).
+Native templates, actors, AI, combat results and saves retain variable parts and actions. Targeting
+uses authored anchors/names; status/equipment pages preserve the original visible layout.
+Native names and drop fractions also outgrow the original record slots
+([#593](https://github.com/JEschete/VS-NativePort/issues/593)).
 
 ### AI parameters and behavior bindings
 
 The [behavior-binding contracts](ENEMY_BINDINGS.md) define the replaceable mobility and
 per-part action arrays, body-key and animation validation, the source mobility-zero distinction,
-and explicit AI quantities/policies. These bindings are catalog integration, not production
-AI/status/targeting/action adoption.
+and explicit AI quantities/policies.
 
 ## Species
 
@@ -247,8 +249,8 @@ Only armor names a `limb`, using the body plan's semantic part identity.
 plan even for a zero chance. It rejects positive chances for absent weapon, shield, accessory
 or part armor, and for blade-only cinematic weapons. Zero-chance absent slots remain valid;
 this is graph validation, not a change to roll execution. Inputs must already be structurally
-validated by their respective catalogs. The complete EnemyDef loader and production caller
-remain pending. Items and their mutable durability/affinities belong to the actor, not the shared loot table.
+validated by their respective catalogs. Items and mutable durability/affinities belong to the actor,
+not the shared loot table.
 Carried-item drops remain part of room spawn definitions.
 
 Probabilities are exact fractions (`0 <= chance_num <= chance_den`; `1 <= chance_den <= INT32_MAX`).
@@ -268,7 +270,5 @@ from an unrelated catalog, a default reference, or an out-of-range index does no
 Malformed identities, duplicate table/roll IDs, missing owner tables, invalid probabilities,
 inappropriate limb fields and duplicate/gapped draw positions are refused.
 
-Remaining #199 work includes conversion and deduplication of actual source loot, inherited enemy
-references to whole loot definitions, integrated enemy binding, native actor/drop adoption, and the
-required corpus, lifecycle and actual combat/drop evidence. Passing the catalog tests does not
-establish those gates.
+#199 tracks source conversion, inheritance and binding; #593 tracks lifted runtime limits.
+Catalog tests alone do not establish corpus, lifecycle or combat/drop verification.

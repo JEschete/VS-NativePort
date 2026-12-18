@@ -2799,6 +2799,21 @@ TEST_CASE("Ashley's live armour and accessory follow the equip rules",
         });
 }
 
+TEST_CASE("Native armor ratings rebuild beyond the sixth body part",
+          "[items-slice][items][dynamic-body-plans]") {
+  LiveItemsState state;
+  state.stats.ResizeBodyParts(9);
+  auto& armor = state.stats.limbs.back().armor;
+  armor = ExpectedInventoryArmor(0x21);
+  armor.class_affinity = {};
+  auto expected = armor;
+  items::RebuildArmorClassAffinity(expected);
+  ItemsWarnings warnings;
+  items::RebuildLiveArmorClassAffinity(&state.stats, 8);
+  CHECK(armor == expected);
+  CHECK(warnings.messages.empty());
+}
+
 TEST_CASE("The live item recovery reads the action's hit stat factor",
           "[items-slice][items]") {
   VS::Battle::ResolutionContext resolution{};

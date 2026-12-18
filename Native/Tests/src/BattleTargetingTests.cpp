@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/Abilities.hpp"
 #include "Battle/AbilitiesLive.hpp"
@@ -1736,6 +1737,7 @@ TEST_CASE("Target preview takes MP or keeps its amount by effect",
     battle::PopulateActionTargetPreview(host, preview, result);
     CHECK(preview.preview_amount == 7);
   }
+
   host.actions[5].effect = 0x3E;
   battle::PopulateActionTargetPreview(host, preview, result);
   CHECK(preview.preview_amount == 40);
@@ -1744,6 +1746,21 @@ TEST_CASE("Target preview takes MP or keeps its amount by effect",
   battle::PopulateActionTargetPreview(host, preview, result);
   CHECK(preview.preview_amount == 99);
   CHECK(preview.effect == 0x10);
+}
+
+TEST_CASE("Target previews preserve native HP and MP amounts",
+          "[battle][battle-targeting][dynamic-body-plans]") {
+  FakeActionHost host;
+  SetUpPreviewAction(host);
+  auto result = kPreviewResult;
+  result.target_hp = 80000;
+  result.target_mp = 90000;
+  TargetPreview preview{};
+  battle::PopulateActionTargetPreview(host, preview, result);
+  CHECK(preview.preview_amount == 80000);
+  host.actions[5].effect = 0x3B;
+  battle::PopulateActionTargetPreview(host, preview, result);
+  CHECK(preview.preview_amount == 90000);
 }
 
 TEST_CASE("Target preview keeps an absent actor's enemy class",
@@ -2294,6 +2311,25 @@ TEST_CASE("Direct body-part targets list each exposed limb in range",
   CHECK(host.selected == 0);
 }
 
+TEST_CASE("Direct targeting includes the ninth native body part",
+          "[battle][battle-targeting][dynamic-body-plans]") {
+  FakeActionHost host;
+  host.action_id = 11;
+  host.actions[11].category = 3;
+  host.categories[3] = {.needs_target_selection = true,
+                        .targets_body_parts = true,
+                        .actor_mask = 1};
+  host.actors[0].kind = 2;
+  host.placements[0] = TargetPoint{};
+  host.actors[1] = {.kind = 1, .limb_count = 9};
+  host.state_flags[1] = 1;
+  for (int part = 0; part < 9; ++part) host.body_parts[{1, part}] = 4;
+  battle::CollectDirectActionTargets(host, 0);
+  REQUIRE(host.preview_count == 9);
+  CHECK(host.previews[8].actor_id == 1);
+  CHECK(host.previews[8].limb == 8);
+}
+
 TEST_CASE("Ground area actions place targets without a volume test",
           "[battle][battle-targeting]") {
   FakeActionHost host;
@@ -2497,7 +2533,7 @@ TEST_CASE("Enemy action selection skips the player's view",
   FakeActionHost host;
   host.player = true;
   host.actors[4] = battle::TargetingActor{.command_target_byte = 0x21,
-                                          .command_limb_byte = 0xFF};
+                                          .command_limb_byte = -1};
   battle::BeginActorActionSelection(host, 4, 50);
   CHECK(host.calls == Calls{"FieldMode(2)", "Reset(4,50)", "CameraDistance()",
                             "RiskTimer()", "Timers()", "Idle(4)", "Freeze()",
@@ -2551,6 +2587,7 @@ struct FakeSelectionHost final : battle::TargetSelectionHost {
   std::array<battle::TargetSelectionLabel, battle::kTargetLabelCount> labels{};
   bool labels_settled = false;
   bool page_buttons = false;
+  bool authored_part_name = false;
   int page_offset = 0;
   std::map<int, int> actor_kinds;
   std::map<int, battle::TargetText> texts;
@@ -2660,6 +2697,9 @@ struct FakeSelectionHost final : battle::TargetSelectionHost {
   void SetLabelText(int index, battle::TargetLabelText text) override {
     calls.push_back(Call("LabelText", {index, text.limb_name,
                                        text.skip_first_character ? 1 : 0}));
+  }
+  bool HasBodyPartName(battle::ActorLimbTarget) const override {
+    return authored_part_name;
   }
   [[nodiscard]] bool LabelsSettled() const override { return labels_settled; }
   [[nodiscard]] bool HandlePageButtons() override {
@@ -3128,6 +3168,24 @@ TEST_CASE("Full target columns drop candidates with an error",
   CHECK(columns.columns[0].group_first_targets[0] == 0);
 }
 
+TEST_CASE("Target columns retain a native body larger than six parts",
+          "[battle][battle-targeting][dynamic-body-plans]") {
+  FakeSelectionHost host;
+  const int count = GENERATE(9, 17, 24);
+  host.lists[kCandidates].assign(static_cast<std::size_t>(count),
+                                 TargetPreview{.actor_id = 2});
+  const auto columns = battle::BuildTargetSelectionColumns(host);
+  std::vector<std::uint8_t> entries;
+  for (const auto& column : columns.columns) {
+    entries.insert(entries.end(), column.entries.begin(),
+                   column.entries.begin() + column.entry_count);
+  }
+  REQUIRE(entries.size() == static_cast<std::size_t>(count));
+  for (int index = 0; index < count; ++index) {
+    CHECK(entries[static_cast<std::size_t>(index)] == index);
+  }
+}
+
 TEST_CASE("Target columns sort groups by size and then position groups",
           "[battle][battle-targeting]") {
   FakeSelectionHost host;
@@ -3150,10 +3208,13 @@ TEST_CASE("Target columns sort groups by size and then position groups",
   twice.top_offset = 77;
   CHECK(battle::BuildTargetSelectionColumns(host) == twice);
   // decomp: an actor group larger than six is never listed.
+  // Native bodies now retain the complete actor group.
   host.lists[kCandidates] = Groups({3, 3, 3, 3, 3, 3, 3});
-  battle::TargetColumns none;
-  none.top_offset = 88;
-  CHECK(battle::BuildTargetSelectionColumns(host) == none);
+  battle::TargetColumns native_group;
+  native_group.columns[0] = MakeColumn(
+      {.entries = {0, 1, 2, 3, 4, 5, 6}, .groups = {3}, .firsts = {0}});
+  native_group.top_offset = 49;
+  CHECK(battle::BuildTargetSelectionColumns(host) == native_group);
 }
 
 TEST_CASE("Dismissing the target list sends each column off its side",
@@ -3563,6 +3624,30 @@ using IntegerSlots = std::map<int, int>;
 
 [[nodiscard]] battle::TargetText ActorNameText(int actor) {
   return {.source = battle::TargetTextSource::kActorName, .value = actor};
+}
+
+TEST_CASE("Target information names the authored extra part",
+          "[battle][battle-targeting][dynamic-body-plans]") {
+  FakeSelectionHost host;
+  host.authored_part_name = true;
+  DescribeCandidate(host, TargetPreview{.kind = 1, .actor_id = 2, .limb = 8});
+  CHECK(host.texts.at(0) ==
+        battle::TargetText{.source = battle::TargetTextSource::kBodyPartName,
+                           .value = 2,
+                           .limb = 8});
+}
+
+TEST_CASE("Whole-actor target information retains the enemy name",
+          "[battle][battle-targeting][dynamic-body-plans]") {
+  FakeSelectionHost host;
+  host.authored_part_name = true;
+  host.actor_kinds[2] = 0;
+  DescribeCandidate(host, TargetPreview{.kind = battle::kWholeActorTargetKind,
+                                        .actor_id = 2,
+                                        .limb = 8});
+  CHECK(host.texts.at(0) ==
+        battle::TargetText{.source = battle::TargetTextSource::kActorName,
+                           .value = 2});
 }
 
 TEST_CASE("Target information describes an object's durability",

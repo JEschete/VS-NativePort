@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
@@ -83,11 +84,12 @@ void Refuse(std::string_view call, std::string_view reason) {
                      .analyzed = stats->is_analyzed != 0};
 }
 
-[[nodiscard]] std::array<std::uint8_t, kStatusLimbSlots> LimbNamesOf(
+[[nodiscard]] std::vector<LimbName> LimbNamesOf(
     const VS::Battle::ActorStats& stats) {
-  std::array<std::uint8_t, kStatusLimbSlots> names{};
+  std::vector<LimbName> names(stats.limbs.size());
   for (std::size_t limb = 0; limb < names.size(); ++limb) {
-    names[limb] = stats.limbs[limb].name_index;
+    names[limb] = {stats.limbs[limb].name_index, stats.limbs[limb].display_name,
+                   stats.limbs[limb].compact_name};
   }
   return names;
 }
@@ -156,12 +158,11 @@ class LiveActorSwitchHost final : public ActorSwitchHost {
                 static_cast<std::size_t>(slot) < std::size(VS::Battle::actors)
             ? VS::Battle::actors[static_cast<std::size_t>(slot)]
             : nullptr;
-    const char* const display_name = VS::Actors::LiveActorDisplayName(actor);
-    if (display_name == nullptr) {
+    const auto encoded_name = VS::Actors::LiveActorDisplayNameView(actor);
+    if (encoded_name.empty()) {
       Refuse("AnimateActorSwitch", "no actor record to name");
       return;
     }
-    const std::string_view encoded_name(display_name);
     const auto name =
         std::as_bytes(std::span(encoded_name.data(), encoded_name.size()));
     Framework::MenuRow& menu_row = Framework::SetMenuItemText(
@@ -173,6 +174,8 @@ class LiveActorSwitchHost final : public ActorSwitchHost {
          .background_width = row.background_width},
         {reinterpret_cast<const std::uint8_t*>(name.data()), name.size()});
     menu_row.selected = row.selected ? 1 : 0;
+    menu_row.native_text_slot = static_cast<std::uint32_t>(row.row + 1);
+    menu_row.scroll_text = true;
   }
   void ReleaseActorPreview() override { Framework::ReleaseLiveActorPreview(); }
   void LoadActorPreview(std::int32_t slot) override {

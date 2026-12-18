@@ -68,9 +68,13 @@ class World final : public status::StatusIconHost,
                     public status::LimbPanelHost,
                     public status::SelectedLimbHost {
  public:
-  World() {
+  explicit World(std::size_t body_parts = status::kStatusLimbSlots)
+      : names(body_parts),
+        hp(body_parts),
+        max_hp(body_parts),
+        bones(body_parts) {
     for (std::size_t index = 0; index < names.size(); ++index) {
-      names[index] = static_cast<std::uint8_t>(index + 1);
+      names[index].legacy_index = static_cast<std::uint8_t>(index + 1);
       hp[index] = 100;
       max_hp[index] = 100;
       bones[index] = static_cast<std::uint8_t>(index);
@@ -118,9 +122,10 @@ class World final : public status::StatusIconHost,
     if (!actor_available || slot >= status::kInspectableActorSlots) {
       return std::nullopt;
     }
-    status::LimbNameIndices result{};
+    status::LimbNameIndices result(names.size());
     for (std::size_t limb = 0; limb < result.size(); ++limb) {
-      result[limb] = NameIndex(slot, limb);
+      result[limb] = {NameIndex(slot, limb), names[limb].encoded,
+                      names[limb].compact};
     }
     return result;
   }
@@ -133,11 +138,18 @@ class World final : public status::StatusIconHost,
                                          texture_offsets)
         .has_value();
   }
-  bool DrawName(std::uint8_t name, std::int32_t position,
+  bool DrawName(const status::LimbName& name, std::int32_t position,
                 std::optional<std::uint32_t> color) override {
-    if (name >= name_labels.size()) return false;
-    Label(EventKind::kName, name_offsets[name], position, color,
-          name_labels[name]);
+    if (!name.encoded.empty()) {
+      if (name.compact.empty()) return false;
+      Label(EventKind::kName, 0, position, color,
+            {reinterpret_cast<const std::uint8_t*>(name.compact.data()),
+             name.compact.size()});
+      return services_available;
+    }
+    if (name.legacy_index >= name_labels.size()) return false;
+    Label(EventKind::kName, name_offsets[name.legacy_index], position, color,
+          name_labels[name.legacy_index]);
     return services_available;
   }
   std::optional<std::uint8_t> Condition(std::uint8_t slot,
@@ -187,7 +199,7 @@ class World final : public status::StatusIconHost,
   }
   [[nodiscard]] std::uint8_t NameIndex(std::uint8_t slot,
                                        std::size_t limb) const {
-    const auto name = names.at(limb);
+    const auto name = names.at(limb).legacy_index;
     if (name == 0) return 0;
     return static_cast<std::uint8_t>(
         (name + static_cast<std::size_t>(slot) - 1) % (kNameSlots - 1) + 1);
@@ -212,10 +224,10 @@ class World final : public status::StatusIconHost,
   PacketStore packets;
   std::array<std::uint32_t, kPaletteSize> palette{};
   std::array<std::uint16_t, status::kStatusEffectSlots> texture_offsets{};
-  status::LimbNameIndices names{};
-  std::array<std::int16_t, status::kStatusLimbSlots> hp{};
-  std::array<std::int16_t, status::kStatusLimbSlots> max_hp{};
-  std::array<std::uint8_t, status::kStatusLimbSlots> bones{};
+  status::LimbNameIndices names;
+  std::vector<std::int16_t> hp;
+  std::vector<std::int16_t> max_hp;
+  std::vector<std::uint8_t> bones;
   std::array<std::int32_t, kBoneSlots> projections{};
   std::array<std::uint8_t, kRowOffsets> row_offsets{};
   std::array<std::uint16_t, VS::Battle::kHudMappedStatusCount> upper_icons{};
@@ -242,7 +254,7 @@ class World final : public status::StatusIconHost,
  private:
   void Label(EventKind kind, std::uint32_t index, std::int32_t position,
              std::optional<std::uint32_t> color,
-             const std::vector<std::uint8_t>& text) {
+             std::span<const std::uint8_t> text) {
     Event event{static_cast<std::int64_t>(kind), index,
                 static_cast<std::uint32_t>(position),
                 color ? static_cast<std::int64_t>(*color) : -1,

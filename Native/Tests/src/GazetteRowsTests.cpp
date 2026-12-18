@@ -58,6 +58,9 @@ struct RecordingRowHost final : score::ScrollableRowHost {
   std::vector<std::string> refusals;
 
   int FrameBufferIndex() override { return frame; }
+  std::span<const std::uint8_t> Text(const fw::MenuRow& row) override {
+    return row.text;
+  }
   void DrawScrollArrow(const score::ScrollArrowSprite& arrow) override {
     arrows.push_back(arrow);
   }

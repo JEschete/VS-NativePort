@@ -22,6 +22,8 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/WeaponModel.hpp"
+#include "Battle/Actor.hpp"
+#include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
@@ -97,6 +99,7 @@ constexpr std::array<BoneLabels, kTestBones> kLabels{{
 // The actor, gimmick and weapon tables and the bone camera, emptied for one
 // test and then restored. The bone camera sits at (10, 20, 30) unrotated.
 struct LiveSkeletonState {
+  decltype(VS::Battle::actors) saved_battle_actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) saved_actors = VS::Actors::actorRecords;
   decltype(std::to_array(VS::Actors::weaponModels)) saved_weapons =
       std::to_array(VS::Actors::weaponModels);
@@ -111,6 +114,7 @@ struct LiveSkeletonState {
   std::vector<std::unique_ptr<TestModel>> models;
 
   LiveSkeletonState() {
+    VS::Battle::actors.fill(nullptr);
     std::fill(std::begin(VS::Actors::actorRecords),
               std::end(VS::Actors::actorRecords), nullptr);
     std::fill(std::begin(VS::Actors::weaponModels),
@@ -124,6 +128,7 @@ struct LiveSkeletonState {
   LiveSkeletonState(LiveSkeletonState&&) = delete;
   LiveSkeletonState& operator=(LiveSkeletonState&&) = delete;
   ~LiveSkeletonState() {
+    VS::Battle::actors = saved_battle_actors;
     std::ranges::copy(saved_actors, std::begin(VS::Actors::actorRecords));
     std::ranges::copy(saved_weapons, std::begin(VS::Actors::weaponModels));
     std::ranges::copy(saved_gimmicks, std::begin(VS::Field::gimmickInstances));
@@ -404,6 +409,28 @@ TEST_CASE("Live bone tags search the actor's bones, else the gimmick's",
   CHECK(actors::FindLiveActorBoneTag(6, 5, kTagKind) ==
         actors::kSkeletonNoOwner);
   CHECK(warnings.messages.empty());
+}
+
+TEST_CASE("Native parts use authored anchors instead of packed limb tags",
+          "[actors-animation-skeleton][dynamic-body-plans]") {
+  VS::Battle::ActorStats stats{};
+  stats.ResizeBodyParts(300);
+  stats.limbs.back().anchor_bone = 1;
+  stats.limbs.back().authored_anchor = true;
+  VS::Battle::Actor actor{};
+  actor.stats = &stats;
+  LiveSkeletonState state;
+  AddPosedActor(state);
+  VS::Battle::actors[2] = &actor;
+  CHECK(actors::FindLiveActorBoneTag(2, 299,
+                                     static_cast<int>(BoneTagKind::kLowLimb)) ==
+        actors::kSkeletonTagNotFound);
+  CHECK(actors::FindLiveActorBodyPartBone(2, 299) == 1);
+  CHECK(actors::FindLiveActorTargetPartBone(2, 299) ==
+        actors::kSkeletonTagNotFound);
+  CHECK(actors::LiveActorBodyPartPaletteGroup(2, 299) == 0);
+  stats.limbs.back().display_name = std::string("\x21\x22\xE7", 3);
+  CHECK(actors::FindLiveActorTargetPartBone(2, 299) == 1);
 }
 
 TEST_CASE("Live bone labels read the actor's or the gimmick's bone",

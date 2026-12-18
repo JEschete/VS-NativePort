@@ -19,9 +19,9 @@ struct TargetPreview {
   VS::Core::Math::SVECTOR position;
   std::uint8_t kind;
   std::uint8_t actor_id;
-  std::int8_t limb;
+  std::int32_t limb;
   std::int8_t effect;
-  std::int16_t preview_amount;
+  std::int32_t preview_amount;
   std::int16_t hit_chance;
   std::int32_t removed_statuses;
   std::int8_t action_kind;
@@ -29,9 +29,6 @@ struct TargetPreview {
   std::int8_t affinity;
   std::int8_t enemy_class;
 };
-inline constexpr std::size_t kTargetPreviewBytes = 0x18;
-static_assert(sizeof(TargetPreview) == kTargetPreviewBytes,
-              "TargetPreview must keep its PS1 layout");
 
 // The bytes of the module image each table spans.
 inline constexpr std::size_t kStatusStringHalfwords = 1712;

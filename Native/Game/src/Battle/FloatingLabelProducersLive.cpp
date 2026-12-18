@@ -77,7 +77,9 @@ class LiveProducerWorld final : public FloatingLabelProducerWorld {
   }
   std::int32_t FindBoneTag(std::int32_t actor, std::int32_t tag,
                            std::int32_t kind) override {
-    return Actors::FindLiveActorBoneTag(actor, tag, kind);
+    return kind == static_cast<int>(Actors::BoneTagKind::kLowLimb)
+               ? Actors::FindLiveActorBodyPartBone(actor, tag)
+               : Actors::FindLiveActorBoneTag(actor, tag, kind);
   }
   std::int32_t BonePosition(std::int32_t actor, std::int32_t bone,
                             std::int32_t endpoint, LabelPoint& point) override {

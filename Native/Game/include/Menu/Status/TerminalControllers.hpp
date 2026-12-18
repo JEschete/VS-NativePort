@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -29,8 +30,9 @@ using TerminalResult = std::expected<std::int32_t, TerminalError>;
 enum class TerminalSound : std::uint8_t { kChange, kLeave, kSelect, kInvalid };
 
 struct TerminalActor {
-  std::array<std::uint8_t, kStatusLimbSlots> limb_names{};
-  std::array<std::uint16_t, kStatusLimbSlots + 2> equipment_ids{};
+  std::vector<LimbName> limb_names = std::vector<LimbName>(kStatusLimbSlots);
+  std::vector<std::uint16_t> equipment_ids =
+      std::vector<std::uint16_t>(kStatusLimbSlots + 2);
   std::uint16_t accessory_id = 0;
   std::uint8_t weapon_gem_slots = 0;
   std::uint8_t shield_gem_slots = 0;
@@ -51,12 +53,14 @@ struct TerminalFrame {
   std::uint8_t initialized_actor = 0;
   std::uint8_t model_delay = 0;
   std::uint8_t selected_element = 0;
+  std::size_t first_limb = 0;
   std::uint8_t selected_stat = 0;
   std::uint8_t cursor_color = 0;
   std::uint8_t freeze_tabs = 0;
   std::uint8_t stat_page = 0;
   std::uint8_t enabled_pages = 0;
-  std::uint8_t selected_equipment = 0;
+  std::int32_t selected_equipment = 0;
+  std::int32_t equipment_page = 0;
   std::uint8_t cursor_memory = 0;
   std::uint8_t hud_hidden = 0;
   std::uint8_t current_menu = 0;
@@ -78,7 +82,7 @@ struct TerminalTables {
 struct EquipmentDetailState {
   std::uint8_t cursor_animation = 0;
   std::uint8_t phase = 0;
-  std::uint8_t selected_row = 0;
+  std::int32_t selected_row = 0;
   std::uint8_t row_to_render = 0;
   std::uint8_t selected_element = 0;
   friend bool operator==(const EquipmentDetailState&,

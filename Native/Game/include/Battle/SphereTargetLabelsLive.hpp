@@ -4,7 +4,7 @@ namespace VS::Battle {
 struct SphereTargetLabelRecord;
 }  // namespace VS::Battle
 namespace VS::Battle {
-struct TargetLabelLine;
+struct TargetPreview;
 }  // namespace VS::Battle
 
 // The ABI-compatible entries of the sphere's target labels
@@ -19,6 +19,6 @@ void DrawLeftTargetLabelLinkEntry(int anchor_xy, int ring_xy, int pulse_head);
 [[nodiscard]] int AreTargetLabelsSettledEntry();
 void DrawSphereTargetLabelEntry(VS::Battle::SphereTargetLabelRecord* label);
 void UpdateSphereTargetLabelsEntry();
-void UpdateSphereTargetHighlightsEntry(VS::Battle::TargetLabelLine* targets,
+void UpdateSphereTargetHighlightsEntry(const VS::Battle::TargetPreview* targets,
                                        int count);
 }  // namespace VS::Battle

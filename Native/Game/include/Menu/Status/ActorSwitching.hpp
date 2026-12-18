@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 
 // The status screen's inspected actor (MENU4.PRG 120.c:528-843 and
 // 1114-1142): the vitals panel's slide between actors, the L1/R1 search for
@@ -20,8 +21,19 @@ namespace VS::Menu::Status {
 // VS::Battle::actors slots the status screen cycles through (the original's %
 // 15).
 inline constexpr int kInspectableActorSlots = 15;
-// Limbs a battle actor's stats record holds (vs_battle_actor2::limbs).
+// Visible rows in the original status panel, not the body's capacity.
 inline constexpr std::size_t kStatusLimbSlots = 6;
+inline constexpr int kStatusEquipmentRows = 9;
+
+struct LimbName {
+  std::uint8_t legacy_index = 0;
+  std::string encoded{};
+  std::string compact{};
+  [[nodiscard]] bool Named() const {
+    return legacy_index != 0 || !encoded.empty();
+  }
+  friend bool operator==(const LimbName&, const LimbName&) = default;
+};
 
 // _renderBasicStatsState values. The state is a byte the screen may leave at
 // any value; values past kAwaitingHud only skip the update.
@@ -223,10 +235,10 @@ bool AnimateActorSwitch(ActorSwitchState& state, std::int32_t request,
                         ActorSwitchHost& host);
 
 // decomp: MENU4.PRG getLimbCount (src/MENU/MENU4.PRG/120.c:1117; was
-// _getLimbCount). The limbs before the first unnamed one, at most
-// kStatusLimbSlots.
+// _getLimbCount). The limbs before the first unnamed one.
 [[nodiscard]] std::int32_t LimbCount(
     std::span<const std::uint8_t> limb_name_indices);
+[[nodiscard]] std::int32_t LimbCount(std::span<const LimbName> names);
 
 // decomp: MENU4.PRG getEquipmentListRowCount (src/MENU/MENU4.PRG/120.c:1135;
 // was _getEquipmentListRowCount). The weapon and shield rows, one per limb and
@@ -234,4 +246,6 @@ bool AnimateActorSwitch(ActorSwitchState& state, std::int32_t request,
 [[nodiscard]] std::int32_t EquipmentRowCount(
     std::span<const std::uint8_t> limb_name_indices,
     std::uint16_t accessory_id);
+[[nodiscard]] std::int32_t EquipmentRowCount(std::span<const LimbName> names,
+                                             std::uint16_t accessory_id);
 }  // namespace VS::Menu::Status

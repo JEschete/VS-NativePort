@@ -310,7 +310,7 @@ class LiveWorld final : public ActionPresentationWorld {
     Audio::LivePlayWorldSfx(kBattleBank, sound, &live);
   }
   int BoneTag(int actor, int limb) const override {
-    return Actors::FindLiveActorBoneTag(actor, limb, 2);
+    return Actors::FindLiveActorBodyPartBone(actor, limb);
   }
   std::uint8_t DefaultLimb(int actor) const override {
     return Stats(actor).default_target_limb;

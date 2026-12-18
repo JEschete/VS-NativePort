@@ -96,22 +96,23 @@ void DrawArrow(ScrollableRowHost& host, const ScrollableRowAnimation& animation,
 
 void DrawGlyphs(ScrollableRowHost& host, const Framework::MenuRow& row,
                 int scroll) {
+  const auto text = host.Text(row);
   const std::uint32_t reversed = Word(scroll) << kReversedShift;
   int pen = row.x + kTextIndent;
   std::size_t i = 0;
   while (true) {
-    if (i >= row.text.size()) {
+    if (i >= text.size()) {
       host.Refuse("scrollable row text without an end");
       return;
     }
-    const std::uint8_t c = row.text[i++];
+    const std::uint8_t c = text[i++];
     if (c == kTextEnd) return;
     if (c == kTextSpacing) {
-      if (i >= row.text.size()) {
+      if (i >= text.size()) {
         host.Refuse("scrollable row text without an end");
         return;
       }
-      pen += row.text[i++];
+      pen += text[i++];
     } else {
       pen = host.DrawGlyph(c | reversed, pen);
     }

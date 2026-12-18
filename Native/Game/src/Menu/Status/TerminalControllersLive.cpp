@@ -88,6 +88,7 @@ TerminalFrame LoadFrame() {
       .initialized_actor = screen.initialized_actor,
       .model_delay = screen.delay_screen_update,
       .selected_element = screen.selected_element,
+      .first_limb = screen.first_limb,
       .selected_stat = screen.selected_stat_row,
       .cursor_color =
           VS::Menu::Framework::SessionState().main_menu.cursor_color,
@@ -95,8 +96,9 @@ TerminalFrame LoadFrame() {
       .stat_page = VS::Menu::Framework::SessionEquipmentDetails().page,
       .enabled_pages =
           VS::Menu::Framework::SessionEquipmentDetails().enabled_pages,
-      .selected_equipment =
-          VS::Menu::Framework::SessionMenuMemory().selected_equipment,
+      .selected_equipment = VS::Menu::Framework::SessionState().equipment_row +
+                            VS::Menu::Framework::SessionState().equipment_page,
+      .equipment_page = VS::Menu::Framework::SessionState().equipment_page,
       .cursor_memory =
           static_cast<std::uint8_t>(VS::Input::settings.cursor_memory),
       .hud_hidden = static_cast<std::uint8_t>(VS::Battle::hudStatusIconsHidden),
@@ -121,6 +123,7 @@ TerminalFrame BorrowFrame(const TerminalFrame& owned) {
   frame.initialized_actor = owned.initialized_actor;
   frame.model_delay = owned.model_delay;
   frame.selected_element = owned.selected_element;
+  frame.first_limb = owned.first_limb;
   frame.selected_stat = owned.selected_stat;
   return frame;
 }
@@ -138,6 +141,7 @@ void StoreFrame(const TerminalFrame& frame) {
   screen.initialized_actor = frame.initialized_actor;
   screen.delay_screen_update = frame.model_delay;
   screen.selected_element = frame.selected_element;
+  screen.first_limb = frame.first_limb;
   screen.selected_stat_row = frame.selected_stat;
   VS::Menu::Framework::SessionState().main_menu.cursor_color =
       frame.cursor_color;
@@ -145,8 +149,9 @@ void StoreFrame(const TerminalFrame& frame) {
   VS::Menu::Framework::SessionEquipmentDetails().page = frame.stat_page;
   VS::Menu::Framework::SessionEquipmentDetails().enabled_pages =
       frame.enabled_pages;
-  VS::Menu::Framework::SessionMenuMemory().selected_equipment =
-      frame.selected_equipment;
+  VS::Menu::Framework::SessionState().equipment_row =
+      frame.selected_equipment - frame.equipment_page;
+  VS::Menu::Framework::SessionState().equipment_page = frame.equipment_page;
   VS::Input::settings.cursor_memory = static_cast<char>(frame.cursor_memory);
   VS::Battle::hudStatusIconsHidden = static_cast<char>(frame.hud_hidden);
   VS::Menu::Framework::SessionState().control.current_menu = frame.current_menu;
@@ -254,8 +259,12 @@ std::optional<TerminalActor> ActorView(int slot) {
           static_cast<std::uint32_t>(Battle::LiveStatusIconFlags(stats))};
   result.equipment_ids[0] = stats->weapon.blade.id;
   result.equipment_ids[1] = stats->shield.base.id;
-  for (std::size_t limb = 0; limb < kStatusLimbSlots; ++limb) {
-    result.limb_names[limb] = stats->limbs[limb].name_index;
+  result.limb_names.resize(stats->limbs.size());
+  result.equipment_ids.resize(stats->limbs.size() + 2);
+  for (std::size_t limb = 0; limb < stats->limbs.size(); ++limb) {
+    result.limb_names[limb] = {stats->limbs[limb].name_index,
+                               stats->limbs[limb].display_name,
+                               stats->limbs[limb].compact_name};
     result.equipment_ids[limb + 2] = stats->limbs[limb].armor.armor.id;
   }
   return result;

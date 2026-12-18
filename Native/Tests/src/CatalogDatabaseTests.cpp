@@ -5860,6 +5860,18 @@ TEST_CASE("Enemy templates retain more than four actions per part",
   CHECK(actions.at(4).action_id == actions.at(0).action_id);
 }
 
+namespace {
+void AuthorTailPart(VS::Extract::ImportedEnemyDefinition& imported) {
+  auto& rows = ImportedRows(imported, "enemy-parts");
+  auto extra = rows.front();
+  const auto& spec = content::EnemyPartTableSpec();
+  SetTemplateCell(spec, extra, "id", "part.training-guard.tail");
+  SetTemplateCell(spec, extra, "part", "tail");
+  SetTemplateCell(spec, extra, "hp", "40000");
+  rows.push_back(std::move(extra));
+}
+}  // namespace
+
 TEST_CASE("Enemy templates retain an additional authored body part",
           "[enemy-templates][dynamic-body-plans]") {
   TemplateFixture fixture;
@@ -5868,21 +5880,14 @@ TEST_CASE("Enemy templates retain an additional authored body part",
                                 .order = 6,
                                 .bone = 0,
                                 .name = "Tail"});
-  fixture.author = [](auto& imported) {
-    auto& rows = ImportedRows(imported, "enemy-parts");
-    auto extra = rows.front();
-    const auto& spec = content::EnemyPartTableSpec();
-    SetTemplateCell(spec, extra, "id", "part.training-guard.tail");
-    SetTemplateCell(spec, extra, "part", "tail");
-    SetTemplateCell(spec, extra, "hp", "40000");
-    rows.push_back(std::move(extra));
-  };
+  fixture.author = AuthorTailPart;
   const auto built = fixture.Build();
   const auto& character = VS::test_support::Required(built);
   REQUIRE(character.limbs.size() == 7);
   CHECK(character.limbs.back().hp == 40000);
   CHECK(character.limbs.back().anchor_bone == 0);
   CHECK_FALSE(character.limbs.back().display_name.empty());
+  CHECK(character.limbs.back().compact_name == "#TAIL");
   CHECK(character.limbs.back().dp_splash.size() == 7);
   if (!character.equipment) {
     FAIL("the authored body plan must carry its equipment");

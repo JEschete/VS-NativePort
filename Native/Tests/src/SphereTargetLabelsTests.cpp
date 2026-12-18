@@ -22,8 +22,6 @@
 #include "Render/UiPackets.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
-using VS::Battle::TargetLabelLine;
-
 namespace {
 namespace battle = VS::Battle;
 
@@ -784,9 +782,9 @@ TEST_CASE("Live sphere target highlights ignore an empty or missing list",
   VS::Battle::targetSphere = nullptr;
   battle::UpdateSphereTargetHighlightsEntry(nullptr, 0);
   battle::UpdateSphereTargetHighlightsEntry(nullptr, 3);
-  std::array<TargetLabelLine, 2> lines{};
-  lines[0].opaque9 = 16;
-  lines[1].opaque9 = 0x30;
+  std::array<VS::Battle::TargetPreview, 2> lines{};
+  lines[0].actor_id = 16;
+  lines[1].actor_id = 0x30;
   battle::UpdateSphereTargetHighlightsEntry(lines.data(),
                                             static_cast<int>(lines.size()));
   battle::UpdateSphereTargetHighlightsEntry(lines.data(), -1);

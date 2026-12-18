@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -233,14 +234,21 @@ class LiveWorld final : public ActionPreviewWorld {
   }
   std::optional<ActionPoint> LimbPosition(int slot, int limb) override {
     if (frame_ != nullptr) {
+      const auto* stats = resolution_.StatsAt(slot);
+      if (stats != nullptr &&
+          stats->HasBodyPartLabel(static_cast<std::size_t>(limb))) {
+        return FramePartPosition(slot, limb, Actors::BoneEndpoint::kMiddle);
+      }
       const auto* skeleton = FrameSkeleton(slot);
-      if (skeleton == nullptr) return std::nullopt;
-      return PointOf(
-          skeleton->LowGroupBonePosition(limb, Actors::BoneEndpoint::kMiddle));
+      return skeleton != nullptr ? PointOf(skeleton->LowGroupBonePosition(
+                                       limb, Actors::BoneEndpoint::kMiddle))
+                                 : std::nullopt;
     }
     Callback callback(*this);
     SVECTOR position{};
-    return Actors::LiveActorLowGroupBonePosition(slot, limb, &position, 2) >= 0
+    const int bone = Actors::FindLiveActorTargetPartBone(slot, limb);
+    return bone >= 0 &&
+                   Actors::LiveActorBonePosition(slot, bone, &position, 2) >= 0
                ? std::optional{std::bit_cast<ActionPoint>(position)}
                : std::nullopt;
   }
@@ -375,16 +383,30 @@ class LiveWorld final : public ActionPreviewWorld {
   const Actors::SkeletonSnapshot* FrameSkeleton(int slot) const {
     return VS::Battle::Ai::ResolveLiveFramePlanningSkeleton(*frame_, slot);
   }
-  // func_80077F14 over the captured pose; a target without the limb's bone
-  // is refused as the live query is.
-  ActionPoint FrameTargetPosition(int slot, int limb) const {
+  std::optional<ActionPoint> FramePartPosition(
+      int slot, int limb, Actors::BoneEndpoint endpoint) const {
     const auto* skeleton = FrameSkeleton(slot);
-    if (skeleton == nullptr) Refuse();
+    if (skeleton == nullptr) return std::nullopt;
+    const auto* stats = resolution_.StatsAt(slot);
+    if (stats != nullptr) {
+      const auto anchor = stats->BodyPartAnchor(static_cast<std::size_t>(limb));
+      if (anchor) {
+        if (*anchor >
+            static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+          return std::nullopt;
+        }
+        return PointOf(skeleton->BoneEndpointPosition(static_cast<int>(*anchor),
+                                                      endpoint));
+      }
+    }
     const auto bone =
         skeleton->FindBoneTag(limb, Actors::BoneTagKind::kLowLimb);
-    if (!bone) Refuse();
-    return Checked(PointOf(skeleton->BoneEndpointPosition(
-        static_cast<int>(*bone), Actors::BoneEndpoint::kBase)));
+    return bone ? PointOf(skeleton->BoneEndpointPosition(
+                      static_cast<int>(*bone), endpoint))
+                : std::nullopt;
+  }
+  ActionPoint FrameTargetPosition(int slot, int limb) const {
+    return Checked(FramePartPosition(slot, limb, Actors::BoneEndpoint::kBase));
   }
   // Legacy callbacks can touch either request through globals. Publish all
   // native writes before entry, then reload the complete native-capacity

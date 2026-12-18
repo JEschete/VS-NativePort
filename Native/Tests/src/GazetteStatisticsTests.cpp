@@ -118,6 +118,9 @@ class ScrollRaster final : public score::ScrollableRowHost {
   std::size_t reflections = 0;
   int refusals = 0;
   int FrameBufferIndex() override { return 1; }
+  std::span<const std::uint8_t> Text(const fw::MenuRow& value) override {
+    return value.text;
+  }
   void DrawScrollArrow(const score::ScrollArrowSprite&) override { ++arrows; }
   int DrawGlyph(std::uint32_t character, int x) override {
     if (row == nullptr) return x;

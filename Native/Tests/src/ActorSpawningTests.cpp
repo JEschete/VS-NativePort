@@ -2177,21 +2177,29 @@ TEST_CASE("Initial stats retain more than four actions on a limb",
                                                   .effect_model = 6});
 }
 
-TEST_CASE("Initial stats preserve authored body parts beyond six",
-          "[actors][actors-spawning][dynamic-body-plans]") {
-  FakeSpawnHost host;
-  host.table.at(4) = Handle(0x40);
+namespace {
+actors::CharacterTemplate ExtraBodyTemplate(const char* name) {
   auto character = EnemyTemplate();
   character.limbs.resize(9);
   auto& extra = character.limbs.back();
   extra.hp = 50000;
   extra.anchor_bone = 3;
-  extra.display_name = "Tail";
+  extra.display_name = name;
   extra.actions.push_back({.action_id = 51, .index = 0});
   extra.dp_splash.resize(9);
   extra.dp_splash[8] = 100;
   character.default_target_limb = 8;
   character.mobility_limbs = {1, 8};
+  return character;
+}
+}  // namespace
+
+TEST_CASE("Initial stats preserve authored body parts beyond six",
+          "[actors][actors-spawning][dynamic-body-plans]") {
+  FakeSpawnHost host;
+  host.table.at(4) = Handle(0x40);
+  const auto name = GENERATE("", "Tail");
+  const auto character = ExtraBodyTemplate(name);
 
   actors::ApplyActorInitialStats(host, 4, character, false);
 
@@ -2199,7 +2207,8 @@ TEST_CASE("Initial stats preserve authored body parts beyond six",
   REQUIRE(stats.limbs.size() == 9);
   CHECK(stats.limbs.back().hp == 50000);
   CHECK(stats.limbs.back().anchor_bone == 3);
-  CHECK(stats.limbs.back().display_name == "Tail");
+  CHECK(stats.limbs.back().authored_anchor);
+  CHECK(stats.limbs.back().display_name == name);
   CHECK(stats.limb_actions.back().front().action_id == 51);
   CHECK(stats.dp_splash.back().back() == 100);
   CHECK(stats.default_target_limb == 8);

@@ -90,6 +90,9 @@ class LiveScrollableRow final : public ScrollableRowHost {
       : framework_(framework), row_(row), before_(before) {}
 
   int FrameBufferIndex() override { return VS::Render::frameBuf; }
+  std::span<const std::uint8_t> Text(const Framework::MenuRow& row) override {
+    return Framework::MenuRowText(framework_.state, row);
+  }
   void DrawScrollArrow(const ScrollArrowSprite& arrow) override {
     std::uint32_t* packet = Render::QueueLiveSpriteWithTexturePage(
         arrow.brightness, static_cast<int>(arrow.position),

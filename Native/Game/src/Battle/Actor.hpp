@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -113,6 +114,8 @@ struct LimbStats {
   std::array<std::int16_t, kLimbAffinityCount> affinities;
   VS::Items::ArmorLoadout armor;
   std::string display_name;
+  bool authored_anchor = false;
+  std::string compact_name;
 
   friend bool operator==(const LimbStats&, const LimbStats&) = default;
 };
@@ -183,6 +186,22 @@ struct ActorStats {
     limb_actions.resize(count);
     dp_splash.resize(count);
     for (auto& row : dp_splash) row.resize(count);
+  }
+
+  [[nodiscard]] std::optional<std::uint32_t> BodyPartAnchor(
+      std::size_t part) const {
+    if (part >= limbs.size()) return std::nullopt;
+    const auto& limb = limbs[part];
+    if (!limb.authored_anchor && limb.name_index == 0 &&
+        limb.display_name.empty()) {
+      return std::nullopt;
+    }
+    return limb.anchor_bone;
+  }
+
+  [[nodiscard]] bool HasBodyPartLabel(std::size_t part) const {
+    return part < limbs.size() &&
+           (limbs[part].name_index != 0 || !limbs[part].display_name.empty());
   }
 
   friend bool operator==(const ActorStats&, const ActorStats&) = default;

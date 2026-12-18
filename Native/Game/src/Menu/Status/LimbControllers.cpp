@@ -143,7 +143,7 @@ void RotateModel(StatusEffectNavigationFrame& frame) {
 
 struct PanelRow {
   std::size_t limb = 0;
-  std::uint8_t name = 0;
+  LimbName name;
   std::int32_t offset = 0;
   std::int32_t dimming = 0;
   std::optional<std::uint32_t> color;
@@ -158,7 +158,8 @@ struct PanelRow {
           row.color)) {
     return std::unexpected(LimbControllerError::kUnavailableService);
   }
-  const auto condition = host.Condition(state.actor_slot, row.limb);
+  const auto condition =
+      host.Condition(state.actor_slot, state.first_limb + row.limb);
   if (!condition || *condition >= kLimbConditionCount) {
     return std::unexpected(LimbControllerError::kInvalidCondition);
   }
@@ -179,7 +180,8 @@ struct PanelRow {
                                                    std::size_t limb,
                                                    bool opaque, bool visible,
                                                    LimbPanelHost& host) {
-  const auto anchor = host.ProjectAnchor(state.actor_slot, limb);
+  const auto anchor =
+      host.ProjectAnchor(state.actor_slot, state.first_limb + limb);
   if (!anchor) {
     return std::unexpected(LimbControllerError::kUnavailableService);
   }
@@ -191,7 +193,7 @@ struct PanelRow {
 
 [[nodiscard]] LimbControllerResult EnteringPanel(
     LimbPanelState& state, const LimbPanelFrame& frame,
-    std::span<const std::uint8_t> names, LimbPanelHost& host) {
+    std::span<const LimbName> names, LimbPanelHost& host) {
   if (names.empty()) {
     return std::unexpected(LimbControllerError::kEmptyEnteringPanel);
   }
@@ -229,9 +231,10 @@ struct PanelRow {
   return {};
 }
 
-[[nodiscard]] LimbControllerResult ShownPanel(
-    const LimbPanelState& state, const LimbPanelFrame& frame,
-    std::span<const std::uint8_t> names, LimbPanelHost& host) {
+[[nodiscard]] LimbControllerResult ShownPanel(const LimbPanelState& state,
+                                              const LimbPanelFrame& frame,
+                                              std::span<const LimbName> names,
+                                              LimbPanelHost& host) {
   if (!host.DrawIcons(state.actor_slot, 0)) {
     return std::unexpected(LimbControllerError::kUnavailableService);
   }
@@ -258,9 +261,9 @@ struct PanelRow {
   return {};
 }
 
-[[nodiscard]] LimbControllerResult LeavingPanel(
-    LimbPanelState& state, std::span<const std::uint8_t> names,
-    LimbPanelHost& host) {
+[[nodiscard]] LimbControllerResult LeavingPanel(LimbPanelState& state,
+                                                std::span<const LimbName> names,
+                                                LimbPanelHost& host) {
   const auto slide = std::bit_cast<std::int32_t>(
       static_cast<std::uint32_t>(state.animation_steps.front())
       << kLeavingShift);
@@ -474,6 +477,7 @@ std::expected<std::int32_t, LimbControllerError> UpdateLimbPanel(
       return std::unexpected(LimbControllerError::kMissingActor);
     }
     state.actor_slot = slot;
+    state.first_limb = frame.first_limb;
     for (std::size_t limb = 0; limb < state.animation_steps.size(); ++limb) {
       state.animation_steps[limb] =
           kEnteringStep + static_cast<std::int32_t>(limb);
@@ -482,7 +486,12 @@ std::expected<std::int32_t, LimbControllerError> UpdateLimbPanel(
     return 0;
   }
   const auto count = static_cast<std::size_t>(LimbCount(*names));
-  const auto visible = std::span(*names).first(count);
+  if (state.phase != kLeavingPhase) state.first_limb = frame.first_limb;
+  if (state.first_limb > count) {
+    return std::unexpected(LimbControllerError::kInvalidLimb);
+  }
+  const auto visible = std::span(*names).subspan(
+      state.first_limb, std::min(kStatusLimbSlots, count - state.first_limb));
   LimbControllerResult result;
   switch (state.phase) {
     case 1:

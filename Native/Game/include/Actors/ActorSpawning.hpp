@@ -258,6 +258,7 @@ struct LimbTemplate {
       std::vector<std::uint8_t>(kDpSplashTargets);
   std::optional<std::uint32_t> anchor_bone{};
   std::string display_name{};
+  std::string compact_name{};
 
   friend bool operator==(const LimbTemplate&, const LimbTemplate&) = default;
 };
@@ -396,6 +397,8 @@ struct LimbInitialStats {
   std::array<std::int16_t, kLimbTypes> types{};
   std::array<std::int16_t, kInitialLimbAffinities> affinities{};
   std::string display_name{};
+  bool authored_anchor = false;
+  std::string compact_name{};
 
   friend bool operator==(const LimbInitialStats&,
                          const LimbInitialStats&) = default;

@@ -228,6 +228,8 @@ void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
       }
     }
     target.display_name = source.display_name;
+    target.authored_anchor = source.anchor_bone.has_value();
+    target.compact_name = source.compact_name;
     target.chain_evasion = source.chain_evasion;
     std::ranges::copy(source.types, target.types.begin());
     std::copy_n(source.affinities.begin(), kInitialLimbAffinities,
