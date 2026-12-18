@@ -4848,7 +4848,12 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertIn("inline constexpr std::size_t kActionRequestTargetCount = 255;", action)
         self.assertIn("std::array<HitResult, kActionRequestTargetCount> targets;", action)
         boot = (root / "Native/Game/src/Boot/GameplayOverlayLive.cpp").read_text()
-        self.assertIn("AllocateLiveFromHighEnd(sizeof(ActionState))", boot)
+        self.assertIn("CreateLiveActionState();", boot)
+        flow = (root / "Native/Game/src/Battle/ActionFlow.cpp").read_text()
+        self.assertIn("std::make_unique<ActionState>()", flow)
+        self.assertIn("ownedActionState.reset();", flow)
+        session = (root / "Native/Game/src/Boot/SessionLive.cpp").read_text()
+        self.assertIn("Battle::ResetLiveActionState();", session)
         self.assertNotIn("0x2C10", boot)
         # #276 row 31: the targeting is typed C++ (Battle/Targeting.cpp) bound by Battle/TargetingLive.cpp.
         api = (root / "Native/Game/include/Battle/Targeting.hpp").read_text(encoding="utf-8")
