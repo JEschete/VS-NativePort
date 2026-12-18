@@ -63,10 +63,6 @@ constexpr std::uint16_t kFirstItemAction = 224;
 constexpr std::uint32_t kWanderRestartMask = 31;
 constexpr std::string_view kWeaponSourcePrefix = "OBJ/";
 constexpr int kHexBase = 16;
-// The live loot draw order: the weapon, shield and accessory, then the armour
-// of each limb.
-constexpr std::size_t kLootSourceRank = kActorLimbs;
-
 // The equipment model number of WEP model `model`: the <NN> of the disc file
 // OBJ/<NN>.WEP its output in `manifest` was converted from.
 std::optional<std::uint32_t> WeaponModelNumber(
@@ -300,13 +296,15 @@ class TemplateBuilder {
     result_.sub_type =
         Fit<std::uint16_t>("legacy kind", *species_->legacy_kind);
     result_.enemy_class = static_cast<std::uint8_t>(species_->enemy_class);
-    if (plan_->parts.size() != kActorLimbs ||
-        enemy_.parts.size() != kActorLimbs) {
-      Refuse(std::format("body plan {} has {} parts; the live actor has {}",
-                         plan_->id, plan_->parts.size(), kActorLimbs));
+    if (plan_->parts.empty() || enemy_.parts.size() != plan_->parts.size()) {
+      Refuse(std::format("body plan {} has {} parts; enemy has {}", plan_->id,
+                         plan_->parts.size(), enemy_.parts.size()));
       return;
     }
-    for (std::size_t at = 0; at < kActorLimbs; ++at) {
+    result_.limbs.resize(plan_->parts.size());
+    equipment_.armor.resize(plan_->parts.size());
+    equipment_.drop_chances.armor.resize(plan_->parts.size());
+    for (std::size_t at = 0; at < plan_->parts.size(); ++at) {
       if (enemy_.parts[at].part != plan_->parts[at].part) {
         Refuse("parts are not in body-plan order");
         return;
@@ -356,6 +354,7 @@ class TemplateBuilder {
     limb.chain_evasion = Fit<std::uint8_t>("chain evasion", part.chain_evasion);
     Ratings("type", part.types, limb.types);
     Ratings("affinity", part.affinities, limb.affinities);
+    limb.dp_splash.resize(plan_->parts.size());
     for (const auto& share : part.damage_shares) {
       if (const auto target = PlanIndex(share.target_part)) {
         limb.dp_splash.at(*target) =
@@ -365,9 +364,22 @@ class TemplateBuilder {
   }
 
   void Body() {
-    for (std::size_t at = 0; at < kActorLimbs && !error_; ++at) {
+    for (std::size_t at = 0; at < plan_->parts.size() && !error_; ++at) {
       scope_ = "part " + enemy_.parts[at].part + ": ";
-      Limb(enemy_.parts[at], result_.limbs.at(at));
+      auto& limb = result_.limbs.at(at);
+      Limb(enemy_.parts[at], limb);
+      const auto& part = plan_->parts[at];
+      limb.anchor_bone = part.bone;
+      if (!part.name.empty()) {
+        const auto encoded = Content::EncodeZoneNameText(part.name, part.id);
+        if (!encoded) {
+          Refuse(encoded.error());
+          return;
+        }
+        for (const auto byte : *encoded) {
+          limb.display_name.push_back(std::bit_cast<char>(byte));
+        }
+      }
     }
     scope_.clear();
     if (enemy_.mobility.size() != result_.mobility_limbs.size()) {
@@ -386,10 +398,12 @@ class TemplateBuilder {
                " has a status check the live actor cannot express");
         return;
       }
-      result_.mobility_limbs.at(at) = static_cast<std::uint8_t>(*index);
+      result_.mobility_limbs.at(at) =
+          Fit<std::uint32_t>("mobility part", *index);
     }
     if (const auto target = PlanIndex(enemy_.default_target_part)) {
-      result_.default_target_limb = static_cast<std::uint8_t>(*target);
+      result_.default_target_limb =
+          Fit<std::uint32_t>("default target part", *target);
     }
   }
 
@@ -594,7 +608,7 @@ class TemplateBuilder {
         return;
       }
       const auto rank =
-          (static_cast<std::size_t>(roll.source) * kLootSourceRank) + limb;
+          (static_cast<std::size_t>(roll.source) * plan_->parts.size()) + limb;
       if (last && rank <= *last) {
         Refuse("rolls are not in the live draw order");
         return;
@@ -680,7 +694,7 @@ class TemplateBuilder {
   }
 
   void Actions() {
-    for (std::size_t at = 0; at < kActorLimbs; ++at) {
+    for (std::size_t at = 0; at < result_.limbs.size(); ++at) {
       const auto& part = enemy_.parts[at];
       scope_ = "part " + part.part + ": ";
       auto& actions = result_.limbs.at(at).actions;

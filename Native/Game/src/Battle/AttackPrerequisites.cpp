@@ -48,7 +48,8 @@ bool CanApply(Effect effect, const PrerequisiteTarget& target) {
 }
 
 bool HasArmor(const PrerequisiteTarget& target) {
-  for (int limb = 0; limb < kArmorLimbCount; ++limb) {
+  for (int limb = 0; static_cast<std::size_t>(limb) < target.LimbCount();
+       ++limb) {
     if (target.LimbArmorId(limb) != 0) return true;
   }
   return false;

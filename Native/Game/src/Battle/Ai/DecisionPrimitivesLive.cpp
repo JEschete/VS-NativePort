@@ -62,7 +62,7 @@ ActionCandidate CandidateOf(
   Require(candidate != nullptr, "AI decision gate requires a candidate");
   ActionCandidate result(std::bit_cast<ActionCandidate::Words>(*candidate));
   if (const auto index = VS::Actors::LiveActorCandidateActionSlot(candidate)) {
-    result.SetActionIndex(*index);
+    result.SetSelection(*index);
   }
   return result;
 }
@@ -199,9 +199,23 @@ std::uint16_t ActionAiFlags(unsigned action) {
 
 class LiveFallbackCache final : public FallbackCandidateCache {
  public:
-  explicit LiveFallbackCache(VS::Battle::Ai::PlanningWorkspace& workspace)
-      : workspace_(workspace) {}
+  LiveFallbackCache(VS::Battle::Ai::PlanningWorkspace& workspace,
+                    std::size_t limb_count)
+      : workspace_(workspace), limb_count_(limb_count) {}
 
+  std::size_t LimbCount() const override { return limb_count_; }
+  bool Contains(
+      const Actors::ActorActionSlotSelection& selection) const override {
+    for (int index = 0; index < workspace_.fallback_candidate_count &&
+                        index < static_cast<int>(kFallbackCandidateCapacity);
+         ++index) {
+      const auto& stored = workspace_.fallback_selections[index];
+      if (stored.limb == selection.limb && stored.index == selection.index) {
+        return true;
+      }
+    }
+    return false;
+  }
   [[nodiscard]] std::uint32_t SlotMask() const override {
     return std::bit_cast<std::uint32_t>(workspace_.fallback_slot_mask);
   }
@@ -216,8 +230,7 @@ class LiveFallbackCache final : public FallbackCandidateCache {
     if (index >= std::size(workspace_.fallback)) return false;
     std::span(workspace_.fallback)[index] =
         std::bit_cast<VS::Battle::Ai::CandidateEntryView>(candidate.RawWords());
-    std::span(workspace_.fallback_action_indices)[index] =
-        candidate.ActionIndex();
+    std::span(workspace_.fallback_selections)[index] = candidate.Selection();
     return true;
   }
   void SetCount(int count) override {
@@ -226,6 +239,7 @@ class LiveFallbackCache final : public FallbackCandidateCache {
 
  private:
   VS::Battle::Ai::PlanningWorkspace& workspace_;
+  std::size_t limb_count_;
 };
 
 class LiveCandidateRandom final : public CandidateRandom {
@@ -317,11 +331,12 @@ void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     const ActionDefinition* action,
     VS::Battle::Ai::PlanningWorkspace& workspace,
-    std::optional<std::size_t> action_index) {
+    std::optional<Actors::ActorActionSlotSelection> selection,
+    std::size_t limb_count) {
   Require(action != nullptr, "AI fallback cache requires an action");
-  LiveFallbackCache cache(workspace);
+  LiveFallbackCache cache(workspace, limb_count);
   auto value = CandidateOf(candidate);
-  if (action_index) value.SetActionIndex(*action_index);
+  if (selection) value.SetSelection(*selection);
   Require(CacheFallbackActionCandidate(cache, value,
                                        action->ai_flags.fallback_eligible != 0)
               .has_value(),

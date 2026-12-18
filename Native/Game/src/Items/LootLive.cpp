@@ -172,7 +172,8 @@ std::optional<EnemyDrops> ToEnemyDrops(const VS::Battle::Actor* enemy) {
   drops.weapon = stats.weapon;
   drops.shield = stats.shield;
   drops.accessory = stats.accessory;
-  for (std::size_t i = 0; i < kLimbCount; ++i) {
+  drops.limb_armor.resize(stats.limbs.size());
+  for (std::size_t i = 0; i < stats.limbs.size(); ++i) {
     drops.limb_armor[i] = stats.limbs[i].armor;
   }
   const auto drop_chances = Actors::LiveActorEquipmentDropChances(enemy);

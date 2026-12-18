@@ -50,7 +50,6 @@ struct RouletteFixture {
   VS::Menu::Results::ResultsScreen screen{};
 
   RouletteFixture() {
-    std::memset(&stats, 0, sizeof stats);
     actor.stats = &stats;
     VS::Battle::characterState = &actor;
     selectors.fill(0x8000);
@@ -186,7 +185,7 @@ TEST_CASE("Native roulette awards every original slot and caps only its stat",
   const bool near_cap = GENERATE(false, true);
   RouletteFixture fixture;
   for (unsigned slot = 0; slot < 16; ++slot) {
-    std::memset(&fixture.stats, 0, sizeof fixture.stats);
+    fixture.stats = {};
     auto& stats = fixture.stats;
     stats.strength = near_cap ? 998 : 12;
     stats.total_strength = near_cap ? 998 : 17;
@@ -235,6 +234,6 @@ TEST_CASE("Native roulette awards every original slot and caps only its stat",
     fixture.screen.record.screen.reel.selection = slot * 16 + 8;
     INFO("reel " << reel << " slot " << slot << " cap " << near_cap);
     CHECK(VS::Menu::Results::LiveUpdateGameClearFor(fixture.screen) == 1);
-    CHECK(std::memcmp(&stats, &expected, sizeof stats) == 0);
+    CHECK(stats == expected);
   }
 }

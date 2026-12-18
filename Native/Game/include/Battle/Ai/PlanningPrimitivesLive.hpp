@@ -47,7 +47,8 @@ bool SimulateLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    CandidateSimulationMode mode);
+    CandidateSimulationMode mode,
+    std::optional<Actors::ActorActionSlotSelection> selection = std::nullopt);
 bool UpdateLiveCandidateHitWeight(
     VS::Battle::ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActionCandidateRecord* candidate);
@@ -106,7 +107,7 @@ void AppendLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     VS::Battle::Ai::PlanningWorkspace& workspace,
-    std::optional<std::size_t> action_index = std::nullopt);
+    std::optional<Actors::ActorActionSlotSelection> selection = std::nullopt);
 void SortLiveActionCandidates(VS::Battle::Ai::ActionPlanView* state);
 // Resets the workspace's simulated stats, then plans into the workspace.
 void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,

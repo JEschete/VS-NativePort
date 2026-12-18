@@ -48,8 +48,6 @@ static_assert(std::extent_v<decltype(VS::State::learnedActionFlags)> ==
 static_assert(std::tuple_size_v<decltype(VS::Battle::actionDefinitions)> ==
               kLearnedActionCount);
 // The statistics the capture copies field by field.
-static_assert(std::tuple_size_v<decltype(VS::Battle::ActorStats::limbs)> ==
-              kSnapshotLimbCount);
 static_assert(std::extent_v<decltype(VS::State::AshleyStatsSnapshot::limbs)> ==
               kSnapshotLimbCount);
 static_assert(

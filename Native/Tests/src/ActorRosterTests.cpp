@@ -726,6 +726,32 @@ VS::Actors::RoomActorRecord StoredLiveEnemy() {
   return record;
 }
 
+SavedRooms PatternedSavedRooms() {
+  SavedRooms rooms{};
+  for (std::size_t room_index = 0; room_index < rooms.size(); ++room_index) {
+    auto& room = rooms[room_index];
+    room.recency = static_cast<std::uint8_t>(room_index + 1);
+    room.zone_id = static_cast<std::uint8_t>(10 + room_index);
+    room.map_id = static_cast<std::uint16_t>(20 + room_index);
+    room.next_slot = 0xDEADBEEF + static_cast<std::uint32_t>(room_index);
+    for (std::size_t slot = 0; slot < room.actor_states.size(); ++slot) {
+      auto& actor = room.actor_states[slot];
+      actor = StoredLiveEnemy();
+      actor.spawn_slot = static_cast<std::uint8_t>(slot + 1);
+      actor.current_hp =
+          40000 + static_cast<std::int32_t>(room_index * 100 + slot);
+      actor.max_hp = 50000;
+      actor.reserved_1e = 0x1234;
+      actor.limb_hp.resize(7 + slot);
+      for (std::size_t limb = 0; limb < actor.limb_hp.size(); ++limb) {
+        actor.limb_hp[limb] =
+            static_cast<std::int32_t>(1000 + slot * 100 + limb);
+      }
+    }
+  }
+  return rooms;
+}
+
 // Forgetting map 12 in zone 3 cleared saved room 1's enemies and kept its
 // recency and next slot; room 0 kept the pattern.
 void CheckLiveRoomForgotten(const VS::State::RoomEnemyStates& before,
@@ -762,12 +788,8 @@ void CheckLiveRememberedHidden() {
 TEST_CASE("The live room enemy memory round-trips the saved rooms",
           "[actors-room-memory]") {
   const LiveRosterFixture fixture;
-  std::array<unsigned char, sizeof VS::State::recentRoomEnemyStates> bytes{};
-  for (std::size_t index = 0; index < bytes.size(); ++index) {
-    bytes[index] = static_cast<unsigned char>(index * 7 + 3);
-  }
-  std::memcpy(VS::State::recentRoomEnemyStates, bytes.data(), bytes.size());
-  const SavedRooms pattern = SavedRoomStates();
+  const SavedRooms pattern = PatternedSavedRooms();
+  std::ranges::copy(pattern, std::begin(VS::State::recentRoomEnemyStates));
   VS::State::currentRoomStateSlot = 2;
 
   ChannelWarnings warnings("actors");
@@ -927,6 +949,7 @@ void CheckLivePlaceholderStats(const VS::Battle::ActorStats& stats) {
   CHECK(stats.statuses == 0);
   CHECK(stats.cancels_hit_results == 1);
   CHECK(stats.actor_id == actors::kNoRoomSpawn);
+  CHECK(stats.limbs.size() == actors::kActorLimbs);
   constexpr std::size_t kNameBytes = sizeof VS::Actors::placeholderActorName;
   CHECK(std::memcmp(stats.name.data(), VS::Actors::placeholderActorName.data(),
                     kNameBytes) == 0);
@@ -939,7 +962,13 @@ TEST_CASE("A live placeholder actor gets the placeholder stats",
           "[actors-room-memory]") {
   const LiveRosterFixture fixture;
   auto stats = std::make_unique<VS::Battle::ActorStats>();
-  std::memset(stats.get(), 0xFF, sizeof *stats);
+  stats->current_hp = stats->max_hp = -1;
+  stats->statuses = -1;
+  stats->actor_id = 0xFF;
+  stats->name.fill(static_cast<char>(-1));
+  stats->ResizeBodyParts(9);
+  stats->limbs.back().hp = 1234;
+  stats->limbs.back().display_name = "discarded part";
   VS::Battle::Actor actor{};
   actor.stats = stats.get();
   actor.room_spawn_index = 2;

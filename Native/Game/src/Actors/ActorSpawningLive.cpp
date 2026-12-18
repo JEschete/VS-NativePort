@@ -58,6 +58,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Core/Runtime.hpp"
+#include "Core/String/GameText.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/GimmickResourcesLive.hpp"
 #include "Field/Mpd.hpp"
@@ -277,18 +278,30 @@ template <typename T>
   return reinterpret_cast<T*>(address);
 }
 
+template <typename T>
 [[nodiscard]] SpawnedActor BeginActorAllocation(
-    std::size_t slot, VS::Battle::Actor* actor, ActorDefinition definition,
+    std::size_t slot, T* allocation, ActorDefinition definition,
     std::string enemy_id,
     std::shared_ptr<const Content::ActorArchetypeDefinition> archetype) {
-  const SpawnedActor handle =
-      LiveActorHandles().Begin(slot, ActorAddress(actor), definition, true,
-                               ComponentsOf(*actor, definition.shape),
-                               std::move(enemy_id), std::move(archetype));
+  const auto release = [](T* storage) {
+    std::destroy_at(storage);
+    Core::Memory::FreeLiveFromLowEnd(storage);
+  };
+  std::unique_ptr<T, decltype(release)> pending(allocation, release);
+  auto* actor = &allocation->actor.actor;
+  auto components = ComponentsOf(*actor, definition.shape);
+  components.allocation = allocation;
+  components.destroy_allocation = [](void* storage) {
+    std::destroy_at(static_cast<T*>(storage));
+  };
+  const SpawnedActor handle = LiveActorHandles().Begin(
+      slot, ActorAddress(actor), definition, true, components,
+      std::move(enemy_id), std::move(archetype));
   if (handle == SpawnedActor::kNone) {
-    VS::Core::Memory::FreeLiveFromLowEnd(actor);
     WarnActorRefused("AllocateLiveActor",
                      "actor slot already has a live or pending identity");
+  } else {
+    static_cast<void>(pending.release());
   }
   return handle;
 }
@@ -313,10 +326,15 @@ template <typename T>
 
 template <typename T>
 [[nodiscard]] T* AllocateInstanceStorage() {
-  static_assert(std::is_trivially_destructible_v<T>);
-  auto* storage =
-      static_cast<T*>(Core::Memory::AllocateLiveFromLowEnd(sizeof(T)));
-  return storage != nullptr ? std::construct_at(storage) : nullptr;
+  const auto release = [](T* payload) {
+    Core::Memory::FreeLiveFromLowEnd(payload);
+  };
+  std::unique_ptr<T, decltype(release)> storage(
+      static_cast<T*>(Core::Memory::AllocateLiveFromLowEnd(sizeof(T))),
+      release);
+  if (!storage) return nullptr;
+  std::construct_at(storage.get());
+  return storage.release();
 }
 
 void WriteName(std::string_view name, VS::Battle::ActorStats& stats) {
@@ -324,21 +342,24 @@ void WriteName(std::string_view name, VS::Battle::ActorStats& stats) {
   const std::size_t count = std::min(name.size(), kActorNameBytes);
   std::copy_n(name.begin(), count, std::begin(stats.name));
   if (name.size() > kActorNameBytes) {
-    stats.name[kActorNameBytes - 1] = std::bit_cast<char>(std::uint8_t{0xE7});
+    stats.name[kActorNameBytes - 1] =
+        std::bit_cast<char>(Core::String::kGameTextTerminator);
   }
 }
 
 void WriteInitialLimbs(const InitialStats& stats,
                        VS::Battle::ActorStats& live) {
-  for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
+  live.ResizeBodyParts(stats.limbs.size());
+  for (std::size_t limb = 0; limb < stats.limbs.size(); ++limb) {
     const LimbInitialStats& source = stats.limbs.at(limb);
     LimbStats& target = live.limbs[limb];
     target.hp = source.hp;
     target.max_hp = source.hp;
     target.agility_defense_bonus =
         static_cast<signed char>(source.agility_defense_bonus);
-    target.anchor_bone = static_cast<char>(source.anchor_bone);
+    target.anchor_bone = source.anchor_bone;
     target.name_index = source.name_index;
+    target.display_name = source.display_name;
     target.chain_evasion = static_cast<char>(source.chain_evasion);
     std::ranges::copy(source.types, std::begin(target.types));
     std::ranges::copy(source.affinities, std::begin(target.affinities));
@@ -353,8 +374,9 @@ void WriteInitialLimbs(const InitialStats& stats,
       to.effect_model_id = Nibble(from.effect_model);
       to.opaque3 = 1;
     }
-    for (std::size_t target_limb = 0; target_limb < kDpSplashTargets;
-         ++target_limb) {
+    live.dp_splash[limb].resize(stats.dp_splash.at(limb).size());
+    for (std::size_t target_limb = 0;
+         target_limb < stats.dp_splash.at(limb).size(); ++target_limb) {
       live.dp_splash[limb][target_limb] =
           static_cast<char>(stats.dp_splash.at(limb).at(target_limb));
     }
@@ -589,7 +611,8 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     Items::BuildLiveShieldStatsFromParts(&stats->shield, &equipment->shield);
     Items::BuildLiveAccessoryStatsFromPart(&stats->accessory,
                                            &equipment->accessory);
-    for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
+    stats->ResizeBodyParts(equipment->armor.size());
+    for (std::size_t limb = 0; limb < equipment->armor.size(); ++limb) {
       Items::BuildLiveArmorStatsFromPart(&stats->limbs[limb].armor,
                                          &equipment->armor[limb]);
     }
@@ -664,6 +687,11 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     if (stats == nullptr) {
       return;
     }
+    if (remembered.limb_hp.size() != stats->limbs.size()) {
+      WarnActorRefused(operation_,
+                       "remembered body plan has a different part count");
+      return;
+    }
     stats->current_hp = remembered.current_hp;
     stats->max_hp = remembered.max_hp;
     stats->current_mp = remembered.current_mp;
@@ -674,7 +702,7 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     stats->total_intelligence = remembered.intelligence;
     stats->agility = remembered.agility;
     stats->total_agility = remembered.agility;
-    for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
+    for (std::size_t limb = 0; limb < stats->limbs.size(); ++limb) {
       stats->limbs[limb].hp = remembered.limb_hp.at(limb);
     }
   }
@@ -1011,7 +1039,7 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
   void LoadAshleyArmor(std::size_t limb,
                        std::optional<std::size_t> armor) override {
     VS::Battle::ActorStats* stats = CharacterStats();
-    if (stats == nullptr || limb >= kActorLimbs) {
+    if (stats == nullptr || limb >= stats->limbs.size()) {
       return;
     }
     Items::LoadLiveInventoryArmorStats(&stats->limbs[limb].armor,
@@ -1063,7 +1091,7 @@ LimbTemplate DecodeLimb(const VS::Actors::LimbInit& limb) {
                                   .effect_model = source.effect_model,
                                   .index = source.index};
   }
-  decoded.dp_splash = limb.dp_splash;
+  decoded.dp_splash.assign(limb.dp_splash.begin(), limb.dp_splash.end());
   return decoded;
 }
 }  // namespace
@@ -1083,7 +1111,7 @@ SpawnedActor AllocateLiveActorInstance(
       auto& actor = storage->actor.actor;
       actor.stats = &storage->actor.stats;
       actor.model = reinterpret_cast<ModelInstance*>(&storage->gimmick);
-      return BeginActorAllocation(slot, &actor, definition,
+      return BeginActorAllocation(slot, storage, definition,
                                   std::move(owned_enemy_id),
                                   std::move(archetype));
     }
@@ -1095,7 +1123,7 @@ SpawnedActor AllocateLiveActorInstance(
       actor.model = &storage->body.instance;
       actor.equipment_models[0] = &storage->model_slots[0];
       actor.equipment_models[1] = &storage->model_slots[1];
-      return BeginActorAllocation(slot, &actor, definition,
+      return BeginActorAllocation(slot, storage, definition,
                                   std::move(owned_enemy_id),
                                   std::move(archetype));
     }
@@ -1106,7 +1134,7 @@ SpawnedActor AllocateLiveActorInstance(
       actor.stats = &storage->actor.stats;
       actor.model = &storage->body.instance;
       actor.second_body = &storage->second_body;
-      return BeginActorAllocation(slot, &actor, definition,
+      return BeginActorAllocation(slot, storage, definition,
                                   std::move(owned_enemy_id),
                                   std::move(archetype));
     }
@@ -1281,12 +1309,14 @@ bool SetLiveActorLimbActionMetadata(const VS::Battle::Actor* actor,
 
 bool SetLiveActorCandidateActionSlot(
     const VS::Battle::Actor* actor,
-    const Battle::Ai::ActionCandidateRecord* candidate, std::size_t index) {
-  return actor != nullptr && LiveActorHandles().SetCandidateActionSlot(
-                                 LiveActorIdentity(actor), candidate, index);
+    const Battle::Ai::ActionCandidateRecord* candidate,
+    ActorActionSlotSelection selection) {
+  return actor != nullptr &&
+         LiveActorHandles().SetCandidateActionSlot(LiveActorIdentity(actor),
+                                                   candidate, selection);
 }
 
-std::optional<std::size_t> LiveActorCandidateActionSlot(
+std::optional<ActorActionSlotSelection> LiveActorCandidateActionSlot(
     const VS::Battle::Actor* actor,
     const Battle::Ai::ActionCandidateRecord* candidate) {
   if (actor == nullptr) return std::nullopt;
@@ -1294,7 +1324,7 @@ std::optional<std::size_t> LiveActorCandidateActionSlot(
                                                 candidate);
 }
 
-std::optional<std::size_t> LiveActorCandidateActionSlot(
+std::optional<ActorActionSlotSelection> LiveActorCandidateActionSlot(
     const Battle::Ai::ActionCandidateRecord* candidate) {
   return LiveActorHandles().CandidateActionSlot(candidate);
 }
@@ -1317,9 +1347,11 @@ void ClearLiveActorCandidateActionSlots(const VS::Battle::Actor* actor) {
 }
 
 bool SetLiveActorCommandActionSlot(const VS::Battle::Actor* actor,
-                                   std::size_t limb, std::size_t index) {
-  return actor != nullptr && LiveActorHandles().SetCommandActionSlot(
-                                 LiveActorIdentity(actor), limb, index);
+                                   std::size_t limb, std::size_t index,
+                                   std::size_t target_limb) {
+  return actor != nullptr &&
+         LiveActorHandles().SetCommandActionSlot(LiveActorIdentity(actor), limb,
+                                                 index, target_limb);
 }
 
 std::optional<ActorActionSlotSelection> LiveActorCommandActionSlot(
@@ -1358,6 +1390,13 @@ void FinalizeLiveActorRemoval(SpawnedActor actor) {
     return;
   }
   const bool owns_storage = handles.OwnsStorage(actor);
+  const auto components = handles.Components(actor);
+  if (owns_storage && (!components || components->allocation == nullptr ||
+                       components->destroy_allocation == nullptr)) {
+    WarnActorRefused("FinalizeActorRemoval",
+                     "owned allocation has no destructor");
+    return;
+  }
   if (!handles.Remove(*slot, actor)) {
     WarnActorRefused("FinalizeActorRemoval", "actor identity could not retire");
     return;
@@ -1365,7 +1404,10 @@ void FinalizeLiveActorRemoval(SpawnedActor actor) {
   if (SlotActor(*slot) == live) VS::Battle::actors[*slot] = nullptr;
   if (VS::Battle::characterState == live) VS::Battle::characterState = nullptr;
   live->next = SpawnedActor::kNone;
-  if (owns_storage) Core::Memory::FreeLiveFromLowEnd(live);
+  if (owns_storage) {
+    components->destroy_allocation(components->allocation);
+    Core::Memory::FreeLiveFromLowEnd(components->allocation);
+  }
 }
 
 std::optional<ActorDefinition> LiveActorDefinition(SpawnedActor actor) {
@@ -1467,6 +1509,13 @@ void DiscardLiveActorInstance(SpawnedActor actor) {
   const auto slot = LiveActorHandles().Slot(actor);
   const auto definition = LiveActorHandles().Definition(actor);
   const auto components = LiveActorHandles().Components(actor);
+  const bool owns_storage = LiveActorHandles().OwnsStorage(actor);
+  if (owns_storage && (!components || components->allocation == nullptr ||
+                       components->destroy_allocation == nullptr)) {
+    WarnActorRefused("DiscardUninstalledActor",
+                     "owned allocation has no destructor");
+    return;
+  }
   if (Content::LiveActorAssetsQueued(AssetOwnerOf(actor))) {
     WarnActorRefused("DiscardUninstalledActor",
                      "actor still owns queued loads");
@@ -1483,7 +1532,10 @@ void DiscardLiveActorInstance(SpawnedActor actor) {
     Field::DiscardLiveGimmickInstance(static_cast<int>(*slot),
                                       components->gimmick);
   }
-  Core::Memory::FreeLiveFromLowEnd(live);
+  if (owns_storage) {
+    components->destroy_allocation(components->allocation);
+    Core::Memory::FreeLiveFromLowEnd(components->allocation);
+  }
 }
 
 CharacterTemplate DecodeCharacterTemplate(
@@ -1517,7 +1569,7 @@ CharacterTemplate DecodeCharacterTemplate(
       .run_speed = init.run_speed,
       .status_immunities = init.status_immunities,
       .ai_settings = init.ai_settings,
-      .mobility_limbs = init.mobility_limbs,
+      .mobility_limbs = {init.mobility_limbs[0], init.mobility_limbs[1]},
       .default_target_limb = init.default_target_limb,
       .blade_model =
           static_cast<std::uint8_t>(init.weapon.blade.weapon_model_id),
@@ -1553,7 +1605,7 @@ RememberedSpawn DecodeRemembered(const VS::Actors::RoomActorRecord& record) {
                                         .surface = record.surface,
                                         .tile_z = record.tile_z,
                                         .facing = record.facing}};
-  std::ranges::copy(record.limb_hp, decoded.limb_hp.begin());
+  decoded.limb_hp = record.limb_hp;
   return decoded;
 }
 
@@ -1741,6 +1793,15 @@ void ResetLiveActorHandles() {
   LiveActorLoadHost load_host;
   LiveActorLoads().Settle(load_host);
   Battle::Ai::ResetLiveActorStateStore();
+  for (std::size_t slot = 0; slot < kSpawnActorSlots; ++slot) {
+    const auto actor = LiveActorHandles().AllocatedAt(slot);
+    const auto components = LiveActorHandles().Components(actor);
+    if (LiveActorHandles().OwnsStorage(actor) && components &&
+        components->allocation != nullptr &&
+        components->destroy_allocation != nullptr) {
+      components->destroy_allocation(components->allocation);
+    }
+  }
   LiveActorHandles().Reset();
   Battle::SetLiveActorMarker(0, 0);
 }

@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "Actors/MotionRequests.hpp"
+#include "Core/Math/ScalarMath.hpp"
 
 // The actor motion tweens and movement-state rules (BATTLE.PRG 146C.c,
 // 30DB0.c, 3A1A0.c and 40564.c): the movement-mode resets, the walk/run
@@ -103,7 +104,7 @@ struct ActorMotion {
 
 [[nodiscard]] inline constexpr int ActorMotionDistanceFixed(
     std::uint32_t speed) {
-  return static_cast<int>(ActorMotionStepSpeed(speed) << 12U);
+  return static_cast<int>(ActorMotionStepSpeed(speed)) * Core::Math::kQ12Unit;
 }
 
 [[nodiscard]] inline std::uint32_t ActorMotionRunSpeedThreshold(

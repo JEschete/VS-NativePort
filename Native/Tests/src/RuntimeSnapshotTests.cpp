@@ -669,7 +669,9 @@ struct RuntimeFixture {
     VS::Field::zoneContext = zone;
     VS::Field::sphericalCamera = camera;
     VS::Render::FrameScratchpad().camera = rendered_camera;
-    std::copy(caches.begin(), caches.end(), VS::State::recentRoomEnemyStates);
+    for (std::size_t index = 0; index < caches.size(); ++index) {
+      VS::State::recentRoomEnemyStates[index] = std::move(caches[index]);
+    }
     std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
     std::copy(actions.begin(), actions.end(),
               VS::Battle::actionDefinitions.data());
@@ -712,7 +714,15 @@ void Append(std::vector<std::uint8_t>& bytes, const T& value) {
 }
 
 // Test-only fingerprints, never serialized as native save data.
-std::vector<std::uint8_t> LiveFingerprint(const RuntimeFixture& fixture) {
+struct LiveStateFingerprint {
+  std::vector<std::uint8_t> scalars;
+  std::array<VS::State::RoomEnemyStates, VS::State::kRecentRoomCount> rooms;
+  VS::Battle::ActorStats player;
+  VS::Battle::ActorStats enemy;
+  bool operator==(const LiveStateFingerprint&) const = default;
+};
+
+LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
   std::vector<std::uint8_t> bytes;
   Append(bytes, VS::State::stateFlags);
   Append(bytes, VS::Items::inventory);
@@ -721,7 +731,6 @@ std::vector<std::uint8_t> LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, VS::State::roomVisitProgress);
   Append(bytes, VS::State::artsStatus);
   Append(bytes, VS::State::scoreData);
-  Append(bytes, VS::State::recentRoomEnemyStates);
   Append(bytes, VS::State::currentRoomStateSlot);
   Append(bytes, VS::State::learnedActionFlags);
   Append(bytes, VS::Battle::actionDefinitions);
@@ -744,9 +753,7 @@ std::vector<std::uint8_t> LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, VS::Field::cameraTransition != nullptr);
   Append(bytes, VS::Render::nearClip);
   Append(bytes, VS::Render::projectionDistance);
-  Append(bytes, fixture.player_stats);
   Append(bytes, fixture.player_model);
-  Append(bytes, fixture.enemy_stats);
   Append(bytes, fixture.enemy_model);
   const auto* enemy_ai = VS::Battle::Ai::LiveActorStateStore().Find(
       VS::Actors::LiveActorIdentity(&fixture.enemy));
@@ -761,7 +768,8 @@ std::vector<std::uint8_t> LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes,
          VS::Battle::Ai::CaptureLiveFrameContinuation().work.randomState);
   Append(bytes, VS::Audio::Driver::controlLatches.mix_behavior);
-  return bytes;
+  return {std::move(bytes), std::to_array(VS::State::recentRoomEnemyStates),
+          fixture.player_stats, fixture.enemy_stats};
 }
 }  // namespace
 
@@ -872,6 +880,23 @@ TEST_CASE("Runtime capture reads canonical gameplay without modifying it",
   CheckCapturedProgress(state);
   CheckCapturedCache(state);
   CheckCapturedRandom(state);
+}
+
+TEST_CASE("Runtime capture preserves every native enemy body part",
+          "[save][runtime-snapshot][dynamic-body-plans]") {
+  RuntimeFixture fixture;
+  fixture.AddEnemy();
+  fixture.enemy_stats.ResizeBodyParts(9);
+  fixture.enemy_stats.limbs[8].hp = 123456;
+  fixture.enemy_stats.limbs[8].max_hp = 200000;
+  const auto before = fixture.enemy_stats;
+
+  const auto state = fixture.Capture();
+
+  const auto& saved = state.room_cache[0].actors[7].limb_hp;
+  REQUIRE(saved.size() == 9);
+  CHECK(saved[8] == 123456);
+  CHECK(fixture.enemy_stats == before);
 }
 
 TEST_CASE("Runtime room capture reads its registered actor components",
@@ -1568,12 +1593,7 @@ void CheckRestoredRandom(const Save::Snapshot& state) {
         0xFEDCBA98);
 }
 
-void CheckRestoredCacheFlags() {
-  CHECK(static_cast<unsigned char>(VS::State::LiveScriptFlag(64)) == 99);
-  CHECK(VS::State::recentRoomEnemyStates[0].next_slot == 0);
-  CHECK(static_cast<unsigned char>(
-            VS::State::recentRoomEnemyStates[3].zone_id) == 12);
-  const auto& actor = VS::State::recentRoomEnemyStates[0].actor_states[7];
+void CheckWideEnemyStats(const VS::Actors::RoomActorRecord& actor) {
   CHECK(actor.current_hp == 40000);
   CHECK(actor.max_hp == 50000);
   CHECK(actor.current_mp == 30000);
@@ -1582,6 +1602,14 @@ void CheckRestoredCacheFlags() {
   CHECK(actor.intelligence == 80000);
   CHECK(actor.agility == 90000);
   CHECK(actor.limb_hp[5] == 100000);
+}
+
+void CheckRestoredCacheFlags() {
+  CHECK(static_cast<unsigned char>(VS::State::LiveScriptFlag(64)) == 99);
+  CHECK(VS::State::recentRoomEnemyStates[0].next_slot == 0);
+  CHECK(static_cast<unsigned char>(
+            VS::State::recentRoomEnemyStates[3].zone_id) == 12);
+  CheckWideEnemyStats(VS::State::recentRoomEnemyStates[0].actor_states[7]);
 }
 
 void CheckCompletedResumeStable(const RuntimeFixture& fixture,
@@ -1657,7 +1685,7 @@ void CheckOrbitRestored(const VS::Field::SphericalCamera& expected,
 
 void CheckCanceledStaticResume(const RuntimeFixture& fixture,
                                const Save::Document& document,
-                               const std::vector<std::uint8_t>& before) {
+                               const LiveStateFingerprint& before) {
   REQUIRE(Save::PrepareResume(document).has_value());
   CHECK(VS::State::savedEntryDoor.tile_location.entry_surface ==
         document.state.location.floor_layer);
@@ -1708,15 +1736,7 @@ TEST_CASE("Room-ready resume restores exact clocks camera RNG and cached state",
   fixture.enemy_stats.total_agility = 90000;
   fixture.enemy_stats.limbs[5].hp = 100000;
   auto state = fixture.Capture();
-  const auto& actor = state.room_cache[0].actors[7];
-  CHECK(actor.current_hp == 40000);
-  CHECK(actor.max_hp == 50000);
-  CHECK(actor.current_mp == 30000);
-  CHECK(actor.max_mp == 60000);
-  CHECK(actor.strength == 70000);
-  CHECK(actor.intelligence == 80000);
-  CHECK(actor.agility == 90000);
-  CHECK(actor.limb_hp[5] == 100000);
+  CheckWideEnemyStats(state.room_cache[0].actors[7]);
   for (unsigned index = 1; index < 4; ++index) {
     state.room_cache[index] = state.room_cache[0];
     state.room_cache[index].zone = static_cast<std::uint8_t>(9 + index);
@@ -1946,7 +1966,7 @@ TEST_CASE("Original ending advances clear difficulty and saturates its count",
   CHECK(document.state.script_flags[0] == std::min(previous_clears + 1, 99));
   CHECK(document.state.script_flags[1] == 1);
   CHECK(document.state.script_flags[2] == (previous_clears == 0 ? 0 : 1));
-  CHECK(document.state.score.clear_count == previous_clears);
+  CHECK(std::cmp_equal(document.state.score.clear_count, previous_clears));
 }
 
 TEST_CASE("Clear-game validation rejects unreset state and missing content",

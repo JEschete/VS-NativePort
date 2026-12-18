@@ -52,11 +52,14 @@ LiveActorLimbActionMetadata(const VS::Battle::Actor* actor, std::size_t limb,
     ActorLimbActionMetadata metadata);
 [[nodiscard]] bool SetLiveActorCandidateActionSlot(
     const VS::Battle::Actor* actor,
-    const Battle::Ai::ActionCandidateRecord* candidate, std::size_t index);
-[[nodiscard]] std::optional<std::size_t> LiveActorCandidateActionSlot(
+    const Battle::Ai::ActionCandidateRecord* candidate,
+    ActorActionSlotSelection selection);
+[[nodiscard]] std::optional<ActorActionSlotSelection>
+LiveActorCandidateActionSlot(
     const VS::Battle::Actor* actor,
     const Battle::Ai::ActionCandidateRecord* candidate);
-[[nodiscard]] std::optional<std::size_t> LiveActorCandidateActionSlot(
+[[nodiscard]] std::optional<ActorActionSlotSelection>
+LiveActorCandidateActionSlot(
     const Battle::Ai::ActionCandidateRecord* candidate);
 [[nodiscard]] bool CopyLiveActorCandidateActionSlot(
     const Battle::Ai::ActionCandidateRecord* source,
@@ -66,7 +69,8 @@ void ClearLiveActorCandidateActionSlot(
 void ClearLiveActorCandidateActionSlots(const VS::Battle::Actor* actor);
 [[nodiscard]] bool SetLiveActorCommandActionSlot(const VS::Battle::Actor* actor,
                                                  std::size_t limb,
-                                                 std::size_t index);
+                                                 std::size_t index,
+                                                 std::size_t target_limb = 0);
 [[nodiscard]] std::optional<ActorActionSlotSelection>
 LiveActorCommandActionSlot(const VS::Battle::Actor* actor);
 [[nodiscard]] std::optional<ActorLimbAction> LiveActorCommandAction(

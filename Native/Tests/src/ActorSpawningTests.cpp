@@ -266,8 +266,9 @@ TEST_CASE("Dynamic action selections clear and retire with their actor",
   auto& handles = fixture.handles;
   const auto actor = fixture.actor;
   VS::Battle::Ai::ActionCandidateRecord candidate{};
-  REQUIRE(handles.SetCandidateActionSlot(actor, &candidate, 4));
-  CHECK(handles.CandidateActionSlot(actor, &candidate) == 4);
+  const actors::ActorActionSlotSelection selection{2, 4};
+  REQUIRE(handles.SetCandidateActionSlot(actor, &candidate, selection));
+  CHECK(handles.CandidateActionSlot(actor, &candidate) == selection);
   REQUIRE(handles.SetCommandActionSlot(actor, 2, 4));
   CHECK(handles.CommandActionSlot(actor) ==
         actors::ActorActionSlotSelection{2, 4});
@@ -2176,6 +2177,35 @@ TEST_CASE("Initial stats retain more than four actions on a limb",
                                                   .effect_model = 6});
 }
 
+TEST_CASE("Initial stats preserve authored body parts beyond six",
+          "[actors][actors-spawning][dynamic-body-plans]") {
+  FakeSpawnHost host;
+  host.table.at(4) = Handle(0x40);
+  auto character = EnemyTemplate();
+  character.limbs.resize(9);
+  auto& extra = character.limbs.back();
+  extra.hp = 50000;
+  extra.anchor_bone = 3;
+  extra.display_name = "Tail";
+  extra.actions.push_back({.action_id = 51, .index = 0});
+  extra.dp_splash.resize(9);
+  extra.dp_splash[8] = 100;
+  character.default_target_limb = 8;
+  character.mobility_limbs = {1, 8};
+
+  actors::ApplyActorInitialStats(host, 4, character, false);
+
+  const auto& stats = Required(host.initial);
+  REQUIRE(stats.limbs.size() == 9);
+  CHECK(stats.limbs.back().hp == 50000);
+  CHECK(stats.limbs.back().anchor_bone == 3);
+  CHECK(stats.limbs.back().display_name == "Tail");
+  CHECK(stats.limb_actions.back().front().action_id == 51);
+  CHECK(stats.dp_splash.back().back() == 100);
+  CHECK(stats.default_target_limb == 8);
+  CHECK(stats.mobility_limbs[1] == 8);
+}
+
 TEST_CASE("Initial stats without a roll or a bone keep the template's values",
           "[actors][actors-spawning]") {
   FakeSpawnHost boneless;
@@ -2652,7 +2682,7 @@ void CheckDecodedTraitsAndWeapon(const actors::CharacterTemplate& decoded) {
   CHECK(decoded.run_speed == 0xA0);
   CHECK(decoded.status_immunities == -1);
   CHECK(decoded.ai_settings == 0x01020304);
-  CHECK(decoded.mobility_limbs == std::array<std::uint8_t, 2>{1, 0xFE});
+  CHECK(decoded.mobility_limbs == std::array<std::uint32_t, 2>{1, 0xFE});
   CHECK(decoded.default_target_limb == 3);
   CHECK(decoded.blade_model == 0xFE);
   CHECK(decoded.blade_category == 6);

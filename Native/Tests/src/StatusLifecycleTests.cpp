@@ -446,12 +446,11 @@ TEST_CASE("Live preservation resolves Ashley rather than the actor table",
   stats.risk = 65535;
   stats.is_analyzed = 1;
   stats.status_timers[7] = 255;
-  const auto before =
-      std::bit_cast<std::array<std::byte, sizeof(stats)>>(stats);
+  const auto before = stats;
   VS::Battle::characterState = &player;
   battle::PreserveLiveAshleyStatuses();
   VS::Battle::characterState = saved_player;
-  CHECK(std::bit_cast<std::array<std::byte, sizeof(stats)>>(stats) == before);
+  CHECK(stats == before);
 }
 
 TEST_CASE("Live infliction preserves full speeds and byte AI mirrors",

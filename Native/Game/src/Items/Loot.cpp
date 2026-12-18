@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 
+#include "Core/Diagnostics.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Items/ItemRecords.hpp"
 
@@ -138,6 +139,12 @@ bool RollEnemyItemDrop(BattleLoot& looted, const MiscItemDrop& base,
 // listed (or one that dropped nothing) gives the node back.
 void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list,
                     ItemRandom& random) {
+  if (enemy.limb_armor.size() != enemy.equipment_drop_chances.armor.size()) {
+    Core::Errorf("items", "Enemy %d has %zu armor parts but %zu drop chances",
+                 enemy.actor_id, enemy.limb_armor.size(),
+                 enemy.equipment_drop_chances.armor.size());
+    return;
+  }
   if (!list.ReserveEntry()) return;
   BattleLoot loot{};
   bool dropped = RollWeaponDrop(loot.weapon, enemy.weapon,

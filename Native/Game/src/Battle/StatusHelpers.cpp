@@ -63,10 +63,9 @@ bool ApplyWeaponElementEnchantment(Items::WeaponLoadout& weapon,
 }
 
 // decomp: func_80086EF4 (src/BATTLE/BATTLE.PRG/146C.c:13676).
-bool ApplyArmorElementEnchantment(
-    Items::ShieldLoadout& shield,
-    std::span<Items::ArmorLoadout, Items::kLimbCount> armor,
-    const ElementEnchantment& change) {
+bool ApplyArmorElementEnchantment(Items::ShieldLoadout& shield,
+                                  std::span<Items::ArmorLoadout> armor,
+                                  const ElementEnchantment& change) {
   if (shield.base.id == 0 && std::ranges::none_of(armor, [](const auto& limb) {
         return limb.armor.id != 0;
       })) {

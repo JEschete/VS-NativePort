@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "Items/ItemRecords.hpp"
 
@@ -87,6 +89,7 @@ struct ActionSlot {
   std::int8_t index : 4;
   std::int8_t effect_model_id : 4;
   std::int8_t opaque3;
+  friend bool operator==(const ActionSlot&, const ActionSlot&) = default;
 };
 inline constexpr std::size_t kActionSlotBytes = 0x4;
 static_assert(sizeof(ActionSlot) == kActionSlotBytes,
@@ -103,12 +106,15 @@ struct LimbStats {
   std::int32_t hp;
   std::int32_t max_hp;
   std::int8_t agility_defense_bonus;
-  std::int8_t anchor_bone;
+  std::uint32_t anchor_bone;
   std::uint8_t name_index;
   std::int8_t chain_evasion;
   std::array<std::int16_t, kLimbTypeCount> types;
   std::array<std::int16_t, kLimbAffinityCount> affinities;
   VS::Items::ArmorLoadout armor;
+  std::string display_name;
+
+  friend bool operator==(const LimbStats&, const LimbStats&) = default;
 };
 
 inline constexpr std::size_t kActorNameBytes = 24;
@@ -141,9 +147,9 @@ struct ActorStats {
   std::uint32_t run_speed;
   std::int8_t movement_class;
   std::int8_t gait_class;
-  std::uint32_t mobility_limb0 : 8;
-  std::uint32_t mobility_limb1 : 8;
-  std::uint32_t default_target_limb : 8;
+  std::uint32_t mobility_limb0;
+  std::uint32_t mobility_limb1;
+  std::uint32_t default_target_limb;
   std::uint32_t enemy_class : 3;
   std::uint32_t reach : 5;
   std::uint32_t current_range : 8;
@@ -154,11 +160,12 @@ struct ActorStats {
   VS::Items::WeaponLoadout weapon;
   VS::Items::ShieldLoadout shield;
   VS::Items::AccessorySpawnLoadout accessory;
-  std::array<LimbStats, kActorLimbCount> limbs;
-  std::array<std::array<ActionSlot, kLimbActionCount>, kActorLimbCount>
-      limb_actions;
-  std::array<std::array<std::int8_t, kDpSplashCount>, kActorLimbCount>
-      dp_splash;
+  std::vector<LimbStats> limbs = std::vector<LimbStats>(kActorLimbCount);
+  std::vector<std::array<ActionSlot, kLimbActionCount>> limb_actions =
+      std::vector<std::array<ActionSlot, kLimbActionCount>>(kActorLimbCount);
+  std::vector<std::vector<std::int8_t>> dp_splash =
+      std::vector<std::vector<std::int8_t>>(
+          kActorLimbCount, std::vector<std::int8_t>(kActorLimbCount));
   std::int32_t status_immunities;
   std::int32_t statuses;
   std::array<std::uint8_t, kActorStatusTimerCount> status_timers;
@@ -170,6 +177,15 @@ struct ActorStats {
   VS::Items::MiscItemStack drop_item;
   VS::Items::MiscItemStack second_drop_item;
   VS::Items::MiscItemDrop random_drop_item;
+
+  void ResizeBodyParts(std::size_t count) {
+    limbs.resize(count);
+    limb_actions.resize(count);
+    dp_splash.resize(count);
+    for (auto& row : dp_splash) row.resize(count);
+  }
+
+  friend bool operator==(const ActorStats&, const ActorStats&) = default;
 };
 
 }  // namespace VS::Battle

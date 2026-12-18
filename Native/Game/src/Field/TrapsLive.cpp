@@ -31,8 +31,6 @@ using VS::Field::TrapPanelHit;
 using VS::Field::TrapPanelTarget;
 
 constexpr std::size_t kActionHitCount = 2;
-using LimbTable = decltype(VS::Battle::ActorStats::limbs);
-constexpr std::size_t kLimbCount = std::tuple_size_v<LimbTable>;
 
 // Cross-slice calls: retarget when those rows are promoted.
 VS::Battle::ActorStats* PlayerStats() {
@@ -121,11 +119,9 @@ std::optional<PanelInputs> ReadPanelInputs(
   }
   const auto* struck_stats =
       resolution.StatsAt(target_result->target.target_actor);
-  // The original loads the limb signed (lb at 0x800825B8); reading the byte
-  // unsigned refuses the same values, since only 0..5 name a limb.
-  const auto limb =
-      static_cast<std::uint8_t>(target_result->target.target_limb);
-  if (struck_stats == nullptr || limb >= kLimbCount) {
+  const auto limb = target_result->target.target_limb;
+  if (struck_stats == nullptr || limb < 0 ||
+      static_cast<std::size_t>(limb) >= struck_stats->limbs.size()) {
     WarnRefusal(rule, "target outside the actor table or its limbs");
     return std::nullopt;
   }

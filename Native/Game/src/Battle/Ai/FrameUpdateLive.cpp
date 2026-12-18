@@ -12,6 +12,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "Actors/ActorAllocation.hpp"
 #include "Actors/ActorMotionLive.hpp"
@@ -312,7 +313,7 @@ void CaptureFrameRosterActorConditions(FrameRosterInputs& roster,
                      static_cast<std::int16_t>(stats.weapon.max_dp),
                      static_cast<std::int16_t>(stats.shield.current_dp),
                      static_cast<std::int16_t>(stats.shield.max_dp)};
-  std::array<std::int32_t, kLimbActionRows> limb_max_hp{};
+  std::vector<std::int32_t> limb_max_hp(stats.limbs.size());
   for (std::size_t limb = 0; limb < limb_max_hp.size(); ++limb) {
     limb_max_hp[limb] = stats.limbs[limb].max_hp;
   }
@@ -323,8 +324,12 @@ std::optional<FrameRosterInputs::ActionUsability> CaptureFrameActionUsability(
     const VS::Battle::Actor& actor) {
   if (actor.stats == nullptr) return std::nullopt;
   const VS::Battle::ActorStats& stats = *actor.stats;
+  if (stats.limb_actions.size() != stats.limbs.size()) return std::nullopt;
   FrameRosterInputs::ActionUsability inputs;
   inputs.has_dynamic_slots = true;
+  inputs.limb_hp.resize(stats.limbs.size());
+  inputs.slot_actions.resize(stats.limbs.size());
+  inputs.dynamic_slot_actions.resize(stats.limbs.size());
   for (std::size_t limb = 0; limb < inputs.limb_hp.size(); ++limb) {
     inputs.limb_hp[limb] = stats.limbs[limb].hp;
     for (std::size_t column = 0; column < inputs.slot_actions[limb].size();

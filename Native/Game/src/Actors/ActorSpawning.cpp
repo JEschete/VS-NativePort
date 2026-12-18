@@ -206,19 +206,28 @@ void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
   const WeaponRange range =
       host.BuildTemplateEquipment(slot, character.equipment);
 
-  for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
+  stats.limbs.resize(character.limbs.size());
+  stats.limb_actions.resize(character.limbs.size());
+  stats.dp_splash.resize(character.limbs.size());
+  stats.drop_chances.armor.resize(character.limbs.size());
+  for (std::size_t limb = 0; limb < character.limbs.size(); ++limb) {
     const LimbTemplate& source = character.limbs.at(limb);
     LimbInitialStats& target = stats.limbs.at(limb);
     target.hp = source.hp;
     target.agility_defense_bonus = source.agility_defense_bonus;
     // A limb without a tagged bone anchors to bone 0 and has no name.
     const int bone =
-        host.FindBoneTag(slot, static_cast<int>(limb), kBoneTagLimbKind);
+        source.anchor_bone
+            ? static_cast<int>(*source.anchor_bone)
+            : host.FindBoneTag(slot, static_cast<int>(limb), kBoneTagLimbKind);
     if (bone >= 0) {
-      target.anchor_bone = static_cast<std::uint8_t>(bone);
-      target.name_index =
-          static_cast<std::uint8_t>(host.BoneTag(slot, bone, kBoneTagNameKind));
+      target.anchor_bone = static_cast<std::uint32_t>(bone);
+      if (!source.anchor_bone || !source.display_name.empty()) {
+        target.name_index = static_cast<std::uint8_t>(
+            host.BoneTag(slot, bone, kBoneTagNameKind));
+      }
     }
+    target.display_name = source.display_name;
     target.chain_evasion = source.chain_evasion;
     std::ranges::copy(source.types, target.types.begin());
     std::copy_n(source.affinities.begin(), kInitialLimbAffinities,

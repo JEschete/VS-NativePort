@@ -172,18 +172,19 @@ struct FrameRosterInputs {
   std::array<std::optional<ActorCondition>, kFrameActorSlots>
       target_conditions{};
   struct ActionUsability {
-    std::array<std::array<std::uint16_t, kLimbActionColumns>, kLimbActionRows>
-        slot_actions{};
-    std::array<std::vector<std::uint16_t>, kLimbActionRows>
-        dynamic_slot_actions{};
+    std::vector<std::array<std::uint16_t, kLimbActionColumns>> slot_actions =
+        std::vector<std::array<std::uint16_t, kLimbActionColumns>>(
+            kLimbActionRows);
+    std::vector<std::vector<std::uint16_t>> dynamic_slot_actions =
+        std::vector<std::vector<std::uint16_t>>(kLimbActionRows);
     bool has_dynamic_slots = false;
-    std::array<std::int32_t, kLimbActionRows> limb_hp{};
+    std::vector<std::int32_t> limb_hp =
+        std::vector<std::int32_t>(kLimbActionRows);
     ActorResources resources{};
   };
   std::array<std::optional<ActionUsability>, kFrameActorSlots>
       target_action_usability{};
-  std::array<std::optional<std::array<std::int32_t, kLimbActionRows>>,
-             kFrameActorSlots>
+  std::array<std::optional<std::vector<std::int32_t>>, kFrameActorSlots>
       target_limb_max_hp{};
 };
 

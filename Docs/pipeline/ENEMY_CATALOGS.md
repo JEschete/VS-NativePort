@@ -4,14 +4,12 @@
 
 ## Enemy definitions
 
-`Content::EnemyCatalog` owns inherited enemy scalars/part maps, AI parameters, mobility/target/action
-bindings, explicit actor policy and their species/body-plan, equipment, loadout, loot and action catalogs.
+`Content::EnemyCatalog` owns inherited enemy definitions, behavior bindings, actor policy and catalog dependencies.
 This partial [#199](https://github.com/JEschete/VS-NativePort/issues/199)
 implementation includes optional provenance; actor adoption remains open.
 
-The [complete graph loader](MODEL_READERS.md#enemy-catalog-graph) composes these
-catalogs with concrete resource bindings and optional transactional `DataStore`
-registration. Source emission and actor adoption remain separate gates.
+The [graph loader](MODEL_READERS.md#enemy-catalog-graph) binds resources and registers
+catalogs transactionally with `DataStore`; source emission and actor adoption are separate gates.
 
 `catalogs/enemies/enemies.csv` has these columns:
 
@@ -104,11 +102,14 @@ agility defense and the four type/seven affinity ratings are signed 32-bit. Chai
 scale, not a storage-width claim. No zero-HP or unnamed part is silently removed.
 
 Every damage-share endpoint must exist in the resolved body plan, including zero-valued rows.
-Shares are sparse and ordered by the target body's part order; loading does not allocate a dense
+Shares are sparse and ordered by the target body's part order; catalog loading does not allocate a dense
 part-count-squared matrix. Values may exceed 100 and need not sum to 100. `DistributeHitLimbDamage`
 applies the source part's shares to each target's HP and armor DP for the native splash categories;
 the actor's HP loses the original hit once. Other action categories retain their even, selected-part
-or no-distribution rules. These catalogs do not change that runtime code yet.
+or no-distribution rules.
+
+Native templates, actor/AI state and saves retain variable parts; live spawning stays six-part gated
+pending combat/menu migration in [#593](https://github.com/JEschete/VS-NativePort/issues/593).
 
 ### AI parameters and behavior bindings
 

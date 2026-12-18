@@ -7,6 +7,7 @@
 #include <optional>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 // Typed item records: equipment parts, the loadouts an actor fights with, the
 // inventory tables the menus edit and the loot an enemy or chest drops. Each
@@ -594,12 +595,14 @@ struct MiscItemStack {
   std::uint16_t id{};
   std::uint8_t count{};
   std::uint8_t reserved03{};
+  friend bool operator==(const MiscItemStack&, const MiscItemStack&) = default;
 };
 
 struct MiscItemDrop {
   std::uint16_t id{};
   std::uint8_t drop_rate{};
   std::uint8_t reserved03{};
+  friend bool operator==(const MiscItemDrop&, const MiscItemDrop&) = default;
 };
 
 inline constexpr std::uint32_t kLegacyDropChanceDenominator = 255;
@@ -614,7 +617,7 @@ struct EquipmentDropChances {
   DropChance weapon{};
   DropChance shield{};
   DropChance accessory{};
-  std::array<DropChance, kLimbCount> armor{};
+  std::vector<DropChance> armor = std::vector<DropChance>(kLimbCount);
   friend bool operator==(const EquipmentDropChances&,
                          const EquipmentDropChances&) = default;
 };
@@ -752,7 +755,7 @@ struct DefenderLimb {
 
 struct DefenderEquipment {
   ShieldLoadout shield{};
-  std::array<DefenderLimb, kLimbCount> limbs{};
+  std::vector<DefenderLimb> limbs = std::vector<DefenderLimb>(kLimbCount);
   // Whether the actor holds its weapon (and so its shield) up; empty when
   // the actor is not in the battle actor table.
   std::optional<bool> weapon_drawn{};

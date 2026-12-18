@@ -10,6 +10,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -161,8 +162,12 @@ struct EquipHost final : VS::Items::EquipStatusHost {
   }
 };
 template <typename T>
-auto Bytes(const T& value) {
-  return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+auto SnapshotValue(const T& value) {
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+  } else {
+    return value;
+  }
 }
 std::vector<std::uint8_t> ReadAsset(const char* name) {
   const std::filesystem::path root = "Native\\data";
@@ -488,15 +493,15 @@ TEST_CASE("Live costs preserve unrelated fields and preview never writes",
   fixture.stats.weapon.risk = 10;
   fixture.stats.max_mp = 33;
   fixture.stats.statuses = 0x8000;
-  const auto before = Bytes(fixture.stats);
+  const auto before = SnapshotValue(fixture.stats);
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 0) ==
         0x0101000A);
   battle::LivePreviewActorActionCost(22, 41);
-  CHECK(Bytes(fixture.stats) == before);
+  CHECK(SnapshotValue(fixture.stats) == before);
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, -1) ==
         0x0101000A);
   fixture.stats.current_mp = 30;
-  CHECK(Bytes(fixture.stats) == before);
+  CHECK(SnapshotValue(fixture.stats) == before);
 }
 TEST_CASE("Captured chain steps price risk without the live action state",
           "[action-costs][F00510][issue-57]") {
@@ -555,7 +560,7 @@ TEST_CASE("Live recovery and restrictions preserve their exact interfaces",
   auto expected = fixture.stats;
   expected.action_recovery_timer = 15871;
   battle::LiveAddActionRecoveryDelay(54, &fixture.stats, -1);
-  CHECK(Bytes(fixture.stats) == Bytes(expected));
+  CHECK(SnapshotValue(fixture.stats) == SnapshotValue(expected));
   battle::LiveAddActionRecoveryDelay(0xFFFFFFFF, nullptr, 0);
   CHECK(battle::LiveActorActionRestrictionFlags(0, 22) == 1);
 }
@@ -600,13 +605,13 @@ TEST_CASE(
                                            &natural.weapon);
   fixture.stats.current_hp = natural.hp;
   fixture.stats.current_mp = natural.mp;
-  const auto before = Bytes(fixture.stats);
+  const auto before = SnapshotValue(fixture.stats);
   VS::Battle::actionState = nullptr;
   CHECK(battle::LiveActionCostAndAvailability(action, &fixture.stats, 0) ==
         0x01000000);
   CHECK(battle::LiveActionCostAndAvailability(action, &fixture.stats, 1) ==
         0x01000000);
-  CHECK(Bytes(fixture.stats) == before);
+  CHECK(SnapshotValue(fixture.stats) == before);
 }
 TEST_CASE(
     "Shipped NPC weapon keeps its resource cost through the Items builder",

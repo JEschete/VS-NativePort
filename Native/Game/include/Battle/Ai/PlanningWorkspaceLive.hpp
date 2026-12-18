@@ -24,11 +24,12 @@ struct PlanningWorkspace {
 
   VS::Battle::ActionRequestRecord result{};
   VS::Battle::Ai::CandidateEntryView candidates[kPasses][kCandidates]{};
-  std::array<std::array<std::size_t, kCandidates>, kPasses>
-      candidate_action_indices{};
+  std::array<std::array<Actors::ActorActionSlotSelection, kCandidates>, kPasses>
+      candidate_selections{};
   unsigned char exclusions[kActors][kActions]{};
   VS::Battle::Ai::CandidateEntryView fallback[kCandidates]{};
-  std::array<std::size_t, kCandidates> fallback_action_indices{};
+  std::array<Actors::ActorActionSlotSelection, kCandidates>
+      fallback_selections{};
   std::int32_t fallback_candidate_count = 0;
   std::int32_t fallback_slot_mask = 0;
   std::array<PlanningSimulationStats, kActors> simulated_stats{};

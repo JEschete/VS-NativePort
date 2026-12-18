@@ -188,8 +188,12 @@ struct LiveFixture {
 };
 
 template <typename T>
-auto Bytes(const T& value) {
-  return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+auto SnapshotValue(const T& value) {
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+  } else {
+    return value;
+  }
 }
 
 void CheckRelocatedMediator(LiveHandler handler, int rule_id, unsigned feedback,
@@ -220,11 +224,11 @@ void CheckRelocatedMediator(LiveHandler handler, int rule_id, unsigned feedback,
   auto expected_stats = fixture.stats;
   expected_stats.is_analyzed = rule_id == kBanishRule;
   (*mediator)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected_hit));
-  CHECK(Bytes(fixture.stats) == Bytes(expected_stats));
+  CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected_hit));
+  CHECK(SnapshotValue(fixture.stats) == SnapshotValue(expected_stats));
   fixture.stats.actor_id = kExemptActor;
   (*mediator)(nullptr, nullptr, &fixture.hit, 0, 0, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected_hit));
+  CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected_hit));
 }
 
 void CheckUnchangedHandler(Handler handler, std::size_t rule_id) {
@@ -486,12 +490,12 @@ TEST_CASE(
   expected.remove_statuses = std::numeric_limits<std::int32_t>::min();
   CHECK(battle::QueueLiveApplicableStatusChanges(0, &fixture.hit, resolution) ==
         std::numeric_limits<std::int32_t>::min());
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
   fixture.stats.statuses = std::numeric_limits<std::int32_t>::min();
   expected.inflict_statuses = std::numeric_limits<std::int32_t>::min();
   CHECK(battle::QueueLiveStatusRemovalMask(0, &fixture.hit, resolution) ==
         std::numeric_limits<std::int32_t>::min());
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
 }
 
 TEST_CASE(
@@ -512,10 +516,10 @@ TEST_CASE(
     expected.remove_statuses = 0x40000000;
     expected.stat_status_effect = index == 5 ? 2 : 1;
     handlers.at(index)(nullptr, nullptr, &fixture.hit, -1, 23, resolution);
-    CHECK(Bytes(fixture.hit) == Bytes(expected));
+    CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
     fixture.stats.actor_id = 128;
     handlers.at(index)(nullptr, nullptr, &fixture.hit, 0, 0, resolution);
-    CHECK(Bytes(fixture.hit) == Bytes(expected));
+    CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
   }
 }
 
@@ -558,7 +562,7 @@ TEST_CASE("New status callbacks preserve all hit and stats neighbors",
     LiveFixture fixture;
     fixture.stats.action_recovery_timer = kRecoveryTimer;
     fixture.stats.recovery_delay_bonus = kRecoveryBonus;
-    const auto before_stats = Bytes(fixture.stats);
+    const auto before_stats = SnapshotValue(fixture.stats);
     fixture.catalog.definitions.rules[rules.at(index)].statuses = 0x40000000;
     fixture.catalog.Publish();
     auto expected = fixture.hit;
@@ -566,13 +570,13 @@ TEST_CASE("New status callbacks preserve all hit and stats neighbors",
     expected.stat_status_effect = index == kSilenceIndex ? 1 : 2;
     handlers.at(index)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute,
                        resolution);
-    CHECK(Bytes(fixture.hit) == Bytes(expected));
-    CHECK(Bytes(fixture.stats) == before_stats);
+    CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
+    CHECK(SnapshotValue(fixture.stats) == before_stats);
     fixture.catalog.definitions.rules[rules.at(index)].blocking = 1;
     fixture.catalog.Publish();
     fixture.stats.statuses = 1;
     handlers.at(index)(nullptr, nullptr, &fixture.hit, 0, 0, resolution);
-    CHECK(Bytes(fixture.hit) == Bytes(expected));
+    CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
   }
 }
 
@@ -585,16 +589,16 @@ TEST_CASE("Live magic ward preserves feedback and the complete stats record",
   fixture.stats.recovery_delay_bonus = kRecoveryBonus;
   fixture.catalog.definitions.rules[kWardRule].statuses = kHighStatus;
   fixture.catalog.Publish();
-  const auto before_stats = Bytes(fixture.stats);
+  const auto before_stats = SnapshotValue(fixture.stats);
   auto expected = fixture.hit;
   expected.remove_statuses = std::bit_cast<std::int32_t>(kHighStatus);
   battle::QueueLiveMagicWard(nullptr, nullptr, &fixture.hit, -1,
                              kNegativeExecute, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
-  CHECK(Bytes(fixture.stats) == before_stats);
+  CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
+  CHECK(SnapshotValue(fixture.stats) == before_stats);
   fixture.stats.actor_id = kExemptActor;
   battle::QueueLiveMagicWard(nullptr, nullptr, &fixture.hit, 0, 1, resolution);
-  CHECK(Bytes(fixture.hit) == Bytes(expected));
+  CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
   CHECK(fixture.stats.is_analyzed == 0);
 }
 
@@ -609,12 +613,12 @@ TEST_CASE("Live Banish preview queues status changes without analyzing",
     fixture.stats.recovery_delay_bonus = kRecoveryBonus;
     fixture.catalog.definitions.rules[kBanishRule].statuses = kHighStatus;
     fixture.catalog.Publish();
-    const auto before_stats = Bytes(fixture.stats);
+    const auto before_stats = SnapshotValue(fixture.stats);
     auto expected = fixture.hit;
     expected.remove_statuses = std::bit_cast<std::int32_t>(kHighStatus);
     battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, -1, 0, resolution);
-    CHECK(Bytes(fixture.hit) == Bytes(expected));
-    CHECK(Bytes(fixture.stats) == before_stats);
+    CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
+    CHECK(SnapshotValue(fixture.stats) == before_stats);
   }
 }
 
@@ -632,14 +636,14 @@ TEST_CASE(
     fixture.stats.status_timers[7] = 0xA5;
     auto expected_stats = fixture.stats;
     expected_stats.is_analyzed = 1;
-    const auto before_hit = Bytes(fixture.hit);
+    const auto before_hit = SnapshotValue(fixture.hit);
     battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, -1, execute,
                             resolution);
-    CHECK(Bytes(fixture.hit) == before_hit);
-    CHECK(Bytes(fixture.stats) == Bytes(expected_stats));
+    CHECK(SnapshotValue(fixture.hit) == before_hit);
+    CHECK(SnapshotValue(fixture.stats) == SnapshotValue(expected_stats));
     battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, execute,
                             resolution);
-    CHECK(Bytes(fixture.stats) == Bytes(expected_stats));
+    CHECK(SnapshotValue(fixture.stats) == SnapshotValue(expected_stats));
   }
 }
 
@@ -652,9 +656,9 @@ TEST_CASE(
   fixture.catalog.definitions.rules[kBanishRule].statuses = 2;
   fixture.catalog.Publish();
   fixture.stats.actor_id = kExemptActor;
-  const auto before_hit = Bytes(fixture.hit);
+  const auto before_hit = SnapshotValue(fixture.hit);
   battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, 1, resolution);
-  CHECK(Bytes(fixture.hit) == before_hit);
+  CHECK(SnapshotValue(fixture.hit) == before_hit);
   CHECK(fixture.stats.is_analyzed == 1);
   fixture.stats.actor_id = 1;
   fixture.stats.is_analyzed = 0;
@@ -663,7 +667,7 @@ TEST_CASE(
   fixture.catalog.Publish();
   battle::QueueLiveBanish(nullptr, nullptr, &fixture.hit, 0, kNegativeExecute,
                           resolution);
-  CHECK(Bytes(fixture.hit) == before_hit);
+  CHECK(SnapshotValue(fixture.hit) == before_hit);
   CHECK(fixture.stats.is_analyzed == 1);
   VS::Battle::actors[0] = &fixture.actor;
   fixture.hit.target.target_actor = 0;
@@ -763,11 +767,11 @@ TEST_CASE(
     auto expected = fixture.hit;
     expected.inflict_statuses = static_cast<std::int32_t>(kMasks.at(index) | 1);
     if (index == 1) expected.stat_status_effect = 2;
-    const auto before_stats = Bytes(fixture.stats);
+    const auto before_stats = SnapshotValue(fixture.stats);
     (*mediator)(nullptr, nullptr, &fixture.hit, -1, kNegativeExecute,
                 resolution);
-    CHECK(Bytes(fixture.hit) == Bytes(expected));
-    CHECK(Bytes(fixture.stats) == before_stats);
+    CHECK(SnapshotValue(fixture.hit) == SnapshotValue(expected));
+    CHECK(SnapshotValue(fixture.stats) == before_stats);
   }
 }
 

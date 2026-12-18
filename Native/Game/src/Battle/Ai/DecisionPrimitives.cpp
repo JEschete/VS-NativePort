@@ -187,14 +187,18 @@ std::optional<bool> CacheFallbackActionCandidate(
     FallbackCandidateCache& cache, const ActionCandidate& candidate,
     bool fallback_eligible) {
   if (!fallback_eligible) return false;
-  if (candidate.Row() >= static_cast<unsigned>(kLimbActionRows)) {
+  if (candidate.LimbIndex() >= cache.LimbCount()) {
     return Refuse("AI fallback action slot is outside the limb table");
   }
-  const std::uint32_t bit = std::uint32_t{1}
-                            << ((candidate.Row() * kLimbActionColumns) +
-                                candidate.Column());
+  const bool mirrored = candidate.LimbIndex() < kLimbActionRows &&
+                        candidate.ActionIndex() < kLimbActionColumns;
+  const std::uint32_t bit =
+      mirrored
+          ? std::uint32_t{1} << (candidate.LimbIndex() * kLimbActionColumns +
+                                 candidate.ActionIndex())
+          : 0;
   const std::uint32_t mask = cache.SlotMask();
-  if ((mask & bit) != 0) return false;
+  if ((mask & bit) != 0 || cache.Contains(candidate.Selection())) return false;
   const int count = cache.Count();
   if (count < 0 || count > static_cast<int>(kFallbackCandidateCapacity)) {
     return Refuse("AI fallback cache count is outside the cache");

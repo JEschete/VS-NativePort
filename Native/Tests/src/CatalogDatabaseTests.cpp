@@ -5256,7 +5256,8 @@ content::EnemyCatalog ReadFixtureDefinition(
     const VS::Extract::ImportedEnemyDefinition& imported,
     const std::string& legacy_kind = {},
     const std::function<void(VS::Extract::ImportedEnemyEquipment&)>&
-        author_equipment = {}) {
+        author_equipment = {},
+    const content::BodyPlanDefinition& body = EquipmentImportBody()) {
   auto equipment = VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
       fixture.Fields(source), EquipmentImportBinding(), EquipmentImportBody(),
       EquipmentImportItems()));
@@ -5265,7 +5266,7 @@ content::EnemyCatalog ReadFixtureDefinition(
       imported, equipment,
       DefinitionDependencies(equipment, ReadImportedEquipment(equipment),
                              content::EnemyClass::kHuman, fixture.Resources(),
-                             EquipmentImportBody(), legacy_kind),
+                             body, legacy_kind),
       [](std::string_view) -> std::expected<std::size_t, std::string> {
         return 1;
       },
@@ -5713,6 +5714,7 @@ struct TemplateFixture {
       VS::test_support::SourceSettingsTables(resources.battle.bytes);
   content::ConversionManifest models = EquipmentImportModels();
   std::string legacy_kind = "172";
+  content::BodyPlanDefinition body = EquipmentImportBody();
 
   // Every original template numbers its actions by slot and marks each limb
   // with armour material; the catalog keeps neither separately.
@@ -5763,8 +5765,8 @@ struct TemplateFixture {
         VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
             resources.Fields(source), EquipmentImportBinding(),
             EquipmentImportBody(), EquipmentImportItems()));
-    const auto catalog = ReadFixtureDefinition(resources, source, imported,
-                                               legacy_kind, author_equipment);
+    const auto catalog = ReadFixtureDefinition(
+        resources, source, imported, legacy_kind, author_equipment, body);
     const auto names = DefinitionNames(imported, equipment);
     const auto ref = catalog.Find(binding.enemy);
     if (!ref) FAIL("Missing fixture enemy");
@@ -5780,6 +5782,9 @@ TEST_CASE("Enemy templates rebuild the source template from the catalog",
   const auto built = fixture.Build();
   if (!built) FAIL(built.error());
   auto expected = VS::Actors::DecodeCharacterTemplate(fixture.source);
+  const auto terminator =
+      expected.name.find(std::bit_cast<char>(std::uint8_t{0xE7}));
+  if (terminator != std::string::npos) expected.name.resize(terminator + 1);
   const auto ai = [&fixture](std::int32_t word) {
     return VS::test_support::Required(VS::Extract::ImportEnemyAiParameters(
         fixture.resources.battle, std::bit_cast<std::uint32_t>(word),
@@ -5788,6 +5793,9 @@ TEST_CASE("Enemy templates rebuild the source template from the catalog",
   CHECK(ai(built->ai_settings) == ai(expected.ai_settings));
   expected.ai_settings = built->ai_settings;
   for (auto& limb : expected.limbs) limb.affinities.back() = 0;
+  for (std::size_t part = 0; part < expected.limbs.size(); ++part) {
+    expected.limbs[part].anchor_bone = fixture.body.parts[part].bone;
+  }
   // Action 1 plays no special animation, so its selector is not kept.
   expected.limbs[2].actions[0].effect_model = 2;
   expected.limbs[2].actions[3].effect_model = 0;
@@ -5852,6 +5860,38 @@ TEST_CASE("Enemy templates retain more than four actions per part",
   CHECK(actions.at(4).action_id == actions.at(0).action_id);
 }
 
+TEST_CASE("Enemy templates retain an additional authored body part",
+          "[enemy-templates][dynamic-body-plans]") {
+  TemplateFixture fixture;
+  fixture.body.parts.push_back({.id = "part.fixture.tail",
+                                .part = "tail",
+                                .order = 6,
+                                .bone = 0,
+                                .name = "Tail"});
+  fixture.author = [](auto& imported) {
+    auto& rows = ImportedRows(imported, "enemy-parts");
+    auto extra = rows.front();
+    const auto& spec = content::EnemyPartTableSpec();
+    SetTemplateCell(spec, extra, "id", "part.training-guard.tail");
+    SetTemplateCell(spec, extra, "part", "tail");
+    SetTemplateCell(spec, extra, "hp", "40000");
+    rows.push_back(std::move(extra));
+  };
+  const auto built = fixture.Build();
+  const auto& character = VS::test_support::Required(built);
+  REQUIRE(character.limbs.size() == 7);
+  CHECK(character.limbs.back().hp == 40000);
+  CHECK(character.limbs.back().anchor_bone == 0);
+  CHECK_FALSE(character.limbs.back().display_name.empty());
+  CHECK(character.limbs.back().dp_splash.size() == 7);
+  if (!character.equipment) {
+    FAIL("the authored body plan must carry its equipment");
+    return;
+  }
+  CHECK(character.equipment->armor.size() == 7);
+  CHECK(character.equipment->drop_chances.armor.size() == 7);
+}
+
 TEST_CASE("Enemy templates retain names longer than the legacy name slot",
           "[enemy-templates][names]") {
   TemplateFixture fixture;
@@ -5889,21 +5929,25 @@ TEST_CASE("Enemy templates retain exact authored equipment drop chances",
   CHECK(equipment.weapon.drop_rate == 0);
 }
 
+namespace {
+void AuthorWideEnemyStats(VS::Extract::ImportedEnemyDefinition& imported) {
+  auto& enemy = ImportedRows(imported, "enemies").at(0);
+  SetEnemyCell(enemy, "hp", "40000");
+  SetEnemyCell(enemy, "mp", "40000");
+  SetEnemyCell(enemy, "strength", "300");
+  SetEnemyCell(enemy, "intelligence", "300");
+  SetEnemyCell(enemy, "agility", "300");
+  SetEnemyCell(enemy, "walk_speed", "300");
+  SetEnemyCell(enemy, "run_speed", "400");
+  SetTemplateCell(content::EnemyPartTableSpec(),
+                  ImportedRows(imported, "enemy-parts").at(0), "hp", "40000");
+}
+}  // namespace
+
 TEST_CASE("Enemy templates retain authored 32-bit stats",
           "[enemy-templates][stat-values]") {
   TemplateFixture fixture;
-  fixture.author = [](auto& imported) {
-    auto& enemy = ImportedRows(imported, "enemies").at(0);
-    SetEnemyCell(enemy, "hp", "40000");
-    SetEnemyCell(enemy, "mp", "40000");
-    SetEnemyCell(enemy, "strength", "300");
-    SetEnemyCell(enemy, "intelligence", "300");
-    SetEnemyCell(enemy, "agility", "300");
-    SetEnemyCell(enemy, "walk_speed", "300");
-    SetEnemyCell(enemy, "run_speed", "400");
-    SetTemplateCell(content::EnemyPartTableSpec(),
-                    ImportedRows(imported, "enemy-parts").at(0), "hp", "40000");
-  };
+  fixture.author = AuthorWideEnemyStats;
   const auto built = fixture.Build();
   REQUIRE(built);
   CHECK(built->hp == 40000);

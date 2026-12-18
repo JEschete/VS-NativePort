@@ -52,8 +52,12 @@ constexpr std::uint32_t kSourceSuccess = 0x08000000;
 constexpr int kUnusedIndex = -991;
 
 template <typename T>
-auto Bytes(const T& value) {
-  return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+auto SnapshotValue(const T& value) {
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+  } else {
+    return value;
+  }
 }
 
 // The hit's typed view; it compares fields, not padding.
@@ -206,7 +210,7 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
       fixture.catalog.definitions.rules[kInstantDeathRule].blocking =
           UINT32_MAX;
       fixture.catalog.Publish();
-      const auto stats = Bytes(fixture.stats);
+      const auto stats = SnapshotValue(fixture.stats);
       auto expected = fixture.hit;
       expected.target.hp = hp;
       expected.hp_effect = 1;
@@ -216,7 +220,7 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
       battle::QueueLiveInstantDeath(nullptr, nullptr, &fixture.hit,
                                     kUnusedIndex, 0, resolution);
       CHECK(Typed(fixture.hit) == Typed(expected));
-      CHECK(Bytes(fixture.stats) == stats);
+      CHECK(SnapshotValue(fixture.stats) == stats);
     }
   }
 }

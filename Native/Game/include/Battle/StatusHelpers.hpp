@@ -20,10 +20,9 @@ struct ElementEnchantment {
 bool ApplyWeaponElementEnchantment(Items::WeaponLoadout& weapon,
                                    const ElementEnchantment& change);
 // decomp: func_80086EF4 (src/BATTLE/BATTLE.PRG/146C.c:13676).
-bool ApplyArmorElementEnchantment(
-    Items::ShieldLoadout& shield,
-    std::span<Items::ArmorLoadout, Items::kLimbCount> armor,
-    const ElementEnchantment& change);
+bool ApplyArmorElementEnchantment(Items::ShieldLoadout& shield,
+                                  std::span<Items::ArmorLoadout> armor,
+                                  const ElementEnchantment& change);
 
 struct StatNumberRequest {
   int actor_slot = 0;

@@ -6,7 +6,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
+#include "Actors/ActorInstances.hpp"
+#include "Battle/Actor.hpp"
 #include "Battle/Ai/ConditionSnapshot.hpp"
 #include "Battle/Targeting.hpp"
 
@@ -21,29 +24,14 @@ inline constexpr std::size_t kCandidateCapacity = 16;
 // Actor slots a candidate can target: its 4-bit target ID indexes the relation,
 // distance and AI state tables.
 inline constexpr int kCandidateTargetSlots = 16;
-// The limb action table: six limbs of four action slots each.
+// Default extents of the compatibility mirrors; native hosts supply counts.
 inline constexpr int kLimbActionRows = 6;
 inline constexpr int kLimbActionColumns = 4;
 inline constexpr unsigned kActionDefinitionCount = 256;
-// A VS::Battle::ActorStats record (native: 32-bit HP, MP and attributes).
-inline constexpr std::size_t kActorStatsRecordBytes = 0x9A0;
 inline constexpr std::uint16_t kTargetMemoryFrames = 900;
 // The previous-tile word of a forgotten target (AI state 0x38). It is negative,
 // so readers take no remembered target ID from its high byte.
 inline constexpr std::uint32_t kForgottenTargetTile = 0xFFFFFFFF;
-
-struct StatsByteRange {
-  std::size_t offset;
-  std::size_t size;
-};
-// The stats record fields a planning snapshot copies: HP and MP, the movement
-// bytes, the six limb records and the status word.
-inline constexpr StatsByteRange kSnapshotVitals{.offset = 0x18, .size = 16};
-inline constexpr StatsByteRange kSnapshotMovement{.offset = 0x4C, .size = 10};
-inline constexpr StatsByteRange kSnapshotLimbs{.offset = 0x3BC, .size = 0x540};
-inline constexpr StatsByteRange kSnapshotStatuses{.offset = 0x984, .size = 4};
-inline constexpr auto kPlanningStatSnapshot = std::to_array(
-    {kSnapshotVitals, kSnapshotMovement, kSnapshotLimbs, kSnapshotStatuses});
 
 // The option bits of a candidate's fifth word.
 enum class CandidateOption : std::uint8_t {
@@ -71,7 +59,11 @@ class ActionCandidate {
   [[nodiscard]] std::int32_t Score() const;
   [[nodiscard]] unsigned Row() const;
   [[nodiscard]] unsigned Column() const;
+  [[nodiscard]] std::size_t LimbIndex() const;
   [[nodiscard]] std::size_t ActionIndex() const;
+  [[nodiscard]] std::size_t TargetLimbIndex() const;
+  [[nodiscard]] Actors::ActorActionSlotSelection Selection() const;
+  void SetSelection(Actors::ActorActionSlotSelection selection);
   [[nodiscard]] unsigned Action() const;
   [[nodiscard]] unsigned Threshold() const;
   [[nodiscard]] std::int32_t DistanceSquared() const;
@@ -98,8 +90,7 @@ class ActionCandidate {
 
  private:
   Words words_{};
-  std::size_t action_index_ = 0;
-  bool action_index_set_ = false;
+  std::optional<Actors::ActorActionSlotSelection> selection_{};
 };
 
 // A ranking entry: the candidate fields the ranking reads and the binding's
@@ -128,6 +119,9 @@ class CandidateList {
 class CandidateReadinessHost {
  public:
   virtual ~CandidateReadinessHost() = default;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kLimbActionRows;
+  }
   [[nodiscard]] virtual int Count() const = 0;
   [[nodiscard]] virtual std::optional<std::size_t> RankedHandle(
       std::size_t rank) const = 0;
@@ -320,6 +314,9 @@ bool EvaluateActionCandidate(ActionCandidate& candidate,
 class ActionUsabilityHost {
  public:
   virtual ~ActionUsabilityHost() = default;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kLimbActionRows;
+  }
   [[nodiscard]] virtual std::size_t SlotCount(int) const {
     return kLimbActionColumns;
   }
@@ -352,6 +349,9 @@ struct FallbackActionSlot {
 class FallbackActionHost {
  public:
   virtual ~FallbackActionHost() = default;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kLimbActionRows;
+  }
   [[nodiscard]] virtual std::size_t SlotCount(int) const {
     return kLimbActionColumns;
   }
@@ -382,7 +382,8 @@ inline constexpr std::size_t kPlanningTimedStatuses = 5;
 
 struct PlanningSimulationStats {
   PlanningVital hp{}, mp{};
-  std::array<PlanningVital, kLimbActionRows> limbs{};
+  std::vector<PlanningVital> limbs =
+      std::vector<PlanningVital>(kLimbActionRows);
   std::array<unsigned, 2> mobility_limbs{};
   std::uint32_t statuses = 0;
   std::array<std::uint8_t, kPlanningTimedStatuses> status_timers{};
@@ -449,6 +450,12 @@ struct EnumerationTarget {
 class CandidateEnumerationHost {
  public:
   virtual ~CandidateEnumerationHost() = default;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kLimbActionRows;
+  }
+  [[nodiscard]] virtual std::size_t TargetLimbCount() const {
+    return kLimbActionRows;
+  }
   [[nodiscard]] virtual std::size_t SlotCount(int) const {
     return kLimbActionColumns;
   }
@@ -505,6 +512,9 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
 class ActionTargetingHost {
  public:
   virtual ~ActionTargetingHost() = default;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kLimbActionRows;
+  }
   [[nodiscard]] virtual std::size_t SlotCount(int) const {
     return kLimbActionColumns;
   }
@@ -561,22 +571,26 @@ std::optional<bool> AppendActionCandidate(CandidateList& list,
 [[nodiscard]] bool SortActionCandidates(std::span<RankedCandidate> ranking);
 
 // decomp: func_800DC3E8 (src/BATTLE/BATTLE.PRG/7399C.s:177).
-// Copies the kPlanningStatSnapshot fields of a stats record.
-void CopyPlanningActorStats(
-    std::span<const std::byte, kActorStatsRecordBytes> source,
-    std::span<std::byte, kActorStatsRecordBytes> destination);
+// Copies vitals, current movement, limbs and statuses, not equipment or
+// actions.
+void CopyPlanningActorStats(const ActorStats& source, ActorStats& destination);
 
 struct PlanningActorStats {
   std::size_t slot = 0;
-  std::span<std::byte> bytes{};
+  ActorStats* stats = nullptr;
 };
 
-// One actor's kPlanningStatSnapshot fields.
 struct PlanningStatsRow {
-  std::array<std::byte, kSnapshotVitals.size> vitals{};
-  std::array<std::byte, kSnapshotMovement.size> movement{};
-  std::array<std::byte, kSnapshotLimbs.size> limbs{};
-  std::array<std::byte, kSnapshotStatuses.size> statuses{};
+  std::int32_t current_hp = 0;
+  std::int32_t max_hp = 0;
+  std::int32_t current_mp = 0;
+  std::int32_t max_mp = 0;
+  std::uint32_t walk_speed = 0;
+  std::uint32_t run_speed = 0;
+  std::int8_t movement_class = 0;
+  std::int8_t gait_class = 0;
+  std::vector<LimbStats> limbs{};
+  std::int32_t statuses = 0;
 
   bool operator==(const PlanningStatsRow&) const = default;
 };
@@ -649,6 +663,9 @@ struct ActionSlotMetadata {
 class ActionMetadataHost {
  public:
   virtual ~ActionMetadataHost() = default;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kLimbActionRows;
+  }
   [[nodiscard]] virtual unsigned ActorId() const = 0;
   [[nodiscard]] virtual std::size_t SlotCount(int) const {
     return kLimbActionColumns;

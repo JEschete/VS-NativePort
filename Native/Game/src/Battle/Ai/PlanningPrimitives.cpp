@@ -131,7 +131,9 @@ bool EnumerateLimbCandidates(ActionCandidate& candidate,
   auto random_best = baseline;
   auto best = baseline;
   std::optional<unsigned> last;
-  for (unsigned limb = 0; limb < kLimbActionRows; ++limb) {
+  const auto limb_count = host.TargetLimbCount();
+  if (limb_count == 0) return true;
+  for (unsigned limb = 0; limb < limb_count; ++limb) {
     if (host.LimbMaximum(limb) == 0) continue;
     last = limb;
     candidate.SetTargetLimb(limb);
@@ -141,8 +143,10 @@ bool EnumerateLimbCandidates(ActionCandidate& candidate,
     UpdateEnumerationWinners(candidate, random_best, best, host);
   }
   const auto draw = static_cast<unsigned>(host.Random());
-  auto part = (draw & kFallbackLimbLowMask) + ((draw >> 2) & 1u) +
-              ((draw >> kFallbackLimbHighBit) & 1u);
+  auto part = limb_count == kLimbActionRows
+                  ? (draw & kFallbackLimbLowMask) + ((draw >> 2) & 1u) +
+                        ((draw >> kFallbackLimbHighBit) & 1u)
+                  : static_cast<unsigned>(draw % limb_count);
   if (host.LimbMaximum(part) == 0 && last) part = *last;
   candidate.SetTargetLimb(part);
   host.Cache(candidate, action);
@@ -302,26 +306,22 @@ std::nullopt_t Refuse(const char* message) {
 bool ValidPlanningStatsRows(std::span<const PlanningActorStats> actors) {
   return actors.size() <= kBattleActorSlotCount &&
          std::all_of(actors.begin(), actors.end(), [](const auto& actor) {
-           return actor.slot < kBattleActorSlotCount &&
-                  actor.bytes.size() == kActorStatsRecordBytes;
+           return actor.slot < kBattleActorSlotCount && actor.stats != nullptr;
          });
 }
 
-template <class Bytes>
-struct PlanningStatsField {
-  StatsByteRange range;
-  std::span<Bytes> saved;
-};
-
-// Pairs each kPlanningStatSnapshot range with its field in a snapshot row.
-template <class Row>
-auto PlanningStatsFields(Row& row) {
-  using Bytes = std::remove_reference_t<decltype(row.vitals[0])>;
-  return std::to_array<PlanningStatsField<Bytes>>(
-      {{kSnapshotVitals, row.vitals},
-       {kSnapshotMovement, row.movement},
-       {kSnapshotLimbs, row.limbs},
-       {kSnapshotStatuses, row.statuses}});
+template <class Source, class Destination>
+void CopyPlanningFields(const Source& source, Destination& destination) {
+  destination.current_hp = source.current_hp;
+  destination.max_hp = source.max_hp;
+  destination.current_mp = source.current_mp;
+  destination.max_mp = source.max_mp;
+  destination.walk_speed = source.walk_speed;
+  destination.run_speed = source.run_speed;
+  destination.movement_class = source.movement_class;
+  destination.gait_class = source.gait_class;
+  destination.limbs = source.limbs;
+  destination.statuses = source.statuses;
 }
 
 std::optional<std::size_t> ReadinessCount(const CandidateReadinessHost& host) {
@@ -356,12 +356,13 @@ bool RevalidateReadinessCandidate(CandidateReadinessHost& host,
   if (!affects) return false;
   if (*affects) {
     const auto fresh = host.Candidate(entry.handle);
-    if (!fresh || fresh->Row() >= kLimbActionRows ||
-        fresh->ActionIndex() >= host.SlotCount(fresh->Row())) {
+    if (!fresh || fresh->LimbIndex() >= host.LimbCount() ||
+        fresh->ActionIndex() >=
+            host.SlotCount(static_cast<unsigned>(fresh->LimbIndex()))) {
       return false;
     }
-    const auto usable =
-        host.RefreshUsabilityAt(fresh->Row(), fresh->ActionIndex());
+    const auto usable = host.RefreshUsabilityAt(
+        static_cast<unsigned>(fresh->LimbIndex()), fresh->ActionIndex());
     if (!usable) return false;
     if (*usable) return true;
   }
@@ -424,8 +425,8 @@ constexpr std::uint32_t WithField(std::uint32_t word, unsigned shift,
   return (word & ~mask) | ((std::uint32_t{value} << shift) & mask);
 }
 
-bool IsSlot(int row, int column) {
-  return row >= 0 && row < kLimbActionRows && column >= 0 &&
+bool IsSlot(int row, int column, std::size_t limbs) {
+  return row >= 0 && static_cast<std::size_t>(row) < limbs && column >= 0 &&
          column < kLimbActionColumns;
 }
 
@@ -665,8 +666,21 @@ unsigned ActionCandidate::Column() const {
   return Field(words_[kSlotWord], kColumnShift, kColumnBits);
 }
 
-std::size_t ActionCandidate::ActionIndex() const {
-  return action_index_set_ ? action_index_ : Column();
+std::size_t ActionCandidate::ActionIndex() const { return Selection().index; }
+
+std::size_t ActionCandidate::LimbIndex() const { return Selection().limb; }
+
+std::size_t ActionCandidate::TargetLimbIndex() const {
+  return Selection().target_limb;
+}
+
+Actors::ActorActionSlotSelection ActionCandidate::Selection() const {
+  return selection_.value_or(
+      Actors::ActorActionSlotSelection{Row(), Column(), TargetLimb()});
+}
+
+void ActionCandidate::SetSelection(Actors::ActorActionSlotSelection selection) {
+  selection_ = selection;
 }
 
 unsigned ActionCandidate::Action() const {
@@ -710,16 +724,19 @@ void ActionCandidate::SetScore(std::int32_t score) {
 }
 
 void ActionCandidate::SetSlot(unsigned row, unsigned column) {
+  auto selection = Selection();
   auto& word = words_[kSlotWord];
   word = WithField(word, kRowShift, kRowBits, row);
   word = WithField(word, kColumnShift, kColumnBits, column);
-  action_index_ = column;
-  action_index_set_ = true;
+  selection.limb = row;
+  selection.index = column;
+  SetSelection(selection);
 }
 
 void ActionCandidate::SetActionIndex(std::size_t index) {
-  action_index_ = index;
-  action_index_set_ = true;
+  auto selection = Selection();
+  selection.index = index;
+  SetSelection(selection);
 }
 
 void ActionCandidate::SetAction(unsigned action) {
@@ -742,6 +759,9 @@ void ActionCandidate::SetTargetId(unsigned target_id) {
 }
 
 void ActionCandidate::SetTargetLimb(unsigned limb) {
+  auto selection = Selection();
+  selection.target_limb = limb;
+  SetSelection(selection);
   words_[kTargetWord] =
       WithField(words_[kTargetWord], kTargetLimbShift, kTargetLimbBits, limb);
 }
@@ -779,7 +799,7 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
   }
   auto candidate = baseline;
   candidate.SetThreshold(readiness_threshold);
-  for (int row = 0; row < kLimbActionRows; ++row) {
+  for (int row = 0; static_cast<std::size_t>(row) < host.LimbCount(); ++row) {
     const auto slot_count = host.SlotCount(row);
     for (std::size_t column = 0; column < slot_count; ++column) {
       const auto slot = host.ReadSlotAt(row, column);
@@ -863,7 +883,8 @@ bool AdvancePlanningSimulation(std::int32_t time_step,
                        "Planning simulation could not refresh restrictions");
       return false;
     }
-    for (int row = 0; row < kLimbActionRows; ++row) {
+    for (int row = 0; static_cast<std::size_t>(row) < stats->limbs.size();
+         ++row) {
       const auto slot_count = host.SlotCount(index, row);
       for (std::size_t column = 0; column < slot_count; ++column) {
         if (!host.RefreshSlotAt(index, row, column)) {
@@ -879,7 +900,7 @@ bool AdvancePlanningSimulation(std::int32_t time_step,
 
 bool SelectFallbackAction(ActionCandidate& choice, FallbackActionHost& host) {
   std::uint32_t best = 0;
-  for (int row = 0; row < kLimbActionRows; ++row) {
+  for (int row = 0; static_cast<std::size_t>(row) < host.LimbCount(); ++row) {
     const auto slot_count = host.SlotCount(row);
     for (std::size_t column = 0; column < slot_count; ++column) {
       const auto slot = host.RefreshSlotAt(row, column);
@@ -1009,14 +1030,8 @@ bool SortActionCandidates(std::span<RankedCandidate> ranking) {
 }
 
 // decomp: func_800DC3E8 (src/BATTLE/BATTLE.PRG/7399C.s:177).
-void CopyPlanningActorStats(
-    std::span<const std::byte, kActorStatsRecordBytes> source,
-    std::span<std::byte, kActorStatsRecordBytes> destination) {
-  for (const StatsByteRange& range : kPlanningStatSnapshot) {
-    // The caller may pass the same record as source and destination.
-    std::memmove(destination.subspan(range.offset, range.size).data(),
-                 source.subspan(range.offset, range.size).data(), range.size);
-  }
+void CopyPlanningActorStats(const ActorStats& source, ActorStats& destination) {
+  CopyPlanningFields(source, destination);
 }
 
 // decomp: snapshotActorStats (src/BATTLE/BATTLE.PRG/74088.c:690),
@@ -1029,12 +1044,7 @@ bool SnapshotPlanningActorStats(PlanningStatsSnapshot& snapshot,
   }
   snapshot.captured_slots.fill(false);
   for (const auto& actor : actors) {
-    for (const auto& field :
-         PlanningStatsFields(snapshot.rows.at(actor.slot))) {
-      std::ranges::copy(
-          actor.bytes.subspan(field.range.offset, field.range.size),
-          field.saved.begin());
-    }
+    CopyPlanningFields(*actor.stats, snapshot.rows.at(actor.slot));
     snapshot.captured_slots.at(actor.slot) = true;
   }
   return true;
@@ -1047,18 +1057,15 @@ bool RestorePlanningActorStats(const PlanningStatsSnapshot& snapshot,
   if (!ValidPlanningStatsRows(actors) ||
       !std::all_of(actors.begin(), actors.end(),
                    [&snapshot](const auto& actor) {
-                     return snapshot.captured_slots.at(actor.slot);
+                     return snapshot.captured_slots.at(actor.slot) &&
+                            snapshot.rows.at(actor.slot).limbs.size() ==
+                                actor.stats->limbs.size();
                    })) {
     Refuse("AI stat restore requires complete previously captured actor rows");
     return false;
   }
   for (const auto& actor : actors) {
-    for (const auto& field :
-         PlanningStatsFields(snapshot.rows.at(actor.slot))) {
-      std::ranges::copy(
-          field.saved,
-          actor.bytes.subspan(field.range.offset, field.range.size).begin());
-    }
+    CopyPlanningFields(snapshot.rows.at(actor.slot), *actor.stats);
   }
   return true;
 }
@@ -1091,9 +1098,9 @@ std::optional<bool> CanAiActionAffectActor(const ActionTargetingHost& host,
       classification < kHostileClassification) {
     return false;
   }
-  const auto row = static_cast<int>(candidate.Row());
+  const auto row = static_cast<int>(candidate.LimbIndex());
   const auto column = candidate.ActionIndex();
-  if (!IsSlot(row, 0) || column >= host.SlotCount(row)) {
+  if (!IsSlot(row, 0, host.LimbCount()) || column >= host.SlotCount(row)) {
     return Refuse("AI target eligibility action slot is outside the table");
   }
   return !(host.SlotExcludesSelfAt(row, column) && actor_id == host.ActorId());
@@ -1102,7 +1109,7 @@ std::optional<bool> CanAiActionAffectActor(const ActionTargetingHost& host,
 // decomp: func_800E4DF8 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:497).
 std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
                                              std::size_t column) {
-  if (!IsSlot(row, 0) || column >= host.SlotCount(row)) {
+  if (!IsSlot(row, 0, host.LimbCount()) || column >= host.SlotCount(row)) {
     return Refuse("AI action usability slot is outside the table");
   }
   const unsigned action_id = host.SlotActionAt(row, column);
@@ -1143,7 +1150,7 @@ bool BuildAiActionMetadata(ActionMetadataHost& host) {
     host.SetActionCostThreshold(kPlayerActionCostThreshold);
     return true;
   }
-  for (int row = 0; row < kLimbActionRows; ++row) {
+  for (int row = 0; static_cast<std::size_t>(row) < host.LimbCount(); ++row) {
     const auto slot_count = host.SlotCount(row);
     for (std::size_t column = 0; column < slot_count; ++column) {
       const unsigned action_id = host.SlotActionAt(row, column);

@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -53,8 +54,12 @@ struct World final : battle::HitModifierWorld {
 };
 
 template <typename T>
-auto Bytes(const T& value) {
-  return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+auto SnapshotValue(const T& value) {
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+  } else {
+    return value;
+  }
 }
 
 struct LiveFixture {
@@ -408,10 +413,10 @@ TEST_CASE("Live gem chance preserves aliased state and ignores inactive actors",
   f.stats.at(0).shield.gems[0].gem_effects = 5;
   f.stats.at(0).shield.gems[1].gem_effects = 11;
   f.action.hits[0].effect_id = 1;
-  const auto before = Bytes(f.stats);
+  const auto before = SnapshotValue(f.stats);
   CHECK(battle::LiveGemHitChance(&f.action, &f.source, &f.source, 0, -1,
                                  resolution) == 80);
-  CHECK(Bytes(f.stats) == before);
+  CHECK(SnapshotValue(f.stats) == before);
   f.target.target.target_actor = 255;
   f.target.targets_position = -1;
   CHECK(battle::LiveGemHitChance(nullptr, &f.target, &f.target, -1, 0,

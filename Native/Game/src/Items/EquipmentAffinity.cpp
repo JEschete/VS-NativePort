@@ -4,7 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
+#include <vector>
 
 #include "Items/ItemRecords.hpp"
 
@@ -241,12 +243,15 @@ constexpr std::array<StrikeReach, kActionCategoryCount> kStrikeReach{
 };
 
 // The shield's entry among the limb candidates.
-constexpr std::size_t kShieldCandidate = kLimbCount;
+constexpr auto kShieldCandidate = std::numeric_limits<std::size_t>::max();
 
 struct StrikeCandidates {
-  std::array<std::size_t, kLimbCount + 1> entries{};
+  std::vector<std::size_t> entries{};
   std::size_t count{};
-  void Add(std::size_t entry) { entries[count++] = entry; }
+  void Add(std::size_t entry) {
+    entries.push_back(entry);
+    ++count;
+  }
 };
 
 bool HasStrikableArmor(const DefenderLimb& limb) {
@@ -264,13 +269,13 @@ ItemsStatus CollectStrikeCandidates(StrikeReach reach,
     }
   }
   if (reach == StrikeReach::kShieldOrAnyLimb) {
-    for (std::size_t i = 0; i < kLimbCount; ++i) {
+    for (std::size_t i = 0; i < defender.limbs.size(); ++i) {
       if (HasStrikableArmor(defender.limbs[i])) candidates.Add(i);
     }
     return ItemsStatus::kOk;
   }
   if (hit_limb_index < 0 ||
-      static_cast<std::size_t>(hit_limb_index) >= kLimbCount) {
+      static_cast<std::size_t>(hit_limb_index) >= defender.limbs.size()) {
     return ItemsStatus::kHitLimbOutOfRange;
   }
   const auto hit = static_cast<std::size_t>(hit_limb_index);

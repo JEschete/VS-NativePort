@@ -48,7 +48,8 @@ void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     const VS::Battle::ActionDefinition* action,
     VS::Battle::Ai::PlanningWorkspace& workspace,
-    std::optional<std::size_t> action_index = std::nullopt);
+    std::optional<Actors::ActorActionSlotSelection> selection = std::nullopt,
+    std::size_t limb_count = kLimbActionRows);
 // Promotes one of the first `count` ranked candidates.
 void PromoteLiveRandomizedActionCandidate(VS::Battle::Ai::ActionPlanView* state,
                                           int count);

@@ -20,6 +20,7 @@
 #include "Actors/EnemyTemplatesLive.hpp"
 #include "Actors/Spawning.hpp"
 #include "Content/ActorArchetype.hpp"
+#include "Content/BodyPlanCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
@@ -87,8 +88,12 @@ std::uint8_t ExpectedSlot(const actors::EnemySpecialSlotResolver& resolve,
 // What the catalog keeps of an original template, as the live game reads it.
 actors::CharacterTemplate Expected(
     const actors::CharacterInit& init, const content::EnemyDefinition& enemy,
-    const actors::EnemySpecialSlotResolver& slots) {
+    const actors::EnemySpecialSlotResolver& slots,
+    const content::BodyPlanDefinition& body) {
   auto expected = actors::DecodeCharacterTemplate(init);
+  const auto terminator =
+      expected.name.find(std::bit_cast<char>(std::uint8_t{0xE7}));
+  if (terminator != std::string::npos) expected.name.resize(terminator + 1);
   expected.archetype = enemy.archetype;
   const auto category = static_cast<std::uint8_t>(
       expected.blade_model != 0 ? expected.blade_category
@@ -101,6 +106,19 @@ actors::CharacterTemplate Expected(
                   (action.action_id < 141 || action.action_id >= 224)
               ? 0
               : ExpectedSlot(slots, enemy, category, action.effect_model);
+    }
+    REQUIRE(body.parts.size() == expected.limbs.size());
+    for (std::size_t index = 0; index < body.parts.size(); ++index) {
+      const auto& part = body.parts[index];
+      auto& limb = expected.limbs[index];
+      limb.anchor_bone = part.bone;
+      if (!part.name.empty()) {
+        const auto bytes =
+            Required(content::EncodeZoneNameText(part.name, part.id));
+        for (const auto byte : bytes) {
+          limb.display_name.push_back(std::bit_cast<char>(byte));
+        }
+      }
     }
   }
   return expected;
@@ -216,6 +234,11 @@ std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
   CAPTURE(enemy.id);
   const auto ref = sources.enemies.Find(enemy.id);
   REQUIRE(ref);
+  const auto& species = sources.enemies.Dependencies().species;
+  const auto* definition = species.Get(enemy.species);
+  REQUIRE(definition != nullptr);
+  const auto* body = species.BodyPlans().Get(definition->body_plan);
+  REQUIRE(body != nullptr);
   for (const auto& import : enemy.imports) {
     CAPTURE(import.id);
     const auto& source = zones.At(import);
@@ -224,7 +247,7 @@ std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
     // Each template named its own zone ZUD, so the body model the original
     // read from that ZUD's template is the template's own model.
     CHECK(init.zud_index == static_cast<std::int32_t>(import.template_index));
-    auto expected = Expected(init, enemy, sources.special_slots);
+    auto expected = Expected(init, enemy, sources.special_slots, *body);
     const auto built = actors::BuildEnemyTemplate(sources, *ref);
     if (!built) FAIL(built.error());
     auto live = actors::BuildLiveEnemyTemplate(enemy.id);

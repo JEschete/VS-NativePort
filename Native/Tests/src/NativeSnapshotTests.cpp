@@ -237,6 +237,17 @@ void CheckInventory(const Save::Snapshot& state,
   CHECK(state.storage.misc.at(0).item.count == 255);
 }
 
+void CheckWideEnemyStats(const VS::Actors::RoomActorRecord& actor) {
+  CHECK(actor.current_hp == 40000);
+  CHECK(actor.max_hp == 50000);
+  CHECK(actor.current_mp == 30000);
+  CHECK(actor.max_mp == 60000);
+  CHECK(actor.strength == 70000);
+  CHECK(actor.intelligence == 80000);
+  CHECK(actor.agility == 90000);
+  CHECK(actor.limb_hp[5] == 100000);
+}
+
 void CheckProgress(const Save::Snapshot& state,
                    const Save::Snapshot& original) {
   CHECK(state.script_flags[187] == 28);
@@ -246,15 +257,7 @@ void CheckProgress(const Save::Snapshot& state,
   CHECK(state.location.position == original.location.position);
   CHECK(state.location.scene == original.location.scene);
   CHECK(state.random.shuffle == original.random.shuffle);
-  const auto& actor = state.room_cache[3].actors[7];
-  CHECK(actor.current_hp == 40000);
-  CHECK(actor.max_hp == 50000);
-  CHECK(actor.current_mp == 30000);
-  CHECK(actor.max_mp == 60000);
-  CHECK(actor.strength == 70000);
-  CHECK(actor.intelligence == 80000);
-  CHECK(actor.agility == 90000);
-  CHECK(actor.limb_hp[5] == 100000);
+  CheckWideEnemyStats(state.room_cache[3].actors[7]);
 }
 
 void CheckCameraAndPlacement(const Save::Snapshot& state,
@@ -305,6 +308,26 @@ TEST_CASE("Native snapshots encode semantic state rather than native objects",
   CheckInventory(decoded->state, original.state);
   CheckProgress(decoded->state, original.state);
   CheckCameraAndPlacement(decoded->state, original.state);
+}
+
+TEST_CASE("Native snapshots retain variable enemy body parts",
+          "[save][native-snapshot][dynamic-body-plans]") {
+  auto original = SampleDocument();
+  auto& limbs = original.state.room_cache[3].actors[7].limb_hp;
+  limbs.resize(9);
+  limbs[8] = 123456;
+  const auto encoded = Save::Encode(original);
+  if (!encoded) {
+    FAIL(encoded.error());
+    return;
+  }
+  const auto decoded = Save::Decode(*encoded);
+  if (!decoded) {
+    FAIL(decoded.error());
+    return;
+  }
+  CHECK(decoded->state.room_cache[3].actors[7].limb_hp == limbs);
+  CHECK(Save::Encode(*decoded) == encoded);
 }
 
 TEST_CASE("Native save identifiers and glyph names have fixed wire shapes",

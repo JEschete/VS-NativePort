@@ -67,6 +67,7 @@ struct ActorLimbActionMetadata {
 struct ActorActionSlotSelection {
   std::size_t limb = 0;
   std::size_t index = 0;
+  std::size_t target_limb = 0;
 
   friend constexpr bool operator==(const ActorActionSlotSelection&,
                                    const ActorActionSlotSelection&) = default;
@@ -157,6 +158,8 @@ struct ActorInstanceComponents {
   ActorRecord* second_body = nullptr;
   Field::GimmickInstance* gimmick = nullptr;
   std::array<ActorModelSlot*, 2> equipment{};
+  void* allocation = nullptr;
+  void (*destroy_allocation)(void*) = nullptr;
 };
 
 // The actor instances of the spawn slots: each slot's allocation, generation,
@@ -359,38 +362,38 @@ class ActorInstanceTable {
 
   [[nodiscard]] bool SetCandidateActionSlot(
       SpawnedActor actor, const Battle::Ai::ActionCandidateRecord* candidate,
-      std::size_t index) {
+      ActorActionSlotSelection selection) {
     Entry* entry = Find(actor);
     if (entry == nullptr || entry->removing || candidate == nullptr) {
       return false;
     }
     for (auto& binding : entry->candidate_action_slots) {
       if (binding.candidate == candidate) {
-        binding.index = index;
+        binding.selection = selection;
         return true;
       }
     }
-    entry->candidate_action_slots.push_back({candidate, index});
+    entry->candidate_action_slots.push_back({candidate, selection});
     return true;
   }
 
-  [[nodiscard]] std::optional<std::size_t> CandidateActionSlot(
+  [[nodiscard]] std::optional<ActorActionSlotSelection> CandidateActionSlot(
       SpawnedActor actor,
       const Battle::Ai::ActionCandidateRecord* candidate) const {
     const Entry* entry = Find(actor);
     if (entry == nullptr || candidate == nullptr) return std::nullopt;
     for (const auto& binding : entry->candidate_action_slots) {
-      if (binding.candidate == candidate) return binding.index;
+      if (binding.candidate == candidate) return binding.selection;
     }
     return std::nullopt;
   }
 
-  [[nodiscard]] std::optional<std::size_t> CandidateActionSlot(
+  [[nodiscard]] std::optional<ActorActionSlotSelection> CandidateActionSlot(
       const Battle::Ai::ActionCandidateRecord* candidate) const {
     if (candidate == nullptr) return std::nullopt;
     for (const Entry& entry : entries_) {
       for (const auto& binding : entry.candidate_action_slots) {
-        if (binding.candidate == candidate) return binding.index;
+        if (binding.candidate == candidate) return binding.selection;
       }
     }
     return std::nullopt;
@@ -401,12 +404,12 @@ class ActorInstanceTable {
       const Battle::Ai::ActionCandidateRecord* destination) {
     if (destination == nullptr) return false;
     Entry* owner = nullptr;
-    std::size_t index = 0;
+    ActorActionSlotSelection selection;
     for (Entry& entry : entries_) {
       for (const auto& binding : entry.candidate_action_slots) {
         if (binding.candidate == source) {
           owner = &entry;
-          index = binding.index;
+          selection = binding.selection;
           break;
         }
       }
@@ -414,7 +417,7 @@ class ActorInstanceTable {
     }
     ClearCandidateActionSlot(destination);
     if (owner == nullptr) return false;
-    owner->candidate_action_slots.push_back({destination, index});
+    owner->candidate_action_slots.push_back({destination, selection});
     return true;
   }
 
@@ -434,10 +437,12 @@ class ActorInstanceTable {
   }
 
   [[nodiscard]] bool SetCommandActionSlot(SpawnedActor actor, std::size_t limb,
-                                          std::size_t index) {
+                                          std::size_t index,
+                                          std::size_t target_limb = 0) {
     Entry* entry = Find(actor);
     if (entry == nullptr || entry->removing) return false;
-    entry->command_action_slot = ActorActionSlotSelection{limb, index};
+    entry->command_action_slot =
+        ActorActionSlotSelection{limb, index, target_limb};
     return true;
   }
 
@@ -592,7 +597,7 @@ class ActorInstanceTable {
     std::vector<std::vector<ActorLimbActionMetadata>> limb_action_metadata{};
     struct CandidateActionSlot {
       const Battle::Ai::ActionCandidateRecord* candidate = nullptr;
-      std::size_t index = 0;
+      ActorActionSlotSelection selection{};
     };
     std::vector<CandidateActionSlot> candidate_action_slots{};
     std::optional<ActorActionSlotSelection> command_action_slot{};

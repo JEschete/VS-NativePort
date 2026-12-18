@@ -10,6 +10,8 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -171,7 +173,7 @@ void AdvanceAndCheckPlanningProjection(
     const VS::Battle::ActorStats& original, std::int16_t expected_hp,
     std::int16_t expected_limb_hp, bool expected_low_hp) {
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, time_step, workspace);
-  CHECK(ObjectBytes(fixture.stats) == ObjectBytes(original));
+  CHECK(fixture.stats == original);
   CHECK(workspace.simulated_stats_initialized[0]);
   CHECK(workspace.simulated_stats[0].hp.value == expected_hp);
   CHECK(workspace.simulated_stats[0].limbs[0].value == expected_limb_hp);
@@ -488,24 +490,27 @@ struct DynamicEnumerationFixture : EnumerationFixture {
     ~RestoreAction() { VS::Battle::actionDefinitions[51] = definition; }
   } restore_action;
 
-  explicit DynamicEnumerationFixture(std::size_t action_index = 4) {
+  explicit DynamicEnumerationFixture(std::size_t action_index = 4,
+                                     std::size_t limb_index = 2) {
     VS::Battle::actionDefinitions[51] = VS::Battle::actionDefinitions[42];
+    const auto limb_count = std::max<std::size_t>(6, limb_index + 1);
+    stats.ResizeBodyParts(limb_count);
+    target_stats.ResizeBodyParts(limb_count);
+    stats.limbs[limb_index].hp = target_stats.limbs[limb_index].hp = 2;
     for (auto& row : stats.limb_actions) {
       for (auto& slot : row) slot.action_id = 0;
     }
     for (auto& row : target_stats.limb_actions) {
       for (auto& slot : row) slot.action_id = 0;
     }
-    std::array<std::vector<VS::Actors::ActorLimbAction>,
-               VS::Battle::Ai::kLimbActionRows>
-        actions{};
-    actions[2].resize(action_index + 1);
-    actions[2][action_index] = {
+    std::vector<std::vector<VS::Actors::ActorLimbAction>> actions(limb_count);
+    actions[limb_index].resize(action_index + 1);
+    actions[limb_index][action_index] = {
         .action_id = 51, .index = action_index, .effect_model = 3};
     REQUIRE(VS::Actors::SetLiveActorLimbActions(
         VS::Actors::LiveActorIdentity(&battle_actor), actions));
     REQUIRE(VS::Actors::SetLiveActorLimbActionMetadata(
-        &battle_actor, 2, action_index,
+        &battle_actor, limb_index, action_index,
         {.usable = true,
          .kind = 1,
          .fallback_eligible = true,
@@ -568,13 +573,6 @@ struct TargetMemoryFixture {
     return bytes;
   }
 };
-
-bool CopiedStatByte(std::size_t offset) {
-  return std::ranges::any_of(
-      VS::Battle::Ai::kPlanningStatSnapshot, [offset](const auto& range) {
-        return offset >= range.offset && offset < range.offset + range.size;
-      });
-}
 
 // A completed action 42 by performer 2, whose plan ranks the matching limb
 // slot (row 3, column 1) against target 5.
@@ -680,23 +678,24 @@ TEST_CASE(
     "Native planning stats restore only original fields and end the capture",
     "[ai][planning][stats-lifecycle-live]") {
   PlanningStatsFixture fixture;
-  const auto original =
-      std::bit_cast<std::array<std::byte, sizeof(VS::Battle::ActorStats)>>(
-          fixture.first_stats);
+  fixture.first_stats.ResizeBodyParts(7);
+  fixture.first_stats.limbs.back().hp = 1234;
+  fixture.first_stats.limbs.back().display_name = "additional part";
+  auto expected = fixture.first_stats;
   const auto frame = PlanningStatsFixture::Frame();
   std::optional<VS::Battle::Ai::PlanningStatsSnapshot> snapshot;
   REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(frame, snapshot));
   REQUIRE(snapshot.has_value());
-  std::memset(&fixture.first_stats, 0x75, sizeof(fixture.first_stats));
+  fixture.first_stats.current_hp = 1;
+  fixture.first_stats.limbs.back().hp = 0;
+  fixture.first_stats.limbs.back().display_name.clear();
+  fixture.first_stats.weapon.current_dp = 75;
+  fixture.first_stats.risk = 75;
+  expected.weapon.current_dp = 75;
+  expected.risk = 75;
   fixture.second_stats.current_hp = 1;
   VS::Battle::Ai::RestoreLivePlanningActorStats(frame, snapshot);
-  const auto restored =
-      std::bit_cast<std::array<std::byte, sizeof(VS::Battle::ActorStats)>>(
-          fixture.first_stats);
-  for (std::size_t offset = 0; offset < restored.size(); ++offset) {
-    CHECK(restored[offset] ==
-          (CopiedStatByte(offset) ? original[offset] : std::byte{0x75}));
-  }
+  CHECK(fixture.first_stats == expected);
   CHECK(fixture.second_stats.current_hp == 50);
   CHECK_FALSE(snapshot.has_value());
 }
@@ -822,7 +821,7 @@ TEST_CASE(
   VS::Battle::Ai::PlanningWorkspace workspace;
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 1, workspace);
   CHECK(fixture.room.readiness_level == 2881);
-  CHECK(ObjectBytes(fixture.stats) == ObjectBytes(original));
+  CHECK(fixture.stats == original);
   REQUIRE(workspace.simulated_stats_initialized[0]);
   const auto& projected = workspace.simulated_stats[0];
   CHECK(projected.statuses == 0);
@@ -899,8 +898,8 @@ TEST_CASE(
   VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 480, workspace);
   REQUIRE(workspace.simulated_stats_initialized[0]);
   CHECK(workspace.simulated_stats[0].hp.value == 1);
-  CHECK(ObjectBytes(captured) == ObjectBytes(captured_before));
-  CHECK(ObjectBytes(fixture.stats) == ObjectBytes(state_before));
+  CHECK(captured == captured_before);
+  CHECK(fixture.stats == state_before);
   CHECK(fixture.state.low_hp == 1);
 }
 
@@ -1403,7 +1402,20 @@ TEST_CASE("Live enumeration retains an action beyond the legacy slot columns",
   CHECK(candidate.Row() == 2);
   CHECK(candidate.Column() == 0);
   CHECK(VS::Actors::LiveActorCandidateActionSlot(
-            &fixture.battle_actor, &fixture.state.candidates[0]) == 4);
+            &fixture.battle_actor, &fixture.state.candidates[0]) ==
+        VS::Actors::ActorActionSlotSelection{2, 4});
+}
+
+TEST_CASE("AI roster capture refuses mismatched body and action rows",
+          "[ai][planning][dynamic-body-plans]") {
+  DynamicEnumerationFixture fixture(0, 8);
+  fixture.target_stats.limb_actions.pop_back();
+
+  fixture.CaptureRoster();
+
+  REQUIRE_FALSE(fixture.frame.roster.has_value());
+  CHECK(fixture.frame.roster.error().find("limb action slots") !=
+        std::string::npos);
 }
 
 TEST_CASE("Live candidate copies clear replaced dynamic action selections",
@@ -1414,7 +1426,8 @@ TEST_CASE("Live candidate copies clear replaced dynamic action selections",
   VS::Battle::Ai::CopyLiveActionCandidate(&choice,
                                           &fixture.state.candidates[0]);
   VS::Battle::Ai::CopyLiveActionCandidate(&choice, &choice);
-  CHECK(VS::Actors::LiveActorCandidateActionSlot(&choice) == 4);
+  CHECK(VS::Actors::LiveActorCandidateActionSlot(&choice) ==
+        VS::Actors::ActorActionSlotSelection{2, 4});
 
   VS::Battle::Ai::ActionCandidateRecord legacy{};
   legacy.column = 1;
@@ -1433,22 +1446,30 @@ TEST_CASE("Live candidate copies clear replaced dynamic action selections",
 }
 
 TEST_CASE("Live AI commands retain full action indices and clear them",
-          "[ai][planning][actor-commands][dynamic-actions-live]") {
-  const auto action_index = GENERATE(std::size_t{4}, std::size_t{0x10005});
-  DynamicEnumerationFixture fixture(action_index);
+          "[ai][planning][actor-commands][dynamic-actions-live][dynamic-body-"
+          "plans]") {
+  const auto [action_index, limb_index] =
+      GENERATE(std::make_pair(std::size_t{4}, std::size_t{2}),
+               std::make_pair(std::size_t{0x10005}, std::size_t{2}),
+               std::make_pair(std::size_t{0}, std::size_t{6}),
+               std::make_pair(std::size_t{4}, std::size_t{8}));
+  DynamicEnumerationFixture fixture(action_index, limb_index);
   fixture.Enumerate();
   VS::Battle::Ai::CopyLiveActionCandidate(&fixture.state.current_choice,
                                           &fixture.state.candidates[0]);
   fixture.state.current_candidate = &fixture.state.current_choice;
   fixture.state.actor =
       reinterpret_cast<VS::Battle::Ai::EngagementData*>(&fixture.battle_actor);
+  CHECK(VS::Battle::Ai::RefreshLiveAiActionUsability(
+      &fixture.state, static_cast<int>(limb_index), action_index));
   VS::Battle::Ai::CaptureLiveFrameActorBindings(
       fixture.frame, VS::Battle::Ai::LiveActorStateStore());
   VS::Battle::Ai::IssueLiveActorCommand(
       fixture.frame, &fixture.state,
       static_cast<int>(VS::Battle::Ai::CommandIntent::kAttack));
-  CHECK(fixture.battle_actor.command_arg0 ==
-        static_cast<std::int32_t>(((action_index & 0xFFFFu) << 16) | 2u));
+  CHECK(
+      fixture.battle_actor.command_arg0 ==
+      static_cast<std::int32_t>(((action_index & 0xFFFFu) << 16) | limb_index));
   const auto selected =
       VS::Actors::LiveActorCommandActionSlot(&fixture.battle_actor);
   if (!selected) {
@@ -1456,6 +1477,7 @@ TEST_CASE("Live AI commands retain full action indices and clear them",
     return;
   }
   CHECK(selected->index == action_index);
+  CHECK(selected->limb == limb_index);
   const auto action = VS::Actors::LiveActorCommandAction(&fixture.battle_actor);
   CHECK(action == VS::Actors::ActorLimbAction{.action_id = 51,
                                               .index = action_index,
@@ -1709,13 +1731,12 @@ TEST_CASE("Native actor plan preserves live stats without capture or restore",
   ActorPlanFixture fixture;
   VS::Battle::Ai::PlanningWorkspace workspace;
   fixture.stats.limb_actions[2][1].action_id = 0;
-  using StatsBytes = std::array<std::byte, sizeof(fixture.target_stats)>;
-  const auto before = std::bit_cast<StatsBytes>(fixture.target_stats);
-  const auto source_before = std::bit_cast<StatsBytes>(fixture.stats);
+  const auto before = fixture.target_stats;
+  const auto source_before = fixture.stats;
   VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state,
                                            workspace);
-  CHECK(std::bit_cast<StatsBytes>(fixture.target_stats) == before);
-  CHECK(std::bit_cast<StatsBytes>(fixture.stats) == source_before);
+  CHECK(fixture.target_stats == before);
+  CHECK(fixture.stats == source_before);
   CHECK(fixture.room.readiness_level == 0);
   CHECK(fixture.state.candidate_count == 0);
   CHECK(fixture.state.plan_mode == 7);
@@ -2798,19 +2819,22 @@ TEST_CASE("AI simulated stat deltas clamp add and subtract at real bounds",
 
 TEST_CASE("AI planning snapshots copy only the simulation stat ranges",
           "[ai][planning]") {
-  VS::Battle::ActorStats source;
-  VS::Battle::ActorStats destination;
-  std::ranges::fill(std::as_writable_bytes(std::span{&source, 1}),
-                    std::byte{0x5A});
-  std::ranges::fill(std::as_writable_bytes(std::span{&destination, 1}),
-                    std::byte{0xA5});
+  VS::Battle::ActorStats source{};
+  source.current_hp = 40000;
+  source.ResizeBodyParts(7);
+  source.limbs.back().hp = 50000;
+  source.limbs.back().display_name = "seventh";
+  VS::Battle::ActorStats destination{};
+  destination.ResizeBodyParts(7);
+  destination.weapon.current_dp = 321;
+  destination.risk = 42;
+  auto expected = source;
+  expected.weapon.current_dp = destination.weapon.current_dp;
+  expected.risk = destination.risk;
   VS::Battle::Ai::CopyLivePlanningActorStats(&source, &destination);
-  const auto bytes = std::as_bytes(std::span{&destination, 1});
-  for (std::size_t offset = 0; offset < bytes.size(); ++offset) {
-    CAPTURE(offset);
-    CHECK(bytes[offset] ==
-          static_cast<std::byte>(CopiedStatByte(offset) ? 0x5A : 0xA5));
-  }
+  CHECK(destination == expected);
+  destination.limbs.back().hp = 1;
+  CHECK(source.limbs.back().hp == 50000);
 }
 
 TEST_CASE("AI action usability applies resource thresholds to every limb slot",

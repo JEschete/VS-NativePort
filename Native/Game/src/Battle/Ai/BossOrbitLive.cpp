@@ -43,8 +43,6 @@ constexpr int kCoreLimb = 4;
 
 static_assert(std::size(VS::Battle::Ai::radialRetreatPath) >=
               kRetreatPathSteps);
-static_assert(std::tuple_size_v<decltype(VS::Battle::ActorStats::limbs)> >
-              kCoreLimb);
 
 // The retreat and tracking views are the actor's AI state.
 static_assert(offsetof(Retreat, x) == offsetof(AiState, position));
@@ -62,10 +60,6 @@ static_assert(offsetof(Tracking, movement_target) ==
 static_assert(offsetof(Tracking, move_x) == offsetof(AiState, move_x));
 static_assert(offsetof(Tracking, move_z) == offsetof(AiState, move_z));
 static_assert(offsetof(Tracking, move_y) == offsetof(AiState, move_y));
-static_assert(offsetof(VS::Battle::Ai::OrbitStatsView, current_hp) ==
-              offsetof(VS::Battle::ActorStats, current_hp));
-static_assert(offsetof(VS::Battle::Ai::OrbitStatsView, max_hp) ==
-              offsetof(VS::Battle::ActorStats, max_hp));
 
 // The position and stats are only read.
 OrbitingBoss Load(const AiState& state, std::optional<bool> model_flag,
@@ -76,6 +70,8 @@ OrbitingBoss Load(const AiState& state, std::optional<bool> model_flag,
   boss.z = state.position.vz;
   boss.model_flag = model_flag;
   if (stats != nullptr) {
+    Require(stats->limbs.size() > kCoreLimb,
+            "Orbiting boss body plan has no core part");
     boss.stats = BossStats{.current_hp = stats->current_hp,
                            .max_hp = stats->max_hp,
                            .core_hp = stats->limbs[kCoreLimb].hp};

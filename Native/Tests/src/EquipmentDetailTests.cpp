@@ -372,8 +372,12 @@ TEST_CASE("Actor equipment slots contain complete aligned native models",
     VS::Actors::ActorAllocation actor;
     std::array<unsigned char, 64> guard;
   } allocation{};
-  std::ranges::fill(std::as_writable_bytes(std::span(&allocation, 1)),
-                    std::byte{0xA5});
+  std::ranges::fill(
+      std::as_writable_bytes(std::span(allocation.actor.model_slots)),
+      std::byte{0xA5});
+  allocation.guard.fill(0xA5);
+  allocation.actor.actor.stats.ResizeBodyParts(9);
+  allocation.actor.actor.stats.limbs.back().display_name = "retained part";
   std::array<unsigned char, sizeof allocation> expected{};
   std::memcpy(expected.data(), &allocation, sizeof allocation);
   VS::Actors::WeaponModel model{};
@@ -383,10 +387,10 @@ TEST_CASE("Actor equipment slots contain complete aligned native models",
     model.bone_count = 1;
     model.reserved5e4 = 0x12345678;
   }
-  const auto offset = offsetof(VS::Actors::ActorAllocation, model_slots) +
-                      index * sizeof(VS::Actors::ActorModelSlot);
-  std::memcpy(expected.data() + offset, &model, sizeof model);
   auto* slot = &allocation.actor.model_slots[index];
+  const auto offset = reinterpret_cast<std::uintptr_t>(slot) -
+                      reinterpret_cast<std::uintptr_t>(&allocation);
+  std::memcpy(expected.data() + offset, &model, sizeof model);
   if (clear) {
     VS::Core::Memory::ZeroLiveAlignedWords(slot, sizeof model);
   } else {

@@ -123,24 +123,24 @@ bool IsCurrentRememberedRoom(const RoomEnemyMemory& memory, int zone, int map) {
 }
 
 RoomActorRecord FromLegacy(const LegacyRoomActorRecord& legacy) {
-  RoomActorRecord record{.spawn_slot = legacy.spawn_slot,
-                         .hidden = legacy.hidden,
-                         .ai_flags = legacy.ai_flags,
-                         .current_hp = legacy.current_hp,
-                         .max_hp = legacy.max_hp,
-                         .current_mp = legacy.current_mp,
-                         .max_mp = legacy.max_mp,
-                         .strength = legacy.strength,
-                         .intelligence = legacy.intelligence,
-                         .agility = legacy.agility,
-                         .limb_hp = {},
-                         .reserved_1e = legacy.reserved_1e,
-                         .statuses = legacy.statuses,
-                         .tile_x = legacy.tile_x,
-                         .surface = legacy.surface,
-                         .tile_z = legacy.tile_z,
-                         .facing = legacy.facing};
-  std::ranges::copy(legacy.limb_hp, record.limb_hp.begin());
+  RoomActorRecord record{
+      .spawn_slot = legacy.spawn_slot,
+      .hidden = legacy.hidden,
+      .ai_flags = legacy.ai_flags,
+      .current_hp = legacy.current_hp,
+      .max_hp = legacy.max_hp,
+      .current_mp = legacy.current_mp,
+      .max_mp = legacy.max_mp,
+      .strength = legacy.strength,
+      .intelligence = legacy.intelligence,
+      .agility = legacy.agility,
+      .limb_hp = {legacy.limb_hp.begin(), legacy.limb_hp.end()},
+      .reserved_1e = legacy.reserved_1e,
+      .statuses = legacy.statuses,
+      .tile_x = legacy.tile_x,
+      .surface = legacy.surface,
+      .tile_z = legacy.tile_z,
+      .facing = legacy.facing};
   return record;
 }
 
@@ -163,9 +163,11 @@ LegacyRoomActorRecord ToLegacy(const RoomActorRecord& record, bool& exact) {
       .surface = record.surface,
       .tile_z = record.tile_z,
       .facing = record.facing};
-  std::ranges::transform(
-      record.limb_hp, legacy.limb_hp.begin(),
-      [&exact](std::int32_t hp) { return NarrowHalfword(hp, exact); });
+  if (record.limb_hp.size() != legacy.limb_hp.size()) exact = false;
+  const auto count = std::min(record.limb_hp.size(), legacy.limb_hp.size());
+  for (std::size_t index = 0; index < count; ++index) {
+    legacy.limb_hp[index] = NarrowHalfword(record.limb_hp[index], exact);
+  }
   return legacy;
 }
 }  // namespace VS::Actors

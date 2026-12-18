@@ -63,19 +63,22 @@ std::int16_t ApplyPpGemMultiplier(std::int16_t base_pp_amount,
 
 // decomp: BATTLE.PRG adjustDpPp (src/BATTLE/BATTLE.PRG/146C.c:10624; was
 // _adjustDpPp)
-ItemsStatus ConsumeHitEquipmentDp(
-    const ItemAction& action, WeaponLoadout& attacker_weapon,
-    DefenderEquipment& defender,
-    std::span<const std::int16_t, kLimbCount> limb_dp_loss,
-    std::int32_t amount) {
+ItemsStatus ConsumeHitEquipmentDp(const ItemAction& action,
+                                  WeaponLoadout& attacker_weapon,
+                                  DefenderEquipment& defender,
+                                  std::span<const std::int16_t> limb_dp_loss,
+                                  std::int32_t amount) {
   if (!defender.weapon_drawn) return ItemsStatus::kActorOutOfRange;
+  if (limb_dp_loss.size() != defender.limbs.size()) {
+    return ItemsStatus::kHitLimbOutOfRange;
+  }
   if (!action.IsSpell()) {
     attacker_weapon.current_dp = LessDp(attacker_weapon.current_dp, amount);
   }
   if (*defender.weapon_drawn) {
     defender.shield.current_dp = LessDp(defender.shield.current_dp, amount);
   }
-  for (std::size_t i = 0; i < kLimbCount; ++i) {
+  for (std::size_t i = 0; i < defender.limbs.size(); ++i) {
     if (limb_dp_loss[i] == 0) continue;
     auto& armor = defender.limbs[i].armor;
     armor.current_dp = LessDp(armor.current_dp, limb_dp_loss[i]);

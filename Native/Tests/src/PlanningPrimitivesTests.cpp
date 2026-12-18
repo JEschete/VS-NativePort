@@ -602,53 +602,61 @@ std::array<bool, 3> Restrictions(
   return {conditions.status_restricted, conditions.low_mp, conditions.low_hp};
 }
 
-bool CopiedStatByte(std::size_t offset) {
-  return std::ranges::any_of(
-      ai::kPlanningStatSnapshot, [offset](const auto& range) {
-        return offset >= range.offset && offset < range.offset + range.size;
-      });
-}
-
-using StatsRecord = std::array<std::byte, ai::kActorStatsRecordBytes>;
+using StatsRecord = VS::Battle::ActorStats;
 
 StatsRecord PatternedStats(unsigned seed) {
-  StatsRecord bytes{};
-  for (std::size_t offset = 0; offset < bytes.size(); ++offset) {
-    bytes[offset] = static_cast<std::byte>((offset * 7 + seed) & 0xFF);
+  StatsRecord stats{};
+  const auto value = static_cast<std::int32_t>(seed);
+  stats.current_hp = value;
+  stats.max_hp = value + 100;
+  stats.current_mp = value + 1;
+  stats.max_mp = value + 101;
+  stats.walk_speed = seed + 300;
+  stats.run_speed = seed + 400;
+  stats.movement_class = static_cast<std::int8_t>(seed % 3);
+  stats.gait_class = static_cast<std::int8_t>(seed % 5);
+  stats.statuses = value + 2;
+  stats.strength = value + 3;
+  stats.risk = static_cast<std::uint16_t>(seed);
+  stats.weapon.current_dp = static_cast<std::uint16_t>(seed + 4);
+  stats.ResizeBodyParts(7);
+  for (std::size_t index = 0; index < stats.limbs.size(); ++index) {
+    auto& limb = stats.limbs[index];
+    limb.hp = value + static_cast<std::int32_t>(index);
+    limb.max_hp = limb.hp + 100;
+    limb.display_name = std::to_string(seed) + "-" + std::to_string(index);
+    limb.armor.current_dp = static_cast<std::uint16_t>(seed + index);
   }
-  return bytes;
+  return stats;
 }
 
 StatsRecord FilledStats(std::byte fill) {
-  StatsRecord bytes{};
-  bytes.fill(fill);
-  return bytes;
+  return PatternedStats(std::to_integer<unsigned>(fill));
 }
 
-// A record filled with `fill` after a restore wrote the saved fields back.
 StatsRecord RestoredStats(const StatsRecord& saved, std::byte fill) {
-  StatsRecord bytes{};
-  for (std::size_t offset = 0; offset < bytes.size(); ++offset) {
-    bytes[offset] = CopiedStatByte(offset) ? saved[offset] : fill;
-  }
-  return bytes;
+  StatsRecord stats = FilledStats(fill);
+  stats.current_hp = saved.current_hp;
+  stats.max_hp = saved.max_hp;
+  stats.current_mp = saved.current_mp;
+  stats.max_mp = saved.max_mp;
+  stats.walk_speed = saved.walk_speed;
+  stats.run_speed = saved.run_speed;
+  stats.movement_class = saved.movement_class;
+  stats.gait_class = saved.gait_class;
+  stats.limbs = saved.limbs;
+  stats.statuses = saved.statuses;
+  return stats;
 }
 
-// Check the copied byte fields against the same ranges used by the snapshot.
-bool SavesStats(const ai::PlanningStatsRow& row,
-                std::span<const std::byte> stats) {
-  return std::ranges::equal(row.vitals,
-                            stats.subspan(ai::kSnapshotVitals.offset,
-                                          ai::kSnapshotVitals.size)) &&
-         std::ranges::equal(row.movement,
-                            stats.subspan(ai::kSnapshotMovement.offset,
-                                          ai::kSnapshotMovement.size)) &&
-         std::ranges::equal(row.limbs,
-                            stats.subspan(ai::kSnapshotLimbs.offset,
-                                          ai::kSnapshotLimbs.size)) &&
-         std::ranges::equal(row.statuses,
-                            stats.subspan(ai::kSnapshotStatuses.offset,
-                                          ai::kSnapshotStatuses.size));
+bool SavesStats(const ai::PlanningStatsRow& row, const StatsRecord& stats) {
+  return row.current_hp == stats.current_hp && row.max_hp == stats.max_hp &&
+         row.current_mp == stats.current_mp && row.max_mp == stats.max_mp &&
+         row.walk_speed == stats.walk_speed &&
+         row.run_speed == stats.run_speed &&
+         row.movement_class == stats.movement_class &&
+         row.gait_class == stats.gait_class && row.limbs == stats.limbs &&
+         row.statuses == stats.statuses;
 }
 }  // namespace
 
@@ -1134,7 +1142,7 @@ TEST_CASE("Planning stats capture saves the projected fields of sparse slots",
   StatsRecord second = PatternedStats(0x43);
   const StatsRecord saved_second = second;
   const std::array<ai::PlanningActorStats, 2> actors{
-      {{.slot = 15, .bytes = first}, {.slot = 3, .bytes = second}}};
+      {{.slot = 15, .stats = &first}, {.slot = 3, .stats = &second}}};
   ai::PlanningStatsSnapshot snapshot;
   REQUIRE(ai::SnapshotPlanningActorStats(snapshot, actors));
   decltype(snapshot.captured_slots) expected_slots{};
@@ -1144,10 +1152,10 @@ TEST_CASE("Planning stats capture saves the projected fields of sparse slots",
   CHECK(SavesStats(snapshot.rows[3], second));
   CHECK(snapshot.rows[0] == ai::PlanningStatsRow{});
 
-  first.fill(std::byte{0x75});
-  second.fill(std::byte{0x75});
+  first = FilledStats(std::byte{0x75});
+  second = FilledStats(std::byte{0x75});
   const std::array<ai::PlanningActorStats, 1> remaining{
-      {{.slot = 3, .bytes = first}}};
+      {{.slot = 3, .stats = &first}}};
   REQUIRE(ai::RestorePlanningActorStats(snapshot, remaining));
   CHECK(first == RestoredStats(saved_second, std::byte{0x75}));
   CHECK(second == FilledStats(std::byte{0x75}));
@@ -1155,11 +1163,9 @@ TEST_CASE("Planning stats capture saves the projected fields of sparse slots",
 
 TEST_CASE("Planning stats capture keeps the last repeated slot and empty lists",
           "[ai][planning][stats-lifecycle]") {
-  StatsRecord first{}, second{};
-  first.fill(std::byte{1});
-  second.fill(std::byte{2});
+  StatsRecord first = PatternedStats(1), second = PatternedStats(2);
   const std::array<ai::PlanningActorStats, 2> actors{
-      {{.slot = 0, .bytes = first}, {.slot = 0, .bytes = second}}};
+      {{.slot = 0, .stats = &first}, {.slot = 0, .stats = &second}}};
   ai::PlanningStatsSnapshot snapshot;
   REQUIRE(ai::SnapshotPlanningActorStats(snapshot, actors));
   CHECK(SavesStats(snapshot.rows[0], second));
@@ -1172,17 +1178,15 @@ TEST_CASE(
     "Planning stats capture validates all rows before changing its snapshot",
     "[ai][planning][stats-lifecycle]") {
   const int failure = GENERATE(0, 1, 2);
-  StatsRecord bytes = PatternedStats(0x11);
-  std::vector<ai::PlanningActorStats> actors{{.slot = 1, .bytes = bytes},
-                                             {.slot = 2, .bytes = bytes}};
+  StatsRecord stats = PatternedStats(0x11);
+  std::vector<ai::PlanningActorStats> actors{{.slot = 1, .stats = &stats},
+                                             {.slot = 2, .stats = &stats}};
   ai::PlanningStatsSnapshot snapshot;
-  snapshot.rows[1].vitals.fill(std::byte{0xCC});
+  snapshot.rows[1].current_hp = 0xCC;
   snapshot.captured_slots.fill(true);
   const ai::PlanningStatsSnapshot before = snapshot;
   if (failure == 0) actors.back().slot = 16;
-  if (failure == 1) {
-    actors.back().bytes = std::span(bytes).first(bytes.size() - 1);
-  }
+  if (failure == 1) actors.back().stats = nullptr;
   if (failure == 2) actors.resize(17, actors.front());
   CHECK_FALSE(ai::SnapshotPlanningActorStats(snapshot, actors));
   CHECK(snapshot == before);
@@ -1191,21 +1195,19 @@ TEST_CASE(
 TEST_CASE(
     "Planning stats restore refuses uncaptured or malformed rows before writes",
     "[ai][planning][stats-lifecycle]") {
-  const int failure = GENERATE(0, 1, 2);
-  StatsRecord first{}, second{};
-  first.fill(std::byte{0x23});
-  second.fill(std::byte{0x45});
+  const int failure = GENERATE(0, 1, 2, 3);
+  StatsRecord first = PatternedStats(0x23), second = PatternedStats(0x45);
+  std::array<ai::PlanningActorStats, 2> actors{
+      {{.slot = 1, .stats = &first}, {.slot = 3, .stats = &second}}};
+  ai::PlanningStatsSnapshot snapshot;
+  REQUIRE(ai::SnapshotPlanningActorStats(snapshot, actors));
+  first.current_hp = second.current_hp = -1;
+  if (failure == 0) actors.back().slot = 16;
+  if (failure == 1) actors.back().stats = nullptr;
+  if (failure == 2) snapshot.captured_slots[3] = false;
+  if (failure == 3) second.limbs.emplace_back();
   const StatsRecord first_before = first;
   const StatsRecord second_before = second;
-  std::array<ai::PlanningActorStats, 2> actors{
-      {{.slot = 1, .bytes = first}, {.slot = 3, .bytes = second}}};
-  ai::PlanningStatsSnapshot snapshot;
-  snapshot.captured_slots.fill(true);
-  if (failure == 0) actors.back().slot = 16;
-  if (failure == 1) {
-    actors.back().bytes = std::span(second).first(second.size() - 1);
-  }
-  if (failure == 2) snapshot.captured_slots[3] = false;
   CHECK_FALSE(ai::RestorePlanningActorStats(snapshot, actors));
   CHECK(first == first_before);
   CHECK(second == second_before);
@@ -1923,21 +1925,14 @@ TEST_CASE("Candidate sort refuses rankings longer than the candidate list",
 TEST_CASE(
     "Planning snapshots copy only the simulated stat ranges, also in place",
     "[ai][planning]") {
-  std::array<std::byte, ai::kActorStatsRecordBytes> source{};
-  std::array<std::byte, ai::kActorStatsRecordBytes> destination{};
-  source.fill(std::byte{0x5A});
-  destination.fill(std::byte{0xA5});
-  ai::CopyPlanningActorStats(source, destination);
-  for (std::size_t offset = 0; offset < destination.size(); ++offset) {
-    CAPTURE(offset);
-    CHECK(destination.at(offset) == std::byte{CopiedStatByte(offset)
-                                                  ? std::uint8_t{0x5A}
-                                                  : std::uint8_t{0xA5}});
-  }
-  for (std::size_t offset = 0; offset < source.size(); ++offset) {
-    source.at(offset) = static_cast<std::byte>(offset & 0xFF);
-  }
+  StatsRecord source = PatternedStats(0x5A);
+  StatsRecord destination = PatternedStats(0xA5);
   const auto expected = source;
+  ai::CopyPlanningActorStats(source, destination);
+  CHECK(destination == RestoredStats(expected, std::byte{0xA5}));
+  destination.limbs.back().hp = -1;
+  destination.limbs.back().display_name.clear();
+  CHECK(source == expected);
   ai::CopyPlanningActorStats(source, source);
   CHECK(source == expected);
 }

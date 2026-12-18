@@ -4,6 +4,10 @@
 #include <cstdlib>
 #include <optional>
 
+#if defined(_MSC_VER) && defined(_DEBUG)
+#include <crtdbg.h>
+#endif
+
 #include <catch2/catch_session.hpp>
 #include <catch2/catch_test_case_info.hpp>
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
@@ -11,6 +15,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Platform/CrashHandler.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/FrameProjection.hpp"
 
@@ -24,6 +29,7 @@ void ReportAbortedTest(int) {
   std::fputs("\nVS.Tests aborted while running: ", stderr);
   std::fputs(runningTest, stderr);
   std::fputs("\n", stderr);
+  VS::Platform::LogCallStack(runningTest);
   std::_Exit(134);
 }
 
@@ -36,6 +42,16 @@ class DataStoreIsolation final : public Catch::EventListenerBase {
       : Catch::EventListenerBase(config) {
 #ifdef _WIN32
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
+#if defined(_MSC_VER) && defined(_DEBUG)
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportHook([](int report_type, char*, int*) {
+      if (report_type == _CRT_ASSERT) {
+        VS::Platform::LogCallStack(runningTest);
+      }
+      return 0;
+    });
 #endif
     std::signal(SIGABRT, ReportAbortedTest);
   }

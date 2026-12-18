@@ -674,8 +674,7 @@ TEST_CASE("Preview calculators and cost share owned aliased stats",
   definition.hits[0].stat_calculator_id = 26;
   definition.hits[0].stat_factor = 3;
   definition.hits[1] = {};
-  using StatsBytes = std::array<std::byte, sizeof(f.stats)>;
-  const auto before = std::bit_cast<StatsBytes>(f.stats);
+  const auto before = f.stats;
   b::statCalculators[26] =
       +[](ActionDefinition* action, b::HitResult* source, b::HitResult* target,
           int hit, int execute, b::ResolutionContext& active) -> b::StatValue {
@@ -698,7 +697,7 @@ TEST_CASE("Preview calculators and cost share owned aliased stats",
           : b::PreviewLiveActionAgainstLimb(23, 0, 1, 4, &result);
   CHECK(available == 0);
   CHECK(result.primary_target.target.hp == 15);
-  CHECK((std::bit_cast<StatsBytes>(f.stats) == before));
+  CHECK(f.stats == before);
 }
 
 TEST_CASE("Resolution stats preserve cached owners and follow rebound aliases",

@@ -70,6 +70,13 @@ class ActionExecutionHost {
 class FallbackCandidateCache {
  public:
   virtual ~FallbackCandidateCache() = default;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kLimbActionRows;
+  }
+  [[nodiscard]] virtual bool Contains(
+      const Actors::ActorActionSlotSelection&) const {
+    return false;
+  }
   [[nodiscard]] virtual std::uint32_t SlotMask() const = 0;
   virtual void SetSlotMask(std::uint32_t mask) = 0;
   [[nodiscard]] virtual int Count() const = 0;

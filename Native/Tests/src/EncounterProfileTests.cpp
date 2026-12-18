@@ -275,7 +275,7 @@ TEST_CASE("All-spells profile preserves inventory equipment and resources",
   CHECK(std::memcmp(&inventory, &VS::Items::inventory, sizeof inventory) == 0);
   CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices, sizeof indices) ==
         0);
-  CHECK(std::memcmp(&stats, &actor.stats, sizeof stats) == 0);
+  CHECK(stats == actor.stats);
   CHECK(VS::Input::settings.mapped_chain_abilities[0] == 0);
   CHECK(VS::Input::settings.mapped_defense_abilities[0] == 0);
   CHECK(VS::Input::settings.menu_flags == 0x3F8);
@@ -357,7 +357,7 @@ TEST_CASE("Ability profiles preserve resources and story progression",
   CHECK(std::memcmp(&inventory, &VS::Items::inventory, sizeof inventory) == 0);
   CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices, sizeof indices) ==
         0);
-  CHECK(std::memcmp(&stats, &actor.stats, sizeof stats) == 0);
+  CHECK(stats == actor.stats);
   CHECK(VS::Input::settings.menu_flags == 0x3F8);
 }
 
@@ -532,7 +532,7 @@ TEST_CASE("Ashley startup overrides preserve omitted stats",
   StatFixture fixture;
   const auto original = fixture.stats;
   VS::Game::InitializeEncounterPlayerStats({});
-  CHECK(std::memcmp(&original, &fixture.stats, sizeof(original)) == 0);
+  CHECK(original == fixture.stats);
   VS::Game::EncounterStatOverrides overrides;
   overrides.max_mp = 999;
   VS::Game::InitializeEncounterPlayerStats(overrides);
@@ -551,8 +551,7 @@ TEST_CASE("Ashley startup overrides reject invalid data before mutation",
   overrides.max_hp = 0;
   const auto before_invalid = fixture.stats;
   CHECK_THROWS(VS::Game::InitializeEncounterPlayerStats(overrides));
-  CHECK(std::memcmp(&before_invalid, &fixture.stats, sizeof(before_invalid)) ==
-        0);
+  CHECK(before_invalid == fixture.stats);
   VS::Battle::actors[0] = nullptr;
   CHECK_NOTHROW(VS::Game::InitializeEncounterPlayerStats({}));
   overrides.max_hp = 1;

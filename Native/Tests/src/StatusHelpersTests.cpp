@@ -5,6 +5,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -70,8 +71,12 @@ struct RiskWorld final : battle::TargetingRiskWorld {
 };
 
 template <typename T>
-auto Bytes(const T& value) {
-  return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+auto SnapshotValue(const T& value) {
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    return std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+  } else {
+    return value;
+  }
 }
 
 struct LiveRiskFixture {
@@ -348,7 +353,7 @@ TEST_CASE("Live enchantments keep all nonaffinity actor statistics unchanged",
   expected.weapon.affinity_modifiers[1] = 9;
   expected.weapon.affinity_modifiers[3] = -9;
   battle::ApplyLiveWeaponElementEnchantment(&stats, 1, 3, 9);
-  CHECK(Bytes(stats) == Bytes(expected));
+  CHECK(SnapshotValue(stats) == SnapshotValue(expected));
   expected.shield.class_affinity.affinities[0][2] = 5;
   expected.shield.class_affinity.affinities[0][4] = -5;
   expected.shield.affinity_modifiers[2] = 5;
@@ -358,18 +363,18 @@ TEST_CASE("Live enchantments keep all nonaffinity actor statistics unchanged",
   expected.limbs[5].armor.affinity_modifiers[2] = 5;
   expected.limbs[5].armor.affinity_modifiers[4] = -5;
   battle::ApplyLiveArmorElementEnchantment(&stats, 2, 4, 5);
-  CHECK(Bytes(stats) == Bytes(expected));
+  CHECK(SnapshotValue(stats) == SnapshotValue(expected));
 }
 
 TEST_CASE("Live targeting risk keeps selection and player ownership separate",
           "[status-helpers][live]") {
   LiveRiskFixture fixture;
-  const auto selected_before = Bytes(fixture.target_stats);
+  const auto selected_before = SnapshotValue(fixture.target_stats);
   auto player_expected = fixture.player_stats;
   player_expected.risk = 100;
   battle::UpdateLiveTargetingRiskPenalty();
-  CHECK(Bytes(fixture.target_stats) == selected_before);
-  CHECK(Bytes(fixture.player_stats) == Bytes(player_expected));
+  CHECK(SnapshotValue(fixture.target_stats) == selected_before);
+  CHECK(SnapshotValue(fixture.player_stats) == SnapshotValue(player_expected));
   CHECK(VS::Battle::targetingRiskTimer == 1);
   battle::ResetLiveTargetingRiskPenaltyTimer();
   CHECK(VS::Battle::targetingRiskTimer == 0);

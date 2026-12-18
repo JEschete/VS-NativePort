@@ -160,7 +160,7 @@ TEST_CASE("ScriptClearRoomActorCache opcode clears the live room records",
   const auto saved = std::to_array(VS::State::recentRoomEnemyStates);
   const int saved_slot = VS::State::currentRoomStateSlot;
   // A remembered enemy whose HP exceeds a halfword (#593).
-  constexpr VS::Actors::RoomActorRecord kRemembered{
+  const VS::Actors::RoomActorRecord kRemembered{
       .spawn_slot = 3, .current_hp = 40000, .max_hp = 40000};
   for (VS::State::RoomEnemyStates& record : VS::State::recentRoomEnemyStates) {
     record.map_id = 9;

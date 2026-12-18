@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // The battle-actor rules of the actor state code (BATTLE.PRG
 // 146C.c:8686-9230): hostility, the HP percentage, the vitals restore, the
@@ -55,7 +56,7 @@ struct ActorVitals {
   std::int32_t max_mp = 0;  // read
   std::uint16_t risk = 0;
   std::uint16_t action_recovery_timer = 0;
-  std::array<LimbVitals, kActorLimbs> limbs{};
+  std::vector<LimbVitals> limbs = std::vector<LimbVitals>(kActorLimbs);
 
   friend bool operator==(const ActorVitals&, const ActorVitals&) = default;
 };

@@ -27,11 +27,6 @@
 
 namespace VS::Items::Live {
 // The battle actor records the bindings read and write by name.
-static_assert(offsetof(VS::Battle::ActorStats, second_drop_item) ==
-              offsetof(VS::Battle::ActorStats, drop_item) +
-                  sizeof(MiscItemStack));
-static_assert(std::tuple_size_v<decltype(VS::Battle::ActorStats::limbs)> ==
-              kLimbCount);
 static_assert(std::tuple_size_v<decltype(VS::Battle::ActionDefinition::hits)> ==
               kActionHitCount);
 // The battle actor table's length (decomp: vs_battle_actors).

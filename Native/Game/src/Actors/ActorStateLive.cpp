@@ -66,8 +66,6 @@ namespace VS::Actors {
 namespace {
 static_assert(std::size(VS::Actors::actorRecords) == kActorStateSlots);
 static_assert(std::size(VS::Battle::actors) == kBattleActorSlots);
-static_assert(std::tuple_size_v<decltype(VS::Battle::ActorStats::limbs)> ==
-              kActorLimbs);
 static_assert(sizeof(VS::Render::ColorCode) == sizeof(Render::ColorCode));
 
 constexpr int kAllStatuses = 0x7FFFFFFF;
@@ -290,7 +288,8 @@ struct VitalsTraits {
                        .max_mp = live.max_mp,
                        .risk = live.risk,
                        .action_recovery_timer = live.action_recovery_timer};
-    for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
+    vitals.limbs.resize(live.limbs.size());
+    for (std::size_t limb = 0; limb < live.limbs.size(); ++limb) {
       vitals.limbs.at(limb) = {.hp = live.limbs[limb].hp,
                                .max_hp = live.limbs[limb].max_hp};
     }
@@ -301,7 +300,7 @@ struct VitalsTraits {
     live.current_mp = vitals.current_mp;
     live.risk = vitals.risk;
     live.action_recovery_timer = vitals.action_recovery_timer;
-    for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
+    for (std::size_t limb = 0; limb < live.limbs.size(); ++limb) {
       live.limbs[limb].hp = vitals.limbs.at(limb).hp;
     }
   }

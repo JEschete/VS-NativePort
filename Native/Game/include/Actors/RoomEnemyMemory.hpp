@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // The remembered enemies of the four most recently visited rooms (BATTLE.PRG
 // 146C.c:783-882). Leaving a room records each enemy's vitals, limbs,
@@ -38,7 +39,8 @@ struct RememberedEnemy {
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
-  std::array<std::int32_t, kRememberedLimbs> limb_hp{};
+  std::vector<std::int32_t> limb_hp =
+      std::vector<std::int32_t>(kRememberedLimbs);
   // Never written by the originals; kept so a record round-trips unchanged.
   std::int16_t reserved = 0;
   std::int32_t statuses = 0;
@@ -84,7 +86,8 @@ struct EnemyStanding {
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
-  std::array<std::int32_t, kRememberedLimbs> limb_hp{};
+  std::vector<std::int32_t> limb_hp =
+      std::vector<std::int32_t>(kRememberedLimbs);
   std::int32_t statuses = 0;
   RememberedPlacement placement;
 };

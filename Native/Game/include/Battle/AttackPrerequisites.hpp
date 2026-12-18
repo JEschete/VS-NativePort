@@ -37,6 +37,9 @@ class PrerequisiteTarget {
   [[nodiscard]] virtual std::uint32_t StatusImmunities() const = 0;
   [[nodiscard]] virtual std::uint32_t Statuses() const = 0;
   [[nodiscard]] virtual int EnemyClass() const = 0;
+  [[nodiscard]] virtual std::size_t LimbCount() const {
+    return kArmorLimbCount;
+  }
   // The armour id on a limb, 0 when the limb is bare.
   [[nodiscard]] virtual int LimbArmorId(int limb) const = 0;
   [[nodiscard]] virtual int ShieldId() const = 0;

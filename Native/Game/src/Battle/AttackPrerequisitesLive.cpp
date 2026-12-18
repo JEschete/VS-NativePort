@@ -26,8 +26,6 @@ namespace battle = VS::Battle;
 
 static_assert(std::size(battle::attackPrerequisiteFunctions) ==
               battle::kPrerequisiteCount);
-static_assert(std::tuple_size_v<decltype(VS::Battle::ActorStats::limbs)> ==
-              static_cast<std::size_t>(battle::kArmorLimbCount));
 
 // The target result byte holding the impact kind already recorded.
 constexpr std::size_t kImpactKindByte = 3;
@@ -79,8 +77,12 @@ class LivePrerequisiteTarget final : public battle::PrerequisiteTarget {
   [[nodiscard]] int EnemyClass() const override {
     return stats_ != nullptr ? static_cast<int>(stats_->enemy_class) : 0;
   }
+  [[nodiscard]] std::size_t LimbCount() const override {
+    return stats_ != nullptr ? stats_->limbs.size() : 0;
+  }
   [[nodiscard]] int LimbArmorId(int limb) const override {
-    if (stats_ == nullptr || limb < 0 || limb >= battle::kArmorLimbCount) {
+    if (stats_ == nullptr || limb < 0 ||
+        static_cast<std::size_t>(limb) >= stats_->limbs.size()) {
       return 0;
     }
     return stats_->limbs[limb].armor.armor.id;

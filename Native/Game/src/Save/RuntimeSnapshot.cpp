@@ -755,6 +755,7 @@ Result CaptureActors(Snapshot& state) {
     found->strength = stats.total_strength;
     found->intelligence = stats.total_intelligence;
     found->agility = stats.total_agility;
+    found->limb_hp.resize(stats.limbs.size());
     for (std::size_t limb = 0; limb < std::size(stats.limbs); ++limb) {
       found->limb_hp[limb] = stats.limbs[limb].hp;
     }

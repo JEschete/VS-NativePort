@@ -48,7 +48,8 @@ VS::Battle::Actor* BattleActor(std::int32_t actor_id) {
 DefenderEquipment ToDefender(const VS::Battle::ActorStats& stats) {
   DefenderEquipment defender{};
   defender.shield = stats.shield;
-  for (std::size_t i = 0; i < kLimbCount; ++i) {
+  defender.limbs.resize(stats.limbs.size());
+  for (std::size_t i = 0; i < stats.limbs.size(); ++i) {
     auto& limb = defender.limbs[i];
     limb.max_hp = stats.limbs[i].max_hp;
     limb.name_index = stats.limbs[i].name_index;
@@ -63,8 +64,12 @@ DefenderEquipment ToDefender(const VS::Battle::ActorStats& stats) {
 
 void CommitDefender(VS::Battle::ActorStats& stats,
                     const DefenderEquipment& defender) {
+  if (stats.limbs.size() != defender.limbs.size()) {
+    WarnRefusal("CommitDefender", ItemsStatus::kHitLimbOutOfRange);
+    return;
+  }
   stats.shield = defender.shield;
-  for (std::size_t i = 0; i < kLimbCount; ++i) {
+  for (std::size_t i = 0; i < stats.limbs.size(); ++i) {
     stats.limbs[i].armor = defender.limbs[i].armor;
   }
 }

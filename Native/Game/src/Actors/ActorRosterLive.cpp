@@ -241,7 +241,7 @@ void InitializeLivePlaceholderActor(int actor_id, int auxiliary) {
   const PlaceholderActorStats placeholder =
       BuildPlaceholderActorStats(auxiliary, name);
   VS::Battle::ActorStats* stats = actor->stats;
-  std::memset(stats, 0, sizeof *stats);
+  *stats = {};
   stats->max_hp = placeholder.max_hp;
   stats->current_hp = placeholder.current_hp;
   std::memcpy(stats->name.data(), placeholder.name.data(),

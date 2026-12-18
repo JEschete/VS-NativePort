@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
+#include <vector>
 
 namespace VS::Actors {
 inline constexpr std::size_t kRoomActorRecordLimbs = 6;
@@ -19,14 +20,11 @@ struct RoomActorRecord {
   std::uint8_t spawn_slot = 0;
   std::uint8_t hidden = 0;
   std::int16_t ai_flags = 0;
-  std::int32_t current_hp = 0;
-  std::int32_t max_hp = 0;
-  std::int32_t current_mp = 0;
-  std::int32_t max_mp = 0;
-  std::int32_t strength = 0;
-  std::int32_t intelligence = 0;
-  std::int32_t agility = 0;
-  std::array<std::int32_t, kRoomActorRecordLimbs> limb_hp{};
+  std::int32_t current_hp = 0, max_hp = 0;
+  std::int32_t current_mp = 0, max_mp = 0;
+  std::int32_t strength = 0, intelligence = 0, agility = 0;
+  std::vector<std::int32_t> limb_hp =
+      std::vector<std::int32_t>(kRoomActorRecordLimbs);
   std::int16_t reserved_1e = 0;
   std::int32_t statuses = 0;
   std::uint8_t tile_x = 0;
@@ -40,8 +38,6 @@ struct RoomActorRecord {
   friend bool operator==(const RoomActorRecord&,
                          const RoomActorRecord&) = default;
 };
-static_assert(std::is_trivially_copyable_v<RoomActorRecord>);
-
 // decomp: vs_SavedEnemyState (src/SLUS_010.40/zoneState.h:6-21); the four
 // placement bytes are its vs_TilePosition tile.
 struct LegacyRoomActorRecord {

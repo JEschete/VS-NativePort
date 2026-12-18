@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Items/ItemRecords.hpp"
 
@@ -32,7 +33,7 @@ struct EnemyDrops {
   WeaponLoadout weapon{};
   ShieldLoadout shield{};
   AccessorySpawnLoadout accessory{};
-  std::array<ArmorLoadout, kLimbCount> limb_armor{};
+  std::vector<ArmorLoadout> limb_armor = std::vector<ArmorLoadout>(kLimbCount);
   EquipmentDropChances equipment_drop_chances{};
   std::array<MiscItemStack, kGuaranteedDropCount> guaranteed_items{};
   MiscItemDrop random_item{};

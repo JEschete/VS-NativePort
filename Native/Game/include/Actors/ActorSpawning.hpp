@@ -254,7 +254,10 @@ struct LimbTemplate {
   std::array<std::int8_t, kLimbTypes> types{};
   std::array<std::int8_t, kLimbAffinities> affinities{};
   std::vector<LimbActionTemplate> actions{};
-  std::array<std::uint8_t, kDpSplashTargets> dp_splash{};
+  std::vector<std::uint8_t> dp_splash =
+      std::vector<std::uint8_t>(kDpSplashTargets);
+  std::optional<std::uint32_t> anchor_bone{};
+  std::string display_name{};
 
   friend bool operator==(const LimbTemplate&, const LimbTemplate&) = default;
 };
@@ -263,7 +266,8 @@ struct TemplateEquipment {
   Items::WeaponSpawnLoadout weapon{};
   Items::ShieldSpawnLoadout shield{};
   Items::AccessoryInit accessory{};
-  std::array<Items::ArmorInit, kActorLimbs> armor{};
+  std::vector<Items::ArmorInit> armor =
+      std::vector<Items::ArmorInit>(kActorLimbs);
   Items::EquipmentDropChances drop_chances{};
 
   bool operator==(const TemplateEquipment&) const = default;
@@ -301,14 +305,14 @@ struct CharacterTemplate {
   std::int32_t status_immunities = 0;
   // Packed AI settings word, copied to the battle actor's template_word2c.
   std::int32_t ai_settings = 0;
-  std::array<std::uint8_t, 2> mobility_limbs{};
-  std::uint8_t default_target_limb = 0;
+  std::array<std::uint32_t, 2> mobility_limbs{};
+  std::uint32_t default_target_limb = 0;
   std::uint8_t blade_model = 0;
   std::uint8_t blade_category = 0;
   std::uint8_t weapon_material = 0;
   std::uint8_t shield_model = 0;
   std::uint8_t shield_material = 0;
-  std::array<LimbTemplate, kActorLimbs> limbs{};
+  std::vector<LimbTemplate> limbs = std::vector<LimbTemplate>(kActorLimbs);
   // The room enemy's archetype identity (archetype.zombie-knight-4).
   std::string archetype;
   std::optional<TemplateEquipment> equipment{};
@@ -386,11 +390,12 @@ struct LimbInitialStats {
   // Both the current and the maximum HP.
   std::int32_t hp = 0;
   std::uint8_t agility_defense_bonus = 0;
-  std::uint8_t anchor_bone = 0;
+  std::uint32_t anchor_bone = 0;
   std::uint8_t name_index = 0;
   std::uint8_t chain_evasion = 0;
   std::array<std::int16_t, kLimbTypes> types{};
   std::array<std::int16_t, kInitialLimbAffinities> affinities{};
+  std::string display_name{};
 
   friend bool operator==(const LimbInitialStats&,
                          const LimbInitialStats&) = default;
@@ -416,12 +421,15 @@ struct InitialStats {
   std::uint8_t enemy_class = 0;
   std::uint8_t reach = 0;
   std::uint8_t recovery_delay_bonus = 0;
-  std::array<std::uint8_t, 2> mobility_limbs{};
-  std::uint8_t default_target_limb = 0;
-  std::array<LimbInitialStats, kActorLimbs> limbs{};
-  std::array<std::vector<LimbActionStats>, kActorLimbs> limb_actions{};
-  std::array<std::array<std::uint8_t, kDpSplashTargets>, kActorLimbs>
-      dp_splash{};
+  std::array<std::uint32_t, 2> mobility_limbs{};
+  std::uint32_t default_target_limb = 0;
+  std::vector<LimbInitialStats> limbs =
+      std::vector<LimbInitialStats>(kActorLimbs);
+  std::vector<std::vector<LimbActionStats>> limb_actions =
+      std::vector<std::vector<LimbActionStats>>(kActorLimbs);
+  std::vector<std::vector<std::uint8_t>> dp_splash =
+      std::vector<std::vector<std::uint8_t>>(
+          kActorLimbs, std::vector<std::uint8_t>(kDpSplashTargets));
   std::int32_t status_immunities = 0;
   std::int32_t statuses = 0;
   Items::EquipmentDropChances drop_chances{};
@@ -525,7 +533,7 @@ struct RememberedSpawn {
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
-  std::array<std::int32_t, kActorLimbs> limb_hp{};
+  std::vector<std::int32_t> limb_hp = std::vector<std::int32_t>(kActorLimbs);
   std::int32_t statuses = 0;
   SpawnPlacement placement;
 

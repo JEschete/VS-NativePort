@@ -24,8 +24,7 @@ inline constexpr std::uint8_t kPpGemEffect = 9;
 // weapon-drawn state changes nothing and returns kActorOutOfRange.
 [[nodiscard]] ItemsStatus ConsumeHitEquipmentDp(
     const ItemAction& action, WeaponLoadout& attacker_weapon,
-    DefenderEquipment& defender,
-    std::span<const std::int16_t, kLimbCount> limb_dp_loss,
+    DefenderEquipment& defender, std::span<const std::int16_t> limb_dp_loss,
     std::int32_t amount);
 
 // Add a tenth of `dp_amount` as PP to the attacker's weapon (unless the action

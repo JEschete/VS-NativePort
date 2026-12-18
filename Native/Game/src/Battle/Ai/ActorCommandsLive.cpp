@@ -124,32 +124,34 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
 
   [[nodiscard]] AttackSelection SelectedAttack() const override {
     const auto* candidate = state_.current_candidate;
-    Require(candidate != nullptr && candidate->row < kLimbCount &&
-                candidate->column < kActionsPerLimb,
-            "AI attack requires a valid selected action slot");
-    const auto selected_index =
-        Actors::LiveActorCandidateActionSlot(&actor_, candidate);
-    const std::size_t action_index = selected_index.value_or(candidate->column);
+    Require(candidate != nullptr, "AI attack requires a selected candidate");
+    const auto selected =
+        Actors::LiveActorCandidateActionSlot(&actor_, candidate)
+            .value_or(Actors::ActorActionSlotSelection{
+                candidate->row, candidate->column, candidate->target_limb});
+    const auto limb_count =
+        actor_.stats != nullptr ? actor_.stats->limbs.size() : kLimbCount;
+    Require(selected.limb < limb_count,
+            "AI attack requires a valid selected body part");
     unsigned slot_kind = 0;
-    if (action_index < kActionsPerLimb) {
-      slot_kind = state_.action_slots[candidate->row][action_index].kind;
+    if (selected.limb < kLimbCount && selected.index < kActionsPerLimb) {
+      slot_kind = state_.action_slots[selected.limb][selected.index].kind;
     } else {
       const auto metadata = Actors::LiveActorLimbActionMetadata(
-          &actor_, candidate->row, action_index);
+          &actor_, selected.limb, selected.index);
       Require(metadata.has_value(),
               "AI attack requires dynamic action metadata");
       slot_kind = metadata->kind;
     }
-    selected_action_slot_ =
-        Actors::ActorActionSlotSelection{candidate->row, action_index};
+    selected_action_slot_ = selected;
     return AttackSelection{
-        .row = candidate->row,
+        .row = static_cast<unsigned>(selected.limb),
         .column = candidate->column,
         .target_id = candidate->target_id,
-        .target_limb = candidate->target_limb,
+        .target_limb = static_cast<unsigned>(selected.target_limb),
         .height_offset = static_cast<int>(candidate->height_offset),
         .slot_kind = slot_kind,
-        .action_index = action_index};
+        .action_index = selected.index};
   }
 
   [[nodiscard]] std::optional<Actors::ActorActionSlotSelection>
@@ -258,9 +260,12 @@ void IssueLiveActorCommand(VS::Battle::Ai::FrameContext& frame,
     Require(selected.has_value(),
             "AI attack command requires its selected action slot");
     const bool retained = Actors::SetLiveActorCommandActionSlot(
-        actor, selected->limb, selected->index);
+        actor, selected->limb, selected->index, selected->target_limb);
     Require(retained ||
-                selected->index <= std::numeric_limits<std::uint16_t>::max(),
+                (selected->index <= std::numeric_limits<std::uint16_t>::max() &&
+                 selected->limb <= std::numeric_limits<std::uint16_t>::max() &&
+                 selected->target_limb <=
+                     std::numeric_limits<std::uint16_t>::max()),
             "AI attack command could not retain its full action slot");
   } else {
     Actors::ClearLiveActorCommandActionSlot(actor);

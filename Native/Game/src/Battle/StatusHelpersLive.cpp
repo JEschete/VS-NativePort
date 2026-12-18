@@ -9,6 +9,7 @@
 #include <iterator>
 #include <optional>
 #include <type_traits>
+#include <vector>
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionFlow.hpp"
@@ -118,9 +119,7 @@ void ApplyLiveArmorElementEnchantment(VS::Battle::ActorStats* pointer,
   if (stats.shield.base.id != 0) {
     shield = stats.shield;
   }
-  std::array<Items::ArmorLoadout, Items::kLimbCount> armor{};
-  static_assert(std::tuple_size_v<decltype(VS::Battle::ActorStats::limbs)> ==
-                Items::kLimbCount);
+  std::vector<Items::ArmorLoadout> armor(stats.limbs.size());
   for (std::size_t index = 0; index < armor.size(); ++index) {
     if (stats.limbs[index].armor.armor.id != 0) {
       armor.at(index) = stats.limbs[index].armor;

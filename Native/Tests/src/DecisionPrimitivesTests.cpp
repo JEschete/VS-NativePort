@@ -66,6 +66,21 @@ class FakeExecutionHost final : public ai::ActionExecutionHost {
 
 class FakeFallbackCache final : public ai::FallbackCandidateCache {
  public:
+  std::size_t LimbCount() const override { return limb_count; }
+  bool Contains(
+      const VS::Actors::ActorActionSlotSelection& selection) const override {
+    for (int index = 0;
+         index < count &&
+         index < static_cast<int>(ai::kFallbackCandidateCapacity);
+         ++index) {
+      const auto& candidate = stored[index];
+      if (candidate.LimbIndex() == selection.limb &&
+          candidate.ActionIndex() == selection.index) {
+        return true;
+      }
+    }
+    return false;
+  }
   [[nodiscard]] std::uint32_t SlotMask() const override { return mask; }
   void SetSlotMask(std::uint32_t value) override { mask = value; }
   [[nodiscard]] int Count() const override { return count; }
@@ -80,6 +95,7 @@ class FakeFallbackCache final : public ai::FallbackCandidateCache {
   std::uint32_t mask = 0;
   int count = 0;
   bool allocated = true;
+  std::size_t limb_count = ai::kLimbActionRows;
   std::array<ai::ActionCandidate, ai::kFallbackCandidateCapacity> stored{};
 };
 
@@ -382,6 +398,24 @@ TEST_CASE("Fallback caching ignores a limb slot that is already cached",
   CHECK(cache.stored[0].Score() == 7);
   CHECK(cache.count == 1);
   CHECK(cache.mask == 1);
+}
+
+TEST_CASE("Fallback caching distinguishes native limb and action indices",
+          "[ai][decisions][dynamic-body-plans]") {
+  FakeFallbackCache cache;
+  cache.limb_count = 9;
+  auto candidate = ReadyCandidate();
+  candidate.SetSlot(0, 0);
+  CHECK(ai::CacheFallbackActionCandidate(cache, candidate, true) == true);
+  candidate.SetActionIndex(4);
+  CHECK(ai::CacheFallbackActionCandidate(cache, candidate, true) == true);
+  CHECK(ai::CacheFallbackActionCandidate(cache, candidate, true) == false);
+  candidate.SetSlot(8, 0);
+  CHECK(ai::CacheFallbackActionCandidate(cache, candidate, true) == true);
+  CHECK(ai::CacheFallbackActionCandidate(cache, candidate, true) == false);
+  CHECK(cache.count == 3);
+  CHECK(cache.stored[1].ActionIndex() == 4);
+  CHECK(cache.stored[2].LimbIndex() == 8);
 }
 
 TEST_CASE(

@@ -183,6 +183,11 @@ std::expected<CharacterTemplate, std::string> BuildLiveEnemyTemplate(
       .special_slots = LiveEnemySpecialSlots(*store)};
   auto character = BuildEnemyTemplate(sources, *ref);
   if (!character) return character;
+  if (character->limbs.size() != kActorLimbs) {
+    return std::unexpected(std::format(
+        "{}: {} body parts require the pending combat/menu integration in #593",
+        enemy_id, character->limbs.size()));
+  }
   const auto* enemy = enemies->Get(*ref);
   if (enemy == nullptr) {
     return std::unexpected("enemy catalog reference was retired");

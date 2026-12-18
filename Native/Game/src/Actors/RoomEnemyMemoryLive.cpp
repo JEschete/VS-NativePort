@@ -25,10 +25,6 @@ namespace {
 static_assert(std::size(VS::State::recentRoomEnemyStates) == kRememberedRooms);
 static_assert(std::size(VS::State::recentRoomEnemyStates[0].actor_states) ==
               kRememberedEnemiesPerRoom);
-static_assert(std::size(VS::Actors::RoomActorRecord{}.limb_hp) ==
-              kRememberedLimbs);
-static_assert(std::size(VS::Battle::ActorStats{}.limbs) == kRememberedLimbs);
-
 RememberedEnemy Decode(const VS::Actors::RoomActorRecord& record) {
   RememberedEnemy enemy;
   enemy.spawn_tag = record.spawn_slot;
@@ -41,7 +37,7 @@ RememberedEnemy Decode(const VS::Actors::RoomActorRecord& record) {
   enemy.strength = record.strength;
   enemy.intelligence = record.intelligence;
   enemy.agility = record.agility;
-  std::ranges::copy(record.limb_hp, enemy.limb_hp.begin());
+  enemy.limb_hp = record.limb_hp;
   enemy.reserved = record.reserved_1e;
   enemy.statuses = record.statuses;
   enemy.placement = {.tile_x = record.tile_x,
@@ -63,7 +59,7 @@ VS::Actors::RoomActorRecord Encode(const RememberedEnemy& enemy) {
   record.strength = enemy.strength;
   record.intelligence = enemy.intelligence;
   record.agility = enemy.agility;
-  std::ranges::copy(enemy.limb_hp, std::begin(record.limb_hp));
+  record.limb_hp = enemy.limb_hp;
   record.reserved_1e = enemy.reserved;
   record.statuses = enemy.statuses;
   record.tile_x = enemy.placement.tile_x;
@@ -134,6 +130,7 @@ EnemyStanding StandingOf(SpawnedActor identity, const VS::Battle::Actor& actor,
   standing.strength = stats.total_strength;
   standing.intelligence = stats.total_intelligence;
   standing.agility = stats.total_agility;
+  standing.limb_hp.resize(stats.limbs.size());
   for (std::size_t limb = 0; limb < standing.limb_hp.size(); ++limb) {
     standing.limb_hp[limb] = stats.limbs[limb].hp;
   }
