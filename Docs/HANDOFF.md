@@ -2,9 +2,9 @@
 
 ## Code checkpoint
 
-`e05e45eaa` adds checked native assembly and gem mutations for
+`48d87265e` adds atomic native combination commits for
 [#542](https://github.com/JEschete/VS-NativePort/issues/542), following the
-stack/order and invalid-table correction in `2129628b0`.
+copy/transfer checkpoint `d6720d4df` and the checked stack/order/assembly work.
 [#489](https://github.com/JEschete/VS-NativePort/issues/489) is closed; EC-07
 retirement is recorded in `df7fc4278`. Evidence belongs on the issues.
 
@@ -12,19 +12,21 @@ retirement is recorded in `df7fc4278`. Evidence belongs on the issues.
 
 The owner authorizes the agreed completion queue. #542 is active.
 `InventoryModel` now supports checked consumption, order repair, assembly,
-in-place staged reassembly, disassembly and gem attachment. These operations
-retain part ownership and reject invalid changes before publishing state.
+gem attachment, atomic copies/transfers and combination commits. Combined
+results keep the first ingredient slot while the old identities go stale;
+disassembled grips and gems remain held. These operations reject invalid
+changes before publishing state.
 The live game still uses the record inventory; this is a native-model
 capability checkpoint, not live-consumer adoption or issue completion.
 
 ## Next step
 
-Complete checked transfer/stacking and combination operations, then switch
-the live owner and equipment/menu/loot/workshop consumers to handles without
-adding a mirrored record inventory. Move new-game initialization and native
-save capture/restore to the owned model; retain old-save decoding at import
-boundaries. Retire the affected hazards only after the actual callers are
-migrated, then verify controller-driven failure/re-entry and save behavior.
+Remove the inherited native-instance/calculator stat and material restrictions,
+then switch the live owner and equipment/menu/loot/workshop consumers to handles
+without adding a mirrored record inventory. Move new-game initialization and
+native save capture/restore to the owned model; retain old-save decoding at
+import boundaries. Retire the affected hazards only after the actual callers
+are migrated, then verify controller-driven failure/re-entry and save behavior.
 Continue with #499 after #542's complete acceptance and CI gates pass.
 Apply #520's authoring rules throughout.
 
