@@ -28,9 +28,7 @@ std::optional<std::array<ActionPoint, 2>> Endpoints(bool use_focus,
     const auto hit = queue->FirstTarget();
     if (hit.position_kind != 0) {
       target = hit.Position();
-    } else if (!ActionTargetLimbPosition(hit.actor,
-                                         static_cast<std::int8_t>(hit.limb),
-                                         target, world)) {
+    } else if (!ActionTargetLimbPosition(hit.actor, hit.limb, target, world)) {
       return std::nullopt;
     }
   } else if (use_focus) {

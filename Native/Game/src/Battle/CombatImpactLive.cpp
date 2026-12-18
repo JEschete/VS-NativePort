@@ -95,11 +95,10 @@ class LiveTargets final : public ActionTargetEffects {
     const auto mp =
         hit.changes.at(static_cast<std::size_t>(ActionResultField::kMp));
     Core::Debugf("combat.result",
-                 "action=%u target=%d limb=%u impact=%u hp=%d mp=%d "
+                 "action=%u target=%d limb=%d impact=%u hp=%d mp=%d "
                  "hp_effect=%u mp_effect=%u",
-                 result_.intent.action, hit.target,
-                 static_cast<std::uint8_t>(hit.limb), hit.impact, hp.amount,
-                 mp.amount, hp.mode, mp.mode);
+                 result_.intent.action, hit.target, hit.limb, hit.impact,
+                 hp.amount, mp.amount, hp.mode, mp.mode);
     PresentLiveCombatImpact(*applied);
   }
   void PlayDamageReaction(int actor, std::size_t visited) override {

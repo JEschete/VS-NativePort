@@ -49,12 +49,12 @@ StatusLifecycleState Load(const VS::Battle::ActorStats& stats) {
       .base_run = stats.base_run_speed,
       .walk = stats.walk_speed,
       .run = stats.run_speed,
-      .mobility_limbs = {static_cast<std::uint8_t>(stats.mobility_limb0),
-                         static_cast<std::uint8_t>(stats.mobility_limb1)},
+      .mobility_limbs = {stats.mobility_limb0, stats.mobility_limb1},
       .actor_id = stats.actor_id,
       .analyzed = stats.is_analyzed != 0,
       .weapon = stats.weapon,
       .shield = stats.shield};
+  state.limbs.resize(stats.limbs.size());
   for (std::size_t index = 0; index < state.timers.size(); ++index) {
     state.timers.at(index) = stats.status_timers[index];
   }
@@ -66,6 +66,8 @@ StatusLifecycleState Load(const VS::Battle::ActorStats& stats) {
 }
 
 void Store(const StatusLifecycleState& state, VS::Battle::ActorStats& stats) {
+  Require(state.limbs.size() == stats.limbs.size(),
+          "Status lifecycle body plan changed during the operation");
   stats.statuses = std::bit_cast<std::int32_t>(state.statuses);
   stats.current_hp = state.hp;
   stats.max_hp = state.max_hp;

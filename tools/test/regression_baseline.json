@@ -1310,7 +1310,7 @@
    "Actor preview draw poses the model and its attached weapons",
    "Actor preview draw refuses a weapon past the bone matrices",
    "Actor preview draw skips an absent, boneless or skipped model",
-   "Actor preview explicit limb narrows but default lookup uses full slot",
+   "Actor preview keeps a wide limb and uses the full default lookup slot",
    "Actor preview frame and ordering arithmetic",
    "Actor preview live adapter refuses a missing record or camera",
    "Actor preview load clones, poses and animates the preview",

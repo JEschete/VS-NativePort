@@ -6,8 +6,9 @@
 #include "Battle/Ai/MovementBehavior.hpp"
 
 namespace VS::Battle {
+struct ActionRequestRecord;
 struct CombatActionResult;
-}
+}  // namespace VS::Battle
 namespace VS::Core::Math {
 struct SVECTOR;
 }  // namespace VS::Core::Math
@@ -18,7 +19,6 @@ struct CandidateMovementView;
 struct CandidateReadinessView;
 struct EscortView;
 struct PerceptionUpdateView;
-struct ReactionRecord;
 struct TargetApproachView;
 struct TerrainMoveView;
 union GuardTileWord;
@@ -73,7 +73,7 @@ void SelectLiveActionMovementMode(
     VS::Battle::Ai::CandidateReadinessView* state);
 // Actor creation passes no action record; the propagation pass still runs.
 void ApplyLiveActionRelationshipChanges(VS::Battle::Ai::FrameContext& frame,
-                                        VS::Battle::Ai::ReactionRecord* record);
+                                        const ActionRequestRecord* record);
 void ApplyLiveCombatRelationshipChanges(VS::Battle::Ai::FrameContext& frame,
                                         const CombatActionResult& result);
 }  // namespace VS::Battle::Ai

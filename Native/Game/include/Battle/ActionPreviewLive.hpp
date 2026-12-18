@@ -18,6 +18,13 @@ struct FrameContext;
 
 namespace VS::Battle {
 
+[[nodiscard]] ActionHit ReadLiveActionHit(const HitResult& hit);
+void WriteLiveActionHit(const ActionHit& value, HitResult& hit);
+void ReadLiveActionRequest(const ActionRequestRecord& source,
+                           ActionRequest& destination);
+void WriteLiveActionRequest(const ActionRequest& source,
+                            ActionRequestRecord& destination);
+
 [[nodiscard]] ActionPoint ActionPointFromSegmentHit(
     const VS::Field::SegmentHit& hit);
 void ClearLiveActionRequest(void* request);

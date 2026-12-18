@@ -102,11 +102,12 @@ CombatActorState Read(const LiveOwner& owner) {
       .agility = stats.agility,
       .statuses = std::bit_cast<std::uint32_t>(stats.statuses),
       .immunities = std::bit_cast<std::uint32_t>(stats.status_immunities),
-      .mobility = {static_cast<std::uint8_t>(stats.mobility_limb0),
-                   static_cast<std::uint8_t>(stats.mobility_limb1)},
-      .default_limb = static_cast<std::uint8_t>(stats.default_target_limb),
+      .mobility = {stats.mobility_limb0, stats.mobility_limb1},
+      .default_limb = stats.default_target_limb,
       .recovery_timer = stats.action_recovery_timer,
       .recovery_bonus = stats.recovery_delay_bonus};
+  result.limbs.resize(stats.limbs.size());
+  result.armor_splash.resize(stats.limbs.size());
   for (std::size_t i = 0; i < result.limbs.size(); ++i) {
     const auto& limb = stats.limbs.at(i);
     const auto damage = ReadLiveDamageLimb(stats, static_cast<int>(i));
@@ -115,6 +116,7 @@ CombatActorState Read(const LiveOwner& owner) {
                           {limb.hp, limb.max_hp},
                           limb.agility_defense_bonus,
                           limb.name_index};
+    result.armor_splash[i].resize(stats.limbs.size());
     for (std::size_t j = 0; j < result.limbs.size(); ++j) {
       result.armor_splash.at(i).at(j) =
           std::bit_cast<std::uint8_t>(stats.dp_splash.at(i).at(j));
@@ -211,16 +213,17 @@ class Trajectory final : public ActionTrajectoryWorld {
  public:
   std::optional<ActionPoint> TargetPosition(int slot, int limb) override {
     ValidateModel(slot);
-    if (limb < -1 || limb >= static_cast<int>(kActionLimbCount)) {
+    const auto& stats = *Owner(Identity(slot)).components.stats;
+    if (limb < -1 ||
+        (limb >= 0 && static_cast<std::size_t>(limb) >= stats.limbs.size())) {
       return std::nullopt;
     }
     Core::Math::SVECTOR position{};
     LiveActionTargetLimbPosition(slot, limb, &position);
     return std::bit_cast<ActionPoint>(position);
   }
-  std::optional<std::uint8_t> DefaultLimb(int slot) override {
-    return static_cast<std::uint8_t>(
-        Owner(Identity(slot)).components.stats->default_target_limb);
+  std::optional<std::uint32_t> DefaultLimb(int slot) override {
+    return Owner(Identity(slot)).components.stats->default_target_limb;
   }
   std::optional<ActionPoint> Trace(ActionPoint origin, ActionPoint target,
                                    int source) override {
@@ -255,14 +258,14 @@ CombatActionIntent Prepare(const ActionRequest& source, std::uint16_t action,
                            const Content::ActionRule& rule, bool execute) {
   Require(source.count <= source.targets.size(),
           "Combat target count exceeds request capacity");
-  CombatActionIntent intent{
-      .control = source.primary.actor == 0 ? CombatControl::kPlayer
+  CombatActionIntent intent{.control = source.primary.actor == 0
+                                           ? CombatControl::kPlayer
                                            : CombatControl::kAi,
-      .source = Identity(source.primary.actor),
-      .source_limb = std::bit_cast<std::int8_t>(source.primary.limb),
-      .action = action,
-      .targets = {},
-      .focus = source.focus};
+                            .source = Identity(source.primary.actor),
+                            .source_limb = source.primary.limb,
+                            .action = action,
+                            .targets = {},
+                            .focus = source.focus};
   ActionRequest trajectory{};
   trajectory.primary.actor = source.primary.actor;
   Trajectory world;
@@ -286,8 +289,8 @@ CombatActionIntent Prepare(const ActionRequest& source, std::uint16_t action,
               "Combat target trajectory could not be resolved");
     }
     if (hit.position_kind == 0) {
-      intent.targets.emplace_back(CombatActorTarget{
-          Identity(hit.actor), std::bit_cast<std::int8_t>(hit.limb)});
+      intent.targets.emplace_back(
+          CombatActorTarget{Identity(hit.actor), hit.limb});
     } else {
       intent.targets.emplace_back(CombatWorldTarget{
           static_cast<std::uint8_t>(hit.position_kind), hit.Position()});
@@ -309,7 +312,9 @@ ActionRequestRecord Project(const CombatActionResult& result) {
   for (std::size_t i = 0; i < result.hits.size(); ++i) {
     request.targets.at(i) = ProjectLiveCombatHit(result.hits.at(i));
   }
-  return std::bit_cast<ActionRequestRecord>(request);
+  ActionRequestRecord live{};
+  WriteLiveActionRequest(request, live);
+  return live;
 }
 }  // namespace
 
@@ -408,9 +413,8 @@ TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
     const auto& store = Store();
     const auto* definition = store.Actions()->Rule(action);
     Require(definition != nullptr, "Normal combat action is missing");
-    const auto input = &result == &source
-                           ? ActionRequest{}
-                           : std::bit_cast<ActionRequest>(source);
+    ActionRequest input{};
+    if (&result != &source) ReadLiveActionRequest(source, input);
     if (input.primary.position_kind != 0 ||
         !IsPhysicalCombatRule(*definition)) {
       return std::nullopt;

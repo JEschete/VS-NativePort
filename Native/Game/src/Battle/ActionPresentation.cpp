@@ -118,9 +118,7 @@ bool AddTarget(const ActionHit& hit, const ActionPresentationWorld& world,
   if (request.count >= request.targets.size()) return false;
   auto& target = request.targets.at(request.count);
   if (hit.position_kind == 0) {
-    const int limb = std::bit_cast<std::int8_t>(hit.limb) == -1
-                         ? world.DefaultLimb(hit.actor)
-                         : std::bit_cast<std::int8_t>(hit.limb);
+    const int limb = hit.limb == -1 ? world.DefaultLimb(hit.actor) : hit.limb;
     target.kind = kActorTarget;
     target.actor = hit.actor;
     target.part = static_cast<std::uint8_t>(world.BoneTag(hit.actor, limb));

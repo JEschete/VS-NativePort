@@ -51,6 +51,7 @@ class ActorVitalsWorld {
   virtual std::int32_t Counter() = 0;
   virtual void SetCounter(std::int32_t value) = 0;
   virtual std::int32_t Ticks() = 0;
+  // Shared recovery phase; each actor selects it modulo its own part count.
   virtual std::int32_t RegeneratingLimb() = 0;
   virtual void SetRegeneratingLimb(std::int32_t value) = 0;
   virtual int SceneTimer() = 0;

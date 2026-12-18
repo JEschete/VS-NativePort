@@ -543,10 +543,11 @@ TEST_CASE("Native action result clearing covers the entire native capacity",
     std::uint32_t after;
   } storage{};
   storage.before = storage.after = kGuard;
-  std::memset(&storage.request, 0xA5, sizeof storage.request);
+  storage.request.action_id = 0xA5;
+  storage.request.targets.back().limbs.resize(9);
+  storage.request.targets.back().limbs.back().effects.hp_change = 1234;
   VS::Battle::ClearLiveActionRequest(&storage.request);
-  std::array<unsigned char, sizeof(ActionRequestRecord)> cleared{};
-  CHECK(std::memcmp(&storage.request, cleared.data(), cleared.size()) == 0);
+  CHECK(storage.request == ActionRequestRecord{});
   CHECK(storage.before == kGuard);
   CHECK(storage.after == kGuard);
 }
@@ -554,13 +555,14 @@ TEST_CASE("Native action result clearing covers the entire native capacity",
 TEST_CASE("AI planning result clearing preserves every adjacent native buffer",
           "[combat][targeting][capacity][ai]") {
   VS::Battle::Ai::PlanningWorkspace workspace;
-  std::memset(&workspace.result, 0xA5, sizeof workspace.result);
+  workspace.result.action_id = 0xA5;
+  workspace.result.targets.back().limbs.resize(9);
+  workspace.result.targets.back().limbs.back().effects.hp_change = 1234;
   std::memset(workspace.candidates, 0xA5, sizeof workspace.candidates);
   std::memset(workspace.exclusions, 0xA5, sizeof workspace.exclusions);
   std::memset(workspace.fallback, 0xA5, sizeof workspace.fallback);
   VS::Battle::ClearLiveActionRequest(&workspace.result);
-  std::array<unsigned char, sizeof(ActionRequestRecord)> cleared{};
-  CHECK(std::memcmp(&workspace.result, cleared.data(), cleared.size()) == 0);
+  CHECK(workspace.result == ActionRequestRecord{});
   const auto untouched = [](const auto& buffer) {
     const auto* bytes = reinterpret_cast<const unsigned char*>(&buffer);
     return std::all_of(bytes, bytes + sizeof buffer,

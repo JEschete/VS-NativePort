@@ -61,6 +61,7 @@ Items::DefenderEquipment Defender(const CombatActorState& actor) {
       .shield = actor.damage.shield,
       .weapon_drawn = (actor.weapon_drawn & 1U) != 0,
       .shows_notices = actor.damage.actor_id == 0};
+  result.limbs.resize(actor.limbs.size());
   for (std::size_t i = 0; i < actor.limbs.size(); ++i) {
     const auto& limb = actor.limbs.at(i);
     result.limbs.at(i) = {limb.hp.maximum, limb.name, limb.damage.armor};
@@ -82,7 +83,8 @@ struct Rules {
   CombatActionResult result;
   std::uint32_t prerequisite{}, previous{}, last_value{};
   bool critical{};
-  std::array<std::int16_t, kArmorLossSlots> armor_loss{};
+  std::vector<std::int16_t> armor_loss =
+      std::vector<std::int16_t>(kArmorLossSlots);
 
   Rules(const CombatActionIntent& intent, const CombatRuleInputs& input,
         const Content::ActionHit& first_hit)
@@ -258,6 +260,9 @@ class HitAccess final : public HitAttributeAccess {
                          damage.accessory.current_intelligence,
                          damage.weapon.attributes.current_intelligence,
                          damage.shield.attributes.current_intelligence}};
+    stats.agility.armor.resize(actor_.limbs.size());
+    stats.intelligence.armor.resize(actor_.limbs.size());
+    stats.defense.resize(actor_.limbs.size());
     for (std::size_t i = 0; i < actor_.limbs.size(); ++i) {
       const auto& limb = actor_.limbs.at(i);
       stats.agility.armor.at(i) = limb.damage.armor.attributes.current_agility;
@@ -330,20 +335,16 @@ class Calculation final : public ActionCalculationWorld {
   }
   std::optional<int> HitCalculator(int hit, int execute) override {
     HitAdapter world(rules_);
-    const HitModifierTarget source{source_.actor,
-                                   std::bit_cast<std::int8_t>(source_.limb),
+    const HitModifierTarget source{source_.actor, source_.limb,
                                    source_.position_kind};
-    const HitModifierTarget target{target_.actor,
-                                   std::bit_cast<std::int8_t>(target_.limb),
+    const HitModifierTarget target{target_.actor, target_.limb,
                                    target_.position_kind};
     return AgilityHitChance(&source, &target, hit, execute, world);
   }
   std::optional<StatValue> StatCalculator(int hit, int execute) override {
     DamageAdapter world(rules_, target_);
-    const DamageTarget source{source_.actor,
-                              std::bit_cast<std::int8_t>(source_.limb)};
-    const DamageTarget target{target_.actor,
-                              std::bit_cast<std::int8_t>(target_.limb)};
+    const DamageTarget source{source_.actor, source_.limb};
+    const DamageTarget target{target_.actor, target_.limb};
     const bool statuses =
         Named(rules_.hit.stat_calculator, Content::HitStatCalculators(),
               "physical-damage-with-status-modifiers");
@@ -404,8 +405,10 @@ class DamageQueue final : public DamageRecoveryQueue {
   void DistributeDamage(StatValue amount) override {
     auto& actor = rules_.Actor(target_.actor);
     auto result = ReadActionHitResult(target_);
-    std::array<StatFactorVital, Items::kLimbCount> vitals{};
-    std::array<StatValue, Items::kLimbCount> limbs{};
+    result.limbs.resize(actor.limbs.size());
+    std::vector<StatFactorVital> vitals(actor.limbs.size());
+    std::vector<StatValue> limbs(actor.limbs.size());
+    rules_.armor_loss.resize(actor.limbs.size());
     for (std::size_t i = 0; i < limbs.size(); ++i) {
       vitals.at(i) = actor.limbs.at(i).hp;
       limbs.at(i) = result.limbs.at(i).hp;
@@ -413,13 +416,13 @@ class DamageQueue final : public DamageRecoveryQueue {
     const auto category = rules_.inputs.definition.category;
     std::span<const std::uint8_t> splash;
     if (DamageDistribution(category) == LimbDistribution::kSplash) {
-      Require(target_.limb < actor.armor_splash.size(),
+      Require(target_.limb >= 0 && static_cast<std::size_t>(target_.limb) <
+                                       actor.armor_splash.size(),
               "physical splash damage requires a valid limb");
       splash = actor.armor_splash.at(target_.limb);
     }
-    Require(DistributeHitLimbDamage(
-                category, std::bit_cast<std::int8_t>(target_.limb), amount,
-                vitals, splash, limbs, rules_.armor_loss),
+    Require(DistributeHitLimbDamage(category, target_.limb, amount, vitals,
+                                    splash, limbs, rules_.armor_loss),
             "physical limb damage refused its inputs");
     for (std::size_t i = 0; i < limbs.size(); ++i) {
       result.limbs.at(i).hp = limbs.at(i);
@@ -443,7 +446,7 @@ class DamageQueue final : public DamageRecoveryQueue {
     auto defender = Defender(target);
     RequireItems(Items::ConsumeHitEquipmentDp(
         rules_.ItemAction(), SourceOwner().damage.weapon, defender,
-        std::span(rules_.armor_loss).first<Items::kLimbCount>(), amount));
+        std::span(rules_.armor_loss).first(target.limbs.size()), amount));
     CommitDefender(target, defender);
   }
   void AccumulateEquipmentPp(StatValue amount) override {
@@ -551,14 +554,14 @@ class InjuryQueue final : public LimbInjuryQueue {
  public:
   InjuryQueue(Rules& rules, ActionHit& hit)
       : rules_(rules), hit_(hit), actor_(rules.Actor(hit.actor)) {}
-  std::uint8_t MobilityLimb(std::size_t index) override {
+  std::uint32_t MobilityLimb(std::size_t index) override {
     return actor_.mobility.at(index);
   }
-  StatValue CurrentHp(std::uint8_t limb) override {
+  StatValue CurrentHp(std::uint32_t limb) override {
     Require(limb < actor_.limbs.size(), "injury requires a valid limb");
     return actor_.limbs.at(limb).hp.current;
   }
-  ActionResultChange PendingHp(std::uint8_t limb) override {
+  ActionResultChange PendingHp(std::uint32_t limb) override {
     const auto result = ReadActionHitResult(hit_);
     Require(limb < result.limbs.size(), "injury requires a valid hit limb");
     return {result.limbs.at(limb).hp, result.changes.front().mode};
@@ -719,7 +722,8 @@ class ResolutionAccess final : public ResolutionActor {
  public:
   explicit ResolutionAccess(CombatActorState& actor) : actor_(actor) {}
   std::uint8_t Slot() override { return actor_.damage.actor_id; }
-  std::uint8_t DefaultLimb() override { return actor_.default_limb; }
+  std::uint32_t DefaultLimb() override { return actor_.default_limb; }
+  std::size_t LimbCount() const override { return actor_.limbs.size(); }
   bool Cancels() override { return actor_.cancels_results; }
   bool HasBlade() override { return actor_.damage.weapon.blade.id != 0; }
   std::uint8_t DamageType() override {
@@ -834,11 +838,13 @@ void ValidateActors(const CombatRuleInputs& inputs) {
 ActionHit RequestTarget(const CombatTarget& target, Rules& rules) {
   ActionHit hit{};
   if (const auto* actor = std::get_if<CombatActorTarget>(&target)) {
+    const auto& owner = rules.Actor(actor->actor);
     Require(actor->limb >= 0 &&
-                static_cast<std::size_t>(actor->limb) < Items::kLimbCount,
+                static_cast<std::size_t>(actor->limb) < owner.limbs.size(),
             "combat target limb is outside the actor");
     hit.actor = rules.Actor(actor->actor).slot;
-    hit.limb = static_cast<std::uint8_t>(actor->limb);
+    hit.limb = actor->limb;
+    hit.limbs.resize(owner.limbs.size());
   } else {
     const auto& position = std::get<CombatWorldTarget>(target);
     Require(position.kind != 0, "combat world target has actor kind");
@@ -855,8 +861,8 @@ CombatHitResult ResultTarget(const ActionHit& hit, Rules& rules) {
       .feedback = static_cast<StatusFeedback>(
           (hit.effects >> kStatusFeedbackShift) & kEffectMask)};
   if (hit.position_kind == 0) {
-    result.target = CombatActorTarget{rules.Actor(hit.actor).identity,
-                                      std::bit_cast<std::int8_t>(hit.limb)};
+    result.target =
+        CombatActorTarget{rules.Actor(hit.actor).identity, hit.limb};
   } else {
     result.target = CombatWorldTarget{
         static_cast<std::uint8_t>(hit.position_kind), hit.Position()};
@@ -896,7 +902,8 @@ CombatActionResult Resolve(const CombatActionIntent& intent,
   ActionRequest request{};
   request.action = intent.action;
   request.primary.actor = rules.Actor(intent.source).slot;
-  request.primary.limb = static_cast<std::uint8_t>(intent.source_limb);
+  request.primary.limb = intent.source_limb;
+  request.primary.limbs.resize(rules.Actor(intent.source).limbs.size());
   request.count = static_cast<std::uint16_t>(intent.targets.size());
   request.focus = intent.focus;
   for (std::size_t i = 0; i < intent.targets.size(); ++i) {

@@ -184,16 +184,7 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     VS::Actors::SpawnLiveAshleyWithEquipment();
   }
   void AllocateBattleActionState() override {
-    VS::Battle::ResetLiveCombatActions();
-    auto* action_state = static_cast<ActionState*>(
-        VS::Core::Memory::AllocateLiveFromHighEnd(sizeof(ActionState)));
-    if (action_state == nullptr) {
-      VS::Core::Errorf("boot", "failed to allocate battle action state");
-      std::abort();
-    }
-    VS::Core::Memory::ZeroLiveAlignedWords(
-        action_state, static_cast<std::int32_t>(sizeof *action_state));
-    VS::Battle::actionState = action_state;
+    VS::Battle::CreateLiveActionState();
   }
   void SetFieldRenderingEnabled(bool enabled) override {
     VS::Field::LiveSetFieldRenderingEnabled(enabled ? 1 : 0);

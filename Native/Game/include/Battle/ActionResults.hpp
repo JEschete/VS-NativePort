@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "Battle/ActorVitals.hpp"
 
@@ -83,12 +84,13 @@ struct ActionResultLimb {
 };
 struct ActorActionResult {
   std::uint8_t target{};
-  std::int8_t limb{};
+  std::int32_t limb{};
   std::uint8_t impact{};
   std::array<ActionResultChange,
              static_cast<std::size_t>(ActionResultField::kCount)>
       changes{};
-  std::array<ActionResultLimb, Items::kLimbCount> limbs{};
+  std::vector<ActionResultLimb> limbs =
+      std::vector<ActionResultLimb>(Items::kLimbCount);
   // These names retain the original hit record's reversed semantics.
   std::uint32_t inflict_statuses{};
   std::uint32_t remove_statuses{};

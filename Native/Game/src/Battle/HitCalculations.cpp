@@ -27,6 +27,7 @@ std::optional<std::int64_t> Difference(const HitAttributeStats& source,
                                        const HitAttributeStats& target,
                                        std::size_t limb, AttributeKind kind,
                                        HitAttributeWorld& world) {
+  if (limb >= target.defense.size()) return std::nullopt;
   const auto from_drawn = world.WeaponDrawn(source.actor_id);
   const auto to_drawn = world.WeaponDrawn(target.actor_id);
   if (!from_drawn || !to_drawn) return std::nullopt;
@@ -59,8 +60,7 @@ std::optional<int> AttributeChance(const HitModifierTarget* source,
                                    const HitModifierTarget* target, int hit,
                                    int variance, AttributeKind kind,
                                    HitAttributeWorld& world) {
-  if (source == nullptr || target == nullptr || target->limb < 0 ||
-      static_cast<std::size_t>(target->limb) >= kHitModifierLimbCount) {
+  if (source == nullptr || target == nullptr || target->limb < 0) {
     return std::nullopt;
   }
   auto* from = world.Stats(source->actor);

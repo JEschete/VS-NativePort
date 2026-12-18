@@ -18,6 +18,7 @@
 #include "Audio/SoundControlLive.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/VoiceOutputLive.hpp"
+#include "Battle/ActionFlow.hpp"
 #include "Battle/Ai/RoomState.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/EncounterHooks.hpp"
@@ -470,7 +471,7 @@ void ResetLiveSessionHeap() {
   // particle pool, a token and the purge overlay; it lets them go before the
   // heap and the queue are replaced (#61).
   Effects::LiveAbandonActionEffect();
-  Battle::ResetLiveCombatActions();
+  Battle::ResetLiveActionState();
   Actors::ResetLiveActorHandles();
   if (!Render::AbandonLiveFrameBeforeHeapReset()) {
     VS::Core::Errorf("boot", "frame cleanup refused before heap replacement");

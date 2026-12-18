@@ -17,7 +17,7 @@ constexpr std::uint8_t kCriticalDamage = 3;
 constexpr std::uint8_t kBreakArt = 3;
 
 // Limb HP is 32-bit (#593): the prediction no longer wraps at 16 bits.
-bool Healthy(LimbInjuryQueue& queue, std::uint8_t limb) {
+bool Healthy(LimbInjuryQueue& queue, std::uint32_t limb) {
   const auto current = queue.CurrentHp(limb);
   const auto pending = queue.PendingHp(limb);
   std::int64_t predicted = current;

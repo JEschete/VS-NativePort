@@ -56,14 +56,14 @@ class LiveInjuryQueue final : public LimbInjuryQueue {
  public:
   LiveInjuryQueue(VS::Battle::HitResult& hit, ResolutionContext& resolution)
       : hit_(hit), stats_(StatsOf(hit, resolution)), resolution_(resolution) {}
-  std::uint8_t MobilityLimb(std::size_t index) override {
+  std::uint32_t MobilityLimb(std::size_t index) override {
     return index == 0 ? stats_.mobility_limb0 : stats_.mobility_limb1;
   }
-  StatValue CurrentHp(std::uint8_t limb) override {
+  StatValue CurrentHp(std::uint32_t limb) override {
     Require(limb < std::size(stats_.limbs));
     return stats_.limbs[limb].hp;
   }
-  ActionResultChange PendingHp(std::uint8_t limb) override {
+  ActionResultChange PendingHp(std::uint32_t limb) override {
     Require(limb < std::size(hit_.limbs));
     return {hit_.limbs[limb].effects.hp_change,
             static_cast<std::uint8_t>(hit_.hp_effect)};

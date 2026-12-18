@@ -14,6 +14,7 @@
 
 #include "Actors/ActorInstances.hpp"
 #include "Battle/ActionPreview.hpp"
+#include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResults.hpp"
 #include "Battle/ActionResultsLive.hpp"
 #include "Battle/Actor.hpp"
@@ -175,6 +176,30 @@ TEST_CASE("Detached impact reports ordered owner-qualified presentation events",
   CHECK(result.events == expected);
 }
 
+TEST_CASE("Native hit conversion and impact retain wide body-part indices",
+          "[action-result-commit][combat-impact][dynamic-body-plans]") {
+  ImpactFixture f;
+  f.state.status.limbs.resize(300);
+  f.state.status.limbs.back().hp = 100;
+  f.state.status.limbs.back().max_hp = 100;
+  battle::HitResult live{};
+  live.target.target_limb = 299;
+  live.target.hp = 20;
+  live.hp_effect = 1;
+  live.limbs.resize(300);
+  live.limbs.back().effects.hp_change = 20;
+  const auto hit = battle::ReadLiveActionHit(live);
+  f.hit.target = battle::CombatActorTarget{f.actor, 299};
+  f.hit.changes = battle::ReadActionHitResult(hit);
+  const auto result = f.Run();
+  REQUIRE(result.state.status.limbs.size() == 300);
+  CHECK(result.state.status.limbs.back().hp == 80);
+  CHECK(result.state.status.hp == 60);
+  battle::HitResult copied{};
+  battle::WriteLiveActionHit(hit, copied);
+  CHECK(copied == live);
+}
+
 TEST_CASE("Exempt stats keep their role without replacing the impact owner",
           "[combat-impact][issue-56]") {
   ImpactFixture f;
@@ -253,7 +278,7 @@ TEST_CASE("Action result conversion preserves signed limbs and effect lanes",
   original.shield_pp_change = -19;
   original.limbs[4].effects.hp_change = -32768;
   original.limbs[4].effects.armor_dp_change = 32767;
-  auto hit = std::bit_cast<battle::ActionHit>(original);
+  auto hit = battle::ReadLiveActionHit(original);
   const auto result = battle::ReadActionHitResult(hit);
   CHECK(result.limb == -1);
   CHECK(result.changes.at(static_cast<std::size_t>(Field::kHp)) ==
@@ -264,7 +289,7 @@ TEST_CASE("Action result conversion preserves signed limbs and effect lanes",
         battle::ActionResultChange{-19, 2});
   CHECK(result.limbs.at(4) == battle::ActionResultLimb{-32768, 32767});
   battle::WriteActionHitResult(result, hit);
-  CHECK(hit == std::bit_cast<battle::ActionHit>(original));
+  CHECK(hit == battle::ReadLiveActionHit(original));
 }
 
 TEST_CASE("Result commit precedes reads then retains target and stats owner",

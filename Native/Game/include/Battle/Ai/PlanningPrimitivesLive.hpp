@@ -24,7 +24,6 @@ struct ActorAiState;
 struct CandidateEntryView;
 struct CandidateReadinessView;
 struct ActionTiming;
-struct ReactionRecord;
 struct PlanningWorkspace;
 }  // namespace VS::Battle::Ai
 
@@ -152,5 +151,5 @@ int RefreshActionCandidateReadinessEntry(
     VS::Battle::Ai::CandidateReadinessView* state);
 void SelectFallbackActionEntry(VS::Battle::Ai::ActorAiState* state);
 void ReconcileCompletedActionPlanEntry(
-    VS::Battle::Ai::ReactionRecord* completed_action);
+    const ActionRequestRecord* completed_action);
 }  // namespace VS::Battle::Ai

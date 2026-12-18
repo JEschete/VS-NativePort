@@ -56,6 +56,9 @@ class LiveAttributeAccess final : public HitAttributeAccess {
                            owner_.weapon.attributes.current_intelligence,
                            owner_.shield.attributes.current_intelligence,
                            {}};
+    result.defense.resize(owner_.limbs.size());
+    result.agility.armor.resize(owner_.limbs.size());
+    result.intelligence.armor.resize(owner_.limbs.size());
     for (std::size_t i = 0; i < result.defense.size(); ++i) {
       result.agility.armor.at(i) =
           owner_.limbs[i].armor.attributes.current_agility;

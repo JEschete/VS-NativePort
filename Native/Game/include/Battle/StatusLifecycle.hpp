@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "Battle/StatusHelpers.hpp"
 #include "Content/StatusCatalog.hpp"
@@ -40,12 +41,12 @@ struct StatusLifecycleState {
   std::uint32_t base_run{};
   std::uint32_t walk{};
   std::uint32_t run{};
-  std::array<std::uint8_t, 2> mobility_limbs{};
+  std::array<std::uint32_t, 2> mobility_limbs{};
   std::uint8_t actor_id{};
   bool analyzed{};
   Items::WeaponLoadout weapon{};
   Items::ShieldLoadout shield{};
-  std::array<StatusLimb, Items::kLimbCount> limbs{};
+  std::vector<StatusLimb> limbs = std::vector<StatusLimb>(Items::kLimbCount);
   friend bool operator==(const StatusLifecycleState&,
                          const StatusLifecycleState&) = default;
 };

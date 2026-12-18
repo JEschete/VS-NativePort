@@ -79,10 +79,11 @@ void RebuildLiveShieldClassAffinity(VS::Battle::ActorStats* actor_stats);
 void RebuildLiveWeaponClassAffinity(VS::Battle::ActorStats* actor_stats);
 
 // The defender's weapon-drawn state comes from VS::Battle::actors and each
-// limb's armour loss from VS::Battle::limbArmorDpLoss.
+// limb's armour loss from the current resolution.
 void ConsumeLiveHitEquipmentDp(const VS::Battle::ActionDefinition* action,
                                VS::Battle::ActorStats* source,
-                               VS::Battle::ActorStats* target, int amount);
+                               VS::Battle::ActorStats* target, int amount,
+                               const Battle::ResolutionContext& resolution);
 void AccumulateLiveHitEquipmentPp(const VS::Battle::ActionDefinition* action,
                                   VS::Battle::ActorStats* source_stats,
                                   VS::Battle::ActorStats* target_stats,

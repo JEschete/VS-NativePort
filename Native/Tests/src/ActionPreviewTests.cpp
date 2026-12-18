@@ -62,12 +62,50 @@ using VS::Battle::ActionState;
 
 namespace {
 namespace b = VS::Battle;
+b::ActionHit SeedHit(std::uint8_t byte) {
+  const auto word = 0x01010101U * byte;
+  const auto amount = std::bit_cast<std::int32_t>(word);
+  b::ActionHit hit{.actor = byte,
+                   .limb = std::bit_cast<std::int8_t>(byte),
+                   .threshold = byte,
+                   .impact = byte,
+                   .hp = amount,
+                   .mp = amount,
+                   .remove_statuses = word,
+                   .inflict_statuses = word,
+                   .effects = word,
+                   .position_kind = amount};
+  hit.stat_changes.fill(amount);
+  hit.limbs.assign(
+      9,
+      {amount, std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(word))});
+  hit.equipment_changes.fill(
+      std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(word)));
+  return hit;
+}
+b::ActionRequest SeedRequest(std::uint8_t byte) {
+  b::ActionRequest request{};
+  request.primary = SeedHit(byte);
+  request.targets.fill(request.primary);
+  request.action = request.count = request.animation = byte;
+  request.affinity = request.damage_type = byte;
+  request.focus = {byte, byte, byte, byte};
+  return request;
+}
+b::ActionRequest TypedRequest(const ActionRequestRecord& request) {
+  b::ActionRequest result{};
+  b::ReadLiveActionRequest(request, result);
+  return result;
+}
 struct Actor final : b::ResolutionActor {
-  std::uint8_t slot{}, limb = 2, damage = 3;
+  std::uint8_t slot{}, damage = 3;
+  std::uint32_t limb = 2;
+  std::size_t limb_count = 6;
   bool cancels{}, blade{};
   std::array<std::int16_t, 7> affinities{};
   std::uint8_t Slot() override { return slot; }
-  std::uint8_t DefaultLimb() override { return limb; }
+  std::uint32_t DefaultLimb() override { return limb; }
+  std::size_t LimbCount() const override { return limb_count; }
   bool Cancels() override { return cancels; }
   bool HasBlade() override { return blade; }
   std::uint8_t DamageType() override { return damage; }
@@ -211,27 +249,25 @@ struct World : b::ActionPreviewWorld {
 
 TEST_CASE("Request reset clears the complete expanded native record",
           "[action-preview][F00508]") {
-  std::array<std::uint8_t, sizeof(b::ActionRequest)> poison;
-  poison.fill(0xA5);
-  auto request = std::bit_cast<b::ActionRequest>(poison);
+  auto request = SeedRequest(0xA5);
+  ActionRequestRecord live{};
+  b::WriteLiveActionRequest(request, live);
   b::ClearActionRequest(request);
   CHECK(request == b::ActionRequest{});
-  auto live = std::bit_cast<ActionRequestRecord>(poison);
   b::ClearLiveActionRequest(&live);
-  CHECK(std::bit_cast<b::ActionRequest>(live) == request);
+  CHECK(TypedRequest(live) == request);
 }
 TEST_CASE("Hit initialization clears all effects and sets neutral impact",
           "[action-preview][F00509]") {
-  std::array<std::uint8_t, sizeof(b::ActionHit)> poison;
-  poison.fill(0xFF);
-  auto hit = std::bit_cast<b::ActionHit>(poison);
+  auto hit = SeedHit(0xFF);
+  VS::Battle::HitResult live{};
+  b::WriteLiveActionHit(hit, live);
   b::InitializeActionHit(hit);
   b::ActionHit expected{};
   expected.impact = 6;
   CHECK(hit == expected);
-  auto live = std::bit_cast<VS::Battle::HitResult>(poison);
   b::InitializeLiveActionHit(&live);
-  CHECK(std::bit_cast<b::ActionHit>(live) == expected);
+  CHECK(b::ReadLiveActionHit(live) == expected);
 }
 TEST_CASE("Hit finalization scans nine lanes in order without upper fallback",
           "[action-preview][F00513]") {
@@ -431,7 +467,7 @@ TEST_CASE("Limb preview creates a complete fresh source and narrows inputs",
   CHECK(w.captured.primary.limb == 0);
   CHECK(w.captured.focus == b::ActionPoint{});
   CHECK(w.captured.targets[0].actor == 1);
-  CHECK(w.captured.targets[0].limb == 255);
+  CHECK(w.captured.targets[0].limb == -1);
   CHECK(w.captured.count == 1);
   CHECK(w.captured.targets.back() == b::ActionHit{});
 }
@@ -476,14 +512,14 @@ TEST_CASE("Actor preview categories gate unused positions target and limb",
   CHECK(w.captured.focus == b::ActionPoint{});
 }
 TEST_CASE(
-    "Actor preview explicit limb narrows but default lookup uses full slot",
-    "[action-preview][F00516]") {
+    "Actor preview keeps a wide limb and uses the full default lookup slot",
+    "[action-preview][F00516][dynamic-body-plans]") {
   World w;
   w.capture = true;
   w.definition.category = 5;
   REQUIRE(b::PreviewActionAgainstActor(23, 0, 257, 259, w.result, w));
   CHECK(w.captured.targets[0].actor == 1);
-  CHECK(w.captured.targets[0].limb == 3);
+  CHECK(w.captured.targets[0].limb == 259);
   w.definition.category = 1;
   CHECK_FALSE(b::PreviewActionAgainstActor(23, 0, 257, -1, w.result, w));
   REQUIRE(b::PreviewActionAgainstActor(23, 0, 1, -1, w.result, w));
@@ -725,9 +761,9 @@ TEST_CASE(
   const int action = GENERATE(23, 25);
   const bool actor = GENERATE(false, true);
   const auto poison = GENERATE(0U, 127U, 255U);
-  std::array<std::uint8_t, sizeof(ActionRequestRecord)> bytes;
-  bytes.fill(static_cast<std::uint8_t>(poison));
-  auto output = std::bit_cast<ActionRequestRecord>(bytes);
+  ActionRequestRecord output{};
+  b::WriteLiveActionRequest(SeedRequest(static_cast<std::uint8_t>(poison)),
+                            output);
   f.SelfRoute(action);
   const auto affordable =
       actor ? b::PreviewLiveActionAgainstActor(action, 0, 1, 4, nullptr,
@@ -745,8 +781,7 @@ TEST_CASE(
   } else {
     b::PreviewLiveActionAgainstLimb(action, 0, 1, 4, &fresh);
   }
-  CHECK(std::bit_cast<b::ActionRequest>(output) ==
-        std::bit_cast<b::ActionRequest>(fresh));
+  CHECK(output == fresh);
 }
 TEST_CASE("Actual trap definitions support world sources without origin union",
           "[action-preview][F00514]") {
@@ -800,8 +835,7 @@ TEST_CASE(
   CHECK(result.targets[0].target.hp == 0);
   CHECK(result.targets[0].target.impact_kind == 4);
   CHECK(result.targets[254].target.hp == 321);
-  CHECK(std::bit_cast<b::ActionRequest>(source) ==
-        std::bit_cast<b::ActionRequest>(result));
+  CHECK(source == result);
 }
 TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
           "[action-preview][F00515][F00516]") {
@@ -999,7 +1033,6 @@ class CombatRandom final : public VS::Items::ItemRandom {
 
 struct PhysicalFixture {
   PreviewFixture legacy;
-  decltype(b::limbArmorDpLoss) saved_loss = b::limbArmorDpLoss;
   decltype(b::criticalHitOccurred) saved_critical = b::criticalHitOccurred;
   VS::Core::Rand15 saved_random = VS::Core::BiosRand();
   std::array<std::int32_t, VS::Core::Random::TableSize> saved_shuffle =
@@ -1057,7 +1090,6 @@ struct PhysicalFixture {
     }
   }
   ~PhysicalFixture() {
-    b::limbArmorDpLoss = saved_loss;
     b::criticalHitOccurred = saved_critical;
     VS::Core::BiosRand() = saved_random;
     std::copy(saved_shuffle.begin(), saved_shuffle.end(),
@@ -1078,7 +1110,6 @@ struct PhysicalFixture {
     b::hitFunctions.fill(nullptr);
     b::actionEffectMediators.fill(nullptr);
     b::criticalHitOccurred = 97;
-    b::limbArmorDpLoss.fill(79);
   }
   b::CombatRuleInputs Inputs(CombatRandom& random) {
     return {rule,     actors, random, bonuses, legacy.catalogs.status.rules,
@@ -1128,7 +1159,7 @@ struct PhysicalFixture {
     request.targets[0].target.target_limb = 3;
     b::ResolveLiveCompatibilityActionTargets(1, &output, &request,
                                              static_cast<int>(execute));
-    return std::bit_cast<b::ActionRequest>(output);
+    return TypedRequest(output);
   }
   b::CombatActionResult Run(CombatRandom& random, bool execute = true) {
     auto result = b::ResolvePhysicalAction(intent, Inputs(random), execute);
@@ -1310,7 +1341,6 @@ TEST_CASE("Physical rules execute with no live actors state or calculators",
   CHECK(result.actors.front().damage.risk == 10);
   CHECK(f.actors.front().damage.risk == 0);
   CHECK(b::criticalHitOccurred == 97);
-  CHECK(b::limbArmorDpLoss.front() == 79);
 }
 
 TEST_CASE("Nested physical simulations retain their own pending hit state",
@@ -1332,6 +1362,29 @@ TEST_CASE("Nested physical simulations retain their own pending hit state",
   CHECK(interleaved.draws == alone.draws);
   CHECK(nested.draws == alone.draws);
   CHECK(interleaved.random.Next(999) == alone.random.Next(999));
+}
+
+TEST_CASE("Physical action resolution retains the ninth target part",
+          "[combat-rules][dynamic-body-plans]") {
+  PhysicalFixture f;
+  auto& target = f.actors.at(1);
+  target.limbs.resize(9);
+  target.armor_splash.assign(9, std::vector<std::uint8_t>(9));
+  target.limbs.back().hp = {100, 100};
+  target.limbs.back().damage.armor.current_dp = 300;
+  target.armor_splash.back().back() = 100;
+  target.mobility = {7, 8};
+  target.default_limb = 8;
+  f.intent.targets = {b::CombatActorTarget{target.identity, 8}};
+  CombatRandom random;
+  random.lowest_draws = true;
+  const auto result = f.Run(random);
+  REQUIRE(result.hits.size() == 1);
+  const auto& hit = result.hits.front().changes;
+  REQUIRE(hit.limbs.size() == 9);
+  CHECK(hit.limb == 8);
+  CHECK(hit.limbs.back().hp > 0);
+  CHECK(result.actors.at(1).limbs.back().damage.armor.current_dp < 300);
 }
 
 TEST_CASE("Physical rules refuse stale identities before consuming random",
@@ -1524,7 +1577,7 @@ TEST_CASE(
     const auto resolved =
         b::TryResolveLiveCombatRequest(1, result, request, false);
     if (!resolved) FAIL(resolved.error());
-    CHECK(std::bit_cast<b::ActionRequest>(result) == expected);
+    CHECK(TypedRequest(result) == expected);
   }
   CHECK(VS::Core::NextLiveRandomBounded(100000) == random_after);
 }

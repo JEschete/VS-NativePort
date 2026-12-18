@@ -81,7 +81,7 @@ ea6cd897af4c,CAPACITY,medium,pattern,,LootInventoryText,Native/Game/include/Menu
 36891f9ba8fc,CAPACITY,medium,pattern,,InventoryTerminalContextState,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,149,InventoryTerminalContextState.active[kInventoryTerminalControllerCount],60,34,open,
 4d160a2f65a6,CAPACITY,medium,pattern,,actorRecords,Native/Game/src/Actors/ActorRecord.hpp,222,actorRecords[kActorTableSlots],55,14,open,
 1f67a5a4c900,CAPACITY,medium,pattern,,weaponModels,Native/Game/src/Actors/SkeletonLiveState.hpp,25,weaponModels[kWeaponModelCount],55,14,open,
-a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,35,actors[kBattleActorSlotCount],56,24,open,
+a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,34,actors[kBattleActorSlotCount],56,24,open,
 99a9739f33e9,CAPACITY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.hpp,38,previewWeaponModelAliases[1],56,24,open,
 dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,396,gimmickInstances[kGimmickInstanceCount],45,3,open,
 7515fc1e8e03,CAPACITY,medium,pattern,,InventoryStorage,Native/Game/src/Menu/Container/Storage.hpp,26,InventoryStorage.items_to_transfer[kPendingTransferSlots],60,34,open,
@@ -166,16 +166,16 @@ da544b30a510,DIV-ZERO,medium,pattern,F00977,TextureOverlayPixels,Native/Game/src
 a2853bdb5cb8,DIV-ZERO,medium,pattern,,TextureScrollMove,Native/Game/src/Actors/TextureAnimation.cpp,215,divisor,55,14,open,
 f8da63549b09,DIV-ZERO,medium,pattern,F01851,ApplyLearnedActionUnlocks,Native/Game/src/Battle/ActionOutcomes.cpp,100,Save,56,24,open,
 79ae3dfcb24b,DIV-ZERO,medium,pattern,F01851,ApplyLearnedActionUnlocks,Native/Game/src/Battle/ActionOutcomes.cpp,101,Save,56,24,open,
-237b8d3f6d5a,DIV-ZERO,low,pattern,,Regenerate,Native/Game/src/Battle/ActorVitals.cpp,63,(drawn ? kDrawnMpInterval : kStatusInterval),56,24,open,
-5a13dc2ba296,DIV-ZERO,low,pattern,,Regenerate,Native/Game/src/Battle/ActorVitals.cpp,66,(drawn ? kDrawnHpInterval : kRestInterval),56,24,open,
-688ed2071431,DIV-ZERO,medium,pattern,F00525,UpdateActorVitals,Native/Game/src/Battle/ActorVitals.cpp,142,static_cast,56,24,open,
-9f66cf8d9bf8,DIV-ZERO,medium,pattern,,ReadablePlanningBytes,Native/Game/src/Battle/Ai/PlanningPrimitivesLive.cpp,128,alignment,57,23,open,
+88e165783a1e,DIV-ZERO,medium,pattern,,RecoverHp,Native/Game/src/Battle/ActorVitals.cpp,47,state.status.limbs.size(),56,24,open,
+237b8d3f6d5a,DIV-ZERO,low,pattern,,Regenerate,Native/Game/src/Battle/ActorVitals.cpp,64,(drawn ? kDrawnMpInterval : kStatusInterval),56,24,open,
+5a13dc2ba296,DIV-ZERO,low,pattern,,Regenerate,Native/Game/src/Battle/ActorVitals.cpp,67,(drawn ? kDrawnHpInterval : kRestInterval),56,24,open,
+9f66cf8d9bf8,DIV-ZERO,medium,pattern,,ReadablePlanningBytes,Native/Game/src/Battle/Ai/PlanningPrimitivesLive.cpp,104,alignment,57,23,open,
 19e1bfedf4f8,DIV-ZERO,medium,pattern,,DrawChoice,Native/Game/src/Battle/Ai/Wander.cpp,159,static_cast,57,23,open,
 fe461f81515b,DIV-ZERO,medium,pattern,,Roam,Native/Game/src/Battle/Ai/Wander.cpp,168,range,57,23,open,
-9d5af25e3107,DIV-ZERO,medium,pattern,,Progress,Native/Game/src/Battle/CombatActionLive.cpp,147,Items,56,24,false-positive,Divisor is Items::kUnarmedWeaponCategory (constant 10 in Items/EquipmentStats.hpp); the pattern matched only the namespace token.
-8a2386d43d62,DIV-ZERO,medium,pattern,,CommitCalculation,Native/Game/src/Battle/CombatActionLive.cpp,185,Items,56,24,false-positive,Divisor is Items::kUnarmedWeaponCategory (constant 10 in Items/EquipmentStats.hpp); the pattern matched only the namespace token.
+9d5af25e3107,DIV-ZERO,medium,pattern,,Progress,Native/Game/src/Battle/CombatActionLive.cpp,149,Items,56,24,false-positive,Divisor is Items::kUnarmedWeaponCategory (constant 10 in Items/EquipmentStats.hpp); the pattern matched only the namespace token.
+8a2386d43d62,DIV-ZERO,medium,pattern,,CommitCalculation,Native/Game/src/Battle/CombatActionLive.cpp,187,Items,56,24,false-positive,Divisor is Items::kUnarmedWeaponCategory (constant 10 in Items/EquipmentStats.hpp); the pattern matched only the namespace token.
 f55183295dcf,DIV-ZERO,low,pattern,,Defense,Native/Game/src/Battle/DamageCalculations.cpp,223,((c.to.risk >> 1) + kPercent),56,24,false-positive,c.to.risk is std::uint16_t so the divisor is at least kPercent (100)
-ff7c2bc2c19e,DIV-ZERO,medium,pattern,F00396,DistributeHitLimbDamage,Native/Game/src/Battle/DamagePolicies.cpp,83,static_cast,56,24,open,
+ff7c2bc2c19e,DIV-ZERO,medium,pattern,F00396,DistributeHitLimbDamage,Native/Game/src/Battle/DamagePolicies.cpp,84,static_cast,56,24,open,
 51b6152f82c1,DIV-ZERO,medium,pattern,,Primitive,Native/Game/src/Battle/FloatingLabelRenderingLive.cpp,103,alignof(std::uint32_t),56,24,open,
 917ce3fafef9,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRendering.cpp,61,maximum,56,24,guarded,DrawHudStatGauge returns when maximum == 0 before calling GaugeFill; HudRenderingTests covers the absent-maximum path
 dccc46474def,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRendering.cpp,65,gauge.maximum,56,24,open,

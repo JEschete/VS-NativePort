@@ -22,6 +22,7 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreview.hpp"
+#include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
@@ -3801,7 +3802,7 @@ TEST_CASE("Live single target carries a position group's id in the pad",
   battle::LiveSetSingleActionTarget();
   CHECK(selection.target_count == 1);
   CHECK(hit.targets_position == 4);
-  const auto point = std::bit_cast<battle::ActionHit>(hit).Position();
+  const auto point = battle::ReadLiveActionHit(hit).Position();
   CHECK(point.x == 10);
   CHECK(point.y == -20);
   CHECK(point.z == 30);

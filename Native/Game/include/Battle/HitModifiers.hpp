@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace VS::Battle {
 inline constexpr std::size_t kHitModifierGemCount = 3;
@@ -14,7 +15,8 @@ struct HitModifierStats {
   std::array<std::uint8_t, kHitModifierGemCount> weapon_gems{};
   std::array<std::uint8_t, kHitModifierGemCount> shield_gems{};
   std::uint16_t risk{};
-  std::array<std::uint8_t, kHitModifierLimbCount> chain_evasion{};
+  std::vector<std::uint8_t> chain_evasion =
+      std::vector<std::uint8_t>(kHitModifierLimbCount);
 };
 
 struct HitModifierAction {
@@ -25,7 +27,7 @@ struct HitModifierAction {
 
 struct HitModifierTarget {
   std::uint8_t actor{};
-  std::int8_t limb{};
+  std::int32_t limb{};
   std::int32_t targets_position{};
 };
 

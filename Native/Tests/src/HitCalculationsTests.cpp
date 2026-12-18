@@ -221,13 +221,27 @@ TEST_CASE(
   auto& a = w.actors.at(0).state.agility;
   a.base = 100;
   a.accessory = -30;
-  a.armor.fill(-2);
+  std::ranges::fill(a.armor, -2);
   CHECK(w.Calculate(battle::AgilityHitChance) == 158);
   w.target.targets_position = 1;
   w.source.targets_position = 1;
   CHECK(w.Calculate(battle::AgilityHitChance) == 158);
   w.actors.at(1).state.defense.at(0) = -5;
   CHECK(w.Calculate(battle::AgilityHitChance) == 163);
+}
+
+TEST_CASE("Hit chance includes armor and defense beyond the sixth part",
+          "[hit-calculations][dynamic-body-plans]") {
+  AttributeWorld w;
+  auto& target = w.actors.at(1).state;
+  target.defense.resize(300);
+  target.agility.armor.resize(300);
+  target.defense.back() = 7;
+  target.agility.armor.back() = 3;
+  w.target.limb = 299;
+  CHECK(w.Calculate(battle::AgilityHitChance) == 90);
+  w.target.limb = 300;
+  CHECK_FALSE(w.Calculate(battle::AgilityHitChance));
 }
 TEST_CASE("Agility drawn checks use each stats owner not input hit slot",
           "[hit-calculations][F00344]") {

@@ -23,7 +23,7 @@ enum class CombatControl { kPlayer, kAi };
 
 struct CombatActorTarget {
   Actors::SpawnedActor actor = Actors::SpawnedActor::kNone;
-  std::int8_t limb{};
+  std::int32_t limb{};
   friend bool operator==(const CombatActorTarget&,
                          const CombatActorTarget&) = default;
 };
@@ -42,7 +42,7 @@ using CombatTarget = std::variant<CombatActorTarget, CombatWorldTarget>;
 struct CombatActionIntent {
   CombatControl control = CombatControl::kPlayer;
   Actors::SpawnedActor source = Actors::SpawnedActor::kNone;
-  std::int8_t source_limb{};
+  std::int32_t source_limb{};
   std::uint16_t action{};
   std::vector<CombatTarget> targets;
   bool redirected{};
@@ -67,11 +67,13 @@ struct CombatActorState {
   StatValue hp{}, max_hp{}, mp{}, max_mp{};
   StatValue agility{};
   std::uint32_t statuses{}, immunities{};
-  std::array<CombatLimbState, Items::kLimbCount> limbs{};
-  std::array<std::array<std::uint8_t, Items::kLimbCount>, Items::kLimbCount>
-      armor_splash{};
-  std::array<std::uint8_t, 2> mobility{};
-  std::uint8_t default_limb{};
+  std::vector<CombatLimbState> limbs =
+      std::vector<CombatLimbState>(Items::kLimbCount);
+  std::vector<std::vector<std::uint8_t>> armor_splash =
+      std::vector<std::vector<std::uint8_t>>(
+          Items::kLimbCount, std::vector<std::uint8_t>(Items::kLimbCount));
+  std::array<std::uint32_t, 2> mobility{};
+  std::uint32_t default_limb{};
   std::uint16_t recovery_timer{};
   std::uint8_t recovery_bonus{};
 };

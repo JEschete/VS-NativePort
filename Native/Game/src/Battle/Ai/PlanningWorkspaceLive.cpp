@@ -26,13 +26,6 @@ using VS::Battle::ActionRequestRecord;
 namespace VS::Battle::Ai {
 namespace {
 
-// The completed-plan reconcile and relationship update read the request's
-// header as func_800DEEA4_t; its target list starts where that header ends.
-static_assert(sizeof(VS::Battle::HitResult) ==
-              sizeof(VS::Battle::Ai::EngagementActor));
-static_assert(offsetof(ActionRequestRecord, targets) ==
-              sizeof(VS::Battle::Ai::ReactionRecord));
-
 // actor->command.fields.unk8 bit 5 (74088.c:1590, lbu 0x8).
 constexpr unsigned kSuppressAwarenessIndicator = 0x20;
 
@@ -47,15 +40,11 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
  public:
   LiveActionPlanningRoom(FrameContext& frame, ActionRequestRecord* request,
                          PlanningWorkspace& workspace)
-      : LiveFrameWorld(frame),
-        request_(request),
-        record_(reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(request)),
-        workspace_(workspace) {}
+      : LiveFrameWorld(frame), request_(request), workspace_(workspace) {}
   LiveActionPlanningRoom(FrameContext& frame, const CombatActionResult& result,
                          PlanningWorkspace& workspace)
       : LiveFrameWorld(frame),
         request_(nullptr),
-        record_(nullptr),
         combat_(&result),
         workspace_(workspace) {}
 
@@ -78,7 +67,7 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
     if (combat_ != nullptr) {
       ApplyLiveCombatRelationshipChanges(Frame(), *combat_);
     } else {
-      ApplyLiveActionRelationshipChanges(Frame(), record_);
+      ApplyLiveActionRelationshipChanges(Frame(), request_);
     }
   }
 
@@ -163,7 +152,6 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
   }
 
   const ActionRequestRecord* request_;
-  VS::Battle::Ai::ReactionRecord* record_;
   const CombatActionResult* combat_ = nullptr;
   PlanningWorkspace& workspace_;
 };

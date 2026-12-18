@@ -611,12 +611,13 @@ TEST_CASE("Room-delay plans reset or raise the awareness indicator",
 
 TEST_CASE("The live request reads the primary target, not padded offsets",
           "[combat][ai][planning]") {
-  ActionRequestRecord request;
-  std::memset(&request, 0, sizeof request);
+  ActionRequestRecord request{};
   request.primary_target.target.target_actor = 7;
   request.primary_target.risk_change = 3;
   request.primary_target.targets_position = 0;
-  std::memset(&request.targets[0], 0x5A, sizeof request.targets[0]);
+  request.targets[0].target.target_actor = 0x5A;
+  request.targets[0].targets_position = 0x5A;
+  request.targets[0].limbs.resize(9);
   PlanningRequest decoded = VS::Battle::Ai::PlanningRequestOf(request);
   CHECK(decoded.primary_target == 7);
   CHECK(decoded.targets_position == 0);

@@ -30,7 +30,7 @@ std::int16_t EquipmentChange(std::int32_t amount) {
 
 ActorActionResult ReadActionHitResult(const ActionHit& hit) {
   ActorActionResult result{.target = hit.actor,
-                           .limb = std::bit_cast<std::int8_t>(hit.limb),
+                           .limb = hit.limb,
                            .impact = hit.impact,
                            .inflict_statuses = hit.inflict_statuses,
                            .remove_statuses = hit.remove_statuses};
@@ -45,6 +45,7 @@ ActorActionResult ReadActionHitResult(const ActionHit& hit) {
                                                (hit.effects >> EffectShift(i)) &
                                                kResultEffectMask)};
   }
+  result.limbs.resize(hit.limbs.size());
   for (std::size_t i = 0; i < result.limbs.size(); ++i) {
     result.limbs.at(i) = {hit.limbs.at(i).hp, hit.limbs.at(i).armor_dp};
   }
@@ -53,7 +54,7 @@ ActorActionResult ReadActionHitResult(const ActionHit& hit) {
 
 void WriteActionHitResult(const ActorActionResult& result, ActionHit& hit) {
   hit.actor = result.target;
-  hit.limb = std::bit_cast<std::uint8_t>(result.limb);
+  hit.limb = result.limb;
   hit.impact = result.impact;
   hit.inflict_statuses = result.inflict_statuses;
   hit.remove_statuses = result.remove_statuses;
@@ -73,6 +74,7 @@ void WriteActionHitResult(const ActorActionResult& result, ActionHit& hit) {
               hit.stat_changes.begin());
   std::transform(amounts.begin() + kEquipmentResultStart, amounts.end(),
                  hit.equipment_changes.begin(), EquipmentChange);
+  hit.limbs.resize(result.limbs.size());
   for (std::size_t i = 0; i < hit.limbs.size(); ++i) {
     const auto& limb = result.limbs.at(i);
     hit.limbs.at(i) = {.hp = limb.hp, .armor_dp = limb.armor_dp};
@@ -355,7 +357,11 @@ bool ApplyActorActionResult(ActorActionResultWorld& world) {
     stats->Write(state);
     world.Number(target, hit.limb, amount, kValueLabels.at(index));
     state = stats->Read();
-    ApplyValue(state, world.ReadHit(), field, change.mode);
+    hit = world.ReadHit();
+    if (field == Field::kHp && hit.limbs.size() != state.status.limbs.size()) {
+      return false;
+    }
+    ApplyValue(state, hit, field, change.mode);
   }
   if (!ApplyEquipment(state, world.ReadHit())) return false;
   stats->Write(state);

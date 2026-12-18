@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "Battle/ActionResults.hpp"
 #include "Battle/StatusHelpers.hpp"
@@ -108,7 +109,7 @@ class ImpactWorld final : public ActorActionResultWorld,
   }
   void EnchantArmor(StatusLifecycleState& state,
                     const ElementEnchantment& change) override {
-    std::array<Items::ArmorLoadout, Items::kLimbCount> armor{};
+    std::vector<Items::ArmorLoadout> armor(state.limbs.size());
     for (std::size_t limb = 0; limb < armor.size(); ++limb) {
       armor.at(limb) = state.limbs.at(limb).armor;
     }

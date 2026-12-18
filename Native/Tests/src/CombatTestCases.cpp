@@ -288,8 +288,6 @@ struct AbilityEffectFixture : AbilityFixture {
   VS::Battle::ResolutionContext resolution{};
   decltype(VS::Battle::statCalculators) saved_calculators =
       VS::Battle::statCalculators;
-  decltype(VS::Battle::limbArmorDpLoss) saved_limb_damage =
-      VS::Battle::limbArmorDpLoss;
   int saved_critical = VS::Battle::criticalHitOccurred;
   VS::Battle::Ai::ActorAiState ai[2]{};
   VS::Battle::HitResult source{};
@@ -342,8 +340,6 @@ struct AbilityEffectFixture : AbilityFixture {
   ~AbilityEffectFixture() {
     std::copy(saved_calculators.begin(), saved_calculators.end(),
               VS::Battle::statCalculators.begin());
-    std::copy(saved_limb_damage.begin(), saved_limb_damage.end(),
-              VS::Battle::limbArmorDpLoss.begin());
     VS::Battle::criticalHitOccurred = saved_critical;
   }
 

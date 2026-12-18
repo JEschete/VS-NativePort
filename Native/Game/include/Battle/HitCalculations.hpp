@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "Battle/HitModifiers.hpp"
 #include "Battle/StatValues.hpp"
@@ -13,7 +14,8 @@ struct HitAttributes {
   std::int16_t accessory{};
   std::int16_t weapon{};
   std::int16_t shield{};
-  std::array<std::int16_t, kHitModifierLimbCount> armor{};
+  std::vector<std::int16_t> armor =
+      std::vector<std::int16_t>(kHitModifierLimbCount);
 };
 struct HitAttributeStats {
   std::uint8_t actor_id{};
@@ -22,7 +24,8 @@ struct HitAttributeStats {
   StatValue max_hp{};
   HitAttributes agility{};
   HitAttributes intelligence{};
-  std::array<std::int8_t, kHitModifierLimbCount> defense{};
+  std::vector<std::int8_t> defense =
+      std::vector<std::int8_t>(kHitModifierLimbCount);
 };
 
 class HitAttributeAccess {

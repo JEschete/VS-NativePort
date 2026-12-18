@@ -15,9 +15,9 @@ namespace VS::Battle {
 class LimbInjuryQueue {
  public:
   virtual ~LimbInjuryQueue() = default;
-  [[nodiscard]] virtual std::uint8_t MobilityLimb(std::size_t index) = 0;
-  [[nodiscard]] virtual StatValue CurrentHp(std::uint8_t limb) = 0;
-  [[nodiscard]] virtual ActionResultChange PendingHp(std::uint8_t limb) = 0;
+  [[nodiscard]] virtual std::uint32_t MobilityLimb(std::size_t index) = 0;
+  [[nodiscard]] virtual StatValue CurrentHp(std::uint32_t limb) = 0;
+  [[nodiscard]] virtual ActionResultChange PendingHp(std::uint32_t limb) = 0;
   [[nodiscard]] virtual std::uint32_t ActiveStatuses() = 0;
   [[nodiscard]] virtual bool PlayerTarget() = 0;
   [[nodiscard]] virtual std::uint8_t InjuryRule(std::size_t limb) = 0;

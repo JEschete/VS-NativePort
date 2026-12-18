@@ -15,7 +15,7 @@ struct DamageHit {
 };
 struct DamageTarget {
   std::uint8_t actor{};
-  std::int8_t limb{};
+  std::int32_t limb{};
 };
 struct DamageStats {
   std::uint8_t actor_id{};

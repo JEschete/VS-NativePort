@@ -145,6 +145,7 @@ struct TargetSphereLabelView {
 struct LimbEffects {
   std::int32_t hp_change;
   std::int16_t armor_dp_change;
+  friend bool operator==(const LimbEffects&, const LimbEffects&) = default;
 };
 
 inline constexpr std::size_t kShapeVertexAxisCount = 3;

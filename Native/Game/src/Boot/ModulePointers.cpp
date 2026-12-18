@@ -812,8 +812,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof(decltype(VS::Battle::characterState)), 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F1A0Cu, 4u, &VS::Battle::criticalHitOccurred,
      sizeof VS::Battle::criticalHitOccurred, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1A10u, 16u, &VS::Battle::limbArmorDpLoss,
-     sizeof VS::Battle::limbArmorDpLoss, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F1A48u, 4u, &VS::Field::screenTransitionStep,
      sizeof VS::Field::screenTransitionStep, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F1A50u, 24u, &VS::Actors::ashleyMoveInput,

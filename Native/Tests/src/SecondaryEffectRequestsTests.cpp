@@ -13,7 +13,7 @@ namespace fx = VS::Effects;
 
 struct BoneCall {
   std::uint8_t actor{};
-  std::int8_t limb{};
+  std::int32_t limb{};
   std::int32_t kind{};
 };
 
@@ -46,7 +46,7 @@ class FakeWorld final : public fx::ActionImpactWorld {
   std::uint8_t HitPrerequisite(std::uint16_t /*action*/) override {
     return prerequisite;
   }
-  std::int32_t BoneTag(std::uint8_t actor, std::int8_t limb,
+  std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
                        std::int32_t kind) override {
     bones.push_back({actor, limb, kind});
     order.push_back('T');

@@ -1,10 +1,12 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/DamagePoliciesLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <iterator>
 #include <type_traits>
+#include <vector>
 
 #include "Battle/Action.hpp"
 #include "Battle/Actor.hpp"
@@ -35,7 +37,7 @@ const VS::Battle::ActorStats* StatsOf(const VS::Battle::HitResult* hit,
   return resolution.BindStats(actor->stats);
 }
 auto HitAmounts(const VS::Battle::HitResult& hit) {
-  std::array<StatValue, Items::kLimbCount> result{};
+  std::vector<StatValue> result(hit.limbs.size());
   for (std::size_t i = 0; i < result.size(); ++i) {
     result[i] = hit.limbs[i].effects.hp_change;
   }
@@ -47,7 +49,7 @@ void CommitAmounts(VS::Battle::HitResult& hit, HitLimbAmounts amounts) {
   }
 }
 auto Vitals(const VS::Battle::ActorStats& stats) {
-  std::array<StatFactorVital, Items::kLimbCount> result{};
+  std::vector<StatFactorVital> result(stats.limbs.size());
   for (std::size_t i = 0; i < result.size(); ++i) {
     result[i] = {stats.limbs[i].hp, stats.limbs[i].max_hp};
   }
@@ -75,34 +77,42 @@ void LiveDistributeHitLimbDamage(ActionDefinition* action,
                                  VS::Battle::HitResult* hit, StatValue amount,
                                  ResolutionContext& resolution) {
   // The original clears before resolving any required actor/action input.
-  ClearHitLimbArmorLoss(VS::Battle::limbArmorDpLoss);
+  auto& armor_loss = resolution.limb_armor_dp_loss;
+  const auto count = hit != nullptr ? hit->limbs.size() : Items::kLimbCount;
+  ClearHitLimbArmorLoss(
+      std::span(armor_loss).first(std::min(count, armor_loss.size())));
   Require(action != nullptr);
   const auto* stats = StatsOf(hit, resolution);
+  if (stats != nullptr) hit->limbs.resize(stats->limbs.size());
+  if (armor_loss.size() < hit->limbs.size()) {
+    armor_loss.resize(hit->limbs.size());
+  }
   const auto category = static_cast<std::uint8_t>(action->category);
   const auto kind = DamageDistribution(category);
-  std::array<StatFactorVital, Items::kLimbCount> vitals{};
-  std::array<std::uint8_t, Items::kLimbCount> splash{};
+  std::vector<StatFactorVital> vitals;
+  std::vector<std::uint8_t> splash;
   std::span<const StatFactorVital> used_vitals;
   std::span<const std::uint8_t> used_splash;
   if (kind == LimbDistribution::kEven) {
     Require(stats != nullptr);
-    for (std::size_t i = 0; i < vitals.size(); ++i) {
-      vitals[i].maximum = stats->limbs[i].max_hp;
-    }
+    vitals = Vitals(*stats);
     used_vitals = vitals;
   } else if (kind == LimbDistribution::kSplash) {
     Require(stats != nullptr);
     const auto limb = hit->target.target_limb;
-    Require(limb >= 0 && static_cast<std::size_t>(limb) < splash.size());
-    for (std::size_t i = 0; i < splash.size(); ++i) {
-      splash[i] = static_cast<std::uint8_t>(stats->dp_splash[limb][i]);
+    Require(limb >= 0 &&
+            static_cast<std::size_t>(limb) < stats->dp_splash.size());
+    const auto& row = stats->dp_splash[limb];
+    splash.reserve(row.size());
+    for (const auto value : row) {
+      splash.push_back(static_cast<std::uint8_t>(value));
     }
     used_splash = splash;
   }
   auto amounts = HitAmounts(*hit);
   Require(DistributeHitLimbDamage(category, hit->target.target_limb, amount,
                                   used_vitals, used_splash, amounts,
-                                  VS::Battle::limbArmorDpLoss));
+                                  armor_loss));
   CommitAmounts(*hit, amounts);
 }
 
@@ -112,9 +122,14 @@ void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
                                 ResolutionContext& resolution) {
   const auto* stats = StatsOf(hit, resolution);
   Require(stats != nullptr);
+  hit->limbs.resize(stats->limbs.size());
+  auto& armor_loss = resolution.limb_armor_dp_loss;
+  if (armor_loss.size() < hit->limbs.size()) {
+    armor_loss.resize(hit->limbs.size());
+  }
   const auto vitals = Vitals(*stats);
   auto amounts = HitAmounts(*hit);
-  DistributeLimbRecovery(amount, vitals, amounts, VS::Battle::limbArmorDpLoss);
+  Require(DistributeLimbRecovery(amount, vitals, amounts, armor_loss));
   CommitAmounts(*hit, amounts);
 }
 // decomp: getLastValue (src/BATTLE/BATTLE.PRG/146C.c:11170; was _getLastValue).

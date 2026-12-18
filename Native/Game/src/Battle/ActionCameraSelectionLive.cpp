@@ -13,6 +13,7 @@
 #include "Battle/ActionCategoryCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPresentationLive.hpp"
+#include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Sphere.hpp"
@@ -66,7 +67,7 @@ struct LiveQueue final : ActionCameraRequest {
       return native->hits.empty() ? ActionHit{}
                                   : ProjectLiveCombatHit(native->hits.front());
     }
-    return std::bit_cast<ActionHit>(record.targets[0]);
+    return ReadLiveActionHit(record.targets[0]);
   }
   std::uint16_t Count() const override {
     return native ? static_cast<std::uint16_t>(native->hits.size())

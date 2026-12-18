@@ -150,7 +150,8 @@ class LiveQueue final : public DamageRecoveryQueue {
   void ConsumeEquipmentDp(StatValue amount) override {
     Require(action_ != nullptr);
     Items::ConsumeLiveHitEquipmentDp(action_, &StatsOf(source_stats_),
-                                     &StatsOf(target_stats_), amount);
+                                     &StatsOf(target_stats_), amount,
+                                     resolution_);
   }
   void AccumulateEquipmentPp(StatValue amount) override {
     Require(action_ != nullptr);

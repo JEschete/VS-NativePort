@@ -29,6 +29,7 @@ HitModifierStats ReadStats(const VS::Battle::ActorStats& stats) {
     result.weapon_gems.at(i) = stats.weapon.gems[i].gem_effects;
     result.shield_gems.at(i) = stats.shield.gems[i].gem_effects;
   }
+  result.chain_evasion.resize(stats.limbs.size());
   for (std::size_t i = 0; i < result.chain_evasion.size(); ++i) {
     result.chain_evasion.at(i) =
         static_cast<std::uint8_t>(stats.limbs[i].chain_evasion);
@@ -67,9 +68,7 @@ class LiveHitModifierWorld final : public HitModifierWorld {
 
 std::optional<HitModifierTarget> ReadHit(const VS::Battle::HitResult* hit) {
   if (hit == nullptr) return std::nullopt;
-  return HitModifierTarget{hit->target.target_actor,
-                           std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(
-                               hit->target.target_limb)),
+  return HitModifierTarget{hit->target.target_actor, hit->target.target_limb,
                            hit->targets_position};
 }
 

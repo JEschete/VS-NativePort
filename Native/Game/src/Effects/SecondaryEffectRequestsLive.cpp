@@ -12,6 +12,7 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
+#include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Hit.hpp"
@@ -122,8 +123,9 @@ class LiveWorld final : public ActionImpactWorld {
         Refuse("retired combat action target");
         return std::nullopt;
       }
-      return LiveImpactTarget(
-          std::bit_cast<Battle::HitResult>(Battle::ProjectLiveCombatHit(hit)));
+      Battle::HitResult projected{};
+      Battle::WriteLiveActionHit(Battle::ProjectLiveCombatHit(hit), projected);
+      return LiveImpactTarget(projected);
     }
     const ActionRequestRecord* queued = Queued();
     if (queued == nullptr) return std::nullopt;
@@ -140,7 +142,7 @@ class LiveWorld final : public ActionImpactWorld {
     return static_cast<std::uint8_t>(
         VS::Battle::actionDefinitions[action].hits[0].prerequisite_function_id);
   }
-  std::int32_t BoneTag(std::uint8_t actor, std::int8_t limb,
+  std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
                        std::int32_t kind) override {
     return Actors::FindLiveActorBoneTag(actor, limb, kind);
   }

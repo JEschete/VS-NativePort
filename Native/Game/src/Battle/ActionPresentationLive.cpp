@@ -116,12 +116,12 @@ struct LiveAction final : PresentationAction {
   void ClearId() override { record.action_id = 0; }
   ActionHit Primary() const override {
     if (native) return ProjectLiveCombatHit(native->source);
-    return std::bit_cast<ActionHit>(record.primary_target);
+    return ReadLiveActionHit(record.primary_target);
   }
   ActionHit Target(std::size_t index) const override {
     if (native) return ProjectLiveCombatHit(native->hits.at(index));
     Require(index < std::size(record.targets));
-    return std::bit_cast<ActionHit>(record.targets[index]);
+    return ReadLiveActionHit(record.targets[index]);
   }
   std::uint16_t Count() const override {
     return native ? static_cast<std::uint16_t>(native->hits.size())

@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace VS::Battle {
@@ -37,14 +38,14 @@ void RecoverMp(ActorVitalsState& state, VitalsActor& actor) {
 }
 
 bool RecoverHp(ActorVitalsState& state, std::int32_t limb_index) {
-  if (limb_index < 0 ||
-      static_cast<std::size_t>(limb_index) >= state.status.limbs.size()) {
+  if (limb_index < 0 || state.status.limbs.empty()) {
     return false;
   }
   if (state.status.hp != 0 && state.status.hp < state.status.max_hp) {
     ++state.status.hp;
   }
-  auto& limb = state.status.limbs.at(static_cast<std::size_t>(limb_index));
+  auto& limb = state.status.limbs.at(static_cast<std::size_t>(limb_index) %
+                                     state.status.limbs.size());
   if (limb.max_hp != 0 && limb.hp < limb.max_hp) ++limb.hp;
   return true;
 }
@@ -139,8 +140,9 @@ std::optional<int> UpdateActorVitals(ActorVitalsWorld& world) {
   }
   world.SetCounter(WrappedAdd(world.Counter(), world.Ticks()) % kCycle);
   if (world.Counter() % kDrawnHpInterval == 0) {
-    world.SetRegeneratingLimb(WrappedAdd(world.RegeneratingLimb(), 1) %
-                              static_cast<int>(Items::kLimbCount));
+    const auto step = world.RegeneratingLimb();
+    world.SetRegeneratingLimb(
+        step == std::numeric_limits<std::int32_t>::max() ? 0 : step + 1);
   }
   const int timer_result = world.SceneTimer();
   return timer_result != 0 ? timer_result : outcome;

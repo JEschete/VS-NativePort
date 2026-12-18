@@ -6,11 +6,13 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -55,7 +57,11 @@ using VS::Battle::ActionRequestRecord;
 namespace {
 template <typename T>
 auto ObjectBytes(const T& object) {
-  return std::bit_cast<std::array<std::byte, sizeof(T)>>(object);
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    return std::bit_cast<std::array<std::byte, sizeof(T)>>(object);
+  } else {
+    return object;
+  }
 }
 
 struct VerticalMovementFixture {
@@ -324,13 +330,13 @@ struct SimulationResultsFixture : PlanningFixture {
              VS::Battle::Ai::kBattleActorSlotCount>
       rows{};
   ActionRequestRecord* request = nullptr;
-  VS::Battle::Ai::ReactionRecord* workspace = nullptr;
+  ActionRequestRecord* workspace = nullptr;
   SimulationResultsFixture() {
     request = static_cast<ActionRequestRecord*>(
         VS::Core::Memory::AllocateLiveFromLowEnd(sizeof(ActionRequestRecord)));
     if (request == nullptr) throw std::bad_alloc();
-    std::memset(request, 0, sizeof(*request));
-    workspace = reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(request);
+    std::construct_at(request);
+    workspace = request;
     workspace->action_id = 42;
     for (std::size_t index = 0; index < rows.size(); ++index) {
       rows[index].actor_id = static_cast<unsigned>(index);
@@ -346,6 +352,7 @@ struct SimulationResultsFixture : PlanningFixture {
       rows[index].statuses = 0x80000000;
     }
   }
+  ~SimulationResultsFixture() { std::destroy_at(request); }
 };
 
 struct ReadinessFixture : PlanningFixture {
@@ -640,8 +647,7 @@ struct CompletedPlanFixture {
   }
 
   void Reconcile() {
-    VS::Battle::Ai::ReconcileCompletedActionPlanEntry(
-        reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(&request));
+    VS::Battle::Ai::ReconcileCompletedActionPlanEntry(&request);
   }
 
   auto Bytes() const {
@@ -1069,16 +1075,16 @@ TEST_CASE(
   candidate.threshold = 54321;
   candidate.opaque0 = -123456;
   fixture.workspace->target_count = 4;
-  fixture.workspace->targets[0].target_actor = 3;
+  fixture.workspace->targets[0].target.target_actor = 3;
   fixture.workspace->targets[0].targets_position = 1;
-  fixture.workspace->targets[0].hit_threshold = 128;
-  fixture.workspace->targets[1].target_actor = 2;
-  fixture.workspace->targets[1].hit_threshold = 128;
-  fixture.workspace->targets[2].target_actor = 3;
-  fixture.workspace->targets[3].target_actor = 3;
-  fixture.workspace->targets[3].hit_threshold = 99;
+  fixture.workspace->targets[0].target.hit_threshold = 128;
+  fixture.workspace->targets[1].target.target_actor = 2;
+  fixture.workspace->targets[1].target.hit_threshold = 128;
+  fixture.workspace->targets[2].target.target_actor = 3;
+  fixture.workspace->targets[3].target.target_actor = 3;
+  fixture.workspace->targets[3].target.hit_threshold = 99;
   for (unsigned threshold = 0; threshold < 256; ++threshold) {
-    fixture.workspace->targets[2].hit_threshold =
+    fixture.workspace->targets[2].target.hit_threshold =
         static_cast<unsigned char>(threshold);
     auto expected = candidate;
     expected.weight = (threshold + threshold / 4 + threshold / 32) & 255;
@@ -1106,12 +1112,9 @@ TEST_CASE(
   fixture.workspace->target_count = 256;
   CHECK_FALSE(VS::Battle::Ai::UpdateLiveCandidateHitWeight(fixture.request,
                                                            &candidate));
-  auto* short_workspace = static_cast<VS::Battle::Ai::ReactionRecord*>(
-      VS::Core::Memory::AllocateLiveFromLowEnd(
-          sizeof(VS::Battle::Ai::ReactionRecord)));
+  auto* short_workspace =
+      VS::Core::Memory::AllocateLiveFromLowEnd(sizeof(VS::Battle::HitResult));
   REQUIRE(short_workspace != nullptr);
-  std::memset(short_workspace, 0, sizeof(*short_workspace));
-  short_workspace->target_count = 1;
   CHECK_FALSE(VS::Battle::Ai::UpdateLiveCandidateHitWeight(
       reinterpret_cast<ActionRequestRecord*>(short_workspace), &candidate));
   CHECK_FALSE(
@@ -1262,10 +1265,10 @@ TEST_CASE("Native candidate simulation refuses absent or short result storage",
   SimulationResultsFixture fixture;
   VS::Battle::Ai::ActionCandidateRecord candidate{};
   const auto rows_before = fixture.rows;
-  auto* short_workspace = VS::Core::Memory::AllocateLiveFromLowEnd(
-      sizeof(VS::Battle::Ai::ReactionRecord));
+  auto* short_workspace =
+      VS::Core::Memory::AllocateLiveFromLowEnd(sizeof(VS::Battle::HitResult));
   REQUIRE(short_workspace != nullptr);
-  std::memset(short_workspace, 0x5A, sizeof(VS::Battle::Ai::ReactionRecord));
+  std::memset(short_workspace, 0x5A, sizeof(VS::Battle::HitResult));
   CHECK_FALSE(VS::Battle::Ai::SimulateLiveActionCandidate(
       fixture.frame, nullptr, &fixture.state, fixture.rows, &candidate,
       VS::Battle::Ai::CandidateSimulationMode::kLimb));
@@ -1274,8 +1277,7 @@ TEST_CASE("Native candidate simulation refuses absent or short result storage",
       &fixture.state, fixture.rows, &candidate,
       VS::Battle::Ai::CandidateSimulationMode::kLimb));
   const auto* short_bytes = static_cast<const unsigned char*>(short_workspace);
-  CHECK(std::all_of(short_bytes,
-                    short_bytes + sizeof(VS::Battle::Ai::ReactionRecord),
+  CHECK(std::all_of(short_bytes, short_bytes + sizeof(VS::Battle::HitResult),
                     [](unsigned char value) { return value == 0x5A; }));
   CHECK(std::memcmp(rows_before.data(), fixture.rows.data(),
                     sizeof(rows_before)) == 0);
@@ -1909,17 +1911,17 @@ TEST_CASE(
   SimulationResultsFixture fixture;
   VS::Battle::actionDefinitions[42].type = 3;
   VS::Battle::actionDefinitions[42].cost = 55;
-  fixture.workspace->primary_target.hp = 7;
+  fixture.workspace->primary_target.target.hp = 7;
   fixture.workspace->primary_target.hp_effect = 2;
-  fixture.workspace->primary_target.added_statuses = 3;
-  fixture.workspace->primary_target.removed_statuses = 1;
+  fixture.workspace->primary_target.remove_statuses = 3;
+  fixture.workspace->primary_target.inflict_statuses = 1;
   fixture.workspace->target_count = 2;
-  fixture.workspace->targets[0].target_actor = 0;
-  fixture.workspace->targets[0].hp = 30;
+  fixture.workspace->targets[0].target.target_actor = 0;
+  fixture.workspace->targets[0].target.hp = 30;
   fixture.workspace->targets[0].hp_effect = 2;
-  fixture.workspace->targets[1].target_actor = 0;
-  fixture.workspace->targets[1].hp = 10;
-  fixture.workspace->targets[1].removed_statuses = 2;
+  fixture.workspace->targets[1].target.target_actor = 0;
+  fixture.workspace->targets[1].target.hp = 10;
+  fixture.workspace->targets[1].inflict_statuses = 2;
   auto expected = fixture.rows;
   expected[0].hp = 27;
   expected[0].statuses = 0x80000000;
@@ -1937,19 +1939,19 @@ TEST_CASE("Native simulated results decode all signed resource operations",
     VS::Battle::actionDefinitions[42].type = type;
     VS::Battle::actionDefinitions[42].cost = 5;
     auto& performer = fixture.workspace->primary_target;
-    performer.hp = 7;
+    performer.target.hp = 7;
     performer.hp_effect = 2;
-    performer.mp = -9;
+    performer.target.mp = -9;
     performer.weapon_dp_change = 9;
     performer.weapon_dp_effect = 2;
     performer.armor_dp_change = -8;
     performer.armor_dp_effect = 3;
-    performer.added_statuses = 5;
-    performer.removed_statuses = 1;
+    performer.remove_statuses = 5;
+    performer.inflict_statuses = 1;
     fixture.workspace->target_count = 1;
     auto& target = fixture.workspace->targets[0];
-    target.target_actor = 1;
-    target.mp = INT16_MAX;
+    target.target.target_actor = 1;
+    target.target.mp = INT16_MAX;
     target.weapon_dp_change = 5;
     target.weapon_dp_effect = 2;
     target.armor_dp_change = INT16_MIN;
@@ -1989,10 +1991,10 @@ TEST_CASE(
   SimulationResultsFixture fixture;
   fixture.workspace->action_id = UINT16_MAX;
   fixture.workspace->primary_target.targets_position = -1;
-  fixture.workspace->primary_target.target_actor = 255;
+  fixture.workspace->primary_target.target.target_actor = 255;
   fixture.workspace->target_count = 1;
   fixture.workspace->targets[0].targets_position = 1;
-  fixture.workspace->targets[0].target_actor = 255;
+  fixture.workspace->targets[0].target.target_actor = 255;
   using RowBytes = std::array<std::byte, sizeof(fixture.rows)>;
   const auto before = std::bit_cast<RowBytes>(fixture.rows);
   REQUIRE(VS::Battle::Ai::ApplyLiveSimulatedActionResults(fixture.request,
@@ -2009,15 +2011,12 @@ TEST_CASE("Native simulated results refuse short tails and invalid actor slots",
   CHECK_FALSE(VS::Battle::Ai::ApplyLiveSimulatedActionResults(fixture.request,
                                                               fixture.rows));
   fixture.workspace->target_count = 0;
-  fixture.workspace->primary_target.target_actor = 16;
+  fixture.workspace->primary_target.target.target_actor = 16;
   CHECK_FALSE(VS::Battle::Ai::ApplyLiveSimulatedActionResults(fixture.request,
                                                               fixture.rows));
-  auto* short_workspace = static_cast<VS::Battle::Ai::ReactionRecord*>(
-      VS::Core::Memory::AllocateLiveFromLowEnd(
-          sizeof(VS::Battle::Ai::ReactionRecord)));
+  auto* short_workspace =
+      VS::Core::Memory::AllocateLiveFromLowEnd(sizeof(VS::Battle::HitResult));
   REQUIRE(short_workspace != nullptr);
-  std::memset(short_workspace, 0, sizeof(*short_workspace));
-  short_workspace->target_count = 1;
   CHECK_FALSE(VS::Battle::Ai::ApplyLiveSimulatedActionResults(
       reinterpret_cast<ActionRequestRecord*>(short_workspace), fixture.rows));
   CHECK_FALSE(

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "Battle/ActionResolution.hpp"
 #include "Battle/BattleTypes.hpp"
@@ -17,6 +18,7 @@ inline constexpr int kHitLimbCount = 6;
 // decomp: the limbs union of HitEntity (src/BATTLE/BATTLE.PRG/hitEntity.h:47)
 struct HitLimbResult {
   VS::Battle::LimbEffects effects;
+  friend bool operator==(const HitLimbResult&, const HitLimbResult&) = default;
 };
 
 // A native record: the HP, MP and attribute changes are 32-bit (#593), so it
@@ -48,12 +50,13 @@ struct HitResult {
   std::uint32_t shield_pp_effect : 2;
   std::uint32_t source_result : 2;
   std::uint32_t reserved_bits28 : 4;
-  HitLimbResult limbs[kHitLimbCount];
+  std::vector<HitLimbResult> limbs = std::vector<HitLimbResult>(kHitLimbCount);
   std::int16_t weapon_dp_change;
   std::int16_t weapon_pp_change;
   std::int16_t armor_dp_change;
   std::int16_t shield_pp_change;
   std::int32_t targets_position;
+  friend bool operator==(const HitResult&, const HitResult&) = default;
 };
 
 }  // namespace VS::Battle

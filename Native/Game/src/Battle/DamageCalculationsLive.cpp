@@ -132,9 +132,7 @@ class LiveDamageWorld final : public DamageWorld {
 };
 std::optional<DamageTarget> Target(const VS::Battle::HitResult* hit) {
   if (hit == nullptr) return std::nullopt;
-  return DamageTarget{hit->target.target_actor,
-                      std::bit_cast<std::int8_t>(
-                          static_cast<std::uint8_t>(hit->target.target_limb))};
+  return DamageTarget{hit->target.target_actor, hit->target.target_limb};
 }
 StatValue Checked(std::optional<StatValue> value) {
   if (!value) {

@@ -74,34 +74,10 @@ static_assert(std::tuple_size_v<
               kCandidateCapacity);
 constexpr int kRestoreOperation = 2;
 constexpr int kAimedSimulationMode = 3;
-constexpr auto kTargetOffset = offsetof(ReactionRecord, targets);
 static_assert(std::tuple_size_v<decltype(ActionRequestRecord::targets)> ==
               kTargetPreviewCapacity);
-static_assert(kTargetOffset == offsetof(ActionRequestRecord, targets));
-static_assert(sizeof(VS::Battle::Ai::EngagementActor) ==
-              sizeof(VS::Battle::HitResult));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, hp) ==
-              offsetof(VS::Battle::HitResult, target.hp));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, mp) ==
-              offsetof(VS::Battle::HitResult, target.mp));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, added_statuses) ==
-              offsetof(VS::Battle::HitResult, remove_statuses));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, removed_statuses) ==
-              offsetof(VS::Battle::HitResult, inflict_statuses));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, reserved30) ==
-              offsetof(VS::Battle::HitResult, limbs));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, weapon_dp_change) ==
-              offsetof(VS::Battle::HitResult, weapon_dp_change));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, armor_dp_change) ==
-              offsetof(VS::Battle::HitResult, armor_dp_change));
 // func_800DEB10 reads the completed request through func_800DEEA4_t and the
 // performer's command argument as two halves (lhu +0x0C, lhu +0x0E).
-static_assert(offsetof(VS::Battle::Ai::ReactionRecord, primary_target) ==
-              offsetof(ActionRequestRecord, primary_target));
-static_assert(offsetof(VS::Battle::Ai::ReactionRecord, target_count) ==
-              offsetof(ActionRequestRecord, target_count));
-static_assert(offsetof(VS::Battle::Ai::EngagementActor, targets_position) ==
-              offsetof(VS::Battle::HitResult, targets_position));
 static_assert(offsetof(VS::Battle::Ai::EngagementData, opaque_c) ==
               offsetof(VS::Battle::Actor, command_arg0));
 static_assert(offsetof(VS::Battle::Ai::EngagementData, opaque_e) ==
@@ -150,49 +126,47 @@ bool OverlappingPlanningBytes(const void* left, std::size_t left_bytes,
                                    : left_start - right_start < right_bytes;
 }
 
-SimulatedActorEffect SimulationEffectOf(
-    const VS::Battle::Ai::EngagementActor& entry) {
-  return {.actor_id = entry.target_actor,
-          .ignored = entry.targets_position != 0,
-          .hp = {entry.hp, static_cast<std::uint8_t>(entry.hp_effect)},
-          .mp = {entry.mp, static_cast<std::uint8_t>(entry.mp_effect)},
-          .weapon_dp = {entry.weapon_dp_change,
-                        static_cast<std::uint8_t>(entry.weapon_dp_effect)},
-          .shield_dp = {entry.armor_dp_change,
-                        static_cast<std::uint8_t>(entry.armor_dp_effect)},
-          .statuses_set = entry.added_statuses,
-          .statuses_clear = entry.removed_statuses,
-          .hit_threshold = entry.hit_threshold};
+// decomp: func_800DEB10 (src/BATTLE/BATTLE.PRG/74088.c:856-906; was
+// func_800DEB10_t)
+SimulatedActorEffect SimulationEffectOf(const HitResult& entry) {
+  return {
+      .actor_id = entry.target.target_actor,
+      .ignored = entry.targets_position != 0,
+      .hp = {entry.target.hp, static_cast<std::uint8_t>(entry.hp_effect)},
+      .mp = {entry.target.mp, static_cast<std::uint8_t>(entry.mp_effect)},
+      .weapon_dp = {entry.weapon_dp_change,
+                    static_cast<std::uint8_t>(entry.weapon_dp_effect)},
+      .shield_dp = {entry.armor_dp_change,
+                    static_cast<std::uint8_t>(entry.armor_dp_effect)},
+      .statuses_set = std::bit_cast<std::uint32_t>(entry.remove_statuses),
+      .statuses_clear = std::bit_cast<std::uint32_t>(entry.inflict_statuses),
+      .hit_threshold = entry.target.hit_threshold};
 }
 
+// decomp: func_800DEEA4 (src/BATTLE/BATTLE.PRG/74088.c:969-982; was
+// func_800DEEA4_t)
 struct SimulationSnapshot {
-  const VS::Battle::Ai::ReactionRecord* source = nullptr;
-  VS::Battle::Ai::ReactionRecord header{};
-  std::size_t bytes = 0;
+  const ActionRequestRecord* source = nullptr;
+  std::uint16_t action_id{};
+  SimulatedActorEffect primary{};
   std::vector<SimulatedActorEffect> targets;
 };
 
 std::optional<SimulationSnapshot> ReadSimulationSnapshot(
-    VS::Battle::Ai::ReactionRecord* workspace) {
+    const ActionRequestRecord* workspace) {
   if (!ReadablePlanningRecord(workspace)) return std::nullopt;
-  SimulationSnapshot result;
-  result.source = workspace;
-  std::memcpy(&result.header, workspace, sizeof(result.header));
-  const auto count = static_cast<std::size_t>(result.header.target_count);
-  result.bytes =
-      kTargetOffset + count * sizeof(VS::Battle::Ai::EngagementActor);
-  if (count > kTargetPreviewCapacity ||
-      !ReadablePlanningBytes(workspace, result.bytes,
-                             alignof(VS::Battle::Ai::ReactionRecord))) {
+  const auto count = static_cast<std::size_t>(workspace->target_count);
+  if (count > workspace->targets.size()) {
     return std::nullopt;
   }
+  SimulationSnapshot result{
+      .source = workspace,
+      .action_id = workspace->action_id,
+      .primary = SimulationEffectOf(workspace->primary_target),
+      .targets = {}};
   result.targets.reserve(count);
-  const auto* source = reinterpret_cast<const std::byte*>(workspace);
   for (std::size_t index = 0; index < count; ++index) {
-    VS::Battle::Ai::EngagementActor entry{};
-    std::memcpy(&entry, source + kTargetOffset + index * sizeof(entry),
-                sizeof(entry));
-    result.targets.push_back(SimulationEffectOf(entry));
+    result.targets.push_back(SimulationEffectOf(workspace->targets[index]));
   }
   return result;
 }
@@ -522,8 +496,7 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
     return true;
   }
   std::optional<std::span<const SimulatedActorEffect>> Hits() override {
-    auto snapshot = ReadSimulationSnapshot(
-        reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(result_workspace_));
+    auto snapshot = ReadSimulationSnapshot(result_workspace_);
     if (!snapshot) return std::nullopt;
     hits_ = std::move(snapshot->targets);
     return std::span<const SimulatedActorEffect>(hits_);
@@ -975,11 +948,8 @@ class LiveCompletedActionPlan final : public CompletedActionPlanHost {
       if (index >= native_targets_->size()) return std::nullopt;
       return (*native_targets_)[index];
     }
-    if (request_ == nullptr || index >= std::size(request_->targets) ||
-        !ReadablePlanningBytes(
-            request_,
-            kTargetOffset + (index + 1) * sizeof(VS::Battle::HitResult),
-            alignof(ActionRequestRecord))) {
+    if (!ReadablePlanningRecord(request_) ||
+        index >= std::size(request_->targets)) {
       return std::nullopt;
     }
     const auto& target = std::span(request_->targets)[index];
@@ -1812,31 +1782,26 @@ bool ApplyLiveSimulatedActionResults(
                              alignof(VS::Battle::Ai::ActionTiming))) {
     return false;
   }
-  auto* workspace =
-      reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(result_workspace);
-  const auto snapshot = ReadSimulationSnapshot(workspace);
+  const auto snapshot = ReadSimulationSnapshot(result_workspace);
   if (!snapshot) return false;
-  const auto& header = snapshot->header;
   if (OverlappingPlanningBytes(rows.data(), rows.size_bytes(), snapshot->source,
-                               snapshot->bytes)) {
+                               sizeof(ActionRequestRecord))) {
     return false;
   }
   ActionCost cost{};
-  if (header.primary_target.targets_position == 0) {
-    if (header.action_id >= std::size(VS::Battle::actionDefinitions)) {
+  if (!snapshot->primary.ignored) {
+    if (snapshot->action_id >= std::size(VS::Battle::actionDefinitions)) {
       return false;
     }
-    const auto& action = VS::Battle::actionDefinitions[header.action_id];
+    const auto& action = VS::Battle::actionDefinitions[snapshot->action_id];
     cost = {.type = action.type, .cost = action.cost};
   }
   std::array<ActorCondition, kBattleActorSlotCount> conditions{};
   for (std::size_t index = 0; index < rows.size(); ++index) {
     conditions[index] = SimulationConditionOf(rows[index]);
   }
-  if (!ApplySimulatedActionResults(conditions, cost,
-                                   SimulationEffectOf(header.primary_target),
-                                   snapshot->targets) ||
-      snapshot->source != workspace) {
+  if (!ApplySimulatedActionResults(conditions, cost, snapshot->primary,
+                                   snapshot->targets)) {
     return false;
   }
   for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -1900,8 +1865,7 @@ bool UpdateLiveCandidateHitWeight(
   if (!ReadablePlanningRecord(candidate)) {
     return RefusePlanning("AI hit weighting requires a readable candidate");
   }
-  const auto snapshot = ReadSimulationSnapshot(
-      reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(result_workspace));
+  const auto snapshot = ReadSimulationSnapshot(result_workspace);
   if (!snapshot) {
     return RefusePlanning("AI hit weighting requires a complete result tail");
   }
@@ -2110,8 +2074,7 @@ void ReconcileLiveCompletedActionPlan(const FrameContext& frame,
                                       const ActionRequestRecord* request) {
   std::optional<CompletedAction> action;
   if (request != nullptr) {
-    Require(ReadablePlanningBytes(request, kTargetOffset,
-                                  alignof(ActionRequestRecord)),
+    Require(ReadablePlanningRecord(request),
             "Completed action reconciliation requires a complete request");
     action = CompletedAction{
         .action_id = request->action_id,
@@ -2224,9 +2187,8 @@ void VS::Battle::Ai::SelectFallbackActionEntry(
 }
 
 void VS::Battle::Ai::ReconcileCompletedActionPlanEntry(
-    VS::Battle::Ai::ReactionRecord* completed_action) {
+    const ActionRequestRecord* completed_action) {
   LiveFrameOperation frame;
   CaptureLiveActorAiQueryInputs(frame, LiveActorStateStore());
-  VS::Battle::Ai::ReconcileLiveCompletedActionPlan(
-      frame, reinterpret_cast<const ActionRequestRecord*>(completed_action));
+  VS::Battle::Ai::ReconcileLiveCompletedActionPlan(frame, completed_action);
 }

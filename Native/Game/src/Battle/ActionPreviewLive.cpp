@@ -40,12 +40,41 @@ using VS::Battle::TargetVolume;
 
 namespace VS::Battle {
 namespace {
-static_assert(sizeof(ActionHit) == sizeof(VS::Battle::HitResult));
-static_assert(sizeof(ActionRequest) == sizeof(ActionRequestRecord));
-static_assert(offsetof(ActionRequest, targets) ==
-              offsetof(ActionRequestRecord, targets));
-static_assert(offsetof(ActionRequest, focus) ==
-              offsetof(ActionRequestRecord, focus_position));
+constexpr unsigned kEffectLaneBits = 2;
+constexpr unsigned kReservedEffectShift = 28;
+constexpr std::uint32_t kEffectLaneMask = 3;
+
+void ReadHit(const HitResult& hit, ActionHit& value) {
+  value.actor = hit.target.target_actor;
+  value.limb = hit.target.target_limb;
+  value.threshold = hit.target.hit_threshold;
+  value.impact = hit.target.impact_kind;
+  value.hp = hit.target.hp;
+  value.mp = hit.target.mp;
+  value.stat_changes = {hit.risk_change,         hit.strength_change,
+                        hit.intelligence_change, hit.agility_change,
+                        hit.max_hp_change,       hit.max_mp_change};
+  value.remove_statuses = std::bit_cast<std::uint32_t>(hit.remove_statuses);
+  value.inflict_statuses = std::bit_cast<std::uint32_t>(hit.inflict_statuses);
+  const std::array<std::uint32_t, kReservedEffectShift / kEffectLaneBits> modes{
+      hit.hp_effect,        hit.mp_effect,           hit.risk_effect,
+      hit.strength_effect,  hit.intelligence_effect, hit.agility_effect,
+      hit.max_hp_effect,    hit.max_mp_effect,       hit.stat_status_effect,
+      hit.weapon_dp_effect, hit.weapon_pp_effect,    hit.armor_dp_effect,
+      hit.shield_pp_effect, hit.source_result};
+  value.effects = hit.reserved_bits28 << kReservedEffectShift;
+  for (std::size_t index = 0; index < modes.size(); ++index) {
+    value.effects |= modes[index] << (index * kEffectLaneBits);
+  }
+  value.limbs.resize(hit.limbs.size());
+  for (std::size_t index = 0; index < hit.limbs.size(); ++index) {
+    value.limbs[index] = {hit.limbs[index].effects.hp_change,
+                          hit.limbs[index].effects.armor_dp_change};
+  }
+  value.equipment_changes = {hit.weapon_dp_change, hit.weapon_pp_change,
+                             hit.armor_dp_change, hit.shield_pp_change};
+  value.position_kind = hit.targets_position;
+}
 [[noreturn]] void Refuse() {
   VS::Core::Errorf("battle",
                    "Action preview/resolution refused used missing state "
@@ -89,7 +118,8 @@ struct LiveActor final : ResolutionActor {
   explicit LiveActor(VS::Battle::ActorStats& value) : stats(value) {}
   VS::Battle::ActorStats& stats;
   std::uint8_t Slot() override { return stats.actor_id; }
-  std::uint8_t DefaultLimb() override { return stats.default_target_limb; }
+  std::uint32_t DefaultLimb() override { return stats.default_target_limb; }
+  std::size_t LimbCount() const override { return stats.limbs.size(); }
   bool Cancels() override { return stats.cancels_hit_results != 0; }
   bool HasBlade() override { return stats.weapon.blade.id != 0; }
   std::uint8_t DamageType() override {
@@ -192,7 +222,7 @@ class LiveWorld final : public ActionPreviewWorld {
   std::optional<ActionPoint> TargetPosition(int slot, int limb) override {
     const auto actor = Actor(slot);
     if (!actor || actor.value() == nullptr || limb < 0 ||
-        static_cast<std::size_t>(limb) >= kActionLimbCount) {
+        static_cast<std::size_t>(limb) >= actor.value()->LimbCount()) {
       return std::nullopt;
     }
     if (frame_ != nullptr) return FrameTargetPosition(slot, limb);
@@ -304,7 +334,8 @@ class LiveWorld final : public ActionPreviewWorld {
   bool Resolve(std::uint32_t action, ActionRequest& result,
                ActionRequest& source, int execute) override {
     if (preview_result == nullptr) Refuse();
-    auto live_source = std::bit_cast<ActionRequestRecord>(source);
+    ActionRequestRecord live_source{};
+    WriteLiveActionRequest(source, live_source);
     const auto live_action = std::bit_cast<int>(action);
     const auto native =
         TryResolveLiveCombatRequest(live_action, *preview_result, live_source,
@@ -319,8 +350,8 @@ class LiveWorld final : public ActionPreviewWorld {
           std::bit_cast<int>(action), preview_result, &live_source, execute,
           frame_, resolution_);
     }
-    result = std::bit_cast<ActionRequest>(*preview_result);
-    source = std::bit_cast<ActionRequest>(live_source);
+    ReadLiveActionRequest(*preview_result, result);
+    ReadLiveActionRequest(live_source, source);
     return true;
   }
   std::optional<std::uint32_t> PreviewCost(std::uint32_t action,
@@ -331,9 +362,9 @@ class LiveWorld final : public ActionPreviewWorld {
   }
   void Publish() override {
     if (live_result_ == nullptr) return;
-    *live_result_ = std::bit_cast<ActionRequestRecord>(*result_);
+    WriteLiveActionRequest(*result_, *live_result_);
     if (live_source_ != live_result_) {
-      *live_source_ = std::bit_cast<ActionRequestRecord>(*source_);
+      WriteLiveActionRequest(*source_, *live_source_);
     }
   }
 
@@ -368,9 +399,9 @@ class LiveWorld final : public ActionPreviewWorld {
   };
   void Reload() {
     if (live_result_ == nullptr) return;
-    *result_ = std::bit_cast<ActionRequest>(*live_result_);
+    ReadLiveActionRequest(*live_result_, *result_);
     if (live_source_ != live_result_) {
-      *source_ = std::bit_cast<ActionRequest>(*live_source_);
+      ReadLiveActionRequest(*live_source_, *source_);
     }
   }
   VS::Battle::HitResult* LiveHit(ActionHit& hit) {
@@ -402,7 +433,7 @@ void ResolveLiveCompatibilityActionTargetsInContext(
   ForgetLiveCombatRequest(*result);
   ActionRequest native_result{};
   ActionRequest native_source{};
-  if (result != source) native_source = std::bit_cast<ActionRequest>(*source);
+  if (result != source) ReadLiveActionRequest(*source, native_source);
   auto& input = result == source ? native_result : native_source;
   LiveWorld world(native_result, input, *result, *source, frame, resolution);
   if (!ResolveActionTargets(static_cast<std::uint32_t>(action), native_result,
@@ -412,6 +443,89 @@ void ResolveLiveCompatibilityActionTargetsInContext(
   world.Publish();
 }
 }  // namespace
+
+ActionHit ReadLiveActionHit(const HitResult& hit) {
+  ActionHit value;
+  ReadHit(hit, value);
+  return value;
+}
+
+void WriteLiveActionHit(const ActionHit& value, HitResult& hit) {
+  hit.target = {.target_actor = value.actor,
+                .target_limb = value.limb,
+                .hit_threshold = value.threshold,
+                .impact_kind = value.impact,
+                .hp = value.hp,
+                .mp = value.mp};
+  hit.risk_change = value.stat_changes[0];
+  hit.strength_change = value.stat_changes[1];
+  hit.intelligence_change = value.stat_changes[2];
+  hit.agility_change = value.stat_changes[3];
+  hit.max_hp_change = value.stat_changes[4];
+  hit.max_mp_change = value.stat_changes[5];
+  hit.remove_statuses = std::bit_cast<std::int32_t>(value.remove_statuses);
+  hit.inflict_statuses = std::bit_cast<std::int32_t>(value.inflict_statuses);
+  auto modes = value.effects;
+  const auto next = [&modes] {
+    const auto mode = modes & kEffectLaneMask;
+    modes >>= kEffectLaneBits;
+    return mode;
+  };
+  hit.hp_effect = next();
+  hit.mp_effect = next();
+  hit.risk_effect = next();
+  hit.strength_effect = next();
+  hit.intelligence_effect = next();
+  hit.agility_effect = next();
+  hit.max_hp_effect = next();
+  hit.max_mp_effect = next();
+  hit.stat_status_effect = next();
+  hit.weapon_dp_effect = next();
+  hit.weapon_pp_effect = next();
+  hit.armor_dp_effect = next();
+  hit.shield_pp_effect = next();
+  hit.source_result = next();
+  hit.reserved_bits28 = modes;
+  hit.limbs.resize(value.limbs.size());
+  for (std::size_t index = 0; index < value.limbs.size(); ++index) {
+    hit.limbs[index].effects = {value.limbs[index].hp,
+                                value.limbs[index].armor_dp};
+  }
+  hit.weapon_dp_change = value.equipment_changes[0];
+  hit.weapon_pp_change = value.equipment_changes[1];
+  hit.armor_dp_change = value.equipment_changes[2];
+  hit.shield_pp_change = value.equipment_changes[3];
+  hit.targets_position = value.position_kind;
+}
+
+void ReadLiveActionRequest(const ActionRequestRecord& source,
+                           ActionRequest& destination) {
+  destination.action = source.action_id;
+  destination.affinity = std::bit_cast<std::uint8_t>(source.affinity);
+  destination.damage_type = std::bit_cast<std::uint8_t>(source.damage_type);
+  ReadHit(source.primary_target, destination.primary);
+  destination.animation = source.target_redirected;
+  destination.count = source.target_count;
+  for (std::size_t index = 0; index < source.targets.size(); ++index) {
+    ReadHit(source.targets[index], destination.targets[index]);
+  }
+  destination.focus = std::bit_cast<ActionPoint>(source.focus_position);
+}
+
+void WriteLiveActionRequest(const ActionRequest& source,
+                            ActionRequestRecord& destination) {
+  destination.action_id = source.action;
+  destination.affinity = std::bit_cast<std::int8_t>(source.affinity);
+  destination.damage_type = std::bit_cast<std::int8_t>(source.damage_type);
+  WriteLiveActionHit(source.primary, destination.primary_target);
+  destination.target_redirected = source.animation;
+  destination.target_count = source.count;
+  for (std::size_t index = 0; index < source.targets.size(); ++index) {
+    WriteLiveActionHit(source.targets[index], destination.targets[index]);
+  }
+  destination.focus_position = std::bit_cast<SVECTOR>(source.focus);
+}
+
 ActionPoint ActionPointFromSegmentHit(const Field::SegmentHit& hit) {
   return {hit.x, hit.y, hit.z,
           static_cast<std::int16_t>(hit.actor_slot ? *hit.actor_slot + 1 : 0)};
@@ -423,21 +537,21 @@ void ClearLiveActionRequest(void* request) {
   ForgetLiveCombatRequest(*static_cast<ActionRequestRecord*>(request));
   ActionRequest value;
   ClearActionRequest(value);
-  std::memcpy(request, &value, sizeof value);
+  WriteLiveActionRequest(value, *static_cast<ActionRequestRecord*>(request));
 }
 // decomp: func_80085718 (src/BATTLE/BATTLE.PRG/146C.c:12898).
 void InitializeLiveActionHit(VS::Battle::HitResult* hit) {
   if (hit == nullptr) Refuse();
   ActionHit value;
   InitializeActionHit(value);
-  *hit = std::bit_cast<VS::Battle::HitResult>(value);
+  WriteLiveActionHit(value, *hit);
 }
 // decomp: func_80085A34 (src/BATTLE/BATTLE.PRG/146C.c:13024).
 void FinalizeLiveActionHit(VS::Battle::HitResult* hit) {
   if (hit == nullptr) Refuse();
-  auto value = std::bit_cast<ActionHit>(*hit);
+  auto value = ReadLiveActionHit(*hit);
   FinalizeActionHit(value);
-  *hit = std::bit_cast<VS::Battle::HitResult>(value);
+  WriteLiveActionHit(value, *hit);
 }
 // decomp: func_80085B10 (src/BATTLE/BATTLE.PRG/146C.c:13221).
 void ResolveLiveActionTargets(int action, ActionRequestRecord* result,

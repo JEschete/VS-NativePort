@@ -376,7 +376,7 @@ class LiveRelationshipChanges final
     : public LiveFrameWorld<RelationshipChangeHost> {
  public:
   LiveRelationshipChanges(FrameContext& frame,
-                          VS::Battle::Ai::ReactionRecord* record)
+                          const ActionRequestRecord* record)
       : LiveFrameWorld(frame), record_(record) {}
   LiveRelationshipChanges(FrameContext& frame, const CombatActionResult& result)
       : LiveFrameWorld(frame), record_(nullptr), combat_(&result) {}
@@ -393,9 +393,7 @@ class LiveRelationshipChanges final
       return;
     }
     // The original passes the completed action as actionStatApplication.
-    ApplyLiveActorActionReaction(
-        Frame(), ReactionState(actor_id),
-        reinterpret_cast<const ActionRequestRecord*>(record_));
+    ApplyLiveActorActionReaction(Frame(), ReactionState(actor_id), record_);
   }
   void PropagateRelationships(int actor_id) override {
     PropagateLiveActorRelationships(Frame(), ReactionState(actor_id));
@@ -408,7 +406,7 @@ class LiveRelationshipChanges final
     return reinterpret_cast<VS::Battle::Ai::ReactionView*>(state);
   }
 
-  VS::Battle::Ai::ReactionRecord* record_;
+  const ActionRequestRecord* record_;
   const CombatActionResult* combat_ = nullptr;
 };
 
@@ -600,9 +598,8 @@ void SelectLiveActionMovementMode(
               });
 }
 
-void ApplyLiveActionRelationshipChanges(
-    VS::Battle::Ai::FrameContext& frame,
-    VS::Battle::Ai::ReactionRecord* record) {
+void ApplyLiveActionRelationshipChanges(VS::Battle::Ai::FrameContext& frame,
+                                        const ActionRequestRecord* record) {
   LiveRelationshipChanges host(frame, record);
   Require(ApplyActionRelationshipChanges(host),
           "AI relationship changes require a valid battle actor list");

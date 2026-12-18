@@ -84,7 +84,7 @@ std::optional<Calculation> Prepare(const DamageTarget* source,
   c.target = world.Stats(target->actor);
   if (c.source == nullptr || c.target == nullptr) return std::nullopt;
   if (target->limb < 0) return std::nullopt;
-  c.limb_index = static_cast<std::uint8_t>(target->limb);
+  c.limb_index = target->limb;
   c.from = c.source->Read();
   c.to = c.target->Read();
   const auto limb = c.target->Limb(c.limb_index);

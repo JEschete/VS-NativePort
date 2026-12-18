@@ -33,12 +33,12 @@ struct Injuries final : battle::LimbInjuryQueue {
   std::vector<unsigned> reads;
   std::vector<std::pair<unsigned, bool>> calls;
   std::function<void()> callback;
-  std::uint8_t MobilityLimb(std::size_t i) override { return mobility.at(i); }
-  std::int32_t CurrentHp(std::uint8_t limb) override {
+  std::uint32_t MobilityLimb(std::size_t i) override { return mobility.at(i); }
+  std::int32_t CurrentHp(std::uint32_t limb) override {
     reads.push_back(limb);
     return hp.at(limb);
   }
-  battle::ActionResultChange PendingHp(std::uint8_t limb) override {
+  battle::ActionResultChange PendingHp(std::uint32_t limb) override {
     return pending.at(limb);
   }
   std::uint32_t ActiveStatuses() override { return active; }

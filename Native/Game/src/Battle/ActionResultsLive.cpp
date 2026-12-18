@@ -17,6 +17,7 @@
 #include "Battle/ActionCategoryCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreview.hpp"
+#include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResults.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -123,7 +124,7 @@ class LiveActionTargetEffects final : public ActionTargetEffects {
 };
 
 ActorActionResult ReadResult(const VS::Battle::HitResult& hit) {
-  return ReadActionHitResult(std::bit_cast<ActionHit>(hit));
+  return ReadActionHitResult(ReadLiveActionHit(hit));
 }
 
 class LiveActorActionResultWorld final : public ActorActionResultWorld {

@@ -281,12 +281,28 @@ TEST_CASE("Vitals zero HP does not regenerate but negative HP does",
 TEST_CASE("Only a used regenerating limb is checked",
           "[actor-vitals][F00525]") {
   Fixture f;
-  f.world.limb = GENERATE(-1, 6, 255);
+  f.world.limb = GENERATE(-1, -6, -255);
   CHECK(battle::UpdateActorVitals(f.world) == 0);
   f.world.counter = 120;
   CHECK(battle::UpdateActorVitals(f.world) == std::nullopt);
   f.stats.state.status.hp = 0;
   CHECK(battle::UpdateActorVitals(f.world) == 0);
+}
+
+TEST_CASE("Regeneration cycles through each native body's own part count",
+          "[actor-vitals][dynamic-body-plans]") {
+  Fixture f;
+  f.stats.state.status.limbs.resize(9);
+  f.stats.state.status.limbs.back().max_hp = 10;
+  f.world.counter = 120;
+  f.world.limb = 8;
+  REQUIRE(battle::UpdateActorVitals(f.world) == 0);
+  CHECK(f.stats.state.status.limbs.back().hp == 1);
+  f.world.counter = 120;
+  f.world.limb = 9;
+  REQUIRE(battle::UpdateActorVitals(f.world) == 0);
+  CHECK(f.stats.state.status.limbs.front().hp == 1);
+  CHECK(f.stats.state.status.limbs.at(3).hp == 0);
 }
 
 TEST_CASE(
@@ -362,10 +378,10 @@ TEST_CASE("Counters wrap before signed remainder including zero-tick advance",
   world.ticks = 0;
   world.limb = std::numeric_limits<std::int32_t>::max();
   CHECK(battle::UpdateActorVitals(world) == 0);
-  CHECK(world.limb == std::numeric_limits<std::int32_t>::min() % 6);
+  CHECK(world.limb == 0);
   world.limb = 5;
   CHECK(battle::UpdateActorVitals(world) == 0);
-  CHECK(world.limb == 0);
+  CHECK(world.limb == 6);
 }
 
 TEST_CASE("Room wrapper executes the real native vitals callee and return",
@@ -432,5 +448,5 @@ TEST_CASE(
   VS::State::sceneTimer = timer;
   CHECK(result == 0);
   CHECK(updated_counter == 0);
-  CHECK(updated_limb == 0);
+  CHECK(updated_limb == 6);
 }

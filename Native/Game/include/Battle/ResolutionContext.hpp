@@ -48,6 +48,12 @@ struct ResolutionContext {
   // decomp: _lastValue (_lastValue@BATTLE/BATTLE.PRG)
   // decomp: _lastValue, upstream lastValue (src/BATTLE/BATTLE.PRG/146C.c:340)
   std::uint32_t last_value{};
+  // decomp: _armorDpAdjustmentAmounts, upstream armorDpAdjustmentAmounts
+  // (src/BATTLE/BATTLE.PRG/146C.c:342)
+  // decomp: _armorDpAdjustmentAmounts
+  // (_armorDpAdjustmentAmounts@BATTLE/BATTLE.PRG)
+  std::vector<std::int16_t> limb_armor_dp_loss =
+      std::vector<std::int16_t>(Items::kLimbCount);
   std::optional<ActionQueueInputs> action_queue{};
   const Ai::FrameContext* frame{};
   bool preview{};

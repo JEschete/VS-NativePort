@@ -625,8 +625,7 @@ TEST_CASE("Generated module extents stop before the next source symbol",
   const auto symbols = VS::Content::ModuleSymbols();
   CHECK(Content::ResolveModuleAddress(
             symbols, kBattle,
-            kArmorLoss + (kLastLimb * sizeof VS::Battle::limbArmorDpLoss[0])) ==
-        &VS::Battle::limbArmorDpLoss[kLastLimb]);
+            kArmorLoss + (kLastLimb * sizeof(std::int16_t))) == nullptr);
   CHECK(Content::ResolveModuleAddress(symbols, kBattle, kNextAfterArmorLoss) ==
         nullptr);
   // The countable room mask is the field locations catalog's now (#62): its

@@ -426,9 +426,7 @@ class LiveActionNotification final
     if (state != nullptr) state->reengagement_grace_frames = 0;
   }
   void ApplyRelationshipChanges() override {
-    // The original passes the request as func_800DEEA4_t.
-    ApplyLiveActionRelationshipChanges(
-        Frame(), reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(&request_));
+    ApplyLiveActionRelationshipChanges(Frame(), &request_);
   }
 
  private:

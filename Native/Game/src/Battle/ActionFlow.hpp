@@ -24,4 +24,7 @@ extern std::int32_t recoveryRewardMode;
 // decomp: D_800F19CC (src/BATTLE/BATTLE.PRG/146C.c:335)
 extern VS::Battle::ActionState* actionState;
 
+void CreateLiveActionState();
+void ResetLiveActionState();
+
 }  // namespace VS::Battle

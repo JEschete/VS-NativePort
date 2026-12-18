@@ -55,14 +55,6 @@ class LiveGrowthHost final : public EquipmentGrowthHost {
   Live::LiveItemRandom random_;
 };
 
-// Each limb's armour DP loss of the current hit.
-std::array<std::int16_t, kLimbCount> LimbArmorDpLoss() {
-  std::array<std::int16_t, kLimbCount> loss{};
-  for (std::size_t i = 0; i < kLimbCount; ++i) {
-    loss[i] = VS::Battle::limbArmorDpLoss[i];
-  }
-  return loss;
-}
 }  // namespace
 
 // decomp: BATTLE.PRG vs_battle_applyWeaponStats
@@ -394,14 +386,20 @@ void RebuildLiveWeaponClassAffinity(VS::Battle::ActorStats* actor_stats) {
 // disjoint, so an actor hitting itself commits both sides.
 void ConsumeLiveHitEquipmentDp(const ActionDefinition* action,
                                VS::Battle::ActorStats* source,
-                               VS::Battle::ActorStats* target, int amount) {
+                               VS::Battle::ActorStats* target, int amount,
+                               const Battle::ResolutionContext& resolution) {
   if (action == nullptr || source == nullptr || target == nullptr) {
     WarnNullRecord("ConsumeHitEquipmentDp");
     return;
   }
   auto weapon = source->weapon;
   auto defender = Live::ToDefender(*target);
-  const auto loss = LimbArmorDpLoss();
+  if (resolution.limb_armor_dp_loss.size() < defender.limbs.size()) {
+    WarnRefusal("ConsumeHitEquipmentDp", ItemsStatus::kHitLimbOutOfRange);
+    return;
+  }
+  const auto loss =
+      std::span(resolution.limb_armor_dp_loss).first(defender.limbs.size());
   const auto status = ConsumeHitEquipmentDp(Live::ToItemAction(*action), weapon,
                                             defender, loss, amount);
   source->weapon = weapon;

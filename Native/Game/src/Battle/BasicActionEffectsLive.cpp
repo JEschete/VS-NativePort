@@ -428,11 +428,12 @@ void QueueLiveDamageBasedArmorWear(ActionDefinition*, VS::Battle::HitResult*,
                                    VS::Battle::ResolutionContext&) {
   auto& hit = HitOf(target);
   ActorActionResult queued{};
-  queued.limb = std::bit_cast<std::int8_t>(hit.target.target_limb);
+  queued.limb = hit.target.target_limb;
+  queued.limbs.resize(hit.limbs.size());
   queued.changes.at(static_cast<std::size_t>(ActionResultField::kHp)).amount =
       hit.target.hp;
   Require(QueueDamageBasedArmorWear(queued),
-          "Armor wear requires a target limb in [0, 6)");
+          "Armor wear requires a limb in the target body plan");
   const auto& armor =
       queued.changes.at(static_cast<std::size_t>(ActionResultField::kArmorDp));
   hit.armor_dp_change = ClampHalfword(armor.amount);

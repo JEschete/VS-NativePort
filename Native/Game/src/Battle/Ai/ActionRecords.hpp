@@ -57,50 +57,6 @@ struct ActionTiming {
   std::int16_t shield_max_dp;
 };
 
-inline constexpr std::size_t kEngagementActorReservedCBytes = 0x18;
-inline constexpr std::size_t kEngagementActorReserved30Bytes = 0x30;
-
-// The planner's view of VS::Battle::HitResult; PlanningPrimitivesLive.cpp
-// asserts that the two agree.
-// decomp: func_800DEB10 (src/BATTLE/BATTLE.PRG/74088.c:856-906; was
-// func_800DEB10_t)
-struct EngagementActor {
-  std::uint8_t target_actor;
-  std::uint8_t reserved1;
-  std::uint8_t hit_threshold;
-  std::uint8_t reserved3;
-  std::int32_t hp;
-  std::int32_t mp;
-  std::array<std::uint8_t, kEngagementActorReservedCBytes> reserved_c;
-  std::uint32_t added_statuses;
-  std::uint32_t removed_statuses;
-  std::uint32_t hp_effect : 2;
-  std::uint32_t mp_effect : 2;
-  std::uint32_t reserved_1c_bit4 : 14;
-  std::uint32_t weapon_dp_effect : 2;
-  std::uint32_t reserved_1e_bit4 : 2;
-  std::uint32_t armor_dp_effect : 2;
-  std::uint32_t reserved_1f_bit0 : 8;
-  std::array<std::uint8_t, kEngagementActorReserved30Bytes> reserved30;
-  std::int16_t weapon_dp_change;
-  std::array<std::uint8_t, 2> reserved_62;
-  std::int16_t armor_dp_change;
-  std::array<std::uint8_t, 2> reserved_66;
-  std::int32_t targets_position;
-};
-
-// The planner's view of VS::Battle::ActionRequestRecord's header.
-// decomp: func_800DEEA4 (src/BATTLE/BATTLE.PRG/74088.c:969-982; was
-// func_800DEEA4_t)
-struct ReactionRecord {
-  std::uint16_t action_id;
-  std::array<std::uint8_t, 2> reserved2;
-  EngagementActor primary_target;
-  std::array<std::uint8_t, 2> reserved_after_primary;
-  std::uint16_t target_count;
-  EngagementActor targets[0];
-};
-
 // decomp: func_800E5568_t (src/BATTLE/BATTLE.PRG/7CD68.c:48)
 struct ActionRangeShape {
   std::uint8_t range_x;

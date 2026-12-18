@@ -21,11 +21,12 @@ struct HitResult;
 // decomp: func_8008631C_t2 (src/BATTLE/BATTLE.PRG/hitEntity.h:5-12)
 struct HitTargetWord {
   std::uint8_t target_actor;
-  std::int8_t target_limb;
+  std::int32_t target_limb;
   std::uint8_t hit_threshold;
   std::uint8_t impact_kind;
   std::int32_t hp;
   std::int32_t mp;
+  friend bool operator==(const HitTargetWord&, const HitTargetWord&) = default;
 };
 
 // The table's entries return void, as upstream declares it, even where the

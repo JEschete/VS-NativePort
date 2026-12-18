@@ -41,7 +41,8 @@ bool IsCategory(int category, const std::array<int, N>& categories) {
 }  // namespace
 ActionPoint ActionHit::Position() const {
   const std::array<std::uint16_t, kActionPointComponents> words{
-      static_cast<std::uint16_t>(actor | limb << kBitsPerByte),
+      static_cast<std::uint16_t>(actor | static_cast<std::uint8_t>(limb)
+                                             << kBitsPerByte),
       static_cast<std::uint16_t>(threshold | impact << kBitsPerByte),
       static_cast<std::uint16_t>(hp), static_cast<std::uint16_t>(mp)};
   return std::bit_cast<ActionPoint>(words);
@@ -94,6 +95,7 @@ namespace {
 void InitializeTarget(ActionHit& result, const ActionHit& source,
                       bool primary) {
   InitializeActionHit(result);
+  result.limbs.resize(source.limbs.size());
   result.position_kind = source.position_kind;
   if (result.position_kind == 0) {
     result.actor = source.actor;
@@ -135,7 +137,9 @@ bool SelectDamage(ResolutionDefinition& definition, ResolutionActor* attacker,
 void CancelTarget(ActionHit& target) {
   const auto actor = target.actor;
   const auto limb = target.limb;
+  const auto count = target.limbs.size();
   InitializeActionHit(target);
+  target.limbs.resize(count);
   target.actor = actor;
   target.limb = limb;
   target.impact = kCancelledImpact;
@@ -146,6 +150,7 @@ bool ResolveSelf(ResolutionDefinition& definition, ActionHit& target, int hit,
   const auto owner = world.Actor(target.actor);
   if (!owner) return false;
   auto* stats = owner.value();
+  if (stats != nullptr) target.limbs.resize(stats->LimbCount());
   world.Prerequisite(1);
   const auto rolled = world.Roll(definition, target, target, hit, execute);
   world.PreviousHit(rolled);
@@ -169,11 +174,9 @@ std::optional<bool> RedirectActionTarget(ActionRequest& result,
                                          std::optional<ActionPoint> origin,
                                          ActionTrajectoryWorld& world) {
   if (!origin) return std::nullopt;
-  const auto position =
-      target.position_kind == 0
-          ? world.TargetPosition(target.actor,
-                                 std::bit_cast<std::int8_t>(target.limb))
-          : std::optional{target.Position()};
+  const auto position = target.position_kind == 0
+                            ? world.TargetPosition(target.actor, target.limb)
+                            : std::optional{target.Position()};
   if (!position) return std::nullopt;
   const auto impact =
       world.Trace(origin.value(), position.value(), result.primary.actor);
@@ -209,6 +212,7 @@ bool ResolveTarget(ResolutionDefinition& definition, ActionRequest& result,
   const auto owner = world.Actor(target.actor);
   if (!owner) return false;
   auto* stats = owner.value();
+  if (stats != nullptr) target.limbs.resize(stats->LimbCount());
   const auto prerequisite = world.Check(definition, target, hit);
   world.Prerequisite(prerequisite);
   if (prerequisite == 0) {
@@ -269,7 +273,7 @@ ActionRequest FreshPreview(std::uint32_t action, int source) {
 void AddPreviewTarget(ActionRequest& request, int actor, int limb) {
   auto& target = request.targets.at(request.count++);
   target.actor = static_cast<std::uint8_t>(actor);
-  target.limb = static_cast<std::uint8_t>(limb);
+  target.limb = limb;
 }
 std::optional<std::uint32_t> FinishPreview(std::uint32_t action, int source,
                                            ActionRequest& result,
@@ -330,6 +334,7 @@ bool ResolveActionTargets(std::uint32_t action, ActionRequest& result,
     const auto owner = world.Actor(result.primary.actor);
     if (!owner) return false;
     attacker = owner.value();
+    if (attacker != nullptr) result.primary.limbs.resize(attacker->LimbCount());
     origin = world.SourceOrigin(result.primary.actor);
   }
   result.count = source.count;
@@ -359,7 +364,7 @@ bool ActionPreviewWorld::Resolve(std::uint32_t action, ActionRequest& result,
                                  ActionRequest& source, int execute) {
   return ResolveActionTargets(action, result, source, execute, *this);
 }
-std::optional<std::uint8_t> ActionPreviewWorld::DefaultLimb(int slot) {
+std::optional<std::uint32_t> ActionPreviewWorld::DefaultLimb(int slot) {
   const auto actor = Actor(slot);
   if (!actor || *actor == nullptr) return std::nullopt;
   return (*actor)->DefaultLimb();
@@ -389,7 +394,11 @@ std::optional<std::uint32_t> PreviewActionAgainstActor(
   if (!volume) return std::nullopt;
   const auto category = definition->Category();
   if (IsCategory(category, kVolumeCategories)) {
-    for (int i = 0; i < static_cast<int>(kActionLimbCount); ++i) {
+    const auto actor = world.Actor(target);
+    if (!actor || actor.value() == nullptr) return std::nullopt;
+    const auto count = actor.value()->LimbCount();
+    if (count > request.targets.size()) return std::nullopt;
+    for (int i = 0; i < static_cast<int>(count); ++i) {
       const auto position = world.LimbPosition(target, i);
       if (position && world.Contains(volume.value(), position.value())) {
         AddPreviewTarget(request, target, i);

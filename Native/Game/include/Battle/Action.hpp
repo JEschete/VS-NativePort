@@ -67,6 +67,18 @@ struct ActionRequestRecord {
   std::uint16_t target_count;
   std::array<HitResult, kActionRequestTargetCount> targets;
   VS::Core::Math::SVECTOR focus_position;
+
+  bool operator==(const ActionRequestRecord& other) const {
+    return action_id == other.action_id && affinity == other.affinity &&
+           damage_type == other.damage_type &&
+           primary_target == other.primary_target &&
+           target_redirected == other.target_redirected &&
+           target_count == other.target_count && targets == other.targets &&
+           focus_position.vx == other.focus_position.vx &&
+           focus_position.vy == other.focus_position.vy &&
+           focus_position.vz == other.focus_position.vz &&
+           focus_position.pad == other.focus_position.pad;
+  }
 };
 
 inline constexpr std::size_t kActionQueueCount = 4;

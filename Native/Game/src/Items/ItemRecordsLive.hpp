@@ -33,8 +33,6 @@ static_assert(std::tuple_size_v<decltype(VS::Battle::ActionDefinition::hits)> ==
 inline constexpr std::size_t kBattleActorSlots = 42;
 static_assert(std::tuple_size_v<decltype(VS::Battle::actors)> ==
               kBattleActorSlots);
-static_assert(std::tuple_size_v<decltype(VS::Battle::limbArmorDpLoss)> >=
-              kLimbCount);
 
 // Reports a refusal the typed core returned; kOk reports nothing.
 void WarnRefusal(const char* operation, ItemsStatus status);

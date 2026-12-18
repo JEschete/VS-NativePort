@@ -59,7 +59,7 @@ LimbDistribution DamageDistribution(std::uint8_t category) {
   return category < kDistribution.size() ? kDistribution[category] : kNone;
 }
 void ClearHitLimbArmorLoss(ArmorLossAmounts armor_loss) {
-  std::fill_n(armor_loss.begin(), Items::kLimbCount, 0);
+  std::ranges::fill(armor_loss, 0);
 }
 
 // decomp: func_80080000 (src/BATTLE/BATTLE.PRG/146C.c:10547).
@@ -69,11 +69,12 @@ bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
                              std::span<const StatFactorVital> vitals,
                              std::span<const std::uint8_t> splash,
                              HitLimbAmounts hit, ArmorLossAmounts armor_loss) {
-  ClearHitLimbArmorLoss(armor_loss);
+  if (armor_loss.size() < hit.size()) return false;
+  ClearHitLimbArmorLoss(armor_loss.first(hit.size()));
   const auto kind = DamageDistribution(category);
   if (kind == LimbDistribution::kNone) return true;
   if (kind == LimbDistribution::kEven) {
-    if (vitals.size() != Items::kLimbCount) return false;
+    if (vitals.size() != hit.size()) return false;
     const auto count =
         std::count_if(vitals.begin(), vitals.end(),
                       [](StatFactorVital vital) { return vital.maximum != 0; });
@@ -93,7 +94,7 @@ bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
     AddShare(hit, armor_loss, selected_limb, amount);
     return true;
   }
-  if (splash.size() != Items::kLimbCount) return false;
+  if (splash.size() != hit.size()) return false;
   for (std::size_t i = 0; i < hit.size(); ++i) {
     AddShare(hit, armor_loss, i, std::int64_t{amount} * splash[i] / kPercent);
   }
@@ -102,16 +103,18 @@ bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
 
 // decomp: func_800801E0 (src/BATTLE/BATTLE.PRG/146C.c:10599).
 // Original [0x800801E0,0x800802C4): no DP reset, including total cancellation.
-void DistributeLimbRecovery(
-    StatValue amount,
-    std::span<const StatFactorVital, Items::kLimbCount> vitals,
-    HitLimbAmounts hit, ArmorLossAmounts armor_loss) {
+bool DistributeLimbRecovery(StatValue amount,
+                            std::span<const StatFactorVital> vitals,
+                            HitLimbAmounts hit, ArmorLossAmounts armor_loss) {
+  if (vitals.size() != hit.size() || armor_loss.size() < hit.size()) {
+    return false;
+  }
   std::int64_t total = 0;
   for (const auto vital : vitals) {
     if (vital.maximum != 0)
       total += std::int64_t{vital.maximum} - vital.current;
   }
-  if (total == 0) return;
+  if (total == 0) return true;
   for (std::size_t i = 0; i < hit.size(); ++i) {
     if (vitals[i].maximum != 0) {
       const auto share = std::int64_t{amount} *
@@ -121,6 +124,7 @@ void DistributeLimbRecovery(
       AddShare(hit, armor_loss, i, share, 2);
     }
   }
+  return true;
 }
 
 // decomp: getLastValue (src/BATTLE/BATTLE.PRG/146C.c:11170; was _getLastValue).

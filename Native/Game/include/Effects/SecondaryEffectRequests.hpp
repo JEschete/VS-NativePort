@@ -69,7 +69,7 @@ inline constexpr std::uint32_t kTrapEffectBusyBit = 2;
 // != 0).
 struct ImpactTarget {
   std::uint8_t actor{};
-  std::int8_t limb{};
+  std::int32_t limb{};
   std::uint8_t threshold{}, impact{};
   std::int16_t hp{}, mp{};
   bool at_position{};
@@ -122,7 +122,7 @@ class ActionImpactWorld : public SecondaryEffectSink {
   [[nodiscard]] virtual std::uint8_t HitPrerequisite(std::uint16_t action) = 0;
   // func_800A152C: the bone tag of `actor`'s `limb` of `kind`.
   [[nodiscard]] virtual std::int32_t BoneTag(std::uint8_t actor,
-                                             std::int8_t limb,
+                                             std::int32_t limb,
                                              std::int32_t kind) = 0;
   // func_8006C5AC: the attacker's weapon hit sounds at every hit actor.
   virtual void PlayWeaponHitSounds(std::int32_t attacker) = 0;

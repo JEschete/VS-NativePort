@@ -17,6 +17,7 @@
 
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreview.hpp"
+#include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -62,7 +63,7 @@ auto SnapshotValue(const T& value) {
 
 // The hit's typed view; it compares fields, not padding.
 battle::ActionHit Typed(const VS::Battle::HitResult& hit) {
-  return std::bit_cast<battle::ActionHit>(hit);
+  return battle::ReadLiveActionHit(hit);
 }
 
 // A halfword field seeded from `value`, wrapping as the test's setup.
@@ -75,9 +76,25 @@ battle::StatValue Sum(std::int64_t first, std::int64_t second) {
 }
 
 VS::Battle::HitResult SeedHit() {
-  std::array<std::uint32_t, sizeof(VS::Battle::HitResult) / 4> words{};
-  words.fill(0xD6A593EF);
-  return std::bit_cast<VS::Battle::HitResult>(words);
+  constexpr std::uint32_t kWord = 0xD6A593EF;
+  constexpr auto kAmount = std::bit_cast<std::int32_t>(kWord);
+  battle::ActionHit value{.actor = 0xEF,
+                          .limb = -109,
+                          .threshold = 0xA5,
+                          .impact = 0xD6,
+                          .hp = kAmount,
+                          .mp = kAmount,
+                          .remove_statuses = kWord,
+                          .inflict_statuses = kWord,
+                          .effects = kWord,
+                          .position_kind = kAmount};
+  value.stat_changes.fill(kAmount);
+  std::ranges::fill(value.limbs, battle::ActionHitLimb{kAmount, Half(kAmount)});
+  value.equipment_changes = {Half(kAmount), Half(kWord >> 16), Half(kAmount),
+                             Half(kWord >> 16)};
+  VS::Battle::HitResult hit{};
+  battle::WriteLiveActionHit(value, hit);
+  return hit;
 }
 
 struct LiveFixture {
@@ -229,13 +246,13 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
 // original wrapped it.
 TEST_CASE("Armor wear doubles signed HP saturating the halfword wear",
           "[basic-action-effects][F00471]") {
-  for (std::int8_t limb = 0; limb < 6; ++limb) {
+  for (std::int32_t limb = 0; limb < 6; ++limb) {
     for (const auto hp : {-32768, -16385, -7, 0, 16384, 32767, 40000}) {
       battle::ActorActionResult hit{};
       hit.target = 255;
       hit.limb = limb;
       hit.changes.fill({-13, 3});
-      hit.limbs.fill({11, 23});
+      std::ranges::fill(hit.limbs, battle::ActionResultLimb{11, 23});
       hit.changes.at(kHp).amount = hp;
       auto expected = hit;
       const auto doubled = battle::ClampHalfword(std::int64_t{hp} * 2);
@@ -253,9 +270,9 @@ TEST_CASE("Armor wear refuses invalid signed limbs without partial writes",
           "[basic-action-effects][F00471]") {
   for (const auto limb : {-128, -1, 6, 127}) {
     battle::ActorActionResult hit{};
-    hit.limb = static_cast<std::int8_t>(limb);
+    hit.limb = limb;
     hit.changes.fill({7, 3});
-    hit.limbs.fill({11, 13});
+    std::ranges::fill(hit.limbs, battle::ActionResultLimb{11, 13});
     const auto before = hit;
     CHECK_FALSE(battle::QueueDamageBasedArmorWear(hit));
     CHECK(hit == before);
@@ -268,7 +285,7 @@ TEST_CASE("Live armor wear changes only selected DP and its two effect bits",
   LiveFixture fixture;
   std::ranges::fill(VS::Battle::actors, nullptr);
   fixture.hit.target.target_actor = 255;
-  for (std::int8_t limb = 0; limb < 6; ++limb) {
+  for (std::int32_t limb = 0; limb < 6; ++limb) {
     for (const auto hp : {-32768, -16385, -7, 0, 16384, 32767, 40000}) {
       fixture.hit.target.target_limb = limb;
       fixture.hit.target.hp = hp;
@@ -543,7 +560,7 @@ battle::ActorActionResult SeedQueuedResult() {
   hit.limb = -128;
   hit.impact = 0xA5;
   hit.changes.fill({-299, 3});
-  hit.limbs.fill({123, -456});
+  std::ranges::fill(hit.limbs, battle::ActionResultLimb{123, -456});
   hit.inflict_statuses = 0xDEADBEEF;
   hit.remove_statuses = 0x87654321;
   return hit;
@@ -607,7 +624,7 @@ void SetPending(VS::Battle::HitResult& hit, const RandomEffect& effect,
   typed.stat_changes.at(effect.stat) = amount;
   typed.effects =
       (typed.effects & ~(3U << effect.shift)) | (mode << effect.shift);
-  hit = std::bit_cast<VS::Battle::HitResult>(typed);
+  battle::WriteLiveActionHit(typed, hit);
 }
 
 void CheckLiveRandomSample(Handler handler, const RandomEffect& effect,
@@ -878,7 +895,6 @@ struct RecoveryFixture : LiveFixture {
       VS::Battle::actionDefinitions;
   decltype(VS::Battle::statCalculators) calculators =
       VS::Battle::statCalculators;
-  decltype(VS::Battle::limbArmorDpLoss) armor = VS::Battle::limbArmorDpLoss;
   ActionDefinition input{};
   VS::Battle::ActorStats replacement_stats{};
   VS::Battle::Actor replacement{};
@@ -907,7 +923,6 @@ struct RecoveryFixture : LiveFixture {
     VS::Battle::actionState = saved_state;
     std::ranges::copy(definitions, VS::Battle::actionDefinitions.data());
     std::ranges::copy(calculators, VS::Battle::statCalculators.begin());
-    std::ranges::copy(armor, VS::Battle::limbArmorDpLoss.begin());
   }
   void Select(std::size_t function) {
     state.selection.action_id = function < 2 ? 255 : 65535;
@@ -925,7 +940,6 @@ struct RecoveryFixture : LiveFixture {
     expected_source = index == 0 ? &source : &hit;
     calls = 0;
     VS::Battle::actors[41] = &actor;
-    std::ranges::fill(VS::Battle::limbArmorDpLoss, 71);
   }
 };
 
@@ -952,12 +966,13 @@ void CheckLiveRecoverySample(RecoveryFixture& fixture, Handler handler,
   battle::ResolutionContext resolution{};
   fixture.Prepare(function, amount, pending);
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
+  std::ranges::fill(resolution.limb_armor_dp_loss, 71);
   auto expected = fixture.changed;
   expected.target.hp = Sum(pending, amount);
   expected.hp_effect = 2;
   expected.limbs[5].effects.hp_change =
       Sum(expected.limbs[5].effects.hp_change, std::int64_t{amount} * 2);
-  auto expected_armor = VS::Battle::limbArmorDpLoss;
+  auto expected_armor = resolution.limb_armor_dp_loss;
   expected_armor.at(5) = battle::ClampHalfword(amount);
   const auto source = Typed(fixture.source);
   handler(&fixture.input, fixture.expected_source, &fixture.hit, fixture.index,
@@ -966,7 +981,7 @@ void CheckLiveRecoverySample(RecoveryFixture& fixture, Handler handler,
   CHECK(fixture.calls == 1);
   CHECK(Typed(fixture.hit) == Typed(expected));
   CHECK(Typed(fixture.source) == source);
-  CHECK(VS::Battle::limbArmorDpLoss == expected_armor);
+  CHECK(resolution.limb_armor_dp_loss == expected_armor);
   CHECK(resolution.last_value == static_cast<std::uint32_t>(fixture.amount));
   CHECK(fixture.stats.current_hp == 123);
   CHECK(fixture.replacement_stats.current_hp == 321);

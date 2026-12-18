@@ -20,8 +20,4 @@ std::array<VS::Battle::Actor*, kBattleActorSlotCount> actors;
 // decomp: D_800F1A0C (D_800F1A0C@BATTLE/BATTLE.PRG)
 std::int32_t criticalHitOccurred;
 
-// decomp: _armorDpAdjustmentAmounts
-// (_armorDpAdjustmentAmounts@BATTLE/BATTLE.PRG)
-std::array<std::int16_t, kArmorDpLossSlotCount> limbArmorDpLoss;
-
 }  // namespace VS::Battle

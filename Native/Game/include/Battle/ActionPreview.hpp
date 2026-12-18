@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace VS::Battle {
 inline constexpr std::size_t kActionStatChangeCount = 6;
@@ -24,11 +25,14 @@ struct ActionHitLimb {
 // HP, MP and the attribute changes are 32-bit (#593). A position hit keeps
 // the position's x and y in the four byte fields and z and w in hp and mp.
 struct ActionHit {
-  std::uint8_t actor{}, limb{}, threshold{}, impact{};
+  std::uint8_t actor{};
+  std::int32_t limb{};
+  std::uint8_t threshold{}, impact{};
   std::int32_t hp{}, mp{};
   std::array<std::int32_t, kActionStatChangeCount> stat_changes{};
   std::uint32_t remove_statuses{}, inflict_statuses{}, effects{};
-  std::array<ActionHitLimb, kActionLimbCount> limbs{};
+  std::vector<ActionHitLimb> limbs =
+      std::vector<ActionHitLimb>(kActionLimbCount);
   std::array<std::int16_t, kActionEquipmentChangeCount> equipment_changes{};
   std::int32_t position_kind{};
 
@@ -70,7 +74,8 @@ class ResolutionActor {
  public:
   virtual ~ResolutionActor() = default;
   virtual std::uint8_t Slot() = 0;
-  virtual std::uint8_t DefaultLimb() = 0;
+  virtual std::uint32_t DefaultLimb() = 0;
+  virtual std::size_t LimbCount() const { return kActionLimbCount; }
   virtual bool Cancels() = 0;
   virtual bool HasBlade() = 0;
   virtual std::uint8_t DamageType() = 0;
@@ -80,7 +85,7 @@ class ActionTrajectoryWorld {
  public:
   virtual ~ActionTrajectoryWorld() = default;
   virtual std::optional<ActionPoint> TargetPosition(int slot, int limb) = 0;
-  virtual std::optional<std::uint8_t> DefaultLimb(int slot) = 0;
+  virtual std::optional<std::uint32_t> DefaultLimb(int slot) = 0;
   virtual std::optional<ActionPoint> Trace(ActionPoint origin,
                                            ActionPoint target, int source) = 0;
 };
@@ -97,7 +102,7 @@ class ActionPreviewWorld : public ActionTrajectoryWorld {
   virtual std::optional<std::uint8_t> SpawnId(int slot) = 0;
   virtual std::optional<ActionPoint> SourceOrigin(int slot) = 0;
   std::optional<ActionPoint> TargetPosition(int slot, int limb) override = 0;
-  std::optional<std::uint8_t> DefaultLimb(int slot) override;
+  std::optional<std::uint32_t> DefaultLimb(int slot) override;
   virtual std::optional<ActionPoint> LimbPosition(int slot, int limb) = 0;
   virtual std::optional<ActionPoint> PreviewPosition(bool target) = 0;
   virtual bool Contains(const PreviewVolume& volume, ActionPoint point) = 0;

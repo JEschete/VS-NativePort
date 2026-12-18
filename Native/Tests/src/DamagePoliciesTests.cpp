@@ -6,6 +6,7 @@
 #include <iterator>
 #include <limits>
 #include <span>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -40,7 +41,6 @@ std::int16_t LowHalf(int value) {
 struct Fixture {
   b::ResolutionContext resolution{};
   decltype(VS::Battle::actors) saved = VS::Battle::actors;
-  Loss saved_loss = VS::Battle::limbArmorDpLoss;
   decltype(VS::Battle::statCalculators) saved_callbacks =
       VS::Battle::statCalculators;
   ActionState* saved_state = VS::Battle::actionState;
@@ -57,15 +57,14 @@ struct Fixture {
     hit.target.target_actor = 40;
     hit.targets_position = 1;
     VS::Battle::actionState = nullptr;
+    resolution.limb_armor_dp_loss.resize(8);
     for (int i = 0; i < 8; ++i) {
-      VS::Battle::limbArmorDpLoss[i] = static_cast<std::int16_t>(200 + i);
+      resolution.limb_armor_dp_loss[i] = static_cast<std::int16_t>(200 + i);
     }
     for (auto& limb : hit.limbs) limb.effects = {kStaleHp, kStaleDp};
   }
   ~Fixture() {
     std::copy(saved.begin(), saved.end(), VS::Battle::actors.begin());
-    std::copy(saved_loss.begin(), saved_loss.end(),
-              VS::Battle::limbArmorDpLoss.begin());
     std::copy(saved_callbacks.begin(), saved_callbacks.end(),
               VS::Battle::statCalculators.begin());
     VS::Battle::actionState = saved_state;
@@ -228,10 +227,10 @@ TEST_CASE("F00396 live unused stats stay null and neighboring DP stays intact",
     CHECK(f.hit.limbs[i].effects.hp_change ==
           (selected && i == 5 ? kStaleHp + 2 : kStaleHp));
     CHECK(f.hit.limbs[i].effects.armor_dp_change == kStaleDp);
-    CHECK(VS::Battle::limbArmorDpLoss[i] == (selected && i == 5 ? 2 : 0));
+    CHECK(f.resolution.limb_armor_dp_loss[i] == (selected && i == 5 ? 2 : 0));
   }
-  CHECK(VS::Battle::limbArmorDpLoss[6] == 206);
-  CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
+  CHECK(f.resolution.limb_armor_dp_loss[6] == 206);
+  CHECK(f.resolution.limb_armor_dp_loss[7] == 207);
   CheckBinding(0x80080000,
                reinterpret_cast<void*>(b::LiveDistributeHitLimbDamage));
 }
@@ -240,13 +239,13 @@ TEST_CASE("F00396 live splash selects each unsigned row ignoring position",
   Fixture f;
   const auto limb = GENERATE(0, 1, 2, 3, 4, 5);
   f.action.category = 14;
-  f.hit.target.target_limb = static_cast<signed char>(limb);
+  f.hit.target.target_limb = limb;
   f.stats.dp_splash[limb][2] = static_cast<char>(255);
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767, f.resolution);
-  CHECK(VS::Battle::limbArmorDpLoss[2] == 32767);
+  CHECK(f.resolution.limb_armor_dp_loss[2] == 32767);
   CHECK(f.hit.limbs[2].effects.hp_change == kStaleHp + 32767 * 255 / 100);
   CHECK(f.hit.limbs[2].effects.armor_dp_change == kStaleDp);
-  CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
+  CHECK(f.resolution.limb_armor_dp_loss[7] == 207);
 }
 TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
           "[damage-policies][F00396]") {
@@ -256,15 +255,15 @@ TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
   f.stats.limbs[0].max_hp = -100;
   f.stats.limbs[4].max_hp = 100;
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101, f.resolution);
-  CHECK(VS::Battle::limbArmorDpLoss[0] == 50);
-  CHECK(VS::Battle::limbArmorDpLoss[4] == 50);
-  CHECK(VS::Battle::limbArmorDpLoss[2] == 0);
+  CHECK(f.resolution.limb_armor_dp_loss[0] == 50);
+  CHECK(f.resolution.limb_armor_dp_loss[4] == 50);
+  CHECK(f.resolution.limb_armor_dp_loss[2] == 0);
   CHECK(f.hit.limbs[0].effects.hp_change == kStaleHp + 50);
   CHECK(f.hit.limbs[2].effects.hp_change == kStaleHp);
   f.stats.limbs[0].max_hp = 0;
   f.stats.limbs[4].max_hp = 0;
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 101, f.resolution);
-  CHECK(VS::Battle::limbArmorDpLoss[0] == 0);
+  CHECK(f.resolution.limb_armor_dp_loss[0] == 0);
   CHECK(f.hit.limbs[0].effects.hp_change == kStaleHp + 50);
 }
 
@@ -319,9 +318,9 @@ TEST_CASE("F00397 live ignores action and preserves inactive hit neighbors",
   f.stats.limbs[2].max_hp = 100;
   f.stats.limbs[2].hp = 50;
   b::LiveDistributeLimbRecovery(nullptr, &f.hit, 32767, f.resolution);
-  CHECK(VS::Battle::limbArmorDpLoss[2] == 32767);
-  CHECK(VS::Battle::limbArmorDpLoss[0] == 200);
-  CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
+  CHECK(f.resolution.limb_armor_dp_loss[2] == 32767);
+  CHECK(f.resolution.limb_armor_dp_loss[0] == 200);
+  CHECK(f.resolution.limb_armor_dp_loss[7] == 207);
   CHECK(f.hit.limbs[2].effects.hp_change == kStaleHp + 32767 * 2);
   CHECK(f.hit.limbs[2].effects.armor_dp_change == kStaleDp);
   CHECK(f.hit.limbs[0].effects.hp_change == kStaleHp);
@@ -339,12 +338,13 @@ TEST_CASE("F00396 equipment wear consumes only the current first six DP losses",
   f.action.category = 6;
   f.hit.target.target_limb = 2;
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
-  VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 100);
+  VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 100,
+                                       f.resolution);
   CHECK(f.stats.weapon.current_dp == 900);
   CHECK(f.stats.shield.current_dp == 400);
   CHECK(f.stats.limbs[2].armor.current_dp == 400);
   CHECK(f.stats.limbs[0].armor.current_dp == 500);
-  CHECK(VS::Battle::limbArmorDpLoss[6] == 206);
+  CHECK(f.resolution.limb_armor_dp_loss[6] == 206);
 }
 TEST_CASE(
     "F00397 equipment consumer sees preserved inactive DP from prior damage",
@@ -358,11 +358,64 @@ TEST_CASE(
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
   f.stats.limbs[0].max_hp = 100;
   b::LiveDistributeLimbRecovery(nullptr, &f.hit, 25, f.resolution);
-  VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 0);
+  VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 0,
+                                       f.resolution);
   CHECK(f.stats.limbs[0].armor.current_dp == 475);
   CHECK(f.stats.limbs[2].armor.current_dp == 400);
   CHECK(f.stats.limbs[1].armor.current_dp == 500);
-  CHECK(VS::Battle::limbArmorDpLoss[7] == 207);
+  CHECK(f.resolution.limb_armor_dp_loss[7] == 207);
+}
+
+TEST_CASE("Native damage and equipment wear reach additional body parts",
+          "[damage-policies][dynamic-body-plans][items]") {
+  Fixture f;
+  const auto count = GENERATE(std::size_t{9}, std::size_t{300});
+  f.stats.ResizeBodyParts(count);
+  f.stats.actor_id = 40;
+  f.actor.weapon_drawn = 1;
+  f.stats.limbs.back().armor.current_dp = 500;
+  f.action.category = 6;
+  f.hit.target.target_limb = static_cast<std::int32_t>(count - 1);
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 90, f.resolution);
+  REQUIRE(f.hit.limbs.size() == count);
+  CHECK(f.hit.limbs.back().effects.hp_change == 90);
+  CHECK(f.hit.limbs.front().effects.hp_change == kStaleHp);
+  CHECK(f.resolution.limb_armor_dp_loss.back() == 90);
+  VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 90,
+                                       f.resolution);
+  CHECK(f.stats.limbs.back().armor.current_dp == 410);
+}
+
+TEST_CASE("Native splash and recovery retain all body-plan shares",
+          "[damage-policies][dynamic-body-plans]") {
+  Fixture f;
+  f.stats.ResizeBodyParts(9);
+  f.action.category = 5;
+  f.hit.target.target_limb = 8;
+  f.stats.dp_splash[8][6] = 25;
+  f.stats.dp_splash[8][8] = 75;
+  b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
+  CHECK(f.hit.limbs.at(6).effects.hp_change == 25);
+  CHECK(f.hit.limbs.at(8).effects.hp_change == 75);
+  f.stats.limbs[8].hp = 80;
+  f.stats.limbs[8].max_hp = 100;
+  b::LiveDistributeLimbRecovery(nullptr, &f.hit, 10, f.resolution);
+  CHECK(f.hit.limbs.at(8).effects.hp_change == 95);
+  CHECK(f.resolution.limb_armor_dp_loss.at(6) == 25);
+  CHECK(f.resolution.limb_armor_dp_loss.at(8) == 10);
+}
+
+TEST_CASE("Body-plan distribution refuses mismatched damage rows",
+          "[damage-policies][dynamic-body-plans]") {
+  std::vector<b::StatFactorVital> vitals(9, {100, 100});
+  std::vector<b::StatValue> hp(9);
+  std::vector<std::int16_t> loss(9);
+  REQUIRE(b::DistributeHitLimbDamage(0, 8, 90, vitals, {}, hp, loss));
+  CHECK(hp == std::vector<b::StatValue>(9, 10));
+  CHECK_FALSE(b::DistributeHitLimbDamage(5, 8, 90, {}, {}, hp, loss));
+  loss.resize(6);
+  CHECK_FALSE(b::DistributeHitLimbDamage(6, 8, 90, {}, {}, hp, loss));
+  CHECK_FALSE(b::DistributeLimbRecovery(90, vitals, hp, loss));
 }
 
 // The original read the low halfword; stat values are 32-bit (#593).
