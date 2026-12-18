@@ -113,7 +113,8 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     Explicit memory-card codecs preserve the original 32-byte settings layout; native JSON retains its existing schema.
   - The title menu reads `LiveActions()` (player 1's held and newly pressed `ActionState`) and turns it into
     `Title::MenuCommands` through `MenuCommandsFor`, so it reads no legacy controller globals. Other readers use typed
-    buttons/sticks/ports. The remaining input writers and legacy state storage retire under #489.
+    buttons/sticks/ports. Poll/reset writers share the owned `ControllerState`; the legacy globals and layout headers
+    are retired under [#489](https://github.com/JEschete/VS-NativePort/issues/489).
 - **Absorbs:** libpad (25 symbols, 544 uses), rewritten at copy time (R); `Input` (17 rows).
 - **Phase 2:** remapping UI, per-device prompts.
 - **Tests:** binding resolution and file validation (`[input-bindings]`); pad edge detection (pressed/held/repeat) matching the original repeat timings.

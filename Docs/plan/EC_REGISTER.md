@@ -71,7 +71,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
 | EC-04 | Sector requests and module-address relocation | Storage adapter plus original data-layout coupling | Content, Game/Boot | M1, M4-M9, M10 |
 | EC-05 | Scratchpad and overlapping overlay storage | Memory-layout compatibility | Engine/Core, Game/Boot and resource owners | M1, M3, M7, M9, M10 |
 | EC-06 | VSync, callbacks and root-counter behavior | Retired (#44): logical-tick waits, sound timer, fiber cancellation, error transport and explicit session modes | Engine/Core, Platform, Game/Boot | M2, M3, M5, M10 |
-| EC-07 | Original controller receive buffers | Protocol adapter retired (#52); copied gameplay and menus still read the legacy pad-word view (#489) | Engine/Input, Game/Title | M3, M9, M10 |
+| EC-07 | Controller protocol and legacy gameplay view | Retired (#52, #489): owned controller state, native input/settings APIs and explicit saved-layout codecs | Engine/Input, Game | M3, M9, M10 |
 | EC-08 | Movie backend and MDEC-shaped presentation | Native AV1/FLAC decoding connected; page-space presentation and lifecycle retirement remain | Engine/Movie, Content | M6, M10 |
 | EC-09 | Memory-card API and native persistence | Initial schema3 save/load milestone delivered; clear saves written natively (#62); imports, campaign and final adapter retirement remain | Engine/Save, Game/State | M9, M10 |
 
