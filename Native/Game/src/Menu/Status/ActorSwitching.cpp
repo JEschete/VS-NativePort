@@ -366,11 +366,6 @@ bool DrawVitals(VitalsPanelState& state, const VitalsFrame& frame,
 
 // decomp: MENU4.PRG getLimbCount (src/MENU/MENU4.PRG/120.c:1117; was
 // _getLimbCount).
-std::int32_t LimbCount(std::span<const std::uint8_t> limb_name_indices) {
-  const auto unnamed = std::ranges::find(limb_name_indices, std::uint8_t{0});
-  return static_cast<std::int32_t>(unnamed - limb_name_indices.begin());
-}
-
 std::int32_t LimbCount(std::span<const LimbName> names) {
   auto count = names.size();
   while (count != 0 && !names[count - 1].Named()) --count;
@@ -379,15 +374,9 @@ std::int32_t LimbCount(std::span<const LimbName> names) {
 
 // decomp: MENU4.PRG getEquipmentListRowCount (src/MENU/MENU4.PRG/120.c:1135;
 // was _getEquipmentListRowCount).
-std::int32_t EquipmentRowCount(std::span<const std::uint8_t> limb_name_indices,
-                               std::uint16_t accessory_id) {
-  constexpr std::int32_t kWeaponAndShieldRows = 2;
-  return LimbCount(limb_name_indices) + kWeaponAndShieldRows +
-         (accessory_id != 0 ? 1 : 0);
-}
-
 std::int32_t EquipmentRowCount(std::span<const LimbName> names,
                                std::uint16_t accessory_id) {
-  return LimbCount(names) + 2 + (accessory_id != 0 ? 1 : 0);
+  constexpr std::int32_t kWeaponAndShieldRows = 2;
+  return LimbCount(names) + kWeaponAndShieldRows + (accessory_id != 0 ? 1 : 0);
 }
 }  // namespace VS::Menu::Status

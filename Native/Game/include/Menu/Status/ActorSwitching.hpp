@@ -236,16 +236,12 @@ bool AnimateActorSwitch(ActorSwitchState& state, std::int32_t request,
 
 // decomp: MENU4.PRG getLimbCount (src/MENU/MENU4.PRG/120.c:1117; was
 // _getLimbCount). The limbs before the first unnamed one.
-[[nodiscard]] std::int32_t LimbCount(
-    std::span<const std::uint8_t> limb_name_indices);
+// Native rows retain unnamed gaps and trim only an unnamed tail.
 [[nodiscard]] std::int32_t LimbCount(std::span<const LimbName> names);
 
 // decomp: MENU4.PRG getEquipmentListRowCount (src/MENU/MENU4.PRG/120.c:1135;
 // was _getEquipmentListRowCount). The weapon and shield rows, one per limb and
 // one for an accessory.
-[[nodiscard]] std::int32_t EquipmentRowCount(
-    std::span<const std::uint8_t> limb_name_indices,
-    std::uint16_t accessory_id);
 [[nodiscard]] std::int32_t EquipmentRowCount(std::span<const LimbName> names,
                                              std::uint16_t accessory_id);
 }  // namespace VS::Menu::Status

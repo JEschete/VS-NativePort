@@ -321,16 +321,19 @@ TEST_CASE("Vitals panel waits for the HUD and then shows",
   CHECK(state.slide == 1);
 }
 
-TEST_CASE("Limb and equipment row counts stop at the first unnamed limb",
+TEST_CASE("Limb and equipment row counts retain internal unnamed parts",
           "[status-switching]") {
-  constexpr std::array<std::uint8_t, 6> kThree{1, 2, 3, 0, 5, 6};
-  constexpr std::array<std::uint8_t, 8> kAll{1, 1, 1, 1, 1, 1, 1, 1};
-  CHECK(st::LimbCount(kThree) == 3);
-  CHECK(st::LimbCount(kAll) == 8);
-  CHECK(st::LimbCount(std::span<const std::uint8_t>{}) == 0);
-  CHECK(st::EquipmentRowCount(kThree, 0) == 5);
-  CHECK(st::EquipmentRowCount(kThree, 0x8001) == 6);
-  CHECK(st::EquipmentRowCount(kAll, 1) == 11);
+  const std::array<st::LimbName, 6> with_gap{st::LimbName{1}, st::LimbName{2},
+                                             st::LimbName{3}, st::LimbName{},
+                                             st::LimbName{5}, st::LimbName{6}};
+  const std::vector<st::LimbName> all(8, st::LimbName{1});
+  CHECK(st::LimbCount(with_gap) == 6);
+  CHECK(st::LimbCount(std::span(with_gap).first(4)) == 3);
+  CHECK(st::LimbCount(all) == 8);
+  CHECK(st::LimbCount(std::span<const st::LimbName>{}) == 0);
+  CHECK(st::EquipmentRowCount(with_gap, 0) == 8);
+  CHECK(st::EquipmentRowCount(with_gap, 0x8001) == 9);
+  CHECK(st::EquipmentRowCount(all, 1) == 11);
 }
 
 namespace {
