@@ -37,6 +37,8 @@ struct RoomActorRecord;
     SpawnedActor actor);
 [[nodiscard]] std::optional<Items::EquipmentDropChances>
 LiveActorEquipmentDropChances(const VS::Battle::Actor* actor);
+[[nodiscard]] bool SetLiveActorEquipmentDropChances(
+    SpawnedActor actor, const Items::EquipmentDropChances& chances);
 [[nodiscard]] char* LiveActorDisplayName(const VS::Battle::Actor* actor);
 [[nodiscard]] std::string_view LiveActorDisplayNameView(
     const VS::Battle::Actor* actor);

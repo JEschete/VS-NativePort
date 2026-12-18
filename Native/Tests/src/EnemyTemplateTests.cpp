@@ -1,5 +1,6 @@
 #include <array>
 #include <bit>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -91,6 +92,9 @@ actors::CharacterTemplate Expected(
     const actors::EnemySpecialSlotResolver& slots,
     const content::BodyPlanDefinition& body) {
   auto expected = actors::DecodeCharacterTemplate(init);
+  if (expected.name.find_first_not_of('\0') == std::string::npos) {
+    expected.name.clear();
+  }
   const auto terminator =
       expected.name.find(std::bit_cast<char>(std::uint8_t{0xE7}));
   if (terminator != std::string::npos) expected.name.resize(terminator + 1);
@@ -107,17 +111,22 @@ actors::CharacterTemplate Expected(
               ? 0
               : ExpectedSlot(slots, enemy, category, action.effect_model);
     }
-    REQUIRE(body.parts.size() == expected.limbs.size());
-    for (std::size_t index = 0; index < body.parts.size(); ++index) {
-      const auto& part = body.parts[index];
-      auto& limb = expected.limbs[index];
-      limb.anchor_bone = part.bone;
-      if (!part.name.empty()) {
-        const auto bytes =
-            Required(content::EncodeZoneNameText(part.name, part.id));
-        for (const auto byte : bytes) {
-          limb.display_name.push_back(std::bit_cast<char>(byte));
-        }
+  }
+  REQUIRE(body.parts.size() == expected.limbs.size());
+  for (std::size_t index = 0; index < body.parts.size(); ++index) {
+    const auto& part = body.parts[index];
+    auto& limb = expected.limbs[index];
+    limb.anchor_bone = part.bone;
+    if (!part.name.empty()) {
+      const auto bytes =
+          Required(content::EncodeZoneNameText(part.name, part.id));
+      for (const auto byte : bytes) {
+        limb.display_name.push_back(std::bit_cast<char>(byte));
+      }
+      limb.compact_name = "#";
+      for (const auto symbol : part.name) {
+        limb.compact_name.push_back(static_cast<char>(
+            std::toupper(static_cast<unsigned char>(symbol))));
       }
     }
   }
@@ -225,6 +234,17 @@ void CheckNativeAssets(const actors::CharacterTemplate& character,
   }
 }
 
+const content::BodyPlanDefinition& BodyPlanFor(
+    const actors::EnemyTemplateSources& sources,
+    const content::EnemyDefinition& enemy) {
+  const auto& species = sources.enemies.Dependencies().species;
+  const auto* definition = species.Get(enemy.species);
+  REQUIRE(definition != nullptr);
+  const auto* body = species.BodyPlans().Get(definition->body_plan);
+  REQUIRE(body != nullptr);
+  return *body;
+}
+
 // Every import of `enemy` rebuilds; returns how many it has.
 std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
                          const content::EnemyDefinition& enemy,
@@ -234,11 +254,7 @@ std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
   CAPTURE(enemy.id);
   const auto ref = sources.enemies.Find(enemy.id);
   REQUIRE(ref);
-  const auto& species = sources.enemies.Dependencies().species;
-  const auto* definition = species.Get(enemy.species);
-  REQUIRE(definition != nullptr);
-  const auto* body = species.BodyPlans().Get(definition->body_plan);
-  REQUIRE(body != nullptr);
+  const auto& body = BodyPlanFor(sources, enemy);
   for (const auto& import : enemy.imports) {
     CAPTURE(import.id);
     const auto& source = zones.At(import);
@@ -247,7 +263,7 @@ std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
     // Each template named its own zone ZUD, so the body model the original
     // read from that ZUD's template is the template's own model.
     CHECK(init.zud_index == static_cast<std::int32_t>(import.template_index));
-    auto expected = Expected(init, enemy, sources.special_slots, *body);
+    auto expected = Expected(init, enemy, sources.special_slots, body);
     const auto built = actors::BuildEnemyTemplate(sources, *ref);
     if (!built) FAIL(built.error());
     auto live = actors::BuildLiveEnemyTemplate(enemy.id);

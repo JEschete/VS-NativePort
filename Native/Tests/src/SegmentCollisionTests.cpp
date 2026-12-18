@@ -391,19 +391,20 @@ TEST_CASE(
   auto input = std::make_unique<ActionRequestRecord>();
   auto result = std::make_unique<ActionRequestRecord>();
   input->target_count = 1;
+  VS::Battle::ActionHit target{};
+  target.SetPosition({256, 0, 96, 0});
+  VS::Battle::WriteLiveActionHit(target, input->targets[0]);
   input->targets[0].targets_position = 1;
-  const SVECTOR target{256, 0, 96, 0};
-  std::memcpy(&input->targets[0].target, &target, sizeof target);
   VS::Battle::ResolveLiveActionTargets(ActionTraceFixture::kAction,
                                        result.get(), input.get(), 1);
   CHECK(result->target_count == 1);
   CHECK(result->targets[0].targets_position == 1);
   CHECK(result->targets[0].target.mp == 0x80);
   CHECK(result->target_redirected == 1);
-  SVECTOR impact{};
-  std::memcpy(&impact, &result->targets[0].target, sizeof impact);
-  CHECK(impact.vx == 8);
-  CHECK(impact.vy == 0);
+  const auto impact =
+      VS::Battle::ReadLiveActionHit(result->targets[0]).Position();
+  CHECK(impact.x == 8);
+  CHECK(impact.y == 0);
 }
 
 namespace {

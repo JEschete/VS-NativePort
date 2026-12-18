@@ -28,9 +28,8 @@ int Tests_CombatTargetResults(void) {
   target.stats = &stats;
   stats.current_hp = stats.max_hp = 63;
   stats.current_mp = stats.max_mp = 40;
-  for (size_t limb = 0; limb < sizeof stats.limbs / sizeof stats.limbs[0];
-       ++limb) {
-    stats.limbs[limb].hp = stats.limbs[limb].max_hp = kInitialLimbHp;
+  for (auto& limb : stats.limbs) {
+    limb.hp = limb.max_hp = kInitialLimbHp;
   }
   VS::Battle::actors[2] = &target;
   VS::Actors::actorRecords[2] = nullptr;

@@ -460,6 +460,16 @@ TEST_CASE("Live actor headers preserve zero-valued glyphs before the name ends",
   CHECK(text[2] == 0xFF);
 }
 
+TEST_CASE("Live actor headers keep an empty imported name blank",
+          "[status-switching-live][names]") {
+  LiveSwitchScene scene;
+  const LiveActorSlot unnamed(1);
+  REQUIRE(st::LiveAnimateActorSwitch(2) == 0);
+  const auto text = fw::MenuRowText(fw::SessionState(), scene.rows[4]);
+  REQUIRE_FALSE(text.empty());
+  CHECK(text[0] == 0xFF);
+}
+
 TEST_CASE("Live vitals refuse a selected actor without a record",
           "[status-switching-live]") {
   const st::StatusScreenState saved = st::StatusScreen();

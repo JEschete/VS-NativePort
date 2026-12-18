@@ -13,6 +13,7 @@
 #include <catch2/generators/catch_generators_range.hpp>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SfxChannelGroups.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
@@ -255,7 +256,7 @@ struct AbilityFixture {
       auto& hit = request.targets[first_limb + limb];
       const auto amount = static_cast<std::int16_t>(limb + 1);
       hit.target.target_actor = 1;
-      hit.target.target_limb = static_cast<char>(limb);
+      hit.target.target_limb = limb;
       hit.target.hp = hit.target.mp = amount;
       hit.hp_effect = hit.mp_effect = 1;
       hit.limbs[limb].effects.hp_change = amount;
@@ -595,6 +596,7 @@ struct EnemyLootFixture : LootInventoryFixture {
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   VS::Items::LootListNode* saved_head = VS::Items::lootListHead;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[1];
+  VS::Battle::Actor* saved_second_actor = VS::Battle::actors[2];
   VS::Items::InventoryContents* saved_staging = VS::Menu::Loot::stagedInventory;
   VS::Items::BattleLoot* saved_entry = VS::Menu::Framework::SessionLootEntry();
   VS::Menu::Loot::LootRow* saved_rows = VS::Menu::Loot::lootList;
@@ -604,14 +606,18 @@ struct EnemyLootFixture : LootInventoryFixture {
   std::uint8_t saved_difficulty = VS::State::stateFlags.difficulty;
   std::array<VS::Menu::Loot::LootRow, VS::Menu::Loot::kRowCapacity> rows{};
   VS::Battle::Actor enemy{};
+  VS::Battle::Actor second_enemy{};
   VS::Battle::ActorStats stats{};
+  VS::Actors::SpawnedActor identity = VS::Actors::SpawnedActor::kNone;
+  VS::Actors::SpawnedActor second_identity = VS::Actors::SpawnedActor::kNone;
 
   EnemyLootFixture() {
-    VS::Items::lootListHead = nullptr;
     enemy.id = 1;
     enemy.room_spawn_index = 1;
     enemy.stats = &stats;
-    VS::Battle::actors[1] = &enemy;
+    identity = Register(1, enemy);
+    UpdateDropChances(identity);
+    VS::Items::lootListHead = nullptr;
     VS::Items::inventory = {};
     source = {};
     VS::Menu::Loot::stagedInventory = &source;
@@ -626,6 +632,11 @@ struct EnemyLootFixture : LootInventoryFixture {
   ~EnemyLootFixture() {
     VS::Items::ClearLiveRoomLootList();
     VS::Items::lootListHead = saved_head;
+    VS::Actors::InvalidateLiveActorHandle(1, &enemy);
+    if (second_identity != VS::Actors::SpawnedActor::kNone) {
+      VS::Actors::InvalidateLiveActorHandle(2, &second_enemy);
+      VS::Battle::actors[2] = saved_second_actor;
+    }
     VS::Battle::actors[1] = saved_actor;
     VS::Menu::Loot::stagedInventory = saved_staging;
     VS::Menu::Framework::SetSessionLootEntry(saved_entry);
@@ -634,6 +645,50 @@ struct EnemyLootFixture : LootInventoryFixture {
     VS::Menu::Loot::lootListOffset = saved_offset;
     VS::Menu::Loot::selectedLoot = saved_selection;
     VS::State::stateFlags.difficulty = saved_difficulty;
+  }
+
+  static VS::Actors::SpawnedActor Register(std::size_t slot,
+                                           VS::Battle::Actor& actor) {
+    REQUIRE(VS::Actors::LiveActorIdentityAt(slot) ==
+            VS::Actors::SpawnedActor::kNone);
+    auto* const saved = VS::Battle::actors[slot];
+    VS::Battle::actors[slot] = nullptr;
+    const auto handle = VS::Actors::InstallLiveActorInstance(
+        slot, &actor, VS::Actors::ActorShape::kEquipped);
+    if (handle == VS::Actors::SpawnedActor::kNone) {
+      VS::Battle::actors[slot] = saved;
+      FAIL("loot fixture actor registration failed");
+    }
+    return handle;
+  }
+
+  void UpdateDropChances(VS::Actors::SpawnedActor actor) const {
+    VS::Items::EquipmentDropChances chances;
+    chances.weapon.numerator =
+        static_cast<std::uint8_t>(stats.weapon.drop_rate);
+    chances.shield.numerator =
+        static_cast<std::uint8_t>(stats.shield.drop_rate);
+    chances.accessory.numerator =
+        static_cast<std::uint8_t>(stats.accessory.drop_rate);
+    chances.armor.resize(stats.limbs.size());
+    for (std::size_t at = 0; at < stats.limbs.size(); ++at) {
+      chances.armor[at].numerator =
+          static_cast<std::uint8_t>(stats.limbs[at].armor.drop_rate);
+    }
+    REQUIRE(VS::Actors::SetLiveActorEquipmentDropChances(actor, chances));
+  }
+
+  void Queue() {
+    UpdateDropChances(identity);
+    VS::Items::QueueLiveEnemyLoot(&enemy);
+  }
+
+  void QueueSecondEnemy() {
+    second_enemy = enemy;
+    second_enemy.id = 2;
+    second_identity = Register(2, second_enemy);
+    UpdateDropChances(second_identity);
+    VS::Items::QueueLiveEnemyLoot(&second_enemy);
   }
 
   void SetGuaranteed(int count) {
@@ -1013,8 +1068,9 @@ struct EquipmentStagingFixture : EnemyLootFixture {
           static_cast<std::uint16_t>(150 + actor * 3);
       stats.accessory.accessory.id =
           static_cast<std::uint16_t>(151 + actor * 3);
-      VS::Items::QueueLiveEnemyLoot(&enemy);
+      Queue();
     }
+    REQUIRE(VS::Items::lootListHead != nullptr);
   }
 
   void Stage(int flags) {
@@ -1024,7 +1080,7 @@ struct EquipmentStagingFixture : EnemyLootFixture {
     EnableEquipmentDrop(stats.limbs[0].armor);
     EnableEquipmentDrop(stats.limbs[1].armor);
     stats.limbs[1].armor.armor.id = 153;
-    VS::Items::QueueLiveEnemyLoot(&enemy);
+    Queue();
     REQUIRE(VS::Items::lootListHead != nullptr);
     auto& loot = VS::Items::lootListHead->loot;
     loot.weapon.header.difficulty_flags = static_cast<char>(flags);
@@ -2551,7 +2607,7 @@ TEST_CASE("Enemy loot rolls equipment before its optional item candidate",
             expected.Next(255) + above_roll);
   }
   const bool success = candidate && above_roll != 0;
-  VS::Items::QueueLiveEnemyLoot(&fixture.enemy);
+  fixture.Queue();
   CHECK((VS::Items::lootListHead != nullptr) == (guaranteed != 0 || success));
   if (VS::Items::lootListHead != nullptr) {
     fixture.CheckQueued(guaranteed, candidate, success);
@@ -2627,17 +2683,15 @@ TEST_CASE("Direct duplicate loot queues release rejected nodes after rolling",
   EnemyLootFixture fixture;
   fixture.SetGuaranteed(1);
   VS::Core::Random expected;
-  VS::Items::QueueLiveEnemyLoot(&fixture.enemy);
+  fixture.Queue();
   REQUIRE(VS::Items::lootListHead != nullptr);
   auto* const first = VS::Items::lootListHead;
   const auto free_units = VS::Core::Memory::GameHeap().FreeUnits();
-  VS::Items::QueueLiveEnemyLoot(&fixture.enemy);
+  fixture.Queue();
   CHECK(VS::Items::lootListHead == first);
   CHECK(first->next == nullptr);
   CHECK(VS::Core::Memory::GameHeap().FreeUnits() == free_units);
-  auto second_enemy = fixture.enemy;
-  second_enemy.id = 2;
-  VS::Items::QueueLiveEnemyLoot(&second_enemy);
+  fixture.QueueSecondEnemy();
   REQUIRE(VS::Items::lootListHead != first);
   CHECK(VS::Items::lootListHead->actor_id == 2);
   CHECK(VS::Items::lootListHead->next == first);
@@ -2679,7 +2733,7 @@ TEST_CASE("Prologue progression suppresses presentation without losing loot",
   LootPresentationFixture fixture;
   fixture.SetGuaranteed(guaranteed);
   VS::State::SetLiveScriptFlag(0xAB, static_cast<char>(intro));
-  VS::Items::QueueLiveEnemyLoot(&fixture.enemy);
+  fixture.Queue();
   auto* const queued = VS::Items::lootListHead;
   VS::Items::OpenLivePendingEnemyLoot();
   CHECK(VS::Field::controlMode == 12);
@@ -2762,7 +2816,7 @@ TEST_CASE("Six limb rolls retain only the first two successful armor drops",
       }
     }
   }
-  VS::Items::QueueLiveEnemyLoot(&fixture.enemy);
+  fixture.Queue();
   CHECK((VS::Items::lootListHead != nullptr) == !selected.empty());
   if (VS::Items::lootListHead != nullptr) {
     const auto& loot = VS::Items::lootListHead->loot;
@@ -2959,7 +3013,7 @@ TEST_CASE("Pending loot pages reset safely before source release and reopen",
 
   fixture.stats = {};
   fixture.SetGuaranteed(1);
-  VS::Items::QueueLiveEnemyLoot(&fixture.enemy);
+  fixture.Queue();
   VS::Menu::Loot::Live::BuildStagedInventory(VS::Items::lootListHead);
   fixture.DeliverRows(1);
   CHECK(VS::Menu::Loot::Live::AdvanceStagedInventory() == 0);

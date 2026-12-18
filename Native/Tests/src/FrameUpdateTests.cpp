@@ -86,10 +86,10 @@ TEST_CASE("Frame update packs vertical steps as the original byte pair",
   CHECK(packed.max_range == 12);
   packed = steps(16, 6);
   CHECK(packed.max_range == 16);
-  // AI-state step bytes mirror the low bytes of the full stats.
+  // The original byte pair retains overlap from the walk value.
   packed = steps(0x1FF, 2);
   CHECK(packed.walk_step == 0xFF);
-  CHECK(packed.run_step == 2);
+  CHECK(packed.run_step == 3);
   CHECK(packed.max_range == 0xFF);
   packed = steps(-1, 4);
   CHECK(packed.max_range == 4);

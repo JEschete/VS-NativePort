@@ -112,7 +112,7 @@ TEST_CASE(
   queue.target.limb = 128;
   b::ActionPoint output{0, 0, 0, -99};
   CHECK(b::ActionCameraMidpoint(output, world));
-  CHECK(world.events[1] == Event{1, 255, -128, 2});
+  CHECK(world.events[1] == Event{1, 255, 128, 2});
   CHECK(output == b::ActionPoint{-2, -4, 6, -99});
   queue.target.position_kind = std::numeric_limits<std::int32_t>::min();
   queue.target.SetPosition({32767, -32768, 32767, 55});

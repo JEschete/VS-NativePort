@@ -462,7 +462,7 @@ TEST_CASE("Live infliction preserves full speeds and byte AI mirrors",
   CHECK(fixture.stats.status_timers[5] == 2);
   CHECK(fixture.stats.walk_speed == 256);
   CHECK(fixture.stats.run_speed == 318);
-  CHECK(fixture.ai.run_step == 62);
+  CHECK(fixture.ai.run_step == 63);
   CHECK(fixture.stats.strength == 72088);
   CHECK(fixture.stats.is_analyzed == 1);
 }

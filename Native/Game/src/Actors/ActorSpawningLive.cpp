@@ -593,7 +593,7 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     if (!SetLiveActorLimbActions(actor, stats.limb_actions)) {
       WarnActorRefused(operation_, "limb actions have no allocated actor");
     }
-    if (!LiveActorHandles().SetDropChances(actor, stats.drop_chances)) {
+    if (!SetLiveActorEquipmentDropChances(actor, stats.drop_chances)) {
       WarnActorRefused(operation_, "drop chances have no allocated actor");
     }
     std::fill_n(std::begin(live->status_timers), kInitialStatusTimers, 0);
@@ -1249,6 +1249,11 @@ std::optional<Items::EquipmentDropChances> LiveActorEquipmentDropChances(
   return LiveActorHandles().DropChancesFor(LiveActorIdentity(actor));
 }
 
+bool SetLiveActorEquipmentDropChances(
+    SpawnedActor actor, const Items::EquipmentDropChances& chances) {
+  return LiveActorHandles().SetDropChances(actor, chances);
+}
+
 char* LiveActorDisplayName(const VS::Battle::Actor* actor) {
   if (actor == nullptr || actor->stats == nullptr) return nullptr;
   char* const name =
@@ -1260,6 +1265,10 @@ std::string_view LiveActorDisplayNameView(const VS::Battle::Actor* actor) {
   if (actor == nullptr || actor->stats == nullptr) return {};
   const auto name = LiveActorHandles().DisplayNameFor(LiveActorIdentity(actor));
   if (name) return *name;
+  if (std::ranges::all_of(actor->stats->name,
+                          [](char glyph) { return glyph == '\0'; })) {
+    return "\xE7";
+  }
   return {actor->stats->name.data(), actor->stats->name.size()};
 }
 
