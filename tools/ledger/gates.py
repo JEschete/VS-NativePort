@@ -95,9 +95,9 @@ QUALIFIED_NAME = re.compile(r"((?:::)?[A-Za-z_]\w*(?:::~?[A-Za-z_]\w*)*)\s*$")
 # Expression keywords and unbraced control statements are not callees (#338, #354).
 # Redundant parentheses around a returned call (`return (Foo(a));`) still forward.
 FORWARD_CALL = re.compile(
-    r"^\s*(?:return\b\s*)?\(*\s*(?:::)?"
-    r"(?!(?:if|for|while|switch|return|sizeof|alignof|decltype|noexcept|typeid)\b)"
-    r"([A-Za-z_][\w:]*)\s*\(.*\)\s*;\s*$", re.S)
+    r"^\s*(?:return\b\s*)?\(*\s*"
+    r"((?:::)?(?!(?:if|for|while|switch|return|sizeof|alignof|decltype|noexcept|typeid)\b)"
+    r"[A-Za-z_][\w:]*)\s*\(.*\)\s*;\s*$", re.S)
 LOCAL_TYPE = re.compile(r"\b(?:class|struct)\s+([A-Za-z_]\w*)\s*(?:final\s*)?(?::[^;{}()]*)?\{")
 # A body that only logs (Core/Log.hpp) implements the function; it forwards no behavior.
 LOGGING_CALL = re.compile(r"^Log(?:Trace|Debug|Info|Warn|Error)$")
@@ -691,6 +691,41 @@ class Gates:
 
     # C++ promotion (#247) -----------------------------------------------------------------------------------------
 
+    def native_implementation(self, path: str, definition: Definition,
+                              visiting: frozenset[tuple[str, str]]) -> bool:
+        identity = (path, definition.qualified)
+        if identity in visiting:
+            return False
+        match = FORWARD_CALL.match(definition.body)
+        if not match or definition.body.count(";") != 1:
+            return True
+        callee = match.group(1)
+        leaf = callee.rsplit("::", 1)[-1]
+        if LOGGING_CALL.match(leaf) or leaf in self.sources.local_types(path):
+            return True
+        scope = definition.qualified.split("::")[:-1]
+        names = ([callee.removeprefix("::")] if callee.startswith("::") else
+                 ["::".join([*scope[:size], callee]) for size in range(len(scope), -1, -1)])
+        included = self.sources.closure(path) | {path}
+        candidates: dict[str, list[tuple[str, Definition]]] = defaultdict(list)
+        for target in self.sources.tokens.get(leaf, ()):
+            strict = self.compile.get(target, {}).get("compile") == "strict"
+            if not strict and not (target in included and Path(target).suffix == ".hpp"):
+                continue
+            for other in self.sources.definitions(target):
+                if other.qualified in names:
+                    candidates[other.qualified].append((target, other))
+        for name in names:
+            if name in candidates:
+                return all(
+                    other.qualified.startswith("VS::") and not other.c_linkage
+                    and legacy_signature_type(other.signature) is None
+                    and not self.bridge_dependency(target)
+                    and self.native_implementation(target, other, visiting | {identity})
+                    for target, other in candidates[name]
+                )
+        return False
+
     def measure_steps(self, identifier: str, record: dict[str, str]) -> dict[str, bool]:
         row = self.by_id.get(identifier, {})
         owned = self.owned_by_id.get(identifier)
@@ -700,8 +735,10 @@ class Gates:
         expected = f"VS::{row.get('final_name', '')}"
         definitions = self.sources.definitions(path) if path else []
         definition = next((item for item in definitions if item.qualified == expected and not item.c_linkage), None)
-        namespace = definition is not None and not is_forwarding_wrapper(
-            definition, definitions, self.sources.local_types(path))
+        namespace = definition is not None and (
+            not is_forwarding_wrapper(definition, definitions, self.sources.local_types(path))
+            or self.native_implementation(path, definition, frozenset())
+        )
         return {
             "source_cpp": strict,
             "vs_namespace": namespace,

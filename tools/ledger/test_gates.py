@@ -412,6 +412,83 @@ class PromotionGateTests(GateTestCase):
         )
         self.expect_failure("claim-vs_namespace")
 
+    def test_native_helper_implementations_can_be_shared_across_files(self) -> None:
+        for header in (True, False):
+            with self.subTest(header=header):
+                self.fixture.promote()
+                self.fixture.files["Native/Game/src/Sys/Thing.cpp"] = (
+                    '#include "Sys/Shared.hpp"\n'
+                    "namespace VS::Sys {\nint Thing(int v) { return Shared::Apply(v); }\n}\n"
+                )
+                self.fixture.files["Native/Game/include/Sys/Shared.hpp"] = (
+                    "#pragma once\nnamespace VS::Shared {\n"
+                    + ("inline int Apply(int v) { return v + 1; }\n" if header else "int Apply(int v);\n")
+                    + "}\n"
+                )
+                if not header:
+                    self.fixture.files["Native/Game/src/Sys/Shared.cpp"] = (
+                        '#include "Sys/Shared.hpp"\n'
+                        "namespace VS::Shared {\nint Apply(int v) { return v + 1; }\n}\n"
+                    )
+                self.assertNotIn("claim-vs_namespace", [issue.rule for issue in self.report().issues])
+
+    def test_native_helper_resolution_refuses_legacy_and_cyclic_forwarding(self) -> None:
+        for helper in (
+            'extern "C" int Apply(int v) { return v + 1; }',
+            "int Apply(uint v) { return v + 1; }",
+            "int Apply(int v) { return Legacy(v); }",
+            "int Apply(int v) { return VS::Sys::Thing(v); }",
+        ):
+            with self.subTest(helper=helper):
+                self.fixture.promote()
+                self.fixture.files["Native/Game/src/Sys/Thing.cpp"] = (
+                    '#include "Sys/Shared.hpp"\n'
+                    "namespace VS::Sys {\nint Thing(int v) { return ::VS::Shared::Apply(v); }\n}\n"
+                )
+                self.fixture.files["Native/Game/include/Sys/Shared.hpp"] = (
+                    "#pragma once\nnamespace VS::Shared { int Apply(int v); }\n"
+                )
+                self.fixture.files["Native/Game/src/Sys/Shared.cpp"] = (
+                    '#include "Sys/Shared.hpp"\nnamespace VS::Shared {\n' + helper + "\n}\n"
+                )
+                self.expect_failure("claim-vs_namespace")
+
+    def test_native_helper_resolution_keeps_scope_and_include_boundaries(self) -> None:
+        for call, include in (
+            ("::Apply", '#include "Sys/Shared.hpp"\n'),
+            ("VS::Other::Apply", '#include "Sys/Shared.hpp"\n'),
+            ("VS::Shared::Apply", ""),
+        ):
+            with self.subTest(call=call, include=include):
+                self.fixture.promote()
+                self.fixture.files["Native/Game/src/Sys/Thing.cpp"] = (
+                    include + "namespace VS::Sys {\nint Thing(int v) { return " + call + "(v); }\n}\n"
+                )
+                self.fixture.files["Native/Game/include/Sys/Shared.hpp"] = (
+                    "#pragma once\nnamespace VS::Shared {\ninline int Apply(int v) { return v + 1; }\n}\n"
+                )
+                self.expect_failure("claim-vs_namespace")
+
+    def test_native_helper_resolution_requires_strict_unbridged_sources(self) -> None:
+        for bridge in (False, True):
+            with self.subTest(bridge=bridge):
+                self.fixture.promote()
+                self.fixture.files["Native/Game/src/Sys/Thing.cpp"] = (
+                    '#include "Sys/Shared.hpp"\n'
+                    "namespace VS::Sys {\nint Thing(int v) { return ::VS::Shared::Apply(v); }\n}\n"
+                )
+                self.fixture.files["Native/Game/include/Sys/Shared.hpp"] = (
+                    "#pragma once\nnamespace VS::Shared { int Apply(int v); }\n"
+                )
+                self.fixture.files["Native/Game/src/Sys/Shared.cpp"] = (
+                    ('#include "Core/Gte.hpp"\n' if bridge else "")
+                    + "namespace VS::Shared {\nint Apply(int v) { return v + 1; }\n}\n"
+                )
+                self.fixture.relaxed.clear()
+                if not bridge:
+                    self.fixture.relax(r"src\Sys\Shared.cpp")
+                self.expect_failure("claim-vs_namespace")
+
     def test_parenthesized_return_expression_claims_namespace(self) -> None:
         # #338: the keyword before `(` is not a forwarded callee.
         for body in ("return (v + 1);", "return ((v & 3) << 2) | (v >> 4);", "return(v);",
