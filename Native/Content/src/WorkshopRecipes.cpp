@@ -8,15 +8,18 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "Content/GameplayDomains.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -26,8 +29,8 @@ namespace fs = std::filesystem;
 // Matrix entries are bytes; 0 reads as no combination.
 constexpr std::int64_t kMaxLegacyId = 255;
 constexpr std::int64_t kByteMax = 255;
-constexpr std::int64_t kStatMin = -128;
-constexpr std::int64_t kStatMax = 127;
+constexpr auto kStatMin = std::numeric_limits<std::int32_t>::min();
+constexpr auto kStatMax = std::numeric_limits<std::int32_t>::max();
 constexpr std::int64_t kBladeCategoryMax = 9;
 constexpr std::int64_t kDamageTypeMax = 3;
 constexpr std::int64_t kCostTypeMax = 4;
@@ -134,9 +137,8 @@ constexpr std::string_view kArmorResults = "combination-armor-results";
 
 constexpr std::string_view kIdText = "Semantic result id; pairs name it.";
 constexpr std::string_view kLegacyIdText{
-    "The original record index, which the combined item keeps as its sub id. "
-    "A blade's item id is the same; a shield's or armor piece's is this + "
-    "126. Runs from 0 without gaps.",
+    "Import record provenance and compatibility alias only; never a native "
+    "lookup index. Offline SYD export requires contiguous byte-sized ids.",
 };
 constexpr std::string_view kBladeModelText{
     "The combined blade's WEP model number: OBJ/<two hex digits>.WEP, "
@@ -183,7 +185,7 @@ enum BladeColumn : std::uint8_t {
 // decomp: func_80071F68 (src/BATTLE/BATTLE.PRG/146C.c:3898)
 constexpr std::array kBladeResultColumns{
     Id("id", kIdText),
-    Integer("legacy_id", 0, kMaxLegacyId, kLegacyIdText),
+    Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText),
     Integer("model", 0, kByteMax, kBladeModelText),
     Enumeration("category", 0, kBladeCategoryMax, kBladeCategories,
                 "The blade category; material rules use the same domain."),
@@ -192,8 +194,8 @@ constexpr std::array kBladeResultColumns{
     Enumeration("cost_type", 0, kCostTypeMax, kCostResources,
                 "The base attack's resource cost; none requires zero cost."),
     Integer("cost", 0, kByteMax, "How much each attack costs."),
-    Integer("recovery_delay", 0, kByteMax,
-            "The recovery delay (record byte 6): after an action that takes "
+    Integer("recovery_delay", 0, UINT16_MAX,
+            "The native recovery delay: after an action that takes "
             "the weapon's delay, the wielder waits (this + its recovery "
             "bonus) * 256 / 35 battle updates to act again."),
     Integer("strength", kStatMin, kStatMax, kStrengthText),
@@ -229,7 +231,7 @@ enum PieceColumn : std::uint8_t {
 
 constexpr std::array kPieceResultColumns{
     Id("id", kIdText),
-    Integer("legacy_id", 0, kMaxLegacyId, kLegacyIdText),
+    Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText),
     Integer("model", 0, kByteMax, kPieceModelText),
     Enumeration("category", 0, kPieceCategoryMax, kArmorCategories,
                 "The item category: shield results use shield, armor results "
@@ -281,8 +283,7 @@ enum MaterialColumn : std::uint8_t {
 };
 
 constexpr std::string_view kFirstMaterialText{
-    "The first ingredient's material (1 wood, 2 leather, 3 bronze, 4 iron, 5 "
-    "hagane, 6 silver, 7 damascus).",
+    "The first ingredient's registered material identity.",
 };
 constexpr std::string_view kSecondMaterialText{
     "The second ingredient's material.",
@@ -296,36 +297,27 @@ constexpr std::string_view kSecondCategoryText{
 constexpr std::string_view kMaterialText = "The combined item's material.";
 
 constexpr std::array kBladeMaterialColumns{
-    Enumeration("first_material", 3, kLastMaterial, kMaterials,
-                kFirstMaterialText),
+    Reference("first_material", "materials", kFirstMaterialText),
     Enumeration("first_category", 0, kBladeCategoryMax, kBladeCategories,
                 kFirstCategoryText),
-    Enumeration("second_material", 3, kLastMaterial, kMaterials,
-                kSecondMaterialText),
+    Reference("second_material", "materials", kSecondMaterialText),
     Enumeration("second_category", 0, kBladeCategoryMax, kBladeCategories,
                 kSecondCategoryText),
-    Enumeration("material", kFirstMaterial, kLastMaterial, kMaterials,
-                kMaterialText),
+    Reference("material", "materials", kMaterialText),
 };
 constexpr std::array kShieldMaterialColumns{
-    Enumeration("first_material", 0, kLastMaterial, kMaterials,
-                kFirstMaterialText),
-    Enumeration("second_material", 0, kLastMaterial, kMaterials,
-                kSecondMaterialText),
-    Enumeration("material", kFirstMaterial, kLastMaterial, kMaterials,
-                kMaterialText),
+    Reference("first_material", "materials", kFirstMaterialText),
+    Reference("second_material", "materials", kSecondMaterialText),
+    Reference("material", "materials", kMaterialText),
 };
 constexpr std::array kArmorMaterialColumns{
-    Enumeration("first_material", 0, kLastMaterial, kMaterials,
-                kFirstMaterialText),
+    Reference("first_material", "materials", kFirstMaterialText),
     Enumeration("first_category", kFirstArmorCategory, kPieceCategoryMax,
                 kArmorCategories, kFirstCategoryText),
-    Enumeration("second_material", 0, kLastMaterial, kMaterials,
-                kSecondMaterialText),
+    Reference("second_material", "materials", kSecondMaterialText),
     Enumeration("second_category", kFirstArmorCategory, kPieceCategoryMax,
                 kArmorCategories, kSecondCategoryText),
-    Enumeration("material", kFirstMaterial, kLastMaterial, kMaterials,
-                kMaterialText),
+    Reference("material", "materials", kMaterialText),
 };
 
 constexpr std::array<std::string_view, 1> kResultKey{"id"};
@@ -446,20 +438,18 @@ std::vector<std::string> RowOf(const PieceResult& piece) {
 
 std::vector<std::string> RowOf(const MaterialRule& rule, bool by_category) {
   if (!by_category) {
-    return {Text(rule.first_material), Text(rule.second_material),
-            Text(rule.material)};
+    return {rule.first_material, rule.second_material, rule.material};
   }
-  return {Text(rule.first_material), Text(rule.first_category),
-          Text(rule.second_material), Text(rule.second_category),
-          Text(rule.material)};
+  return {rule.first_material, Text(rule.first_category), rule.second_material,
+          Text(rule.second_category), rule.material};
 }
 
 std::uint8_t Byte(const TableRow& row, std::size_t column) {
   return static_cast<std::uint8_t>(row.values[column]);
 }
 
-std::int8_t Signed(const TableRow& row, std::size_t column) {
-  return static_cast<std::int8_t>(row.values[column]);
+std::int32_t Signed(const TableRow& row, std::size_t column) {
+  return static_cast<std::int32_t>(row.values[column]);
 }
 
 BladeResult BladeOf(const TableRow& row) {
@@ -470,7 +460,8 @@ BladeResult BladeOf(const TableRow& row) {
           .damage_type = Byte(row, kBladeDamageType),
           .cost_type = Byte(row, kBladeCostType),
           .cost = Byte(row, kBladeCost),
-          .recovery_delay = Byte(row, kBladeRecoveryDelay),
+          .recovery_delay =
+              static_cast<std::uint16_t>(row.values[kBladeRecoveryDelay]),
           .stats = {.strength = Signed(row, kBladeStrength),
                     .intelligence = Signed(row, kBladeIntelligence),
                     .agility = Signed(row, kBladeAgility)},
@@ -492,32 +483,43 @@ PieceResult PieceOf(const TableRow& row) {
                     .agility = Signed(row, kPieceAgility)}};
 }
 
-MaterialRule RuleOf(const TableRow& row, bool by_category) {
-  if (!by_category) {
-    return {.first_material = Byte(row, 0),
-            .first_category = 0,
-            .second_material = Byte(row, 1),
-            .second_category = 0,
-            .material = Byte(row, 2)};
+std::expected<MaterialRule, std::string> RuleOf(const TableRow& row,
+                                                const TableSpec& spec,
+                                                bool by_category) {
+  for (std::size_t column = 0; column < spec.columns.size(); ++column) {
+    if (spec.columns[column].references == "materials" &&
+        !row.cells[column].starts_with("material.")) {
+      return std::unexpected(CellError(row.source, row.line,
+                                       spec.columns[column].name,
+                                       "expected a material ID; upgrade legacy "
+                                       "aliases with VS.Extract authoring"));
+    }
   }
-  return {.first_material = Byte(row, kFirstMaterialColumn),
-          .first_category = Byte(row, kFirstCategoryColumn),
-          .second_material = Byte(row, kSecondMaterialColumn),
-          .second_category = Byte(row, kSecondCategoryColumn),
-          .material = Byte(row, kMaterialColumn)};
+  if (!by_category) {
+    return MaterialRule{.first_material = row.cells[0],
+                        .first_category = 0,
+                        .second_material = row.cells[1],
+                        .second_category = 0,
+                        .material = row.cells[2]};
+  }
+  return MaterialRule{.first_material = row.cells[kFirstMaterialColumn],
+                      .first_category = Byte(row, kFirstCategoryColumn),
+                      .second_material = row.cells[kSecondMaterialColumn],
+                      .second_category = Byte(row, kSecondCategoryColumn),
+                      .material = row.cells[kMaterialColumn]};
 }
 
-// Each result's legacy id by its id.
+// Offline result record numbers, never native lookup indices.
 using ResultIds = std::unordered_map<std::string, std::uint32_t>;
+using ResultRows = std::unordered_map<std::string, std::size_t>;
 
-// Records each result row's legacy id, which must be unique and, over the
-// table, run from 0 without gaps.
-std::expected<ResultIds, std::string> ResultIdsOf(
+std::expected<ResultRows, std::string> ResultRowsOf(
     const WorkshopLayout& layout, const std::vector<TableRow>& rows,
     std::size_t legacy_column, std::string_view file) {
-  ResultIds ids;
+  ResultRows ids;
   std::unordered_map<std::uint32_t, std::size_t> lines;
-  for (const TableRow& row : rows) {
+  for (std::size_t index = 0; index < rows.size(); ++index) {
+    const TableRow& row = rows[index];
     const auto legacy = static_cast<std::uint32_t>(row.values[legacy_column]);
     const auto [found, added] = lines.emplace(legacy, row.line);
     if (!added) {
@@ -525,19 +527,14 @@ std::expected<ResultIds, std::string> ResultIdsOf(
           file, row.line, "legacy_id",
           std::format("{} repeats line {}'s", legacy, found->second)));
     }
-    ids.emplace(row.cells[0], legacy);
+    ids.emplace(row.cells[0], index);
   }
-  for (std::uint32_t legacy = 0; legacy < rows.size(); ++legacy) {
-    if (!lines.contains(legacy)) {
-      return std::unexpected(std::format(
-          "{}: no row has legacy_id {}; legacy ids run from 0 without gaps",
-          file, legacy));
-    }
-  }
-  for (std::uint32_t legacy = 0; legacy < rows.size(); ++legacy) {
+  for (std::size_t index = 0; index < rows.size(); ++index) {
+    const auto legacy =
+        static_cast<std::uint32_t>(rows[index].values[legacy_column]);
     const std::string alias = LegacyWorkshopResultId(layout, legacy);
-    const auto [found, added] = ids.emplace(alias, legacy);
-    if (!added && found->second != legacy) {
+    const auto [found, added] = ids.emplace(alias, index);
+    if (!added && found->second != index) {
       return std::unexpected(
           std::format("{}: legacy alias '{}' conflicts with another result id",
                       file, alias));
@@ -546,12 +543,11 @@ std::expected<ResultIds, std::string> ResultIdsOf(
   return ids;
 }
 
-// The legacy id `row`'s reference in `column` names.
-std::expected<std::uint32_t, std::string> Resolve(const ResultIds& ids,
-                                                  const TableSpec& spec,
-                                                  const TableRow& row,
-                                                  std::size_t column,
-                                                  std::string_view file) {
+std::expected<std::size_t, std::string> Resolve(const ResultRows& ids,
+                                                const TableSpec& spec,
+                                                const TableRow& row,
+                                                std::size_t column,
+                                                std::string_view file) {
   if (!row.source.empty()) file = row.source;
   const std::string& id = row.cells[column];
   const auto found = ids.find(id);
@@ -580,31 +576,18 @@ std::optional<std::string> IngredientProblem(const WorkshopLayout& layout,
 }
 
 std::expected<std::vector<WorkshopPair>, std::string> PairsOf(
-    const WorkshopLayout& layout, const TableSpec& spec,
-    const std::vector<TableRow>& rows, const ResultIds& ids,
-    const std::vector<TableRow>& results, std::string_view file) {
+    const TableSpec& spec, const std::vector<TableRow>& rows,
+    const ResultRows& ids, const std::vector<TableRow>& results,
+    std::string_view file) {
   std::vector<WorkshopPair> pairs;
   pairs.reserve(rows.size());
-  std::set<std::pair<std::uint32_t, std::uint32_t>> ingredients;
+  std::set<std::pair<std::size_t, std::size_t>> ingredients;
   for (const TableRow& row : rows) {
-    std::array<std::uint32_t, kPairColumnCount> resolved{};
+    std::array<std::size_t, kPairColumnCount> resolved{};
     for (const std::size_t column : {kPairFirst, kPairSecond, kPairResult}) {
-      auto legacy = Resolve(ids, spec, row, column, file);
-      if (!legacy) return std::unexpected(legacy.error());
-      resolved.at(column) = *legacy;
-      if (column != kPairResult) {
-        if (auto problem =
-                IngredientProblem(layout, row.cells[column], *legacy)) {
-          return std::unexpected(
-              CellError(file, row.line, spec.columns[column].name, *problem));
-        }
-      }
-    }
-    if (resolved[kPairResult] == 0) {
-      return std::unexpected(CellError(
-          file, row.line, "result",
-          std::format("'{}' has legacy_id 0, which reads as no combination",
-                      row.cells[kPairResult])));
+      auto result = Resolve(ids, spec, row, column, file);
+      if (!result) return std::unexpected(result.error());
+      resolved.at(column) = *result;
     }
     if (!ingredients.emplace(resolved[kPairFirst], resolved[kPairSecond])
              .second) {
@@ -711,32 +694,69 @@ bool InRange(std::uint8_t value, std::uint8_t base, std::uint8_t count) {
   return value >= base && value - base < count;
 }
 
+std::expected<std::uint8_t, std::string> LegacyMaterial(
+    std::string_view material) {
+  const auto found = std::ranges::find(kMaterialIds, material);
+  if (found == kMaterialIds.end()) {
+    return std::unexpected(std::format(
+        "material '{}' has no legacy SYD representation", material));
+  }
+  return static_cast<std::uint8_t>(found - kMaterialIds.begin());
+}
+
 std::expected<std::vector<std::uint8_t>, std::string> DenseMaterials(
     const WorkshopRecipeTable& table) {
   const WorkshopLayout& layout = LayoutOf(table.kind);
   std::vector<std::uint8_t> materials(layout.material_entries);
   for (const MaterialRule& rule : table.materials) {
-    const bool valid = InRange(rule.first_material, layout.material_base,
-                               layout.material_count) &&
-                       InRange(rule.second_material, layout.material_base,
-                               layout.material_count) &&
-                       (!layout.by_category ||
-                        (InRange(rule.first_category, layout.category_base,
-                                 layout.category_count) &&
-                         InRange(rule.second_category, layout.category_base,
-                                 layout.category_count))) &&
-                       rule.material >= kFirstMaterial &&
-                       rule.material <= kLastMaterial;
-    const std::size_t index = valid ? MaterialIndex(layout, rule) : 0;
-    if (!valid || materials[index] != 0) {
+    const auto index = MaterialIndex(layout, rule);
+    if (!index) return std::unexpected(index.error());
+    const auto material = LegacyMaterial(rule.material);
+    if (!material) return std::unexpected(material.error());
+    if (*material < kFirstMaterial || *material > kLastMaterial ||
+        materials[*index] != 0) {
       return std::unexpected(std::format(
           "material rule ({}, {}, {}, {}) is out of range or repeats",
           rule.first_material, rule.first_category, rule.second_material,
           rule.second_category));
     }
-    materials[index] = rule.material;
+    materials[*index] = *material;
   }
   return materials;
+}
+
+std::expected<void, std::string> CheckMaterialReferences(
+    const WorkshopRecipeTable& table, std::span<const std::string> identities) {
+  for (const MaterialRule& rule : table.materials) {
+    for (const auto* id :
+         {&rule.first_material, &rule.second_material, &rule.material}) {
+      if (std::ranges::find(identities, *id) == identities.end()) {
+        return std::unexpected(std::format(
+            "{}: unknown material reference '{}'",
+            WorkshopTablePath(table.kind, WorkshopTablePart::kMaterials), *id));
+      }
+    }
+  }
+  return {};
+}
+
+std::expected<std::vector<std::string>, std::string> MaterialIdentitiesAt(
+    const fs::path& root) {
+  const fs::path path = root / Platform::Utf8Path(kMaterialTablePath);
+  std::error_code error;
+  const bool present = fs::is_regular_file(path, error);
+  if (error && error != std::errc::no_such_file_or_directory) {
+    return std::unexpected(
+        std::format("{}: {}", Platform::PathText(path), error.message()));
+  }
+  if (!present) return OriginalWorkshopMaterialIdentities().ids;
+  const auto text = ReadText(path);
+  if (!text) return std::unexpected(text.error());
+  const auto materials = ParseMaterials(*text);
+  if (!materials) return std::unexpected(materials.error());
+  std::vector<std::string> identities;
+  for (const auto& material : *materials) identities.push_back(material.id);
+  return identities;
 }
 
 }  // namespace
@@ -800,8 +820,8 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopRows(
   std::ranges::sort(results, {}, [legacy_column](const TableRow& row) {
     return row.values[legacy_column];
   });
-  auto ids = ResultIdsOf(layout, results, legacy_column,
-                         WorkshopTablePath(kind, WorkshopTablePart::kResults));
+  auto ids = ResultRowsOf(layout, results, legacy_column,
+                          WorkshopTablePath(kind, WorkshopTablePart::kResults));
   if (!ids) return std::unexpected(ids.error());
   WorkshopRecipeTable table{};
   table.kind = kind;
@@ -817,14 +837,17 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopRows(
       table.pieces.push_back(PieceOf(row));
     }
   }
-  auto pairs =
-      PairsOf(layout, WorkshopTableSpec(kind, WorkshopTablePart::kPairs),
-              rows[IndexOf(WorkshopTablePart::kPairs)], *ids, results,
-              WorkshopTablePath(kind, WorkshopTablePart::kPairs));
+  auto pairs = PairsOf(WorkshopTableSpec(kind, WorkshopTablePart::kPairs),
+                       rows[IndexOf(WorkshopTablePart::kPairs)], *ids, results,
+                       WorkshopTablePath(kind, WorkshopTablePart::kPairs));
   if (!pairs) return std::unexpected(pairs.error());
   table.pairs = std::move(*pairs);
   for (const TableRow& row : rows[IndexOf(WorkshopTablePart::kMaterials)]) {
-    table.materials.push_back(RuleOf(row, layout.by_category));
+    auto rule =
+        RuleOf(row, WorkshopTableSpec(kind, WorkshopTablePart::kMaterials),
+               layout.by_category);
+    if (!rule) return std::unexpected(rule.error());
+    table.materials.push_back(std::move(*rule));
   }
   return table;
 }
@@ -843,12 +866,54 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopTables(
   return ParseWorkshopRows(kind, std::move(rows));
 }
 
-std::size_t MaterialIndex(const WorkshopLayout& layout,
-                          const MaterialRule& rule) {
+std::expected<WorkshopRecipeTable, std::string> CheckWorkshopRecipeTable(
+    const WorkshopRecipeTable& table) {
+  if (static_cast<std::size_t>(table.kind) >= kWorkshopKindCount) {
+    return std::unexpected("unknown workshop recipe kind");
+  }
+  const bool blades = table.kind == WorkshopKind::kBlade;
+  if ((blades && !table.pieces.empty()) || (!blades && !table.blades.empty())) {
+    return std::unexpected(std::format("{} tables hold another kind's results",
+                                       LayoutOf(table.kind).name));
+  }
+  if (table.kind == WorkshopKind::kShield &&
+      std::ranges::any_of(table.materials, [](const MaterialRule& rule) {
+        return rule.first_category != 0 || rule.second_category != 0;
+      })) {
+    return std::unexpected("shield material rules do not have categories");
+  }
+  return ParseWorkshopTables(table.kind, FormatWorkshopTables(table));
+}
+
+CatalogIdentitySource OriginalWorkshopMaterialIdentities() {
+  CatalogIdentitySource source{.table = "materials", .ids = {}};
+  for (const auto id : kMaterialIds) source.ids.emplace_back(id);
+  return source;
+}
+
+std::expected<std::size_t, std::string> MaterialIndex(
+    const WorkshopLayout& layout, const MaterialRule& rule) {
+  const auto first = LegacyMaterial(rule.first_material);
+  if (!first) return std::unexpected(first.error());
+  const auto second = LegacyMaterial(rule.second_material);
+  if (!second) return std::unexpected(second.error());
+  if (!InRange(*first, layout.material_base, layout.material_count) ||
+      !InRange(*second, layout.material_base, layout.material_count) ||
+      (layout.by_category
+           ? !InRange(rule.first_category, layout.category_base,
+                      layout.category_count) ||
+                 !InRange(rule.second_category, layout.category_base,
+                          layout.category_count)
+           : rule.first_category != 0 || rule.second_category != 0)) {
+    return std::unexpected(std::format(
+        "material rule ({}, {}, {}, {}) is outside the legacy SYD layout",
+        rule.first_material, rule.first_category, rule.second_material,
+        rule.second_category));
+  }
   std::size_t index =
-      (static_cast<std::size_t>(rule.first_material - layout.material_base) *
+      (static_cast<std::size_t>(*first - layout.material_base) *
        layout.first_material_stride) +
-      (static_cast<std::size_t>(rule.second_material - layout.material_base) *
+      (static_cast<std::size_t>(*second - layout.material_base) *
        layout.second_material_stride);
   if (layout.by_category) {
     index +=
@@ -882,8 +947,7 @@ std::expected<void, std::string> CheckSharedWorkshopResults(
   for (const auto& table : catalog.tables) {
     for (const auto& piece : table.pieces) {
       const auto [found, added] = definitions.emplace(piece.id, &piece);
-      if (!added && (found->second->legacy_id != piece.legacy_id ||
-                     found->second->category != piece.category ||
+      if (!added && (found->second->category != piece.category ||
                      found->second->stats != piece.stats)) {
         return std::unexpected(std::format(
             "shared result '{}' differs between recipe tables; reconcile "
@@ -897,6 +961,8 @@ std::expected<void, std::string> CheckSharedWorkshopResults(
 
 std::expected<WorkshopRecipeCatalog, std::string> LoadWorkshopRecipes(
     const fs::path& root) {
+  auto materials = MaterialIdentitiesAt(root);
+  if (!materials) return std::unexpected(materials.error());
   WorkshopRecipeCatalog catalog;
   for (const WorkshopKind kind : kWorkshopKinds) {
     WorkshopTexts texts;
@@ -908,6 +974,9 @@ std::expected<WorkshopRecipeCatalog, std::string> LoadWorkshopRecipes(
     }
     auto table = ParseWorkshopTables(kind, texts);
     if (!table) return std::unexpected(table.error());
+    if (auto checked = CheckMaterialReferences(*table, *materials); !checked) {
+      return std::unexpected(checked.error());
+    }
     catalog.tables.at(IndexOf(kind)) = std::move(*table);
   }
   if (auto shared = CheckSharedWorkshopResults(catalog); !shared) {
@@ -929,6 +998,16 @@ std::vector<CatalogTableSource> WorkshopCatalogSources() {
 
 std::expected<WorkshopRecipeCatalog, std::string> LoadWorkshopRecipes(
     const CatalogDatabase& database) {
+  static constexpr std::array kIdentityColumns{Id("id", "Material identity.")};
+  static constexpr TableSpec kIdentitySpec{
+      .name = "materials",
+      .description = "Registered material identities.",
+      .columns = kIdentityColumns,
+      .key = kResultKey};
+  auto material_rows = database.Read(kIdentitySpec);
+  if (!material_rows) return std::unexpected(material_rows.error());
+  std::vector<std::string> materials;
+  for (const auto& row : *material_rows) materials.push_back(row.cells.at(0));
   WorkshopRecipeCatalog catalog;
   for (const auto kind : kWorkshopKinds) {
     std::array<std::vector<TableRow>, kWorkshopTablePartCount> rows;
@@ -939,6 +1018,9 @@ std::expected<WorkshopRecipeCatalog, std::string> LoadWorkshopRecipes(
     }
     auto table = ParseWorkshopRows(kind, std::move(rows));
     if (!table) return std::unexpected(table.error());
+    if (auto checked = CheckMaterialReferences(*table, materials); !checked) {
+      return std::unexpected(checked.error());
+    }
     catalog.tables.at(IndexOf(kind)) = std::move(*table);
   }
   if (auto shared = CheckSharedWorkshopResults(catalog); !shared) {

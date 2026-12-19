@@ -164,7 +164,6 @@ static_assert(menu12::kCombineBladesIndex ==
 static_assert(menu12::kNewBladeIndex == menu12_text::index::kNewBlade);
 static_assert(Framework::kMenu12Bytes == Locate("MENU/MENU12.BIN").size);
 
-static_assert(Content::kMaterialIds.size() == kMaterialCount);
 // The information text box _repairMenu and the prompts close.
 constexpr std::size_t kInformationTextBox = 7;
 // _drawOk's "OK" goes 0xC bytes (three entries) before the scene table.
@@ -573,11 +572,11 @@ class LiveHost final : public Host {
           "no native material catalog (run VS.Extract tables <dir>)");
     }
     MaterialBonuses bonuses{};
-    for (std::size_t material = 0; material < bonuses.size(); ++material) {
-      const auto& modifiers = materials->at(material);
-      bonuses[material] = {.strength = modifiers.strength,
-                           .intelligence = modifiers.intelligence,
-                           .agility = modifiers.agility};
+    for (const auto& material : *materials) {
+      bonuses.emplace(material.id,
+                      MaterialBonus{.strength = material.strength,
+                                    .intelligence = material.intelligence,
+                                    .agility = material.agility});
     }
     return bonuses;
   }

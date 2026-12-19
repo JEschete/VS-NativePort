@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -149,8 +151,7 @@ struct MaterialBonus {
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
 };
-inline constexpr std::size_t kMaterialCount = 8;
-using MaterialBonuses = std::array<MaterialBonus, kMaterialCount>;
+using MaterialBonuses = std::map<std::string, MaterialBonus, std::less<>>;
 
 // BLADE, SHIELD and ARMOR (the workshop recipe tables, once BLADE.SYD,
 // SHIELD.SYD and ARMOR.SYD): _loadSyd's id - 1, in Content::WorkshopKind's

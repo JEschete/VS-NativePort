@@ -17,23 +17,43 @@ converts each file to three CSV tables under `catalogs\menu\` (`Extract/Workshop
   its compatibility `legacy_id` (the record index the original matrices use; record 0 of each kind is the empty
   one). Record bytes the original never reads are not columns (see reserved bytes below).
 - `combination-<kind>-pairs.csv`: result ids, one row per ingredient pair that makes something.
-- `combination-<kind>-materials.csv`: one row per combination that gives a material.
+- `combination-<kind>-materials.csv`: directed registered material IDs, plus ingredient categories for blades
+  and armor, and the resulting registered material ID.
 
 Empty matrix entries have no row. Each table's schema is written beside it and must equal the committed copy (a
 test checks this). The manifest lists each kind as one output (`catalog.menu.combination-<kind>`, converter
-`syd-recipe-csv`) holding its six files and the source hash.
+`syd-recipe-csv`, version 2) holding its six files and the source hash.
 
 Conversion keeps edits. A rerun leaves the tables of an unchanged SYD alone, reconverts those whose SYD changed and
 with `--force` rewrites them all. The converter only writes tables that parse back to the decoded recipes and
 rebuild the original file byte for byte, so a disc that does not convert exactly is an error rather than a lossy
-output. At startup the data store reads and checks every table (types and ranges, every reference names a result,
-ingredients fit the pair matrix, `legacy_id`s run from 0 without gaps) and refuses to open on the first error,
+output. At startup the data store checks native types and ranges, directed keys, result references and registered
+material identities, and refuses to open on the first error,
 naming the file, line and column and telling the user to rerun `VS.Extract tables`. `RequireConversions` refuses to
 start when a SYD has no tables or its source hash is stale. The workshop builds its recipe book from the loaded
-tables (`Menu::Setup::BuildRecipeBook`, which rebuilds the original's dense matrices) and never reads the SYD.
+tables (`Menu::Setup::BuildRecipeBook`) as semantic lookups and never reads the SYD or reconstructs matrices.
 
-Open work: #542, #499 (shared item-definition references, retirement of the recipe matrix bridge, an in-game
-combination replay).
+Open work: #542, #499 (shared item-definition authoring and controller-driven combination acceptance).
+
+#### Native lookup and material eligibility (#542)
+
+Ingredient and result identities are the native `ItemCatalog` IDs, not import numbers. Item pairs and material
+pairs are directed: reversing either need not give the same result. Result attributes are signed 32-bit values;
+blade recovery delay uses the native unsigned 16-bit range. Material bonuses resolve by semantic ID, and an
+overflowing attribute addition is refused before inventory ownership changes. The existing class/affinity and
+physical-type formulas, clamps and DP/PP averaging are unchanged.
+
+The original eight material identities retain their existing per-workshop restrictions. A **native-only material
+is eligible at any active workshop for which the authored directed recipe exists**. Its appearance reuse does not
+grant or restrict crafting behavior. There is no additional workshop configuration. An absent item pair or material
+rule is normal unavailability: the preview stays empty, confirmation remains disabled, and cancellation/re-entry
+work normally. Unknown references and malformed rules are errors, not fallback results. A successful commit still
+uses the atomic `InventoryModel` operation.
+
+`legacy_id` remains provenance and an unambiguous old-ID alias; it is not a runtime lookup or size constraint.
+Only explicit offline `DenseWorkshopTables`/`EncodeWorkshopAuthoring` reconstruction requires contiguous
+byte-sized import records, original matrix slots, original material IDs, signed-byte attributes and byte-sized
+delay. Export refuses native data it cannot represent rather than truncating it or deriving materials from palettes.
 
 #### Semantic recipe identities and import-only records
 
@@ -65,7 +85,13 @@ Result schemas describe their old-ID alias pattern. Readers resolve aliases thro
 current IDs and reject ambiguous aliases or duplicate resolved directed pairs. Old numeric identifiers do not remain
 the primary authoring keys, and renaming a display label does not rename an ID.
 
-The same pass writes verified domains as names: materials (`bronze`, `iron`, `hagane`, etc.), blade categories
+Recipe converter version 2 upgrades version 1 in place, retaining identities, labels, values, source hashes and
+import provenance. The three material columns now reference `materials`, e.g. `material.bronze`; `authoring` also
+performs this upgrade. Old enum names (`bronze`) and numeric aliases (`3`) in base tables and selected recipe
+layers are explicitly rewritten to those IDs without reconverting unchanged SYD files. Custom IDs are retained,
+not assigned an import number. Repeating the upgrade leaves canonical files unchanged.
+
+The same pass writes verified enum domains as names: blade categories
 (`dagger`, `axe-mace`, `heavy-mace`, etc.), damage (`blunt`, `edged`, `piercing`), resource cost (`mp`, `risk`,
 `hp`, `weapon-pp`, or `none` with zero cost), attack shapes (`ellipsoid`, `cone`, `rectangle`, etc., the targeting
 volumes that actions' `range_shape` also uses) and armor categories (`shield`, `helm`, `breast-armor`, `leggings`,
@@ -74,9 +100,9 @@ Generated material-rule captions name the categories (`Bronze + Iron -> Hagane (
 the old `(categories N + M)` captions it generated but keeps edited ones.
 
 `model` is the blade or shield WEP number (`OBJ/<hex>.WEP`, converted to `models/weapons/<hex>.gltf`); armor
-results keep 0. It stays a number until item definitions reference model assets (#204, #542). Numeric aliases
-remain explicitly accepted for legacy imports; the authoring pass emits canonical names, and key comparisons
-normalize aliases so numeric/named spellings cannot create duplicate rules.
+results keep 0. It stays a number until item definitions reference model assets (#204, #542). Enum numeric aliases
+remain explicitly accepted for legacy imports; the authoring pass emits canonical names. Material aliases require
+the versioned identity upgrade; duplicate resolved keys are refused.
 
 `cost_type` is the weapon resource selector, not `ActionDefinition::type`: `EquipmentStats` passes it through
 `WeaponLoadout.action_type` to `ActionCostsLive` and the resource mapping in `ActionCosts`. Unsupported selectors
@@ -85,9 +111,9 @@ numeric. Other enum/flag families still require their own verified mappings.
 
 The shield/armor overlap is not byte-identical: some shield records have gem slots where the corresponding armor
 import byte is zero. Original and native `combineArmor` do not read the imported model or gem-slot bytes, whereas
-`combineShields` does. Those context-specific values remain exact. Shared IDs must agree on the category, stats and
-legacy identity both paths consume; divergent authored variants require distinct IDs. A single shared item
-definition with all import-only fields separated is still part of #499.
+`combineShields` does. Those context-specific values remain exact. Shared IDs must agree on the category and stats
+both paths consume; import aliases remain local to each source. Divergent authored variants require distinct IDs.
+A single shared item definition with all import-only fields separated is still part of #499.
 
 #### Layered compiled workshop catalogs (#499)
 
@@ -97,6 +123,8 @@ applies the ordered roots in optional `catalog-layers.json`
 them into a private SQLite database. Production recipe books are built from queries of that database, not a separate
 unpatched CSV path. The importer keeps its base-only path so offline preservation/reconversion does not bake mods
 into the source catalog.
+Recipe-only import/synthetic stores may use the explicit original material identity set for reference validation.
+That set supplies no gameplay bonuses: a live workshop still requires the published material catalog.
 
 Layers implement plan section 9.6: partial-field merge by schema key, complete add/replace, and explicit remove.
 Directed pair keys preserve order. Enum codes and legacy result aliases normalize before matching; ambiguous
@@ -121,6 +149,6 @@ Compilation reads an immutable snapshot of the same input bytes that were finger
 fingerprint again. Only successfully typed consumer records may publish the serialized SQLite file. Failed
 validation or changed inputs leave the old cache intact; missing/corrupt/stale caches rebuild. An unavailable cache
 does not make a read-only asset tree unusable. Base files and import provenance are never changed by loading layers,
-and a SQLite cache does not retire EC-04-T-SYD's remaining recipe/item layout constraints. See
+and a SQLite cache does not complete shared recipe/item authoring. See
 [BUILDING.md section 5.1](../BUILDING.md#51-recipe-patch-and-mod-layers) for the configuration and patch syntax.
 Other catalog families and asset-path overrides are not adopted; these bounded slices do not complete #499 or #520.

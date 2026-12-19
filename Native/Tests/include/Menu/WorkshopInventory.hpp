@@ -15,6 +15,7 @@
 #include "Content/MaterialCatalog.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
+#include "TestSupport/WorkshopRecipeRoot.hpp"
 
 namespace workshop_tests {
 namespace items = VS::Items;
@@ -22,6 +23,13 @@ namespace content = VS::Content;
 
 inline std::string Definition(std::uint32_t legacy) {
   return std::format("workshop.item-{}", legacy);
+}
+
+inline content::WorkshopRecipeTable RecipeTable(content::WorkshopKind kind) {
+  auto table = VS::test_support::FullWorkshopTable(kind);
+  for (auto& blade : table.blades) blade.id = Definition(blade.legacy_id);
+  for (auto& piece : table.pieces) piece.id = Definition(piece.legacy_id + 126);
+  return table;
 }
 
 inline items::InventoryModel::Catalog Catalog() {

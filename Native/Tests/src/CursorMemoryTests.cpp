@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,6 +21,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/StringTables.hpp"
@@ -618,7 +620,19 @@ struct WorkshopRecipeFixture {
   setup::MaterialBonuses bonuses{};
 
   WorkshopRecipeFixture() {
-    bonuses[5] = {.strength = 3, .intelligence = -2, .agility = -4};
+    for (const auto id : VS::Content::kMaterialIds) {
+      bonuses.emplace(id, setup::MaterialBonus{});
+    }
+    bonuses["material.hagane"] = {
+        .strength = 3, .intelligence = -2, .agility = -4};
+  }
+
+  template <typename Record>
+  [[nodiscard]] static Record Combined(
+      setup::CombinationResult<Record> result) {
+    if (!result) FAIL(result.error());
+    if (!*result) FAIL("expected an available directed recipe");
+    return std::move(**result);
   }
 
   [[nodiscard]] static setup::RecipeBook Build(
@@ -636,17 +650,18 @@ struct WorkshopRecipeFixture {
                                                    int second_material) {
     const WorkshopKind kind =
         shield ? WorkshopKind::kShield : WorkshopKind::kArmor;
-    auto table = VS::test_support::FullWorkshopTable(kind);
+    auto table = workshop_tests::RecipeTable(kind);
     table.pairs.push_back(
-        {.first = VS::test_support::WorkshopResultId(kind, shield ? 6 : 65),
-         .second = VS::test_support::WorkshopResultId(kind, shield ? 7 : 66),
-         .result = VS::test_support::WorkshopResultId(kind, shield ? 12 : 60)});
+        {.first = workshop_tests::Definition(shield ? 132 : 191),
+         .second = workshop_tests::Definition(shield ? 133 : 192),
+         .result = workshop_tests::Definition(shield ? 138 : 186)});
     table.materials.push_back(
-        {.first_material = 3,
+        {.first_material = "material.bronze",
          .first_category = static_cast<std::uint8_t>(shield ? 0 : 5),
-         .second_material = static_cast<std::uint8_t>(second_material),
+         .second_material = std::string(VS::Content::kMaterialIds.at(
+             static_cast<std::size_t>(second_material))),
          .second_category = static_cast<std::uint8_t>(shield ? 0 : 4),
-         .material = 5});
+         .material = "material.hagane"});
     VS::Content::PieceResult& record = table.pieces.at(shield ? 12 : 60);
     record.model = 9;
     record.category = 4;
@@ -659,22 +674,22 @@ struct WorkshopRecipeFixture {
   // `second_material` (category 4) gives material 5.
   [[nodiscard]] static setup::RecipeBook BladeBook(int second_material) {
     constexpr WorkshopKind kBlade = WorkshopKind::kBlade;
-    auto table = VS::test_support::FullWorkshopTable(kBlade);
-    table.pairs.push_back(
-        {.first = VS::test_support::WorkshopResultId(kBlade, 14),
-         .second = VS::test_support::WorkshopResultId(kBlade, 26),
-         .result = VS::test_support::WorkshopResultId(kBlade, 31)});
+    auto table = workshop_tests::RecipeTable(kBlade);
+    table.pairs.push_back({.first = workshop_tests::Definition(14),
+                           .second = workshop_tests::Definition(26),
+                           .result = workshop_tests::Definition(31)});
     table.materials.push_back(
-        {.first_material = 3,
+        {.first_material = "material.bronze",
          .first_category = 3,
-         .second_material = static_cast<std::uint8_t>(second_material),
+         .second_material = std::string(VS::Content::kMaterialIds.at(
+             static_cast<std::size_t>(second_material))),
          .second_category = 4,
-         .material = 5});
+         .material = "material.hagane"});
     VS::Content::BladeResult& record = table.blades.at(31);
     record.model = 35;
     record.category = 4;
     record.damage_type = 2;
-    record.cost_type = 5;
+    record.cost_type = 2;
     record.cost = 7;
     record.recovery_delay = 9;
     record.stats = {.strength = 10, .intelligence = 6, .agility = 2};
@@ -735,7 +750,7 @@ struct WorkshopRecipeFixture {
                                      result.durability.max_pp,
                                      result.durability.pp,
                                      result.source_flags};
-    const std::array<int, 14> expected{35, 4, 13,   4,    -2,  2,  5,
+    const std::array<int, 14> expected{35, 4, 13,   4,    -2,  2,  2,
                                        7,  9, 1501, 1501, 151, 61, 1};
     for (std::size_t index = 0; index < actual.size(); ++index) {
       CAPTURE(index);
@@ -747,20 +762,39 @@ struct WorkshopRecipeFixture {
   }
 };
 
-// The workshop recipe tables VS.Extract converted from the extracted disc.
-VS::Content::WorkshopRecipeCatalog ConvertedWorkshopRecipes() {
+struct WorkshopCorpus {
+  VS::Content::WorkshopRecipeCatalog recipes;
+  std::shared_ptr<const VS::Content::ItemCatalog> items;
+};
+
+// The converted recipes and their actual native item identities.
+WorkshopCorpus ConvertedWorkshopRecipes() {
   for (auto directory = std::filesystem::current_path();
        directory != directory.parent_path();
        directory = directory.parent_path()) {
     const auto root = directory / "Native" / "data";
     if (!std::filesystem::exists(root / "catalogs" / "menu")) continue;
-    auto catalog = VS::Content::LoadWorkshopRecipes(root);
-    INFO((catalog ? std::string{} : catalog.error()));
-    REQUIRE(catalog.has_value());
-    return *std::move(catalog);
+    VS::Content::DataStore::ScopedOverride restore;
+    const auto opened = VS::Content::DataStore::OpenShared(root);
+    if (!opened) FAIL(opened.error());
+    const auto* store = VS::Content::DataStore::Get();
+    if (store == nullptr || store->WorkshopRecipes() == nullptr ||
+        store->Items() == nullptr) {
+      FAIL("missing converted workshop catalogs");
+    }
+    return {.recipes = *store->WorkshopRecipes(),
+            .items = store->ItemsShared()};
   }
   SKIP("Converted workshop recipe tables are unavailable");
   return {};
+}
+
+std::string CorpusDefinition(const WorkshopCorpus& corpus,
+                             std::uint32_t legacy) {
+  const auto ref = corpus.items->FindLegacy(legacy);
+  const auto* item = ref ? corpus.items->Get(*ref) : nullptr;
+  if (item == nullptr) FAIL("missing corpus item definition");
+  return item->id;
 }
 
 // The menu framework's own workshop session, driven as UpdateMainMenu
@@ -885,10 +919,9 @@ TEST_CASE("Workshop armor recipes retain original ownership and result rules",
   const auto build =
       shield ? setup::BuildCombinedShield : setup::BuildCombinedArmor;
   const auto book = WorkshopRecipeFixture::ArmorBook(shield, second_material);
-  const auto result =
-      build(first, second, book, fixture.bonuses, *workshop_tests::Catalog());
-  REQUIRE(result.has_value());
-  fixture.CheckArmor(*result, shield);
+  const auto result = WorkshopRecipeFixture::Combined(
+      build(first, second, book, fixture.bonuses, *workshop_tests::Catalog()));
+  fixture.CheckArmor(result, shield);
   CHECK(first == original);
 }
 
@@ -927,11 +960,10 @@ TEST_CASE("Workshop blade recipes use ordered IDs materials and native stats",
   first.durability = {.dp = 123, .max_dp = 1001, .pp = 41, .max_pp = 101};
   second.durability = {.max_dp = 2002, .pp = 82, .max_pp = 202};
   const auto original = first;
-  const auto result = setup::BuildCombinedBlade(
+  const auto result = WorkshopRecipeFixture::Combined(setup::BuildCombinedBlade(
       first, second, WorkshopRecipeFixture::BladeBook(second_material),
-      fixture.bonuses, *workshop_tests::Catalog());
-  REQUIRE(result.has_value());
-  fixture.CheckBlade(*result);
+      fixture.bonuses, *workshop_tests::Catalog()));
+  fixture.CheckBlade(result);
   CHECK(first == original);
 }
 
@@ -959,22 +991,23 @@ TEST_CASE("Original blade recipe produces the inspected ordered result",
   const auto recipes = ConvertedWorkshopRecipes();
   auto first = workshop_tests::Blade(14, 2, 3);
   auto second = workshop_tests::Blade(25, 3, 4);
+  first.definition = CorpusDefinition(recipes, 14);
+  second.definition = CorpusDefinition(recipes, 25);
   first.durability.max_dp = 1001;
   second.durability.max_dp = 2002;
   const auto book =
-      WorkshopRecipeFixture::Build(recipes.Of(WorkshopKind::kBlade));
-  const auto result = setup::BuildCombinedBlade(
-      first, second, book, fixture.bonuses, *workshop_tests::Catalog());
-  REQUIRE(result.has_value());
-  CHECK(result->definition == workshop_tests::Definition(13));
-  CHECK(result->material == VS::Content::kMaterialIds[4]);
-  const std::array<int, 7> actual{result->model,
-                                  result->category,
-                                  result->attributes.strength,
-                                  result->attributes.intelligence,
-                                  result->attributes.agility,
-                                  result->durability.max_dp,
-                                  result->durability.dp};
+      WorkshopRecipeFixture::Build(recipes.recipes.Of(WorkshopKind::kBlade));
+  const auto result = WorkshopRecipeFixture::Combined(setup::BuildCombinedBlade(
+      first, second, book, fixture.bonuses, *recipes.items));
+  CHECK(result.definition == CorpusDefinition(recipes, 13));
+  CHECK(result.material == VS::Content::kMaterialIds[4]);
+  const std::array<int, 7> actual{result.model,
+                                  result.category,
+                                  result.attributes.strength,
+                                  result.attributes.intelligence,
+                                  result.attributes.agility,
+                                  result.durability.max_dp,
+                                  result.durability.dp};
   const std::array<int, 7> expected{14, 2, 5, 0, -1, 1501, 1501};
   CHECK(actual == expected);
 }
@@ -983,28 +1016,28 @@ TEST_CASE("Every workshop result kind accepts widened material modifiers",
           "[material-catalog][workshop][menu-setup]") {
   const int kind = GENERATE(0, 1, 2);
   WorkshopRecipeFixture fixture;
-  fixture.bonuses[5].strength = 40000;
+  fixture.bonuses["material.hagane"].strength = 40000;
   if (kind == 0) {
     auto book = WorkshopRecipeFixture::BladeBook(4);
-    book.blades.at(31).strength = -40;
+    book.blades.at(workshop_tests::Definition(31)).strength = -40;
     const auto first = workshop_tests::Blade(14, 3, 3);
     const auto second = workshop_tests::Blade(26, 4, 4);
-    const auto result = setup::BuildCombinedBlade(
-        first, second, book, fixture.bonuses, *workshop_tests::Catalog());
-    if (!result) FAIL(result.error());
-    CHECK(result->attributes.strength == 39960);
+    const auto result =
+        WorkshopRecipeFixture::Combined(setup::BuildCombinedBlade(
+            first, second, book, fixture.bonuses, *workshop_tests::Catalog()));
+    CHECK(result.attributes.strength == 39960);
   } else {
     const bool shield = kind == 1;
     auto book = WorkshopRecipeFixture::ArmorBook(shield, 4);
-    book.armor.at(shield ? 12 : 60).strength = -40;
+    book.armor.at(workshop_tests::Definition(shield ? 138 : 186)).strength =
+        -40;
     const auto first = workshop_tests::Armor(shield ? 132 : 191, 5, 3);
     const auto second = workshop_tests::Armor(shield ? 133 : 192, 4, 4);
     const auto build =
         shield ? setup::BuildCombinedShield : setup::BuildCombinedArmor;
-    const auto result =
-        build(first, second, book, fixture.bonuses, *workshop_tests::Catalog());
-    if (!result) FAIL(result.error());
-    CHECK(result->attributes.strength == 39960);
+    const auto result = WorkshopRecipeFixture::Combined(build(
+        first, second, book, fixture.bonuses, *workshop_tests::Catalog()));
+    CHECK(result.attributes.strength == 39960);
   }
 }
 
@@ -1016,23 +1049,24 @@ TEST_CASE(
   const auto recipes = ConvertedWorkshopRecipes();
   auto first = workshop_tests::Armor(shield ? 132 : 191, 5, shield ? 3 : 2);
   auto second = workshop_tests::Armor(shield ? 133 : 192, 5, shield ? 4 : 3);
+  first.definition = CorpusDefinition(recipes, shield ? 132 : 191);
+  second.definition = CorpusDefinition(recipes, shield ? 133 : 192);
   first.durability.max_dp = 1001;
   second.durability.max_dp = 2002;
   const auto build =
       shield ? setup::BuildCombinedShield : setup::BuildCombinedArmor;
-  const auto book = WorkshopRecipeFixture::Build(
-      recipes.Of(shield ? WorkshopKind::kShield : WorkshopKind::kArmor));
-  const auto result =
-      build(first, second, book, fixture.bonuses, *workshop_tests::Catalog());
-  REQUIRE(result.has_value());
-  CHECK(result->definition == workshop_tests::Definition(shield ? 134 : 192));
-  CHECK(result->material == VS::Content::kMaterialIds[shield ? 5 : 3]);
-  const std::array<int, 6> actual{result->category,
-                                  result->attributes.strength,
-                                  result->attributes.intelligence,
-                                  result->attributes.agility,
-                                  result->durability.max_dp,
-                                  result->durability.dp};
+  const auto book = WorkshopRecipeFixture::Build(recipes.recipes.Of(
+      shield ? WorkshopKind::kShield : WorkshopKind::kArmor));
+  const auto result = WorkshopRecipeFixture::Combined(
+      build(first, second, book, fixture.bonuses, *recipes.items));
+  CHECK(result.definition == CorpusDefinition(recipes, shield ? 134 : 192));
+  CHECK(result.material == VS::Content::kMaterialIds[shield ? 5 : 3]);
+  const std::array<int, 6> actual{result.category,
+                                  result.attributes.strength,
+                                  result.attributes.intelligence,
+                                  result.attributes.agility,
+                                  result.durability.max_dp,
+                                  result.durability.dp};
   const std::array<int, 6> expected{shield ? 1 : 5,
                                     shield ? 17 : 2,
                                     shield ? 11 : 4,

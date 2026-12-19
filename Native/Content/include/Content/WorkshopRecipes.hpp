@@ -17,13 +17,12 @@
 // has three tables: its result records (combination-<kind>-results), the
 // ingredient pairs that make each result (-pairs) and the material each pair
 // of ingredient materials (and categories) gives (-materials). Pairs name
-// results by id; each result keeps its legacy_id, the index the game's item
-// records and the original's matrices use. The combination screens look
-// results up in dense matrices, which DenseWorkshopTables rebuilds.
+// results by id; legacy_id is import provenance and a compatibility alias.
+// DenseWorkshopTables is only for explicit offline legacy reconstruction.
 namespace VS::Content {
 
 inline constexpr std::string_view kSydRecipeConverterName = "syd-recipe-csv";
-inline constexpr std::uint32_t kSydRecipeConverterVersion = 1;
+inline constexpr std::uint32_t kSydRecipeConverterVersion = 2;
 inline constexpr std::string_view kWorkshopTableDirectory = "catalogs/menu";
 
 enum class WorkshopKind : std::uint8_t { kBlade, kShield, kArmor };
@@ -73,9 +72,9 @@ struct WorkshopLayout {
                                                  std::size_t legacy_id);
 
 struct WorkshopStats {
-  std::int8_t strength = 0;
-  std::int8_t intelligence = 0;
-  std::int8_t agility = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
 
   bool operator==(const WorkshopStats&) const = default;
 };
@@ -89,7 +88,7 @@ struct BladeResult {
   std::uint8_t damage_type = 0;
   std::uint8_t cost_type = 0;
   std::uint8_t cost = 0;
-  std::uint8_t recovery_delay = 0;
+  std::uint16_t recovery_delay = 0;
   WorkshopStats stats;
   std::uint8_t range = 0;
   std::uint8_t range_y = 0;
@@ -123,13 +122,13 @@ struct WorkshopPair {
 };
 
 // The material two ingredients' materials (and categories, for blades and
-// armor) give. Material numbers follow ITEMNAME: 1 wood to 7 damascus.
+// armor) give. Each material is a registered semantic material identity.
 struct MaterialRule {
-  std::uint8_t first_material = 0;
+  std::string first_material;
   std::uint8_t first_category = 0;
-  std::uint8_t second_material = 0;
+  std::string second_material;
   std::uint8_t second_category = 0;
-  std::uint8_t material = 0;
+  std::string material;
 
   bool operator==(const MaterialRule&) const = default;
 };
@@ -160,14 +159,20 @@ using WorkshopTexts = std::array<std::string, kWorkshopTablePartCount>;
 
 [[nodiscard]] WorkshopTexts FormatWorkshopTables(
     const WorkshopRecipeTable& table);
-// The tables `texts` hold. Every reference must name a result; ingredient
-// legacy ids must fit the pair matrix and results must not be legacy id 0
-// (which reads as no combination); legacy ids run from 0 without gaps. Errors
-// name the file, line and column.
+// The tables `texts` hold. Item references resolve within the result table;
+// material references are checked by the catalog loader against its identity
+// sources. Errors name the file, line and column. No matrix-size or byte
+// representation constraint applies to native recipes.
 // Original <kind>-NNN aliases resolve through legacy_id and normalize to the
 // current result id. Ambiguous aliases and duplicate resolved pairs fail.
 [[nodiscard]] std::expected<WorkshopRecipeTable, std::string>
 ParseWorkshopTables(WorkshopKind kind, const WorkshopTexts& texts);
+// Validates an in-memory graph and returns canonical references.
+[[nodiscard]] std::expected<WorkshopRecipeTable, std::string>
+CheckWorkshopRecipeTable(const WorkshopRecipeTable& table);
+// Explicit compatibility identities for recipe-only import/synthetic stores.
+// This provides no gameplay bonuses; a live workshop still needs materials.
+[[nodiscard]] CatalogIdentitySource OriginalWorkshopMaterialIdentities();
 
 // The original's matrices: the result legacy id by both ingredients' legacy
 // ids, and the material by both materials (and categories); 0 is none.
@@ -177,9 +182,9 @@ struct WorkshopMatrices {
 };
 [[nodiscard]] std::expected<WorkshopMatrices, std::string> DenseWorkshopTables(
     const WorkshopRecipeTable& table);
-// A material rule's index in the material matrix.
-[[nodiscard]] std::size_t MaterialIndex(const WorkshopLayout& layout,
-                                        const MaterialRule& rule);
+// Offline only: refuses native identities/categories the matrix cannot hold.
+[[nodiscard]] std::expected<std::size_t, std::string> MaterialIndex(
+    const WorkshopLayout& layout, const MaterialRule& rule);
 
 struct WorkshopRecipeCatalog {
   std::array<WorkshopRecipeTable, kWorkshopKindCount> tables;

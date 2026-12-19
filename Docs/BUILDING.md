@@ -493,13 +493,10 @@ id,strength
 blade.battle-knife,12
 ```
 
-Existing keys merge just the supplied columns. New rows require every semantic
-column. Optional `_op` selects `add` (must be absent), `replace` (must exist and
-supplies every column), `merge` (the default), or `remove` (must exist; only key
-values). Pairs use ordered `first,second` keys; recipe material rules use their
-schema's composite key. Material definitions use their semantic `id`. Named and
-legacy numeric enum keys are equivalent. Legacy result
-aliases resolve to semantic IDs rather than renaming definitions.
+Existing keys merge supplied columns; new rows require every semantic column.
+Optional `_op` supports `add`, `replace`, `merge` (default), and `remove`.
+See [workshop catalog rules](pipeline/WORKSHOP_RECIPES.md#layered-compiled-workshop-catalogs-499)
+for directed keys, required fields, aliases and validation.
 
 The last listed layer wins. Multiple layers touching one key are reported in the
 content log, with both source files. Duplicate keys within one layer, unknown
@@ -514,18 +511,18 @@ id,strength
 material.bronze,12
 ```
 
-The compiled catalog feeds the workshop's real primary-stat calculation.
-Definition modifiers accept signed 32-bit values, but the combined result must
-still fit the retained signed-byte inventory/save stat field; overflow is an
-explicit refusal, not a wrap or balance clamp. Adding a ninth material is also
-refused until #542 expands the live inventory and palette contracts.
+Workshop formulas use signed 32-bit recipe attributes and material modifiers,
+refusing overflow before changing inventory. Native-only materials require an
+authored name, explicit appearance reuse and a directed recipe at an active
+workshop. Original material restrictions are unchanged.
 The class/affinity/DP definitions do not replace the workshop's ingredient
-fusion/averaged-DP rules. See ASSET_PIPELINE section 4.2.
+fusion/averaged-DP rules. See [material definitions](pipeline/OUTPUT_AND_TABLES.md)
+and [native recipe rules](pipeline/WORKSHOP_RECIPES.md).
 
 **Current scope:** the nine workshop recipe tables and material definitions.
-The remaining gameplay
-and zone tables, asset-path overrides and stable mod-defined inventory identities
-are still tracked in #499, #199, #542 and #520. A CSV under a layer's `catalogs`
+The remaining gameplay and zone tables, asset-path overrides and shared
+item-definition authoring are still tracked in #499, #199 and #520; live inventory
+integration acceptance remains #542. A CSV under a layer's `catalogs`
 directory that is not registered in this scope is rejected, not silently ignored.
 
 ### 5.2 Native audio assets

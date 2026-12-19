@@ -28,6 +28,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/HelpAtlas.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/TitleImages.hpp"
 #include "Content/WepFile.hpp"
@@ -416,14 +417,16 @@ Check IndexArchetypes(const fs::path& root,
   return {};
 }
 
-std::string Material(std::int64_t id) {
+std::string Material(std::string_view id) {
   constexpr std::array<std::string_view, 8> kMaterials{
       "None", "Wood",   "Leather", "Bronze",
       "Iron", "Hagane", "Silver",  "Damascus"};
-  if (id >= 0 && static_cast<std::uint64_t>(id) < kMaterials.size()) {
-    return std::string(kMaterials.at(static_cast<std::size_t>(id)));
+  const auto found = std::ranges::find(Content::kMaterialIds, id);
+  if (found != Content::kMaterialIds.end()) {
+    return std::string(kMaterials.at(
+        static_cast<std::size_t>(found - Content::kMaterialIds.begin())));
   }
-  return std::format("Material {}", id);
+  return std::string(id);
 }
 
 std::string RowLabel(const Table& table, std::size_t row,
@@ -447,10 +450,10 @@ std::string RowLabel(const Table& table, std::size_t row,
                        names.Result(table.Cell(row, "second")),
                        names.Result(table.Cell(row, "result")));
   }
-  std::string label = std::format(
-      "{} + {} -> {}", Material(table.Number(row, "first_material")),
-      Material(table.Number(row, "second_material")),
-      Material(table.Number(row, "material")));
+  std::string label =
+      std::format("{} + {} -> {}", Material(table.Cell(row, "first_material")),
+                  Material(table.Cell(row, "second_material")),
+                  Material(table.Cell(row, "material")));
   if (kind != "combination-shield-materials") {
     label += std::format(" ({} + {})", table.Cell(row, "first_category"),
                          table.Cell(row, "second_category"));
@@ -472,9 +475,9 @@ std::string RetiredRowLabel(const Table& table, std::size_t row) {
     return {};
   }
   return std::format("{} + {} -> {} (categories {} + {})",
-                     Material(table.Number(row, "first_material")),
-                     Material(table.Number(row, "second_material")),
-                     Material(table.Number(row, "material")),
+                     Material(table.Cell(row, "first_material")),
+                     Material(table.Cell(row, "second_material")),
+                     Material(table.Cell(row, "material")),
                      table.Number(row, "first_category"),
                      table.Number(row, "second_category"));
 }

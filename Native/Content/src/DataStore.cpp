@@ -837,6 +837,9 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
   if (families.actions && !families.enemies) {
     identities.push_back(EffectCatalogIdentity(*manifest));
   }
+  if (families.recipes && !families.materials) {
+    identities.push_back(OriginalWorkshopMaterialIdentities());
+  }
   auto database = CatalogDatabase::Load(root, sources, true, identities);
   if (!database) {
     return std::unexpected(

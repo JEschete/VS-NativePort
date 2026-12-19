@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -55,26 +57,6 @@ constexpr int kFactorDivisor = 10;
 constexpr std::size_t kFirstPhysicalType = 1;
 constexpr std::size_t kPhysicalTypeCount = 3;
 
-// BLADE.SYD's material table by both blades' material (from bronze, 3) and
-// category, and its result table by both blade ids.
-constexpr int kBladeMaterialBase = 3;
-constexpr int kBladeFirstMaterialStride = 500;
-constexpr int kBladeFirstCategoryStride = 50;
-constexpr int kBladeSecondMaterialStride = 10;
-constexpr int kBladeIdStride = 96;
-// SHIELD.SYD's by both materials and both sub ids.
-constexpr int kShieldMaterialStride = 8;
-constexpr int kShieldSubIdStride = 17;
-// ARMOR.SYD's by both materials and categories (from 2), and both sub ids
-// (from 16).
-constexpr int kArmorFirstMaterialStride = 128;
-constexpr int kArmorFirstCategoryStride = 32;
-constexpr int kArmorSecondMaterialStride = 4;
-constexpr int kArmorCategoryBase = 2;
-constexpr int kArmorSubIdBase = 16;
-constexpr int kArmorSubIdStride = 65;
-// A combined shield's or armor piece's id follows its sub id.
-constexpr int kArmorIdOffset = 126;
 // The blade shape byte: the shape in bits 0-2, the angle in bits 3-7.
 constexpr unsigned kAttackAngleShift = 3;
 
@@ -115,6 +97,9 @@ constexpr std::uint8_t kCarriedOutset = 2;
 constexpr std::uint8_t kShieldRowIcon = 15;
 constexpr int kArmorRowIconBase = 14;
 constexpr std::uint8_t kAccessoryCategory = 7;
+constexpr std::uint8_t kLastBladeCategory = 9;
+constexpr std::uint8_t kFirstArmorCategory = 2;
+constexpr std::uint8_t kLastArmorCategory = 5;
 // The equipment details: the stat pages, the panel and the subtypes.
 constexpr std::size_t kClassAffinityStatRows = 16;
 constexpr std::size_t kAffinityStatBase = 16;
@@ -217,47 +202,14 @@ std::expected<void, std::string> ApplyBonuses(Record& record,
   return {};
 }
 
-std::expected<int, std::string> RecipeMaterial(std::string_view material) {
-  const auto found = std::ranges::find(Content::kMaterialIds, material);
-  if (found == Content::kMaterialIds.end()) {
-    return std::unexpected(std::format(
-        "unsupported workshop material '{}': recipe policy has eight kinds",
-        material));
-  }
-  return static_cast<int>(found - Content::kMaterialIds.begin());
-}
-
-std::expected<int, std::string> RecipeId(const Content::ItemCatalog& catalog,
-                                         std::string_view definition,
-                                         RecipeKind kind) {
+std::expected<void, std::string> CheckRecipeItem(
+    const Content::ItemCatalog& catalog, std::string_view definition,
+    RecipeKind kind) {
   const auto ref = catalog.Find(definition);
-  const auto* item = ref ? catalog.Get(*ref) : nullptr;
-  if (item == nullptr || item->legacy_id == 0) {
-    return std::unexpected(std::format(
-        "workshop item '{}' has no recipe presentation mapping", definition));
-  }
-  const bool matches =
-      kind == RecipeKind::kBlade ? item->kind == Content::ItemKind::kBlade
-      : kind == RecipeKind::kShield
-          ? item->kind == Content::ItemKind::kShield
-          : item->kind == Content::ItemKind::kHelm ||
-                item->kind == Content::ItemKind::kBreastArmor ||
-                item->kind == Content::ItemKind::kLeggings ||
-                item->kind == Content::ItemKind::kGlove;
-  if (!matches) {
-    return std::unexpected(
-        std::format("workshop ingredient '{}' has the wrong kind", definition));
-  }
-  return static_cast<int>(item->legacy_id);
-}
-
-std::expected<std::string, std::string> ResultDefinition(
-    const Content::ItemCatalog& catalog, int legacy_id, RecipeKind kind) {
-  const auto ref = catalog.FindLegacy(static_cast<std::uint32_t>(legacy_id));
   const auto* item = ref ? catalog.Get(*ref) : nullptr;
   if (item == nullptr) {
     return std::unexpected(std::format(
-        "workshop result {} has no native item definition", legacy_id));
+        "workshop item '{}' has no native item definition", definition));
   }
   const bool matches =
       kind == RecipeKind::kBlade ? item->kind == Content::ItemKind::kBlade
@@ -268,92 +220,105 @@ std::expected<std::string, std::string> ResultDefinition(
                 item->kind == Content::ItemKind::kLeggings ||
                 item->kind == Content::ItemKind::kGlove;
   if (!matches) {
-    return std::unexpected(std::format(
-        "workshop result {} has the wrong native item kind", legacy_id));
+    return std::unexpected(
+        std::format("workshop item '{}' has the wrong kind", definition));
   }
-  return item->id;
+  return {};
 }
 
-std::expected<std::uint8_t, std::string> RecipeEntry(
-    std::span<const std::uint8_t> table, int index, std::string_view what) {
-  if (index < 0 || static_cast<std::size_t>(index) >= table.size()) {
-    return std::unexpected(
-        std::format("{} entry {} outside the recipe tables", what, index));
+std::expected<void, std::string> CheckRecipeMaterial(
+    const Content::ItemCatalog& catalog, std::string_view material) {
+  if (catalog.Material(material) == nullptr) {
+    return std::unexpected(std::format(
+        "workshop material '{}' has no native material definition", material));
   }
-  return table[static_cast<std::size_t>(index)];
+  return {};
 }
 
 template <typename Record>
-std::expected<Record, std::string> RecipeRecord(
-    const std::vector<Record>& records, std::size_t index) {
-  if (index >= records.size()) {
-    return std::unexpected(
-        std::format("recipe record {} outside the recipe tables", index));
+std::expected<const Record*, std::string> RecipeRecord(
+    const std::map<std::string, Record, std::less<>>& records,
+    std::string_view id) {
+  const auto found = records.find(id);
+  if (found == records.end()) {
+    return std::unexpected(std::format("missing recipe result '{}'", id));
   }
-  return records[index];
+  return &found->second;
 }
 
 std::expected<MaterialBonus, std::string> BonusOf(
-    const MaterialBonuses& bonuses, std::size_t material) {
-  if (material >= bonuses.size()) {
+    const MaterialBonuses& bonuses, std::string_view material) {
+  const auto found = bonuses.find(material);
+  if (found == bonuses.end()) {
     return std::unexpected(
-        std::format("combined material {} has no stat bonus", material));
+        std::format("combined material '{}' has no stat bonus", material));
   }
-  return bonuses[material];
+  return found->second;
 }
 
-// The combined record's material and sub id (its result record's index),
-// from the material and result table entries, and the material's bonus.
 struct RecipeResult {
-  std::uint8_t material = 0;
-  std::uint8_t sub_id = 0;
+  std::string material;
+  std::string definition;
   MaterialBonus bonus;
 };
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): table entries.
-std::expected<RecipeResult, std::string> LookUpRecipe(
+template <typename Record>
+CombinationResult<RecipeResult> LookUpRecipe(
     const RecipeBook& recipes, RecipeKind kind, const MaterialBonuses& bonuses,
-    int material_index, int result_index) {
+    const Record& first, const Record& second,
+    const Content::ItemCatalog& catalog) {
   if (recipes.kind != kind) {
     return std::unexpected(std::format(
         "recipe book {} loaded where book {} belongs",
         static_cast<int>(recipes.kind) + 1, static_cast<int>(kind) + 1));
   }
-  const auto material =
-      RecipeEntry(recipes.materials, material_index, "combined material");
-  if (!material) {
-    return std::unexpected(material.error());
+  for (const auto* ingredient : {&first, &second}) {
+    if (auto item = CheckRecipeItem(catalog, ingredient->definition, kind);
+        !item) {
+      return std::unexpected(item.error());
+    }
+    if (auto material = CheckRecipeMaterial(catalog, ingredient->material);
+        !material) {
+      return std::unexpected(material.error());
+    }
   }
-  const auto sub_id = RecipeEntry(recipes.results, result_index, "combination");
-  if (!sub_id) {
-    return std::unexpected(sub_id.error());
+  const auto pair = recipes.results.find({first.definition, second.definition});
+  const bool categories = kind != RecipeKind::kShield;
+  const auto material = recipes.materials.find(
+      {first.material, categories ? first.category : std::uint8_t{0},
+       second.material, categories ? second.category : std::uint8_t{0}});
+  if (pair == recipes.results.end() || material == recipes.materials.end()) {
+    return std::nullopt;
   }
-  const auto bonus = BonusOf(bonuses, *material);
+  if (auto item = CheckRecipeItem(catalog, pair->second, kind); !item) {
+    return std::unexpected(item.error());
+  }
+  if (auto checked = CheckRecipeMaterial(catalog, material->second); !checked) {
+    return std::unexpected(checked.error());
+  }
+  const auto bonus = BonusOf(bonuses, material->second);
   if (!bonus) {
     return std::unexpected(bonus.error());
   }
-  return RecipeResult{
-      .material = *material, .sub_id = *sub_id, .bonus = *bonus};
+  return RecipeResult{.material = material->second,
+                      .definition = pair->second,
+                      .bonus = *bonus};
 }
 
 // _combineShields' and _combineArmor's shared part: the material, ids,
 // stats, DP and values; the shield also takes the model and gem slots.
 std::expected<Items::ArmorItem, std::string> BuildCombinedArmorPiece(
     const Items::ArmorItem& first, const Items::ArmorItem& second,
-    const RecipeBook& recipes, const RecipeResult& recipe,
-    const Content::ItemCatalog& catalog) {
-  const auto info = RecipeRecord(recipes.armor, recipe.sub_id);
+    const RecipeBook& recipes, const RecipeResult& recipe) {
+  const auto info = RecipeRecord(recipes.armor, recipe.definition);
   if (!info) {
     return std::unexpected(info.error());
   }
-  const auto definition =
-      ResultDefinition(catalog, recipe.sub_id + kArmorIdOffset, recipes.kind);
-  if (!definition) return std::unexpected(definition.error());
   Items::ArmorItem result = first;
-  result.material = Content::kMaterialIds[recipe.material];
-  result.definition = *definition;
-  result.category = info->category;
-  if (auto applied = ApplyBonuses(result, *info, recipe.bonus); !applied) {
+  result.material = recipe.material;
+  result.definition = recipe.definition;
+  result.category = (*info)->category;
+  if (auto applied = ApplyBonuses(result, **info, recipe.bonus); !applied) {
     return std::unexpected(applied.error());
   }
   result.durability.max_dp = static_cast<std::uint16_t>(
@@ -414,12 +379,17 @@ bool WorkshopWorks(Context& context, std::string_view material) {
     context.host.Refuse(std::format("workshop {} outside the table", workshop));
     return false;
   }
-  const auto number = RecipeMaterial(material);
-  if (!number) {
-    context.host.Refuse(number.error());
+  if (auto checked =
+          CheckRecipeMaterial(context.host.Inventory().Items(), material);
+      !checked) {
+    context.host.Refuse(checked.error());
     return false;
   }
-  return ((kWorkshopMaterials[workshop] >> *number) & 1) != 0;
+  const auto original = std::ranges::find(Content::kMaterialIds, material);
+  if (original == Content::kMaterialIds.end()) return workshop != 0;
+  const auto number =
+      static_cast<unsigned>(original - Content::kMaterialIds.begin());
+  return ((kWorkshopMaterials[workshop] >> number) & 1) != 0;
 }
 
 // The three combination screens' differences.
@@ -495,9 +465,11 @@ struct BladeKind {
   static int Select(Context& context, int slot) {
     return SelectCombinationBlade(context, slot);
   }
-  static std::expected<Record, std::string> Build(
-      const Record& first, const Record& second, const RecipeBook& recipes,
-      const MaterialBonuses& bonuses, const Content::ItemCatalog& catalog) {
+  static CombinationResult<Record> Build(const Record& first,
+                                         const Record& second,
+                                         const RecipeBook& recipes,
+                                         const MaterialBonuses& bonuses,
+                                         const Content::ItemCatalog& catalog) {
     return BuildCombinedBlade(first, second, recipes, bonuses, catalog);
   }
   static void Store(Record& buffer, const Record& built) { buffer = built; }
@@ -582,7 +554,7 @@ struct ShieldKind {
   static int Select(Context& context, int slot) {
     return SelectCombinationShield(context, slot);
   }
-  static std::expected<Items::ArmorItem, std::string> Build(
+  static CombinationResult<Items::ArmorItem> Build(
       const Record& first, const Record& second, const RecipeBook& recipes,
       const MaterialBonuses& bonuses, const Content::ItemCatalog& catalog) {
     return BuildCombinedShield(first.base, second.base, recipes, bonuses,
@@ -672,9 +644,11 @@ struct ArmorKind {
   static int Select(Context& context, int slot) {
     return SelectCombinationArmor(context, slot);
   }
-  static std::expected<Record, std::string> Build(
-      const Record& first, const Record& second, const RecipeBook& recipes,
-      const MaterialBonuses& bonuses, const Content::ItemCatalog& catalog) {
+  static CombinationResult<Record> Build(const Record& first,
+                                         const Record& second,
+                                         const RecipeBook& recipes,
+                                         const MaterialBonuses& bonuses,
+                                         const Content::ItemCatalog& catalog) {
     return BuildCombinedArmor(first, second, recipes, bonuses, catalog);
   }
   static void Store(Record& buffer, const Record& built) { buffer = built; }
@@ -719,12 +693,16 @@ int BuildPreview(Context& context) {
       if (!materials) {
         context.host.Refuse(materials.error());
         combination.refused = true;
-      } else if (auto built = Kind::Build(*first, *second, *recipes, *materials,
-                                          inventory.Items())) {
-        Kind::Store(buffer, *built);
       } else {
-        context.host.Refuse(built.error());
-        combination.refused = true;
+        auto built = Kind::Build(*first, *second, *recipes, *materials,
+                                 inventory.Items());
+        if (!built) {
+          context.host.Refuse(built.error());
+          combination.refused = true;
+        } else if (*built && WorkshopWorks(context, Kind::Material(*first)) &&
+                   WorkshopWorks(context, Kind::Material(*second))) {
+          Kind::Store(buffer, **built);
+        }
       }
     }
   } else if (mask != 0) {
@@ -1083,7 +1061,8 @@ int CombineIngredients(Context& context) {
   CombinationState& combination = context.state.combination;
   CombinationMenuState& menu = Kind::Menu(combination);
   const auto ids = Kind::Ids(combination);
-  if (BuildPreview<Kind>(context) != kBothIngredients || combination.refused) {
+  if (BuildPreview<Kind>(context) != kBothIngredients || combination.refused ||
+      Kind::Result(Kind::Buffer(combination)).definition.empty()) {
     context.host.Refuse("combination without a recipe result");
     menu.step = kCombineChoose;
     return 0;
@@ -1157,7 +1136,9 @@ int UpdateCombinationMenu(Context& context, bool initialize) {
     menu.step = kCombineHeader;
     return 0;
   }
-  const bool ready = ids[0] && ids[1] && !combination.refused;
+  const bool ready =
+      ids[0] && ids[1] && !combination.refused &&
+      !Kind::Result(Kind::Buffer(combination)).definition.empty();
   menu.ok_blink = static_cast<std::uint8_t>(menu.ok_blink + kBlinkStep);
   if (menu.step != kCombineChoose) {
     menu.ok_blink = 0;
@@ -1318,55 +1299,37 @@ void CombinePhysicalTypeValues(const Items::PartTypes& first,
 
 // decomp: MENUC.PRG combineBlades (src/MENU/MENUC.PRG/168.c:4938; was
 // _combineBlades)
-std::expected<Items::BladeItem, std::string> BuildCombinedBlade(
+CombinationResult<Items::BladeItem> BuildCombinedBlade(
     const Items::BladeItem& first, const Items::BladeItem& second,
     const RecipeBook& recipes, const MaterialBonuses& bonuses,
     const Content::ItemCatalog& catalog) {
-  const auto first_material = RecipeMaterial(first.material);
-  const auto second_material = RecipeMaterial(second.material);
-  if (!first_material) return std::unexpected(first_material.error());
-  if (!second_material) return std::unexpected(second_material.error());
-  if (*first_material < kBladeMaterialBase ||
-      *second_material < kBladeMaterialBase ||
-      first.category >= kBladeSecondMaterialStride ||
-      second.category >= kBladeSecondMaterialStride) {
-    return std::unexpected(
-        "blade material or category is outside the recipe policy");
+  if (first.category > kLastBladeCategory ||
+      second.category > kLastBladeCategory) {
+    return std::unexpected("blade category is outside the recipe domain");
   }
-  const auto first_id = RecipeId(catalog, first.definition, RecipeKind::kBlade);
-  const auto second_id =
-      RecipeId(catalog, second.definition, RecipeKind::kBlade);
-  if (!first_id) return std::unexpected(first_id.error());
-  if (!second_id) return std::unexpected(second_id.error());
-  const int material_index =
-      ((*first_material - kBladeMaterialBase) * kBladeFirstMaterialStride) +
-      (first.category * kBladeFirstCategoryStride) +
-      ((*second_material - kBladeMaterialBase) * kBladeSecondMaterialStride) +
-      second.category;
-  const auto recipe =
-      LookUpRecipe(recipes, RecipeKind::kBlade, bonuses, material_index,
-                   (*first_id * kBladeIdStride) + *second_id);
+  const auto recipe = LookUpRecipe(recipes, RecipeKind::kBlade, bonuses, first,
+                                   second, catalog);
   if (!recipe) {
     return std::unexpected(recipe.error());
   }
-  const auto info = RecipeRecord(recipes.blades, recipe->sub_id);
+  if (!*recipe) return std::nullopt;
+  const RecipeResult& found = **recipe;
+  const auto info = RecipeRecord(recipes.blades, found.definition);
   if (!info) {
     return std::unexpected(info.error());
   }
-  const auto definition =
-      ResultDefinition(catalog, recipe->sub_id, RecipeKind::kBlade);
-  if (!definition) return std::unexpected(definition.error());
+  const BladeRecipe& record = **info;
   Items::BladeItem result = first;
-  result.material = Content::kMaterialIds[recipe->material];
-  result.definition = *definition;
-  result.model = info->model;
-  result.category = info->category;
-  result.cost = info->cost;
-  result.damage_type = info->damage_type;
-  result.cost_type = info->cost_type;
-  result.recovery_delay = info->recovery_delay;
-  result.range = info->range;
-  if (auto applied = ApplyBonuses(result, *info, recipe->bonus); !applied) {
+  result.material = found.material;
+  result.definition = found.definition;
+  result.model = record.model;
+  result.category = record.category;
+  result.cost = record.cost;
+  result.damage_type = record.damage_type;
+  result.cost_type = record.cost_type;
+  result.recovery_delay = record.recovery_delay;
+  result.range = record.range;
+  if (auto applied = ApplyBonuses(result, record, found.bonus); !applied) {
     return std::unexpected(applied.error());
   }
   result.durability.max_dp =
@@ -1385,76 +1348,48 @@ std::expected<Items::BladeItem, std::string> BuildCombinedBlade(
 
 // decomp: MENUC.PRG combineShields (src/MENU/MENUC.PRG/168.c:5017; was
 // _combineShields)
-std::expected<Items::ArmorItem, std::string> BuildCombinedShield(
+CombinationResult<Items::ArmorItem> BuildCombinedShield(
     const Items::ArmorItem& first, const Items::ArmorItem& second,
     const RecipeBook& recipes, const MaterialBonuses& bonuses,
     const Content::ItemCatalog& catalog) {
-  const auto first_material = RecipeMaterial(first.material);
-  const auto second_material = RecipeMaterial(second.material);
-  if (!first_material) return std::unexpected(first_material.error());
-  if (!second_material) return std::unexpected(second_material.error());
-  const auto first_id =
-      RecipeId(catalog, first.definition, RecipeKind::kShield);
-  const auto second_id =
-      RecipeId(catalog, second.definition, RecipeKind::kShield);
-  if (!first_id) return std::unexpected(first_id.error());
-  if (!second_id) return std::unexpected(second_id.error());
-  const auto recipe =
-      LookUpRecipe(recipes, RecipeKind::kShield, bonuses,
-                   (*first_material * kShieldMaterialStride) + *second_material,
-                   ((*first_id - kArmorIdOffset) * kShieldSubIdStride) +
-                       (*second_id - kArmorIdOffset));
+  const auto recipe = LookUpRecipe(recipes, RecipeKind::kShield, bonuses, first,
+                                   second, catalog);
   if (!recipe) {
     return std::unexpected(recipe.error());
   }
-  auto result =
-      BuildCombinedArmorPiece(first, second, recipes, *recipe, catalog);
-  if (result) {
-    const ArmorRecipe& info = recipes.armor[recipe->sub_id];
-    result->model = info.model;
-    result->gem_capacity = info.gem_slots;
-    result->durability.max_pp =
-        HalfSum(first.durability.max_pp, second.durability.max_pp);
-    result->durability.pp = HalfSum(first.durability.pp, second.durability.pp);
-  }
-  return result;
+  if (!*recipe) return std::nullopt;
+  auto result = BuildCombinedArmorPiece(first, second, recipes, **recipe);
+  if (!result) return std::unexpected(result.error());
+  const ArmorRecipe& info = recipes.armor.at((**recipe).definition);
+  result->model = info.model;
+  result->gem_capacity = info.gem_slots;
+  result->durability.max_pp =
+      HalfSum(first.durability.max_pp, second.durability.max_pp);
+  result->durability.pp = HalfSum(first.durability.pp, second.durability.pp);
+  return *result;
 }
 
 // decomp: MENUC.PRG combineArmor (src/MENU/MENUC.PRG/168.c:5067; was
 // _combineArmor)
-std::expected<Items::ArmorItem, std::string> BuildCombinedArmor(
+CombinationResult<Items::ArmorItem> BuildCombinedArmor(
     const Items::ArmorItem& first, const Items::ArmorItem& second,
     const RecipeBook& recipes, const MaterialBonuses& bonuses,
     const Content::ItemCatalog& catalog) {
-  const auto first_material = RecipeMaterial(first.material);
-  const auto second_material = RecipeMaterial(second.material);
-  if (!first_material) return std::unexpected(first_material.error());
-  if (!second_material) return std::unexpected(second_material.error());
-  if (first.category < kArmorCategoryBase ||
-      second.category < kArmorCategoryBase ||
-      first.category >= kArmorCategoryBase + kArmorSecondMaterialStride ||
-      second.category >= kArmorCategoryBase + kArmorSecondMaterialStride) {
-    return std::unexpected("armor category is outside the recipe policy");
+  if (first.category < kFirstArmorCategory ||
+      second.category < kFirstArmorCategory ||
+      first.category > kLastArmorCategory ||
+      second.category > kLastArmorCategory) {
+    return std::unexpected("armor category is outside the recipe domain");
   }
-  const auto first_id = RecipeId(catalog, first.definition, RecipeKind::kArmor);
-  const auto second_id =
-      RecipeId(catalog, second.definition, RecipeKind::kArmor);
-  if (!first_id) return std::unexpected(first_id.error());
-  if (!second_id) return std::unexpected(second_id.error());
-  const int material_index =
-      (*first_material * kArmorFirstMaterialStride) +
-      ((first.category - kArmorCategoryBase) * kArmorFirstCategoryStride) +
-      (*second_material * kArmorSecondMaterialStride) +
-      (second.category - kArmorCategoryBase);
-  const int result_index =
-      ((*first_id - kArmorIdOffset - kArmorSubIdBase) * kArmorSubIdStride) +
-      (*second_id - kArmorIdOffset - kArmorSubIdBase);
-  const auto recipe = LookUpRecipe(recipes, RecipeKind::kArmor, bonuses,
-                                   material_index, result_index);
+  const auto recipe = LookUpRecipe(recipes, RecipeKind::kArmor, bonuses, first,
+                                   second, catalog);
   if (!recipe) {
     return std::unexpected(recipe.error());
   }
-  return BuildCombinedArmorPiece(first, second, recipes, *recipe, catalog);
+  if (!*recipe) return std::nullopt;
+  auto result = BuildCombinedArmorPiece(first, second, recipes, **recipe);
+  if (!result) return std::unexpected(result.error());
+  return *result;
 }
 
 std::expected<RecipeBook, std::string> BuildRecipeBook(
@@ -1465,39 +1400,46 @@ std::expected<RecipeBook, std::string> BuildRecipeBook(
                     std::to_underlying(Content::WorkshopKind::kShield) &&
                 std::to_underlying(RecipeKind::kArmor) ==
                     std::to_underlying(Content::WorkshopKind::kArmor));
-  auto matrices = Content::DenseWorkshopTables(table);
-  if (!matrices) {
-    return std::unexpected(matrices.error());
-  }
+  auto normalized = Content::CheckWorkshopRecipeTable(table);
+  if (!normalized) return std::unexpected(normalized.error());
   RecipeBook book{};
   book.kind = static_cast<RecipeKind>(std::to_underlying(table.kind));
-  book.results = std::move(matrices->results);
-  book.materials = std::move(matrices->materials);
-  for (const Content::BladeResult& blade : table.blades) {
-    book.blades.push_back(
-        {.model = blade.model,
-         .category = blade.category,
-         .damage_type = blade.damage_type,
-         .cost_type = blade.cost_type,
-         .cost = blade.cost,
-         .recovery_delay = blade.recovery_delay,
-         .strength = blade.stats.strength,
-         .intelligence = blade.stats.intelligence,
-         .agility = blade.stats.agility,
-         .range = {.range = blade.range,
-                   .range_y = blade.range_y,
-                   .range_z = blade.range_z,
-                   .shape_bits = static_cast<std::uint8_t>(
-                       blade.attack_shape |
-                       (blade.attack_angle << kAttackAngleShift))}});
+  for (const auto& pair : normalized->pairs) {
+    book.results.emplace(std::pair{pair.first, pair.second}, pair.result);
   }
-  for (const Content::PieceResult& piece : table.pieces) {
-    book.armor.push_back({.model = piece.model,
-                          .category = piece.category,
-                          .gem_slots = piece.gem_slots,
-                          .strength = piece.stats.strength,
-                          .intelligence = piece.stats.intelligence,
-                          .agility = piece.stats.agility});
+  for (const auto& rule : normalized->materials) {
+    book.materials.emplace(
+        MaterialRecipeKey{rule.first_material, rule.first_category,
+                          rule.second_material, rule.second_category},
+        rule.material);
+  }
+  for (const Content::BladeResult& blade : normalized->blades) {
+    book.blades.emplace(
+        blade.id,
+        BladeRecipe{.model = blade.model,
+                    .category = blade.category,
+                    .damage_type = blade.damage_type,
+                    .cost_type = blade.cost_type,
+                    .cost = blade.cost,
+                    .recovery_delay = blade.recovery_delay,
+                    .strength = blade.stats.strength,
+                    .intelligence = blade.stats.intelligence,
+                    .agility = blade.stats.agility,
+                    .range = {.range = blade.range,
+                              .range_y = blade.range_y,
+                              .range_z = blade.range_z,
+                              .shape_bits = static_cast<std::uint8_t>(
+                                  blade.attack_shape |
+                                  (blade.attack_angle << kAttackAngleShift))}});
+  }
+  for (const Content::PieceResult& piece : normalized->pieces) {
+    book.armor.emplace(piece.id,
+                       ArmorRecipe{.model = piece.model,
+                                   .category = piece.category,
+                                   .gem_slots = piece.gem_slots,
+                                   .strength = piece.stats.strength,
+                                   .intelligence = piece.stats.intelligence,
+                                   .agility = piece.stats.agility});
   }
   return book;
 }

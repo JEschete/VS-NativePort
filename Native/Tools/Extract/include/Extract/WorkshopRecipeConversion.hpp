@@ -58,6 +58,9 @@ DecodeSydReservedBytes(Content::WorkshopKind kind,
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 EncodeSydRecipes(const Content::WorkshopRecipeTable& table,
                  std::span<const ReservedRecordByte> reserved = {});
+// Offline archive of one blade record, independent of native-only recipes.
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+EncodeSydBladeRecord(const Content::BladeResult& blade);
 
 // A converted table or schema file: its name under catalogs/menu.
 struct TableFile {

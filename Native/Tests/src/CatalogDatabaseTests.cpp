@@ -44,6 +44,7 @@
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/LoadoutCatalog.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
@@ -61,6 +62,7 @@
 #include "Extract/EnemyIdentityPolicy.hpp"
 #include "Extract/EnemySource.hpp"
 #include "Extract/ModelNaming.hpp"
+#include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
@@ -193,8 +195,33 @@ void Patch(const WorkshopRecipeRoot& root, std::string_view layer,
 }
 
 content::CatalogDatabase Load(const WorkshopRecipeRoot& root) {
+  const std::array identities{content::OriginalWorkshopMaterialIdentities()};
   auto database = content::CatalogDatabase::Load(
-      root.Root(), content::WorkshopCatalogSources());
+      root.Root(), content::WorkshopCatalogSources(), true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::CatalogDatabase LoadNativeRecipeLayers(WorkshopRecipeRoot& root) {
+  Prepare(root);
+  Layers(root);
+  Write(root.Root() / content::kMaterialTablePath,
+        content::FormatMaterials(content::OriginalMaterialDefinitions()));
+  Write(root.Root() / content::kMaterialSchemaPath,
+        content::FormatTableSchema(content::MaterialTableSpec()));
+  Write(root.Root() / "mod" / content::kMaterialTablePath,
+        "id,legacy_id,strength,intelligence,agility,name,appearance,_op\n"
+        "material.adamant,,70000,-40000,11,Adamant,material.wood,add\n");
+  Patch(root, "mod", WorkshopTablePart::kResults,
+        "id,legacy_id,strength,recovery_delay\nblade.battle-knife,1000,40000,"
+        "60000\n");
+  Patch(
+      root, "mod", WorkshopTablePart::kMaterials,
+      "first_material,first_category,second_material,second_category,material\n"
+      "material.adamant,dagger,material.bronze,sword,material.adamant\n");
+  auto sources = content::WorkshopCatalogSources();
+  sources.push_back(content::MaterialCatalogSource());
+  auto database = content::CatalogDatabase::Load(root.Root(), sources, false);
   if (!database) FAIL(database.error());
   return std::move(*database);
 }
@@ -6956,7 +6983,9 @@ TEST_CASE("Layer headers resolve legacy column aliases without ambiguity",
   Patch(root, "mod", WorkshopTablePart::kResults,
         duplicate ? "id,str,strength\nblade.battle-knife,25,26\n"
                   : "id,str\nblade.battle-knife,25\n");
-  auto database = content::CatalogDatabase::Load(root.Root(), sources);
+  const std::array identities{content::OriginalWorkshopMaterialIdentities()};
+  auto database =
+      content::CatalogDatabase::Load(root.Root(), sources, true, identities);
   if (duplicate) {
     REQUIRE_FALSE(database.has_value());
     CHECK(database.error().contains("duplicate aliased column"));
@@ -7053,7 +7082,9 @@ TEST_CASE("Catalog cache invalidates on external and compiled schema changes",
     Write(schema, text);
     fs::last_write_time(schema, stamp);
   }
-  auto changed = content::CatalogDatabase::Load(root.Root(), sources);
+  const std::array identities{content::OriginalWorkshopMaterialIdentities()};
+  auto changed =
+      content::CatalogDatabase::Load(root.Root(), sources, true, identities);
   if (!changed) FAIL(changed.error());
   CHECK_FALSE(changed->CacheHit());
 }
@@ -7133,8 +7164,9 @@ TEST_CASE("Catalog publication refuses inputs changed after compilation",
   Persist(Load(root));
   const auto file = root.Root() / ".cache" / "catalog.sqlite";
   const auto before = Read(file);
+  const std::array identities{content::OriginalWorkshopMaterialIdentities()};
   auto pending = content::CatalogDatabase::Load(
-      root.Root(), content::WorkshopCatalogSources(), false);
+      root.Root(), content::WorkshopCatalogSources(), false, identities);
   if (!pending) FAIL(pending.error());
   Layers(root);
   const auto published = pending->PublishCache();
@@ -7239,10 +7271,11 @@ TEST_CASE("A layered recipe reaches the production workshop book",
   REQUIRE(session.recipes.book.has_value());
   if (!session.recipes.book.has_value()) return;
   const setup::RecipeBook& book = *session.recipes.book;
-  CHECK(book.blades.at(1).strength == 37);
-  const auto side = content::LayoutOf(WorkshopKind::kBlade).pair_side;
-  CHECK(book.results.at(2 * side + 1) == 1);
-  CHECK(book.results.at(side + 2) == 2);
+  CHECK(book.blades.at("blade.battle-knife").strength == 37);
+  CHECK(book.results.at({"blade.scramasax", "blade.battle-knife"}) ==
+        "blade.battle-knife");
+  CHECK(book.results.at({"blade.battle-knife", "blade.scramasax"}) ==
+        "blade.scramasax");
 }
 
 TEST_CASE("Remove and replace require existing rows without modifying the base",
@@ -7266,7 +7299,7 @@ TEST_CASE("Remove and replace require existing rows without modifying the base",
 TEST_CASE("Invalid layered definitions report the exact patch location",
           "[catalog-layers][workshop]") {
   const auto text = GENERATE(
-      "id,strength\nblade.battle-knife,128\n",
+      "id,strength\nblade.battle-knife,2147483648\n",
       "id,strenght\nblade.battle-knife,12\n",
       "id,_op\nblade.battle-knife,add\n",
       "id,strength,_op\nblade.new,10,replace\n", "id,strength\nblade.new,10\n",
@@ -7275,14 +7308,15 @@ TEST_CASE("Invalid layered definitions report the exact patch location",
   Prepare(root);
   Layers(root);
   Patch(root, "mod", WorkshopTablePart::kResults, text);
+  const std::array identities{content::OriginalWorkshopMaterialIdentities()};
   const auto database = content::CatalogDatabase::Load(
-      root.Root(), content::WorkshopCatalogSources());
+      root.Root(), content::WorkshopCatalogSources(), true, identities);
   REQUIRE_FALSE(database.has_value());
   CHECK(database.error().find("combination-blade-results.csv:") !=
         std::string::npos);
 }
 
-TEST_CASE("Named and numeric material keys identify the same layer operation",
+TEST_CASE("Material alias upgrades retain ordered layer operations",
           "[catalog-layers][workshop]") {
   WorkshopRecipeRoot root;
   Prepare(root);
@@ -7295,11 +7329,33 @@ TEST_CASE("Named and numeric material keys identify the same layer operation",
       root, "mod", WorkshopTablePart::kMaterials,
       "first_material,first_category,second_material,second_category,material\n"
       "bronze,dagger,iron,sword,damascus\n");
+  const auto upgraded = VS::Extract::UpgradeWorkshopRecipeSchema(root.Root());
+  if (!upgraded) FAIL(upgraded.error());
   const auto database = Load(root);
   const auto rules = Recipes(database).Of(WorkshopKind::kBlade).materials;
   REQUIRE(rules.size() == 1);
-  CHECK(rules.front().material == 7);
+  CHECK(rules.front().material == "material.damascus");
   CHECK(database.Conflicts().size() == 1);
+}
+
+TEST_CASE(
+    "Layered native materials and wide recipe fields reach semantic books",
+    "[catalog-layers][workshop][recipes]") {
+  WorkshopRecipeRoot root;
+  const auto database = LoadNativeRecipeLayers(root);
+  const auto recipes = Recipes(database);
+  const auto book = setup::BuildRecipeBook(recipes.Of(WorkshopKind::kBlade));
+  if (!book) FAIL(book.error());
+  CHECK(book->blades.at("blade.battle-knife").strength == 40000);
+  CHECK(book->blades.at("blade.battle-knife").recovery_delay == 60000);
+  CHECK(book->materials.at({"material.adamant", 1, "material.bronze", 2}) ==
+        "material.adamant");
+  const auto materials = content::LoadMaterials(database);
+  if (!materials) FAIL(materials.error());
+  const auto* material = content::FindMaterial(*materials, "material.adamant");
+  if (material == nullptr) FAIL("missing layered material");
+  CHECK_FALSE(material->legacy_id.has_value());
+  CHECK(material->strength == 70000);
 }
 
 TEST_CASE("Broken layered references cannot replace the published store",
@@ -7337,8 +7393,9 @@ TEST_CASE("Layer roots reject missing and repeated directories",
         std::string(
             R"({"schema":"vs.catalog-layers","schema_version":1,"layers":)") +
             layers + "}");
+  const std::array identities{content::OriginalWorkshopMaterialIdentities()};
   const auto database = content::CatalogDatabase::Load(
-      root.Root(), content::WorkshopCatalogSources());
+      root.Root(), content::WorkshopCatalogSources(), true, identities);
   REQUIRE_FALSE(database.has_value());
   CHECK(database.error().find("catalog-layers.json") != std::string::npos);
 }
@@ -7350,8 +7407,9 @@ TEST_CASE("Unsupported layer tables fail rather than silently losing edits",
   Layers(root);
   Write(root.Root() / "mod" / "catalogs" / "items" / "unknown.csv",
         "id,strength\nblade.battle-knife,25\n");
+  const std::array identities{content::OriginalWorkshopMaterialIdentities()};
   const auto database = content::CatalogDatabase::Load(
-      root.Root(), content::WorkshopCatalogSources());
+      root.Root(), content::WorkshopCatalogSources(), true, identities);
   REQUIRE_FALSE(database.has_value());
   CHECK(database.error().find("unsupported layered catalog table") !=
         std::string::npos);

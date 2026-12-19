@@ -7,6 +7,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,8 +20,10 @@
 
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Extract/AreaMapConversion.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EsqConversion.hpp"
@@ -71,11 +74,12 @@ content::WorkshopRecipeTable SampleTable(WorkshopKind kind) {
   const auto last_category = static_cast<std::uint8_t>(
       layout.by_category ? layout.category_base + layout.category_count - 1
                          : 0);
-  table.materials = {{.first_material = last_material,
-                      .first_category = last_category,
-                      .second_material = last_material,
-                      .second_category = last_category,
-                      .material = kSampleMaterial}};
+  table.materials = {
+      {.first_material = std::string(content::kMaterialIds.at(last_material)),
+       .first_category = last_category,
+       .second_material = std::string(content::kMaterialIds.at(last_material)),
+       .second_category = last_category,
+       .material = std::string(content::kMaterialIds.at(kSampleMaterial))}};
   const content::WorkshopStats stats{
       .strength = -128, .intelligence = 127, .agility = -1};
   if (kind == WorkshopKind::kBlade) {
@@ -218,12 +222,6 @@ constexpr std::array kTableEdits{
     TableEdit{.kind = WorkshopKind::kShield,
               .part = WorkshopTablePart::kResults,
               .from = "shield-002,2,",
-              .to = "shield-002,30,",
-              .error = "catalogs/menu/combination-shield-results.csv: no row "
-                       "has legacy_id 2; legacy ids run from 0 without gaps"},
-    TableEdit{.kind = WorkshopKind::kShield,
-              .part = WorkshopTablePart::kResults,
-              .from = "shield-002,2,",
               .to = "shield-002,1,",
               .error = "column 'legacy_id': 1 repeats line"},
     TableEdit{.kind = WorkshopKind::kShield,
@@ -260,43 +258,32 @@ constexpr std::array kTableEdits{
     TableEdit{.kind = WorkshopKind::kShield,
               .part = WorkshopTablePart::kPairs,
               .from = {},
-              .to = "first,second,result\nshield-000,shield-001,shield-000\n",
-              .error = "catalogs/menu/combination-shield-pairs.csv:2: column "
-                       "'result': 'shield-000' has legacy_id 0, which reads as "
-                       "no combination"},
-    TableEdit{.kind = WorkshopKind::kShield,
-              .part = WorkshopTablePart::kPairs,
-              .from = {},
               .to = "first,second,result\nshield-000,shield-001,shield-002\n"
                     "shield-000,shield-001,shield-003\n",
               .error = "catalogs/menu/combination-shield-pairs.csv:3: repeats "
                        "the key (first=shield-000, second=shield-001) of line "
                        "2"},
-    TableEdit{.kind = WorkshopKind::kArmor,
-              .part = WorkshopTablePart::kPairs,
-              .from = {},
-              .to = "first,second,result\narmor-003,armor-016,armor-017\n",
-              .error = "catalogs/menu/combination-armor-pairs.csv:2: column "
-                       "'first': 'armor-003' (legacy_id 3) is outside the "
-                       "ingredients' legacy ids 16..80"},
     TableEdit{.kind = WorkshopKind::kShield,
               .part = WorkshopTablePart::kMaterials,
               .from = {},
-              .to = "first_material,second_material,material\n0,7,8\n",
+              .to = "first_material,second_material,material\nmaterial.wood,"
+                    "material.iron,8\n",
               .error = "catalogs/menu/combination-shield-materials.csv:2: "
-                       "column 'material': 8 is outside 1..7"},
+                       "column 'material': expected a material ID"},
     TableEdit{.kind = WorkshopKind::kArmor,
               .part = WorkshopTablePart::kMaterials,
               .from = {},
               .to = "first_material,first_category,second_material,"
-                    "second_category,material\n0,1,0,2,3\n",
+                    "second_category,material\nmaterial.none,1,material.none,2,"
+                    "material.bronze\n",
               .error = "catalogs/menu/combination-armor-materials.csv:2: "
                        "column 'first_category': 1 is outside 2..5"},
     TableEdit{.kind = WorkshopKind::kArmor,
               .part = WorkshopTablePart::kMaterials,
               .from = {},
               .to = "first_material,first_category,second_material,"
-                    "second_category,material\n0,shield,0,helm,3\n",
+                    "second_category,material\nmaterial.none,shield,material."
+                    "none,helm,material.bronze\n",
               .error = "catalogs/menu/combination-armor-materials.csv:2: "
                        "column 'first_category': 'shield' is not one of "
                        "[helm, breast-armor, leggings, glove] or its legacy "
@@ -319,6 +306,45 @@ struct EditedResults {
   std::string generated;
   std::string edited;
 };
+
+std::string OwnerLabels(const std::string& text) {
+  auto parsed = content::ParseCsv(text, "recipe fixture");
+  if (!parsed) FAIL(parsed.error());
+  std::vector<std::vector<std::string>> rows;
+  for (std::size_t row = 0; row < parsed->size(); ++row) {
+    auto cells = parsed->at(row).fields;
+    cells.insert(cells.begin() + 1,
+                 row == 0 ? "display_name" : "Owner caption");
+    rows.push_back(std::move(cells));
+  }
+  return content::FormatCsv(rows);
+}
+
+void PrepareVersionOneRecipes(WorkshopRecipeRoot& root) {
+  constexpr auto kKind = WorkshopKind::kShield;
+  const auto reserved = EncodedReservedSample(kKind);
+  root.Table(kKind) = reserved.table;
+  root.WriteSources();
+  WriteText(root.Root() / "disc" / content::LayoutOf(kKind).source,
+            {reinterpret_cast<const char*>(reserved.bytes.data()),
+             reserved.bytes.size()});
+  static_cast<void>(root.Convert(false));
+  auto& authored = root.Table(kKind);
+  authored.pieces.at(1).id = "shield.owner-custom";
+  authored.pieces.at(1).stats.strength = 40000;
+  WriteText(root.TableFile(kKind, WorkshopTablePart::kResults),
+            OwnerLabels(content::FormatWorkshopTables(authored).at(0)));
+  WriteText(root.TableFile(kKind, WorkshopTablePart::kMaterials),
+            "first_material,display_name,second_material,material\n"
+            "3,Owner rule,iron,hagane\n");
+  auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest) FAIL(manifest.error());
+  if (!*manifest) FAIL("missing recipe manifest");
+  (**manifest).converters[std::string(content::kSydRecipeConverterName)] = 1;
+  const auto written =
+      extract::WriteConversionManifest(root.Root(), **manifest);
+  if (!written) FAIL(written.error());
+}
 
 // Records the image and model converters under `root`, with nothing of theirs
 // to convert there.
@@ -477,6 +503,105 @@ TEST_CASE("Workshop recipe tables report the file, line and column of errors",
   }
 }
 
+TEST_CASE("Native recipes keep wide attributes and sparse import aliases",
+          "[content-tables][workshop][recipes]") {
+  content::WorkshopRecipeTable table;
+  table.blades = {{.id = "blade.first", .legacy_id = 500, .stats = {}},
+                  {.id = "blade.second",
+                   .legacy_id = 900,
+                   .recovery_delay = UINT16_MAX,
+                   .stats = {.strength = 40000,
+                             .intelligence = INT32_MIN,
+                             .agility = INT32_MAX}}};
+  table.pairs = {{"blade-500", "blade-900", "blade-900"}};
+  const auto parsed = content::ParseWorkshopTables(
+      table.kind, content::FormatWorkshopTables(table));
+  if (!parsed) FAIL(parsed.error());
+  CHECK(parsed->blades == table.blades);
+  CHECK(parsed->pairs == std::vector<content::WorkshopPair>{
+                             {"blade.first", "blade.second", "blade.second"}});
+  CHECK_FALSE(extract::EncodeSydRecipes(*parsed).has_value());
+}
+
+TEST_CASE("Native recipe field overflow is refused before narrowing",
+          "[content-tables][workshop][recipes]") {
+  auto texts = content::FormatWorkshopTables(SampleTable(WorkshopKind::kBlade));
+  SECTION("signed attribute overflow") {
+    texts[0] = Replaced(texts[0], "-128,127,-1", "2147483648,127,-1");
+  }
+  SECTION("recovery delay overflow") {
+    texts[0] = Replaced(texts[0], "255,200,-128", "255,65536,-128");
+  }
+  const auto parsed = content::ParseWorkshopTables(WorkshopKind::kBlade, texts);
+  REQUIRE_FALSE(parsed.has_value());
+  CHECK(parsed.error().contains("outside"));
+}
+
+TEST_CASE("Shared native results do not couple per-source import aliases",
+          "[content-tables][workshop][recipes]") {
+  content::WorkshopRecipeCatalog catalog;
+  catalog.tables[1].kind = WorkshopKind::kShield;
+  catalog.tables[1].pieces = {{.id = "shield.buckler",
+                               .legacy_id = 1,
+                               .category = 1,
+                               .stats = {.strength = 40000}}};
+  catalog.tables[2].kind = WorkshopKind::kArmor;
+  catalog.tables[2].pieces = catalog.tables[1].pieces;
+  catalog.tables[2].pieces.front().legacy_id = 900;
+  CHECK(content::CheckSharedWorkshopResults(catalog).has_value());
+  catalog.tables[2].pieces.front().stats.strength = 40001;
+  CHECK_FALSE(content::CheckSharedWorkshopResults(catalog).has_value());
+}
+
+TEST_CASE("Legacy recipe constraints apply only to explicit reconstruction",
+          "[content-tables][workshop][recipes]") {
+  auto table = SampleTable(WorkshopKind::kShield);
+  SECTION("missing import record") {
+    table.pieces.erase(table.pieces.begin() + 2);
+  }
+  SECTION("zero is not representable as an explicit result") {
+    table.pairs.front().result = "shield-000";
+  }
+  SECTION("native material is not a palette or legacy alias") {
+    table.materials.front().material = "material.adamant";
+  }
+  SECTION("native strength is not a signed byte") {
+    table.pieces.at(1).stats.strength = 40000;
+  }
+  SECTION("native recovery delay is not a byte") {
+    table = SampleTable(WorkshopKind::kBlade);
+    table.blades.at(1).recovery_delay = 60000;
+  }
+  SECTION("armor ingredients need not occupy legacy matrix slots") {
+    table = SampleTable(WorkshopKind::kArmor);
+    table.pairs = {{"armor-003", "armor-016", "armor-017"}};
+  }
+  CHECK(content::CheckWorkshopRecipeTable(table).has_value());
+  CHECK_FALSE(extract::EncodeSydRecipes(table).has_value());
+}
+
+TEST_CASE("Recipe-only stores validate identities without inventing bonuses",
+          "[content-tables][workshop][catalog-layers]") {
+  content::DataStore::ScopedOverride restore;
+  WorkshopRecipeRoot root;
+  root.Table(WorkshopKind::kShield) = SampleTable(WorkshopKind::kShield);
+  root.WriteSources();
+  static_cast<void>(root.Convert(false));
+  const auto opened = content::DataStore::Open(root.Root());
+  if (!opened) FAIL(opened.error());
+  const auto* original = content::DataStore::Get();
+  if (original == nullptr) FAIL("missing recipe store");
+  CHECK(original->Materials() == nullptr);
+  auto& table = root.Table(WorkshopKind::kShield);
+  table.materials.front().material = "material.unregistered";
+  WriteText(root.TableFile(table.kind, WorkshopTablePart::kMaterials),
+            content::FormatWorkshopTables(table).at(2));
+  const auto refused = content::DataStore::Open(root.Root());
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("material.unregistered"));
+  CHECK(content::DataStore::Get() == original);
+}
+
 TEST_CASE("SYD decoding refuses files outside the recipe layout",
           "[content-tables][workshop]") {
   auto encoded = extract::EncodeSydRecipes(SampleTable(WorkshopKind::kShield));
@@ -624,6 +749,54 @@ TEST_CASE("Converted workshop tables keep edits across conversions",
   CheckStoreReadsEdit(root.Root());
 }
 
+TEST_CASE(
+    "Recipe version upgrades preserve owned edits labels and source bytes",
+    "[content-tables][workshop][workshop-authoring]") {
+  WorkshopRecipeRoot root;
+  PrepareVersionOneRecipes(root);
+  constexpr auto kKind = WorkshopKind::kShield;
+  const auto result = root.TableFile(kKind, WorkshopTablePart::kResults);
+  const auto provenance = root.Root() / extract::WorkshopImportPath(kKind);
+  const auto source = root.Root() / "disc" / content::LayoutOf(kKind).source;
+  const auto results_before = ReadText(result);
+  const auto import_before = ReadText(provenance);
+  const auto source_before = ReadText(source);
+  CHECK(root.Convert(false).unchanged == 3);
+  CHECK(ReadText(result) == results_before);
+  CHECK(ReadText(provenance) == import_before);
+  CHECK(ReadText(source) == source_before);
+  CHECK(ReadText(root.TableFile(kKind, WorkshopTablePart::kMaterials)) ==
+        "first_material,display_name,second_material,material\n"
+        "material.bronze,Owner rule,material.iron,material.hagane\n");
+  const auto manifest = ReadText(root.Root() / "manifest.json");
+  const auto timestamp = fs::last_write_time(result);
+  CHECK(root.Convert(false).unchanged == 3);
+  CHECK(ReadText(root.Root() / "manifest.json") == manifest);
+  CHECK(fs::last_write_time(result) == timestamp);
+}
+
+TEST_CASE("Unsupported recipe versions never reconvert over owned edits",
+          "[content-tables][workshop][workshop-authoring]") {
+  WorkshopRecipeRoot root;
+  PrepareVersionOneRecipes(root);
+  auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest) FAIL(manifest.error());
+  if (!*manifest) FAIL("missing recipe manifest");
+  (**manifest).converters[std::string(content::kSydRecipeConverterName)] = 99;
+  const auto written =
+      extract::WriteConversionManifest(root.Root(), **manifest);
+  if (!written) FAIL(written.error());
+  const auto path =
+      root.TableFile(WorkshopKind::kShield, WorkshopTablePart::kResults);
+  const auto before = ReadText(path);
+  const auto registration = ReadText(root.Root() / "manifest.json");
+  const auto refused = extract::ConvertDiscTables(root.Root(), false);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("unsupported workshop recipe version"));
+  CHECK(ReadText(path) == before);
+  CHECK(ReadText(root.Root() / "manifest.json") == registration);
+}
+
 TEST_CASE("A bad workshop table edit stops the data store opening",
           "[content-tables][workshop]") {
   WorkshopRecipeRoot root;
@@ -728,8 +901,9 @@ TEST_CASE("Authored workshop corpus survives SQLite compilation exactly",
   }
   const auto base = content::LoadWorkshopRecipes(*data);
   if (!base) FAIL(base.error());
-  const auto database =
-      content::CatalogDatabase::Load(*data, content::WorkshopCatalogSources());
+  auto sources = content::WorkshopCatalogSources();
+  sources.push_back(content::MaterialCatalogSource());
+  const auto database = content::CatalogDatabase::Load(*data, sources);
   if (!database) FAIL(database.error());
   const auto compiled = content::LoadWorkshopRecipes(*database);
   if (!compiled) FAIL(compiled.error());

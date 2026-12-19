@@ -2,12 +2,16 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
-#include <vector>
+#include <utility>
 
 #include "Content/WorkshopRecipes.hpp"
 #include "Items/ItemRecords.hpp"
@@ -51,7 +55,7 @@ struct BladeRecipe {
   std::uint8_t damage_type = 0;
   std::uint8_t cost_type = 0;
   std::uint8_t cost = 0;
-  std::uint8_t recovery_delay = 0;
+  std::uint16_t recovery_delay = 0;
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
@@ -69,17 +73,24 @@ struct ArmorRecipe {
   std::int32_t agility = 0;
 };
 
-// One kind's recipes as the combination screens look them up: the result
-// record of each ingredient pair (by their ids), the combined material of
-// each material pair (by both materials, and the categories for blades and
-// armor) and the result records (blades for kBlade, shield or armor pieces
-// for the others), by legacy id.
+struct MaterialRecipeKey {
+  std::string first_material;
+  std::uint8_t first_category = 0;
+  std::string second_material;
+  std::uint8_t second_category = 0;
+
+  auto operator<=>(const MaterialRecipeKey&) const = default;
+};
+
+// Directed semantic lookups compiled from the single authored recipe graph.
+// Neither import record numbers nor palette appearances participate.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct RecipeBook {
   RecipeKind kind = RecipeKind::kBlade;
-  std::vector<std::uint8_t> results;
-  std::vector<std::uint8_t> materials;
-  std::vector<BladeRecipe> blades;
-  std::vector<ArmorRecipe> armor;
+  std::map<std::pair<std::string, std::string>, std::string> results;
+  std::map<MaterialRecipeKey, std::string> materials;
+  std::map<std::string, BladeRecipe, std::less<>> blades;
+  std::map<std::string, ArmorRecipe, std::less<>> armor;
 };
 // The book of a kind's workshop recipe tables (catalogs\menu\, #499), or why
 // they do not make one.
@@ -100,16 +111,19 @@ void CombinePhysicalTypeValues(const Items::PartTypes& first,
                                bool materials_different);
 // The combined record from the recipe book `recipes` (the first
 // ingredient with the recipe's id, material, base stats and the combined
-// values), or why the recipe lookup failed.
-[[nodiscard]] std::expected<Items::BladeItem, std::string> BuildCombinedBlade(
+// values). No directed pair/material rule is normal unavailability; malformed
+// or unknown references and arithmetic overflow are errors.
+template <typename Item>
+using CombinationResult = std::expected<std::optional<Item>, std::string>;
+[[nodiscard]] CombinationResult<Items::BladeItem> BuildCombinedBlade(
     const Items::BladeItem& first, const Items::BladeItem& second,
     const RecipeBook& recipes, const MaterialBonuses& bonuses,
     const Content::ItemCatalog& catalog);
-[[nodiscard]] std::expected<Items::ArmorItem, std::string> BuildCombinedShield(
+[[nodiscard]] CombinationResult<Items::ArmorItem> BuildCombinedShield(
     const Items::ArmorItem& first, const Items::ArmorItem& second,
     const RecipeBook& recipes, const MaterialBonuses& bonuses,
     const Content::ItemCatalog& catalog);
-[[nodiscard]] std::expected<Items::ArmorItem, std::string> BuildCombinedArmor(
+[[nodiscard]] CombinationResult<Items::ArmorItem> BuildCombinedArmor(
     const Items::ArmorItem& first, const Items::ArmorItem& second,
     const RecipeBook& recipes, const MaterialBonuses& bonuses,
     const Content::ItemCatalog& catalog);

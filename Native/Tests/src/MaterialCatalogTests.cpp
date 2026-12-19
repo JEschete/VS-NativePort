@@ -94,13 +94,24 @@ void Prepare(WorkshopRecipeRoot& root) {
   table.pieces.at(3).stats = {
       .strength = -40, .intelligence = 10, .agility = -5};
   table.pairs = {{"shield-001", "shield-002", "shield-003"}};
-  table.materials = {{.first_material = 3,
+  table.materials = {{.first_material = "material.bronze",
                       .first_category = 0,
-                      .second_material = 4,
+                      .second_material = "material.iron",
                       .second_category = 0,
-                      .material = 3}};
+                      .material = "material.bronze"}};
   root.WriteSources();
   REQUIRE(root.Convert(false).converted == 3);
+  for (auto& piece : table.pieces) {
+    piece.id = workshop_tests::Definition(piece.legacy_id + 126);
+  }
+  table.pairs = {{workshop_tests::Definition(127),
+                  workshop_tests::Definition(128),
+                  workshop_tests::Definition(129)}};
+  const auto authored = content::FormatWorkshopTables(table);
+  for (const auto part : content::kWorkshopTableParts) {
+    Write(root.TableFile(kShield, part),
+          authored.at(static_cast<std::size_t>(part)));
+  }
   const auto records = extract::EncodeMaterials(Synthetic());
   if (!records) {
     FAIL(records.error());
@@ -165,8 +176,15 @@ std::expected<VS::Items::ArmorItem, std::string> LiveShield() {
     }
     const auto first = workshop_tests::Armor(127, 1, 3);
     const auto second = workshop_tests::Armor(128, 1, 4);
-    result = setup::BuildCombinedShield(first, second, *recipes, *bonuses,
-                                        *workshop_tests::Catalog());
+    auto combined = setup::BuildCombinedShield(
+        first, second, *recipes, *bonuses, *workshop_tests::Catalog());
+    if (!combined) {
+      result = std::unexpected(combined.error());
+    } else if (*combined) {
+      result = **combined;
+    } else {
+      result = std::unexpected("no directed shield recipe");
+    }
     return 0;
   });
   return result;
@@ -549,7 +567,7 @@ TEST_CASE(
   if (!bonuses) {
     FAIL(bonuses.error());
   }
-  CHECK(bonuses->at(3).strength == 9);
+  CHECK(bonuses->at("material.bronze").strength == 9);
 }
 
 TEST_CASE("Failed material layer opens preserve the prior store and cache",
@@ -636,7 +654,7 @@ TEST_CASE("Upgraded material authoring is stable and loads its edits",
   CHECK(Read(root.Root() / content::kMaterialTablePath) == table);
   CHECK(Read(root.Root() / "manifest.json") == manifest);
   Open(root);
-  CHECK(RequireValue(LiveMaterials()).at(3).strength == 40000);
+  CHECK(RequireValue(LiveMaterials()).at("material.bronze").strength == 40000);
 }
 
 TEST_CASE("Material authoring refuses a version 1 cell it cannot archive",

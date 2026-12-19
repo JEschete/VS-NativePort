@@ -889,11 +889,11 @@ TEST_CASE("Material rule captions name categories and replace retired ones",
   ModelRoot root({RecipeNames()});
   auto table =
       VS::test_support::FullWorkshopTable(content::WorkshopKind::kArmor);
-  table.materials = {{.first_material = 3,
+  table.materials = {{.first_material = "material.bronze",
                       .first_category = 2,
-                      .second_material = 4,
+                      .second_material = "material.iron",
                       .second_category = 5,
-                      .material = 5}};
+                      .material = "material.hagane"}};
   WriteWorkshop(root.Root(), table);
   const std::string path = content::WorkshopTablePath(
       table.kind, content::WorkshopTablePart::kMaterials);
@@ -1431,11 +1431,11 @@ TEST_CASE(
   table.blades.at(1).cost_type = 2;
   table.blades.at(1).cost = 3;
   table.blades.at(1).attack_shape = 4;
-  table.materials = {{.first_material = 3,
+  table.materials = {{.first_material = "material.bronze",
                       .first_category = 1,
-                      .second_material = 4,
+                      .second_material = "material.iron",
                       .second_category = 2,
-                      .material = 5}};
+                      .material = "material.hagane"}};
   WriteWorkshop(root.Root(), table);
   REQUIRE(extract::UpgradeWorkshopAuthoring(root.Root()));
   const auto result_path = content::WorkshopTablePath(
@@ -1445,8 +1445,10 @@ TEST_CASE(
   CHECK(Read(root.Root(), result_path).find("dagger,edged,risk") !=
         std::string::npos);
   CHECK(Read(root.Root(), result_path).find(",cone,0") != std::string::npos);
-  CHECK(Read(root.Root(), material_path)
-            .find("bronze,dagger,iron,sword,hagane") != std::string::npos);
+  CHECK(
+      Read(root.Root(), material_path)
+          .find("material.bronze,dagger,material.iron,sword,material.hagane") !=
+      std::string::npos);
   CHECK(Required(
             extract::EncodeSydRecipes(ReadRecipe(root.Root(), table.kind))) ==
         Required(extract::EncodeSydRecipes(table)));
@@ -1458,11 +1460,11 @@ TEST_CASE("Armor recipe categories are authored by name",
           "[workshop-authoring]") {
   ModelRoot root({RecipeNames()});
   auto table = SmallRecipe(content::WorkshopKind::kArmor);
-  table.materials = {{.first_material = 3,
+  table.materials = {{.first_material = "material.bronze",
                       .first_category = 2,
-                      .second_material = 4,
+                      .second_material = "material.iron",
                       .second_category = 5,
-                      .material = 5}};
+                      .material = "material.hagane"}};
   WriteWorkshop(root.Root(), table);
   REQUIRE(extract::UpgradeWorkshopAuthoring(root.Root()));
   CHECK(Read(root.Root(), content::WorkshopTablePath(
@@ -1471,24 +1473,31 @@ TEST_CASE("Armor recipe categories are authored by name",
   CHECK(
       Read(root.Root(), content::WorkshopTablePath(
                             table.kind, content::WorkshopTablePart::kMaterials))
-          .find("bronze,helm,iron,glove,hagane") != std::string::npos);
+          .find("material.bronze,helm,material.iron,glove,material.hagane") !=
+      std::string::npos);
   CHECK(Required(
             extract::EncodeSydRecipes(ReadRecipe(root.Root(), table.kind))) ==
         Required(extract::EncodeSydRecipes(table)));
 }
 
-TEST_CASE("Numeric enum aliases cannot create duplicate material rules",
+TEST_CASE("Material identity upgrades reject duplicate resolved rules",
           "[workshop-authoring]") {
   const auto kind = content::WorkshopKind::kShield;
   auto table = SmallRecipe(kind);
-  table.materials = {{.first_material = 3,
+  table.materials = {{.first_material = "material.bronze",
                       .first_category = 0,
-                      .second_material = 4,
+                      .second_material = "material.iron",
                       .second_category = 0,
-                      .material = 5}};
+                      .material = "material.hagane"}};
   auto texts = content::FormatWorkshopTables(table);
-  texts.at(2) += "bronze,iron,hagane\n";
-  const auto duplicate = content::ParseWorkshopTables(kind, texts);
+  ModelRoot root({RecipeNames()});
+  WriteWorkshop(root.Root(), table);
+  texts.at(2) += "3,iron,hagane\n";
+  Write(
+      root.Root(),
+      content::WorkshopTablePath(kind, content::WorkshopTablePart::kMaterials),
+      texts.at(2));
+  const auto duplicate = extract::UpgradeWorkshopRecipeSchema(root.Root());
   REQUIRE_FALSE(duplicate.has_value());
   CHECK(duplicate.error().find("repeats the key") != std::string::npos);
 }

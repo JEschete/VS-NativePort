@@ -22,6 +22,7 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
@@ -432,10 +433,6 @@ std::expected<std::set<std::string>, std::string> QuarantineUnused(
       results,
       Content::WorkshopTablePath(table.kind, WorkshopTablePart::kResults));
   if (!captions) return std::unexpected(captions.error());
-  auto source = EncodeSydRecipes(table, imported.reserved_bytes);
-  if (!source) return std::unexpected(source.error());
-  const std::size_t records_at =
-      source->size() - table.blades.size() * layout.record_bytes;
   std::set<std::string> used;
   for (const auto& pair : table.pairs) {
     used.insert(pair.first);
@@ -452,12 +449,16 @@ std::expected<std::set<std::string>, std::string> QuarantineUnused(
     auto name = names.Item(last.legacy_id);
     if (!name) return std::unexpected(name.error());
     if (*name != "untitled") break;
-    const auto bytes = std::span(*source).subspan(
-        records_at + last.legacy_id * layout.record_bytes, layout.record_bytes);
-    const std::vector<std::byte> record(bytes.begin(), bytes.end());
+    auto record = EncodeSydBladeRecord(last);
+    if (!record) return std::unexpected(record.error());
+    for (const auto& entry : imported.reserved_bytes) {
+      if (entry.legacy_id == last.legacy_id) {
+        record->at(entry.offset) = std::byte{entry.value};
+      }
+    }
     const auto [found, added] =
-        imported.unused_results.emplace(last.legacy_id, record);
-    if (!added && found->second != record) {
+        imported.unused_results.emplace(last.legacy_id, *record);
+    if (!added && found->second != *record) {
       return std::unexpected("conflicting unused recipe import record");
     }
     // The archived record holds its reserved bytes itself.
@@ -475,6 +476,61 @@ struct Rewrite {
   std::string text;
   std::size_t cells = 0;
 };
+
+std::expected<Rewrite, std::string> NormalizeMaterialReferences(
+    const std::string& text, std::string_view file) {
+  auto records = Content::ParseCsv(text, file);
+  if (!records) return std::unexpected(records.error());
+  if (records->empty()) {
+    return std::unexpected(std::string(file) + ": no header");
+  }
+  const auto& header = records->front().fields;
+  std::vector<std::size_t> columns;
+  for (std::size_t column = 0; column < header.size(); ++column) {
+    if (header[column] == "first_material" ||
+        header[column] == "second_material" || header[column] == "material") {
+      columns.push_back(column);
+    }
+  }
+  std::vector<std::vector<std::string>> rows{header};
+  std::size_t changed = 0;
+  for (std::size_t row = 1; row < records->size(); ++row) {
+    auto cells = records->at(row).fields;
+    if (cells.size() != header.size()) {
+      return std::unexpected(
+          std::format("{}:{}: wrong field count", file, records->at(row).line));
+    }
+    for (const auto column : columns) {
+      std::string& cell = cells[column];
+      if (cell.empty() || cell.starts_with("material.")) continue;
+      std::int64_t number = -1;
+      const auto numeric =
+          std::from_chars(cell.data(), cell.data() + cell.size(), number);
+      const bool numeric_alias =
+          numeric.ec == std::errc() && numeric.ptr == cell.data() + cell.size();
+      bool resolved = false;
+      for (std::size_t legacy = 0; legacy < Content::kMaterialIds.size();
+           ++legacy) {
+        const auto id = Content::kMaterialIds[legacy];
+        if (cell == id.substr(std::string_view("material.").size()) ||
+            (numeric_alias && number == static_cast<std::int64_t>(legacy))) {
+          cell = id;
+          ++changed;
+          resolved = true;
+          break;
+        }
+      }
+      if (!resolved) {
+        return std::unexpected(Content::CellError(
+            file, records->at(row).line, header[column],
+            std::format("unknown legacy material alias '{}'", cell)));
+      }
+    }
+    rows.push_back(std::move(cells));
+  }
+  return Rewrite{.text = changed == 0 ? text : Content::FormatCsv(rows),
+                 .cells = changed};
+}
 
 std::expected<Rewrite, std::string> RewriteReferences(
     const std::string& text, std::string_view file, const Aliases& aliases,
@@ -554,6 +610,12 @@ std::expected<bool, std::string> RecordImports(
   bool changed = false;
   for (auto& output : manifest.outputs) {
     if (output.converter != Content::kSydRecipeConverterName) continue;
+    auto& version =
+        manifest.converters[std::string(Content::kSydRecipeConverterName)];
+    if (version == 1) {
+      version = Content::kSydRecipeConverterVersion;
+      changed = true;
+    }
     const auto kind = WorkshopKindForDiscPath(output.source);
     if (!kind) continue;
     const auto path = WorkshopImportPath(*kind);
@@ -736,11 +798,13 @@ Check QueueSchemas(const fs::path& root, WorkshopKind kind,
 Check QueueTables(WorkshopKind kind, const Content::WorkshopTexts& texts,
                   const Content::WorkshopTexts& on_disk, const Aliases& aliases,
                   const std::set<std::string>& removed, PendingFiles& files,
-                  WorkshopAuthoringReport& report) {
+                  WorkshopAuthoringReport& report,
+                  const Content::WorkshopRecipeTable& expected) {
   constexpr std::array<std::string_view, 1> kResultColumns{"id"};
   constexpr std::array<std::string_view, 3> kPairColumns{"first", "second",
                                                          "result"};
   const std::set<std::string> no_removed;
+  Content::WorkshopTexts rewritten_texts;
   for (const auto part : Content::kWorkshopTableParts) {
     const std::string path = Content::WorkshopTablePath(kind, part);
     const auto index = static_cast<std::size_t>(part);
@@ -762,9 +826,17 @@ Check QueueTables(WorkshopKind kind, const Content::WorkshopTexts& texts,
         NormalizeEnums(Content::WorkshopTableSpec(kind, part), candidate, path);
     if (!normalized) return std::unexpected(normalized.error());
     report.named_values += normalized->cells;
+    rewritten_texts.at(index) = normalized->text;
     if (normalized->text != on_disk.at(index)) {
       files.emplace_back(path, std::move(normalized->text));
     }
+  }
+  auto parsed = Content::ParseWorkshopTables(kind, rewritten_texts);
+  if (!parsed) return std::unexpected(parsed.error());
+  if (*parsed != expected) {
+    return std::unexpected(
+        std::format("{}: identity migration changed recipe data",
+                    Content::LayoutOf(kind).source));
   }
   return {};
 }
@@ -782,10 +854,16 @@ Check UpgradeTables(const fs::path& root, WorkshopKind kind, Naming& names,
   auto moved = MoveRawColumns(kind, results, imported->rows);
   if (!moved) return std::unexpected(moved.error());
   report.reserved += *moved;
+  auto& materials =
+      texts->at(static_cast<std::size_t>(WorkshopTablePart::kMaterials));
+  auto normalized = NormalizeMaterialReferences(
+      materials,
+      Content::WorkshopTablePath(kind, WorkshopTablePart::kMaterials));
+  if (!normalized) return std::unexpected(normalized.error());
+  materials = std::move(normalized->text);
+  report.named_values += normalized->cells;
   auto table = Content::ParseWorkshopTables(kind, *texts);
   if (!table) return std::unexpected(table.error());
-  auto original = WithImport(*table, imported->rows);
-  if (!original) return std::unexpected(original.error());
   auto removed = QuarantineUnused(*table, results, names, imported->rows);
   if (!removed) return std::unexpected(removed.error());
   report.quarantined += removed->size();
@@ -799,15 +877,8 @@ Check UpgradeTables(const fs::path& root, WorkshopKind kind, Naming& names,
   if (auto pairs = RenamePairs(*table, aliases); !pairs) {
     return pairs;
   }
-  auto rebuilt = WithImport(*table, imported->rows);
-  if (!rebuilt) return std::unexpected(rebuilt.error());
-  if (*original != *rebuilt) {
-    return std::unexpected(
-        std::format("{}: identity migration changed recipe data",
-                    Content::LayoutOf(kind).source));
-  }
-  if (auto queued =
-          QueueTables(kind, *texts, on_disk, aliases, *removed, files, report);
+  if (auto queued = QueueTables(kind, *texts, on_disk, aliases, *removed, files,
+                                report, *table);
       !queued) {
     return queued;
   }
@@ -816,6 +887,99 @@ Check UpgradeTables(const fs::path& root, WorkshopKind kind, Naming& names,
   }
   catalog.tables.at(static_cast<std::size_t>(kind)) = std::move(*table);
   return {};
+}
+
+struct LayerRewrite {
+  fs::path root;
+  PendingFiles files;
+};
+
+std::expected<std::vector<LayerRewrite>, std::string> UpgradeLayerMaterials(
+    const fs::path& root) {
+  auto layers = Content::LoadCatalogLayerRoots(root);
+  if (!layers) return std::unexpected(layers.error());
+  std::vector<LayerRewrite> rewrites;
+  for (const auto& layer : *layers) {
+    LayerRewrite rewrite{.root = layer, .files = {}};
+    for (const auto kind : Content::kWorkshopKinds) {
+      const auto file =
+          Content::WorkshopTablePath(kind, WorkshopTablePart::kMaterials);
+      std::error_code error;
+      const bool present =
+          fs::is_regular_file(layer / Platform::Utf8Path(file), error);
+      if (error && error != std::errc::no_such_file_or_directory) {
+        return std::unexpected(file + ": " + error.message());
+      }
+      if (!present) continue;
+      auto bytes = ReadFileBytes(layer / Platform::Utf8Path(file));
+      if (!bytes) return std::unexpected(bytes.error());
+      const std::string text(reinterpret_cast<const char*>(bytes->data()),
+                             bytes->size());
+      auto normalized = NormalizeMaterialReferences(text, file);
+      if (!normalized) return std::unexpected(normalized.error());
+      if (normalized->cells != 0) {
+        rewrite.files.emplace_back(file, std::move(normalized->text));
+      }
+    }
+    rewrites.push_back(std::move(rewrite));
+  }
+  return rewrites;
+}
+
+std::expected<std::size_t, std::string> WriteLayerMaterials(
+    const std::vector<LayerRewrite>& layers) {
+  std::size_t count = 0;
+  for (const auto& layer : layers) {
+    auto written = WriteTextFiles(layer.root, layer.files);
+    if (!written) return std::unexpected(written.error());
+    count += *written;
+  }
+  return count;
+}
+
+Check UpgradeSchemaOnly(const fs::path& root, WorkshopKind kind,
+                        PendingFiles& files,
+                        Content::WorkshopRecipeCatalog& catalog) {
+  auto texts = ReadTables(root, kind);
+  if (!texts) return std::unexpected(texts.error());
+  auto imported = ReadImport(root, kind);
+  if (!imported) return std::unexpected(imported.error());
+  const Content::WorkshopTexts original = *texts;
+  auto& results =
+      texts->at(static_cast<std::size_t>(WorkshopTablePart::kResults));
+  auto moved = MoveRawColumns(kind, results, imported->rows);
+  if (!moved) return std::unexpected(moved.error());
+  auto& materials =
+      texts->at(static_cast<std::size_t>(WorkshopTablePart::kMaterials));
+  auto normalized = NormalizeMaterialReferences(
+      materials,
+      Content::WorkshopTablePath(kind, WorkshopTablePart::kMaterials));
+  if (!normalized) return std::unexpected(normalized.error());
+  materials = std::move(normalized->text);
+  auto parsed = Content::ParseWorkshopTables(kind, *texts);
+  if (!parsed) return std::unexpected(parsed.error());
+  catalog.tables.at(static_cast<std::size_t>(kind)) = std::move(*parsed);
+  for (const auto part : Content::kWorkshopTableParts) {
+    const auto index = static_cast<std::size_t>(part);
+    if (texts->at(index) != original.at(index)) {
+      files.emplace_back(Content::WorkshopTablePath(kind, part),
+                         std::move(texts->at(index)));
+    }
+  }
+  QueueImport(kind, *imported, files);
+  return QueueSchemas(root, kind, files);
+}
+
+std::expected<bool, std::string> HasResults(const fs::path& root,
+                                            WorkshopKind kind) {
+  const auto path = root / Platform::Utf8Path(Content::WorkshopTablePath(
+                               kind, WorkshopTablePart::kResults));
+  std::error_code error;
+  const bool present = fs::is_regular_file(path, error);
+  if (error && error != std::errc::no_such_file_or_directory) {
+    return std::unexpected(Platform::PathText(path) + ": " + error.message());
+  }
+  return present;
 }
 
 }  // namespace
@@ -860,6 +1024,14 @@ std::string FormatWorkshopImport(WorkshopKind kind,
 
 Check CheckWorkshopImports(const fs::path& root,
                            const Content::ConversionManifest& manifest) {
+  const auto version =
+      manifest.converters.find(Content::kSydRecipeConverterName);
+  if (version != manifest.converters.end() && version->second != 1 &&
+      version->second != Content::kSydRecipeConverterVersion) {
+    return std::unexpected(
+        "unsupported workshop recipe version; restore its matching converter "
+        "or explicitly reconvert with --force");
+  }
   for (const auto& output : manifest.outputs) {
     if (output.converter != Content::kSydRecipeConverterName) continue;
     const auto kind = WorkshopKindForDiscPath(output.source);
@@ -915,15 +1087,58 @@ std::expected<WorkshopAuthoringReport, std::string> UpgradeWorkshopAuthoring(
   if (auto shared = Content::CheckSharedWorkshopResults(catalog); !shared) {
     return std::unexpected(shared.error());
   }
+  auto layers = UpgradeLayerMaterials(root);
+  if (!layers) return std::unexpected(layers.error());
   auto written = WriteTextFiles(root, files);
   if (!written) return std::unexpected(written.error());
   report.written = *written;
+  auto layer_count = WriteLayerMaterials(*layers);
+  if (!layer_count) return std::unexpected(layer_count.error());
+  report.written += *layer_count;
   if (manifest->has_value()) {
     auto recorded = RecordImports(root, **manifest);
     if (!recorded) return std::unexpected(recorded.error());
     if (*recorded) ++report.written;
   }
   return report;
+}
+
+std::expected<std::size_t, std::string> UpgradeWorkshopRecipeSchema(
+    const fs::path& root) {
+  auto manifest = Content::LoadConversionManifest(root);
+  if (!manifest) return std::unexpected(manifest.error());
+  if (*manifest) {
+    if (auto checked = CheckWorkshopImports(root, **manifest); !checked) {
+      return std::unexpected(checked.error());
+    }
+  }
+  PendingFiles files;
+  Content::WorkshopRecipeCatalog catalog;
+  for (const auto kind : Content::kWorkshopKinds) {
+    const auto present = HasResults(root, kind);
+    if (!present) return std::unexpected(present.error());
+    if (!*present) continue;
+    if (auto upgraded = UpgradeSchemaOnly(root, kind, files, catalog);
+        !upgraded) {
+      return std::unexpected(upgraded.error());
+    }
+  }
+  if (auto shared = Content::CheckSharedWorkshopResults(catalog); !shared) {
+    return std::unexpected(shared.error());
+  }
+  auto layers = UpgradeLayerMaterials(root);
+  if (!layers) return std::unexpected(layers.error());
+  auto written = WriteTextFiles(root, files);
+  if (!written) return std::unexpected(written.error());
+  auto layer_count = WriteLayerMaterials(*layers);
+  if (!layer_count) return std::unexpected(layer_count.error());
+  *written += *layer_count;
+  if (*manifest) {
+    auto recorded = RecordImports(root, **manifest);
+    if (!recorded) return std::unexpected(recorded.error());
+    if (*recorded) ++*written;
+  }
+  return *written;
 }
 
 std::expected<std::string, std::string> SemanticSlug(std::string_view name) {

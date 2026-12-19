@@ -24,8 +24,8 @@
       "name": "legacy_id",
       "type": "integer",
       "minimum": 0,
-      "maximum": 255,
-      "description": "The original record index, which the combined item keeps as its sub id. A blade's item id is the same; a shield's or armor piece's is this + 126. Runs from 0 without gaps."
+      "maximum": 4294967295,
+      "description": "Import record provenance and compatibility alias only; never a native lookup index. Offline SYD export requires contiguous byte-sized ids."
     },
     {
       "name": "model",
@@ -58,22 +58,22 @@
     {
       "name": "strength",
       "type": "integer",
-      "minimum": -128,
-      "maximum": 127,
+      "minimum": -2147483648,
+      "maximum": 2147483647,
       "description": "Base strength, before the material's bonus."
     },
     {
       "name": "intelligence",
       "type": "integer",
-      "minimum": -128,
-      "maximum": 127,
+      "minimum": -2147483648,
+      "maximum": 2147483647,
       "description": "Base intelligence, before the material's bonus."
     },
     {
       "name": "agility",
       "type": "integer",
-      "minimum": -128,
-      "maximum": 127,
+      "minimum": -2147483648,
+      "maximum": 2147483647,
       "description": "Base agility, before the material's bonus."
     }
   ]

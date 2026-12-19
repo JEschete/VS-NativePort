@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,6 +40,21 @@ namespace Content = VS::Content;
 using Strings = std::vector<std::string>;
 
 constexpr std::uint8_t kTerminator = 0xE7;
+
+setup::MaterialBonuses TestBonuses() {
+  setup::MaterialBonuses bonuses;
+  for (const auto id : Content::kMaterialIds) {
+    bonuses.emplace(id, setup::MaterialBonus{});
+  }
+  return bonuses;
+}
+
+template <typename Record>
+Record Combined(setup::CombinationResult<Record> built) {
+  if (!built) FAIL(built.error());
+  if (!*built) FAIL("expected an available directed recipe");
+  return std::move(**built);
+}
 
 // Item text the workshop only passes through: every lookup misses.
 class StubItemRows final : public fw::ItemRowsHost {
@@ -145,7 +161,7 @@ class FakeHost final : public setup::Host {
   void SetEquipmentStat(std::size_t /*index*/, int /*value*/) override {}
   void SetPrimaryStatValue(std::size_t /*index*/, int /*value*/) override {}
 
-  std::span<const std::uint8_t> Menu12() override { return {}; }
+  std::span<const std::uint8_t> Menu12() override { return menu12_bytes; }
   fw::ItemRowsHost& ItemRows() override { return rows_; }
   void SetTextInteger(std::size_t /*slot*/, int /*value*/) override {}
 
@@ -195,13 +211,14 @@ class FakeHost final : public setup::Host {
   void SetEquipmentModelLoadStep(int step) override { load_step = step; }
 
   Strings refusals;
+  std::vector<std::uint8_t> menu12_bytes;
   fw::Buttons buttons{};
   int selected_row = setup::kNoRow;
   int selected_menu_row = setup::kDetailRow;
   int highlighted_row = 0;
   std::vector<int> information_rows;
   items::InventoryModel inventory;
-  setup::MaterialBonuses bonuses{};
+  setup::MaterialBonuses bonuses = TestBonuses();
   setup::ItemSelection shown;
   std::optional<VS::Menu::Rename::Request> rename_request;
   int unequipped_weapons = 0;
@@ -247,33 +264,29 @@ struct Workshop {
   setup::Context context{.state = state, .host = host};
 };
 
-// SHIELD.SYD's pieces as tables: sub ids 1 and 2 make record 1 (model 7,
-// category 2, one gem slot), and materials 0 and 1 combine into material 3.
+// Two native shield definitions make the first record with bronze + iron.
 constexpr std::uint8_t kCombinedMaterial = 3;
-constexpr std::uint8_t kBonuslessMaterial = 9;
 constexpr std::uint8_t kRecordModel = 7;
-constexpr std::uint8_t kRecordCategory = 2;
+constexpr std::uint8_t kRecordCategory = 1;
 constexpr std::uint8_t kRecordGemSlots = 1;
 constexpr std::uint8_t kArmorIdOffset = 126;
 constexpr std::size_t kShieldPairSide = 17;
-constexpr std::uint16_t kShieldMaterialEntries = 64;
 
 VS::Content::WorkshopRecipeTable ShieldTable() {
   constexpr auto kShield = VS::Content::WorkshopKind::kShield;
-  auto table = VS::test_support::FullWorkshopTable(kShield);
+  auto table = workshop_tests::RecipeTable(kShield);
   VS::Content::PieceResult& record = table.pieces.at(1);
   record.model = kRecordModel;
   record.category = kRecordCategory;
   record.gem_slots = kRecordGemSlots;
-  table.pairs.push_back(
-      {.first = VS::test_support::WorkshopResultId(kShield, 1),
-       .second = VS::test_support::WorkshopResultId(kShield, 2),
-       .result = VS::test_support::WorkshopResultId(kShield, 1)});
-  table.materials.push_back({.first_material = 0,
+  table.pairs.push_back({.first = workshop_tests::Definition(127),
+                         .second = workshop_tests::Definition(128),
+                         .result = workshop_tests::Definition(127)});
+  table.materials.push_back({.first_material = "material.bronze",
                              .first_category = 0,
-                             .second_material = 1,
+                             .second_material = "material.iron",
                              .second_category = 0,
-                             .material = kCombinedMaterial});
+                             .material = "material.bronze"});
   return table;
 }
 
@@ -290,92 +303,95 @@ std::string BookRefusal(const VS::Content::WorkshopRecipeTable& table) {
   return book ? std::string{} : book.error();
 }
 
-// Shields of materials 0 and `material`, sub ids 0 and `sub_id`; the error
+// Shields of materials bronze and `material`, sub ids 1 and `sub_id`; the error
 // when the recipe lookup refuses them.
 std::string ShieldRefusal(const setup::RecipeBook& book, std::uint16_t material,
                           std::uint8_t sub_id) {
-  auto first = workshop_tests::Armor(127, 1, 0);
-  auto second = workshop_tests::Armor(126U + sub_id, 1, 1);
+  auto first = workshop_tests::Armor(127, 1, 3);
+  auto second = workshop_tests::Armor(126U + sub_id, 1, 4);
   second.material = material < Content::kMaterialIds.size()
                         ? Content::kMaterialIds[material]
                         : "material.unknown";
-  const auto built = setup::BuildCombinedShield(first, second, book, {},
-                                                *workshop_tests::Catalog());
+  const auto built = setup::BuildCombinedShield(
+      first, second, book, TestBonuses(), *workshop_tests::Catalog());
   return built ? std::string{} : built.error();
 }
 
-TEST_CASE("Workshop recipe books hold the recipe tables' matrices",
+TEST_CASE("Workshop recipe books hold directed semantic recipes",
           "[menu][menu-setup]") {
   const setup::RecipeBook shield = ShieldBook();
   CHECK(shield.kind == setup::RecipeKind::kShield);
-  CHECK(shield.results.size() == kShieldPairSide * kShieldPairSide);
-  CHECK(shield.results[kShieldPairSide + 2] == 1);
-  CHECK(shield.materials.size() == kShieldMaterialEntries);
-  CHECK(shield.materials[1] == kCombinedMaterial);
+  CHECK(shield.results.size() == 1);
+  CHECK(shield.results.at({workshop_tests::Definition(127),
+                           workshop_tests::Definition(128)}) ==
+        workshop_tests::Definition(127));
+  CHECK(shield.materials.size() == 1);
+  CHECK(shield.materials.at({"material.bronze", 0, "material.iron", 0}) ==
+        "material.bronze");
   CHECK(shield.armor.size() == kShieldPairSide);
   CHECK(shield.blades.empty());
 }
 
-TEST_CASE("Workshop recipe books refuse tables that break their layout",
+TEST_CASE("Workshop recipe books reject malformed semantic graphs",
           "[menu][menu-setup]") {
   VS::Content::WorkshopRecipeTable mixed = ShieldTable();
   mixed.blades.emplace_back().id = "blade-000";
   CHECK(BookRefusal(mixed) == "shield tables hold another kind's results");
-  VS::Content::WorkshopRecipeTable gap = ShieldTable();
-  gap.pieces.erase(gap.pieces.begin());
-  CHECK(BookRefusal(gap) ==
-        "result shield-001 has legacy_id 1 at index 0; results run from 0 in "
-        "order");
+  VS::Content::WorkshopRecipeTable repeated = ShieldTable();
+  repeated.pairs.push_back(repeated.pairs.front());
+  CHECK(BookRefusal(repeated).find("repeats the key") != std::string::npos);
   VS::Content::WorkshopRecipeTable unnamed = ShieldTable();
   unnamed.pairs[0].result = "shield-999";
-  CHECK(BookRefusal(unnamed) == "pair names no result 'shield-999'");
-  VS::Content::WorkshopRecipeTable empty_result = ShieldTable();
-  empty_result.pairs[0].result = "shield-000";
-  CHECK(BookRefusal(empty_result) ==
-        "pair (shield-001, shield-002) repeats or makes legacy id 0");
-  VS::Content::WorkshopRecipeTable past_material = ShieldTable();
-  past_material.materials[0].material = kBonuslessMaterial;
-  CHECK(BookRefusal(past_material) ==
-        "material rule (0, 0, 1, 0) is out of range or repeats");
+  CHECK(BookRefusal(unnamed).find("'shield-999' names no row") !=
+        std::string::npos);
+  VS::Content::WorkshopRecipeTable bad_category = ShieldTable();
+  bad_category.materials[0].first_category = 2;
+  CHECK(BookRefusal(bad_category) ==
+        "shield material rules do not have categories");
+  auto sparse = ShieldTable();
+  sparse.pieces.erase(sparse.pieces.begin());
+  sparse.pieces.back().legacy_id = 1000;
+  CHECK(BookRefusal(sparse).empty());
 }
 
-TEST_CASE("Workshop recipe lookups refuse entries outside the recipe tables",
-          "[menu][menu-setup]") {
+TEST_CASE(
+    "Workshop recipe lookups refuse unknown identities and missing records",
+    "[menu][menu-setup]") {
   const setup::RecipeBook shield = ShieldBook();
-  CHECK(ShieldRefusal(shield, kShieldMaterialEntries, 2) ==
-        "unsupported workshop material 'material.unknown': recipe policy has "
-        "eight kinds");
-  setup::RecipeBook short_results = shield;
-  short_results.results.resize(2);
-  CHECK(ShieldRefusal(short_results, 1, 2) ==
-        "combination entry 19 outside the recipe tables");
+  CHECK(
+      ShieldRefusal(shield, 64, 2) ==
+      "workshop material 'material.unknown' has no native material definition");
+  setup::RecipeBook unknown_result = shield;
+  unknown_result.results.begin()->second = "shield.unknown";
+  CHECK(ShieldRefusal(unknown_result, 4, 2) ==
+        "workshop item 'shield.unknown' has no native item definition");
   setup::RecipeBook bonusless = shield;
-  bonusless.materials[1] = kBonuslessMaterial;
-  CHECK(ShieldRefusal(bonusless, 1, 2) ==
-        "combined material 9 has no stat bonus");
+  bonusless.materials.begin()->second = "material.unknown";
+  CHECK(
+      ShieldRefusal(bonusless, 4, 2) ==
+      "workshop material 'material.unknown' has no native material definition");
   setup::RecipeBook short_records = shield;
-  short_records.armor.resize(1);
-  CHECK(ShieldRefusal(short_records, 1, 2) ==
-        "recipe record 1 outside the recipe tables");
+  short_records.armor.erase(workshop_tests::Definition(127));
+  CHECK(ShieldRefusal(short_records, 4, 2) ==
+        "missing recipe result 'workshop.item-127'");
   setup::RecipeBook armor = shield;
   armor.kind = setup::RecipeKind::kArmor;
-  CHECK(ShieldRefusal(armor, 1, 2) ==
+  CHECK(ShieldRefusal(armor, 4, 2) ==
         "recipe book 3 loaded where book 2 belongs");
 }
 
 TEST_CASE("Workshop shield combination builds the looked-up recipe record",
           "[menu][menu-setup]") {
   const setup::RecipeBook shield = ShieldBook();
-  const auto first = workshop_tests::Armor(127, 1, 0);
-  const auto second = workshop_tests::Armor(128, 1, 1);
-  const auto built = setup::BuildCombinedShield(first, second, shield, {},
-                                                *workshop_tests::Catalog());
-  REQUIRE(built.has_value());
-  CHECK(built->definition == workshop_tests::Definition(1 + kArmorIdOffset));
-  CHECK(built->material == Content::kMaterialIds[kCombinedMaterial]);
-  CHECK(built->model == kRecordModel);
-  CHECK(built->category == kRecordCategory);
-  CHECK(built->gem_capacity == kRecordGemSlots);
+  const auto first = workshop_tests::Armor(127, 1, 3);
+  const auto second = workshop_tests::Armor(128, 1, 4);
+  const auto built = Combined(setup::BuildCombinedShield(
+      first, second, shield, TestBonuses(), *workshop_tests::Catalog()));
+  CHECK(built.definition == workshop_tests::Definition(1 + kArmorIdOffset));
+  CHECK(built.material == Content::kMaterialIds[kCombinedMaterial]);
+  CHECK(built.model == kRecordModel);
+  CHECK(built.category == kRecordCategory);
+  CHECK(built.gem_capacity == kRecordGemSlots);
 }
 
 TEST_CASE("Workshop previews propagate material catalog failures and recover",
@@ -383,10 +399,11 @@ TEST_CASE("Workshop previews propagate material catalog failures and recover",
   Workshop shop;
   const auto recipes = ShieldBook();
   shop.host.recipes = &recipes;
+  shop.state.combination.workshop = 6;
   const auto first = shop.host.inventory.Deliver(
-      items::ShieldDelivery{.base = workshop_tests::Armor(127, 1, 0)});
+      items::ShieldDelivery{.base = workshop_tests::Armor(127, 1, 3)});
   const auto second = shop.host.inventory.Deliver(
-      items::ShieldDelivery{.base = workshop_tests::Armor(128, 1, 1)});
+      items::ShieldDelivery{.base = workshop_tests::Armor(128, 1, 4)});
   REQUIRE(first.has_value());
   REQUIRE(second.has_value());
   shop.state.combination.shield_ids = {*first, *second};
@@ -400,6 +417,89 @@ TEST_CASE("Workshop previews propagate material catalog failures and recover",
   CHECK_FALSE(shop.state.combination.refused);
   CHECK(shop.state.combination.shield.base.definition ==
         workshop_tests::Definition(127));
+}
+
+items::InventoryModel::Catalog NativeMaterials() {
+  auto materials = Content::OriginalMaterialDefinitions();
+  materials.push_back({.id = "material.adamant",
+                       .legacy_id = std::nullopt,
+                       .strength = 70000,
+                       .intelligence = -40000,
+                       .agility = 11,
+                       .name = "Adamant",
+                       .appearance = "material.wood"});
+  auto catalog = workshop_tests::Catalog()->WithMaterials(std::move(materials));
+  if (!catalog) FAIL(catalog.error());
+  return std::make_shared<const Content::ItemCatalog>(std::move(*catalog));
+}
+
+void UseNativeMaterials(FakeHost& host) {
+  const auto catalog = NativeMaterials();
+  auto inventory =
+      items::InventoryModel::FromState(catalog, items::kCarriedPolicy, {});
+  if (!inventory) FAIL(inventory.error());
+  host.inventory = std::move(*inventory);
+  host.bonuses.clear();
+  for (const auto& material : catalog->Materials()) {
+    host.bonuses.emplace(
+        material.id,
+        setup::MaterialBonus{material.strength, material.intelligence,
+                             material.agility});
+  }
+}
+
+setup::RecipeBook NativeShieldBook() {
+  auto table = ShieldTable();
+  table.pieces.at(1).legacy_id = 900;
+  table.pieces.at(1).stats = {
+      .strength = 40000, .intelligence = -30000, .agility = 256};
+  table.pieces.at(3).category = 1;
+  table.pieces.at(3).stats.strength = 17;
+  table.pairs.push_back({workshop_tests::Definition(128),
+                         workshop_tests::Definition(127),
+                         workshop_tests::Definition(129)});
+  table.materials = {
+      {"material.adamant", 0, "material.silver", 0, "material.adamant"},
+      {"material.silver", 0, "material.adamant", 0, "material.bronze"}};
+  auto built = setup::BuildRecipeBook(table);
+  if (!built) FAIL(built.error());
+  return std::move(*built);
+}
+
+TEST_CASE(
+    "Native blade recipe output retains uint16 delay and int32 attributes",
+    "[menu][menu-setup][workshop][recipes][material-catalog]") {
+  auto table = workshop_tests::RecipeTable(Content::WorkshopKind::kBlade);
+  table.blades.at(3).category = 1;
+  table.blades.at(3).stats.strength = 40000;
+  table.blades.at(3).recovery_delay = UINT16_MAX;
+  table.blades.at(3).legacy_id = 1000;
+  table.pairs = {{workshop_tests::Definition(1), workshop_tests::Definition(2),
+                  workshop_tests::Definition(3)}};
+  table.materials = {
+      {"material.adamant", 1, "material.wood", 1, "material.adamant"}};
+  const auto book = setup::BuildRecipeBook(table);
+  if (!book) FAIL(book.error());
+  auto first = workshop_tests::Blade(1);
+  auto second = workshop_tests::Blade(2);
+  first.material = "material.adamant";
+  second.material = "material.wood";
+  first.classes = {20, 10, -20, 0, 0, 0, 0, 0};
+  second.classes = first.classes;
+  first.durability = {.max_dp = UINT16_MAX, .pp = 7, .max_pp = 11};
+  second.durability = {.max_dp = UINT16_MAX - 1, .pp = 10, .max_pp = 12};
+  const auto catalog = NativeMaterials();
+  const setup::MaterialBonuses bonuses{
+      {"material.adamant", {70000, -40000, 11}}};
+  const auto result = Combined(
+      setup::BuildCombinedBlade(first, second, *book, bonuses, *catalog));
+  CHECK(result.definition == workshop_tests::Definition(3));
+  CHECK(result.material == "material.adamant");
+  CHECK(result.attributes.strength == 110000);
+  CHECK(result.recovery_delay == UINT16_MAX);
+  CHECK(result.classes[1] == 14);
+  CHECK(result.durability ==
+        items::Durability{UINT16_MAX - 1, UINT16_MAX - 1, 8, 11});
 }
 
 TEST_CASE("Workshop slot history pops the latest selection first",
@@ -708,23 +808,28 @@ struct ShieldCombinationFixture {
   setup::RecipeBook recipes = ShieldBook();
   std::array<items::ItemHandle, 2> ingredients{};
 
-  explicit ShieldCombinationFixture(bool with_gem = false) {
-    recipes.materials[(3 * 8) + 4] = 3;
+  explicit ShieldCombinationFixture(bool with_gem = false,
+                                    bool native = false) {
+    if (native) {
+      UseNativeMaterials(shop.host);
+      recipes = NativeShieldBook();
+    }
     shop.host.recipes = &recipes;
     items::ShieldDelivery delivery{.base = workshop_tests::Armor(127, 1, 3)};
+    if (native) delivery.base.material = "material.adamant";
     if (with_gem) {
       delivery.base.gem_capacity = 1;
       delivery.gems = {workshop_tests::Gem()};
     }
     const auto first = shop.host.inventory.Deliver(std::move(delivery));
-    const auto second = shop.host.inventory.Deliver(
-        items::ShieldDelivery{.base = workshop_tests::Armor(128, 1, 4)});
+    const auto second = shop.host.inventory.Deliver(items::ShieldDelivery{
+        .base = workshop_tests::Armor(128, 1, native ? 6 : 4)});
     REQUIRE(first.has_value());
     REQUIRE(second.has_value());
     REQUIRE(shop.host.inventory.SetEquipped(*first, true).has_value());
     ingredients = {*first, *second};
     shop.state.combination.shield_ids = {*first, *second};
-    shop.state.combination.workshop = 6;
+    shop.state.combination.workshop = native ? 4 : 6;
   }
 
   int Confirm() {
@@ -750,11 +855,160 @@ struct ShieldCombinationFixture {
   }
 };
 
+TEST_CASE("A ninth material previews and commits independently of appearance",
+          "[menu][menu-setup][workshop][recipes][native-inventory]") {
+  ShieldCombinationFixture fixture(true, true);
+  auto& shop = fixture.shop;
+  setup::PreviewShieldCombination(shop.context, 0);
+  CHECK(shop.state.combination.shield.base.material == "material.adamant");
+  CHECK(shop.state.combination.shield.base.attributes.strength == 110000);
+  CHECK(fixture.Confirm() == 0);
+  fixture.CheckConsumed();
+  const auto handle =
+      workshop_tests::At(shop.host.inventory, items::InventoryTable::kShield,
+                         fixture.ingredients[0].slot);
+  const auto* result = shop.host.inventory.Shield(handle);
+  if (result == nullptr) FAIL("missing combined shield");
+  CHECK(result->base.material == "material.adamant");
+  CHECK(result->base.attributes.strength == 110000);
+}
+
+TEST_CASE("Native material and item recipe directions remain independent",
+          "[menu][menu-setup][workshop][recipes][material-catalog]") {
+  const auto book = NativeShieldBook();
+  const auto catalog = NativeMaterials();
+  auto first = workshop_tests::Armor(127, 1, 3);
+  const auto second = workshop_tests::Armor(128, 1, 6);
+  first.material = "material.adamant";
+  auto bonuses = TestBonuses();
+  bonuses.emplace("material.adamant", setup::MaterialBonus{70000, -40000, 11});
+  const auto forward = Combined(
+      setup::BuildCombinedShield(first, second, book, bonuses, *catalog));
+  const auto reverse = Combined(
+      setup::BuildCombinedShield(second, first, book, bonuses, *catalog));
+  CHECK(forward.definition == workshop_tests::Definition(127));
+  CHECK(forward.material == "material.adamant");
+  CHECK(forward.attributes.strength == 110000);
+  CHECK(reverse.definition == workshop_tests::Definition(129));
+  CHECK(reverse.material == "material.bronze");
+  CHECK(reverse.attributes.strength == 17);
+}
+
+TEST_CASE("Unavailable native recipes cannot be confirmed",
+          "[menu][menu-setup][workshop][recipes][native-inventory]") {
+  ShieldCombinationFixture fixture(true, true);
+  auto& shop = fixture.shop;
+  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
+  const auto before = shop.host.inventory.State();
+  SECTION("missing directed material rule") {
+    fixture.recipes.materials.clear();
+  }
+  SECTION("missing directed item pair") { fixture.recipes.results.clear(); }
+  setup::PreviewShieldCombination(shop.context, 0);
+  CHECK_FALSE(shop.state.combination.refused);
+  CHECK(shop.state.combination.shield.base.definition.empty());
+  shop.state.combination.shield_menu.step = 2;
+  shop.host.buttons.pressed = setup::pad::kStart;
+  CHECK(setup::UpdateShieldCombination(shop.context, false) == 0);
+  CHECK(shop.state.combination.shield_menu.step == 2);
+  CHECK(shop.host.inventory.State() == before);
+}
+
+TEST_CASE("Unavailable native recipes stay cancellable and recover on re-entry",
+          "[menu][menu-setup][workshop][recipes][native-inventory]") {
+  ShieldCombinationFixture fixture(true, true);
+  auto& shop = fixture.shop;
+  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
+  const auto before = shop.host.inventory.State();
+  SECTION("missing directed material rule") {
+    fixture.recipes.materials.clear();
+  }
+  SECTION("missing directed item pair") { fixture.recipes.results.clear(); }
+  setup::PreviewShieldCombination(shop.context, 0);
+  shop.state.combination.shield_menu.step = 2;
+  shop.host.buttons.pressed = setup::pad::kTriangle;
+  CHECK(setup::UpdateShieldCombination(shop.context, false) == -2);
+  static_cast<void>(setup::UpdateShieldCombination(shop.context, true));
+  CHECK(shop.state.combination.shield_ids ==
+        std::array<setup::ItemSelection, 2>{});
+  fixture.recipes = NativeShieldBook();
+  shop.state.combination.shield_ids = {fixture.ingredients[0],
+                                       fixture.ingredients[1]};
+  setup::PreviewShieldCombination(shop.context, 0);
+  CHECK(shop.state.combination.shield.base.material == "material.adamant");
+  CHECK(shop.host.refusals.empty());
+  CHECK(shop.host.inventory.State() == before);
+}
+
+TEST_CASE("Native recipe refusal retains ingredients gems and equipment owners",
+          "[menu][menu-setup][workshop][recipes][native-inventory]") {
+  ShieldCombinationFixture fixture(true, true);
+  auto& shop = fixture.shop;
+  SECTION("overflow") {
+    fixture.recipes.armor.at(workshop_tests::Definition(127)).strength =
+        INT32_MAX;
+  }
+  SECTION("unknown material reference") {
+    fixture.recipes.materials.at(
+        {"material.adamant", 0, "material.silver", 0}) = "material.unknown";
+  }
+  SECTION("missing native bonus") {
+    shop.host.bonuses.erase("material.adamant");
+  }
+  const auto before = shop.host.inventory.State();
+  CHECK(fixture.Confirm() == 0);
+  CHECK(shop.state.combination.refused);
+  CHECK(shop.host.inventory.State() == before);
+  CHECK(shop.host.unequipped_shields == 0);
+}
+
+TEST_CASE("Authored native-only material recipes work at every active workshop",
+          "[menu][menu-setup][workshop][recipes][material-catalog]") {
+  Workshop shop;
+  UseNativeMaterials(shop.host);
+  auto book = NativeShieldBook();
+  book.materials = {
+      {{"material.adamant", 0, "material.adamant", 0}, "material.adamant"}};
+  shop.host.recipes = &book;
+  auto first = workshop_tests::Armor(127, 1);
+  auto second = workshop_tests::Armor(128, 1);
+  first.material = second.material = "material.adamant";
+  const auto one =
+      shop.host.inventory.Deliver(items::ShieldDelivery{.base = first});
+  const auto two =
+      shop.host.inventory.Deliver(items::ShieldDelivery{.base = second});
+  if (!one || !two) FAIL("could not deliver native materials");
+  shop.state.combination.shield_ids = {*one, *two};
+  for (std::size_t workshop = 0; workshop < setup::kWorkshopMaterials.size();
+       ++workshop) {
+    CAPTURE(workshop);
+    shop.state.combination.workshop = static_cast<std::uint8_t>(workshop);
+    setup::PreviewShieldCombination(shop.context, 0);
+    CHECK(shop.state.combination.shield.base.definition.empty() ==
+          (workshop == 0));
+  }
+  CHECK(shop.host.refusals.empty());
+}
+
+TEST_CASE(
+    "Original workshop material restrictions still control native previews",
+    "[menu][menu-setup][workshop][recipes]") {
+  ShieldCombinationFixture fixture;
+  auto& shop = fixture.shop;
+  shop.state.combination.workshop = 4;
+  setup::PreviewShieldCombination(shop.context, 0);
+  CHECK(shop.state.combination.shield.base.definition.empty());
+  CHECK_FALSE(shop.state.combination.refused);
+  shop.state.combination.workshop = 6;
+  setup::PreviewShieldCombination(shop.context, 0);
+  CHECK(shop.state.combination.shield.base.material == "material.bronze");
+}
+
 TEST_CASE("Workshop shield combination commits native output and releases gems",
           "[menu][menu-setup][workshop][native-inventory]") {
   ShieldCombinationFixture fixture(true);
   auto& shop = fixture.shop;
-  shop.host.bonuses[3].strength = 40000;
+  shop.host.bonuses["material.bronze"].strength = 40000;
   const auto gem =
       workshop_tests::At(shop.host.inventory, items::InventoryTable::kGem, 0);
   CHECK(fixture.Confirm() == 0);
@@ -776,8 +1030,9 @@ TEST_CASE(
     fixture.ReplaceSecondIngredient();
   }
   SECTION("checked primary arithmetic rejects int32 overflow") {
-    fixture.recipes.armor[1].strength = 1;
-    shop.host.bonuses[3].strength = std::numeric_limits<std::int32_t>::max();
+    fixture.recipes.armor.at(workshop_tests::Definition(127)).strength = 1;
+    shop.host.bonuses["material.bronze"].strength =
+        std::numeric_limits<std::int32_t>::max();
   }
   const auto before = shop.host.inventory.State();
   CHECK(fixture.Confirm() == 0);
@@ -1133,10 +1388,11 @@ void CheckLiveShieldBook(const LiveRecipes& live) {
   const setup::RecipeBook* const book = live.Book();
   REQUIRE(book != nullptr);
   CHECK(book->kind == setup::RecipeKind::kShield);
-  CHECK(book->materials.size() == kShieldMaterialEntries);
-  CHECK(book->materials[1] == kCombinedMaterial);
+  CHECK(book->materials.size() == 1);
+  CHECK(book->materials.at({"material.bronze", 0, "material.iron", 0}) ==
+        "material.bronze");
   REQUIRE(book->armor.size() == kShieldPairSide);
-  CHECK(book->armor[1].model == kRecordModel);
+  CHECK(book->armor.at("shield-001").model == kRecordModel);
 }
 
 // Converts ShieldTable's recipe files under `root` and opens a data store

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "Content/DataStore.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Platform/Paths.hpp"
 
@@ -245,7 +246,7 @@ MaterialRule MaterialKeyAt(const WorkshopLayout& layout, std::size_t ordinal) {
   const std::size_t first_category = ordinal % categories;
   const std::size_t first_material = ordinal / categories;
   const auto material = [&layout](std::size_t step) {
-    return static_cast<std::uint8_t>(layout.material_base + step);
+    return std::string(Content::kMaterialIds.at(layout.material_base + step));
   };
   const auto category = [&layout](std::size_t step) {
     return static_cast<std::uint8_t>(
@@ -255,7 +256,7 @@ MaterialRule MaterialKeyAt(const WorkshopLayout& layout, std::size_t ordinal) {
           .first_category = category(first_category),
           .second_material = material(second_material),
           .second_category = category(second_category),
-          .material = 0};
+          .material = {}};
 }
 
 std::expected<void, std::string> DecodeMaterials(
@@ -274,14 +275,16 @@ std::expected<void, std::string> DecodeMaterials(
       file.subspan(syd.offsets[1], layout.material_entries);
   for (std::size_t ordinal = 0; ordinal < combinations; ++ordinal) {
     MaterialRule rule = MaterialKeyAt(layout, ordinal);
-    const std::size_t index = Content::MaterialIndex(layout, rule);
-    rule.material = ByteAt(entries, index);
-    if (rule.material == 0) continue;
-    if (rule.material > kLastMaterial) {
+    const auto index = Content::MaterialIndex(layout, rule);
+    if (!index) return std::unexpected(index.error());
+    const auto material = ByteAt(entries, *index);
+    if (material == 0) continue;
+    if (material > kLastMaterial) {
       return std::unexpected(std::format("{}: material entry {} is {}, past {}",
-                                         layout.source, index, rule.material,
+                                         layout.source, *index, material,
                                          kLastMaterial));
     }
+    rule.material = Content::kMaterialIds.at(material);
     table.materials.push_back(rule);
   }
   return {};
@@ -299,6 +302,38 @@ void PutWord(std::vector<std::byte>& file, std::size_t offset,
 template <typename Value>
 void PutByte(std::span<std::byte> record, std::size_t at, Value value) {
   record[at] = static_cast<std::byte>(static_cast<std::uint8_t>(value));
+}
+
+bool LegacyStats(const WorkshopStats& stats) {
+  return std::ranges::all_of(
+      std::array{stats.strength, stats.intelligence, stats.agility},
+      [](std::int32_t value) {
+        return value >= INT8_MIN && value <= INT8_MAX;
+      });
+}
+
+bool LegacyBlade(const BladeResult& blade) {
+  return blade.legacy_id <= UINT8_MAX && LegacyStats(blade.stats) &&
+         blade.recovery_delay <= UINT8_MAX &&
+         blade.attack_shape <= kShapeMask &&
+         blade.attack_angle <= (UINT8_MAX >> kAngleShift);
+}
+
+std::expected<void, std::string> CheckLegacyRecords(
+    const WorkshopRecipeTable& table) {
+  for (const auto& blade : table.blades) {
+    if (!LegacyBlade(blade)) {
+      return std::unexpected(std::format(
+          "result '{}' exceeds a legacy SYD record field", blade.id));
+    }
+  }
+  for (const auto& piece : table.pieces) {
+    if (!LegacyStats(piece.stats)) {
+      return std::unexpected(std::format(
+          "result '{}' exceeds a legacy SYD record field", piece.id));
+    }
+  }
+  return {};
 }
 
 void PutBlade(std::span<std::byte> record, const BladeResult& blade) {
@@ -402,6 +437,17 @@ std::expected<void, std::string> WriteTables(
 
 }  // namespace
 
+std::expected<std::vector<std::byte>, std::string> EncodeSydBladeRecord(
+    const BladeResult& blade) {
+  if (!LegacyBlade(blade)) {
+    return std::unexpected(
+        std::format("result '{}' exceeds a legacy SYD record field", blade.id));
+  }
+  std::vector<std::byte> bytes(LayoutOf(WorkshopKind::kBlade).record_bytes);
+  PutBlade(bytes, blade);
+  return bytes;
+}
+
 std::optional<WorkshopKind> WorkshopKindForDiscPath(
     std::string_view disc_path) {
   for (const WorkshopKind kind : kWorkshopKinds) {
@@ -465,6 +511,9 @@ std::expected<std::vector<std::byte>, std::string> EncodeSydRecipes(
     const WorkshopRecipeTable& table,
     std::span<const ReservedRecordByte> reserved) {
   const WorkshopLayout& layout = LayoutOf(table.kind);
+  if (auto checked = CheckLegacyRecords(table); !checked) {
+    return std::unexpected(checked.error());
+  }
   auto matrices = Content::DenseWorkshopTables(table);
   if (!matrices) return std::unexpected(matrices.error());
   SydLayout syd = SydLayoutOf(layout);
@@ -562,6 +611,18 @@ std::expected<ConvertedTables, std::string> ConvertSydRecipes(
 
 std::expected<TableConversionReport, std::string> ConvertDiscTables(
     const fs::path& root, bool force) {
+  if (!force) {
+    auto manifest = Content::LoadConversionManifest(root);
+    if (!manifest) return std::unexpected(manifest.error());
+    if (*manifest) {
+      const auto version =
+          (**manifest).converters.find(kSydRecipeConverterName);
+      if (version != (**manifest).converters.end() && version->second == 1) {
+        auto upgraded = UpgradeWorkshopRecipeSchema(root);
+        if (!upgraded) return std::unexpected(upgraded.error());
+      }
+    }
+  }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
   const ConversionManifest& previous = start->previous;

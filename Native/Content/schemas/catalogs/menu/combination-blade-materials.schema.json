@@ -6,16 +6,9 @@
   "columns": [
     {
       "name": "first_material",
-      "type": "enum",
-      "enum": {
-        "3": "bronze",
-        "4": "iron",
-        "5": "hagane",
-        "6": "silver",
-        "7": "damascus"
-      },
-      "legacy_numeric_aliases": true,
-      "description": "The first ingredient's material (1 wood, 2 leather, 3 bronze, 4 iron, 5 hagane, 6 silver, 7 damascus)."
+      "type": "reference",
+      "references": "materials",
+      "description": "The first ingredient's registered material identity."
     },
     {
       "name": "display_name",
@@ -43,15 +36,8 @@
     },
     {
       "name": "second_material",
-      "type": "enum",
-      "enum": {
-        "3": "bronze",
-        "4": "iron",
-        "5": "hagane",
-        "6": "silver",
-        "7": "damascus"
-      },
-      "legacy_numeric_aliases": true,
+      "type": "reference",
+      "references": "materials",
       "description": "The second ingredient's material."
     },
     {
@@ -74,17 +60,8 @@
     },
     {
       "name": "material",
-      "type": "enum",
-      "enum": {
-        "1": "wood",
-        "2": "leather",
-        "3": "bronze",
-        "4": "iron",
-        "5": "hagane",
-        "6": "silver",
-        "7": "damascus"
-      },
-      "legacy_numeric_aliases": true,
+      "type": "reference",
+      "references": "materials",
       "description": "The combined item's material."
     }
   ]
