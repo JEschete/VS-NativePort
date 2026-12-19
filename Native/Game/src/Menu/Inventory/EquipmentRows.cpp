@@ -7,9 +7,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Items/ItemRecords.hpp"
 
 namespace VS::Menu::Inventory {
 namespace {
@@ -64,8 +67,6 @@ constexpr std::int32_t kOutsetMask = 0x7F;
 constexpr std::int32_t kOutsetBias = 100;
 constexpr int kMaterialShift = 16;
 constexpr std::int32_t kMaterialMask = 7;
-constexpr int kEquippedShift = 19;
-constexpr std::int32_t kEquippedMask = 0x7F;
 
 // _populateDataSlot's request (68C4.c:100-127).
 constexpr std::uint8_t kEquipmentModelKind = 3;
@@ -102,10 +103,6 @@ constexpr std::uint8_t kReloadSettle = 3;
   return static_cast<std::uint8_t>((flags >> kMaterialShift) & kMaterialMask);
 }
 
-[[nodiscard]] std::uint8_t Equipped(std::int32_t flags) {
-  return static_cast<std::uint8_t>((flags >> kEquippedShift) & kEquippedMask);
-}
-
 // The flags fields a sliding or scrolled row takes (16C.c:129-139, 251-259).
 void ApplyRowFlags(MenuRow& row, std::int32_t flags) {
   row.unselectable = static_cast<std::uint8_t>(flags & 1);
@@ -127,7 +124,9 @@ void CopyName(ItemText& record, std::span<const std::uint8_t> name) {
     record.name[1] = kTerminator;
     return;
   }
-  std::copy_n(name.begin(), kEquipmentNameBytes, record.name.begin());
+  std::fill_n(record.name.begin(), kEquipmentNameBytes, kTerminator);
+  std::copy_n(name.begin(), std::min(name.size(), kEquipmentNameBytes),
+              record.name.begin());
   record.name[kEquipmentNameBytes] = kTerminator;
   record.name[kEquipmentNameBytes + 1] = kTerminator;
 }
@@ -150,7 +149,7 @@ void CopyDescription(ItemText& record,
 }
 
 [[nodiscard]] bool ValidSource(const EquipmentRowSource& source) {
-  return (source.name.empty() || source.name.size() >= kEquipmentNameBytes) &&
+  return (source.name.empty() || source.name.size() >= Items::kNameBytes) &&
          (source.description.empty() ||
           source.description.size() >= kEquipmentDescriptionBytes);
 }
@@ -159,6 +158,7 @@ void CloseList(EquipmentRowsState& state, EquipmentRowsHost& host,
                std::int32_t selected) {
   host.FreeText(state.text);
   state.text = {};
+  state.items.clear();
   state.selected_row = selected;
 }
 
@@ -214,8 +214,9 @@ void MoveDown(EquipmentRowsState& state) {
 // Redraws rows 1-5 at the new scroll position, keeping each record's
 // gradient (16C.c:242-273).
 void ScrollRows(EquipmentRowsState& state, EquipmentRowsHost& host,
-                std::uint8_t previous_first) {
-  std::array<std::uint8_t, kEquipmentRowCapacity> gradients{};
+                std::int32_t previous_first) {
+  std::vector<std::uint8_t> gradients(
+      static_cast<std::size_t>(state.row_count));
   const int visible = std::min<int>(state.row_count, kEquipmentVisibleRows);
   for (int i = 1; i < visible; ++i) {
     gradients[static_cast<std::size_t>(i) + previous_first] =
@@ -259,7 +260,7 @@ void ScrollRows(EquipmentRowsState& state, EquipmentRowsHost& host,
 void TakeInput(EquipmentRowsState& state, EquipmentRowsHost& host,
                const EquipmentChoiceInput& input, std::int32_t has_sfx,
                MenuRow& row, std::int32_t selected,
-               std::uint8_t previous_first) {
+               std::int32_t previous_first) {
   if ((input.pressed & kTriangle) != 0) {
     if ((has_sfx & kSilentLeave) == 0) {
       host.PlayLeaveSound();
@@ -297,8 +298,7 @@ void TakeInput(EquipmentRowsState& state, EquipmentRowsHost& host,
     if (state.first_row != previous_first) {
       ScrollRows(state, host, previous_first);
     }
-    state.equipped_item =
-        Equipped(state.text[static_cast<std::size_t>(now)].flags);
+    state.equipped_item = state.items[static_cast<std::size_t>(now)];
   }
   host.Row(WrappingAdd(state.selected_row, kEquipmentFirstRow)).selected = 1;
   state.cursor_animation = static_cast<std::uint8_t>(host.DrawCursor(
@@ -311,7 +311,8 @@ void TakeInput(EquipmentRowsState& state, EquipmentRowsHost& host,
   const int last_first =
       count > kEquipmentVisibleRows ? count - kEquipmentVisibleRows : 0;
   const std::int32_t shown = WrappingAdd(state.selected_row, state.first_row);
-  return state.first_row <= last_first && state.selected_row >= 0 &&
+  return state.first_row >= 0 && state.first_row <= last_first &&
+         state.selected_row >= 0 &&
          state.selected_row < kEquipmentVisibleRows && shown < count;
 }
 }  // namespace
@@ -320,14 +321,18 @@ void TakeInput(EquipmentRowsState& state, EquipmentRowsHost& host,
 // _populateMenuRows)
 bool CreateEquipmentRows(EquipmentRowsState& state, EquipmentRowsHost& host,
                          std::span<const EquipmentRowSource> rows) {
-  if (rows.empty() || rows.size() > kEquipmentRowCapacity ||
+  if (rows.empty() ||
+      rows.size() >
+          static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()) ||
       !std::ranges::all_of(rows, ValidSource)) {
     return false;
   }
-  state.row_count = static_cast<std::uint8_t>(rows.size());
+  state.row_count = static_cast<std::int32_t>(rows.size());
   state.first_row = 0;
   state.selected_row = 0;
   state.step = 1;
+  state.items.clear();
+  state.items.reserve(rows.size());
   state.text = host.AllocateText(rows.size());
   if (state.text.size() < rows.size()) {
     state.text = {};
@@ -336,6 +341,7 @@ bool CreateEquipmentRows(EquipmentRowsState& state, EquipmentRowsHost& host,
   for (std::size_t i = 0; i < rows.size(); ++i) {
     ItemText& record = state.text[i];
     record.flags = rows[i].flags;
+    state.items.push_back(rows[i].item);
     CopyName(record, rows[i].name);
     CopyDescription(record, rows[i].description);
   }
@@ -345,7 +351,7 @@ bool CreateEquipmentRows(EquipmentRowsState& state, EquipmentRowsHost& host,
   row.row_icon = RowIcon(flags);
   row.material = Material(flags);
   row.selected = 1;
-  state.equipped_item = Equipped(flags);
+  state.equipped_item = rows.front().item;
   return true;
 }
 
@@ -371,10 +377,13 @@ bool UpdateEquipmentChoices(EquipmentRowsState& state, EquipmentRowsHost& host,
     SlideRowIn(state, host);
     return true;
   }
-  if (state.text.size() < state.row_count || !ValidPosition(state)) {
+  if (state.row_count < 1 ||
+      state.text.size() < static_cast<std::size_t>(state.row_count) ||
+      state.items.size() < static_cast<std::size_t>(state.row_count) ||
+      !ValidPosition(state)) {
     return false;
   }
-  const std::uint8_t previous_first = state.first_row;
+  const std::int32_t previous_first = state.first_row;
   const std::int32_t selected = WrappingAdd(state.selected_row, previous_first);
   MenuRow& row = host.Row(WrappingAdd(state.selected_row, kEquipmentFirstRow));
   host.ShowInformation(
@@ -416,7 +425,7 @@ bool SetAccessoryPreviewStats(AccessoryPreviewHost& host,
     host.SetPrimaryStats(stats.strength, stats.intelligence, stats.agility,
                          kAccessoryPrimaryStatsKnown);
   }
-  host.SetStatusItem(kAccessorySubtype, static_cast<std::uint8_t>(accessory));
+  host.SetStatusItem(kAccessorySubtype, static_cast<std::uint16_t>(accessory));
   host.SetStatPages(kAccessoryStatPages);
   return true;
 }

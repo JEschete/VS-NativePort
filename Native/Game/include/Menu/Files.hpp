@@ -6,11 +6,12 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
 #include "Input/Settings.hpp"
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Sounds.hpp"
 #include "Render/UiPackets.hpp"
@@ -168,9 +169,6 @@ struct GameFlags {
   std::uint8_t difficulty = 0;
 };
 
-// The container's records (Items/ItemRecords.hpp).
-using Items::ContainerData;
-using Items::ContainerIndices;
 using Items::kContainerArmor;
 using Items::kContainerBlades;
 using Items::kContainerGems;
@@ -549,9 +547,9 @@ int UpdateContainerConfirmation(Context& context, int init);
 // halfword in vs_menu_containerIndices.
 [[nodiscard]] std::size_t ContainerIndexSection(int section) noexcept;
 // MENU7.PRG _copyContainer (260.c:3821).
-void CopySelectedContainerItems(ContainerData& target,
-                                const ContainerData& source,
-                                const ContainerIndices& to_copy);
+// A new snapshot owner, preserving native slots and relations, not UI order.
+[[nodiscard]] std::expected<void, std::string> CopySelectedContainerItems(
+    Items::InventoryModel& target, const Items::InventoryModel& source);
 // MENU7.PRG _drawPlayTime (260.c:4157).
 void DrawPlayTime(Context& context, DataMenuScreen& screen);
 // MENU7.PRG vs_menu7_dataMenu (260.c:4187).

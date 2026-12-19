@@ -7,9 +7,11 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Battle/Actor.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -25,6 +27,7 @@
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/EquipmentDetailControllers.hpp"
 #include "Menu/Inventory/ItemDetailLiveSupport.hpp"
+#include "Menu/Inventory/ItemList.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
@@ -60,16 +63,15 @@ void RequireRows() {
   }
 }
 
-template <typename Record, std::size_t Count>
-Record& Referenced(std::array<Record, Count>& table, std::uint32_t reference) {
-  if (reference == 0 || reference > Count) {
-    Refuse("equipment reference outside its inventory table");
-  }
-  return table[reference - 1];
+Items::ItemHandle Referenced(Category category, std::uint32_t reference) {
+  const auto item = Items::Inventory::ReferenceItem(Items::LiveInventory(),
+                                                    category, reference);
+  if (!item) Refuse(item.error().c_str());
+  return *item;
 }
 
 void RequireInventoryShown() {
-  if (!VS::Menu::Framework::SessionShownItems().Shows(VS::Items::inventory)) {
+  if (!VS::Menu::Framework::SessionShownItems().Shows(Items::LiveInventory())) {
     Refuse("equipment table is not the current inventory");
   }
 }
@@ -83,23 +85,6 @@ void RequireText(bool names, bool buffer) {
   }
   if (buffer && VS::Menu::Framework::SessionWorkspace().strings.empty()) {
     Refuse("missing item description workspace");
-  }
-}
-
-void RequireGem(std::uint8_t reference) {
-  if (reference == 0) {
-    return;
-  }
-  RequireInventoryShown();
-  (void)Referenced(VS::Items::inventory.gems, reference);
-}
-
-void RequireWeaponParts(const VS::Items::InventoryWeapon& weapon) {
-  RequireInventoryShown();
-  (void)Referenced(VS::Items::inventory.blades, weapon.blade);
-  (void)Referenced(VS::Items::inventory.grips, weapon.grip);
-  for (std::size_t gem = 0; gem < Items::kWeaponGemCount; ++gem) {
-    RequireGem(weapon.gems[gem]);
   }
 }
 
@@ -120,7 +105,7 @@ std::optional<DetailSelection> Selection(int item_info) {
       DetailPage{static_cast<std::uint8_t>(command - 1)}};
 }
 
-std::span<char> TextView(char* text, std::span<char> weapon_name = {}) {
+std::span<char> TextView(char* text, std::span<const char> weapon_name = {}) {
   if (text == nullptr) {
     Refuse("formatter did not supply a used row text");
   }
@@ -149,37 +134,33 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
       case Category::kWeapon:
         if (reference != 0) {
           RequireInventoryShown();
-          const auto& weapon =
-              Referenced(VS::Items::inventory.weapons, reference);
-          if (weapon.is_equipped != 0) {
+          const auto* weapon =
+              Items::LiveInventory().Weapon(Referenced(category_, reference));
+          if (weapon == nullptr) Refuse("missing weapon instance");
+          if (weapon->equipped) {
             RequireAshleyStats();
-          } else {
-            RequireWeaponParts(weapon);
           }
         }
         Framework::SetLiveWeaponStats(reference);
         break;
       case Category::kBlade:
         RequireInventoryShown();
-        (void)Referenced(VS::Items::inventory.blades, reference);
+        (void)Referenced(category_, reference);
         Framework::SetLiveBladeStats(reference);
         break;
       case Category::kGrip:
         RequireInventoryShown();
-        (void)Referenced(VS::Items::inventory.grips, reference);
+        (void)Referenced(category_, reference);
         Framework::SetLiveGripStats(reference);
         break;
       case Category::kShield:
         if (reference != 0) {
           RequireInventoryShown();
-          const auto& shield =
-              Referenced(VS::Items::inventory.shields, reference);
-          if (shield.is_equipped != 0) {
+          const auto* shield =
+              Items::LiveInventory().Shield(Referenced(category_, reference));
+          if (shield == nullptr) Refuse("missing shield instance");
+          if (shield->equipped) {
             RequireAshleyStats();
-          } else {
-            for (std::size_t gem = 0; gem < Items::kWeaponGemCount; ++gem) {
-              RequireGem(shield.gems[gem]);
-            }
           }
         }
         Framework::SetLiveShieldStats(reference);
@@ -197,11 +178,13 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     if (category_ == Category::kWeapon) {
       RequireWeaponRow(row, slot);
       (void)Framework::CreateOwnedWeaponComponentRow(
-          FrameworkContext(), row, slot.one_based, slide_in ? 1 : 0);
+          FrameworkContext(), row,
+          Referenced(Category::kWeapon, slot.one_based), slide_in ? 1 : 0);
     } else if (category_ == Category::kShield) {
       RequireShieldRow(row, slot);
       (void)Framework::CreateOwnedShieldGemRow(
-          FrameworkContext(), row, slot.one_based, slide_in ? 1 : 0);
+          FrameworkContext(), row,
+          Referenced(Category::kShield, slot.one_based), slide_in ? 1 : 0);
     } else {
       Refuse("component rows requested for a component-only item");
     }
@@ -214,42 +197,38 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         FrameworkContext(), static_cast<int>(category_), page.index)};
   }
   InventorySlot SelectItem(DetailPage page) override {
-    return InventorySlot{static_cast<std::uint8_t>(SelectOwnedDetailsItem(
+    return InventorySlot{static_cast<std::uint16_t>(SelectOwnedDetailsItem(
         FrameworkContext(), static_cast<int>(category_), page.index))};
   }
   DetailRowView FormatItem(InventorySlot slot) override {
     std::array<char*, 2> text{};
     int row_type = 0;
-    std::span<char> weapon_name;
+    std::span<const char> weapon_name;
     RequireText(category_ != Category::kGrip, true);
     char* const buffer = VS::Menu::Framework::SessionWorkspace().strings.data();
+    const auto item = Referenced(category_, slot.one_based);
+    const auto& inventory = Items::LiveInventory();
     switch (category_) {
       case Category::kWeapon: {
-        auto& weapon = Referenced(VS::Items::inventory.weapons, slot.one_based);
+        const auto* weapon = inventory.Weapon(item);
+        if (weapon == nullptr) Refuse("missing weapon instance");
         RequireInventoryShown();
-        RequireWeaponParts(weapon);
-        weapon_name = weapon.name;
-        Framework::FormatLiveInventoryWeaponRow(&weapon, text.data(), &row_type,
+        weapon_name = weapon->name;
+        Framework::FormatLiveInventoryWeaponRow(item, text.data(), &row_type,
                                                 buffer);
         break;
       }
       case Category::kBlade:
-        Framework::FormatLiveBladeRow(
-            &Referenced(VS::Items::inventory.blades, slot.one_based),
-            text.data(), &row_type, buffer);
+        Framework::FormatLiveBladeRow(inventory.Blade(item), text.data(),
+                                      &row_type, buffer);
         break;
       case Category::kGrip:
-        Framework::FormatLiveGripRow(
-            &Referenced(VS::Items::inventory.grips, slot.one_based),
-            text.data(), &row_type, buffer);
+        Framework::FormatLiveGripRow(inventory.Grip(item), text.data(),
+                                     &row_type, buffer);
         break;
       case Category::kShield: {
-        auto& shield = Referenced(VS::Items::inventory.shields, slot.one_based);
         RequireInventoryShown();
-        for (std::size_t gem = 0; gem < Items::kWeaponGemCount; ++gem) {
-          RequireGem(shield.gems[gem]);
-        }
-        Framework::FormatLiveInventoryShieldRow(&shield, text.data(), &row_type,
+        Framework::FormatLiveInventoryShieldRow(item, text.data(), &row_type,
                                                 buffer);
         break;
       }
@@ -267,14 +246,19 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         static_cast<std::size_t>(row.index) >= Framework::kRowCount) {
       Refuse("equipment selection row outside its menu workspace");
     }
-    std::array<char*, 2> legacy_text{text.name.data(), text.description.data()};
-    Framework::UpdateItemDetailsSelection(
-        FrameworkContext(), row.index,
-        Framework::LegacyRowTexts(legacy_text.data(), 1).front(), text.row_type,
-        page.index);
+    const Framework::RowText bounded{
+        {reinterpret_cast<const std::uint8_t*>(text.name.data()),
+         text.name.size()},
+        {reinterpret_cast<const std::uint8_t*>(text.description.data()),
+         text.description.size()}};
+    Framework::UpdateItemDetailsSelection(FrameworkContext(), row.index,
+                                          bounded, text.row_type, page.index);
   }
   std::uint8_t GripGemSlots(InventorySlot slot) override {
-    return Referenced(VS::Items::inventory.grips, slot.one_based).gem_slots;
+    const auto* grip = Items::LiveInventory().Grip(
+        Referenced(Category::kGrip, slot.one_based));
+    if (grip == nullptr) Refuse("missing grip instance");
+    return grip->gem_capacity;
   }
   void DrawGripGemSlotCount(std::uint8_t slots) override {
     gemCountText[kGemDigit] =
@@ -291,48 +275,37 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
   }
 
  private:
-  std::span<const std::uint8_t> CurrentOrder() const {
-    switch (category_) {
-      case Category::kWeapon:
-        return VS::Items::inventoryIndices.weapons;
-      case Category::kBlade:
-        return VS::Items::inventoryIndices.blades;
-      case Category::kGrip:
-        return VS::Items::inventoryIndices.grips;
-      case Category::kShield:
-        return VS::Items::inventoryIndices.shields;
-      default:
-        Refuse("unsupported equipment display order");
-    }
+  std::vector<std::uint16_t> CurrentOrder() const {
+    return CategoryOrder(category_);
   }
   void RequireWeaponRow(int row, InventorySlot slot) const {
     RequireInventoryShown();
-    const auto& weapon =
-        Referenced(VS::Items::inventory.weapons, slot.one_based);
+    const auto& inventory = Items::LiveInventory();
+    const auto* weapon =
+        inventory.Weapon(Referenced(Category::kWeapon, slot.one_based));
+    if (weapon == nullptr) Refuse("missing weapon instance");
     if (row == 1) {
-      RequireInventoryShown();
-      (void)Referenced(VS::Items::inventory.blades, weapon.blade);
       RequireText(true, true);
       return;
     }
-    RequireInventoryShown();
-    const auto& grip = Referenced(VS::Items::inventory.grips, weapon.grip);
+    const auto grip_handle =
+        inventory.HandleAt(Items::InventoryTable::kGrip, weapon->grip);
+    const auto* grip = grip_handle ? inventory.Grip(*grip_handle) : nullptr;
+    if (grip == nullptr) Refuse("weapon grip is missing");
     if (row == 2) {
       RequireText(false, true);
     } else if (row >= kFirstWeaponGemRow && row <= kLastWeaponGemRow &&
-               row - kFirstWeaponGemRow < grip.gem_slots) {
-      RequireGem(
-          weapon.gems[static_cast<std::size_t>(row - kFirstWeaponGemRow)]);
+               row - kFirstWeaponGemRow < grip->gem_capacity) {
       RequireText(false, false);
     }
   }
   void RequireShieldRow(int row, InventorySlot slot) const {
     RequireInventoryShown();
-    const auto& shield =
-        Referenced(VS::Items::inventory.shields, slot.one_based);
+    const auto* shield = Items::LiveInventory().Shield(
+        Referenced(Category::kShield, slot.one_based));
+    if (shield == nullptr) Refuse("missing shield instance");
     if (row >= 1 && row <= kLastShieldGemRow &&
-        row - 1 < shield.base.gem_slots) {
-      RequireGem(shield.gems[static_cast<std::size_t>(row - 1)]);
+        row - 1 < shield->base.gem_capacity) {
       RequireText(false, false);
     }
   }

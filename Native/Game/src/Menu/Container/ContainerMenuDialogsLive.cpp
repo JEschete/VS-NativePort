@@ -43,9 +43,6 @@ constexpr int kQuantityWidth = 126;
 constexpr int kQuantityFont = 5;
 constexpr int kDiscardSound = 126;
 constexpr int kDiscardSoundArgument = 28;
-constexpr unsigned kCategoryShift = 12;
-constexpr unsigned kKindShift = 16;
-constexpr std::uint32_t kCategoryMask = 15;
 constexpr std::uint8_t kTransferControls = 5;
 SortMenuState sortMenu;
 DiscardMenuState discardMenu;
@@ -280,20 +277,19 @@ std::optional<Items::ItemCategory> SortEntry(int category_selection) {
       Core::Math::WrappingSubtract(category_selection, 1)));
 }
 
-std::optional<DiscardEntry> UnpackDiscard(int packed_selection) {
-  if (packed_selection == 0) return {};
-  const auto command = static_cast<std::uint32_t>(packed_selection);
-  return DiscardEntry{static_cast<Items::ItemCategory>(
-                          (command >> kCategoryShift) & kCategoryMask),
-                      static_cast<std::uint8_t>(command - 1U),
-                      static_cast<std::uint8_t>(command >> kKindShift)};
-}
-
-int DiscardMenu(LiveMenuDialogWorld& world, int packed_selection) {
+int DiscardMenu(LiveMenuDialogWorld& world,
+                std::optional<DiscardEntry> selection) {
+  const auto item = selection ? selection->item : discardMenu.item;
+  if (containerData == nullptr || !containerData->items.Check(item)) {
+    VS::Core::Errorf("menu.container",
+                     "Discard cancelled: stale or foreign container selection");
+    discardMenu = {};
+    return -1;
+  }
   return UpdateDiscardMenu(
       discardMenu,
       Framework::ProgramState<DialogProgramState>().discard_presentation, world,
-      UnpackDiscard(packed_selection));
+      selection);
 }
 }  // namespace
 
@@ -311,15 +307,15 @@ int UpdateOwnedSortMenu(Framework::Context& framework, int category_selection) {
 
 // decomp: discardMenu (src/MENU/MENUD.PRG/234.c:1681; was _discardMenu),
 // 80105D24.
-int UpdateLiveDiscardMenu(int packed_selection) {
+int UpdateLiveDiscardMenu(std::optional<DiscardEntry> selection) {
   LiveMenuDialogWorld world;
-  return DiscardMenu(world, packed_selection);
+  return DiscardMenu(world, selection);
 }
 
 int UpdateOwnedDiscardMenu(Framework::Context& framework,
-                           int packed_selection) {
+                           std::optional<DiscardEntry> selection) {
   LiveMenuDialogWorld world(&framework);
-  return DiscardMenu(world, packed_selection);
+  return DiscardMenu(world, selection);
 }
 
 // decomp: func_801071D8 (src/MENU/MENUD.PRG/234.c:2310), 801071D8.

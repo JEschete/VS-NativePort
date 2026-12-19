@@ -13,6 +13,9 @@
 namespace {
 namespace detail = container_detail_controllers_tests::detail;
 namespace fw = container_detail_controllers_tests::fw;
+namespace model = container_test_models;
+namespace items = VS::Items;
+using Table = items::InventoryTable;
 using container_detail_controllers_tests::kChangedStrength;
 using container_detail_controllers_tests::kContainerGem;
 using container_detail_controllers_tests::kContainerPart;
@@ -64,8 +67,11 @@ TEST_CASE("Ordinary MENUD reload retains weapon controller BSS animation",
   LiveFixture fixture;
   fixture.AddContainerWeapon();
   fixture.Open(detail::UpdateLiveWeaponDetails);
-  fixture.containers.storage->container.items.blades[kContainerPart].strength =
-      kChangedStrength;
+  auto& inventory = fixture.containers.storage->container.items;
+  const auto item = model::Handle(inventory, Table::kBlade, kContainerPart);
+  auto blade = *inventory.Blade(item);
+  blade.attributes.strength = kChangedStrength;
+  model::Accept(inventory.Update(item, blade));
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
   fixture.IdleRows();
@@ -87,8 +93,11 @@ TEST_CASE(
   LiveFixture fixture;
   fixture.AddContainerGems();
   fixture.Open(detail::UpdateLiveGemDetails);
-  fixture.containers.storage->container.items.gems[kContainerGem].strength =
-      kChangedStrength;
+  auto& inventory = fixture.containers.storage->container.items;
+  const auto item = model::Handle(inventory, Table::kGem, kContainerGem);
+  auto gem = *inventory.Gem(item);
+  gem.attributes.strength = kChangedStrength;
+  model::Accept(inventory.Update(item, gem));
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
   fixture.IdleRows();
@@ -106,11 +115,14 @@ TEST_CASE("F02957 ordinary reload preserves full-domain armor countdown",
   LiveFixture fixture;
   fixture.AddContainerArmor();
   auto& owner = fixture.containers.storage->container;
-  owner.indices.armor[0] = kContainerPart + 1;
+  const auto item = model::Handle(owner.items, Table::kArmor, kContainerPart);
+  owner.SetOrder(items::ItemCategory::kArmor, std::array{item});
   fixture.Open(detail::UpdateLiveArmorDetails);
   const auto strength =
       VS::Menu::Framework::SessionEquipmentDetails().primary[0];
-  owner.items.armor[kContainerPart].strength = kChangedStrength;
+  auto armor = *owner.items.Armor(item);
+  armor.attributes.strength = kChangedStrength;
+  model::Accept(owner.items.Update(item, armor));
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
   fixture.IdleRows();
@@ -128,6 +140,9 @@ TEST_CASE("F02959 ordinary reload retains selected category and panel BSS",
           "[container-detail-controllers-module][F02959]") {
   LiveFixture fixture;
   fixture.AddContainerGems();
+  model::Take(
+      fixture.containers.storage->container.items.Deliver(model::Weapon()));
+  fixture.containers.storage->container.RebuildOrders();
   constexpr int kGemEntry = (((kContainerRow << fw::kByteShift) | 1) << 4) | 5;
   CHECK(detail::UpdateLiveItemDetails(kGemEntry) == 0);
   VS::Menu::Framework::EndProgramState(

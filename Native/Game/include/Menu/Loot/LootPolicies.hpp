@@ -61,7 +61,7 @@ struct CapacityPanel {
   // decomp: _controlsEnabled, the shift of the command colors.
   std::uint8_t controls_enabled{};
   // decomp: vs_mainMenu_inventoryItemCapacities; kListedCategories entries.
-  std::span<const std::uint8_t> capacities;
+  std::span<const std::uint16_t> capacities;
 };
 
 class CapacityHost {
@@ -102,7 +102,7 @@ struct LootRowsView {
   std::span<LootRow> rows;
   LootCursor cursor{};
   // decomp: _gradientStateIndex, the offset the menu rows were last drawn at.
-  std::uint8_t gradient_state_index{};
+  std::size_t gradient_state_index{};
 };
 
 class LootRowsHost {
@@ -126,8 +126,8 @@ class LootRowsHost {
 // weapon without a blade) keeps the parts it cannot read and reports
 // kSlotOutOfRange; a list window past `rows` stops at the last row.
 [[nodiscard]] Items::ItemsStatus RenderLootRows(
-    std::int32_t x, LootRowsView& view,
-    const Items::InventoryContents& inventory, LootRowsHost& host);
+    std::int32_t x, LootRowsView& view, const Items::InventoryModel& inventory,
+    LootRowsHost& host);
 
 class DescriptionHost {
  public:
@@ -138,23 +138,17 @@ class DescriptionHost {
   DescriptionHost& operator=(DescriptionHost&&) = delete;
   virtual ~DescriptionHost() = default;
 
-  // Saves Ashley's inventory to _inventoryBackup.
-  virtual void BackupInventory() = 0;
-  // Copies the staged inventory over Ashley's.
-  virtual void LoadStagedInventory() = 0;
-  // Formats slot `index` of `category` in Ashley's (now staged) inventory and
-  // returns the description text.
+  // Formats the checked item in the explicit presentation owner.
   [[nodiscard]] virtual std::span<const std::uint8_t> FormatDescription(
-      Items::ItemCategory category, std::uint8_t index) = 0;
+      Items::ItemHandle item, const Items::InventoryModel& inventory) = 0;
   virtual void ShowInformation(std::span<const std::uint8_t> message) = 0;
-  // Restores Ashley's inventory from _inventoryBackup.
-  virtual void RestoreInventory() = 0;
 };
 
 // Shows the description of a loot row; refuses (and does nothing) for a row
 // outside the item categories or naming a slot outside its table.
-[[nodiscard]] Items::ItemsStatus ShowLootDescription(const LootRow& row,
-                                                     DescriptionHost& host);
+[[nodiscard]] Items::ItemsStatus ShowLootDescription(
+    const LootRow& row, const Items::InventoryModel& inventory,
+    DescriptionHost& host);
 
 // The prompt texts (MENUB.PRG menuText).
 enum class PromptText : std::uint8_t {
@@ -225,7 +219,7 @@ struct LeaveConfirmation {
 // What opening the leave confirmation reads.
 struct LeaveContext {
   std::span<const LootRow> rows;
-  std::uint8_t count{};
+  std::size_t count{};
   // decomp: _lootClaimed
   bool claimed{};
   // decomp: vs_menuB_lootEntry != NULL
@@ -236,7 +230,7 @@ struct LeaveContext {
 // a misc row outside the table or a count past `rows`.
 [[nodiscard]] Items::ItemsStatus InitLeaveConfirmation(
     LeaveConfirmation& prompt, const LeaveContext& context,
-    const Items::InventoryContents& inventory);
+    const Items::InventoryModel& inventory);
 // One frame of the leave confirmation: 0 while open, 1 (claimed) or 2 to
 // leave the rest, 1 or 2 directly for an empty or single-entry list, -1 to
 // stay. nullopt for a choice outside "yes" and "no".
@@ -260,7 +254,7 @@ struct OrganizeMenu {
 // row outside the table.
 [[nodiscard]] Items::ItemsStatus InitOrganizeMenu(
     OrganizeMenu& menu, const LootRow& row,
-    const Items::InventoryContents& inventory, PromptHost& host);
+    const Items::InventoryModel& inventory, PromptHost& host);
 // One frame of the organize prompt: 0 while open, -1 to cancel, 1 to
 // organize the inventory, 2 to disassemble, 3 to organize the stack. nullopt
 // for a selected row outside the two choices.

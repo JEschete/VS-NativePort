@@ -68,10 +68,10 @@
   primary/backup document for that load; it is not decoded again after acceptance. Confirmation still freshly validates
   schema, integrity and content, then compares all modeled wire fields through the shared semantic encoder, not native
   padding or only a checksum. No asynchronous lifetime or cached load/overwrite consent is introduced.
-- **Lazy inventory-cache capture (#180):** original item consumption clears an exhausted slot without rebuilding menu
-  display indices. Semantic capture projects only ordered occupied survivors on its owned copy, preserving lazy missing
-  entries and leaving live gameplay unchanged. Range/duplicate errors stay explicit, and saved-file validation still
-  rejects dead references.
+- **Native inventory ownership (#542):** capture and restore use owned `InventoryModel` state directly; live gameplay,
+  storage and menus no longer mirror fixed inventory records. Mutations validate handles and keep canonical ordering
+  free of dead references. Save import still decodes older record schemas; card export is an explicit boundary that
+  refuses unrepresentable values rather than truncating them.
 - **Paused grounded capture (#181):** the original field-menu pause freezes ordinary horizontal walking/turning intent.
   Capture accepts that intent only with control5/6 and an actual interaction pause, saves the current static
   position/facing without changing live state, and resumes through the normal idle room spawn. Active movement,
@@ -125,7 +125,7 @@ State resets at its owner's lifetime boundary. These are current owners; a unifi
 
 | Lifetime | Lasts | Owners | Reset or load point |
 |---|---|---|---|
-| Persistent | across saves | `State::stateFlags` (typed `StateFlags`), read and written by id through `State::ScriptFlags` (`LiveScriptFlag`, `SetLiveScriptFlag`); `State::scoreData`, `artsStatus`, `roomVisitProgress`, `learnedActionFlags`, `playTime`, `recentRoomEnemyStates`; `Items::inventory` and `inventoryIndices` (the original's misnamed `Audio_Seq_unused*` storage); `Input::LiveSettings()` | New Game (`Title::InitializeNewGameData`); `Game::Save::Capture` and its restore in `Save/RuntimeSnapshot.cpp` |
+| Persistent | across saves | `State::stateFlags` (typed `StateFlags`), read and written by id through `State::ScriptFlags` (`LiveScriptFlag`, `SetLiveScriptFlag`); `State::scoreData`, `artsStatus`, `roomVisitProgress`, `learnedActionFlags`, `playTime`, `recentRoomEnemyStates`; `Items::LiveInventory()` owns the carried `InventoryModel`, including item ordering; `Input::LiveSettings()` | New Game (`Title::InitializeNewGameData`); `Game::Save::Capture` and its restore in `Save/RuntimeSnapshot.cpp` |
 | Session | one `Boot::RunSession`; title-entry cleanup | `Boot::SessionState` (entry mode, title visits, reset availability, gameplay-active); save resume; `Event::LiveEventCameraScratch()`, `Effects::EmitterWorkspace()`, `Battle::LiveSphereWorkspace()` | Flags reset on entry/exit/unwind; title visits survive mode transfers. `Boot::ResetLiveSessionState()` clears resume/workspaces at title entry, reset and exit; game-loop jumps retain them. |
 | Scene | one room or battle | `Field::RoomVisitState`, `Event::cameraWorkspace`, `Battle::targetSphere`, the AI room state, its borrowed input bindings and values-only frame continuation | room load; the AI session invalidation (`Battle/Ai/RoomState.cpp`) |
 | Temporary | one frame or one call | `Render::FrameScratchpad()` (the frame setup rewrites it every frame), owned `Field::SegmentCollisionContext`, `Field::ActorCollisionContext` and `Battle::Ai::TargetPerceptionContext` inputs/work, `Battle::Ai::FrameContext` room/navigation inputs and explicit work, the AI `PlanningWorkspace` (one per call), `Render` model workspaces, event frame locals | none |

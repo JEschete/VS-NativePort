@@ -48,6 +48,7 @@
 #include "Items/EquipmentLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace {
 namespace actors = VS::Actors;
@@ -84,8 +85,8 @@ std::uintptr_t Raw(SpawnedActor actor) {
   return static_cast<std::uintptr_t>(actor);
 }
 
-std::string Opt(std::optional<std::size_t> value) {
-  return value ? std::to_string(*value) : std::string("-");
+std::string Opt(std::optional<VS::Items::ItemHandle> value) {
+  return value ? std::to_string(value->slot) : std::string("-");
 }
 
 std::uint8_t Kind(ActorAssetKind kind) {
@@ -749,7 +750,7 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   bool busy = false;
   actors::AshleySnapshot snapshot;
   SpawnedActor character = SpawnedActor::kNone;
-  actors::AshleyInventory inventory;
+  VS::Items::InventoryModel inventory = VS::test_support::EmptyInventory();
   actors::CharacterTemplate ashley;
   actors::WeaponRange ashley_range{
       .range = 6, .range_y = 7, .range_z = 8, .attack_shape_angle = 2};
@@ -1058,23 +1059,24 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   void RestoreCamera(std::int32_t pitch, std::int32_t distance) override {
     Log(std::format("Camera {} {}", pitch, distance));
   }
-  actors::AshleyInventory ReadAshleyInventory() const override {
+  const VS::Items::InventoryModel& ReadAshleyInventory() const override {
     return inventory;
   }
   actors::CharacterTemplate AshleyTemplate() const override { return ashley; }
   actors::WeaponRange LoadAshleyWeapon(
-      std::optional<std::size_t> weapon) override {
+      std::optional<VS::Items::ItemHandle> weapon) override {
     Log("AshleyWeapon " + Opt(weapon));
     return ashley_range;
   }
-  void LoadAshleyShield(std::optional<std::size_t> shield) override {
+  void LoadAshleyShield(std::optional<VS::Items::ItemHandle> shield) override {
     Log("AshleyShield " + Opt(shield));
   }
   void LoadAshleyArmor(std::size_t limb,
-                       std::optional<std::size_t> armor) override {
+                       std::optional<VS::Items::ItemHandle> armor) override {
     Log(std::format("AshleyArmor {} ", limb) + Opt(armor));
   }
-  void LoadAshleyAccessory(std::optional<std::size_t> armor) override {
+  void LoadAshleyAccessory(
+      std::optional<VS::Items::ItemHandle> armor) override {
     Log("AshleyAccessory " + Opt(armor));
   }
 
@@ -1303,34 +1305,37 @@ TEST_CASE("A room spawn keeps the low bytes of its placement's fields",
   CHECK(narrowed.enemy_id == "enemy.native_training");
 }
 
-TEST_CASE("Ashley spawns with her last equipped weapon and shield",
+TEST_CASE("Ashley selects native equipment beyond byte-sized slots",
           "[actors][actors-spawning]") {
-  actors::AshleyInventory inventory;
-  inventory.weapons.at(2) = {.equipped = true, .blade = 3};
-  inventory.weapons.at(5) = {.equipped = true, .blade = 1};
-  inventory.blades.at(0) = {.model = 9, .material = 0x103};
-  inventory.shields.at(1) = {.equipped = true, .model = 4, .material = 2};
-  inventory.shields.at(4) = {.equipped = true, .model = 5, .material = 0x104};
+  namespace support = VS::test_support;
+  namespace items = VS::Items;
+  auto policy = items::kCarriedPolicy;
+  policy.capacities.fill(300);
+  items::InventoryState state;
+  auto blade = support::InventoryBlade();
+  blade.model = 9;
+  auto shield = support::InventoryArmor(127);
+  shield.model = 5;
+  state.blades.push_back({270, blade});
+  state.grips.push_back({269, support::InventoryGrip()});
+  state.weapons.push_back({260, {.blade = 270, .grip = 269, .equipped = true}});
+  state.shields.push_back({259, {.base = shield, .equipped = true}});
+  auto inventory = support::InventoryValue(items::InventoryModel::FromState(
+      support::InventoryCatalog(), policy, state));
   CHECK(actors::ChooseAshleyEquipment(inventory) ==
-        actors::AshleyEquipment{.weapon = 5,
-                                .blade_model = 9,
-                                .blade_material = 0x103,
-                                .shield = 4,
-                                .shield_model = 5,
-                                .shield_material = 0x104});
-
-  inventory.weapons.at(5).blade = 16;
-  inventory.blades.at(15) = {.model = 11, .material = 1};
-  const std::optional<actors::AshleyEquipment> last_blade =
-      actors::ChooseAshleyEquipment(inventory);
-  CHECK(Required(last_blade).blade_model == 11);
-  // #302: blade 0 read blades[-1]; past the blades read beyond them.
-  inventory.weapons.at(5).blade = 0;
-  CHECK_FALSE(actors::ChooseAshleyEquipment(inventory));
-  inventory.weapons.at(5).blade = 17;
-  CHECK_FALSE(actors::ChooseAshleyEquipment(inventory));
-
-  actors::AshleyInventory unarmed;
+        actors::AshleyEquipment{
+            .weapon = support::InventoryHandle(
+                inventory, items::InventoryTable::kWeapon, 260),
+            .blade_model = 9,
+            .blade_material = 3,
+            .shield = support::InventoryHandle(
+                inventory, items::InventoryTable::kShield, 259),
+            .shield_model = 5,
+            .shield_material = 4});
+  state.weapons.front().item.blade = 271;
+  CHECK_FALSE(items::InventoryModel::FromState(support::InventoryCatalog(),
+                                               policy, state));
+  auto unarmed = support::EmptyInventory();
   CHECK(actors::ChooseAshleyEquipment(unarmed) == actors::AshleyEquipment{});
 }
 
@@ -2563,17 +2568,26 @@ TEST_CASE("Ashley's runtime state is restored only onto her actor",
 }
 
 namespace {
-// Weapon 1 with blade 2, shield 0, limb 3 armor in slots 1 and 9 and an
-// accessory in slot 4.
-actors::AshleyInventory EquippedInventory() {
-  actors::AshleyInventory inventory;
-  inventory.weapons.at(1) = {.equipped = true, .blade = 2};
-  inventory.blades.at(1) = {.model = 9, .material = 3};
-  inventory.shields.at(0) = {.equipped = true, .model = 4, .material = 2};
-  inventory.armor_limbs.at(1) = 3;
-  inventory.armor_limbs.at(4) = actors::kAccessoryLimb;
-  inventory.armor_limbs.at(9) = 3;
-  return inventory;
+VS::Items::InventoryModel EquippedInventory() {
+  namespace support = VS::test_support;
+  namespace items = VS::Items;
+  items::InventoryState state;
+  auto blade = support::InventoryBlade();
+  blade.model = 9;
+  auto shield = support::InventoryArmor(127);
+  shield.model = 4;
+  shield.material = "material.leather";
+  auto armor = support::InventoryArmor();
+  armor.worn_limb = 3;
+  auto accessory = support::InventoryArmor(207);
+  accessory.worn_limb = actors::kAccessoryLimb;
+  state.weapons.push_back({1, {.blade = 1, .grip = 1, .equipped = true}});
+  state.blades.push_back({1, blade});
+  state.grips.push_back({1, support::InventoryGrip()});
+  state.shields.push_back({0, {.base = shield, .equipped = true}});
+  state.armor = {{1, support::InventoryArmor()}, {4, accessory}, {9, armor}};
+  return support::InventoryValue(items::InventoryModel::FromState(
+      support::InventoryCatalog(), items::kCarriedPolicy, std::move(state)));
 }
 }  // namespace
 
@@ -2591,10 +2605,9 @@ TEST_CASE("Ashley spawns with her inventory's equipment and armor",
                     "SetCharacter", "TemplateIdentity 0", "BuildEquipment 0",
                     "InitialStats 0", "AttackReach 0", "AshleyWeapon 1",
                     "AttackReach 0", "AshleyShield 0", "AshleyArmor 0 -",
-                    "AshleyArmor 1 -", "AshleyArmor 2 -", "AshleyArmor 2 1",
-                    "AshleyArmor 2 9", "AshleyArmor 3 -", "AshleyArmor 4 -",
-                    "AshleyArmor 5 -", "AshleyAccessory -",
-                    "AshleyAccessory 4"});
+                    "AshleyArmor 1 -", "AshleyArmor 2 -", "AshleyArmor 2 9",
+                    "AshleyArmor 3 -", "AshleyArmor 4 -", "AshleyArmor 5 -",
+                    "AshleyAccessory -", "AshleyAccessory 4"});
 
   FakeSpawnHost pending;
   pending.inventory = host.inventory;
@@ -2621,12 +2634,11 @@ TEST_CASE("Ashley spawns from her template at her placement",
 
 TEST_CASE("Ashley's spawn is refused without a blade or her slot",
           "[actors][actors-spawning]") {
-  // #302: blade 0 read blades[-1].
-  FakeSpawnHost bladeless;
-  bladeless.inventory.weapons.at(0) = {.equipped = true, .blade = 0};
-  actors::SpawnAshleyWithEquipment(bladeless);
-  CHECK(bladeless.refusals == std::vector{SpawnRefusal::kAshleyBlade});
-  CHECK(bladeless.log.empty());
+  auto invalid = EquippedInventory().State();
+  invalid.blades.clear();
+  CHECK_FALSE(
+      VS::Items::InventoryModel::FromState(VS::test_support::InventoryCatalog(),
+                                           VS::Items::kCarriedPolicy, invalid));
 
   // #302: the original dereferenced the null actor of an occupied slot 0.
   FakeSpawnHost occupied;

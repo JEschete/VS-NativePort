@@ -8,6 +8,7 @@
 // (-funsigned-char).
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Inventory/ItemListRows.hpp"
@@ -35,7 +36,7 @@ extern std::uint8_t itemCategoryIconsEnabled;
 extern std::uint8_t statusCommandState;
 
 // decomp: miscActions (src/MENU/MENU3.PRG/16C.c:24): each misc row's action.
-extern std::uint8_t miscActions[kMiscActionRows];
+extern std::vector<std::uint8_t> miscActions;
 // decomp: itemsText (src/MENU/MENU3.PRG/16C.c:28): the equipment list's row
 // text, a game heap block of menuRowCount records; null while no list is held.
 extern Framework::ItemText* itemsText;
@@ -44,11 +45,12 @@ extern std::int32_t selectedItemRow;
 // decomp: state (src/MENU/MENU3.PRG/16C.c:30): the equipment list's step.
 extern std::uint8_t equipListStep;
 // decomp: menuRowCount (src/MENU/MENU3.PRG/16C.c:31)
-extern std::uint8_t menuRowCount;
+extern std::int32_t menuRowCount;
 // decomp: itemsFirstRow (src/MENU/MENU3.PRG/16C.c:32)
-extern std::uint8_t itemsFirstRow;
+extern std::int32_t itemsFirstRow;
 // decomp: equippedItem (src/MENU/MENU3.PRG/16C.c:33)
-extern std::uint8_t equippedItem;
+extern std::optional<Items::ItemHandle> equippedItem;
+extern std::vector<std::optional<Items::ItemHandle>> equipmentChoices;
 // decomp: menuTextTable (src/MENU/items0.h:120, MENU3.PRG's)
 extern std::uint16_t menuText[kMenuTextWords];
 

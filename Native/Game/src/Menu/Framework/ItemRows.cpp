@@ -5,10 +5,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
+#include "Content/ItemCatalog.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Menu/Framework/Framework.hpp"
 
@@ -211,7 +214,42 @@ class RowFormatter {
 };
 
 constexpr TextRef kBufferText{.source = TextSource::kBuffer};
+constexpr TextRef kEmptyText{.source = TextSource::kEmpty};
 }  // namespace
+
+std::optional<Items::WeaponLoadout> ItemTextHost::InventoryWeaponLoadout(
+    Items::ItemHandle weapon) {
+  const auto* inventory = Inventory();
+  if (inventory == nullptr) {
+    Refuse("item rows: no inventory model is bound");
+    return std::nullopt;
+  }
+  Items::WeaponLoadout loadout{};
+  const auto result =
+      Items::LoadInventoryWeaponStats(loadout, weapon, *inventory);
+  if (!result) {
+    Refuse(result.error());
+    return std::nullopt;
+  }
+  return loadout;
+}
+
+std::optional<Items::ShieldLoadout> ItemTextHost::InventoryShieldLoadout(
+    Items::ItemHandle shield) {
+  const auto* inventory = Inventory();
+  if (inventory == nullptr) {
+    Refuse("item rows: no inventory model is bound");
+    return std::nullopt;
+  }
+  Items::ShieldLoadout loadout{};
+  const auto result =
+      Items::LoadInventoryShieldStats(loadout, shield, *inventory);
+  if (!result) {
+    Refuse(result.error());
+    return std::nullopt;
+  }
+  return loadout;
+}
 
 std::optional<TextRef> ItemHelpText(std::span<const std::uint8_t> help,
                                     std::size_t halfword) {
@@ -267,6 +305,23 @@ ItemRowText RefusedRow(ItemTextHost& host, std::span<std::uint8_t> buffer,
   return {.name = name, .description = TextRef{.source = TextSource::kEmpty}};
 }
 
+template <typename Item>
+std::expected<Items::EquipmentPart, std::string> ReadRowPart(
+    ItemTextHost& host, const Item& item,
+    std::expected<void, std::string> (*read)(Items::EquipmentPart&, const Item&,
+                                             const Content::ItemCatalog&)) {
+  const auto* inventory = host.Inventory();
+  if (inventory == nullptr) {
+    return std::unexpected("item text: no inventory model is bound");
+  }
+  Items::EquipmentPart part{};
+  const auto result = read(part, item, inventory->Items());
+  if (!result) {
+    return std::unexpected(result.error());
+  }
+  return part;
+}
+
 // The row SetMenuItem places at the right edge; slides in from the edge.
 MenuRow* PlaceComponentRow(ItemRowsHost& host, int row, int width,
                            const ItemRowText& text, bool slide_in) {
@@ -304,13 +359,16 @@ ItemRowText EmptyGemRow() {
           .row_type = kGemRowType};
 }
 
-// The gem `reference` sets in a component slot, or the empty slot's row.
-std::optional<ItemRowText> GemSlotRow(ItemRowsHost& host, int reference) {
-  if (reference == 0) {
+// The gem in a native component socket, or the empty socket's row.
+std::optional<ItemRowText> GemSlotRow(ItemRowsHost& host,
+                                      const Items::InventoryModel& inventory,
+                                      std::optional<std::uint16_t> slot) {
+  if (!slot) {
     return EmptyGemRow();
   }
-  const auto gem = host.Gem(reference);
-  if (!gem) {
+  const auto handle = inventory.HandleAt(Items::InventoryTable::kGem, *slot);
+  const auto* gem = handle ? inventory.Gem(*handle) : nullptr;
+  if (gem == nullptr) {
     return std::nullopt;
   }
   return FormatGemRow(host, *gem, host.StringBuffer());
@@ -384,10 +442,14 @@ ItemRowText FormatWeaponRow(ItemTextHost& host,
 // decomp: MAINMENU.PRG vs_mainMenu_setWeaponRowFromInventory
 // (src/MENU/MAINMENU.PRG/2D10.c:172)
 ItemRowText FormatInventoryWeaponRow(ItemTextHost& host,
-                                     const Items::InventoryWeapon& weapon,
+                                     Items::ItemHandle weapon,
                                      std::span<std::uint8_t> buffer) {
-  const TextRef name{.source = TextSource::kWeaponName};
-  const auto loadout = host.InventoryWeaponLoadout(weapon);
+  const TextRef name{.source = TextSource::kWeaponName, .item = weapon};
+  const auto* inventory = host.Inventory();
+  const auto loadout =
+      inventory != nullptr && inventory->Weapon(weapon) != nullptr
+          ? host.InventoryWeaponLoadout(weapon)
+          : std::nullopt;
   if (!loadout) {
     return RefusedRow(host, buffer,
                       "item text: no stats for the weapon's inventory table",
@@ -400,37 +462,44 @@ ItemRowText FormatInventoryWeaponRow(ItemTextHost& host,
 
 // decomp: MAINMENU.PRG vs_mainMenu_setBladeRow
 // (src/MENU/MAINMENU.PRG/2D10.c:188)
-ItemRowText FormatBladeRow(ItemTextHost& host,
-                           const Items::InventoryBlade& blade,
+ItemRowText FormatBladeRow(ItemTextHost& host, const Items::BladeItem& blade,
                            std::span<std::uint8_t> buffer) {
+  const auto part = ReadRowPart(host, blade, Items::ReadInventoryBladeStats);
+  if (!part) {
+    return RefusedRow(host, buffer, part.error(), kEmptyText);
+  }
   RowFormatter text(host, buffer);
   text.SetString(kMaterialString,
-                 text.Name(blade.material - 1 + item_text::kWoodName));
+                 text.Name(part->material - 1 + item_text::kWoodName));
   text.SetString(kCategoryString,
-                 text.HelpEntry(blade.category - 1 + item_text::kDagger));
+                 text.HelpEntry(part->category - 1 + item_text::kDagger));
   text.SetString(kDamageTypeString,
-                 text.HelpEntry(blade.DamageType() - 1 + item_text::kBlunt));
-  text.SetString(kHandString, text.HandText(blade.category));
-  text.Format(text.HelpEntry(blade.id - 1 + item_text::kBattleKnifeDesc),
+                 text.HelpEntry(part->damage_type - 1 + item_text::kBlunt));
+  text.SetString(kHandString, text.HandText(part->category));
+  text.Format(text.HelpEntry(part->id - 1 + item_text::kBattleKnifeDesc),
               text.HelpAt(item_text::kWeaponDescTemplateOffset));
-  return text.Finish({.name = text.Name(blade.id + item_text::kItem0Name),
+  return text.Finish({.name = text.Name(part->id + item_text::kItem0Name),
                       .description = kBufferText,
-                      .row_type = PartRowType(blade.category, blade.material)});
+                      .row_type = PartRowType(part->category, part->material)});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setGripRow
 // (src/MENU/MAINMENU.PRG/2D10.c:212)
-ItemRowText FormatGripRow(ItemTextHost& host, const Items::InventoryGrip& grip,
+ItemRowText FormatGripRow(ItemTextHost& host, const Items::GripItem& grip,
                           std::span<std::uint8_t> buffer) {
+  const auto part = ReadRowPart(host, grip, Items::ReadInventoryGripStats);
+  if (!part) {
+    return RefusedRow(host, buffer, part.error(), kEmptyText);
+  }
   RowFormatter text(host, buffer);
   text.SetString(kGripCategoryString,
-                 text.HelpEntry(grip.category - 1 + item_text::kShortGrip));
-  text.Format(text.HelpEntry(grip.id - kGripDescriptionBias),
+                 text.HelpEntry(part->category - 1 + item_text::kShortGrip));
+  text.Format(text.HelpEntry(part->id - kGripDescriptionBias),
               text.HelpAt(item_text::kGripTemplateOffset));
   return text.Finish(
-      {.name = text.Name(grip.id + item_text::kItem0Name),
+      {.name = text.Name(part->id + item_text::kItem0Name),
        .description = kBufferText,
-       .row_type = (grip.category + kGripIconBase) << kRowIconShift});
+       .row_type = (part->category + kGripIconBase) << kRowIconShift});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setShieldRow
@@ -459,9 +528,13 @@ ItemRowText FormatShieldRow(ItemTextHost& host,
 // decomp: MAINMENU.PRG vs_mainMenu_setShieldRowFromInventory
 // (src/MENU/MAINMENU.PRG/2D10.c:262)
 ItemRowText FormatInventoryShieldRow(ItemTextHost& host,
-                                     const Items::InventoryShield& shield,
+                                     Items::ItemHandle shield,
                                      std::span<std::uint8_t> buffer) {
-  const auto loadout = host.InventoryShieldLoadout(shield);
+  const auto* inventory = host.Inventory();
+  const auto loadout =
+      inventory != nullptr && inventory->Shield(shield) != nullptr
+          ? host.InventoryShieldLoadout(shield)
+          : std::nullopt;
   if (!loadout) {
     return RefusedRow(host, buffer,
                       "item text: no stats for the shield's inventory table",
@@ -503,71 +576,105 @@ ItemRowText FormatArmorRow(ItemTextHost& host, const Items::ArmorLoadout& armor,
 // decomp: MAINMENU.PRG vs_mainMenu_setArmorRowFromInventory
 // (src/MENU/MAINMENU.PRG/2D10.c:318)
 ItemRowText FormatInventoryArmorRow(ItemTextHost& host,
-                                    const Items::InventoryArmor& armor,
+                                    const Items::ArmorItem& armor,
                                     std::span<std::uint8_t> buffer) {
-  Items::ArmorLoadout loadout;
-  Items::LoadInventoryArmorStats(loadout, &armor);
+  const auto part = ReadRowPart(host, armor, Items::ReadInventoryArmorStats);
+  if (!part) {
+    return RefusedRow(host, buffer, part.error(), kEmptyText);
+  }
+  Items::ArmorLoadout loadout{};
+  Items::BuildArmorStatsFromPart(
+      loadout, {.equipment = *part, .material = part->material});
   return FormatArmorRow(host, loadout, buffer);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setGemRow
 // (src/MENU/MAINMENU.PRG/2D10.c:327)
-ItemRowText FormatGemRow(ItemTextHost& host, const Items::InventoryGem& gem,
+ItemRowText FormatGemRow(ItemTextHost& host, const Items::GemItem& gem,
                          std::span<std::uint8_t> buffer) {
+  const auto part = ReadRowPart(host, gem, Items::ReadInventoryGemStats);
+  if (!part) {
+    return RefusedRow(host, buffer, part.error(), kEmptyText);
+  }
   RowFormatter text(host, buffer);
-  text.Copy(text.HelpEntry(gem.id - kFirstGemId + item_text::kGemFeldspar));
-  return text.Finish({.name = text.Name(gem.id),
+  text.Copy(text.HelpEntry(part->id - kFirstGemId + item_text::kGemFeldspar));
+  return text.Finish({.name = text.Name(part->id),
                       .description = kBufferText,
                       .row_type = kGemRowType});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setMiscRow
 // (src/MENU/MAINMENU.PRG/2D10.c:340)
-ItemRowText FormatMiscItemRow(ItemTextHost& host,
-                              const Items::InventoryMisc& misc,
+ItemRowText FormatMiscItemRow(ItemTextHost& host, const Items::MiscItem& misc,
                               std::span<std::uint8_t> buffer) {
+  const auto* inventory = host.Inventory();
+  if (inventory == nullptr) {
+    return RefusedRow(host, buffer, "item text: no inventory model is bound",
+                      kEmptyText);
+  }
+  const auto& catalog = inventory->Items();
+  const auto reference = catalog.Find(misc.definition);
+  const auto* definition = reference ? catalog.Get(*reference) : nullptr;
+  if (definition == nullptr) {
+    return RefusedRow(host, buffer, "item text: unknown misc item definition",
+                      kEmptyText);
+  }
+  if (definition->kind < Content::ItemKind::kConsumable ||
+      definition->kind > Content::ItemKind::kSigil) {
+    return RefusedRow(host, buffer,
+                      "item text: misc item definition has the wrong kind",
+                      kEmptyText);
+  }
+  const int id = static_cast<int>(definition->legacy_id);
   RowFormatter text(host, buffer);
-  text.Copy(text.HelpEntry(misc.id - kFirstMiscId + item_text::kCureRootDesc));
+  text.Copy(text.HelpEntry(id - kFirstMiscId + item_text::kCureRootDesc));
   return text.Finish(
-      {.name = text.Name(misc.id),
+      {.name = text.Name(id),
        .description = kBufferText,
        .row_type = static_cast<std::uint32_t>(misc.count) << kRowCountShift});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_initWeaponDetailsRow
 // (src/MENU/MAINMENU.PRG/2D10.c:19)
-MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row, int weapon_index,
-                                  bool slide_in) {
-  const auto weapon = host.Weapon(weapon_index);
-  if (!weapon) {
+MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row,
+                                  Items::ItemHandle handle, bool slide_in) {
+  const auto* inventory = host.Inventory();
+  const auto* weapon =
+      inventory == nullptr ? nullptr : inventory->Weapon(handle);
+  if (weapon == nullptr) {
     host.Refuse("weapon component row: no such weapon");
     return nullptr;
   }
   ItemRowText text;
   int width = kPartRowWidth;
   if (row == kBladeRow) {
-    const auto blade = host.Blade(weapon->blade);
-    if (!blade) {
+    const auto blade_handle =
+        inventory->HandleAt(Items::InventoryTable::kBlade, weapon->blade);
+    const auto* blade =
+        blade_handle ? inventory->Blade(*blade_handle) : nullptr;
+    if (blade == nullptr) {
       host.Refuse("weapon component row: the weapon's blade is missing");
       return nullptr;
     }
     text = FormatBladeRow(host, *blade, host.StringBuffer());
   } else {
-    const auto grip = host.Grip(weapon->grip);
-    if (!grip) {
+    const auto grip_handle =
+        inventory->HandleAt(Items::InventoryTable::kGrip, weapon->grip);
+    const auto* grip = grip_handle ? inventory->Grip(*grip_handle) : nullptr;
+    if (grip == nullptr) {
       host.Refuse("weapon component row: the weapon's grip is missing");
       return nullptr;
     }
     const int slot = row - kFirstWeaponGemRow;
     if (row == kGripRow) {
       text = FormatGripRow(host, *grip, host.StringBuffer());
-    } else if (slot < grip->gem_slots) {
+    } else if (slot < grip->gem_capacity) {
       if (slot < 0 || static_cast<std::size_t>(slot) >= weapon->gems.size()) {
         host.Refuse("weapon component row: a gem slot past the weapon");
         return nullptr;
       }
-      const auto gem =
-          GemSlotRow(host, weapon->gems[static_cast<std::size_t>(slot)]);
+      const auto gem = GemSlotRow(host, *inventory,
+                                  weapon->gems[static_cast<std::size_t>(slot)]);
       if (!gem) {
         host.Refuse("weapon component row: the slot's gem is missing");
         return nullptr;
@@ -589,23 +696,25 @@ MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row, int weapon_index,
 
 // decomp: MAINMENU.PRG vs_mainMenu_initShieldDetailsRow
 // (src/MENU/MAINMENU.PRG/2D10.c:84)
-MenuRow* CreateShieldGemRow(ItemRowsHost& host, int row, int shield_index,
-                            bool slide_in) {
-  const auto shield = host.Shield(shield_index);
-  if (!shield) {
+MenuRow* CreateShieldGemRow(ItemRowsHost& host, int row,
+                            Items::ItemHandle handle, bool slide_in) {
+  const auto* inventory = host.Inventory();
+  const auto* shield =
+      inventory == nullptr ? nullptr : inventory->Shield(handle);
+  if (shield == nullptr) {
     host.Refuse("shield gem row: no such shield");
     return nullptr;
   }
   const int slot = row - kFirstShieldGemRow;
   ItemRowText text;
   int width = 0;
-  if (slot < shield->base.gem_slots) {
+  if (slot < shield->base.gem_capacity) {
     if (slot < 0 || static_cast<std::size_t>(slot) >= shield->gems.size()) {
       host.Refuse("shield gem row: a gem slot past the shield");
       return nullptr;
     }
-    const auto gem =
-        GemSlotRow(host, shield->gems[static_cast<std::size_t>(slot)]);
+    const auto gem = GemSlotRow(host, *inventory,
+                                shield->gems[static_cast<std::size_t>(slot)]);
     if (!gem) {
       host.Refuse("shield gem row: the slot's gem is missing");
       return nullptr;

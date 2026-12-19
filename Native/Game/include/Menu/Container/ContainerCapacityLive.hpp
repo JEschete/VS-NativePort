@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Items/ItemHandle.hpp"
+
 namespace VS::Menu::Framework {
 struct Context;
 }  // namespace VS::Menu::Framework
@@ -11,7 +13,7 @@ void DrawOwnedCapacityCount(Framework::Context& framework, int limit,
                             int position, int occupied);
 void DrawOwnedStorageCapacities(Framework::Context& framework);
 [[nodiscard]] int WouldExceedLiveCapacity(int category, int additional);
-[[nodiscard]] int LiveTransferCapacityError(int category, int slot);
+[[nodiscard]] int LiveTransferCapacityError(Items::ItemHandle item);
 void UndoLivePendingTransfer(int row);
-void StageLiveItemTransfer(int category, int slot);
+void StageLiveItemTransfer(Items::ItemHandle item);
 }  // namespace VS::Menu::container

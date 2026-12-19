@@ -1,19 +1,15 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
-#include <cstddef>
-#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <iterator>
-#include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
-#include <string_view>
+#include <utility>
 #include <vector>
 
+#include "Items/ContainerTestModels.hpp"
 #include "Menu/Container/ContainerPendingRows.hpp"
 #include "Render/EncodedText.hpp"
 
@@ -21,12 +17,12 @@ namespace container_pending_rows_tests {
 namespace rows = VS::Menu::container;
 namespace items = VS::Items;
 namespace framework = VS::Menu::Framework;
-inline constexpr auto kRowCount = items::ContainerContents{}.misc.size();
+inline constexpr auto kRowCount = items::kContainerMisc;
 inline constexpr std::uint16_t kMiscId = 323;
 inline constexpr std::uint16_t kGemId = 261;
-inline constexpr std::uint8_t kGripId = 97;
-inline constexpr std::uint8_t kShieldId = 112;
-inline constexpr std::uint8_t kArmorId = 145;
+inline constexpr std::uint8_t kGripId = 96;
+inline constexpr std::uint8_t kShieldId = 127;
+inline constexpr std::uint8_t kArmorId = 143;
 inline constexpr std::uint32_t kRestrictionMask = 0xFF01;
 inline constexpr std::uint32_t kEquipped = 0xCA00;
 inline constexpr std::uint32_t kAttached = 0xCC00;
@@ -36,10 +32,6 @@ inline constexpr std::size_t kHandCategories = 10;
 inline constexpr std::size_t kLastMiscSlot = kRowCount - 1;
 inline constexpr std::size_t kLastGemSlot = 191;
 inline constexpr std::size_t kLastPartSlot = 63;
-inline constexpr std::uint16_t kLastMiscPendingToken = 0x700;
-inline constexpr std::uint16_t kLastGemPendingToken = 0x5C0;
-inline constexpr std::uint16_t kMiscPendingToken = 0x601;
-inline constexpr std::uint16_t kBladePendingToken = 0x101;
 
 inline std::vector<std::uint8_t> ReadText(const char* path) {
   std::ifstream stream(path, std::ios::binary);
@@ -55,6 +47,7 @@ struct RowTextHost final : framework::ItemTextHost {
   std::array<std::uint8_t, kHandCategories> hands{0, 0, 1, 0, 1, 0, 1, 1, 1, 0};
   VS::Render::EncodedTextArguments arguments{};
   std::function<void()> on_string;
+  const items::InventoryModel* inventory = nullptr;
 
   void Refuse(std::string_view reason) override {
     throw std::out_of_range(std::string(reason));
@@ -70,34 +63,18 @@ struct RowTextHost final : framework::ItemTextHost {
     arguments.strings.at(slot) = text;
     if (on_string) on_string();
   }
-  std::optional<items::WeaponLoadout> InventoryWeaponLoadout(
-      const items::InventoryWeapon&) override {
-    throw std::logic_error("container rows must build their own weapon stats");
-  }
-  std::optional<items::ShieldLoadout> InventoryShieldLoadout(
-      const items::InventoryShield&) override {
-    throw std::logic_error("container rows must build their own shield stats");
-  }
+  const items::InventoryModel* Inventory() override { return inventory; }
 };
 
 struct Records final : items::ContainerWorld {
-  items::ContainerStorage storage;
+  items::ContainerStorage storage = container_test_models::Storage();
   std::function<void()> on_read;
   unsigned reads = 0;
 
-  std::uint16_t Capacity(items::ItemCategory category) override {
-    return storage.Capacity(category);
-  }
-  items::ContainerRecord Read(items::ItemCategory category,
-                              std::size_t slot) override {
-    auto result = storage.Read(category, slot);
+  items::InventoryModel& Inventory() override {
     ++reads;
     if (on_read) on_read();
-    return result;
-  }
-  void Write(items::ItemCategory category, std::size_t slot,
-             const items::ContainerRecord& record) override {
-    storage.Write(category, slot, record);
+    return storage.items;
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     storage.Refuse(reason);
@@ -107,7 +84,7 @@ struct Records final : items::ContainerWorld {
 struct StoredRow {
   framework::ItemRowText text{};
   rows::ItemRowStorage storage{};
-  std::int32_t slot{};
+  items::ItemHandle item;
   Records* records = nullptr;
   bool stored = false;
 };
@@ -122,12 +99,9 @@ struct World final : rows::ContainerItemRowsWorld {
   Records* staging = &second;
   Records* captured_active = nullptr;
   Records* captured_staging = nullptr;
-  std::array<std::uint16_t, rows::kPendingTransferEntries> first_pending{};
-  std::array<std::uint16_t, rows::kPendingTransferEntries> second_pending{};
-  std::span<std::uint16_t> pending = first_pending;
-  items::ContainerCapacities limits = items::kContainerCapacities;
-  std::array<std::uint16_t, items::kContainerIndexEntries> order{};
-  std::size_t order_limit = order.size();
+  std::vector<items::ItemHandle> first_pending;
+  std::vector<items::ItemHandle> second_pending;
+  std::vector<items::ItemHandle>* pending = &first_pending;
   std::array<std::array<std::uint8_t, framework::kRowDescriptionBufferBytes>,
              kRowCount>
       descriptions{};
@@ -143,9 +117,9 @@ struct World final : rows::ContainerItemRowsWorld {
   void Call(Event event) {
     if (callback) callback(event);
   }
-  std::span<std::uint16_t> PendingTransfers() override {
+  std::vector<items::ItemHandle>& PendingTransfers() override {
     Call(Event::kPending);
-    return pending;
+    return *pending;
   }
   items::ContainerWorld& StagingRecords() override {
     ++staging_queries;
@@ -153,23 +127,11 @@ struct World final : rows::ContainerItemRowsWorld {
     captured_staging = staging;
     return *staging;
   }
-  std::uint16_t Capacity(items::ItemCategory category) override {
-    return limits.at(static_cast<std::size_t>(category));
-  }
-  std::span<const std::uint16_t> CaptureOrder(
+  std::vector<items::ItemHandle> CaptureOrder(
       items::ItemCategory category) override {
     ++order_queries;
     Call(Event::kOrder);
-    active->storage.capacities = limits;
-    const auto offset = items::ContainerCategoryIndices(category, *active);
-    std::size_t end = 0;
-    for (const auto capacity : items::kContainerCapacities) {
-      end += capacity;
-      if (end > offset) break;
-    }
-    end = std::min(end, std::min(order.size(), order_limit));
-    if (offset >= end) return {};
-    return std::span(order).subspan(offset, end - offset);
+    return active->storage.Order(category);
   }
   items::ContainerWorld& ActiveRecords() override {
     ++active_queries;
@@ -177,7 +139,11 @@ struct World final : rows::ContainerItemRowsWorld {
     captured_active = active;
     return *active;
   }
-  framework::ItemTextHost& TextHost() override { return host; }
+  framework::ItemTextHost& TextHost(
+      const items::InventoryModel& inventory) override {
+    host.inventory = &inventory;
+    return host;
+  }
   std::span<std::uint8_t> Description(std::size_t row) override {
     auto buffer = std::span(descriptions.at(row));
     return row == short_description ? buffer.first(buffer.size() - 1) : buffer;
@@ -186,7 +152,7 @@ struct World final : rows::ContainerItemRowsWorld {
     output.at(value.row) = {
         .text = value.text,
         .storage = value.storage,
-        .slot = value.slot,
+        .item = value.item,
         .records = value.storage == rows::ItemRowStorage::kStaged
                        ? captured_staging
                        : captured_active,
@@ -205,27 +171,21 @@ struct World final : rows::ContainerItemRowsWorld {
     throw std::out_of_range(std::string(reason));
   }
   void Select(items::ItemCategory category,
-              std::span<const std::uint16_t> tokens) {
-    first.storage.capacities = limits;
-    const auto offset = items::ContainerCategoryIndices(category, first);
-    std::ranges::copy(tokens,
-                      order.begin() + static_cast<std::ptrdiff_t>(offset));
+              std::span<const items::ItemHandle> handles) {
+    first.storage.SetOrder(category, handles);
   }
 };
 
 inline void Populate(Records& records) {
-  auto& contents = records.storage.items;
-  contents.weapons.front() = {.index = 1, .blade = 1, .grip = 1};
-  contents.weapons.front().name[0] = 1;
-  contents.weapons.front().name[1] =
-      static_cast<char>(VS::Render::kTextTerminator);
-  contents.blades.front() = {
-      .id = 1, .category = 1, .type_bits = 1, .material = 1};
-  contents.grips.front() = {.id = kGripId, .category = 1};
-  contents.shields.front() = {
-      .index = 1, .base = {.id = kShieldId, .category = 1, .material = 1}};
-  contents.armor.front() = {.id = kArmorId, .category = 1, .material = 1};
-  contents.gems.front().id = kGemId;
-  contents.misc.front() = {.id = kMiscId, .count = 1};
+  namespace sample = container_test_models;
+  auto weapon = sample::Weapon();
+  weapon.name[0] = 1;
+  weapon.name[1] = static_cast<char>(VS::Render::kTextTerminator);
+  sample::Take(records.storage.items.Deliver(std::move(weapon)));
+  sample::Take(records.storage.items.Deliver(sample::Shield()));
+  sample::Take(records.storage.items.Add(sample::Armor()));
+  sample::Take(records.storage.items.Add(sample::Gem()));
+  sample::Take(records.storage.items.Add(sample::Misc(1)));
+  records.storage.RebuildOrders();
 }
 }  // namespace container_pending_rows_tests

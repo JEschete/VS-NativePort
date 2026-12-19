@@ -35,13 +35,7 @@ inline constexpr int kSettleFrames = 48;
 inline constexpr int kFirstListRow = 20;
 inline constexpr std::size_t kPacketLimit = 4096;
 inline constexpr std::size_t kHelpPayloadBytes = 27580;
-inline constexpr std::size_t kOldAllocationBytes = 0x6C00;
-inline constexpr std::size_t kOldTextOffset = 0x6400;
-inline constexpr std::size_t kOldTypeOffset = 0x6000;
-
 using RowWorkspace = rows::ItemRowsWorkspace;
-static_assert(offsetof(RowWorkspace, types) == kOldTypeOffset);
-static_assert(offsetof(RowWorkspace, texts) == kOldTextOffset);
 
 struct PendingRowsLiveFixture : equipment::LiveFixture {
   container_transfers_tests::LiveFixture containers;
@@ -99,9 +93,7 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
     VS::Input::UpdateLiveControllers();
   }
   int Build(int category) {
-    return rows::BuildLiveItemRows(category, workspace.texts.data(),
-                                   workspace.types.data(),
-                                   workspace.descriptions.data());
+    return rows::BuildLiveItemRows(category, workspace);
   }
   void Show(int category, int count) {
     framework::CreateLiveMenuRows(count, (category + kListMenu) | kListInfo,
@@ -120,11 +112,10 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
   }
   void AddMisc() {
     auto& owner = containers.storage->container;
-    owner.items.misc[0] = {.id = data::kMiscId, .count = 1, .index = 1};
-    std::span(owner.items.misc).back() = {
-        .id = data::kMiscId + 1, .count = 2, .index = 0};
-    owner.indices.misc[0] = 1;
-    owner.indices.misc[1] = data::kRowCount;
+    VS::Items::InventoryState state;
+    state.misc = {{0, container_test_models::Misc(1)},
+                  {255, container_test_models::Misc(2, data::kMiscId + 1)}};
+    owner = container_test_models::Storage(VS::Items::kStoragePolicy, state);
   }
   bool OwnsWords(const std::uint32_t* pointer, std::size_t count) const {
     const auto address = reinterpret_cast<std::uintptr_t>(pointer);

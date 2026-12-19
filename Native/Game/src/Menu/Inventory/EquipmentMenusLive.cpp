@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string_view>
+#include <vector>
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
@@ -18,16 +20,21 @@
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
+#include "Items/EquipmentStats.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/EquipmentMenus.hpp"
+#include "Menu/Inventory/EquipmentRows.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Sounds.hpp"
@@ -91,25 +98,25 @@ void Refuse(std::string_view reason) {
   return *result;
 }
 
-// The record at a 0-based slot, or nullptr outside the table.
-template <typename T, std::size_t N>
-[[nodiscard]] T* Slot(std::array<T, N>& table, std::int32_t slot) {
-  if (slot < 0 || static_cast<std::size_t>(slot) >= N) {
-    return nullptr;
-  }
-  return &table[static_cast<std::size_t>(slot)];
-}
-
-[[nodiscard]] std::span<const std::uint8_t> IndexList(EquipmentTable table) {
+Items::ItemCategory Category(EquipmentTable table) {
   switch (table) {
     case EquipmentTable::kWeapons:
-      return VS::Items::inventoryIndices.weapons;
+      return Items::ItemCategory::kWeapon;
     case EquipmentTable::kShields:
-      return VS::Items::inventoryIndices.shields;
+      return Items::ItemCategory::kShield;
     case EquipmentTable::kArmor:
-      return VS::Items::inventoryIndices.armor;
+      return Items::ItemCategory::kArmor;
+    case EquipmentTable::kBlades:
+      return Items::ItemCategory::kBlade;
   }
-  return {};
+  Refuse("unknown equipment table");
+  throw std::invalid_argument("unknown equipment table");
+}
+
+Items::InventoryTable Table(EquipmentTable table) {
+  const auto native = Items::Inventory::TableForCategory(Category(table));
+  if (!native) throw std::logic_error("equipment table has no inventory");
+  return *native;
 }
 
 [[nodiscard]] std::size_t MenuTextIndex(std::uint16_t offset) {
@@ -122,14 +129,36 @@ int DispatchOwnedEquipmentMenu(Framework::Context& framework, int row);
 class LiveEquipmentMenusHost final : public EquipmentMenusHost {
  public:
   explicit LiveEquipmentMenusHost(Framework::Context& framework)
-      : framework_(framework) {}
+      : framework_(framework) {
+    const auto& policy = Items::LiveInventory().Policy();
+    const auto count = std::max<std::size_t>(
+        kEquipmentTopRows,
+        1U + std::max({policy.Capacity(Items::InventoryTable::kWeapon),
+                       policy.Capacity(Items::InventoryTable::kShield),
+                       policy.Capacity(Items::InventoryTable::kArmor)}));
+    text_.resize(count);
+    buffers_.resize(count);
+  }
 
   std::int32_t CountItems(std::int32_t category) override {
     return Items::Inventory::CountLiveItems(category, nullptr);
   }
-  std::uint8_t ListedSlot(EquipmentTable table,
-                          std::int32_t position) override {
-    const auto list = IndexList(table);
+  std::int32_t Capacity(EquipmentTable table) override {
+    return Items::LiveInventory().Policy().Capacity(Table(table));
+  }
+  std::optional<Items::ItemHandle> ItemAt(EquipmentTable table,
+                                          std::int32_t slot) override {
+    if (slot < 0) return std::nullopt;
+    return Items::LiveInventory().HandleAt(Table(table),
+                                           static_cast<std::size_t>(slot));
+  }
+  bool Contains(Items::ItemHandle item) override {
+    return Items::LiveInventory().Check(item).has_value();
+  }
+  std::uint16_t ListedSlot(EquipmentTable table,
+                           std::int32_t position) override {
+    const auto list =
+        Items::Inventory::DisplayOrder(Items::LiveInventory(), Category(table));
     if (position < 0 || static_cast<std::size_t>(position) >= list.size()) {
       return 0;
     }
@@ -137,57 +166,67 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
   }
   bool IsEquipped(EquipmentTable table, std::int32_t slot) override {
     if (table == EquipmentTable::kWeapons) {
-      const auto* weapon = Slot(VS::Items::inventory.weapons, slot);
-      return weapon != nullptr && weapon->is_equipped != 0;
+      const auto item = ItemAt(table, slot);
+      const auto* weapon =
+          item ? Items::LiveInventory().Weapon(*item) : nullptr;
+      return weapon != nullptr && weapon->equipped;
     }
-    const auto* shield = Slot(VS::Items::inventory.shields, slot);
+    const auto item = ItemAt(table, slot);
+    const auto* shield = item ? Items::LiveInventory().Shield(*item) : nullptr;
     return table == EquipmentTable::kShields && shield != nullptr &&
-           shield->is_equipped != 0;
-  }
-  void MarkEquipped(EquipmentTable table, std::int32_t slot) override {
-    if (table == EquipmentTable::kWeapons) {
-      if (auto* weapon = Slot(VS::Items::inventory.weapons, slot)) {
-        weapon->is_equipped = 1;
-      }
-    } else if (table == EquipmentTable::kShields) {
-      if (auto* shield = Slot(VS::Items::inventory.shields, slot)) {
-        shield->is_equipped = 1;
-      }
-    }
+           shield->equipped;
   }
   std::uint8_t ArmorLimb(std::int32_t slot) override {
-    const auto* armor = Slot(VS::Items::inventory.armor, slot);
-    return armor != nullptr ? armor->limb : 0;
+    const auto item = ItemAt(EquipmentTable::kArmor, slot);
+    const auto* armor = item ? Items::LiveInventory().Armor(*item) : nullptr;
+    return armor != nullptr ? armor->worn_limb : 0;
   }
   std::uint8_t ArmorCategory(std::int32_t slot) override {
-    const auto* armor = Slot(VS::Items::inventory.armor, slot);
+    const auto item = ItemAt(EquipmentTable::kArmor, slot);
+    const auto* armor = item ? Items::LiveInventory().Armor(*item) : nullptr;
     return armor != nullptr ? static_cast<std::uint8_t>(armor->category) : 0;
   }
-  void SetArmorLimb(std::int32_t slot, std::uint8_t limb) override {
-    if (auto* armor = Slot(VS::Items::inventory.armor, slot)) {
-      armor->limb = limb;
-    }
-  }
-  std::uint8_t WeaponBlade(std::int32_t slot) override {
-    const auto* weapon = Slot(VS::Items::inventory.weapons, slot);
-    return weapon != nullptr ? weapon->blade : 0;
+  std::uint16_t WeaponBlade(std::int32_t slot) override {
+    const auto item = ItemAt(EquipmentTable::kWeapons, slot);
+    const auto* weapon = item ? Items::LiveInventory().Weapon(*item) : nullptr;
+    return weapon != nullptr ? static_cast<std::uint16_t>(weapon->blade + 1U)
+                             : 0;
   }
   BladeModel Blade(std::int32_t slot) override {
-    const auto* blade = Slot(VS::Items::inventory.blades, slot);
+    const auto item = ItemAt(EquipmentTable::kBlades, slot);
+    const auto& inventory = Items::LiveInventory();
+    const auto* blade = item ? inventory.Blade(*item) : nullptr;
     if (blade == nullptr) {
+      Refuse("blade preview has no native instance");
       return {};
     }
-    return {.category = static_cast<std::uint8_t>(blade->category),
-            .model_id = static_cast<std::uint8_t>(blade->weapon_model_id),
-            .material = static_cast<std::uint8_t>(blade->material)};
+    Items::EquipmentPart part;
+    const auto read =
+        Items::ReadInventoryBladeStats(part, *blade, inventory.Items());
+    if (!read) {
+      Refuse(read.error());
+      return {};
+    }
+    return {.category = blade->category,
+            .model_id = blade->model,
+            .material = part.material};
   }
   ShieldModel Shield(std::int32_t slot) override {
-    const auto* shield = Slot(VS::Items::inventory.shields, slot);
+    const auto item = ItemAt(EquipmentTable::kShields, slot);
+    const auto& inventory = Items::LiveInventory();
+    const auto* shield = item ? inventory.Shield(*item) : nullptr;
     if (shield == nullptr) {
+      Refuse("shield preview has no native instance");
       return {};
     }
-    return {.model_id = static_cast<std::uint8_t>(shield->base.weapon_model_id),
-            .material = static_cast<std::uint8_t>(shield->base.material)};
+    Items::EquipmentPart part;
+    const auto read =
+        Items::ReadInventoryArmorStats(part, shield->base, inventory.Items());
+    if (!read) {
+      Refuse(read.error());
+      return {};
+    }
+    return {.model_id = shield->base.model, .material = part.material};
   }
   std::optional<HeldBlade> HeldWeapon() override {
     const VS::Battle::Actor* actor = VS::Battle::characterState;
@@ -209,12 +248,11 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
   bool RowsIdle() override { return Framework::AreMenuRowsIdle(framework_); }
   void SetRowText(std::int32_t row, std::uint16_t name,
                   std::uint16_t description) override {
-    const auto texts = RowTexts(row);
-    if (texts.empty()) {
+    auto* texts = RowTexts(row);
+    if (texts == nullptr) {
       return;
     }
-    texts[0] = MenuText(name);
-    texts[1] = MenuText(description);
+    *texts = {.name = MenuText(name), .description = MenuText(description)};
   }
   std::uint16_t MenuTextEntry(std::size_t index) override {
     if (index >= kEquipmentMenuTextEntries) {
@@ -224,44 +262,78 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
   }
   std::int32_t FormatRow(EquipmentTable table, std::int32_t slot,
                          std::int32_t row) override {
-    const auto texts = RowTexts(row);
-    if (texts.empty()) {
+    auto* texts = RowTexts(row);
+    if (texts == nullptr) {
       return 0;
     }
-    void* buffer = buffers_.at(static_cast<std::size_t>(row)).data();
-    int flags = 0;
+    const std::span<std::uint8_t> buffer =
+        buffers_.at(static_cast<std::size_t>(row));
+    const auto item = ItemAt(table, slot);
+    if (!item) {
+      Refuse("equipment row instance is missing");
+      return 0;
+    }
+    const auto& inventory = Items::LiveInventory();
+    Framework::LiveItemRowsHost host(&framework_, &inventory);
+    Framework::ItemRowText formatted;
     switch (table) {
       case EquipmentTable::kWeapons:
-        Framework::FormatLiveInventoryWeaponRow(
-            Slot(VS::Items::inventory.weapons, slot), texts.data(), &flags,
-            buffer);
+        formatted = Framework::FormatInventoryWeaponRow(host, *item, buffer);
         break;
       case EquipmentTable::kShields:
-        Framework::FormatLiveInventoryShieldRow(
-            Slot(VS::Items::inventory.shields, slot), texts.data(), &flags,
-            buffer);
+        formatted = Framework::FormatInventoryShieldRow(host, *item, buffer);
         break;
-      case EquipmentTable::kArmor:
-        Framework::FormatLiveInventoryArmorRow(
-            Slot(VS::Items::inventory.armor, slot), texts.data(), &flags,
-            buffer);
+      case EquipmentTable::kArmor: {
+        const auto* armor = inventory.Armor(*item);
+        if (armor == nullptr) {
+          Refuse("equipment armor instance is missing");
+          return 0;
+        }
+        formatted = Framework::FormatInventoryArmorRow(host, *armor, buffer);
         break;
+      }
+      case EquipmentTable::kBlades:
+        Refuse("blade is not an assembled equipment choice");
+        return 0;
     }
-    return flags;
+    if (!formatted.name || !formatted.description) {
+      Refuse("equipment row formatter omitted its text");
+      return 0;
+    }
+    const auto resolve = [&](Framework::TextRef reference) {
+      if (reference.source == Framework::TextSource::kBuffer) {
+        if (reference.offset >= buffer.size()) {
+          throw std::out_of_range(
+              "equipment description is outside its buffer");
+        }
+        return std::span<const std::uint8_t>(buffer.subspan(reference.offset));
+      }
+      return host.TextBytes(reference);
+    };
+    *texts = {.name = resolve(*formatted.name),
+              .description = resolve(*formatted.description)};
+    return static_cast<std::int32_t>(formatted.row_type);
   }
-  void CreateChoiceRows(std::span<const std::int32_t> flags) override {
-    std::array<int, kEquipmentChoiceRows> row_types{};
-    const std::size_t count = std::min(flags.size(), row_types.size());
-    std::copy_n(flags.begin(), count, row_types.begin());
-    CreateOwnedEquipmentRows(framework_, static_cast<int>(count),
-                             reinterpret_cast<std::uint16_t**>(text_.data()),
-                             row_types.data());
+  void CreateChoiceRows(std::span<const EquipmentChoice> choices) override {
+    if (choices.size() > buffers_.size()) {
+      Refuse("choice rows exceed the policy-sized workspace");
+      return;
+    }
+    std::vector<EquipmentRowSource> rows;
+    rows.reserve(choices.size());
+    for (std::size_t row = 0; row < choices.size(); ++row) {
+      rows.push_back({.name = text_[row].name,
+                      .description = text_[row].description,
+                      .flags = choices[row].flags,
+                      .item = choices[row].item});
+    }
+    CreateOwnedEquipmentRows(framework_, rows);
   }
   void UpdateChoices(std::int32_t has_sfx) override {
     UpdateOwnedEquipmentChoices(framework_, has_sfx);
   }
   std::int32_t SelectedChoice() override { return LiveSelectedEquipmentRow(); }
-  std::uint8_t HighlightedItem() override {
+  std::optional<Items::ItemHandle> HighlightedItem() override {
     return VS::Menu::Inventory::equippedItem;
   }
 
@@ -299,20 +371,18 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
 
   void UnequipWeapon() override { Items::Inventory::UnequipLiveWeapon(); }
   void UnequipShield() override { Items::Inventory::UnequipLiveShield(); }
-  void EquipWeapon(std::int32_t slot) override {
-    Items::EquipLiveAshleyWeapon(Slot(VS::Items::inventory.weapons, slot));
+  void EquipWeapon(Items::ItemHandle item) override {
+    Items::EquipLiveAshleyWeapon(item);
   }
-  void EquipShield(std::int32_t slot) override {
-    Items::EquipLiveAshleyShield(Slot(VS::Items::inventory.shields, slot));
+  void EquipShield(Items::ItemHandle item) override {
+    Items::EquipLiveAshleyShield(item);
   }
   void EquipArmor(std::int32_t part,
-                  std::optional<std::int32_t> slot) override {
-    Items::EquipLiveAshleyArmor(
-        part, slot ? Slot(VS::Items::inventory.armor, *slot) : nullptr);
+                  std::optional<Items::ItemHandle> item) override {
+    Items::EquipLiveAshleyArmor(part, item);
   }
-  void EquipAccessory(std::optional<std::int32_t> slot) override {
-    Items::EquipLiveAshleyAccessory(
-        slot ? Slot(VS::Items::inventory.armor, *slot) : nullptr);
+  void EquipAccessory(std::optional<Items::ItemHandle> item) override {
+    Items::EquipLiveAshleyAccessory(item);
   }
   bool ReloadModels(std::int32_t category, std::int32_t model_id,
                     std::int32_t material) override {
@@ -332,7 +402,8 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
                      std::int32_t row_info) override {
     Framework::CreateMenuRows(
         framework_, static_cast<int>(kEquipmentTopRows), row_info,
-        Framework::LegacyRowTexts(text_.data(), kEquipmentTopRows), flags);
+        std::span<const Framework::RowText>(text_).first(kEquipmentTopRows),
+        flags);
   }
   bool SquarePressed() override {
     return (VS::Input::LiveButtons().pressed & VS::Input::Square) != 0;
@@ -369,24 +440,26 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
   }
 
  private:
-  // A row's name and description pointers; empty outside the list.
-  [[nodiscard]] std::span<char*> RowTexts(std::int32_t row) {
-    if (row < 0 || static_cast<std::size_t>(row) >= kEquipmentChoiceRows) {
-      return {};
+  [[nodiscard]] Framework::RowText* RowTexts(std::int32_t row) {
+    if (row < 0 || static_cast<std::size_t>(row) >= buffers_.size()) {
+      Refuse("equipment text row is outside its workspace");
+      return nullptr;
     }
-    return std::span(text_).subspan(static_cast<std::size_t>(row) * 2, 2);
+    return &text_[static_cast<std::size_t>(row)];
   }
-  [[nodiscard]] static char* MenuText(std::uint16_t offset) {
-    return reinterpret_cast<char*>(
-        &std::span(VS::Menu::Inventory::menuText)[MenuTextIndex(offset)]);
+  [[nodiscard]] static std::span<const std::uint8_t> MenuText(
+      std::uint16_t offset) {
+    const auto text =
+        std::span(VS::Menu::Inventory::menuText).subspan(MenuTextIndex(offset));
+    return {reinterpret_cast<const std::uint8_t*>(text.data()),
+            text.size_bytes()};
   }
 
   Framework::Context& framework_;
   // The rows' texts and description buffers, as the original's stack
   // arrays: built and handed to the row builder within one call.
-  std::array<char*, kEquipmentChoiceRows * 2> text_{};
-  std::array<std::array<char, kRowBufferBytes>, kEquipmentChoiceRows>
-      buffers_{};
+  std::vector<Framework::RowText> text_;
+  std::vector<std::array<std::uint8_t, kRowBufferBytes>> buffers_;
 };
 
 constexpr std::string_view kAccessoryRefusal{

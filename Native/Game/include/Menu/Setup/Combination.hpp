@@ -52,9 +52,9 @@ struct BladeRecipe {
   std::uint8_t cost_type = 0;
   std::uint8_t cost = 0;
   std::uint8_t recovery_delay = 0;
-  std::uint8_t strength = 0;
-  std::uint8_t intelligence = 0;
-  std::uint8_t agility = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
   Items::WeaponRange range;
 };
 // A combined shield's or armor piece's recipe record (Content::PieceResult,
@@ -64,9 +64,9 @@ struct ArmorRecipe {
   std::uint8_t model = 0;
   std::uint8_t category = 0;
   std::uint8_t gem_slots = 0;
-  std::uint8_t strength = 0;
-  std::uint8_t intelligence = 0;
-  std::uint8_t agility = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
 };
 
 // One kind's recipes as the combination screens look them up: the result
@@ -101,18 +101,18 @@ void CombinePhysicalTypeValues(const Items::PartTypes& first,
 // The combined record from the recipe book `recipes` (the first
 // ingredient with the recipe's id, material, base stats and the combined
 // values), or why the recipe lookup failed.
-[[nodiscard]] std::expected<Items::InventoryBlade, std::string>
-BuildCombinedBlade(const Items::InventoryBlade& first,
-                   const Items::InventoryBlade& second,
-                   const RecipeBook& recipes, const MaterialBonuses& bonuses);
-[[nodiscard]] std::expected<Items::InventoryArmor, std::string>
-BuildCombinedShield(const Items::InventoryArmor& first,
-                    const Items::InventoryArmor& second,
-                    const RecipeBook& recipes, const MaterialBonuses& bonuses);
-[[nodiscard]] std::expected<Items::InventoryArmor, std::string>
-BuildCombinedArmor(const Items::InventoryArmor& first,
-                   const Items::InventoryArmor& second,
-                   const RecipeBook& recipes, const MaterialBonuses& bonuses);
+[[nodiscard]] std::expected<Items::BladeItem, std::string> BuildCombinedBlade(
+    const Items::BladeItem& first, const Items::BladeItem& second,
+    const RecipeBook& recipes, const MaterialBonuses& bonuses,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<Items::ArmorItem, std::string> BuildCombinedShield(
+    const Items::ArmorItem& first, const Items::ArmorItem& second,
+    const RecipeBook& recipes, const MaterialBonuses& bonuses,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<Items::ArmorItem, std::string> BuildCombinedArmor(
+    const Items::ArmorItem& first, const Items::ArmorItem& second,
+    const RecipeBook& recipes, const MaterialBonuses& bonuses,
+    const Content::ItemCatalog& catalog);
 
 // Starts loading recipe book `id` (1-3), or (0) polls it: 1 once loaded or
 // when nothing loads.
@@ -127,22 +127,23 @@ Framework::MenuRow& AnimateCombinationResult(Context& context, int item_type,
 void PreviewBladeCombination(Context& context, int selection);
 int SelectCombinationBlade(Context& context, int slot);
 void SetCombinationBladeRow(Context& context, Framework::MenuRow& row,
-                            const Items::InventoryBlade& blade);
+                            const Items::BladeItem& blade,
+                            ItemSelection item = std::nullopt);
 int UpdateBladeCombination(Context& context, bool initialize);
-void SetShieldBaseStats(Context& context, const Items::InventoryShield& shield);
+void SetShieldBaseStats(Context& context, const Items::ShieldItem& shield);
 void PreviewShieldCombination(Context& context, int selection);
 // The shield's row as it reads without its gems.
 [[nodiscard]] Framework::ItemRowText SetShieldRowWithoutGems(
-    Context& context, const Items::InventoryShield& shield,
+    Context& context, const Items::ShieldItem& shield,
     std::span<std::uint8_t> buffer);
 int SelectCombinationShield(Context& context, int slot);
-void SetCombinationShieldRow(Framework::MenuRow& row,
-                             const Items::InventoryShield& shield);
+void SetCombinationShieldRow(Context& context, Framework::MenuRow& row,
+                             const Items::ShieldItem& shield);
 int UpdateShieldCombination(Context& context, bool initialize);
 void PreviewArmorCombination(Context& context, int selection);
 int SelectCombinationArmor(Context& context, int slot);
-void SetCombinationArmorRow(Framework::MenuRow& row,
-                            const Items::InventoryArmor& armor);
+void SetCombinationArmorRow(Context& context, Framework::MenuRow& row,
+                            const Items::ArmorItem& armor);
 int UpdateArmorCombination(Context& context, bool initialize);
 // How many blades (0), shields (1) or armor pieces other than accessories
 // (2) Ashley carries.

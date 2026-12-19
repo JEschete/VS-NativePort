@@ -14,6 +14,7 @@
 #include "Battle/StatValues.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
+#include "Items/EquipmentStats.hpp"
 
 namespace VS::Actors {
 namespace {
@@ -47,7 +48,6 @@ constexpr int kBoneTagLimbKind = 2;
 constexpr int kBoneTagNameKind = 0;
 constexpr int kSpeedScaleNumerator = 9;
 constexpr int kSpeedScaleDenominator = 10;
-constexpr std::uint8_t kFirstBladeIndex = 1;
 
 [[nodiscard]] std::optional<std::size_t> CheckedSlot(ActorSpawnHost& host,
                                                      std::int64_t actor_id) {
@@ -615,29 +615,33 @@ SpawnPlacement RoomEnemyPlacement(
 }
 
 std::optional<AshleyEquipment> ChooseAshleyEquipment(
-    const AshleyInventory& inventory) {
+    const Items::InventoryModel& inventory) {
   AshleyEquipment equipment;
-  for (std::size_t i = 0; i < kInventoryWeapons; ++i) {
-    if (inventory.weapons.at(i).equipped) {
-      equipment.weapon = i;
-    }
-  }
-  if (equipment.weapon) {
-    const std::uint8_t blade = inventory.weapons.at(*equipment.weapon).blade;
-    if (blade < kFirstBladeIndex || blade > kInventoryBlades) {
+  for (const auto& entry : inventory.State().weapons) {
+    if (!entry.item.equipped) continue;
+    equipment.weapon =
+        inventory.HandleAt(Items::InventoryTable::kWeapon, entry.slot);
+    Items::WeaponLoadout weapon;
+    if (!equipment.weapon ||
+        !Items::LoadInventoryWeaponStats(weapon, equipment.weapon, inventory)) {
       return std::nullopt;
     }
-    const InventoryModelView& part = inventory.blades.at(blade - 1U);
-    equipment.blade_model = part.model;
-    equipment.blade_material = part.material;
+    equipment.blade_model =
+        static_cast<std::uint8_t>(weapon.blade.weapon_model_id);
+    equipment.blade_material = weapon.blade.material;
   }
-  for (std::size_t i = 0; i < kInventoryShields; ++i) {
-    const InventoryModelView& shield = inventory.shields.at(i);
-    if (shield.equipped) {
-      equipment.shield = i;
-      equipment.shield_model = shield.model;
-      equipment.shield_material = shield.material;
+  for (const auto& entry : inventory.State().shields) {
+    if (!entry.item.equipped) continue;
+    equipment.shield =
+        inventory.HandleAt(Items::InventoryTable::kShield, entry.slot);
+    Items::ShieldLoadout shield;
+    if (!equipment.shield ||
+        !Items::LoadInventoryShieldStats(shield, equipment.shield, inventory)) {
+      return std::nullopt;
     }
+    equipment.shield_model =
+        static_cast<std::uint8_t>(shield.base.weapon_model_id);
+    equipment.shield_material = shield.base.material;
   }
   return equipment;
 }
@@ -1323,7 +1327,7 @@ void RestoreAshleyRuntimeState(ActorSpawnHost& host) {
 
 // decomp: INITBTL.PRG func_800F9CCC (src/BATTLE/INITBTL.PRG/18.c:374)
 void SpawnAshleyWithEquipment(ActorSpawnHost& host) {
-  const AshleyInventory inventory = host.ReadAshleyInventory();
+  const auto& inventory = host.ReadAshleyInventory();
   const std::optional<AshleyEquipment> equipment =
       ChooseAshleyEquipment(inventory);
   if (!equipment) {
@@ -1346,16 +1350,19 @@ void SpawnAshleyWithEquipment(ActorSpawnHost& host) {
   host.LoadAshleyShield(equipment->shield);
   for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
     host.LoadAshleyArmor(limb, std::nullopt);
-    for (std::size_t armor = 0; armor < kInventoryArmor; ++armor) {
-      if (inventory.armor_limbs.at(armor) == limb + 1) {
-        host.LoadAshleyArmor(limb, armor);
+    for (const auto& armor : inventory.State().armor) {
+      if (armor.item.worn_limb == limb + 1) {
+        host.LoadAshleyArmor(
+            limb,
+            inventory.HandleAt(Items::InventoryTable::kArmor, armor.slot));
       }
     }
   }
   host.LoadAshleyAccessory(std::nullopt);
-  for (std::size_t armor = 0; armor < kInventoryArmor; ++armor) {
-    if (inventory.armor_limbs.at(armor) == kAccessoryLimb) {
-      host.LoadAshleyAccessory(armor);
+  for (const auto& armor : inventory.State().armor) {
+    if (armor.item.worn_limb == kAccessoryLimb) {
+      host.LoadAshleyAccessory(
+          inventory.HandleAt(Items::InventoryTable::kArmor, armor.slot));
     }
   }
   if (host.ReadAshleySnapshot().pending) {

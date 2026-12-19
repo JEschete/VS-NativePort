@@ -1,7 +1,7 @@
 #include "Menu/Container/ContainerDetailHelpers.hpp"
 
 #include <cstddef>
-#include <variant>
+#include <string>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Pad.hpp"
@@ -14,72 +14,26 @@ constexpr DetailRow kCategoryHeader{31};
 constexpr std::int16_t kHeaderY = 18;
 constexpr std::int16_t kSelectedX = 155;
 
-template <typename Record>
-Record ReadPart(Items::ContainerWorld& records, Items::ItemCategory category,
-                std::uint32_t reference) {
-  const auto part = records.Read(category, reference - 1U);
-  const auto* typed = std::get_if<Record>(&part);
-  if (typed == nullptr) {
-    records.Refuse("detail part type disagrees with container category");
-  }
-  return *typed;
-}
 }  // namespace
 
 // decomp: vs_menuD_initUiWeapon, src/MENU/MENUD.PRG/234.c:25-59;
 // original instructions 80102A34..80102BAF.
-Items::ItemsStatus BuildWeaponStats(Items::WeaponLoadout& target,
-                                    const Items::InventoryWeapon* source,
-                                    Items::ContainerWorld& records) {
-  Items::WeaponSpawnLoadout parts{};
-  if (source != nullptr) {
-    parts.index = source->index;
-    if (source->blade != 0) {
-      const auto blade = ReadPart<Items::InventoryBlade>(
-          records, Items::ItemCategory::kBlade, source->blade);
-      Items::ReadInventoryBladeStats(parts.blade, blade);
-      parts.material = blade.material;
-    }
-    if (source->grip != 0) {
-      Items::ReadInventoryGripStats(
-          parts.grip, ReadPart<Items::InventoryGrip>(
-                          records, Items::ItemCategory::kGrip, source->grip));
-    }
-    for (std::size_t gem = 0; gem < parts.gems.size(); ++gem) {
-      if (source->gems[gem] != 0) {
-        Items::ReadInventoryGemStats(
-            parts.gems[gem],
-            ReadPart<Items::InventoryGem>(records, Items::ItemCategory::kGem,
-                                          source->gems[gem]));
-      }
-    }
-  }
-  if (source == nullptr) records.Refuse("missing mandatory weapon name source");
-  parts.name = source->name;
-  return Items::BuildWeaponStatsFromParts(target, parts);
+std::expected<void, std::string> BuildWeaponStats(
+    Items::WeaponLoadout& target, Items::ItemHandle source,
+    Items::ContainerWorld& records) {
+  return Items::LoadInventoryWeaponStats(target, source, records.Inventory());
 }
 
 // decomp: vs_menuD_initUiShield, src/MENU/MENUD.PRG/234.c:61-82;
 // original instructions 80102BB0..80102C93.
-void BuildShieldStats(Items::ShieldLoadout& target,
-                      const Items::InventoryShield* source,
-                      Items::ContainerWorld& records) {
-  Items::ShieldSpawnLoadout parts{};
-  if (source != nullptr) {
-    parts.index = source->index;
-    Items::ReadInventoryArmorStats(parts.base, source->base);
-    parts.material = source->base.material;
-    for (std::size_t gem = 0; gem < parts.gems.size(); ++gem) {
-      if (source->gems[gem] != 0) {
-        Items::ReadInventoryGemStats(
-            parts.gems[gem],
-            ReadPart<Items::InventoryGem>(
-                records, Items::ItemCategory::kGem,
-                source->gems[gem] & Items::kShieldGemSlotMask));
-      }
-    }
+std::expected<void, std::string> BuildShieldStats(
+    Items::ShieldLoadout& target, std::optional<Items::ItemHandle> source,
+    Items::ContainerWorld& records) {
+  if (!source) {
+    Items::BuildShieldStatsFromParts(target, {});
+    return {};
   }
-  Items::BuildShieldStatsFromParts(target, parts);
+  return Items::LoadInventoryShieldStats(target, source, records.Inventory());
 }
 
 // decomp: func_80103D50, src/MENU/MENUD.PRG/234.c:660-665;

@@ -39,8 +39,8 @@ struct ControllerEntry {
 };
 
 struct DetailRowText {
-  std::span<char> name;
-  std::span<char> description;
+  std::span<const char> name;
+  std::span<const char> description;
   std::uint32_t row_type = 0;
 };
 

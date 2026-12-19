@@ -22,6 +22,7 @@
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -42,6 +43,7 @@
 #include "Menu/Loot/LootPoliciesLive.hpp"
 #include "Menu/Loot/LootRowsLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
+#include "Menu/Loot/LootStaging.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
 #include "Menu/Loot/Paging.hpp"
 #include "Menu/Sounds.hpp"
@@ -82,14 +84,8 @@ enum class Controller : std::size_t {
 };
 // These are views for the remaining checked Live helpers, not a PS1 heap
 // layout. Ownership is one native allocation, invalidated on release/reset.
-struct WorkspaceViews {
-  VS::Items::InventoryContents inventory{};
-  VS::Items::InventoryContents inventory_backup{};
-  std::array<LootRow, kLootRowCapacity> rows{};
-  std::array<LootRow, kLootRowCapacity> working_rows{};
-};
 std::array<bool, kControllerCount> activeControllers{};
-std::unique_ptr<WorkspaceViews> workspaceViews;
+std::unique_ptr<LootTerminalWorkspace> workspaceViews;
 std::uint64_t refusals = 0;
 
 [[noreturn]] void Refuse(std::string_view reason) {
@@ -201,16 +197,27 @@ void WriteRuntime(const LootTerminalRuntime& runtime,
 }
 void InvalidateWorkspace() {
   if (workspaceViews) {
-    for (auto& weapon : workspaceViews->inventory.weapons) {
-      if (VS::Battle::stringContext.strings[0] == weapon.name.data()) {
-        VS::Battle::stringContext.strings[0] = nullptr;
+    const auto clear_name = [](const Items::InventoryModel& inventory) {
+      for (const auto& weapon : inventory.State().weapons) {
+        if (VS::Battle::stringContext.strings[0] == weapon.item.name.data()) {
+          VS::Battle::stringContext.strings[0] = nullptr;
+        }
       }
+    };
+    clear_name(workspaceViews->inventory);
+    if (workspaceViews->inventory_backup) {
+      clear_name(*workspaceViews->inventory_backup);
+    }
+    if (VS::Battle::stringContext.strings[0] ==
+        workspaceViews->prompt_weapon_name.data()) {
+      VS::Battle::stringContext.strings[0] = nullptr;
     }
   }
   stagedInventory = nullptr;
   inventoryBackup = nullptr;
   lootList = nullptr;
   lootListWorkingCopy = nullptr;
+  lootListCapacity = 0;
   workspaceViews.reset();
 }
 void RequireOwnedWorkspace() {
@@ -235,7 +242,7 @@ std::span<const std::uint8_t> EntryText(std::span<const std::uint8_t> table,
 }
 int LegacyRow(std::optional<std::size_t> row) {
   if (!row) return 0;
-  if (*row >= kLootRowCapacity) Refuse("nested loot row outside owned storage");
+  if (*row >= lootListCapacity) Refuse("nested loot row outside owned storage");
   return static_cast<int>(*row + 1);
 }
 class CallGuard {
@@ -277,56 +284,23 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   LootTerminalRuntime& Runtime() override { return runtime_; }
   LootTerminalWorkspace& Workspace() override {
-    if (!primary_loaded_) {
-      ReadPrimary();
-      primary_loaded_ = true;
-    }
-    return workspace_;
+    if (!workspaceViews) Refuse("missing native loot workspace");
+    return *workspaceViews;
   }
-  void RequireBackups(bool inventory) override {
-    if (lootListWorkingCopy == nullptr) {
-      Refuse("missing loot row backup");
-    }
-    if (!rows_backup_loaded_) {
-      ReadRowBackup();
-      rows_backup_loaded_ = true;
-    }
-    if (inventory) {
-      if (inventoryBackup == nullptr) {
-        Refuse("missing staged inventory backup");
-      }
-      if (!inventory_backup_loaded_) {
-        workspace_.inventory_backup = *inventoryBackup;
-        inventory_backup_loaded_ = true;
-      }
+  void RequireBackups(bool) override {
+    auto& workspace = Workspace();
+    if (workspace.working_rows.size() != workspace.rows.size()) {
+      Refuse("missing native loot row backup");
     }
   }
   void Publish() {
     WriteRuntime(runtime_, framework_);
-    if (primary_loaded_) {
-      if (stagedInventory == nullptr || lootList == nullptr) {
-        Refuse("staged workspace was invalidated during a loot call");
-      }
-      *stagedInventory = workspace_.inventory;
-      const auto rows = std::span(lootList, kLootRowCapacity);
-      for (std::size_t index = 0; index < rows.size(); ++index) {
-        rows[index] = workspace_.rows[index];
-      }
-    }
-    if (rows_backup_loaded_) {
-      if (lootListWorkingCopy == nullptr) {
-        Refuse("row backup was invalidated");
-      }
-      const auto rows = std::span(lootListWorkingCopy, kLootRowCapacity);
-      for (std::size_t index = 0; index < rows.size(); ++index) {
-        rows[index] = workspace_.working_rows[index];
-      }
-    }
-    if (inventory_backup_loaded_) {
-      if (inventoryBackup == nullptr) {
-        Refuse("inventory backup was invalidated");
-      }
-      *inventoryBackup = workspace_.inventory_backup;
+    if (workspaceViews) {
+      stagedInventory = &workspaceViews->inventory;
+      inventoryBackup = &workspaceViews->inventory_backup;
+      lootList = workspaceViews->rows.data();
+      lootListWorkingCopy = workspaceViews->working_rows.data();
+      lootListCapacity = workspaceViews->rows.size();
     }
   }
   template <typename Function, typename... Arguments>
@@ -337,8 +311,7 @@ class LiveTerminalHost final : public LootTerminalHost {
                          std::forward<Arguments>(arguments)...);
     });
   }
-  // Publishes the runtime and workspace, runs `function`, then reads them
-  // back.
+  // Publishes the runtime and workspace views around nested services.
   template <typename Function>
   auto OnState(Function&& function) -> std::invoke_result_t<Function> {
     Publish();
@@ -361,8 +334,8 @@ class LiveTerminalHost final : public LootTerminalHost {
       return std::invoke(std::forward<Typed>(typed), *framework_);
     });
   }
-  Items::InventoryContents AshleyInventory() override {
-    return VS::Items::inventory;
+  const Items::InventoryModel& AshleyInventory() override {
+    return Items::LiveInventory();
   }
   Input::PadState Buttons() override {
     const auto buttons = VS::Input::LiveButtons();
@@ -427,14 +400,13 @@ class LiveTerminalHost final : public LootTerminalHost {
           return Framework::SetLiveMenuItemText(placement, text);
         });
   }
-  void SetWeaponName(std::size_t slot) override {
-    static_cast<void>(Workspace());
-    if (slot >= Items::kWeaponSlots) {
-      Refuse("weapon name outside staged inventory");
-    }
+  void SetWeaponName(Items::ItemHandle item) override {
+    auto& workspace = Workspace();
+    const auto* weapon = workspace.inventory.Weapon(item);
+    if (weapon == nullptr) Refuse("weapon name has a stale or foreign handle");
+    workspace.prompt_weapon_name = weapon->name;
     Publish();
-    VS::Battle::stringContext.strings[0] =
-        stagedInventory->weapons[slot].name.data();
+    VS::Battle::stringContext.strings[0] = workspace.prompt_weapon_name.data();
   }
   void SetItemName(std::uint16_t id) override {
     constexpr auto kItemNameCount =
@@ -578,13 +550,12 @@ class LiveTerminalHost final : public LootTerminalHost {
     if (step >= curve.size()) Refuse("loot animation outside its curve");
     return curve[step];
   }
-  std::uint8_t Capacity(LootCategory category) override {
-    const auto capacities = std::span(VS::Items::kCategoryCapacities);
-    const auto index = static_cast<std::size_t>(category);
-    if (index >= capacities.size()) {
+  std::uint16_t Capacity(LootCategory category) override {
+    const auto table = Items::Inventory::TableForCategory(category);
+    if (!table) {
       Refuse("loot category outside capacity table");
     }
-    return capacities[index];
+    return Items::LiveInventory().Policy().Capacity(*table);
   }
   std::int32_t CountItems(LootCategory category) override {
     return Call([&] {
@@ -632,9 +603,6 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   void ShowDescription(std::size_t row) override {
     static_cast<void>(Workspace());
-    if (inventoryBackup == nullptr) {
-      Refuse("missing description inventory backup");
-    }
     if (row >= runtime_.cursor.count) {
       Refuse("description outside staged loot rows");
     }
@@ -647,10 +615,11 @@ class LiveTerminalHost final : public LootTerminalHost {
   bool ClaimItem(const LootRow& row) override {
     static_cast<void>(Workspace());
     return Call([&] {
-      constexpr int kWriteItem = 16;
-      return Items::Inventory::CopyLiveItem(
-                 row.category | kWriteItem, &VS::Items::inventory,
-                 row.item_index, stagedInventory) != 0;
+      if (CheckLootRow(row, *stagedInventory) != Items::ItemsStatus::kOk) {
+        return false;
+      }
+      return ClaimStagedItem(Items::LiveInventory(), row.item, *stagedInventory)
+          .has_value();
     });
   }
   void RecordKey(std::uint16_t id) override {
@@ -714,19 +683,19 @@ class LiveTerminalHost final : public LootTerminalHost {
         lootListWorkingCopy != nullptr) {
       Refuse("loot workspace already acquired or borrowed by another owner");
     }
-    workspaceViews = std::make_unique<WorkspaceViews>();
-    stagedInventory = &workspaceViews->inventory;
-    inventoryBackup = &workspaceViews->inventory_backup;
-    lootList = workspaceViews->rows.data();
-    lootListWorkingCopy = workspaceViews->working_rows.data();
-    ForgetWorkspace();
+    auto inventory =
+        Items::InventoryModel::Create(Items::LiveInventory().SharedCatalog(),
+                                      Items::LiveInventory().Policy());
+    if (!inventory) Refuse(inventory.error());
+    workspaceViews =
+        std::make_unique<LootTerminalWorkspace>(std::move(*inventory));
+    Publish();
     ReadRuntime(runtime_, framework_);
   }
   void ReleaseWorkspace() override {
     Publish();
     RequireOwnedWorkspace();
     InvalidateWorkspace();
-    ForgetWorkspace();
   }
   void ResetPaging() override {
     Call([] { VS::Menu::Loot::Live::ResetPaging(); });
@@ -781,48 +750,10 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
 
  private:
-  void ReadPrimary() {
-    if (stagedInventory == nullptr || lootList == nullptr) {
-      Refuse("missing staged inventory or loot rows");
-    }
-    workspace_.inventory = *stagedInventory;
-    const auto rows = std::span(lootList, kLootRowCapacity);
-    for (std::size_t index = 0; index < rows.size(); ++index) {
-      workspace_.rows[index] = rows[index];
-    }
-  }
-  void ReadRowBackup() {
-    if (lootListWorkingCopy == nullptr) {
-      Refuse("missing loot row backup");
-    }
-    const auto rows = std::span(lootListWorkingCopy, kLootRowCapacity);
-    for (std::size_t index = 0; index < rows.size(); ++index) {
-      workspace_.working_rows[index] = rows[index];
-    }
-  }
-  void Refresh() {
-    ReadRuntime(runtime_, framework_);
-    if (primary_loaded_) ReadPrimary();
-    if (rows_backup_loaded_) ReadRowBackup();
-    if (inventory_backup_loaded_) {
-      if (inventoryBackup == nullptr) {
-        Refuse("inventory backup was invalidated");
-      }
-      workspace_.inventory_backup = *inventoryBackup;
-    }
-  }
-  void ForgetWorkspace() {
-    primary_loaded_ = false;
-    rows_backup_loaded_ = false;
-    inventory_backup_loaded_ = false;
-  }
+  void Refresh() { ReadRuntime(runtime_, framework_); }
   LootTerminalRuntime runtime_;
-  LootTerminalWorkspace workspace_;
   LootControllers& controllers_;
   Framework::Context* framework_;
-  bool primary_loaded_ = false;
-  bool rows_backup_loaded_ = false;
-  bool inventory_backup_loaded_ = false;
 };
 
 template <typename Function>
@@ -840,7 +771,8 @@ int Execute(Controller controller, LootControllers& controllers,
 }
 std::optional<std::size_t> RowEntry(int initialize) {
   if (initialize == 0) return std::nullopt;
-  if (initialize < 1 || initialize > static_cast<int>(kLootRowCapacity)) {
+  if (initialize < 1 ||
+      static_cast<std::size_t>(initialize) > lootListCapacity) {
     Refuse("loot entry is not a one-based row in owned storage");
   }
   return static_cast<std::size_t>(initialize - 1);

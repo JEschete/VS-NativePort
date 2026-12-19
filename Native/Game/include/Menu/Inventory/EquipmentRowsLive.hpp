@@ -2,6 +2,7 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <cstdint>
+#include <span>
 
 #include "Legacy/Psx.hpp"
 
@@ -18,14 +19,14 @@ struct Context;
 // bound armor table and a missing preview actor or Ashley model slot are
 // refused with a throttled warning.
 namespace VS::Menu::Inventory {
+struct EquipmentRowSource;
 // decomp: MENU3.PRG populateMenuRows (src/MENU/MENU3.PRG/16C.c:38; was
 // _populateMenuRows). menu_text holds a name and a description string (or NULL)
 // per row.
-void LiveCreateEquipmentRows(int count, std::uint16_t** menu_text,
-                             int* row_types);
+void LiveCreateEquipmentRows(std::span<const EquipmentRowSource> rows);
 // LiveCreateEquipmentRows on a screen's framework context.
-void CreateOwnedEquipmentRows(Framework::Context& framework, int count,
-                              std::uint16_t** menu_text, int* row_types);
+void CreateOwnedEquipmentRows(Framework::Context& framework,
+                              std::span<const EquipmentRowSource> rows);
 // decomp: MENU3.PRG getSelectedItemRow (src/MENU/MENU3.PRG/16C.c:100; was
 // _getSelectedItemRow).
 int LiveSelectedEquipmentRow();

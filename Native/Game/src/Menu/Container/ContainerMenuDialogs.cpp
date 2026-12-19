@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <variant>
+#include <utility>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Pad.hpp"
@@ -117,18 +117,17 @@ void StoreDecimal(std::span<std::uint8_t> digits, std::uint8_t value) {
   digits[0] = static_cast<std::uint8_t>(split >> kNibbleShift);
 }
 
-Items::InventoryMisc MiscRecord(Items::ContainerWorld& records,
-                                std::uint8_t index) {
-  const auto item = records.Read(Category::kMisc, index);
-  const auto* misc = std::get_if<Items::InventoryMisc>(&item);
-  if (misc == nullptr) records.Refuse("discard stack is not a misc record");
+Items::MiscItem MiscRecord(Items::ContainerWorld& records,
+                           Items::ItemHandle item) {
+  const auto* misc = records.Inventory().Misc(item);
+  if (misc == nullptr) records.Refuse("discard stack has an invalid handle");
   return *misc;
 }
 
 void InitializeQuantity(DiscardMenuState& state,
                         DiscardPresentation& presentation,
                         MenuDialogWorld& world) {
-  state.maximum = MiscRecord(world.ActiveRecords(), state.record_index).count;
+  state.maximum = MiscRecord(world.ActiveRecords(), state.item).count;
   StoreDecimal(
       std::span(presentation.text).subspan(kFirstMaximumDigit, kQuantityDigits),
       state.maximum);
@@ -154,14 +153,19 @@ std::int32_t PollDiscardActions(DiscardMenuState& state, MenuDialogWorld& world,
   world.PlaySound(DialogSound::kDiscard);
   auto& records = world.ActiveRecords();
   if (quantity) {
-    auto stack = MiscRecord(records, state.record_index);
+    auto stack = MiscRecord(records, state.item);
+    if (state.quantity > stack.count) {
+      world.Refuse("discard quantity exceeds the current stack");
+    }
     if (stack.count != state.quantity) {
       stack.count = static_cast<std::uint8_t>(stack.count - state.quantity);
-      records.Write(Category::kMisc, state.record_index, stack);
+      const auto updated =
+          records.Inventory().Update(state.item, std::move(stack));
+      if (!updated) world.Refuse(updated.error());
       return result;
     }
   }
-  Items::ClearContainerItem(state.category, state.record_index, records);
+  Items::ClearContainerItem(state.item, records);
   return result;
 }
 
@@ -297,8 +301,7 @@ std::int32_t UpdateDiscardMenu(DiscardMenuState& state,
                                MenuDialogWorld& world,
                                std::optional<DiscardEntry> entry) {
   if (entry.has_value()) {
-    state.category = entry->category;
-    state.record_index = entry->record_index;
+    state.item = entry->item;
     state.kind = entry->kind;
     world.InitializeInformationBox();
     const auto help = world.HelpText();

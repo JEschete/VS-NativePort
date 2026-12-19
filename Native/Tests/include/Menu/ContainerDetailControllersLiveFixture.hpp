@@ -3,8 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "Items/ContainerTransfersLiveFixture.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/Container/ContainerDetailControllersLive.hpp"
 #include "Menu/ItemDetailDispatchLiveFixture.hpp"
@@ -45,78 +48,116 @@ struct ContainerLiveFixture : item_detail_tests::DispatchLiveFixture {
   }
   ~ContainerLiveFixture() { detail::ResetLiveContainerDetailControllers(); }
 
-  static void Bind(VS::Items::Container& owner) {
+  static void Bind(items::ContainerStorage& owner) {
     VS::Menu::container::containerData = &owner;
     VS::Menu::Framework::SessionShownItems().Show(owner.items);
   }
   void AddContainerWeapon() {
-    AddWeapon();
-    auto& owner = containers.storage->container;
-    owner.items.blades[kContainerPart] = VS::Items::inventory.blades[0];
-    owner.items.grips[kContainerPart] = VS::Items::inventory.grips[0];
-    owner.items.grips[kContainerPart].id = kFirstGripHelpId;
-    owner.items.grips[kContainerPart].category = kGripCategory;
-    auto weapon = VS::Items::inventory.weapons[0];
-    weapon.blade = kContainerPart + 1;
-    weapon.grip = kContainerPart + 1;
-    owner.items.weapons[kContainerWeapon] = weapon;
-    owner.items.weapons[0] = weapon;
-    owner.indices.weapons[0] = kContainerWeapon + 1;
-    owner.indices.weapons[1] = 1;
+    items::InventoryState state;
+    state.blades = {{0, Blade(1, kBladeStrength)},
+                    {kContainerPart, Blade(1, kBladeStrength)}};
+    state.grips = {{0, Grip(101, 2)}, {kContainerPart, Grip(101, 2)}};
+    items::WeaponItem weapon{.blade = 0, .grip = 0};
+    weapon.name.fill(static_cast<char>(VS::Render::kTextTerminator));
+    weapon.name[0] = 1;
+    state.weapons.push_back({0, weapon});
+    weapon.blade = kContainerPart;
+    weapon.grip = kContainerPart;
+    state.weapons.push_back({kContainerWeapon, weapon});
+    SetItems(std::move(state), items::ItemCategory::kWeapon,
+             {kContainerWeapon, 0});
   }
   void AddContainerBlade() {
-    AddParts();
-    auto& owner = containers.storage->container;
-    owner.items.blades[kContainerPart] =
-        std::span(VS::Items::inventory.blades).back();
-    owner.items.blades[0] = VS::Items::inventory.blades[0];
-    owner.indices.blades[0] = kContainerPart + 1;
-    owner.indices.blades[1] = 1;
+    items::InventoryState state;
+    state.blades = {{0, Blade(1, kBladeStrength)},
+                    {kContainerPart,
+                     Blade(2, equipment_detail_tests::kSecondBladeStrength)}};
+    SetItems(std::move(state), items::ItemCategory::kBlade,
+             {kContainerPart, 0});
   }
   void AddContainerGrip() {
-    AddParts();
-    auto& owner = containers.storage->container;
-    owner.items.grips[kContainerPart] =
-        std::span(VS::Items::inventory.grips).back();
-    owner.items.grips[0] = VS::Items::inventory.grips[0];
-    owner.items.grips[kContainerPart].id = kFirstGripHelpId + 1;
-    owner.items.grips[kContainerPart].category = kGripCategory;
-    owner.items.grips[0].id = kFirstGripHelpId;
-    owner.items.grips[0].category = kGripCategory;
-    owner.indices.grips[0] = kContainerPart + 1;
-    owner.indices.grips[1] = 1;
+    items::InventoryState state;
+    state.grips = {{0, Grip(101, 2)}, {kContainerPart, Grip(102, 3)}};
+    SetItems(std::move(state), items::ItemCategory::kGrip, {kContainerPart, 0});
   }
   void AddContainerShield() {
-    AddShield();
-    auto& owner = containers.storage->container;
-    owner.items.shields[kContainerWeapon] = VS::Items::inventory.shields[0];
-    owner.items.shields[0] = VS::Items::inventory.shields[0];
-    owner.indices.shields[0] = kContainerWeapon + 1;
-    owner.indices.shields[1] = 1;
+    auto base = container_test_models::Shield().base;
+    base.durability = {.dp = equipment_detail_tests::kCurrentDp,
+                       .max_dp = equipment_detail_tests::kMaxDp,
+                       .pp = equipment_detail_tests::kCurrentPp,
+                       .max_pp = equipment_detail_tests::kMaxPp};
+    items::InventoryState state;
+    state.shields = {{0, {.base = base}}, {kContainerWeapon, {.base = base}}};
+    SetItems(std::move(state), items::ItemCategory::kShield,
+             {kContainerWeapon, 0});
   }
   void AddContainerArmor() {
-    AddArmor();
-    auto& owner = containers.storage->container;
-    owner.items.armor[0] = VS::Items::inventory.armor[0];
-    owner.items.armor[kContainerPart] =
-        std::span(VS::Items::inventory.armor).back();
-    owner.indices.armor[0] = 1;
-    owner.indices.armor[1] = kContainerPart + 1;
+    auto armor = container_test_models::Armor();
+    armor.durability = {.dp = 500, .max_dp = 1000};
+    armor.attributes = {.strength = -7, .intelligence = 9};
+    armor.classes[0] = -3;
+    armor.affinities[0] = 4;
+    items::InventoryState state;
+    state.armor.push_back({0, armor});
+    armor.definition = "helm.item-144";
+    state.armor.push_back({kContainerPart, armor});
+    SetItems(std::move(state), items::ItemCategory::kArmor,
+             {0, kContainerPart});
   }
   void AddContainerGems() {
-    AddGems();
-    auto& owner = containers.storage->container;
-    owner.items.gems[0] = VS::Items::inventory.gems[0];
-    owner.items.gems[kContainerGem] =
-        std::span(VS::Items::inventory.gems).back();
-    owner.indices.gems[0] = kContainerGem + 1;
-    owner.indices.gems[1] = 1;
+    auto gem = container_test_models::Gem();
+    gem.attributes = {.strength = 5};
+    gem.classes[0] = -4;
+    gem.affinities[0] = 7;
+    items::InventoryState state;
+    state.gems.push_back({0, gem});
+    gem.definition = "gem.item-262";
+    gem.attributes.strength = 9;
+    state.gems.push_back({kContainerGem, gem});
+    SetItems(std::move(state), items::ItemCategory::kGem, {kContainerGem, 0});
   }
   void Advance(int (*update)(int)) {
     for (int tick = 0; tick < kContainerFrames; ++tick) {
       IdleRows();
       (void)update(0);
     }
+  }
+
+ private:
+  static items::BladeItem Blade(int id, int strength) {
+    auto blade = container_test_models::Blade(id);
+    blade.durability = {.dp = equipment_detail_tests::kCurrentDp,
+                        .max_dp = equipment_detail_tests::kMaxDp,
+                        .pp = equipment_detail_tests::kCurrentPp,
+                        .max_pp = equipment_detail_tests::kMaxPp};
+    blade.attributes = {.strength = strength};
+    blade.cost = equipment_detail_tests::kBladeCost;
+    blade.damage_type = 1;
+    blade.range.range = equipment_detail_tests::kBladeRange;
+    blade.classes[0] = equipment_detail_tests::kBladeClass;
+    blade.affinities[0] = equipment_detail_tests::kBladeAffinity;
+    return blade;
+  }
+  static items::GripItem Grip(int id, std::uint8_t sockets) {
+    auto grip = container_test_models::Grip(id);
+    grip.gem_capacity = sockets;
+    grip.attributes = {.strength = kGripStrength};
+    grip.types[1] = -2;
+    return grip;
+  }
+  void SetItems(items::InventoryState state, items::ItemCategory category,
+                std::initializer_list<std::uint16_t> slots) {
+    auto& owner = containers.storage->container;
+    owner =
+        container_test_models::Storage(items::kStoragePolicy, std::move(state));
+    const auto table = items::Inventory::TableForCategory(category);
+    if (!table) throw std::invalid_argument("missing native test category");
+    std::vector<items::ItemHandle> order;
+    for (const auto slot : slots) {
+      order.push_back(container_test_models::Handle(owner.items, *table, slot));
+    }
+    owner.SetOrder(category, order);
+    Bind(owner);
   }
 };
 }  // namespace container_detail_controllers_tests

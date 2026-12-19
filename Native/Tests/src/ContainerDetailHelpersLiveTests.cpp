@@ -4,8 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -13,6 +17,7 @@
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Items/ContainerTransfersLiveFixture.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
 #include "Menu/ContainerDetailHelpersSamples.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
@@ -21,6 +26,8 @@
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/Inventory.hpp"
+#include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 
 using VS::Legacy::isendprim;
 using VS::Legacy::nextPrim;
@@ -31,10 +38,42 @@ namespace detail = VS::Menu::container;
 namespace items = VS::Items;
 namespace fw = VS::Menu::Framework;
 namespace samples = container_detail_helpers_tests::samples;
+namespace model = container_test_models;
 using equipment_detail_tests::ValueRestore;
 constexpr int kSelected = 20;
 constexpr std::size_t kHeader = 31;
 using MemoryBytes = std::array<std::uint8_t, sizeof(fw::MenuMemory)>;
+
+items::InventoryModel ItemRowsInventory() {
+  auto model = items::InventoryModel::Create(VS::test_support::AllItemCatalog(),
+                                             items::kStoragePolicy);
+  if (!model) FAIL(model.error());
+  return std::move(*model);
+}
+
+items::ItemHandle AddRowWeapon(items::InventoryModel& inventory,
+                               std::string blade) {
+  auto weapon = inventory.Deliver(items::WeaponDelivery{
+      .blade = {.definition = std::move(blade),
+                .category = 1,
+                .damage_type = 1,
+                .material = "material.iron"},
+      .grip = {.definition = "grip.item-100", .category = 1, .gem_capacity = 1},
+      .gems = {items::GemItem{.definition = "gem.item-262"}}});
+  if (!weapon) FAIL(weapon.error());
+  return *weapon;
+}
+
+items::WeaponLoadout RequireRowWeaponLoadout(fw::LiveItemRowsHost& host,
+                                             items::ItemHandle weapon,
+                                             std::string_view failure) {
+  const auto loadout = host.InventoryWeaponLoadout(weapon);
+  if (!loadout) {
+    FAIL(failure);
+    return {};
+  }
+  return *loadout;
+}
 
 struct LiveFixture : equipment_detail_tests::LiveFixture {
   container_transfers_tests::LiveFixture containers;
@@ -57,12 +96,11 @@ struct LiveFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::container::detailsClosedWithTriangle = samples::kOldTriangle;
   }
 
-  void AddContainerWeapon() {
+  items::ItemHandle AddContainerWeapon() {
     auto& owner = containers.storage->container.items;
-    owner.blades.back() = samples::kBlade;
-    owner.grips.back() = samples::kGrip;
-    owner.gems.back() = samples::kWeaponGem;
-    owner.weapons.back() = samples::kWeapon;
+    owner = model::Model(items::kStoragePolicy, samples::WeaponState());
+    containers.storage->container.RebuildOrders();
+    return model::Handle(owner, items::InventoryTable::kWeapon, 31);
   }
 
   void ActivateOtherRow() {
@@ -155,96 +193,110 @@ void CheckTabGlyphs(std::span<const DrawnSprite> sprites) {
 TEST_CASE("F02925 live stats use actual record conversion and equipment rules",
           "[container-detail-helpers-live][F02925]") {
   LiveFixture fixture;
-  fixture.AddContainerWeapon();
+  const auto weapon = fixture.AddContainerWeapon();
   auto& owner = fixture.containers.storage->container.items;
-  const auto source = samples::kWeapon;
   VS::Items::WeaponLoadout target{};
-  detail::BuildLiveWeaponStats(&target, &owner.weapons.back(), &owner);
+  detail::BuildLiveWeaponStats(&target, weapon, &owner);
   CHECK(target.blade.id == 41);
-  CHECK(target.grip.id == 300);
-  CHECK(target.gems[2].id == 511);
+  CHECK(target.grip.id == 100);
+  CHECK(target.gems[2].id == 262);
   CHECK(target.attributes.current_strength == 19);
-  CHECK(target.blade.material == 0x34);
-  CHECK(target.index == 0xFE);
-  CHECK(target.name == source.name);
+  CHECK(target.blade.material == 4);
+  CHECK(target.inventory_item == weapon);
+  CHECK(target.name == owner.Weapon(weapon)->name);
 }
 
-TEST_CASE("F02925 actual item-row host reloads its current container owner",
+TEST_CASE("F02925 actual item-row host checks the shown native owner",
           "[container-detail-helpers-live][F02925]") {
-  LiveFixture fixture;
-  fixture.AddContainerWeapon();
-  VS::Menu::Framework::SessionShownItems().Show(
-      fixture.containers.storage->container.items);
+  auto inventory = ItemRowsInventory();
+  auto next = ItemRowsInventory();
+  const auto weapon = AddRowWeapon(inventory, "blade.item-41");
+  const auto replacement = AddRowWeapon(next, "blade.item-17");
+  const ValueRestore<fw::ShownItems> shown(fw::SessionShownItems());
+  fw::SessionShownItems().Show(inventory);
   fw::LiveItemRowsHost host;
-  auto loadout = host.InventoryWeaponLoadout(samples::kWeapon);
-  if (!loadout) {
-    FAIL("missing current container weapon loadout");
-    return;
-  }
-  CHECK(loadout->gems[2].id == 511);
-  CHECK(loadout->blade.id == 41);
-  auto& next = fixture.containers.replacement->container;
-  constexpr std::uint8_t kReplacementBlade = 17;
-  std::span(next.items.blades).back().id = kReplacementBlade;
-  VS::Menu::container::containerData = &next;
-  loadout = host.InventoryWeaponLoadout(samples::kWeapon);
-  if (!loadout) {
-    FAIL("missing replacement container weapon loadout");
-    return;
-  }
-  CHECK(loadout->blade.id == kReplacementBlade);
-}
-
-TEST_CASE("F02925 zero optional parts do not require a container owner",
-          "[container-detail-helpers-live][F02925]") {
-  LiveFixture fixture;
-  VS::Items::InventoryWeapon source{};
-  source.name[std::size(source.name) - 1] = 'z';
-  VS::Items::WeaponLoadout target{};
-  VS::Menu::container::containerData = nullptr;
-  VS::Menu::Framework::SessionWorkspace().rows = {};
-  detail::BuildLiveWeaponStats(&target, &source, nullptr);
-  CHECK(target.name[23] == 'z');
-  CHECK(target.blade.id == 0);
+  const auto loadout = RequireRowWeaponLoadout(
+      host, weapon, "missing current container weapon loadout");
+  CHECK(loadout.gems[0].id == 262);
+  CHECK(loadout.blade.id == 41);
+  fw::SessionShownItems().Show(next);
+  VS::test_support::ChannelWarnings warnings{"menu.framework"};
+  CHECK_FALSE(host.InventoryWeaponLoadout(weapon).has_value());
+  const auto replacement_loadout = RequireRowWeaponLoadout(
+      host, replacement, "missing replacement container weapon loadout");
+  CHECK(replacement_loadout.blade.id == 17);
+  CHECK(replacement_loadout.inventory_item == replacement);
+  CHECK(warnings.messages.size() == 1);
 }
 
 TEST_CASE(
-    "F02926 live shield uses flagged references and retains reserved data",
-    "[container-detail-helpers-live][F02926]") {
+    "F02925 explicit native model does not require the global container view",
+    "[container-detail-helpers-live][F02925]") {
+  LiveFixture fixture;
+  const auto weapon = fixture.AddContainerWeapon();
+  auto& owner = fixture.containers.storage->container.items;
+  auto name = owner.Weapon(weapon)->name;
+  name.back() = 'z';
+  model::Accept(owner.Rename(weapon, name));
+  VS::Items::WeaponLoadout target{};
+  VS::Menu::container::containerData = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
+  detail::BuildLiveWeaponStats(&target, weapon, &owner);
+  CHECK(target.name[23] == 'z');
+  CHECK(target.blade.id == 41);
+}
+
+TEST_CASE("F02926 live shield uses native sockets and retains reserved data",
+          "[container-detail-helpers-live][F02926]") {
   LiveFixture fixture;
   auto& owner = fixture.containers.storage->container.items;
-  owner.gems[samples::kFlaggedGemIndex] = samples::kShieldGem;
-  owner.shields.back() = samples::kShield;
+  owner = model::Model(items::kStoragePolicy, samples::ShieldState());
+  const auto shield = model::Handle(owner, items::InventoryTable::kShield, 31);
   VS::Items::ShieldLoadout target{};
   std::span(target.reserved0).back() = samples::kReservedHeaderTail;
-  detail::BuildLiveShieldStats(&target, &owner.shields.back(), &owner);
-  CHECK(target.index == 255);
-  CHECK(target.base.id == 31);
-  CHECK(target.gems[0].id == 500);
+  detail::BuildLiveShieldStats(&target, shield, &owner);
+  CHECK(target.inventory_item == shield);
+  CHECK(target.base.id == 127);
+  CHECK(target.gems[0].id == 261);
   CHECK(target.gems[1].id == 0);
-  CHECK(target.gems[2].id == 500);
+  CHECK(target.gems[2].id == 262);
   CHECK(target.attributes.current_strength == -6);
   CHECK(target.reserved0[5] == 71);
-  detail::BuildLiveShieldStats(&target, nullptr, nullptr);
+  detail::BuildLiveShieldStats(&target, std::nullopt, nullptr);
   CHECK(target.base.id == 0);
   CHECK(target.reserved0[5] == 71);
 }
 
-TEST_CASE("F02926 actual item-row host uses flagged container gem records",
+TEST_CASE("F02926 actual item-row host uses native sockets and signed stats",
           "[container-detail-helpers-live][F02926]") {
-  LiveFixture fixture;
-  auto& owner = fixture.containers.storage->container.items;
-  owner.gems[samples::kFlaggedGemIndex] = samples::kShieldGem;
-  VS::Menu::Framework::SessionShownItems().Show(owner);
-  fw::LiveItemRowsHost host;
-  const auto loadout = host.InventoryShieldLoadout(samples::kShield);
+  auto inventory = ItemRowsInventory();
+  const auto shield = inventory.Deliver(items::ShieldDelivery{
+      .base = {.definition = "shield.item-127",
+               .category = 1,
+               .gem_capacity = 3,
+               .attributes = {.strength = -400},
+               .material = "material.iron"},
+      .gems = {items::GemItem{.definition = "gem.item-261",
+                              .attributes = {.strength = 150}},
+               items::GemItem{.definition = "gem.item-262",
+                              .attributes = {.strength = -300}}}});
+  if (!shield) FAIL(shield.error());
+  const auto sockets = inventory.SetGems(
+      *shield,
+      {inventory.HandleAt(items::InventoryTable::kGem, 0), std::nullopt,
+       inventory.HandleAt(items::InventoryTable::kGem, 1)});
+  if (!sockets) FAIL(sockets.error());
+  fw::LiveItemRowsHost host(inventory);
+  const auto loadout = host.InventoryShieldLoadout(*shield);
   if (!loadout) {
     FAIL("missing current container shield loadout");
     return;
   }
-  CHECK(loadout->gems[0].id == 500);
-  CHECK(loadout->gems[2].id == 500);
-  CHECK(loadout->attributes.current_strength == -6);
+  CHECK(loadout->gems[0].id == 261);
+  CHECK(loadout->gems[1].id == 0);
+  CHECK(loadout->gems[2].id == 262);
+  CHECK(loadout->attributes.current_strength == -550);
+  CHECK(loadout->inventory_item == *shield);
 }
 
 TEST_CASE(
@@ -270,13 +322,14 @@ TEST_CASE(
     "[container-detail-helpers-live][F02943]") {
   LiveFixture fixture;
   auto& owner = fixture.containers.storage->container;
-  owner.items.weapons[0].blade = 1;
-  std::span(owner.items.weapons).back().blade = samples::kWeapon.blade;
+  model::Take(owner.items.Deliver(model::Weapon()));
+  model::Take(owner.items.Deliver(model::Weapon()));
   VS::Input::LiveControllerState().buttons.repeat = VS::Input::L1;
   CHECK(detail::PollLiveDetailsPaging(0, 0) == 1);
   VS::Menu::container::containerData =
       &fixture.containers.replacement->container;
-  fixture.containers.replacement->container.items.weapons[0].blade = 1;
+  model::Take(
+      fixture.containers.replacement->container.items.Deliver(model::Weapon()));
   CHECK(detail::PollLiveDetailsPaging(0, 0) == 0);
   VS::Menu::container::containerData = nullptr;
   VS::Input::LiveControllerState().buttons.held = VS::Input::L1 | VS::Input::R1;
@@ -361,8 +414,15 @@ TEST_CASE("F02949 live selection preserves exact container cursor bytes",
   expected.fill(samples::kReservedByte);
   VS::Menu::Framework::SessionMenuMemory() =
       std::bit_cast<VS::Menu::Framework::MenuMemory>(expected);
-  std::span(fixture.containers.storage->container.indices.misc).back() =
+  auto policy = items::kStoragePolicy;
+  policy.capacities[static_cast<std::size_t>(items::InventoryTable::kMisc)] =
       samples::kHalfwordToken;
+  items::InventoryState state;
+  for (std::uint16_t slot = 0; slot < 255; ++slot) {
+    state.misc.push_back({slot, model::Misc()});
+  }
+  state.misc.push_back({65534, model::Misc()});
+  fixture.containers.storage->container = model::Storage(policy, state);
   expected[samples::kCursorBase + samples::kMiscCategory * 2] = 0;
   expected[samples::kCursorBase + samples::kMiscCategory * 2 + 1] =
       samples::kByteMax;
@@ -372,8 +432,9 @@ TEST_CASE("F02949 live selection preserves exact container cursor bytes",
         expected);
   VS::Menu::container::containerData =
       &fixture.containers.replacement->container;
-  std::span(fixture.containers.replacement->container.indices.misc).back() =
-      samples::kByteOverflowToken;
+  state.misc.back().slot = 255;
+  fixture.containers.replacement->container =
+      model::Storage(items::kStoragePolicy, state);
   CHECK(detail::SelectLiveDetailsItem(6, 255) == 256);
 }
 

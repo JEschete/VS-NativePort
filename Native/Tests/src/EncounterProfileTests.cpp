@@ -6,8 +6,10 @@
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -34,6 +36,7 @@
 #include "Menu/Setup/SetupLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "Title/NewGame.hpp"
 
 using VS::Battle::kActionTypeBreakArt;
@@ -44,9 +47,7 @@ struct ProfileFixture {
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
   decltype(VS::State::artsStatus) saved_arts = VS::State::artsStatus;
-  decltype(VS::Items::inventory) saved_inventory = VS::Items::inventory;
-  decltype(VS::Items::inventoryIndices) saved_indices =
-      VS::Items::inventoryIndices;
+  VS::test_support::LiveInventoryScope inventory_scope;
   decltype(std::to_array(VS::State::learnedActionFlags)) saved_learned =
       std::to_array(VS::State::learnedActionFlags);
   decltype(VS::Battle::actionDefinitions) saved_actions =
@@ -65,10 +66,12 @@ struct ProfileFixture {
     VS::Input::LiveSettings() = {};
     VS::Input::LiveSettings().menu_flags = 0x2D8;
     VS::State::stateFlags.intro_state = 0;
-    VS::Items::inventory = {};
-    VS::Items::inventory.weapons[0].is_equipped = 1;
-    VS::Items::inventory.weapons[0].blade = 1;
-    VS::Items::inventory.blades[0].category = 3;
+    auto weapon = VS::test_support::InventoryWeapon();
+    weapon.blade.category = 3;
+    const auto item = VS::test_support::InventoryValue(
+        VS::Items::LiveInventory().Deliver(std::move(weapon)));
+    VS::test_support::InventoryOk(
+        VS::Items::LiveInventory().SetEquipped(item, true));
     std::fill_n(VS::State::learnedActionFlags, saved_learned.size(), 0);
     const std::array<char, 3> chain{22, 23, 24}, defense{40, 41, 42};
     std::copy(chain.begin(), chain.end(),
@@ -85,8 +88,6 @@ struct ProfileFixture {
     VS::Input::LiveSettings() = saved_settings;
     VS::State::stateFlags = saved_flags;
     VS::State::artsStatus = saved_arts;
-    VS::Items::inventory = saved_inventory;
-    VS::Items::inventoryIndices = saved_indices;
     std::copy(saved_learned.begin(), saved_learned.end(),
               VS::State::learnedActionFlags);
     std::copy(saved_actions.begin(), saved_actions.end(),
@@ -131,25 +132,28 @@ void CheckBaseAttributes(const VS::Battle::ActorStats& stats) {
   CHECK(stats.total_agility == 140);
 }
 void CheckStockedSlots(std::set<int>& supplied) {
+  const auto& inventory = VS::Items::LiveInventory();
   for (std::size_t slot = 0; slot < 58; ++slot) {
-    const auto& item = VS::Items::inventory.misc[slot];
-    CAPTURE(slot, item.id);
-    CHECK(item.count == 10);
-    CHECK(item.index == static_cast<int>(slot + 1));
-    CHECK(VS::Items::inventoryIndices.misc[slot] == slot + 1);
-    CHECK(supplied.insert(item.id).second);
+    const auto& item = inventory.State().misc.at(slot);
+    const auto ref = inventory.Items().Find(item.item.definition);
+    const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+    REQUIRE(definition != nullptr);
+    if (definition == nullptr) return;
+    CAPTURE(slot, definition->legacy_id);
+    CHECK(item.item.count == 10);
+    CHECK(item.slot == slot);
+    CHECK(inventory.State().order.misc.at(slot) == slot);
+    CHECK(supplied.insert(static_cast<int>(definition->legacy_id)).second);
   }
 }
 
 void CheckUnusedSlots() {
   for (std::size_t slot = 58; slot < 64; ++slot) {
-    const auto& item = VS::Items::inventory.misc[slot];
     CAPTURE(slot);
-    CHECK(item.id == 0);
-    CHECK(item.count == 0);
-    CHECK(item.index == 0);
-    CHECK(VS::Items::inventoryIndices.misc[slot] == 0);
+    CHECK_FALSE(VS::Items::LiveInventory().HandleAt(
+        VS::Items::InventoryTable::kMisc, slot));
   }
+  CHECK(VS::Items::LiveInventory().State().order.misc.size() == 58);
 }
 std::set<unsigned> BindFullSpellClasses(
     std::array<std::array<std::uint8_t, 18>, 4>& classes) {
@@ -265,16 +269,13 @@ TEST_CASE("All-spells profile preserves inventory equipment and resources",
           "[combat][profile][spells]") {
   ProfileFixture fixture;
   StatFixture actor;
-  const auto inventory = VS::Items::inventory;
-  const auto indices = VS::Items::inventoryIndices;
+  const auto inventory = VS::Items::LiveInventory().State();
   const auto stats = actor.stats;
   std::array<std::array<std::uint8_t, 18>, 4> classes{};
   BindFullSpellClasses(classes);
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllSpells);
-  CHECK(std::memcmp(&inventory, &VS::Items::inventory, sizeof inventory) == 0);
-  CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices, sizeof indices) ==
-        0);
+  CHECK(inventory == VS::Items::LiveInventory().State());
   CHECK(stats == actor.stats);
   CHECK(VS::Input::LiveSettings().mapped_chain_abilities[0] == 0);
   CHECK(VS::Input::LiveSettings().mapped_defense_abilities[0] == 0);
@@ -347,16 +348,13 @@ TEST_CASE("Ability profiles preserve resources and story progression",
   auto expected_flags = VS::State::stateFlags;
   expected_flags.intro_state = 3;
   const auto arts = VS::State::artsStatus;
-  const auto inventory = VS::Items::inventory;
-  const auto indices = VS::Items::inventoryIndices;
+  const auto inventory = VS::Items::LiveInventory().State();
   const auto stats = actor.stats;
   VS::Game::InitializeEncounterPlayerProfile(profile);
   CHECK(std::memcmp(&expected_flags, &VS::State::stateFlags,
                     sizeof expected_flags) == 0);
   CHECK(std::memcmp(&arts, &VS::State::artsStatus, sizeof arts) == 0);
-  CHECK(std::memcmp(&inventory, &VS::Items::inventory, sizeof inventory) == 0);
-  CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices, sizeof indices) ==
-        0);
+  CHECK(inventory == VS::Items::LiveInventory().State());
   CHECK(stats == actor.stats);
   CHECK(VS::Input::LiveSettings().menu_flags == 0x3F8);
 }
@@ -438,15 +436,18 @@ TEST_CASE(
     "Two item profiles cover named misc items without expanding inventory",
     "[combat][profile][items]") {
   ProfileFixture fixture;
-  const auto equipment = VS::Items::inventory;
+  const auto equipment = VS::Items::LiveInventory().State();
   const auto learned = std::to_array(VS::State::learnedActionFlags);
   std::set<int> supplied;
   for (const auto profile : {VS::Game::EncounterProfile::kAllItemsA,
                              VS::Game::EncounterProfile::kAllItemsB}) {
     VS::Game::InitializeEncounterPlayerProfile(profile);
-    CHECK(std::size(VS::Items::inventory.misc) == 64);
-    CHECK(std::memcmp(&equipment, &VS::Items::inventory,
-                      offsetof(VS::Items::InventoryContents, misc)) == 0);
+    CHECK(VS::Items::LiveInventory().Policy().Capacity(
+              VS::Items::InventoryTable::kMisc) == 64);
+    auto unchanged = VS::Items::LiveInventory().State();
+    unchanged.misc = equipment.misc;
+    unchanged.order.misc = equipment.order.misc;
+    CHECK(unchanged == equipment);
     CHECK(std::to_array(VS::State::learnedActionFlags) == learned);
     CHECK(VS::Input::LiveSettings().menu_flags == 0x3F8);
     CHECK(VS::State::stateFlags.intro_state == 3);
@@ -471,15 +472,17 @@ TEST_CASE("Item profile initialization resets stacks and obsolete indices",
   for (const auto profile : {VS::Game::EncounterProfile::kAllItemsA,
                              VS::Game::EncounterProfile::kAllItemsB}) {
     VS::Game::InitializeEncounterPlayerProfile(profile);
-    const auto stock = VS::Items::inventory;
-    const auto indices = VS::Items::inventoryIndices;
-    VS::Items::inventory.misc[0].count = 0;
-    VS::Items::inventory.misc[63] = {323, 1, 64};
-    VS::Items::inventoryIndices.misc[63] = 64;
+    const auto stock = VS::Items::LiveInventory().State();
+    auto modified = stock;
+    modified.misc.front().item.count = 1;
+    modified.misc.push_back({63, {VS::test_support::ItemDefinition(323), 1}});
+    modified.order.misc.push_back(63);
+    VS::Items::ReplaceLiveInventory(
+        VS::test_support::InventoryValue(VS::Items::InventoryModel::FromState(
+            VS::test_support::InventoryCatalog(), VS::Items::kCarriedPolicy,
+            std::move(modified))));
     VS::Game::InitializeEncounterPlayerProfile(profile);
-    CHECK(std::memcmp(&stock, &VS::Items::inventory, sizeof(stock)) == 0);
-    CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices,
-                      sizeof(indices)) == 0);
+    CHECK(stock == VS::Items::LiveInventory().State());
     VS::Game::EncounterSetup setup;
     setup.profile = profile;
     CHECK(VS::combat_lab::DecodeSetup(VS::combat_lab::EncodeSetup(setup))
@@ -490,14 +493,14 @@ TEST_CASE("Item profile initialization resets stacks and obsolete indices",
 TEST_CASE("Lab precondition controls reject inactive sessions and bad commands",
           "[combat][profile][items]") {
   ProfileFixture fixture;
-  const auto inventory = VS::Items::inventory;
+  const auto inventory = VS::Items::LiveInventory().State();
   CHECK_FALSE(
       VS::Game::AdjustEncounterPlayer(VS::Game::EncounterAdjustment::kLowerHp));
   CHECK_FALSE(VS::Game::AdjustEncounterPlayer(
       VS::Game::EncounterAdjustment::kRestoreMp));
   CHECK_FALSE(
       VS::Game::AdjustEncounterPlayer(VS::Game::EncounterAdjustment::kCount));
-  CHECK(std::memcmp(&inventory, &VS::Items::inventory, sizeof(inventory)) == 0);
+  CHECK(inventory == VS::Items::LiveInventory().State());
 }
 
 TEST_CASE("Lab movement ailment uses Numbness rather than the leg injury flag",
@@ -510,8 +513,9 @@ TEST_CASE("Lab movement ailment uses Numbness rather than the leg injury flag",
 
 TEST_CASE("Ashley startup overrides fill resources and set base attributes",
           "[combat][profile][items][stats]") {
+  VS::test_support::LiveInventoryScope inventory_scope;
   StatFixture fixture;
-  const auto inventory = VS::Items::inventory;
+  const auto inventory = VS::Items::LiveInventory().State();
   const auto learned = VS::Battle::actionDefinitions;
   const VS::Game::EncounterStatOverrides overrides{999, 200, 120, 130, 140};
   VS::Game::InitializeEncounterPlayerStats(overrides);
@@ -521,7 +525,7 @@ TEST_CASE("Ashley startup overrides fill resources and set base attributes",
   CHECK(fixture.stats.max_mp == 200);
   CheckBaseAttributes(fixture.stats);
   CHECK(fixture.stats.risk == 7);
-  CHECK(std::memcmp(&inventory, &VS::Items::inventory, sizeof(inventory)) == 0);
+  CHECK(inventory == VS::Items::LiveInventory().State());
   CHECK(std::memcmp(learned.data(), VS::Battle::actionDefinitions.data(),
                     sizeof(VS::Battle::actionDefinitions)) == 0);
 }
@@ -679,12 +683,12 @@ TEST_CASE("Default and bare-hands setup preserve stock parts and inventory",
           "[combat][profile][weapon]") {
   using Weapon = VS::Game::EncounterWeapon;
   ProfileFixture fixture;
-  auto expected = VS::Items::inventory;
+  auto expected = VS::Items::LiveInventory().State();
   VS::Game::InitializeEncounterPlayerWeapon(Weapon::kDefault);
-  CHECK(std::memcmp(&expected, &VS::Items::inventory, sizeof expected) == 0);
-  for (auto& weapon : expected.weapons) weapon.is_equipped = 0;
+  CHECK(expected == VS::Items::LiveInventory().State());
+  for (auto& weapon : expected.weapons) weapon.item.equipped = false;
   VS::Game::InitializeEncounterPlayerWeapon(Weapon::kBareHands);
-  CHECK(std::memcmp(&expected, &VS::Items::inventory, sizeof expected) == 0);
+  CHECK(expected == VS::Items::LiveInventory().State());
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kPostMinotaur);
   CHECK(VS::Battle::actionDefinitions[220].unlocked == 1);
@@ -737,50 +741,82 @@ void CheckWeaponStats(const VS::Items::WeaponLoadout& actual,
                     sizeof actual.baseline) == 0);
 }
 
-VS::Items::InventoryContents CheckWeaponParts(
-    const VS::Items::InventoryContents& original,
-    VS::Items::InventoryWeapon& slot, int category) {
-  auto& inventory = VS::Items::inventory;
-  if (slot.blade == 0 || slot.blade > std::size(inventory.blades) ||
-      slot.grip == 0 || slot.grip > std::size(inventory.grips)) {
-    throw std::runtime_error(
-        "equipped weapon part indices exceed inventory capacity");
-  }
+VS::Items::InventoryState CheckWeaponParts(
+    const VS::Items::InventoryState& original,
+    const VS::Items::Slotted<VS::Items::WeaponItem>& slot, int category) {
+  const auto& inventory = VS::Items::LiveInventory();
   const std::array<int, 9> blades{1, 15, 25, 35, 51, 60, 70, 71, 83};
   const std::array<int, 9> grips{96, 96, 96, 105, 106, 111, 105, 115, 121};
   const std::array<int, 9> models{1, 15, 28, 35, 55, 60, 68, 71, 83};
   const std::array<bool, 9> two_handed{false, false, true, false, true,
                                        false, true,  true, true};
-  const auto index = static_cast<std::size_t>(&slot - inventory.weapons.data());
-  auto& blade = inventory.blades[slot.blade - 1];
-  auto& grip = inventory.grips[slot.grip - 1];
-  CHECK(std::tuple(blade.id, grip.id, blade.weapon_model_id, blade.category) ==
+  const auto blade_item = VS::test_support::InventoryHandle(
+      inventory, VS::Items::InventoryTable::kBlade, slot.item.blade);
+  const auto grip_item = VS::test_support::InventoryHandle(
+      inventory, VS::Items::InventoryTable::kGrip, slot.item.grip);
+  const auto* blade = inventory.Blade(blade_item);
+  const auto* grip = inventory.Grip(grip_item);
+  if (blade == nullptr || grip == nullptr) {
+    throw std::runtime_error("missing Lab weapon parts");
+  }
+  const auto number = [&](const std::string& id) {
+    const auto ref = inventory.Items().Find(id);
+    const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+    if (definition == nullptr) {
+      throw std::runtime_error("missing Lab item definition");
+    }
+    return static_cast<int>(definition->legacy_id);
+  };
+  CHECK(std::tuple(number(blade->definition), number(grip->definition),
+                   blade->model, blade->category) ==
         std::tuple(blades[category - 1], grips[category - 1],
                    models[category - 1], category));
-  const auto typed_blade = blade;
-  const auto typed_grip = grip;
   VS::Menu::Setup::Session session;
   CHECK(VS::Menu::Setup::RunLiveSetup(
             session, [&](VS::Menu::Setup::Context& context) {
-              return VS::Menu::Setup::IsGripCompatible(context, &typed_blade,
-                                                       &typed_grip)
+              return VS::Menu::Setup::IsGripCompatible(context, blade, grip)
                          ? 1
                          : 0;
             }) != 0);
-  CHECK(std::tuple(blade.assembled_weapon_index, grip.assembled_weapon_index,
-                   slot.blade, slot.grip) ==
-        std::tuple(original.blades[slot.blade - 1].assembled_weapon_index,
-                   original.grips[slot.grip - 1].assembled_weapon_index,
-                   original.weapons[index].blade,
-                   original.weapons[index].grip));
+  const auto weapon_item = VS::test_support::InventoryHandle(
+      inventory, VS::Items::InventoryTable::kWeapon, slot.slot);
+  CHECK(VS::test_support::InventoryValue(inventory.Parent(blade_item)) ==
+        weapon_item);
+  CHECK(VS::test_support::InventoryValue(inventory.Parent(grip_item)) ==
+        weapon_item);
   auto expected = original;
-  expected.blades[slot.blade - 1] = blade;
-  expected.grips[slot.grip - 1] = grip;
-  expected.weapons[index].name = slot.name;
+  const auto expected_blade =
+      std::ranges::find(expected.blades, slot.item.blade,
+                        &VS::Items::Slotted<VS::Items::BladeItem>::slot);
+  const auto expected_grip =
+      std::ranges::find(expected.grips, slot.item.grip,
+                        &VS::Items::Slotted<VS::Items::GripItem>::slot);
+  const auto expected_weapon =
+      std::ranges::find(expected.weapons, slot.slot,
+                        &VS::Items::Slotted<VS::Items::WeaponItem>::slot);
+  if (expected_blade == expected.blades.end() ||
+      expected_grip == expected.grips.end() ||
+      expected_weapon == expected.weapons.end()) {
+    throw std::runtime_error("Lab replaced a stock slot");
+  }
+  expected_blade->item = *blade;
+  expected_grip->item = *grip;
+  expected_weapon->item.name = slot.item.name;
   if (two_handed[category - 1]) {
-    for (auto& shield : expected.shields) shield.is_equipped = 0;
+    for (auto& shield : expected.shields) shield.item.equipped = false;
   }
   return expected;
+}
+
+void CheckWeaponReentry(const VS::Items::InventoryModel& original,
+                        VS::Game::EncounterWeapon choice,
+                        const VS::Items::InventoryState& expected) {
+  VS::Game::InitializeEncounterPlayerWeapon(choice);
+  CHECK(VS::Items::LiveInventory().State() == expected);
+  VS::Items::ReplaceLiveInventory(original);
+  VS::Game::InitializeEncounterPlayerWeapon(
+      VS::Game::EncounterWeapon::kDefault);
+  CHECK(VS::Items::LiveInventory().State() == original.State());
 }
 }  // namespace
 
@@ -790,54 +826,79 @@ TEST_CASE(
   OpenWeaponSourceData();
   ProfileFixture fixture;
   WeaponHeap heap;
-  auto& inventory = VS::Items::inventory;
-  std::memcpy(&inventory, VS::Title::kNewGameInventoryTemplate,
-              sizeof inventory);
-  if (GENERATE(false, true)) inventory.shields[0].is_equipped = 1;
-  const auto original = inventory;
-  const auto indices = VS::Items::inventoryIndices;
+  VS::Items::InventoryContents imported{};
+  std::memcpy(&imported, VS::Title::kNewGameInventoryTemplate, sizeof imported);
+  auto original =
+      VS::test_support::InventoryValue(VS::Items::InventoryModel::FromRecords(
+          VS::test_support::InventoryCatalog(), imported, {},
+          VS::Items::OrderImport::kCompact));
+  if (GENERATE(false, true)) {
+    const auto shield = VS::test_support::InventoryValue(
+        original.Deliver(VS::Items::ShieldDelivery{
+            .base = VS::test_support::InventoryArmor(127)}));
+    VS::test_support::InventoryOk(original.SetEquipped(shield, true));
+  }
   for (int category = 1; category <= 9; ++category) {
     CAPTURE(category);
     const auto choice = static_cast<VS::Game::EncounterWeapon>(category);
-    inventory = original;
+    VS::Items::ReplaceLiveInventory(original);
     VS::Game::InitializeEncounterPlayerWeapon(choice);
+    const auto& inventory = VS::Items::LiveInventory();
     const auto slot = std::ranges::find_if(
-        inventory.weapons,
-        [](const auto& weapon) { return weapon.is_equipped != 0; });
-    REQUIRE(slot != std::end(inventory.weapons));
-    const auto expected = CheckWeaponParts(original, *slot, category);
-    CHECK(std::memcmp(&inventory, &expected, sizeof inventory) == 0);
-    CHECK(std::memcmp(&indices, &VS::Items::inventoryIndices, sizeof indices) ==
-          0);
+        inventory.State().weapons,
+        [](const auto& weapon) { return weapon.item.equipped; });
+    REQUIRE(slot != inventory.State().weapons.end());
+    if (slot == inventory.State().weapons.end()) return;
+    const auto expected = CheckWeaponParts(original.State(), *slot, category);
+    CHECK(inventory.State() == expected);
+    CHECK(inventory.State().order == original.State().order);
     const auto source = VS::Game::ReadEncounterWeapon(choice);
     REQUIRE(source);
+    if (!source) return;
     VS::Items::WeaponLoadout actual{};
-    VS::Items::LoadLiveInventoryWeaponStats(&actual, &*slot);
+    VS::Items::LoadLiveInventoryWeaponStats(
+        &actual,
+        VS::test_support::InventoryHandle(
+            inventory, VS::Items::InventoryTable::kWeapon, slot->slot));
     CheckWeaponStats(actual, *source);
-    VS::Game::InitializeEncounterPlayerWeapon(choice);
-    CHECK(std::memcmp(&inventory, &expected, sizeof inventory) == 0);
-    inventory = original;
-    VS::Game::InitializeEncounterPlayerWeapon(
-        VS::Game::EncounterWeapon::kDefault);
-    CHECK(std::memcmp(&inventory, &original, sizeof inventory) == 0);
+    CheckWeaponReentry(original, choice, expected);
   }
 }
 
-TEST_CASE("Weapon setup rejects invalid stock links without mutating inventory",
+TEST_CASE("Weapon setup refuses gems or no equipped item without mutation",
           "[combat][profile][weapon][disc]") {
   OpenWeaponSourceData();
   ProfileFixture fixture;
-  auto& inventory = VS::Items::inventory;
-  inventory.weapons[0].grip = 1;
-  SECTION("blade missing") { inventory.weapons[0].blade = 0; }
-  SECTION("blade outside capacity") { inventory.weapons[0].blade = 17; }
-  SECTION("grip missing") { inventory.weapons[0].grip = 0; }
-  SECTION("grip outside capacity") { inventory.weapons[0].grip = 17; }
-  SECTION("existing gems") { inventory.weapons[0].gems[0] = 1; }
-  SECTION("no equipped weapon") { inventory.weapons[0].is_equipped = 0; }
-  SECTION("multiple equipped weapons") { inventory.weapons[1].is_equipped = 1; }
-  const auto expected = inventory;
+  auto& inventory = VS::Items::LiveInventory();
+  const auto weapon = VS::test_support::InventoryHandle(
+      inventory, VS::Items::InventoryTable::kWeapon);
+  SECTION("existing gems") {
+    const auto gem = VS::test_support::InventoryValue(
+        inventory.Add(VS::test_support::InventoryGem()));
+    VS::test_support::InventoryOk(inventory.SetGems(weapon, {gem}));
+  }
+  SECTION("no equipped weapon") {
+    VS::test_support::InventoryOk(inventory.SetEquipped(weapon, false));
+  }
+  const auto expected = inventory.State();
   CHECK_THROWS(VS::Game::InitializeEncounterPlayerWeapon(
       VS::Game::EncounterWeapon::kDagger));
-  CHECK(std::memcmp(&inventory, &expected, sizeof inventory) == 0);
+  CHECK(VS::Items::LiveInventory().State() == expected);
+}
+
+TEST_CASE("Native Lab inventory construction rejects invalid part links",
+          "[combat][profile][weapon][native-inventory]") {
+  ProfileFixture fixture;
+  const auto original = VS::Items::LiveInventory().State();
+  for (const bool blade : {false, true}) {
+    for (const std::uint16_t missing : {1, 17}) {
+      auto invalid = original;
+      auto& weapon = invalid.weapons.front().item;
+      (blade ? weapon.blade : weapon.grip) = missing;
+      CHECK_FALSE(VS::Items::InventoryModel::FromState(
+          VS::test_support::InventoryCatalog(), VS::Items::kCarriedPolicy,
+          std::move(invalid)));
+    }
+  }
+  CHECK(VS::Items::LiveInventory().State() == original);
 }

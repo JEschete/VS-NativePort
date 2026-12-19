@@ -199,9 +199,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x7FA04, sizeof VS::Battle::limbStatusFlags,
      &VS::Battle::limbStatusFlags,
      sizeof VS::Battle::limbStatusFlags},  // G00026 D_800E8204
-    {"BATTLE/BATTLE.PRG", 0x7FA14, sizeof VS::Items::itemCategoryUpperIds,
-     &VS::Items::itemCategoryUpperIds,
-     sizeof VS::Items::itemCategoryUpperIds},  // G00027 _itemCategorySizes
     {"BATTLE/BATTLE.PRG", 0x7FAF4, sizeof VS::Battle::bladePpDamageBonuses,
      &VS::Battle::bladePpDamageBonuses,
      sizeof VS::Battle::bladePpDamageBonuses},  // G00030 D_800E82F4

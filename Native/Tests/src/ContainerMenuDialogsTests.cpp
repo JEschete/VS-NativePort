@@ -14,6 +14,8 @@ using container_dialog_tests::Operation;
 namespace dialogs = container_dialog_tests::dialogs;
 namespace framework = container_dialog_tests::framework;
 namespace items = container_dialog_tests::items;
+namespace model = container_test_models;
+using Table = items::InventoryTable;
 using Category = items::ItemCategory;
 using Sound = dialogs::DialogSound;
 using Step = dialogs::DiscardStep;
@@ -27,8 +29,6 @@ constexpr std::uint8_t kCountLimit = 120;
 constexpr std::uint8_t kChosenQuantity = 3;
 constexpr std::uint8_t kSmallStack = 10;
 constexpr std::uint8_t kStaleQuantity = 20;
-constexpr std::uint8_t kLastBladeToken = 64;
-constexpr std::uint8_t kExampleBladeId = 9;
 constexpr std::uint8_t kExampleQuantity = 7;
 constexpr std::uint8_t kTwoRowsRemaining = 14;
 constexpr std::int32_t kFirstListRow = 20;
@@ -97,11 +97,14 @@ TEST_CASE(
     "F02970 creates unsigned last-slot quantities and genuine space glyphs",
     "[container-menu-dialogs]") {
   DialogWorld world;
-  dialogs::DiscardMenuState state{Step::kCreateQuantity, Category::kMisc,
-                                  kLastMiscIndex};
+  items::InventoryState inventory;
+  inventory.misc.push_back(
+      {kLastMiscIndex, model::Misc(kMaximumQuantity, kMiscItemId)});
+  world.first_owner = model::Storage(items::kStoragePolicy, inventory);
+  const auto item =
+      model::Handle(world.first_owner.items, Table::kMisc, kLastMiscIndex);
+  dialogs::DiscardMenuState state{.step = Step::kCreateQuantity, .item = item};
   dialogs::DiscardPresentation presentation;
-  world.first_owner.items.misc.back() = {.id = kMiscItemId,
-                                         .count = kMaximumQuantity};
   REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == 0);
   REQUIRE(state.maximum == 255);
   REQUIRE(presentation.text[6] == 2);
@@ -117,9 +120,11 @@ TEST_CASE(
     "F02970 respects simultaneous repeat and non-clamping quantity bounds",
     "[container-menu-dialogs]") {
   DialogWorld world;
-  dialogs::DiscardMenuState state{
-      Step::kQuantityInput, Category::kMisc, 0, 1, 2,
-      kAlmostHundred,       kCountLimit};
+  dialogs::DiscardMenuState state{.step = Step::kQuantityInput,
+                                  .kind = 1,
+                                  .place = 2,
+                                  .quantity = kAlmostHundred,
+                                  .maximum = kCountLimit};
   dialogs::DiscardPresentation presentation;
   world.repeated = VS::Input::Up;
   REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == 0);
@@ -141,14 +146,17 @@ TEST_CASE(
     "F02970 gives triangle priority and never discards on quantity cancel",
     "[container-menu-dialogs]") {
   DialogWorld world;
-  dialogs::DiscardMenuState state{
-      Step::kQuantityInput, Category::kMisc, 0, 1, 0,
-      kChosenQuantity,      kSmallStack};
+  const auto item = model::Take(
+      world.first_owner.items.Add(model::Misc(kSmallStack, kMiscItemId)));
+  dialogs::DiscardMenuState state{.step = Step::kQuantityInput,
+                                  .item = item,
+                                  .kind = 1,
+                                  .quantity = kChosenQuantity,
+                                  .maximum = kSmallStack};
   dialogs::DiscardPresentation presentation;
-  world.first_owner.items.misc[0] = {.id = kMiscItemId, .count = kSmallStack};
   world.pressed = VS::Input::Circle | VS::Input::Triangle | VS::Input::Cross;
   REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == -2);
-  REQUIRE(world.first_owner.items.misc[0].count == 10);
+  REQUIRE(world.first_owner.items.Misc(item)->count == 10);
   REQUIRE(state.step == Step::kQuantityInput);
   world.pressed = VS::Input::Circle;
   REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == 0);
@@ -156,49 +164,57 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "F02970 uses the post-sound owner and preserves byte subtraction wrap",
+    "F02970 refuses a foreign post-sound owner without subtracting its stack",
     "[container-menu-dialogs]") {
   DialogWorld world;
-  dialogs::DiscardMenuState state{
-      Step::kConfirmationInput, Category::kMisc, kLastMiscIndex, 1, 0,
-      kStaleQuantity,           kStaleQuantity};
+  const auto item = model::Take(
+      world.first_owner.items.Add(model::Misc(kStaleQuantity, kMiscItemId)));
+  const auto other = model::Take(
+      world.second_owner.items.Add(model::Misc(kSmallStack, kOtherMiscItemId)));
+  dialogs::DiscardMenuState state{.step = Step::kConfirmationInput,
+                                  .item = item,
+                                  .kind = 1,
+                                  .quantity = kStaleQuantity,
+                                  .maximum = kStaleQuantity};
   dialogs::DiscardPresentation presentation;
-  world.first_owner.items.misc.back() = {.id = kMiscItemId,
-                                         .count = kStaleQuantity};
-  world.second_owner.items.misc.back() = {.id = kOtherMiscItemId,
-                                          .count = kSmallStack};
   world.action = 0;
   world.callback = [&](Operation operation) {
     if (operation == Operation::kSound) world.active = &world.second_owner;
   };
-  REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == 1);
-  REQUIRE(world.first_owner.items.misc.back().count == 20);
-  REQUIRE(world.second_owner.items.misc.back().count == 246);
-  REQUIRE(world.second_owner.items.misc.back().id == 322);
+  REQUIRE_THROWS(dialogs::UpdateDiscardMenu(state, presentation, world));
+  REQUIRE(world.first_owner.items.Misc(item)->count == 20);
+  REQUIRE(world.second_owner.items.Misc(other)->count == 10);
+  REQUIRE(world.second_owner.items.Misc(other)->definition ==
+          model::Misc(10, 322).definition);
 }
 
 TEST_CASE(
-    "F02970 preserves partial equipment clears at a missing required grip",
+    "F02970 stale equipment selection cannot clear a replacement assembly",
     "[container-menu-dialogs]") {
   DialogWorld world;
-  dialogs::DiscardMenuState state{Step::kSingleInput, Category::kWeapon};
+  const auto stale =
+      model::Take(world.first_owner.items.Deliver(model::Weapon()));
+  model::Accept(world.first_owner.items.Remove(stale));
+  const auto replacement =
+      model::Take(world.first_owner.items.Deliver(model::Weapon()));
+  dialogs::DiscardMenuState state{.step = Step::kSingleInput, .item = stale};
   dialogs::DiscardPresentation presentation;
-  world.first_owner.items.weapons[0] = {.blade = kLastBladeToken, .grip = 0};
-  world.first_owner.items.blades.back().id = kExampleBladeId;
+  const auto before = world.first_owner.items.State();
   world.action = 0;
   REQUIRE_THROWS_AS(dialogs::UpdateDiscardMenu(state, presentation, world),
                     std::out_of_range);
-  REQUIRE(world.first_owner.items.blades.back().id == 0);
-  REQUIRE(world.first_owner.items.blades.back().index == 64);
-  REQUIRE(world.first_owner.items.weapons[0].blade == 64);
+  REQUIRE(world.first_owner.items.State() == before);
+  REQUIRE(world.first_owner.items.Check(replacement).has_value());
 }
 
 TEST_CASE("F02970 requires the digit table only for a reached vertical repeat",
           "[container-menu-dialogs]") {
   DialogWorld world;
-  dialogs::DiscardMenuState state{
-      Step::kQuantityInput, Category::kMisc,  0,          1,
-      kUnrecognizedByte,    kExampleQuantity, kSmallStack};
+  dialogs::DiscardMenuState state{.step = Step::kQuantityInput,
+                                  .kind = 1,
+                                  .place = kUnrecognizedByte,
+                                  .quantity = kExampleQuantity,
+                                  .maximum = kSmallStack};
   dialogs::DiscardPresentation presentation;
   REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == 0);
   world.repeated = VS::Input::Up;

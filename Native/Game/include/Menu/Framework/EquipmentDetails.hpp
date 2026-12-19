@@ -128,7 +128,7 @@ struct EquipmentDetailsState {
   std::array<std::int32_t, kComparisonStatCount> comparison_accessory{};
   std::uint8_t subtype = 0;
   // vs_mainMenu_currentStatusViewItem: the 1-based item shown.
-  std::uint8_t item = 0;
+  std::uint16_t item = 0;
   std::uint8_t enabled_pages = 0;
   std::uint8_t page = 0;
   // vs_mainMenu_selectedStatusViewElement.
@@ -155,7 +155,7 @@ struct EquipmentDetailsDisplay {
   std::uint8_t bars_target = 0;
   // vs_mainMenu_renderStatusView's cursor step and previous item.
   std::uint8_t cursor_step = 0;
-  std::uint8_t previous_item = 0;
+  std::uint16_t previous_item = 0;
   // vs_mainMenu_drawClassAffinityType's direction and slide step.
   std::int32_t panel_direction = 0;
   std::uint8_t panel_slide = 0;
@@ -197,17 +197,18 @@ class EquipmentDetailsHost {
   virtual void Refuse(std::string_view what) = 0;
   // The item tables, texts and string buffer the detail rows format with.
   [[nodiscard]] virtual ItemRowsHost& Rows() = 0;
-  // Ashley's equipped weapon, shield and limb armour; nothing before her
-  // statistics are loaded or for a limb past five.
-  [[nodiscard]] virtual std::optional<Items::WeaponLoadout>
-  EquippedWeapon() = 0;
-  [[nodiscard]] virtual std::optional<Items::ShieldLoadout>
-  EquippedShield() = 0;
+  // Ashley's loadout for this exact inventory instance; nothing before her
+  // statistics are loaded or when the instance is stale, foreign or differs
+  // from the actor's equipped handle.
+  [[nodiscard]] virtual std::optional<Items::WeaponLoadout> EquippedWeapon(
+      Items::ItemHandle weapon) = 0;
+  [[nodiscard]] virtual std::optional<Items::ShieldLoadout> EquippedShield(
+      Items::ItemHandle shield) = 0;
   [[nodiscard]] virtual std::optional<Items::ArmorLoadout> EquippedArmor(
-      int limb) = 0;
-  // vs_battle_applyArmor over an inventory record.
+      Items::ItemHandle armor) = 0;
+  // The checked armour instance in Rows().Inventory().
   [[nodiscard]] virtual std::optional<Items::ArmorLoadout>
-  InventoryArmorLoadout(const Items::InventoryArmor& armor) = 0;
+  InventoryArmorLoadout(Items::ItemHandle armor) = 0;
   // Battle actor `actor`'s statistics; nothing for an absent actor.
   [[nodiscard]] virtual std::optional<ActorComparisonStats> ActorStats(
       int actor) = 0;
@@ -248,8 +249,8 @@ struct EquipmentDetailsContext {
   EquipmentDetailsHost& host;
 };
 
-// MAINMENU.PRG 2D10.c: the stats of the 1-based item of each table (0 for
-// none where the original allowed it).
+// MAINMENU.PRG 2D10.c: checked 1-based menu tokens in the bound native model
+// (0 for none where the original allowed it).
 void ResetEquipmentStats(EquipmentDetailsState& state,
                          EquipmentDetailsDisplay& display);
 void SetWeaponStats(EquipmentDetailsContext& ctx, int weapon);

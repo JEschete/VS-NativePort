@@ -18,6 +18,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Loot/LootRows.hpp"
 #include "Menu/Loot/LootScreen.hpp"
+#include "Menu/Loot/LootStaging.hpp"
 #include "Menu/Loot/Paging.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
@@ -44,69 +45,42 @@ Paging& PagingState() {
 // Ashley's room for each row, checked with the copy the claim makes.
 class AshleyClaimCheck final : public ClaimCheck {
  public:
-  explicit AshleyClaimCheck(const char* operation)
-      : operation_(operation),
-        ashley_(VS::Items::inventory),
-        indices_(VS::Items::inventoryIndices) {}
+  explicit AshleyClaimCheck(const char* operation) : operation_(operation) {}
 
-  bool Fits(const LootRow& row,
-            const items::InventoryContents& staged) override {
-    const auto copy = items::Inventory::CopyItem(
-        row.category, ashley_, row.item_index, staged, indices_, ashley_);
-    item_live::WarnRefusal(operation_, copy.status);
-    return copy.slot != 0;
-  }
-
-  // A misc check rebuilds Ashley's display order, as the original copy did.
-  void Commit() const {
-    VS::Items::inventory = ashley_;
-    VS::Items::inventoryIndices = indices_;
+  bool Fits(const LootRow& row, const items::InventoryModel& staged) override {
+    const auto status = CheckLootRow(row, staged);
+    item_live::WarnRefusal(operation_, status);
+    return status == items::ItemsStatus::kOk &&
+           CanClaimStagedItem(items::LiveInventory(), row.item, staged)
+               .has_value();
   }
 
  private:
   const char* operation_;
-  items::InventoryContents ashley_;
-  items::InventoryIndices indices_;
 };
 
-std::span<LootRow, kLootRowCapacity> LiveRows() {
-  return std::span<LootRow, kLootRowCapacity>(lootList, kLootRowCapacity);
-}
+std::span<LootRow> LiveRows() { return {lootList, lootListCapacity}; }
 
-// The screen allocates VS::Menu::Loot::kRowCapacity rows with the working
-// inventory.
+// The screen owns one row per slot allowed by the staging policy.
 std::optional<LootStaging> Load(const char* operation) {
   if (stagedInventory == nullptr || lootList == nullptr) {
     item_live::WarnNullRecord(operation);
     return std::nullopt;
   }
-  std::optional<LootStaging> staging(std::in_place);
-  staging->inventory = *stagedInventory;
-  const auto rows = LiveRows();
-  for (std::size_t i = 0; i < rows.size(); ++i) {
-    staging->rows[i] = rows[i];
-  }
-  staging->cursor = {
-      .count = lootListCount,
-      .offset = lootListOffset,
-      .selected = selectedLoot,
-  };
-  staging->batch = PagingState().batch;
-  staging->difficulty =
-      static_cast<std::uint8_t>(VS::State::stateFlags.difficulty);
-  return staging;
+  return LootStaging{.inventory = *stagedInventory,
+                     .rows = LiveRows(),
+                     .cursor = {.count = lootListCount,
+                                .offset = lootListOffset,
+                                .selected = selectedLoot},
+                     .batch = PagingState().batch,
+                     .difficulty = static_cast<std::uint8_t>(
+                         VS::State::stateFlags.difficulty)};
 }
 
 void Store(const LootStaging& staging) {
-  *stagedInventory = staging.inventory;
-  const auto rows = LiveRows();
-  for (std::size_t i = 0; i < rows.size(); ++i) {
-    rows[i] = staging.rows[i];
-  }
   lootListCount = staging.cursor.count;
   lootListOffset = staging.cursor.offset;
   selectedLoot = staging.cursor.selected;
-  PagingState().batch = staging.batch;
 }
 
 // Runs `apply` over the loaded rows with Ashley's room checks.
@@ -116,7 +90,6 @@ void Update(const char* operation, Apply&& apply) {
   if (!staging) return;
   AshleyClaimCheck check(operation);
   std::forward<Apply>(apply)(*staging, check);
-  check.Commit();
   Store(*staging);
 }
 
@@ -137,17 +110,15 @@ void RefreshClaimableRows() {
          });
 }
 
-void AppendLootRow(int category, int slot) {
+void AppendLootRow(items::ItemCategory category, items::ItemHandle item) {
   constexpr const char* kOperation = "Menu::Loot::AppendLootRow";
-  if (category < 0 ||
-      category >= static_cast<int>(items::ItemCategory::kManage)) {
+  if (category >= items::ItemCategory::kManage) {
     item_live::WarnRefusal(kOperation, items::ItemsStatus::kCategoryOutOfRange);
     return;
   }
   auto staging = Load(kOperation);
   if (!staging) return;
-  if (!VS::Menu::Loot::AppendLootRow(
-          *staging, static_cast<items::ItemCategory>(category), slot)) {
+  if (!VS::Menu::Loot::AppendLootRow(*staging, category, item)) {
     item_live::WarnRefusal(kOperation, items::ItemsStatus::kSlotOutOfRange);
     return;
   }
@@ -188,9 +159,8 @@ void StageDropRecord(VS::Items::BattleLoot* record) {
   std::size_t index = 0;
   while (index < sources.size() && sources[index] != record) ++index;
   if (index == sources.size()) sources.push_back(record);
-  const auto typed = *record;
-  Update(kOperation, [&typed, index](LootStaging& staging, ClaimCheck& check) {
-    VS::Menu::Loot::StageDropRecord(typed, index, staging, check);
+  Update(kOperation, [record, index](LootStaging& staging, ClaimCheck& check) {
+    VS::Menu::Loot::StageDropRecord(*record, index, staging, check);
   });
 }
 

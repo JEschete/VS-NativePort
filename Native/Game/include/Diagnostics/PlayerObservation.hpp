@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -80,7 +82,7 @@ struct EncounterMenuRowState {
   std::string text;
   bool disabled = false;
   bool selected = false;
-  int item_id = 0;
+  std::uint32_t item_id = 0;
   int item_count = 0;
 };
 
@@ -99,7 +101,7 @@ struct EncounterMenuState {
   int spell_level_count = 0;
   int shortcut = 0;
   bool loot_input_ready = false;
-  int loot_count = 0;
+  std::size_t loot_count = 0;
   std::vector<EncounterMenuRowState> rows;
 };
 

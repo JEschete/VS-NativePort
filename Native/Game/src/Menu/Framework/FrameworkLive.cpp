@@ -1173,7 +1173,12 @@ class LiveHost final : public Host {
   }
 
   void BindInventoryViews() override {
-    SessionShownItems().Show(VS::Items::inventory);
+    const auto& inventory = VS::Items::LiveInventoryOwner();
+    if (inventory) {
+      SessionShownItems().Show(*inventory);
+    } else {
+      SessionShownItems().Clear();
+    }
   }
 
   void UpdateStatPanels() override {
@@ -2059,12 +2064,12 @@ SortStats EquipmentSortStats(const VS::Items::EquipmentPart& part) {
   return EquipmentStats(part);
 }
 
-int LiveMiscSortValue(int stat, const VS::Items::InventoryMisc* misc) {
+int LiveMiscSortValue(int stat, const MiscSortStats* misc) {
   if (misc == nullptr) {
     VS::Core::LogWarn("menu.framework", "sort key of an absent item");
     return 0;
   }
-  return MiscSortValue(stat, {.id = misc->id, .count = misc->count});
+  return MiscSortValue(stat, *misc);
 }
 
 int LiveEquipmentSortValue(int stat,

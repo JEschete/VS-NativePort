@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Menu::Framework {
@@ -14,12 +14,12 @@ struct Context;
 namespace VS::Menu::container {
 // decomp: setWeaponUi (src/MENU/MENUD.PRG/234.c:811; was _setWeaponUi),
 // 801041E0.
-void LiveBuildWeaponRow(VS::Items::ContainerData* container, char** row_strings,
-                        int* row_types, char* buffer, int index);
+void LiveBuildWeaponRow(Items::InventoryModel* container, char** row_strings,
+                        int* row_types, char* buffer, Items::ItemHandle item);
 // decomp: setShieldUi (src/MENU/MENUD.PRG/234.c:821; was _setShieldUi),
 // 8010425C.
-void LiveBuildShieldRow(VS::Items::ContainerData* container, char** row_strings,
-                        int* row_types, char* buffer, int index);
+void LiveBuildShieldRow(Items::InventoryModel* container, char** row_strings,
+                        int* row_types, char* buffer, Items::ItemHandle item);
 // decomp: func_80107490 (src/MENU/MENUD.PRG/234.c:2394), 80107490.
 int LiveUpdateItemList(int transfer_direction_selection);
 // decomp: func_801089BC (src/MENU/MENUD.PRG/234.c:3040), 801089BC.

@@ -13,7 +13,7 @@
 
 #include "Items/ContainerGemCounts.hpp"
 #include "Items/ContainerIndexing.hpp"
-#include "Items/ContainerTables.hpp"
+#include "Items/ContainerTestModels.hpp"
 #include "Menu/Container/ContainerCapacity.hpp"
 
 namespace container_capacity_tests {
@@ -29,17 +29,17 @@ struct DrawEvent {
 
 struct World final : capacity::StorageCapacityWorld,
                      capacity::CapacityTransferWorld {
-  items::ContainerStorage source;
-  items::ContainerStorage destination;
-  items::ContainerStorage staged;
-  items::ContainerStorage bag;
+  items::ContainerStorage source = container_test_models::Storage();
+  items::ContainerStorage destination = container_test_models::Storage();
+  items::ContainerStorage staged = container_test_models::Storage();
+  items::ContainerStorage bag =
+      container_test_models::Storage(items::kCarriedPolicy);
   items::ContainerWorld* active = &source;
   items::ContainerWorld* receiving = &destination;
   items::ContainerWorld* staging = &staged;
   items::ContainerWorld* summary_bag = &bag;
   items::ContainerWorld* summary_container = &destination;
-  std::array<std::uint16_t, capacity::kPendingTransferEntries> pending{};
-  std::size_t pending_extent = pending.size();
+  std::vector<items::ItemHandle> pending;
   items::ContainerCapacities limits = items::kContainerCapacities;
   items::ContainerCapacities bag_limits{};
   std::vector<DrawEvent> draws;
@@ -92,8 +92,8 @@ struct World final : capacity::StorageCapacityWorld,
     if (staging_callback) staging_callback();
     return *staging;
   }
-  std::span<const std::uint16_t> PendingTransfers() override {
-    return std::span(pending).first(pending_extent);
+  std::vector<items::ItemHandle>& PendingTransfers() override {
+    return pending;
   }
   std::uint16_t ReceivingLimit(items::ItemCategory category) override {
     checked_limits.push_back(category);
@@ -105,31 +105,49 @@ struct World final : capacity::StorageCapacityWorld,
   }
 };
 
-inline void Fill(items::ContainerStorage& storage, items::ItemCategory category,
+inline void Fill(items::InventoryModel& inventory, items::ItemCategory category,
                  std::size_t count) {
-  items::Live::VisitContainerTable(storage.items, category, [&](auto& table) {
-    for (std::size_t slot = 0; slot < count; ++slot) {
-      auto& record = table.at(slot);
-      if constexpr (requires { record.blade; }) {
-        record.blade = 1;
-      } else if constexpr (requires { record.base; }) {
-        record.base.id = 1;
-      } else {
-        record.id = 1;
-      }
+  namespace sample = container_test_models;
+  while (items::ContainerItems(category, inventory).size() < count) {
+    switch (category) {
+      case items::ItemCategory::kWeapon:
+        sample::Take(inventory.Deliver(sample::Weapon()));
+        break;
+      case items::ItemCategory::kBlade:
+        sample::Take(inventory.Add(sample::Blade()));
+        break;
+      case items::ItemCategory::kGrip:
+        sample::Take(inventory.Add(sample::Grip()));
+        break;
+      case items::ItemCategory::kShield:
+        sample::Take(inventory.Deliver(sample::Shield()));
+        break;
+      case items::ItemCategory::kArmor:
+        sample::Take(inventory.Add(sample::Armor()));
+        break;
+      case items::ItemCategory::kGem:
+        sample::Take(inventory.Add(sample::Gem()));
+        break;
+      case items::ItemCategory::kMisc:
+        sample::Take(inventory.Add(sample::Misc(100)));
+        break;
+      case items::ItemCategory::kManage:
+        throw std::invalid_argument("manage has no native test items");
     }
-  });
+  }
 }
 
-inline void ArmedWeapon(items::ContainerStorage& storage) {
-  constexpr std::uint8_t kLastPart = 64;
-  constexpr std::uint8_t kLastGem = 192;
-  constexpr std::uint8_t kThreeSlots = 3;
-  storage.items.weapons.back() = {
-      .blade = kLastPart, .grip = kLastPart, .gems = {kLastGem, 0, 1, 0}};
-  storage.items.grips.back() = {.id = 1, .gem_slots = kThreeSlots};
-  storage.items.blades.back().id = 1;
-  storage.items.gems.back().id = 1;
-  storage.items.gems.front().id = 2;
+inline void Fill(items::ContainerStorage& storage, items::ItemCategory category,
+                 std::size_t count) {
+  Fill(storage.items, category, count);
+}
+
+inline items::ItemHandle ArmedWeapon(items::ContainerStorage& storage) {
+  namespace sample = container_test_models;
+  auto state = sample::SparseWeapon();
+  state.gems.insert(state.gems.begin(), {0, sample::Gem(262)});
+  state.weapons.front().item.gems = {191, std::nullopt, 0};
+  storage = sample::Storage(items::kStoragePolicy, state);
+  return sample::Handle(storage.items, items::InventoryTable::kWeapon, 31);
 }
 }  // namespace container_capacity_tests

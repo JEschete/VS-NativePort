@@ -1193,14 +1193,15 @@ bool AreLiveTitleAnimationsComplete(State& state) {
   return AreAnimationsComplete(state);
 }
 
-void CopyLiveSelectedContainerItems(
-    VS::Items::ContainerData* target, const VS::Items::ContainerData* source,
-    const VS::Items::ContainerIndices* to_copy) {
-  if (target == nullptr || source == nullptr || to_copy == nullptr) {
-    Warn("container copy without its records");
-    return;
+bool CopyLiveSelectedContainerItems(Items::InventoryModel* target,
+                                    const Items::InventoryModel* source) {
+  if (target == nullptr || source == nullptr) {
+    Warn("container copy without its inventory owners");
+    return false;
   }
-  CopySelectedContainerItems(*target, *source, *to_copy);
+  const auto copied = CopySelectedContainerItems(*target, *source);
+  if (!copied) Warn(copied.error());
+  return copied.has_value();
 }
 
 int DrawLiveGlyph(std::uint32_t glyph, int x, int y, int clut) {

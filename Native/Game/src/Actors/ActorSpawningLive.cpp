@@ -93,10 +93,6 @@ static_assert(std::size(VS::Battle::ActorStats{}.status_timers) ==
               kStatusTimers);
 static_assert(std::size(VS::Items::weaponCategoryUpperIds) >=
               kWeaponCategoryBounds);
-static_assert(std::size(VS::Items::inventory.weapons) == kInventoryWeapons);
-static_assert(std::size(VS::Items::inventory.blades) == kInventoryBlades);
-static_assert(std::size(VS::Items::inventory.shields) == kInventoryShields);
-static_assert(std::size(VS::Items::inventory.armor) == kInventoryArmor);
 static_assert(std::size(VS::State::ashleySnapshot.stats.limbs) == kActorLimbs);
 static_assert(std::size(VS::Actors::RoomActorRecord{}.limb_hp) == kActorLimbs);
 
@@ -989,27 +985,9 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     VS::Field::sphericalCamera.preferred_distance = distance;
   }
 
-  [[nodiscard]] AshleyInventory ReadAshleyInventory() const override {
-    const VS::Items::InventoryContents& live = VS::Items::inventory;
-    AshleyInventory inventory;
-    for (std::size_t i = 0; i < kInventoryWeapons; ++i) {
-      inventory.weapons.at(i) = {.equipped = live.weapons[i].is_equipped != 0,
-                                 .blade = live.weapons[i].blade};
-    }
-    for (std::size_t i = 0; i < kInventoryBlades; ++i) {
-      inventory.blades.at(i) = {.model = live.blades[i].weapon_model_id,
-                                .material = live.blades[i].material};
-    }
-    for (std::size_t i = 0; i < kInventoryShields; ++i) {
-      const VS::Items::InventoryShield& shield = live.shields[i];
-      inventory.shields.at(i) = {.equipped = shield.is_equipped != 0,
-                                 .model = shield.base.weapon_model_id,
-                                 .material = shield.base.material};
-    }
-    for (std::size_t i = 0; i < kInventoryArmor; ++i) {
-      inventory.armor_limbs.at(i) = live.armor[i].limb;
-    }
-    return inventory;
+  [[nodiscard]] const Items::InventoryModel& ReadAshleyInventory()
+      const override {
+    return Items::LiveInventory();
   }
 
   [[nodiscard]] CharacterTemplate AshleyTemplate() const override {
@@ -1017,45 +995,33 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
   }
 
   [[nodiscard]] WeaponRange LoadAshleyWeapon(
-      std::optional<std::size_t> weapon) override {
+      std::optional<Items::ItemHandle> weapon) override {
     VS::Battle::ActorStats* stats = CharacterStats();
     if (stats == nullptr) {
       return {};
     }
-    Items::LoadLiveInventoryWeaponStats(
-        &stats->weapon, weapon && *weapon < kInventoryWeapons
-                            ? &VS::Items::inventory.weapons[*weapon]
-                            : nullptr);
+    Items::LoadLiveInventoryWeaponStats(&stats->weapon, weapon);
     return RangeOf(stats->weapon.range);
   }
 
-  void LoadAshleyShield(std::optional<std::size_t> shield) override {
+  void LoadAshleyShield(std::optional<Items::ItemHandle> shield) override {
     if (VS::Battle::ActorStats* stats = CharacterStats(); stats != nullptr) {
-      Items::LoadLiveInventoryShieldStats(
-          &stats->shield, shield && *shield < kInventoryShields
-                              ? &VS::Items::inventory.shields[*shield]
-                              : nullptr);
+      Items::LoadLiveInventoryShieldStats(&stats->shield, shield);
     }
   }
 
   void LoadAshleyArmor(std::size_t limb,
-                       std::optional<std::size_t> armor) override {
+                       std::optional<Items::ItemHandle> armor) override {
     VS::Battle::ActorStats* stats = CharacterStats();
     if (stats == nullptr || limb >= stats->limbs.size()) {
       return;
     }
-    Items::LoadLiveInventoryArmorStats(&stats->limbs[limb].armor,
-                                       armor && *armor < kInventoryArmor
-                                           ? &VS::Items::inventory.armor[*armor]
-                                           : nullptr);
+    Items::LoadLiveInventoryArmorStats(&stats->limbs[limb].armor, armor);
   }
 
-  void LoadAshleyAccessory(std::optional<std::size_t> armor) override {
+  void LoadAshleyAccessory(std::optional<Items::ItemHandle> armor) override {
     if (VS::Battle::ActorStats* stats = CharacterStats(); stats != nullptr) {
-      Items::LoadLiveInventoryAccessoryStats(
-          &stats->accessory, armor && *armor < kInventoryArmor
-                                 ? &VS::Items::inventory.armor[*armor]
-                                 : nullptr);
+      Items::LoadLiveInventoryAccessoryStats(&stats->accessory, armor);
     }
   }
 
@@ -1558,9 +1524,10 @@ void DiscardLiveActorInstance(SpawnedActor actor) {
 
 CharacterTemplate DecodeCharacterTemplate(
     const VS::Actors::CharacterInit& init) {
-  TemplateEquipment equipment{.weapon = init.weapon,
-                              .shield = init.shield,
-                              .accessory = init.accessory};
+  TemplateEquipment equipment{
+      .weapon = Items::records::Decode(init.weapon),
+      .shield = Items::records::Decode(init.shield),
+      .accessory = Items::records::Decode(init.accessory)};
   equipment.drop_chances.weapon = {
       .numerator = init.weapon.drop_rate,
       .denominator = Items::kLegacyDropChanceDenominator};
@@ -1600,7 +1567,7 @@ CharacterTemplate DecodeCharacterTemplate(
   decoded.name.assign(std::begin(init.name), std::end(init.name));
   for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
     decoded.limbs.at(limb) = DecodeLimb(init.limbs[limb]);
-    equipment.armor.at(limb) = init.limbs[limb].armor;
+    equipment.armor.at(limb) = Items::records::Decode(init.limbs[limb].armor);
     equipment.drop_chances.armor.at(limb) = {
         .numerator = init.limbs[limb].armor.drop_rate,
         .denominator = Items::kLegacyDropChanceDenominator};

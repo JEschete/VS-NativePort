@@ -53,7 +53,6 @@
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Items/Categories.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Menu/Container/Storage.hpp"
@@ -79,6 +78,7 @@
 #include "TestSupport/EndingDisplayRecorder.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/RoomInstances.hpp"
@@ -100,6 +100,8 @@ void CountSound(VS::Audio::CommandParams* parameters) {
 }
 
 struct MenuFixture {
+  VS::test_support::ItemCatalogDataRoot catalog;
+  VS::test_support::LiveInventoryScope inventory_scope;
   fs::path root;
   VS::Input::Settings settings = VS::Input::LiveSettings();
   bool active = VS::Boot::LiveSessionState().gameplay_active;
@@ -201,20 +203,13 @@ void Put(std::vector<std::uint8_t>& bytes, std::size_t offset, const T& value) {
 struct MenuContentFixture {
   VS::Content::DataStore::ScopedOverride service;
   MenuFixture& menu;
-  std::array<unsigned, 8> previous_bounds{};
   fs::path root;
   std::string manifest = "lba\tsize\tform\tpath\n";
 
   explicit MenuContentFixture(MenuFixture& fixture)
       : menu(fixture), root(menu.root / "content") {
-    constexpr std::array<unsigned, 8> kBounds{96,  127, 254, 261,
-                                              308, 323, 458, 512};
-    std::copy_n(VS::Items::itemCategoryUpperIds, previous_bounds.size(),
-                previous_bounds.begin());
-    std::copy(kBounds.begin(), kBounds.end(), VS::Items::itemCategoryUpperIds);
     AddMaps();
     AddAreaMap();
-    AddBattleBounds(kBounds);
     {
       std::ofstream output(root / "files.tsv");
       output << manifest;
@@ -313,24 +308,7 @@ struct MenuContentFixture {
     Add("MENU/MENU5.PRG", VS::test_support::AreaNamesProgram(), 400);
   }
 
-  void AddBattleBounds(const std::array<unsigned, 8>& bounds) {
-    bool found = false;
-    for (const auto& slice : VS::Content::ModuleDataEntries()) {
-      if (slice.target != &VS::Items::itemCategoryUpperIds) continue;
-      std::vector<std::uint8_t> battle;
-      Put(battle, slice.offset, bounds);
-      Add(slice.module, std::as_bytes(std::span{battle}), 10000);
-      found = true;
-      break;
-    }
-    REQUIRE(found);
-  }
-
-  ~MenuContentFixture() {
-    service.Restore();
-    std::copy(previous_bounds.begin(), previous_bounds.end(),
-              VS::Items::itemCategoryUpperIds);
-  }
+  ~MenuContentFixture() { service.Restore(); }
 
   void Add(std::string_view name, std::span<const std::byte> bytes,
            unsigned sector) {
@@ -473,10 +451,24 @@ void CheckSounds(const MenuFixture& fixture,
   CHECK(fixture.sounds == expected);
 }
 
-void CheckStagedBank(const VS::Items::ContainerData* bank) {
-  CHECK(VS::Game::Save::ContainerData() == bank);
-  CHECK(bank->misc[0].id == 323);
-  CHECK(bank->misc[0].count == 2);
+std::string BankDefinition(const VS::Items::InventoryModel& bank,
+                           std::uint32_t legacy) {
+  const auto item = bank.Items().FindLegacy(legacy);
+  if (!item) throw std::runtime_error("missing container test definition");
+  const auto* definition = bank.Items().Get(*item);
+  if (definition == nullptr) {
+    throw std::runtime_error("missing container definition");
+  }
+  return definition->id;
+}
+
+void CheckStagedBank(const VS::Items::InventoryModel* bank) {
+  CHECK(&VS::Game::Save::ContainerInventory() == bank);
+  const auto item = bank->HandleAt(VS::Items::InventoryTable::kMisc, 0);
+  REQUIRE(item);
+  if (!item) return;
+  CHECK(bank->Misc(*item)->definition == BankDefinition(*bank, 323));
+  CHECK(bank->Misc(*item)->count == 2);
 }
 
 void CheckSelectedSlot(int slot) { CHECK(SelectedSlot() == slot); }
@@ -535,10 +527,13 @@ void BeginOwnedTitlePicker(Save::FileMenuLiveResources& picker) {
   REQUIRE(VS::Menu::UpdateLiveLoadMenu(0, picker) == 0);
 }
 
-void CheckContainerTail(const VS::Items::ContainerData* bank) {
-  CHECK(VS::Game::Save::ContainerData() == bank);
-  CHECK(VS::Game::Save::ContainerData()->misc[255].id == 308);
-  CHECK(VS::Game::Save::ContainerData()->misc[255].count == 2);
+void CheckContainerTail(const VS::Items::InventoryModel* bank) {
+  CHECK(&VS::Game::Save::ContainerInventory() == bank);
+  const auto item = bank->HandleAt(VS::Items::InventoryTable::kMisc, 255);
+  REQUIRE(item);
+  if (!item) return;
+  CHECK(bank->Misc(*item)->definition == BankDefinition(*bank, 308));
+  CHECK(bank->Misc(*item)->count == 2);
 }
 
 void CheckVerticalConsent() {
@@ -666,11 +661,16 @@ TEST_CASE("Container selection owns typed storage beyond picker reentry",
   Press(VS::Input::Circle, VS::Game::Save::SelectContainer);
   Buttons(0);
   REQUIRE(VS::Game::Save::SelectContainer(0) == 1);
-  auto* bank = VS::Game::Save::ContainerData();
+  auto* bank = &VS::Game::Save::ContainerInventory();
   REQUIRE(bank != nullptr);
   CHECK(VS::Input::LiveSettings().container_empty == 1);
-  bank->misc[255].id = 308;
-  bank->misc[255].count = 2;
+  VS::Items::InventoryState state;
+  state.misc.push_back(
+      {255, {.definition = BankDefinition(*bank, 308), .count = 2}});
+  auto restored = Save::StorageInventory(state);
+  REQUIRE(restored);
+  if (!restored) return;
+  *bank = std::move(*restored);
   REQUIRE(VS::Menu::UpdateLiveDataSaveMenu(2) == 0);
   CheckContainerTail(bank);
   VS::Game::Save::ReleaseContainer();
@@ -849,8 +849,7 @@ TEST_CASE("Native clear saves require staged original ending inputs",
 namespace {
 struct ClearInputsFixture {
   decltype(VS::State::stateFlags) flags = VS::State::stateFlags;
-  decltype(VS::Items::inventory) inventory = VS::Items::inventory;
-  decltype(VS::Items::inventoryIndices) order = VS::Items::inventoryIndices;
+  VS::test_support::LiveInventoryScope inventory_scope;
   VS::State::AshleySnapshot ashley = VS::State::ashleySnapshot;
   VS::Field::MpdDoorRecord entry = VS::State::savedEntryDoor;
   VS::State::RoomVisitFlags visits = VS::State::roomVisitProgress;
@@ -878,11 +877,10 @@ struct ClearInputsFixture {
   // The records of a game that reaches the ending.
   static void SetInputs() {
     VS::State::stateFlags = {};
-    VS::Items::inventory = {};
-    VS::Items::inventoryIndices = {};
-    VS::Items::inventory.misc[0].id = 308;
-    VS::Items::inventory.misc[0].count = 2;
-    VS::Items::inventoryIndices.misc[0] = 1;
+    auto inventory = VS::test_support::EmptyInventory();
+    VS::test_support::InventoryValue(inventory.Add(
+        VS::Items::MiscItem{VS::test_support::ItemDefinition(308), 2}));
+    VS::Items::ReplaceLiveInventory(std::move(inventory));
     VS::State::ashleySnapshot.stats =
         MenuContentFixture::Document().state.ashley;
     VS::State::savedEntryDoor = {};
@@ -906,8 +904,6 @@ struct ClearInputsFixture {
 
   ~ClearInputsFixture() {
     VS::State::stateFlags = flags;
-    VS::Items::inventory = inventory;
-    VS::Items::inventoryIndices = order;
     VS::State::ashleySnapshot = ashley;
     VS::State::savedEntryDoor = entry;
     VS::State::roomVisitProgress = visits;
@@ -1303,9 +1299,9 @@ TEST_CASE("Native save retry refreshes previews without losing staged storage",
   ChooseYes(VS::Game::Save::SelectContainer);
   Buttons(0);
   REQUIRE(VS::Game::Save::SelectContainer(0) == 1);
-  auto* bank = VS::Game::Save::ContainerData();
-  bank->misc[0].id = 323;
-  bank->misc[0].count = 2;
+  auto* bank = &VS::Game::Save::ContainerInventory();
+  REQUIRE(bank->Add(VS::Items::MiscItem{
+      .definition = BankDefinition(*bank, 323), .count = 2}));
   BeginPicker(VS::Menu::UpdateLiveDataSaveMenu, 2);
   ConfirmSave();
   CheckFailedSave(fixture);
@@ -1401,20 +1397,54 @@ void StageContainer() {
   ChooseYes(VS::Game::Save::SelectContainer);
   Buttons(0);
   REQUIRE(VS::Game::Save::SelectContainer(0) == 1);
-  VS::Items::ContainerData* const bank = VS::Game::Save::ContainerData();
-  bank->misc[0].id = 323;
-  bank->misc[0].count = 2;
+  auto& bank = VS::Game::Save::ContainerInventory();
+  REQUIRE(bank.Add(VS::Items::MiscItem{.definition = BankDefinition(bank, 323),
+                                       .count = 2}));
 }
 
 // The container screen's storage holds the inventory and the staged container.
 void CheckStoredForContainerScreen(
     const VS::Menu::container::InventoryStorage& storage) {
-  CHECK(storage.stored_container.misc[0].id == 323);
-  CHECK(storage.stored_container.misc[0].count == 2);
-  CHECK(std::memcmp(&storage.saved_inventory, &VS::Items::inventory,
-                    sizeof storage.saved_inventory) == 0);
+  const auto item =
+      storage.stored_container.HandleAt(VS::Items::InventoryTable::kMisc, 0);
+  REQUIRE(item);
+  if (!item) return;
+  CHECK(storage.stored_container.Misc(*item)->definition ==
+        BankDefinition(storage.stored_container, 323));
+  CHECK(storage.stored_container.Misc(*item)->count == 2);
+  CHECK_FALSE(storage.saved_inventory);
+  CHECK(storage.gadget_bag.items.State() == VS::Items::LiveInventory().State());
 }
 }  // namespace
+
+TEST_CASE("Empty container catalog failure preserves staging and permits retry",
+          "[save-menu]") {
+  MenuFixture fixture;
+  StageContainer();
+  const auto before = Save::ContainerInventory().State();
+  const auto empty = VS::Input::LiveSettings().container_empty;
+  {
+    VS::test_support::ScratchDataRoot missing(
+        "test-native-menu-catalog-refusal");
+    missing.Write(VS::Content::DataStore::ManifestName,
+                  "lba\tsize\tform\tpath\n");
+    missing.Open();
+    BeginPicker(Save::SelectContainer, 1);
+    ChooseYes(Save::SelectContainer);
+    Buttons(0);
+    CHECK(Save::SelectContainer(0) == 0);
+    CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.load-failed");
+    CHECK(Save::ContainerInventory().State() == before);
+    CHECK(VS::Input::LiveSettings().container_empty == empty);
+  }
+  Press(VS::Input::Circle, Save::SelectContainer);
+  Buttons(0);
+  Tick(Save::SelectContainer);
+  ChooseYes(Save::SelectContainer);
+  Buttons(0);
+  CHECK(Save::SelectContainer(0) == 1);
+  CHECK(Save::ContainerInventory().State().misc.empty());
+}
 
 // The framework runs the container save on its State: the hand-off to the
 // container screen sets the current and return menus in the State, which the
@@ -1431,8 +1461,8 @@ TEST_CASE("Container save hands off to the container screen through the State",
   const MenuFixture fixture;
   StageContainer();
   const SavedContainerSave saved;
-  const auto storage =
-      std::make_unique<VS::Menu::container::InventoryStorage>();
+  const auto storage = std::make_unique<VS::Menu::container::InventoryStorage>(
+      VS::Items::LiveInventory(), VS::Game::Save::ContainerInventory());
   fw::SessionContainer().storage = storage.get();
   fw::SessionState().control.current_menu = kDataMenu;
   fw::SessionState().control.return_state = 0;
@@ -1652,6 +1682,18 @@ struct LoadedState {
   int first_misc = 0;
   int cumulative_saves = 0;
 
+  static int FirstMisc() {
+    const auto& inventory = VS::Items::LiveInventoryOwner();
+    if (!inventory || inventory->State().misc.empty()) return 0;
+    const auto ref = inventory->Items().Find(
+        inventory->State().misc.front().item.definition);
+    const auto* definition = ref ? inventory->Items().Get(*ref) : nullptr;
+    if (definition == nullptr) {
+      throw std::runtime_error("missing loaded item definition");
+    }
+    return static_cast<int>(definition->legacy_id);
+  }
+
   static LoadedState Capture() {
     return {.flags = VS::State::stateFlags,
             .score = VS::State::scoreData,
@@ -1660,7 +1702,7 @@ struct LoadedState {
             .time = VS::State::playTime,
             .hp = VS::State::ashleySnapshot.stats.current_hp,
             .ashley_pending = VS::State::ashleySnapshot.stats.is_pending,
-            .first_misc = VS::Items::inventory.misc[0].id,
+            .first_misc = FirstMisc(),
             .cumulative_saves = static_cast<int>(
                 VS::Input::LiveSettings().cumulative_save_count)};
   }

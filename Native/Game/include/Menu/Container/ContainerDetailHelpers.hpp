@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Items/ContainerIndexing.hpp"
@@ -56,14 +57,13 @@ class DetailsWorld : public Framework::DetailInputWorld {
   virtual void HideDpPpBars() = 0;
 };
 
-// The weapon name is mandatory even when no parts are present. Shield's
-// absent source is the original empty-loadout path.
-[[nodiscard]] Items::ItemsStatus BuildWeaponStats(
-    Items::WeaponLoadout& target, const Items::InventoryWeapon* source,
+// Weapon handles are mandatory; an absent shield builds an empty loadout.
+[[nodiscard]] std::expected<void, std::string> BuildWeaponStats(
+    Items::WeaponLoadout& target, Items::ItemHandle source,
     Items::ContainerWorld& records);
-void BuildShieldStats(Items::ShieldLoadout& target,
-                      const Items::InventoryShield* source,
-                      Items::ContainerWorld& records);
+[[nodiscard]] std::expected<void, std::string> BuildShieldStats(
+    Items::ShieldLoadout& target, std::optional<Items::ItemHandle> source,
+    Items::ContainerWorld& records);
 void SetPanelVisibility(PanelVisibility& panels, std::uint8_t visibility);
 [[nodiscard]] DetailPage PollDetailsPaging(DetailsWorld& world,
                                            DetailPage page);

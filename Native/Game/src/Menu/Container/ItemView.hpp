@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/ContainerIndexing.hpp"
 
 namespace VS::Menu::container {
 inline constexpr std::size_t kMenuTextWords = 690;
@@ -32,10 +32,10 @@ extern std::uint8_t detailsViewPhase;
 // Triangle closed the details view, otherwise 0.
 extern std::int32_t detailsClosedWithTriangle;
 // decomp: D_80109A88 (src/MENU/MENUD.PRG/234.c:259): the storage not browsed.
-extern Items::Container* otherStorage;
+extern Items::ContainerStorage* otherStorage;
 // decomp: vs_menuD_containerData (src/MENU/MENUD.PRG/234.c:260): the storage
 // browsed.
-extern Items::Container* containerData;
+extern Items::ContainerStorage* containerData;
 // decomp: menuTextTable (src/MENU/MENUD.PRG/234.c:84)
 extern std::uint16_t menuText[kMenuTextWords];
 }  // namespace VS::Menu::container

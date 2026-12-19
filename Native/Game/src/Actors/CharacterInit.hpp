@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/EquipmentRecords.hpp"
 
 namespace VS::Actors {
 namespace layout {
@@ -37,7 +37,7 @@ struct LimbInit {
   std::array<std::int8_t, layout::kLimbTypes> types{};
   std::array<std::int8_t, layout::kLimbAffinities> affinities{};
   std::array<LimbActionInit, layout::kLimbActionSlots> actions{};
-  VS::Items::ArmorInit armor{};
+  VS::Items::records::Armor armor{};
   std::array<std::uint8_t, layout::kLimbDpSplashTargets> dp_splash{};
   std::array<std::uint8_t, layout::kLimbReservedBytes> reserved_5a{};
 };
@@ -66,9 +66,9 @@ struct CharacterInit {
   std::array<std::uint8_t, 2> mobility_limbs{};
   std::uint8_t default_target_limb = 0;  // upstream unk32
   std::uint8_t reserved_33 = 0;
-  VS::Items::WeaponSpawnLoadout weapon{};
-  VS::Items::ShieldSpawnLoadout shield{};
-  VS::Items::AccessoryInit accessory{};
+  VS::Items::records::Weapon weapon{};
+  VS::Items::records::Shield shield{};
+  VS::Items::records::Accessory accessory{};
   std::array<LimbInit, layout::kCharacterLimbs> limbs{};
   std::int32_t zud_index = 0;  // upstream mpdIdentifer
 };

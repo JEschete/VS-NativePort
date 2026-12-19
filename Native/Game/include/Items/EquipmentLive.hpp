@@ -2,6 +2,7 @@
 
 // Hand-maintained (tools/port/owned.csv).
 #include <cstdint>
+#include <optional>
 
 #include "Battle/ResolutionContext.hpp"
 #include "Battle/StatValues.hpp"
@@ -15,12 +16,16 @@ struct HitResult;
 }  // namespace VS::Battle
 
 // Bindings from the battle actor records, Ashley's battle actor and the
-// inventory (VS::Items::inventory) to the typed equipment statistics,
+// owned native inventory to the typed equipment statistics,
 // growth, wear and recovery rules (EquipmentStats.hpp, EquipmentAffinity.hpp,
 // EquipmentWear.hpp, Recovery.hpp), in the shapes the copied callers use.
 // Each reports a refusal of the typed rule with a diagnostic; a null record,
 // a missing Ashley or an actor id past the battle actor table changes nothing.
 namespace VS::Items {
+struct BladeItem;
+struct GripItem;
+struct ArmorItem;
+struct GemItem;
 void BuildLiveWeaponStatsFromParts(VS::Items::WeaponLoadout* target,
                                    const VS::Items::WeaponSpawnLoadout* source);
 void BuildLiveShieldStatsFromParts(VS::Items::ShieldLoadout* target,
@@ -31,47 +36,45 @@ void BuildLiveArmorStatsFromPart(VS::Items::ArmorLoadout* target,
                                  const VS::Items::ArmorInit* source);
 
 void ReadLiveInventoryBladeStats(VS::Items::EquipmentPart* target,
-                                 const VS::Items::InventoryBlade* source);
+                                 const BladeItem* source);
 void ReadLiveInventoryGripStats(VS::Items::EquipmentPart* target,
-                                const VS::Items::InventoryGrip* source);
+                                const GripItem* source);
 void ReadLiveInventoryArmorStats(VS::Items::EquipmentPart* target,
-                                 const VS::Items::InventoryArmor* source);
+                                 const ArmorItem* source);
 void ReadLiveInventoryGemStats(VS::Items::EquipmentPart* target,
-                               const VS::Items::InventoryGem* source);
+                               const GemItem* source);
 
 // The part references name slots of Ashley's inventory.
 void LoadLiveInventoryWeaponStats(VS::Items::WeaponLoadout* target,
-                                  const VS::Items::InventoryWeapon* source);
+                                  std::optional<ItemHandle> source);
 void LoadLiveInventoryShieldStats(VS::Items::ShieldLoadout* target,
-                                  const VS::Items::InventoryShield* source);
+                                  std::optional<ItemHandle> source);
 void LoadLiveInventoryArmorStats(VS::Items::ArmorLoadout* target,
-                                 const VS::Items::InventoryArmor* source);
+                                 std::optional<ItemHandle> source);
 void LoadLiveInventoryAccessoryStats(VS::Items::AccessorySpawnLoadout* target,
-                                     const VS::Items::InventoryArmor* source);
+                                     std::optional<ItemHandle> source);
 
 // Equip Ashley (VS::Battle::characterState) from her inventory.
-void EquipLiveAshleyWeapon(const VS::Items::InventoryWeapon* weapon);
-void EquipLiveAshleyShield(const VS::Items::InventoryShield* shield);
-void EquipLiveAshleyArmor(int body_part,
-                          const VS::Items::InventoryArmor* armor);
-void EquipLiveAshleyAccessory(const VS::Items::InventoryArmor* accessory);
+void EquipLiveAshleyWeapon(std::optional<ItemHandle> weapon);
+void EquipLiveAshleyShield(std::optional<ItemHandle> shield);
+void EquipLiveAshleyArmor(int body_part, std::optional<ItemHandle> armor);
+void EquipLiveAshleyAccessory(std::optional<ItemHandle> accessory);
 
-void WriteLiveInventoryBladeStats(VS::Items::InventoryBlade* target,
+void WriteLiveInventoryBladeStats(BladeItem* target,
                                   const VS::Items::EquipmentPart* source);
-void WriteLiveInventoryGripStats(VS::Items::InventoryGrip* target,
+void WriteLiveInventoryGripStats(GripItem* target,
                                  const VS::Items::EquipmentPart* source);
-void WriteLiveInventoryGemStats(VS::Items::InventoryGem* target,
+void WriteLiveInventoryGemStats(GemItem* target,
                                 const VS::Items::EquipmentPart* source);
-void WriteLiveInventoryArmorStats(VS::Items::InventoryArmor* target,
+void WriteLiveInventoryArmorStats(ArmorItem* target,
                                   const VS::Items::EquipmentPart* source);
 
 // Store a loadout back into `target` and the parts it references in
 // Ashley's inventory.
-void StoreLiveInventoryWeaponStats(VS::Items::InventoryWeapon* target,
+void StoreLiveInventoryWeaponStats(ItemHandle target,
                                    VS::Items::WeaponLoadout* source);
 void StoreLiveInventoryAccessoryStats(
-    VS::Items::InventoryArmor* target,
-    const VS::Items::AccessorySpawnLoadout* source);
+    ItemHandle target, const VS::Items::AccessorySpawnLoadout* source);
 
 void RebuildLiveArmorClassAffinity(VS::Battle::ActorStats* actor_stats,
                                    int limb_index);

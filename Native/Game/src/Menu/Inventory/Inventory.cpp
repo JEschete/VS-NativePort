@@ -1,6 +1,7 @@
 #include "Menu/Inventory/Inventory.hpp"
 
 #include <cstdint>
+#include <vector>
 
 #include "Menu/Framework/Program.hpp"
 
@@ -38,7 +39,7 @@ std::uint8_t itemCategoryIconsEnabled;
 std::uint8_t statusCommandState;
 
 // decomp: miscActions (src/MENU/MENU3.PRG/16C.c:24)
-std::uint8_t miscActions[kMiscActionRows];
+std::vector<std::uint8_t> miscActions;
 // decomp: itemsText (src/MENU/MENU3.PRG/16C.c:28)
 Framework::ItemText* itemsText;
 // decomp: selectedItemRow (src/MENU/MENU3.PRG/16C.c:29)
@@ -46,11 +47,12 @@ std::int32_t selectedItemRow;
 // decomp: state (src/MENU/MENU3.PRG/16C.c:30)
 std::uint8_t equipListStep;
 // decomp: menuRowCount (src/MENU/MENU3.PRG/16C.c:31)
-std::uint8_t menuRowCount;
+std::int32_t menuRowCount;
 // decomp: itemsFirstRow (src/MENU/MENU3.PRG/16C.c:32)
-std::uint8_t itemsFirstRow;
+std::int32_t itemsFirstRow;
 // decomp: equippedItem (src/MENU/MENU3.PRG/16C.c:33)
-std::uint8_t equippedItem;
+std::optional<Items::ItemHandle> equippedItem;
+std::vector<std::optional<Items::ItemHandle>> equipmentChoices;
 // decomp: menuTextTable (src/MENU/items0.h:120): filled from the disc
 // (ModuleData.cpp).
 std::uint16_t menuText[kMenuTextWords];

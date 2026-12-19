@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -36,6 +38,8 @@ static_assert(std::tuple_size_v<decltype(VS::Battle::actors)> ==
 
 // Reports a refusal the typed core returned; kOk reports nothing.
 void WarnRefusal(const char* operation, ItemsStatus status);
+void WarnRefusal(const char* operation,
+                 const std::expected<void, std::string>& status);
 // Reports a binding given a null record it needs, which it leaves alone.
 void WarnNullRecord(const char* operation);
 

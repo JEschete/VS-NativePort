@@ -85,8 +85,9 @@ Partial typed adoptions that do **not** retire any row above:
   #498 or whole-module/font-source retirement (ASSET_PIPELINE §5.1).
 - **G01905 materials (#499):** raw module-data storage and address mapping are removed; the workshop reads
   `MaterialCatalog` definitions from the layered SQLite cache with no runtime material encoder. Native modifiers are
-  signed 32-bit and sums signed 64-bit; the eight-kind compatibility map and final inventory-stat byte storage remain
-  explicit #542 constraints (unsupported kinds/results refuse, not truncate). Reserved bytes and exact reconstruction
+  signed 32-bit and sums signed 64-bit; native inventory instances retain the checked signed-width result.
+  The eight-kind compatibility map remains an explicit #542 constraint (unsupported kinds refuse, not truncate).
+  Reserved bytes and exact reconstruction
   exist only in the offline importer. Does not retire EC-04-T-SYD (ASSET_PIPELINE section 4.2).
 - **G01916/G01917 learning thresholds (#499):** semantic Break Art and battle-ability thresholds feed the battle/menu
   readers through the layered SQLite `LearningCatalog`; raw arrays, module copies and address bindings are removed.

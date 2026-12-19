@@ -19,7 +19,7 @@
 #include "Field/Mpd.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/WeatherArea.hpp"
-#include "Items/ItemRecords.hpp"
+#include "Items/LootRecords.hpp"
 #include "Render/RoomDraw.hpp"
 
 // The loaded room (#198, ASSET_PIPELINE.md §6.3). Each load builds the game's
@@ -180,10 +180,14 @@ struct RoomInstance {
 // The room loader: builds the current room's instance from `room`, owned by
 // room 0 and hidden, its texture pages moved by kRoomTexturePageOffset. A
 // null room frees the instance.
-void SetCurrentRoomDefinition(Content::SharedRoom room);
+// A supplied item catalog is the chest-loot context; otherwise the current
+// data store's catalog is used. Invalid loot throws before replacing the room.
+void SetCurrentRoomDefinition(Content::SharedRoom room,
+                              Items::InventoryModel::Catalog items = {});
 // Makes `room` the current room's instance as it is, with no definition,
 // owned by room 0 and hidden (tests' synthetic rooms).
-RoomInstance& InstallCurrentRoom(Content::RoomDefinition room);
+RoomInstance& InstallCurrentRoom(Content::RoomDefinition room,
+                                 Items::InventoryModel::Catalog items = {});
 // Frees the current room's instance: no room is loaded.
 void ClearCurrentRoom() noexcept;
 }  // namespace VS::Field

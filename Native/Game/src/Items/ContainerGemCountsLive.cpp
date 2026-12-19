@@ -7,17 +7,17 @@
 namespace VS::Items {
 // decomp: getWeaponsubItemCount (src/MENU/MENUD.PRG/234.c:1960; was
 // _getWeaponsubItemCount)
-int CountLiveContainerWeaponGems(int weapon_slot) {
+int CountLiveContainerWeaponGems(ItemHandle weapon) {
   auto* const owner = VS::Menu::container::containerData;
   LiveContainerWorld source(owner == nullptr ? nullptr : &owner->items);
-  return CountContainerWeaponGems(weapon_slot, source);
+  return CountContainerWeaponGems(weapon, source);
 }
 
 // decomp: getShieldsubItemCount (src/MENU/MENUD.PRG/234.c:1972; was
 // _getShieldsubItemCount)
-int CountLiveContainerShieldGems(int shield_slot) {
+int CountLiveContainerShieldGems(ItemHandle shield) {
   auto* const owner = VS::Menu::container::containerData;
   LiveContainerWorld source(owner == nullptr ? nullptr : &owner->items);
-  return CountContainerShieldGems(shield_slot, source);
+  return CountContainerShieldGems(shield, source);
 }
 }  // namespace VS::Items

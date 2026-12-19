@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <string>
 
 #include "Core/RandomLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -19,6 +20,14 @@ void WarnRefusal(const char* operation, ItemsStatus status) {
   const auto reason = Describe(status);
   VS::Core::Warnf("items", "%s refused: %.*s", operation,
                   static_cast<int>(reason.size()), reason.data());
+}
+
+void WarnRefusal(const char* operation,
+                 const std::expected<void, std::string>& status) {
+  if (!status) {
+    VS::Core::Warnf("items", "%s refused: %s", operation,
+                    status.error().c_str());
+  }
 }
 
 void WarnNullRecord(const char* operation) {

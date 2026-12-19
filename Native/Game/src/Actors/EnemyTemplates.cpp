@@ -244,9 +244,9 @@ class TemplateBuilder {
 
   void Attributes(const Content::EquipmentAttributes& from,
                   Items::EquipmentPart& to) {
-    to.strength = Fit<std::int8_t>("strength", from.strength);
-    to.intelligence = Fit<std::int8_t>("intelligence", from.intelligence);
-    to.agility = Fit<std::int8_t>("agility", from.agility);
+    to.strength = from.strength;
+    to.intelligence = from.intelligence;
+    to.agility = from.agility;
   }
 
   void Durability(const Content::EquipmentDurability& from,

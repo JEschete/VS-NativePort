@@ -298,17 +298,16 @@ void Backspace(Context& ctx) {
 // The weapon's blade's name (itemNames[blades[blade - 1].id]); empty and
 // refused for a missing blade, slot or name.
 [[nodiscard]] std::span<const std::uint8_t> BladeName(Context& ctx,
-                                                      std::uint8_t blade) {
-  if (blade == 0) {
-    // The original read the slot before vs_main_inventory.blades.
+                                                      Items::ItemHandle blade) {
+  if (blade == Items::ItemHandle{}) {
     ctx.host.Refuse("renamed weapon has no blade");
     return {};
   }
-  const std::optional<std::uint16_t> item = ctx.host.BladeItem(blade - 1);
+  const std::optional<std::uint16_t> item = ctx.host.BladeItem(blade);
   if (!item) {
     ctx.host.Refuse(
         std::format("renamed weapon's blade slot {} lies outside the inventory",
-                    blade - 1));
+                    blade.slot));
     return {};
   }
   const std::span<const std::uint8_t> name = ctx.host.ItemName(*item);
@@ -326,7 +325,7 @@ void LoadName(Context& ctx) {
   const std::optional<Weapon> weapon = ctx.host.LoadWeapon(state.weapon);
   if (!weapon) {
     ctx.host.Refuse(std::format("renamed weapon {} lies outside the inventory",
-                                state.weapon));
+                                state.weapon.slot));
     return;
   }
   std::size_t source = 0;
@@ -334,7 +333,7 @@ void LoadName(Context& ctx) {
     if (source >= kNameBytes) {
       // The original read on into the next inventory record.
       ctx.host.Refuse(std::format("weapon {} name runs past its {} bytes",
-                                  state.weapon, kNameBytes));
+                                  state.weapon.slot, kNameBytes));
       return;
     }
     const std::uint8_t glyph = weapon->name[source++];
@@ -654,7 +653,7 @@ void OpenConfirmation(Context& ctx) {
     const std::optional<Weapon> weapon = ctx.host.LoadWeapon(state.weapon);
     if (!weapon) {
       ctx.host.Refuse(std::format(
-          "renamed weapon {} lies outside the inventory", state.weapon));
+          "renamed weapon {} lies outside the inventory", state.weapon.slot));
     } else if (const std::span<const std::uint8_t> name =
                    BladeName(ctx, weapon->blade);
                !name.empty()) {
@@ -685,12 +684,16 @@ int Confirm(Context& ctx) {
   const std::optional<Weapon> weapon = host.LoadWeapon(state.weapon);
   if (!weapon) {
     host.Refuse(std::format("renamed weapon {} lies outside the inventory",
-                            state.weapon));
+                            state.weapon.slot));
     return 1;
   }
   if (choice == kChoseYes) {
+    if (!host.StoreWeaponName(state.weapon, state.confirmed_name)) {
+      state.show_interface = true;
+      state.editor_step = EditorStep::kReturnToGrid;
+      return 0;
+    }
     host.PlaySoundEffect(kRenamedEffect);
-    host.StoreWeaponName(state.weapon, state.confirmed_name);
     if (weapon->equipped) {
       host.EquipWeapon(state.weapon);
     }
@@ -700,7 +703,11 @@ int Confirm(Context& ctx) {
   if (weapon->name[0] == kTerminator) {
     const std::span<const std::uint8_t> name = BladeName(ctx, weapon->blade);
     if (!name.empty()) {
-      host.StoreWeaponName(state.weapon, name);
+      if (!host.StoreWeaponName(state.weapon, name)) {
+        state.show_interface = true;
+        state.editor_step = EditorStep::kReturnToGrid;
+        return 0;
+      }
     }
   }
   return 1;
@@ -713,7 +720,7 @@ void OpenScreen(Context& ctx) {
   if (!request) {
     ctx.host.Refuse("rename opened without the menu's request");
   }
-  state.weapon = request ? request->weapon : 0;
+  state.weapon = request ? request->weapon : Items::ItemHandle{};
   ctx.host.DismissInformationBox();
   state.name.fill(kSpace);
   if (request && request->edit_existing) {

@@ -9,7 +9,10 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
+#include "Content/MaterialCatalog.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/Inventory.hpp"
 #include "Menu/Setup/Assembly.hpp"
@@ -131,7 +134,6 @@ constexpr int kSelectedTitleWidth = 164;
 constexpr int kSelectedTitleX = 16;
 constexpr int kSelectedRowX = 155;
 constexpr int kSelectedRowY = 18;
-constexpr int kListRowBase = 9;
 constexpr std::uint8_t kComponentRows = 5;
 constexpr int kDisassemblyRowInfo = 0x19100;
 constexpr int kDisassemblyTitle = 58;
@@ -148,7 +150,6 @@ constexpr int kTopRows = 6;
 constexpr int kTopBackgroundOt = 2046;
 constexpr int kTopBackgroundBrightness = 128;
 constexpr int kTopTitleX = 180;
-constexpr int kWeaponsFullCount = 8;
 // The top menu's rows, in order.
 enum TopRow : std::uint8_t {
   kTopRowAssemble,
@@ -260,7 +261,7 @@ ItemListState& List(Context& context) { return context.state.item_list; }
 // The six visible rows after the window moved, with each entry's gradient.
 void RedrawListWindow(Context& context, int previous_window) {
   ItemListState& list = List(context);
-  std::array<std::uint8_t, kItemListCapacity> saved{};
+  std::vector<std::uint8_t> saved(list.items.size());
   const int visible = std::min<int>(list.count, kItemListVisibleRows);
   for (int i = 1; i < visible; ++i) {
     const int index = i + previous_window;
@@ -412,47 +413,33 @@ void ShowListRow(Context& context) {
 
 void ListEquipment(Context& context, EquipmentRows& rows, bool is_shield,
                    std::size_t description_offset) {
-  Items::InventoryIndices& indices = context.host.Indices();
-  for (std::size_t i = 0; i < kEquipmentListCapacity; ++i) {
-    const int id = is_shield ? indices.shields[i] : indices.weapons[i];
-    if (id == 0) {
-      continue;
-    }
-    if (!CheckReference(context, id, kEquipmentListCapacity,
-                        is_shield ? "shield" : "weapon")) {
-      continue;
-    }
-    FormatEquipmentRow(context, rows, is_shield,
-                       static_cast<std::size_t>(id - 1),
-                       context.host.StringBuffer());
+  context.state.available_items.assign(1, std::nullopt);
+  for (const Items::ItemHandle item :
+       OrderedItems(context, is_shield ? ItemCategory::kShield
+                                       : ItemCategory::kWeapon)) {
+    FormatEquipmentRow(context, rows, is_shield, item,
+                       rows.descriptions[rows.count]);
     rows.texts[rows.count].description =
         Menu12Text(context, description_offset);
     if (is_shield) {
-      const Items::InventoryShield& shield =
-          context.host.Inventory().shields[static_cast<std::size_t>(id - 1)];
-      std::size_t slots = shield.base.gem_slots;
-      if (slots > shield.gems.size()) {
-        context.host.Refuse(std::format(
-            "shield {} gem slots {} past the gem table", id, slots));
-        slots = shield.gems.size();
-      }
-      const auto gems = std::span(shield.gems).first(slots);
-      if (std::ranges::all_of(gems,
-                              [](std::uint8_t gem) { return gem == 0; })) {
+      const auto* shield = context.host.Inventory().Shield(item);
+      if (shield == nullptr) continue;
+      if (std::ranges::none_of(
+              shield->gems, [](const auto& gem) { return gem.has_value(); })) {
         rows.texts[rows.count].description =
             Menu12Text(context, menu12::kNoGems);
         rows.types[rows.count] |= 1;
       }
     }
     ++rows.count;
-    context.state.available_items[rows.count] = static_cast<std::uint8_t>(id);
+    context.state.available_items.push_back(item);
   }
 }
 
 void CreateEquipmentRows(Context& context, const EquipmentRows& rows,
                          int row_info) {
-  context.host.CreateMenuRows(row_info, std::span(rows.texts).first(rows.count),
-                              std::span(rows.types).first(rows.count));
+  CreateMenuRows(context, row_info, std::span(rows.texts).first(rows.count),
+                 std::span(rows.types).first(rows.count));
 }
 
 void RepairDurability(std::uint16_t max_dp, std::uint16_t& current_dp,
@@ -465,50 +452,50 @@ void RepairDurability(std::uint16_t max_dp, std::uint16_t& current_dp,
 
 // _repairMenu's step 2: every listed blade, shield and armor piece back to
 // full DP for PP, and Ashley's equipped pieces refreshed.
-void RepairEverything(Context& context) {
-  Items::InventoryContents& inventory = context.host.Inventory();
-  Items::InventoryIndices& indices = context.host.Indices();
-  for (const std::uint8_t id : indices.blades) {
-    if (Items::InventoryBlade* blade =
-            id == 0 ? nullptr
-                    : InventorySlot(context, inventory.blades, id, "blade")) {
-      RepairDurability(blade->max_dp, blade->current_dp, blade->current_pp);
-    }
+bool RepairEverything(Context& context) {
+  auto& inventory = context.host.Inventory();
+  std::vector<Items::ItemUpdate> repairs;
+  std::vector<Items::ItemHandle> weapons;
+  std::vector<Items::ItemHandle> shields;
+  std::vector<std::pair<int, Items::ItemHandle>> armor;
+  for (const auto handle : OrderedItems(context, ItemCategory::kBlade)) {
+    auto blade = *inventory.Blade(handle);
+    auto& durability = blade.durability;
+    RepairDurability(durability.max_dp, durability.dp, durability.pp);
+    repairs.push_back({handle, std::move(blade)});
   }
-  for (const std::uint8_t id : indices.weapons) {
-    const Items::InventoryWeapon* weapon =
-        id == 0 ? nullptr
-                : InventorySlot(context, inventory.weapons, id, "weapon");
-    if (weapon != nullptr && weapon->is_equipped != 0) {
-      context.host.EquipWeapon(static_cast<std::size_t>(id - 1));
-    }
+  for (const auto handle : OrderedItems(context, ItemCategory::kWeapon)) {
+    if (inventory.Weapon(handle)->equipped) weapons.push_back(handle);
   }
-  for (const std::uint8_t id : indices.shields) {
-    Items::InventoryShield* shield =
-        id == 0 ? nullptr
-                : InventorySlot(context, inventory.shields, id, "shield");
-    if (shield == nullptr) {
-      continue;
-    }
-    RepairDurability(shield->base.max_dp, shield->base.current_dp,
-                     shield->base.current_pp);
-    if (shield->is_equipped != 0) {
-      context.host.EquipShield(static_cast<std::size_t>(id - 1));
-    }
+  for (const auto handle : OrderedItems(context, ItemCategory::kShield)) {
+    const auto& shield = *inventory.Shield(handle);
+    auto base = shield.base;
+    auto& durability = base.durability;
+    RepairDurability(durability.max_dp, durability.dp, durability.pp);
+    repairs.push_back({handle, std::move(base)});
+    if (shield.equipped) shields.push_back(handle);
   }
-  for (const std::uint8_t id : indices.armor) {
-    Items::InventoryArmor* armor =
-        id == 0 ? nullptr
-                : InventorySlot(context, inventory.armor, id, "armor");
-    if (armor == nullptr || armor->category == kAccessoryCategory) {
-      continue;
+  for (const auto handle : OrderedItems(context, ItemCategory::kArmor)) {
+    auto part = *inventory.Armor(handle);
+    if (part.category == kAccessoryCategory) continue;
+    auto& durability = part.durability;
+    RepairDurability(durability.max_dp, durability.dp, durability.pp);
+    if (part.worn_limb != Items::kNotWorn) {
+      armor.emplace_back(part.worn_limb - 1, handle);
     }
-    RepairDurability(armor->max_dp, armor->current_dp, armor->current_pp);
-    if (armor->limb != 0) {
-      context.host.EquipArmor(armor->limb - 1,
-                              static_cast<std::size_t>(id - 1));
-    }
+    repairs.push_back({handle, std::move(part)});
   }
+  const auto repaired = inventory.Update(repairs);
+  if (!repaired) {
+    context.host.Refuse(repaired.error());
+    return false;
+  }
+  for (const auto handle : weapons) context.host.EquipWeapon(handle);
+  for (const auto handle : shields) context.host.EquipShield(handle);
+  for (const auto& [limb, handle] : armor) {
+    context.host.EquipArmor(limb, handle);
+  }
+  return true;
 }
 
 void CreateTopRows(Context& context) {
@@ -528,7 +515,8 @@ void CreateTopRows(Context& context) {
   }
   const int weapons = Items::Inventory::CountItems(ItemCategory::kWeapon,
                                                    context.host.Inventory());
-  if (weapons == kWeaponsFullCount) {
+  if (weapons >= context.host.Inventory().Policy().Capacity(
+                     Items::InventoryTable::kWeapon)) {
     texts[kTopRowAssemble].description =
         Menu12Text(context, menu12::kWeaponsFull);
     types[kTopRowAssemble] = 1;
@@ -551,7 +539,7 @@ void CreateTopRows(Context& context) {
     context.host.SetCursorMemory(1);
   }
   context.state.first_entry = false;
-  context.host.CreateMenuRows(kTopRowInfo, texts, types.first(texts.size()));
+  CreateMenuRows(context, kTopRowInfo, texts, types.first(texts.size()));
   context.host.SetCursorMemory(memory);
 }
 
@@ -649,11 +637,10 @@ void FinishRename(Context& context, int result, std::uint8_t& step) {
 void EnterTop(Context& context, std::uint8_t& step) {
   for (std::uint8_t category = 0;
        category <= static_cast<std::uint8_t>(ItemCategory::kMisc); ++category) {
-    const Items::ItemsStatus status = Items::Inventory::RebuildDisplayIndices(
-        static_cast<ItemCategory>(category), context.host.Indices(),
-        context.host.Inventory());
-    if (status != Items::ItemsStatus::kOk) {
-      context.host.Refuse(Items::Describe(status));
+    const auto status = Items::Inventory::RebuildDisplayIndices(
+        static_cast<ItemCategory>(category), context.host.Inventory());
+    if (!status) {
+      context.host.Refuse(status.error());
     }
   }
   context.host.SetBackgroundPriority(kTopBackgroundOt,
@@ -669,12 +656,17 @@ int DisassemblyConfirmed(Context& context, int confirmation) {
   EquipmentScreenState& screen = context.state.disassembly;
   switch (confirmation) {
     case kChooseYes:
-      context.host.PlaySoundEffect(sfx::kDisassemble);
+      if (!context.state.combining_item) return -1;
       if (screen.is_shield) {
-        DetachShieldGems(context, context.state.combining_item);
+        if (!DetachShieldGems(context, *context.state.combining_item)) {
+          return -1;
+        }
       } else {
-        DisassembleWeapon(context, context.state.combining_item);
+        if (!DisassembleWeapon(context, *context.state.combining_item)) {
+          return -1;
+        }
       }
+      context.host.PlaySoundEffect(sfx::kDisassemble);
       if (screen.step == kDisassemblyConfirm) {
         return -1;
       }
@@ -700,27 +692,26 @@ int DisassemblyConfirmed(Context& context, int confirmation) {
 // over for equipped equipment).
 int AskDisassembly(Context& context) {
   EquipmentScreenState& screen = context.state.disassembly;
-  const int slot = context.state.combining_item;
+  const auto item = context.state.combining_item;
+  if (!item || !CheckItem(context, *item,
+                          screen.is_shield ? Items::InventoryTable::kShield
+                                           : Items::InventoryTable::kWeapon)) {
+    return LeaveItemSelection(context, false);
+  }
   if (screen.appear_step < kComponentRows) {
     ++screen.appear_step;
     if (screen.is_shield) {
       Framework::CreateShieldGemRow(context.host.ItemRows(), screen.appear_step,
-                                    slot + 1, true);
+                                    *item, true);
     } else {
       Framework::CreateWeaponComponentRow(context.host.ItemRows(),
-                                          screen.appear_step, slot + 1, true);
+                                          screen.appear_step, *item, true);
     }
     return 0;
   }
-  if (!CheckReference(context, slot + 1, kEquipmentListCapacity,
-                      "disassembled equipment")) {
-    return LeaveItemSelection(context, false);
-  }
-  const Items::InventoryContents& inventory = context.host.Inventory();
-  const int equipped =
-      screen.is_shield
-          ? inventory.shields[static_cast<std::size_t>(slot)].is_equipped
-          : inventory.weapons[static_cast<std::size_t>(slot)].is_equipped;
+  const auto& inventory = context.host.Inventory();
+  const int equipped = screen.is_shield ? inventory.Shield(*item)->equipped
+                                        : inventory.Weapon(*item)->equipped;
   UpdateConfirmationPrompt(context, true);
   context.host.SetInformationMessage(Menu12Entry(
       context, (screen.is_shield ? kConfirmIndexStride : 0) +
@@ -779,6 +770,60 @@ bool CheckReference(Context& context, int reference, std::size_t count,
   return true;
 }
 
+bool CheckItem(Context& context, Items::ItemHandle item,
+               Items::InventoryTable table) {
+  const auto checked = context.host.Inventory().Check(item);
+  if (!checked) {
+    context.host.Refuse(checked.error());
+    return false;
+  }
+  if (item.table != table) {
+    context.host.Refuse(
+        std::format("expected a {} item", Items::InventoryTableName(table)));
+    return false;
+  }
+  return true;
+}
+
+std::vector<Items::ItemHandle> OrderedItems(Context& context,
+                                            ItemCategory category) {
+  const auto& inventory = context.host.Inventory();
+  std::vector<Items::ItemHandle> items;
+  for (const auto token : Items::Inventory::DisplayOrder(inventory, category)) {
+    if (token == 0) continue;
+    const auto item =
+        Items::Inventory::ReferenceItem(inventory, category, token);
+    if (!item) {
+      context.host.Refuse(item.error());
+    } else {
+      items.push_back(*item);
+    }
+  }
+  return items;
+}
+
+std::uint32_t PresentationId(Context& context, std::string_view definition) {
+  if (definition.empty()) return 0;
+  const auto& catalog = context.host.Inventory().Items();
+  const auto ref = catalog.Find(definition);
+  const auto* item = ref ? catalog.Get(*ref) : nullptr;
+  if (item == nullptr) {
+    context.host.Refuse(std::format("unknown workshop item '{}'", definition));
+    return 0;
+  }
+  return item->legacy_id;
+}
+
+std::uint8_t MaterialIndex(Context& context, std::string_view material) {
+  const auto found = std::ranges::find(Content::kMaterialIds, material);
+  if (found == Content::kMaterialIds.end()) {
+    context.host.Refuse(
+        std::format("unsupported workshop material '{}'", material));
+    return 0;
+  }
+  return static_cast<std::uint8_t>(found - Content::kMaterialIds.begin());
+}
+
 std::span<const std::uint8_t> RowTextBytes(
     Context& context, std::optional<Framework::TextRef> text,
     std::span<const std::uint8_t> buffer,
@@ -804,6 +849,15 @@ std::span<const std::uint8_t> RowTextBytes(
     case Framework::TextSource::kBuffer:
       return tail(buffer);
     case Framework::TextSource::kWeaponName:
+      if (text->item) {
+        const auto* weapon = context.host.Inventory().Weapon(*text->item);
+        if (weapon != nullptr) {
+          return {reinterpret_cast<const std::uint8_t*>(weapon->name.data()),
+                  weapon->name.size()};
+        }
+        context.host.Refuse("weapon name refers to a stale or foreign item");
+        return {};
+      }
       return weapon_name;
     case Framework::TextSource::kNone:
       break;
@@ -823,23 +877,28 @@ void ApplyRowText(Context& context, Framework::RowText& row,
 }
 
 void FormatEquipmentRow(Context& context, EquipmentRows& rows, bool is_shield,
-                        std::size_t slot, std::span<std::uint8_t> buffer) {
-  if (rows.count >= kEquipmentListCapacity) {
+                        Items::ItemHandle item,
+                        std::span<std::uint8_t> buffer) {
+  if (rows.count >= rows.texts.size()) {
     context.host.Refuse("equipment list full");
     return;
   }
   const std::size_t row = rows.count;
   Framework::ItemRowsHost& item_rows = context.host.ItemRows();
-  const Items::InventoryContents& inventory = context.host.Inventory();
+  const auto& inventory = context.host.Inventory();
+  if (!CheckItem(context, item,
+                 is_shield ? Items::InventoryTable::kShield
+                           : Items::InventoryTable::kWeapon)) {
+    return;
+  }
   Framework::ItemRowText text;
   if (is_shield) {
-    text = Framework::FormatInventoryShieldRow(
-        item_rows, inventory.shields.at(slot), buffer);
+    text = Framework::FormatInventoryShieldRow(item_rows, item, buffer);
   } else {
-    const Items::InventoryWeapon& weapon = inventory.weapons.at(slot);
+    const auto& weapon = *inventory.Weapon(item);
     std::ranges::transform(weapon.name, rows.names[row].begin(),
                            [](char c) { return static_cast<std::uint8_t>(c); });
-    text = Framework::FormatInventoryWeaponRow(item_rows, weapon, buffer);
+    text = Framework::FormatInventoryWeaponRow(item_rows, item, buffer);
   }
   rows.texts[row] = {
       .name = RowTextBytes(context, text.name, buffer, rows.names[row]),
@@ -856,11 +915,24 @@ int PickEquipmentRow(Context& context, EquipmentScreenState& screen) {
   if (screen.selected_row < 0) {
     return screen.selected_row;
   }
+  const auto index = static_cast<std::size_t>(screen.selected_row);
+  if (index >= context.state.available_items.size() ||
+      !context.state.available_items[index]) {
+    context.host.Refuse("equipment selection is outside the list");
+    return -1;
+  }
+  screen.item = context.state.available_items[index];
+  if (!CheckItem(context, *screen.item,
+                 screen.is_shield ? Items::InventoryTable::kShield
+                                  : Items::InventoryTable::kWeapon)) {
+    return -1;
+  }
+  screen.menu_row = context.host.SelectedMenuRow();
   MenuRow& title = context.host.MenuItem(kTitleRow);
   title.state = RowState::kSlideX;
   title.w = kSelectedTitleWidth;
   title.target0 = kSelectedTitleX;
-  MenuRow& chosen = context.host.MenuItem(screen.selected_row + kListRowBase);
+  MenuRow& chosen = context.host.MenuItem(screen.menu_row);
   chosen.state = RowState::kSlideXy;
   chosen.target0 = kSelectedRowX;
   chosen.target1 = kSelectedRowY;
@@ -868,19 +940,20 @@ int PickEquipmentRow(Context& context, EquipmentScreenState& screen) {
   return 0;
 }
 
-int SettleEquipmentRow(Context& context, const EquipmentScreenState& screen,
-                       int icon) {
+ItemSelection SettleEquipmentRow(Context& context,
+                                 const EquipmentScreenState& screen, int icon) {
+  if (!screen.item ||
+      !CheckItem(context, *screen.item,
+                 screen.is_shield ? Items::InventoryTable::kShield
+                                  : Items::InventoryTable::kWeapon)) {
+    context.state.combining_item.reset();
+    return std::nullopt;
+  }
   context.host.MenuItem(kTitleRow).row_icon = static_cast<std::uint8_t>(icon);
   MoveMenuRow(context, kTitleRow, kHeaderRow);
-  MoveMenuRow(context, screen.selected_row + kListRowBase, kDetailRow);
-  const auto row = static_cast<std::size_t>(screen.selected_row);
-  if (row >= context.state.available_items.size()) {
-    context.host.Refuse(std::format("selected row {} outside the list", row));
-    return 0;
-  }
-  const int id = context.state.available_items[row];
-  context.state.combining_item = static_cast<std::uint8_t>(id - 1);
-  return id;
+  MoveMenuRow(context, screen.menu_row, kDetailRow);
+  context.state.combining_item = screen.item;
+  return screen.item;
 }
 
 std::span<std::uint8_t> NextPartBuffer(PartListRows& rows) {
@@ -891,8 +964,8 @@ std::span<std::uint8_t> NextPartBuffer(PartListRows& rows) {
 }
 
 bool AddPartRow(Context& context, PartListRows& rows,
-                const Framework::ItemRowText& text, int id) {
-  if (rows.count >= kItemListCapacity) {
+                const Framework::ItemRowText& text, ItemSelection item) {
+  if (rows.count >= rows.texts.size()) {
     context.host.Refuse("part list full");
     return false;
   }
@@ -900,7 +973,8 @@ bool AddPartRow(Context& context, PartListRows& rows,
   rows.texts[row] = {.name = TerminatorText(), .description = TerminatorText()};
   ApplyRowText(context, rows.texts[row], text, rows.buffers[row]);
   rows.types[row] = static_cast<std::int32_t>(text.row_type);
-  context.state.available_items[row] = static_cast<std::uint8_t>(id);
+  if (row == 0) context.state.available_items.clear();
+  context.state.available_items.push_back(item);
   ++rows.count;
   return true;
 }
@@ -908,7 +982,7 @@ bool AddPartRow(Context& context, PartListRows& rows,
 void AddPlaceholderRow(Context& context, PartListRows& rows,
                        std::size_t name_offset,
                        std::size_t description_offset) {
-  if (rows.count >= kItemListCapacity) {
+  if (rows.count >= rows.texts.size()) {
     context.host.Refuse("part list full");
     return;
   }
@@ -916,7 +990,8 @@ void AddPlaceholderRow(Context& context, PartListRows& rows,
   rows.texts[row] = {.name = Menu12Text(context, name_offset),
                      .description = Menu12Text(context, description_offset)};
   rows.types[row] = 1;
-  context.state.available_items[row] = 0;
+  if (row == 0) context.state.available_items.clear();
+  context.state.available_items.push_back(std::nullopt);
   ++rows.count;
 }
 
@@ -932,30 +1007,44 @@ void MarkLastPartInvalid(Context& context, PartListRows& rows,
 
 void ShowPartList(Context& context, const PartListRows& rows) {
   const std::span<std::int32_t> shared = context.host.RowTypes();
-  if (shared.size() < rows.count) {
-    context.host.Refuse("row type buffer shorter than the part list");
-  } else {
-    std::ranges::copy(std::span(rows.types).first(rows.count), shared.begin());
-  }
+  std::ranges::copy(
+      std::span(rows.types).first(std::min(rows.count, shared.size())),
+      shared.begin());
   BuildItemList(context, std::span(rows.texts).first(rows.count),
                 std::span(rows.types).first(rows.count));
 }
 
-int ListedPart(Context& context) {
+ItemSelection ListedPart(Context& context) {
   const ItemListState& list = List(context);
   const std::size_t row = static_cast<std::size_t>(list.window) +
                           static_cast<std::size_t>(std::max(list.selection, 0));
   if (list.selection < 0 || row >= context.state.available_items.size()) {
     context.host.Refuse(std::format("listed part {} outside the list", row));
-    return 0;
+    return std::nullopt;
   }
-  return context.state.available_items[row];
+  const auto item = context.state.available_items[row];
+  if (item) {
+    const auto checked = context.host.Inventory().Check(*item);
+    if (!checked) {
+      context.host.Refuse(checked.error());
+      return std::nullopt;
+    }
+  }
+  return item;
 }
 
-int ChoosePart(Context& context, int& selected_row, std::uint8_t& step) {
+int ChoosePart(Context& context, int& selected_row, ItemSelection& chosen,
+               std::uint8_t& step) {
   const ItemListState& list = List(context);
-  context.host.UpdateInformationVisibility(list.selection + list.window,
-                                           list.step);
+  const auto highlighted = static_cast<std::size_t>(list.selection) +
+                           static_cast<std::size_t>(list.window);
+  const auto types = context.host.RowTypes();
+  if (highlighted < list.items.size() && !types.empty()) {
+    const auto visible = highlighted < types.size() ? highlighted : 0;
+    types[visible] = list.items[highlighted].flags;
+    context.host.UpdateInformationVisibility(static_cast<int>(visible),
+                                             list.step);
+  }
   UpdateItemList(context, kListLeftNoSound);
   selected_row = GetSelectedItemRow(context.state) + 1;
   if (selected_row == 0) {
@@ -971,7 +1060,15 @@ int ChoosePart(Context& context, int& selected_row, std::uint8_t& step) {
       context.host.Refuse(std::format("chosen part {} outside the list", row));
       selected_row = -1;
     } else {
-      selected_row = context.state.available_items[row];
+      chosen = context.state.available_items[row];
+      if (chosen) {
+        const auto checked = context.host.Inventory().Check(*chosen);
+        if (!checked) {
+          context.host.Refuse(checked.error());
+          chosen.reset();
+        }
+      }
+      selected_row = chosen ? 1 : -1;
     }
   }
   step = 2;
@@ -986,7 +1083,7 @@ void CreateCategoryRows(Context& context, CategoryState& menu, int row_info,
     context.host.SetCursorMemory(1);
   }
   menu.keep_cursor = false;
-  context.host.CreateMenuRows(row_info, texts, row_types);
+  CreateMenuRows(context, row_info, texts, row_types);
   context.host.SetCursorMemory(memory);
   menu.step = kCategoryChoose;
 }
@@ -995,8 +1092,27 @@ void UpdateListInformation(Context& context, int selected) {
   if (selected < kNoRow) {
     return;
   }
-  context.host.UpdateInformationVisibility(context.host.HighlightedRow(),
-                                           context.host.ItemsListRow());
+  const int row = context.host.HighlightedRow();
+  const auto types = context.host.RowTypes();
+  const auto& saved = context.state.menu_row_types;
+  if (row >= 0 && static_cast<std::size_t>(row) < saved.size() &&
+      !types.empty()) {
+    const auto index = static_cast<std::size_t>(row) < types.size()
+                           ? static_cast<std::size_t>(row)
+                           : 0;
+    types[index] = saved[static_cast<std::size_t>(row)];
+    context.host.UpdateInformationVisibility(static_cast<int>(index),
+                                             context.host.ItemsListRow());
+  } else {
+    context.host.UpdateInformationVisibility(row, context.host.ItemsListRow());
+  }
+}
+
+void CreateMenuRows(Context& context, int row_info,
+                    std::span<const RowText> texts,
+                    std::span<const std::int32_t> row_types) {
+  context.state.menu_row_types.assign(row_types.begin(), row_types.end());
+  context.host.CreateMenuRows(row_info, texts, row_types);
 }
 
 void ReturnToCategory(Context& context, CategoryState& menu, int subtitle_row,
@@ -1191,21 +1307,27 @@ int LeaveItemSelection(Context& context, bool hide_equipment_panels) {
 void BuildItemList(Context& context, std::span<const RowText> texts,
                    std::span<const std::int32_t> row_types) {
   ItemListState& list = List(context);
-  std::size_t count = texts.size();
-  if (count > kItemListCapacity) {
-    context.host.Refuse(std::format("item list of {} entries past {}", count,
-                                    kItemListCapacity));
-    count = kItemListCapacity;
+  const std::size_t count = texts.size();
+  const auto& capacities = context.host.Inventory().Policy().capacities;
+  const auto capacity =
+      static_cast<std::size_t>(std::ranges::max(capacities)) + 1;
+  if (count == 0 || count > capacity) {
+    context.host.Refuse(std::format(
+        "item list of {} entries outside policy capacity {}", count, capacity));
+    list = {};
+    list.selection = -2;
+    context.state.available_items.clear();
+    return;
   }
   if (row_types.size() < count) {
     context.host.Refuse("item list with fewer row types than texts");
   }
-  list.count = static_cast<std::uint8_t>(count);
+  list.count = static_cast<int>(count);
   list.window = 0;
   list.selection = 0;
   list.step = 1;
   list.open = true;
-  list.items.fill({});
+  list.items.assign(count, {});
   for (std::size_t i = 0; i < count; ++i) {
     Framework::ItemText& entry = list.items[i];
     entry.flags = i < row_types.size() ? row_types[i] : 0;
@@ -1259,6 +1381,7 @@ int GetSelectedItemRow(const State& state) {
 // _navigateItemsList)
 void UpdateItemList(Context& context, int flags) {
   ItemListState& list = List(context);
+  if (!list.open || list.items.empty()) return;
   if (list.step < kItemListVisibleRows) {
     if (list.step == list.count) {
       list.step = kListShown;
@@ -1300,6 +1423,8 @@ int UpdateDisassembly(Context& context, int category) {
   EquipmentScreenState& screen = context.state.disassembly;
   if (category != 0) {
     context.host.InitInformationTextBox(1);
+    screen = {};
+    context.state.combining_item.reset();
     screen.is_shield = category != 1;
     screen.step = 0;
     return 0;
@@ -1316,7 +1441,9 @@ int UpdateDisassembly(Context& context, int category) {
       break;
     case kScreenList:
       if (context.host.RowsIdle()) {
-        EquipmentRows rows;
+        EquipmentRows rows(context.host.Inventory().Policy().Capacity(
+            screen.is_shield ? Items::InventoryTable::kShield
+                             : Items::InventoryTable::kWeapon));
         ListEquipment(context, rows, screen.is_shield,
                       screen.is_shield ? menu12::kChooseShieldDisassemble
                                        : menu12::kChooseWeaponDisassemble);
@@ -1331,8 +1458,9 @@ int UpdateDisassembly(Context& context, int category) {
       return PickEquipmentRow(context, screen);
     case kScreenSettle:
       if (context.host.RowsIdle()) {
-        const int id = SettleEquipmentRow(
+        const auto id = SettleEquipmentRow(
             context, screen, screen.is_shield ? kShieldIcon : kWeaponIcon);
+        if (!id) return LeaveItemSelection(context, false);
         if (screen.is_shield) {
           context.host.SetShieldStats(id);
         } else {
@@ -1477,7 +1605,8 @@ int UpdateWeaponRename(Context& context, bool initialize) {
     context.host.SetInformationMessage(
         Menu12Text(context, menu12::kChooseWeaponRename));
     context.host.ClearMenuExcept(kNoRow);
-    screen.step = 0;
+    screen = {};
+    context.state.combining_item.reset();
     return 0;
   }
   switch (screen.step) {
@@ -1489,7 +1618,8 @@ int UpdateWeaponRename(Context& context, bool initialize) {
       break;
     case kScreenList:
       if (context.host.RowsIdle()) {
-        EquipmentRows rows;
+        EquipmentRows rows(context.host.Inventory().Policy().Capacity(
+            Items::InventoryTable::kWeapon));
         ListEquipment(context, rows, false, menu12::kChooseWeaponRename);
         CreateEquipmentRows(context, rows, kRenameRowInfo);
         screen.step = kScreenPick;
@@ -1499,8 +1629,9 @@ int UpdateWeaponRename(Context& context, bool initialize) {
       return PickEquipmentRow(context, screen);
     case kScreenSettle:
       if (context.host.RowsIdle()) {
-        context.host.SetWeaponStats(
-            SettleEquipmentRow(context, screen, kWeaponIcon));
+        const auto item = SettleEquipmentRow(context, screen, kWeaponIcon);
+        if (!item) return LeaveItemSelection(context, false);
+        context.host.SetWeaponStats(item);
         context.host.UpdateEquipmentStatPages(kAllStatPages);
         context.host.UpdateDpPpBars(kShowDpPp);
         screen.appear_step = 0;
@@ -1508,11 +1639,16 @@ int UpdateWeaponRename(Context& context, bool initialize) {
       }
       break;
     case kScreenParts:
+      if (!context.state.combining_item ||
+          !CheckItem(context, *context.state.combining_item,
+                     Items::InventoryTable::kWeapon)) {
+        return LeaveItemSelection(context, false);
+      }
       if (screen.appear_step < kComponentRows) {
         ++screen.appear_step;
         Framework::CreateWeaponComponentRow(
             context.host.ItemRows(), screen.appear_step,
-            context.state.combining_item + 1, true);
+            *context.state.combining_item, true);
         return 0;
       }
       UpdateConfirmationPrompt(context, true);
@@ -1525,10 +1661,11 @@ int UpdateWeaponRename(Context& context, bool initialize) {
     case kRenameStart:
       if (context.host.RowsIdle()) {
         context.host.SetCursorColor(0);
-        const std::span<std::uint8_t> buffer = context.host.StringBuffer();
-        if (buffer.size() >= 2) {
-          buffer[0] = 1;
-          buffer[1] = context.state.combining_item;
+        if (!context.state.combining_item ||
+            !context.host.RequestRename(
+                {.edit_existing = true,
+                 .weapon = *context.state.combining_item})) {
+          return LeaveItemSelection(context, false);
         }
         context.host.SetMenuCommandLabel();
         return 1;
@@ -1577,10 +1714,10 @@ int UpdateRepair(Context& context, bool initialize) {
       break;
     }
     case kRepairApply:
+      if (!RepairEverything(context)) return -1;
       context.host.InitInformationTextBox(kRepairInfoHeader);
       context.host.SetInformationMessage(
           Menu12Text(context, menu12::kRepairComplete));
-      RepairEverything(context);
       repair.step = kRepairResult;
       break;
     case kRepairResult: {

@@ -1,5 +1,6 @@
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <type_traits>
 
@@ -35,7 +36,8 @@ constexpr std::int8_t kNegative = -128;
 TEST_CASE("Container sorting registry uses all five actual MENUD signatures",
           "[container-sorting-module]") {
   static_assert(std::is_same_v<decltype(&sorting::CopyLiveEquipmentStats),
-                               void (*)(VS::Items::EquipmentPart*, int, int)>);
+                               void (*)(VS::Items::EquipmentPart*,
+                                        VS::Items::ItemHandle)>);
   static_assert(std::is_same_v<decltype(&sorting::SortLiveEquipment),
                                void (*)(int, int)>);
   const auto symbols = VS::Content::ModuleSymbols();
@@ -59,22 +61,25 @@ TEST_CASE(
   VS::Menu::container::containerData = &fixture.replacement;
   auto& owner = fixture.replacement;
   constexpr auto kLast = VS::Items::kContainerCapacities[kGem];
-  owner.items.gems[0].strength = kNegative;
-  std::span(owner.items.gems).back().strength = kPositive;
-  owner.indices.gems[0] = 1;
-  owner.indices.gems[1] = kLast;
-  owner.indices.gems[2] = kLast;
+  auto low = container_test_models::Gem();
+  low.attributes.strength = static_cast<std::int16_t>(kNegative);
+  auto high = container_test_models::Gem(262);
+  high.attributes.strength = static_cast<std::int16_t>(kPositive);
+  const auto first = container_test_models::Take(owner.items.Add(low));
+  const auto second = container_test_models::Take(owner.items.Add(high));
   sorting::SortLiveEquipment(kGem, kStrength);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::container::containerData == &owner);
-  CHECK(owner.indices.gems[0] == kLast);
-  CHECK(owner.indices.gems[1] == kLast);
-  CHECK(owner.indices.gems[2] == 1);
+  CHECK(owner.Order(VS::Items::ItemCategory::kGem) ==
+        std::vector{second, first});
+  CHECK(owner.items.State().order.gems.empty());
   CHECK(VS::Menu::container::ContainerItemCapacities()[kGem] == kLast);
-  owner.items.gems[0].strength = kPositive;
-  std::span(owner.items.gems).back().strength = kNegative;
+  low.attributes.strength = static_cast<std::int16_t>(kPositive);
+  high.attributes.strength = static_cast<std::int16_t>(kNegative);
+  container_test_models::Accept(owner.items.Update(first, low));
+  container_test_models::Accept(owner.items.Update(second, high));
   sorting::SortLiveEquipment(kGem, kStrength);
-  CHECK(owner.indices.gems[0] == 1);
-  CHECK(owner.indices.gems[1] == kLast);
+  CHECK(owner.Order(VS::Items::ItemCategory::kGem) ==
+        std::vector{first, second});
 }

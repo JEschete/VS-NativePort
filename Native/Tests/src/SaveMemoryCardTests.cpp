@@ -33,6 +33,7 @@
 #include "Save/Snapshot.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "Title/SaveFiles.hpp"
 
 namespace Files = VS::Save::MemoryCard;
@@ -1797,6 +1798,7 @@ TEST_CASE("The live save check decodes the workspace's incoming image",
 
 TEST_CASE("Live packaging refuses a save without the save menu's icons",
           "[save][save-memory-card]") {
+  const VS::test_support::LiveInventoryScope inventory;
   Restore settings_global{VS::Input::LiveSettings()};
   REQUIRE(Files::LiveSaveScreenAssets() == nullptr);
   Files::ResetLiveCardWorkspace();
@@ -1806,6 +1808,23 @@ TEST_CASE("Live packaging refuses a save without the save menu's icons",
   const VS::Input::Settings settings = VS::Input::LiveSettings();
   Files::PackageLiveGameSave(1);
   Files::PackageLiveClearSave(1);
+  CHECK(AllEqual(images, std::byte{0x5A}));
+  CHECK(settings == VS::Input::LiveSettings());
+  Files::CloseLiveCardWorkspace();
+}
+
+TEST_CASE("Live card packaging refuses a missing inventory without mutation",
+          "[save][save-memory-card]") {
+  const VS::test_support::LiveInventoryScope inventory;
+  VS::Items::LiveInventoryOwner().reset();
+  Restore settings_global{VS::Input::LiveSettings()};
+  Files::ResetLiveCardWorkspace();
+  const std::span<std::byte> images{Files::LiveCardWorkspaceImage(0),
+                                    2 * kImageBytes};
+  std::ranges::fill(images, std::byte{0x5A});
+  const auto settings = VS::Input::LiveSettings();
+  CHECK_NOTHROW(Files::PackageLiveGameSave(1));
+  CHECK_NOTHROW(Files::PackageLiveClearSave(1));
   CHECK(AllEqual(images, std::byte{0x5A}));
   CHECK(settings == VS::Input::LiveSettings());
   Files::CloseLiveCardWorkspace();

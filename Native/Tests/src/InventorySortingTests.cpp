@@ -3,7 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
@@ -14,134 +17,241 @@ namespace {
 namespace sorting = VS::Menu::Inventory;
 namespace fixture = sorting::sorting_test;
 namespace items = VS::Items;
-constexpr auto kWeapon = items::ItemCategory::kWeapon;
-constexpr auto kBlade = items::ItemCategory::kBlade;
-constexpr auto kMisc = items::ItemCategory::kMisc;
-constexpr auto kGem = items::ItemCategory::kGem;
-constexpr int kBladeCategory = static_cast<int>(kBlade);
-constexpr int kGemCategory = static_cast<int>(kGem);
+namespace support = VS::test_support;
+using support::InventoryHandle;
+using support::InventoryOk;
+using support::InventoryValue;
+using Table = items::InventoryTable;
+using Category = items::ItemCategory;
+constexpr int kBladeCategory = static_cast<int>(Category::kBlade);
+constexpr int kGemCategory = static_cast<int>(Category::kGem);
 constexpr int kStrength = 8;
 constexpr int kMaterial = 1;
 constexpr std::int32_t kLowest = std::numeric_limits<std::int32_t>::min();
 constexpr std::int32_t kHighest = std::numeric_limits<std::int32_t>::max();
 constexpr std::int32_t kNegative = -128;
 constexpr std::uint8_t kOpaque = 0xA5;
-constexpr std::uint8_t kThird = 3;
-constexpr std::uint8_t kForeignToken = 255;
-constexpr int kForeignCategory = 257;
+constexpr std::uint32_t kMiscId = 308;
 constexpr std::size_t kRefusedCall = 5;
 
-void SetOrder(fixture::World& world, items::ItemCategory category) {
-  auto order = items::Inventory::DisplayOrder(world.indices, category);
-  constexpr auto kTokens = std::to_array<std::uint8_t>({2, 0, 1, 2, kThird});
-  std::ranges::copy(kTokens, order.begin());
-  fixture::SetRecords(world);
-  world.keys[1] = kNegative;
-  world.keys[2] = kHighest;
-  world.keys[kThird] = kHighest;
+items::MiscItem Misc(std::uint8_t count) {
+  return {.definition = support::ItemDefinition(kMiscId), .count = count};
+}
+
+items::InventoryModel FromState(
+    items::InventoryState state,
+    const items::InventoryPolicy& policy = items::kCarriedPolicy) {
+  return InventoryValue(items::InventoryModel::FromState(
+      support::InventoryCatalog(), policy, std::move(state)));
+}
+
+std::array<items::ItemHandle, 2> IncreasingBlades(fixture::World& world) {
+  const auto first =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  const auto second =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  InventoryOk(
+      world.inventory.SetOrder(Table::kBlade, std::array{first, second}));
+  world.SetKey(first, kNegative);
+  world.SetKey(second, kHighest);
+  return {first, second};
 }
 }  // namespace
 
-TEST_CASE("F02583 inventory weapon ties duplicates and zero tails are stable",
+TEST_CASE("F02583 inventory weapon ties and signed extremes keep native items",
           "[inventory-sorting][F02583]") {
   fixture::World world;
-  SetOrder(world, kWeapon);
-  const auto records = world.inventory;
+  const auto first =
+      InventoryValue(world.inventory.Deliver(support::InventoryWeapon()));
+  const auto second =
+      InventoryValue(world.inventory.Deliver(support::InventoryWeapon()));
+  const auto third =
+      InventoryValue(world.inventory.Deliver(support::InventoryWeapon()));
+  const auto fourth =
+      InventoryValue(world.inventory.Deliver(support::InventoryWeapon()));
+  InventoryOk(world.inventory.SetOrder(
+      Table::kWeapon, std::array{second, first, third, fourth}));
+  world.SetKey(first, kNegative);
+  world.SetKey(second, kHighest);
+  world.SetKey(third, kHighest);
+  world.SetKey(fourth, kLowest);
+  const auto before = world.inventory.State();
   sorting::SortWeapons(world, kMaterial);
-  const auto order = items::Inventory::DisplayOrder(world.indices, kWeapon);
-  CHECK(std::array<std::uint8_t, 4>{order[0], order[1], order[2], order[3]} ==
-        std::array<std::uint8_t, 4>{2, 2, 3, 1});
-  CHECK(std::ranges::all_of(order.subspan(4),
+  auto expected = before;
+  expected.order.weapons = {second.slot, third.slot, first.slot, fourth.slot};
+  CHECK(world.inventory.State() == expected);
+  const auto display =
+      items::Inventory::DisplayOrder(world.inventory, Category::kWeapon);
+  CHECK(std::vector<std::uint16_t>(display.begin(), display.begin() + 4) ==
+        std::vector<std::uint16_t>{2, 3, 1, 4});
+  CHECK(std::ranges::all_of(std::span(display).subspan(4),
                             [](auto value) { return value == 0; }));
-  CHECK(world.inventory == records);
-  CHECK(world.reads > order.size());
+  CHECK(std::ranges::all_of(world.events, [&](const auto& event) {
+    return event.order == before.order;
+  }));
+  CHECK(std::ranges::all_of(world.events, [](const auto& event) {
+    return event.operation != fixture::Operation::kWeapon ||
+           event.stat == kMaterial;
+  }));
 }
 
-TEST_CASE("F02583 fixed weapon order ignores the equipment pointer routes",
+TEST_CASE("F02583 weapon sort keys receive the complete native part graph",
           "[inventory-sorting][F02583]") {
   fixture::World world;
-  SetOrder(world, kWeapon);
-  world.routes[0] = kMisc;
-  sorting::SortWeapons(world, kMaterial);
-  CHECK(world.indices.weapons.front() == 2);
-  CHECK(world.indices.misc.front() == 0);
-  CHECK(world.events.front().operation == fixture::Operation::kFixedOrder);
-}
-
-TEST_CASE("F02583 inventory weapon order checks real source and part extents",
-          "[inventory-sorting][F02583]") {
-  fixture::World world;
-  world.indices.weapons[0] = kForeignToken;
-  CHECK_THROWS(sorting::SortWeapons(world, kMaterial));
-  world.indices.weapons[0] = 1;
-  world.inventory.weapons[0].blade = items::kBladeSlots + 1;
-  CHECK_THROWS(sorting::SortWeapons(world, kMaterial));
-  CHECK(world.indices.weapons[0] == 1);
-}
-
-TEST_CASE("F02585 shield duplicates and signed sentinel keys remain live",
-          "[inventory-sorting][F02585]") {
-  fixture::World world;
-  fixture::SetRecords(world);
-  world.indices.shields.fill(2);
-  world.keys[2] = kNegative;
-  sorting::SortShields(world, kStrength);
-  CHECK(std::ranges::all_of(world.indices.shields,
-                            [](auto value) { return value == 2; }));
-  world.keys[2] = kLowest;
-  sorting::SortShields(world, kStrength);
-  CHECK(std::ranges::all_of(world.indices.shields,
-                            [](auto value) { return value == 0; }));
-  CHECK(world.inventory.shields[1].index == 2);
-}
-
-TEST_CASE("F02585 inventory shield sorting includes its last byte token",
-          "[inventory-sorting][F02585]") {
-  fixture::World world;
-  fixture::SetRecords(world);
-  world.indices.shields[0] = 1;
-  world.indices.shields[1] = items::kShieldSlots;
-  world.keys[1] = kNegative;
-  world.keys[items::kShieldSlots] = kHighest;
-  sorting::SortShields(world, kStrength);
-  CHECK(world.indices.shields.front() == items::kShieldSlots);
-  CHECK(world.indices.shields[1] == 1);
-  CHECK(world.indices.weapons.front() == 0);
-}
-
-TEST_CASE("F02585 inventory shield keys do not run for empty invalid stats",
-          "[inventory-sorting][F02585]") {
-  fixture::World world;
-  sorting::SortShields(world, kLowest);
-  CHECK(world.reads == 0);
-  CHECK(world.events.size() == 1);
-  world.indices.shields[0] = kForeignToken;
-  CHECK_THROWS(sorting::SortShields(world, kStrength));
-}
-
-TEST_CASE("F02587 inventory misc fills all sixty four byte-order slots",
-          "[inventory-sorting][F02587]") {
-  fixture::World world;
-  fixture::SetRecords(world);
-  for (std::size_t row = 0; row < items::kMiscSlots; ++row) {
-    world.indices.misc[row] = static_cast<std::uint8_t>(row + 1);
+  auto plain = support::InventoryWeapon();
+  plain.blade.attributes.strength = 10;
+  const auto first = InventoryValue(world.inventory.Deliver(plain));
+  auto gemmed = support::InventoryWeapon();
+  gemmed.blade.attributes.strength = 5;
+  gemmed.grip.attributes.strength = 3;
+  auto gem = support::InventoryGem();
+  gem.attributes.strength = 4;
+  gemmed.gems.push_back(gem);
+  gem.attributes.strength = -2;
+  gemmed.gems.push_back(gem);
+  gem.attributes.strength = 1;
+  gemmed.gems.push_back(gem);
+  const auto second = InventoryValue(world.inventory.Deliver(gemmed));
+  InventoryOk(
+      world.inventory.SetOrder(Table::kWeapon, std::array{first, second}));
+  sorting::SortWeapons(world, kStrength);
+  CHECK(world.inventory.State().order.weapons ==
+        std::vector<std::uint16_t>{second.slot, first.slot});
+  const auto& projected = world.weapon_reads.at(1);
+  CHECK(projected.attributes.current_strength == 11);
+  CHECK(projected.inventory_item == second);
+  CHECK(projected.blade.inventory_item ==
+        InventoryHandle(world.inventory, Table::kBlade, 1));
+  CHECK(projected.grip.inventory_item ==
+        InventoryHandle(world.inventory, Table::kGrip, 1));
+  for (std::size_t socket = 0; socket < gemmed.gems.size(); ++socket) {
+    CHECK(projected.gems[socket].inventory_item ==
+          InventoryHandle(world.inventory, Table::kGem, socket));
   }
-  world.keys.fill(kNegative);
-  world.keys[items::kMiscSlots] = kHighest;
-  sorting::SortMisc(world, kMaterial);
-  CHECK(world.indices.misc.front() == items::kMiscSlots);
-  CHECK(world.indices.misc[1] == 1);
-  CHECK(world.indices.misc.back() == items::kMiscSlots - 1);
 }
 
-TEST_CASE("F02587 misc clears selected rows before the next refused maximum",
+TEST_CASE("F02583 native sort sources refuse incomplete graphs and bad extents",
+          "[inventory-sorting][F02583]") {
+  fixture::World world;
+  auto delivery = support::InventoryWeapon();
+  delivery.gems.push_back(support::InventoryGem());
+  const auto weapon = InventoryValue(world.inventory.Deliver(delivery));
+  InventoryOk(world.inventory.SetOrder(Table::kWeapon, std::array{weapon}));
+  const auto before = world.inventory.State();
+  auto invalid = before;
+  SECTION("missing blade") { invalid.blades.clear(); }
+  SECTION("missing grip") { invalid.grips.clear(); }
+  SECTION("missing socketed gem") { invalid.gems.clear(); }
+  SECTION("duplicate socket") {
+    invalid.weapons.front().item.gems[1] = invalid.weapons.front().item.gems[0];
+  }
+  SECTION("socket beyond grip capacity") {
+    invalid.grips.front().item.gem_capacity = 0;
+  }
+  SECTION("weapon beyond policy capacity") {
+    invalid.weapons.front().slot =
+        world.inventory.Policy().Capacity(Table::kWeapon);
+  }
+  CHECK_FALSE(items::InventoryModel::FromState(support::InventoryCatalog(),
+                                               world.inventory.Policy(),
+                                               std::move(invalid)));
+  sorting::SortWeapons(world, kStrength);
+  CHECK(world.inventory.State() == before);
+}
+
+TEST_CASE("F02583 capacity refusals leave a sortable complete native source",
+          "[inventory-sorting][F02583]") {
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kBlade)] = 1;
+  policy.capacities[static_cast<std::size_t>(Table::kGrip)] = 1;
+  policy.capacities[static_cast<std::size_t>(Table::kGem)] = 1;
+  fixture::World world(support::EmptyInventory(policy));
+  auto delivery = support::InventoryWeapon();
+  delivery.gems = {support::InventoryGem(), support::InventoryGem()};
+  const auto empty = world.inventory.State();
+  CHECK_FALSE(world.inventory.Deliver(delivery));
+  CHECK(world.inventory.State() == empty);
+  delivery.gems.resize(1);
+  const auto weapon = InventoryValue(world.inventory.Deliver(delivery));
+  InventoryOk(world.inventory.SetOrder(Table::kWeapon, std::array{weapon}));
+  const auto before = world.inventory.State();
+  CHECK_FALSE(world.inventory.Deliver(support::InventoryWeapon()));
+  CHECK(world.inventory.State() == before);
+  sorting::SortWeapons(world, kStrength);
+  CHECK(world.inventory.State() == before);
+}
+
+TEST_CASE("F02585 all minimum shield keys retain stable last-slot handles",
+          "[inventory-sorting][F02585]") {
+  items::InventoryState state;
+  auto base = support::InventoryArmor(127);
+  base.attributes.strength = kLowest;
+  const auto last = static_cast<std::uint16_t>(
+      items::kCarriedPolicy.Capacity(Table::kShield) - 1);
+  state.shields = {{0, {.base = base}}, {last, {.base = base}}};
+  state.order.shields = {last, 0};
+  fixture::World world(FromState(std::move(state)));
+  const auto before = world.inventory.State();
+  sorting::SortShields(world, kStrength);
+  CHECK(world.inventory.State() == before);
+  CHECK(world.reads == 4);
+  CHECK(std::ranges::all_of(world.shield_reads, [](const auto& shield) {
+    return shield.attributes.current_strength == kLowest;
+  }));
+  const auto display =
+      items::Inventory::DisplayOrder(world.inventory, Category::kShield);
+  CHECK(display.front() == last + 1);
+  CHECK(display[1] == 1);
+}
+
+TEST_CASE("Empty native sort orders never evaluate an invalid stat",
+          "[inventory-sorting][F02583][F02585][F02587][F02590]") {
+  fixture::World world;
+  const auto before = world.inventory.State();
+  sorting::SortWeapons(world, kLowest);
+  sorting::SortShields(world, kLowest);
+  sorting::SortMisc(world, kLowest);
+  sorting::SortEquipment(world, kBladeCategory, kLowest);
+  CHECK(world.reads == 0);
+  CHECK(world.inventory.State() == before);
+}
+
+TEST_CASE(
+    "F02587 misc sorting covers the entire native policy beyond byte rows",
+    "[inventory-sorting][F02587]") {
+  for (const auto capacity : std::array{
+           items::kCarriedPolicy.Capacity(Table::kMisc), std::uint16_t{300}}) {
+    auto policy = items::kCarriedPolicy;
+    policy.capacities[static_cast<std::size_t>(Table::kMisc)] = capacity;
+    items::InventoryState state;
+    for (std::uint16_t slot = 0; slot < capacity; ++slot) {
+      state.misc.push_back({slot, Misc(1)});
+      state.order.misc.push_back(slot);
+    }
+    state.misc.back().item.count = 255;
+    fixture::World world(FromState(std::move(state), policy));
+    world.SetMiscKey({.id = kMiscId, .count = 1}, kLowest);
+    world.SetMiscKey({.id = kMiscId, .count = 255}, kHighest);
+    auto expected = world.inventory.State();
+    auto& order = expected.order.misc;
+    std::rotate(order.begin(), order.end() - 1, order.end());
+    sorting::SortMisc(world, kMaterial);
+    CHECK(world.inventory.State() == expected);
+    const auto display =
+        items::Inventory::DisplayOrder(world.inventory, Category::kMisc);
+    CHECK(display.front() == capacity);
+    CHECK(display.back() == capacity - 1);
+  }
+}
+
+TEST_CASE("F02587 a later refused key never partially commits sorted rows",
           "[inventory-sorting][F02587]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  world.indices.misc[0] = 1;
-  world.indices.misc[1] = 2;
-  world.keys[1] = kHighest;
-  world.keys[2] = kNegative;
+  const auto first = InventoryValue(world.inventory.Add(Misc(2)));
+  const auto second = InventoryValue(world.inventory.Add(Misc(1)));
+  InventoryOk(
+      world.inventory.SetOrder(Table::kMisc, std::array{second, first}));
+  const auto before = world.inventory.State();
   std::size_t calls = 0;
   world.hook = [&](auto&, auto operation) {
     if (operation == fixture::Operation::kMisc && ++calls == kRefusedCall) {
@@ -150,115 +260,256 @@ TEST_CASE("F02587 misc clears selected rows before the next refused maximum",
   };
   CHECK_THROWS_WITH(sorting::SortMisc(world, kMaterial),
                     "next maximum refused");
-  CHECK(world.indices.misc[0] == 0);
-  CHECK(world.indices.misc[1] == 2);
+  CHECK(world.inventory.State() == before);
+  CHECK(calls == kRefusedCall);
+  CHECK(std::ranges::none_of(world.events, [](const auto& event) {
+    return event.operation == fixture::Operation::kSetOrder;
+  }));
 }
 
-TEST_CASE("F02587 every misc key projects the current fixed inventory",
+TEST_CASE("F02587 both misc scans project the current definition and count",
           "[inventory-sorting][F02587]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  world.indices.misc[0] = 1;
-  world.keys[1] = kHighest;
-  world.hook = [](auto& state, auto operation) {
-    if (operation == fixture::Operation::kMisc) {
-      state.inventory.misc[0].id = kOpaque;
+  const auto item = InventoryValue(world.inventory.Add(Misc(1)));
+  InventoryOk(world.inventory.SetOrder(Table::kMisc, std::array{item}));
+  world.SetMiscKey({.id = kMiscId, .count = 1}, kHighest);
+  world.SetMiscKey({.id = kMiscId, .count = 2}, kHighest);
+  world.hook = [&](auto& current, auto operation) {
+    if (operation == fixture::Operation::kMisc &&
+        current.misc_reads.size() == 1) {
+      InventoryOk(current.inventory.Update(item, Misc(2)));
     }
   };
   sorting::SortMisc(world, kMaterial);
-  CHECK(world.inventory.misc[0].id == kOpaque);
-  CHECK(world.indices.misc[0] == 1);
+  REQUIRE(world.misc_reads.size() == 2);
+  CHECK(world.misc_reads[0].id == kMiscId);
+  CHECK(world.misc_reads[0].count == 1);
+  CHECK(world.misc_reads[1].id == kMiscId);
+  CHECK(world.misc_reads[1].count == 2);
   CHECK(world.reads == 2);
-}
-
-TEST_CASE("F02589 blade projection preserves fields its record does not own",
-          "[inventory-sorting][F02589]") {
-  fixture::World world;
-  auto& blade = world.inventory.blades.back();
-  blade.id = kOpaque;
-  blade.sub_id = kOpaque;
-  blade.strength = kNegative;
-  blade.material = std::numeric_limits<std::uint16_t>::max();
-  items::EquipmentPart target{};
-  target.types.fill(kNegative);
-  target.gem_slots = kOpaque;
-  sorting::CopyEquipmentStats(target, kBladeCategory, items::kBladeSlots - 1,
-                              world);
-  CHECK(target.id == kOpaque);
-  CHECK(target.sub_id == static_cast<std::int8_t>(kOpaque));
-  CHECK(target.strength == kNegative);
-  CHECK(target.material == kForeignToken);
-  CHECK(target.types.front() == kNegative);
-  CHECK(target.gem_slots == kOpaque);
-}
-
-TEST_CASE("F02589 current gem projection and unsupported categories stay lazy",
-          "[inventory-sorting][F02589]") {
-  fixture::World world;
-  items::EquipmentPart target{};
-  target.category = kOpaque;
-  world.inventory.gems.back().strength = kNegative;
-  world.inventory.gems.back().gem_effects = kOpaque;
-  sorting::CopyEquipmentStats(target, kGemCategory, items::kGemSlots - 1,
-                              world);
-  CHECK(target.strength == kNegative);
-  CHECK(target.gem_effects == kOpaque);
-  CHECK(target.category == kOpaque);
-  const auto before = target;
-  const auto reads = world.reads;
-  sorting::CopyEquipmentStats(target, kForeignCategory, kLowest, world);
-  CHECK(target == before);
-  CHECK(world.reads == reads);
-  CHECK_THROWS(sorting::CopyEquipmentStats(target, kGemCategory, -1, world));
-}
-
-TEST_CASE("F02590 equipment captures capacity and route before key callbacks",
-          "[inventory-sorting][F02590]") {
-  fixture::World world;
-  SetOrder(world, kBlade);
-  world.indices.blades[0] = 1;
-  world.indices.blades[1] = 2;
-  world.indices.blades[2] = kThird;
-  world.capacities[1] = 2;
-  world.hook = [](auto& state, auto operation) {
-    if (operation == fixture::Operation::kEquipmentOrder) {
-      state.capacities[1] = 1;
-      state.routes[1] = kMisc;
-    }
-  };
-  sorting::SortEquipment(world, kBladeCategory, kStrength);
-  CHECK(world.indices.blades[0] == 2);
-  CHECK(world.indices.blades[1] == 1);
-  CHECK(world.indices.blades[2] == kThird);
-  CHECK(world.indices.misc[0] == 0);
-  CHECK(world.events.front().operation == fixture::Operation::kCapacity);
+  CHECK(world.inventory.State().order.misc ==
+        std::vector<std::uint16_t>{item.slot});
 }
 
 TEST_CASE(
-    "F02590 equipment accepts known order aliases without sorting them twice",
-    "[inventory-sorting][F02590]") {
+    "F02587 changed scan keys refuse without overwriting current inventory",
+    "[inventory-sorting][F02587]") {
   fixture::World world;
-  SetOrder(world, kMisc);
-  world.routes[1] = kMisc;
-  sorting::SortEquipment(world, kBladeCategory, kStrength);
-  CHECK(world.indices.misc[0] == 2);
-  CHECK(world.indices.misc[1] == 2);
-  CHECK(world.indices.misc[2] == kThird);
-  CHECK(world.indices.misc[3] == 1);
-  CHECK(world.indices.blades[0] == 0);
+  const auto item = InventoryValue(world.inventory.Add(Misc(1)));
+  InventoryOk(world.inventory.SetOrder(Table::kMisc, std::array{item}));
+  auto expected = world.inventory.State();
+  world.hook = [&](auto& current, auto operation) {
+    if (operation == fixture::Operation::kMisc &&
+        current.misc_reads.size() == 1) {
+      InventoryOk(current.inventory.Update(item, Misc(2)));
+      expected = current.inventory.State();
+    }
+  };
+  CHECK_THROWS_WITH(sorting::SortMisc(world, kMaterial),
+                    "sort keys changed between scans");
+  CHECK(world.inventory.State() == expected);
+  CHECK(world.reads == 2);
 }
 
-TEST_CASE("F02590 empty unsupported projection categories are not eager reads",
+TEST_CASE(
+    "Native inventory orders reject duplicates stale owners and category "
+    "aliases",
+    "[inventory-sorting][F02590]") {
+  fixture::World world;
+  const auto removed =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  const auto second =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  InventoryOk(world.inventory.Remove(removed));
+  const auto first =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  const auto gem = InventoryValue(world.inventory.Add(support::InventoryGem()));
+  InventoryOk(
+      world.inventory.SetOrder(Table::kBlade, std::array{second, first}));
+  world.SetKey(first, kHighest);
+  world.SetKey(second, kNegative);
+  const auto before = world.inventory.State();
+  std::vector<items::ItemHandle> invalid;
+  SECTION("duplicate instance") { invalid = {first, first}; }
+  SECTION("stale generation in an occupied slot") { invalid = {removed}; }
+  SECTION("matching slot from a foreign owner") {
+    const auto foreign = world.inventory;
+    invalid = {InventoryHandle(foreign, Table::kBlade, first.slot)};
+  }
+  SECTION("another native category") { invalid = {gem}; }
+  CHECK_FALSE(world.inventory.SetOrder(Table::kBlade, invalid));
+  CHECK(world.inventory.State() == before);
+  sorting::SortEquipment(world, kBladeCategory, kStrength);
+  auto expected = before;
+  expected.order.blades = {first.slot, second.slot};
+  CHECK(world.inventory.State() == expected);
+}
+
+TEST_CASE("F02590 replacing the owner during a sort cannot commit foreign rows",
           "[inventory-sorting][F02590]") {
   fixture::World world;
-  sorting::SortEquipment(world, 0, kLowest);
+  const auto first = IncreasingBlades(world).front();
+  const auto before = world.inventory.State();
+  auto boundary = fixture::Operation::kOrder;
+  SECTION("before reading captured handles") {}
+  SECTION("after all key scans") { boundary = fixture::Operation::kSetOrder; }
+  world.hook = [boundary](auto& current, auto operation) {
+    if (operation == boundary) {
+      auto replacement = current.inventory;
+      current.inventory = std::move(replacement);
+    }
+  };
+  CHECK_THROWS(sorting::SortEquipment(world, kBladeCategory, kStrength));
+  CHECK(world.inventory.State() == before);
+  CHECK_FALSE(world.inventory.Check(first));
+}
+
+TEST_CASE("F02590 reusing a captured slot cannot sort or commit a stale handle",
+          "[inventory-sorting][F02590]") {
+  fixture::World world;
+  const auto [first, second] = IncreasingBlades(world);
+  const auto before = world.inventory.State();
+  auto replacement = first;
+  auto boundary = fixture::Operation::kOrder;
+  SECTION("before reading captured handles") {}
+  SECTION("after all key scans") { boundary = fixture::Operation::kSetOrder; }
+  world.hook = [&](auto& current, auto operation) {
+    if (operation == boundary) {
+      InventoryOk(current.inventory.Remove(first));
+      replacement =
+          InventoryValue(current.inventory.Add(support::InventoryBlade()));
+      InventoryOk(current.inventory.SetOrder(Table::kBlade,
+                                             std::array{replacement, second}));
+    }
+  };
+  CHECK_THROWS(sorting::SortEquipment(world, kBladeCategory, kStrength));
+  CHECK(world.inventory.State() == before);
+  CHECK_FALSE(world.inventory.Check(first));
+  CHECK(world.inventory.Check(replacement));
+  CHECK(replacement != first);
+}
+
+TEST_CASE(
+    "F02589 blade projection preserves fields its native instance does not own",
+    "[inventory-sorting][F02589]") {
+  auto blade = support::InventoryBlade();
+  blade.model = kOpaque;
+  blade.attributes.strength = kLowest;
+  blade.material = "material.damascus";
+  const auto slot = static_cast<std::uint16_t>(
+      items::kCarriedPolicy.Capacity(Table::kBlade) - 1);
+  items::InventoryState state;
+  state.blades.push_back({slot, blade});
+  fixture::World world(FromState(std::move(state)));
+  items::EquipmentPart target{};
+  target.types.fill(kNegative);
+  target.gem_slots = kOpaque;
+  const auto before = target;
+  sorting::CopyEquipmentStats(target, kBladeCategory, slot, world);
+  CHECK(target.id == 1);
+  CHECK(target.sub_id == 1);
+  CHECK(target.weapon_model_id == -91);
+  CHECK(target.strength == kLowest);
+  CHECK(target.material == 7);
+  CHECK(target.types == before.types);
+  CHECK(target.gem_slots == before.gem_slots);
+  CHECK(target.inventory_item ==
+        InventoryHandle(world.inventory, Table::kBlade, slot));
+}
+
+TEST_CASE(
+    "F02589 gem projection reads current native fields and binds the instance",
+    "[inventory-sorting][F02589]") {
+  auto gem = support::InventoryGem();
+  gem.attributes.strength = kNegative;
+  gem.effects = kOpaque;
+  const auto slot = static_cast<std::uint16_t>(
+      items::kCarriedPolicy.Capacity(Table::kGem) - 1);
+  items::InventoryState state;
+  state.gems.push_back({slot, gem});
+  fixture::World world(FromState(std::move(state)));
+  const auto item = InventoryHandle(world.inventory, Table::kGem, slot);
+  items::EquipmentPart target{};
+  target.category = kOpaque;
+  sorting::CopyEquipmentStats(target, kGemCategory, slot, world);
+  CHECK(target.strength == kNegative);
+  CHECK(target.gem_effects == kOpaque);
+  CHECK(target.category == kOpaque);
+  CHECK(target.inventory_item == item);
+  gem.attributes.strength = kHighest;
+  InventoryOk(world.inventory.Update(item, gem));
+  sorting::CopyEquipmentStats(target, kGemCategory, slot, world);
+  CHECK(target.strength == kHighest);
+}
+
+TEST_CASE(
+    "F02589 unsupported projections are lazy and refused indices are atomic",
+    "[inventory-sorting][F02589]") {
+  fixture::World world;
+  items::EquipmentPart target{};
+  target.inventory_item =
+      InventoryValue(world.inventory.Add(support::InventoryGem()));
+  target.strength = kHighest;
+  target.types.fill(kNegative);
+  const auto before = target;
+  for (const auto category :
+       VS::Menu::sorting_test::kUnsupportedEquipmentCategories) {
+    CHECK_NOTHROW(
+        sorting::CopyEquipmentStats(target, category, kLowest, world));
+  }
   CHECK(world.reads == 0);
-  world.capacities[1] = 0;
+  CHECK(target == before);
+  for (const auto category : std::array{Category::kBlade, Category::kGrip,
+                                        Category::kArmor, Category::kGem}) {
+    const auto table = items::Inventory::TableForCategory(category);
+    if (!table) FAIL("equipment category has no native table");
+    const auto capacity =
+        static_cast<int>(world.inventory.Policy().Capacity(*table));
+    for (const auto index : std::array{-1, 1, capacity, kHighest}) {
+      CHECK_THROWS(sorting::CopyEquipmentStats(
+          target, static_cast<int>(category), index, world));
+      CHECK(target == before);
+    }
+  }
+}
+
+TEST_CASE(
+    "F02590 equipment sorting neither appends unlisted items nor aliases "
+    "categories",
+    "[inventory-sorting][F02590]") {
+  fixture::World world;
+  const auto first =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  const auto second =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  const auto unlisted =
+      InventoryValue(world.inventory.Add(support::InventoryBlade()));
+  const auto gem = InventoryValue(world.inventory.Add(support::InventoryGem()));
+  InventoryOk(
+      world.inventory.SetOrder(Table::kBlade, std::array{first, second}));
+  InventoryOk(world.inventory.SetOrder(Table::kGem, std::array{gem}));
+  world.SetKey(first, kNegative);
+  world.SetKey(second, 0);
+  world.SetKey(unlisted, kHighest);
+  auto expected = world.inventory.State();
+  expected.order.blades = {second.slot, first.slot};
   sorting::SortEquipment(world, kBladeCategory, kStrength);
+  CHECK(world.inventory.State() == expected);
+  CHECK(items::Inventory::DisplayOrder(world.inventory, Category::kBlade)[2] ==
+        0);
+  CHECK(std::ranges::none_of(world.equipment_reads, [&](const auto& part) {
+    return part.inventory_item == unlisted;
+  }));
+}
+
+TEST_CASE(
+    "F02590 unsupported equipment sorts refuse even when every order is empty",
+    "[inventory-sorting][F02590]") {
+  fixture::World world;
+  for (const auto category :
+       VS::Menu::sorting_test::kUnsupportedEquipmentCategories) {
+    CHECK_THROWS(sorting::SortEquipment(world, category, kStrength));
+  }
   CHECK(world.reads == 0);
-  world.indices.weapons[0] = 1;
-  CHECK_THROWS(sorting::SortEquipment(world, 0, kStrength));
-  CHECK_THROWS(sorting::SortEquipment(world, -1, kStrength));
-  CHECK_THROWS(sorting::SortEquipment(
-      world, static_cast<int>(items::ItemCategory::kManage), kStrength));
+  CHECK(world.events.empty());
 }

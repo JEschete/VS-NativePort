@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,11 +18,12 @@ namespace tests = container_pending_rows_live_tests;
 namespace data = container_pending_rows_tests;
 namespace rows = VS::Menu::container;
 namespace framework = VS::Menu::Framework;
+namespace model = container_test_models;
+using Table = VS::Items::InventoryTable;
 using LiveFixture = tests::PendingRowsLiveFixture;
 constexpr int kMiscCategory = 6;
 constexpr int kPendingCategory = 7;
 constexpr int kLastPendingPosition = 64;
-constexpr std::uint16_t kEmptyNeighbor = 0x102;
 constexpr std::uint16_t kFirstListRowY = 50;
 constexpr std::uint32_t kNameGlyphCommand = 0x66;
 constexpr std::uint32_t kMenuGlyphSize = 0x000C000C;
@@ -46,47 +48,61 @@ std::vector<std::vector<std::uint32_t>> VariableGlyphs(
 TEST_CASE("F02979 live searches the current workspace and all 64 entries",
           "[container-pending-rows-live][F02979]") {
   LiveFixture fixture;
-  std::span(fixture.containers.storage->items_to_transfer).back() =
-      data::kLastGemPendingToken;
-  REQUIRE(rows::FindLivePendingTransfer(5, data::kLastGemSlot) ==
-          kLastPendingPosition);
+  auto& storage = *fixture.containers.storage;
+  for (int row = 0; row < kLastPendingPosition; ++row) {
+    storage.items_to_transfer.push_back(
+        model::Take(storage.staged_transfer.Add(model::Misc(100))));
+  }
+  const auto last = storage.items_to_transfer.back();
+  REQUIRE(rows::FindLivePendingTransfer(last) == kLastPendingPosition);
   VS::Menu::Framework::SessionContainer().storage =
       fixture.containers.replacement.get();
-  fixture.containers.replacement->items_to_transfer[1] =
-      data::kLastGemPendingToken;
-  REQUIRE(rows::FindLivePendingTransfer(5, data::kLastGemSlot) == 2);
-  REQUIRE(rows::FindLivePendingTransfer(0, -1) == 1);
+  auto& replacement = *fixture.containers.replacement;
+  const auto first =
+      model::Take(replacement.staged_transfer.Add(model::Misc()));
+  const auto second =
+      model::Take(replacement.staged_transfer.Add(model::Gem()));
+  replacement.items_to_transfer = {first, second};
+  REQUIRE(rows::FindLivePendingTransfer(second) == 2);
+  REQUIRE(rows::FindLivePendingTransfer(first) == 1);
 }
 
 TEST_CASE(
     "F02980 live appends to the current owner without clearing its source",
     "[container-pending-rows-live][F02980]") {
   LiveFixture fixture;
-  rows::AppendLivePendingTransfer(kMiscCategory, data::kLastMiscSlot);
-  REQUIRE(fixture.containers.storage->items_to_transfer[0] ==
-          data::kLastMiscPendingToken);
+  VS::Items::InventoryState state;
+  state.misc.push_back({255, model::Misc()});
+  fixture.containers.storage->staged_transfer =
+      model::Model(VS::Items::kStoragePolicy, state);
+  const auto item = model::Handle(fixture.containers.storage->staged_transfer,
+                                  Table::kMisc, 255);
+  rows::AppendLivePendingTransfer(item);
+  REQUIRE(fixture.containers.storage->items_to_transfer[0] == item);
   VS::Menu::Framework::SessionContainer().storage =
       fixture.containers.replacement.get();
-  rows::AppendLivePendingTransfer(1, 0);
-  REQUIRE(fixture.containers.replacement->items_to_transfer[0] ==
-          data::kBladePendingToken);
-  REQUIRE(fixture.containers.storage->items_to_transfer[0] ==
-          data::kLastMiscPendingToken);
+  const auto blade = model::Take(
+      fixture.containers.replacement->staged_transfer.Add(model::Blade()));
+  rows::AppendLivePendingTransfer(blade);
+  REQUIRE(fixture.containers.replacement->items_to_transfer[0] == blade);
+  REQUIRE(fixture.containers.storage->items_to_transfer[0] == item);
 }
 
 TEST_CASE("F02981 live prunes stale entries and appends actual staged records",
           "[container-pending-rows-live][F02981]") {
   LiveFixture fixture;
   auto& storage = *fixture.containers.storage;
-  storage.items_to_transfer[0] = kEmptyNeighbor;
-  storage.items_to_transfer[2] = data::kMiscPendingToken;
-  storage.staged_transfer.misc[0].id = data::kMiscId;
-  storage.staged_transfer.blades[0].id = 1;
+  const auto stale = model::Take(storage.staged_transfer.Add(model::Gem()));
+  model::Accept(storage.staged_transfer.Remove(stale));
+  const auto misc = model::Take(storage.staged_transfer.Add(model::Misc()));
+  const auto blade = model::Take(storage.staged_transfer.Add(model::Blade()));
+  storage.items_to_transfer = {stale, misc};
   rows::RebuildLivePendingTransfers();
-  REQUIRE(storage.items_to_transfer[0] == data::kMiscPendingToken);
-  REQUIRE(storage.items_to_transfer[1] == data::kBladePendingToken);
-  REQUIRE(storage.items_to_transfer[2] == 0);
-  REQUIRE(storage.staged_transfer.misc[0].id == data::kMiscId);
+  REQUIRE(storage.items_to_transfer[0] == misc);
+  REQUIRE(storage.items_to_transfer[1] == blade);
+  REQUIRE(storage.items_to_transfer.size() == 2);
+  REQUIRE(storage.staged_transfer.Misc(misc)->definition ==
+          model::Misc().definition);
 }
 
 TEST_CASE(
@@ -95,32 +111,38 @@ TEST_CASE(
     "[container-pending-rows-live][F02981][F02982]") {
   LiveFixture fixture;
   auto& replacement = *fixture.containers.replacement;
-  replacement.staged_transfer.misc[0] = {
-      .id = data::kMiscId + 1, .count = 2, .index = 1};
+  const auto item = model::Take(
+      replacement.staged_transfer.Add(model::Misc(2, data::kMiscId + 1)));
   VS::Menu::Framework::SessionContainer().storage = &replacement;
   rows::RebuildLivePendingTransfers();
   REQUIRE(fixture.Build(kPendingCategory) == 1);
-  REQUIRE(replacement.items_to_transfer[0] == data::kMiscPendingToken);
-  REQUIRE(fixture.workspace.texts[0] ==
-          VS::Menu::Framework::ItemNames()[data::kMiscId + 1]);
-  REQUIRE(fixture.containers.storage->items_to_transfer[0] == 0);
+  REQUIRE(replacement.items_to_transfer[0] == item);
+  REQUIRE(std::ranges::equal(
+      std::span(fixture.workspace.names[0]).first(framework::kItemNameRowBytes),
+      std::span(VS::Menu::Framework::ItemNames()[data::kMiscId + 1])));
+  REQUIRE(fixture.containers.storage->items_to_transfer.empty());
 }
 
 TEST_CASE(
-    "F02982 live retains actual borrowed weapon names and equipped "
+    "F02982 live snapshots bounded weapon names and equipped "
     "restrictions",
     "[container-pending-rows-live][F02982]") {
   LiveFixture fixture;
   data::Records source;
+  source.storage = model::Storage(VS::Items::kCarriedPolicy);
   data::Populate(source);
-  auto& owner = fixture.containers.storage->container;
-  owner.items.weapons[0] = source.storage.items.weapons[0];
-  owner.items.blades[0] = source.storage.items.blades[0];
-  owner.items.grips[0] = source.storage.items.grips[0];
-  owner.items.weapons[0].is_equipped = 1;
-  owner.indices.weapons[0] = 1;
+  auto& owner = fixture.containers.storage->gadget_bag;
+  owner = std::move(source.storage);
+  VS::Menu::container::containerData = &owner;
+  const auto weapon = model::Handle(owner.items, Table::kWeapon);
+  model::Accept(owner.items.SetEquipped(weapon, true));
   REQUIRE(fixture.Build(0) == 1);
-  REQUIRE(fixture.workspace.texts[0] == owner.items.weapons[0].name.data());
+  REQUIRE(fixture.workspace.texts[0] == fixture.workspace.names[0].data());
+  const auto& name = owner.items.Weapon(weapon)->name;
+  REQUIRE(std::ranges::equal(
+      std::span(fixture.workspace.names[0]).first(name.size()), name));
+  REQUIRE(static_cast<std::uint8_t>(fixture.workspace.names[0][name.size()]) ==
+          VS::Render::kTextTerminator);
   REQUIRE((fixture.workspace.types[0] & data::kRestrictionMask) ==
           data::kEquipped);
   REQUIRE(fixture.workspace.texts[1] == fixture.workspace.descriptions.data());
@@ -130,16 +152,14 @@ TEST_CASE(
     "F02982 live pending attachments use staged rather than selected records",
     "[container-pending-rows-live][F02982]") {
   LiveFixture fixture;
-  data::Records source;
-  data::Populate(source);
-  auto blade = source.storage.items.blades[0];
-  blade.assembled_weapon_index = 1;
-  fixture.containers.storage->staged_transfer.blades[0] = blade;
-  fixture.containers.storage->items_to_transfer[0] = data::kBladePendingToken;
+  auto& storage = *fixture.containers.storage;
+  model::Take(storage.staged_transfer.Deliver(model::Weapon()));
+  const auto blade = model::Handle(storage.staged_transfer, Table::kBlade);
+  storage.items_to_transfer = {blade};
   REQUIRE(fixture.Build(kPendingCategory) == 1);
   REQUIRE((fixture.workspace.types[0] & data::kRestrictionMask) ==
           data::kPendingAttached);
-  REQUIRE(fixture.containers.storage->container.items.blades[0].id == 0);
+  REQUIRE(storage.container.items.State().blades.empty());
 }
 
 TEST_CASE(
@@ -149,12 +169,16 @@ TEST_CASE(
   LiveFixture fixture;
   auto& owner = fixture.containers.storage->container;
   for (std::size_t slot = 0; slot < data::kRowCount; ++slot) {
-    owner.items.misc[slot].id = data::kMiscId;
-    owner.indices.misc[slot] = static_cast<std::uint16_t>(slot + 1);
+    model::Take(owner.items.Add(model::Misc()));
   }
+  owner.RebuildOrders();
   REQUIRE(fixture.Build(kMiscCategory) == data::kRowCount);
   REQUIRE(fixture.workspace.texts[fixture.workspace.texts.size() - 2] ==
-          VS::Menu::Framework::ItemNames()[data::kMiscId]);
+          fixture.workspace.names.back().data());
+  REQUIRE(std::ranges::equal(
+      std::span(fixture.workspace.names.back())
+          .first(framework::kItemNameRowBytes),
+      std::span(VS::Menu::Framework::ItemNames()[data::kMiscId])));
   REQUIRE(fixture.workspace.texts.back() ==
           fixture.workspace.descriptions.data() +
               (data::kRowCount - 1) * framework::kRowDescriptionBufferBytes);
@@ -162,7 +186,6 @@ TEST_CASE(
 
 TEST_CASE("F02985 controller allocates the full native row workspace",
           "[container-pending-rows-live][F02985]") {
-  static_assert(sizeof(tests::RowWorkspace) > tests::kOldAllocationBytes);
   LiveFixture fixture;
   constexpr std::size_t kOutsideBytes = 4096;
   constexpr std::byte kCanary{0xA5};
@@ -171,9 +194,9 @@ TEST_CASE("F02985 controller allocates the full native row workspace",
       std::span(backing).first(tests::kHeapBytes)};
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
-  for (auto& item : fixture.containers.storage->container.items.misc) {
-    item.id = data::kMiscId;
-    item.count = 1;
+  for (std::size_t row = 0; row < data::kRowCount; ++row) {
+    model::Take(
+        fixture.containers.storage->container.items.Add(model::Misc(1)));
   }
   REQUIRE(VS::Menu::container::LiveUpdateItemList(1) == 0);
   VS::Menu::Framework::SessionMenuMemory().container_cursors.category = 7;
@@ -233,17 +256,19 @@ TEST_CASE(
   LiveFixture fixture;
   fixture.AddMisc();
   auto& storage = *fixture.containers.storage;
-  storage.staged_transfer.misc[0].id = data::kMiscId;
-  storage.items_to_transfer[0] = data::kMiscPendingToken;
+  const auto misc = model::Take(storage.staged_transfer.Add(model::Misc()));
+  storage.items_to_transfer = {misc};
   const auto* const owner = VS::Menu::container::containerData;
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
   REQUIRE(VS::Menu::Framework::SessionContainer().storage == &storage);
   REQUIRE(VS::Menu::container::containerData == owner);
-  REQUIRE(rows::FindLivePendingTransfer(kMiscCategory, 0) == 1);
-  rows::AppendLivePendingTransfer(kMiscCategory, data::kLastMiscSlot);
+  REQUIRE(rows::FindLivePendingTransfer(misc) == 1);
+  const auto extra = model::Take(storage.staged_transfer.Add(model::Misc()));
+  rows::AppendLivePendingTransfer(extra);
+  model::Accept(storage.staged_transfer.Remove(extra));
   rows::RebuildLivePendingTransfers();
   REQUIRE(fixture.Build(kPendingCategory) == 1);
-  REQUIRE(storage.items_to_transfer[0] == data::kMiscPendingToken);
-  REQUIRE(storage.items_to_transfer[1] == 0);
+  REQUIRE(storage.items_to_transfer[0] == misc);
+  REQUIRE(storage.items_to_transfer.size() == 1);
 }

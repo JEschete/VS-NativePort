@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 
+#include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Sounds.hpp"
 #include "Render/UiPackets.hpp"
@@ -69,7 +70,7 @@ struct State {
   // The temporary name referenced while formatting the confirmation prompt.
   std::array<std::uint8_t, kNameBytes + 1> prompt_name{};
   // vs_menu8_execRename's: the weapon, the frame's visibility and slide.
-  std::uint8_t weapon = 0;
+  Items::ItemHandle weapon{};
   bool show_interface = false;
   std::uint8_t animation_step = 0;
 };
@@ -78,12 +79,12 @@ struct State {
 // from the weapon's name, and the weapon.
 struct Request {
   bool edit_existing = false;
-  std::uint8_t weapon = 0;
+  Items::ItemHandle weapon{};
 };
 
 // The vs_main_inventoryWeapon fields the screen reads.
 struct Weapon {
-  std::uint8_t blade = 0;
+  Items::ItemHandle blade{};
   bool equipped = false;
   std::array<std::uint8_t, kNameBytes> name{};
 };
@@ -149,15 +150,16 @@ class Host {
   virtual void ReturnToMenu() = 0;
 
   [[nodiscard]] virtual std::optional<Request> RenameRequest() = 0;
-  [[nodiscard]] virtual std::optional<Weapon> LoadWeapon(int weapon) = 0;
-  // The item id of blade slot `blade` (0-based).
-  [[nodiscard]] virtual std::optional<std::uint16_t> BladeItem(int blade) = 0;
+  [[nodiscard]] virtual std::optional<Weapon> LoadWeapon(
+      Items::ItemHandle weapon) = 0;
+  [[nodiscard]] virtual std::optional<std::uint16_t> BladeItem(
+      Items::ItemHandle blade) = 0;
   // The item's name in the loaded item names; empty when absent.
   [[nodiscard]] virtual std::span<const std::uint8_t> ItemName(int item) = 0;
-  virtual void StoreWeaponName(int weapon,
-                               std::span<const std::uint8_t> name) = 0;
+  [[nodiscard]] virtual bool StoreWeaponName(
+      Items::ItemHandle weapon, std::span<const std::uint8_t> name) = 0;
   // vs_main_equipWeapon for the renamed equipped weapon.
-  virtual void EquipWeapon(int weapon) = 0;
+  virtual void EquipWeapon(Items::ItemHandle weapon) = 0;
 };
 
 struct Context {

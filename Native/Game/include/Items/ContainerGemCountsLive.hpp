@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Items/ItemHandle.hpp"
+
 namespace VS::Items {
-[[nodiscard]] int CountLiveContainerWeaponGems(int weapon_slot);
-[[nodiscard]] int CountLiveContainerShieldGems(int shield_slot);
+[[nodiscard]] int CountLiveContainerWeaponGems(ItemHandle weapon);
+[[nodiscard]] int CountLiveContainerShieldGems(ItemHandle shield);
 }  // namespace VS::Items

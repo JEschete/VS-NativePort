@@ -1,14 +1,22 @@
 #pragma once
 
-#include "Items/ItemRecords.hpp"
+#include <optional>
+
+#include "Items/LootRecords.hpp"
 
 namespace VS::Menu::Loot::Live {  // NOLINT(readability-identifier-naming)
-[[nodiscard]] int StageBlade(VS::Items::InventoryBlade* blade,
-                             int weapon_index);
-[[nodiscard]] int StageGrip(VS::Items::InventoryGrip* grip, int weapon_index);
-[[nodiscard]] int StageGem(VS::Items::InventoryGem* gem, int item_index);
-[[nodiscard]] int StageWeapon(VS::Items::LootedWeapon* weapon);
-[[nodiscard]] int StageArmor(VS::Items::InventoryArmor* armor);
-[[nodiscard]] int StageShield(VS::Items::LootedShield* shield);
-[[nodiscard]] int StageMiscItem(VS::Items::LootedItem* item);
+[[nodiscard]] std::optional<Items::ItemHandle> StageBlade(
+    const Items::BladeItem* blade);
+[[nodiscard]] std::optional<Items::ItemHandle> StageGrip(
+    const Items::GripItem* grip);
+[[nodiscard]] std::optional<Items::ItemHandle> StageGem(
+    const Items::GemItem* gem);
+[[nodiscard]] std::optional<Items::ItemHandle> StageWeapon(
+    const Items::LootedWeapon* weapon);
+[[nodiscard]] std::optional<Items::ItemHandle> StageArmor(
+    const Items::ArmorItem* armor);
+[[nodiscard]] std::optional<Items::ItemHandle> StageShield(
+    const Items::LootedShield* shield);
+[[nodiscard]] std::optional<Items::ItemHandle> StageMiscItem(
+    const Items::LootedItem* item);
 }  // namespace VS::Menu::Loot::Live

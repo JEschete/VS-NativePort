@@ -7,7 +7,7 @@
 #include <optional>
 #include <span>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/Framework/Framework.hpp"
 
 // The inventory item lists' row materialization (MENU/items2.h, compiled into
@@ -83,21 +83,22 @@ enum class ItemRowsRefusal : std::uint8_t {
 // that reads a table names a slot outside it.
 [[nodiscard]] std::optional<std::uint16_t> ParentWeaponIndex(
     std::int32_t category, std::int32_t index,
-    const Items::InventoryContents& inventory);
+    const Items::InventoryModel& inventory);
 // decomp: MENU3.PRG getParentShieldIndex (src/MENU/items2.h:43; was
 // _getParentShieldIndex). The one-based shield holding a gem (kShieldGemFlag
 // set), or 0.
-[[nodiscard]] std::optional<std::uint8_t> ParentShieldIndex(
+[[nodiscard]] std::optional<std::uint16_t> ParentShieldIndex(
     std::int32_t category, std::int32_t index,
-    const Items::InventoryContents& inventory);
+    const Items::InventoryModel& inventory);
 
 struct ItemRowsInput {
   Items::ItemCategory category = Items::ItemCategory::kWeapon;
   ItemRowsContext context = ItemRowsContext::kItemMenu;
   // The category's one-based display order; 0 ends the list.
-  std::span<const std::uint8_t> order;
-  std::uint8_t capacity = 0;
+  std::span<const std::uint16_t> order;
+  std::size_t capacity = 0;
   std::span<const std::uint8_t> misc_action_map;
+  std::size_t misc_action_capacity = kMiscActionRows;
   // Rows the caller's menu text, row type and description buffers hold.
   std::size_t row_capacity = 0;
 };
@@ -124,7 +125,7 @@ class ItemRowsWorld {
 // decomp: MENU3.PRG populateItemRows (src/MENU/items2.h:65; was
 // _populateItemRows). Returns the row count. A refusal writes nothing.
 [[nodiscard]] std::expected<std::int32_t, ItemRowsRefusal> BuildItemRows(
-    const ItemRowsInput& input, const Items::InventoryContents& inventory,
+    const ItemRowsInput& input, const Items::InventoryModel& inventory,
     ItemRowsWorld& world);
 
 class ItemRowsRestoreWorld {

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "Items/ItemRecords.hpp"
 #include "Menu/Loot/LootRows.hpp"
@@ -17,7 +18,7 @@ inline constexpr std::size_t kCategoryHeaderCount = 7;
 // state that its reload restarts.
 struct LootScreenControls {
   // decomp: gradientStateIndex (src/MENU/MENUB.PRG/260.c:34)
-  std::uint8_t gradient_state_index = 0;
+  std::size_t gradient_state_index = 0;
   // decomp: controlsEnabled (src/MENU/MENUB.PRG/260.c:35)
   std::uint8_t controls_enabled = 0;
 };
@@ -26,12 +27,13 @@ struct LootScreenControls {
 extern LootRow* lootList;
 // decomp: lootListWorkingCopy (src/MENU/MENUB.PRG/260.c:38)
 extern LootRow* lootListWorkingCopy;
+extern std::size_t lootListCapacity;
 // decomp: inventory (src/MENU/MENUB.PRG/260.c:39): the working inventory the
 // screen stages the loot into.
-extern Items::InventoryContents* stagedInventory;
+extern Items::InventoryModel* stagedInventory;
 // decomp: inventoryBackup (src/MENU/MENUB.PRG/260.c:40): Ashley's inventory
 // while a row's description swaps the staged one in.
-extern Items::InventoryContents* inventoryBackup;
+extern std::optional<Items::InventoryModel>* inventoryBackup;
 // decomp: showInventory (src/MENU/MENUB.PRG/260.c:41)
 extern std::uint8_t showInventory;
 // decomp: inventoryCapacityFlyinTimer (src/MENU/MENUB.PRG/260.c:42)
@@ -41,15 +43,15 @@ extern std::uint8_t showLoot;
 // decomp: lootLeftEdge (src/MENU/MENUB.PRG/260.c:44)
 extern std::uint8_t lootLeftEdge;
 // decomp: selectedLoot (src/MENU/MENUB.PRG/260.c:45): 0xFF with no rows.
-extern std::uint8_t selectedLoot;
+extern std::size_t selectedLoot;
 // decomp: lootListOffset (src/MENU/MENUB.PRG/260.c:46)
-extern std::uint8_t lootListOffset;
+extern std::size_t lootListOffset;
 // decomp: lootListCount (src/MENU/MENUB.PRG/260.c:47)
-extern std::uint8_t lootListCount;
+extern std::size_t lootListCount;
 // decomp: D_8010A6B7 (src/MENU/MENUB.PRG/260.c:48)
 extern std::uint8_t previewedLoot;
 // decomp: lootClaimed (src/MENU/MENUB.PRG/260.c:49)
-extern std::uint8_t lootClaimed;
+extern std::size_t lootClaimed;
 // decomp: itemCategoryHeaders (src/MENU/MENUB.PRG/260.c:961)
 extern const std::array<const char*, kCategoryHeaderCount> kItemCategoryHeaders;
 

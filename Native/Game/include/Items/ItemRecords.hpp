@@ -9,6 +9,8 @@
 #include <type_traits>
 #include <vector>
 
+#include "Items/ItemHandle.hpp"
+
 // Typed item records: equipment parts, the loadouts an actor fights with, the
 // inventory tables the menus edit and the loot an enemy or chest drops.
 // Legacy inventory records retain their saved layouts; combat loadouts are
@@ -189,9 +191,9 @@ struct EquipmentPart {
   std::int8_t sub_id{};
   std::int8_t weapon_model_id{};
   std::uint8_t category{};
-  std::int8_t strength{};
-  std::int8_t intelligence{};
-  std::int8_t agility{};
+  std::int32_t strength{};
+  std::int32_t intelligence{};
+  std::int32_t agility{};
   std::uint16_t current_dp{};
   std::uint16_t max_dp{};
   std::uint16_t current_pp{};
@@ -200,10 +202,10 @@ struct EquipmentPart {
   std::uint8_t cost_type{};
   std::uint8_t cost{};
   std::uint8_t material{};
-  std::uint8_t recovery_delay{};
+  std::uint16_t recovery_delay{};
   std::uint8_t gem_slots{};
   std::uint8_t gem_effects{};
-  std::uint8_t index{};
+  std::optional<ItemHandle> inventory_item{};
   WeaponRange range{};
   PartTypes types{};
   PartClasses classes{};
@@ -250,9 +252,9 @@ struct WeaponLoadout {
   std::uint8_t weapon_model_id{};
   std::uint8_t damage_type_value{};
   std::uint8_t risk{};
-  std::uint8_t recovery_delay{};
+  std::uint16_t recovery_delay{};
   std::uint8_t drop_rate{};
-  std::uint8_t index{};
+  std::optional<ItemHandle> inventory_item{};
   std::uint8_t damage_type{};
   std::uint8_t action_type{};
   std::uint16_t current_pp{};
@@ -276,7 +278,7 @@ struct ShieldLoadout {
   std::array<EquipmentPart, kWeaponGemCount> gems{};
   std::uint8_t weapon_model_id{};
   std::uint8_t drop_rate{};
-  std::uint8_t index{};
+  std::optional<ItemHandle> inventory_item{};
   std::uint8_t reserved_db{};
   std::uint16_t current_pp{};
   std::uint16_t max_pp{};
@@ -301,7 +303,7 @@ struct ArmorLoadout {
   AffinityTotals affinity_modifiers{};
   std::uint8_t drop_rate{};
   std::uint8_t opaque99{};
-  std::uint8_t index{};
+  std::optional<ItemHandle> inventory_item{};
   std::uint8_t reserved9b{};
   ClassAffinityBaseline baseline{};
   friend bool operator==(const ArmorLoadout&, const ArmorLoadout&) = default;
@@ -314,7 +316,7 @@ struct AccessorySpawnLoadout {
   std::int32_t current_intelligence{};
   std::int32_t current_agility{};
   std::uint8_t drop_rate{};
-  std::uint8_t index{};
+  std::optional<ItemHandle> inventory_item{};
   std::array<std::uint16_t, kPartTypeSlots> types{};
   std::array<std::uint16_t, kPartClassSlots> classes{};
   std::array<std::uint16_t, kPartAffinitySlots> affinities{};
@@ -330,7 +332,7 @@ struct WeaponSpawnLoadout {
   std::array<EquipmentPart, kWeaponGemCount> gems{};
   std::uint8_t material{};
   std::uint8_t drop_rate{};
-  std::int16_t index{};
+  std::optional<ItemHandle> inventory_item{};
   ItemName name{};
   bool operator==(const WeaponSpawnLoadout&) const = default;
 };
@@ -340,7 +342,7 @@ struct ShieldSpawnLoadout {
   std::array<EquipmentPart, kWeaponGemCount> gems{};
   std::uint8_t material{};
   std::uint8_t drop_rate{};
-  std::int16_t index{};
+  std::optional<ItemHandle> inventory_item{};
   bool operator==(const ShieldSpawnLoadout&) const = default;
 };
 
@@ -350,7 +352,7 @@ struct ArmorInit {
   std::uint8_t material{};
   std::uint8_t drop_rate{};
   std::uint8_t opaque32{};
-  std::uint8_t index{};
+  std::optional<ItemHandle> inventory_item{};
   bool operator==(const ArmorInit&) const = default;
 };
 
@@ -358,7 +360,7 @@ struct ArmorInit {
 struct AccessoryInit {
   EquipmentPart equipment{};
   std::uint8_t drop_rate{};
-  std::uint8_t index{};
+  std::optional<ItemHandle> inventory_item{};
   std::uint8_t reserved32{};
   std::uint8_t reserved33{};
   bool operator==(const AccessoryInit&) const = default;
@@ -520,7 +522,7 @@ struct InventoryWeapon {
                          const InventoryWeapon&) = default;
 };
 
-// Ashley's (or a staged) inventory.
+// Fixed-layout inventory for legacy saves and the built-in new-game template.
 // decomp: vs_Inventory (src/SLUS_010.40/gameState.h:123)
 struct InventoryContents {
   std::array<InventoryWeapon, kWeaponSlots> weapons{};
@@ -534,9 +536,8 @@ struct InventoryContents {
                          const InventoryContents&) = default;
 };
 
-// The menus' display order: per category, 1-based slots in list order, 0 for
-// an empty row.
-// decomp: vs_InventoryIndices (src/SLUS_010.40/inventory.h:143)
+// Legacy save display order: per category, 1-based slots and 0 for an empty
+// row. decomp: vs_InventoryIndices (src/SLUS_010.40/inventory.h:143)
 struct InventoryIndices {
   std::array<std::uint8_t, kWeaponSlots> weapons{};
   std::array<std::uint8_t, kBladeSlots> blades{};
@@ -549,8 +550,7 @@ struct InventoryIndices {
                          const InventoryIndices&) = default;
 };
 
-// The container's records in the inventory's table order and, per category,
-// its display order of 1-based slots (0 for an empty row).
+// Legacy storage save records, never the live chest owner or its UI ordering.
 // decomp: vs_ContainerData, vs_ContainerIndices and vs_Container
 // (src/SLUS_010.40/inventory.h:130, 128, 133)
 inline constexpr std::size_t kContainerWeapons = 32;
@@ -570,22 +570,6 @@ struct ContainerData {
   std::array<InventoryGem, kContainerGems> gems{};
   std::array<InventoryMisc, kContainerMisc> misc{};
   friend bool operator==(const ContainerData&, const ContainerData&) = default;
-};
-struct ContainerIndices {
-  std::array<std::uint16_t, kContainerWeapons> weapons{};
-  std::array<std::uint16_t, kContainerBlades> blades{};
-  std::array<std::uint16_t, kContainerGrips> grips{};
-  std::array<std::uint16_t, kContainerShields> shields{};
-  std::array<std::uint16_t, kContainerArmor> armor{};
-  std::array<std::uint16_t, kContainerGems> gems{};
-  std::array<std::uint16_t, kContainerMisc> misc{};
-  friend bool operator==(const ContainerIndices&,
-                         const ContainerIndices&) = default;
-};
-struct Container {
-  ContainerData items{};
-  ContainerIndices indices{};
-  friend bool operator==(const Container&, const Container&) = default;
 };
 
 // An enemy's guaranteed drop and its random drop chance.
@@ -621,113 +605,11 @@ struct EquipmentDropChances {
                          const EquipmentDropChances&) = default;
 };
 
-// Dropped items. difficulty_flags is kLootDropped for an item that dropped.
-inline constexpr std::uint8_t kLootDropped = 3;
-inline constexpr std::size_t kLootHeaderPadding = 3;
-
-struct LootHeader {
-  std::uint8_t difficulty_flags{};
-  std::array<std::uint8_t, kLootHeaderPadding> reserved{};
-  friend bool operator==(const LootHeader&, const LootHeader&) = default;
-};
-
-struct LootedWeapon {
-  LootHeader header{};
-  InventoryBlade blade{};
-  InventoryGrip grip{};
-  std::array<InventoryGem, kWeaponGemCount> gems{};
-  ItemName name{};
-  friend bool operator==(const LootedWeapon&, const LootedWeapon&) = default;
-};
-
-struct LootedBlade {
-  LootHeader header{};
-  InventoryBlade blade{};
-  friend bool operator==(const LootedBlade&, const LootedBlade&) = default;
-};
-
-struct LootedGrip {
-  LootHeader header{};
-  InventoryGrip grip{};
-  friend bool operator==(const LootedGrip&, const LootedGrip&) = default;
-};
-
-struct LootedShield {
-  LootHeader header{};
-  InventoryArmor shield{};
-  std::array<InventoryGem, kWeaponGemCount> gems{};
-  friend bool operator==(const LootedShield&, const LootedShield&) = default;
-};
-
-// Looted armour and accessories share the record.
-struct LootedArmor {
-  LootHeader header{};
-  InventoryArmor armor{};
-  friend bool operator==(const LootedArmor&, const LootedArmor&) = default;
-};
-
-struct LootedGem {
-  LootHeader header{};
-  InventoryGem gem{};
-  friend bool operator==(const LootedGem&, const LootedGem&) = default;
-};
-
-struct LootedItem {
-  std::uint16_t item_id{};
-  std::uint8_t difficulty_flags{};
-  std::uint8_t count{};
-  friend bool operator==(const LootedItem&, const LootedItem&) = default;
-};
-
 inline constexpr std::size_t kLootArmorSlots = 2;
 inline constexpr std::size_t kLootItemSlots = 3;
 // The two guaranteed drops fill item slots 0-1 and the random drop slot 2.
 inline constexpr std::size_t kGuaranteedDropCount = 2;
 inline constexpr std::size_t kRandomDropSlot = 2;
-
-// One enemy's or chest's loot.
-// decomp: vs_Loot (src/BATTLE/BATTLE.PRG/loot.h:80)
-struct BattleLoot {
-  LootedWeapon weapon{};
-  LootedBlade blade{};
-  LootedGrip grip{};
-  LootedShield shield{};
-  std::array<LootedArmor, kLootArmorSlots> armor{};
-  LootedArmor accessory{};
-  LootedGem gem{};
-  std::array<LootedItem, kLootItemSlots> misc{};
-  friend bool operator==(const BattleLoot&, const BattleLoot&) = default;
-};
-
-// One enemy's loot in the battle's list. actor_id names the enemy that dropped
-// it; dropLoot (src/BATTLE/BATTLE.PRG/146C.c:1363) ORs the drop rolls' results
-// into it before listing the node. decomp: vs_LootListNode
-// (src/BATTLE/BATTLE.PRG/menuState.h:27)
-struct LootListNode {
-  LootListNode* next{};
-  std::int32_t actor_id{};
-  BattleLoot loot{};
-};
-
-// One chest in a room's MPD loot section.
-// decomp: MpdRoomSection13 (src/BATTLE/BATTLE.PRG/mpd.h:164)
-struct TreasureChest {
-  std::int16_t tile_x{};
-  std::int16_t tile_z{};
-  std::int16_t layer{};
-  std::int16_t lid_rotation_id{};
-  std::int16_t is_open{};
-  // Lid toggle: low byte frames until the toggle (0x14 at start), high byte
-  // 1 while a toggle is pending (func_8008D5FC).
-  std::int16_t toggle_state{};
-  std::int16_t lock_level{};
-  // The key or sigil that unlocks the chest (func_80073E30).
-  std::int16_t required_item{};
-  std::int16_t opened_flag{};
-  std::int16_t facing{};
-  BattleLoot loot{};
-  friend bool operator==(const TreasureChest&, const TreasureChest&) = default;
-};
 
 // What item rules read of a battle action (decomp: vs_action_t).
 inline constexpr std::uint8_t kSpellActionType = 1;
@@ -766,36 +648,10 @@ struct DefenderEquipment {
 namespace layout {
 inline constexpr std::size_t kWeaponRangeBytes = 0x4;
 static_assert(sizeof(WeaponRange) == kWeaponRangeBytes);
-inline constexpr std::size_t kEquipmentPartBytes = 0x30;
-static_assert(sizeof(EquipmentPart) == kEquipmentPartBytes);
-inline constexpr std::size_t kEquipmentPartRangeOffset = 0x18;
-static_assert(offsetof(EquipmentPart, range) == kEquipmentPartRangeOffset);
-inline constexpr std::size_t kEquipmentPartTypesOffset = 0x1C;
-static_assert(offsetof(EquipmentPart, types) == kEquipmentPartTypesOffset);
-inline constexpr std::size_t kEquipmentPartAffinitiesOffset = 0x28;
-static_assert(offsetof(EquipmentPart, affinities) ==
-              kEquipmentPartAffinitiesOffset);
 inline constexpr std::size_t kClassAffinityCurrentBytes = 0x40;
 static_assert(sizeof(ClassAffinityCurrent) == kClassAffinityCurrentBytes);
 inline constexpr std::size_t kClassAffinityBaselineBytes = 0x20;
 static_assert(sizeof(ClassAffinityBaseline) == kClassAffinityBaselineBytes);
-inline constexpr std::size_t kWeaponSpawnLoadoutBytes = 0x10C;
-static_assert(sizeof(WeaponSpawnLoadout) == kWeaponSpawnLoadoutBytes);
-inline constexpr std::size_t kWeaponSpawnLoadoutMaterialOffset = 0xF0;
-static_assert(offsetof(WeaponSpawnLoadout, material) ==
-              kWeaponSpawnLoadoutMaterialOffset);
-inline constexpr std::size_t kWeaponSpawnLoadoutNameOffset = 0xF4;
-static_assert(offsetof(WeaponSpawnLoadout, name) ==
-              kWeaponSpawnLoadoutNameOffset);
-inline constexpr std::size_t kShieldSpawnLoadoutBytes = 0xC4;
-static_assert(sizeof(ShieldSpawnLoadout) == kShieldSpawnLoadoutBytes);
-inline constexpr std::size_t kShieldSpawnLoadoutIndexOffset = 0xC2;
-static_assert(offsetof(ShieldSpawnLoadout, index) ==
-              kShieldSpawnLoadoutIndexOffset);
-inline constexpr std::size_t kArmorInitBytes = 0x34;
-static_assert(sizeof(ArmorInit) == kArmorInitBytes);
-inline constexpr std::size_t kAccessoryInitBytes = 0x34;
-static_assert(sizeof(AccessoryInit) == kAccessoryInitBytes);
 inline constexpr std::size_t kInventoryArmorBytes = 0x28;
 static_assert(sizeof(InventoryArmor) == kInventoryArmorBytes);
 inline constexpr std::size_t kInventoryArmorTypesOffset = 0x10;
@@ -859,44 +715,24 @@ inline constexpr std::size_t kContainerDataBladesOffset = 0xA00;
 static_assert(offsetof(ContainerData, blades) == kContainerDataBladesOffset);
 inline constexpr std::size_t kContainerDataMiscOffset = 0x3800;
 static_assert(offsetof(ContainerData, misc) == kContainerDataMiscOffset);
-inline constexpr std::size_t kContainerIndicesBytes = 0x580;
-static_assert(sizeof(ContainerIndices) == kContainerIndicesBytes);
-inline constexpr std::size_t kContainerBytes = 0x4180;
-static_assert(sizeof(Container) == kContainerBytes);
-static_assert(offsetof(Container, indices) == kContainerDataBytes);
 inline constexpr std::size_t kMiscItemStackBytes = 0x4;
 static_assert(sizeof(MiscItemStack) == kMiscItemStackBytes);
 inline constexpr std::size_t kMiscItemDropBytes = 0x4;
 static_assert(sizeof(MiscItemDrop) == kMiscItemDropBytes);
 inline constexpr std::size_t kLootedWeaponBytes = 0xAC;
-static_assert(sizeof(LootedWeapon) == kLootedWeaponBytes);
 inline constexpr std::size_t kLootedBladeBytes = 0x30;
-static_assert(sizeof(LootedBlade) == kLootedBladeBytes);
 inline constexpr std::size_t kLootedGripBytes = 0x14;
-static_assert(sizeof(LootedGrip) == kLootedGripBytes);
 inline constexpr std::size_t kLootedShieldBytes = 0x80;
-static_assert(sizeof(LootedShield) == kLootedShieldBytes);
 inline constexpr std::size_t kLootedArmorBytes = 0x2C;
-static_assert(sizeof(LootedArmor) == kLootedArmorBytes);
 inline constexpr std::size_t kLootedGemBytes = 0x20;
-static_assert(sizeof(LootedGem) == kLootedGemBytes);
 inline constexpr std::size_t kLootedItemBytes = 0x4;
-static_assert(sizeof(LootedItem) == kLootedItemBytes);
 inline constexpr std::size_t kBattleLootBytes = 0x220;
-static_assert(sizeof(BattleLoot) == kBattleLootBytes);
 inline constexpr std::size_t kBattleLootShieldOffset = 0xF0;
-static_assert(offsetof(BattleLoot, shield) == kBattleLootShieldOffset);
 inline constexpr std::size_t kBattleLootArmorOffset = 0x170;
-static_assert(offsetof(BattleLoot, armor) == kBattleLootArmorOffset);
 inline constexpr std::size_t kBattleLootAccessoryOffset = 0x1C8;
-static_assert(offsetof(BattleLoot, accessory) == kBattleLootAccessoryOffset);
 inline constexpr std::size_t kBattleLootGemOffset = 0x1F4;
-static_assert(offsetof(BattleLoot, gem) == kBattleLootGemOffset);
 inline constexpr std::size_t kBattleLootMiscOffset = 0x214;
-static_assert(offsetof(BattleLoot, misc) == kBattleLootMiscOffset);
 inline constexpr std::size_t kTreasureChestBytes = 0x234;
-static_assert(sizeof(TreasureChest) == kTreasureChestBytes);
 inline constexpr std::size_t kTreasureChestLootOffset = 0x14;
-static_assert(offsetof(TreasureChest, loot) == kTreasureChestLootOffset);
 }  // namespace layout
 }  // namespace VS::Items

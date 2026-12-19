@@ -110,7 +110,11 @@ class FakeFileHost final : public file_menu::FileMenuHost {
     if (write_error) return std::unexpected(*write_error);
     return {};
   }
-  void OpenEmptyContainer() override { ++empty_opens; }
+  std::expected<void, std::string> OpenEmptyContainer() override {
+    ++empty_opens;
+    if (open_failure) return std::unexpected(*open_failure);
+    return {};
+  }
   std::expected<void, std::string> OpenConfirmedContainer() override {
     ++opens;
     if (open_failure) return std::unexpected(*open_failure);
@@ -582,6 +586,29 @@ TEST_CASE("A container that cannot be staged is reported and not opened",
             "text.save.load-failed", "unknown item definition 'gem.lost'"});
   CHECK(picker.session.menu.phase == FileMenuPhase::kNotice);
   CHECK(picker.host.resumes == 0);
+}
+
+TEST_CASE("Empty container catalog refusals can be retried",
+          "[save-menu][file-menu]") {
+  Picker picker;
+  picker.host.open_failure = "the item catalog is unavailable";
+  picker.Open(file_menu::UpdateContainerMenu);
+  picker.ChooseYes(file_menu::UpdateContainerMenu);
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu) ==
+        FileMenuResult::kRunning);
+  CHECK(picker.session.menu.phase == FileMenuPhase::kNotice);
+  CHECK(picker.host.errors.back() ==
+        std::pair<std::string, std::string>{"text.save.load-failed",
+                                            "the item catalog is unavailable"});
+  picker.host.open_failure.reset();
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu, kAccept) ==
+        FileMenuResult::kRunning);
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu) ==
+        FileMenuResult::kRunning);
+  picker.ChooseYes(file_menu::UpdateContainerMenu);
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu) ==
+        FileMenuResult::kFinished);
+  CHECK(picker.host.empty_opens == 2);
 }
 
 TEST_CASE("The ending clear save is refused unless one is staged",

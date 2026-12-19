@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 
 #include "Actors/ActorRecord.hpp"
@@ -28,6 +29,7 @@
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -84,14 +86,6 @@ void Refuse(std::string_view reason) {
   }
 }
 
-[[nodiscard]] std::span<const std::uint8_t> CallerText(
-    const std::uint16_t* text, std::size_t bytes) {
-  if (text == nullptr) {
-    return {};
-  }
-  return {reinterpret_cast<const std::uint8_t*>(text), bytes};
-}
-
 // itemsText's first `count` records, inside the live game heap payload that
 // holds them.
 [[nodiscard]] std::optional<std::span<ItemText>> LiveText(ItemText* text,
@@ -119,6 +113,7 @@ void Refuse(std::string_view reason) {
   state.row_count = VS::Menu::Inventory::menuRowCount;
   state.first_row = VS::Menu::Inventory::itemsFirstRow;
   state.equipped_item = VS::Menu::Inventory::equippedItem;
+  state.items = equipmentChoices;
   state.cursor_animation = CursorAnimation();
   return state;
 }
@@ -143,6 +138,7 @@ void StoreState(const EquipmentRowsState& state) {
   VS::Menu::Inventory::menuRowCount = state.row_count;
   VS::Menu::Inventory::itemsFirstRow = state.first_row;
   VS::Menu::Inventory::equippedItem = state.equipped_item;
+  equipmentChoices = state.items;
   CursorAnimation() = state.cursor_animation;
 }
 
@@ -189,31 +185,32 @@ class LiveRowsHost final : public EquipmentRowsHost {
   Framework::Context& framework_;
 };
 
-// The armor the menus show: Ashley's or the open container's.
-[[nodiscard]] std::span<const VS::Items::InventoryArmor> BoundArmor() {
-  const Framework::ShownItems& shown = Framework::SessionShownItems();
-  if (shown.Shows(VS::Items::inventory)) {
-    return VS::Items::inventory.armor;
-  }
-  if (VS::Menu::container::containerData != nullptr &&
-      shown.Shows(VS::Menu::container::containerData->items)) {
-    return VS::Menu::container::containerData->items.armor;
-  }
-  return {};
-}
-
 [[nodiscard]] std::uint16_t Unsigned(std::uint16_t value) { return value; }
 
 class LiveAccessoryHost final : public AccessoryPreviewHost {
  public:
   bool HasAccessory(std::int32_t slot) override {
-    return slot >= 0 && static_cast<std::size_t>(slot) < armor_.size();
+    return inventory_ != nullptr && slot >= 0 &&
+           inventory_
+               ->HandleAt(Items::InventoryTable::kArmor,
+                          static_cast<std::size_t>(slot))
+               .has_value();
   }
   void ResetStats() override { Framework::ResetLiveEquipmentStats(); }
   AccessoryPreview LoadAccessory(std::int32_t slot) override {
     VS::Items::AccessorySpawnLoadout loadout{};
-    Items::LoadLiveInventoryAccessoryStats(
-        &loadout, &armor_[static_cast<std::size_t>(slot)]);
+    if (!HasAccessory(slot)) {
+      Refuse("accessory preview instance is missing");
+      throw std::logic_error("accessory preview instance is missing");
+    }
+    const auto item = inventory_->HandleAt(Items::InventoryTable::kArmor,
+                                           static_cast<std::size_t>(slot));
+    const auto loaded =
+        Items::LoadInventoryAccessoryStats(loadout, item, *inventory_);
+    if (!loaded) {
+      Refuse(loaded.error());
+      throw std::logic_error(loaded.error());
+    }
     AccessoryPreview stats;
     stats.strength = loadout.current_strength;
     stats.intelligence = loadout.current_intelligence;
@@ -239,7 +236,7 @@ class LiveAccessoryHost final : public AccessoryPreviewHost {
                        std::int32_t agility, std::int32_t known) override {
     Framework::SetLivePrimaryStats(strength, intelligence, agility, known);
   }
-  void SetStatusItem(std::uint8_t subtype, std::uint8_t item) override {
+  void SetStatusItem(std::uint8_t subtype, std::uint16_t item) override {
     auto& details = Framework::SessionEquipmentDetails();
     details.subtype = subtype;
     details.item = item;
@@ -249,7 +246,8 @@ class LiveAccessoryHost final : public AccessoryPreviewHost {
   }
 
  private:
-  std::span<const VS::Items::InventoryArmor> armor_ = BoundArmor();
+  const Items::InventoryModel* inventory_ =
+      Framework::SessionShownItems().Get();
 };
 
 [[nodiscard]] VS::Actors::WeaponModel* WeaponModel(int slot) {
@@ -336,34 +334,17 @@ class LiveModelHost final : public EquipmentModelHost {
 };
 }  // namespace
 
-void LiveCreateEquipmentRows(int count, std::uint16_t** menu_text,
-                             int* row_types) {
+void LiveCreateEquipmentRows(std::span<const EquipmentRowSource> rows) {
   Framework::WithLiveContext([&](Framework::Context& framework) {
-    CreateOwnedEquipmentRows(framework, count, menu_text, row_types);
+    CreateOwnedEquipmentRows(framework, rows);
   });
 }
 
-void CreateOwnedEquipmentRows(Framework::Context& framework, int count,
-                              std::uint16_t** menu_text, int* row_types) {
-  if (count < 1 || static_cast<std::size_t>(count) > kEquipmentRowCapacity) {
-    Refuse("a row count outside the list's capacity");
-    return;
-  }
-  if (menu_text == nullptr || row_types == nullptr) {
-    Refuse("rows without their texts or flags");
-    return;
-  }
-  const auto rows_count = static_cast<std::size_t>(count);
-  std::array<EquipmentRowSource, kEquipmentRowCapacity> rows{};
-  for (std::size_t i = 0; i < rows_count; ++i) {
-    rows[i].name = CallerText(menu_text[2 * i], kEquipmentNameBytes);
-    rows[i].description =
-        CallerText(menu_text[2 * i + 1], kEquipmentDescriptionBytes);
-    rows[i].flags = row_types[i];
-  }
+void CreateOwnedEquipmentRows(Framework::Context& framework,
+                              std::span<const EquipmentRowSource> rows) {
   EquipmentRowsState state = LoadScalars();
   LiveRowsHost host(framework);
-  if (!CreateEquipmentRows(state, host, std::span(rows.data(), rows_count))) {
+  if (!CreateEquipmentRows(state, host, rows)) {
     Refuse("the list text could not be allocated");
   }
   StoreState(state);

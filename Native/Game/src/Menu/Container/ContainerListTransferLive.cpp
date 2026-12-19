@@ -1,11 +1,13 @@
 #include "Menu/Container/ContainerListTransferLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
@@ -16,9 +18,6 @@
 #include <vector>
 
 #include "Core/Log.hpp"
-#include "Core/Memory/CopyLive.hpp"
-#include "Core/Memory/HeapLive.hpp"
-#include "Core/Memory/WordCopyLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/ContainerIndexingLive.hpp"
 #include "Items/ContainerTransfersLive.hpp"
@@ -51,12 +50,6 @@ namespace VS::Menu::container {
 namespace {
 using Category = Items::ItemCategory;
 
-// The generated callers address the workspace at these byte offsets.
-constexpr std::size_t kRowTypesOffset = 0x6000;
-constexpr std::size_t kRowTextsOffset = 0x6400;
-static_assert(offsetof(ItemRowsWorkspace, types) == kRowTypesOffset);
-static_assert(offsetof(ItemRowsWorkspace, texts) == kRowTextsOffset);
-
 constexpr std::size_t kStorageCount = 5;
 constexpr std::size_t kTextsPerRow = 2;
 // "OK" is linked 0xC bytes in front of the frame's ordering table.
@@ -80,10 +73,12 @@ struct ModuleEntryState {
 std::uint64_t refusals = 0;
 
 struct Refusal {
-  std::string_view reason;
+  std::string reason;
 };
 
-[[noreturn]] void Refuse(std::string_view reason) { throw Refusal{reason}; }
+[[noreturn]] void Refuse(std::string_view reason) {
+  throw Refusal{std::string(reason)};
+}
 
 void Warn(std::string_view entry, std::string_view reason) {
   if (std::has_single_bit(++refusals)) {
@@ -95,28 +90,18 @@ void Warn(std::string_view entry, std::string_view reason) {
 // A record view whose refusals unwind to the Live entry.
 class RecordView final : public Items::ContainerWorld {
  public:
-  explicit RecordView(VS::Items::ContainerData* owner)
-      : owner_(owner), live_(owner) {}
-  std::uint16_t Capacity(Category category) override {
-    return live_.Capacity(category);
-  }
-  Items::ContainerRecord Read(Category category, std::size_t index) override {
-    if (owner_ == nullptr) Refuse("missing item records");
-    return live_.Read(category, index);
-  }
-  void Write(Category category, std::size_t index,
-             const Items::ContainerRecord& item) override {
-    if (owner_ == nullptr) Refuse("missing item records");
-    live_.Write(category, index, item);
+  explicit RecordView(Items::InventoryModel* owner) : owner_(owner) {}
+  Items::InventoryModel& Inventory() override {
+    if (owner_ == nullptr) Refuse("missing container inventory");
+    return *owner_;
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     container::Refuse(reason);
   }
-  [[nodiscard]] const VS::Items::ContainerData* Owner() const { return owner_; }
+  [[nodiscard]] const Items::InventoryModel* Owner() const { return owner_; }
 
  private:
-  VS::Items::ContainerData* owner_;
-  Items::LiveContainerWorld live_;
+  Items::InventoryModel* owner_;
 };
 
 InventoryStorage& Storage() {
@@ -125,7 +110,7 @@ InventoryStorage& Storage() {
   return *storage;
 }
 
-VS::Items::Container* Container(TransferStorage storage) {
+Items::ContainerStorage* Container(TransferStorage storage) {
   switch (storage) {
     case TransferStorage::kActive:
       return containerData;
@@ -138,7 +123,7 @@ VS::Items::Container* Container(TransferStorage storage) {
   }
 }
 
-VS::Items::ContainerData* Data(TransferStorage storage) {
+Items::InventoryModel* Data(TransferStorage storage) {
   switch (storage) {
     case TransferStorage::kStaged:
       return &Storage().staged_transfer;
@@ -313,19 +298,11 @@ class LiveTransferWorld final : public TransferWorld {
     }
     return VS::Menu::Framework::rowAnimationSteps[index];
   }
-  std::uint8_t InventoryCapacity(Category category) override {
-    const auto index = static_cast<std::size_t>(category);
-    if (index >= std::size(VS::Items::kCategoryCapacities)) {
-      Refuse("inventory capacity outside its table");
-    }
-    return VS::Items::kCategoryCapacities[index];
+  std::uint16_t InventoryCapacity(Category category) override {
+    return Items::ContainerCapacity(category, Storage().gadget_bag.items);
   }
   std::uint16_t ContainerCapacity(Category category) override {
-    const auto index = static_cast<std::size_t>(category);
-    if (index >= Items::kItemCategoryCount) {
-      Refuse("container capacity outside its table");
-    }
-    return ContainerItemCapacities()[index];
+    return Items::ContainerCapacity(category, Storage().container.items);
   }
   std::uint16_t TransferredMiscCount() override { return transferredMiscCount; }
 
@@ -337,13 +314,13 @@ class LiveTransferWorld final : public TransferWorld {
     if (!records || records->Owner() != owner) records.emplace(owner);
     return *records;
   }
-  std::span<std::uint16_t> Indices(TransferStorage storage) override {
+  std::vector<Items::ItemHandle>& Indices(TransferStorage storage,
+                                          Category category) override {
     auto* const container = Container(storage);
     if (container == nullptr) Refuse("missing container index owner");
-    return {reinterpret_cast<std::uint16_t*>(&container->indices),
-            Items::kContainerIndexEntries};
+    return container->Order(category);
   }
-  std::span<std::uint16_t> PendingTransfers() override {
+  std::vector<Items::ItemHandle>& PendingTransfers() override {
     return Storage().items_to_transfer;
   }
   void SelectStorages(bool browsing_gadget_bag) override {
@@ -352,15 +329,13 @@ class LiveTransferWorld final : public TransferWorld {
         browsing_gadget_bag ? &storage.gadget_bag : &storage.container;
     otherStorage =
         browsing_gadget_bag ? &storage.container : &storage.gadget_bag;
+    Framework::SessionShownItems().Show(containerData->items);
   }
   void ClearStagedTransfers() override {
     auto& storage = Storage();
-    Core::Memory::ZeroLiveWordsBackward(&storage.staged_transfer,
-                                        sizeof storage.staged_transfer);
-    Core::Memory::ZeroLiveWordsBackward(
-        std::as_writable_bytes(
-            std::span<std::uint16_t>(storage.items_to_transfer)),
-        sizeof storage.items_to_transfer);
+    storage.staged_transfer = EmptyInventory(storage.container.items,
+                                             storage.container.items.Policy());
+    storage.items_to_transfer.clear();
   }
   // No storage is browsed until the direction choice selects one
   // (SelectStorages); until then there is nothing to publish.
@@ -371,9 +346,10 @@ class LiveTransferWorld final : public TransferWorld {
   }
   void StoreContainerSnapshot() override {
     auto& storage = Storage();
-    Core::Memory::CopyLiveHalfwordBlocks(&storage.container.items,
-                                         &storage.stored_container,
-                                         sizeof storage.container.items);
+    Framework::SessionShownItems().Clear();
+    storage.container = Items::ContainerStorage(storage.stored_container);
+    containerData = nullptr;
+    otherStorage = nullptr;
   }
   void SnapshotGadgetBag() override { Items::SnapshotLiveGadgetBag(); }
   void CommitGadgetBag() override { Items::CommitLiveGadgetBag(); }
@@ -391,21 +367,11 @@ class LiveTransferWorld final : public TransferWorld {
   void RefreshMiscTransferCount() override {
     Items::RefreshLiveMiscTransferCount();
   }
-  std::int32_t CopyItem(std::int32_t flags, TransferStorage target,
-                        std::int32_t slot, TransferStorage source) override {
-    auto* const destination = Data(target);
-    auto* const origin = Data(source);
-    if (destination == nullptr || origin == nullptr) {
-      Refuse("missing item copy owner");
-    }
-    return Items::CopyLiveContainerItem(flags, destination, slot, origin);
+  std::int32_t TransferCapacityError(Items::ItemHandle item) override {
+    return Call(LiveTransferCapacityError, item);
   }
-  std::int32_t TransferCapacityError(Category category,
-                                     std::int32_t slot) override {
-    return Call(LiveTransferCapacityError, static_cast<int>(category), slot);
-  }
-  void StageItemTransfer(Category category, std::int32_t slot) override {
-    Call(StageLiveItemTransfer, static_cast<int>(category), slot);
+  void StageItemTransfer(Items::ItemHandle item) override {
+    Call(StageLiveItemTransfer, item);
   }
   void UndoPendingTransfer(std::int32_t row) override {
     Call(UndoLivePendingTransfer, row);
@@ -413,15 +379,14 @@ class LiveTransferWorld final : public TransferWorld {
 
   void AcquireItemRows() override {
     ReleaseItemRows();
-    auto* const block =
-        Core::Memory::AllocateLiveFromHighEnd(sizeof(ItemRowsWorkspace));
-    if (block == nullptr) Refuse("item row workspace allocation failed");
-    workspace_ = new (block) ItemRowsWorkspace{};
+    const auto& policy = Records(TransferStorage::kActive).Inventory().Policy();
+    const auto count = std::max<std::size_t>(
+        kPendingTransferCount, std::ranges::max(policy.capacities));
+    workspace_ = std::make_unique<ItemRowsWorkspace>(count);
   }
   std::int32_t BuildItemRows(Category category) override {
     auto& rows = Workspace();
-    return Call(BuildLiveItemRows, static_cast<int>(category),
-                rows.texts.data(), rows.types.data(), rows.descriptions.data());
+    return BuildLiveItemRows(static_cast<int>(category), rows);
   }
   void MarkItemRow(std::size_t row, std::uint32_t flags) override {
     auto& rows = Workspace();
@@ -446,11 +411,7 @@ class LiveTransferWorld final : public TransferWorld {
                                         rows.types.data());
         });
   }
-  void ReleaseItemRows() override {
-    if (workspace_ == nullptr) return;
-    Core::Memory::FreeLiveFromHighEnd(workspace_);
-    workspace_ = nullptr;
-  }
+  void ReleaseItemRows() override { workspace_.reset(); }
   void RestoreItemRows(Category category) override {
     Either(RestoreOwnedItemRows, RestoreLiveItemRows,
            static_cast<int>(category));
@@ -620,7 +581,8 @@ class LiveTransferWorld final : public TransferWorld {
     return Either(UpdateOwnedTransferConfirmation,
                   UpdateLiveTransferConfirmation, initialize);
   }
-  std::int32_t UpdateDiscardMenu(std::int32_t selection) override {
+  std::int32_t UpdateDiscardMenu(
+      std::optional<DiscardEntry> selection) override {
     return Either(UpdateOwnedDiscardMenu, UpdateLiveDiscardMenu, selection);
   }
   std::int32_t UpdateSortMenu(std::int32_t selection) override {
@@ -734,18 +696,18 @@ class LiveTransferWorld final : public TransferWorld {
                        std::forward<Arguments>(arguments)...);
   }
 
-  ItemRowsWorkspace* workspace_ = nullptr;
+  std::unique_ptr<ItemRowsWorkspace> workspace_;
   std::array<std::optional<RecordView>, kStorageCount> records_;
   TransferScreenState& owned_;
   Framework::Context* framework_;
 };
 
 struct RowArguments {
-  VS::Items::ContainerData* container;
+  Items::InventoryModel* container;
   char** row_strings;
   int* row_types;
   char* buffer;
-  int index;
+  Items::ItemHandle item;
 };
 
 std::span<std::uint8_t> RowBuffer(char* buffer) {
@@ -755,27 +717,25 @@ std::span<std::uint8_t> RowBuffer(char* buffer) {
 }
 
 void StoreRowText(const Framework::ItemRowText& text,
-                  const RowArguments& arguments, char* weapon_name) {
+                  const RowArguments& arguments) {
   if (text.name) {
     arguments.row_strings[0] = Framework::ResolveLiveItemRowText(
-        *text.name, arguments.buffer, weapon_name);
+        *text.name, arguments.buffer, arguments.container);
   }
   if (text.description) {
     arguments.row_strings[1] = Framework::ResolveLiveItemRowText(
-        *text.description, arguments.buffer, weapon_name);
+        *text.description, arguments.buffer, arguments.container);
   }
   *arguments.row_types = static_cast<int>(text.row_type);
 }
 
-template <typename Table>
-void RequireRow(const RowArguments& arguments, const Table& table) {
+void RequireRow(const RowArguments& arguments) {
   if (arguments.container == nullptr || arguments.row_strings == nullptr ||
       arguments.row_types == nullptr) {
     Refuse("missing item row output");
   }
-  if (arguments.index < 0 ||
-      static_cast<std::size_t>(arguments.index) >= std::size(table)) {
-    Refuse("item row outside its record table");
+  if (!arguments.container->Check(arguments.item)) {
+    Refuse("item row has a stale or foreign inventory handle");
   }
 }
 
@@ -790,34 +750,32 @@ auto Guard(std::string_view name, Entry&& entry) -> decltype(entry()) {
 }
 }  // namespace
 
-void LiveBuildWeaponRow(VS::Items::ContainerData* container, char** row_strings,
-                        int* row_types, char* buffer, int index) {
+void LiveBuildWeaponRow(Items::InventoryModel* container, char** row_strings,
+                        int* row_types, char* buffer, Items::ItemHandle item) {
   Guard("BuildWeaponRow", [&] {
     const RowArguments arguments{container, row_strings, row_types, buffer,
-                                 index};
+                                 item};
     if (container == nullptr) Refuse("missing item row output");
-    RequireRow(arguments, container->weapons);
-    auto& legacy = container->weapons[index];
+    RequireRow(arguments);
     RecordView records(container);
-    Framework::LiveItemRowsHost host;
-    const auto row = BuildWeaponRow(host, legacy, records, RowBuffer(buffer));
+    Framework::LiveItemRowsHost host(nullptr, container);
+    const auto row = BuildWeaponRow(host, item, records, RowBuffer(buffer));
     Items::Live::WarnRefusal("BuildContainerWeaponRow", row.status);
-    StoreRowText(row.text, arguments, legacy.name.data());
+    StoreRowText(row.text, arguments);
   });
 }
 
-void LiveBuildShieldRow(VS::Items::ContainerData* container, char** row_strings,
-                        int* row_types, char* buffer, int index) {
+void LiveBuildShieldRow(Items::InventoryModel* container, char** row_strings,
+                        int* row_types, char* buffer, Items::ItemHandle item) {
   Guard("BuildShieldRow", [&] {
     const RowArguments arguments{container, row_strings, row_types, buffer,
-                                 index};
+                                 item};
     if (container == nullptr) Refuse("missing item row output");
-    RequireRow(arguments, container->shields);
+    RequireRow(arguments);
     RecordView records(container);
-    Framework::LiveItemRowsHost host;
-    const auto text = BuildShieldRow(host, container->shields[index], records,
-                                     RowBuffer(buffer));
-    StoreRowText(text, arguments, nullptr);
+    Framework::LiveItemRowsHost host(nullptr, container);
+    const auto text = BuildShieldRow(host, item, records, RowBuffer(buffer));
+    StoreRowText(text, arguments);
   });
 }
 

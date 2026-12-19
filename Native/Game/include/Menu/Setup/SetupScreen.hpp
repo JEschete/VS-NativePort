@@ -9,11 +9,13 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Content/ActorAssets.hpp"
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
+#include "Menu/Rename.hpp"
 #include "Menu/Sounds.hpp"
 
 // MENUC.PRG, the workshop ("Setup") menu (src/MENU/MENUC.PRG/168.c and
@@ -121,13 +123,11 @@ inline constexpr int kItemListRow = 20;
 inline constexpr int kPromptRow = 29;
 inline constexpr int kHeaderRow = 32;
 inline constexpr int kNoRow = Framework::kNoRow;
-// The item list shows six rows and holds up to 1 + 48 entries.
-inline constexpr std::size_t kItemListCapacity = 49;
+// The item list shows six rows; its capacity follows the inventory policy.
 inline constexpr int kItemListVisibleRows = 6;
 // The description buffer one formatted row text takes.
 inline constexpr auto kRowTextBytes = Framework::kRowDescriptionBufferBytes;
-// _availableItems and _slotSelectionHistory.
-inline constexpr std::size_t kAvailableItemCount = 64;
+// _slotSelectionHistory.
 inline constexpr std::size_t kSlotHistoryCount = 5;
 // The header row icons: a weapon, a shield and an armor piece.
 inline constexpr int kWeaponIcon = 24;
@@ -160,15 +160,18 @@ inline constexpr std::size_t kRecipeKindCount = 3;
 // A kind's recipe book (Combination.hpp).
 struct RecipeBook;
 
+using ItemSelection = std::optional<Items::ItemHandle>;
+using GemSelection = std::array<ItemSelection, Items::kWeaponGemCount>;
+
 // The item list (_populateItemsList, _navigateItemsList).
 struct ItemListState {
   // _itemsList: the entries, open while the list runs.
-  std::array<Framework::ItemText, kItemListCapacity> items{};
+  std::vector<Framework::ItemText> items;
   bool open = false;
   // _itemCount, _itemsListWindow, _itemsListSelection, _itemsListState,
   // _rowInfoUnused and the cursor animation.
-  std::uint8_t count = 0;
-  std::uint8_t window = 0;
+  int count = 0;
+  int window = 0;
   int selection = 0;
   std::uint8_t step = 0;
   std::uint8_t row_info_unused = 0;
@@ -187,6 +190,8 @@ struct PromptState {
 // _disassembleMenu, _renameWeaponMenu and _attachGemsMenu's selection.
 struct EquipmentScreenState {
   int selected_row = 0;
+  int menu_row = kDetailRow;
+  ItemSelection item;
   std::uint8_t step = 0;
   std::uint8_t appear_step = 0;
   bool is_shield = false;
@@ -204,18 +209,14 @@ struct RepairState {
   std::uint8_t step = 0;
 };
 
-// Gem ids by slot, as many as a shield takes; the original packs them into
-// one int, byte i being gem i.
-using GemIds = std::array<std::uint8_t, Items::kShieldGemSlots>;
-
 // _assembleMenu.
 struct AssemblyState {
   std::uint8_t step = 0;
   std::uint8_t selected_option = 0;
-  // The 1-based blade and grip and the staged gems.
-  std::uint8_t blade = 0;
-  std::uint8_t grip = 0;
-  GemIds gems{};
+  ItemSelection weapon;
+  ItemSelection blade;
+  ItemSelection grip;
+  GemSelection gems{};
   std::uint8_t cursor = 0;
   std::uint8_t ok_blink = 0;
 };
@@ -225,19 +226,27 @@ struct AssemblyState {
 struct PartSelectionState {
   int selected_row = 0;
   std::uint8_t step = 0;
-  std::uint8_t current = 0;
-  std::uint8_t partner = 0;
+  ItemSelection current;
+  ItemSelection partner;
+  ItemSelection chosen;
+};
+
+struct PartSelectionRequest {
+  ItemSelection current{};
+  ItemSelection partner{};
+  int header_row = 0;
 };
 
 // _attachGemsMenu.
 struct GemAttachmentState {
   EquipmentScreenState screen;
+  bool active = false;
   std::uint8_t selected_slot = 0;
   std::uint8_t gem_slots = 0;
   std::uint8_t cursor = 0;
   std::uint8_t ok_blink = 0;
-  GemIds staged{};
-  GemIds target{};
+  GemSelection staged{};
+  GemSelection target{};
 };
 
 // _combineBladeMenu, _combineShieldMenu and _combineArmorMenu.
@@ -253,6 +262,7 @@ struct IngredientSelectionState {
   int selected_row = 0;
   std::uint8_t step = 0;
   std::uint8_t slot = 0;
+  ItemSelection chosen;
 };
 
 struct CombinationState {
@@ -263,14 +273,14 @@ struct CombinationState {
   IngredientSelectionState shield_selection;
   IngredientSelectionState armor_selection;
   // _bladeBuf, _shieldBuf and _armorBuf: the preview.
-  Items::InventoryBlade blade{};
-  Items::InventoryShield shield{};
-  Items::InventoryArmor armor{};
+  Items::BladeItem blade{};
+  Items::ShieldItem shield{};
+  Items::ArmorItem armor{};
   // _combiningBladeIds, _itemsToCombine and _combiningArmorIds.
   // (_itemsToCombine holds 16 bytes; the menu only uses the first two.)
-  std::array<std::uint8_t, 2> blade_ids{};
-  std::array<std::uint8_t, 2> shield_ids{};
-  std::array<std::uint8_t, 2> armor_ids{};
+  std::array<ItemSelection, 2> blade_ids{};
+  std::array<ItemSelection, 2> shield_ids{};
+  std::array<ItemSelection, 2> armor_ids{};
   // _currentWorkshop.
   std::uint8_t workshop = 0;
   // _loadSyd's request in flight.
@@ -298,8 +308,9 @@ struct State {
   CategoryState gem_category;
   CombinationState combination;
   // _availableItems, _combiningItem and _slotSelectionHistory.
-  std::array<std::uint8_t, kAvailableItemCount> available_items{};
-  std::uint8_t combining_item = 0;
+  std::vector<ItemSelection> available_items;
+  std::vector<std::int32_t> menu_row_types;
+  ItemSelection combining_item;
   std::array<std::uint32_t, kSlotHistoryCount> slot_history{};
   Content::ActorAssetTicket equipment_reload_ticket =
       Content::ActorAssetTicket::kNone;
@@ -330,6 +341,7 @@ class Host {
                               std::span<const Framework::RowText> texts,
                               std::span<const std::int32_t> row_types) = 0;
   [[nodiscard]] virtual int SelectedRow() = 0;
+  [[nodiscard]] virtual int SelectedMenuRow() = 0;
   [[nodiscard]] virtual int HighlightedRow() = 0;
   [[nodiscard]] virtual int DrawCursor(int step, std::uint32_t position) = 0;
   [[nodiscard]] virtual int DrawMainMenuCursor(int step, int position) = 0;
@@ -362,15 +374,16 @@ class Host {
   virtual void ReturnFromSetup(int return_state) = 0;
   // currentMenu = `menu`.
   virtual void OpenMenu(int menu) = 0;
+  [[nodiscard]] virtual bool RequestRename(Rename::Request request) = 0;
 
   // The equipment details (EquipmentDetails.hpp).
   virtual void ResetEquipmentStats() = 0;
-  virtual void SetWeaponStats(int weapon) = 0;
-  virtual void SetBladeStats(int blade) = 0;
-  virtual void SetGripStats(int grip) = 0;
-  virtual void SetShieldStats(int shield) = 0;
-  virtual void SetArmorStats(int armor) = 0;
-  virtual void SetGemStats(int gem) = 0;
+  virtual void SetWeaponStats(ItemSelection weapon) = 0;
+  virtual void SetBladeStats(ItemSelection blade) = 0;
+  virtual void SetGripStats(ItemSelection grip) = 0;
+  virtual void SetShieldStats(ItemSelection shield) = 0;
+  virtual void SetArmorStats(ItemSelection armor) = 0;
+  virtual void SetGemStats(ItemSelection gem) = 0;
   virtual void SetEnabledStatPages(int pages) = 0;
   virtual void UpdateEquipmentStatPages(int command) = 0;
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
@@ -397,15 +410,12 @@ class Host {
 
   // Ashley's inventory; changes reach the game before the next call that
   // reads it.
-  [[nodiscard]] virtual Items::InventoryContents& Inventory() = 0;
-  [[nodiscard]] virtual Items::InventoryIndices& Indices() = 0;
+  [[nodiscard]] virtual Items::InventoryModel& Inventory() = 0;
   virtual void UnequipWeapon() = 0;
   virtual void UnequipShield() = 0;
-  // Equips the 0-based slot's record on Ashley.
-  virtual void EquipWeapon(std::size_t slot) = 0;
-  virtual void EquipShield(std::size_t slot) = 0;
-  // A body part's armor: the 0-based slot, or nothing to take it off.
-  virtual void EquipArmor(int body_part, std::optional<std::size_t> slot) = 0;
+  virtual void EquipWeapon(Items::ItemHandle weapon) = 0;
+  virtual void EquipShield(Items::ItemHandle shield) = 0;
+  virtual void EquipArmor(int body_part, ItemSelection armor) = 0;
   [[nodiscard]] virtual std::expected<MaterialBonuses, std::string>
   Materials() = 0;
   // VS::Field::IsCurrentRoomWorkshop: 0 outside a workshop.
@@ -459,16 +469,14 @@ struct Context {
 // (naming `table`) when it does not.
 [[nodiscard]] bool CheckReference(Context& context, int reference,
                                   std::size_t count, std::string_view table);
-// The 1-based `reference`'s record, or null (refused) outside the table.
-template <typename Record, std::size_t kCount>
-[[nodiscard]] Record* InventorySlot(Context& context,
-                                    std::array<Record, kCount>& table,
-                                    int reference, std::string_view name) {
-  if (!CheckReference(context, reference, kCount, name)) {
-    return nullptr;
-  }
-  return &table[static_cast<std::size_t>(reference - 1)];
-}
+[[nodiscard]] bool CheckItem(Context& context, Items::ItemHandle item,
+                             Items::InventoryTable table);
+[[nodiscard]] std::vector<Items::ItemHandle> OrderedItems(
+    Context& context, Items::ItemCategory category);
+[[nodiscard]] std::uint32_t PresentationId(Context& context,
+                                           std::string_view definition);
+[[nodiscard]] std::uint8_t MaterialIndex(Context& context,
+                                         std::string_view material);
 // A formatted row's text: the empty text, ITEMHELP or ITEMNAME bytes, the
 // formatter's buffer or the weapon's name; empty (refused) outside them.
 [[nodiscard]] std::span<const std::uint8_t> RowTextBytes(
@@ -502,40 +510,42 @@ enum CategoryStep : std::uint8_t {
 // The weapon or shield list the selection screens build (_disassembleMenu,
 // _renameWeaponMenu, _attachGemsMenu): one row per listed record, its texts
 // held here until CreateMenuRows copies them.
-inline constexpr std::size_t kEquipmentListCapacity = 8;
 inline constexpr std::size_t kItemNameRowBytes = 24;
 struct EquipmentRows {
-  std::array<Framework::RowText, kEquipmentListCapacity> texts{};
-  std::array<std::int32_t, kEquipmentListCapacity> types{};
-  std::array<std::array<std::uint8_t, kItemNameRowBytes>,
-             kEquipmentListCapacity>
-      names{};
-  std::array<std::array<std::uint8_t, kRowTextBytes>, kEquipmentListCapacity>
-      descriptions{};
+  explicit EquipmentRows(std::size_t capacity)
+      : texts(capacity),
+        types(capacity),
+        names(capacity),
+        descriptions(capacity) {}
+  std::vector<Framework::RowText> texts;
+  std::vector<std::int32_t> types;
+  std::vector<std::array<std::uint8_t, kItemNameRowBytes>> names;
+  std::vector<std::array<std::uint8_t, kRowTextBytes>> descriptions;
   std::size_t count = 0;
 };
-// Formats 0-based weapon or shield slot `slot` into row `rows.count` with
+// Formats a checked weapon or shield into row `rows.count` with
 // its description buffer `buffer` (the shared string buffer, or the row's).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void FormatEquipmentRow(Context& context, EquipmentRows& rows, bool is_shield,
-                        std::size_t slot, std::span<std::uint8_t> buffer);
+                        Items::ItemHandle item, std::span<std::uint8_t> buffer);
 // The part lists (_assembleBladeMenu, _assembleGripMenu, _attachGem,
 // _selectBlade, _selectShields, _initUiArmor): row 0 shows the current part
 // or its placeholder, then one row per listed part, each formatted into its
 // own description buffer.
 struct PartListRows {
-  std::array<Framework::RowText, kItemListCapacity> texts{};
-  std::array<std::int32_t, kItemListCapacity> types{};
-  std::array<std::array<std::uint8_t, kRowTextBytes>, kItemListCapacity>
-      buffers{};
+  explicit PartListRows(std::size_t capacity)
+      : texts(capacity + 1), types(capacity + 1), buffers(capacity + 1) {}
+  std::vector<Framework::RowText> texts;
+  std::vector<std::int32_t> types;
+  std::vector<std::array<std::uint8_t, kRowTextBytes>> buffers;
   std::size_t count = 0;
 };
 // The buffer the next row formats into; empty once the list is full.
 [[nodiscard]] std::span<std::uint8_t> NextPartBuffer(PartListRows& rows);
-// Adds the formatted row of the 1-based part `id` (0 for an empty row 0);
+// Adds the formatted row and retains its checked item separately from flags;
 // false (refused) once the list is full.
 bool AddPartRow(Context& context, PartListRows& rows,
-                const Framework::ItemRowText& text, int id);
+                const Framework::ItemRowText& text, ItemSelection item);
 // Adds row 0's placeholder: two MENU12 texts, unselectable.
 void AddPlaceholderRow(Context& context, PartListRows& rows,
                        std::size_t name_offset, std::size_t description_offset);
@@ -545,12 +555,12 @@ void MarkLastPartInvalid(Context& context, PartListRows& rows,
 // Opens the item list over the rows; their types also fill the shared row
 // type buffer the information box reads.
 void ShowPartList(Context& context, const PartListRows& rows);
-// The available part under the list's selection; 0 (refused) outside it.
-[[nodiscard]] int ListedPart(Context& context);
-// The part lists' step 1 after the stats: runs the list; a chosen row
-// becomes its part (or stays negative when the list closed) and `step`
-// moves on to 2. Returns -2 when the list was left for the field.
-int ChoosePart(Context& context, int& selected_row, std::uint8_t& step);
+// The available part under the list's selection, checked against its owner.
+[[nodiscard]] ItemSelection ListedPart(Context& context);
+// Runs the list, retaining the chosen handle and a positive completion code
+// (or a negative cancellation), then advances to step 2.
+int ChoosePart(Context& context, int& selected_row, ItemSelection& chosen,
+               std::uint8_t& step);
 
 // The category menus' rows (_disassembleTopMenu, _attachGemsTopMenu,
 // _combineTopMenu): the cursor starts on the first row unless the menu was
@@ -558,6 +568,9 @@ int ChoosePart(Context& context, int& selected_row, std::uint8_t& step);
 void CreateCategoryRows(Context& context, CategoryState& menu, int row_info,
                         std::span<const Framework::RowText> texts,
                         std::span<const std::int32_t> row_types);
+void CreateMenuRows(Context& context, int row_info,
+                    std::span<const Framework::RowText> texts,
+                    std::span<const std::int32_t> row_types);
 // The information box of a menu list's highlighted row while the list is open
 // (`selected`, its SelectedRow, is kNoRow) or once a row is chosen. A list
 // closed without a choice, by cancel (-2) or back (-3), has no highlighted
@@ -572,9 +585,9 @@ void ReturnToCategory(Context& context, CategoryState& menu, int subtitle_row,
 // left); sliding the title and the chosen row up.
 int PickEquipmentRow(Context& context, EquipmentScreenState& screen);
 // Their step 3: the header and the chosen row move into place and the
-// chosen 1-based record becomes the combining item; 0 when refused.
-int SettleEquipmentRow(Context& context, const EquipmentScreenState& screen,
-                       int icon);
+// chosen handle becomes the combining item; nothing when refused.
+ItemSelection SettleEquipmentRow(Context& context,
+                                 const EquipmentScreenState& screen, int icon);
 
 void DrawConfirmationLabel(Context& context, int row, int brightness);
 void SetTitleRow(Context& context, int row_id, std::size_t text_offset);

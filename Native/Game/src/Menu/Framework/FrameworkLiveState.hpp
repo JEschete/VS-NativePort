@@ -20,6 +20,11 @@ namespace VS::Content {
 struct DiscQueueSlot;
 }  // namespace VS::Content
 
+namespace VS::Items {
+struct LootListNode;
+struct BattleLoot;
+}  // namespace VS::Items
+
 namespace VS::Menu::Framework {
 // The session's framework variables. The Live entries run the framework on
 // them; the menu hosts, the battle flow and the diagnostics read and write

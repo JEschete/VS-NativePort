@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Core/Diagnostics.hpp"
 #include "Items/ContainerIndexingLive.hpp"
@@ -40,8 +41,11 @@ std::uint16_t Limit(StorageArea area, Items::ItemCategory category) {
   if (index >= Items::kItemCategoryCount) {
     Refuse("capacity category outside container categories");
   }
-  return area == StorageArea::kGadgetBag ? VS::Items::kCategoryCapacities[index]
-                                         : ContainerItemCapacities()[index];
+  auto* const storage = Framework::SessionContainer().storage;
+  if (storage == nullptr) Refuse("missing storage capacity owner");
+  return Items::ContainerCapacity(category, area == StorageArea::kGadgetBag
+                                                ? storage->gadget_bag.items
+                                                : storage->container.items);
 }
 
 class LiveWorld final : public StorageCapacityWorld,
@@ -71,10 +75,10 @@ class LiveWorld final : public StorageCapacityWorld,
   std::int32_t Occupied(StorageArea area,
                         Items::ItemCategory category) override {
     auto* const storage = VS::Menu::Framework::SessionContainer().storage;
-    VS::Items::Container* const owner = storage == nullptr ? nullptr
-                                        : area == StorageArea::kGadgetBag
-                                            ? &storage->gadget_bag
-                                            : &storage->container;
+    VS::Items::ContainerStorage* const owner = storage == nullptr ? nullptr
+                                               : area == StorageArea::kGadgetBag
+                                                   ? &storage->gadget_bag
+                                                   : &storage->container;
     Items::LiveContainerWorld records(owner == nullptr ? nullptr
                                                        : &owner->items);
     return Items::CountContainerItems(category, records);
@@ -95,15 +99,14 @@ class LiveWorld final : public StorageCapacityWorld,
     return staging_.emplace(storage == nullptr ? nullptr
                                                : &storage->staged_transfer);
   }
-  std::span<const std::uint16_t> PendingTransfers() override {
+  std::vector<Items::ItemHandle>& PendingTransfers() override {
     auto* const storage = VS::Menu::Framework::SessionContainer().storage;
     if (storage == nullptr) Refuse("missing pending-transfer owner");
     return storage->items_to_transfer;
   }
   std::uint16_t ReceivingLimit(Items::ItemCategory category) override {
-    const auto area = browsingGadgetBag != 0 ? StorageArea::kContainer
-                                             : StorageArea::kGadgetBag;
-    return Limit(area, category);
+    if (otherStorage == nullptr) Refuse("missing receiving inventory owner");
+    return Items::ContainerCapacity(category, otherStorage->items);
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     container::Refuse(reason);
@@ -151,10 +154,9 @@ int WouldExceedLiveCapacity(int category, int additional) {
 }
 
 // decomp: func_80106784 (src/MENU/MENUD.PRG/234.c:1996)
-int LiveTransferCapacityError(int category, int slot) {
+int LiveTransferCapacityError(Items::ItemHandle item) {
   LiveWorld world;
-  return static_cast<int>(
-      TransferCapacityError({Category(category), slot}, world));
+  return static_cast<int>(TransferCapacityError(item, world));
 }
 
 // decomp: func_801068BC (src/MENU/MENUD.PRG/234.c:2041)
@@ -164,8 +166,8 @@ void UndoLivePendingTransfer(int row) {
 }
 
 // decomp: func_80106948 (src/MENU/MENUD.PRG/234.c:2055)
-void StageLiveItemTransfer(int category, int slot) {
+void StageLiveItemTransfer(Items::ItemHandle item) {
   LiveWorld world;
-  StageItemTransfer({Category(category), slot}, world);
+  StageItemTransfer(item, world);
 }
 }  // namespace VS::Menu::container

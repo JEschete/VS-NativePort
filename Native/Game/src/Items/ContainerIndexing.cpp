@@ -1,144 +1,183 @@
 #include "Items/ContainerIndexing.hpp"
 
-#include <cstdint>
+#include <algorithm>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
-#include <variant>
+#include <utility>
+#include <vector>
 
-#include "Items/ContainerTables.hpp"
+#include "Items/Inventory.hpp"
 
 namespace VS::Items {
 namespace {
-std::size_t CategoryIndex(ItemCategory category, ContainerWorld& world) {
-  const auto value = static_cast<std::size_t>(category);
-  if (value >= kItemCategoryCount) {
-    world.Refuse("category outside container categories");
-  }
-  return value;
+InventoryTable Table(ItemCategory category) {
+  const auto table = Inventory::TableForCategory(category);
+  if (!table) throw std::out_of_range("category has no container items");
+  return *table;
 }
 
-std::uint16_t CheckedCapacity(ItemCategory category, ContainerWorld& world) {
-  const auto category_index = CategoryIndex(category, world);
-  const auto capacity = world.Capacity(category);
-  if (capacity > kContainerCapacities[category_index]) {
-    world.Refuse("capacity exceeds container category storage");
-  }
-  return capacity;
+void RequireItem(ItemHandle item, ContainerWorld& world) {
+  const auto checked = world.Inventory().Check(item);
+  if (!checked) world.Refuse(checked.error());
 }
 
-std::size_t RecordIndex(ItemCategory category, std::int32_t index,
-                        ContainerWorld& world) {
-  const auto category_index = CategoryIndex(category, world);
-  if (index < 0 ||
-      static_cast<std::size_t>(index) >= kContainerCapacities[category_index]) {
-    world.Refuse("record index outside container category storage");
-  }
-  return static_cast<std::size_t>(index);
-}
-
-template <typename Record>
-Record ReadRecord(ItemCategory category, std::size_t index,
-                  ContainerWorld& world) {
-  const auto item = world.Read(category, index);
-  const auto* record = std::get_if<Record>(&item);
-  if (record == nullptr) {
-    world.Refuse("record type disagrees with container category");
-  }
-  return *record;
-}
-
-template <typename Record>
-ContainerRecord ClearedRecord(std::size_t index) {
-  Record item{};
-  item.index = static_cast<decltype(item.index)>(index + 1U);
-  return item;
-}
-
-ContainerRecord Cleared(ItemCategory category, std::size_t index) {
-  switch (category) {
-    case ItemCategory::kWeapon:
-      return ClearedRecord<InventoryWeapon>(index);
-    case ItemCategory::kBlade:
-      return ClearedRecord<InventoryBlade>(index);
-    case ItemCategory::kGrip:
-      return ClearedRecord<InventoryGrip>(index);
-    case ItemCategory::kShield:
-      return ClearedRecord<InventoryShield>(index);
-    case ItemCategory::kArmor:
-      return ClearedRecord<InventoryArmor>(index);
-    case ItemCategory::kGem:
-      return ClearedRecord<InventoryGem>(index);
-    case ItemCategory::kMisc:
-      return ClearedRecord<InventoryMisc>(index);
-    case ItemCategory::kManage:
-      break;
-  }
-  std::terminate();
-}
-
-void ClearWeaponParts(std::size_t index, ContainerWorld& world) {
-  auto weapon =
-      ReadRecord<InventoryWeapon>(ItemCategory::kWeapon, index, world);
-  ClearContainerItem(ItemCategory::kBlade, weapon.blade - 1, world);
-  weapon = ReadRecord<InventoryWeapon>(ItemCategory::kWeapon, index, world);
-  ClearContainerItem(ItemCategory::kGrip, weapon.grip - 1, world);
-  for (std::size_t gem = 0; gem < kWeaponGemCount; ++gem) {
-    weapon = ReadRecord<InventoryWeapon>(ItemCategory::kWeapon, index, world);
-    if (weapon.gems[gem] != 0) {
-      ClearContainerItem(ItemCategory::kGem, weapon.gems[gem] - 1, world);
+void RebindOrder(ContainerStorage& target, const ContainerStorage& source) {
+  for (std::size_t category = 0; category < kInventoryTableCount; ++category) {
+    auto& rows = target.order[category];
+    rows.clear();
+    for (const auto item : source.order[category]) {
+      if (!source.items.Check(item)) continue;
+      const auto rebound = target.items.HandleAt(item.table, item.slot);
+      if (rebound) rows.push_back(*rebound);
     }
   }
-}
-
-void ClearShieldGems(std::size_t index, ContainerWorld& world) {
-  for (std::size_t gem = 0; gem < kWeaponGemCount; ++gem) {
-    const auto shield =
-        ReadRecord<InventoryShield>(ItemCategory::kShield, index, world);
-    if (shield.gems[gem] != 0) {
-      ClearContainerItem(ItemCategory::kGem, shield.gems[gem] - 1, world);
-    }
-  }
+  target.RebuildOrders();
 }
 }  // namespace
 
-std::uint16_t ContainerStorage::Capacity(ItemCategory category) {
-  return capacities[CategoryIndex(category, *this)];
+ItemCategory ContainerCategory(ItemHandle item) {
+  switch (item.table) {
+    case InventoryTable::kWeapon:
+      return ItemCategory::kWeapon;
+    case InventoryTable::kShield:
+      return ItemCategory::kShield;
+    case InventoryTable::kBlade:
+      return ItemCategory::kBlade;
+    case InventoryTable::kGrip:
+      return ItemCategory::kGrip;
+    case InventoryTable::kArmor:
+      return ItemCategory::kArmor;
+    case InventoryTable::kGem:
+      return ItemCategory::kGem;
+    case InventoryTable::kMisc:
+      return ItemCategory::kMisc;
+  }
+  throw std::out_of_range("item table outside container categories");
 }
 
-ContainerRecord ContainerStorage::Read(ItemCategory category,
-                                       std::size_t index) {
-  if (category == ItemCategory::kManage) {
-    Refuse("manage category has no item records");
-  }
-  CategoryIndex(category, *this);
-  return Live::VisitContainerTable(
-      items, category, [&](const auto& table) -> ContainerRecord {
-        if (index >= table.size()) {
-          Refuse("record index outside native container table");
-        }
-        return table[index];
-      });
+std::uint16_t ContainerCapacity(ItemCategory category,
+                                const InventoryModel& inventory) {
+  if (category == ItemCategory::kManage) return 2;
+  return inventory.Policy().Capacity(Table(category));
 }
 
-void ContainerStorage::Write(ItemCategory category, std::size_t index,
-                             const ContainerRecord& item) {
-  if (category == ItemCategory::kManage) {
-    Refuse("manage category has no item records");
+std::vector<ItemHandle> ContainerItems(ItemCategory category,
+                                       const InventoryModel& inventory) {
+  const auto table = Table(category);
+  std::vector<ItemHandle> rows;
+  const auto append = [&](const auto& items) {
+    rows.reserve(items.size());
+    for (const auto& item : items) {
+      const auto handle = inventory.HandleAt(table, item.slot);
+      if (handle) rows.push_back(*handle);
+    }
+  };
+  const auto& state = inventory.State();
+  switch (table) {
+    case InventoryTable::kWeapon:
+      append(state.weapons);
+      break;
+    case InventoryTable::kShield:
+      append(state.shields);
+      break;
+    case InventoryTable::kBlade:
+      append(state.blades);
+      break;
+    case InventoryTable::kGrip:
+      append(state.grips);
+      break;
+    case InventoryTable::kArmor:
+      append(state.armor);
+      break;
+    case InventoryTable::kGem:
+      append(state.gems);
+      break;
+    case InventoryTable::kMisc:
+      append(state.misc);
+      break;
   }
-  CategoryIndex(category, *this);
-  Live::VisitContainerTable(items, category, [&](auto& table) {
-    if (index >= table.size()) {
-      Refuse("record index outside native container table");
+  return rows;
+}
+
+ContainerStorage::ContainerStorage(InventoryModel inventory)
+    : items(std::move(inventory)) {
+  if (items.Policy().carried) {
+    for (std::size_t value = 0; value < kInventoryTableCount; ++value) {
+      const auto table = static_cast<InventoryTable>(value);
+      const auto category = ContainerCategory({.table = table});
+      for (const auto slot : items.State().order.Rows(table)) {
+        const auto item = items.HandleAt(table, slot);
+        if (item) Order(category).push_back(*item);
+      }
     }
-    using Record =
-        typename std::remove_reference_t<decltype(table)>::value_type;
-    const auto* record = std::get_if<Record>(&item);
-    if (record == nullptr) {
-      Refuse("record type disagrees with native container table");
+  }
+  RebuildOrders();
+}
+
+ContainerStorage::ContainerStorage(const ContainerStorage& other)
+    : items(other.items) {
+  RebindOrder(*this, other);
+}
+
+ContainerStorage& ContainerStorage::operator=(const ContainerStorage& other) {
+  if (this != &other) {
+    ContainerStorage copy(other);
+    *this = std::move(copy);
+  }
+  return *this;
+}
+
+std::vector<ItemHandle>& ContainerStorage::Order(ItemCategory category) {
+  return order[static_cast<std::size_t>(Table(category))];
+}
+
+const std::vector<ItemHandle>& ContainerStorage::Order(
+    ItemCategory category) const {
+  return order[static_cast<std::size_t>(Table(category))];
+}
+
+void ContainerStorage::SetOrder(ItemCategory category,
+                                std::span<const ItemHandle> rows) {
+  const auto table = Table(category);
+  if (rows.size() > items.Policy().Capacity(table)) {
+    Refuse("container display order exceeds its inventory policy");
+  }
+  std::vector<ItemHandle> checked;
+  checked.reserve(rows.size());
+  for (const auto item : rows) {
+    RequireItem(item, *this);
+    if (item.table != table ||
+        std::ranges::find(checked, item) != checked.end()) {
+      Refuse("container display order contains a wrong table or duplicate");
     }
-    table[index] = *record;
-  });
+    checked.push_back(item);
+  }
+  Order(category) = std::move(checked);
+}
+
+void ContainerStorage::RebuildOrder(ItemCategory category) {
+  auto& rows = Order(category);
+  const auto table = Table(category);
+  std::vector<ItemHandle> rebuilt;
+  for (const auto item : rows) {
+    if (item.table == table && items.Check(item) &&
+        std::ranges::find(rebuilt, item) == rebuilt.end()) {
+      rebuilt.push_back(item);
+    }
+  }
+  for (const auto item : ContainerItems(category, items)) {
+    if (std::ranges::find(rebuilt, item) == rebuilt.end()) {
+      rebuilt.push_back(item);
+    }
+  }
+  rows = std::move(rebuilt);
+}
+
+void ContainerStorage::RebuildOrders() {
+  for (std::size_t value = 0; value < kInventoryTableCount; ++value) {
+    RebuildOrder(
+        ContainerCategory({.table = static_cast<InventoryTable>(value)}));
+  }
 }
 
 [[noreturn]] void ContainerStorage::Refuse(std::string_view reason) {
@@ -147,109 +186,73 @@ void ContainerStorage::Write(ItemCategory category, std::size_t index,
 
 // decomp: getContainerIndicesOffset (src/MENU/MENUD.PRG/234.c:89; was
 // _getContainerIndicesOffset)
-std::size_t ContainerCategoryIndices(ItemCategory category,
-                                     ContainerWorld& world) {
-  const auto category_index = CategoryIndex(category, world);
-  std::size_t offset = 0;
-  for (std::size_t i = 0; i < category_index; ++i) {
-    offset += CheckedCapacity(static_cast<ItemCategory>(i), world);
-  }
-  return offset;
+std::vector<ItemHandle>& ContainerCategoryIndices(ItemCategory category,
+                                                  ContainerStorage& storage) {
+  return storage.Order(category);
 }
 
 // decomp: getContainerItemIndex (src/MENU/MENUD.PRG/234.c:101; was
 // _getContainerItemIndex)
-std::int32_t FindContainerItemRow(ItemCategory category, std::int32_t index,
-                                  std::span<const std::uint16_t> indices,
+std::int32_t FindContainerItemRow(ItemHandle item,
+                                  std::span<const ItemHandle> order,
                                   ContainerWorld& world) {
-  const auto capacity = CheckedCapacity(category, world);
-  if (capacity == 0) return 0;
-  const auto listed = static_cast<std::uint32_t>(index) + 1U;
-  for (std::size_t row = 0; row < capacity; ++row) {
-    if (row >= indices.size()) {
-      world.Refuse("missing or short container display order");
-    }
-    if (indices[row] == listed) return static_cast<std::int32_t>(row) + 1;
-  }
-  return 0;
+  RequireItem(item, world);
+  const auto found = std::ranges::find(order, item);
+  return found == order.end()
+             ? 0
+             : static_cast<std::int32_t>(found - order.begin()) + 1;
 }
 
 // decomp: setContainerItemIndex (src/MENU/MENUD.PRG/234.c:113; was
 // _setContainerItemIndex)
-void AppendContainerItemIndex(ItemCategory category, std::int32_t index,
-                              std::span<std::uint16_t> indices,
+void AppendContainerItemIndex(ItemHandle item, std::vector<ItemHandle>& order,
                               ContainerWorld& world) {
-  for (std::size_t row = 0; row < CheckedCapacity(category, world); ++row) {
-    if (row >= indices.size()) {
-      world.Refuse("missing or short container display order");
-    }
-    if (indices[row] == 0) {
-      indices[row] =
-          static_cast<std::uint16_t>(static_cast<std::uint32_t>(index) + 1U);
-      return;
-    }
+  RequireItem(item, world);
+  if (std::ranges::find(order, item) != order.end()) return;
+  if (order.size() >= world.Capacity(ContainerCategory(item))) {
+    world.Refuse("container display order is full");
   }
+  order.push_back(item);
 }
 
 // decomp: initContainerObject (src/MENU/MENUD.PRG/234.c:125; was
 // _initContainerObject)
-void ClearContainerItem(ItemCategory category, std::int32_t index,
-                        ContainerWorld& world) {
-  CategoryIndex(category, world);
-  if (category == ItemCategory::kManage) return;
-  const auto slot = RecordIndex(category, index, world);
-  if (category == ItemCategory::kWeapon) ClearWeaponParts(slot, world);
-  if (category == ItemCategory::kShield) ClearShieldGems(slot, world);
-  world.Write(category, slot, Cleared(category, slot));
+void ClearContainerItem(ItemHandle item, ContainerWorld& world) {
+  const auto& inventory = world.Inventory();
+  const auto* weapon = inventory.Weapon(item);
+  const auto* shield = inventory.Shield(item);
+  const auto* armor = inventory.Armor(item);
+  if ((weapon && weapon->equipped) || (shield && shield->equipped) ||
+      (armor && armor->worn_limb != kNotWorn)) {
+    world.Refuse("equipped container item cannot be discarded");
+  }
+  const auto removed = world.Inventory().Remove(item);
+  if (!removed) world.Refuse(removed.error());
 }
 
 // decomp: getContainerItemId (src/MENU/MENUD.PRG/234.c:194; was
 // _getContainerItemId)
-std::uint16_t ContainerItemId(ItemCategory category, std::int32_t index,
-                              ContainerWorld& world) {
-  CategoryIndex(category, world);
-  if (category == ItemCategory::kManage) return 0;
-  const auto slot = RecordIndex(category, index, world);
-  switch (category) {
-    case ItemCategory::kWeapon:
-      return ReadRecord<InventoryWeapon>(category, slot, world).blade;
-    case ItemCategory::kBlade:
-      return ReadRecord<InventoryBlade>(category, slot, world).id;
-    case ItemCategory::kGrip:
-      return ReadRecord<InventoryGrip>(category, slot, world).id;
-    case ItemCategory::kShield:
-      return ReadRecord<InventoryShield>(category, slot, world).base.id;
-    case ItemCategory::kArmor:
-      return ReadRecord<InventoryArmor>(category, slot, world).id;
-    case ItemCategory::kGem:
-      return ReadRecord<InventoryGem>(category, slot, world).id;
-    case ItemCategory::kMisc:
-      return ReadRecord<InventoryMisc>(category, slot, world).id;
-    case ItemCategory::kManage:
-      break;
+std::optional<ItemHandle> ContainerItemId(ItemCategory category,
+                                          std::size_t slot,
+                                          ContainerWorld& world) {
+  if (slot >= world.Capacity(category)) {
+    world.Refuse("item slot outside container inventory policy");
   }
-  std::terminate();
+  return world.Inventory().HandleAt(Table(category), slot);
 }
 
 // decomp: countContainerItems (src/MENU/MENUD.PRG/234.c:224; was
 // _countContainerItems)
 std::int32_t CountContainerItems(ItemCategory category, ContainerWorld& world) {
-  std::int32_t count = 0;
-  for (std::int32_t index = 0; index < CheckedCapacity(category, world);
-       ++index) {
-    if (ContainerItemId(category, index, world) != 0) ++count;
-  }
-  return count;
+  if (category == ItemCategory::kManage) return 0;
+  return Inventory::CountItems(category, world.Inventory());
 }
 
 // decomp: getEmptyContainerSlot (src/MENU/MENUD.PRG/234.c:237; was
 // _getEmptyContainerSlot)
 std::int32_t FindEmptyContainerSlot(ItemCategory category,
                                     ContainerWorld& world) {
-  std::int32_t index = 0;
-  for (; index < CheckedCapacity(category, world); ++index) {
-    if (ContainerItemId(category, index, world) == 0) break;
-  }
-  return index;
+  return static_cast<std::int32_t>(
+      Inventory::FirstEmptySlot(category, world.Inventory()));
 }
 }  // namespace VS::Items

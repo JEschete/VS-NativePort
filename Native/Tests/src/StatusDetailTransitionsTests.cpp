@@ -183,7 +183,6 @@ TEST_CASE(
     "[status-transitions][F02672]") {
   World world;
   auto weapon = fixture::Weapon();
-  weapon.blade.id = 0x111;
   const auto before = weapon;
   const auto* row = status::SetWeaponComponentRow(world, 1, weapon, true);
   REQUIRE(row != nullptr);
@@ -196,6 +195,17 @@ TEST_CASE(
   CHECK(row->unselectable == 0);
   CHECK(weapon == before);
   CHECK(world.text.refusals.empty());
+}
+
+TEST_CASE("Status component rows refuse mismatched native definition kinds",
+          "[status-transitions][F02672]") {
+  World world;
+  auto weapon = fixture::Weapon();
+  weapon.blade.id = 0x111;
+  const auto before = weapon;
+  CHECK(status::SetWeaponComponentRow(world, 1, weapon, true) == nullptr);
+  CHECK(weapon == before);
+  CHECK_FALSE(world.text.refusals.empty());
 }
 
 TEST_CASE(

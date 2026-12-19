@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
+#include "Menu/Inventory/InventoryTerminal.hpp"
 namespace VS::Menu::Framework {
 struct Context;
 }  // namespace VS::Menu::Framework
@@ -19,8 +21,10 @@ void BindLiveLootInventoryText(std::span<const std::uint8_t> bytes);
 // MENU3.PRG (_ITEMMENU) and MENUB.PRG have independent static controllers.
 int UpdateLiveSortMenu(int initialize_category);
 int UpdateLiveLootSortMenu(int initialize_category);
-int UpdateLiveDiscardMenu(int packed_entry);
-int UpdateLiveLootDiscardMenu(int packed_entry);
+int UpdateLiveDiscardMenu(
+    std::optional<InventoryDiscardEntry> entry = std::nullopt);
+int UpdateLiveLootDiscardMenu(
+    std::optional<InventoryDiscardEntry> entry = std::nullopt);
 int UpdateLiveItemList(int initialize);
 int UpdateLiveLootItemList(int initialize);
 // MENUB.PRG's loot item list on an owned screen's framework context.

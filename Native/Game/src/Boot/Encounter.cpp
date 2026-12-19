@@ -81,6 +81,7 @@
 #include "Field/Zone.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/LootLiveState.hpp"
@@ -358,14 +359,16 @@ void LearnAction(unsigned action) {
 unsigned EquippedBreakArt() {
   constexpr unsigned kWeaponFamilies = 9;
   constexpr unsigned kArtsPerWeapon = 4;
-  for (const auto& weapon : VS::Items::inventory.weapons) {
-    if (!weapon.is_equipped) continue;
-    if (weapon.blade == 0 ||
-        weapon.blade > std::size(VS::Items::inventory.blades)) {
+  const auto& inventory = Items::LiveInventory();
+  for (const auto& weapon : inventory.State().weapons) {
+    if (!weapon.item.equipped) continue;
+    const auto handle =
+        inventory.HandleAt(Items::InventoryTable::kBlade, weapon.item.blade);
+    const auto* blade = handle ? inventory.Blade(*handle) : nullptr;
+    if (blade == nullptr) {
       throw std::runtime_error("encounter profile has no valid equipped blade");
     }
-    const int category = static_cast<unsigned char>(
-        VS::Items::inventory.blades[weapon.blade - 1].category);
+    const int category = blade->category;
     if (category < 1 || static_cast<unsigned>(category) > kWeaponFamilies) {
       throw std::runtime_error(
           "encounter profile has an invalid weapon family");
@@ -391,17 +394,32 @@ void StockEncounterItems(EncounterProfile profile) {
        478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489});
   constexpr std::size_t kHalf = kItems.size() / 2;
   constexpr std::uint8_t kStack = 10;
-  auto& items = VS::Items::inventory.misc;
-  auto& indices = VS::Items::inventoryIndices.misc;
-  static_assert(kItems.size() % 2 == 0 && kHalf <= std::size(items));
-  std::ranges::fill(items, VS::Items::InventoryMisc{});
-  std::ranges::fill(indices, 0);
+  static_assert(kItems.size() % 2 == 0);
+  auto inventory = Items::LiveInventory();
+  if (kHalf > inventory.Policy().Capacity(Items::InventoryTable::kMisc)) {
+    throw std::runtime_error(
+        "encounter profile exceeds misc inventory capacity");
+  }
+  while (!inventory.State().misc.empty()) {
+    const auto item = inventory.HandleAt(Items::InventoryTable::kMisc,
+                                         inventory.State().misc.back().slot);
+    if (!item) throw std::runtime_error("encounter misc item is missing");
+    const auto removed = inventory.Remove(*item);
+    if (!removed) throw std::runtime_error(removed.error());
+  }
   const auto first = profile == EncounterProfile::kAllItemsA ? 0 : kHalf;
   for (std::size_t slot = 0; slot < kHalf; ++slot) {
-    const auto index = static_cast<std::uint8_t>(slot + 1);
-    items[slot] = {kItems[first + slot], kStack, index};
-    indices[slot] = index;
+    const auto ref = inventory.Items().FindLegacy(kItems[first + slot]);
+    const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+    if (definition == nullptr) {
+      throw std::runtime_error("encounter misc item has no catalog definition");
+    }
+    const auto added = inventory.Add(Items::MiscItem{definition->id, kStack});
+    if (!added) throw std::runtime_error(added.error());
   }
+  const auto listed = inventory.RebuildOrder(Items::InventoryTable::kMisc);
+  if (!listed) throw std::runtime_error(listed.error());
+  Items::ReplaceLiveInventory(std::move(inventory));
   VS::Core::LogInfo("encounter.profile", "misc_stacks={} count_each={}", kHalf,
                     static_cast<int>(kStack));
 }
@@ -637,37 +655,58 @@ const char* EncounterWeaponId(EncounterWeapon weapon) {
 void InitializeEncounterPlayerWeapon(EncounterWeapon choice) {
   (void)EncounterWeaponId(choice);
   if (choice == EncounterWeapon::kDefault) return;
-  auto& inventory = VS::Items::inventory;
+  const auto& inventory = Items::LiveInventory();
+  auto state = inventory.State();
+  const auto publish = [&] {
+    auto configured = Items::InventoryModel::FromState(
+        inventory.SharedCatalog(), inventory.Policy(), std::move(state));
+    if (!configured) throw std::runtime_error(configured.error());
+    Items::ReplaceLiveInventory(std::move(*configured));
+  };
   if (choice == EncounterWeapon::kBareHands) {
-    for (auto& weapon : inventory.weapons) weapon.is_equipped = 0;
+    for (auto& weapon : state.weapons) weapon.item.equipped = false;
+    publish();
     return;
   }
   auto source = ReadEncounterWeapon(choice);
   if (!source) throw std::runtime_error(source.error());
-  const auto equipped = [](const auto& weapon) {
-    return weapon.is_equipped != 0;
-  };
-  if (std::ranges::count_if(inventory.weapons, equipped) != 1) {
+  const auto equipped = [](const auto& weapon) { return weapon.item.equipped; };
+  if (std::ranges::count_if(state.weapons, equipped) != 1) {
     throw std::runtime_error(
         "weapon setup requires one New Game equipped weapon");
   }
-  auto& weapon = *std::ranges::find_if(inventory.weapons, equipped);
-  if (weapon.blade == 0 || weapon.blade > std::size(inventory.blades) ||
-      weapon.grip == 0 || weapon.grip > std::size(inventory.grips) ||
-      std::ranges::any_of(weapon.gems, [](auto gem) { return gem != 0; })) {
+  auto& weapon = *std::ranges::find_if(state.weapons, equipped);
+  if (std::ranges::any_of(weapon.item.gems,
+                          [](const auto& gem) { return gem.has_value(); })) {
     throw std::runtime_error(
         "weapon setup requires valid gem-free stock parts");
   }
-  // Original BATTLE/146C.c applyWeaponStats/copyUiWeaponStats preserve the
-  // stock inventory links; ordinary Ashley spawning loads stats/models later.
   VS::Items::WeaponLoadout stats{};
-  VS::Items::BuildLiveWeaponStatsFromParts(&stats, &*source);
-  VS::Items::StoreLiveInventoryWeaponStats(&weapon, &stats);
+  const auto built = Items::BuildWeaponStatsFromParts(stats, *source);
+  if (built != Items::ItemsStatus::kOk) {
+    throw std::runtime_error(std::string(Items::Describe(built)));
+  }
+  const auto blade = std::ranges::find(state.blades, weapon.item.blade,
+                                       &Items::Slotted<Items::BladeItem>::slot);
+  const auto grip = std::ranges::find(state.grips, weapon.item.grip,
+                                      &Items::Slotted<Items::GripItem>::slot);
+  if (blade == state.blades.end() || grip == state.grips.end()) {
+    throw std::runtime_error("encounter equipped weapon parts are missing");
+  }
+  auto copied = Items::WriteInventoryBladeStats(blade->item, stats.blade,
+                                                inventory.Items());
+  if (copied) {
+    copied = Items::WriteInventoryGripStats(grip->item, stats.grip,
+                                            inventory.Items());
+  }
+  if (!copied) throw std::runtime_error(copied.error());
+  weapon.item.name = stats.name;
   // Match MAINMENU/2D10.c's weapon equip restriction (staves are one-handed).
   if (VS::Menu::Framework::BladeCategoryHands()
           [static_cast<std::size_t>(choice) - 1] != 0) {
-    for (auto& shield : inventory.shields) shield.is_equipped = 0;
+    for (auto& shield : state.shields) shield.item.equipped = false;
   }
+  publish();
 }
 
 std::expected<void, std::string> ConfigureEncounter(const EncounterSetup& setup,
@@ -853,12 +892,15 @@ void InspectLearnedActions(EncounterState& state) {
 }
 
 void InspectInventory(EncounterState& state) {
-  for (std::size_t slot = 0; slot < std::size(VS::Items::inventory.misc);
-       ++slot) {
-    const auto& item = VS::Items::inventory.misc[slot];
-    if (item.id != 0) {
-      state.items.push_back({static_cast<int>(slot), item.id, item.count});
+  const auto& inventory = Items::LiveInventory();
+  for (const auto& entry : inventory.State().misc) {
+    const auto ref = inventory.Items().Find(entry.item.definition);
+    const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+    if (definition == nullptr) {
+      throw std::runtime_error("encounter misc item definition is missing");
     }
+    state.items.push_back({entry.slot, static_cast<int>(definition->legacy_id),
+                           entry.item.count});
   }
 }
 
@@ -872,9 +914,16 @@ void InspectPendingLoot(EncounterState& state) {
     loot.source_actor = node->actor_id;
     for (std::size_t slot = 0; slot < std::size(node->loot.misc); ++slot) {
       const auto& item = node->loot.misc[slot];
-      if (item.item_id != 0 && item.count != 0) {
-        loot.items.push_back(
-            {static_cast<int>(slot), item.item_id, item.count});
+      if (!item.item.definition.empty() && item.item.count != 0) {
+        const auto& catalog = Items::LiveInventory().Items();
+        const auto ref = catalog.Find(item.item.definition);
+        const auto* definition = ref ? catalog.Get(*ref) : nullptr;
+        if (definition == nullptr) {
+          throw std::runtime_error("pending loot definition is missing");
+        }
+        loot.items.push_back({static_cast<int>(slot),
+                              static_cast<int>(definition->legacy_id),
+                              item.item.count});
       }
     }
     state.pending_loot.push_back(std::move(loot));

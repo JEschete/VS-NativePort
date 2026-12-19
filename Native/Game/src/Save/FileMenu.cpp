@@ -275,8 +275,11 @@ void Execute(FileMenuSession& session, FileMenuHost& host) {
   }
   const auto& selected = Selected(menu);
   if (menu.select_container && selected.status == SlotStatus::kEmpty) {
-    host.OpenEmptyContainer();
-    Finish(session, selected.slot);
+    if (const auto opened = host.OpenEmptyContainer(); !opened) {
+      Notice(menu, host, kLoadFailed, opened.error(), FileMenuResult::kRunning);
+    } else {
+      Finish(session, selected.slot);
+    }
   } else if (menu.save) {
     SaveSelection(session, host);
   } else if (!current->has_document) {

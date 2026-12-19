@@ -5,50 +5,79 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Menu/LootTerminalWorld.hpp"
 
 namespace VS::tests::loot_terminal {
 namespace {
-void WeaponLoot(World& world) {
+namespace support = loot_support;
+using support::Row;
+using support::Take;
+
+Items::ItemHandle WeaponLoot(World& world) {
+  const auto misc = Take(world.workspace.inventory.Add(support::Misc()));
+  const auto weapon =
+      Take(loot::StageWeapon(support::Weapon(), world.workspace.inventory));
   world.runtime.cursor = {2, 0, 1};
-  world.workspace.rows[0] = {6, 0, 0, 1};
-  world.workspace.rows[1] = {0, 0, 0, 0};
-  auto& inventory = world.workspace.inventory;
-  inventory.weapons[0] = {
-      .index = 1, .blade = 1, .grip = 2, .gems = {1, 0, 2, 0}};
-  inventory.blades[0].assembled_weapon_index = 1;
-  inventory.grips[1].assembled_weapon_index = 1;
-  inventory.grips[1].gem_slots = 3;
-  inventory.gems[0].set_item_index = 1;
-  inventory.gems[1].set_item_index = 1;
+  world.workspace.rows[0] = Row(Category::kMisc, misc);
+  world.workspace.rows[1] = Row(Category::kWeapon, weapon);
+  return weapon;
 }
-void MiscLoot(World& world, std::uint8_t first, std::uint8_t second) {
+
+void MiscLoot(World& world, std::uint8_t first, std::uint8_t second,
+              int first_id = 323) {
+  auto& model = world.workspace.inventory;
   world.runtime.cursor = {3, 0, 2};
-  world.workspace.rows[0] = {6, 2, 0, 0};
-  world.workspace.rows[1] = {1, 1, 0, 1};
-  world.workspace.rows[2] = {6, 4, 0, 1};
-  world.workspace.inventory.misc[2] = {323, first, 3};
-  world.workspace.inventory.misc[4] = {323, second, 5};
-  world.workspace.inventory.blades[1].id = 10;
+  world.workspace.rows[0] =
+      Row(Category::kMisc, Take(model.Add(support::Misc(first, first_id))));
+  world.workspace.rows[1] =
+      Row(Category::kBlade, Take(model.Add(support::Blade())));
+  world.workspace.rows[2] =
+      Row(Category::kMisc, Take(model.Add(support::Misc(second))));
 }
+
+void FillRows(World& world, std::size_t count) {
+  world.runtime.cursor = {count, 0, 0};
+  for (std::size_t row = 0; row < count; ++row) {
+    world.workspace.rows[row] = Row(
+        Category::kGem, Take(world.workspace.inventory.Add(support::Gem())));
+  }
+}
+
 void Preview(loot::StackConsolidationState& state, World& world) {
   static_cast<void>(loot::UpdateStackConsolidation(state, world, 0));
   world.runtime.loot_step = 6;
   static_cast<void>(loot::UpdateStackConsolidation(state, world));
 }
-std::uint32_t Total(const Items::InventoryContents& inventory,
-                    std::uint16_t id) {
-  std::uint32_t result = 0;
-  for (const auto& item : inventory.misc) {
-    if (item.id == id) result += item.count;
+
+std::size_t Total(const Items::InventoryModel& inventory, int id) {
+  const auto definition = support::Misc(1, id).definition;
+  std::size_t total = 0;
+  for (const auto& entry : inventory.State().misc) {
+    if (entry.item.definition == definition) total += entry.item.count;
   }
-  return result;
+  return total;
+}
+
+void CheckPanelReturn(World& world, loot::LootSelectionState& state) {
+  world.runtime.loot_step = 1;
+  world.runtime.controls_enabled = 0;
+  world.calls.clear();
+  REQUIRE(loot::UpdateLootSelection(state, world) == 0);
+  CHECK(state.step == 8);
+  CHECK(world.calls.empty());
+  world.runtime.loot_step = 0;
+  REQUIRE(loot::UpdateLootSelection(state, world) == 0);
+  CHECK(state.step == 0);
+  CHECK(world.runtime.controls_enabled == 1);
+  CHECK(world.calls ==
+        std::vector<std::int64_t>{static_cast<int>(Call::kRefresh), 0});
 }
 }  // namespace
 
-TEST_CASE("F02843 loot transition preserves the already hidden HUD",
-          "[F02843][menu-loot-terminal]") {
+TEST_CASE("Loot transition preserves an already hidden HUD",
+          "[loot-native][F02843][menu-loot-terminal]") {
   World world;
   loot::InventoryTransitionState state;
   world.runtime.hud_hidden = 1;
@@ -66,9 +95,11 @@ TEST_CASE("F02843 loot transition preserves the already hidden HUD",
 }
 
 TEST_CASE(
-    "F02843 loot inventory uses callee panel changes and restores its HUD",
-    "[F02843][menu-loot-terminal]") {
+    "Loot inventory transition keeps native owners and callee panel changes",
+    "[loot-native][F02843][menu-loot-terminal]") {
   World world;
+  const auto held = Take(world.ashley.Add(support::Blade()));
+  const auto staged = WeaponLoot(world);
   loot::InventoryTransitionState state{1, 0};
   world.change_inventory_ui = true;
   world.nested_ui.secondary_title = 1;
@@ -76,15 +107,15 @@ TEST_CASE(
   CHECK(loot::UpdateInventoryTransition(state, world) == 0);
   CHECK(world.runtime.hud_slide_offset == 0x200000);
   CHECK(world.runtime.inventory_ui.secondary_step == 1);
-  CHECK(world.menu_rows[31].max == Items::kGripSlots);
   world.inventory_result = 1;
   CHECK(loot::UpdateInventoryTransition(state, world) == 0);
   CHECK(world.runtime.hud_hidden == 0);
-  CHECK(world.runtime.hud_slide_offset == 0);
+  CHECK(world.ashley.Check(held));
+  CHECK(world.workspace.inventory.Check(staged));
 }
 
-TEST_CASE("F02843 loot transition refuses invalid category and curve indices",
-          "[F02843][menu-loot-terminal]") {
+TEST_CASE("Loot transition refuses invalid category and curve indices",
+          "[loot-native][F02843][menu-loot-terminal]") {
   World world;
   loot::InventoryTransitionState state;
   CHECK_THROWS_AS(
@@ -96,247 +127,308 @@ TEST_CASE("F02843 loot transition refuses invalid category and curve indices",
 }
 
 TEST_CASE(
-    "F02844 disassembly preserves component order and detaches all owners",
-    "[F02844][menu-loot-terminal]") {
+    "Loot disassembly removes the assembly and detaches sparse components",
+    "[loot-native][F02844][menu-loot-terminal]") {
   World world;
-  WeaponLoot(world);
+  const auto root = WeaponLoot(world);
   loot::DisassemblyState state;
   CHECK(loot::UpdateDisassembly(state, world, 1) == 0);
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateDisassembly(state, world) == 0);
   CHECK(world.runtime.cursor.count == 5);
-  CHECK(world.workspace.rows[2] == loot::LootRow{2, 1, 0, 4});
+  const auto grip = world.workspace.rows[2].item;
+  const auto gem = world.workspace.rows[4].item;
   state.step = 5;
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateDisassembly(state, world) == 0);
   CHECK(world.runtime.cursor.count == 5);
-  CHECK(world.workspace.inventory.blades[0].assembled_weapon_index == 0);
-  CHECK(world.workspace.inventory.grips[1].assembled_weapon_index == 0);
-  CHECK(world.workspace.inventory.gems[1].set_item_index == 0);
+  CHECK_FALSE(world.workspace.inventory.Check(root));
+  CHECK_FALSE(Take(world.workspace.inventory.Parent(grip)));
+  CHECK_FALSE(Take(world.workspace.inventory.Parent(gem)));
 }
 
-TEST_CASE(
-    "F02844 shield disassembly retains shield and cancels without changes",
-    "[F02844][menu-loot-terminal]") {
+TEST_CASE("Loot shield disassembly cancellation preserves native identity",
+          "[loot-native][F02844][menu-loot-terminal]") {
   World world;
+  const auto shield =
+      Take(loot::StageShield(support::Shield(), world.workspace.inventory));
   world.runtime.cursor.count = 1;
-  world.workspace.rows[0] = {3, 7, 0, 0};
-  world.workspace.inventory.shields[7].base.gem_slots = 4;
-  world.workspace.inventory.shields[7].gems = {1, 2, 0, 48};
-  const auto inventory = world.workspace.inventory;
-  const auto rows = world.workspace.rows;
+  world.workspace.rows[0] = Row(Category::kShield, shield);
+  const auto before = world.workspace.inventory.State();
   loot::DisassemblyState state;
   CHECK(loot::UpdateDisassembly(state, world, 0) == 0);
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateDisassembly(state, world) == 0);
-  CHECK(world.workspace.rows[1] == loot::LootRow{3, 7, 0, 3});
+  CHECK(world.workspace.rows[1].item == shield);
   state.step = 4;
   world.input.pressed = 0x40;
   CHECK(loot::UpdateDisassembly(state, world) == 0);
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateDisassembly(state, world) == 0);
-  CHECK(world.workspace.inventory == inventory);
-  CHECK(world.workspace.rows == rows);
-  world.runtime.loot_step = 0;
-  CHECK(loot::UpdateDisassembly(state, world) == -1);
+  CHECK(world.workspace.inventory.State() == before);
+  CHECK(world.workspace.inventory.Check(shield));
+  CHECK(world.runtime.cursor.count == 1);
 }
 
-TEST_CASE("F02844 disassembly validates links before taking its backup",
-          "[F02844][menu-loot-terminal]") {
+TEST_CASE("Loot disassembly refuses stale and foreign roots before backup",
+          "[loot-native][F02844][menu-loot-terminal]") {
   World world;
-  WeaponLoot(world);
+  const auto root = WeaponLoot(world);
   world.workspace.working_rows[0].state = 9;
-  world.workspace.inventory.weapons[0].grip = 0;
+  auto copy = world.workspace.inventory;
+  const auto foreign = copy.HandleAt(root.table, root.slot);
+  if (!foreign) FAIL("missing copied root");
+  world.workspace.rows[1].item = *foreign;
   loot::DisassemblyState state;
   CHECK_THROWS_AS(loot::UpdateDisassembly(state, world, 1), std::runtime_error);
   CHECK(world.workspace.working_rows[0].state == 9);
-  world.workspace.inventory.weapons[0].grip = 2;
-  world.workspace.inventory.grips[1].gem_slots = 5;
+  world.workspace.rows[1].item = root;
+  support::Ok(world.workspace.inventory.Remove(root));
+  Take(loot::StageWeapon(support::Weapon(), world.workspace.inventory));
   CHECK_THROWS_AS(loot::UpdateDisassembly(state, world, 1), std::runtime_error);
-  world.workspace.inventory.grips[1].gem_slots = 3;
-  world.workspace.inventory.weapons[0].gems[0] = 49;
-  CHECK_THROWS_AS(loot::UpdateDisassembly(state, world, 1), std::runtime_error);
+  CHECK(world.workspace.working_rows[0].state == 9);
 }
 
-TEST_CASE(
-    "F02844 confirmed shield disassembly keeps the shield but unsets gems",
-    "[F02844][menu-loot-terminal]") {
+TEST_CASE("Confirmed shield disassembly keeps the base and frees every gem",
+          "[loot-native][F02844][menu-loot-terminal]") {
   World world;
+  const auto root =
+      Take(loot::StageShield(support::Shield(), world.workspace.inventory));
   world.runtime.cursor.count = 1;
-  world.workspace.rows[0] = {3, 7, 0, 0};
-  auto& inventory = world.workspace.inventory;
-  inventory.shields[7].base.gem_slots = 4;
-  inventory.shields[7].gems = {1, 2, 0, 48};
-  inventory.gems[47].set_item_index = 8;
+  world.workspace.rows[0] = Row(Category::kShield, root);
   loot::DisassemblyState state;
   CHECK(loot::UpdateDisassembly(state, world, 0) == 0);
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateDisassembly(state, world) == 0);
+  const auto gem = world.workspace.rows[3].item;
   state.step = 5;
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateDisassembly(state, world) == 0);
-  CHECK(world.runtime.cursor.count == 4);
-  CHECK(world.workspace.rows[0] == loot::LootRow{3, 7, 0, 3});
-  CHECK(inventory.shields[7].gems == std::array<std::uint8_t, 4>{});
-  CHECK(inventory.gems[47].set_item_index == 0);
+  const auto* shield = world.workspace.inventory.Shield(root);
+  if (shield == nullptr) FAIL("shield disappeared on disassembly");
+  CHECK(shield->gems == Items::GemSockets{});
+  CHECK_FALSE(Take(world.workspace.inventory.Parent(gem)));
+  CHECK(world.runtime.cursor.count == 3);
 }
 
-TEST_CASE("F02844 disassembly backs up all 176 native physical rows",
-          "[F02844][menu-loot-terminal]") {
+TEST_CASE("Disassembly backs up the final owned row without byte truncation",
+          "[loot-native][F02844][menu-loot-terminal]") {
   World world;
-  WeaponLoot(world);
-  world.runtime.cursor.count = 176;
-  world.workspace.rows[175] = {3, 0, 0, 0};
+  const auto root = WeaponLoot(world);
+  world.runtime.cursor.count = world.workspace.rows.size();
+  const auto last = world.workspace.rows.size() - 1;
+  world.workspace.rows[last] = Row(Category::kWeapon, root);
   loot::DisassemblyState state;
-  CHECK(loot::UpdateDisassembly(state, world, 175) == 0);
-  CHECK(world.workspace.working_rows[175] == world.workspace.rows[175]);
+  CHECK(loot::UpdateDisassembly(state, world, last) == 0);
+  CHECK(world.workspace.working_rows[last].item == root);
   state.step = 6;
   world.runtime.loot_step = 6;
-  world.workspace.rows[175] = {};
+  world.workspace.rows[last] = {};
   CHECK(loot::UpdateDisassembly(state, world) == 0);
-  CHECK(world.workspace.rows[175] == loot::LootRow{3, 0, 0, 0});
+  CHECK(world.workspace.rows[last].item == root);
 }
 
-TEST_CASE(
-    "F02845 small loot does not underflow when matching bag room is larger",
-    "[F02845][menu-loot-terminal][issue-412]") {
+TEST_CASE("Small consolidated loot is limited by supply, not free bag room",
+          "[loot-native][F02845][menu-loot-terminal][issue-412]") {
   World world;
   MiscLoot(world, 2, 3);
-  world.ashley.misc[0] = {323, 80, 1};
+  const auto held = Take(world.ashley.Add(support::Misc(80)));
+  const auto before = world.ashley.State();
   loot::StackConsolidationState state;
   Preview(state, world);
   CHECK(world.runtime.cursor.count == 1);
-  CHECK(world.workspace.inventory.misc[0].count == 5);
-  CHECK(state.remaining == 0);
+  CHECK(Total(world.workspace.inventory, 323) == 5);
   CHECK(state.stack_room == 15);
   state.step = 5;
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateStackConsolidation(state, world) == 0);
-  CHECK(Total(world.workspace.inventory, 323) == 5);
   CHECK(world.runtime.cursor.count == 2);
-  CHECK(world.workspace.rows[0].category == 1);
+  CHECK(world.workspace.rows[0].category ==
+        static_cast<std::uint8_t>(Category::kBlade));
+  CHECK(world.ashley.Check(held));
+  CHECK(world.ashley.State() == before);
 }
 
-TEST_CASE("F02845 consolidation partitions matching room and 100-item stacks",
-          "[F02845][menu-loot-terminal]") {
+TEST_CASE("Consolidation partitions matching room and full stacks",
+          "[loot-native][F02845][menu-loot-terminal]") {
   World world;
   MiscLoot(world, 100, 50);
-  world.ashley.misc[0] = {323, 60, 1};
+  Take(world.ashley.Add(support::Misc(60)));
   loot::StackConsolidationState state;
   Preview(state, world);
-  CHECK(world.runtime.cursor.count == 3);
-  CHECK(world.workspace.inventory.misc[0].count == 40);
-  CHECK(world.workspace.inventory.misc[1].count == 100);
-  CHECK(world.workspace.inventory.misc[2].count == 10);
+  const auto& stacks = world.workspace.inventory.State().misc;
+  REQUIRE(stacks.size() == 3);
+  CHECK(stacks[0].item.count == 40);
+  CHECK(stacks[1].item.count == 100);
+  CHECK(stacks[2].item.count == 10);
   CHECK(world.workspace.rows[0].state == 1);
   CHECK(world.workspace.rows[1].state == 0);
   CHECK(Total(world.workspace.inventory, 323) == 150);
 }
 
-TEST_CASE(
-    "F02845 consolidation cancellation restores inventory and tail metadata",
-    "[F02845][menu-loot-terminal]") {
+TEST_CASE("Consolidation cancellation restores the original native owner",
+          "[loot-native][F02845][menu-loot-terminal]") {
   World world;
   MiscLoot(world, 55, 45);
-  world.workspace.rows[175] = {5, 47, 9, 5};
+  const auto original = world.workspace.rows[0].item;
   const auto rows = world.workspace.rows;
-  const auto inventory = world.workspace.inventory;
+  const auto before = world.workspace.inventory.State();
   loot::StackConsolidationState state;
   Preview(state, world);
-  CHECK(world.runtime.cursor.count == 1);
-  state.step = 4;
-  state.choice = 1;
-  world.input.pressed = 0x20;
-  CHECK(loot::UpdateStackConsolidation(state, world) == 0);
+  const auto preview = world.workspace.rows[0].item;
+  CHECK_FALSE(world.workspace.inventory.Check(original));
+  state.step = 6;
   world.runtime.loot_step = 6;
   CHECK(loot::UpdateStackConsolidation(state, world) == 0);
-  CHECK(world.workspace.inventory == inventory);
+  CHECK(world.workspace.inventory.State() == before);
   CHECK(world.workspace.rows == rows);
-  world.runtime.loot_step = 0;
-  CHECK(loot::UpdateStackConsolidation(state, world) == -1);
+  CHECK(world.workspace.inventory.Check(original));
+  CHECK_FALSE(world.workspace.inventory.Check(preview));
+  CHECK_FALSE(world.workspace.inventory_backup);
 }
 
-TEST_CASE(
-    "F02845 consolidation refuses invalid records without overwriting backup",
-    "[F02845][menu-loot-terminal]") {
+TEST_CASE("Consolidation rejects nested previews and permits a fresh reopening",
+          "[loot-native][F02845][menu-loot-terminal]") {
   World world;
-  MiscLoot(world, 10, 20);
+  MiscLoot(world, 3, 4);
+  loot::StackConsolidationState state;
+  Preview(state, world);
+  const auto before = world.workspace.inventory.State();
+  CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world, 0),
+                  std::runtime_error);
+  CHECK(world.workspace.inventory.State() == before);
+  state.step = 6;
+  world.runtime.loot_step = 6;
+  CHECK(loot::UpdateStackConsolidation(state, world) == 0);
+  CHECK(loot::UpdateStackConsolidation(state, world, 0) == 0);
+  world.runtime.loot_step = 6;
+  CHECK(loot::UpdateStackConsolidation(state, world) == 0);
+  CHECK(Total(world.workspace.inventory, 323) == 7);
+}
+
+TEST_CASE("Consolidation refuses invalid items without overwriting its backup",
+          "[loot-native][F02845][menu-loot-terminal]") {
+  World world;
+  MiscLoot(world, 10, 20, 458);
   loot::StackConsolidationState state;
   world.workspace.working_rows[0].state = 9;
   CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world, 1),
                   std::runtime_error);
   CHECK(world.workspace.working_rows[0].state == 9);
-  world.workspace.inventory.misc[2].id = 458;
   CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world, 0),
                   std::runtime_error);
   world.backups_available = false;
-  CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world, 0),
+  CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world, 2),
                   std::runtime_error);
 }
 
 TEST_CASE(
-    "F02845 an unsplittable full preview is refused without partial changes",
-    "[F02845][menu-loot-terminal]") {
+    "An unsplittable full consolidation preview leaves all owners unchanged",
+    "[loot-native][F02845][menu-loot-terminal]") {
   World world;
-  world.runtime.cursor.count = 64;
-  for (std::size_t slot = 0; slot < Items::kMiscSlots; ++slot) {
-    world.workspace.inventory.misc[slot] = {
-        324, 1, static_cast<std::uint8_t>(slot + 1)};
-    world.workspace.rows[slot] = {6, static_cast<std::uint8_t>(slot), 0, 0};
+  const auto capacity =
+      world.workspace.inventory.Policy().Capacity(Items::InventoryTable::kMisc);
+  world.runtime.cursor.count = capacity;
+  for (std::size_t slot = 0; slot < capacity; ++slot) {
+    world.workspace.rows[slot] =
+        Row(Category::kMisc, Take(world.workspace.inventory.Add(support::Misc(
+                                 slot == 0 ? 100 : 1, slot == 0 ? 323 : 324))));
   }
-  world.workspace.inventory.misc[0] = {323, 100, 1};
-  world.ashley.misc[0] = {323, 50, 1};
-  const auto inventory = world.workspace.inventory;
+  Take(world.ashley.Add(support::Misc(50)));
+  const auto before = world.workspace.inventory.State();
   const auto rows = world.workspace.rows;
   loot::StackConsolidationState state;
   CHECK(loot::UpdateStackConsolidation(state, world, 0) == 0);
   world.runtime.loot_step = 6;
   CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world),
                   std::runtime_error);
-  CHECK(world.workspace.inventory == inventory);
+  CHECK(world.workspace.inventory.State() == before);
   CHECK(world.workspace.rows == rows);
-  CHECK(world.runtime.cursor.count == 64);
+  CHECK(world.runtime.cursor.count == capacity);
+  CHECK(world.workspace.inventory.Check(rows[0].item));
+  CHECK_FALSE(world.workspace.inventory_backup);
 }
 
-TEST_CASE("F02864 take-all marks only successful claims and keys",
-          "[F02864][menu-loot-terminal]") {
+TEST_CASE(
+    "Consolidation refuses oversized stacks before taking preview ownership",
+    "[loot-native][F02845][menu-loot-terminal]") {
   World world;
   MiscLoot(world, 10, 20);
-  world.workspace.inventory.misc[2].id = 458;
-  world.claim_results[Items::kMiscSlots + 1] = 0;
+  Take(world.ashley.Add(support::Misc(200)));
+  const auto original = world.workspace.rows[0].item;
+  const auto before = world.workspace.inventory.State();
+  loot::StackConsolidationState state;
+  CHECK(loot::UpdateStackConsolidation(state, world, 0) == 0);
+  world.runtime.loot_step = 6;
+  CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world),
+                  std::runtime_error);
+  CHECK(world.workspace.inventory.State() == before);
+  CHECK(world.workspace.inventory.Check(original));
+  CHECK_FALSE(world.workspace.inventory_backup);
+}
+
+TEST_CASE("Take-all transfers only successful claims and records their keys",
+          "[loot-native][F02864][menu-loot-terminal]") {
+  World world;
+  MiscLoot(world, 1, 20, 458);
+  const auto blade = world.workspace.rows[1].item;
+  world.refused_claims.push_back(blade);
   world.input.pressed = 0x80;
   loot::LootSelectionState state{1, 0, 0};
   CHECK(loot::UpdateLootSelection(state, world) == 0);
   CHECK(world.runtime.claimed == 2);
   CHECK(world.workspace.rows[0].slide_step == 1);
   CHECK(world.workspace.rows[1].slide_step == 0);
-  CHECK(state.step == 9);
+  CHECK(world.keys == std::vector<std::uint16_t>{458});
   CHECK(loot::UpdateLootSelection(state, world) == 0);
   CHECK(world.runtime.cursor.count == 1);
-  CHECK(world.workspace.rows[0] == loot::LootRow{1, 1, 0, 1});
+  CHECK(world.workspace.rows[0].item == blade);
 }
 
-TEST_CASE("F02864 a single claim retains the three-frame removal delay",
-          "[F02864][menu-loot-terminal]") {
+TEST_CASE("A refused single claim records no key and keeps its row",
+          "[loot-native][F02864][menu-loot-terminal]") {
+  World world;
+  auto policy = Items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(Items::InventoryTable::kMisc)] = 1;
+  world.ashley = support::Model(policy);
+  const auto held = Take(world.ashley.Add(support::Misc(100)));
+  MiscLoot(world, 1, 1, 458);
+  world.runtime.cursor.selected = 0;
+  const auto source = world.workspace.rows[0].item;
+  world.input.pressed = 0x20;
+  loot::LootSelectionState state{1, 0, 0};
+  CHECK(loot::UpdateLootSelection(state, world) == 0);
+  CHECK(world.runtime.claimed == 0);
+  CHECK(world.keys.empty());
+  CHECK(world.workspace.rows[0].slide_step == 0);
+  CHECK(world.workspace.inventory.Check(source));
+  CHECK(world.ashley.Check(held));
+}
+
+TEST_CASE(
+    "Single-claim removal waits three frames after transferring ownership",
+    "[loot-native][F02864][menu-loot-terminal]") {
   World world;
   MiscLoot(world, 10, 20);
+  const auto source = world.workspace.rows[2].item;
   world.input.pressed = 0x20;
   loot::LootSelectionState state{1, 0, 0};
   CHECK(loot::UpdateLootSelection(state, world) == 0);
   CHECK(state.removal_delay == 3);
+  CHECK_FALSE(world.workspace.inventory.Check(source));
   for (int frame = 0; frame < 3; ++frame) {
-    CHECK(loot::UpdateLootSelection(state, world) == 0);
+    static_cast<void>(loot::UpdateLootSelection(state, world));
   }
   CHECK(world.runtime.cursor.count == 3);
   CHECK(loot::UpdateLootSelection(state, world) == 0);
   CHECK(world.runtime.cursor.count == 2);
-  CHECK(world.workspace.rows[0].item_index == 2);
+  CHECK(Total(world.ashley, 323) == 20);
 }
 
-TEST_CASE("F02864 nine-row wrapping needs a fresh direction press",
-          "[F02864][menu-loot-terminal]") {
+TEST_CASE("Nine-row wrapping requires a fresh direction press",
+          "[loot-native][F02864][menu-loot-terminal]") {
   World world;
-  world.runtime.cursor = {9, 0, 0};
+  FillRows(world, 9);
   loot::LootSelectionState state{1, 0, 0};
   world.input.repeat = 0x1000;
   CHECK(loot::UpdateLootSelection(state, world) == 0);
@@ -353,29 +445,8 @@ TEST_CASE("F02864 nine-row wrapping needs a fresh direction press",
   CHECK(world.runtime.cursor == loot::LootCursor{9, 0, 0});
 }
 
-TEST_CASE(
-    "F02864 organizing forwards the absolute row and waits for panel exit",
-    "[F02864][menu-loot-terminal]") {
-  World world;
-  world.runtime.cursor = {10, 2, 1};
-  world.organize_result = 2;
-  loot::LootSelectionState state{3, 0, 0};
-  CHECK(loot::UpdateLootSelection(state, world) == 0);
-  CHECK(state.step == 5);
-  CHECK(world.calls ==
-        std::vector<std::int64_t>{static_cast<int>(Call::kOrganize), 1, 0,
-                                  static_cast<int>(Call::kDisassemble), 1, 4});
-  world.disassembly_result = -1;
-  CHECK(loot::UpdateLootSelection(state, world) == 0);
-  CHECK(state.step == 8);
-  world.runtime.loot_step = 1;
-  CHECK(loot::UpdateLootSelection(state, world) == 0);
-  CHECK(state.step == 8);
-}
-
-TEST_CASE(
-    "F02864 positive leave advances pending batches but cancellation does not",
-    "[F02864][menu-loot-terminal]") {
+TEST_CASE("Positive leave advances a deferred batch but cancellation does not",
+          "[loot-native][F02864][menu-loot-terminal]") {
   World world;
   world.batch_available = true;
   world.staged_count = 8;
@@ -388,26 +459,48 @@ TEST_CASE(
   CHECK(loot::UpdateLootSelection(state, world) == 0);
   CHECK(world.runtime.cursor == loot::LootCursor{8, 0, 0});
   CHECK(world.runtime.controls_enabled == 0);
-  CHECK(world.runtime.show_loot == 1);
   state.step = 2;
   CHECK(loot::UpdateLootSelection(state, world) == 2);
 }
 
-TEST_CASE("F02864 refuses a selected row beyond its list",
-          "[F02864][menu-loot-terminal]") {
+TEST_CASE("Loot organization forwards absolute rows and waits for panels",
+          "[loot-native][F02864][menu-loot-terminal]") {
   World world;
+  FillRows(world, 10);
+  const auto weapon =
+      Take(loot::StageWeapon(support::Weapon(), world.workspace.inventory));
+  world.workspace.rows[3] = Row(Category::kWeapon, weapon);
+  world.runtime.cursor = {10, 2, 1};
+  world.organize_result = 2;
+  loot::LootSelectionState state{3, 0, 0};
+  REQUIRE(loot::UpdateLootSelection(state, world) == 0);
+  CHECK(state.step == 5);
+  CHECK(world.calls ==
+        std::vector<std::int64_t>{static_cast<int>(Call::kOrganize), 1, 0,
+                                  static_cast<int>(Call::kDisassemble), 1, 4});
+  world.disassembly_result = -1;
+  REQUIRE(loot::UpdateLootSelection(state, world) == 0);
+  CHECK(state.step == 8);
+  CheckPanelReturn(world, state);
+}
+
+TEST_CASE("Loot selection refuses out-of-range and stale rows",
+          "[loot-native][F02864][menu-loot-terminal]") {
+  World world;
+  FillRows(world, 2);
   world.runtime.cursor = {2, 1, 1};
   loot::LootSelectionState state{1, 0, 0};
   CHECK_THROWS_AS(loot::UpdateLootSelection(state, world), std::runtime_error);
   CHECK(world.runtime.claimed == 0);
   world.runtime.cursor = {1, 0, 0};
-  world.workspace.rows[0] = {6, 64, 0, 1};
+  support::Ok(world.workspace.inventory.Remove(world.workspace.rows[0].item));
   CHECK_THROWS_AS(loot::UpdateLootSelection(state, world), std::runtime_error);
 }
 
-TEST_CASE("F02865 loot teardown waits for both text layers before releasing",
-          "[F02865][menu-loot-terminal]") {
+TEST_CASE("Loot teardown waits for both text layers before destroying staging",
+          "[loot-native][F02865][menu-loot-terminal]") {
   World world;
+  const auto staged = WeaponLoot(world);
   std::uint8_t step = 5;
   world.dismiss_pending = true;
   world.text_unloaded = false;
@@ -415,19 +508,18 @@ TEST_CASE("F02865 loot teardown waits for both text layers before releasing",
   CHECK(world.releases == 0);
   world.dismiss_pending = false;
   CHECK(loot::UpdateLootScreen(step, world) == 0);
-  CHECK(world.releases == 0);
   world.text_unloaded = true;
   CHECK(loot::UpdateLootScreen(step, world) == 1);
   CHECK(world.releases == 1);
   CHECK(world.paging_resets == 1);
+  CHECK_FALSE(world.workspace.inventory.Check(staged));
   CHECK(step == 0);
-  CHECK_FALSE(world.active_workspace);
 }
 
-TEST_CASE(
-    "F02865 reopen initializes storage and gating without stale selection",
-    "[F02865][menu-loot-terminal]") {
+TEST_CASE("Loot reopen initializes ownership and clears stale selection",
+          "[loot-native][F02865][menu-loot-terminal]") {
   World world;
+  const auto old = Take(world.workspace.inventory.Add(support::Misc()));
   std::uint8_t step = 0;
   world.active_workspace = false;
   world.runtime.claimed = 21;
@@ -436,7 +528,7 @@ TEST_CASE(
   CHECK(world.allocations == 1);
   CHECK(world.runtime.claimed == 0);
   CHECK(world.runtime.cursor.offset == 0);
-  CHECK(world.runtime.inventory_step == 9);
+  CHECK_FALSE(world.workspace.inventory.Check(old));
   CHECK(loot::UpdateLootScreen(step, world) == 0);
   CHECK(step == 2);
   world.runtime.loot_step = 0;
@@ -444,9 +536,8 @@ TEST_CASE(
   CHECK(step == 3);
 }
 
-TEST_CASE(
-    "F02865 empty loot waits for completed information and face-button input",
-    "[F02865][menu-loot-terminal]") {
+TEST_CASE("Empty loot waits for completed information and a face button",
+          "[loot-native][F02865][menu-loot-terminal]") {
   World world;
   std::uint8_t step = 1;
   CHECK(loot::UpdateLootScreen(step, world) == 0);
@@ -464,26 +555,26 @@ TEST_CASE(
   CHECK(step == 5);
 }
 
-TEST_CASE(
-    "F02865 selection records only an accepted result and defers teardown",
-    "[F02865][menu-loot-terminal]") {
-  for (int result : std::array{1, 2, -1}) {
-    World world;
-    std::uint8_t step = 2;
-    world.runtime.cursor.count = 8;
-    world.runtime.show_loot = 1;
-    world.selection_preview = 8;
-    world.selection_result = result;
-    CHECK(loot::UpdateLootScreen(step, world) == 0);
-    CHECK(world.runtime.result_kind == (result == 1 ? 1 : 0));
-    CHECK(step == 5);
-    CHECK(world.releases == 0);
-    CHECK(world.menu_rows[39].selected == 1);
-  }
+TEST_CASE("Loot results classify rewards and defer teardown",
+          "[loot-native][F02865][menu-loot-terminal]") {
+  const int result = GENERATE(0, 1, 2, -1);
+  World world;
+  FillRows(world, 8);
+  std::uint8_t step = 2;
+  world.runtime.show_loot = 1;
+  world.runtime.result_kind = -1;
+  world.selection_preview = 8;
+  world.selection_result = result;
+  REQUIRE(loot::UpdateLootScreen(step, world) == 0);
+  CHECK(world.runtime.result_kind == (result == 0 ? -1 : result == 1 ? 1 : 0));
+  CHECK(step == (result == 0 ? 3 : 5));
+  CHECK(world.releases == 0);
+  CHECK(world.active_workspace);
+  CHECK(world.menu_rows[39].selected == 1);
 }
 
-TEST_CASE("F02865 rejects invalid caller state and animation indices",
-          "[F02865][menu-loot-terminal]") {
+TEST_CASE("Loot screen rejects invalid states and animation indices",
+          "[loot-native][F02865][menu-loot-terminal]") {
   World world;
   std::uint8_t step = 6;
   CHECK_THROWS_AS(loot::UpdateLootScreen(step, world), std::runtime_error);

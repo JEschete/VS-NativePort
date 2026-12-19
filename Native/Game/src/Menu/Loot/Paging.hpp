@@ -1,11 +1,11 @@
 #pragma once
 
-#include "Items/ItemRecords.hpp"
+#include "Menu/Loot/LootRows.hpp"
 
 namespace VS::Menu::Loot {  // NOLINT(readability-identifier-naming)
 
 // Temporary row metadata, not additional player inventory slots.
-inline constexpr int kRowCapacity = sizeof(VS::Items::InventoryIndices);
+inline constexpr std::size_t kRowCapacity = kLootRowCapacity;
 
 }  // namespace VS::Menu::Loot
 

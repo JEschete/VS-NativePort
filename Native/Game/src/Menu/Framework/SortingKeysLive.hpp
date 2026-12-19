@@ -30,7 +30,7 @@ class LiveSortingKeys : public World {
     return LiveShieldSortValue(stat, &shield);
   }
   std::int32_t MiscValue(std::int32_t stat,
-                         const Items::InventoryMisc& item) override {
+                         const MiscSortStats& item) override {
     return LiveMiscSortValue(stat, &item);
   }
   std::int32_t EquipmentValue(std::int32_t stat,

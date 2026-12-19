@@ -227,8 +227,9 @@ unconverted in the file-level content ledger; the note records this partial exte
   `ModulePointers` entry and raw storage are removed. Palette data stays separate. Combination keeps its ingredient
   affinity and averaged-DP rules; the archived class, affinity and base-DP values feed nothing.
 - **Arithmetic:** original MENUC sums byte recipe stats with material fields and stores a byte (its compiler uses
-  low-byte loads of the signed halfword fields). The native sum is signed 64-bit: modifier **150** plus recipe
-  **-40** reaches the workshop as **110**. Results outside signed-byte inventory storage are refused, a #542 storage
-  constraint, **not a gameplay clamp**. The original class/affinity fusion clamp at -100..100 is unchanged.
+  low-byte loads of the signed halfword fields). The native sum is signed 64-bit and must fit the signed 32-bit
+  instance attribute before an atomic combination commit; it is no longer limited by byte inventory storage.
+  Legacy export separately refuses values it cannot encode. The original class/affinity fusion clamp at -100..100
+  is unchanged.
 
 Open work: #499, #542.

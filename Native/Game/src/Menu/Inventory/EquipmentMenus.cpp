@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Menu/Framework/Framework.hpp"
 
@@ -21,8 +22,6 @@ using Framework::RowState;
 constexpr std::size_t kNoneNameIndex = 20;
 constexpr std::size_t kNoneDescriptionIndex = 21;
 constexpr std::int32_t kNoneRowFlags = 1;
-// A choice row's flags carry the 1-based slot of its item from this bit.
-constexpr int kChoiceSlotShift = 19;
 // vs_mainMenu_menuItemFlyoutLeft's "every row".
 constexpr std::int32_t kEveryRow = -1;
 // vs_mainMenu_drawClassAffinityType: show the pages, hide them.
@@ -93,7 +92,6 @@ struct SlotMenuRules {
   EquipmentMenu menu;
   EquipmentTable table;
   std::int32_t item_category;
-  std::int32_t slots;
   std::int32_t sounds;
   // The DP/PP bars' opening flags; the accessory menu shows no bars.
   std::optional<std::int32_t> dp_pp_bars;
@@ -102,7 +100,6 @@ constexpr SlotMenuRules kAccessoryRules{
     .menu = EquipmentMenu::kAccessory,
     .table = EquipmentTable::kArmor,
     .item_category = kArmorItems,
-    .slots = kEquipmentArmorSlots,
     .sounds = kChoiceSounds,
     .dp_pp_bars = std::nullopt,
 };
@@ -110,7 +107,6 @@ constexpr SlotMenuRules kWeaponRules{
     .menu = EquipmentMenu::kWeapon,
     .table = EquipmentTable::kWeapons,
     .item_category = kWeaponItems,
-    .slots = kEquipmentWeaponSlots,
     .sounds = kSilentChoices,
     .dp_pp_bars = kWeaponDpPpBars,
 };
@@ -118,7 +114,6 @@ constexpr SlotMenuRules kShieldRules{
     .menu = EquipmentMenu::kShield,
     .table = EquipmentTable::kShields,
     .item_category = kShieldItems,
-    .slots = kEquipmentShieldSlots,
     .sounds = kSilentChoices,
     .dp_pp_bars = kWeaponDpPpBars,
 };
@@ -126,7 +121,6 @@ constexpr SlotMenuRules kArmorRules{
     .menu = EquipmentMenu::kArmor,
     .table = EquipmentTable::kArmor,
     .item_category = kArmorItems,
-    .slots = kEquipmentArmorSlots,
     .sounds = kChoiceSounds,
     .dp_pp_bars = kArmorDpPpBars,
 };
@@ -136,7 +130,7 @@ constexpr SlotMenuRules kArmorRules{
 // chosen.
 struct Choice {
   std::int32_t selected = 0;
-  std::uint8_t item = 0;
+  std::optional<Items::ItemHandle> item{};
 };
 
 [[nodiscard]] constexpr bool IsBodyPart(std::int32_t part) noexcept {
@@ -150,24 +144,25 @@ struct Choice {
 // The 1-based slot of the first listed item `is_equipped` accepts, 0 when
 // none does; nullopt for a listed slot outside the table.
 template <typename Equipped>
-[[nodiscard]] std::optional<std::uint8_t> FindListedEquipped(
+[[nodiscard]] std::optional<std::uint16_t> FindListedEquipped(
     EquipmentMenusHost& host, const SlotMenuRules& rules,
     Equipped is_equipped) {
-  for (std::int32_t position = 0; position < rules.slots; ++position) {
-    const std::uint8_t slot = host.ListedSlot(rules.table, position);
-    if (slot > rules.slots) {
+  for (std::int32_t position = 0; position < host.Capacity(rules.table);
+       ++position) {
+    const std::uint16_t slot = host.ListedSlot(rules.table, position);
+    if (slot > host.Capacity(rules.table)) {
       return std::nullopt;
     }
     if (slot != 0 && is_equipped(slot - 1)) {
       return slot;
     }
   }
-  return std::uint8_t{0};
+  return std::uint16_t{0};
 }
 
 // The panels a slot menu opens with its stat preview.
 void OpenSlotMenu(EquipmentMenusHost& host, const SlotMenuRules& rules,
-                  std::uint8_t item) {
+                  std::uint16_t item) {
   host.PreviewItem(rules.menu, item);
   host.UpdateStatPages(kShowStatPages);
   if (rules.dp_pp_bars) {
@@ -181,7 +176,7 @@ void OpenSlotMenu(EquipmentMenusHost& host, const SlotMenuRules& rules,
 // none); nullopt, before opening anything, for a listed slot outside the
 // table.
 template <typename Equipped>
-[[nodiscard]] std::optional<std::uint8_t> StartSlotMenu(
+[[nodiscard]] std::optional<std::uint16_t> StartSlotMenu(
     EquipmentMenusHost& host, const SlotMenuRules& rules, Equipped is_equipped,
     std::uint8_t& step) {
   const auto equipped = FindListedEquipped(host, rules, is_equipped);
@@ -228,13 +223,14 @@ template <typename Equipped, typename Listable>
                                    const SlotMenuRules& rules,
                                    Equipped is_equipped, Listable is_listable) {
   const std::int32_t count = host.CountItems(rules.item_category);
-  if (count < 0 || count > rules.slots) {
+  if (count < 0 || count > host.Capacity(rules.table)) {
     return false;
   }
-  std::array<std::uint8_t, kEquipmentChoiceRows - 1> listed{};
+  std::vector<std::uint16_t> listed(static_cast<std::size_t>(count));
   for (std::int32_t position = 0; position < count; ++position) {
-    const std::uint8_t slot = host.ListedSlot(rules.table, position);
-    if (slot > rules.slots) {
+    const std::uint16_t slot = host.ListedSlot(rules.table, position);
+    if (slot > host.Capacity(rules.table) ||
+        (slot != 0 && !host.ItemAt(rules.table, slot - 1))) {
       return false;
     }
     listed.at(static_cast<std::size_t>(position)) = slot;
@@ -243,19 +239,19 @@ template <typename Equipped, typename Listable>
 
   // The original scans the whole table here, not the listed slots.
   bool has_equipped = false;
-  for (std::int32_t slot = 0; slot < rules.slots; ++slot) {
+  for (std::int32_t slot = 0; slot < host.Capacity(rules.table); ++slot) {
     if (is_equipped(slot)) {
       has_equipped = true;
     }
   }
-  std::array<std::int32_t, kEquipmentChoiceRows> flags{};
+  std::vector<EquipmentChoice> choices(static_cast<std::size_t>(count) + 1U);
   bool listed_equipped = false;
   if (has_equipped) {
     // The last listed match wins, as each format overwrites row 0.
-    for (const std::uint8_t slot : items) {
+    for (const std::uint16_t slot : items) {
       if (slot != 0 && is_equipped(slot - 1)) {
-        flags[0] = host.FormatRow(rules.table, slot - 1, 0) |
-                   (static_cast<std::int32_t>(slot) << kChoiceSlotShift);
+        choices[0] = {.flags = host.FormatRow(rules.table, slot - 1, 0),
+                      .item = host.ItemAt(rules.table, slot - 1)};
         listed_equipped = true;
       }
     }
@@ -268,19 +264,20 @@ template <typename Equipped, typename Listable>
       return false;
     }
     host.SetRowText(0, none->name, none->description);
-    flags[0] = kNoneRowFlags;
+    choices[0].flags = kNoneRowFlags;
   }
 
   std::size_t rows = 1;
-  for (const std::uint8_t slot : items) {
+  for (const std::uint16_t slot : items) {
     if (slot != 0 && is_listable(slot - 1)) {
-      flags.at(rows) = host.FormatRow(rules.table, slot - 1,
-                                      static_cast<std::int32_t>(rows)) |
-                       (static_cast<std::int32_t>(slot) << kChoiceSlotShift);
+      choices.at(rows) = {
+          .flags = host.FormatRow(rules.table, slot - 1,
+                                  static_cast<std::int32_t>(rows)),
+          .item = host.ItemAt(rules.table, slot - 1)};
       ++rows;
     }
   }
-  host.CreateChoiceRows(std::span<const std::int32_t>(flags).first(rows));
+  host.CreateChoiceRows(std::span<const EquipmentChoice>(choices).first(rows));
   return true;
 }
 
@@ -305,21 +302,22 @@ template <typename Equipped, typename Listable>
 // the table or a chosen row past the list.
 [[nodiscard]] std::optional<Choice> ReadChoice(EquipmentMenusHost& host,
                                                const SlotMenuRules& rules) {
-  const std::uint8_t previewed = host.HighlightedItem();
-  if (previewed > rules.slots) {
+  const auto previewed = host.HighlightedItem();
+  if (previewed && !host.Contains(*previewed)) {
     return std::nullopt;
   }
-  host.PreviewItem(rules.menu, previewed);
+  host.PreviewItem(rules.menu, previewed ? previewed->slot + 1 : 0);
   host.UpdateChoices(rules.sounds);
   const std::int32_t row = host.SelectedChoice();
-  if (row >= static_cast<std::int32_t>(kEquipmentChoiceRows)) {
+  if (row > host.Capacity(rules.table)) {
     return std::nullopt;
   }
   Choice choice{.selected = row + 1};
   if (choice.selected > kEquipmentMenuUnequip) {
     // The list's input moved the highlight to the chosen row.
     choice.item = host.HighlightedItem();
-    if (choice.item == 0 || choice.item > rules.slots) {
+    if (!choice.item || !host.Contains(*choice.item) ||
+        host.ItemAt(rules.table, choice.item->slot) != choice.item) {
       return std::nullopt;
     }
   }
@@ -337,8 +335,8 @@ template <typename Equipped, typename Listable>
 // tables (vs_mainMenu_weaponHands has no category 0).
 [[nodiscard]] std::optional<BladeModel> WeaponModel(EquipmentMenusHost& host,
                                                     std::int32_t weapon) {
-  const std::uint8_t blade = host.WeaponBlade(weapon);
-  if (blade == 0 || blade > kEquipmentBladeSlots) {
+  const std::uint16_t blade = host.WeaponBlade(weapon);
+  if (blade == 0 || blade > host.Capacity(EquipmentTable::kBlades)) {
     return std::nullopt;
   }
   const BladeModel model = host.Blade(blade - 1);
@@ -361,7 +359,6 @@ std::optional<std::int32_t> UpdateAccessoryMenu(AccessoryMenuState& state,
     if (!equipped) {
       return std::nullopt;
     }
-    state.equipped_accessory = *equipped;
     return 0;
   }
 
@@ -379,10 +376,6 @@ std::optional<std::int32_t> UpdateAccessoryMenu(AccessoryMenuState& state,
       if (!choice) {
         return std::nullopt;
       }
-      if (choice->selected > 0 &&
-          state.equipped_accessory > kEquipmentArmorSlots) {
-        return std::nullopt;
-      }
       state.selected = choice->selected;
       if (state.selected == 0) {
         return 0;
@@ -393,12 +386,8 @@ std::optional<std::int32_t> UpdateAccessoryMenu(AccessoryMenuState& state,
             static_cast<std::uint8_t>(EquipmentSlotStep::kWaitMenuReady);
         return 0;
       }
-      if (state.equipped_accessory != 0) {
-        host.SetArmorLimb(state.equipped_accessory - 1, 0);
-      }
       if (state.selected != kEquipmentMenuUnequip) {
-        host.SetArmorLimb(choice->item - 1, kAccessoryLimb);
-        host.EquipAccessory(choice->item - 1);
+        host.EquipAccessory(choice->item);
       } else {
         host.EquipAccessory(std::nullopt);
       }
@@ -442,8 +431,8 @@ std::optional<std::int32_t> UpdateWeaponMenu(WeaponMenuState& state,
         return std::nullopt;
       }
       std::optional<BladeModel> model;
-      if (choice->item != 0) {
-        model = WeaponModel(host, choice->item - 1);
+      if (choice->item) {
+        model = WeaponModel(host, choice->item->slot);
         if (!model) {
           return std::nullopt;
         }
@@ -458,14 +447,13 @@ std::optional<std::int32_t> UpdateWeaponMenu(WeaponMenuState& state,
             static_cast<std::uint8_t>(EquipmentSlotStep::kWaitMenuReady);
         return 0;
       }
-      host.UnequipWeapon();
       if (!model) {
+        host.UnequipWeapon();
         state.category = kUnarmedCategory;
         state.model_id = 0;
         state.material = 0;
       } else {
-        const std::int32_t weapon = choice->item - 1;
-        host.MarkEquipped(EquipmentTable::kWeapons, weapon);
+        if (!choice->item) return std::nullopt;
         state.category = model->category;
         state.model_id = model->model_id;
         state.material = model->material;
@@ -473,7 +461,7 @@ std::optional<std::int32_t> UpdateWeaponMenu(WeaponMenuState& state,
         if (host.IsTwoHanded(state.category)) {
           host.UnequipShield();
         }
-        host.EquipWeapon(weapon);
+        host.EquipWeapon(*choice->item);
       }
       state.step = static_cast<std::uint8_t>(EquipmentSlotStep::kLoadObject);
       return 0;
@@ -517,7 +505,7 @@ std::optional<std::int32_t> UpdateShieldMenu(ShieldMenuState& state,
         return std::nullopt;
       }
       std::optional<HeldBlade> held;
-      if (choice->item != 0) {
+      if (choice->item) {
         held = host.HeldWeapon();
         if (!held || (held->id != 0 && !IsWeaponCategory(held->category))) {
           return std::nullopt;
@@ -533,21 +521,20 @@ std::optional<std::int32_t> UpdateShieldMenu(ShieldMenuState& state,
             static_cast<std::uint8_t>(EquipmentSlotStep::kWaitMenuReady);
         return 0;
       }
-      host.UnequipShield();
       if (!held) {
+        host.UnequipShield();
         state.model_id = 0;
         state.material = 0;
       } else {
-        const std::int32_t shield = choice->item - 1;
-        host.MarkEquipped(EquipmentTable::kShields, shield);
-        const ShieldModel model = host.Shield(shield);
+        if (!choice->item) return std::nullopt;
+        const ShieldModel model = host.Shield(choice->item->slot);
         state.model_id = model.model_id;
         state.material = model.material;
         // A shield frees the hand a two-handed weapon holds.
         if (held->id != 0 && host.IsTwoHanded(held->category)) {
           host.UnequipWeapon();
         }
-        host.EquipShield(shield);
+        host.EquipShield(*choice->item);
       }
       state.step = static_cast<std::uint8_t>(EquipmentSlotStep::kLoadObject);
       return 0;
@@ -583,7 +570,6 @@ std::optional<std::int32_t> UpdateArmorMenu(ArmorMenuState& state,
       return std::nullopt;
     }
     state.body_part = part;
-    state.armor_index = *equipped;
     return 0;
   }
 
@@ -609,8 +595,7 @@ std::optional<std::int32_t> UpdateArmorMenu(ArmorMenuState& state,
       if (!choice) {
         return std::nullopt;
       }
-      if (choice->selected > 0 &&
-          (!IsBodyPart(part) || state.armor_index > kEquipmentArmorSlots)) {
+      if (choice->selected > 0 && !IsBodyPart(part)) {
         return std::nullopt;
       }
       state.selected = choice->selected;
@@ -623,15 +608,11 @@ std::optional<std::int32_t> UpdateArmorMenu(ArmorMenuState& state,
             static_cast<std::uint8_t>(EquipmentSlotStep::kWaitMenuReady);
         return 0;
       }
-      if (state.armor_index != 0) {
-        host.SetArmorLimb(state.armor_index - 1, 0);
-      }
       // vs_battle_equipArmor takes the 0-based part.
       if (state.selected == kEquipmentMenuUnequip) {
         host.EquipArmor(part - 1, std::nullopt);
       } else {
-        host.SetArmorLimb(choice->item - 1, part);
-        host.EquipArmor(part - 1, choice->item - 1);
+        host.EquipArmor(part - 1, choice->item);
       }
       state.step = static_cast<std::uint8_t>(EquipmentSlotStep::kLoadObject);
       return 0;
@@ -694,14 +675,16 @@ namespace {
     host.SetRowText(static_cast<std::int32_t>(row), none->name,
                     none->description);
   }
-  for (std::int32_t slot = 0; slot < kEquipmentWeaponSlots; ++slot) {
+  for (std::int32_t slot = 0; slot < host.Capacity(EquipmentTable::kWeapons);
+       ++slot) {
     if (host.IsEquipped(EquipmentTable::kWeapons, slot)) {
       flags[kWeaponTopRow] =
           host.FormatRow(EquipmentTable::kWeapons, slot, kWeaponTopRow);
       break;
     }
   }
-  for (std::int32_t slot = 0; slot < kEquipmentShieldSlots; ++slot) {
+  for (std::int32_t slot = 0; slot < host.Capacity(EquipmentTable::kShields);
+       ++slot) {
     if (host.IsEquipped(EquipmentTable::kShields, slot)) {
       flags[kShieldTopRow] =
           host.FormatRow(EquipmentTable::kShields, slot, kShieldTopRow);
@@ -713,7 +696,8 @@ namespace {
        row < static_cast<std::int32_t>(kEquipmentTopRows); ++row) {
     const std::int32_t limb =
         row == kAccessoryTopRow ? kAccessoryLimb : row - 1;
-    for (std::int32_t slot = 0; slot < kEquipmentArmorSlots; ++slot) {
+    for (std::int32_t slot = 0; slot < host.Capacity(EquipmentTable::kArmor);
+         ++slot) {
       if (host.ArmorLimb(slot) == limb) {
         flags.at(static_cast<std::size_t>(row)) =
             host.FormatRow(EquipmentTable::kArmor, slot, row);

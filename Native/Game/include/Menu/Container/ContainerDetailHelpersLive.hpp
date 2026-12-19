@@ -1,5 +1,5 @@
 #pragma once
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 
 namespace VS::Menu::Framework {
 struct Context;
@@ -7,11 +7,11 @@ struct Context;
 
 namespace VS::Menu::container {
 void BuildLiveWeaponStats(VS::Items::WeaponLoadout* target,
-                          const VS::Items::InventoryWeapon* source,
-                          VS::Items::ContainerData* container);
+                          Items::ItemHandle source,
+                          Items::InventoryModel* container);
 void BuildLiveShieldStats(VS::Items::ShieldLoadout* target,
-                          const VS::Items::InventoryShield* source,
-                          VS::Items::ContainerData* container);
+                          std::optional<Items::ItemHandle> source,
+                          Items::InventoryModel* container);
 void SetLivePanelVisibility(char visibility);
 [[nodiscard]] int PollLiveDetailsPaging(int category, int page);
 void BeginLiveDetailsTransition(int selected_row);

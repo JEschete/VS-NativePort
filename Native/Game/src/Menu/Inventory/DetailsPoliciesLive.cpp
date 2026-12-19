@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <vector>
 
 #include "Core/Diagnostics.hpp"
 #include "Input/Actions.hpp"
@@ -46,14 +47,9 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
     cursor.row = memory.row;
     cursor.page = memory.page;
   }
-  std::span<const std::uint8_t> DisplayOrder() override {
+  std::vector<std::uint16_t> DisplayOrder() override {
     RequireCategory(kIndexedCategories);
-    const auto index = static_cast<std::size_t>(category_);
-    const auto* order = VS::Menu::Inventory::CategoryOrders()[index];
-    if (order == nullptr) {
-      Inventory::Refuse("missing current inventory display order");
-    }
-    return {order, Items::kCategoryCapacities[index]};
+    return CategoryOrder(static_cast<Items::ItemCategory>(category_));
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     VS::Core::Errorf("menu.inventory", "Inventory details refused: %.*s",

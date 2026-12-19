@@ -18,8 +18,8 @@
 #include "Battle/TargetingState.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/WordCopyLive.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -28,11 +28,11 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
-#include "Menu/Inventory/ItemDetailLiveSupport.hpp"
 #include "Menu/Loot/LootPolicies.hpp"
 #include "Menu/Loot/LootRows.hpp"
 #include "Menu/Loot/LootRowsLive.hpp"
@@ -85,17 +85,13 @@ void Refuse(std::string_view reason) {
   }
 }
 
-[[nodiscard]] std::span<LootRow, kLootRowCapacity> LiveRows() {
-  return std::span<LootRow, kLootRowCapacity>(lootList, kLootRowCapacity);
+[[nodiscard]] std::span<LootRow> LiveRows() {
+  return {lootList, lootListCapacity};
 }
 
 [[nodiscard]] std::vector<LootRow> LoadRows() {
-  std::vector<LootRow> rows(kLootRowCapacity);
   const auto live = LiveRows();
-  for (std::size_t i = 0; i < live.size(); ++i) {
-    rows[i] = live[i];
-  }
-  return rows;
+  return {live.begin(), live.end()};
 }
 
 void StoreRows(std::span<const LootRow> rows) {
@@ -298,73 +294,52 @@ class LiveDescriptionHost final : public DescriptionHost {
  public:
   explicit LiveDescriptionHost(Framework::Context* framework)
       : framework_(framework) {}
-  void BackupInventory() override {
-    Core::Memory::CopyLiveHalfwordBlocks(inventoryBackup, &VS::Items::inventory,
-                                         sizeof *inventoryBackup);
-  }
-  void LoadStagedInventory() override {
-    Core::Memory::CopyLiveHalfwordBlocks(&VS::Items::inventory, stagedInventory,
-                                         sizeof VS::Items::inventory);
-  }
-  std::span<const std::uint8_t> FormatDescription(items::ItemCategory category,
-                                                  std::uint8_t index) override {
-    std::array<char*, 2> text{};
-    int row_type = 0;
-    auto& ashley = VS::Items::inventory;
-    char* const buffer = Framework::SessionWorkspace().strings.data();
-    switch (category) {
-      case items::ItemCategory::kWeapon:
-        Framework::FormatLiveInventoryWeaponRow(&ashley.weapons[index],
-                                                text.data(), &row_type, buffer);
+  std::span<const std::uint8_t> FormatDescription(
+      items::ItemHandle item, const items::InventoryModel& inventory) override {
+    Framework::LiveItemRowsHost host(framework_, &inventory);
+    auto buffer = host.StringBuffer();
+    Framework::ItemRowText text;
+    switch (item.table) {
+      case items::InventoryTable::kWeapon:
+        text = Framework::FormatInventoryWeaponRow(host, item, buffer);
         break;
-      case items::ItemCategory::kBlade:
-        Framework::FormatLiveBladeRow(&ashley.blades[index], text.data(),
-                                      &row_type, buffer);
+      case items::InventoryTable::kBlade:
+        if (const auto* part = inventory.Blade(item)) {
+          text = Framework::FormatBladeRow(host, *part, buffer);
+        }
         break;
-      case items::ItemCategory::kGrip:
-        Framework::FormatLiveGripRow(&ashley.grips[index], text.data(),
-                                     &row_type, buffer);
+      case items::InventoryTable::kGrip:
+        if (const auto* part = inventory.Grip(item)) {
+          text = Framework::FormatGripRow(host, *part, buffer);
+        }
         break;
-      case items::ItemCategory::kShield:
-        Framework::FormatLiveInventoryShieldRow(&ashley.shields[index],
-                                                text.data(), &row_type, buffer);
+      case items::InventoryTable::kShield:
+        text = Framework::FormatInventoryShieldRow(host, item, buffer);
         break;
-      case items::ItemCategory::kArmor:
-        Framework::FormatLiveInventoryArmorRow(&ashley.armor[index],
-                                               text.data(), &row_type, buffer);
+      case items::InventoryTable::kArmor:
+        if (const auto* part = inventory.Armor(item)) {
+          text = Framework::FormatInventoryArmorRow(host, *part, buffer);
+        }
         break;
-      case items::ItemCategory::kGem:
-        Framework::FormatLiveGemRow(&ashley.gems[index], text.data(), &row_type,
-                                    buffer);
+      case items::InventoryTable::kGem:
+        if (const auto* part = inventory.Gem(item)) {
+          text = Framework::FormatGemRow(host, *part, buffer);
+        }
         break;
-      case items::ItemCategory::kMisc:
-        Framework::FormatLiveMiscItemRow(&ashley.misc[index], text.data(),
-                                         &row_type, buffer);
-        break;
-      case items::ItemCategory::kManage:
+      case items::InventoryTable::kMisc:
+        if (const auto* part = inventory.Misc(item)) {
+          text = Framework::FormatMiscItemRow(host, *part, buffer);
+        }
         break;
     }
-    return DescriptionBytes(text[1]);
+    return text.description ? host.TextBytes(*text.description)
+                            : std::span<const std::uint8_t>{};
   }
   void ShowInformation(std::span<const std::uint8_t> message) override {
     Inform(framework_, message);
   }
-  void RestoreInventory() override {
-    Core::Memory::CopyLiveHalfwordBlocks(&VS::Items::inventory, inventoryBackup,
-                                         sizeof VS::Items::inventory);
-  }
 
  private:
-  // The formatters point into the string buffer or the item help table; the
-  // original trusts any other pointer as far as its terminator.
-  [[nodiscard]] static std::span<const std::uint8_t> DescriptionBytes(
-      char* text) {
-    if (text == nullptr) return {};
-    auto found = Inventory::FindLiveItemDetailText(text, {});
-    if (found.empty()) found = {text, Render::kTrustedEncodedTextBytes};
-    return {reinterpret_cast<const std::uint8_t*>(found.data()), found.size()};
-  }
-
   Framework::Context* framework_;
 };
 
@@ -452,12 +427,20 @@ void BagCapacities(Framework::Context* framework, int edge_x) {
     return;
   }
   const auto rows = LoadRows();
+  std::array<std::uint16_t, kListedCategories> capacities{};
+  for (std::size_t category = 0; category < capacities.size(); ++category) {
+    const auto table = items::Inventory::TableForCategory(
+        static_cast<items::ItemCategory>(category));
+    if (table) {
+      capacities[category] = items::LiveInventory().Policy().Capacity(*table);
+    }
+  }
   const CapacityPanel panel{
       .rows = rows,
       .cursor = LiveCursor(),
       .previewed = previewedLoot,
       .controls_enabled = ScreenControls().controls_enabled,
-      .capacities = std::span(VS::Items::kCategoryCapacities)};
+      .capacities = capacities};
   LiveCapacityHost host(rows, framework);
   if (!VS::Menu::Loot::RenderBagCapacities(edge_x, panel, host)) {
     Refuse("the previewed loot row is outside the loot list");
@@ -471,7 +454,7 @@ void LootRows(Framework::Context* framework, int x) {
       .rows = rows,
       .cursor = LiveCursor(),
       .gradient_state_index = ScreenControls().gradient_state_index};
-  const auto inventory = *stagedInventory;
+  const auto& inventory = *stagedInventory;
   LiveLootRowsHost host(framework);
   item_live::WarnRefusal("RenderLootRows", VS::Menu::Loot::RenderLootRows(
                                                x, view, inventory, host));
@@ -481,19 +464,16 @@ void LootRows(Framework::Context* framework, int x) {
 
 void LootDescription(Framework::Context* framework, int loot_index) {
   if (!HaveLootList("ShowLootDescription")) return;
-  if (inventoryBackup == nullptr) {
-    item_live::WarnNullRecord("ShowLootDescription");
-    return;
-  }
-  if (loot_index < 0 ||
-      static_cast<std::size_t>(loot_index) >= kLootRowCapacity) {
+  if (loot_index < 0 || static_cast<std::size_t>(loot_index) >= lootListCount ||
+      static_cast<std::size_t>(loot_index) >= lootListCapacity) {
     Refuse("a described loot row outside the loot list");
     return;
   }
   const auto row = LiveRows()[static_cast<std::size_t>(loot_index)];
   LiveDescriptionHost host(framework);
-  item_live::WarnRefusal("ShowLootDescription",
-                         VS::Menu::Loot::ShowLootDescription(row, host));
+  item_live::WarnRefusal(
+      "ShowLootDescription",
+      VS::Menu::Loot::ShowLootDescription(row, *stagedInventory, host));
 }
 
 int LeaveConfirmation(Framework::Context* framework, int init) {

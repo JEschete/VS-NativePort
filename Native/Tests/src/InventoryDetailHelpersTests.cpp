@@ -153,7 +153,7 @@ TEST_CASE("F02573 stores the cursor pair and maps the current display owner",
   World world;
   world.category = 5;
   world.cursors.fill({0xA5, 0x5A});
-  const std::array<std::uint8_t, 8> replacement{8, 7, 6, 5, 4, 3, 2, 1};
+  const std::array<std::uint16_t, 8> replacement{8, 7, 6, 5, 4, 3, 2, 1};
   world.on_remember = [&] { world.displayed = replacement; };
   CHECK(inventory::SelectDetailsItem(world, {7}) ==
         inventory::InventorySlot{1});
@@ -162,15 +162,15 @@ TEST_CASE("F02573 stores the cursor pair and maps the current display owner",
   CHECK(world.cursors[6] == inventory::CursorMemory{0xA5, 0x5A});
 }
 
-TEST_CASE("F02573 truncates only the page store and refuses missing entries",
+TEST_CASE("F02573 preserves native tokens while storing the legacy cursor page",
           "[inventory-detail-helpers][F02573]") {
   World world;
-  std::array<std::uint8_t, 300> order{};
+  std::array<std::uint16_t, 300> order{};
   order[1] = 7;
-  order[257] = 8;
+  order[257] = 260;
   world.displayed = order;
   CHECK(inventory::SelectDetailsItem(world, {257}) ==
-        inventory::InventorySlot{8});
+        inventory::InventorySlot{260});
   CHECK(world.cursors[0] == inventory::CursorMemory{0, 1});
   world.displayed = {};
   CHECK_THROWS_AS(inventory::SelectDetailsItem(world, {-1}), std::out_of_range);

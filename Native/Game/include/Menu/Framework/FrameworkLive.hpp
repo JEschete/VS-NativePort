@@ -18,6 +18,11 @@ struct DiscFileExtent;
 struct DiscQueueSlot;
 }  // namespace VS::Content
 
+namespace VS::Items {
+struct LootListNode;
+struct BattleLoot;
+}  // namespace VS::Items
+
 // Binds the menu framework (Framework.hpp) to its variables
 // (FrameworkLiveState.hpp), the frame ordering tables, the disc queue, the text
 // boxes, the battle interface and the submenus, in the shapes the copied
@@ -32,6 +37,7 @@ struct MenuRow;
 struct RowPlacement;
 struct RowText;
 struct SortStats;
+struct MiscSortStats;
 
 enum class MenuImageKind { kMainMenu, kSubmenu };
 
@@ -239,7 +245,7 @@ void UpdateLiveItemDetailsSelection(int row, char* text[],
                                     std::uint32_t row_type, int page);
 int LiveWeaponSortValue(int stat, const VS::Items::WeaponLoadout* weapon);
 int LiveShieldSortValue(int stat, const VS::Items::ShieldLoadout* shield);
-int LiveMiscSortValue(int stat, const VS::Items::InventoryMisc* misc);
+int LiveMiscSortValue(int stat, const MiscSortStats* misc);
 int LiveEquipmentSortValue(int stat, const VS::Items::EquipmentPart* equipment);
 void SetLiveMenuVisible(int display);
 void ClearLiveMenuExceptTitle();

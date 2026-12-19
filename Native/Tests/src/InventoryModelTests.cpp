@@ -93,7 +93,8 @@ items::MiscItem Misc(int count = 3) {
           .count = static_cast<std::uint8_t>(count)};
 }
 
-items::WeaponDelivery Weapon(std::vector<items::GemItem> gems = {}) {
+items::WeaponDelivery Weapon(
+    std::vector<std::optional<items::GemItem>> gems = {}) {
   return {.blade = Blade(), .grip = Grip(), .gems = std::move(gems)};
 }
 

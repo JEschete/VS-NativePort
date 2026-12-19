@@ -1,196 +1,147 @@
-#include <array>
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <span>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Items/ContainerIndexingLiveFixture.hpp"
 #include "Menu/Container/ContainerSortingLive.hpp"
-#include "Menu/SortingKeysFixture.hpp"
 
 namespace {
 namespace sorting = VS::Menu::container;
 namespace items = VS::Items;
+namespace sample = container_test_models;
 using container_indexing_tests::LiveFixture;
-constexpr int kMaterial = 1;
+using Category = items::ItemCategory;
+using Table = items::InventoryTable;
 constexpr int kStrength = 8;
-constexpr int kWeapon = static_cast<int>(items::ItemCategory::kWeapon);
-constexpr int kShield = static_cast<int>(items::ItemCategory::kShield);
-constexpr int kMisc = static_cast<int>(items::ItemCategory::kMisc);
-constexpr int kBlade = static_cast<int>(items::ItemCategory::kBlade);
-constexpr int kGrip = static_cast<int>(items::ItemCategory::kGrip);
-constexpr int kArmor = static_cast<int>(items::ItemCategory::kArmor);
-constexpr int kGem = static_cast<int>(items::ItemCategory::kGem);
-constexpr std::int8_t kNegative = -128;
-constexpr std::int8_t kPositive = 127;
-constexpr std::int8_t kReserved = 91;
-constexpr std::uint8_t kFlaggedGem = 255;
-constexpr char kRawFlaggedByte = std::bit_cast<char>(kFlaggedGem);
-constexpr std::uint16_t kWideMaterial = 65535;
-constexpr std::uint8_t kLowMaterial = 2;
-constexpr std::uint8_t kHighMaterial = 9;
-constexpr std::size_t kLastBlade = items::kContainerCapacities[kBlade] - 1;
-constexpr std::size_t kLastGem = items::kContainerCapacities[kGem] - 1;
-constexpr auto kWeaponCount = items::kContainerCapacities[kWeapon];
-constexpr auto kShieldCount = items::kContainerCapacities[kShield];
-constexpr auto kMiscCount = items::kContainerCapacities[kMisc];
 }  // namespace
 
-TEST_CASE(
-    "F02961 checked Live uses real weapon stats and stable halfword orders",
-    "[container-sorting-live][F02961]") {
+TEST_CASE("F02961 live weapon sorting changes UI order but not native storage",
+          "[container-sorting-live][F02961]") {
   LiveFixture fixture;
   auto& owner = fixture.owner;
   VS::Menu::container::containerData = &owner;
-  owner.items.weapons[0].blade = 1;
-  std::span(owner.items.weapons).back().blade = kLastBlade + 1;
-  owner.items.blades[0].material = kLowMaterial;
-  owner.items.blades[kLastBlade].material = kHighMaterial;
-  owner.indices.weapons[0] = kWeaponCount;
-  owner.indices.weapons[1] = 1;
-  owner.indices.weapons[2] = kWeaponCount;
-  const auto before =
-      std::bit_cast<std::array<std::byte, sizeof(VS::Items::ContainerData)>>(
-          owner.items);
-  sorting::SortLiveWeapons(kMaterial);
-  CHECK(owner.indices.weapons[0] == 1);
-  CHECK(owner.indices.weapons[1] == 32);
-  CHECK(owner.indices.weapons[2] == 32);
-  CHECK(owner.indices.weapons[3] == 0);
-  CHECK((std::bit_cast<std::array<std::byte, sizeof(VS::Items::ContainerData)>>(
-             owner.items) == before));
+  const auto bronze = sample::Take(owner.items.Deliver(sample::Weapon()));
+  auto iron_delivery = sample::Weapon();
+  iron_delivery.blade.material = "material.iron";
+  const auto iron = sample::Take(owner.items.Deliver(std::move(iron_delivery)));
+  owner.RebuildOrders();
+  owner.SetOrder(Category::kWeapon, std::array{iron, bronze});
+  const auto before = owner.items.State();
+  sorting::SortLiveWeapons(1);
+  CHECK(owner.Order(Category::kWeapon) == std::vector{bronze, iron});
+  CHECK(owner.items.State() == before);
 }
 
-TEST_CASE("F02963 checked Live folds flagged gems and signed shield attributes",
+TEST_CASE("F02963 live shield sorting includes signed native gem attributes",
           "[container-sorting-live][F02963]") {
   LiveFixture fixture;
   auto& owner = fixture.owner;
   VS::Menu::container::containerData = &owner;
-  owner.items.shields[0].base.strength = kPositive;
-  auto& last = std::span(owner.items.shields).back();
-  last.base.strength = kPositive;
-  last.gems[0] = kFlaggedGem;
-  owner.items.gems[kPositive - 1].strength = kNegative;
-  owner.indices.shields[0] = kShieldCount;
-  owner.indices.shields[1] = 1;
-  owner.indices.shields[2] = kShieldCount;
+  auto gem = sample::Gem();
+  gem.attributes.strength = -270;
+  auto low_delivery = sample::Shield({std::move(gem)});
+  low_delivery.base.attributes.strength = 300;
+  const auto low = sample::Take(owner.items.Deliver(std::move(low_delivery)));
+  auto high_delivery = sample::Shield();
+  high_delivery.base.attributes.strength = 100;
+  const auto high = sample::Take(owner.items.Deliver(std::move(high_delivery)));
+  owner.RebuildOrders();
   sorting::SortLiveShields(kStrength);
-  CHECK(owner.indices.shields[0] == 1);
-  CHECK(owner.indices.shields[1] == 32);
-  CHECK(owner.indices.shields[2] == 32);
-  CHECK(last.gems[0] == kFlaggedGem);
+  CHECK(owner.Order(Category::kShield) == std::vector{high, low});
+  CHECK(owner.items.State().gems.front().item.attributes.strength == -270);
 }
 
-TEST_CASE(
-    "F02965 checked Live reaches misc slot 256 and retains equal-count order",
-    "[container-sorting-live][F02965]") {
+TEST_CASE("F02965 live misc sorting retains slot 256 and equal-count order",
+          "[container-sorting-live][F02965]") {
+  LiveFixture fixture;
+  items::InventoryState state;
+  state.misc = {{0, sample::Misc(255)}, {255, sample::Misc(255, 324)}};
+  fixture.owner = sample::Storage(items::kStoragePolicy, state);
+  auto& owner = fixture.owner;
+  VS::Menu::container::containerData = &owner;
+  const auto first = sample::Handle(owner.items, Table::kMisc);
+  const auto last = sample::Handle(owner.items, Table::kMisc, 255);
+  owner.SetOrder(Category::kMisc, std::array{last, first});
+  sorting::SortLiveMisc(56);
+  CHECK(owner.Order(Category::kMisc) == std::vector{last, first});
+  sorting::SortLiveMisc(0);
+  CHECK(owner.Order(Category::kMisc) == std::vector{first, last});
+  CHECK(owner.items.State() == state);
+}
+
+TEST_CASE("F02967 live native blade projection preserves unrelated fields",
+          "[container-sorting-live][F02967]") {
+  LiveFixture fixture;
+  VS::Menu::container::containerData = &fixture.owner;
+  auto blade = sample::Blade();
+  blade.attributes.strength = -400;
+  const auto item = sample::Take(fixture.owner.items.Add(blade));
+  items::EquipmentPart target{};
+  target.types.fill(91);
+  sorting::CopyLiveEquipmentStats(&target, item);
+  CHECK(target.id == 1);
+  CHECK(target.strength == -400);
+  CHECK(target.types.front() == 91);
+  const auto next =
+      sample::Take(fixture.replacement.items.Add(sample::Blade(2)));
+  VS::Menu::container::containerData = &fixture.replacement;
+  sorting::CopyLiveEquipmentStats(&target, next);
+  CHECK(target.id == 2);
+}
+
+TEST_CASE("F02967 live grip armor and gem projections use native values",
+          "[container-sorting-live][F02967]") {
+  LiveFixture fixture;
+  VS::Menu::container::containerData = &fixture.owner;
+  const auto grip = sample::Take(fixture.owner.items.Add(sample::Grip()));
+  const auto armor = sample::Take(fixture.owner.items.Add(sample::Armor()));
+  const auto gem = sample::Take(fixture.owner.items.Add(sample::Gem()));
+  items::EquipmentPart target{};
+  target.current_dp = 65535;
+  sorting::CopyLiveEquipmentStats(&target, grip);
+  CHECK(target.current_dp == 65535);
+  CHECK(target.strength == sample::Grip().attributes.strength);
+  sorting::CopyLiveEquipmentStats(&target, armor);
+  CHECK(target.strength == sample::Armor().attributes.strength);
+  target.category = 9;
+  sorting::CopyLiveEquipmentStats(&target, gem);
+  CHECK(target.strength == sample::Gem().attributes.strength);
+  CHECK(target.category == 9);
+}
+
+TEST_CASE("F02967 live equipment projection supports a slot above 255",
+          "[container-sorting-live][F02967]") {
+  LiveFixture fixture;
+  auto policy = items::kStoragePolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kBlade)] = 601;
+  items::InventoryState state;
+  state.blades.push_back({600, sample::Blade()});
+  fixture.owner = sample::Storage(policy, state);
+  VS::Menu::container::containerData = &fixture.owner;
+  const auto item = sample::Handle(fixture.owner.items, Table::kBlade, 600);
+  items::EquipmentPart target{};
+  sorting::CopyLiveEquipmentStats(&target, item);
+  CHECK(target.id == 1);
+  CHECK(target.strength == sample::Blade().attributes.strength);
+}
+
+TEST_CASE("F02968 live equipment sorting refreshes native values on reentry",
+          "[container-sorting-live][F02968]") {
   LiveFixture fixture;
   auto& owner = fixture.owner;
   VS::Menu::container::containerData = &owner;
-  owner.items.misc[0].id = 1;
-  owner.items.misc[0].count = kRawFlaggedByte;
-  auto& last = std::span(owner.items.misc).back();
-  last.id = kWideMaterial;
-  last.count = kRawFlaggedByte;
-  owner.indices.misc[0] = kMiscCount;
-  owner.indices.misc[1] = 1;
-  owner.indices.misc[2] = kMiscCount;
-  sorting::SortLiveMisc(kMaterial);
-  CHECK(owner.indices.misc[0] == 256);
-  CHECK(owner.indices.misc[1] == 1);
-  sorting::SortLiveMisc(0);
-  CHECK(owner.indices.misc[0] == 1);
-  CHECK(owner.indices.misc[1] == 256);
-  CHECK(owner.indices.misc[2] == 256);
-  CHECK(static_cast<std::uint8_t>(last.count) == kFlaggedGem);
-}
-
-TEST_CASE(
-    "F02967 checked Live preserves opaque blade fields and current owners",
-    "[container-sorting-live][F02967]") {
-  LiveFixture fixture;
-  VS::Menu::container::containerData = &fixture.owner;
-  auto& blade = fixture.owner.items.blades[kLastBlade];
-  blade.id = kFlaggedGem;
-  blade.strength = kNegative;
-  blade.material = kWideMaterial;
-  items::EquipmentPart initial{};
-  initial.types.fill(kReserved);
-  initial.classes.fill(kReserved);
-  initial.affinities.fill(kReserved);
-  auto target = initial;
-  sorting::CopyLiveEquipmentStats(&target, kBlade, kLastBlade);
-  const auto& projected = target;
-  CHECK(projected.id == kFlaggedGem);
-  CHECK(projected.material == kFlaggedGem);
-  CHECK(projected.strength == kNegative);
-  CHECK(projected.types == initial.types);
-  CHECK(projected.classes.back() == kReserved);
-  CHECK(projected.affinities.back() == kReserved);
-  VS::Menu::container::containerData = &fixture.replacement;
-  fixture.replacement.items.blades[kLastBlade].id = kLowMaterial;
-  sorting::CopyLiveEquipmentStats(&target, kBlade, kLastBlade);
-  CHECK(target.id == kLowMaterial);
-}
-
-TEST_CASE(
-    "F02967 Live projects grip armor gem without clearing unrelated fields",
-    "[container-sorting-live][F02967]") {
-  LiveFixture fixture;
-  VS::Menu::container::containerData = &fixture.owner;
-  fixture.owner.items.grips[0].strength = kNegative;
-  fixture.owner.items.armor[0].strength = kPositive;
-  fixture.owner.items.gems[kLastGem].strength = kNegative;
-  fixture.owner.items.gems[kLastGem].gem_effects = kRawFlaggedByte;
-  VS::Items::EquipmentPart target{};
-  target.current_dp = kWideMaterial;
-  sorting::CopyLiveEquipmentStats(&target, kGrip, 0);
-  CHECK(target.strength == kNegative);
-  CHECK(target.current_dp == kWideMaterial);
-  sorting::CopyLiveEquipmentStats(&target, kArmor, 0);
-  CHECK(target.strength == kPositive);
-  target.category = kHighMaterial;
-  sorting::CopyLiveEquipmentStats(&target, kGem, kLastGem);
-  CHECK(target.strength == kNegative);
-  CHECK(target.gem_effects == kFlaggedGem);
-  CHECK(target.category == kHighMaterial);
-}
-
-TEST_CASE(
-    "F02967 unsupported categories are lazy before owner and output access",
-    "[container-sorting-live][F02967]") {
-  LiveFixture fixture;
-  VS::Menu::container::containerData = nullptr;
-  for (const int category :
-       VS::Menu::sorting_test::kUnsupportedEquipmentCategories) {
-    CHECK_NOTHROW(sorting::CopyLiveEquipmentStats(
-        nullptr, category, std::numeric_limits<int>::min()));
-  }
-}
-
-TEST_CASE(
-    "F02968 checked Live handles empty missing owners without stale caches",
-    "[container-sorting-live][F02968]") {
-  LiveFixture fixture;
-  VS::Menu::container::containerData = nullptr;
-  VS::Menu::container::ContainerItemCapacities()[kBlade] = 0;
-  CHECK_NOTHROW(sorting::SortLiveEquipment(kBlade, kStrength));
-  VS::Menu::container::containerData = &fixture.owner;
-  VS::Menu::container::ContainerItemCapacities()[kBlade] =
-      items::kContainerCapacities[kBlade];
-  fixture.owner.items.blades[kLastBlade].strength = kPositive;
-  fixture.owner.items.blades[0].strength = kNegative;
-  fixture.owner.indices.blades[0] = 1;
-  fixture.owner.indices.blades[1] = kLastBlade + 1;
-  sorting::SortLiveEquipment(kBlade, kStrength);
-  CHECK(fixture.owner.indices.blades[0] == kLastBlade + 1);
-  CHECK(fixture.owner.indices.blades[1] == 1);
-  fixture.owner.items.blades[0].strength = kPositive;
-  fixture.owner.items.blades[kLastBlade].strength = kNegative;
-  sorting::SortLiveEquipment(kBlade, kStrength);
-  CHECK(fixture.owner.indices.blades[0] == 1);
-  CHECK(fixture.owner.indices.blades[1] == kLastBlade + 1);
+  CHECK_NOTHROW(sorting::SortLiveEquipment(static_cast<int>(Category::kBlade),
+                                           kStrength));
+  auto low = sample::Blade();
+  low.attributes.strength = -270;
+  auto high = sample::Blade(2);
+  high.attributes.strength = 300;
+  const auto first = sample::Take(owner.items.Add(low));
+  const auto second = sample::Take(owner.items.Add(high));
+  sorting::SortLiveEquipment(static_cast<int>(Category::kBlade), kStrength);
+  CHECK(owner.Order(Category::kBlade) == std::vector{second, first});
+  low.attributes.strength = 400;
+  sample::Accept(owner.items.Update(first, low));
+  sorting::SortLiveEquipment(static_cast<int>(Category::kBlade), kStrength);
+  CHECK(owner.Order(Category::kBlade) == std::vector{first, second});
 }

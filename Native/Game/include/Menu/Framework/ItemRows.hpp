@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Render/EncodedText.hpp"
 
@@ -88,6 +89,8 @@ enum class TextSource : std::uint8_t {
 struct TextRef {
   TextSource source = TextSource::kNone;
   std::size_t offset = 0;
+  // A weapon name is resolved from its current owner, never a loadout copy.
+  std::optional<Items::ItemHandle> item{};
   friend bool operator==(const TextRef&, const TextRef&) = default;
 };
 
@@ -100,8 +103,8 @@ struct ItemRowText {
   std::uint32_t row_type = 0;
 };
 
-// The text tables, the battle string context and the stats an inventory
-// record assembles into.
+// The text tables, the battle string context and the native inventory whose
+// catalog and checked instances the rows use.
 class ItemTextHost {
  public:
   virtual ~ItemTextHost() = default;
@@ -116,32 +119,18 @@ class ItemTextHost {
   // Points vs_battle_stringContext.strings[slot] at `text`.
   virtual void SetStringArgument(std::size_t slot,
                                  std::span<const std::uint8_t> text) = 0;
-  // vs_battle_applyWeapon over Ashley's inventory or the container's
-  // _initUiWeapon, by whose tables the menus show; nothing when neither
-  // applies.
+  // Null when no model is bound. Never substitute another owner's items.
+  [[nodiscard]] virtual const Items::InventoryModel* Inventory() = 0;
   [[nodiscard]] virtual std::optional<Items::WeaponLoadout>
-  InventoryWeaponLoadout(const Items::InventoryWeapon& weapon) = 0;
+  InventoryWeaponLoadout(Items::ItemHandle weapon);
   [[nodiscard]] virtual std::optional<Items::ShieldLoadout>
-  InventoryShieldLoadout(const Items::InventoryShield& shield) = 0;
+  InventoryShieldLoadout(Items::ItemHandle shield);
 };
 
-// ItemTextHost plus the item tables the menus show (vs_mainMenu_weapons ..
-// vs_mainMenu_armor), vs_battle_stringBuf and the menu rows.
+// ItemTextHost plus vs_battle_stringBuf and the menu rows. Item reads go
+// through the bound model with handles belonging to that model.
 class ItemRowsHost : public ItemTextHost {
  public:
-  // The 1-based record, or nothing for 0 or a reference past the table.
-  [[nodiscard]] virtual std::optional<Items::InventoryWeapon> Weapon(
-      int reference) = 0;
-  [[nodiscard]] virtual std::optional<Items::InventoryBlade> Blade(
-      int reference) = 0;
-  [[nodiscard]] virtual std::optional<Items::InventoryGrip> Grip(
-      int reference) = 0;
-  [[nodiscard]] virtual std::optional<Items::InventoryShield> Shield(
-      int reference) = 0;
-  [[nodiscard]] virtual std::optional<Items::InventoryArmor> Armor(
-      int reference) = 0;
-  [[nodiscard]] virtual std::optional<Items::InventoryGem> Gem(
-      int reference) = 0;
   [[nodiscard]] virtual std::span<std::uint8_t> StringBuffer() = 0;
   virtual void DeactivateRow(int row) = 0;
   // SetMenuItem with the text `text` resolves to; null when refused.
@@ -187,38 +176,36 @@ ItemRowText FormatWeaponRow(ItemTextHost& host,
                             const Items::WeaponLoadout& weapon,
                             std::span<std::uint8_t> buffer);
 ItemRowText FormatInventoryWeaponRow(ItemTextHost& host,
-                                     const Items::InventoryWeapon& weapon,
+                                     Items::ItemHandle weapon,
                                      std::span<std::uint8_t> buffer);
-ItemRowText FormatBladeRow(ItemTextHost& host,
-                           const Items::InventoryBlade& blade,
+ItemRowText FormatBladeRow(ItemTextHost& host, const Items::BladeItem& blade,
                            std::span<std::uint8_t> buffer);
-ItemRowText FormatGripRow(ItemTextHost& host, const Items::InventoryGrip& grip,
+ItemRowText FormatGripRow(ItemTextHost& host, const Items::GripItem& grip,
                           std::span<std::uint8_t> buffer);
 ItemRowText FormatShieldRow(ItemTextHost& host,
                             const Items::ShieldLoadout& shield,
                             std::span<std::uint8_t> buffer);
 ItemRowText FormatInventoryShieldRow(ItemTextHost& host,
-                                     const Items::InventoryShield& shield,
+                                     Items::ItemHandle shield,
                                      std::span<std::uint8_t> buffer);
 ItemRowText FormatArmorRow(ItemTextHost& host, const Items::ArmorLoadout& armor,
                            std::span<std::uint8_t> buffer);
 ItemRowText FormatInventoryArmorRow(ItemTextHost& host,
-                                    const Items::InventoryArmor& armor,
+                                    const Items::ArmorItem& armor,
                                     std::span<std::uint8_t> buffer);
-ItemRowText FormatGemRow(ItemTextHost& host, const Items::InventoryGem& gem,
+ItemRowText FormatGemRow(ItemTextHost& host, const Items::GemItem& gem,
                          std::span<std::uint8_t> buffer);
-ItemRowText FormatMiscItemRow(ItemTextHost& host,
-                              const Items::InventoryMisc& misc,
+ItemRowText FormatMiscItemRow(ItemTextHost& host, const Items::MiscItem& misc,
                               std::span<std::uint8_t> buffer);
 
 // The weapon detail screen's blade (row 1), grip (row 2) and gem (rows 3-5)
-// rows of the 1-based weapon; null when the grip has no such gem slot. A
+// rows of the checked weapon; null when the grip has no such gem slot. A
 // slide-in row enters from the right edge.
-MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row, int weapon_index,
-                                  bool slide_in);
+MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row,
+                                  Items::ItemHandle weapon, bool slide_in);
 // The shield detail screen's gem rows 1-3.
-MenuRow* CreateShieldGemRow(ItemRowsHost& host, int row, int shield_index,
-                            bool slide_in);
+MenuRow* CreateShieldGemRow(ItemRowsHost& host, int row,
+                            Items::ItemHandle shield, bool slide_in);
 
 // Starts the text load (`load`) or polls it: 1 once the text is resident.
 int LoadItemText(ItemTextLoadState& state, ItemTextLoadHost& host, bool load);

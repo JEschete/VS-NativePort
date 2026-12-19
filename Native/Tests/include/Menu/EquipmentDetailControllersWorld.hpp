@@ -39,8 +39,8 @@ struct Call {
 class World final : public inventory::EquipmentDetailWorld {
  public:
   inventory_detail_tests::World policies;
-  std::array<std::uint8_t, 16> order{1, 2,  3,  4,  5,  6,  7,  8,
-                                     9, 10, 11, 12, 13, 14, 15, 16};
+  std::array<std::uint16_t, 16> order{1, 2,  3,  4,  5,  6,  7,  8,
+                                      9, 10, 11, 12, 13, 14, 15, 16};
   std::array<std::uint8_t, 16> slots{};
   std::array<char, 3> name{'N', '\0', '\0'};
   std::array<char, 3> description{'D', '\0', '\0'};

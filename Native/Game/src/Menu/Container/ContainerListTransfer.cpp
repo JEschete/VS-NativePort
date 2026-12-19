@@ -1,5 +1,6 @@
 #include "Menu/Container/ContainerListTransfer.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -7,7 +8,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
-#include <variant>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/ContainerTransfers.hpp"
@@ -110,25 +111,16 @@ constexpr std::int32_t kItemRowsBase = 0x51;
 constexpr std::int32_t kItemRowsLayout = 0x19200;
 constexpr std::int32_t kActionMenuBase = 0x59;
 constexpr std::uint32_t kPickedRowFlag = 8;
-constexpr std::uint16_t kFirstKeyItem = 0x1CA;
 constexpr std::int32_t kKeyItemDiscardBlock = 3;
 constexpr std::int32_t kStoredParentDiscardBlock = 2;
 constexpr std::uint8_t kMiscStackLimit = 100;
-constexpr std::int32_t kMiscStackOverflowBase = 100;
-constexpr std::int32_t kStagedTotalLimit = 0x40;
-constexpr std::int32_t kContainerMiscTransferLimit = 0x40;
 constexpr std::int32_t kDetailsRowScale = 0x10;
-constexpr std::uint32_t kDiscardCategoryShift = 12;
-constexpr std::int32_t kDiscardStack = 0x10000;
-constexpr std::int32_t kDiscardSingle = 0x20000;
 constexpr std::int16_t kTitleRowMinimumX = 0xB5;
 constexpr std::int16_t kTitleRowOverflowX = 0xCD;
 constexpr std::int16_t kTitleRowShift = 0x18;
 constexpr std::int16_t kTitleRowTargetX = 0xB4;
 constexpr std::int32_t kVisibleItemRows = 8;
 constexpr std::uint32_t kTokenCategoryShift = 8;
-constexpr std::uint32_t kTokenSlotMask = 0xFF;
-constexpr std::int32_t kCopyItem = 0x10;
 
 std::int32_t Index(Category category) {
   return static_cast<std::int32_t>(category);
@@ -159,43 +151,23 @@ std::int32_t ItemRowsInfo(Category category) {
   return WrappingAdd(Index(category), kItemRowsBase) | kItemRowsLayout;
 }
 
-std::span<std::uint16_t> CategoryOrder(TransferWorld& world,
-                                       Category category) {
-  const auto indices = world.Indices(TransferStorage::kActive);
-  const auto first = Items::ContainerCategoryIndices(
-      category, world.Records(TransferStorage::kActive));
-  if (first > indices.size()) world.Refuse("category order outside indices");
-  return indices.subspan(first);
+std::vector<Items::ItemHandle>& CategoryOrder(TransferWorld& world,
+                                              Category category) {
+  return world.Indices(TransferStorage::kActive, category);
 }
 
-std::uint16_t OrderToken(TransferWorld& world, Category category,
-                         std::int32_t row) {
-  const auto order = CategoryOrder(world, category);
+Items::ItemHandle OrderItem(TransferWorld& world, Category category,
+                            std::int32_t row) {
+  const auto& order = CategoryOrder(world, category);
   if (row < 1 || static_cast<std::size_t>(row) > order.size()) {
     world.Refuse("item row outside the category order");
   }
-  return order[static_cast<std::size_t>(row) - 1];
-}
-
-template <typename Record>
-Record ReadRecord(Items::ContainerWorld& records, Category category,
-                  std::int32_t slot) {
-  if (slot < 0 || slot >= records.Capacity(category)) {
-    records.Refuse("item record outside its category");
+  const auto item = order[static_cast<std::size_t>(row) - 1];
+  if (Items::ContainerCategory(item) != category ||
+      !world.Records(TransferStorage::kActive).Inventory().Check(item)) {
+    world.Refuse("container display row has a stale or foreign item");
   }
-  const auto record = records.Read(category, static_cast<std::size_t>(slot));
-  const auto* typed = std::get_if<Record>(&record);
-  if (typed == nullptr) records.Refuse("item record type disagrees");
-  return *typed;
-}
-
-template <typename Record>
-void WriteRecord(Items::ContainerWorld& records, Category category,
-                 std::int32_t slot, const Record& record) {
-  if (slot < 0 || slot >= records.Capacity(category)) {
-    records.Refuse("item record outside its category");
-  }
-  records.Write(category, static_cast<std::size_t>(slot), record);
+  return item;
 }
 
 Items::ContainerWorld& Active(TransferWorld& world) {
@@ -274,9 +246,7 @@ void BeginTransfer(Category category, ItemListState& state,
 }
 
 bool PendingTransfersEmpty(TransferWorld& world) {
-  const auto pending = world.PendingTransfers();
-  if (pending.empty()) world.Refuse("missing pending-transfer list");
-  return pending[0] == 0;
+  return world.PendingTransfers().empty();
 }
 
 std::optional<StepResult> BrowseEmpty(Category category, ItemListState& state,
@@ -406,55 +376,45 @@ StepResult SwitchCategory(Category category, ItemListState& state,
   return {0, true};
 }
 
-void MergeMisc(std::int32_t dropped_slot, std::int32_t kept_slot,
+void MergeMisc(Items::ItemHandle dropped, Items::ItemHandle kept,
                Items::ContainerWorld& records) {
-  auto kept =
-      ReadRecord<Items::InventoryMisc>(records, Category::kMisc, kept_slot);
-  kept.count = static_cast<std::uint8_t>(
-      kept.count +
-      ReadRecord<Items::InventoryMisc>(records, Category::kMisc, dropped_slot)
-          .count);
-  WriteRecord(records, Category::kMisc, kept_slot, kept);
-  const auto sum =
-      ReadRecord<Items::InventoryMisc>(records, Category::kMisc, kept_slot)
-          .count;
-  if (sum <= kMiscStackLimit) {
-    Items::ClearContainerItem(Category::kMisc, dropped_slot, records);
-    return;
+  auto& inventory = records.Inventory();
+  const auto* source = inventory.Misc(dropped);
+  const auto* target = inventory.Misc(kept);
+  if (source == nullptr || target == nullptr) {
+    records.Refuse("container merge has an invalid misc handle");
   }
-  auto overflow =
-      ReadRecord<Items::InventoryMisc>(records, Category::kMisc, dropped_slot);
-  overflow.count = static_cast<std::uint8_t>(sum - kMiscStackOverflowBase);
-  WriteRecord(records, Category::kMisc, dropped_slot, overflow);
-  auto full =
-      ReadRecord<Items::InventoryMisc>(records, Category::kMisc, kept_slot);
-  full.count = kMiscStackLimit;
-  WriteRecord(records, Category::kMisc, kept_slot, full);
+  const auto available = std::max<int>(0, kMiscStackLimit - target->count);
+  const auto count =
+      static_cast<std::uint8_t>(std::min<int>(source->count, available));
+  if (count == 0) return;
+  const auto merged = inventory.MoveMiscCount(dropped, kept, count);
+  if (!merged) records.Refuse(merged.error());
 }
 
-bool SameMisc(std::int32_t first_slot, std::int32_t second_slot,
+bool SameMisc(Items::ItemHandle first, Items::ItemHandle second,
               Items::ContainerWorld& records) {
-  return ReadRecord<Items::InventoryMisc>(records, Category::kMisc, first_slot)
-             .id ==
-         ReadRecord<Items::InventoryMisc>(records, Category::kMisc, second_slot)
-             .id;
+  const auto* left = records.Inventory().Misc(first);
+  const auto* right = records.Inventory().Misc(second);
+  if (left == nullptr || right == nullptr) {
+    records.Refuse("container merge has an invalid misc handle");
+  }
+  return left->definition == right->definition;
 }
 
 void MoveRow(Category category, std::int32_t source, std::int32_t target,
              TransferWorld& world) {
-  const auto target_token = OrderToken(world, category, target);
-  const auto source_token = OrderToken(world, category, source);
+  const auto target_item = OrderItem(world, category, target);
+  const auto source_item = OrderItem(world, category, source);
   auto& records = Active(world);
-  const auto dropped_slot = static_cast<std::int32_t>(target_token) - 1;
-  const auto kept_slot = static_cast<std::int32_t>(source_token) - 1;
   if (category == Category::kMisc &&
-      SameMisc(dropped_slot, kept_slot, records)) {
-    MergeMisc(dropped_slot, kept_slot, records);
+      SameMisc(target_item, source_item, records)) {
+    MergeMisc(target_item, source_item, records);
     return;
   }
-  const auto order = CategoryOrder(world, category);
-  order[static_cast<std::size_t>(target) - 1] = source_token;
-  order[static_cast<std::size_t>(source) - 1] = target_token;
+  auto& order = CategoryOrder(world, category);
+  order[static_cast<std::size_t>(target) - 1] = source_item;
+  order[static_cast<std::size_t>(source) - 1] = target_item;
 }
 
 // decomp: case 6 of func_80107490 (src/MENU/MENUD.PRG/234.c:2611).
@@ -506,37 +466,31 @@ struct ActionRows {
   std::size_t count = 0;
 };
 
-std::int32_t OwnState(Category category, std::int32_t slot,
-                      Items::ContainerWorld& records) {
-  switch (category) {
-    case Category::kWeapon:
-      return ReadRecord<Items::InventoryWeapon>(records, category, slot)
-          .is_equipped;
-    case Category::kShield:
-      return ReadRecord<Items::InventoryShield>(records, category, slot)
-          .is_equipped;
-    case Category::kArmor:
-      return ReadRecord<Items::InventoryArmor>(records, category, slot).limb;
-    default:
-      return 0;
-  }
+std::int32_t OwnState(Items::ItemHandle item, Items::ContainerWorld& records) {
+  const auto& inventory = records.Inventory();
+  const auto checked = inventory.Check(item);
+  if (!checked) records.Refuse(checked.error());
+  if (const auto* weapon = inventory.Weapon(item)) return weapon->equipped;
+  if (const auto* shield = inventory.Shield(item)) return shield->equipped;
+  if (const auto* armor = inventory.Armor(item)) return armor->worn_limb;
+  return 0;
 }
 
-bool KeyItem(std::int32_t slot, Items::ContainerWorld& records) {
-  return ReadRecord<Items::InventoryMisc>(records, Category::kMisc, slot).id >=
-         kFirstKeyItem;
+bool KeyItem(Items::ItemHandle item, Items::ContainerWorld& records) {
+  const auto& inventory = records.Inventory();
+  const auto* misc = inventory.Misc(item);
+  if (misc == nullptr) records.Refuse("invalid container misc handle");
+  const auto ref = inventory.Items().Find(misc->definition);
+  const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+  if (definition == nullptr) {
+    records.Refuse("missing container misc definition");
+  }
+  return definition->kind == Content::ItemKind::kKey ||
+         definition->kind == Content::ItemKind::kSigil;
 }
 
-bool ParentEquipped(Category parent_category, std::int32_t parent,
-                    Items::ContainerWorld& records) {
-  if (parent_category == Category::kWeapon) {
-    return ReadRecord<Items::InventoryWeapon>(records, parent_category,
-                                              parent - 1)
-               .is_equipped != 0;
-  }
-  return ReadRecord<Items::InventoryShield>(records, parent_category,
-                                            parent - 1)
-             .is_equipped != 0;
+bool ParentEquipped(Items::ItemHandle parent, Items::ContainerWorld& records) {
+  return OwnState(parent, records) != 0;
 }
 
 struct TransferBlock {
@@ -544,96 +498,54 @@ struct TransferBlock {
   std::uint32_t message = kItemCannotTransfer;
 };
 
-TransferBlock FindTransferBlock(Category category, std::int32_t slot,
+TransferBlock FindTransferBlock(Category category, Items::ItemHandle item,
                                 TransferWorld& world) {
   auto& records = Active(world);
   TransferBlock block{};
   if (category == Category::kWeapon || category == Category::kShield ||
       category == Category::kArmor) {
-    block.blocked = OwnState(category, slot, records);
+    block.blocked = OwnState(item, records);
     block.message = kItemInUse;
   } else if (category == Category::kMisc) {
-    block.blocked = KeyItem(slot, records) ? 1 : 0;
+    block.blocked = KeyItem(item, records) ? 1 : 0;
   }
-  const auto weapon =
-      Items::ContainerParentWeaponIndex(category, slot, records);
-  if (weapon != 0) {
+  const auto weapon = Items::ContainerParentWeaponIndex(item, records);
+  if (weapon) {
     block.blocked = 1;
-    block.message =
-        world.MenuTextEntry(ParentEquipped(Category::kWeapon, weapon, records)
-                                ? kParentEquippedMessage
-                                : kParentStoredMessage);
+    block.message = world.MenuTextEntry(ParentEquipped(*weapon, records)
+                                            ? kParentEquippedMessage
+                                            : kParentStoredMessage);
   }
-  const auto shield =
-      Items::ContainerParentShieldIndex(category, slot, records);
-  if (shield != 0) {
+  const auto shield = Items::ContainerParentShieldIndex(item, records);
+  if (shield) {
     block.blocked = 1;
-    block.message =
-        world.MenuTextEntry(ParentEquipped(Category::kShield, shield, records)
-                                ? kParentEquippedMessage
-                                : kParentStoredMessage);
+    block.message = world.MenuTextEntry(ParentEquipped(*shield, records)
+                                            ? kParentEquippedMessage
+                                            : kParentStoredMessage);
   }
   return block;
 }
 
-std::int32_t StagedItemCount(TransferWorld& world) {
-  std::int32_t total = 0;
-  for (std::int32_t value = 0; value < kRecordCategoryCount; ++value) {
-    total = WrappingAdd(
-        total, Items::CountContainerItems(
-                   CategoryAt(value), world.Records(TransferStorage::kStaged)));
-  }
-  return total;
-}
-
-// The misc stack's count left over once every staged stack of the same item
-// is filled to 100.
-std::int32_t MiscOverflow(std::int32_t slot, TransferWorld& world) {
-  const auto item =
-      ReadRecord<Items::InventoryMisc>(Active(world), Category::kMisc, slot);
-  auto& staged = world.Records(TransferStorage::kStaged);
-  std::int32_t remaining = item.count;
-  for (std::int32_t row = 0; row < staged.Capacity(Category::kMisc); ++row) {
-    const auto stack =
-        ReadRecord<Items::InventoryMisc>(staged, Category::kMisc, row);
-    if (stack.id == item.id) {
-      remaining = WrappingAdd(remaining, stack.count - kMiscStackOverflowBase);
-    }
-  }
-  return remaining;
-}
-
 // Returns whether the misc item cannot be transferred and the row's message.
-std::pair<std::int32_t, std::uint32_t> MiscTransferBlock(std::int32_t slot,
+std::pair<std::int32_t, std::uint32_t> MiscTransferBlock(Items::ItemHandle item,
                                                          TransferWorld& world) {
-  const auto staged_total = StagedItemCount(world);
   world.PreviewTransferredMisc();
-  auto room = world.CopyItem(Index(Category::kMisc), TransferStorage::kPreview,
-                             slot, TransferStorage::kActive);
-  if (world.Flag(TransferFlag::kBrowsingGadgetBag) == 0 &&
-      room > kContainerMiscTransferLimit) {
-    room = 0;
-  }
-  auto message = kMiscStorageFull;
-  if (room != 0 && staged_total == kStagedTotalLimit) {
-    room = MiscOverflow(slot, world) < 1 ? 1 : 0;
-    message = kMiscStackFull;
-  }
-  return {room == 0 ? 1 : 0, message};
+  const auto error = world.TransferCapacityError(item);
+  return {error == 0 ? 0 : 1, error == 1 ? kMiscStackFull : kMiscStorageFull};
 }
 
-void AddTransferRow(Category category, std::int32_t slot, ActionRows& rows,
+void AddTransferRow(Category category, Items::ItemHandle item, ActionRows& rows,
                     TransferWorld& world) {
-  const auto block = FindTransferBlock(category, slot, world);
+  const auto block = FindTransferBlock(category, item, world);
   std::int32_t unavailable = block.blocked;
   if (block.blocked != 0) {
     rows.texts[1] = MenuText(block.message);
   } else if (category == Category::kMisc) {
-    const auto [misc_blocked, message] = MiscTransferBlock(slot, world);
+    const auto [misc_blocked, message] = MiscTransferBlock(item, world);
     unavailable = misc_blocked;
     rows.texts[1] = MenuText(message);
   } else {
-    unavailable = world.TransferCapacityError(category, slot);
+    unavailable = world.TransferCapacityError(item);
     rows.texts[1] = MenuTextAt(
         world, static_cast<std::size_t>(unavailable) + kCapacityErrorMessage);
   }
@@ -648,28 +560,22 @@ void AddTransferRow(Category category, std::int32_t slot, ActionRows& rows,
   rows.count = 1;
 }
 
-std::int32_t DiscardBlock(Category category, std::int32_t slot,
+std::int32_t DiscardBlock(Category category, Items::ItemHandle item,
                           Items::ContainerWorld& records) {
   std::int32_t block = 0;
   if (category == Category::kWeapon || category == Category::kShield ||
       category == Category::kArmor) {
-    block = OwnState(category, slot, records) != 0 ? 1 : 0;
-  } else if (category == Category::kMisc && KeyItem(slot, records)) {
+    block = OwnState(item, records) != 0 ? 1 : 0;
+  } else if (category == Category::kMisc && KeyItem(item, records)) {
     block = kKeyItemDiscardBlock;
   }
-  const auto weapon =
-      Items::ContainerParentWeaponIndex(category, slot, records);
-  if (weapon != 0) {
-    block = ParentEquipped(Category::kWeapon, weapon, records)
-                ? 1
-                : kStoredParentDiscardBlock;
+  const auto weapon = Items::ContainerParentWeaponIndex(item, records);
+  if (weapon) {
+    block = ParentEquipped(*weapon, records) ? 1 : kStoredParentDiscardBlock;
   }
-  const auto shield =
-      Items::ContainerParentShieldIndex(category, slot, records);
-  if (shield != 0) {
-    block = ParentEquipped(Category::kShield, shield, records)
-                ? 1
-                : kStoredParentDiscardBlock;
+  const auto shield = Items::ContainerParentShieldIndex(item, records);
+  if (shield) {
+    block = ParentEquipped(*shield, records) ? 1 : kStoredParentDiscardBlock;
   }
   return block;
 }
@@ -682,20 +588,21 @@ void AddRow(ActionRows& rows, ItemListState& state, TransferText name,
   state.action_ids[rows.count] = action;
 }
 
-void AddOptionalRows(Category category, std::int32_t slot, ActionRows& rows,
-                     ItemListState& state, TransferWorld& world) {
+void AddOptionalRows(Category category, Items::ItemHandle item,
+                     ActionRows& rows, ItemListState& state,
+                     TransferWorld& world) {
   auto& records = Active(world);
   if (category == Category::kBlade || category == Category::kGrip ||
       category == Category::kGem) {
     auto help = ItemHelp(kJumpActionHelp);
-    if (Items::ContainerParentWeaponIndex(category, slot, records) == 0 &&
-        Items::ContainerParentShieldIndex(category, slot, records) == 0) {
+    if (!Items::ContainerParentWeaponIndex(item, records) &&
+        !Items::ContainerParentShieldIndex(item, records)) {
       help = ItemHelp(kJumpActionUnattached);
       rows.types[1] = 1;
     }
     AddRow(rows, state, ItemHelp(kJumpActionName), help, kActionJumpToParent);
   }
-  const auto discard_block = DiscardBlock(category, slot, records);
+  const auto discard_block = DiscardBlock(category, item, records);
   auto discard_help = ItemHelp(kDiscardActionHelp);
   if (discard_block != 0) {
     discard_help = ItemHelp(world.ItemHelpEntry(
@@ -706,7 +613,7 @@ void AddOptionalRows(Category category, std::int32_t slot, ActionRows& rows,
          kActionDiscard);
   if (category == Category::kMisc) {
     auto help = ItemHelp(kDiscardOneHelp);
-    if (KeyItem(slot, records)) {
+    if (KeyItem(item, records)) {
       help = ItemHelp(kKeyItemHelp);
       rows.types[rows.count] = 1;
     }
@@ -719,13 +626,11 @@ void AddOptionalRows(Category category, std::int32_t slot, ActionRows& rows,
 void BuildActionRows(Category category, ItemListState& state,
                      TransferWorld& world) {
   world.SetFlag(TransferFlag::kControlsMode, 0);
-  const auto slot = static_cast<std::int32_t>(
-                        OrderToken(world, category, state.selected_row)) -
-                    1;
+  const auto item = OrderItem(world, category, state.selected_row);
   ActionRows rows{};
-  AddTransferRow(category, slot, rows, world);
+  AddTransferRow(category, item, rows, world);
   state.action_ids[1] = kActionTransfer;
-  AddOptionalRows(category, slot, rows, state, world);
+  AddOptionalRows(category, item, rows, state, world);
   world.CreateActionRows(
       static_cast<std::int32_t>(rows.count), Index(category) + kActionMenuBase,
       std::span(rows.texts).first(rows.count * 2), rows.types);
@@ -734,19 +639,9 @@ void BuildActionRows(Category category, ItemListState& state,
 
 // --- case 9: the chosen action (234.c:2826) -----------------------------
 
-std::int32_t SelectedSlot(Category category, ItemListState& state,
-                          TransferWorld& world) {
-  return static_cast<std::int32_t>(
-             OrderToken(world, category, state.selected_row)) -
-         1;
-}
-
-std::int32_t DiscardToken(Category category, ItemListState& state,
-                          TransferWorld& world) {
-  return static_cast<std::int32_t>(
-             OrderToken(world, category, state.selected_row)) |
-         static_cast<std::int32_t>(static_cast<std::uint32_t>(category)
-                                   << kDiscardCategoryShift);
+Items::ItemHandle SelectedItem(Category category, ItemListState& state,
+                               TransferWorld& world) {
+  return OrderItem(world, category, state.selected_row);
 }
 
 void RunAction(std::uint8_t action, Category category, ItemListState& state,
@@ -754,7 +649,7 @@ void RunAction(std::uint8_t action, Category category, ItemListState& state,
   switch (action) {
     case kActionTransfer:
       world.InitializeInformationBox();
-      world.StageItemTransfer(category, SelectedSlot(category, state, world));
+      world.StageItemTransfer(SelectedItem(category, state, world));
       world.ClearMenuExcept(kCategoryTitleRow);
       state.step = kListAwaitRebuild;
       break;
@@ -764,20 +659,20 @@ void RunAction(std::uint8_t action, Category category, ItemListState& state,
       state.step = kListJumpToParent;
       break;
     case kActionDiscard: {
-      auto token = DiscardToken(category, state, world);
-      if (category == Category::kMisc &&
-          ReadRecord<Items::InventoryMisc>(Active(world), category,
-                                           SelectedSlot(category, state, world))
-                  .count >= 2) {
-        token |= kDiscardStack;
+      const auto item = SelectedItem(category, state, world);
+      std::uint8_t kind = 0;
+      if (category == Category::kMisc) {
+        const auto* misc = Active(world).Inventory().Misc(item);
+        if (misc == nullptr) world.Refuse("missing discard misc item");
+        if (misc->count >= 2) kind = 1;
       }
-      static_cast<void>(world.UpdateDiscardMenu(token));
+      static_cast<void>(world.UpdateDiscardMenu(DiscardEntry{item, kind}));
       state.step = kListDiscard;
       break;
     }
     case kActionDiscardOne:
       static_cast<void>(world.UpdateDiscardMenu(
-          DiscardToken(category, state, world) | kDiscardSingle));
+          DiscardEntry{SelectedItem(category, state, world), 2}));
       state.step = kListDiscard;
       break;
     case kActionSort:
@@ -819,19 +714,15 @@ std::int32_t UpdateActionChoice(Category category, ItemListState& state,
 void JumpToParent(Category category, ItemListState& state,
                   TransferWorld& world) {
   if (!world.RowsIdle()) return;
-  const auto slot = SelectedSlot(category, state, world);
+  const auto item = SelectedItem(category, state, world);
   auto& records = Active(world);
-  std::int32_t parent =
-      Items::ContainerParentWeaponIndex(category, slot, records);
-  auto parent_category = Category::kWeapon;
-  if (parent == 0) {
-    parent = Items::ContainerParentShieldIndex(category, slot, records);
-    parent_category = Category::kShield;
-  }
+  auto parent = Items::ContainerParentWeaponIndex(item, records);
+  if (!parent) parent = Items::ContainerParentShieldIndex(item, records);
+  if (!parent) world.Refuse("selected container part has no parent");
+  const auto parent_category = Items::ContainerCategory(*parent);
   const auto count = Items::CountContainerItems(parent_category, records);
   const auto found = Items::FindContainerItemRow(
-      parent_category, parent - 1, CategoryOrder(world, parent_category),
-      records);
+      *parent, CategoryOrder(world, parent_category), records);
   auto row = found - 1;
   std::int32_t page = 0;
   if (count > kVisibleItemRows && row >= kVisibleItemRows) {
@@ -881,28 +772,15 @@ void BuildPendingList(Category category, ItemListState& state,
 }
 
 void CommitPendingTransfers(TransferWorld& world) {
-  // The original loops until RebuildPendingTransfers drains the list; a list
-  // that never drains is refused instead of hanging.
-  for (std::size_t round = 0;; ++round) {
-    const auto pending = world.PendingTransfers();
-    if (pending.empty()) world.Refuse("missing pending-transfer list");
-    const std::uint32_t token = pending[0];
-    if (token == 0) return;
-    if (round > kPendingTransferCount) {
-      world.Refuse("pending transfers did not drain");
-    }
-    const auto category_value = token >> kTokenCategoryShift;
-    if (category_value >= static_cast<std::uint32_t>(kRecordCategoryCount)) {
-      world.Refuse("pending transfer category outside records");
-    }
-    const auto slot = static_cast<std::int32_t>((token - 1U) & kTokenSlotMask);
-    static_cast<void>(world.CopyItem(
-        static_cast<std::int32_t>(category_value) | kCopyItem,
-        TransferStorage::kOther, slot, TransferStorage::kStaged));
-    Items::ClearContainerItem(static_cast<Category>(category_value), slot,
-                              world.Records(TransferStorage::kStaged));
-    world.RebuildPendingTransfers();
+  const auto pending = world.PendingTransfers();
+  if (pending.size() > kPendingTransferCount) {
+    world.Refuse("pending transfer list is too long");
   }
+  const auto transferred = Items::CommitContainerTransfers(
+      world.Records(TransferStorage::kOther).Inventory(),
+      world.Records(TransferStorage::kStaged).Inventory(), pending);
+  if (!transferred) world.Refuse(transferred.error());
+  world.RebuildPendingTransfers();
 }
 
 // decomp: case 15 of func_80107490 (src/MENU/MENUD.PRG/234.c:2964).
@@ -969,7 +847,8 @@ std::int32_t RunLateStep(Category category, ItemListState& state,
       JumpToParent(category, state, world);
       return 0;
     case kListDiscard:
-      return AwaitDialog(world.UpdateDiscardMenu(0), true, state, world);
+      return AwaitDialog(world.UpdateDiscardMenu(std::nullopt), true, state,
+                         world);
     case kListSort:
       return AwaitDialog(world.UpdateSortMenu(0), false, state, world);
     case kListPendingRows:
@@ -1154,14 +1033,12 @@ void UpdateCategoryHeader(std::int32_t offset, TransferWorld& world) {
                              kCategoryName + (pending_name ? 1U : 0U))});
   world.SetRowSelected(kCategoryHeaderRow, true);
   if (category == Category::kManage) {
-    const auto pending = world.PendingTransfers();
-    std::uint16_t count = 0;
-    while (count < kPendingTitleCapacity) {
-      if (count >= pending.size()) world.Refuse("short pending-transfer list");
-      if (pending[count] == 0) break;
-      ++count;
+    const auto count = world.PendingTransfers().size();
+    if (count > kPendingTitleCapacity) {
+      world.Refuse("pending transfer list is too long");
     }
-    world.SetRowCounts(kCategoryHeaderRow, count, kPendingTitleCapacity);
+    world.SetRowCounts(kCategoryHeaderRow, static_cast<std::uint16_t>(count),
+                       kPendingTitleCapacity);
     return;
   }
   const std::uint16_t max = browsing ? world.InventoryCapacity(category)
@@ -1223,8 +1100,6 @@ constexpr std::int32_t kCapacityRowsY = 0x58;
 constexpr std::int32_t kCapacityRowStep = 12;
 constexpr std::int32_t kCapacityCountX = 0x70;
 constexpr std::int32_t kPendingCountY = 0xA0;
-constexpr std::int32_t kGadgetBagMiscLimit = 0x100;
-constexpr std::int32_t kContainerMiscLimit = 0x40;
 
 void DrawControlsPrompt(std::int32_t x, TransferWorld& world) {
   world.DrawButtonPromptBackground(x, kPromptTop, kPromptTopWidth,
@@ -1278,8 +1153,8 @@ void DrawCapacityList(std::int32_t x, TransferWorld& world) {
         capacity, WrappingAdd(x, XY(kCapacityCountX, row_y)), projected);
   }
   world.DrawCapacityCount(world.Flag(TransferFlag::kBrowsingGadgetBag) != 0
-                              ? kGadgetBagMiscLimit
-                              : kContainerMiscLimit,
+                              ? world.ContainerCapacity(Category::kMisc)
+                              : world.InventoryCapacity(Category::kMisc),
                           WrappingAdd(x, XY(kCapacityCountX, kPendingCountY)),
                           world.TransferredMiscCount());
 }
@@ -1404,24 +1279,33 @@ std::optional<std::int32_t> ChooseDirection(TransferDirectionState& state,
 // decomp: MENUD.PRG setWeaponUi (src/MENU/MENUD.PRG/234.c:811; was
 // _setWeaponUi)
 WeaponRow BuildWeaponRow(Framework::ItemTextHost& host,
-                         const Items::InventoryWeapon& weapon,
+                         Items::ItemHandle weapon,
                          Items::ContainerWorld& records,
                          std::span<std::uint8_t> buffer) {
+  if (host.Inventory() != &records.Inventory()) {
+    records.Refuse("container weapon row has a different inventory owner");
+  }
   Items::WeaponLoadout loadout{};
-  const auto status = BuildWeaponStats(loadout, &weapon, records);
+  const auto status = BuildWeaponStats(loadout, weapon, records);
+  if (!status) records.Refuse(status.error());
   auto text = Framework::FormatWeaponRow(host, loadout, buffer);
-  text.name = Framework::TextRef{.source = Framework::TextSource::kWeaponName};
-  return {text, status};
+  text.name = Framework::TextRef{.source = Framework::TextSource::kWeaponName,
+                                 .item = weapon};
+  return {text, {}};
 }
 
 // decomp: MENUD.PRG setShieldUi (src/MENU/MENUD.PRG/234.c:821; was
 // _setShieldUi)
 Framework::ItemRowText BuildShieldRow(Framework::ItemTextHost& host,
-                                      const Items::InventoryShield& shield,
+                                      Items::ItemHandle shield,
                                       Items::ContainerWorld& records,
                                       std::span<std::uint8_t> buffer) {
+  if (host.Inventory() != &records.Inventory()) {
+    records.Refuse("container shield row has a different inventory owner");
+  }
   Items::ShieldLoadout loadout{};
-  BuildShieldStats(loadout, &shield, records);
+  const auto loaded = BuildShieldStats(loadout, shield, records);
+  if (!loaded) records.Refuse(loaded.error());
   return Framework::FormatShieldRow(host, loadout, buffer);
 }
 

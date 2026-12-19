@@ -7,9 +7,9 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -17,6 +17,8 @@
 
 #include "Battle/Hud.hpp"
 #include "Content/ActorAssetsLive.hpp"
+#include "Content/MaterialCatalog.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/ContainerMenuDialogsLiveFixture.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
@@ -27,8 +29,11 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentMenus.hpp"
 #include "Menu/Inventory/EquipmentMenusLive.hpp"
+#include "Menu/Inventory/EquipmentRows.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
+#include "Render/EncodedText.hpp"
+#include "TestSupport/Inventory.hpp"
 
 // Contracts of the equipment menu (MENU3.PRG 16C.c:343-1233): the four slot
 // menus, the handler table that picks one for a top-menu row, and the top
@@ -36,6 +41,8 @@
 namespace {
 namespace inv = VS::Menu::Inventory;
 namespace fw = VS::Menu::Framework;
+namespace item = VS::Items;
+namespace test = VS::test_support;
 using inv::EquipmentMenu;
 using inv::EquipmentTable;
 using Calls = std::vector<std::string>;
@@ -48,7 +55,6 @@ constexpr std::int32_t kListQuit = -3;
 constexpr std::uint16_t kNoneName = 300;
 constexpr std::uint16_t kNoneDescription = 310;
 constexpr std::uint16_t kFirstHint = 400;
-constexpr int kSlotShift = 19;
 constexpr int kRowTypeShift = 9;
 constexpr std::array<std::int32_t, inv::kEquipmentTopRows> kTopRowTypes{
     0x78, 0x79, 0x69, 0x6A, 0x68, 0x6D, 0x6B, 0x7A,
@@ -64,10 +70,52 @@ constexpr std::array<std::int32_t, inv::kEquipmentTopRows> kTopRowTypes{
   return (0x100 * (static_cast<std::int32_t>(table) + 1)) + slot;
 }
 
-// A choice row's flags: the formatter's, then the 1-based slot.
+// Native identity no longer occupies the row's presentation flags.
 [[nodiscard]] constexpr std::int32_t ChoiceFlags(EquipmentTable table,
                                                  std::int32_t slot) {
-  return FormatFlags(table, slot) | ((slot + 1) << kSlotShift);
+  return FormatFlags(table, slot);
+}
+
+item::InventoryTable NativeTable(EquipmentTable table) {
+  switch (table) {
+    case EquipmentTable::kWeapons:
+      return item::InventoryTable::kWeapon;
+    case EquipmentTable::kShields:
+      return item::InventoryTable::kShield;
+    case EquipmentTable::kArmor:
+      return item::InventoryTable::kArmor;
+    case EquipmentTable::kBlades:
+      return item::InventoryTable::kBlade;
+  }
+  throw std::logic_error("unknown equipment table");
+}
+
+item::InventoryModel MenuInventory(std::uint16_t capacity) {
+  auto policy = item::kCarriedPolicy;
+  if (capacity != 0) policy.capacities.fill(capacity);
+  item::InventoryState state;
+  for (std::uint16_t slot = 0;
+       slot < policy.Capacity(item::InventoryTable::kBlade); ++slot) {
+    state.blades.push_back({slot, test::InventoryBlade()});
+  }
+  for (std::uint16_t slot = 0;
+       slot < policy.Capacity(item::InventoryTable::kGrip); ++slot) {
+    state.grips.push_back({slot, test::InventoryGrip()});
+  }
+  for (std::uint16_t slot = 0;
+       slot < policy.Capacity(item::InventoryTable::kWeapon); ++slot) {
+    state.weapons.push_back({slot, {.blade = slot, .grip = slot}});
+  }
+  for (std::uint16_t slot = 0;
+       slot < policy.Capacity(item::InventoryTable::kShield); ++slot) {
+    state.shields.push_back({slot, {.base = test::InventoryArmor(127)}});
+  }
+  for (std::uint16_t slot = 0;
+       slot < policy.Capacity(item::InventoryTable::kArmor); ++slot) {
+    state.armor.push_back({slot, test::InventoryArmor()});
+  }
+  return test::InventoryValue(item::InventoryModel::FromState(
+      test::InventoryCatalog(), policy, std::move(state)));
 }
 
 // Records each call the menus make, in order, and serves configurable
@@ -75,25 +123,22 @@ constexpr std::array<std::int32_t, inv::kEquipmentTopRows> kTopRowTypes{
 class FakeHost final : public inv::EquipmentMenusHost {
  public:
   Calls calls;
+  item::InventoryModel inventory;
   std::array<std::int32_t, 5> counts{};
-  std::array<std::array<std::uint8_t, 16>, 3> listed{};
-  std::array<bool, 8> weapons_held{};
-  std::array<bool, 8> shields_held{};
-  std::array<std::uint8_t, 16> limbs{};
-  std::array<std::uint8_t, 16> categories{};
-  std::array<std::uint8_t, 8> weapon_blades{};
-  std::array<inv::BladeModel, 16> blades{};
-  std::array<inv::ShieldModel, 8> shields{};
+  std::array<std::vector<std::uint16_t>, 3> listed{};
+  std::optional<std::uint16_t> blade_reference_override;
+  std::optional<inv::BladeModel> blade_override;
   std::optional<inv::HeldBlade> held = inv::HeldBlade{};
   std::array<bool, 11> two_handed{};
   bool rows_idle = true;
   std::array<std::uint16_t, inv::kEquipmentMenuTextEntries> menu_text{};
   std::int32_t selected_choice = kListOpen;
-  std::uint8_t highlighted_item = 0;
+  std::optional<item::ItemHandle> highlighted_item;
   // The list's input moves the highlight here.
-  std::optional<std::uint8_t> item_after_input;
+  std::optional<std::optional<item::ItemHandle>> item_after_input;
   int reload_frames = 0;
   std::vector<std::int32_t> choice_flags;
+  std::vector<std::optional<item::ItemHandle>> choice_items;
   std::array<std::int32_t, inv::kEquipmentTopRows> top_flags{};
   std::deque<fw::MenuRow> items;
   bool square = false;
@@ -101,12 +146,59 @@ class FakeHost final : public inv::EquipmentMenusHost {
   std::int32_t highlighted_row = 0;
   std::int32_t dispatch_result = 0;
 
-  FakeHost() {
+  explicit FakeHost(std::uint16_t capacity = 0)
+      : inventory(MenuInventory(capacity)) {
     menu_text[20] = kNoneName;
     menu_text[21] = kNoneDescription;
     for (std::uint16_t row = 0; row < inv::kEquipmentTopRows; ++row) {
       menu_text[12U + row] = static_cast<std::uint16_t>(kFirstHint + row);
     }
+  }
+
+  item::ItemHandle Item(EquipmentTable table, std::int32_t slot) {
+    const auto value = ItemAt(table, slot);
+    if (!value) FAIL("missing menu fixture item");
+    return *value;
+  }
+  void AfterInput(EquipmentTable table, std::uint16_t token) {
+    item_after_input.emplace(token == 0 ? std::nullopt
+                                        : ItemAt(table, token - 1));
+  }
+  void Wear(std::int32_t slot, std::uint8_t limb) {
+    test::InventoryOk(inventory.Wear(Item(EquipmentTable::kArmor, slot), limb));
+  }
+  void SetCategory(std::int32_t slot, std::uint8_t category) {
+    const auto handle = Item(EquipmentTable::kArmor, slot);
+    const auto* current = inventory.Armor(handle);
+    if (current == nullptr) FAIL("missing menu armor");
+    auto armor = *current;
+    armor.category = category;
+    test::InventoryOk(inventory.Update(handle, std::move(armor)));
+  }
+  void SetEquipped(EquipmentTable table, std::int32_t slot) {
+    test::InventoryOk(inventory.SetEquipped(Item(table, slot), true));
+  }
+  void SetWeaponModel(std::int32_t slot, inv::BladeModel model) {
+    const auto* weapon = inventory.Weapon(Item(EquipmentTable::kWeapons, slot));
+    if (weapon == nullptr) FAIL("missing menu weapon");
+    const auto blade = test::InventoryHandle(
+        inventory, item::InventoryTable::kBlade, weapon->blade);
+    const auto* current = inventory.Blade(blade);
+    if (current == nullptr) FAIL("missing menu blade");
+    auto value = *current;
+    value.category = model.category;
+    value.model = model.model_id;
+    value.material = VS::Content::kMaterialIds.at(model.material);
+    test::InventoryOk(inventory.Update(blade, std::move(value)));
+  }
+  void SetShieldModel(std::int32_t slot, inv::ShieldModel model) {
+    const auto handle = Item(EquipmentTable::kShields, slot);
+    const auto* current = inventory.Shield(handle);
+    if (current == nullptr) FAIL("missing menu shield");
+    auto value = current->base;
+    value.model = model.model_id;
+    value.material = VS::Content::kMaterialIds.at(model.material);
+    test::InventoryOk(inventory.Update(handle, std::move(value)));
   }
 
   void Log(std::string_view name, std::initializer_list<std::int64_t> values) {
@@ -122,43 +214,76 @@ class FakeHost final : public inv::EquipmentMenusHost {
     Log("count", {category});
     return counts.at(static_cast<std::size_t>(category));
   }
-  std::uint8_t ListedSlot(EquipmentTable table,
-                          std::int32_t position) override {
-    return listed.at(Index(table)).at(static_cast<std::size_t>(position));
+  std::int32_t Capacity(EquipmentTable table) override {
+    return inventory.Policy().Capacity(NativeTable(table));
+  }
+  std::optional<item::ItemHandle> ItemAt(EquipmentTable table,
+                                         std::int32_t slot) override {
+    return slot < 0 ? std::nullopt
+                    : inventory.HandleAt(NativeTable(table),
+                                         static_cast<std::size_t>(slot));
+  }
+  bool Contains(item::ItemHandle handle) override {
+    return inventory.Check(handle).has_value();
+  }
+  std::uint16_t ListedSlot(EquipmentTable table,
+                           std::int32_t position) override {
+    const auto& order = listed.at(Index(table));
+    return static_cast<std::size_t>(position) < order.size()
+               ? order[static_cast<std::size_t>(position)]
+               : 0;
   }
   bool IsEquipped(EquipmentTable table, std::int32_t slot) override {
-    const auto index = static_cast<std::size_t>(slot);
+    const auto handle = ItemAt(table, slot);
+    if (!handle) return false;
     switch (table) {
-      case EquipmentTable::kWeapons:
-        return weapons_held.at(index);
-      case EquipmentTable::kShields:
-        return shields_held.at(index);
+      case EquipmentTable::kWeapons: {
+        const auto* weapon = inventory.Weapon(*handle);
+        return weapon != nullptr && weapon->equipped;
+      }
+      case EquipmentTable::kShields: {
+        const auto* shield = inventory.Shield(*handle);
+        return shield != nullptr && shield->equipped;
+      }
       case EquipmentTable::kArmor:
+      case EquipmentTable::kBlades:
         break;
     }
     return false;
   }
-  void MarkEquipped(EquipmentTable table, std::int32_t slot) override {
-    Log("mark", {static_cast<std::int64_t>(table), slot});
-  }
   std::uint8_t ArmorLimb(std::int32_t slot) override {
-    return limbs.at(static_cast<std::size_t>(slot));
+    const auto handle = ItemAt(EquipmentTable::kArmor, slot);
+    const auto* armor = handle ? inventory.Armor(*handle) : nullptr;
+    return armor != nullptr ? armor->worn_limb : 0;
   }
   std::uint8_t ArmorCategory(std::int32_t slot) override {
-    return categories.at(static_cast<std::size_t>(slot));
+    const auto handle = ItemAt(EquipmentTable::kArmor, slot);
+    const auto* armor = handle ? inventory.Armor(*handle) : nullptr;
+    return armor != nullptr ? armor->category : 0;
   }
-  void SetArmorLimb(std::int32_t slot, std::uint8_t limb) override {
-    Log("limb", {slot, limb});
-    limbs.at(static_cast<std::size_t>(slot)) = limb;
-  }
-  std::uint8_t WeaponBlade(std::int32_t slot) override {
-    return weapon_blades.at(static_cast<std::size_t>(slot));
+  std::uint16_t WeaponBlade(std::int32_t slot) override {
+    if (blade_reference_override) return *blade_reference_override;
+    const auto* weapon = inventory.Weapon(Item(EquipmentTable::kWeapons, slot));
+    if (weapon == nullptr) FAIL("missing menu weapon");
+    return static_cast<std::uint16_t>(weapon->blade + 1);
   }
   inv::BladeModel Blade(std::int32_t slot) override {
-    return blades.at(static_cast<std::size_t>(slot));
+    if (blade_override) return *blade_override;
+    const auto* blade = inventory.Blade(Item(EquipmentTable::kBlades, slot));
+    if (blade == nullptr) FAIL("missing menu blade");
+    item::EquipmentPart part{};
+    test::InventoryOk(
+        item::ReadInventoryBladeStats(part, *blade, inventory.Items()));
+    return {part.category, static_cast<std::uint8_t>(part.weapon_model_id),
+            part.material};
   }
   inv::ShieldModel Shield(std::int32_t slot) override {
-    return shields.at(static_cast<std::size_t>(slot));
+    const auto* shield = inventory.Shield(Item(EquipmentTable::kShields, slot));
+    if (shield == nullptr) FAIL("missing menu shield");
+    item::EquipmentPart part{};
+    test::InventoryOk(
+        item::ReadInventoryArmorStats(part, shield->base, inventory.Items()));
+    return {static_cast<std::uint8_t>(part.weapon_model_id), part.material};
   }
   std::optional<inv::HeldBlade> HeldWeapon() override {
     Log("held", {});
@@ -181,9 +306,15 @@ class FakeHost final : public inv::EquipmentMenusHost {
     Log("format", {static_cast<std::int64_t>(table), slot, row});
     return FormatFlags(table, slot);
   }
-  void CreateChoiceRows(std::span<const std::int32_t> flags) override {
-    Log("rows", {static_cast<std::int64_t>(flags.size())});
-    choice_flags.assign(flags.begin(), flags.end());
+  void CreateChoiceRows(
+      std::span<const inv::EquipmentChoice> choices) override {
+    Log("rows", {static_cast<std::int64_t>(choices.size())});
+    choice_flags.clear();
+    choice_items.clear();
+    for (const auto& choice : choices) {
+      choice_flags.push_back(choice.flags);
+      choice_items.push_back(choice.item);
+    }
   }
   void UpdateChoices(std::int32_t has_sfx) override {
     Log("choices", {has_sfx});
@@ -192,7 +323,9 @@ class FakeHost final : public inv::EquipmentMenusHost {
     }
   }
   std::int32_t SelectedChoice() override { return selected_choice; }
-  std::uint8_t HighlightedItem() override { return highlighted_item; }
+  std::optional<item::ItemHandle> HighlightedItem() override {
+    return highlighted_item;
+  }
   void PreviewItem(EquipmentMenu menu, std::int32_t item) override {
     Log("preview", {static_cast<std::int64_t>(menu), item});
   }
@@ -205,16 +338,30 @@ class FakeHost final : public inv::EquipmentMenusHost {
   }
   void ClearMenuExcept(std::int32_t row) override { Log("clear", {row}); }
   void FlyOutRowLeft(std::int32_t row) override { Log("flyout", {row}); }
-  void UnequipWeapon() override { Log("unequip weapon", {}); }
-  void UnequipShield() override { Log("unequip shield", {}); }
-  void EquipWeapon(std::int32_t slot) override { Log("equip weapon", {slot}); }
-  void EquipShield(std::int32_t slot) override { Log("equip shield", {slot}); }
-  void EquipArmor(std::int32_t part,
-                  std::optional<std::int32_t> slot) override {
-    Log("equip armor", {part, slot.value_or(-1)});
+  void UnequipWeapon() override {
+    Log("unequip weapon", {});
+    Unequip(EquipmentTable::kWeapons);
   }
-  void EquipAccessory(std::optional<std::int32_t> slot) override {
-    Log("equip accessory", {slot.value_or(-1)});
+  void UnequipShield() override {
+    Log("unequip shield", {});
+    Unequip(EquipmentTable::kShields);
+  }
+  void EquipWeapon(item::ItemHandle handle) override {
+    Log("equip weapon", {handle.slot});
+    test::InventoryOk(inventory.SetEquipped(handle, true));
+  }
+  void EquipShield(item::ItemHandle handle) override {
+    Log("equip shield", {handle.slot});
+    test::InventoryOk(inventory.SetEquipped(handle, true));
+  }
+  void EquipArmor(std::int32_t part,
+                  std::optional<item::ItemHandle> handle) override {
+    Log("equip armor", {part, handle ? handle->slot : -1});
+    SetWorn(handle, static_cast<std::uint8_t>(part + 1));
+  }
+  void EquipAccessory(std::optional<item::ItemHandle> handle) override {
+    Log("equip accessory", {handle ? handle->slot : -1});
+    SetWorn(handle, inv::kAccessoryLimb);
   }
   bool ReloadModels(std::int32_t category, std::int32_t model_id,
                     std::int32_t material) override {
@@ -257,6 +404,29 @@ class FakeHost final : public inv::EquipmentMenusHost {
     Log("dispatch", {row});
     return dispatch_result;
   }
+
+ private:
+  void Unequip(EquipmentTable table) {
+    for (std::int32_t slot = 0; slot < Capacity(table); ++slot) {
+      if (IsEquipped(table, slot)) {
+        test::InventoryOk(inventory.SetEquipped(Item(table, slot), false));
+        return;
+      }
+    }
+  }
+  void SetWorn(std::optional<item::ItemHandle> handle, std::uint8_t limb) {
+    if (handle) {
+      test::InventoryOk(inventory.Wear(*handle, limb));
+      return;
+    }
+    for (std::int32_t slot = 0; slot < Capacity(EquipmentTable::kArmor);
+         ++slot) {
+      if (ArmorLimb(slot) == limb) {
+        Wear(slot, 0);
+        return;
+      }
+    }
+  }
 };
 
 [[nodiscard]] bool Called(const FakeHost& host, std::string_view call) {
@@ -290,17 +460,16 @@ TEST_CASE("Accessory menu opens on the worn accessory's stat preview",
           "[equipment-menus]") {
   FakeHost host;
   host.listed[Index(kArmor)] = {3, 2};
-  host.limbs[1] = inv::kAccessoryLimb;
+  host.Wear(1, inv::kAccessoryLimb);
   inv::AccessoryMenuState state{.selected = 5, .step = 3};
   CHECK(inv::UpdateAccessoryMenu(state, host, 1) == 0);
   CHECK(state.step == 0);
-  CHECK(state.equipped_accessory == 2);
   CHECK(host.calls == Calls{"preview 3 2", "pages 7", "panel 1"});
 
   FakeHost bare;
-  inv::AccessoryMenuState none{.equipped_accessory = 4};
+  inv::AccessoryMenuState none{.step = 3};
   CHECK(inv::UpdateAccessoryMenu(none, bare, 1) == 0);
-  CHECK(none.equipped_accessory == 0);
+  CHECK(none.step == 0);
   CHECK(bare.calls.front() == "preview 3 0");
 }
 
@@ -309,17 +478,19 @@ TEST_CASE("Accessory menu lists the worn accessory then spare ones",
   FakeHost host;
   host.counts[4] = 3;
   host.listed[Index(kArmor)] = {3, 2, 1};
-  host.limbs[1] = inv::kAccessoryLimb;
-  host.categories[0] = inv::kAccessoryLimb;
-  host.categories[2] = inv::kAccessoryLimb;
-  host.limbs[2] = 3;
-  inv::AccessoryMenuState state{.equipped_accessory = 2};
+  host.Wear(1, inv::kAccessoryLimb);
+  host.SetCategory(0, inv::kAccessoryLimb);
+  host.SetCategory(2, inv::kAccessoryLimb);
+  host.Wear(2, 3);
+  inv::AccessoryMenuState state{};
   CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 0);
   CHECK(state.step == 1);
   CHECK(host.calls ==
         Calls{"count 4", "format 2 1 0", "format 2 0 1", "rows 2"});
   CHECK(host.choice_flags ==
         std::vector{ChoiceFlags(kArmor, 1), ChoiceFlags(kArmor, 0)});
+  CHECK(host.choice_items == std::vector<std::optional<item::ItemHandle>>{
+                                 host.Item(kArmor, 1), host.Item(kArmor, 0)});
 }
 
 TEST_CASE("Accessory menu shows none without a worn accessory",
@@ -327,7 +498,7 @@ TEST_CASE("Accessory menu shows none without a worn accessory",
   FakeHost host;
   host.counts[4] = 1;
   host.listed[Index(kArmor)] = {1};
-  host.categories[0] = inv::kAccessoryLimb;
+  host.SetCategory(0, inv::kAccessoryLimb);
   inv::AccessoryMenuState state{};
   CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 0);
   CHECK(host.calls ==
@@ -348,14 +519,14 @@ TEST_CASE("Accessory menu waits for idle rows before listing",
 TEST_CASE("Accessory menu swaps the worn accessory for the chosen one",
           "[equipment-menus]") {
   FakeHost host;
-  host.limbs[1] = inv::kAccessoryLimb;
-  host.highlighted_item = 2;
+  host.Wear(1, inv::kAccessoryLimb);
+  host.highlighted_item = host.Item(kArmor, 1);
   host.selected_choice = 1;
-  host.item_after_input = 1;
-  inv::AccessoryMenuState state{.step = 1, .equipped_accessory = 2};
+  host.AfterInput(kArmor, 1);
+  inv::AccessoryMenuState state{.step = 1};
   CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 0);
   CHECK(host.calls == Join(Join({"preview 3 2", "choices 1"}, Closing(false)),
-                           {"limb 1 0", "limb 0 7", "equip accessory 0"}));
+                           {"equip accessory 0"}));
   CHECK(state.selected == 2);
   CHECK(state.step == 2);
   host.calls.clear();
@@ -370,13 +541,13 @@ TEST_CASE("Accessory menu swaps the worn accessory for the chosen one",
 TEST_CASE("Accessory menu none row takes the accessory off",
           "[equipment-menus]") {
   FakeHost host;
-  host.limbs[1] = inv::kAccessoryLimb;
+  host.Wear(1, inv::kAccessoryLimb);
   host.selected_choice = 0;
-  inv::AccessoryMenuState state{.step = 1, .equipped_accessory = 2};
+  inv::AccessoryMenuState state{.step = 1};
   CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 0);
   CHECK(host.calls == Join(Join({"preview 3 0", "choices 1"}, Closing(false)),
-                           {"limb 1 0", "equip accessory -1"}));
-  CHECK(host.limbs[1] == 0);
+                           {"equip accessory -1"}));
+  CHECK(host.ArmorLimb(1) == 0);
   CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 1);
 }
 
@@ -386,8 +557,8 @@ TEST_CASE("Accessory menu closes without equipping on back and quit",
        {std::pair{kListBack, -1}, std::pair{kListQuit, -2}}) {
     FakeHost host;
     host.selected_choice = choice;
-    host.limbs[1] = inv::kAccessoryLimb;
-    inv::AccessoryMenuState state{.step = 1, .equipped_accessory = 2};
+    host.Wear(1, inv::kAccessoryLimb);
+    inv::AccessoryMenuState state{.step = 1};
     CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 0);
     CHECK(state.step == 3);
     CHECK(host.calls == Join({"preview 3 0", "choices 1"}, Closing(false)));
@@ -395,7 +566,7 @@ TEST_CASE("Accessory menu closes without equipping on back and quit",
     CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 0);
     host.rows_idle = true;
     CHECK(inv::UpdateAccessoryMenu(state, host, 0) == result);
-    CHECK(host.limbs[1] == inv::kAccessoryLimb);
+    CHECK(host.ArmorLimb(1) == inv::kAccessoryLimb);
   }
 }
 
@@ -430,16 +601,18 @@ TEST_CASE("Accessory menu refuses previews and rows past the table",
           "[equipment-menus]") {
   inv::AccessoryMenuState state{.selected = 4, .step = 1};
   FakeHost previewed;
-  previewed.highlighted_item = 17;
+  auto missing = previewed.Item(kArmor, 0);
+  missing.slot = 16;
+  previewed.highlighted_item = missing;
   CHECK_FALSE(inv::UpdateAccessoryMenu(state, previewed, 0).has_value());
   CHECK(previewed.calls.empty());
   FakeHost row;
   row.selected_choice = 17;
   CHECK_FALSE(inv::UpdateAccessoryMenu(state, row, 0).has_value());
-  for (const std::uint8_t item : {std::uint8_t{0}, std::uint8_t{17}}) {
+  for (const std::uint16_t token : {std::uint16_t{0}, std::uint16_t{17}}) {
     FakeHost chosen;
     chosen.selected_choice = 1;
-    chosen.item_after_input = item;
+    chosen.AfterInput(kArmor, token);
     CHECK_FALSE(inv::UpdateAccessoryMenu(state, chosen, 0).has_value());
     CHECK_FALSE(Called(chosen, "clear 40"));
   }
@@ -447,11 +620,17 @@ TEST_CASE("Accessory menu refuses previews and rows past the table",
   CHECK(state.step == 1);
 }
 
-TEST_CASE("Accessory menu refuses a worn slot past the table",
+TEST_CASE("Accessory menu refuses a stale instance after slot reuse",
           "[equipment-menus]") {
   FakeHost worn;
   worn.selected_choice = 0;
-  inv::AccessoryMenuState stale{.step = 1, .equipped_accessory = 17};
+  const auto removed = worn.Item(kArmor, 1);
+  worn.highlighted_item = removed;
+  test::InventoryOk(worn.inventory.Remove(removed));
+  const auto replacement =
+      test::InventoryValue(worn.inventory.Add(test::InventoryArmor()));
+  CHECK(replacement.slot == removed.slot);
+  inv::AccessoryMenuState stale{.step = 1};
   CHECK_FALSE(inv::UpdateAccessoryMenu(stale, worn, 0).has_value());
   CHECK_FALSE(Called(worn, "clear 40"));
   CHECK(stale.step == 1);
@@ -461,9 +640,9 @@ TEST_CASE("Accessory menu reopens on the newly worn accessory",
           "[equipment-menus]") {
   FakeHost host;
   host.listed[Index(kArmor)] = {2, 1};
-  host.limbs[1] = inv::kAccessoryLimb;
+  host.Wear(1, inv::kAccessoryLimb);
   host.selected_choice = 2;
-  host.item_after_input = 1;
+  host.AfterInput(kArmor, 1);
   inv::AccessoryMenuState state{};
   CHECK(inv::UpdateAccessoryMenu(state, host, 1) == 0);
   state.step = 1;
@@ -471,7 +650,7 @@ TEST_CASE("Accessory menu reopens on the newly worn accessory",
   CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 3);
   host.calls.clear();
   CHECK(inv::UpdateAccessoryMenu(state, host, 1) == 0);
-  CHECK(state.equipped_accessory == 1);
+  CHECK(host.ArmorLimb(0) == inv::kAccessoryLimb);
   CHECK(state.step == 0);
   CHECK(host.calls.front() == "preview 3 1");
 }
@@ -492,7 +671,7 @@ TEST_CASE("Weapon menu opens on the held weapon with DP and PP bars",
           "[equipment-menus]") {
   FakeHost host;
   host.listed[Index(kWeapons)] = {3, 1};
-  host.weapons_held[0] = true;
+  host.SetEquipped(kWeapons, 0);
   inv::WeaponMenuState state{.step = 2};
   CHECK(inv::UpdateWeaponMenu(state, host, 1) == 0);
   CHECK(state.step == 0);
@@ -504,7 +683,7 @@ TEST_CASE("Weapon menu lists the held weapon then the spare weapons",
   FakeHost host;
   host.counts[0] = 2;
   host.listed[Index(kWeapons)] = {3, 1};
-  host.weapons_held[0] = true;
+  host.SetEquipped(kWeapons, 0);
   inv::WeaponMenuState state{};
   CHECK(inv::UpdateWeaponMenu(state, host, 0) == 0);
   CHECK(state.step == 1);
@@ -519,7 +698,7 @@ TEST_CASE("Weapon menu shows none when the held weapon is unlisted",
   FakeHost host;
   host.counts[0] = 1;
   host.listed[Index(kWeapons)] = {1};
-  host.weapons_held[5] = true;
+  host.SetEquipped(kWeapons, 5);
   inv::WeaponMenuState state{};
   CHECK(inv::UpdateWeaponMenu(state, host, 0) == 0);
   CHECK(host.calls ==
@@ -530,17 +709,15 @@ TEST_CASE("Weapon menu shows none when the held weapon is unlisted",
 TEST_CASE("Weapon menu equips a one-handed weapon with its model",
           "[equipment-menus]") {
   FakeHost host;
-  host.highlighted_item = 1;
+  host.highlighted_item = host.Item(kWeapons, 0);
   host.selected_choice = 1;
-  host.item_after_input = 3;
-  host.weapon_blades[2] = 5;
-  host.blades[4] = {.category = 2, .model_id = 7, .material = 3};
+  host.AfterInput(kWeapons, 3);
+  host.SetWeaponModel(2, {.category = 2, .model_id = 7, .material = 3});
   host.reload_frames = 1;
   inv::WeaponMenuState state{.step = 1};
   CHECK(inv::UpdateWeaponMenu(state, host, 0) == 0);
-  CHECK(host.calls ==
-        Join(Join({"preview 1 1", "choices 0"}, Closing(true)),
-             {"unequip weapon", "mark 0 2", "hands 2", "equip weapon 2"}));
+  CHECK(host.calls == Join(Join({"preview 1 1", "choices 0"}, Closing(true)),
+                           {"hands 2", "equip weapon 2"}));
   CHECK(state.selected == 2);
   CHECK(state.step == 2);
   CHECK(state.category == 2);
@@ -568,16 +745,14 @@ TEST_CASE("Weapon menu drops the shield for a two-handed weapon",
           "[equipment-menus]") {
   FakeHost host;
   host.selected_choice = 1;
-  host.item_after_input = 1;
-  host.weapon_blades[0] = 16;
-  host.blades[15] = {.category = 10, .model_id = 4, .material = 1};
-  host.two_handed[10] = true;
+  host.AfterInput(kWeapons, 1);
+  host.SetWeaponModel(0, {.category = 8, .model_id = 4, .material = 1});
+  host.two_handed[8] = true;
   inv::WeaponMenuState state{.step = 1};
   CHECK(inv::UpdateWeaponMenu(state, host, 0) == 0);
   CHECK(host.calls == Join(Join({"preview 1 0", "choices 0"}, Closing(true)),
-                           {"unequip weapon", "mark 0 0", "hands 10",
-                            "unequip shield", "equip weapon 0"}));
-  CHECK(state.category == 10);
+                           {"hands 8", "unequip shield", "equip weapon 0"}));
+  CHECK(state.category == 8);
 }
 
 TEST_CASE("Weapon menu none row leaves Ashley bare-handed",
@@ -622,9 +797,9 @@ TEST_CASE("Weapon menu refuses blades and categories outside the tables",
   for (const Case bad : {Case{0, 1}, Case{17, 1}, Case{1, 0}, Case{1, 11}}) {
     FakeHost host;
     host.selected_choice = 1;
-    host.item_after_input = 1;
-    host.weapon_blades[0] = bad.blade;
-    host.blades[0].category = bad.category;
+    host.AfterInput(kWeapons, 1);
+    host.blade_reference_override = bad.blade;
+    host.blade_override = inv::BladeModel{.category = bad.category};
     inv::WeaponMenuState state{.step = 1};
     CHECK_FALSE(inv::UpdateWeaponMenu(state, host, 0).has_value());
     CHECK(state.selected == 0);
@@ -641,21 +816,79 @@ TEST_CASE("Weapon menu refuses blades and categories outside the tables",
 TEST_CASE("Weapon menu reopens on the newly held weapon", "[equipment-menus]") {
   FakeHost host;
   host.listed[Index(kWeapons)] = {1, 2};
-  host.weapons_held[0] = true;
+  host.SetEquipped(kWeapons, 0);
   host.selected_choice = 1;
-  host.item_after_input = 2;
-  host.weapon_blades[1] = 1;
-  host.blades[0].category = 3;
+  host.AfterInput(kWeapons, 2);
+  host.SetWeaponModel(1, {.category = 3, .material = 1});
   inv::WeaponMenuState state{};
   CHECK(inv::UpdateWeaponMenu(state, host, 1) == 0);
   state.step = 1;
   CHECK(inv::UpdateWeaponMenu(state, host, 0) == 0);
   CHECK(inv::UpdateWeaponMenu(state, host, 0) == 2);
-  host.weapons_held = {false, true};
+  CHECK_FALSE(host.IsEquipped(kWeapons, 0));
+  CHECK(host.IsEquipped(kWeapons, 1));
   host.calls.clear();
   CHECK(inv::UpdateWeaponMenu(state, host, 1) == 0);
   CHECK(state.step == 0);
   CHECK(host.calls.front() == "preview 1 2");
+}
+
+TEST_CASE("Weapon choices use host capacity and keep native slots above 255",
+          "[equipment-menus]") {
+  FakeHost host(300);
+  host.counts[0] = 1;
+  host.listed[Index(kWeapons)] = {260};
+  host.SetWeaponModel(259, {.category = 2, .model_id = 7, .material = 3});
+  const auto selected = host.Item(kWeapons, 259);
+  inv::WeaponMenuState state{};
+  REQUIRE(inv::UpdateWeaponMenu(state, host, 0) == 0);
+  CHECK(host.choice_items ==
+        std::vector<std::optional<item::ItemHandle>>{std::nullopt, selected});
+  CHECK(host.choice_flags == std::vector{1, FormatFlags(kWeapons, 259)});
+  host.selected_choice = 1;
+  host.AfterInput(kWeapons, 260);
+  REQUIRE(inv::UpdateWeaponMenu(state, host, 0) == 0);
+  CHECK(host.IsEquipped(kWeapons, 259));
+  CHECK(Called(host, "equip weapon 259"));
+  CHECK(state.model_id == 7);
+}
+
+TEST_CASE("Weapon choices refuse foreign and reused-slot handles atomically",
+          "[equipment-menus]") {
+  FakeHost host;
+  auto foreign = host.inventory;
+  host.selected_choice = 1;
+  host.item_after_input.emplace(
+      test::InventoryHandle(foreign, item::InventoryTable::kWeapon));
+  inv::WeaponMenuState state{.step = 1};
+  const auto original = host.inventory.State();
+  CHECK_FALSE(inv::UpdateWeaponMenu(state, host, 0).has_value());
+  CHECK(host.inventory.State() == original);
+  const auto stale = host.Item(kWeapons, 0);
+  test::InventoryOk(host.inventory.Remove(stale));
+  const auto replacement =
+      test::InventoryValue(host.inventory.Deliver(test::InventoryWeapon()));
+  CHECK(replacement.slot == stale.slot);
+  host.highlighted_item.reset();
+  host.item_after_input.emplace(stale);
+  const auto replaced = host.inventory.State();
+  CHECK_FALSE(inv::UpdateWeaponMenu(state, host, 0).has_value());
+  CHECK(host.inventory.State() == replaced);
+  CHECK_FALSE(Called(host, "clear 40"));
+  CHECK(state.step == 1);
+}
+
+TEST_CASE("Weapon choices refuse a valid handle from the wrong native table",
+          "[equipment-menus]") {
+  FakeHost host;
+  host.selected_choice = 1;
+  host.item_after_input.emplace(host.Item(kArmor, 0));
+  const auto previous = host.inventory.State();
+  inv::WeaponMenuState state{.step = 1};
+  CHECK_FALSE(inv::UpdateWeaponMenu(state, host, 0).has_value());
+  CHECK(host.inventory.State() == previous);
+  CHECK_FALSE(Called(host, "clear 40"));
+  CHECK(state.step == 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -665,7 +898,7 @@ TEST_CASE("Shield menu opens on the held shield with DP and PP bars",
           "[equipment-menus]") {
   FakeHost host;
   host.listed[Index(kShields)] = {2};
-  host.shields_held[1] = true;
+  host.SetEquipped(kShields, 1);
   inv::ShieldMenuState state{.step = 3};
   CHECK(inv::UpdateShieldMenu(state, host, 1) == 0);
   CHECK(state.step == 0);
@@ -677,7 +910,7 @@ TEST_CASE("Shield menu lists the held shield then the spare shields",
   FakeHost host;
   host.counts[3] = 3;
   host.listed[Index(kShields)] = {2, 1, 4};
-  host.shields_held[1] = true;
+  host.SetEquipped(kShields, 1);
   inv::ShieldMenuState state{};
   CHECK(inv::UpdateShieldMenu(state, host, 0) == 0);
   CHECK(state.step == 1);
@@ -692,14 +925,14 @@ TEST_CASE("Shield menu keeps a one-handed weapon when equipping",
           "[equipment-menus]") {
   FakeHost host;
   host.selected_choice = 1;
-  host.item_after_input = 2;
+  host.AfterInput(kShields, 2);
   host.held = inv::HeldBlade{.id = 5, .category = 2};
-  host.shields[1] = {.model_id = 9, .material = 4};
+  host.SetShieldModel(1, {.model_id = 9, .material = 4});
   inv::ShieldMenuState state{.step = 1};
   CHECK(inv::UpdateShieldMenu(state, host, 0) == 0);
   CHECK(host.calls ==
         Join(Join({"preview 2 0", "choices 0", "held"}, Closing(true)),
-             {"unequip shield", "mark 1 1", "hands 2", "equip shield 1"}));
+             {"hands 2", "equip shield 1"}));
   CHECK(state.model_id == 9);
   CHECK(state.material == 4);
   host.calls.clear();
@@ -711,22 +944,21 @@ TEST_CASE("Shield menu frees the hand a two-handed weapon holds",
           "[equipment-menus]") {
   FakeHost host;
   host.selected_choice = 1;
-  host.item_after_input = 1;
+  host.AfterInput(kShields, 1);
   host.held = inv::HeldBlade{.id = 5, .category = 6};
   host.two_handed[6] = true;
   inv::ShieldMenuState state{.step = 1};
   CHECK(inv::UpdateShieldMenu(state, host, 0) == 0);
   CHECK(host.calls ==
         Join(Join({"preview 2 0", "choices 0", "held"}, Closing(true)),
-             {"unequip shield", "mark 1 0", "hands 6", "unequip weapon",
-              "equip shield 0"}));
+             {"hands 6", "unequip weapon", "equip shield 0"}));
 }
 
 TEST_CASE("Shield menu skips the hand check for an empty hand",
           "[equipment-menus]") {
   FakeHost host;
   host.selected_choice = 1;
-  host.item_after_input = 1;
+  host.AfterInput(kShields, 1);
   host.held = inv::HeldBlade{.id = 0, .category = 0};
   inv::ShieldMenuState state{.step = 1};
   CHECK(inv::UpdateShieldMenu(state, host, 0) == 0);
@@ -758,7 +990,7 @@ TEST_CASE("Shield menu refuses a shield without Ashley's battle stats",
         std::optional{inv::HeldBlade{.id = 3, .category = 0}}}) {
     FakeHost host;
     host.selected_choice = 1;
-    host.item_after_input = 1;
+    host.AfterInput(kShields, 1);
     host.held = held;
     inv::ShieldMenuState state{.step = 1};
     CHECK_FALSE(inv::UpdateShieldMenu(state, host, 0).has_value());
@@ -801,13 +1033,12 @@ TEST_CASE("Armor menu opens on the armor worn on the body part",
           "[equipment-menus]") {
   FakeHost host;
   host.listed[Index(kArmor)] = {4, 2};
-  host.limbs[3] = 1;
-  host.limbs[1] = 3;
+  host.Wear(3, 1);
+  host.Wear(1, 3);
   inv::ArmorMenuState state{.step = 3};
   CHECK(inv::UpdateArmorMenu(state, host, 3) == 0);
   CHECK(state.step == 0);
   CHECK(state.body_part == 3);
-  CHECK(state.armor_index == 2);
   CHECK(host.calls == Calls{"preview 0 2", "pages 7", "bars 1", "panel 1"});
 }
 
@@ -816,12 +1047,12 @@ TEST_CASE("Armor menu lists spares of the body part's category",
   FakeHost host;
   host.counts[4] = 4;
   host.listed[Index(kArmor)] = {4, 2, 1, 3};
-  host.limbs[1] = 3;
-  host.categories[3] = 2;
-  host.categories[0] = 2;
-  host.limbs[0] = 4;
-  host.categories[2] = 5;
-  inv::ArmorMenuState state{.armor_index = 2, .body_part = 3};
+  host.Wear(1, 3);
+  host.SetCategory(3, 2);
+  host.SetCategory(0, 2);
+  host.Wear(0, 4);
+  host.SetCategory(2, 5);
+  inv::ArmorMenuState state{.body_part = 3};
   CHECK(inv::UpdateArmorMenu(state, host, 0) == 0);
   CHECK(state.step == 1);
   CHECK(host.calls ==
@@ -832,7 +1063,7 @@ TEST_CASE("Armor menu lists spares of the body part's category",
   FakeHost arms;
   arms.counts[4] = 1;
   arms.listed[Index(kArmor)] = {1};
-  arms.categories[0] = 5;
+  arms.SetCategory(0, 5);
   inv::ArmorMenuState left{.body_part = 2};
   CHECK(inv::UpdateArmorMenu(left, arms, 0) == 0);
   CHECK(arms.choice_flags == std::vector{1, ChoiceFlags(kArmor, 0)});
@@ -841,14 +1072,14 @@ TEST_CASE("Armor menu lists spares of the body part's category",
 TEST_CASE("Armor menu moves the chosen armor onto the body part",
           "[equipment-menus]") {
   FakeHost host;
-  host.limbs[1] = 3;
-  host.highlighted_item = 2;
+  host.Wear(1, 3);
+  host.highlighted_item = host.Item(kArmor, 1);
   host.selected_choice = 1;
-  host.item_after_input = 4;
-  inv::ArmorMenuState state{.step = 1, .armor_index = 2, .body_part = 3};
+  host.AfterInput(kArmor, 4);
+  inv::ArmorMenuState state{.step = 1, .body_part = 3};
   CHECK(inv::UpdateArmorMenu(state, host, 0) == 0);
   CHECK(host.calls == Join(Join({"preview 0 2", "choices 1"}, Closing(true)),
-                           {"limb 1 0", "limb 3 3", "equip armor 2 3"}));
+                           {"equip armor 2 3"}));
   CHECK(state.step == 2);
   host.calls.clear();
   CHECK(inv::UpdateArmorMenu(state, host, 0) == 2);
@@ -857,19 +1088,19 @@ TEST_CASE("Armor menu moves the chosen armor onto the body part",
 
 TEST_CASE("Armor menu none row empties the body part", "[equipment-menus]") {
   FakeHost host;
-  host.limbs[1] = 5;
+  host.Wear(1, 5);
   host.selected_choice = 0;
-  inv::ArmorMenuState state{.step = 1, .armor_index = 2, .body_part = 5};
+  inv::ArmorMenuState state{.step = 1, .body_part = 5};
   CHECK(inv::UpdateArmorMenu(state, host, 0) == 0);
   CHECK(host.calls == Join(Join({"preview 0 0", "choices 1"}, Closing(true)),
-                           {"limb 1 0", "equip armor 4 -1"}));
+                           {"equip armor 4 -1"}));
   CHECK(inv::UpdateArmorMenu(state, host, 0) == 1);
 }
 
 TEST_CASE("Armor menu refuses body parts outside one to seven",
           "[equipment-menus]") {
   FakeHost host;
-  inv::ArmorMenuState state{.step = 3, .armor_index = 4, .body_part = 2};
+  inv::ArmorMenuState state{.step = 3, .body_part = 2};
   for (const std::int32_t part : {8, -1, 256}) {
     CHECK_FALSE(inv::UpdateArmorMenu(state, host, part).has_value());
   }
@@ -887,29 +1118,31 @@ TEST_CASE("Armor menu refuses a stale body part or armor slot",
   chosen.selected_choice = 0;
   inv::ArmorMenuState stale{.step = 1, .body_part = 9};
   CHECK_FALSE(inv::UpdateArmorMenu(stale, chosen, 0).has_value());
-  inv::ArmorMenuState worn{.step = 1, .armor_index = 17, .body_part = 1};
+  chosen.selected_choice = 1;
+  chosen.AfterInput(kArmor, 17);
+  inv::ArmorMenuState worn{.step = 1, .body_part = 1};
   CHECK_FALSE(inv::UpdateArmorMenu(worn, chosen, 0).has_value());
   CHECK_FALSE(Called(chosen, "clear 40"));
 }
 
 TEST_CASE("Armor menu opens on body part seven", "[equipment-menus]") {
-  inv::ArmorMenuState state{.step = 3, .armor_index = 4, .body_part = 2};
+  inv::ArmorMenuState state{.step = 3, .body_part = 2};
   FakeHost accessory;
   accessory.listed[Index(kArmor)] = {1};
-  accessory.limbs[0] = inv::kAccessoryLimb;
+  accessory.Wear(0, inv::kAccessoryLimb);
   CHECK(inv::UpdateArmorMenu(state, accessory, 7) == 0);
-  CHECK(state.armor_index == 1);
+  CHECK(accessory.calls.front() == "preview 0 1");
 }
 
 TEST_CASE("Armor menu back closes the bars without equipping",
           "[equipment-menus]") {
   FakeHost host;
-  host.limbs[1] = 3;
+  host.Wear(1, 3);
   host.selected_choice = kListQuit;
-  inv::ArmorMenuState state{.step = 1, .armor_index = 2, .body_part = 3};
+  inv::ArmorMenuState state{.step = 1, .body_part = 3};
   CHECK(inv::UpdateArmorMenu(state, host, 0) == 0);
   CHECK(host.calls == Join({"preview 0 0", "choices 1"}, Closing(true)));
-  CHECK(host.limbs[1] == 3);
+  CHECK(host.ArmorLimb(1) == 3);
   host.rows_idle = false;
   CHECK(inv::UpdateArmorMenu(state, host, 0) == 0);
   host.rows_idle = true;
@@ -919,8 +1152,8 @@ TEST_CASE("Armor menu back closes the bars without equipping",
 TEST_CASE("Armor menu reopens on another body part", "[equipment-menus]") {
   FakeHost host;
   host.listed[Index(kArmor)] = {1, 2};
-  host.limbs[0] = 3;
-  host.limbs[1] = 5;
+  host.Wear(0, 3);
+  host.Wear(1, 5);
   host.selected_choice = kListBack;
   inv::ArmorMenuState state{};
   CHECK(inv::UpdateArmorMenu(state, host, 3) == 0);
@@ -930,7 +1163,6 @@ TEST_CASE("Armor menu reopens on another body part", "[equipment-menus]") {
   host.calls.clear();
   CHECK(inv::UpdateArmorMenu(state, host, 5) == 0);
   CHECK(state.body_part == 5);
-  CHECK(state.armor_index == 2);
   CHECK(state.step == 0);
   CHECK(host.calls.front() == "preview 0 2");
 }
@@ -1067,17 +1299,17 @@ TEST_CASE("Equipment menu shows the title then builds the top rows",
   }
 }
 
-TEST_CASE("Equipment menu top rows show the first equipped items",
+TEST_CASE("Equipment menu top rows follow exclusive native placement",
           "[equipment-menus]") {
   FakeHost host;
-  host.weapons_held[2] = true;
-  host.weapons_held[5] = true;
-  host.shields_held[4] = true;
-  host.limbs[3] = 1;
-  host.limbs[9] = 1;
-  host.limbs[6] = 5;
-  host.limbs[7] = inv::kAccessoryLimb;
-  host.limbs[8] = 6;
+  host.SetEquipped(kWeapons, 5);
+  host.SetEquipped(kWeapons, 2);
+  host.SetEquipped(kShields, 4);
+  host.Wear(9, 1);
+  host.Wear(3, 1);
+  host.Wear(6, 5);
+  host.Wear(7, inv::kAccessoryLimb);
+  host.Wear(8, 6);
   inv::EquipmentMenuState state{.step = 1};
   CHECK(inv::UpdateEquipmentMenu(state, host, 0) == 0);
   CHECK(host.calls ==
@@ -1093,6 +1325,8 @@ TEST_CASE("Equipment menu top rows show the first equipped items",
                             FormatFlags(kArmor, 6) | (0x6B << kRowTypeShift),
                             FormatFlags(kArmor, 7) | (0x7A << kRowTypeShift)};
   CHECK(host.top_flags == expected);
+  CHECK_FALSE(host.IsEquipped(kWeapons, 5));
+  CHECK(host.ArmorLimb(9) == 0);
 }
 
 TEST_CASE("Equipment menu waits for idle rows before the title and rows",
@@ -1244,36 +1478,23 @@ TEST_CASE("Equipment menu stays idle for an unknown step",
 }
 
 // ---------------------------------------------------------------------------
-// Live entries against the generated bodies over the same inventory, rows,
-// panels and input.
+// Live entries through real input, native inventory ownership and menu rows.
 
 namespace detail = equipment_detail_tests;
 namespace dialogs = container_dialog_live_tests;
 using Entry = int (*)(int);
-
-constexpr std::int64_t kNullText = -1;
-constexpr std::int64_t kForeignText = -2;
-constexpr std::int64_t kHeapText = 0x1000000;
-constexpr std::int64_t kStringBufferText = 0x2000000;
-constexpr std::uint64_t kFnvOffsetBasis = 0xCBF29CE484222325ULL;
-constexpr std::uint64_t kFnvPrime = 0x100000001B3ULL;
-constexpr std::uint64_t kByteMask = 0xFF;
-constexpr std::uint64_t kAccessoryMenuReferenceDigest = 0x287517A37AA6123FULL;
-constexpr std::uint64_t kWeaponMenuReferenceDigest = 0xED19CA62CD17CF16ULL;
-constexpr std::uint64_t kShieldMenuReferenceDigest = 0x21B68704F6CED140ULL;
-constexpr std::uint64_t kArmorMenuReferenceDigest = 0xDC62BA46800779A3ULL;
-constexpr std::uint64_t kDispatchMenuReferenceDigest = 0x006F6CABF6D0ADC9ULL;
-constexpr std::uint64_t kEquipmentMenuReferenceDigest = 0xF5FF06A0898FEA0BULL;
 
 // MENU3.PRG's list and preview globals the menus write; restored after each
 // run (constructed before the fixture loads _menuText).
 struct MenuGlobals {
   detail::ValueRestore<std::uint8_t> step{VS::Menu::Inventory::equipListStep};
   detail::ValueRestore<int> selected{VS::Menu::Inventory::selectedItemRow};
-  detail::ValueRestore<std::uint8_t> count{VS::Menu::Inventory::menuRowCount};
-  detail::ValueRestore<std::uint8_t> first{VS::Menu::Inventory::itemsFirstRow};
-  detail::ValueRestore<std::uint8_t> equipped{
+  detail::ValueRestore<std::int32_t> count{VS::Menu::Inventory::menuRowCount};
+  detail::ValueRestore<std::int32_t> first{VS::Menu::Inventory::itemsFirstRow};
+  detail::ValueRestore<std::optional<item::ItemHandle>> equipped{
       VS::Menu::Inventory::equippedItem};
+  detail::ValueRestore<std::vector<std::optional<item::ItemHandle>>> choices{
+      VS::Menu::Inventory::equipmentChoices};
   detail::ValueRestore<fw::ItemText*> items{VS::Menu::Inventory::itemsText};
   detail::ValueRestore<std::uint8_t> load{VS::Content::objectDataLoadStep};
   detail::ArrayRestore<std::uint16_t, std::size(VS::Menu::Inventory::menuText)>
@@ -1284,6 +1505,8 @@ struct MenuGlobals {
   MenuGlobals() {
     VS::Menu::Inventory::itemsText = nullptr;
     VS::Menu::Inventory::equipListStep = 0;
+    VS::Menu::Inventory::equippedItem.reset();
+    VS::Menu::Inventory::equipmentChoices.clear();
     std::ranges::fill(VS::Menu::Framework::BladeCategoryHands(),
                       std::uint8_t{0});
     VS::Menu::Framework::EndProgramState(
@@ -1298,252 +1521,101 @@ struct MenuGlobals {
 };
 
 struct MenusFixture : MenuGlobals, dialogs::EquippedFixture {
-  static void AddArmor(std::size_t slot, std::uint8_t id, std::uint8_t category,
+  static void AddArmor(item::InventoryState& state, std::uint16_t slot,
+                       std::uint16_t id, std::uint8_t category,
                        std::uint8_t limb) {
-    VS::Items::InventoryArmor armor{.id = id,
-                                    .category = category,
-                                    .max_dp = 100,
-                                    .current_dp = 50,
-                                    .strength = 2,
-                                    .material = 1,
-                                    .limb = limb};
-    std::span(VS::Items::inventory.armor)[slot] = armor;
+    auto armor = test::InventoryArmor(id);
+    armor.model = 0;
+    armor.category = category;
+    armor.durability = {.dp = 50, .max_dp = 100};
+    armor.attributes = {.strength = 2};
+    armor.material = "material.wood";
+    armor.worn_limb = limb;
+    state.armor.push_back({slot, std::move(armor)});
   }
   // A shield, two arm armors (one worn on part 1) and two accessories (one
   // worn), besides the fixture's spare weapon.
   void AddEquipment() {
     AddShield();
-    AddArmor(0, 143, 5, 0);
-    AddArmor(3, 144, 5, 1);
-    AddArmor(5, 223, inv::kAccessoryLimb, 0);
-    AddArmor(9, 224, inv::kAccessoryLimb, inv::kAccessoryLimb);
-    const std::array<std::uint8_t, 4> armor{4, 1, 10, 6};
-    std::ranges::copy(armor, std::begin(VS::Items::inventoryIndices.armor));
+    auto state = item::LiveInventory().State();
+    state.armor.clear();
+    AddArmor(state, 0, 143, 5, 0);
+    AddArmor(state, 3, 144, 5, 1);
+    AddArmor(state, 5, 223, inv::kAccessoryLimb, 0);
+    AddArmor(state, 9, 224, inv::kAccessoryLimb, inv::kAccessoryLimb);
+    state.armor[2].item.attributes = {70000, -500, 300};
+    state.order.armor = {3, 0, 9, 5};
+    item::ReplaceLiveInventory(
+        test::InventoryValue(item::InventoryModel::FromState(
+            test::InventoryCatalog(), item::kCarriedPolicy, std::move(state))));
+    auto& owner = item::LiveInventory();
+    fw::SessionShownItems().Show(owner);
+    test::InventoryOk(item::LoadInventoryArmorStats(
+        stats.limbs[0].armor,
+        test::InventoryHandle(owner, item::InventoryTable::kArmor, 3), owner));
+    test::InventoryOk(item::LoadInventoryAccessoryStats(
+        stats.accessory,
+        test::InventoryHandle(owner, item::InventoryTable::kArmor, 9), owner));
   }
-
-  [[nodiscard]] std::int64_t Classify(const void* text) const {
-    if (text == nullptr) {
-      return kNullText;
-    }
-    const auto address = reinterpret_cast<std::uintptr_t>(text);
-    const auto menu =
-        reinterpret_cast<std::uintptr_t>(VS::Menu::Inventory::menuText);
-    if (address >= menu &&
-        address < menu + sizeof VS::Menu::Inventory::menuText) {
-      return static_cast<std::int64_t>(address - menu);
-    }
-    const auto heap = reinterpret_cast<std::uintptr_t>(heap_bytes.data());
-    if (address >= heap && address < heap + heap_bytes.size()) {
-      return kHeapText + static_cast<std::int64_t>(address - heap);
-    }
-    const auto buffer = reinterpret_cast<std::uintptr_t>(description.data());
-    if (address >= buffer && address < buffer + description.size()) {
-      return kStringBufferText + static_cast<std::int64_t>(address - buffer);
-    }
-    return kForeignText;
-  }
-
-  // The generated bodies format their rows into uninitialized stack buffers
-  // and the lists copy fixed-size name and description fields, so the bytes
-  // after each text's terminator are stack leftovers there but zero in the
-  // Live entries. No list draws them: blank them in the open lists' records
-  // (the slot menus' choices and the top menu's rows) and in those of lists
-  // already freed.
-  void MaskTextTails(std::span<std::uint8_t> heap) {
-    Track(VS::Menu::Inventory::itemsText, VS::Menu::Inventory::menuRowCount);
-    Track(VS::Menu::Framework::SessionItemRows().items,
-          VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count);
-    for (const std::size_t record : text_records) {
-      if (record + sizeof(fw::ItemText) > heap.size()) {
-        continue;
-      }
-      const auto bytes = heap.subspan(record, sizeof(fw::ItemText));
-      BlankAfterTerminator(
-          bytes.subspan(offsetof(fw::ItemText, name), fw::kItemNameBytes));
-      BlankAfterTerminator(bytes.subspan(offsetof(fw::ItemText, description),
-                                         fw::kItemDescriptionBytes));
-    }
-  }
-  void Track(const void* records, int count) {
-    const std::int64_t text = Classify(records);
-    if (text < kHeapText || text >= kStringBufferText) {
-      return;
-    }
-    const auto first = static_cast<std::size_t>(text - kHeapText);
-    for (int row = 0; row < count; ++row) {
-      const std::size_t record =
-          first + static_cast<std::size_t>(row) * sizeof(fw::ItemText);
-      if (std::ranges::find(text_records, record) == text_records.end()) {
-        text_records.push_back(record);
-      }
-    }
-  }
-  static void BlankAfterTerminator(std::span<std::uint8_t> field) {
-    constexpr std::uint8_t kTerminator = 0xE7;
-    const auto end = std::ranges::find(field, kTerminator);
-    if (end != field.end()) {
-      std::fill(std::next(end), field.end(), std::uint8_t{0});
-    }
-  }
-
-  std::vector<std::size_t> text_records;
 };
 
-template <typename T>
-[[nodiscard]] std::vector<std::uint8_t> Bytes(const T& value) {
-  const auto bytes = std::as_bytes(std::span(&value, 1));
-  std::vector<std::uint8_t> copy(bytes.size());
-  std::ranges::transform(bytes, copy.begin(), [](std::byte byte) {
-    return static_cast<std::uint8_t>(byte);
-  });
-  return copy;
-}
+struct RowSnapshot {
+  std::uint8_t selected = 0;
+  std::uint8_t icon = 0;
+  std::uint8_t material = 0;
+  bool terminated = false;
+};
 
-[[nodiscard]] std::uint64_t Fnv(std::span<const std::uint8_t> bytes,
-                                std::uint64_t hash = 0xCBF29CE484222325ULL) {
-  for (const std::uint8_t byte : bytes) {
-    hash = (hash ^ byte) * 0x100000001B3ULL;
-  }
-  return hash;
-}
-
-// The stats in their former PS1 byte layout. #593 widened HP, MP and the
-// attributes to 32 bits; the menus keep them in halfword range, so the frozen
-// digests keep covering the same bytes.
-[[nodiscard]] std::vector<std::uint8_t> LegacyStatsBytes(
-    const VS::Battle::ActorStats& stats) {
-  using VS::Battle::LimbStats;
-  std::vector<std::uint8_t> bytes;
-  const auto copy = [&bytes](const auto& value) {
-    const auto raw = Bytes(value);
-    bytes.insert(bytes.end(), raw.begin(), raw.end());
-  };
-  const auto byte = [&bytes](auto value) {
-    bytes.push_back(static_cast<std::uint8_t>(value));
-  };
-  const auto half = [&bytes](std::int32_t value) {
-    const auto bits = static_cast<std::uint16_t>(value);
-    bytes.push_back(static_cast<std::uint8_t>(bits & kByteMask));
-    bytes.push_back(static_cast<std::uint8_t>(bits >> 8U));
-  };
-  copy(stats.name);
-  for (const std::int32_t value :
-       {stats.current_hp, stats.max_hp, stats.current_mp, stats.max_mp}) {
-    half(value);
-  }
-  half(stats.risk);
-  for (const std::int32_t value :
-       {stats.strength, stats.total_strength, stats.intelligence,
-        stats.total_intelligence, stats.agility, stats.total_agility}) {
-    half(value);
-  }
-  for (const std::uint32_t speed :
-       {stats.base_walk_speed, stats.base_run_speed}) {
-    bytes.push_back(static_cast<std::uint8_t>(speed));
-  }
-  bytes.push_back(static_cast<std::uint8_t>(stats.movement_class));
-  bytes.push_back(static_cast<std::uint8_t>(stats.walk_speed));
-  bytes.push_back(static_cast<std::uint8_t>(stats.gait_class));
-  bytes.push_back(static_cast<std::uint8_t>(stats.run_speed));
-  byte(stats.mobility_limb0);
-  byte(stats.mobility_limb1);
-  byte(stats.default_target_limb);
-  byte(stats.enemy_class | (stats.reach << 3));
-  byte(stats.current_range);
-  byte(stats.current_range_y);
-  byte(stats.current_range_z);
-  byte(stats.current_attack_shape | (stats.current_attack_shape_angle << 3));
-  copy(stats.weapon);
-  copy(stats.shield);
-  copy(stats.accessory);
-  for (const LimbStats& limb : stats.limbs) {
-    half(limb.hp);
-    half(limb.max_hp);
-    byte(limb.agility_defense_bonus);
-    byte(limb.anchor_bone);
-    byte(limb.name_index);
-    byte(limb.chain_evasion);
-    copy(limb.types);
-    copy(limb.affinities);
-    copy(limb.armor);
-  }
-  for (const auto& row : stats.limb_actions) copy(row);
-  for (const auto& row : stats.dp_splash) {
-    for (const auto share : row) byte(share);
-  }
-  copy(stats.status_immunities);
-  copy(stats.statuses);
-  copy(stats.status_timers);
-  copy(stats.action_recovery_timer);
-  byte(stats.cancels_hit_results | (stats.is_analyzed << 1) |
-       (stats.recovery_delay_bonus << 2));
-  byte(stats.actor_id);
-  copy(stats.drop_item);
-  copy(stats.second_drop_item);
-  copy(stats.random_drop_item);
-  return bytes;
-}
-
-// The state a menu frame leaves behind.
 struct Snapshot {
-  std::vector<std::uint8_t> inventory;
-  std::vector<std::uint8_t> stats;
-  std::vector<std::uint8_t> rows;
-  std::vector<std::int64_t> sub_texts;
-  std::vector<std::int64_t> scalars;
-  std::vector<std::int16_t> panels;
-  std::uint64_t heap = 0;
+  item::InventoryState inventory;
+  item::WeaponLoadout weapon;
+  item::ShieldLoadout shield;
+  item::AccessorySpawnLoadout accessory;
+  std::array<item::ArmorLoadout, item::kLimbCount> armor{};
+  std::optional<item::ItemHandle> highlighted;
+  std::array<RowSnapshot, inv::kEquipmentVisibleRows> rows{};
+  std::uint16_t detail_item = 0;
+  std::uint8_t pages = 0;
+  std::int32_t primary_strength = 0;
+  bool choices_open = false;
+  bool choices_owned = false;
+  bool identities_valid = false;
 };
 
 [[nodiscard]] Snapshot Take(MenusFixture& fixture) {
+  const auto& owner = item::LiveInventory();
   Snapshot snapshot;
-  snapshot.inventory = Bytes(VS::Items::inventory);
-  const auto indices = Bytes(VS::Items::inventoryIndices);
-  snapshot.inventory.insert(snapshot.inventory.end(), indices.begin(),
-                            indices.end());
-  snapshot.stats = LegacyStatsBytes(fixture.stats);
-  constexpr std::size_t kRowBytes =
-      offsetof(fw::MenuRow, text) + sizeof(fw::MenuRow{}.text);
-  for (const fw::MenuRow& row : fixture.rows) {
-    const auto bytes = Bytes(row);
-    snapshot.rows.insert(snapshot.rows.end(), bytes.begin(),
-                         bytes.begin() + kRowBytes);
-    snapshot.sub_texts.push_back(fixture.Classify(row.sub_text));
+  snapshot.inventory = owner.State();
+  snapshot.weapon = fixture.stats.weapon;
+  snapshot.shield = fixture.stats.shield;
+  snapshot.accessory = fixture.stats.accessory;
+  snapshot.highlighted = inv::equippedItem;
+  const auto valid = [&owner](std::optional<item::ItemHandle> handle) {
+    return !handle || owner.Check(*handle).has_value();
+  };
+  snapshot.identities_valid = valid(snapshot.weapon.inventory_item) &&
+                              valid(snapshot.shield.inventory_item) &&
+                              valid(snapshot.accessory.inventory_item) &&
+                              valid(snapshot.highlighted);
+  for (std::size_t limb = 0; limb < snapshot.armor.size(); ++limb) {
+    snapshot.armor[limb] = fixture.stats.limbs[limb].armor;
+    snapshot.identities_valid &= valid(snapshot.armor[limb].inventory_item);
+  }
+  for (std::size_t index = 0; index < snapshot.rows.size(); ++index) {
+    const auto& row = fixture.rows[inv::kEquipmentFirstRow + index];
+    const auto bytes = fw::MenuRowText(fw::SessionState(), row);
+    snapshot.rows[index] = {
+        row.selected, row.row_icon, row.material,
+        std::ranges::find(bytes, std::uint8_t{0xFF}) != bytes.end()};
   }
   const fw::EquipmentDetailsState& details = fw::SessionEquipmentDetails();
-  snapshot.scalars = {VS::Menu::Inventory::AshleyPreview().render_state,
-                      VS::Menu::Inventory::itemCategoryIconsEnabled,
-                      VS::Menu::Inventory::statusCommandState,
-                      VS::Menu::Inventory::selectedItemCategoryIconOnTop,
-                      VS::Menu::Inventory::equippedItem,
-                      VS::Menu::Inventory::equipListStep,
-                      VS::Menu::Inventory::selectedItemRow,
-                      VS::Menu::Inventory::menuRowCount,
-                      VS::Menu::Inventory::itemsFirstRow,
-                      fixture.Classify(VS::Menu::Inventory::itemsText),
-                      VS::Content::objectDataLoadStep,
-                      details.enabled_pages,
-                      details.page,
-                      details.subtype,
-                      details.item,
-                      fw::LiveHighlightedRow()};
-  // The panels hash as halfwords, as they did before #593 widened them.
-  const auto append = [&snapshot](const auto& values) {
-    for (const auto value : values) {
-      snapshot.panels.push_back(static_cast<std::int16_t>(value));
-    }
-  };
-  append(details.stats);
-  append(details.primary);
-  append(details.comparison_deltas);
-  append(details.comparison_totals);
-  append(details.comparison_accessory);
-  const auto heap = std::span(
-      reinterpret_cast<const std::uint8_t*>(fixture.heap_bytes.data()),
-      fixture.heap_bytes.size());
-  std::vector<std::uint8_t> canonical(heap.begin(), heap.end());
-  fixture.MaskTextTails(canonical);
-  snapshot.heap = Fnv(canonical);
+  snapshot.detail_item = details.item;
+  snapshot.pages = details.enabled_pages;
+  snapshot.primary_strength = details.primary[0];
+  snapshot.choices_open = inv::itemsText != nullptr;
+  snapshot.choices_owned =
+      !snapshot.choices_open ||
+      VS::Core::Memory::LivePayloadContaining(inv::itemsText).has_value();
   return snapshot;
 }
 
@@ -1575,47 +1647,6 @@ class Script {
   MenuRun run_;
 };
 
-void HashU64(std::uint64_t& hash, std::uint64_t value) {
-  for (std::size_t byte = 0; byte < sizeof(value); ++byte) {
-    hash = (hash ^ static_cast<std::uint8_t>(value & kByteMask)) * kFnvPrime;
-    value >>= 8;
-  }
-}
-
-void HashBytes(std::uint64_t& hash, const std::vector<std::uint8_t>& bytes) {
-  HashU64(hash, bytes.size());
-  hash = Fnv(bytes, hash);
-}
-
-template <typename T>
-void HashNumbers(std::uint64_t& hash, const std::vector<T>& values) {
-  using Unsigned = std::make_unsigned_t<T>;
-  HashU64(hash, values.size());
-  for (const T value : values) {
-    Unsigned bits = static_cast<Unsigned>(value);
-    for (std::size_t byte = 0; byte < sizeof(value); ++byte) {
-      hash = (hash ^ static_cast<std::uint8_t>(bits & kByteMask)) * kFnvPrime;
-      bits >>= 8;
-    }
-  }
-}
-
-[[nodiscard]] std::uint64_t Digest(const MenuRun& run) {
-  std::uint64_t hash = kFnvOffsetBasis;
-  HashNumbers(hash, run.results);
-  HashU64(hash, run.snapshots.size());
-  for (const Snapshot& snapshot : run.snapshots) {
-    HashBytes(hash, snapshot.inventory);
-    HashBytes(hash, snapshot.stats);
-    HashBytes(hash, snapshot.rows);
-    HashNumbers(hash, snapshot.sub_texts);
-    HashNumbers(hash, snapshot.scalars);
-    HashNumbers(hash, snapshot.panels);
-    HashU64(hash, snapshot.heap);
-  }
-  return hash;
-}
-
 template <typename Setup, typename Steps>
 [[nodiscard]] MenuRun Play(Entry entry, Setup setup, Steps steps) {
   MenusFixture fixture;
@@ -1623,17 +1654,17 @@ template <typename Setup, typename Steps>
       VS::Menu::Inventory::itemCategoryIconsEnabled};
   detail::ValueRestore<std::uint8_t> saved_command{
       VS::Menu::Inventory::statusCommandState};
-  detail::ValueRestore<std::uint8_t> saved_equipped{
+  detail::ValueRestore<std::optional<item::ItemHandle>> saved_equipped{
       VS::Menu::Inventory::equippedItem};
   detail::ValueRestore<int> saved_selected{
       VS::Menu::Inventory::selectedItemRow};
-  detail::ValueRestore<std::uint8_t> saved_row_count{
+  detail::ValueRestore<std::int32_t> saved_row_count{
       VS::Menu::Inventory::menuRowCount};
   detail::ArrayRestore<char*, std::size(VS::Battle::limbNames)>
       saved_limb_names{VS::Battle::limbNames.data()};
   VS::Menu::Inventory::itemCategoryIconsEnabled = 0;
   VS::Menu::Inventory::statusCommandState = 0;
-  VS::Menu::Inventory::equippedItem = 0;
+  VS::Menu::Inventory::equippedItem.reset();
   VS::Menu::Inventory::selectedItemRow = 0;
   VS::Menu::Inventory::menuRowCount = 0;
   std::ranges::fill(VS::Battle::limbNames, nullptr);
@@ -1643,13 +1674,48 @@ template <typename Setup, typename Steps>
   return script.Result();
 }
 
-void CheckFrozenRun(const MenuRun& live, std::uint64_t expected) {
-  CAPTURE(Digest(live), expected);
-  CHECK(Digest(live) == expected);
-}
-
 [[nodiscard]] bool Returned(const MenuRun& run, int result) {
   return std::ranges::find(run.results, result) != run.results.end();
+}
+
+void CheckSelectedRow(const RowSnapshot& row, std::uint8_t icon) {
+  CHECK(row.selected == 1);
+  CHECK(row.icon == icon);
+  CHECK(row.material == 1);
+  CHECK(row.terminated);
+}
+
+void CheckSelectedChoice(const Snapshot& snapshot, item::InventoryTable table,
+                         std::uint16_t slot, std::uint8_t icon,
+                         std::int32_t strength) {
+  if (!snapshot.highlighted) FAIL("menu did not highlight a native item");
+  CHECK(snapshot.highlighted->table == table);
+  CHECK(snapshot.highlighted->slot == slot);
+  CHECK(snapshot.detail_item == slot + 1);
+  CHECK(snapshot.pages == 7);
+  CheckSelectedRow(snapshot.rows[1], icon);
+  CHECK(snapshot.primary_strength == strength);
+}
+
+void CheckChoiceRun(const MenuRun& live, item::InventoryTable table,
+                    std::uint16_t slot, std::uint8_t icon,
+                    std::int32_t strength) {
+  if (live.snapshots.size() != 5) FAIL("incomplete equipment-menu replay");
+  const auto& opened = live.snapshots[0];
+  const auto& cancelled = live.snapshots[1];
+  const auto& selected = live.snapshots[2];
+  const auto& equipped = live.snapshots[3];
+  const auto& settled = live.snapshots[4];
+  CHECK(opened.inventory == cancelled.inventory);
+  CHECK(cancelled.inventory == selected.inventory);
+  CHECK(equipped.inventory == settled.inventory);
+  CHECK((opened.choices_open && !cancelled.choices_open &&
+         selected.choices_open && !equipped.choices_open));
+  CHECK(opened.rows[0].selected == 1);
+  for (const auto& snapshot : live.snapshots) {
+    CHECK((snapshot.identities_valid && snapshot.choices_owned));
+  }
+  CheckSelectedChoice(selected, table, slot, icon, strength);
 }
 
 // Opens a slot menu, backs out, reopens it and chooses the second row.
@@ -1673,56 +1739,92 @@ void BackThenChoose(Script& script, int argument) {
 
 void AddEquipment(MenusFixture& fixture) { fixture.AddEquipment(); }
 
-TEST_CASE("Live accessory menu matches the frozen MENU3 digest",
+TEST_CASE("Live accessory menu reopens and equips the selected native instance",
           "[equipment-menus-live]") {
   const auto steps = [](Script& script) { BackThenChoose(script, 1); };
   const MenuRun live = Play(inv::UpdateLiveAccessoryMenu, AddEquipment, steps);
-  CheckFrozenRun(live, kAccessoryMenuReferenceDigest);
+  CheckChoiceRun(live, item::InventoryTable::kArmor, 5, 21, 70000);
+  CHECK(live.snapshots.at(4).accessory.inventory_item ==
+        live.snapshots.at(2).highlighted);
+  CHECK(live.snapshots.at(4).accessory.current_strength == 70000);
+  CHECK(live.snapshots.at(4).accessory.current_intelligence == -500);
+  CHECK(live.snapshots.at(4).inventory.armor.at(2).item.worn_limb == 7);
+  CHECK(live.snapshots.at(4).inventory.armor.at(3).item.worn_limb == 0);
   CHECK(Returned(live, -1));
   CHECK(Returned(live, 2));
 }
 
-TEST_CASE("Live weapon menu matches the frozen MENU3 digest",
+TEST_CASE("Live weapon menu equips native identity and releases a held shield",
           "[equipment-menus-live]") {
   // A two-handed blade with a shield held: equipping drops the shield.
   const auto setup = [](MenusFixture& fixture) {
     fixture.AddEquipment();
-    VS::Items::inventory.shields[0].is_equipped = 1;
+    auto& owner = item::LiveInventory();
+    const auto shield =
+        test::InventoryHandle(owner, item::InventoryTable::kShield);
+    test::InventoryOk(
+        item::LoadInventoryShieldStats(fixture.stats.shield, shield, owner));
+    test::InventoryOk(owner.SetEquipped(shield, true));
     VS::Menu::Framework::BladeCategoryHands()[0] = 1;
   };
   const auto steps = [](Script& script) { BackThenChoose(script, 1); };
   const MenuRun live = Play(inv::UpdateLiveWeaponMenu, setup, steps);
-  CheckFrozenRun(live, kWeaponMenuReferenceDigest);
+  CheckChoiceRun(live, item::InventoryTable::kWeapon, 0, 1,
+                 detail::kBladeStrength + detail::kGripStrength);
+  CHECK(live.snapshots.at(4).weapon.inventory_item ==
+        live.snapshots.at(2).highlighted);
+  CHECK(live.snapshots.at(4).weapon.attributes.current_strength ==
+        detail::kBladeStrength + detail::kGripStrength);
+  CHECK(live.snapshots.at(4).weapon.current_dp == detail::kCurrentDp);
+  CHECK(live.snapshots.at(4).weapon.range.range == detail::kBladeRange);
+  CHECK_FALSE(live.snapshots.at(4).shield.inventory_item.has_value());
+  CHECK_FALSE(live.snapshots.at(4).inventory.shields.at(0).item.equipped);
   CHECK(Returned(live, -1));
   CHECK(Returned(live, 2));
 }
 
-TEST_CASE("Live shield menu matches the frozen MENU3 digest",
+TEST_CASE("Live shield menu releases the native two-handed weapon",
           "[equipment-menus-live]") {
   // Ashley holds a two-handed blade: the shield frees its hand.
   const auto setup = [](MenusFixture& fixture) {
     fixture.AddEquipment();
-    fixture.stats.weapon.blade.id = 1;
-    fixture.stats.weapon.blade.category = 1;
+    auto& owner = item::LiveInventory();
+    const auto weapon =
+        test::InventoryHandle(owner, item::InventoryTable::kWeapon);
+    test::InventoryOk(
+        item::LoadInventoryWeaponStats(fixture.stats.weapon, weapon, owner));
+    test::InventoryOk(owner.SetEquipped(weapon, true));
     VS::Menu::Framework::BladeCategoryHands()[0] = 1;
   };
   const auto steps = [](Script& script) { BackThenChoose(script, 1); };
   const MenuRun live = Play(inv::UpdateLiveShieldMenu, setup, steps);
-  CheckFrozenRun(live, kShieldMenuReferenceDigest);
+  CheckChoiceRun(live, item::InventoryTable::kShield, 0, 15, 0);
+  CHECK(live.snapshots.at(4).shield.inventory_item ==
+        live.snapshots.at(2).highlighted);
+  CHECK(live.snapshots.at(4).shield.max_dp == detail::kMaxDp);
+  CHECK(live.snapshots.at(4).shield.max_pp == detail::kMaxPp);
+  CHECK_FALSE(live.snapshots.at(4).weapon.inventory_item.has_value());
+  CHECK_FALSE(live.snapshots.at(4).inventory.weapons.at(0).item.equipped);
   CHECK(Returned(live, -1));
   CHECK(Returned(live, 2));
 }
 
-TEST_CASE("Live armor menu matches the frozen MENU3 digest",
+TEST_CASE("Live armor menu transfers native placement to the chosen armor",
           "[equipment-menus-live]") {
   const auto steps = [](Script& script) { BackThenChoose(script, 1); };
   const MenuRun live = Play(inv::UpdateLiveArmorMenu, AddEquipment, steps);
-  CheckFrozenRun(live, kArmorMenuReferenceDigest);
+  CheckChoiceRun(live, item::InventoryTable::kArmor, 0, 19, 2);
+  CHECK(live.snapshots.at(4).armor[0].inventory_item ==
+        live.snapshots.at(2).highlighted);
+  CHECK(live.snapshots.at(4).armor[0].attributes.current_strength == 2);
+  CHECK(live.snapshots.at(4).armor[0].current_dp == 50);
+  CHECK(live.snapshots.at(4).inventory.armor.at(0).item.worn_limb == 1);
+  CHECK(live.snapshots.at(4).inventory.armor.at(1).item.worn_limb == 0);
   CHECK(Returned(live, -1));
   CHECK(Returned(live, 2));
 }
 
-TEST_CASE("Live dispatch matches the frozen MENU3 digest",
+TEST_CASE("Live dispatch retains native equipment across successive slot menus",
           "[equipment-menus-live]") {
   const auto steps = [](Script& script) {
     for (const int row : {2, 8, 4, 1}) {
@@ -1738,44 +1840,92 @@ TEST_CASE("Live dispatch matches the frozen MENU3 digest",
   };
   const MenuRun live =
       Play(inv::DispatchLiveEquipmentMenu, AddEquipment, steps);
-  CheckFrozenRun(live, kDispatchMenuReferenceDigest);
+  REQUIRE(live.snapshots.size() == 8);
+  CHECK(live.snapshots.at(1).shield.inventory_item.has_value());
+  CHECK(live.snapshots.at(3).accessory.inventory_item.has_value());
+  CHECK(live.snapshots.at(5).armor[1].inventory_item.has_value());
+  CHECK(live.snapshots.at(7).weapon.inventory_item.has_value());
+  CHECK(live.snapshots.at(7).inventory.armor.at(0).item.worn_limb == 2);
+  for (const auto& snapshot : live.snapshots) {
+    CHECK((snapshot.identities_valid && snapshot.choices_owned));
+  }
   CHECK(Returned(live, 2));
 }
 
-TEST_CASE("Live equipment menu matches the frozen MENU3 digest",
+void EquipWeaponThenCancelArmor(Script& script) {
+  script.Open(1);
+  script.Wait();
+  script.Snap();
+  // The weapon row opens the weapon menu; the spare weapon is chosen.
+  script.Press(VS::Input::Circle);
+  script.Wait();
+  script.Snap();
+  script.Press(VS::Input::Down);
+  script.Press(0);
+  script.Press(VS::Input::Circle);
+  script.Wait();
+  script.Snap();
+  // The first armor row opens part 1's list, which is backed out of.
+  script.Press(VS::Input::Down);
+  script.Press(0);
+  script.Press(VS::Input::Down);
+  script.Press(0);
+  script.Press(VS::Input::Circle);
+  script.Wait();
+  script.Snap();
+  script.Press(VS::Input::Cross);
+  script.Wait();
+  script.Snap();
+  script.Press(VS::Input::Square);
+  script.Press(VS::Input::Cross);
+  script.Wait();
+  script.Snap();
+}
+
+TEST_CASE("Live equipment menu preserves native equipment when backing out",
           "[equipment-menus-live]") {
-  const auto steps = [](Script& script) {
-    script.Open(1);
-    script.Wait();
-    script.Snap();
-    // The weapon row opens the weapon menu; the spare weapon is chosen.
-    script.Press(VS::Input::Circle);
-    script.Wait();
-    script.Snap();
-    script.Press(VS::Input::Down);
-    script.Press(0);
-    script.Press(VS::Input::Circle);
-    script.Wait();
-    script.Snap();
-    // The first armor row opens part 1's list, which is backed out of.
-    script.Press(VS::Input::Down);
-    script.Press(0);
-    script.Press(VS::Input::Down);
-    script.Press(0);
-    script.Press(VS::Input::Circle);
-    script.Wait();
-    script.Snap();
-    script.Press(VS::Input::Cross);
-    script.Wait();
-    script.Snap();
-    script.Press(VS::Input::Square);
-    script.Press(VS::Input::Cross);
-    script.Wait();
-    script.Snap();
-  };
-  const MenuRun live = Play(inv::UpdateLiveEquipmentMenu, AddEquipment, steps);
-  CheckFrozenRun(live, kEquipmentMenuReferenceDigest);
+  const MenuRun live = Play(inv::UpdateLiveEquipmentMenu, AddEquipment,
+                            EquipWeaponThenCancelArmor);
+  REQUIRE(live.snapshots.size() == 6);
+  CHECK(live.snapshots.at(0).inventory == live.snapshots.at(1).inventory);
+  CHECK(live.snapshots.at(2).weapon.inventory_item.has_value());
+  CHECK(live.snapshots.at(2).inventory == live.snapshots.at(5).inventory);
+  CHECK(live.snapshots.at(2).weapon.inventory_item ==
+        live.snapshots.at(5).weapon.inventory_item);
+  for (const auto& snapshot : live.snapshots) {
+    CHECK((snapshot.identities_valid && snapshot.choices_owned));
+  }
   CHECK(Returned(live, -1));
+}
+
+TEST_CASE("Live equipment top rows pad full native names across re-entry",
+          "[equipment-menus-live]") {
+  MenusFixture fixture;
+  fixture.AddEquipment();
+  auto& owner = item::LiveInventory();
+  const auto weapon =
+      test::InventoryHandle(owner, item::InventoryTable::kWeapon);
+  test::InventoryOk(owner.SetEquipped(weapon, true));
+  const auto refusals = inv::LiveEquipmentMenusRefusalCount();
+  for (const char glyph : {'\x21', '\x22'}) {
+    item::ItemName name{};
+    name.fill(glyph);
+    test::InventoryOk(owner.Rename(weapon, name));
+    test::InventoryOk(
+        item::LoadInventoryWeaponStats(fixture.stats.weapon, weapon, owner));
+    REQUIRE(inv::UpdateLiveEquipmentMenu(1) == 0);
+    fixture.RunFrames(inv::UpdateLiveEquipmentMenu);
+    const auto stored = fixture.FirstItem();
+    CHECK(std::equal(name.begin(), name.end(), stored.name.begin()));
+    CHECK(std::ranges::all_of(
+        std::span(stored.name).subspan(item::kNameBytes),
+        [](std::uint8_t byte) { return byte == VS::Render::kTextTerminator; }));
+    CHECK(fixture.stats.weapon.inventory_item == weapon);
+    fixture.Frame(inv::UpdateLiveEquipmentMenu, VS::Input::Cross);
+    CHECK(fixture.RunFrames(inv::UpdateLiveEquipmentMenu) ==
+          inv::kEquipmentMenuBack);
+  }
+  CHECK(inv::LiveEquipmentMenusRefusalCount() == refusals);
 }
 
 TEST_CASE("Live handler table binds the four Live slot menus",
@@ -1787,20 +1937,46 @@ TEST_CASE("Live handler table binds the four Live slot menus",
   CHECK(handlers[3] == &inv::UpdateLiveAccessoryMenu);
 }
 
-TEST_CASE("Live equipment menus refuse slots, parts and rows outside",
+TEST_CASE("Live equipment menus refuse invalid routes and reject foreign order",
           "[equipment-menus-live]") {
   MenusFixture fixture;
   fixture.AddEquipment();
   const std::uint64_t before = inv::LiveEquipmentMenusRefusalCount();
   const std::uint8_t pages = fw::SessionEquipmentDetails().enabled_pages;
-  VS::Items::inventoryIndices.armor[0] = 17;
-  CHECK(inv::UpdateLiveArmorMenu(1) == 0);
-  CHECK(inv::UpdateLiveAccessoryMenu(1) == 0);
+  auto foreign = item::LiveInventory();
+  const auto foreign_armor =
+      test::InventoryHandle(foreign, item::InventoryTable::kArmor);
+  const auto original_order = item::LiveInventory().State().order;
+  CHECK_FALSE(
+      item::LiveInventory()
+          .SetOrder(item::InventoryTable::kArmor, std::array{foreign_armor})
+          .has_value());
+  CHECK(item::LiveInventory().State().order == original_order);
   CHECK(inv::UpdateLiveArmorMenu(8) == 0);
   CHECK(inv::DispatchLiveEquipmentMenu(9) == 0);
   CHECK(inv::DispatchLiveEquipmentMenu(-1) == 0);
-  CHECK(inv::LiveEquipmentMenusRefusalCount() == before + 5);
+  CHECK(inv::LiveEquipmentMenusRefusalCount() == before + 3);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == pages);
+}
+
+TEST_CASE("Live equipment choices refuse another owner's highlighted handle",
+          "[equipment-menus-live]") {
+  MenusFixture fixture;
+  fixture.AddEquipment();
+  REQUIRE(inv::UpdateLiveWeaponMenu(1) == 0);
+  fixture.RunFrames(inv::UpdateLiveWeaponMenu);
+  const auto foreign = item::LiveInventory();
+  inv::equippedItem =
+      test::InventoryHandle(foreign, item::InventoryTable::kWeapon);
+  const auto previous = item::LiveInventory().State();
+  const auto refusals = inv::LiveEquipmentMenusRefusalCount();
+  CHECK(fixture.Frame(inv::UpdateLiveWeaponMenu) == 0);
+  CHECK(inv::LiveEquipmentMenusRefusalCount() == refusals + 1);
+  CHECK(item::LiveInventory().State() == previous);
+  CHECK(inv::itemsText != nullptr);
+  inv::equippedItem = test::InventoryHandle(item::LiveInventory(),
+                                            item::InventoryTable::kWeapon);
+  fixture.Frame(inv::UpdateLiveWeaponMenu, VS::Input::Cross);
 }
 
 TEST_CASE("Live equipment menu reset forgets the open slot menu",

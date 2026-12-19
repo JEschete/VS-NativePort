@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Core/Diagnostics.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -23,49 +25,31 @@ namespace {
   std::abort();
 }
 
-auto OrderTables() {
-  auto& order = VS::Items::inventoryIndices;
-  return std::array<std::span<std::uint8_t>,
-                    static_cast<std::size_t>(Items::ItemCategory::kManage)>{
-      order.weapons, order.blades, order.grips, order.shields,
-      order.armor,   order.gems,   order.misc};
-}
-
-std::span<std::uint8_t> KnownOrder(std::uint8_t* pointer) {
-  if (pointer == nullptr) Refuse("missing inventory equipment order");
-  for (auto table : OrderTables()) {
-    for (std::size_t offset = 0; offset < table.size(); ++offset) {
-      if (pointer == &table[offset]) return table.subspan(offset);
-    }
-  }
-  Refuse("equipment order is outside known inventory index arrays");
-}
-
-bool OverlapsInventory(const VS::Items::EquipmentPart* target) {
-  const auto output = reinterpret_cast<std::uintptr_t>(target);
-  const auto source = reinterpret_cast<std::uintptr_t>(&VS::Items::inventory);
-  return output <= source ? source - output < sizeof(*target)
-                          : output - source < sizeof(VS::Items::inventory);
-}
-
 class LiveSortingWorld final : public Framework::LiveSortingKeys<SortingWorld> {
  public:
   using LiveSortingKeys::LiveSortingKeys;
 
-  Items::InventoryContents CurrentInventory() override {
-    return VS::Items::inventory;
+  const Items::InventoryModel& CurrentInventory() override {
+    return Items::LiveInventory();
   }
-  std::span<std::uint8_t> FixedOrder(Items::ItemCategory category) override {
-    return OrderTables()[static_cast<std::size_t>(category)];
+  std::vector<Items::ItemHandle> Order(Items::ItemCategory category) override {
+    const auto table = Items::Inventory::TableForCategory(category);
+    if (!table) Refuse("sort category has no inventory");
+    const auto& inventory = Items::LiveInventory();
+    std::vector<Items::ItemHandle> rows;
+    for (const auto slot : inventory.State().order.Rows(*table)) {
+      const auto item = inventory.HandleAt(*table, slot);
+      if (!item) Refuse("sort order references a missing instance");
+      rows.push_back(*item);
+    }
+    return rows;
   }
-  std::span<std::uint8_t> EquipmentOrder(
-      Items::ItemCategory category) override {
-    return KnownOrder(
-        VS::Menu::Inventory::CategoryOrders()[static_cast<std::size_t>(
-            category)]);
-  }
-  std::uint8_t Capacity(Items::ItemCategory category) override {
-    return VS::Items::kCategoryCapacities[static_cast<std::size_t>(category)];
+  void SetOrder(Items::ItemCategory category,
+                std::span<const Items::ItemHandle> rows) override {
+    const auto table = Items::Inventory::TableForCategory(category);
+    if (!table) Refuse("sort category has no inventory");
+    const auto stored = Items::LiveInventory().SetOrder(*table, rows);
+    if (!stored) Refuse(stored.error());
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     Inventory::Refuse(reason);
@@ -103,9 +87,6 @@ void CopyLiveEquipmentStats(VS::Items::EquipmentPart* target, int category,
                             int index) {
   if (!HasEquipmentProjection(category)) return;
   if (target == nullptr) Refuse("missing inventory projection output");
-  if (OverlapsInventory(target)) {
-    Refuse("equipment output overlaps inventory storage");
-  }
   LiveSortingWorld world;
   auto output = *target;
   CopyEquipmentStats(output, category, index, world);

@@ -35,7 +35,6 @@ constexpr int kRowTextScrollPause = 30;
 constexpr int kRowTextScrollStep = 6;
 // A text chunk opens with its code and a zero byte.
 constexpr std::size_t kChunkHeaderBytes = 2;
-constexpr auto kDescriptionEnd = kChunkHeaderBytes + kRowDescriptionCopyBytes;
 constexpr auto kMessageEnd = kChunkHeaderBytes + kInformationMessageCopyBytes;
 
 // The pad bits the menus read (PADLup, PADLdown, PADRup, PADRright,
@@ -262,8 +261,8 @@ void FillItems(std::span<ItemText> items, std::span<const RowText> texts,
     if (!text.name.empty()) {
       const std::size_t count = std::min(text.name.size(), kRowNameCopyBytes);
       std::copy_n(text.name.begin(), count, item.name.begin());
-      item.name[kRowNameCopyBytes] = kTextTerminator;
-      item.name[kRowNameCopyBytes + 1] = kTextTerminator;
+      std::fill(item.name.begin() + static_cast<std::ptrdiff_t>(count),
+                item.name.end(), kTextTerminator);
     } else {
       item.name[0] = kTextTerminator;
       item.name[1] = kTextTerminator;
@@ -275,8 +274,9 @@ void FillItems(std::span<ItemText> items, std::span<const RowText> texts,
           std::min(text.description.size(), kRowDescriptionCopyBytes);
       std::copy_n(text.description.begin(), count,
                   item.description.begin() + kChunkHeaderBytes);
-      item.description[kDescriptionEnd] = kTextTerminator;
-      item.description[kDescriptionEnd + 1] = kTextTerminator;
+      std::fill(item.description.begin() +
+                    static_cast<std::ptrdiff_t>(count + kChunkHeaderBytes),
+                item.description.end(), kTextTerminator);
     } else {
       item.description[0] = kTextTerminator;
       item.description[1] = kTextTerminator;

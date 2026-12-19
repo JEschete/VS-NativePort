@@ -1,7 +1,7 @@
 #pragma once
 #include <span>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/LootRecords.hpp"
 // Hand-maintained (tools/port/owned.csv).
 
 namespace VS::Battle {

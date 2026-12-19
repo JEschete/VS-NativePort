@@ -25,10 +25,10 @@ bool IsBound(unsigned address, Entry entry) {
 
 TEST_CASE("F02925 binds actual three-pointer MENUD weapon entry",
           "[container-detail-helpers-module][F02925]") {
-  static_assert(std::is_same_v<decltype(&detail::BuildLiveWeaponStats),
-                               void (*)(VS::Items::WeaponLoadout*,
-                                        const VS::Items::InventoryWeapon*,
-                                        VS::Items::ContainerData*)>);
+  static_assert(
+      std::is_same_v<decltype(&detail::BuildLiveWeaponStats),
+                     void (*)(VS::Items::WeaponLoadout*, VS::Items::ItemHandle,
+                              VS::Items::InventoryModel*)>);
   CHECK(IsBound(0x80102A34, &detail::BuildLiveWeaponStats));
 }
 
@@ -36,8 +36,8 @@ TEST_CASE("F02926 binds actual three-pointer MENUD shield entry",
           "[container-detail-helpers-module][F02926]") {
   static_assert(std::is_same_v<decltype(&detail::BuildLiveShieldStats),
                                void (*)(VS::Items::ShieldLoadout*,
-                                        const VS::Items::InventoryShield*,
-                                        VS::Items::ContainerData*)>);
+                                        std::optional<VS::Items::ItemHandle>,
+                                        VS::Items::InventoryModel*)>);
   CHECK(IsBound(0x80102BB0, &detail::BuildLiveShieldStats));
 }
 
@@ -115,13 +115,14 @@ TEST_CASE("Ordinary MENUD reload retains detail owner and halfword orders",
           "[container-detail-helpers-module][F02943][F02949]") {
   LiveFixture fixture;
   const auto memory = VS::Menu::Framework::SessionMenuMemory();
-  std::span(fixture.storage->container.indices.misc).back() =
-      samples::kHalfwordToken;
-  VS::Menu::container::ContainerItemCapacities()[samples::kMiscCategory] = 0;
+  VS::Items::InventoryState state;
+  state.misc.push_back({255, container_test_models::Misc()});
+  fixture.storage->container =
+      container_test_models::Storage(VS::Items::kStoragePolicy, state);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::container::containerData == &fixture.storage->container);
   CHECK(VS::Menu::container::ContainerItemCapacities()[6] == 256);
-  CHECK(detail::SelectLiveDetailsItem(6, 255) == 65535);
+  CHECK(detail::SelectLiveDetailsItem(6, 0) == 256);
   VS::Menu::Framework::SessionMenuMemory() = memory;
 }

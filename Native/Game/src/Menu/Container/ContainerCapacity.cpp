@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Items/ContainerGemCounts.hpp"
 #include "Items/ContainerTransfers.hpp"
@@ -25,16 +26,6 @@ constexpr int kBagCountX = 0x70;
 constexpr int kCategoryLabelX = 0xA0;
 constexpr int kContainerCountX = 0xF8;
 constexpr std::size_t kRecordCategories = Items::kItemCategoryCount - 1;
-constexpr int kPendingCategoryShift = 8;
-constexpr std::uint16_t kPendingSlotMask = 0xFF;
-
-std::uint16_t PendingToken(std::span<const std::uint16_t> pending,
-                           std::size_t row, CapacityTransferWorld& world) {
-  if (row >= pending.size() || row >= kPendingTransferEntries) {
-    world.Refuse("pending-transfer row outside supplied storage");
-  }
-  return pending[row];
-}
 }  // namespace
 
 // decomp: func_80106464 (src/MENU/MENUD.PRG/234.c:1926)
@@ -97,79 +88,55 @@ bool WouldExceedCapacity(Items::ItemCategory category, std::int32_t additional,
       Items::CountContainerItems(category, receiving);
   auto& staging = world.Staging();
   const auto staged_count = Items::CountContainerItems(category, staging);
+  if (additional < 0) world.Refuse("negative container capacity request");
   const auto projected =
-      static_cast<std::int32_t>(static_cast<std::uint32_t>(additional) +
-                                static_cast<std::uint32_t>(destination_count) +
-                                static_cast<std::uint32_t>(staged_count));
+      static_cast<std::int64_t>(additional) + destination_count + staged_count;
   return world.ReceivingLimit(category) < projected;
 }
 
 // decomp: func_80106784 (src/MENU/MENUD.PRG/234.c:1996)
-TransferError TransferCapacityError(TransferItem item,
+TransferError TransferCapacityError(Items::ItemHandle item,
                                     CapacityTransferWorld& world) {
-  const auto pending = world.PendingTransfers();
-  std::size_t occupied = 0;
-  for (; occupied < kPendingTransferEntries; ++occupied) {
-    if (PendingToken(pending, occupied, world) == 0) break;
-  }
-  if (item.category == Items::ItemCategory::kWeapon) {
-    occupied += 2 + Items::CountContainerWeaponGems(item.slot, world.Active());
-  }
-  if (item.category == Items::ItemCategory::kShield) {
-    occupied += Items::CountContainerShieldGems(item.slot, world.Active());
-  }
-  if (occupied >= kPendingTransferEntries) {
+  auto& active = world.Active().Inventory();
+  const auto checked = active.Check(item);
+  if (!checked) world.Refuse(checked.error());
+  auto staged = world.Staging().Inventory();
+  const auto copied = Items::CopyContainerItem(staged, item, active);
+  if (!copied) return TransferError::kDestinationFull;
+  std::vector<Items::ItemHandle> staged_items;
+  Items::RebuildPendingContainerItems(staged, staged_items);
+  if (staged_items.size() > kPendingTransferEntries) {
     return TransferError::kPendingListFull;
   }
-  if (WouldExceedCapacity(item.category, 1, world)) {
-    return TransferError::kDestinationFull;
-  }
-  if (item.category == Items::ItemCategory::kWeapon) {
-    if (WouldExceedCapacity(Items::ItemCategory::kBlade, 1, world) ||
-        WouldExceedCapacity(Items::ItemCategory::kGrip, 1, world)) {
-      return TransferError::kDestinationFull;
-    }
-    const auto gems =
-        Items::CountContainerWeaponGems(item.slot, world.Active());
-    if (WouldExceedCapacity(Items::ItemCategory::kGem, gems, world)) {
-      return TransferError::kDestinationFull;
-    }
-  }
-  if (item.category == Items::ItemCategory::kShield) {
-    const auto gems =
-        Items::CountContainerShieldGems(item.slot, world.Active());
-    if (WouldExceedCapacity(Items::ItemCategory::kGem, gems, world)) {
-      return TransferError::kDestinationFull;
-    }
-  }
+  const auto receiving = Items::PreviewContainerTransfers(
+      world.Receiving().Inventory(), staged, staged_items);
+  if (!receiving) return TransferError::kDestinationFull;
   return TransferError::kFits;
 }
 
 // decomp: func_801068BC (src/MENU/MENUD.PRG/234.c:2041)
 void UndoPendingTransfer(std::int32_t row, CapacityTransferWorld& world) {
-  const auto pending = world.PendingTransfers();
-  const auto token =
-      PendingToken(pending, static_cast<std::size_t>(row), world);
-  const auto category =
-      static_cast<Items::ItemCategory>(token >> kPendingCategoryShift);
-  const auto slot = (token - 1) & kPendingSlotMask;
-  auto& staging = world.Staging();
-  auto& active = world.Active();
-  static_cast<void>(Items::CopyContainerItem(
-      {category, Items::ContainerTransferMode::kCopy, 0}, active, slot,
-      staging));
-  auto& current_staging = world.Staging();
-  Items::ClearContainerItem(category, slot, current_staging);
+  auto& pending = world.PendingTransfers();
+  if (row < 0 || static_cast<std::size_t>(row) >= pending.size()) {
+    world.Refuse("pending-transfer row outside supplied storage");
+  }
+  auto& staging = world.Staging().Inventory();
+  const auto moved = Items::TransferContainerItem(
+      world.Active().Inventory(), pending[static_cast<std::size_t>(row)],
+      staging);
+  if (!moved) world.Refuse(moved.error());
+  Items::RebuildPendingContainerItems(staging, pending);
 }
 
 // decomp: func_80106948 (src/MENU/MENUD.PRG/234.c:2055)
-void StageItemTransfer(TransferItem item, CapacityTransferWorld& world) {
-  auto& staging = world.Staging();
-  auto& active = world.Active();
-  static_cast<void>(Items::CopyContainerItem(
-      {item.category, Items::ContainerTransferMode::kCopy, 0}, staging,
-      item.slot, active));
-  auto& current_active = world.Active();
-  Items::ClearContainerItem(item.category, item.slot, current_active);
+void StageItemTransfer(Items::ItemHandle item, CapacityTransferWorld& world) {
+  if (TransferCapacityError(item, world) != TransferError::kFits) {
+    world.Refuse("container transfer does not fit");
+  }
+  auto& staging = world.Staging().Inventory();
+  const auto moved =
+      Items::TransferContainerItem(staging, item, world.Active().Inventory());
+  if (!moved) world.Refuse(moved.error());
+  Items::RebuildPendingContainerItems(staging, world.PendingTransfers());
 }
 }  // namespace VS::Menu::container

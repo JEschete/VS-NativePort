@@ -9,6 +9,7 @@
 // Binds the weapon naming screen (Rename.hpp) to a typed framework context,
 // the frame's ordering tables, vs_main_inventory, item names and string text.
 namespace VS::Menu::Rename {
+void RequestLiveRename(Request request);
 // MENU8.PRG vs_menu8_execRename (21A0.c:820) through an owned screen.
 int RunLiveScreen(Framework::Context& ctx,
                   Framework::OwnedScreen<Screen>& screen, int state_index);

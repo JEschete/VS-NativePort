@@ -1,42 +1,29 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the inventory rules (Inventory.hpp): Ashley's inventory
-// (VS::Items::inventory), its menu display order
-// (VS::Items::inventoryIndices), her battle actor and the misc stack the
-// item menu last invoked.
 #include "Items/InventoryLive.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
-#include <span>
-#include <type_traits>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
-#include "Items/Categories.hpp"
-#include "Items/EquipmentStats.hpp"
+#include "Core/Diagnostics.hpp"
 #include "Items/Inventory.hpp"
-#include "Items/InventoryLiveState.hpp"
-#include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
-
-unsigned char VS::Items::miscItemInvoked = 0;
-
-// decomp: vs_main_inventory (vs_main_inventory@SLUS_010.40)
-VS::Items::InventoryContents VS::Items::inventory;
-// decomp: vs_main_inventoryIndices (vs_main_inventoryIndices@SLUS_010.40)
-VS::Items::InventoryIndices VS::Items::inventoryIndices;
-
-static_assert(std::extent_v<decltype(VS::Items::itemCategoryUpperIds)> ==
-              VS::Items::kItemIdCategoryCount);
-static_assert(sizeof(VS::Items::itemCategoryUpperIds[0]) ==
-              sizeof(std::uint32_t));
 
 namespace VS::Items {
 namespace {
-using Live::WarnNullRecord;
+// decomp: vs_main_inventory (vs_main_inventory@SLUS_010.40)
+// decomp: vs_main_inventoryIndices (vs_main_inventoryIndices@SLUS_010.40)
+std::optional<InventoryModel> ownedInventory;
+// decomp: vs_battle_miscItemInvoked (BATTLE/BATTLE.PRG
+// src/BATTLE/BATTLE.PRG/battleUi.h:305): the misc stack slot the item menu last
+// invoked; ConsumeMiscItem searches from it.
+std::uint16_t invokedMiscSlot = 0;
+
 using Live::WarnRefusal;
 
-// A menu category the copied callers pass; one outside 0-7 is reported.
 std::optional<ItemCategory> ToCategory(int category, const char* operation) {
   if (category < 0 ||
       static_cast<std::size_t>(category) >= kItemCategoryCount) {
@@ -45,40 +32,63 @@ std::optional<ItemCategory> ToCategory(int category, const char* operation) {
   }
   return static_cast<ItemCategory>(category);
 }
-
-// A category with a display order; the manage row has none (the original read
-// past VS::Menu::Inventory::CategoryOrders() for it).
-std::optional<ItemCategory> ToListedCategory(int category,
-                                             const char* operation) {
-  if (category == static_cast<int>(ItemCategory::kManage)) {
-    WarnRefusal(operation, ItemsStatus::kCategoryOutOfRange);
-    return std::nullopt;
-  }
-  return ToCategory(category, operation);
-}
-
-const VS::Items::InventoryContents& OrAshleyInventory(
-    const VS::Items::InventoryContents* inventory) {
-  return inventory != nullptr ? *inventory : VS::Items::inventory;
-}
 }  // namespace
+
+InventoryModel& LiveInventory() {
+  if (!ownedInventory) {
+    Core::Errorf("items", "the live inventory is not initialized");
+    throw std::logic_error("the live inventory is not initialized");
+  }
+  return *ownedInventory;
+}
+
+std::optional<InventoryModel>& LiveInventoryOwner() noexcept {
+  return ownedInventory;
+}
+
+void ReplaceLiveInventory(InventoryModel inventory) {
+  if (!inventory.Policy().carried) {
+    Core::Errorf("items", "the live inventory requires a carried policy");
+    throw std::logic_error("the live inventory requires a carried policy");
+  }
+  ownedInventory = std::move(inventory);
+  invokedMiscSlot = 0;
+}
+
+void ClearLiveInventoryOrder() {
+  if (!ownedInventory) return;
+  for (const auto table :
+       {InventoryTable::kWeapon, InventoryTable::kShield,
+        InventoryTable::kBlade, InventoryTable::kGrip, InventoryTable::kArmor,
+        InventoryTable::kGem, InventoryTable::kMisc}) {
+    const auto cleared = ownedInventory->SetOrder(table, {});
+    if (!cleared) {
+      Core::Errorf("items", "clear inventory order: %s",
+                   cleared.error().c_str());
+      throw std::logic_error(cleared.error());
+    }
+  }
+}
+
+std::uint16_t& LiveInvokedMiscSlot() noexcept { return invokedMiscSlot; }
 
 // decomp: BATTLE.PRG itemIdIsInInventory
 // (src/BATTLE/BATTLE.PRG/146C.c:9636; was vs_battle_itemIdIsInInventory)
 int CountLiveInventoryItem(int id) {
-  const std::span<const std::uint32_t, kItemIdCategoryCount> upper_ids(
-      VS::Items::itemCategoryUpperIds);
-  return InventoryItemCount(id, upper_ids, VS::Items::inventory);
+  return id == 0 ? 1 : InventoryItemCount(id, LiveInventory());
 }
 
 // decomp: BATTLE.PRG decreaseMiscCount
 // (src/BATTLE/BATTLE.PRG/5BF94.c:4020; was vs_battle_decreaseMiscCount)
-int ConsumeLiveMiscItem(int misc_id) {
-  std::uint8_t invoked_slot = miscItemInvoked;
-  const bool consumed =
-      ConsumeMiscItem(misc_id, invoked_slot, VS::Items::inventory);
-  miscItemInvoked = invoked_slot;
-  return consumed ? 1 : 0;
+int ConsumeLiveMiscItem(int id) {
+  if (id == 0) return 1;
+  const auto consumed = ConsumeMiscItem(id, invokedMiscSlot, LiveInventory());
+  if (!consumed) {
+    Core::Warnf("items", "ConsumeMiscItem refused: %s",
+                consumed.error().c_str());
+    return 0;
+  }
+  return *consumed ? 1 : 0;
 }
 }  // namespace VS::Items
 
@@ -92,10 +102,8 @@ void UnequipLiveWeapon() {
   auto ashley = Live::ToAshleyWeapon(*stats, actor);
   Live::LiveEquipStatusHost host(
       *stats, [&] { Live::CommitAshleyWeapon(*stats, actor, ashley); });
-  auto inventory = VS::Items::inventory;
-  const auto status = UnequipWeapon(ashley, inventory, host);
-  host.Finish();
-  VS::Items::inventory = inventory;
+  const auto status = UnequipWeapon(ashley, LiveInventory(), host);
+  if (status) host.Finish();
   WarnRefusal("UnequipWeapon", status);
 }
 
@@ -106,87 +114,70 @@ void UnequipLiveShield() {
   if (stats == nullptr) return;
   auto shield = stats->shield;
   Live::LiveEquipStatusHost host(*stats, [&] { stats->shield = shield; });
-  auto inventory = VS::Items::inventory;
-  const auto status = UnequipShield(shield, inventory, host);
-  host.Finish();
-  VS::Items::inventory = inventory;
+  const auto status = UnequipShield(shield, LiveInventory(), host);
+  if (status) host.Finish();
   WarnRefusal("UnequipShield", status);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_initItem
 // (src/MENU/MAINMENU.PRG/2D10.c:1032)
-void ClearLiveItemSlot(int category, int slot) {
-  const auto typed_category = ToCategory(category, "ClearItemSlot");
-  if (!typed_category) return;
-  const auto status =
-      ClearItemSlot(*typed_category, slot, VS::Items::inventory);
-  WarnRefusal("ClearItemSlot", status);
+void ClearLiveItemSlot(ItemHandle item) {
+  WarnRefusal("ClearItemSlot", ClearItemSlot(item, LiveInventory()));
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_findItem
 // (src/MENU/MAINMENU.PRG/2D10.c:1224)
 int FindLiveDisplayPosition(int category, int slot) {
-  const auto typed_category = ToListedCategory(category, "FindDisplayPosition");
-  if (!typed_category) return 0;
-  return FindDisplayPosition(
-      DisplayOrder(VS::Items::inventoryIndices, *typed_category), slot);
+  const auto typed = ToCategory(category, "FindDisplayPosition");
+  if (!typed) return 0;
+  const auto table = TableForCategory(*typed);
+  if (!table) {
+    WarnRefusal("FindDisplayPosition", ItemsStatus::kCategoryOutOfRange);
+    return 0;
+  }
+  if (slot < 0 || slot >= LiveInventory().Policy().Capacity(*table)) {
+    WarnRefusal("FindDisplayPosition", ItemsStatus::kSlotOutOfRange);
+    return 0;
+  }
+  return FindDisplayPosition(DisplayOrder(LiveInventory(), *typed),
+                             static_cast<std::uint16_t>(slot));
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_rebuildInventory
 // (src/MENU/MAINMENU.PRG/2D10.c:1256)
 void RebuildLiveDisplayIndices(int category) {
-  const auto typed_category =
-      ToListedCategory(category, "RebuildDisplayIndices");
-  if (!typed_category) return;
-  const auto status = RebuildDisplayIndices(
-      *typed_category, VS::Items::inventoryIndices, VS::Items::inventory);
-  WarnRefusal("RebuildDisplayIndices", status);
+  const auto typed = ToCategory(category, "RebuildDisplayIndices");
+  if (!typed) return;
+  if (!TableForCategory(*typed)) {
+    WarnRefusal("RebuildDisplayIndices", ItemsStatus::kCategoryOutOfRange);
+    return;
+  }
+  WarnRefusal("RebuildDisplayIndices",
+              RebuildDisplayIndices(*typed, LiveInventory()));
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_getItemCount
 // (src/MENU/MAINMENU.PRG/2D10.c:1309)
-int CountLiveItems(int category,
-                   const VS::Items::InventoryContents* inventory) {
-  const auto typed_category = ToCategory(category, "CountItems");
-  if (!typed_category) return 0;
-  return CountItems(*typed_category, OrAshleyInventory(inventory));
+int CountLiveItems(int category, const InventoryModel* inventory) {
+  const auto typed = ToCategory(category, "CountItems");
+  if (!typed) return 0;
+  return CountItems(*typed, inventory ? *inventory : LiveInventory());
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_getFirstEmptyItemSlot
 // (src/MENU/MAINMENU.PRG/2D10.c:1323)
-int FindLiveFirstEmptySlot(int category,
-                           const VS::Items::InventoryContents* inventory) {
-  const auto typed_category = ToCategory(category, "FirstEmptySlot");
-  if (!typed_category) return 0;
-  const auto slot =
-      FirstEmptySlot(*typed_category, OrAshleyInventory(inventory));
-  return static_cast<int>(slot);
+int FindLiveFirstEmptySlot(int category, const InventoryModel* inventory) {
+  const auto typed = ToCategory(category, "FirstEmptySlot");
+  if (!typed) return 0;
+  return static_cast<int>(
+      FirstEmptySlot(*typed, inventory ? *inventory : LiveInventory()));
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_copyItem
 // (src/MENU/MAINMENU.PRG/2D10.c:1336)
-// A misc copy rebuilds Ashley's misc display order and merges into the
-// target's stacks in that order, whichever inventory the target is.
-int CopyLiveItem(int flags, VS::Items::InventoryContents* target,
-                 int source_index, const VS::Items::InventoryContents* source) {
-  if (target == nullptr || source == nullptr) {
-    WarnNullRecord("CopyItem");
-    return 0;
-  }
-  const bool target_is_ashley = target == &VS::Items::inventory;
-  auto typed_target = *target;
-  const auto typed_source =
-      source == target ? std::nullopt : std::optional(*source);
-  const auto ashley =
-      target_is_ashley ? std::nullopt : std::optional(VS::Items::inventory);
-  auto indices = VS::Items::inventoryIndices;
-  const auto copy = CopyItem(flags, typed_target, source_index,
-                             typed_source ? *typed_source : typed_target,
-                             indices, ashley ? *ashley : typed_target);
-  *target = typed_target;
-  VS::Items::inventoryIndices = indices;
-  WarnRefusal("CopyItem", copy.status);
-  return copy.slot;
+std::expected<ItemHandle, std::string> CopyLiveItem(
+    InventoryModel& target, ItemHandle item, const InventoryModel& source) {
+  return CopyItem(target, item, source);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_initInventory
@@ -194,6 +185,10 @@ int CopyLiveItem(int flags, VS::Items::InventoryContents* target,
 void StoreLiveEquippedStats() {
   auto* stats = Live::AshleyStats("StoreEquippedStats");
   if (stats == nullptr) return;
+  if (stats->limbs.size() < kLimbCount) {
+    WarnRefusal("StoreEquippedStats", ItemsStatus::kBodyPartOutOfRange);
+    return;
+  }
   EquippedLoadouts loadouts{
       .weapon = stats->weapon,
       .shield = stats->shield,
@@ -203,13 +198,15 @@ void StoreLiveEquippedStats() {
   for (std::size_t limb = 0; limb < kLimbCount; ++limb) {
     loadouts.limb_armor[limb] = stats->limbs[limb].armor;
   }
-  const auto status = StoreEquippedStats(loadouts, VS::Items::inventory);
-  stats->weapon = loadouts.weapon;
-  stats->shield = loadouts.shield;
-  for (std::size_t limb = 0; limb < kLimbCount; ++limb) {
-    stats->limbs[limb].armor = loadouts.limb_armor[limb];
+  const auto status = StoreEquippedStats(loadouts, LiveInventory());
+  if (status) {
+    stats->weapon = loadouts.weapon;
+    stats->shield = loadouts.shield;
+    for (std::size_t limb = 0; limb < kLimbCount; ++limb) {
+      stats->limbs[limb].armor = loadouts.limb_armor[limb];
+    }
+    stats->accessory = loadouts.accessory;
   }
-  stats->accessory = loadouts.accessory;
   WarnRefusal("StoreEquippedStats", status);
 }
 }  // namespace VS::Items::Inventory

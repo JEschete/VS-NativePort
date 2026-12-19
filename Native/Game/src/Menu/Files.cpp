@@ -9,6 +9,7 @@
 #include <format>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Core/Math/ScalarMath.hpp"
@@ -1261,19 +1262,6 @@ constexpr std::array<std::size_t, kContainerSections + 1> kContainerCapacities{
     kContainerWeapons, kContainerBlades, kContainerGrips, kContainerShields,
     kContainerArmor,   kContainerGems,   kContainerMisc,  2,
 };
-constexpr std::size_t kBladeIndexBase = kContainerWeapons;
-constexpr std::size_t kGripIndexBase = kBladeIndexBase + kContainerBlades;
-constexpr std::size_t kShieldIndexBase = kGripIndexBase + kContainerGrips;
-constexpr std::size_t kArmorIndexBase = kShieldIndexBase + kContainerShields;
-constexpr std::size_t kGemIndexBase = kArmorIndexBase + kContainerArmor;
-constexpr std::size_t kMiscIndexBase = kGemIndexBase + kContainerGems;
-constexpr std::size_t kContainerIndexHalfwords =
-    kMiscIndexBase + kContainerMisc;
-static_assert(sizeof(ContainerIndices) ==
-              kContainerIndexHalfwords * sizeof(std::uint16_t));
-// A gem set in a shield links to it with bit 7 set.
-constexpr std::uint16_t kShieldLinkBit = 0x80;
-using FlatIndices = std::array<std::uint16_t, kContainerIndexHalfwords>;
 
 // _drawPlayTime: the fields' tens 3 apart from column 9, the frames scaled
 // to hundredths, and "1" drawn before 100 hours.
@@ -1929,61 +1917,6 @@ void ContainerInput(Context& ctx) {
   if ((buttons.repeat & kPadUpDown) != 0) {
     Play(host, MenuSound::kChange);
     state.container_option = 1 - option;
-  }
-}
-
-// _copyContainer's renumbering: each section's selected item (from 1) maps
-// to its new index; a selection past the halfwords is skipped.
-[[nodiscard]] FlatIndices TargetIndices(const FlatIndices& selection) {
-  FlatIndices remap{};
-  std::size_t base = 0;
-  for (std::size_t section = 0; section < kContainerSections; ++section) {
-    for (std::size_t item = 0; item < kContainerCapacities[section]; ++item) {
-      const std::size_t from = selection[base + item];
-      if (from != 0 && base + from - 1 < remap.size()) {
-        remap[base + from - 1] = static_cast<std::uint16_t>(item + 1);
-      }
-    }
-    base += kContainerCapacities[section];
-  }
-  return remap;
-}
-
-// The new index of item `index` (from 1) of the section at `base`. An index
-// of 0 reads the halfword before the section, as the original does; one
-// outside the halfwords reads 0.
-[[nodiscard]] std::uint16_t Lookup(const FlatIndices& remap, std::size_t base,
-                                   int index) {
-  const std::ptrdiff_t at = static_cast<std::ptrdiff_t>(base) + index - 1;
-  if (at < 0 || at >= std::ssize(remap)) {
-    return 0;
-  }
-  return remap[static_cast<std::size_t>(at)];
-}
-
-void RemapGems(const FlatIndices& remap, std::span<std::uint8_t> gems) {
-  for (std::uint8_t& gem : gems) {
-    if (gem != 0) {
-      gem = static_cast<std::uint8_t>(Lookup(remap, kGemIndexBase, gem));
-    }
-  }
-}
-
-// One section of _copyContainer: the selected source records in their new
-// order, renumbered and fixed up; a selection past the section is skipped.
-template <typename Record, std::size_t N, typename Fix>
-void CopySection(std::array<Record, N>& target,
-                 const std::array<Record, N>& source,
-                 const std::array<std::uint16_t, N>& selection, Fix fix) {
-  for (std::size_t i = 0; i < N; ++i) {
-    const std::size_t from = selection[i];
-    if (from == 0 || from > N) {
-      continue;
-    }
-    Record& record = target[i];
-    record = source[from - 1];
-    record.index = static_cast<decltype(record.index)>(i + 1);
-    fix(record);
   }
 }
 
@@ -3049,52 +2982,14 @@ std::size_t ContainerIndexSection(int section) noexcept {
 // decomp: MENU7.PRG copyContainer (src/MENU/MENU7.PRG/260.c:574; was
 // _copyContainer) The renumbering lives on the stack; the original took it from
 // the high end of the heap.
-void CopySelectedContainerItems(ContainerData& target,
-                                const ContainerData& source,
-                                const ContainerIndices& to_copy) {
-  const FlatIndices remap = TargetIndices(std::bit_cast<FlatIndices>(to_copy));
-  target = {};
-  CopySection(target.weapons, source.weapons, to_copy.weapons,
-              [&remap](Items::InventoryWeapon& weapon) {
-                weapon.blade = static_cast<std::uint8_t>(
-                    Lookup(remap, kBladeIndexBase, weapon.blade));
-                weapon.grip = static_cast<std::uint8_t>(
-                    Lookup(remap, kGripIndexBase, weapon.grip));
-                RemapGems(remap, weapon.gems);
-              });
-  CopySection(target.blades, source.blades, to_copy.blades,
-              [&remap](Items::InventoryBlade& blade) {
-                if (blade.assembled_weapon_index != 0) {
-                  blade.assembled_weapon_index = static_cast<std::uint8_t>(
-                      Lookup(remap, 0, blade.assembled_weapon_index));
-                }
-              });
-  CopySection(target.grips, source.grips, to_copy.grips,
-              [&remap](Items::InventoryGrip& grip) {
-                if (grip.assembled_weapon_index != 0) {
-                  grip.assembled_weapon_index =
-                      Lookup(remap, 0, grip.assembled_weapon_index);
-                }
-              });
-  CopySection(target.shields, source.shields, to_copy.shields,
-              [&remap](Items::InventoryShield& shield) {
-                RemapGems(remap, shield.gems);
-              });
-  CopySection(target.armor, source.armor, to_copy.armor,
-              [](Items::InventoryArmor& /*armor*/) {});
-  CopySection(target.gems, source.gems, to_copy.gems,
-              [&remap](Items::InventoryGem& gem) {
-                const std::uint16_t item = gem.set_item_index;
-                if ((item & kShieldLinkBit) != 0) {
-                  gem.set_item_index = static_cast<std::uint16_t>(
-                      Lookup(remap, kShieldIndexBase, item - kShieldLinkBit) |
-                      kShieldLinkBit);
-                } else if (item != 0) {
-                  gem.set_item_index = Lookup(remap, 0, item);
-                }
-              });
-  CopySection(target.misc, source.misc, to_copy.misc,
-              [](Items::InventoryMisc& /*item*/) {});
+std::expected<void, std::string> CopySelectedContainerItems(
+    Items::InventoryModel& target, const Items::InventoryModel& source) {
+  if (source.Policy().carried || target.Policy() != source.Policy()) {
+    return std::unexpected(
+        "container snapshot requires matching storage policies");
+  }
+  target = source;
+  return {};
 }
 
 // decomp: MENU7.PRG drawPlayTime (src/MENU/MENU7.PRG/260.c:913; was

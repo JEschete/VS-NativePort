@@ -48,11 +48,9 @@ void ResetLiveElements(State& state);
 void DrawLiveFrame(int frame_buffer);
 void DrawLiveFrame(int frame_buffer, State& state,
                    VS::Game::Save::FileMenuLiveResources& file_menu_resources);
-// MENU7.PRG _copyContainer (260.c:3821) over the live container records; a
-// null record is refused.
-void CopyLiveSelectedContainerItems(VS::Items::ContainerData* target,
-                                    const VS::Items::ContainerData* source,
-                                    const VS::Items::ContainerIndices* to_copy);
+// The selected file's native storage snapshot; a missing owner is refused.
+[[nodiscard]] bool CopyLiveSelectedContainerItems(
+    Items::InventoryModel* target, const Items::InventoryModel* source);
 
 // The native file presentation's drawing in the original call shapes.
 // MENU7.PRG _printCharacter (260.c:1524): the next x.

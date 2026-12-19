@@ -6,125 +6,99 @@
 
 namespace {
 namespace items = VS::Items;
+namespace sample = container_test_models;
 using container_indexing_tests::LiveFixture;
+using Category = items::ItemCategory;
+using Table = items::InventoryTable;
 }  // namespace
 
-TEST_CASE("F02927 Live maps member arrays without flattening native pointers",
+TEST_CASE("F02927 live category rows are owned handle vectors",
           "[container-indexing-live][F02927]") {
   LiveFixture fixture;
-  const std::array<std::uint16_t*, 8> expected{
-      fixture.owner.indices.weapons.data(),
-      fixture.owner.indices.blades.data(),
-      fixture.owner.indices.grips.data(),
-      fixture.owner.indices.shields.data(),
-      fixture.owner.indices.armor.data(),
-      fixture.owner.indices.gems.data(),
-      fixture.owner.indices.misc.data(),
-      fixture.owner.indices.misc.data() + fixture.owner.indices.misc.size()};
-  for (std::size_t category = 0; category < expected.size(); ++category) {
-    CHECK(items::LiveContainerCategoryIndices(static_cast<int>(category),
-                                              &fixture.owner) ==
-          expected[category]);
+  for (std::size_t value = 0; value < items::kInventoryTableCount; ++value) {
+    CHECK(&items::LiveContainerCategoryIndices(static_cast<int>(value),
+                                               &fixture.owner) ==
+          &fixture.owner.Order(static_cast<Category>(value)));
   }
-  VS::Menu::container::ContainerItemCapacities()[0] = 1;
-  CHECK(items::LiveContainerCategoryIndices(1, &fixture.owner) ==
-        fixture.owner.indices.weapons.data() + 1);
 }
 
-TEST_CASE("F02928 Live retains halfword lookup and empty token convention",
+TEST_CASE("F02928 live lookup resolves full handles rather than slot bytes",
           "[container-indexing-live][F02928]") {
   LiveFixture fixture;
-  auto* rows = fixture.owner.indices.weapons.data();
-  rows[31] = 65535;
-  CHECK(items::FindLiveContainerItemRow(0, 65534, rows) == 32);
-  CHECK(items::FindLiveContainerItemRow(0, -1, rows) == 1);
-  CHECK(items::FindLiveContainerItemRow(0, 65535, rows) == 0);
-  VS::Menu::container::ContainerItemCapacities()[0] = 0;
-  CHECK(items::FindLiveContainerItemRow(0, 0, nullptr) == 0);
+  items::InventoryState state;
+  state.misc.push_back({255, sample::Misc()});
+  fixture.owner = sample::Storage(items::kStoragePolicy, state);
+  const auto item = sample::Handle(fixture.owner.items, Table::kMisc, 255);
+  CHECK(items::FindLiveContainerItemRow(item, &fixture.owner) == 1);
 }
 
-TEST_CASE("F02929 Live appends only the first free halfword",
+TEST_CASE("F02929 live append preserves existing native display rows",
           "[container-indexing-live][F02929]") {
   LiveFixture fixture;
-  auto* rows = fixture.owner.indices.misc.data();
-  rows[0] = 8;
-  items::AppendLiveContainerItemIndex(6, 255, rows);
-  CHECK(rows[0] == 8);
-  CHECK(rows[1] == 256);
-  CHECK(rows[2] == 0);
-  VS::Menu::container::ContainerItemCapacities()[6] = 0;
-  CHECK_NOTHROW(items::AppendLiveContainerItemIndex(6, 0, nullptr));
+  const auto first = sample::Take(fixture.owner.items.Add(sample::Gem()));
+  const auto second = sample::Take(fixture.owner.items.Add(sample::Gem(262)));
+  items::AppendLiveContainerItemIndex(second, &fixture.owner);
+  items::AppendLiveContainerItemIndex(first, &fixture.owner);
+  CHECK(fixture.owner.Order(Category::kGem) == std::vector{second, first});
+  CHECK(fixture.owner.items.State().order.gems.empty());
 }
 
-TEST_CASE("F02930 Live uses production Typed and Commit for attached parts",
+TEST_CASE("F02930 live weapon clearing follows native assembly ownership",
           "[container-indexing-live][F02930]") {
   LiveFixture fixture;
-  auto& contents = fixture.owner.items;
-  contents.weapons[0].blade = 64;
-  contents.weapons[0].grip = 64;
-  contents.weapons[0].gems[0] = 192;
-  contents.weapons[0].gems[3] = 1;
-  contents.blades[63].id = 255;
-  contents.grips[63].id = 65535;
-  contents.gems[191].id = 65535;
-  contents.gems[0].id = 7;
-  items::ClearLiveContainerItem(0, 0, &contents);
-  CHECK(contents.weapons[0] == items::InventoryWeapon{.index = 1});
-  CHECK(contents.blades[63] == items::InventoryBlade{.index = 64});
-  CHECK(contents.grips[63] == items::InventoryGrip{.index = 64});
-  CHECK(contents.gems[191] == items::InventoryGem{.index = 192});
-  CHECK(contents.gems[0].id == 7);
+  fixture.owner =
+      sample::Storage(items::kStoragePolicy, sample::SparseWeapon());
+  const auto weapon = sample::Handle(fixture.owner.items, Table::kWeapon, 31);
+  items::ClearLiveContainerItem(weapon, &fixture.owner.items);
+  CHECK(fixture.owner.items.State().weapons.empty());
+  CHECK(fixture.owner.items.State().blades.empty());
+  CHECK(fixture.owner.items.State().grips.empty());
+  CHECK(fixture.owner.items.State().gems.empty());
 }
 
-TEST_CASE(
-    "F02930 Live shield references are raw container slots not inventory flags",
-    "[container-indexing-live][F02930]") {
+TEST_CASE("F02930 live shield clearing does not remove another owner's gem",
+          "[container-indexing-live][F02930]") {
   LiveFixture fixture;
-  fixture.owner.items.shields[31].gems[0] = 128;
-  fixture.owner.items.gems[127].id = 9;
-  fixture.owner.items.gems[0].id = 8;
-  items::ClearLiveContainerItem(3, 31, &fixture.owner.items);
-  CHECK(fixture.owner.items.shields[31] == items::InventoryShield{.index = 32});
-  CHECK(fixture.owner.items.gems[127] == items::InventoryGem{.index = 128});
-  CHECK(fixture.owner.items.gems[0].id == 8);
-  CHECK_NOTHROW(items::ClearLiveContainerItem(7, -1, nullptr));
+  const auto shield = sample::Take(
+      fixture.owner.items.Deliver(sample::Shield({sample::Gem()})));
+  const auto other = sample::Take(fixture.replacement.items.Add(sample::Gem()));
+  items::ClearLiveContainerItem(shield, &fixture.owner.items);
+  CHECK(fixture.owner.items.State().gems.empty());
+  CHECK(fixture.replacement.items.Check(other).has_value());
 }
 
-TEST_CASE("F02931 Live looks up the explicit current owner not a cached global",
+TEST_CASE("F02931 live occupancy queries use their explicit model owner",
           "[container-indexing-live][F02931]") {
   LiveFixture fixture;
-  fixture.owner.items.misc[255].id = 65535;
-  fixture.replacement.items.misc[255].id = 32768;
+  const auto first = sample::Take(fixture.owner.items.Add(sample::Misc()));
+  const auto other =
+      sample::Take(fixture.replacement.items.Add(sample::Misc()));
   VS::Menu::container::containerData = &fixture.replacement;
-  CHECK(items::LiveContainerItemId(6, 255, &fixture.owner.items) == 65535);
-  CHECK(items::LiveContainerItemId(6, 255, &fixture.replacement.items) ==
-        32768);
-  CHECK(items::LiveContainerItemId(6, 0, &fixture.owner.items) == 0);
-  CHECK(items::LiveContainerItemId(7, -1, nullptr) == 0);
+  CHECK(items::LiveContainerItemId(6, 0, &fixture.owner.items) == first);
+  CHECK(items::LiveContainerItemId(6, 0, &fixture.replacement.items) == other);
+  CHECK(first != other);
+  CHECK_FALSE(items::LiveContainerItemId(6, 1, &fixture.owner.items));
 }
 
-TEST_CASE(
-    "F02932 Live counts actual record occupancy and lazily skips unused owners",
-    "[container-indexing-live][F02932]") {
+TEST_CASE("F02932 live count follows occupied instances not stack quantities",
+          "[container-indexing-live][F02932]") {
   LiveFixture fixture;
-  for (auto& item : fixture.owner.items.misc) item.id = 65535;
-  CHECK(items::CountLiveContainerItems(6, &fixture.owner.items) == 256);
-  fixture.owner.items.misc[0].id = 0;
-  fixture.owner.items.misc[0].count = 100;
-  CHECK(items::CountLiveContainerItems(6, &fixture.owner.items) == 255);
-  VS::Menu::container::ContainerItemCapacities()[6] = 0;
-  CHECK(items::CountLiveContainerItems(6, nullptr) == 0);
-  CHECK(items::CountLiveContainerItems(7, nullptr) == 0);
+  const auto first = sample::Take(fixture.owner.items.Add(sample::Misc(100)));
+  sample::Take(fixture.owner.items.Add(sample::Misc(1)));
+  CHECK(items::CountLiveContainerItems(6, &fixture.owner.items) == 2);
+  sample::Accept(fixture.owner.items.Remove(first));
+  CHECK(items::CountLiveContainerItems(6, &fixture.owner.items) == 1);
 }
 
-TEST_CASE("F02933 Live distinguishes full capacity from the first empty slot",
+TEST_CASE("F02933 live full-table sentinel respects native inventory policy",
           "[container-indexing-live][F02933]") {
   LiveFixture fixture;
-  for (auto& item : fixture.owner.items.misc) item.id = 1;
-  CHECK(items::FindLiveEmptyContainerSlot(6, &fixture.owner.items) == 256);
-  fixture.owner.items.misc[255].id = 0;
-  CHECK(items::FindLiveEmptyContainerSlot(6, &fixture.owner.items) == 255);
-  VS::Menu::container::ContainerItemCapacities()[6] = 0;
-  CHECK(items::FindLiveEmptyContainerSlot(6, nullptr) == 0);
-  CHECK(items::FindLiveEmptyContainerSlot(7, nullptr) == 0);
+  auto policy = items::kStoragePolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kMisc)] = 2;
+  fixture.owner = sample::Storage(policy);
+  sample::Take(fixture.owner.items.Add(sample::Misc(100)));
+  const auto last = sample::Take(fixture.owner.items.Add(sample::Misc(100)));
+  CHECK(items::FindLiveEmptyContainerSlot(6, &fixture.owner.items) == 2);
+  sample::Accept(fixture.owner.items.Remove(last));
+  CHECK(items::FindLiveEmptyContainerSlot(6, &fixture.owner.items) == 1);
 }

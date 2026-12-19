@@ -10,31 +10,19 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Content/ItemCatalog.hpp"
+#include "Items/ItemHandle.hpp"
 #include "Items/ItemRecords.hpp"
 
 // The semantic inventory. Item instances name their definition by its stable
 // content id (Content::ItemCatalog) and their material by its material id;
 // relations between instances name slots; capacities and equipment rules are
-// an InventoryPolicy. The fixed records of ItemRecords.hpp appear only in the
-// record adapter (FromRecords, ToInventoryRecords, ToContainerRecords) for
-// the game memory that still holds the live inventory.
+// an InventoryPolicy. Fixed records appear only at explicit legacy import,
+// export and built-in template boundaries, never as the live owner.
 namespace VS::Items {
-
-enum class InventoryTable : std::uint8_t {
-  kWeapon,
-  kShield,
-  kBlade,
-  kGrip,
-  kArmor,
-  kGem,
-  kMisc,
-};
-inline constexpr std::size_t kInventoryTableCount = 7;
-// "weapons", "shields", "blades", "grips", "armor", "gems" or "misc".
-[[nodiscard]] std::string_view InventoryTableName(InventoryTable table);
 
 // The limb an armour instance is worn on: none, the six body limbs, or the
 // accessory.
@@ -187,7 +175,7 @@ struct InventoryPolicy {
   std::string_view scope;
   TableCapacities capacities{};
   bool carried = false;
-  [[nodiscard]] std::uint16_t Capacity(InventoryTable table) const {
+  [[nodiscard]] constexpr std::uint16_t Capacity(InventoryTable table) const {
     return capacities[static_cast<std::size_t>(table)];
   }
   bool operator==(const InventoryPolicy&) const = default;
@@ -212,16 +200,6 @@ inline constexpr InventoryPolicy kStoragePolicy{
 [[nodiscard]] std::expected<void, std::string> ValidateStructure(
     const InventoryState& state, const InventoryPolicy& policy);
 
-// A reference to one instance of one model. A removed instance's handle, or a
-// handle another model issued, is refused.
-struct ItemHandle {
-  InventoryTable table = InventoryTable::kWeapon;
-  std::uint16_t slot = 0;
-  std::uint32_t generation = 0;
-  std::uint64_t owner = 0;
-  bool operator==(const ItemHandle&) const = default;
-};
-
 using GemHandles = std::vector<std::optional<ItemHandle>>;
 
 struct WeaponAssembly {
@@ -233,15 +211,15 @@ struct WeaponAssembly {
 
 // What a looted or bought weapon brings: its parts, assembled on delivery.
 struct WeaponDelivery {
-  BladeItem blade;
-  GripItem grip;
-  std::vector<GemItem> gems;
+  BladeItem blade{};
+  GripItem grip{};
+  std::vector<std::optional<GemItem>> gems{};
   ItemName name{};
 };
 
 struct ShieldDelivery {
   ArmorItem base{};
-  std::vector<GemItem> gems;
+  std::vector<std::optional<GemItem>> gems{};
 };
 
 // Display list rows from the game's records: kStrict refuses rows that name
@@ -253,6 +231,12 @@ struct InventoryRecords {
   InventoryContents items{};
   InventoryIndices order{};
   bool operator==(const InventoryRecords&) const = default;
+};
+
+struct ItemUpdate {
+  ItemHandle handle;
+  std::variant<BladeItem, GripItem, ArmorItem, GemItem, MiscItem, ItemName>
+      value;
 };
 
 class InventoryModel {
@@ -287,13 +271,15 @@ class InventoryModel {
   [[nodiscard]] const Content::ItemCatalog& Items() const {
     return *m_catalog_;
   }
+  [[nodiscard]] Catalog SharedCatalog() const { return m_catalog_; }
   // The legacy records; refuse another policy or unrepresentable values.
   [[nodiscard]] Result<InventoryRecords> ToInventoryRecords() const;
   [[nodiscard]] Result<ContainerData> ToContainerRecords() const;
 
   [[nodiscard]] std::optional<ItemHandle> HandleAt(InventoryTable table,
-                                                   std::uint16_t slot) const;
+                                                   std::size_t slot) const;
   [[nodiscard]] Result<void> Check(ItemHandle handle) const;
+  [[nodiscard]] Result<std::optional<ItemHandle>> Parent(ItemHandle part) const;
   [[nodiscard]] const WeaponItem* Weapon(ItemHandle handle) const;
   [[nodiscard]] const ShieldItem* Shield(ItemHandle handle) const;
   [[nodiscard]] const BladeItem* Blade(ItemHandle handle) const;
@@ -342,6 +328,8 @@ class InventoryModel {
                                            ArmorItem result);
   // Takes one from a misc stack and removes the exhausted instance.
   [[nodiscard]] Result<void> Consume(ItemHandle stack);
+  [[nodiscard]] Result<void> MoveMiscCount(ItemHandle source, ItemHandle target,
+                                           std::uint8_t count);
   // Replaces an item's values; its definition and placement are kept and a
   // different definition is refused.
   [[nodiscard]] Result<void> Update(ItemHandle handle, BladeItem item);
@@ -349,6 +337,7 @@ class InventoryModel {
   [[nodiscard]] Result<void> Update(ItemHandle handle, ArmorItem item);
   [[nodiscard]] Result<void> Update(ItemHandle handle, GemItem item);
   [[nodiscard]] Result<void> Update(ItemHandle handle, MiscItem item);
+  [[nodiscard]] Result<void> Update(std::span<const ItemUpdate> items);
   [[nodiscard]] Result<void> Rename(ItemHandle weapon, const ItemName& name);
   // Equips a weapon or shield, unequipping the table's other one, or
   // unequips it. Carried inventory only.

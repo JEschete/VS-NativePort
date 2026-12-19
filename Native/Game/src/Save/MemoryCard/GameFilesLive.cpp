@@ -16,10 +16,13 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "Actors/RoomActorCache.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Core/Diagnostics.hpp"
@@ -144,10 +147,10 @@ static_assert(LaysOut(SaveSection::kAshleySnapshot,
                       sizeof(VS::State::ashleySnapshot)));
 static_assert(LaysOut(SaveSection::kInventory,
                       offsetof(VS::Save::GameSaveImage, inventory),
-                      sizeof(VS::Items::inventory)));
+                      sizeof(VS::Items::InventoryContents)));
 static_assert(LaysOut(SaveSection::kInventoryIndices,
                       offsetof(VS::Save::GameSaveImage, inventory_indices),
-                      sizeof(VS::Items::inventoryIndices)));
+                      sizeof(VS::Items::InventoryIndices)));
 static_assert(LaysOut(SaveSection::kEntryDoor,
                       offsetof(VS::Save::GameSaveImage, entry_door),
                       sizeof(VS::State::savedEntryDoor)));
@@ -381,10 +384,27 @@ CipherState titleCipher;
 
 class LiveSaveState final : public SaveStateHost {
  public:
-  explicit LiveSaveState(LiveKeystream keystream)
-      : keystream_(keystream), settings_(LiveSettingsImage()) {}
+  explicit LiveSaveState(LiveKeystream keystream, bool importing = false)
+      : keystream_(keystream),
+        settings_(LiveSettingsImage()),
+        importing_(importing) {}
 
   std::span<std::byte> Section(SaveSection section) override {
+    const auto live = LiveSection(section);
+    if (!importing_ || section == SaveSection::kInventory ||
+        section == SaveSection::kInventoryIndices ||
+        section == SaveSection::kSettings ||
+        section == SaveSection::kRecentRoomEnemyStates) {
+      return live;
+    }
+    // Applying a legacy image must wait until its native inventory imports
+    // successfully; a rejected item must not leave the other live sections
+    // changed.
+    auto& staged = loaded_sections_.at(static_cast<std::size_t>(section));
+    if (staged.empty()) staged.assign(live.begin(), live.end());
+    return staged;
+  }
+  std::span<std::byte> LiveSection(SaveSection section) {
     switch (section) {
       case SaveSection::kStateFlags:
         return BytesOf(VS::State::stateFlags);
@@ -397,9 +417,9 @@ class LiveSaveState final : public SaveStateHost {
       case SaveSection::kAshleySnapshot:
         return BytesOf(VS::State::ashleySnapshot);
       case SaveSection::kInventory:
-        return BytesOf(VS::Items::inventory);
+        return BytesOf(inventory_.items);
       case SaveSection::kInventoryIndices:
-        return BytesOf(VS::Items::inventoryIndices);
+        return BytesOf(inventory_.order);
       case SaveSection::kEntryDoor:
         return BytesOf(VS::State::savedEntryDoor);
       case SaveSection::kScoreData:
@@ -414,20 +434,94 @@ class LiveSaveState final : public SaveStateHost {
     return {};
   }
   std::uint32_t PlayTime() override {
+    if (loaded_play_time_) return *loaded_play_time_;
     return VS::State::PackPlayTime(VS::State::playTime);
   }
   void SetPlayTime(std::uint32_t play_time) override {
+    if (importing_) {
+      loaded_play_time_ = play_time;
+      return;
+    }
     VS::State::playTime = VS::State::UnpackPlayTime(play_time);
   }
   void CaptureSnapshot() override { VS::Save::CaptureLiveAshleySnapshot(); }
   // The card section is staged: a package reads the live rooms converted, and
   // an applied load converts the section back.
   void StageLiveRooms() { rooms_ = EncodeLiveRooms(); }
+  bool StageLiveInventory() {
+    const auto& inventory = Items::LiveInventoryOwner();
+    if (!inventory) {
+      Core::Errorf(kDiagnosticChannel,
+                   "Legacy inventory export refused: the live inventory "
+                   "is not initialized");
+      return false;
+    }
+    const auto records = inventory->ToInventoryRecords();
+    if (!records) {
+      Core::Errorf(kDiagnosticChannel, "Legacy inventory export refused: %s",
+                   records.error().c_str());
+      return false;
+    }
+    inventory_ = *records;
+    return true;
+  }
+  void CommitClearedMisc() const {
+    auto& inventory = Items::LiveInventory();
+    const auto stacks = inventory.State().misc;
+    for (const auto& stack : stacks) {
+      const auto item =
+          inventory.HandleAt(Items::InventoryTable::kMisc, stack.slot);
+      if (!item) continue;
+      const auto removed = inventory.Remove(*item);
+      if (!removed) {
+        Core::Errorf(kDiagnosticChannel, "Legacy clear inventory refused: %s",
+                     removed.error().c_str());
+        return;
+      }
+    }
+  }
+  bool CommitLoadedInventory() {
+    const auto* store = Content::DataStore::Get();
+    const auto catalog = store == nullptr ? nullptr : store->ItemsShared();
+    if (!catalog) {
+      Core::Errorf(kDiagnosticChannel,
+                   "Legacy inventory import has no catalog");
+      return false;
+    }
+    auto inventory = Items::InventoryModel::FromRecords(
+        catalog, inventory_.items, inventory_.order,
+        Items::OrderImport::kCompact);
+    if (!inventory) {
+      Core::Errorf(kDiagnosticChannel, "Legacy inventory import refused: %s",
+                   inventory.error().c_str());
+      return false;
+    }
+    for (std::size_t value = 0; value < loaded_sections_.size(); ++value) {
+      const auto& staged = loaded_sections_[value];
+      if (staged.empty()) continue;
+      const auto target = LiveSection(static_cast<SaveSection>(value));
+      std::ranges::copy(staged, target.begin());
+    }
+    Items::ReplaceLiveInventory(std::move(*inventory));
+    CommitSettings();
+    CommitLoadedRooms();
+    if (loaded_play_time_) {
+      VS::State::playTime = VS::State::UnpackPlayTime(*loaded_play_time_);
+    }
+    if (loaded_sound_output_) {
+      VS::Audio::LiveSetSoundOutput(*loaded_sound_output_);
+    }
+    return true;
+  }
   void CommitLoadedRooms() const { ApplyLegacyRooms(rooms_); }
   void CommitSettings() const {
     Input::LiveSettings() = DecodeSettings(settings_);
   }
   void SetSoundOutput(VS::Input::SoundOutput output) override {
+    if (importing_) {
+      loaded_sound_output_ = output;
+      return;
+    }
     VS::Audio::LiveSetSoundOutput(output);
   }
   std::uint8_t SaveLocation() override {
@@ -474,7 +568,12 @@ class LiveSaveState final : public SaveStateHost {
 
   LiveKeystream keystream_;
   SettingsImage settings_{};
+  Items::InventoryRecords inventory_{};
   LegacySection rooms_{};
+  bool importing_ = false;
+  std::array<std::vector<std::byte>, kSaveSectionCount> loaded_sections_;
+  std::optional<std::uint32_t> loaded_play_time_;
+  std::optional<VS::Input::SoundOutput> loaded_sound_output_;
 };
 
 // _loadIntroSaveFile's disc request and high-end image.
@@ -664,13 +763,12 @@ int ValidateAndApplyLiveLoadedSave(int apply) {
   if (!workspace.has_value()) {
     return kLiveFailure;
   }
-  LiveSaveState state{LiveKeystream::kInterface};
+  LiveSaveState state{LiveKeystream::kInterface, true};
   if (!ValidateAndApplyLoadedSave(state, workspace->incoming, apply != 0)) {
     return kLiveFailure;
   }
   if (apply != 0) {
-    state.CommitSettings();
-    state.CommitLoadedRooms();
+    if (!state.CommitLoadedInventory()) return kLiveFailure;
   }
   return 0;
 }
@@ -682,6 +780,7 @@ void PackageLiveGameSave(int target_file) {
     return;
   }
   LiveSaveState state{LiveKeystream::kInterface};
+  if (!state.StageLiveInventory()) return;
   state.StageLiveRooms();
   const auto result =
       PackageGameSave(state, *workspace, *summaries, target_file);
@@ -723,12 +822,11 @@ int WriteLiveSaveStep(int request) {
 }
 
 int LoadLiveIntroSnapshotStep(int action) {
-  LiveSaveState state{LiveKeystream::kInterface};
+  LiveSaveState state{LiveKeystream::kInterface, true};
   const IntroSnapshotResult result =
       LoadIntroSnapshotStep(liveIntro, state, action);
   if (result == IntroSnapshotResult::kApplied) {
-    state.CommitSettings();
-    state.CommitLoadedRooms();
+    if (!state.CommitLoadedInventory()) return kLiveFailure;
   }
   return result == IntroSnapshotResult::kPending ? 0 : 1;
 }
@@ -744,9 +842,11 @@ void PackageLiveClearSave(int target_file) {
     return;
   }
   LiveSaveState state{LiveKeystream::kTitleCipher};
+  if (!state.StageLiveInventory()) return;
   state.StageLiveRooms();
   const auto result =
       PackageClearSave(state, *workspace, *summaries, target_file);
+  if (result) state.CommitClearedMisc();
   state.CommitSettings();
   ReportPackageError(result);
 }

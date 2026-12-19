@@ -30,8 +30,8 @@ TEST_CASE("F02969 registry binds its original integer dialog ABI",
 
 TEST_CASE("F02970 registry binds its full-word packed discard ABI",
           "[container-menu-dialogs-module]") {
-  static_assert(
-      std::is_same_v<decltype(&dialogs::UpdateLiveDiscardMenu), int (*)(int)>);
+  static_assert(std::is_same_v<decltype(&dialogs::UpdateLiveDiscardMenu),
+                               int (*)(std::optional<dialogs::DiscardEntry>)>);
   CHECK(HasBinding(kDiscardAddress, &dialogs::UpdateLiveDiscardMenu));
 }
 

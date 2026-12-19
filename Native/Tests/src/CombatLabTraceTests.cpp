@@ -64,6 +64,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
@@ -949,6 +950,7 @@ TEST_CASE("Detailed runs preserve previous evidence and report invalid output",
 namespace {
 struct GameplayInspectionFixture {
   VS::test_support::BattleCatalogRoot catalogs;
+  VS::test_support::LiveInventoryScope inventory_scope;
   bool saved_gameplay = VS::Boot::LiveSessionState().gameplay_active;
   decltype(VS::Field::controlMode) saved_control = VS::Field::controlMode;
   VS::Field::SphericalCamera saved_camera = VS::Field::sphericalCamera;
@@ -1618,8 +1620,8 @@ TEST_CASE("Player observations expose original room chests and opened flags",
       .lock = VS::Content::RoomContainerLock::kSigil,
       .opened_flag = 6};
   const VS::test_support::ScopedRoomInstance room{std::move(definition)};
-  room.Chests()[0].loot.misc[2].item_id = 472;
-  room.Chests()[0].loot.misc[2].count = 1;
+  room.Chests()[0].loot.misc[2].item = {VS::test_support::ItemDefinition(472),
+                                        1};
   VS::State::SetLiveScriptFlag(0x3C6, 1);
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
@@ -1959,9 +1961,6 @@ struct ItemInspectionFixture : ReactionInspectionFixture {
       saved_loot_controls = VS::Menu::Loot::ScreenControls().controls_enabled;
   decltype(VS::Menu::Loot::lootListCount) saved_loot_count =
       VS::Menu::Loot::lootListCount;
-  decltype(VS::Items::inventory.misc) saved_items = VS::Items::inventory.misc;
-  decltype(VS::Items::inventoryIndices.misc) saved_indices =
-      VS::Items::inventoryIndices.misc;
   decltype(VS::Menu::Framework::SessionState().shortcut_invoked)
       saved_shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
   decltype(VS::Menu::Framework::SessionState().main_menu.items_list_row)
@@ -1971,9 +1970,8 @@ struct ItemInspectionFixture : ReactionInspectionFixture {
       VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
 
   ItemInspectionFixture() {
-    VS::Items::inventory.misc.fill(VS::Items::InventoryMisc{});
-    VS::Items::inventory.misc[0].id = 323;
-    VS::Items::inventory.misc[0].count = 2;
+    VS::test_support::InventoryValue(VS::Items::LiveInventory().Add(
+        VS::Items::MiscItem{VS::test_support::ItemDefinition(323), 2}));
     auto& definition = VS::Battle::actionDefinitions[224];
     definition.type = kActionTypeItem;
     definition.cost = 0;
@@ -1983,8 +1981,6 @@ struct ItemInspectionFixture : ReactionInspectionFixture {
     definition.hits[0].stat_factor = 10;
   }
   ~ItemInspectionFixture() {
-    VS::Items::inventory.misc = saved_items;
-    VS::Items::inventoryIndices.misc = saved_indices;
     VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
     VS::Menu::Framework::SessionState().main_menu.items_list_row = saved_list;
     VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count =
@@ -2013,7 +2009,7 @@ TEST_CASE("Consumable observations do not consume stock or grant a spell",
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   REQUIRE(state.item_options.size() == 1);
   CheckRecoveryItemOption(state.item_options.front());
-  CHECK(VS::Items::inventory.misc[0].count == 2);
+  CHECK(VS::Items::LiveInventory().State().misc.front().item.count == 2);
   CHECK(VS::Battle::actionDefinitions[224].unlocked == 0);
   CHECK(VS::Core::BiosRand().State() == random);
   CheckResourcesUnchanged(fixture);
@@ -2024,8 +2020,8 @@ TEST_CASE("Consumable observations skip items past the misc action map",
   ItemInspectionFixture fixture;
   // Item 457 passes upstream's bronzeKey guard but is one past the 134-entry
   // map (#467).
-  VS::Items::inventory.misc[1].id = 457;
-  VS::Items::inventory.misc[1].count = 1;
+  VS::test_support::InventoryValue(VS::Items::LiveInventory().Add(
+      VS::Items::MiscItem{VS::test_support::ItemDefinition(457), 1}));
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   REQUIRE(state.item_options.size() == 1);
@@ -2044,14 +2040,18 @@ TEST_CASE("Consumable menu rows retain native inventory identity and bounds",
   VS::Menu::Framework::SessionState().shortcut_invoked = 5;
   VS::Menu::Framework::SessionState().main_menu.items_list_row = 17;
   VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count = 1;
-  VS::Items::inventoryIndices.misc[0] = 1;
+  VS::test_support::InventoryOk(VS::Items::LiveInventory().SetOrder(
+      VS::Items::InventoryTable::kMisc,
+      std::array{VS::test_support::InventoryHandle(
+          VS::Items::LiveInventory(), VS::Items::InventoryTable::kMisc)}));
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   REQUIRE(state.menu.rows.size() == 1);
   CHECK(state.menu.shortcut == 5);
   CHECK(state.menu.rows[0].item_id == 323);
   CHECK(state.menu.rows[0].item_count == 2);
-  VS::Items::inventoryIndices.misc[0] = 0;
+  VS::test_support::InventoryOk(VS::Items::LiveInventory().SetOrder(
+      VS::Items::InventoryTable::kMisc, {}));
   CHECK_THROWS(VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay()));
 }
 
@@ -2069,7 +2069,7 @@ TEST_CASE("Loot input readiness is observed without claiming the drop",
   CHECK(state.menu.available);
   CHECK(state.menu.loot_input_ready);
   CHECK(state.menu.loot_count == 1);
-  CHECK(VS::Items::inventory.misc[0].count == 2);
+  CHECK(VS::Items::LiveInventory().State().misc.front().item.count == 2);
 }
 
 TEST_CASE(

@@ -1,111 +1,75 @@
 #include "Items/ContainerTransfersLive.hpp"
 
-#include <algorithm>
-#include <array>
-#include <cstddef>
 #include <cstdlib>
-#include <iterator>
-#include <span>
-#include <string_view>
-#include <type_traits>
-#include <variant>
+#include <string>
+#include <utility>
+#include <vector>
 
+#include "Battle/AbilityState.hpp"
+#include "Battle/Actor.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Items/ContainerIndexingLive.hpp"
-#include "Items/ContainerTables.hpp"
-#include "Items/ContainerTransfers.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Items/ItemRecords.hpp"
-#include "Items/ItemRecordsLive.hpp"
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/Container/Storage.hpp"
+#include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Menu/Inventory/ItemList.hpp"
 
 namespace VS::Items {
 namespace {
-constexpr unsigned kTransferCategoryMask = 0xF;
-constexpr unsigned kTransferCopyFlag = 0x10;
-constexpr int kTransferParentShift = 8;
-constexpr auto kRecordCategories = kItemCategoryCount - 1;
-using OrderTables = std::array<std::span<std::uint16_t>, kRecordCategories>;
-
 [[noreturn]] void Refuse(std::string_view reason) {
   VS::Core::Errorf("items.container", "Container transfer refused: %.*s",
                    static_cast<int>(reason.size()), reason.data());
   std::abort();
 }
 
-ItemCategory Category(int category) {
-  if (category < 0 ||
-      static_cast<std::size_t>(category) >= kItemCategoryCount) {
-    Refuse("category outside container categories");
-  }
-  return static_cast<ItemCategory>(category);
-}
-
 VS::Menu::container::InventoryStorage& Storage() {
-  if (VS::Menu::Framework::SessionContainer().storage == nullptr) {
-    Refuse("missing inventory-storage owner");
-  }
-  return *VS::Menu::Framework::SessionContainer().storage;
+  auto* const storage = VS::Menu::Framework::SessionContainer().storage;
+  if (storage == nullptr) Refuse("missing inventory-storage owner");
+  return *storage;
 }
 
-OrderTables Orders(VS::Items::ContainerIndices& indices) {
-  return {indices.weapons, indices.blades, indices.grips, indices.shields,
-          indices.armor,   indices.gems,   indices.misc};
+void RebindAshley(const InventoryModel& previous) {
+  auto* const actor = VS::Battle::characterState;
+  if (actor == nullptr || actor->stats == nullptr) return;
+  const auto rebind = [&](std::optional<ItemHandle>& item) {
+    if (!item) return;
+    if (!previous.Check(*item)) {
+      Refuse("equipped equipment does not belong to the previous inventory");
+    }
+    item = LiveInventory().HandleAt(item->table, item->slot);
+    if (!item) Refuse("container commit removed equipped equipment");
+  };
+  auto& stats = *actor->stats;
+  rebind(stats.weapon.inventory_item);
+  rebind(stats.weapon.blade.inventory_item);
+  rebind(stats.weapon.grip.inventory_item);
+  for (auto& gem : stats.weapon.gems) rebind(gem.inventory_item);
+  rebind(stats.shield.inventory_item);
+  rebind(stats.shield.base.inventory_item);
+  for (auto& gem : stats.shield.gems) rebind(gem.inventory_item);
+  for (auto& limb : stats.limbs) {
+    rebind(limb.armor.inventory_item);
+    rebind(limb.armor.armor.inventory_item);
+  }
+  rebind(stats.accessory.inventory_item);
+  rebind(stats.accessory.accessory.inventory_item);
 }
 
 class LiveBag final : public GadgetBagWorld {
  public:
-  LiveBag() : owner_(&Storage().gadget_bag), bag_(&owner_->items) {}
-  ContainerWorld& Bag() override { return bag_; }
-  void ClearBagOrder() override {
-    auto tables = Orders(Storage().gadget_bag.indices);
-    for (auto table = tables.rbegin(); table != tables.rend(); ++table) {
-      std::fill(table->rbegin(), table->rend(), 0);
+  ContainerStorage& Bag() override { return Storage().gadget_bag; }
+  InventoryModel& Carried() override { return LiveInventory(); }
+  void ReplaceCarried(InventoryModel inventory) override {
+    auto& storage = Storage();
+    auto previous = std::move(LiveInventory());
+    VS::Menu::Framework::SessionShownItems().Clear();
+    ReplaceLiveInventory(std::move(inventory));
+    RebindAshley(previous);
+    if (!storage.saved_inventory) {
+      storage.saved_inventory.emplace(std::move(previous));
     }
   }
-  std::span<std::uint16_t> BagOrder(ItemCategory category) override {
-    return LiveContainerCategoryOrder(category, owner_);
-  }
-  std::uint8_t InventoryCapacity(ItemCategory category) override {
-    return VS::Items::kCategoryCapacities[static_cast<std::size_t>(category)];
-  }
-  std::span<std::uint8_t> InventoryOrder(ItemCategory category) override {
-    const auto value = static_cast<std::size_t>(category);
-    auto* pointer = VS::Menu::Inventory::CategoryOrders()[value];
-    if (pointer == nullptr) return {};
-    return {pointer, kCategoryCapacities[value]};
-  }
-  ContainerRecord ReadInventory(ItemCategory category,
-                                std::size_t index) override {
-    return Live::VisitContainerTable(
-        inventory, category, [&](const auto& table) -> ContainerRecord {
-          if (index >= std::size(table)) {
-            Refuse("record index outside inventory category storage");
-          }
-          return table[index];
-        });
-  }
-  void WriteInventory(ItemCategory category, std::size_t index,
-                      const ContainerRecord& item) override {
-    Live::VisitContainerTable(inventory, category, [&](auto& table) {
-      if (index >= std::size(table)) {
-        Refuse("record index outside inventory category storage");
-      }
-      using Record = std::remove_cvref_t<decltype(table[index])>;
-      const auto* record = std::get_if<Record>(&item);
-      if (record == nullptr) {
-        Refuse("record type disagrees with inventory category");
-      }
-      table[index] = *record;
-    });
-  }
-
- private:
-  VS::Items::Container* const owner_;
-  LiveContainerWorld bag_;
 };
 
 std::uint16_t Preview(bool count) {
@@ -124,17 +88,10 @@ std::uint16_t Preview(bool count) {
 }
 }  // namespace
 
-std::span<std::uint16_t> LiveContainerCategoryOrder(
-    ItemCategory category, VS::Items::Container* container) {
-  auto* selected =
-      LiveContainerCategoryIndices(static_cast<int>(category), container);
-  if (container == nullptr) Refuse("missing container index owner");
-  for (auto table : Orders(container->indices)) {
-    for (std::size_t row = 0; row < table.size(); ++row) {
-      if (table.data() + row == selected) return table.subspan(row);
-    }
-  }
-  return {};
+std::vector<ItemHandle>& LiveContainerCategoryOrder(
+    ItemCategory category, ContainerStorage* container) {
+  if (container == nullptr) Refuse("missing container display owner");
+  return container->Order(category);
 }
 
 // decomp: func_801031A0 (src/MENU/MENUD.PRG/234.c:262)
@@ -147,27 +104,18 @@ void RefreshLiveMiscTransferCount() {
 
 // decomp: copyContainerItem (src/MENU/MENUD.PRG/234.c:286; was
 // _copyContainerItem)
-int CopyLiveContainerItem(int category_flags, VS::Items::ContainerData* target,
-                          int source_slot, VS::Items::ContainerData* source) {
-  const auto flags = static_cast<unsigned>(category_flags);
-  const ContainerTransfer transfer{
-      Category(static_cast<int>(flags & kTransferCategoryMask)),
-      (flags & kTransferCopyFlag) != 0 ? ContainerTransferMode::kCopy
-                                       : ContainerTransferMode::kCheck,
-      category_flags >> kTransferParentShift};
-  LiveContainerWorld target_world(target);
-  LiveContainerWorld source_world(source);
-  return CopyContainerItem(transfer, target_world, source_slot, source_world);
+std::expected<ItemHandle, std::string> CopyLiveContainerItem(
+    InventoryModel& target, ItemHandle item, const InventoryModel& source) {
+  return CopyContainerItem(target, item, source);
 }
 
 // decomp: defragmentContainerItems (src/MENU/MENUD.PRG/234.c:501; was
 // _defragmentContainerItems)
 void RebuildLiveContainerCategoryIndices(int category,
-                                         VS::Items::Container* container) {
-  const auto typed_category = Category(category);
-  auto order = LiveContainerCategoryOrder(typed_category, container);
-  LiveContainerWorld world(container == nullptr ? nullptr : &container->items);
-  RebuildContainerCategoryIndices(typed_category, order, world);
+                                         ContainerStorage* container) {
+  if (container == nullptr) Refuse("missing container display owner");
+  RebuildContainerCategoryIndices(static_cast<ItemCategory>(category),
+                                  *container);
 }
 
 // decomp: copyInventoryToContainer (src/MENU/MENUD.PRG/234.c:558; was
@@ -184,26 +132,32 @@ void CommitLiveGadgetBag() {
   CommitGadgetBag(world);
 }
 
+void RestoreLiveGadgetBag(bool rebind_actor) {
+  auto& saved = Storage().saved_inventory;
+  if (!saved) return;
+  if (rebind_actor && !LiveInventoryOwner()) {
+    Refuse("interactive container rollback has no current inventory");
+  }
+  auto previous = std::move(LiveInventoryOwner());
+  VS::Menu::Framework::SessionShownItems().Clear();
+  ReplaceLiveInventory(std::move(*saved));
+  saved.reset();
+  if (rebind_actor && previous) RebindAshley(*previous);
+}
+
 // decomp: getParentItemIndex (src/MENU/MENUD.PRG/234.c:628; was
 // _getParentItemIndex)
-int LiveContainerParentWeaponIndex(int category, int index,
-                                   VS::Items::ContainerData* container) {
-  if (category != static_cast<int>(ItemCategory::kBlade) &&
-      category != static_cast<int>(ItemCategory::kGrip) &&
-      category != static_cast<int>(ItemCategory::kGem)) {
-    return 0;
-  }
+std::optional<ItemHandle> LiveContainerParentWeaponIndex(
+    ItemHandle item, InventoryModel* container) {
   LiveContainerWorld world(container);
-  return ContainerParentWeaponIndex(static_cast<ItemCategory>(category), index,
-                                    world);
+  return ContainerParentWeaponIndex(item, world);
 }
 
 // decomp: getSetShieldIndex (src/MENU/MENUD.PRG/234.c:647; was
 // _getSetShieldIndex)
-int LiveContainerParentShieldIndex(int category, int index,
-                                   VS::Items::ContainerData* container) {
-  if (category != static_cast<int>(ItemCategory::kGem)) return 0;
+std::optional<ItemHandle> LiveContainerParentShieldIndex(
+    ItemHandle item, InventoryModel* container) {
   LiveContainerWorld world(container);
-  return ContainerParentShieldIndex(ItemCategory::kGem, index, world);
+  return ContainerParentShieldIndex(item, world);
 }
 }  // namespace VS::Items

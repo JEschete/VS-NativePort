@@ -1,26 +1,29 @@
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/DataStore.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Event/RoomTriggers.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
 #include "Items/ChestLoot.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
 
-// The gameplay records against the native readers' own views of the same
-// bytes (#198): the record structs Field/Mpd.hpp and Items/ItemRecords.hpp
-// lay over the sections.
+// The gameplay records against the native readers' field records and the
+// explicit loot import offsets of the same bytes (#198).
 namespace {
 
 namespace content = VS::Content;
@@ -33,6 +36,7 @@ constexpr std::int32_t kNoFreezeEffect = -1;
 
 template <typename Record>
 Record RecordAt(std::span<const std::byte> bytes, std::size_t index) {
+  static_assert(std::is_trivially_copyable_v<Record>);
   Record record{};
   std::memcpy(&record, bytes.data() + index * sizeof(Record), sizeof(Record));
   return record;
@@ -258,35 +262,75 @@ bool Offered(std::uint32_t flags) {
   return (flags & content::kRoomLootDifficulties) != 0;
 }
 
+std::uint8_t LootByte(std::span<const std::byte> bytes, std::size_t offset) {
+  if (offset >= bytes.size()) FAIL("loot import offset is outside its bytes");
+  return std::to_integer<std::uint8_t>(bytes[offset]);
+}
+
+std::uint16_t LootWord(std::span<const std::byte> bytes, std::size_t offset) {
+  return static_cast<std::uint16_t>(LootByte(bytes, offset) |
+                                    (LootByte(bytes, offset + 1) << 8));
+}
+
+std::int16_t ChestHalfword(std::span<const std::byte> bytes,
+                           std::size_t offset) {
+  return std::bit_cast<std::int16_t>(LootWord(bytes, offset));
+}
+
 void CheckLootParts(const content::RoomLoot& loot,
-                    const VS::Items::BattleLoot& native) {
-  REQUIRE(loot.weapon.has_value() ==
-          Offered(native.weapon.header.difficulty_flags));
+                    std::span<const std::byte> bytes) {
+  constexpr std::size_t kLootHeaderBytes = 4;
+  constexpr auto kShield = VS::Items::layout::kBattleLootShieldOffset;
+  REQUIRE(loot.weapon.has_value() == Offered(LootByte(bytes, 0)));
   if (loot.weapon) {
-    CHECK(loot.weapon->blade.item == native.weapon.blade.id);
-    CHECK(loot.weapon->blade.max_dp == native.weapon.blade.max_dp);
+    CHECK(loot.weapon->blade.item == LootByte(bytes, kLootHeaderBytes));
+    CHECK(loot.weapon->blade.max_dp == LootWord(bytes, kLootHeaderBytes + 4));
   }
-  REQUIRE(loot.shield.has_value() ==
-          Offered(native.shield.header.difficulty_flags));
-  if (loot.shield) CHECK(loot.shield->shield.item == native.shield.shield.id);
+  REQUIRE(loot.shield.has_value() == Offered(LootByte(bytes, kShield)));
+  if (loot.shield) {
+    CHECK(loot.shield->shield.item ==
+          LootByte(bytes, kShield + kLootHeaderBytes));
+  }
 }
 
 void CheckLootItems(const content::RoomLoot& loot,
-                    const VS::Items::BattleLoot& native) {
-  for (std::size_t slot = 0; slot < native.misc.size(); ++slot) {
-    const auto& item = native.misc.at(slot);
+                    std::span<const std::byte> bytes) {
+  for (std::size_t slot = 0; slot < VS::Items::kLootItemSlots; ++slot) {
+    const auto offset = VS::Items::layout::kBattleLootMiscOffset +
+                        slot * VS::Items::layout::kLootedItemBytes;
     const std::optional<content::RoomLootItem> held =
         slot < loot.items.size() ? loot.items[slot] : std::nullopt;
-    REQUIRE(held.has_value() == Offered(item.difficulty_flags));
+    REQUIRE(held.has_value() == Offered(LootByte(bytes, offset + 2)));
     if (!held) continue;
-    CHECK(held->item == item.item_id);
-    CHECK(held->count == item.count);
+    CHECK(held->item == LootWord(bytes, offset));
+    CHECK(held->count == LootByte(bytes, offset + 3));
   }
+}
+
+void CheckCanonicalChestLoot(
+    const content::RoomGameplay& records,
+    const VS::Items::InventoryModel::Catalog& catalog) {
+  if (!records.loot) {
+    FAIL("original loot missing");
+  }
+  content::MpdFile canonical;
+  REQUIRE(
+      content::EncodeRoomGameplay(records, nullptr, canonical,
+                                  VS::test_support::ExtractedBackgroundIds())
+          .has_value());
+  REQUIRE(canonical.loot.size() == VS::Items::layout::kBattleLootBytes);
+  const auto decoded = Required(content::DecodeRoomGameplay(
+      canonical, VS::test_support::ExtractedBackgroundIds()));
+  if (!decoded.records.loot) {
+    FAIL("canonical loot missing");
+  }
+  CHECK(Required(VS::Items::ChestLoot(*records.loot, catalog)) ==
+        Required(VS::Items::ChestLoot(*decoded.records.loot, catalog)));
 }
 
 }  // namespace
 
-TEST_CASE("Gameplay loot matches Items BattleLoot",
+TEST_CASE("Gameplay loot matches its fixed import fields",
           "[content-tables][mpd][room-play][extract]") {
   if (ExtractedRooms().empty()) SKIP("Extracted Native/data is unavailable");
   for (const ExtractedRoom& room : ExtractedRooms()) {
@@ -294,16 +338,25 @@ TEST_CASE("Gameplay loot matches Items BattleLoot",
     const content::RoomGameplay records = Records(room);
     REQUIRE(records.loot.has_value() == !room.file.loot.empty());
     if (!records.loot) continue;
-    REQUIRE(room.file.loot.size() == sizeof(VS::Items::BattleLoot));
-    const auto native = RecordAt<VS::Items::BattleLoot>(room.file.loot, 0);
-    CheckLootParts(*records.loot, native);
-    CheckLootItems(*records.loot, native);
+    REQUIRE(room.file.loot.size() == VS::Items::layout::kBattleLootBytes);
+    CheckLootParts(*records.loot, room.file.loot);
+    CheckLootItems(*records.loot, room.file.loot);
   }
 }
 
 TEST_CASE("Gameplay loot converts to the chest loot its canonical bytes hold",
           "[content-tables][mpd][room-play][extract]") {
   if (ExtractedRooms().empty()) SKIP("Extracted Native/data is unavailable");
+  const auto directory = VS::test_support::ExtractedRoomFiles();
+  if (!directory) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(directory->parent_path().parent_path())
+              .has_value());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr || !store->ItemsShared()) {
+    FAIL("item catalog unavailable");
+  }
+  const auto catalog = store->ItemsShared();
   // The rooms whose files carry a loot section.
   constexpr std::size_t kLootRooms = 144;
   std::size_t loot_rooms = 0;
@@ -312,15 +365,7 @@ TEST_CASE("Gameplay loot converts to the chest loot its canonical bytes hold",
     const content::RoomGameplay records = Records(room);
     if (!records.loot) continue;
     ++loot_rooms;
-    // The room loader's bytes: the canonical encoding, without the import.
-    content::MpdFile canonical;
-    REQUIRE(
-        content::EncodeRoomGameplay(records, nullptr, canonical,
-                                    VS::test_support::ExtractedBackgroundIds())
-            .has_value());
-    REQUIRE(canonical.loot.size() == sizeof(VS::Items::BattleLoot));
-    CHECK(VS::Items::ChestLoot(*records.loot) ==
-          RecordAt<VS::Items::BattleLoot>(canonical.loot, 0));
+    CheckCanonicalChestLoot(records, catalog);
   }
   CHECK(loot_rooms == kLootRooms);
 }
@@ -331,22 +376,24 @@ void CheckContainers(const ExtractedRoom& room,
                      const content::RoomGameplay& records) {
   const auto bytes =
       content::MpdSection(room.file, content::MpdRoomSection::kContainers);
-  REQUIRE(records.containers.size() * sizeof(VS::Items::TreasureChest) ==
+  REQUIRE(records.containers.size() * VS::Items::layout::kTreasureChestBytes ==
           bytes.size());
   for (std::size_t index = 0; index < records.containers.size(); ++index) {
-    const auto native = RecordAt<VS::Items::TreasureChest>(bytes, index);
+    const auto native =
+        bytes.subspan(index * VS::Items::layout::kTreasureChestBytes,
+                      VS::Items::layout::kTreasureChestBytes);
     const content::RoomContainer& container = records.containers[index];
-    CHECK(container.tile_x == native.tile_x);
-    CHECK(container.tile_z == native.tile_z);
-    CHECK(container.layer == native.layer);
+    CHECK(container.tile_x == ChestHalfword(native, 0));
+    CHECK(container.tile_z == ChestHalfword(native, 2));
+    CHECK(container.layer == ChestHalfword(native, 4));
     CHECK(container.lid_rotation ==
-          static_cast<std::uint32_t>(native.lid_rotation_id));
-    CHECK(static_cast<int>(container.lock) == native.lock_level);
+          static_cast<std::uint32_t>(ChestHalfword(native, 6)));
+    CHECK(static_cast<int>(container.lock) == ChestHalfword(native, 12));
     CHECK(container.required_item ==
-          static_cast<std::uint32_t>(native.required_item));
+          static_cast<std::uint32_t>(ChestHalfword(native, 14)));
     CHECK(container.opened_flag ==
-          static_cast<std::uint32_t>(native.opened_flag));
-    CHECK(container.facing == native.facing);
+          static_cast<std::uint32_t>(ChestHalfword(native, 16)));
+    CHECK(container.facing == ChestHalfword(native, 18));
   }
 }
 

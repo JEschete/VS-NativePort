@@ -7,12 +7,14 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGeometry.hpp"
@@ -23,8 +25,6 @@
 #include "Field/Mpd.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Items/ChestLoot.hpp"
-#include "Items/ItemRecords.hpp"
-#include "Items/Loot.hpp"
 #include "Render/RoomDraw.hpp"
 
 namespace VS::Field {
@@ -58,7 +58,7 @@ std::unique_ptr<const Audio::SoundEffectBank> RoomSoundBank(
 // fields fit the chest's 16-bit fields, as its validation
 // (Content::ValidateRoom) checks before the room loads.
 std::vector<Items::TreasureChest> RoomChests(
-    const Content::RoomDefinition& room) {
+    const Content::RoomDefinition& room, Items::InventoryModel::Catalog items) {
   const auto half = [](auto value) { return static_cast<std::int16_t>(value); };
   std::vector<Items::TreasureChest> chests;
   chests.reserve(room.gameplay.containers.size());
@@ -72,10 +72,17 @@ std::vector<Items::TreasureChest> RoomChests(
                       .opened_flag = half(container.opened_flag),
                       .facing = half(container.facing)});
   }
-  if (room.gameplay.loot) {
+  if (room.gameplay.loot && !chests.empty()) {
     // Rooms such as MAP416 hold loot but no container, so nothing offers it.
-    static_cast<void>(Items::LoadRoomChestLoot(
-        chests, Items::ChestLoot(*room.gameplay.loot)));
+    if (!items) {
+      const auto* store = Content::DataStore::Get();
+      if (store != nullptr) items = store->ItemsShared();
+    }
+    auto loot = Items::ChestLoot(*room.gameplay.loot, std::move(items));
+    if (!loot) {
+      throw std::invalid_argument(loot.error());
+    }
+    chests.front().loot = std::move(*loot);
   }
   return chests;
 }
@@ -158,11 +165,12 @@ void MoveTexturePages(Content::RoomGeometry& geometry) {
 }
 
 RoomInstance& Install(Content::SharedRoom definition,
-                      Content::RoomDefinition room) {
+                      Content::RoomDefinition room,
+                      Items::InventoryModel::Catalog items) {
   std::vector<Render::RoomGroupState> group_states = RoomGroupStates(room);
   std::expected<CollisionHeightMap, std::string> heights = RoomHeights(room);
   std::unique_ptr<const Audio::SoundEffectBank> bank = RoomSoundBank(room);
-  std::vector<Items::TreasureChest> chests = RoomChests(room);
+  std::vector<Items::TreasureChest> chests = RoomChests(room, std::move(items));
   std::vector<FloorTrigger> floor_triggers = RoomFloorTriggers(room);
   std::vector<LockTrigger> lock_triggers = RoomLockTriggers(room);
   std::vector<MovingPlatform> platforms = RoomMovingPlatforms(room);
@@ -296,18 +304,20 @@ std::span<MovingPlatform> CurrentRoomPlatforms() noexcept {
   return currentRoom->moving_platforms;
 }
 
-void SetCurrentRoomDefinition(Content::SharedRoom room) {
+void SetCurrentRoomDefinition(Content::SharedRoom room,
+                              Items::InventoryModel::Catalog items) {
   if (room == nullptr) {
     ClearCurrentRoom();
     return;
   }
   Content::RoomDefinition records = room->room;
   MoveTexturePages(records.geometry);
-  Install(std::move(room), std::move(records));
+  Install(std::move(room), std::move(records), std::move(items));
 }
 
-RoomInstance& InstallCurrentRoom(Content::RoomDefinition room) {
-  return Install(nullptr, std::move(room));
+RoomInstance& InstallCurrentRoom(Content::RoomDefinition room,
+                                 Items::InventoryModel::Catalog items) {
+  return Install(nullptr, std::move(room), std::move(items));
 }
 
 void ClearCurrentRoom() noexcept { currentRoom.reset(); }

@@ -1,25 +1,25 @@
 #pragma once
 
-#include <span>
+#include <string>
+#include <vector>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/ContainerTransfers.hpp"
 
 namespace VS::Items {
-// The original offset resolver, bounded to its actual array subobject.
-[[nodiscard]] std::span<std::uint16_t> LiveContainerCategoryOrder(
-    ItemCategory category, VS::Items::Container* container);
+[[nodiscard]] std::vector<ItemHandle>& LiveContainerCategoryOrder(
+    ItemCategory category, ContainerStorage* container);
 void PreviewLiveTransferredMisc();
 void RefreshLiveMiscTransferCount();
-[[nodiscard]] int CopyLiveContainerItem(int category_flags,
-                                        VS::Items::ContainerData* target,
-                                        int source_slot,
-                                        VS::Items::ContainerData* source);
+[[nodiscard]] std::expected<ItemHandle, std::string> CopyLiveContainerItem(
+    InventoryModel& target, ItemHandle item, const InventoryModel& source);
 void RebuildLiveContainerCategoryIndices(int category,
-                                         VS::Items::Container* container);
+                                         ContainerStorage* container);
 void SnapshotLiveGadgetBag();
 void CommitLiveGadgetBag();
-[[nodiscard]] int LiveContainerParentWeaponIndex(
-    int category, int index, VS::Items::ContainerData* container);
-[[nodiscard]] int LiveContainerParentShieldIndex(
-    int category, int index, VS::Items::ContainerData* container);
+// Reset/shutdown restore ownership without following actors being torn down.
+void RestoreLiveGadgetBag(bool rebind_actor = true);
+[[nodiscard]] std::optional<ItemHandle> LiveContainerParentWeaponIndex(
+    ItemHandle item, InventoryModel* container);
+[[nodiscard]] std::optional<ItemHandle> LiveContainerParentShieldIndex(
+    ItemHandle item, InventoryModel* container);
 }  // namespace VS::Items

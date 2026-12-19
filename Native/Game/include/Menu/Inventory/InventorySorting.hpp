@@ -3,27 +3,13 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/Framework/SortingKeys.hpp"
 
 namespace VS::Menu::Inventory {
-class SortingWorld : public Framework::SortingKeys {
- public:
-  SortingWorld() = default;
-  SortingWorld(const SortingWorld&) = delete;
-  SortingWorld& operator=(const SortingWorld&) = delete;
-  SortingWorld(SortingWorld&&) = delete;
-  SortingWorld& operator=(SortingWorld&&) = delete;
-  ~SortingWorld() override = default;
-
-  [[nodiscard]] virtual Items::InventoryContents CurrentInventory() = 0;
-  [[nodiscard]] virtual std::span<std::uint8_t> FixedOrder(
-      Items::ItemCategory category) = 0;
-  [[nodiscard]] virtual std::span<std::uint8_t> EquipmentOrder(
-      Items::ItemCategory category) = 0;
-  [[nodiscard]] virtual std::uint8_t Capacity(Items::ItemCategory category) = 0;
-};
+using SortingWorld = Framework::ItemSortingWorld;
 
 void SortWeapons(SortingWorld& world, std::int32_t stat);
 void SortShields(SortingWorld& world, std::int32_t stat);

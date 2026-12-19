@@ -4581,7 +4581,7 @@ void CheckImportedArmor(const content::EquipmentTemplateCatalog& equipment,
   const auto& armor = equipment.ArmorTemplates();
   if (loadout.accessory) {
     CheckImportedWorn(armor, ArmorTemplate(armor, *loadout.accessory),
-                      source.accessory.equipment,
+                      VS::Items::records::Decode(source.accessory.equipment),
                       source.accessory.equipment.material);
   } else {
     CHECK(source.accessory.equipment.id == 0);
@@ -4595,7 +4595,8 @@ void CheckImportedArmor(const content::EquipmentTemplateCatalog& equipment,
       continue;
     }
     CheckImportedWorn(armor, ArmorTemplate(armor, found->armor),
-                      expected.equipment, expected.material);
+                      VS::Items::records::Decode(expected.equipment),
+                      expected.material);
   }
 }
 
@@ -4666,8 +4667,10 @@ void CheckImportedEquipmentGraph(
           },
           ImportedNames(imported)));
   const auto& loadout = Loadout(loadouts, imported.loadout);
-  CheckImportedWeapon(equipment, loadout, source.weapon);
-  CheckImportedShield(equipment, loadout, source.shield);
+  CheckImportedWeapon(equipment, loadout,
+                      VS::Items::records::Decode(source.weapon));
+  CheckImportedShield(equipment, loadout,
+                      VS::Items::records::Decode(source.shield));
   CheckImportedArmor(equipment, loadout, source, body);
   CheckImportedDrops(imported, equipment, loadout, source, body);
   CheckImportedWeaponName(imported.strings, equipment, loadout, source);
@@ -5619,7 +5622,7 @@ TEST_CASE("Enemy source records authenticate original fields and provenance",
     CHECK(record.original == zone.enemies.at(at).data);
     const auto fields = VS::test_support::Required(
         VS::Extract::enemy_source::ReadSourceFields(record.fields));
-    CHECK(fields.enemy.at("hp").value == 300 + at);
+    CHECK(fields.enemy.at("hp").value == 300 + static_cast<std::int64_t>(at));
     CHECK(fields.enemy.at("archetype").text == "archetype.training-guard");
   }
 }
@@ -6641,8 +6644,10 @@ void CheckSourceGraphRecord(
   const auto source = std::bit_cast<VS::Actors::CharacterInit>(record.original);
   CheckDefinition(enemy, source, resources, *body);
   const auto& equipment = dependencies.equipment;
-  CheckImportedWeapon(equipment, *loadout, source.weapon);
-  CheckImportedShield(equipment, *loadout, source.shield);
+  CheckImportedWeapon(equipment, *loadout,
+                      VS::Items::records::Decode(source.weapon));
+  CheckImportedShield(equipment, *loadout,
+                      VS::Items::records::Decode(source.shield));
   CheckImportedArmor(equipment, *loadout, source, *body);
   CheckImportedDropDefinition(*loot, equipment, *loadout, source, *body);
   CheckImportedWeaponName(strings, equipment, *loadout, source);

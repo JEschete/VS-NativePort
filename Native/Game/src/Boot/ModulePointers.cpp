@@ -218,7 +218,6 @@
 #include "Items/ContainerTransfersLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Items/InventoryLiveState.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/LootLiveState.hpp"
 #include "Items/Materials.hpp"
@@ -366,8 +365,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Battle::limbInjuryStatusIds, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E8204u, 16u, &VS::Battle::limbStatusFlags,
      sizeof VS::Battle::limbStatusFlags, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800E8214u, 32u, &VS::Items::itemCategoryUpperIds,
-     sizeof VS::Items::itemCategoryUpperIds, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E8234u, 32u, &VS::Battle::hitFunctions,
      sizeof VS::Battle::hitFunctions, 4u, sizeof VS::Battle::hitFunctions[0]},
     {"BATTLE/BATTLE.PRG", 0x800E8254u, 160u,
@@ -1089,8 +1086,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Menu::textBoxes, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F5168u, 56u, &VS::Battle::stringContext,
      sizeof VS::Battle::stringContext, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F5210u, 4u, &VS::Items::miscItemInvoked,
-     sizeof VS::Items::miscItemInvoked, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F5218u, 4u,
      static_cast<void*>(&VS::Effects::menuReloadSlot),
      sizeof(decltype(VS::Effects::menuReloadSlot)), 0u, 0u},
@@ -1400,8 +1395,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::State::currentRoomStateSlot, 1u, 1u},
     {"SLUS_010.40", 0x80060068u, 256u, &VS::State::ashleySnapshot,
      sizeof VS::State::ashleySnapshot, 1u, 1u},
-    {"SLUS_010.40", 0x80060168u, 3840u, &VS::Items::inventory,
-     sizeof VS::Items::inventory, 1u, 1u},
     {"SLUS_010.40", 0x80061068u, 12u, &VS::State::savedEntryDoor,
      sizeof VS::State::savedEntryDoor, 1u, 1u},
     {"SLUS_010.40", 0x80061074u, 4u, &VS::State::playTime,
@@ -1410,8 +1403,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::State::recentRoomEnemyStates, 0u, 0u},
     {"SLUS_010.40", 0x80061598u, 1088u, &VS::State::stateFlags,
      sizeof VS::State::stateFlags, 1u, 1u},
-    {"SLUS_010.40", 0x800619D8u, 176u, &VS::Items::inventoryIndices,
-     sizeof VS::Items::inventoryIndices, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x8009998Cu, 0u,
      reinterpret_cast<void*>(&VS::Field::CreateGimmickInstanceEntry), 0u, 0u,
      0u},

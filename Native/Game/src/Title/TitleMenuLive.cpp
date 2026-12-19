@@ -25,7 +25,9 @@
 #include "Audio/XaMixLive.hpp"
 #include "Boot/PlayerSettings.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/StringTables.hpp"
+#include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
@@ -432,9 +434,18 @@ class LiveHost final : public Host {
                                        sizeof VS::State::savedEntryDoor);
   }
   void RestoreNewGameInventory() override {
-    Core::Memory::CopyLiveAlignedWords(&VS::Items::inventory,
-                                       VS::Title::kNewGameInventoryTemplate,
-                                       sizeof VS::Items::inventory);
+    const auto* store = Content::DataStore::Get();
+    auto catalog = store == nullptr ? nullptr : store->ItemsShared();
+    const auto initial = std::bit_cast<Items::InventoryContents>(
+        VS::Title::kNewGameInventoryTemplate);
+    auto inventory = Items::InventoryModel::FromRecords(
+        std::move(catalog), initial, {}, Items::OrderImport::kStrict);
+    if (!inventory) {
+      Core::Errorf("title", "new-game inventory: %s",
+                   inventory.error().c_str());
+      throw std::runtime_error(inventory.error());
+    }
+    Items::ReplaceLiveInventory(std::move(*inventory));
   }
   void SetTickSpeed(int speed) override { VS::State::tickSpeed = speed; }
   void SetEntryDoor(const EntryDoor& door) override {
@@ -443,7 +454,7 @@ class LiveHost final : public Host {
     VS::State::savedEntryDoor.tile_location.entry_surface = door.surface;
     VS::State::savedEntryDoor.entry_facing = door.facing;
   }
-  void ClearInventoryIndices() override { VS::Items::inventoryIndices = {}; }
+  void ClearInventoryIndices() override { Items::ClearLiveInventoryOrder(); }
   void SetGameModes(const GameModes& modes) override {
     VS::State::stateFlags.difficulty = static_cast<char>(modes.difficulty);
     VS::State::stateFlags.puzzle_mode = static_cast<char>(modes.puzzle_mode);

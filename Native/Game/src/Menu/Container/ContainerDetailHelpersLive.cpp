@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "Core/Diagnostics.hpp"
 #include "Input/Actions.hpp"
@@ -60,8 +61,16 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
                                                   .page = cursor.page};
   }
   std::span<const std::uint16_t> DisplayOrder() override {
-    return Items::LiveContainerCategoryOrder(Category(category_),
-                                             containerData);
+    const auto& rows =
+        Items::LiveContainerCategoryOrder(Category(category_), containerData);
+    display_order_.clear();
+    for (const auto item : rows) {
+      if (!containerData->items.Check(item)) {
+        Refuse("stale or foreign container detail row");
+      }
+      display_order_.push_back(static_cast<std::uint16_t>(item.slot + 1U));
+    }
+    return display_order_;
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     container::Refuse(reason);
@@ -118,29 +127,31 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
  private:
   Framework::Context& framework_;
   int category_;
+  std::vector<std::uint16_t> display_order_;
 };
 }  // namespace
 
 // decomp: vs_menuD_initUiWeapon, src/MENU/MENUD.PRG/234.c:25; 80102A34.
 void BuildLiveWeaponStats(VS::Items::WeaponLoadout* target,
-                          const VS::Items::InventoryWeapon* source,
-                          VS::Items::ContainerData* container) {
+                          Items::ItemHandle source,
+                          Items::InventoryModel* container) {
   Items::LiveContainerWorld records(container);
   auto native = target == nullptr ? Items::WeaponLoadout{} : *target;
   const auto status = BuildWeaponStats(native, source, records);
   if (target == nullptr) Refuse("missing weapon statistics target");
-  Items::Live::WarnRefusal("BuildContainerWeaponStats", status);
+  if (!status) Refuse(status.error());
   *target = native;
 }
 
 // decomp: vs_menuD_initUiShield, src/MENU/MENUD.PRG/234.c:61; 80102BB0.
 void BuildLiveShieldStats(VS::Items::ShieldLoadout* target,
-                          const VS::Items::InventoryShield* source,
-                          VS::Items::ContainerData* container) {
+                          std::optional<Items::ItemHandle> source,
+                          Items::InventoryModel* container) {
   Items::LiveContainerWorld records(container);
   auto native = target == nullptr ? Items::ShieldLoadout{} : *target;
-  BuildShieldStats(native, source, records);
+  const auto status = BuildShieldStats(native, source, records);
   if (target == nullptr) Refuse("missing shield statistics target");
+  if (!status) Refuse(status.error());
   *target = native;
 }
 

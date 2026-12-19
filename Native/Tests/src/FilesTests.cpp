@@ -15,6 +15,7 @@
 
 #include "Content/ModuleData.hpp"
 #include "Input/Settings.hpp"
+#include "Items/ContainerTestModels.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Files.hpp"
 #include "Menu/FilesLive.hpp"
@@ -412,52 +413,52 @@ TEST_CASE("Files integers draw one digit sprite a divisor",
   CHECK(target.packets.size() == 6);
 }
 
-namespace {
-// Copies one assembled weapon, its blade, grip and gem, an unused shield
-// slot and an out-of-range miscellaneous index onto a target with a stale
-// weapon record.
-std::unique_ptr<files::ContainerData> CopySampleContainerItems() {
-  const auto source = std::make_unique<files::ContainerData>();
-  auto target = std::make_unique<files::ContainerData>();
-  const auto to_copy = std::make_unique<files::ContainerIndices>();
-  source->weapons[2] = {.index = 3, .blade = 3, .grip = 1, .gems = {2, 0, 0}};
-  source->blades[2].id = 9;
-  source->blades[2].assembled_weapon_index = 3;
-  source->grips[0].assembled_weapon_index = 3;
-  source->gems[1].id = 77;
-  source->gems[1].set_item_index = 0x81;
-  target->weapons[1].blade = 5;
-  to_copy->weapons[0] = 3;
-  to_copy->blades[0] = 3;
-  to_copy->grips[0] = 1;
-  to_copy->shields[0] = 1;
-  to_copy->gems[0] = 2;
-  to_copy->misc[0] = 300;
-  files::CopySelectedContainerItems(*target, *source, *to_copy);
-  return target;
-}
-}  // namespace
-
-TEST_CASE("Files container copy renumbers the selected weapons",
+TEST_CASE("Files container snapshots preserve native sparse assemblies",
           "[menu-files][menu]") {
-  const auto target = CopySampleContainerItems();
-  CHECK(target->weapons[0].index == 1);
-  CHECK(target->weapons[0].blade == 1);
-  CHECK(target->weapons[0].grip == 1);
-  CHECK(target->weapons[0].gems[0] == 1);
-  CHECK(target->weapons[1] == VS::Items::InventoryWeapon{});
+  namespace model = container_test_models;
+  const auto source =
+      model::Model(VS::Items::kStoragePolicy, model::SparseWeapon());
+  auto target = model::Model();
+  const auto replaced = model::Take(target.Add(model::Misc()));
+  const auto original =
+      model::Handle(source, VS::Items::InventoryTable::kWeapon, 31);
+  REQUIRE(files::CopySelectedContainerItems(target, source).has_value());
+  CHECK(target.State() == source.State());
+  CHECK_FALSE(target.Check(replaced).has_value());
+  CHECK_FALSE(target.Check(original).has_value());
+  const auto weapon =
+      model::Handle(target, VS::Items::InventoryTable::kWeapon, 31);
+  const auto gem = model::Handle(target, VS::Items::InventoryTable::kGem, 191);
+  CHECK(model::Take(target.Parent(gem)) == std::optional{weapon});
 }
 
-TEST_CASE("Files container copy renumbers the selected parts",
-          "[menu-files][menu]") {
-  const auto target = CopySampleContainerItems();
-  CHECK(target->blades[0].id == 9);
-  CHECK(target->blades[0].assembled_weapon_index == 1);
-  CHECK(target->grips[0].assembled_weapon_index == 1);
-  CHECK(target->gems[0].id == 77);
-  CHECK(target->gems[0].set_item_index == 0x81);
-  CHECK(target->gems[0].index == 1);
-  CHECK(target->misc[0].id == 0);
+TEST_CASE(
+    "Files container snapshots do not persist UI sorting or narrow values",
+    "[menu-files][menu]") {
+  namespace model = container_test_models;
+  auto source = model::Storage();
+  auto gem = model::Gem();
+  gem.attributes.strength = -400;
+  const auto first = model::Take(source.items.Add(gem));
+  const auto second = model::Take(source.items.Add(model::Gem(262)));
+  source.SetOrder(VS::Items::ItemCategory::kGem, std::array{second, first});
+  auto target = model::Model();
+  REQUIRE(files::CopySelectedContainerItems(target, source.items).has_value());
+  CHECK(target.State() == source.items.State());
+  CHECK(target.State().order.gems.empty());
+  CHECK(target.State().gems.front().item.attributes.strength == -400);
+}
+
+TEST_CASE("Files container snapshot refusal preserves the target owner",
+          "[menu-files][menu][container-rollback]") {
+  namespace model = container_test_models;
+  auto source = model::Model(VS::Items::kCarriedPolicy);
+  auto target = model::Model();
+  const auto item = model::Take(target.Add(model::Misc()));
+  const auto before = target.State();
+  CHECK_FALSE(files::CopySelectedContainerItems(target, source).has_value());
+  CHECK(target.State() == before);
+  CHECK(target.Check(item).has_value());
 }
 
 TEST_CASE("Files animations settle and the statics reset",

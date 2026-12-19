@@ -8,9 +8,11 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include "Audio/SfxLive.hpp"
 #include "Battle/StringContextLive.hpp"
@@ -46,20 +48,8 @@ namespace VS::Menu::Rename {
 namespace {
 static_assert(sizeof(renderRenameMenuStrings) ==
               kMenuStringHalfwords * sizeof(std::uint16_t));
-// vs_main_inventoryWeapon and vs_main_inventoryBlade (func_8006B57C_t.h).
-constexpr std::size_t kEquippedOffset = 3;
-constexpr std::size_t kWeaponNameOffset = 8;
-static_assert(offsetof(VS::Items::InventoryWeapon, blade) == 1);
-static_assert(offsetof(VS::Items::InventoryWeapon, is_equipped) ==
-              kEquippedOffset);
-static_assert(offsetof(VS::Items::InventoryWeapon, name) == kWeaponNameOffset);
-static_assert(sizeof(VS::Items::InventoryWeapon::name) == kNameBytes);
-static_assert(offsetof(VS::Items::InventoryBlade, id) == 0);
-
-using Weapons = decltype(VS::Items::InventoryContents::weapons);
-using Blades = decltype(VS::Items::InventoryContents::blades);
-constexpr int kWeaponSlots = static_cast<int>(std::extent_v<Weapons>);
-constexpr int kBladeSlots = static_cast<int>(std::extent_v<Blades>);
+static_assert(sizeof(Items::WeaponItem::name) == kNameBytes);
+std::optional<Request> pendingRequest;
 // ITEMNAME.BIN: one 24-byte name an item.
 constexpr std::size_t kItemNameFileBytes = Locate("MENU/ITEMNAME.BIN").size;
 constexpr std::size_t kItemNames = kItemNameFileBytes / kNameBytes;
@@ -257,36 +247,27 @@ class LiveHost final : public Host {
   }
 
   std::optional<Request> RenameRequest() override {
-    if (ctx_ != nullptr) {
-      const std::span<const std::uint8_t> strings = ctx_->host.Strings();
-      if (strings.size() < 2) {
-        return std::nullopt;
-      }
-      return Request{.edit_existing = strings[0] == 1, .weapon = strings[1]};
-    }
-    const std::span<const char> strings =
-        VS::Menu::Framework::SessionWorkspace().strings;
-    if (strings.size() < 2) {
-      return std::nullopt;
-    }
-    return Request{.edit_existing = strings[0] == 1,
-                   .weapon = static_cast<std::uint8_t>(strings[1])};
+    return std::exchange(pendingRequest, std::nullopt);
   }
-  std::optional<Weapon> LoadWeapon(int weapon) override {
-    if (weapon < 0 || weapon >= kWeaponSlots) {
-      return std::nullopt;
-    }
-    const VS::Items::InventoryWeapon& source =
-        VS::Items::inventory.weapons[weapon];
-    Weapon loaded{.blade = source.blade, .equipped = source.is_equipped != 0};
-    std::memcpy(loaded.name.data(), source.name.data(), kNameBytes);
+  std::optional<Weapon> LoadWeapon(Items::ItemHandle weapon) override {
+    const auto& inventory = Items::LiveInventory();
+    const auto* source = inventory.Weapon(weapon);
+    if (source == nullptr) return std::nullopt;
+    const auto blade =
+        inventory.HandleAt(Items::InventoryTable::kBlade, source->blade);
+    if (!blade) return std::nullopt;
+    Weapon loaded{.blade = *blade, .equipped = source->equipped};
+    std::memcpy(loaded.name.data(), source->name.data(), kNameBytes);
     return loaded;
   }
-  std::optional<std::uint16_t> BladeItem(int blade) override {
-    if (blade < 0 || blade >= kBladeSlots) {
-      return std::nullopt;
-    }
-    return VS::Items::inventory.blades[blade].id;
+  std::optional<std::uint16_t> BladeItem(Items::ItemHandle blade) override {
+    const auto& inventory = Items::LiveInventory();
+    const auto* part = inventory.Blade(blade);
+    if (part == nullptr) return std::nullopt;
+    const auto ref = inventory.Items().Find(part->definition);
+    const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+    if (definition == nullptr) return std::nullopt;
+    return static_cast<std::uint16_t>(definition->legacy_id);
   }
   std::span<const std::uint8_t> ItemName(int item) override {
     if (VS::Menu::Framework::ItemNames() == nullptr || item < 0 ||
@@ -297,21 +278,21 @@ class LiveHost final : public Host {
                 VS::Menu::Framework::ItemNames()[item]),
             kNameBytes};
   }
-  void StoreWeaponName(int weapon,
+  bool StoreWeaponName(Items::ItemHandle weapon,
                        std::span<const std::uint8_t> name) override {
-    if (weapon < 0 || weapon >= kWeaponSlots) {
-      Refuse("renamed weapon lies outside the inventory");
-      return;
+    const auto* original = Items::LiveInventory().Weapon(weapon);
+    if (original == nullptr || name.size() > kNameBytes) {
+      Refuse("rename references a missing weapon or an oversized name");
+      return false;
     }
-    std::memcpy(VS::Items::inventory.weapons[weapon].name.data(), name.data(),
-                std::min(name.size(), kNameBytes));
+    auto updated = original->name;
+    std::memcpy(updated.data(), name.data(), name.size());
+    const auto saved = Items::LiveInventory().Rename(weapon, updated);
+    if (!saved) Refuse(saved.error());
+    return saved.has_value();
   }
-  void EquipWeapon(int weapon) override {
-    if (weapon < 0 || weapon >= kWeaponSlots) {
-      Refuse("equipped weapon lies outside the inventory");
-      return;
-    }
-    Items::EquipLiveAshleyWeapon(&VS::Items::inventory.weapons[weapon]);
+  void EquipWeapon(Items::ItemHandle weapon) override {
+    Items::EquipLiveAshleyWeapon(weapon);
   }
 
  private:
@@ -336,6 +317,17 @@ class LiveHost final : public Host {
   State& state_;
 };
 }  // namespace
+
+void RequestLiveRename(Request request) {
+  const auto valid = Items::LiveInventory().Check(request.weapon);
+  if (!valid || request.weapon.table != Items::InventoryTable::kWeapon) {
+    const std::string reason =
+        valid ? "rename requires a weapon" : valid.error();
+    Core::LogWarn("menu.rename", "{}", reason);
+    throw std::invalid_argument(reason);
+  }
+  pendingRequest = request;
+}
 
 int RunLiveScreen(Framework::Context& ctx,
                   Framework::OwnedScreen<Screen>& screen, int state_index) {

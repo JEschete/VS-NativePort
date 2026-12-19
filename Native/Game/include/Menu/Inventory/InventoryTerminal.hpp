@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Input/Pad.hpp"
 #include "Items/ItemRecords.hpp"
@@ -90,7 +91,7 @@ struct PendingItemUse {
   std::int16_t kind = 0;
   std::uint16_t action = 0;
   std::uint16_t item = 0;
-  std::uint8_t slot = 0;
+  std::uint16_t slot = 0;
 };
 struct TerminalRuntime {
   InventoryCursorMemory cursor;
@@ -109,7 +110,7 @@ struct InventorySortState {
 };
 struct InventoryDiscardEntry {
   TerminalCategory category = TerminalCategory::kWeapon;
-  std::uint8_t one_based_slot = 0;
+  Items::ItemHandle item{};
   // 0 single, 1 quantity, 2 whole stack.
   std::uint8_t kind = 0;
 };
@@ -149,7 +150,7 @@ struct InventoryTerminalContextState {
   std::array<bool, kInventoryTerminalControllerCount> active{};
 };
 struct MiscShortcutState {
-  std::array<std::uint8_t, kTerminalRows> actions{};
+  std::vector<std::uint8_t> actions = std::vector<std::uint8_t>(kTerminalRows);
   std::int32_t selected_row = 0;
   std::uint8_t step = 0;
   std::uint8_t no_items = 0;
@@ -161,8 +162,10 @@ struct InventoryScreenState {
   std::uint8_t quit_countdown = 0;
 };
 struct TerminalRows {
-  std::array<Framework::RowText, kTerminalRows> text{};
-  std::array<std::int32_t, kTerminalRows> flags{};
+  explicit TerminalRows(std::size_t capacity = kTerminalRows)
+      : text(capacity), flags(capacity) {}
+  std::vector<Framework::RowText> text;
+  std::vector<std::int32_t> flags;
 };
 struct ItemDetailRequest {
   TerminalCategory category;
@@ -208,12 +211,13 @@ class InventoryTerminalHost {
                                                         std::int32_t x,
                                                         std::int32_t y) = 0;
 
-  [[nodiscard]] virtual Items::InventoryContents Inventory() = 0;
-  [[nodiscard]] virtual std::span<std::uint8_t> Order(
+  [[nodiscard]] virtual Items::InventoryModel& Inventory() = 0;
+  [[nodiscard]] virtual std::vector<std::uint16_t> Order(
       TerminalCategory category) = 0;
-  virtual void SetMiscCount(std::size_t slot, std::uint8_t count) = 0;
-  virtual void ClearItem(TerminalCategory category,
-                         std::uint8_t one_based_slot) = 0;
+  virtual void SetOrder(TerminalCategory category,
+                        std::span<const std::uint16_t> order) = 0;
+  virtual void SetMiscCount(Items::ItemHandle item, std::uint8_t count) = 0;
+  virtual void ClearItem(Items::ItemHandle item) = 0;
   virtual void RebuildInventory(TerminalCategory category) = 0;
   [[nodiscard]] virtual std::int32_t ParentWeapon(TerminalCategory category,
                                                   std::int32_t slot) = 0;
@@ -266,7 +270,7 @@ class InventoryTerminalHost {
   virtual void ClearCommand() = 0;
   [[nodiscard]] virtual std::int32_t BackgroundFadeStep() = 0;
   [[nodiscard]] virtual std::int32_t AnimationOffset(std::size_t step) = 0;
-  [[nodiscard]] virtual std::uint8_t Capacity(TerminalCategory category) = 0;
+  [[nodiscard]] virtual std::uint16_t Capacity(TerminalCategory category) = 0;
   [[nodiscard]] virtual std::int32_t CountItems(TerminalCategory category) = 0;
   virtual void DrawCategoryIcons(std::uint8_t step,
                                  std::uint8_t selected_on_top) = 0;

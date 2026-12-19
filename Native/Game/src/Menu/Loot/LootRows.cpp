@@ -6,16 +6,19 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 
+#include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Loot/LootStaging.hpp"
 
 namespace VS::Menu::Loot {
 namespace {
 using VS::Items::BattleLoot;
-using VS::Items::InventoryContents;
+using VS::Items::InventoryModel;
 using VS::Items::ItemCategory;
 using VS::Items::ItemsStatus;
 
@@ -24,62 +27,60 @@ constexpr std::uint8_t kLastVisibleRow = kVisibleLootRows - 1;
 // decomp: _updateLootList's tail (src/MENU/MENUB.PRG/260.c:921-942): keeps the
 // selection in range and, past the first page, one row below it visible.
 void ClampCursor(LootCursor& cursor) {
-  const std::int32_t count = cursor.count;
-  const std::int32_t last_row = count - 1;
-  std::int32_t position = cursor.selected + cursor.offset;
+  const auto count = cursor.count;
+  if (count == 0) {
+    cursor.offset = 0;
+    cursor.selected = kNoLootSelection;
+    return;
+  }
+  const auto last_row = count - 1;
+  std::size_t position =
+      cursor.selected == kNoLootSelection ? 0 : cursor.selected + cursor.offset;
   if (position >= count) {
     position = last_row;
-    cursor.offset = static_cast<std::uint8_t>(count - kVisibleLootRows);
+    cursor.offset = count > kVisibleLootRows ? count - kVisibleLootRows : 0;
     cursor.selected = kLastVisibleRow;
   }
   if (count <= kVisibleLootRows) {
-    cursor.selected = static_cast<std::uint8_t>(position);
+    cursor.selected = position;
     cursor.offset = 0;
     return;
   }
-  const std::int32_t last_offset = count - kVisibleLootRows;
+  const auto last_offset = count - kVisibleLootRows;
   if (last_offset < cursor.offset) {
-    cursor.offset = static_cast<std::uint8_t>(last_offset);
-    cursor.selected = static_cast<std::uint8_t>(position - last_offset);
+    cursor.offset = last_offset;
+    cursor.selected = position - last_offset;
   }
   if (cursor.selected == kLastVisibleRow && position != last_row) {
     cursor.selected = kLastVisibleRow - 1;
-    cursor.offset = static_cast<std::uint8_t>(cursor.offset + 1);
+    ++cursor.offset;
   }
 }
 
 // The set gems among a weapon's or shield's first `gem_slots` sockets.
-CategoryCount CountSetGems(std::span<const std::uint8_t> gems,
-                           std::uint8_t gem_slots) {
-  const auto sockets =
-      gems.first(std::min<std::size_t>(gem_slots, gems.size()));
+CategoryCount CountSetGems(const Items::GemSockets& gems) {
   return {
       .count = static_cast<std::int32_t>(std::ranges::count_if(
-          sockets, [](std::uint8_t gem) { return gem != 0; })),
-      .status = gem_slots > gems.size() ? ItemsStatus::kSlotOutOfRange
-                                        : ItemsStatus::kOk,
+          gems, [](const auto& gem) { return gem.has_value(); })),
   };
 }
 
 CategoryCount CountWeaponGems(const LootRow& row,
-                              const InventoryContents& inventory) {
-  if (row.item_index >= inventory.weapons.size()) {
+                              const InventoryModel& inventory) {
+  const auto* weapon = inventory.Weapon(row.item);
+  if (weapon == nullptr) {
     return {.status = ItemsStatus::kSlotOutOfRange};
   }
-  const auto& weapon = inventory.weapons[row.item_index];
-  if (weapon.grip == 0 || weapon.grip > inventory.grips.size()) {
-    return {.status = ItemsStatus::kPartReferenceOutOfRange};
-  }
-  return CountSetGems(weapon.gems, inventory.grips[weapon.grip - 1].gem_slots);
+  return CountSetGems(weapon->gems);
 }
 
 CategoryCount CountShieldGems(const LootRow& row,
-                              const InventoryContents& inventory) {
-  if (row.item_index >= inventory.shields.size()) {
+                              const InventoryModel& inventory) {
+  const auto* shield = inventory.Shield(row.item);
+  if (shield == nullptr) {
     return {.status = ItemsStatus::kSlotOutOfRange};
   }
-  const auto& shield = inventory.shields[row.item_index];
-  return CountSetGems(shield.gems, shield.base.gem_slots);
+  return CountSetGems(shield->gems);
 }
 
 std::int32_t Matches(std::uint8_t category, ItemCategory counted) {
@@ -131,18 +132,23 @@ template <typename Stage>
 void StageDrop(LootStaging& staging, StagedDrop drop, ItemCategory category,
                Stage&& stage) {
   auto& batch = staging.batch;
-  if (batch.count >= batch.drops.size() ||
-      staging.cursor.count >= staging.rows.size()) {
+  if (staging.cursor.count >= staging.rows.size()) {
     batch.deferred = true;
     return;
   }
-  const std::int32_t slot = std::forward<Stage>(stage)(staging.inventory);
-  if (slot == 0 || !AppendLootRow(staging, category, slot)) {
+  batch.drops.reserve(staging.rows.size());
+  const auto item = std::forward<Stage>(stage)(staging.inventory);
+  if (!item) {
     batch.deferred = true;
     return;
   }
-  batch.drops[batch.count] = drop;
-  ++batch.count;
+  if (!AppendLootRow(staging, category, *item)) {
+    const auto removed = staging.inventory.Remove(*item);
+    if (!removed) Core::LogWarn("menu.loot", "{}", removed.error());
+    batch.deferred = true;
+    return;
+  }
+  batch.drops.push_back(drop);
 }
 }  // namespace
 
@@ -152,7 +158,10 @@ void RefreshClaimableRows(LootStaging& staging, ClaimCheck& check) {
   const auto rows =
       std::min<std::size_t>(staging.cursor.count, staging.rows.size());
   for (auto& row : std::span(staging.rows).first(rows)) {
-    row.state = check.Fits(row, staging.inventory) ? 1 : 0;
+    row.state = CheckLootRow(row, staging.inventory) == ItemsStatus::kOk &&
+                        check.Fits(row, staging.inventory)
+                    ? 1
+                    : 0;
   }
   ClampCursor(staging.cursor);
 }
@@ -160,23 +169,35 @@ void RefreshClaimableRows(LootStaging& staging, ClaimCheck& check) {
 // decomp: MENU/MENUB.PRG addLootToList (src/MENU/MENUB.PRG/260.c:953-959; was
 // _addLootToList); MIPS 0x8010822c-0x80108263.
 bool AppendLootRow(LootStaging& staging, ItemCategory category,
-                   std::int32_t slot) {
+                   Items::ItemHandle item) {
   auto& cursor = staging.cursor;
   if (cursor.count >= staging.rows.size()) return false;
+  const LootRow value{.category = static_cast<std::uint8_t>(category),
+                      .item = item};
+  if (CheckLootRow(value, staging.inventory) != ItemsStatus::kOk) return false;
   auto& row = staging.rows[cursor.count];
-  row.category = static_cast<std::uint8_t>(category);
-  row.item_index =
-      static_cast<std::uint8_t>(Core::Math::WrappingSubtract(slot, 1));
-  row.slide_step = 0;
-  cursor.count = static_cast<std::uint8_t>(cursor.count + 1);
+  row = value;
+  ++cursor.count;
   return true;
+}
+
+ItemsStatus CheckLootRow(const LootRow& row, const InventoryModel& inventory) {
+  const auto table = Items::Inventory::TableForCategory(
+      static_cast<ItemCategory>(row.category));
+  if (!table || *table != row.item.table) {
+    return ItemsStatus::kCategoryOutOfRange;
+  }
+  return inventory.Check(row.item) ? ItemsStatus::kOk
+                                   : ItemsStatus::kSlotOutOfRange;
 }
 
 // decomp: MENU/MENUB.PRG itemIncludesItemsInCategory
 // (src/MENU/MENUB.PRG/260.c:971-1013; was _itemIncludesItemsInCategory); MIPS
 // 0x80108264-0x8010837b.
 CategoryCount CountContainedCategory(ItemCategory counted, const LootRow& row,
-                                     const InventoryContents& inventory) {
+                                     const InventoryModel& inventory) {
+  const auto status = CheckLootRow(row, inventory);
+  if (status != ItemsStatus::kOk) return {.status = status};
   switch (counted) {
     case ItemCategory::kBlade:
     case ItemCategory::kGrip:
@@ -225,41 +246,41 @@ void StageDropRecord(const BattleLoot& record, std::size_t record_index,
     }
   };
   stage(record.weapon.header.difficulty_flags, DropSlot::kWeapon,
-        ItemCategory::kWeapon, [&record](InventoryContents& inventory) {
+        ItemCategory::kWeapon, [&record](InventoryModel& inventory) {
           return StageWeapon(record.weapon, inventory);
         });
   stage(record.blade.header.difficulty_flags, DropSlot::kBlade,
-        ItemCategory::kBlade, [&record](InventoryContents& inventory) {
-          return StageBlade(record.blade.blade, 0, inventory);
+        ItemCategory::kBlade, [&record](InventoryModel& inventory) {
+          return StageBlade(record.blade.blade, inventory);
         });
   stage(record.grip.header.difficulty_flags, DropSlot::kGrip,
-        ItemCategory::kGrip, [&record](InventoryContents& inventory) {
-          return StageGrip(record.grip.grip, 0, inventory);
+        ItemCategory::kGrip, [&record](InventoryModel& inventory) {
+          return StageGrip(record.grip.grip, inventory);
         });
   stage(record.shield.header.difficulty_flags, DropSlot::kShield,
-        ItemCategory::kShield, [&record](InventoryContents& inventory) {
+        ItemCategory::kShield, [&record](InventoryModel& inventory) {
           return StageShield(record.shield, inventory);
         });
   for (std::size_t i = 0; i < record.armor.size(); ++i) {
     const auto& armor = record.armor[i];
     stage(armor.header.difficulty_flags, NthSlot(DropSlot::kArmor0, i),
-          ItemCategory::kArmor, [&armor](InventoryContents& inventory) {
+          ItemCategory::kArmor, [&armor](InventoryModel& inventory) {
             return StageArmor(armor.armor, inventory);
           });
   }
   stage(record.accessory.header.difficulty_flags, DropSlot::kAccessory,
-        ItemCategory::kArmor, [&record](InventoryContents& inventory) {
+        ItemCategory::kArmor, [&record](InventoryModel& inventory) {
           return StageArmor(record.accessory.armor, inventory);
         });
   stage(record.gem.header.difficulty_flags, DropSlot::kGem, ItemCategory::kGem,
-        [&record](InventoryContents& inventory) {
-          return StageGem(record.gem.gem, 0, inventory);
+        [&record](InventoryModel& inventory) {
+          return StageGem(record.gem.gem, inventory);
         });
   for (std::size_t i = 0; i < record.misc.size(); ++i) {
     const auto& item = record.misc[i];
-    if (item.item_id == 0 || item.count == 0) continue;
+    if (item.item.definition.empty() || item.item.count == 0) continue;
     stage(item.difficulty_flags, NthSlot(DropSlot::kMisc0, i),
-          ItemCategory::kMisc, [&item](InventoryContents& inventory) {
+          ItemCategory::kMisc, [&item](InventoryModel& inventory) {
             return StageMiscItem(item, inventory);
           });
   }
@@ -271,12 +292,17 @@ void StageDropRecord(const BattleLoot& record, std::size_t record_index,
 // cursor restart here; the original's caller cleared the count and offset.
 void BuildStagedInventory(std::span<const BattleLoot> records,
                           LootStaging& staging, ClaimCheck& check) {
-  staging.inventory = {};
+  auto empty = InventoryModel::Create(staging.inventory.SharedCatalog(),
+                                      staging.inventory.Policy());
+  if (!empty) throw std::logic_error(empty.error());
+  staging.inventory = std::move(*empty);
+  std::ranges::fill(staging.rows, LootRow{});
   staging.cursor = {};
   staging.batch = {};
   for (std::size_t i = 0; i < records.size(); ++i) {
     StageDropRecord(records[i], i, staging, check);
   }
+  ClampCursor(staging.cursor);
 }
 
 // Native: pages loot that did not fit one batch; called once the current
@@ -285,15 +311,14 @@ bool AdvanceStagedInventory(std::span<BattleLoot> records, LootStaging& staging,
                             ClaimCheck& check) {
   auto& batch = staging.batch;
   if (!batch.deferred) return false;
-  const auto staged = std::min(batch.count, batch.drops.size());
-  for (const auto& drop : std::span(batch.drops).first(staged)) {
+  for (const auto& drop : batch.drops) {
     if (drop.record < records.size()) {
       ClearDrop(records[drop.record], drop.slot);
     }
   }
   BuildStagedInventory(records, staging, check);
   staging.cursor.offset = 0;
-  staging.cursor.selected = 0;
+  staging.cursor.selected = staging.cursor.count != 0 ? 0 : kNoLootSelection;
   return staging.cursor.count != 0;
 }
 

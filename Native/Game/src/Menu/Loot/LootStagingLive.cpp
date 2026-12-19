@@ -1,95 +1,55 @@
 #include "Menu/Loot/LootStagingLive.hpp"
 
-#include <cstdint>
-
+#include "Core/Log.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Loot/LootStaging.hpp"
 
 namespace VS::Menu::Loot::Live {
 namespace {
-namespace items = VS::Items;
-namespace item_live = VS::Items::Live;
-
-template <typename LegacySource, typename Convert, typename Stage>
-int Apply(LegacySource* source, const char* operation, Convert&& convert,
-          Stage&& stage) {
+template <typename Item, typename Stage>
+std::optional<Items::ItemHandle> Apply(const Item* source,
+                                       const char* operation, Stage stage) {
   if (source == nullptr || stagedInventory == nullptr) {
-    item_live::WarnNullRecord(operation);
-    return 0;
+    Items::Live::WarnNullRecord(operation);
+    return std::nullopt;
   }
-  auto inventory = *stagedInventory;
-  const auto result = stage(convert(*source), inventory);
-  *stagedInventory = inventory;
-  return result;
+  const auto result = stage(*source, *stagedInventory);
+  if (!result) {
+    Core::LogWarn("menu.loot", "{}: {}", operation, result.error());
+    return std::nullopt;
+  }
+  return *result;
 }
 }  // namespace
 
-int StageBlade(VS::Items::InventoryBlade* blade, int weapon_index) {
-  return Apply(
-      blade, "Menu::Loot::StageBlade",
-      [](const auto& source) { return source; },
-      [weapon_index](const auto& source, auto& inventory) {
-        return VS::Menu::Loot::StageBlade(source, weapon_index, inventory);
-      });
+std::optional<Items::ItemHandle> StageBlade(const Items::BladeItem* blade) {
+  return Apply(blade, "StageBlade", Loot::StageBlade);
 }
 
-int StageGrip(VS::Items::InventoryGrip* grip, int weapon_index) {
-  return Apply(
-      grip, "Menu::Loot::StageGrip", [](const auto& source) { return source; },
-      [weapon_index](const auto& source, auto& inventory) {
-        return VS::Menu::Loot::StageGrip(source, weapon_index, inventory);
-      });
+std::optional<Items::ItemHandle> StageGrip(const Items::GripItem* grip) {
+  return Apply(grip, "StageGrip", Loot::StageGrip);
 }
 
-int StageGem(VS::Items::InventoryGem* gem, int item_index) {
-  return Apply(
-      gem, "Menu::Loot::StageGem", [](const auto& source) { return source; },
-      [item_index](const auto& source, auto& inventory) {
-        return VS::Menu::Loot::StageGem(source, item_index, inventory);
-      });
+std::optional<Items::ItemHandle> StageGem(const Items::GemItem* gem) {
+  return Apply(gem, "StageGem", Loot::StageGem);
 }
 
-int StageWeapon(VS::Items::LootedWeapon* weapon) {
-  return Apply(
-      weapon, "Menu::Loot::StageWeapon",
-      [](const auto& source) { return source; },
-      [](const auto& source, auto& inventory) {
-        return VS::Menu::Loot::StageWeapon(source, inventory);
-      });
+std::optional<Items::ItemHandle> StageWeapon(
+    const Items::LootedWeapon* weapon) {
+  return Apply(weapon, "StageWeapon", Loot::StageWeapon);
 }
 
-int StageArmor(VS::Items::InventoryArmor* armor) {
-  return Apply(
-      armor, "Menu::Loot::StageArmor",
-      [](const auto& source) { return source; },
-      [](const auto& source, auto& inventory) {
-        return VS::Menu::Loot::StageArmor(source, inventory);
-      });
+std::optional<Items::ItemHandle> StageArmor(const Items::ArmorItem* armor) {
+  return Apply(armor, "StageArmor", Loot::StageArmor);
 }
 
-int StageShield(VS::Items::LootedShield* shield) {
-  return Apply(
-      shield, "Menu::Loot::StageShield",
-      [](const auto& source) { return source; },
-      [](const auto& source, auto& inventory) {
-        return VS::Menu::Loot::StageShield(source, inventory);
-      });
+std::optional<Items::ItemHandle> StageShield(
+    const Items::LootedShield* shield) {
+  return Apply(shield, "StageShield", Loot::StageShield);
 }
 
-int StageMiscItem(VS::Items::LootedItem* item) {
-  return Apply(
-      item, "Menu::Loot::StageMiscItem",
-      [](const VS::Items::LootedItem& source) {
-        return items::LootedItem{
-            .item_id = source.item_id,
-            .difficulty_flags =
-                static_cast<std::uint8_t>(source.difficulty_flags),
-            .count = static_cast<std::uint8_t>(source.count),
-        };
-      },
-      [](const auto& source, auto& inventory) {
-        return VS::Menu::Loot::StageMiscItem(source, inventory);
-      });
+std::optional<Items::ItemHandle> StageMiscItem(const Items::LootedItem* item) {
+  return Apply(item, "StageMiscItem", Loot::StageMiscItem);
 }
 }  // namespace VS::Menu::Loot::Live

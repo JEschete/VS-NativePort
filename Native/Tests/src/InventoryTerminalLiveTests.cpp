@@ -7,8 +7,10 @@
 #include <limits>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -51,6 +53,7 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/Inventory.hpp"
 
 using VS::Content::disc::Locate;
 using VS::Content::disc::LocateAs;
@@ -78,7 +81,15 @@ constexpr std::size_t kAshleyActor = 0;
 constexpr std::int32_t kLootTitleRow = 3;
 constexpr std::uint8_t kBattleMenu = 4;
 constexpr char kItemShortcut = 5;
-constexpr loot::LootRow kTail{5, 47, 9, 5};
+constexpr loot::LootRow kTail = {
+    .category = 5,
+    .item = {.table = VS::Items::InventoryTable::kGem,
+             .slot = 47,
+             .generation = 1,
+             .owner = 1},
+    .slide_step = 9,
+    .state = 5,
+};
 
 template <typename Entry>
 bool IsBound(std::string_view module, unsigned address, Entry entry) {
@@ -249,12 +260,10 @@ struct TextLoadingFixture : TerminalFixture {
 };
 
 struct LootFixture : TextLoadingFixture {
-  static constexpr std::array kConsolidationRows{loot::LootRow{1, 0, 0, 0},
-                                                 loot::LootRow{6, 0, 0, 0},
-                                                 loot::LootRow{6, 1, 0, 0}};
-  ValueRestore<VS::Items::InventoryContents*> saved_loot_inventory{
+  std::array<loot::LootRow, 3> consolidation_rows{};
+  ValueRestore<VS::Items::InventoryModel*> saved_loot_inventory{
       loot::stagedInventory};
-  ValueRestore<VS::Items::InventoryContents*> saved_backup{
+  ValueRestore<std::optional<VS::Items::InventoryModel>*> saved_backup{
       loot::inventoryBackup};
   ValueRestore<loot::LootRow*> saved_loot_rows{loot::lootList};
   ValueRestore<loot::LootRow*> saved_working{loot::lootListWorkingCopy};
@@ -264,11 +273,12 @@ struct LootFixture : TextLoadingFixture {
       VS::Menu::Framework::SessionState().loot_entry};
   std::remove_pointer_t<decltype(VS::Menu::Framework::SessionLootEntry())>
       chest{};
-  ValueRestore<std::uint8_t> saved_count{loot::lootListCount};
-  ValueRestore<std::uint8_t> saved_offset{loot::lootListOffset};
-  ValueRestore<std::uint8_t> saved_selected{loot::selectedLoot};
-  ValueRestore<std::uint8_t> saved_previewed{loot::previewedLoot};
-  ValueRestore<std::uint8_t> saved_claimed{loot::lootClaimed};
+  ValueRestore<std::size_t> saved_count{loot::lootListCount};
+  ValueRestore<std::size_t> saved_offset{loot::lootListOffset};
+  ValueRestore<std::size_t> saved_selected{loot::selectedLoot};
+  ValueRestore<decltype(loot::previewedLoot)> saved_previewed{
+      loot::previewedLoot};
+  ValueRestore<decltype(loot::lootClaimed)> saved_claimed{loot::lootClaimed};
   ValueRestore<std::uint8_t> saved_controls{
       loot::ScreenControls().controls_enabled};
   ValueRestore<std::uint8_t> saved_show_inventory{loot::showInventory};
@@ -315,15 +325,34 @@ struct LootFixture : TextLoadingFixture {
     CHECK(loot::lootListWorkingCopy == nullptr);
     CHECK(VS::Battle::stringContext.strings[0] == nullptr);
   }
-  static void SeedConsolidation() {
+  static std::string Definition(const VS::Items::InventoryModel& model,
+                                std::uint32_t id) {
+    const auto ref = model.Items().FindLegacy(id);
+    const auto* definition = ref ? model.Items().Get(*ref) : nullptr;
+    if (definition == nullptr) {
+      throw std::runtime_error("missing loot fixture definition");
+    }
+    return definition->id;
+  }
+  void SeedConsolidation() {
     auto& staged = *loot::stagedInventory;
-    staged.misc[0] = {323, 2, 1};
-    staged.misc[1] = {323, 3, 1};
-    staged.blades[0].id = 17;
-    VS::Items::inventory.misc[0] = {323, 80, 1};
-    loot::lootListCount = static_cast<std::uint8_t>(kConsolidationRows.size());
-    for (std::size_t index = 0; index < kConsolidationRows.size(); ++index) {
-      loot::lootList[index] = kConsolidationRows[index];
+    const auto first = VS::test_support::InventoryValue(
+        staged.Add(VS::Items::MiscItem{Definition(staged, 323), 2}));
+    const auto second = VS::test_support::InventoryValue(
+        staged.Add(VS::Items::MiscItem{Definition(staged, 323), 3}));
+    auto blade = VS::test_support::InventoryBlade(17);
+    blade.definition = Definition(staged, 17);
+    const auto part =
+        VS::test_support::InventoryValue(staged.Add(std::move(blade)));
+    auto& inventory = VS::Items::LiveInventory();
+    VS::test_support::InventoryValue(
+        inventory.Add(VS::Items::MiscItem{Definition(inventory, 323), 80}));
+    consolidation_rows = {loot::LootRow{1, part, 0, 0},
+                          loot::LootRow{6, first, 0, 0},
+                          loot::LootRow{6, second, 0, 0}};
+    loot::lootListCount = consolidation_rows.size();
+    for (std::size_t index = 0; index < consolidation_rows.size(); ++index) {
+      loot::lootList[index] = consolidation_rows[index];
     }
     loot::lootList[loot::kLootRowCapacity - 1] = kTail;
     REQUIRE(loot::UpdateLiveStackConsolidation(2) == 0);
@@ -343,9 +372,9 @@ struct LootFixture : TextLoadingFixture {
     loot::lootLeftEdge = 6;
     REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
   }
-  static void CheckRestoredRows() {
-    for (std::size_t index = 0; index < kConsolidationRows.size(); ++index) {
-      CHECK(loot::lootList[index] == kConsolidationRows[index]);
+  void CheckRestoredRows() const {
+    for (std::size_t index = 0; index < consolidation_rows.size(); ++index) {
+      CHECK(loot::lootList[index] == consolidation_rows[index]);
     }
     CHECK(loot::lootList[loot::kLootRowCapacity - 1] == kTail);
   }
@@ -555,14 +584,14 @@ TEST_CASE("F02553 MAINMENU reload restarts the live shortcut title phase",
 TEST_CASE("MAINMENU reload restarts only MAINMENU program state",
           "[inventory-terminal-live][inventory-reload][menu-overlay-reload]"
           "[menu-program]") {
+  VS::test_support::LiveInventoryScope inventory_scope;
   const int logical_submenu = GENERATE(0, 4);
   ValueRestore<framework::ItemNameRows> saved_names{framework::ItemNames()};
-  ValueRestore<inventory::CategoryOrderTable> saved_orders{
-      inventory::CategoryOrders()};
+  const auto saved_order =
+      inventory::CategoryOrder(VS::Items::ItemCategory::kWeapon);
   ValueRestore<framework::AshleyPreviewState> saved_preview{
       inventory::AshleyPreview()};
   inventory::FreezeTabArrows() = 1;
-  inventory::CategoryOrders()[0] = nullptr;
   framework::BladeCategoryHands()[0] = 9;
   framework::StatusViewCursorTable()[0] = 0;
   framework::StatusViewNavigationTable()[3][0] = 9;
@@ -574,8 +603,8 @@ TEST_CASE("MAINMENU reload restarts only MAINMENU program state",
     CHECK(load.Complete() == 1);
   }
   CHECK(inventory::FreezeTabArrows() == 0);
-  CHECK(inventory::CategoryOrders()[0] ==
-        VS::Items::inventoryIndices.weapons.data());
+  CHECK(inventory::CategoryOrder(VS::Items::ItemCategory::kWeapon) ==
+        saved_order);
   CHECK(framework::BladeCategoryHands() ==
         framework::WeaponHandTable{0, 0, 1, 0, 1, 0, 1, 1, 1, 0});
   CHECK(framework::StatusViewCursorTable() ==
@@ -715,8 +744,18 @@ TEST_CASE(
   const auto refusals = loot::LootTerminalLiveRefusalCount();
   for (int visit = 0; visit < 2; ++visit) {
     fixture.OpenAndLoad();
+    auto delivery = VS::test_support::InventoryWeapon();
+    delivery.blade.definition =
+        LootFixture::Definition(*loot::stagedInventory, 1);
+    delivery.grip.definition =
+        LootFixture::Definition(*loot::stagedInventory, 96);
+    const auto item = VS::test_support::InventoryValue(
+        loot::stagedInventory->Deliver(std::move(delivery)));
+    const auto* weapon = loot::stagedInventory->Weapon(item);
+    REQUIRE(weapon != nullptr);
+    if (weapon == nullptr) return;
     VS::Battle::stringContext.strings[0] =
-        loot::stagedInventory->weapons[0].name.data();
+        const_cast<char*>(weapon->name.data());
     if (cold) {
       const auto entry = +[] { return 0; };
       CHECK(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
@@ -810,16 +849,18 @@ TEST_CASE(
   fixture.OpenAndLoad();
   fixture.SeedConsolidation();
   auto& staged = *loot::stagedInventory;
-  const auto before = staged;
+  const auto before = staged.State();
   REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
   CHECK(loot::lootListCount == 1);
-  CHECK(staged.misc[0].count == 5);
+  CHECK(staged.State().misc.front().item.count == 5);
   fixture.OpenConsolidationPrompt();
   fixture.AnswerConsolidation(confirm);
-  const auto after = staged;
+  const auto after = staged.State();
   std::uint32_t total = 0;
   for (const auto& item : after.misc) {
-    if (item.id == 323) total += item.count;
+    if (item.item.definition == LootFixture::Definition(staged, 323)) {
+      total += item.item.count;
+    }
   }
   CHECK(total == 5);
   CHECK(after.blades == before.blades);

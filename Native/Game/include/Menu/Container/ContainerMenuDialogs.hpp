@@ -31,16 +31,14 @@ enum class DiscardStep : std::uint8_t {
 };
 
 struct DiscardEntry {
-  Items::ItemCategory category;
-  std::uint8_t record_index;
-  std::uint8_t kind;
+  Items::ItemHandle item{};
+  std::uint8_t kind{};
 };
 
 // These fields were MENUD BSS and survive ordinary overlay loads.
 struct DiscardMenuState {
   DiscardStep step = DiscardStep::kWaitInformation;
-  Items::ItemCategory category = Items::ItemCategory::kWeapon;
-  std::uint8_t record_index = 0;
+  Items::ItemHandle item{};
   std::uint8_t kind = 0;
   std::uint8_t place = 0;
   std::uint8_t quantity = 0;

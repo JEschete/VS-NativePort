@@ -1,37 +1,30 @@
 #pragma once
 
-#include <cstdint>
+#include <vector>
 
 #include "Items/ContainerIndexing.hpp"
-#include "Items/ItemRecords.hpp"
 
 namespace VS::Items {
-// A non-owning checked record view; lifetime belongs to the calling system.
 class LiveContainerWorld final : public ContainerWorld {
  public:
-  explicit LiveContainerWorld(VS::Items::ContainerData* owner = nullptr);
-  std::uint16_t Capacity(ItemCategory category) override;
-  ContainerRecord Read(ItemCategory category, std::size_t index) override;
-  void Write(ItemCategory category, std::size_t index,
-             const ContainerRecord& item) override;
+  explicit LiveContainerWorld(InventoryModel* owner = nullptr);
+  [[nodiscard]] InventoryModel& Inventory() override;
   [[noreturn]] void Refuse(std::string_view reason) override;
 
  private:
-  VS::Items::ContainerData* const owner_;
+  InventoryModel* const owner_;
 };
 
-[[nodiscard]] std::uint16_t* LiveContainerCategoryIndices(
-    int category, VS::Items::Container* container);
-[[nodiscard]] int FindLiveContainerItemRow(int category, int index,
-                                           std::uint16_t* indices);
-void AppendLiveContainerItemIndex(int category, int index,
-                                  std::uint16_t* indices);
-void ClearLiveContainerItem(int category, int index,
-                            VS::Items::ContainerData* container);
-[[nodiscard]] int LiveContainerItemId(int category, int index,
-                                      VS::Items::ContainerData* container);
+[[nodiscard]] std::vector<ItemHandle>& LiveContainerCategoryIndices(
+    int category, ContainerStorage* container);
+[[nodiscard]] int FindLiveContainerItemRow(ItemHandle item,
+                                           ContainerStorage* container);
+void AppendLiveContainerItemIndex(ItemHandle item, ContainerStorage* container);
+void ClearLiveContainerItem(ItemHandle item, InventoryModel* container);
+[[nodiscard]] std::optional<ItemHandle> LiveContainerItemId(
+    int category, std::size_t slot, InventoryModel* container);
 [[nodiscard]] int CountLiveContainerItems(int category,
-                                          VS::Items::ContainerData* container);
-[[nodiscard]] int FindLiveEmptyContainerSlot(
-    int category, VS::Items::ContainerData* container);
+                                          InventoryModel* container);
+[[nodiscard]] int FindLiveEmptyContainerSlot(int category,
+                                             InventoryModel* container);
 }  // namespace VS::Items

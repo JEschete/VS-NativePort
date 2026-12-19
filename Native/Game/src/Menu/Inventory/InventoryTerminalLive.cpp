@@ -13,6 +13,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "Audio/SfxLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
@@ -25,8 +26,8 @@
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Items/InventoryLiveState.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
@@ -71,9 +72,6 @@ constexpr std::int32_t kQuantityY = 130;
 constexpr std::int32_t kDiscardSound = 126;
 constexpr std::int32_t kDiscardSoundArgument = 28;
 constexpr std::uint32_t kTarnished = 0x80000;
-constexpr std::uint32_t kByteMask = 255;
-constexpr unsigned kCategoryShift = 8;
-constexpr unsigned kKindShift = 16;
 constexpr unsigned kDetailsShift = 4;
 constexpr std::uint32_t kStatusColor = 0x202020;
 constexpr std::uint32_t kShiftMask = 31;
@@ -184,16 +182,6 @@ ContextState& ContextOf(ItemRowsContext context) {
   }
   return Framework::ProgramState<LootMenuTerminal>().context;
 }
-std::span<std::uint8_t> FixedOrder(Category category) {
-  auto& indices = VS::Items::inventoryIndices;
-  const std::array<std::span<std::uint8_t>, 7> tables{
-      indices.weapons, indices.blades, indices.grips, indices.shields,
-      indices.armor,   indices.gems,   indices.misc};
-  const auto index = static_cast<std::size_t>(category);
-  if (index >= tables.size()) Refuse("order category outside the inventory");
-  return tables[index];
-}
-
 // The framework State the screen runs on: its context's, or the session's.
 Framework::State& StateOf(Framework::Context* framework) {
   return framework != nullptr ? framework->state
@@ -219,7 +207,7 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
   runtime.use = {use.menu_status, use.selection_kind,
                  VS::Menu::Framework::ExecuteAbilityAction(use),
                  VS::Menu::Framework::ExecuteAbilityItem(use),
-                 VS::Items::miscItemInvoked};
+                 VS::Items::LiveInvokedMiscSlot()};
   runtime.cursor_memory_enabled =
       static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   runtime.freeze_tabs = VS::Menu::Inventory::FreezeTabArrows();
@@ -255,7 +243,7 @@ void WriteRuntime(const TerminalRuntime& runtime,
   use.selection_kind = runtime.use.kind;
   VS::Menu::Framework::SetExecuteAbility(use, runtime.use.action,
                                          runtime.use.item);
-  VS::Items::miscItemInvoked = runtime.use.slot;
+  VS::Items::LiveInvokedMiscSlot() = runtime.use.slot;
   VS::Input::LiveSettings().cursor_memory =
       static_cast<char>(runtime.cursor_memory_enabled);
   VS::Menu::Inventory::FreezeTabArrows() = runtime.freeze_tabs;
@@ -279,10 +267,9 @@ class CallGuard {
   bool& active_;
 };
 struct RowStorage {
-  Items::InventoryContents inventory;
-  std::array<std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes>,
-             kTerminalRows>
-      description{};
+  std::optional<Items::InventoryModel> inventory;
+  std::vector<std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes>>
+      description;
 };
 
 class LiveTerminalHost final : public InventoryTerminalHost,
@@ -290,11 +277,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
  public:
   // With a framework context the screen runs on its State.
   explicit LiveTerminalHost(ItemRowsContext context,
-                            ContextState& context_state, bool shortcut = false,
+                            ContextState& context_state,
                             Framework::Context* framework = nullptr)
       : context_(context),
         context_state_(context_state),
-        shortcut_(shortcut),
         framework_(framework) {
     ReadRuntime(runtime_, framework_);
   }
@@ -599,32 +585,25 @@ class LiveTerminalHost final : public InventoryTerminalHost,
               animation, static_cast<int>(Framework::PackXy(x, y)));
         });
   }
-  Items::InventoryContents Inventory() override { return VS::Items::inventory; }
-  std::span<std::uint8_t> Order(Category category) override {
-    if (shortcut_) return FixedOrder(category);
-    const auto index = static_cast<std::size_t>(category);
-    if (index >= static_cast<std::size_t>(Category::kManage)) {
-      Refuse("inventory order category outside bound tables");
-    }
-    auto* pointer = VS::Menu::Inventory::CategoryOrders()[index];
-    for (std::size_t table = 0;
-         table < static_cast<std::size_t>(Category::kManage); ++table) {
-      const auto entries = FixedOrder(static_cast<Category>(table));
-      for (std::size_t offset = 0; offset < entries.size(); ++offset) {
-        if (pointer == &entries[offset]) return entries.subspan(offset);
-      }
-    }
-    Refuse("inventory display order has no current owner");
+  Items::InventoryModel& Inventory() override { return Items::LiveInventory(); }
+  std::vector<std::uint16_t> Order(Category category) override {
+    return CategoryOrder(category);
   }
-  void SetMiscCount(std::size_t slot, std::uint8_t count) override {
-    auto items = std::span(VS::Items::inventory.misc);
-    if (slot >= items.size()) Refuse("misc write outside the inventory");
-    items[slot].count = static_cast<char>(count);
+  void SetOrder(Category category,
+                std::span<const std::uint16_t> order) override {
+    SetCategoryOrder(category, order);
   }
-  void ClearItem(Category category, std::uint8_t slot) override {
-    Call([&] {
-      Items::Inventory::ClearLiveItemSlot(static_cast<int>(category), slot);
-    });
+  void SetMiscCount(Items::ItemHandle item, std::uint8_t count) override {
+    const auto* misc = Inventory().Misc(item);
+    if (misc == nullptr) Refuse("misc write references a missing instance");
+    auto updated = *misc;
+    updated.count = count;
+    const auto saved = Inventory().Update(item, std::move(updated));
+    if (!saved) Refuse(saved.error());
+  }
+  void ClearItem(Items::ItemHandle item) override {
+    const auto removed = Inventory().Remove(item);
+    if (!removed) Refuse(removed.error());
   }
   void RebuildInventory(Category category) override {
     Call([&] {
@@ -685,6 +664,8 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   void BeginRows() override {
     if (storage_) Refuse("native row workspace already in use");
     storage_ = std::make_unique<RowStorage>();
+    storage_->description.resize(
+        *std::ranges::max_element(Inventory().Policy().capacities));
   }
   void EndRows() noexcept override {
     active_rows_ = nullptr;
@@ -695,13 +676,17 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     if (!storage_) Refuse("row population without a native workspace");
     storage_->inventory = Inventory();
     active_rows_ = &rows;
-    const auto result = BuildItemRows({.category = category,
-                                       .context = context,
-                                       .order = Order(category),
-                                       .capacity = Capacity(category),
-                                       .misc_action_map = MiscActionMap(),
-                                       .row_capacity = kTerminalRows},
-                                      storage_->inventory, *this);
+    miscActions.resize(Capacity(Category::kMisc));
+    const auto order = Order(category);
+    const auto result =
+        BuildItemRows({.category = category,
+                       .context = context,
+                       .order = order,
+                       .capacity = Capacity(category),
+                       .misc_action_map = MiscActionMap(),
+                       .misc_action_capacity = miscActions.size(),
+                       .row_capacity = rows.text.size()},
+                      *storage_->inventory, *this);
     if (!result) {
       Refuse("inventory row builder refused its records or action map");
     }
@@ -716,45 +701,47 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void FormatRow(Category category, std::size_t slot,
                  std::size_t row) override {
-    if (!storage_ || active_rows_ == nullptr || row >= kTerminalRows ||
+    if (!storage_ || !storage_->inventory || active_rows_ == nullptr ||
+        row >= active_rows_->text.size() ||
+        row >= storage_->description.size() ||
         static_cast<std::size_t>(category) >=
             static_cast<std::size_t>(Category::kManage) ||
-        slot >=
-            Items::kCategoryCapacities[static_cast<std::size_t>(category)]) {
+        slot >= Capacity(category)) {
       Refuse("formatting outside native row storage or inventory");
     }
-    Framework::LiveItemRowsHost texts;
-    auto& inventory = storage_->inventory;
+    const auto& inventory = *storage_->inventory;
+    const auto item =
+        Items::Inventory::ItemOccupancyId(category, slot, inventory);
+    if (!item) Refuse("row formatting references a missing instance");
+    Framework::LiveItemRowsHost texts(nullptr, &inventory);
     auto& buffer = storage_->description[row];
     Framework::ItemRowText formatted;
     switch (category) {
       case Category::kWeapon:
-        formatted = Framework::FormatInventoryWeaponRow(
-            texts, inventory.weapons[slot], buffer);
+        formatted = Framework::FormatInventoryWeaponRow(texts, *item, buffer);
         break;
       case Category::kBlade:
         formatted =
-            Framework::FormatBladeRow(texts, inventory.blades[slot], buffer);
+            Framework::FormatBladeRow(texts, *inventory.Blade(*item), buffer);
         break;
       case Category::kGrip:
         formatted =
-            Framework::FormatGripRow(texts, inventory.grips[slot], buffer);
+            Framework::FormatGripRow(texts, *inventory.Grip(*item), buffer);
         break;
       case Category::kShield:
-        formatted = Framework::FormatInventoryShieldRow(
-            texts, inventory.shields[slot], buffer);
+        formatted = Framework::FormatInventoryShieldRow(texts, *item, buffer);
         break;
       case Category::kArmor:
         formatted = Framework::FormatInventoryArmorRow(
-            texts, inventory.armor[slot], buffer);
+            texts, *inventory.Armor(*item), buffer);
         break;
       case Category::kGem:
         formatted =
-            Framework::FormatGemRow(texts, inventory.gems[slot], buffer);
+            Framework::FormatGemRow(texts, *inventory.Gem(*item), buffer);
         break;
       case Category::kMisc:
         formatted =
-            Framework::FormatMiscItemRow(texts, inventory.misc[slot], buffer);
+            Framework::FormatMiscItemRow(texts, *inventory.Misc(*item), buffer);
         break;
       case Category::kManage:
         Refuse("Manage is not an inventory formatter");
@@ -762,12 +749,12 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     if (!formatted.name || !formatted.description) {
       Refuse("formatter omitted a meaningful row text");
     }
-    active_rows_->text[row] = {ResolveText(*formatted.name, row, slot),
-                               ResolveText(*formatted.description, row, slot)};
+    active_rows_->text[row] = {ResolveText(*formatted.name, row),
+                               ResolveText(*formatted.description, row)};
     active_rows_->flags[row] = static_cast<std::int32_t>(formatted.row_type);
   }
   void AddRowFlags(std::size_t row, std::uint32_t flags) override {
-    if (active_rows_ == nullptr || row >= kTerminalRows) {
+    if (active_rows_ == nullptr || row >= active_rows_->flags.size()) {
       Refuse("row flag write outside workspace");
     }
     active_rows_->flags[row] = static_cast<std::int32_t>(
@@ -781,18 +768,18 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   void CreateList(std::int32_t menu, std::span<const Framework::RowText> rows,
                   std::span<const std::int32_t> flags) override {
     RequireRows();
-    if (rows.size() > kTerminalRows || rows.size() != flags.size()) {
+    if (rows.size() >
+            *std::ranges::max_element(Inventory().Policy().capacities) ||
+        rows.size() != flags.size()) {
       Refuse("list text/type extent mismatch");
     }
-    std::array<std::array<std::uint8_t, Framework::kRowNameCopyBytes>,
-               kTerminalRows>
-        names{};
-    std::array<std::array<std::uint8_t, Framework::kRowDescriptionCopyBytes>,
-               kTerminalRows>
-        descriptions{};
-    std::array<char*, kTerminalRows * 2> text{};
-    std::array<Framework::RowText, kTerminalRows> row_text{};
-    std::array<int, kTerminalRows> types{};
+    std::vector<std::array<std::uint8_t, Framework::kRowNameCopyBytes>> names(
+        rows.size());
+    std::vector<std::array<std::uint8_t, Framework::kRowDescriptionCopyBytes>>
+        descriptions(rows.size());
+    std::vector<char*> text(rows.size() * 2);
+    std::vector<Framework::RowText> row_text(rows.size());
+    std::vector<int> types(rows.size());
     for (std::size_t row = 0; row < rows.size(); ++row) {
       names[row].fill(Render::kTextTerminator);
       descriptions[row].fill(Render::kTextTerminator);
@@ -860,7 +847,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       auto& state = context_state_;
       const CallGuard guard(
           state.active[static_cast<std::size_t>(Controller::kDiscard)]);
-      LiveTerminalHost host(context_, state, false, framework_);
+      LiveTerminalHost host(context_, state, framework_);
       const auto result =
           UpdateDiscardMenu(state.discard, state.presentation, host, entry);
       host.Publish();
@@ -872,7 +859,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       auto& state = context_state_;
       const CallGuard guard(
           state.active[static_cast<std::size_t>(Controller::kSort)]);
-      LiveTerminalHost host(context_, state, false, framework_);
+      LiveTerminalHost host(context_, state, framework_);
       const auto result = UpdateSortMenu(state.sort, host, category);
       host.Publish();
       return result;
@@ -950,13 +937,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     if (step >= offsets.size()) Refuse("panel animation outside its curve");
     return static_cast<std::uint8_t>(offsets[step]);
   }
-  std::uint8_t Capacity(Category category) override {
-    const auto index = static_cast<std::size_t>(category);
-    const auto capacity = std::span(VS::Items::kCategoryCapacities);
-    if (index >= capacity.size()) {
-      Refuse("capacity outside inventory categories");
-    }
-    return capacity[index];
+  std::uint16_t Capacity(Category category) override {
+    const auto table = Items::Inventory::TableForCategory(category);
+    return table ? Inventory().Policy().Capacity(*table)
+                 : Items::kManageEntries;
   }
   std::int32_t CountItems(Category category) override {
     return Call([&] {
@@ -1009,7 +993,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     return std::invoke(std::forward<Function>(function));
   }
   std::span<const std::uint8_t> ResolveText(Framework::TextRef reference,
-                                            std::size_t row, std::size_t slot) {
+                                            std::size_t row) {
     if (!storage_) Refuse("text resolve without row storage");
     Framework::LiveItemRowsHost texts;
     std::span<const std::uint8_t> bytes;
@@ -1024,13 +1008,17 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       case Framework::TextSource::kBuffer:
         bytes = storage_->description[row];
         break;
-      case Framework::TextSource::kWeaponName:
-        if (slot >= storage_->inventory.weapons.size()) {
-          Refuse("weapon name outside inventory");
+      case Framework::TextSource::kWeaponName: {
+        if (!storage_->inventory || !reference.item) {
+          Refuse("weapon name has no inventory instance");
         }
-        bytes = ByteView(
-            std::span<const char>(storage_->inventory.weapons[slot].name));
+        const auto* weapon = storage_->inventory->Weapon(*reference.item);
+        if (weapon == nullptr) {
+          Refuse("weapon name references a missing instance");
+        }
+        bytes = ByteView(std::span<const char>(weapon->name));
         break;
+      }
       case Framework::TextSource::kHelp:
         bytes = texts.HelpText();
         break;
@@ -1045,7 +1033,6 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   ItemRowsContext context_;
   ContextState& context_state_;
-  bool shortcut_;
   Framework::Context* framework_;
   TerminalRuntime runtime_;
   std::unique_ptr<RowStorage> storage_;
@@ -1057,14 +1044,6 @@ std::optional<Category> SortEntry(int initialize) {
   return static_cast<Category>(
       static_cast<std::uint8_t>(static_cast<std::uint32_t>(initialize) - 1U));
 }
-std::optional<InventoryDiscardEntry> DiscardEntry(int initialize) {
-  if (initialize == 0) return std::nullopt;
-  const auto packed = static_cast<std::uint32_t>(initialize);
-  return InventoryDiscardEntry{
-      static_cast<Category>((packed >> kCategoryShift) & kByteMask),
-      static_cast<std::uint8_t>(packed),
-      static_cast<std::uint8_t>(packed >> kKindShift)};
-}
 template <typename Function>
 int Execute(ItemRowsContext context, Controller controller, Function&& function,
             ContextState* context_override = nullptr,
@@ -1073,8 +1052,7 @@ int Execute(ItemRowsContext context, Controller controller, Function&& function,
       context_override == nullptr ? ContextOf(context) : *context_override;
   const CallGuard guard(state.active[static_cast<std::size_t>(controller)]);
   try {
-    LiveTerminalHost host(context, state, controller == Controller::kShortcut,
-                          framework);
+    LiveTerminalHost host(context, state, framework);
     const int result = function(host, state);
     host.Publish();
     return result;
@@ -1087,10 +1065,10 @@ int SortLive(ItemRowsContext context, int initialize) {
     return UpdateSortMenu(state.sort, host, SortEntry(initialize));
   });
 }
-int DiscardLive(ItemRowsContext context, int initialize) {
+int DiscardLive(ItemRowsContext context,
+                std::optional<InventoryDiscardEntry> entry) {
   return Execute(context, Controller::kDiscard, [&](auto& host, auto& state) {
-    return UpdateDiscardMenu(state.discard, state.presentation, host,
-                             DiscardEntry(initialize));
+    return UpdateDiscardMenu(state.discard, state.presentation, host, entry);
   });
 }
 int NavigateLive(ItemRowsContext context, int initialize) {
@@ -1150,11 +1128,11 @@ int UpdateLiveLootSortMenu(int initialize) {
   return SortLive(ItemRowsContext::kLoot, initialize);
 }
 // decomp: discardMenu (src/MENU/items1.h:1189; was _discardMenu).
-int UpdateLiveDiscardMenu(int initialize) {
-  return DiscardLive(ItemRowsContext::kItemMenu, initialize);
+int UpdateLiveDiscardMenu(std::optional<InventoryDiscardEntry> entry) {
+  return DiscardLive(ItemRowsContext::kItemMenu, entry);
 }
-int UpdateLiveLootDiscardMenu(int initialize) {
-  return DiscardLive(ItemRowsContext::kLoot, initialize);
+int UpdateLiveLootDiscardMenu(std::optional<InventoryDiscardEntry> entry) {
+  return DiscardLive(ItemRowsContext::kLoot, entry);
 }
 // decomp: itemNavigation (src/MENU/items2.h:206; was _itemNavigation), MENU3
 // _ITEMMENU versus MENUB.

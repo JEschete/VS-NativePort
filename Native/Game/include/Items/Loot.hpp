@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/LootRecords.hpp"
 
 // Loot: what defeated enemies and scripts drop, the loot list the reward menu
 // shows, and the treasure chests of a room's MPD loot section.
@@ -108,30 +108,35 @@ class ChestStateHost {
 // and marks it dropped.
 [[nodiscard]] bool RollEnemyWeaponDrop(LootedWeapon& looted,
                                        const WeaponLoadout& base,
-                                       ItemRandom& random);
+                                       ItemRandom& random,
+                                       const Content::ItemCatalog& catalog);
 [[nodiscard]] bool RollEnemyShieldDrop(LootedShield& looted,
                                        const ShieldLoadout& base,
-                                       ItemRandom& random);
+                                       ItemRandom& random,
+                                       const Content::ItemCatalog& catalog);
 [[nodiscard]] bool RollEnemyAccessoryDrop(LootedArmor& looted,
                                           const AccessorySpawnLoadout& base,
-                                          ItemRandom& random);
+                                          ItemRandom& random,
+                                          const Content::ItemCatalog& catalog);
 // A dropped armour fills the first empty looted-armour slot; with both full
 // it is lost but still counts as a drop roll that failed.
 [[nodiscard]] bool RollEnemyArmorDrop(
     std::span<LootedArmor, kLootArmorSlots> looted, const ArmorLoadout& base,
-    ItemRandom& random);
+    ItemRandom& random, const Content::ItemCatalog& catalog);
 // Copies both guaranteed items (item slots 0-1) without drawing.
 [[nodiscard]] bool CopyGuaranteedEnemyItemDrops(
     BattleLoot& looted,
-    std::span<const MiscItemStack, kGuaranteedDropCount> base);
+    std::span<const MiscItemStack, kGuaranteedDropCount> base,
+    const Content::ItemCatalog& catalog);
 // The random item takes item slot 2; an absent item draws nothing.
 [[nodiscard]] bool RollEnemyItemDrop(BattleLoot& looted,
                                      const MiscItemDrop& base,
-                                     ItemRandom& random);
+                                     ItemRandom& random,
+                                     const Content::ItemCatalog& catalog);
 
 // Rolls everything `enemy` can drop and lists it once per enemy.
-void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list,
-                    ItemRandom& random);
+void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list, ItemRandom& random,
+                    const Content::ItemCatalog& catalog);
 // Once the reward stage allows it, offers the listed enemy loot (or the
 // pending ability reward); until then waits for movement to settle.
 void OpenPendingEnemyLoot(const LootList& list, LootFlowHost& flow);
@@ -139,7 +144,7 @@ void OpenPendingEnemyLoot(const LootList& list, LootFlowHost& flow);
 // or resumes after the rewards when it is empty.
 void PresentScriptedLoot(
     std::span<const MiscItemStack, kGuaranteedDropCount> items, LootList& list,
-    LootFlowHost& flow);
+    LootFlowHost& flow, const Content::ItemCatalog& catalog);
 void ClearRoomLootList(LootList& list, LootFlowHost& flow);
 
 // The first chest standing on the tile.

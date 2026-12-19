@@ -37,14 +37,15 @@ TEST_CASE("F02592 inventory discard cancels and reopens without clearing data",
   World world;
   Inventory::InventoryDiscardState state;
   Inventory::InventoryDiscardPresentation presentation;
-  const Inventory::InventoryDiscardEntry entry{Category::kMisc, 1, 1};
+  const Inventory::InventoryDiscardEntry entry{Category::kMisc,
+                                               world.Item(Category::kMisc), 1};
   REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world, entry) == 0);
   state.step = 2;
   REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world) == 0);
   REQUIRE(state.maximum == 10);
   world.input.pressed = VS::Input::Triangle;
   REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world) == -2);
-  REQUIRE(world.inventory.misc[0].count == 10);
+  REQUIRE(world.Misc().count == 10);
   REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world, entry) == 0);
   REQUIRE(state.step == 0);
 }
@@ -53,11 +54,13 @@ TEST_CASE("F02592 inventory quantity discard leaves the unselected remainder",
           "[menu-inventory-terminal][F02592]") {
   World world;
   Inventory::InventoryDiscardState state{
-      .step = 7, .item = {Category::kMisc, 1, 1}, .quantity = 4};
+      .step = 7,
+      .item = {Category::kMisc, world.Item(Category::kMisc), 1},
+      .quantity = 4};
   Inventory::InventoryDiscardPresentation presentation;
   world.action_result = 0;
   REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world) == 1);
-  REQUIRE(world.inventory.misc[0].count == 6);
+  REQUIRE(world.Misc().count == 6);
   state.place = 3;
   state.step = 5;
   REQUIRE_THROWS(Inventory::UpdateDiscardMenu(state, presentation, world));
@@ -77,8 +80,10 @@ TEST_CASE("F02597 inventory navigation distinguishes the two original merges",
               item_state, item, Inventory::ItemRowsContext::kItemMenu) == 0);
   REQUIRE(Inventory::UpdateItemList(loot_state, loot,
                                     Inventory::ItemRowsContext::kLoot) == 0);
-  REQUIRE(item.inventory.misc[0].count == 20);
-  REQUIRE(loot.inventory.misc[0].count == 20);
+  REQUIRE(item.Misc().count == 20);
+  REQUIRE_FALSE(item.inventory.HandleAt(VS::Items::InventoryTable::kMisc, 1));
+  REQUIRE_FALSE(loot.inventory.HandleAt(VS::Items::InventoryTable::kMisc, 0));
+  REQUIRE(loot.Misc(1).count == 10);
   REQUIRE(item.calls != loot.calls);
 }
 
@@ -127,7 +132,7 @@ TEST_CASE("F02553 misc shortcut handles keys and retains its reentry latch",
   REQUIRE(state.no_force_cursor_memory == 1);
   state.step = 2;
   world.order[6][1] = 0;
-  world.inventory.misc[0].id = 458;
+  world.ReplaceMisc(458);
   state.actions[0] = 17;
   Inventory::UpdateMiscItemShortcut(state, world);
   REQUIRE(state.actions[0] == 17);
@@ -183,10 +188,10 @@ TEST_CASE("F02553 refuses an unmapped misc action and releases its row storage",
   World world;
   Inventory::MiscShortcutState state{.step = 2};
   world.order[6][1] = 0;
-  world.inventory.misc[0].id = 457;
+  world.ReplaceMisc(457);
   REQUIRE_THROWS(Inventory::UpdateMiscItemShortcut(state, world));
   REQUIRE_FALSE(world.rows_active);
-  world.inventory.misc[0].id = 323;
+  world.ReplaceMisc(323);
   Inventory::UpdateMiscItemShortcut(state, world);
   REQUIRE(state.step == 3);
   REQUIRE_FALSE(world.rows_active);
@@ -245,4 +250,41 @@ TEST_CASE("F02636 refuses a panel step outside its owned animation curve",
   world.runtime.presentation.secondary_title = 1;
   world.runtime.presentation.secondary_step = 11;
   REQUIRE_THROWS(Inventory::UpdateInventoryScreen(state, step, world));
+}
+
+TEST_CASE("Inventory quantity discard keeps a handle beyond byte-sized slots",
+          "[menu-inventory-terminal][native-inventory]") {
+  auto policy = VS::Items::kCarriedPolicy;
+  policy
+      .capacities[static_cast<std::size_t>(VS::Items::InventoryTable::kMisc)] =
+      300;
+  World world(policy);
+  const auto item = world.Item(Category::kMisc, 280);
+  Inventory::InventoryDiscardState state{
+      .step = 7, .item = {Category::kMisc, item, 1}, .quantity = 4};
+  Inventory::InventoryDiscardPresentation presentation;
+  world.action_result = 0;
+  REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world) == 1);
+  CHECK(world.Misc(280).count == 6);
+  CHECK(world.Misc(24).count == 10);
+  CHECK(world.inventory.Check(item));
+}
+
+TEST_CASE("A pending discard refuses a replaced or foreign instance",
+          "[menu-inventory-terminal][native-inventory]") {
+  World world;
+  const auto old = world.Item(Category::kMisc);
+  world.ReplaceMisc(324);
+  const auto foreign = world.inventory;
+  Inventory::InventoryDiscardPresentation presentation;
+  world.action_result = 0;
+  const auto before = world.inventory.State();
+  for (const auto item :
+       {old, VS::test_support::InventoryHandle(
+                 foreign, VS::Items::InventoryTable::kMisc)}) {
+    Inventory::InventoryDiscardState state{
+        .step = 7, .item = {Category::kMisc, item, 1}, .quantity = 4};
+    CHECK_THROWS(Inventory::UpdateDiscardMenu(state, presentation, world));
+    CHECK(world.inventory.State() == before);
+  }
 }

@@ -5,8 +5,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Content/ActorAssets.hpp"
+#include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Framework.hpp"
 
 // The equipment menus' choice list (MENU3.PRG 16C.c:39-336): the item text
@@ -16,9 +18,6 @@ namespace VS::Menu::Inventory {
 // The first menu row the list owns; rows kEquipmentFirstRow + 0..5 show it.
 inline constexpr int kEquipmentFirstRow = 20;
 inline constexpr int kEquipmentVisibleRows = 6;
-// The callers list an equipment category's slots and a "none" entry; the
-// largest (armor) lists 17. A wider list is refused, not truncated.
-inline constexpr std::size_t kEquipmentRowCapacity = 64;
 // The 13 encoded name halfwords and the 46 description halfwords the list
 // copies from its callers' strings.
 inline constexpr std::size_t kEquipmentNameBytes = 26;
@@ -40,18 +39,20 @@ struct EquipmentRowsState {
   std::span<Framework::ItemText> text;
   std::int32_t selected_row = 0;
   std::uint8_t step = 0;
-  std::uint8_t row_count = 0;
-  std::uint8_t first_row = 0;
-  std::uint8_t equipped_item = 0;
+  std::int32_t row_count = 0;
+  std::int32_t first_row = 0;
+  std::optional<Items::ItemHandle> equipped_item{};
+  std::vector<std::optional<Items::ItemHandle>> items;
   std::uint8_t cursor_animation = 0;
 };
 
 // One caller row: the name and description strings (empty for NULL) and the
 // row's flags word.
 struct EquipmentRowSource {
-  std::span<const std::uint8_t> name;
-  std::span<const std::uint8_t> description;
+  std::span<const std::uint8_t> name{};
+  std::span<const std::uint8_t> description{};
   std::int32_t flags = 0;
+  std::optional<Items::ItemHandle> item{};
 };
 
 // The pad words _processEquipSubMenu reads.
@@ -84,8 +85,8 @@ class EquipmentRowsHost {
 
 // decomp: populateMenuRows (src/MENU/MENU3.PRG/16C.c:38; was
 // _populateMenuRows). False (nothing changed) for no rows, more than
-// kEquipmentRowCapacity or a string shorter than its copy; false with an empty
-// text after a short allocation.
+// the native row index range or a string shorter than its copy; false with an
+// empty text after a short allocation.
 [[nodiscard]] bool CreateEquipmentRows(
     EquipmentRowsState& state, EquipmentRowsHost& host,
     std::span<const EquipmentRowSource> rows);
@@ -105,9 +106,9 @@ class EquipmentRowsHost {
 inline constexpr std::size_t kAccessoryTypes = 4;
 inline constexpr std::size_t kAccessoryClasses = 8;
 struct AccessoryPreview {
-  std::int16_t strength = 0;
-  std::int16_t intelligence = 0;
-  std::int16_t agility = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
   std::array<std::uint16_t, kAccessoryTypes> types{};
   std::array<std::uint16_t, kAccessoryClasses> classes{};
   std::array<std::uint16_t, kAccessoryClasses> affinities{};
@@ -138,7 +139,7 @@ class AccessoryPreviewHost {
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
   virtual void SetPrimaryStats(std::int32_t strength, std::int32_t intelligence,
                                std::int32_t agility, std::int32_t known) = 0;
-  virtual void SetStatusItem(std::uint8_t subtype, std::uint8_t item) = 0;
+  virtual void SetStatusItem(std::uint8_t subtype, std::uint16_t item) = 0;
   virtual void SetStatPages(std::int32_t pages) = 0;
 };
 

@@ -1,11 +1,7 @@
-#include <algorithm>
 #include <array>
-#include <cstdint>
 #include <limits>
-#include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/matchers/catch_matchers.hpp>
 
 #include "Menu/ContainerSortingWorld.hpp"
 
@@ -13,230 +9,195 @@ namespace {
 namespace sorting = VS::Menu::container;
 namespace fixture = sorting::sort_test;
 namespace items = VS::Items;
-constexpr auto kWeapon = items::ItemCategory::kWeapon;
-constexpr auto kShield = items::ItemCategory::kShield;
-constexpr auto kBlade = items::ItemCategory::kBlade;
-constexpr auto kMisc = items::ItemCategory::kMisc;
-constexpr auto kGem = items::ItemCategory::kGem;
-constexpr int kBladeCategory = static_cast<int>(kBlade);
-constexpr int kGemCategory = static_cast<int>(kGem);
-constexpr int kMaterial = 1;
+namespace sample = container_test_models;
+using Category = items::ItemCategory;
+using Table = items::InventoryTable;
 constexpr int kStrength = 8;
-constexpr std::int32_t kLowest = std::numeric_limits<std::int32_t>::min();
-constexpr std::int32_t kHighest = std::numeric_limits<std::int32_t>::max();
-constexpr std::uint16_t kInvalidToken = 65535;
-constexpr std::uint8_t kOpaque = 0xA5;
-constexpr std::int8_t kNegative = -128;
-constexpr std::int32_t kNegativeKey = -128;
-constexpr std::uint16_t kThirdToken = 3;
-constexpr int kRefusedCall = 5;
-constexpr int kForeignCategory = 257;
 }  // namespace
 
-TEST_CASE("Container weapon sort retains ties duplicates and zero tail",
+TEST_CASE("Container weapon sort preserves stable ties and native item state",
           "[container-sorting]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  fixture::SetOrder(world, kWeapon, {2, 0, 1, 2, kThirdToken});
-  world.keys[1] = kNegativeKey;
-  world.keys[2] = kHighest;
-  world.keys[kThirdToken] = kHighest;
-  const auto records = world.owners[0].items;
-  sorting::SortWeapons(world, kMaterial);
-  const auto result = world.Order(kWeapon);
-  CHECK(std::array<std::uint16_t, 4>{result[0], result[1], result[2],
-                                     result[3]} ==
-        std::array<std::uint16_t, 4>{2, 2, 3, 1});
-  CHECK(std::ranges::all_of(result.subspan(4, 28),
-                            [](auto token) { return token == 0; }));
-  CHECK(world.owners[0].items == records);
+  auto& storage = world.owners[0];
+  const auto first = sample::Take(storage.items.Deliver(sample::Weapon()));
+  const auto second = sample::Take(storage.items.Deliver(sample::Weapon()));
+  const auto third = sample::Take(storage.items.Deliver(sample::Weapon()));
+  storage.SetOrder(Category::kWeapon, std::array{second, first, third});
+  world.use_keys = true;
+  world.keys[0] = -128;
+  world.keys[1] = std::numeric_limits<std::int32_t>::max();
+  world.keys[2] = world.keys[1];
+  const auto before = storage.items.State();
+  sorting::SortWeapons(world, kStrength);
+  CHECK(storage.Order(Category::kWeapon) == std::vector{second, third, first});
+  CHECK(storage.items.State() == before);
+  CHECK(storage.items.State().order.weapons.empty());
 }
 
-TEST_CASE("Container weapon source is captured but part owner is current",
+TEST_CASE("Container sort refuses a changed owner instead of mixing its parts",
           "[container-sorting]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  fixture::SetOrder(world, kWeapon, {1});
-  world.owners[0].items.weapons[0].blade = 1;
-  world.owners[1].items.blades[0].material = kOpaque;
+  const auto item =
+      sample::Take(world.owners[0].items.Deliver(sample::Weapon()));
+  world.owners[0].RebuildOrders();
+  world.owners[1] = world.owners[0];
+  const auto before = world.owners[1].Order(Category::kWeapon);
   world.hook = [](auto& state, auto operation) {
     if (operation == fixture::Operation::kOrder) state.owner = 1;
   };
-  sorting::SortWeapons(world, kMaterial);
-  CHECK(world.owners[0].indices[0] == 1);
-  CHECK(world.owners[1].indices[0] == 0);
-  CHECK(world.owner == 1);
-  CHECK(world.observed_material == kOpaque);
-  CHECK(world.events.front().operation == fixture::Operation::kSource);
+  CHECK_THROWS(sorting::SortWeapons(world, kStrength));
+  CHECK(world.owners[0].Order(Category::kWeapon) == std::vector{item});
+  CHECK(world.owners[1].Order(Category::kWeapon) == before);
 }
 
-TEST_CASE("Container shield sort handles full duplicate and sentinel tables",
+TEST_CASE("Container shield sorting retains the minimum signed key",
           "[container-sorting]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  auto order = world.Order(kShield).first(
-      items::kContainerCapacities[static_cast<std::size_t>(kShield)]);
-  std::ranges::fill(order, 2);
-  world.keys[2] = kNegativeKey;
-  sorting::SortShields(world, kMaterial);
-  CHECK(std::ranges::all_of(order, [](auto token) { return token == 2; }));
-  world.keys[2] = kLowest;
-  sorting::SortShields(world, kMaterial);
-  CHECK(std::ranges::all_of(order, [](auto token) { return token == 0; }));
-  CHECK(world.owners[0].items.shields[1].index == 2);
-}
-
-TEST_CASE("Container shield sorting reads first and last actual records",
-          "[container-sorting]") {
-  fixture::World world;
-  fixture::SetRecords(world);
-  constexpr auto kLast = items::kContainerCapacities[3];
-  fixture::SetOrder(world, kShield, {1, kLast, 1});
-  world.keys[kLast] = kHighest;
-  world.keys[1] = kNegativeKey;
+  auto& storage = world.owners[0];
+  const auto first = sample::Take(storage.items.Deliver(sample::Shield()));
+  const auto second = sample::Take(storage.items.Deliver(sample::Shield()));
+  storage.RebuildOrders();
+  world.use_keys = true;
+  world.keys[0] = std::numeric_limits<std::int32_t>::min();
+  world.keys[1] = -128;
   sorting::SortShields(world, kStrength);
-  const auto order = world.Order(kShield);
-  CHECK(order[0] == kLast);
-  CHECK(order[1] == 1);
-  CHECK(order[2] == 1);
+  CHECK(storage.Order(Category::kShield) == std::vector{second, first});
+  CHECK(storage.items.Check(first).has_value());
 }
 
-TEST_CASE("Container misc supports all 256 tokens and byte provenance wrap",
+TEST_CASE("Container shield sorting uses handles at sparse slots above 255",
           "[container-sorting]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  constexpr auto kCount = items::kContainerCapacities[6];
-  auto order = world.Order(kMisc).first(kCount);
-  for (std::uint16_t row = 0; row < kCount; ++row) order[row] = row + 1;
-  world.keys.fill(kNegative);
-  world.keys[0] = kHighest;
-  sorting::SortMisc(world, kMaterial);
-  CHECK(order[0] == 1);
-  CHECK(order[1] == 2);
-  CHECK(order.back() == kCount);
-  CHECK(world.owners[0].items.misc.back().index == kCount - 1);
+  auto policy = items::kStoragePolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kShield)] = 401;
+  auto base = sample::Shield().base;
+  items::InventoryState state;
+  state.shields = {{0, {.base = base}}, {400, {.base = base}}};
+  world.owners[0] = sample::Storage(policy, state);
+  const auto high = sample::Handle(world.owners[0].items, Table::kShield, 400);
+  world.use_keys = true;
+  world.keys[400] = 900;
+  sorting::SortShields(world, kStrength);
+  CHECK(world.owners[0].Order(Category::kShield).front() == high);
+  CHECK(world.owners[0].items.State() == state);
 }
 
-TEST_CASE("Container misc clears selected rows before a later failed key",
+TEST_CASE(
+    "Container misc sorting covers a full 256-slot policy with stable ties",
+    "[container-sorting]") {
+  fixture::World world;
+  auto& storage = world.owners[0];
+  for (std::size_t row = 0; row < items::kContainerMisc; ++row) {
+    sample::Take(storage.items.Add(sample::Misc(row == 255 ? 100 : 1)));
+  }
+  storage.RebuildOrders();
+  const auto first = sample::Handle(storage.items, Table::kMisc);
+  const auto last = sample::Handle(storage.items, Table::kMisc, 255);
+  sorting::SortMisc(world, 56);
+  CHECK(storage.Order(Category::kMisc).size() == 256);
+  CHECK(storage.Order(Category::kMisc)[0] == last);
+  CHECK(storage.Order(Category::kMisc)[1] == first);
+}
+
+TEST_CASE("Container failed sort preserves display order and native contents",
           "[container-sorting]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  fixture::SetOrder(world, kMisc, {1, 2});
-  world.keys[0] = kHighest;
-  world.keys[1] = kNegativeKey;
+  auto& storage = world.owners[0];
+  sample::Take(storage.items.Add(sample::Misc(100)));
+  sample::Take(storage.items.Add(sample::Misc(1)));
+  storage.RebuildOrders();
+  const auto before = storage.Order(Category::kMisc);
+  const auto state = storage.items.State();
   int calls = 0;
   world.hook = [&](auto&, auto operation) {
-    if (operation == fixture::Operation::kMisc && ++calls == kRefusedCall) {
+    if (operation == fixture::Operation::kMisc && ++calls == 5) {
       throw std::runtime_error("next maximum refused");
     }
   };
-  CHECK_THROWS_WITH(sorting::SortMisc(world, kMaterial),
-                    "next maximum refused");
-  world.hook = {};
-  const auto order = world.Order(kMisc);
-  CHECK(order[0] == 0);
-  CHECK(order[1] == 2);
+  CHECK_THROWS(sorting::SortMisc(world, 56));
+  CHECK(storage.Order(Category::kMisc) == before);
+  CHECK(storage.items.State() == state);
 }
 
-TEST_CASE("Container projection preserves fields absent from a blade record",
+TEST_CASE("Container native blade projection preserves unrelated output fields",
           "[container-sorting]") {
-  items::ContainerStorage records;
+  fixture::World world;
+  auto blade = sample::Blade();
+  blade.attributes.strength = -270;
+  const auto item = sample::Take(world.owners[0].items.Add(blade));
   items::EquipmentPart target{};
-  target.types.fill(kNegative);
-  target.gem_slots = kOpaque;
-  target.gem_effects = kOpaque;
-  items::InventoryBlade blade{};
-  blade.id = kOpaque;
-  blade.sub_id = kOpaque;
-  blade.strength = kNegative;
-  blade.material = kInvalidToken;
-  const items::ContainerRecord source = blade;
-  sorting::CopyEquipmentStats(target, kBladeCategory, &source, records);
-  CHECK(target.id == kOpaque);
-  CHECK(target.sub_id == static_cast<std::int8_t>(kOpaque));
-  CHECK(target.strength == kNegative);
-  CHECK(target.material == std::numeric_limits<std::uint8_t>::max());
-  CHECK(target.types.front() == kNegative);
-  CHECK(target.gem_slots == kOpaque);
-  CHECK(target.gem_effects == kOpaque);
+  target.types.fill(-128);
+  target.gem_slots = 3;
+  target.gem_effects = 0xA5;
+  sorting::CopyEquipmentStats(target, item, world);
+  CHECK(target.id == 1);
+  CHECK(target.strength == -270);
+  CHECK(target.types.front() == -128);
+  CHECK(target.gem_slots == 3);
+  CHECK(target.gem_effects == 0xA5);
 }
 
-TEST_CASE(
-    "Container projection routes grip armor gem and lazy unsupported types",
-    "[container-sorting]") {
-  items::ContainerStorage records;
+TEST_CASE("Container projections reject missing stale and foreign instances",
+          "[container-sorting]") {
+  fixture::World world;
+  const auto item = sample::Take(world.owners[0].items.Add(sample::Gem()));
   items::EquipmentPart target{};
-  target.category = kOpaque;
-  items::InventoryGem gem{};
-  gem.strength = kNegative;
-  gem.gem_effects = kOpaque;
-  const items::ContainerRecord source = gem;
-  sorting::CopyEquipmentStats(target, kGemCategory, &source, records);
-  CHECK(target.strength == kNegative);
-  CHECK(target.gem_effects == kOpaque);
-  CHECK(target.category == kOpaque);
+  target.category = 17;
+  sorting::CopyEquipmentStats(target, item, world);
+  CHECK(target.category == 17);
   const auto before = target;
-  sorting::CopyEquipmentStats(target, kForeignCategory, nullptr, records);
+  world.owner = 1;
+  CHECK_THROWS(sorting::CopyEquipmentStats(target, item, world));
   CHECK(target == before);
-  CHECK_THROWS(
-      sorting::CopyEquipmentStats(target, kBladeCategory, &source, records));
-  CHECK_THROWS(
-      sorting::CopyEquipmentStats(target, kGemCategory, nullptr, records));
+  world.owner = 0;
+  sample::Accept(world.owners[0].items.Remove(item));
+  CHECK_THROWS(sorting::CopyEquipmentStats(target, item, world));
+  CHECK(target == before);
 }
 
-TEST_CASE("Container equipment sort captures capacity before order callbacks",
+TEST_CASE("Container equipment sorting preserves signed wide native values",
           "[container-sorting]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  world.owners[0].capacities[1] = 2;
-  fixture::SetOrder(world, kBlade, {1, 2, kThirdToken});
-  world.keys[1] = kNegativeKey;
-  world.keys[2] = kHighest;
-  world.hook = [](auto& state, auto operation) {
-    if (operation == fixture::Operation::kOrder) {
-      state.owners[0].capacities[1] = 1;
-    }
-  };
-  sorting::SortEquipment(world, kBladeCategory, kStrength);
-  world.hook = {};
-  const auto order = world.Order(kBlade);
-  CHECK(order[0] == 2);
-  CHECK(order[1] == 1);
-  CHECK(order[2] == 3);
-  CHECK(world.events.front().operation == fixture::Operation::kCapacity);
-}
-
-TEST_CASE("Container equipment sort reuses current owner at each projection",
-          "[container-sorting]") {
-  fixture::World world;
-  fixture::SetRecords(world);
-  fixture::SetOrder(world, kGem, {1, 2});
-  world.keys[1] = kNegativeKey;
-  world.keys[2] = kHighest;
-  world.hook = [](auto& state, auto operation) {
-    if (operation == fixture::Operation::kEquipment) state.owner = 1;
-  };
-  sorting::SortEquipment(world, kGemCategory, kStrength);
-  CHECK(world.owners[0].indices[256] == 2);
-  CHECK(world.owners[0].indices[257] == 1);
-  CHECK(world.owners[1].indices[256] == 0);
-  CHECK(world.owner == 1);
+  auto low = sample::Blade();
+  low.attributes.strength = -400;
+  auto high = sample::Blade(2);
+  high.attributes.strength = 500;
+  const auto first = sample::Take(world.owners[0].items.Add(low));
+  const auto second = sample::Take(world.owners[0].items.Add(high));
+  world.owners[0].RebuildOrders();
+  sorting::SortEquipment(world, static_cast<int>(Category::kBlade), kStrength);
+  CHECK(world.owners[0].Order(Category::kBlade) == std::vector{second, first});
+  CHECK(world.owners[0].items.Blade(first)->attributes.strength == -400);
 }
 
 TEST_CASE(
-    "Container sorting keeps empty orders lazy and checks real read extents",
+    "Container equipment sort refuses owner changes before committing UI order",
     "[container-sorting]") {
   fixture::World world;
-  fixture::SetRecords(world);
-  sorting::SortWeapons(world, std::numeric_limits<int>::min());
-  sorting::SortShields(world, std::numeric_limits<int>::min());
-  sorting::SortMisc(world, std::numeric_limits<int>::min());
-  world.owners[0].capacities[1] = 0;
-  world.order_extent = 0;
-  CHECK_NOTHROW(sorting::SortEquipment(world, kBladeCategory, kMaterial));
-  CHECK_THROWS(sorting::SortWeapons(world, kMaterial));
-  world.order_extent.reset();
-  fixture::SetOrder(world, kWeapon, {kInvalidToken});
-  CHECK_THROWS(sorting::SortWeapons(world, kMaterial));
-  CHECK_THROWS(sorting::SortEquipment(world, -1, kMaterial));
+  const auto first = sample::Take(world.owners[0].items.Add(sample::Gem()));
+  world.owners[0].RebuildOrders();
+  world.owners[1] = world.owners[0];
+  const auto before = world.owners[1].Order(Category::kGem);
+  world.hook = [](auto& state, auto operation) {
+    if (operation == fixture::Operation::kCommit) state.owner = 1;
+  };
+  CHECK_THROWS(sorting::SortEquipment(world, static_cast<int>(Category::kGem),
+                                      kStrength));
+  CHECK(world.owners[0].Order(Category::kGem) == std::vector{first});
+  CHECK(world.owners[1].Order(Category::kGem) == before);
+}
+
+TEST_CASE(
+    "Container empty sorts stay empty and invalid native rows are refused",
+    "[container-sorting]") {
+  fixture::World world;
+  CHECK_NOTHROW(sorting::SortWeapons(world, kStrength));
+  CHECK_NOTHROW(sorting::SortShields(world, kStrength));
+  CHECK_NOTHROW(sorting::SortMisc(world, 56));
+  const auto item =
+      sample::Take(world.owners[0].items.Deliver(sample::Weapon()));
+  world.owners[0].RebuildOrders();
+  sample::Accept(world.owners[0].items.Remove(item));
+  CHECK_THROWS(sorting::SortWeapons(world, kStrength));
+  CHECK_THROWS(sorting::SortEquipment(world, -1, kStrength));
 }

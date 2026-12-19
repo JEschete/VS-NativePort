@@ -28,6 +28,7 @@
 #include "Extract/MaterialConversion.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
+#include "Menu/WorkshopInventory.hpp"
 #include "Platform/Paths.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 
@@ -146,12 +147,12 @@ std::expected<setup::MaterialBonuses, std::string> LiveMaterials() {
   return result;
 }
 
-std::expected<VS::Items::InventoryArmor, std::string> LiveShield() {
+std::expected<VS::Items::ArmorItem, std::string> LiveShield() {
   auto bonuses = LiveMaterials();
   if (!bonuses) {
     return std::unexpected(bonuses.error());
   }
-  std::expected<VS::Items::InventoryArmor, std::string> result =
+  std::expected<VS::Items::ArmorItem, std::string> result =
       std::unexpected("recipe host was not called");
   setup::Session session;
   setup::RunLiveSetup(session, [&](setup::Context& context) {
@@ -161,13 +162,10 @@ std::expected<VS::Items::InventoryArmor, std::string> LiveShield() {
     if (recipes == nullptr) {
       return 0;
     }
-    VS::Items::InventoryArmor first{};
-    VS::Items::InventoryArmor second{};
-    first.sub_id = 1;
-    first.material = 3;
-    second.sub_id = 2;
-    second.material = 4;
-    result = setup::BuildCombinedShield(first, second, *recipes, *bonuses);
+    const auto first = workshop_tests::Armor(127, 1, 3);
+    const auto second = workshop_tests::Armor(128, 1, 4);
+    result = setup::BuildCombinedShield(first, second, *recipes, *bonuses,
+                                        *workshop_tests::Catalog());
     return 0;
   });
   return result;
@@ -390,9 +388,9 @@ TEST_CASE(
         "id,strength\nmaterial.bronze,140\n");
   Open(root);
   const auto result = RequireValue(LiveShield());
-  CHECK(result.strength == 110);
-  CHECK(result.intelligence == 8);
-  CHECK(result.agility == -4);
+  CHECK(result.attributes.strength == 110);
+  CHECK(result.attributes.intelligence == 8);
+  CHECK(result.attributes.agility == -4);
   CHECK(Materials().at(3).strength == 150);
   CHECK(Read(root.Root() / content::kMaterialTablePath) == csv);
   CHECK(Read(root.Root() / "disc" / content::kMaterialSource) == source);
@@ -410,17 +408,26 @@ TEST_CASE("Material layers refuse the archived fields no game code reads",
   CHECK(opened.error().contains(column));
 }
 
-TEST_CASE("Live material arithmetic refuses unrepresentable inventory stats",
-          "[material-catalog][workshop]") {
-  const auto value = GENERATE("2147483647", "-2147483648");
+TEST_CASE(
+    "Live material arithmetic preserves native width and refuses overflow",
+    "[material-catalog][workshop]") {
+  const auto value =
+      GENERATE(std::int32_t{40000}, std::numeric_limits<std::int32_t>::max(),
+               std::numeric_limits<std::int32_t>::min());
   content::DataStore::ScopedOverride restore;
   WorkshopRecipeRoot root;
   Prepare(root);
-  Layers(root, std::string("id,strength\nmaterial.bronze,") + value + "\n");
+  Layers(root, std::string("id,strength\nmaterial.bronze,") +
+                   std::to_string(value) + "\n");
   Open(root);
   const auto result = LiveShield();
-  REQUIRE_FALSE(result.has_value());
-  CHECK(result.error().contains("retained inventory stat storage"));
+  if (value == std::numeric_limits<std::int32_t>::min()) {
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().contains("native attribute range"));
+  } else {
+    REQUIRE(result.has_value());
+    CHECK(result->attributes.strength == value - 40);
+  }
 }
 
 TEST_CASE(

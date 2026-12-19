@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/ContainerIndexing.hpp"
 
 // decomp: D_80109A7A (D_80109A7A@src/MENU/MENUD.PRG/234.c)
 std::uint8_t VS::Menu::container::browsingGadgetBag;
@@ -34,10 +34,10 @@ std::uint8_t VS::Menu::container::detailsViewPhase;
 std::int32_t VS::Menu::container::detailsClosedWithTriangle;
 
 // decomp: D_80109A88 (D_80109A88@src/MENU/MENUD.PRG/234.c)
-VS::Items::Container* VS::Menu::container::otherStorage;
+VS::Items::ContainerStorage* VS::Menu::container::otherStorage;
 
 // decomp: vs_menuD_containerData (vs_menuD_containerData@MENU/MENUD.PRG)
-VS::Items::Container* VS::Menu::container::containerData;
+VS::Items::ContainerStorage* VS::Menu::container::containerData;
 
 // decomp: menuTextTable (menuTextTable@src/MENU/MENUD.PRG/234.c); contents:
 // disc string table (ModuleData.cpp).

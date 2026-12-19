@@ -55,7 +55,7 @@ there would have hidden the defect and left the wrong behavior in place.
 | `NULL-RETURN` | Lookup result read without a check | 0 | 0 | 0 | 0 | 0 | 0 |
 | `GUARD-AFTER-READ` | Null check that follows the read it protects | 1 | 0 | 0 | 1 | 0 | 1 |
 | `ALWAYS-TRUE-GUARD` | Null check that can never fail | 0 | 0 | 0 | 0 | 0 | 0 |
-| `DIV-ZERO` | Division by a value that was not checked | 144 | 0 | 0 | 128 | 16 | 98 |
+| `DIV-ZERO` | Division by a value that was not checked | 145 | 0 | 0 | 129 | 16 | 99 |
 | `UNINITIALIZED` | Read of a variable that may never have been set | 0 | 0 | 0 | 0 | 0 | 0 |
 | `RETURN-FALLOFF` | Non-void function that can end without returning | 0 | 0 | 0 | 0 | 0 | 0 |
 | `POINTER-INT` | Pointer and integer converted to each other | 5 | 5 | 5 | 0 | 0 | 4 |
@@ -65,10 +65,10 @@ there would have hidden the defect and left the wrong behavior in place.
 | `UNPROTOTYPED-CALL` | Call through a pointer with an unchecked signature | 0 | 0 | 0 | 0 | 0 | 0 |
 | `OUT-OF-BOUNDS` | Index or pointer outside its array | 0 | 0 | 0 | 0 | 0 | 0 |
 | `UNSIZED-ARRAY` | Module data array given a placeholder size and no contents | 3 | 0 | 0 | 3 | 0 | 3 |
-| `CAPACITY` | Fixed storage capacity | 86 | 0 | 0 | 86 | 0 | 77 |
+| `CAPACITY` | Fixed storage capacity | 72 | 0 | 0 | 72 | 0 | 11 |
 | `CAPACITY-LITERAL` | Capacity repeated as a literal in code | 0 | 0 | 0 | 0 | 0 | 0 |
-| `NARROW-ID` | Identity or index stored in one byte | 39 | 0 | 0 | 39 | 0 | 38 |
-| **Total** | | 281 | 5 | 5 | 260 | 16 | 223 |
+| `NARROW-ID` | Identity or index stored in one byte | 36 | 0 | 0 | 36 | 0 | 5 |
+| **Total** | | 265 | 5 | 5 | 244 | 16 | 125 |
 
 | Class | On PS1 | Here | Modern C++ replacement |
 | --- | --- | --- | --- |
@@ -92,11 +92,11 @@ there would have hidden the defect and left the wrong behavior in place.
 
 | Roadmap issue | Sites |
 | --- | ---: |
-| #58 | 110 |
+| #58 | 100 |
 | #47 | 29 |
-| #55 | 25 |
+| #55 | 20 |
 | #56 | 20 |
-| #60 | 18 |
+| #60 | 17 |
 | #45 | 17 |
 | #61 | 15 |
 | #253 | 14 |

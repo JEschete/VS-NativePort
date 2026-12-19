@@ -4,7 +4,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Items/ContainerTestModels.hpp"
 #include "Save/NativeContainer.hpp"
+#include "Save/NativeSnapshot.hpp"
 
 namespace {
 
@@ -102,6 +104,43 @@ Step Run(ContainerSaveState state, RecordingHost& host) {
 }
 
 }  // namespace
+
+TEST_CASE("Native container documents round trip sparse native ownership",
+          "[container-save][native-save]") {
+  namespace model = container_test_models;
+  namespace items = VS::Items;
+  namespace save = VS::Game::Save;
+  auto state = model::SparseWeapon();
+  state.blades.front().item.attributes = {
+      .strength = -400, .intelligence = 300, .agility = 500};
+  state.misc.push_back({255, model::Misc(255)});
+  const auto original = model::Model(items::kStoragePolicy, state);
+  const auto original_weapon =
+      model::Handle(original, items::InventoryTable::kWeapon, 31);
+  for (const bool clear : {false, true}) {
+    save::Document document;
+    document.generation = 1;
+    document.state.location.zone = 1;
+    document.state.storage = original.State();
+    if (clear) {
+      document.new_game_entry.emplace();
+      document.new_game_entry->destination_zone_id = 1;
+      document.new_game_entry->destination_room_id = 0;
+    }
+    const auto encoded = model::Take(save::Encode(document));
+    const auto decoded = model::Take(save::Decode(encoded));
+    const auto restored =
+        model::Model(items::kStoragePolicy, decoded.state.storage);
+    CHECK(restored.State() == original.State());
+    CHECK_FALSE(restored.Check(original_weapon).has_value());
+    const auto weapon =
+        model::Handle(restored, items::InventoryTable::kWeapon, 31);
+    const auto gem = model::Handle(restored, items::InventoryTable::kGem, 191);
+    CHECK(model::Take(restored.Parent(gem)) == std::optional{weapon});
+    CHECK(restored.State().misc.back().slot == 255);
+    CHECK(restored.State().misc.back().item.count == 255);
+  }
+}
 
 TEST_CASE("Container save opens a session behind the opening prompt",
           "[container-save]") {

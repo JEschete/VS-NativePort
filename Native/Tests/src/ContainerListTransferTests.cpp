@@ -32,6 +32,9 @@ namespace {
 namespace world_data = container_list_transfer_tests;
 namespace transfer = world_data::transfer;
 namespace items = world_data::items;
+namespace model = container_test_models;
+using Table = items::InventoryTable;
+using Category = items::ItemCategory;
 using world_data::Event;
 using world_data::kItemHelpBase;
 using world_data::kMenuTextBase;
@@ -64,8 +67,6 @@ constexpr std::uint32_t kUp = 0x1000;
 constexpr std::uint32_t kDown = 0x4000;
 constexpr std::int32_t kExit = -2;
 constexpr std::int32_t kCancel = -1;
-constexpr std::size_t kBladeOrder = 32;
-constexpr std::size_t kMiscOrder = 448;
 constexpr std::uint8_t kWeaponToken = 1;
 constexpr std::uint8_t kBladeToken = 2;
 constexpr std::uint8_t kMiscToken = 7;
@@ -94,25 +95,28 @@ TEST_CASE("F02951 weapon rows name the weapon record and report stat status",
   rows_data::RowTextHost host;
   rows_data::Records records;
   rows_data::Populate(records);
+  host.inventory = &records.storage.items;
+  const auto weapon = model::Handle(records.storage.items, Table::kWeapon);
   std::array<std::uint8_t, VS::Menu::Framework::kRowDescriptionBufferBytes>
       buffer{};
-  const auto row = transfer::BuildWeaponRow(
-      host, records.storage.items.weapons[0], records, buffer);
+  const auto row = transfer::BuildWeaponRow(host, weapon, records, buffer);
   REQUIRE(row.status == items::ItemsStatus::kOk);
   REQUIRE(row.text.name ==
           std::optional(VS::Menu::Framework::TextRef{
-              .source = VS::Menu::Framework::TextSource::kWeaponName}));
+              .source = VS::Menu::Framework::TextSource::kWeaponName,
+              .item = weapon}));
   REQUIRE(row.text.description.has_value());
   REQUIRE(row.text.row_type != 0);
 }
 
-TEST_CASE("F02951 a weapon naming a part outside the records is refused",
+TEST_CASE("F02951 a stale native weapon handle is refused",
           "[container-transfer][F02951]") {
   rows_data::RowTextHost host;
   rows_data::Records records;
   rows_data::Populate(records);
-  auto weapon = records.storage.items.weapons[0];
-  weapon.blade = 0xFF;
+  host.inventory = &records.storage.items;
+  const auto weapon = model::Handle(records.storage.items, Table::kWeapon);
+  model::Accept(records.storage.items.Remove(weapon));
   std::array<std::uint8_t, VS::Menu::Framework::kRowDescriptionBufferBytes>
       buffer{};
   REQUIRE_THROWS(transfer::BuildWeaponRow(host, weapon, records, buffer));
@@ -123,23 +127,22 @@ TEST_CASE("F02952 shield rows keep the formatted shield text",
   rows_data::RowTextHost host;
   rows_data::Records records;
   rows_data::Populate(records);
+  host.inventory = &records.storage.items;
+  const auto shield = model::Handle(records.storage.items, Table::kShield);
   std::array<std::uint8_t, VS::Menu::Framework::kRowDescriptionBufferBytes>
       buffer{};
-  const auto row = transfer::BuildShieldRow(
-      host, records.storage.items.shields[0], records, buffer);
+  const auto row = transfer::BuildShieldRow(host, shield, records, buffer);
   REQUIRE(row.name.has_value());
   REQUIRE(row.name !=
           std::optional(VS::Menu::Framework::TextRef{
               .source = VS::Menu::Framework::TextSource::kWeaponName}));
   REQUIRE(row.row_type != 0);
-  auto shield = records.storage.items.shields[0];
-  shield.gems = {};
-  const auto reads_before = records.reads;
   REQUIRE(transfer::BuildShieldRow(host, shield, records, buffer).name);
-  const auto plain_reads = records.reads - reads_before;
-  shield.gems[0] = 1;
+  const auto gem = model::Handle(records.storage.items, Table::kGem);
+  model::Accept(records.storage.items.SetGems(shield, {gem}));
   REQUIRE(transfer::BuildShieldRow(host, shield, records, buffer).name);
-  REQUIRE(records.reads - reads_before == plain_reads * 2 + 1);
+  REQUIRE(model::Take(records.storage.items.Parent(gem)) ==
+          std::optional{shield});
 }
 
 TEST_CASE("F02986 initialization forgets the direction only on first entry",
@@ -387,8 +390,8 @@ TEST_CASE("F02987 closing a stocked container reports it is not empty",
           "[container-transfer][F02987]") {
   World world;
   world.unload_ready = true;
-  world.Of(TransferStorage::kContainer).storage.items.misc[0] = {.id = 1,
-                                                                 .count = 1};
+  model::Take(
+      world.Of(TransferStorage::kContainer).storage.items.Add(model::Misc(1)));
   ScreenState state{.result = static_cast<std::uint32_t>(kCancel)};
   std::uint8_t step = 6;
   REQUIRE(transfer::UpdateScreen(step, state, world) == 0);
@@ -404,9 +407,10 @@ TEST_CASE("F02987 the pending header slides in with its transfer count",
   world.token = kManageToken;
   world.FlagRef(TransferFlag::kTitleVisible) = 1;
   world.FlagRef(TransferFlag::kBrowsingGadgetBag) = 1;
-  world.pending[0] = 0x101;
-  world.pending[1] = 0x102;
-  world.pending[2] = 0x601;
+  auto& staging = world.Of(TransferStorage::kStaged).storage.items;
+  world.pending = {model::Take(staging.Add(model::Blade())),
+                   model::Take(staging.Add(model::Blade())),
+                   model::Take(staging.Add(model::Misc()))};
   REQUIRE(transfer::UpdateScreen(step, state, world) == 0);
   REQUIRE(world.FlagRef(TransferFlag::kTitleSlide) == 1);
   REQUIRE(world.placements.size() == 1);
@@ -417,7 +421,7 @@ TEST_CASE("F02987 the pending header slides in with its transfer count",
   REQUIRE(world.events[3] == Event{"counts", 0x1F, 0x30040});
   REQUIRE(world.events.back() == Event{"icons", 0, 0});
 
-  world.pending_limit = 3;
+  world.pending.resize(65);
   REQUIRE_THROWS_AS(transfer::UpdateScreen(step, state, world), Refused);
 }
 
@@ -461,7 +465,7 @@ TEST_CASE("F02987 the controls prompt draws the capacity list",
   PrepareControlsPrompt(world, state);
   REQUIRE(world.Count("capacity") == 7);
   REQUIRE(world.events[world.events.size() - 2] == Event{"capacity", 15, 0});
-  REQUIRE(world.events.back() == Event{"capacity", 0x40, 9});
+  REQUIRE(world.events.back() == Event{"capacity", 16, 9});
 
   std::uint8_t step = 5;
   world.FlagRef(TransferFlag::kBrowsingGadgetBag) = 2;
@@ -557,7 +561,8 @@ TEST_CASE("F02985 an empty category with pending rows begins the transfer",
   World world;
   ItemListState state{.step = 2, .category_empty = true};
   world.pressed = kCross;
-  world.pending[0] = 0x101;
+  world.pending = {model::Take(
+      world.Of(TransferStorage::kStaged).storage.items.Add(model::Blade()))};
   REQUIRE(List(state, world) == 0);
   REQUIRE(state.step == 13);
   REQUIRE(world.token == 0);
@@ -681,15 +686,17 @@ TEST_CASE("F02985 L1 switches back and both shoulders keep the category",
 TEST_CASE("F02985 moving a row onto another swaps their order tokens",
           "[container-transfer][F02985]") {
   World world;
-  auto& order = world.Of(TransferStorage::kActive).storage.indices;
-  order[0] = 1;
-  order[1] = 2;
-  order[2] = 3;
+  auto& active = world.Of(TransferStorage::kActive).storage;
+  const auto first = model::Take(active.items.Deliver(model::Weapon()));
+  model::Take(active.items.Deliver(model::Weapon()));
+  const auto third = model::Take(active.items.Deliver(model::Weapon()));
+  active.RebuildOrders();
+  const auto& order = active.Order(Category::kWeapon);
   ItemListState state{.step = 6, .selected_row = 1};
   world.selected = 2;
   REQUIRE(List(state, world) == 0);
-  REQUIRE(order[0] == 3);
-  REQUIRE(order[2] == 1);
+  REQUIRE(order[0] == third);
+  REQUIRE(order[2] == first);
   REQUIRE(state.step == 4);
 }
 
@@ -715,10 +722,9 @@ TEST_CASE("F02985 the move cursor results choose the next step",
 namespace {
 items::ContainerStorage& PrepareMiscMerge(World& world) {
   auto& active = world.Of(TransferStorage::kActive).storage;
-  active.indices[kMiscOrder] = 1;
-  active.indices[kMiscOrder + 1] = 2;
-  active.items.misc[0] = {.id = 5, .count = 60};
-  active.items.misc[1] = {.id = 5, .count = 70};
+  model::Take(active.items.Add(model::Misc(60)));
+  model::Take(active.items.Add(model::Misc(70)));
+  active.RebuildOrders();
   world.token = kMiscToken;
   world.selected = 1;
   return active;
@@ -731,33 +737,58 @@ TEST_CASE("F02985 moving a misc stack onto the same item merges to 100",
   auto& active = PrepareMiscMerge(world);
   ItemListState state{.step = 6, .selected_row = 1};
   REQUIRE(List(state, world) == 0);
-  REQUIRE(active.items.misc[0].count == 100);
-  REQUIRE(active.items.misc[1].count == 30);
-  REQUIRE(active.indices[kMiscOrder] == 1);
+  REQUIRE(active.items.Misc(model::Handle(active.items, Table::kMisc))->count ==
+          100);
+  REQUIRE(
+      active.items.Misc(model::Handle(active.items, Table::kMisc, 1))->count ==
+      30);
+  REQUIRE(active.Order(Category::kMisc)[0].slot == 0);
 }
 
 TEST_CASE("F02985 merging misc stacks keeps full stacks and empties sources",
           "[container-transfer][F02985]") {
   World world;
   auto& active = PrepareMiscMerge(world);
-  active.items.misc[0].count = 100;
-  active.items.misc[1].count = 20;
+  const auto first = model::Handle(active.items, Table::kMisc);
+  const auto second = model::Handle(active.items, Table::kMisc, 1);
+  model::Accept(active.items.Update(first, model::Misc(100)));
+  model::Accept(active.items.Update(second, model::Misc(20)));
   ItemListState state{.step = 6, .selected_row = 1};
   REQUIRE(List(state, world) == 0);
-  REQUIRE(active.items.misc[0].count == 100);
-  REQUIRE(active.items.misc[1].count == 20);
-  active.items.misc[0].count = 30;
+  REQUIRE(active.items.Misc(first)->count == 100);
+  REQUIRE(active.items.Misc(second)->count == 20);
+  model::Accept(active.items.Update(first, model::Misc(30)));
   state.step = 6;
   REQUIRE(List(state, world) == 0);
-  REQUIRE(active.items.misc[0].count == 50);
-  REQUIRE(active.items.misc[1].id == 0);
+  REQUIRE(active.items.Misc(first)->count == 50);
+  REQUIRE_FALSE(active.items.Check(second).has_value());
+}
+
+TEST_CASE(
+    "F02985 native merge never wraps or consumes an overfull stored stack",
+    "[container-transfer][F02985]") {
+  World world;
+  auto& active = PrepareMiscMerge(world);
+  const auto first = model::Handle(active.items, Table::kMisc);
+  const auto second = model::Handle(active.items, Table::kMisc, 1);
+  model::Accept(active.items.Update(first, model::Misc(255)));
+  ItemListState state{.step = 6, .selected_row = 1};
+  REQUIRE(List(state, world) == 0);
+  CHECK(active.items.Misc(first)->count == 255);
+  CHECK(active.items.Misc(second)->count == 70);
+  model::Accept(active.items.Update(first, model::Misc(30)));
+  model::Accept(active.items.Update(second, model::Misc(255)));
+  state.step = 6;
+  REQUIRE(List(state, world) == 0);
+  CHECK(active.items.Misc(first)->count == 100);
+  CHECK(active.items.Misc(second)->count == 185);
 }
 
 namespace {
 items::ContainerStorage& PrepareStoredWeapon(World& world) {
   auto& active = world.Of(TransferStorage::kActive).storage;
-  active.indices[0] = 1;
-  active.items.weapons[0] = {.index = 1, .blade = 1, .grip = 1};
+  model::Take(active.items.Deliver(model::Weapon()));
+  active.RebuildOrders();
   return active;
 }
 }  // namespace
@@ -785,7 +816,9 @@ TEST_CASE("F02985 an equipped bag weapon disables transfer and discard",
           "[container-transfer][F02985]") {
   World world;
   auto& active = PrepareStoredWeapon(world);
-  active.items.weapons[0].is_equipped = 1;
+  active = model::Storage(items::kCarriedPolicy, active.items.State());
+  model::Accept(active.items.SetEquipped(
+      model::Handle(active.items, Table::kWeapon), true));
   world.FlagRef(TransferFlag::kBrowsingGadgetBag) = 1;
   ItemListState state{.step = 8, .selected_row = 1};
   REQUIRE(List(state, world) == 0);
@@ -800,8 +833,11 @@ TEST_CASE("F02985 an equipped bag weapon disables transfer and discard",
 namespace {
 items::ContainerStorage& PrepareMiscRow(World& world, std::uint16_t id) {
   auto& active = world.Of(TransferStorage::kActive).storage;
-  active.indices[kMiscOrder] = 1;
-  active.items.misc[0] = {.id = id, .count = 1};
+  const auto definition = model::Catalog()->FindLegacy(id);
+  if (!definition) throw std::invalid_argument("missing misc test definition");
+  model::Take(active.items.Add(items::MiscItem{
+      .definition = model::Catalog()->Get(*definition)->id, .count = 1}));
+  active.RebuildOrders();
   world.token = kMiscToken;
   return active;
 }
@@ -826,8 +862,7 @@ TEST_CASE("F02985 misc rows block key items", "[container-transfer][F02985]") {
 TEST_CASE("F02985 misc rows offer a single discard",
           "[container-transfer][F02985]") {
   World world;
-  PrepareMiscRow(world, 5);
-  world.copy_result = 1;
+  PrepareMiscRow(world, 323);
   ItemListState state{.step = 8, .selected_row = 1};
   REQUIRE(List(state, world) == 0);
   REQUIRE(world.action_menu.has_value());
@@ -835,12 +870,13 @@ TEST_CASE("F02985 misc rows offer a single discard",
   REQUIRE(world.action_menu->types == std::vector<std::int32_t>{0, 0, 0, 0});
   REQUIRE(world.action_menu->texts[1] == Menu(0x20));
   REQUIRE(world.Logged("preview-misc"));
-  REQUIRE(world.events.back() == Event{"copy-owners", 3, 0});
+  REQUIRE(world.events.back() == Event{"capacity-error", 6, 0});
 }
 
 namespace {
 ItemListState PrepareChosenActions(World& world) {
-  world.Of(TransferStorage::kActive).storage.indices[0] = 4;
+  world.Of(TransferStorage::kActive).storage =
+      model::Storage(items::kStoragePolicy, model::SparseWeapon(3, 0, 0));
   return {.step = 9, .selected_row = 1, .action_ids = {0, 1, 3, 5, 0, 0, 0, 0}};
 }
 }  // namespace
@@ -893,11 +929,11 @@ namespace {
 items::ContainerStorage& PrepareParentJump(World& world) {
   auto& active = world.Of(TransferStorage::kActive).storage;
   for (std::uint16_t slot = 0; slot < 20; ++slot) {
-    active.items.weapons.at(slot).blade = 1;
-    active.indices.at(slot) = static_cast<std::uint16_t>(slot + 1);
+    model::Take(active.items.Deliver(model::Weapon()));
   }
-  active.items.blades[0] = {.id = 1, .assembled_weapon_index = 20};
-  active.indices[kBladeOrder] = 1;
+  active.RebuildOrders();
+  active.SetOrder(Category::kBlade,
+                  std::array{model::Handle(active.items, Table::kBlade, 19)});
   world.token = kBladeToken;
   return active;
 }
@@ -923,13 +959,15 @@ TEST_CASE("F02985 jumping to earlier parents selects their page and row",
   World world;
   auto& active = PrepareParentJump(world);
   ItemListState state{.step = 10, .selected_row = 1};
-  active.items.blades[0].assembled_weapon_index = 10;
+  active.SetOrder(Category::kBlade,
+                  std::array{model::Handle(active.items, Table::kBlade, 9)});
   REQUIRE(List(state, world) == 0);
   REQUIRE(world.events.back() == Event{"category-cursor", 0, 1 * 0x100 + 8});
 
   world.token = kBladeToken;
   state.step = 10;
-  active.items.blades[0].assembled_weapon_index = 3;
+  active.SetOrder(Category::kBlade,
+                  std::array{model::Handle(active.items, Table::kBlade, 2)});
   REQUIRE(List(state, world) == 0);
   REQUIRE(world.events.back() == Event{"category-cursor", 0, 0x200});
 }
@@ -937,21 +975,20 @@ TEST_CASE("F02985 jumping to earlier parents selects their page and row",
 TEST_CASE("F02985 confirming commits each pending transfer once",
           "[container-transfer][F02985]") {
   World world;
-  world.pending[0] = 0x102;
-  world.pending[1] = 0x601;
-  world.on_rebuild_pending = [&world] {
-    std::ranges::shift_left(world.pending, 1);
-    world.pending.back() = 0;
-  };
+  auto& staged = world.Of(TransferStorage::kStaged).storage.items;
+  const auto blade = model::Take(staged.Add(model::Blade()));
+  const auto misc = model::Take(staged.Add(model::Misc()));
+  world.pending = {blade, misc};
   world.confirmation_result = 1;
   ItemListState state{.step = 15};
   REQUIRE(List(state, world) == 0);
   REQUIRE(state.step == 17);
-  REQUIRE(world.Count("copy") == 2);
-  REQUIRE(world.Logged("copy"));
-  REQUIRE(world.events[2] == Event{"copy", 0x11, 1});
-  REQUIRE(world.events[3] == Event{"copy-owners", 1, 2});
-  REQUIRE(world.events[5] == Event{"copy", 0x16, 0});
+  const auto& receiving = world.Of(TransferStorage::kOther).storage.items;
+  REQUIRE(receiving.State().blades.size() == 1);
+  REQUIRE(receiving.State().misc.size() == 1);
+  REQUIRE(staged.State().blades.empty());
+  REQUIRE(staged.State().misc.empty());
+  REQUIRE(world.pending.empty());
   REQUIRE(world.Count("rebuild-indices") == 7);
 }
 
@@ -965,15 +1002,18 @@ TEST_CASE("F02985 committed transfers finish once the rows are idle",
   REQUIRE(List(state, world) == 1);
 }
 
-TEST_CASE("F02985 confirmation refuses pending lists that never drain",
-          "[container-transfer][F02985]") {
+TEST_CASE(
+    "F02985 confirmation refuses invalid pending handles without mutation",
+    "[container-transfer][F02985]") {
   World world;
   world.confirmation_result = 1;
-  world.pending[0] = 0x101;
+  world.pending = {items::ItemHandle{}};
   ItemListState state{.step = 15};
   REQUIRE_THROWS_AS(List(state, world), Refused);
-  REQUIRE(world.Count("copy") == 65);
-  world.pending[0] = 0x701;
+  REQUIRE(world.Of(TransferStorage::kOther).storage.items.State() ==
+          items::InventoryState{});
+  world.pending = {model::Take(
+      world.Of(TransferStorage::kActive).storage.items.Add(model::Misc()))};
   state.step = 15;
   REQUIRE_THROWS_AS(List(state, world), Refused);
 
@@ -1077,20 +1117,25 @@ std::vector<DirectionFrame> RunDirection(Entry entry) {
   return frames;
 }
 
-std::array<char*, 2> WeaponStrings(VS::Items::ContainerData& owner,
-                                   void (*entry)(VS::Items::ContainerData*,
-                                                 char**, int*, char*, int),
+std::array<char*, 2> WeaponStrings(items::InventoryModel& owner,
+                                   void (*entry)(items::InventoryModel*, char**,
+                                                 int*, char*,
+                                                 items::ItemHandle),
                                    int& type, std::span<char> buffer) {
   std::array<char*, 2> strings{};
-  entry(&owner, strings.data(), &type, buffer.data(), 0);
+  const auto table =
+      entry == transfer::LiveBuildWeaponRow ? Table::kWeapon : Table::kShield;
+  entry(&owner, strings.data(), &type, buffer.data(),
+        model::Handle(owner, table));
   return strings;
 }
 
-using RowEntry = void (*)(VS::Items::ContainerData*, char**, int*, char*, int);
+using RowEntry = void (*)(items::InventoryModel*, char**, int*, char*,
+                          items::ItemHandle);
 constexpr auto kRowBytes = VS::Menu::Framework::kRowDescriptionBufferBytes;
 using RowBuffer = std::array<char, kRowBytes>;
 
-void RequireRowTextInBuffer(VS::Items::ContainerData& owner, RowEntry entry) {
+void RequireRowTextInBuffer(items::InventoryModel& owner, RowEntry entry) {
   RowBuffer buffer{};
   int type = 0;
   const auto strings = WeaponStrings(owner, entry, type, buffer);
@@ -1101,7 +1146,7 @@ void RequireRowTextInBuffer(VS::Items::ContainerData& owner, RowEntry entry) {
   REQUIRE(buffer.front() != 0);
 }
 
-void RequireRowRepeats(VS::Items::ContainerData& owner, RowEntry entry) {
+void RequireRowRepeats(items::InventoryModel& owner, RowEntry entry) {
   RowBuffer buffer{};
   RowBuffer again{};
   int type = 0;
@@ -1114,13 +1159,10 @@ void RequireRowRepeats(VS::Items::ContainerData& owner, RowEntry entry) {
   REQUIRE(repeated[1] - again.data() == strings[1] - buffer.data());
 }
 
-void CommitRows(VS::Items::ContainerData& owner) {
+void CommitRows(items::InventoryModel& owner) {
   rows_data::Records source;
   rows_data::Populate(source);
-  owner.weapons[0] = source.storage.items.weapons[0];
-  owner.blades[0] = source.storage.items.blades[0];
-  owner.grips[0] = source.storage.items.grips[0];
-  owner.shields[0] = source.storage.items.shields[0];
+  owner = std::move(source.storage.items);
 }
 }  // namespace
 
@@ -1137,7 +1179,7 @@ TEST_CASE("F02951 F02952 live rows store their text in the caller buffer",
   int type = 0;
   RowBuffer buffer{};
   REQUIRE(WeaponStrings(owner, transfer::LiveBuildWeaponRow, type, buffer)[0] ==
-          owner.weapons[0].name.data());
+          owner.Weapon(model::Handle(owner, Table::kWeapon))->name.data());
 }
 
 TEST_CASE("F02951 F02952 live rows refuse missing outputs and records",
@@ -1148,12 +1190,12 @@ TEST_CASE("F02951 F02952 live rows refuse missing outputs and records",
   std::array<char*, 2> strings{};
   std::array<char, VS::Menu::Framework::kRowDescriptionBufferBytes> buffer{};
   transfer::LiveBuildWeaponRow(nullptr, strings.data(), &type, buffer.data(),
-                               0);
-  transfer::LiveBuildShieldRow(&owner, nullptr, &type, buffer.data(), 0);
+                               {});
+  transfer::LiveBuildShieldRow(&owner, nullptr, &type, buffer.data(), {});
   transfer::LiveBuildWeaponRow(&owner, strings.data(), &type, buffer.data(),
-                               static_cast<int>(std::size(owner.weapons)));
+                               {});
   transfer::LiveBuildShieldRow(&owner, strings.data(), &type, buffer.data(),
-                               -1);
+                               {});
   REQUIRE(type == -1);
   REQUIRE(strings == std::array<char*, 2>{});
 }
@@ -1363,9 +1405,9 @@ TEST_CASE("The framework container screen owns its transfer controllers",
 TEST_CASE("The framework container screen opens before a storage is browsed",
           "[container-transfer-live][container-owner][F02987]") {
   ContainerOwnerFixture fixture;
-  live::equipment::ValueRestore<VS::Items::Container*> active{
+  live::equipment::ValueRestore<items::ContainerStorage*> active{
       VS::Menu::container::containerData};
-  live::equipment::ValueRestore<VS::Items::Container*> other{
+  live::equipment::ValueRestore<items::ContainerStorage*> other{
       VS::Menu::container::otherStorage};
   live::equipment::ValueRestore<std::uint8_t> title{
       VS::Menu::container::categoryTitleVisible};

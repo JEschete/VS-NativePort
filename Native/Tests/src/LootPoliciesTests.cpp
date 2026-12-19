@@ -1,15 +1,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Items/InventoryLive.hpp"
-#include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -18,113 +21,118 @@
 #include "Menu/InventoryTerminalWorld.hpp"
 #include "Menu/Loot/LootPolicies.hpp"
 #include "Menu/Loot/LootPoliciesLive.hpp"
-#include "Menu/Loot/LootRows.hpp"
 #include "Menu/Loot/LootScreen.hpp"
-#include "Menu/Loot/Paging.hpp"
+#include "Menu/LootTestItems.hpp"
 
 namespace {
 namespace items = VS::Items;
 namespace loot = VS::Menu::Loot;
 namespace framework = VS::Menu::Framework;
 namespace live = VS::Menu::Loot::Live;
-using items::ItemCategory;
-using items::ItemsStatus;
-using VS::Menu::Framework::MenuRow;
-using VS::Menu::Framework::RowPlacement;
-using VS::Menu::Framework::RowState;
-
-loot::LootRow Row(ItemCategory category, std::uint8_t index,
-                  std::uint8_t state = 1) {
-  return {.category = static_cast<std::uint8_t>(category),
-          .item_index = index,
-          .state = state};
-}
+namespace support = VS::tests::loot_support;
+using support::Row;
+using support::Take;
+using Category = items::ItemCategory;
+using Status = items::ItemsStatus;
+using framework::MenuRow;
+using framework::RowPlacement;
+using framework::RowState;
 
 struct Drawn {
   std::string what;
-  std::uint32_t xy{};
   std::uint32_t color{};
-  bool operator==(const Drawn&) const = default;
+  std::uint32_t xy{};
 };
 
-class FakeCapacityHost final : public loot::CapacityHost {
+class CapacityHost final : public loot::CapacityHost {
  public:
-  void DrawLabel(loot::CapacityLabel label, std::uint32_t xy) override {
-    drawn.push_back({Name(label, 0), xy, 0});
+  void DrawLabel(loot::CapacityLabel, std::uint32_t xy) override {
+    ++titles;
+    title_position = xy;
   }
   void DrawColoredLabel(loot::CapacityLabel label, std::uint8_t category,
                         std::uint32_t xy, std::uint32_t color) override {
-    drawn.push_back({Name(label, category), xy, color});
+    drawn.push_back({LabelKey(label, category), color, xy});
   }
   std::int32_t CountItems(std::uint8_t category) override {
     return counts.at(category);
   }
   std::int32_t CountContained(std::uint8_t category,
-                              const loot::LootRow& /*row*/) override {
-    ++contained_calls;
+                              const loot::LootRow&) override {
     return contained.at(category);
   }
   void DrawInteger(std::int32_t value, std::uint32_t xy,
                    std::uint32_t color) override {
-    drawn.push_back({std::to_string(value), xy, color});
+    drawn.push_back({std::to_string(value), color, xy});
   }
-  void DrawButtonBackground(std::int32_t /*x*/, std::int32_t /*y*/,
-                            std::int32_t w, std::int32_t /*h*/) override {
-    backgrounds.push_back(w);
+  void DrawButtonBackground(std::int32_t x, std::int32_t y, std::int32_t w,
+                            std::int32_t h) override {
+    backgrounds.push_back({x, y, w, h});
   }
-  void DrawButton(framework::ButtonIcon button, std::int32_t /*x*/,
-                  std::int32_t /*y*/) override {
+  void DrawButton(framework::ButtonIcon button, std::int32_t,
+                  std::int32_t) override {
     buttons.push_back(button);
   }
-
-  [[nodiscard]] const Drawn* Find(const std::string& what) const {
+  const Drawn& Entry(const std::string& text) const {
     for (const auto& entry : drawn) {
-      if (entry.what == what) return &entry;
+      if (entry.what == text) return entry;
     }
-    return nullptr;
+    throw std::logic_error("missing capacity panel text");
   }
-
+  std::uint32_t Color(const std::string& text) const {
+    return Entry(text).color;
+  }
+  const Drawn& Label(loot::CapacityLabel label,
+                     std::uint8_t category = 0) const {
+    return Entry(LabelKey(label, category));
+  }
   std::array<std::int32_t, 7> counts{};
   std::array<std::int32_t, 7> contained{};
-  int contained_calls = 0;
   std::vector<Drawn> drawn;
-  std::vector<std::int32_t> backgrounds;
   std::vector<framework::ButtonIcon> buttons;
+  std::vector<std::array<std::int32_t, 4>> backgrounds;
+  std::uint32_t title_position = 0;
+  int titles = 0;
 
  private:
-  static std::string Name(loot::CapacityLabel label, std::uint8_t category) {
-    switch (label) {
-      case loot::CapacityLabel::kGadgetBag:
-        return "GADGET BAG";
-      case loot::CapacityLabel::kSlash:
-        return "/" + std::to_string(category);
-      case loot::CapacityLabel::kCategory:
-        return "header" + std::to_string(category);
-      case loot::CapacityLabel::kGet:
-        return "GET";
-      case loot::CapacityLabel::kAll:
-        return "ALL";
-      case loot::CapacityLabel::kEnd:
-        return "END";
-    }
-    return {};
+  static std::string LabelKey(loot::CapacityLabel label,
+                              std::uint8_t category) {
+    return std::to_string(static_cast<int>(label)) + ":" +
+           std::to_string(category);
   }
 };
 
-constexpr std::array<std::uint8_t, 8> kCapacities{8, 16, 16, 8, 16, 48, 64, 0};
-
-std::uint32_t Xy(std::int32_t x, std::int32_t y) {
-  return static_cast<std::uint32_t>(x) | (static_cast<std::uint32_t>(y) << 16);
+void CheckCapacityColors(const CapacityHost& host, bool selected_preview) {
+  CHECK(host.Label(loot::CapacityLabel::kCategory).color == 0x808080);
+  CHECK(host.Label(loot::CapacityLabel::kCategory, 6).color ==
+        (selected_preview ? 0x404040 : 0x808080));
+  CHECK(host.Color("7") == (selected_preview ? 0x404040 : 0x804020));
+  CHECK(host.Label(loot::CapacityLabel::kGet).color == 0x808080);
+  CHECK(host.Label(loot::CapacityLabel::kAll).color ==
+        (selected_preview ? 0x404040 : 0x808080));
+  CHECK(host.Label(loot::CapacityLabel::kEnd).color == 0x808080);
 }
 
-class FakeRowsHost final : public loot::LootRowsHost {
+void CheckCapacityLayout(const CapacityHost& host) {
+  CHECK(host.title_position == framework::PackXy(186, 12));
+  CHECK(host.Label(loot::CapacityLabel::kCategory, 2).xy ==
+        framework::PackXy(202, 48));
+  CHECK(host.Entry("16").xy == framework::PackXy(306, 36));
+  CHECK(host.backgrounds == std::vector<std::array<std::int32_t, 4>>{
+                                {194, 112, 112, 10}, {194, 128, 64, 10}});
+  CHECK(host.buttons == std::vector{framework::ButtonIcon::kCircle,
+                                    framework::ButtonIcon::kSquare,
+                                    framework::ButtonIcon::kCross});
+}
+
+class RowsHost final : public loot::LootRowsHost {
  public:
   MenuRow& Row(int row) override { return rows.at(row); }
   MenuRow& SetRow(const RowPlacement& placement,
                   std::span<const std::uint8_t> text) override {
     placements.push_back(placement);
     texts.emplace_back(text.begin(), text.end());
-    MenuRow& row = rows.at(placement.row);
+    auto& row = rows.at(placement.row);
     row = {};
     row.state = RowState::kIdle;
     row.x = static_cast<std::int16_t>(placement.x);
@@ -134,33 +142,49 @@ class FakeRowsHost final : public loot::LootRowsHost {
     names.push_back(id);
     return {};
   }
-
   std::array<MenuRow, 40> rows{};
   std::vector<RowPlacement> placements;
   std::vector<std::vector<std::uint8_t>> texts;
   std::vector<std::uint16_t> names;
 };
 
-class FakeDescriptionHost final : public loot::DescriptionHost {
+void CheckDecoratedLootRows(const RowsHost& host) {
+  CHECK(host.rows[32].row_icon == 4);
+  CHECK(host.rows[32].material == 3);
+  CHECK(host.rows[33].row_icon == 12);
+  CHECK(host.rows[33].background_width == 0x18);
+  CHECK(host.rows[34].count == 5);
+  CHECK(host.rows[34].font_color == 1);
+}
+
+void CheckScrollingLootMotion(const RowsHost& host, const loot::LootRow& row) {
+  CHECK(host.rows[32].gradient_state == 7);
+  CHECK(host.rows[32].x == 24 - 96);
+  CHECK(row.slide_step == 3);
+  CHECK(host.rows[33].x == 24 + 14);
+  CHECK(host.rows[34].unselectable == 1);
+}
+
+class DescriptionHost final : public loot::DescriptionHost {
  public:
-  void BackupInventory() override { calls.emplace_back("backup"); }
-  void LoadStagedInventory() override { calls.emplace_back("stage"); }
-  std::span<const std::uint8_t> FormatDescription(ItemCategory category,
-                                                  std::uint8_t index) override {
-    calls.push_back("format" + std::to_string(static_cast<int>(category)) +
-                    ":" + std::to_string(index));
+  std::span<const std::uint8_t> FormatDescription(
+      items::ItemHandle item, const items::InventoryModel& model) override {
+    seen_item = item;
+    seen_model = &model;
+    if (observe) observe();
     return text;
   }
   void ShowInformation(std::span<const std::uint8_t> message) override {
-    calls.push_back("show" + std::to_string(message.size()));
+    shown.assign(message.begin(), message.end());
   }
-  void RestoreInventory() override { calls.emplace_back("restore"); }
-
+  const items::InventoryModel* seen_model = nullptr;
+  std::optional<items::ItemHandle> seen_item;
   std::array<std::uint8_t, 3> text{1, 2, 3};
-  std::vector<std::string> calls;
+  std::vector<std::uint8_t> shown;
+  std::function<void()> observe;
 };
 
-class FakePromptHost final : public loot::PromptHost {
+class PromptHost final : public loot::PromptHost {
  public:
   MenuRow& SetRow(const RowPlacement& placement,
                   loot::PromptText text) override {
@@ -185,11 +209,8 @@ class FakePromptHost final : public loot::PromptHost {
     cursor_positions.push_back(position);
     return static_cast<std::uint8_t>(step + 1);
   }
-  void SetStringItem(std::uint16_t item_id) override {
-    string_items.push_back(item_id);
-  }
-
-  bool idle = false;
+  void SetStringItem(std::uint16_t id) override { string_items.push_back(id); }
+  bool idle = true;
   std::array<MenuRow, 40> rows{};
   std::vector<int> set_rows;
   std::vector<loot::PromptText> set_texts;
@@ -200,491 +221,503 @@ class FakePromptHost final : public loot::PromptHost {
   std::vector<std::string> calls;
 };
 
-constexpr std::uint32_t kCross = 0x20;
-constexpr std::uint32_t kCircle = 0x40;
-constexpr std::uint32_t kUp = 0x1000;
-
-loot::PromptInput Pressed(std::uint32_t pressed) {
-  return {.pressed = pressed, .repeat = 0, .information_shown = false};
-}
-
-loot::PromptInput Repeated(std::uint32_t repeat) {
-  return {.pressed = 0, .repeat = repeat, .information_shown = true};
-}
-
-// Opens the leave confirmation through its slide-in frames.
-loot::LeaveConfirmation OpenLeave(FakePromptHost& host, bool claimed) {
-  loot::LeaveConfirmation prompt{};
-  items::InventoryContents inventory{};
-  const std::array rows{Row(ItemCategory::kGem, 0)};
+loot::LeaveConfirmation OpenLeave(PromptHost& host, bool claimed) {
+  loot::LeaveConfirmation prompt;
+  auto model = support::Model();
+  const std::array rows{Row(Category::kGem, Take(model.Add(support::Gem())))};
   REQUIRE(loot::InitLeaveConfirmation(
-              prompt, {.rows = rows, .count = 1, .claimed = claimed},
-              inventory) == ItemsStatus::kOk);
-  host.idle = true;
+              prompt, {.rows = rows, .count = 1, .claimed = claimed}, model) ==
+          Status::kOk);
   for (int frame = 0; frame < 3; ++frame) {
-    REQUIRE(loot::UpdateLeaveConfirmation(prompt, claimed, {}, host) ==
-            std::optional<std::int32_t>(0));
+    REQUIRE(loot::UpdateLeaveConfirmation(prompt, claimed, {}, host) == 0);
   }
   return prompt;
 }
 
-loot::OrganizeMenu OpenOrganize(FakePromptHost& host, const loot::LootRow& row,
-                                const items::InventoryContents& inventory) {
-  loot::OrganizeMenu menu{};
-  REQUIRE(loot::InitOrganizeMenu(menu, row, inventory, host) ==
-          ItemsStatus::kOk);
-  host.idle = true;
-  REQUIRE(loot::UpdateOrganizeMenu(menu, {}, host) ==
-          std::optional<std::int32_t>(0));
-  REQUIRE(loot::UpdateOrganizeMenu(menu, {}, host) ==
-          std::optional<std::int32_t>(0));
+loot::OrganizeMenu OpenOrganize(PromptHost& host, const loot::LootRow& row,
+                                const items::InventoryModel& model) {
+  loot::OrganizeMenu menu;
+  REQUIRE(loot::InitOrganizeMenu(menu, row, model, host) == Status::kOk);
+  REQUIRE(loot::UpdateOrganizeMenu(menu, {}, host) == 0);
+  REQUIRE(loot::UpdateOrganizeMenu(menu, {}, host) == 0);
   return menu;
 }
 
-struct LivePoliciesFixture {
-  VS::Items::InventoryContents staged{};
-  VS::Items::InventoryContents backup{};
-  std::array<loot::LootRow, VS::Menu::Loot::kRowCapacity> rows{};
-  std::array<VS::Menu::Framework::MenuRow, 40> menu_rows{};
-  std::span<VS::Menu::Framework::MenuRow> previous_menu_rows{
-      VS::Menu::Framework::SessionWorkspace().rows};
-  VS::Items::InventoryContents* previous_inventory{loot::stagedInventory};
-  VS::Items::InventoryContents* previous_backup{loot::inventoryBackup};
-  loot::LootRow* previous_rows{loot::lootList};
-  VS::Items::BattleLoot* previous_entry{
-      VS::Menu::Framework::SessionLootEntry()};
-  VS::Items::InventoryContents previous_ashley{VS::Items::inventory};
-  std::uint8_t previous_claimed{loot::lootClaimed};
+struct LiveFixture {
+  items::InventoryModel staged = support::Model();
+  std::optional<items::InventoryModel> backup;
+  std::vector<loot::LootRow> rows =
+      std::vector<loot::LootRow>(loot::LootRowCapacity(staged.Policy()));
+  std::array<MenuRow, 40> menu_rows{};
+  std::span<MenuRow> previous_menu_rows = framework::SessionWorkspace().rows;
+  items::InventoryModel* previous_inventory = loot::stagedInventory;
+  std::optional<items::InventoryModel>* previous_backup = loot::inventoryBackup;
+  loot::LootRow* previous_rows = loot::lootList;
+  std::size_t previous_capacity = loot::lootListCapacity;
+  loot::LootCursor previous_cursor{loot::lootListCount, loot::lootListOffset,
+                                   loot::selectedLoot};
+  std::size_t previous_claimed = loot::lootClaimed;
+  items::BattleLoot* previous_entry = framework::SessionLootEntry();
+  std::optional<items::InventoryModel> previous_ashley =
+      std::move(items::LiveInventoryOwner());
 
-  LivePoliciesFixture() {
+  LiveFixture() {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
     VS::Menu::Inventory::BindLiveLootInventoryText(
         VS::tests::inventory_terminal::LootText());
-    VS::Menu::Framework::EndProgramState(
-        VS::Menu::Framework::MenuProgram::kMenuB);
-    VS::Menu::Framework::SessionWorkspace().rows = menu_rows;
+    framework::EndProgramState(framework::MenuProgram::kMenuB);
+    framework::SessionWorkspace().rows = menu_rows;
     loot::stagedInventory = &staged;
     loot::inventoryBackup = &backup;
     loot::lootList = rows.data();
+    loot::lootListCapacity = rows.size();
     loot::lootListCount = 0;
     loot::lootListOffset = 0;
     loot::lootClaimed = 0;
-    VS::Menu::Framework::SetSessionLootEntry(nullptr);
+    framework::SetSessionLootEntry(nullptr);
+    items::ReplaceLiveInventory(support::Model());
   }
-
-  ~LivePoliciesFixture() {
+  ~LiveFixture() {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
-    VS::Menu::Framework::EndProgramState(
-        VS::Menu::Framework::MenuProgram::kMenuB);
-    VS::Menu::Framework::SessionWorkspace().rows = previous_menu_rows;
+    framework::EndProgramState(framework::MenuProgram::kMenuB);
+    framework::SessionWorkspace().rows = previous_menu_rows;
     loot::stagedInventory = previous_inventory;
     loot::inventoryBackup = previous_backup;
     loot::lootList = previous_rows;
-    loot::lootListCount = 0;
-    VS::Menu::Framework::SetSessionLootEntry(previous_entry);
-    VS::Items::inventory = previous_ashley;
+    loot::lootListCapacity = previous_capacity;
+    loot::lootListCount = previous_cursor.count;
+    loot::lootListOffset = previous_cursor.offset;
+    loot::selectedLoot = previous_cursor.selected;
     loot::lootClaimed = previous_claimed;
+    framework::SetSessionLootEntry(previous_entry);
+    items::LiveInventoryOwner() = std::move(previous_ashley);
   }
-
-  LivePoliciesFixture(const LivePoliciesFixture&) = delete;
-  LivePoliciesFixture& operator=(const LivePoliciesFixture&) = delete;
+  LiveFixture(const LiveFixture&) = delete;
+  LiveFixture& operator=(const LiveFixture&) = delete;
 };
+
+void PrimeLiveOrganization(LiveFixture& fixture) {
+  const auto item = Take(fixture.staged.Add(support::Misc(1, 458)));
+  auto row = Row(Category::kMisc, item);
+  REQUIRE(live::UpdateOrganizationMenu(&row) == 0);
+  REQUIRE(live::UpdateOrganizationMenu(nullptr) == 0);
+}
+
+void CheckResetLivePrompts() {
+  CHECK(live::UpdateLeaveConfirmation(0) == 0);
+  CHECK(framework::LiveMenuRow(30).state == RowState::kSlideX);
+  CHECK(framework::LiveMenuRow(30).target0 == 0xC2);
+  CHECK(live::UpdateOrganizationMenu(nullptr) == 0);
+  CHECK(framework::LiveMenuRow(31).state == RowState::kSlideX);
+  CHECK(framework::LiveMenuRow(31).y == 0xA2);
+}
 }  // namespace
 
-TEST_CASE("F02856 without a preview lists every category in neutral colors",
-          "[loot-policies][F02856]") {
-  FakeCapacityHost host;
-  host.counts = {1, 2, 3, 4, 5, 6, 7};
-  const loot::CapacityPanel panel{.rows = {},
-                                  .cursor = {},
-                                  .previewed = 0,
-                                  .controls_enabled = 1,
-                                  .capacities = kCapacities};
-  REQUIRE(loot::RenderBagCapacities(10, panel, host));
-  CHECK(host.drawn.front() == Drawn{"GADGET BAG", Xy(186, 12), 0});
-  CHECK(*host.Find("header2") == Drawn{"header2", Xy(202, 48), 0x808080});
-  CHECK(*host.Find("16") == Drawn{"16", Xy(306, 36), 0x808080});
-  CHECK(*host.Find("7") == Drawn{"7", Xy(282, 96), 0x804020});
-  CHECK(host.contained_calls == 0);
-  CHECK(host.backgrounds == std::vector<std::int32_t>{112, 64});
-  CHECK(host.buttons == std::vector{framework::ButtonIcon::kCircle,
-                                    framework::ButtonIcon::kSquare,
-                                    framework::ButtonIcon::kCross});
-}
-
-TEST_CASE("F02856 a previewed row lights the categories it adds to",
-          "[loot-policies][F02856]") {
-  FakeCapacityHost host;
-  host.counts = {7, 0, 0, 0, 0, 0, 0};
-  host.contained = {2, 0, 0, 0, 0, 0, 0};
-  const std::array rows{Row(ItemCategory::kWeapon, 0, 0),
-                        Row(ItemCategory::kWeapon, 1, 0)};
-  const loot::CapacityPanel panel{.rows = rows,
-                                  .cursor = {.count = 2, .offset = 1},
-                                  .previewed = 1,
-                                  .capacities = kCapacities};
-  REQUIRE(loot::RenderBagCapacities(0, panel, host));
-  CHECK(host.Find("/0")->color == 0x808080);
-  CHECK(host.Find("/1")->color == 0x404040);
-  CHECK(host.Find("7")->color == 0x204080);
-  CHECK(host.Find("ALL")->color == 0x404040);
-  CHECK(host.Find("GET")->color == 0x404040);
-}
-
-TEST_CASE("F02856 previewing every row lights all categories",
-          "[loot-policies][F02856]") {
-  FakeCapacityHost host;
-  const loot::CapacityPanel panel{.rows = {},
-                                  .cursor = {},
-                                  .previewed = 0x10,
-                                  .controls_enabled = 1,
-                                  .capacities = kCapacities};
-  REQUIRE(loot::RenderBagCapacities(0, panel, host));
-  CHECK(host.Find("/6")->color == 0x808080);
-  CHECK(host.Find("ALL")->color == 0x808080);
-  CHECK(host.Find("END")->color == 0x808080);
-  CHECK(host.contained_calls == 0);
-}
-
-TEST_CASE("F02856 refuses a preview outside the loot list",
-          "[loot-policies][F02856]") {
-  FakeCapacityHost host;
-  const std::array rows{Row(ItemCategory::kWeapon, 0)};
+TEST_CASE("Loot capacity display reads wide policy limits without narrowing",
+          "[loot-native][loot-policies][F02856]") {
+  CapacityHost host;
+  host.counts = {7, 0, 0, 0, 0, 0, 270};
+  host.contained[0] = 2;
+  const std::array<loot::LootRow, 1> rows{};
+  const std::array<std::uint16_t, 7> capacities{8, 16, 16, 8, 16, 48, 300};
   loot::CapacityPanel panel{.rows = rows,
-                            .cursor = {.count = 1, .offset = 0},
+                            .cursor = {.count = 1},
+                            .previewed = 1,
+                            .capacities = capacities};
+  REQUIRE(loot::RenderBagCapacities(0, panel, host));
+  CHECK(host.Color("7") == loot::kCapacityOverflowColor);
+  CHECK(host.Color("300") == loot::kCapacityDimColor);
+  CHECK(host.buttons.size() == 3);
+}
+
+TEST_CASE("Loot capacity display refuses an invalid preview before drawing",
+          "[loot-native][loot-policies][F02856]") {
+  CapacityHost host;
+  const std::array<loot::LootRow, 1> rows{};
+  const std::array<std::uint16_t, 7> capacities{8, 16, 16, 8, 16, 48, 64};
+  loot::CapacityPanel panel{.rows = rows,
+                            .cursor = {.count = 1},
                             .previewed = 2,
-                            .capacities = kCapacities};
+                            .capacities = capacities};
   CHECK_FALSE(loot::RenderBagCapacities(0, panel, host));
   panel.previewed = 1;
   panel.cursor.count = 2;
   CHECK_FALSE(loot::RenderBagCapacities(0, panel, host));
-  panel.capacities = std::span(kCapacities).first(6);
   panel.cursor.count = 1;
+  panel.capacities = std::span(capacities).first(6);
   CHECK_FALSE(loot::RenderBagCapacities(0, panel, host));
+  CHECK(host.titles == 0);
   CHECK(host.drawn.empty());
 }
 
-namespace {
-struct CategoryRowsFixture {
-  items::InventoryContents inventory{};
-  std::array<loot::LootRow, 3> rows{Row(ItemCategory::kWeapon, 0),
-                                    Row(ItemCategory::kGrip, 0, 2),
-                                    Row(ItemCategory::kMisc, 0, 4)};
+TEST_CASE("Loot capacity previews preserve colors and layout",
+          "[loot-native][loot-policies][F02856]") {
+  const auto preview = static_cast<std::uint8_t>(GENERATE(0, 1, 0x10));
+  auto model = support::Model();
+  const auto weapon = Take(loot::StageWeapon(support::Weapon(), model));
+  const std::array rows{Row(Category::kWeapon, weapon, 0)};
+  CapacityHost host;
+  host.counts = {1, 2, 3, 4, 5, 6, 7};
+  host.contained = {1, 1, 1, 0, 0, 2, 0};
+  const std::array<std::uint16_t, 7> capacities{8, 16, 16, 8, 16, 48, 64};
+  const loot::CapacityPanel panel{.rows = rows,
+                                  .cursor = {.count = 1},
+                                  .previewed = preview,
+                                  .controls_enabled = 1,
+                                  .capacities = capacities};
+  REQUIRE(loot::RenderBagCapacities(10, panel, host));
+  CheckCapacityColors(host, preview == 1);
+  CheckCapacityLayout(host);
+}
+
+TEST_CASE("Loot rows resolve native definitions, materials and owned names",
+          "[loot-native][loot-policies][F02860]") {
+  auto model = support::Model();
+  auto weapon = support::Weapon();
+  weapon.name[0] = 'A';
+  weapon.blade.category = 4;
+  auto grip = support::Grip();
+  grip.category = 2;
+  std::array rows{
+      Row(Category::kWeapon, Take(loot::StageWeapon(weapon, model))),
+      Row(Category::kGrip, Take(model.Add(grip)), 2),
+      Row(Category::kMisc, Take(model.Add(support::Misc(5, 458))), 4)};
   loot::LootRowsView view{.rows = rows, .cursor = {.count = 3}};
-  FakeRowsHost host;
+  RowsHost host;
+  REQUIRE(loot::RenderLootRows(4, view, model, host) == Status::kOk);
+  CHECK(host.placements.at(0).x == 20);
+  CHECK(host.placements.at(1).y == 66);
+  CHECK(host.texts.at(0).at(0) == 'A');
+  CheckDecoratedLootRows(host);
+  CHECK(host.names == std::vector<std::uint16_t>{96, 458});
+}
 
-  CategoryRowsFixture() {
-    inventory.weapons[0].blade = 2;
-    inventory.weapons[0].name[0] = 'A';
-    inventory.blades[1] = {.id = 9, .category = 4, .material = 0x103};
-    inventory.grips[0].id = 300;
-    inventory.grips[0].category = 2;
-    inventory.misc[0] = {.id = 458, .count = 5};
-  }
-};
-
-struct SlidingRowsFixture {
-  items::InventoryContents inventory{};
-  std::array<loot::LootRow, 10> rows{};
+TEST_CASE("Loot row scrolling keeps gradients and selection beyond a byte",
+          "[loot-native][loot-policies][F02860]") {
+  auto model = support::Model();
+  const auto gem = Take(model.Add(support::Gem()));
+  std::vector rows(300, Row(Category::kGem, gem));
+  rows[290].slide_step = 2;
+  rows[291].state = 5;
+  rows[292].state = 0;
   loot::LootRowsView view{.rows = rows,
-                          .cursor = {.count = 10, .offset = 1},
-                          .gradient_state_index = 0};
-  FakeRowsHost host;
+                          .cursor = {.count = rows.size(), .offset = 290},
+                          .gradient_state_index = 289};
+  RowsHost host;
+  host.rows[33].gradient_state = 7;
+  REQUIRE(loot::RenderLootRows(0, view, model, host) == Status::kOk);
+  CheckScrollingLootMotion(host, rows[290]);
+  CHECK(host.rows[32].is_scrollable == 1);
+  CHECK(host.rows[39].is_scrollable == 2);
+  CHECK(view.gradient_state_index == 290);
+}
 
-  SlidingRowsFixture() {
-    rows.fill(Row(ItemCategory::kGem, 0));
-    rows[1].slide_step = 2;
-    rows[2].state = 5;
-    rows[3].state = 0;
-    host.rows[33].gradient_state = 7;
+TEST_CASE("Shortened loot lists clear unused visible rows",
+          "[loot-native][loot-policies][F02860]") {
+  auto model = support::Model();
+  std::array rows{Row(Category::kGem, Take(model.Add(support::Gem())))};
+  loot::LootRowsView view{.rows = rows, .cursor = {.count = 1}};
+  RowsHost host;
+  for (std::size_t row = 32; row < host.rows.size(); ++row) {
+    host.rows[row].state = RowState::kIdle;
   }
-};
-}  // namespace
-
-TEST_CASE("F02860 places the visible rows and their names",
-          "[loot-policies][F02860]") {
-  CategoryRowsFixture f;
-  REQUIRE(loot::RenderLootRows(4, f.view, f.inventory, f.host) ==
-          ItemsStatus::kOk);
-  CHECK(f.host.placements[1].y == 66);
-  CHECK(f.host.placements[0].x == 20);
-  CHECK(f.host.texts[0].front() == 'A');
-}
-
-TEST_CASE("F02860 decorates rows by category", "[loot-policies][F02860]") {
-  CategoryRowsFixture f;
-  REQUIRE(loot::RenderLootRows(4, f.view, f.inventory, f.host) ==
-          ItemsStatus::kOk);
-  CHECK(f.host.rows[32].row_icon == 4);
-  CHECK(f.host.rows[32].material == 3);
-  CHECK(f.host.rows[33].row_icon == 12);
-  CHECK(f.host.rows[33].background_width == 0x18);
-  CHECK(f.host.rows[34].count == 5);
-  CHECK(f.host.rows[34].font_color == 1);
-}
-
-TEST_CASE("F02860 slides and indents rows", "[loot-policies][F02860]") {
-  SlidingRowsFixture f;
-  REQUIRE(loot::RenderLootRows(0, f.view, f.inventory, f.host) ==
-          ItemsStatus::kOk);
-  CHECK(f.host.rows[32].gradient_state == 7);
-  CHECK(f.host.rows[32].x == 24 - 96);
-  CHECK(f.rows[1].slide_step == 3);
-  CHECK(f.host.rows[33].x == 24 + 14);
-  CHECK(f.host.rows[34].unselectable == 1);
-}
-
-TEST_CASE("F02860 marks the scroll arrows and saves the offset",
-          "[loot-policies][F02860]") {
-  SlidingRowsFixture f;
-  REQUIRE(loot::RenderLootRows(0, f.view, f.inventory, f.host) ==
-          ItemsStatus::kOk);
-  CHECK(f.host.rows[32].is_scrollable == 1);
-  CHECK(f.host.rows[39].is_scrollable == 2);
-  CHECK(f.view.gradient_state_index == 1);
-  CHECK(f.host.rows[32].state == RowState::kIdle);
-}
-
-TEST_CASE("F02860 keeps rows it cannot read and stops at the list end",
-          "[loot-policies][F02860]") {
-  items::InventoryContents inventory{};
-  std::array rows{Row(ItemCategory::kWeapon, 0), Row(ItemCategory::kMisc, 64),
-                  Row(ItemCategory::kManage, 0)};
-  loot::LootRowsView view{.rows = rows, .cursor = {.count = 4}};
-  FakeRowsHost host;
-  host.rows[33].x = 99;
-  CHECK(loot::RenderLootRows(0, view, inventory, host) ==
-        ItemsStatus::kSlotOutOfRange);
+  REQUIRE(loot::RenderLootRows(0, view, model, host) == Status::kOk);
   CHECK(host.placements.size() == 1);
-  CHECK(host.rows[32].row_icon == 0);
-  CHECK(host.rows[33].x == 99);
-  CHECK(host.rows[34].state == RowState::kInactive);
-  CHECK(host.rows[35].state == RowState::kInactive);
+  CHECK(host.rows[32].state == RowState::kIdle);
+  for (std::size_t row = 33; row < host.rows.size(); ++row) {
+    CHECK(host.rows[row].state == RowState::kInactive);
+  }
 }
 
-TEST_CASE("F02861 formats the description over the staged inventory",
-          "[loot-policies][F02861]") {
-  FakeDescriptionHost host;
-  REQUIRE(loot::ShowLootDescription(Row(ItemCategory::kArmor, 15), host) ==
-          ItemsStatus::kOk);
-  CHECK(host.calls == std::vector<std::string>{"backup", "stage", "format4:15",
-                                               "show3", "restore"});
+TEST_CASE("Loot row bounds refuse before changing visible rows",
+          "[loot-native][loot-policies][F02860]") {
+  const bool bad_offset = GENERATE(false, true);
+  auto model = support::Model();
+  std::array rows{Row(Category::kGem, Take(model.Add(support::Gem())))};
+  loot::LootRowsView view{.rows = rows,
+                          .cursor = {.count = bad_offset ? 1U : 2U,
+                                     .offset = bad_offset ? 2U : 0U}};
+  RowsHost host;
+  host.rows[32].state = RowState::kIdle;
+  host.rows[39].state = RowState::kIdle;
+  CHECK(loot::RenderLootRows(0, view, model, host) == Status::kSlotOutOfRange);
+  CHECK(host.placements.empty());
+  CHECK(host.rows[32].state == RowState::kIdle);
+  CHECK(host.rows[39].state == RowState::kIdle);
 }
 
-TEST_CASE("F02861 refuses rows outside the item tables",
-          "[loot-policies][F02861]") {
-  FakeDescriptionHost host;
-  CHECK(loot::ShowLootDescription(Row(ItemCategory::kManage, 0), host) ==
-        ItemsStatus::kCategoryOutOfRange);
-  CHECK(loot::ShowLootDescription(Row(ItemCategory::kShield, 8), host) ==
-        ItemsStatus::kSlotOutOfRange);
-  CHECK(host.calls.empty());
+TEST_CASE("Claimed loot animates copied menu text after its source is removed",
+          "[loot-native][loot-policies][F02860]") {
+  auto source = support::Model();
+  auto target = support::Model();
+  const auto item = Take(loot::StageWeapon(support::Weapon(), source));
+  std::array rows{Row(Category::kWeapon, item)};
+  loot::LootRowsView view{.rows = rows, .cursor = {.count = 1}};
+  RowsHost host;
+  REQUIRE(loot::RenderLootRows(0, view, source, host) == Status::kOk);
+  Take(loot::ClaimStagedItem(target, item, source));
+  rows[0].slide_step = 1;
+  REQUIRE(loot::RenderLootRows(0, view, source, host) == Status::kOk);
+  CHECK(host.texts.size() == 1);
+  CHECK(host.rows[32].x == 24 - 48);
+  CHECK(host.rows[32].state == RowState::kIdle);
+  CHECK_FALSE(source.Check(item));
 }
 
-TEST_CASE("F02862 opening picks the empty, single-entry and key-item states",
-          "[loot-policies][F02862]") {
-  items::InventoryContents inventory{};
-  inventory.misc[1].id = 460;
-  inventory.misc[2].id = 470;
-  const std::array rows{Row(ItemCategory::kMisc, 1), Row(ItemCategory::kGem, 1),
-                        Row(ItemCategory::kMisc, 2)};
-  loot::LeaveConfirmation prompt{.state = 9, .choice = 0};
-  REQUIRE(loot::InitLeaveConfirmation(prompt, {.rows = rows}, inventory) ==
-          ItemsStatus::kOk);
+TEST_CASE(
+    "Loot presentation refuses stale rows instead of using a matching slot",
+    "[loot-native][loot-policies][F02860]") {
+  auto model = support::Model();
+  const auto old = Take(model.Add(support::Gem()));
+  support::Ok(model.Remove(old));
+  Take(model.Add(support::Gem(262)));
+  std::array rows{Row(Category::kGem, old)};
+  loot::LootRowsView view{.rows = rows, .cursor = {.count = 1}};
+  RowsHost host;
+  CHECK(loot::RenderLootRows(0, view, model, host) == Status::kSlotOutOfRange);
+  CHECK(host.placements.empty());
+}
+
+TEST_CASE("Loot descriptions explicitly borrow staging without changing Ashley",
+          "[loot-native][loot-policies][F02861]") {
+  LiveFixture fixture;
+  const auto held = Take(items::LiveInventory().Add(support::Blade(2)));
+  const auto staged = Take(fixture.staged.Add(support::Blade()));
+  const auto before = items::LiveInventory().State();
+  DescriptionHost host;
+  host.observe = [&] {
+    CHECK(items::LiveInventory().Check(held));
+    CHECK_FALSE(items::LiveInventory().Check(staged));
+  };
+  CHECK(loot::ShowLootDescription(Row(Category::kBlade, staged), fixture.staged,
+                                  host) == Status::kOk);
+  CHECK(host.seen_model == &fixture.staged);
+  CHECK(host.seen_item == staged);
+  CHECK(host.shown == std::vector<std::uint8_t>{1, 2, 3});
+  CHECK(items::LiveInventory().State() == before);
+}
+
+TEST_CASE("Failed descriptions cannot leave another model in the live owner",
+          "[loot-native][loot-policies][F02861]") {
+  LiveFixture fixture;
+  const auto held = Take(items::LiveInventory().Add(support::Misc()));
+  const auto staged = Take(fixture.staged.Add(support::Gem()));
+  DescriptionHost host;
+  host.observe = [] { throw std::runtime_error("format failed"); };
+  CHECK_THROWS_AS(loot::ShowLootDescription(Row(Category::kGem, staged),
+                                            fixture.staged, host),
+                  std::runtime_error);
+  CHECK(items::LiveInventory().Check(held));
+  CHECK(fixture.staged.Check(staged));
+  CHECK(host.shown.empty());
+}
+
+TEST_CASE("Loot descriptions reject stale and foreign item handles",
+          "[loot-native][loot-policies][F02861]") {
+  auto model = support::Model();
+  auto other = support::Model();
+  const auto foreign = Take(other.Add(support::Armor()));
+  DescriptionHost host;
+  CHECK(loot::ShowLootDescription(Row(Category::kArmor, foreign), model,
+                                  host) == Status::kSlotOutOfRange);
+  const auto item = Take(model.Add(support::Armor()));
+  support::Ok(model.Remove(item));
+  CHECK(loot::ShowLootDescription(Row(Category::kArmor, item), model, host) ==
+        Status::kSlotOutOfRange);
+  CHECK_FALSE(host.seen_item);
+}
+
+TEST_CASE("Native key loot selects the leave-blocking prompt",
+          "[loot-native][loot-policies][F02862]") {
+  auto model = support::Model();
+  const std::array rows{
+      Row(Category::kMisc, Take(model.Add(support::Misc(1, 460)))),
+      Row(Category::kGem, Take(model.Add(support::Gem()))),
+      Row(Category::kMisc, Take(model.Add(support::Misc(1, 470))))};
+  loot::LeaveConfirmation prompt;
+  REQUIRE(loot::InitLeaveConfirmation(prompt, {.rows = rows}, model) ==
+          Status::kOk);
   CHECK(prompt.state == 4);
-  CHECK(prompt.choice == 1);
   REQUIRE(loot::InitLeaveConfirmation(
               prompt, {.rows = rows, .count = 3, .single_entry = true},
-              inventory) == ItemsStatus::kOk);
+              model) == Status::kOk);
   CHECK(prompt.state == 5);
   REQUIRE(loot::InitLeaveConfirmation(
-              prompt, {.rows = rows, .count = 3, .claimed = true}, inventory) ==
-          ItemsStatus::kOk);
+              prompt, {.rows = rows, .count = 3, .claimed = true}, model) ==
+          Status::kOk);
   CHECK(prompt.state == 6);
   CHECK(prompt.kept_item == 470);
 }
 
-TEST_CASE("F02862 opening refuses rows outside the misc table",
-          "[loot-policies][F02862]") {
-  items::InventoryContents inventory{};
-  const std::array rows{Row(ItemCategory::kMisc, 64)};
-  loot::LeaveConfirmation prompt{.kept_item = 3};
-  CHECK(loot::InitLeaveConfirmation(prompt,
-                                    {.rows = rows, .count = 2, .claimed = true},
-                                    inventory) == ItemsStatus::kSlotOutOfRange);
+TEST_CASE("Leave confirmation distinguishes yes, no and cancellation",
+          "[loot-native][loot-policies][F02862]") {
+  PromptHost host;
+  auto prompt = OpenLeave(host, true);
+  CHECK(host.set_rows == std::vector{30, 31});
+  CHECK(host.shown == std::vector{loot::PromptText::kItemsRemaining});
+  CHECK(loot::UpdateLeaveConfirmation(prompt, true, {.repeat = 0x1000}, host) ==
+        0);
+  CHECK(prompt.choice == 0);
+  CHECK(loot::UpdateLeaveConfirmation(prompt, true, {.pressed = 0x20}, host) ==
+        1);
+  CHECK(host.calls.back() == "discard");
+  CHECK(loot::UpdateLeaveConfirmation(prompt, true, {.pressed = 0x40}, host) ==
+        -1);
+  prompt.choice = 2;
+  CHECK_FALSE(loot::UpdateLeaveConfirmation(prompt, false, {}, host));
+}
+
+TEST_CASE("Unclaimed loot confirmation uses its message and leave result",
+          "[loot-native][loot-policies][F02862]") {
+  PromptHost host;
+  auto prompt = OpenLeave(host, false);
+  CHECK(host.shown == std::vector{loot::PromptText::kDiscardAllConfirm});
+  CHECK(loot::UpdateLeaveConfirmation(prompt, false, {.repeat = 0x1000},
+                                      host) == 0);
+  CHECK(prompt.choice == 0);
+  CHECK(loot::UpdateLeaveConfirmation(prompt, false, {.pressed = 0x20}, host) ==
+        2);
+  CHECK(host.calls.back() == "discard");
+  CHECK(host.flown == std::vector{30, 31});
+}
+
+TEST_CASE("Loot leave prompts reject invalid rows",
+          "[loot-native][loot-policies][F02862]") {
+  const bool stale = GENERATE(false, true);
+  auto model = support::Model();
+  const auto item = Take(model.Add(support::Misc()));
+  const std::array rows{Row(Category::kMisc, item)};
+  if (stale) support::Ok(model.Remove(item));
+  loot::LeaveConfirmation prompt{.state = 9, .choice = 0, .kept_item = 3};
+  const loot::LeaveContext context{
+      .rows = rows, .count = stale ? 1U : 2U, .claimed = true};
+  CHECK(loot::InitLeaveConfirmation(prompt, context, model) ==
+        Status::kSlotOutOfRange);
   CHECK(prompt.state == 0);
+  CHECK(prompt.choice == 1);
   CHECK(prompt.kept_item == 3);
 }
 
-TEST_CASE("F02862 slides in yes and no with the claim message",
-          "[loot-policies][F02862]") {
-  FakePromptHost host;
-  const auto prompt = OpenLeave(host, false);
-  CHECK(prompt.state == 3);
-  CHECK(host.set_rows == std::vector{30, 31});
-  CHECK(host.rows[30].state == RowState::kSlideX);
-  CHECK(host.rows[31].target0 == 0xC2);
-  CHECK(host.shown == std::vector{loot::PromptText::kDiscardAllConfirm});
-  FakePromptHost claimed_host;
-  (void)OpenLeave(claimed_host, true);
-  CHECK(claimed_host.shown == std::vector{loot::PromptText::kItemsRemaining});
-}
-
-TEST_CASE("F02862 confirming yes leaves the rest", "[loot-policies][F02862]") {
-  FakePromptHost host;
-  auto prompt = OpenLeave(host, true);
-  CHECK(loot::UpdateLeaveConfirmation(prompt, true, Repeated(kUp), host) ==
-        std::optional<std::int32_t>(0));
-  CHECK(prompt.choice == 0);
-  CHECK(host.cursor_positions.back() == 8);
-  CHECK(loot::UpdateLeaveConfirmation(prompt, true, Pressed(kCross), host) ==
-        std::optional<std::int32_t>(1));
-  CHECK(host.flown == std::vector{30, 31});
-  CHECK(host.calls.back() == "discard");
-  CHECK(loot::UpdateLeaveConfirmation(prompt, false, Pressed(kCross), host) ==
-        std::optional<std::int32_t>(2));
-}
-
-TEST_CASE("F02862 cancelling or choosing no stays", "[loot-policies][F02862]") {
-  FakePromptHost host;
-  auto prompt = OpenLeave(host, false);
-  CHECK(loot::UpdateLeaveConfirmation(prompt, false, Pressed(kCross), host) ==
-        std::optional<std::int32_t>(-1));
+TEST_CASE("Loot prompts cancel without accepting actions",
+          "[loot-native][loot-policies][F02862][F02863]") {
+  const bool organize = GENERATE(false, true);
+  PromptHost host;
+  std::optional<std::int32_t> result;
+  if (organize) {
+    auto model = support::Model();
+    const auto item = Take(model.Add(support::Misc(1, 458)));
+    auto menu = OpenOrganize(host, Row(Category::kMisc, item), model);
+    result = loot::UpdateOrganizeMenu(menu, {.pressed = 0x40}, host);
+  } else {
+    auto prompt = OpenLeave(host, false);
+    result =
+        loot::UpdateLeaveConfirmation(prompt, false, {.pressed = 0x20}, host);
+  }
+  CHECK(result == -1);
   CHECK(host.calls.back() == "leave");
-  CHECK(host.rows[31].selected == 1);
-  prompt.choice = 0;
-  CHECK(loot::UpdateLeaveConfirmation(prompt, false, Pressed(kCircle), host) ==
-        std::optional<std::int32_t>(-1));
-  prompt.choice = 2;
-  CHECK_FALSE(
-      loot::UpdateLeaveConfirmation(prompt, false, {}, host).has_value());
+  CHECK(host.flown == std::vector{30, 31});
 }
 
-TEST_CASE("F02862 a key item blocks leaving until a button",
-          "[loot-policies][F02862]") {
-  FakePromptHost host;
+TEST_CASE("A kept key requires acknowledgment and never accepts discard",
+          "[loot-native][loot-policies][F02862]") {
+  PromptHost host;
   loot::LeaveConfirmation prompt{.state = 6, .kept_item = 470};
-  CHECK(loot::UpdateLeaveConfirmation(prompt, false, {}, host) ==
-        std::optional<std::int32_t>(0));
+  CHECK(loot::UpdateLeaveConfirmation(prompt, false, {}, host) == 0);
   CHECK(host.string_items == std::vector<std::uint16_t>{470});
   CHECK(host.shown == std::vector{loot::PromptText::kInvalidDiscard});
-  CHECK(prompt.state == 7);
-  CHECK(loot::UpdateLeaveConfirmation(prompt, false, Pressed(0x100), host) ==
-        std::optional<std::int32_t>(0));
-  CHECK(loot::UpdateLeaveConfirmation(prompt, false, Pressed(1), host) ==
-        std::optional<std::int32_t>(-1));
-  prompt.state = 5;
-  CHECK(loot::UpdateLeaveConfirmation(prompt, false, {}, host) ==
-        std::optional<std::int32_t>(2));
+  CHECK(loot::UpdateLeaveConfirmation(prompt, false, {.pressed = 0x100},
+                                      host) == 0);
+  CHECK(loot::UpdateLeaveConfirmation(prompt, false, {.pressed = 1}, host) ==
+        -1);
 }
 
-TEST_CASE("F02863 offers disassembly for weapons and shields",
-          "[loot-policies][F02863]") {
-  FakePromptHost host;
-  items::InventoryContents inventory{};
-  auto menu = OpenOrganize(host, Row(ItemCategory::kShield, 0), inventory);
+TEST_CASE("Native shield loot offers disassembly",
+          "[loot-native][loot-policies][F02863]") {
+  auto model = support::Model();
+  const auto shield = Take(loot::StageShield(support::Shield(), model));
+  PromptHost host;
+  auto menu = OpenOrganize(host, Row(Category::kShield, shield), model);
   CHECK(menu.action == 1);
-  CHECK(menu.selected_row == 0);
   CHECK(host.set_texts == std::vector{loot::PromptText::kDisassemble,
                                       loot::PromptText::kOrganizeInventory});
-  CHECK(host.calls.front() == "infobox");
-  CHECK(loot::UpdateOrganizeMenu(menu, Repeated(0), host) ==
-        std::optional<std::int32_t>(0));
+  CHECK(loot::UpdateOrganizeMenu(menu, {}, host) == 0);
   CHECK(host.shown.back() == loot::PromptText::kDisassembleInfo);
-  CHECK(loot::UpdateOrganizeMenu(menu, Pressed(kCross), host) ==
-        std::optional<std::int32_t>(2));
-  CHECK(menu.selected_row == 2);
+  CHECK(loot::UpdateOrganizeMenu(menu, {.pressed = 0x20}, host) == 2);
 }
 
-TEST_CASE("F02863 offers stacking for ordinary misc items",
-          "[loot-policies][F02863]") {
-  FakePromptHost host;
-  items::InventoryContents inventory{};
-  inventory.misc[3].id = 457;
-  auto menu = OpenOrganize(host, Row(ItemCategory::kMisc, 3), inventory);
+TEST_CASE("Native ordinary loot offers consolidation while keys do not",
+          "[loot-native][loot-policies][F02863]") {
+  auto model = support::Model();
+  const auto ordinary = Take(model.Add(support::Misc(2, 457)));
+  const auto key = Take(model.Add(support::Misc(1, 458)));
+  PromptHost host;
+  auto menu = OpenOrganize(host, Row(Category::kMisc, ordinary), model);
   CHECK(menu.action == 2);
-  CHECK(host.set_texts.front() == loot::PromptText::kOrganize);
-  CHECK(loot::UpdateOrganizeMenu(menu, Repeated(kUp), host) ==
-        std::optional<std::int32_t>(0));
+  CHECK(loot::UpdateOrganizeMenu(menu, {.repeat = 0x1000}, host) == 0);
   CHECK(menu.selected_row == 1);
-  CHECK(host.shown.back() == loot::PromptText::kOrganizeInventoryInfo);
-  CHECK(host.cursor_positions.back() == 9);
-  CHECK(loot::UpdateOrganizeMenu(menu, Pressed(kCross), host) ==
-        std::optional<std::int32_t>(1));
+  CHECK(loot::UpdateOrganizeMenu(menu, {.pressed = 0x20}, host) == 1);
+  PromptHost keys;
+  auto key_menu = OpenOrganize(keys, Row(Category::kMisc, key), model);
+  CHECK(key_menu.action == 0);
+  CHECK(key_menu.selected_row == 1);
+  CHECK(keys.set_rows == std::vector{31});
 }
 
-TEST_CASE("F02863 other items only organize the inventory",
-          "[loot-policies][F02863]") {
-  FakePromptHost host;
-  items::InventoryContents inventory{};
-  inventory.misc[3].id = 458;
-  auto menu = OpenOrganize(host, Row(ItemCategory::kMisc, 3), inventory);
-  CHECK(menu.action == 0);
+TEST_CASE("Key-only loot organization ignores unavailable actions",
+          "[loot-native][loot-policies][F02863]") {
+  auto model = support::Model();
+  const auto key = Take(model.Add(support::Misc(1, 458)));
+  PromptHost host;
+  auto menu = OpenOrganize(host, Row(Category::kMisc, key), model);
+  CHECK(loot::UpdateOrganizeMenu(menu, {.repeat = 0x1000}, host) == 0);
   CHECK(menu.selected_row == 1);
   CHECK(host.set_rows == std::vector{31});
-  CHECK(loot::UpdateOrganizeMenu(menu, Repeated(kUp), host) ==
-        std::optional<std::int32_t>(0));
-  CHECK(menu.selected_row == 1);
-  CHECK(loot::UpdateOrganizeMenu(menu, Pressed(kCircle), host) ==
-        std::optional<std::int32_t>(-1));
+  CHECK(loot::UpdateOrganizeMenu(menu, {.pressed = 0x40}, host) == -1);
   CHECK(host.calls.back() == "leave");
 }
 
-TEST_CASE("F02863 refuses misc rows and choices outside the tables",
-          "[loot-policies][F02863]") {
-  FakePromptHost host;
-  items::InventoryContents inventory{};
+TEST_CASE("Organization refuses foreign handles without opening a prompt",
+          "[loot-native][loot-policies][F02863]") {
+  auto model = support::Model();
+  auto other = support::Model();
+  const auto item = Take(other.Add(support::Misc()));
+  PromptHost host;
   loot::OrganizeMenu menu{.state = 2, .category = 6};
-  CHECK(loot::InitOrganizeMenu(menu, Row(ItemCategory::kMisc, 64), inventory,
-                               host) == ItemsStatus::kSlotOutOfRange);
+  CHECK(loot::InitOrganizeMenu(menu, Row(Category::kMisc, item), model, host) ==
+        Status::kSlotOutOfRange);
   CHECK(menu.state == 2);
   CHECK(host.calls.empty());
   menu.selected_row = 2;
-  CHECK_FALSE(loot::UpdateOrganizeMenu(menu, {}, host).has_value());
+  CHECK_FALSE(loot::UpdateOrganizeMenu(menu, {}, host));
 }
 
-TEST_CASE("Live leave confirmation returns the empty and single-entry results",
-          "[loot-policies-live][F02862]") {
-  LivePoliciesFixture fixture;
+TEST_CASE("Live loot prompts reset both menus",
+          "[loot-native][loot-policies-live][F02862][F02863]") {
+  LiveFixture fixture;
   CHECK(live::UpdateLeaveConfirmation(1) == 0);
   CHECK(live::UpdateLeaveConfirmation(0) == 1);
-  VS::Items::BattleLoot chest{};
-  VS::Menu::Framework::SetSessionLootEntry(&chest);
+  items::BattleLoot chest;
+  framework::SetSessionLootEntry(&chest);
   loot::lootListCount = 1;
   CHECK(live::UpdateLeaveConfirmation(1) == 0);
   CHECK(live::UpdateLeaveConfirmation(0) == 2);
-  loot::lootClaimed = 1;
-  CHECK(live::UpdateLeaveConfirmation(1) == 0);
+  PrimeLiveOrganization(fixture);
+  framework::EndProgramState(framework::MenuProgram::kMenuB);
+  CheckResetLivePrompts();
 }
 
-TEST_CASE("Live loot policies refuse missing lists and rows",
-          "[loot-policies-live][F02856][F02860][F02861][F02863]") {
-  LivePoliciesFixture fixture;
-  fixture.staged.misc[0].id = 77;
-  VS::Items::inventory = {};
+TEST_CASE("Live loot policy refusals leave both native owners intact",
+          "[loot-native][loot-policies-live]") {
+  LiveFixture fixture;
+  const auto held = Take(items::LiveInventory().Add(support::Blade()));
+  const auto staged = Take(fixture.staged.Add(support::Misc()));
   live::ShowLootDescription(-1);
-  live::ShowLootDescription(static_cast<int>(VS::Menu::Loot::kRowCapacity));
-  CHECK(VS::Items::inventory.misc[0].id == 0);
+  live::ShowLootDescription(static_cast<int>(fixture.rows.size()));
   loot::lootList = nullptr;
   live::RenderBagCapacities(0);
   live::RenderLootRows(0);
   live::ShowLootDescription(0);
-  loot::stagedInventory = nullptr;
-  loot::LootRow row{};
-  CHECK(live::UpdateOrganizationMenu(&row) == 0);
-  CHECK(fixture.backup.misc[0].id == 0);
-}
-
-TEST_CASE("Live loot policy reset reopens the prompts",
-          "[loot-policies-live][F02862][F02863]") {
-  LivePoliciesFixture fixture;
-  CHECK(live::UpdateLeaveConfirmation(1) == 0);
-  VS::Menu::Framework::EndProgramState(
-      VS::Menu::Framework::MenuProgram::kMenuB);
-  CHECK(live::UpdateLeaveConfirmation(0) == 0);
-  CHECK(VS::Menu::Framework::LiveMenuRow(30).state == RowState::kSlideX);
-  CHECK(VS::Menu::Framework::LiveMenuRow(30).target0 == 0xC2);
-  CHECK(live::UpdateOrganizationMenu(nullptr) == 0);
-  CHECK(VS::Menu::Framework::LiveMenuRow(31).state == RowState::kSlideX);
-  CHECK(VS::Menu::Framework::LiveMenuRow(31).y == 0xA2);
+  CHECK(items::LiveInventory().Check(held));
+  CHECK(fixture.staged.Check(staged));
+  CHECK_FALSE(fixture.backup);
 }

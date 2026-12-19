@@ -5,7 +5,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "Input/Pad.hpp"
 #include "Items/ItemRecords.hpp"
@@ -17,10 +20,17 @@ namespace VS::Menu::Loot {
 using LootCategory = Items::ItemCategory;
 
 struct LootTerminalWorkspace {
-  Items::InventoryContents inventory;
-  Items::InventoryContents inventory_backup;
-  std::array<LootRow, kLootRowCapacity> rows{};
-  std::array<LootRow, kLootRowCapacity> working_rows{};
+  explicit LootTerminalWorkspace(Items::InventoryModel staged)
+      : inventory(std::move(staged)),
+        rows(LootRowCapacity(inventory.Policy())),
+        working_rows(rows.size()) {}
+
+  Items::InventoryModel inventory;
+  // A consolidation preview moves the original owner here until confirmation.
+  std::optional<Items::InventoryModel> inventory_backup;
+  std::vector<LootRow> rows;
+  std::vector<LootRow> working_rows;
+  Items::ItemName prompt_weapon_name{};
 };
 
 struct LootTerminalRuntime {
@@ -33,7 +43,7 @@ struct LootTerminalRuntime {
   std::uint8_t loot_step = 0;
   std::uint8_t controls_enabled = 0;
   std::uint8_t previewed = 0;
-  std::uint8_t claimed = 0;
+  std::size_t claimed = 0;
   std::uint8_t information_shown = 0;
   std::uint8_t hud_hidden = 0;
   std::int32_t hud_slide_offset = 0;
@@ -47,18 +57,19 @@ struct InventoryTransitionState {
 struct DisassemblyState {
   std::uint8_t step = 0;
   std::uint8_t choice = 0;
-  std::uint8_t saved_count = 0;
-  std::uint8_t target_row = 0;
+  std::size_t saved_count = 0;
+  std::size_t target_row = 0;
   LootCategory category = LootCategory::kWeapon;
   std::uint8_t cursor_animation = 0;
 };
 struct StackConsolidationState {
-  std::uint16_t remaining = 0;
-  std::uint16_t stack_room = 0;
+  std::size_t remaining = 0;
+  std::size_t stack_room = 0;
   std::uint16_t item_id = 0;
+  std::string definition;
   std::uint8_t step = 0;
   std::uint8_t choice = 0;
-  std::uint8_t saved_count = 0;
+  std::size_t saved_count = 0;
   std::uint8_t cursor_animation = 0;
 };
 struct LootSelectionState {
@@ -96,14 +107,14 @@ enum class LootTerminalSound : std::uint8_t {
 
 // Runtime and workspace borrows remain stable for a call. Live publishes
 // changes before services and refreshes them afterwards, including nested
-// controllers. A missing backup must be refused before opening a preview.
+// controllers. The workspace is borrowed directly, never copied with handles.
 class LootTerminalHost {
  public:
   virtual ~LootTerminalHost() = default;
   [[nodiscard]] virtual LootTerminalRuntime& Runtime() = 0;
   [[nodiscard]] virtual LootTerminalWorkspace& Workspace() = 0;
   virtual void RequireBackups(bool inventory) = 0;
-  [[nodiscard]] virtual Items::InventoryContents AshleyInventory() = 0;
+  [[nodiscard]] virtual const Items::InventoryModel& AshleyInventory() = 0;
   [[nodiscard]] virtual Input::PadState Buttons() = 0;
   [[nodiscard]] virtual bool RowsReady() = 0;
   [[nodiscard]] virtual bool InformationDone() = 0;
@@ -116,7 +127,7 @@ class LootTerminalHost {
   [[nodiscard]] virtual Framework::MenuRow& SetRow(
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) = 0;
-  virtual void SetWeaponName(std::size_t slot) = 0;
+  virtual void SetWeaponName(Items::ItemHandle item) = 0;
   virtual void SetItemName(std::uint16_t id) = 0;
   virtual void InitializeInformation(bool caution) = 0;
   virtual void SetInformation(std::span<const std::uint8_t> text) = 0;
@@ -139,7 +150,7 @@ class LootTerminalHost {
   // Always MENUB's controller, never MENU3's _ITEMMENU specialization.
   [[nodiscard]] virtual std::int32_t LootInventory(bool initialize) = 0;
   [[nodiscard]] virtual std::int32_t AnimationOffset(std::size_t step) = 0;
-  [[nodiscard]] virtual std::uint8_t Capacity(LootCategory category) = 0;
+  [[nodiscard]] virtual std::uint16_t Capacity(LootCategory category) = 0;
   [[nodiscard]] virtual std::int32_t CountItems(LootCategory category) = 0;
   virtual void DrawCategoryIcons(std::uint8_t step, std::uint8_t on_top) = 0;
   virtual void DrawStatusCommand(std::int32_t offset, std::uint8_t state) = 0;

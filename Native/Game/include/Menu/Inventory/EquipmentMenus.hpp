@@ -7,6 +7,8 @@
 #include <optional>
 #include <span>
 
+#include "Items/InventoryModel.hpp"
+#include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Framework.hpp"
 
 // The equipment menu (MENU3.PRG 16C.c:343-1233): the four slot menus that
@@ -23,13 +25,26 @@ enum class EquipmentMenu : std::uint8_t {
 inline constexpr std::size_t kEquipmentMenus = 4;
 
 // The inventory tables the slot menus list.
-enum class EquipmentTable : std::uint8_t { kWeapons, kShields, kArmor };
-inline constexpr std::int32_t kEquipmentWeaponSlots = 8;
-inline constexpr std::int32_t kEquipmentShieldSlots = 8;
-inline constexpr std::int32_t kEquipmentBladeSlots = 16;
-inline constexpr std::int32_t kEquipmentArmorSlots = 16;
+enum class EquipmentTable : std::uint8_t {
+  kWeapons,
+  kShields,
+  kArmor,
+  kBlades
+};
+inline constexpr std::int32_t kEquipmentWeaponSlots = {
+    Items::kCarriedPolicy.Capacity(Items::InventoryTable::kWeapon),
+};
+inline constexpr std::int32_t kEquipmentShieldSlots = {
+    Items::kCarriedPolicy.Capacity(Items::InventoryTable::kShield),
+};
+inline constexpr std::int32_t kEquipmentBladeSlots = {
+    Items::kCarriedPolicy.Capacity(Items::InventoryTable::kBlade),
+};
+inline constexpr std::int32_t kEquipmentArmorSlots = {
+    Items::kCarriedPolicy.Capacity(Items::InventoryTable::kArmor),
+};
 // The choice list's "none" row and one row per listed item.
-inline constexpr std::size_t kEquipmentChoiceRows = 17;
+inline constexpr std::size_t kEquipmentChoiceRows = kEquipmentArmorSlots + 1U;
 // The top menu's rows: weapon, shield, five armor parts and the accessory.
 inline constexpr std::size_t kEquipmentTopRows = 8;
 // The armor menu's body parts (vs_main_equipArmor's part + 1); 7 is the
@@ -72,8 +87,6 @@ enum class EquipmentMenuStep : std::uint8_t {
 struct AccessoryMenuState {
   std::int32_t selected = 0;
   std::uint8_t step = 0;
-  // The 1-based armor slot equipped on entry, or 0.
-  std::uint8_t equipped_accessory = 0;
 };
 struct WeaponMenuState {
   std::int32_t selected = 0;
@@ -92,8 +105,6 @@ struct ShieldMenuState {
 struct ArmorMenuState {
   std::int32_t selected = 0;
   std::uint8_t step = 0;
-  // The 1-based armor slot equipped on entry, or 0.
-  std::uint8_t armor_index = 0;
   std::uint8_t body_part = 0;
 };
 struct EquipmentMenuState {
@@ -118,6 +129,11 @@ struct HeldBlade {
   std::uint8_t category = 0;
 };
 
+struct EquipmentChoice {
+  std::int32_t flags = 0;
+  std::optional<Items::ItemHandle> item{};
+};
+
 // The inventory, menu rows, panels and equipment calls the menus make. Slots
 // are 0-based; the menus check them against the table sizes above before
 // asking.
@@ -127,18 +143,20 @@ class EquipmentMenusHost {
 
   // vs_mainMenu_countItems(category, NULL).
   [[nodiscard]] virtual std::int32_t CountItems(std::int32_t category) = 0;
+  [[nodiscard]] virtual std::int32_t Capacity(EquipmentTable table) = 0;
+  [[nodiscard]] virtual std::optional<Items::ItemHandle> ItemAt(
+      EquipmentTable table, std::int32_t slot) = 0;
+  [[nodiscard]] virtual bool Contains(Items::ItemHandle item) = 0;
   // The 1-based slot the table's index list holds at `position`, 0 for none.
-  [[nodiscard]] virtual std::uint8_t ListedSlot(EquipmentTable table,
-                                                std::int32_t position) = 0;
+  [[nodiscard]] virtual std::uint16_t ListedSlot(EquipmentTable table,
+                                                 std::int32_t position) = 0;
   // A weapon's or shield's isEquipped byte.
   [[nodiscard]] virtual bool IsEquipped(EquipmentTable table,
                                         std::int32_t slot) = 0;
-  virtual void MarkEquipped(EquipmentTable table, std::int32_t slot) = 0;
   [[nodiscard]] virtual std::uint8_t ArmorLimb(std::int32_t slot) = 0;
   [[nodiscard]] virtual std::uint8_t ArmorCategory(std::int32_t slot) = 0;
-  virtual void SetArmorLimb(std::int32_t slot, std::uint8_t limb) = 0;
   // A weapon's 1-based blade slot.
-  [[nodiscard]] virtual std::uint8_t WeaponBlade(std::int32_t slot) = 0;
+  [[nodiscard]] virtual std::uint16_t WeaponBlade(std::int32_t slot) = 0;
   [[nodiscard]] virtual BladeModel Blade(std::int32_t slot) = 0;
   [[nodiscard]] virtual ShieldModel Shield(std::int32_t slot) = 0;
   // nullopt without Ashley's battle stats.
@@ -160,13 +178,13 @@ class EquipmentMenusHost {
                                                std::int32_t slot,
                                                std::int32_t row) = 0;
   // _populateMenuRows over the first flags.size() rows.
-  virtual void CreateChoiceRows(std::span<const std::int32_t> flags) = 0;
+  virtual void CreateChoiceRows(std::span<const EquipmentChoice> choices) = 0;
   // _processEquipSubMenu.
   virtual void UpdateChoices(std::int32_t has_sfx) = 0;
   // _getSelectedItemRow.
   [[nodiscard]] virtual std::int32_t SelectedChoice() = 0;
   // _equippedItem: the highlighted row's 1-based slot, 0 for "none".
-  [[nodiscard]] virtual std::uint8_t HighlightedItem() = 0;
+  [[nodiscard]] virtual std::optional<Items::ItemHandle> HighlightedItem() = 0;
 
   // The stat preview of a 1-based slot or 0: vs_mainMenu_setArmorStats,
   // setWeaponStats, setShieldStats or _populateUiAccessory.
@@ -179,12 +197,12 @@ class EquipmentMenusHost {
 
   virtual void UnequipWeapon() = 0;
   virtual void UnequipShield() = 0;
-  virtual void EquipWeapon(std::int32_t slot) = 0;
-  virtual void EquipShield(std::int32_t slot) = 0;
+  virtual void EquipWeapon(Items::ItemHandle item) = 0;
+  virtual void EquipShield(Items::ItemHandle item) = 0;
   // vs_main_equipArmor(part, armor or NULL).
   virtual void EquipArmor(std::int32_t part,
-                          std::optional<std::int32_t> slot) = 0;
-  virtual void EquipAccessory(std::optional<std::int32_t> slot) = 0;
+                          std::optional<Items::ItemHandle> item) = 0;
+  virtual void EquipAccessory(std::optional<Items::ItemHandle> item) = 0;
   // _loadObjectData; true while the preview reload continues.
   [[nodiscard]] virtual bool ReloadModels(std::int32_t category,
                                           std::int32_t model_id,

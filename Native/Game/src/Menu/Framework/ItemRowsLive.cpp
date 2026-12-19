@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the item rows (ItemRows.hpp): defines the item texts
-// (ItemRowsLiveState.hpp) and implements the hosts over them, the item tables
+// (ItemRowsLiveState.hpp) and implements the hosts over them, the native items
 // the menus show, the battle string context, the menu rows and the disc queue.
 #include "Menu/Framework/ItemRowsLive.hpp"
 
@@ -20,14 +20,7 @@
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Items/EquipmentLive.hpp"
-#include "Items/InventoryLive.hpp"
-#include "Items/ItemRecords.hpp"
-#include "Items/ItemRecordsLive.hpp"
-#include "Legacy/Psx.hpp"
-#include "Menu/Container/ContainerDetailHelpersLive.hpp"
-#include "Menu/Container/ItemView.hpp"
-#include "Menu/Container/Storage.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -155,80 +148,29 @@ void Warn(std::string_view what) {
   return empty.data();
 }
 
-[[nodiscard]] VS::Items::ContainerData* OpenContainer() {
-  return VS::Menu::container::containerData == nullptr
-             ? nullptr
-             : &VS::Menu::container::containerData->items;
+// The menu's borrowed pointer, resolved from the current native owner.
+[[nodiscard]] char* LiveText(LiveItemRowsHost& host, TextRef text,
+                             void* buffer) {
+  if (text.source == TextSource::kBuffer) {
+    return static_cast<char*>(buffer);
+  }
+  const auto bytes = host.TextBytes(text);
+  if (bytes.empty()) {
+    if (text.source == TextSource::kNone) return nullptr;
+    if (text.source != TextSource::kWeaponName) {
+      host.Refuse("item rows: a text reference past its loaded table");
+    }
+    return EmptyText();
+  }
+  return reinterpret_cast<char*>(const_cast<std::uint8_t*>(bytes.data()));
 }
 
-// The record a 1-based reference names in the shown table: Ashley's
-// inventory's or the open container's.
-template <typename Record>
-[[nodiscard]] std::optional<Record> Referenced(
-    std::span<const Record> inventory, std::span<const Record> container,
-    int reference) {
-  const ShownItems& shown = SessionShownItems();
-  const VS::Items::ContainerData* open = OpenContainer();
-  std::span<const Record> bound;
-  if (shown.Shows(VS::Items::inventory)) {
-    bound = inventory;
-  } else if (open != nullptr && shown.Shows(*open)) {
-    bound = container;
-  } else {
-    Warn(
-        "item rows: the item table is neither the inventory's nor the "
-        "container's");
-    return std::nullopt;
-  }
-  const Record* record =
-      Items::ReferencedSlot(bound, static_cast<std::uint32_t>(reference));
-  if (record == nullptr) {
-    return std::nullopt;
-  }
-  return *record;
-}
-
-template <typename Record, std::size_t Count>
-[[nodiscard]] std::span<const Record> ContainerTable(
-    std::array<Record, Count> VS::Items::ContainerData::* table) {
-  VS::Items::ContainerData* container = OpenContainer();
-  if (container == nullptr) {
-    return {};
-  }
-  return container->*table;
-}
-
-// The legacy pointer a row text names, for the copied menus.
-[[nodiscard]] char* LegacyText(TextRef text, void* buffer, char* weapon_name) {
-  switch (text.source) {
-    case TextSource::kEmpty:
-      return EmptyText();
-    case TextSource::kHelp:
-      return reinterpret_cast<char*>(itemHelp) + text.offset;
-    case TextSource::kNames:
-      return reinterpret_cast<char*>(ItemNames()) + text.offset;
-    case TextSource::kBuffer:
-      return static_cast<char*>(buffer);
-    case TextSource::kWeaponName:
-      return weapon_name;
-    case TextSource::kNone:
-      break;
-  }
-  return nullptr;
-}
-
-template <typename Record>
-using RowFormat = ItemRowText (*)(ItemTextHost&, const Record&,
-                                  std::span<std::uint8_t>);
-
-// Runs the typed formatter over the record and writes the texts it sets and
-// the row type back in the original's shape.
-template <typename Record>
-void FormatRecordRow(RowFormat<Record> format, const Record* record,
-                     char* menu_text[], int* row_type, void* buffer,
-                     char* weapon_name) {
-  LiveItemRowsHost host;
-  if (record == nullptr || menu_text == nullptr || row_type == nullptr) {
+template <typename Item, typename Formatter>
+void FormatItemRow(Formatter format, const Item* item, char* menu_text[],
+                   int* row_type, void* buffer,
+                   const Items::InventoryModel* inventory = nullptr) {
+  LiveItemRowsHost host(nullptr, inventory);
+  if (item == nullptr || menu_text == nullptr || row_type == nullptr) {
     host.Refuse("item rows: a null record, text array or row type");
     return;
   }
@@ -236,12 +178,12 @@ void FormatRecordRow(RowFormat<Record> format, const Record* record,
       buffer == nullptr
           ? std::span<std::uint8_t>{}
           : std::span<std::uint8_t>{Bytes(buffer), kRowDescriptionBufferBytes};
-  const ItemRowText text = format(host, *record, bytes);
+  const ItemRowText text = format(host, *item, bytes);
   if (text.name) {
-    menu_text[0] = LegacyText(*text.name, buffer, weapon_name);
+    menu_text[0] = LiveText(host, *text.name, buffer);
   }
   if (text.description) {
-    menu_text[1] = LegacyText(*text.description, buffer, weapon_name);
+    menu_text[1] = LiveText(host, *text.description, buffer);
   }
   *row_type = static_cast<int>(text.row_type);
 }
@@ -304,8 +246,10 @@ WeaponHandTable& BladeCategoryHands() {
   return ProgramState<ItemTextProgramState>().weapon_hands;
 }
 
-char* ResolveLiveItemRowText(TextRef text, void* buffer, char* weapon_name) {
-  return LegacyText(text, buffer, weapon_name);
+char* ResolveLiveItemRowText(TextRef text, void* buffer,
+                             const Items::InventoryModel* inventory) {
+  LiveItemRowsHost host(nullptr, inventory);
+  return LiveText(host, text, buffer);
 }
 
 void LiveItemRowsHost::Refuse(std::string_view what) { Warn(what); }
@@ -336,66 +280,8 @@ void LiveItemRowsHost::SetStringArgument(std::size_t slot,
       reinterpret_cast<char*>(const_cast<std::uint8_t*>(text.data()));
 }
 
-std::optional<Items::WeaponLoadout> LiveItemRowsHost::InventoryWeaponLoadout(
-    const Items::InventoryWeapon& weapon) {
-  VS::Items::WeaponLoadout loadout{};
-  if (SessionShownItems().Shows(VS::Items::inventory)) {
-    Items::LoadLiveInventoryWeaponStats(&loadout, &weapon);
-  } else if (VS::Items::ContainerData* container = OpenContainer()) {
-    VS::Menu::container::BuildLiveWeaponStats(&loadout, &weapon, container);
-  } else {
-    return std::nullopt;
-  }
-  return loadout;
-}
-
-std::optional<Items::ShieldLoadout> LiveItemRowsHost::InventoryShieldLoadout(
-    const Items::InventoryShield& shield) {
-  VS::Items::ShieldLoadout loadout{};
-  if (SessionShownItems().Shows(VS::Items::inventory)) {
-    Items::LoadLiveInventoryShieldStats(&loadout, &shield);
-  } else if (VS::Items::ContainerData* container = OpenContainer()) {
-    VS::Menu::container::BuildLiveShieldStats(&loadout, &shield, container);
-  } else {
-    return std::nullopt;
-  }
-  return loadout;
-}
-
-std::optional<Items::InventoryWeapon> LiveItemRowsHost::Weapon(int reference) {
-  return Referenced<VS::Items::InventoryWeapon>(
-      VS::Items::inventory.weapons,
-      ContainerTable(&VS::Items::ContainerData::weapons), reference);
-}
-
-std::optional<Items::InventoryBlade> LiveItemRowsHost::Blade(int reference) {
-  return Referenced<VS::Items::InventoryBlade>(
-      VS::Items::inventory.blades,
-      ContainerTable(&VS::Items::ContainerData::blades), reference);
-}
-
-std::optional<Items::InventoryGrip> LiveItemRowsHost::Grip(int reference) {
-  return Referenced<VS::Items::InventoryGrip>(
-      VS::Items::inventory.grips,
-      ContainerTable(&VS::Items::ContainerData::grips), reference);
-}
-
-std::optional<Items::InventoryShield> LiveItemRowsHost::Shield(int reference) {
-  return Referenced<VS::Items::InventoryShield>(
-      VS::Items::inventory.shields,
-      ContainerTable(&VS::Items::ContainerData::shields), reference);
-}
-
-std::optional<Items::InventoryArmor> LiveItemRowsHost::Armor(int reference) {
-  return Referenced<VS::Items::InventoryArmor>(
-      VS::Items::inventory.armor,
-      ContainerTable(&VS::Items::ContainerData::armor), reference);
-}
-
-std::optional<Items::InventoryGem> LiveItemRowsHost::Gem(int reference) {
-  return Referenced<VS::Items::InventoryGem>(
-      VS::Items::inventory.gems,
-      ContainerTable(&VS::Items::ContainerData::gems), reference);
+const Items::InventoryModel* LiveItemRowsHost::Inventory() {
+  return inventory_ != nullptr ? inventory_ : SessionShownItems().Get();
 }
 
 std::span<std::uint8_t> LiveItemRowsHost::StringBuffer() {
@@ -438,97 +324,106 @@ std::span<const std::uint8_t> LiveItemRowsHost::TextBytes(TextRef text) {
       return tail(NameText());
     case TextSource::kBuffer:
       return StringBuffer();
+    case TextSource::kWeaponName: {
+      const auto* inventory = Inventory();
+      const auto* weapon = inventory != nullptr && text.item
+                               ? inventory->Weapon(*text.item)
+                               : nullptr;
+      if (weapon == nullptr) {
+        Refuse("item rows: no such weapon for its name");
+        return {};
+      }
+      return {reinterpret_cast<const std::uint8_t*>(weapon->name.data()),
+              weapon->name.size()};
+    }
     case TextSource::kNone:
-    case TextSource::kWeaponName:
       break;
   }
   return {};
 }
 
-MenuRow* CreateLiveWeaponComponentRow(int row, int weapon_index, int slide) {
+MenuRow* CreateLiveWeaponComponentRow(int row, Items::ItemHandle weapon,
+                                      int slide) {
   LiveItemRowsHost host;
-  return CreateWeaponComponentRow(host, row, weapon_index, (slide & 1) != 0);
+  return CreateWeaponComponentRow(host, row, weapon, (slide & 1) != 0);
 }
 
-MenuRow* CreateLiveShieldGemRow(int row, int shield_index, int slide) {
+MenuRow* CreateLiveShieldGemRow(int row, Items::ItemHandle shield, int slide) {
   LiveItemRowsHost host;
-  return CreateShieldGemRow(host, row, shield_index, (slide & 1) != 0);
+  return CreateShieldGemRow(host, row, shield, (slide & 1) != 0);
 }
 
 MenuRow* CreateOwnedWeaponComponentRow(Context& framework, int row,
-                                       int weapon_index, int slide) {
+                                       Items::ItemHandle weapon, int slide) {
   LiveItemRowsHost host(&framework);
-  return CreateWeaponComponentRow(host, row, weapon_index, (slide & 1) != 0);
+  return CreateWeaponComponentRow(host, row, weapon, (slide & 1) != 0);
 }
 
-MenuRow* CreateOwnedShieldGemRow(Context& framework, int row, int shield_index,
-                                 int slide) {
+MenuRow* CreateOwnedShieldGemRow(Context& framework, int row,
+                                 Items::ItemHandle shield, int slide) {
   LiveItemRowsHost host(&framework);
-  return CreateShieldGemRow(host, row, shield_index, (slide & 1) != 0);
+  return CreateShieldGemRow(host, row, shield, (slide & 1) != 0);
 }
 
-void FormatLiveWeaponRow(VS::Items::WeaponLoadout* weapon, char* menu_text[],
+void FormatLiveWeaponRow(const Items::WeaponLoadout* weapon, char* menu_text[],
                          int* row_type, void* buffer) {
-  FormatRecordRow<VS::Items::WeaponLoadout>(FormatWeaponRow, weapon, menu_text,
-                                            row_type, buffer, nullptr);
+  FormatItemRow(FormatWeaponRow, weapon, menu_text, row_type, buffer);
 }
 
-void FormatLiveInventoryWeaponRow(VS::Items::InventoryWeapon* weapon,
-                                  char* menu_text[], int* row_type,
-                                  void* buffer) {
-  FormatRecordRow<VS::Items::InventoryWeapon>(
-      FormatInventoryWeaponRow, weapon, menu_text, row_type, buffer,
-      weapon == nullptr ? nullptr : weapon->name.data());
+void FormatLiveInventoryWeaponRow(Items::ItemHandle weapon, char* menu_text[],
+                                  int* row_type, void* buffer,
+                                  const Items::InventoryModel* inventory) {
+  FormatItemRow(FormatInventoryWeaponRow, &weapon, menu_text, row_type, buffer,
+                inventory);
 }
 
-void FormatLiveBladeRow(VS::Items::InventoryBlade* blade, char* menu_text[],
-                        int* row_type, void* buffer) {
-  FormatRecordRow<VS::Items::InventoryBlade>(FormatBladeRow, blade, menu_text,
-                                             row_type, buffer, nullptr);
+void FormatLiveBladeRow(const Items::BladeItem* blade, char* menu_text[],
+                        int* row_type, void* buffer,
+                        const Items::InventoryModel* inventory) {
+  FormatItemRow(FormatBladeRow, blade, menu_text, row_type, buffer, inventory);
 }
 
-void FormatLiveGripRow(VS::Items::InventoryGrip* grip, char* menu_text[],
-                       int* row_type, void* buffer) {
-  FormatRecordRow<VS::Items::InventoryGrip>(FormatGripRow, grip, menu_text,
-                                            row_type, buffer, nullptr);
+void FormatLiveGripRow(const Items::GripItem* grip, char* menu_text[],
+                       int* row_type, void* buffer,
+                       const Items::InventoryModel* inventory) {
+  FormatItemRow(FormatGripRow, grip, menu_text, row_type, buffer, inventory);
 }
 
-void FormatLiveShieldRow(VS::Items::ShieldLoadout* shield, char* menu_text[],
+void FormatLiveShieldRow(const Items::ShieldLoadout* shield, char* menu_text[],
                          int* row_type, void* buffer) {
-  FormatRecordRow<VS::Items::ShieldLoadout>(FormatShieldRow, shield, menu_text,
-                                            row_type, buffer, nullptr);
+  FormatItemRow(FormatShieldRow, shield, menu_text, row_type, buffer);
 }
 
-void FormatLiveInventoryShieldRow(VS::Items::InventoryShield* shield,
-                                  char* menu_text[], int* row_type,
-                                  void* buffer) {
-  FormatRecordRow<VS::Items::InventoryShield>(
-      FormatInventoryShieldRow, shield, menu_text, row_type, buffer, nullptr);
+void FormatLiveInventoryShieldRow(Items::ItemHandle shield, char* menu_text[],
+                                  int* row_type, void* buffer,
+                                  const Items::InventoryModel* inventory) {
+  FormatItemRow(FormatInventoryShieldRow, &shield, menu_text, row_type, buffer,
+                inventory);
 }
 
-void FormatLiveArmorRow(VS::Items::ArmorLoadout* armor, char* menu_text[],
+void FormatLiveArmorRow(const Items::ArmorLoadout* armor, char* menu_text[],
                         int* row_type, void* buffer) {
-  FormatRecordRow<VS::Items::ArmorLoadout>(FormatArmorRow, armor, menu_text,
-                                           row_type, buffer, nullptr);
+  FormatItemRow(FormatArmorRow, armor, menu_text, row_type, buffer);
 }
 
-void FormatLiveInventoryArmorRow(VS::Items::InventoryArmor* armor,
-                                 char* menu_text[], int* row_type,
-                                 void* buffer) {
-  FormatRecordRow<VS::Items::InventoryArmor>(
-      FormatInventoryArmorRow, armor, menu_text, row_type, buffer, nullptr);
+void FormatLiveInventoryArmorRow(const Items::ArmorItem* armor,
+                                 char* menu_text[], int* row_type, void* buffer,
+                                 const Items::InventoryModel* inventory) {
+  FormatItemRow(FormatInventoryArmorRow, armor, menu_text, row_type, buffer,
+                inventory);
 }
 
-void FormatLiveGemRow(VS::Items::InventoryGem* gem, char* menu_text[],
-                      int* row_type, void* buffer) {
-  FormatRecordRow<VS::Items::InventoryGem>(FormatGemRow, gem, menu_text,
-                                           row_type, buffer, nullptr);
+void FormatLiveGemRow(const Items::GemItem* gem, char* menu_text[],
+                      int* row_type, void* buffer,
+                      const Items::InventoryModel* inventory) {
+  FormatItemRow(FormatGemRow, gem, menu_text, row_type, buffer, inventory);
 }
 
-void FormatLiveMiscItemRow(VS::Items::InventoryMisc* misc, char* menu_text[],
-                           int* row_type, void* buffer) {
-  FormatRecordRow<VS::Items::InventoryMisc>(FormatMiscItemRow, misc, menu_text,
-                                            row_type, buffer, nullptr);
+void FormatLiveMiscItemRow(const Items::MiscItem* misc, char* menu_text[],
+                           int* row_type, void* buffer,
+                           const Items::InventoryModel* inventory) {
+  FormatItemRow(FormatMiscItemRow, misc, menu_text, row_type, buffer,
+                inventory);
 }
 
 int LoadLiveItemText(int load) {

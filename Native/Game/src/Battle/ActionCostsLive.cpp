@@ -67,8 +67,8 @@ class LiveCostActor final : public ActionCostActor {
     actor_->action_recovery_timer = value;
   }
   std::uint8_t RecoveryBonus() override { return actor_->recovery_delay_bonus; }
-  std::uint8_t WeaponRecoveryDelay() override {
-    return static_cast<std::uint8_t>(actor_->weapon.recovery_delay);
+  std::uint16_t WeaponRecoveryDelay() override {
+    return actor_->weapon.recovery_delay;
   }
   std::uint32_t Statuses() override {
     return static_cast<std::uint32_t>(actor_->statuses);

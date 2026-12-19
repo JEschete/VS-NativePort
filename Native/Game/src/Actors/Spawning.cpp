@@ -4,7 +4,7 @@
 
 namespace VS::Actors {
 namespace {
-using VS::Items::EquipmentPart;
+using EquipmentPart = VS::Items::records::Part;
 using DpSplash = std::array<std::uint8_t, layout::kLimbDpSplashTargets>;
 
 constexpr VS::Items::PartAffinities kStartingArmorAffinities{

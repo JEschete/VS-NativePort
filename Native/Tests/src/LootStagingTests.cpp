@@ -1,538 +1,625 @@
+#include <array>
 #include <cstddef>
-#include <cstdint>
-#include <type_traits>
+#include <optional>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
-#include "Content/ModuleData.hpp"
-#include "Items/Inventory.hpp"
+#include "Field/LoadedRoom.hpp"
+#include "Items/ChestLoot.hpp"
+#include "Items/EquipmentStats.hpp"
+#include "Items/Loot.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Loot/LootStaging.hpp"
 #include "Menu/Loot/LootStagingLive.hpp"
+#include "Menu/LootTestItems.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace items = VS::Items;
-namespace staging = VS::Menu::Loot;
-namespace live = VS::Menu::Loot::Live;
-namespace inventory = VS::Items::Inventory;
+namespace loot = VS::Menu::Loot;
+namespace support = VS::tests::loot_support;
+using support::Ok;
+using support::Take;
+using Table = items::InventoryTable;
 
 struct LiveStageFixture {
-  VS::Items::InventoryContents staged{};
-  VS::Items::InventoryContents* previous{VS::Menu::Loot::stagedInventory};
+  items::InventoryModel staged = support::Model();
+  items::InventoryModel* previous = loot::stagedInventory;
 
-  LiveStageFixture() { VS::Menu::Loot::stagedInventory = &staged; }
-  ~LiveStageFixture() { VS::Menu::Loot::stagedInventory = previous; }
+  LiveStageFixture() { loot::stagedInventory = &staged; }
+  ~LiveStageFixture() { loot::stagedInventory = previous; }
+  LiveStageFixture(const LiveStageFixture&) = delete;
+  LiveStageFixture& operator=(const LiveStageFixture&) = delete;
 };
 
-items::LootedWeapon MakeWeapon() {
-  items::LootedWeapon source{};
-  source.blade.id = 0x31;
-  source.blade.index = 0xE1;
-  source.grip.id = 0x1234;
-  source.grip.index = 0xE2;
-  source.gems[0].id = 0x234;
-  source.gems[0].index = 0xE3;
-  source.gems[2].id = 0x236;
-  source.name[0] = 'W';
-  source.name.back() = 'Z';
-  return source;
+class Draw final : public items::ItemRandom {
+ public:
+  int value = 0;
+  std::size_t count = 0;
+  std::int32_t NextBounded(std::int32_t) override {
+    ++count;
+    return value;
+  }
+  std::int32_t NextAveraged(std::int32_t bound) override {
+    return NextBounded(bound);
+  }
+};
+
+items::WeaponLoadout EnemyWeapon() {
+  const auto native = support::Weapon();
+  items::WeaponLoadout weapon;
+  Ok(items::ReadInventoryBladeStats(weapon.blade, native.blade,
+                                    *support::Catalog()));
+  Ok(items::ReadInventoryGripStats(weapon.grip, native.grip,
+                                   *support::Catalog()));
+  for (std::size_t i = 0; i < native.gems.size(); ++i) {
+    if (native.gems[i]) {
+      Ok(items::ReadInventoryGemStats(weapon.gems[i], *native.gems[i],
+                                      *support::Catalog()));
+    }
+  }
+  weapon.name = native.name;
+  weapon.drop_rate = 255;
+  return weapon;
 }
 
-items::LootedShield MakeShield() {
-  items::LootedShield source{};
-  source.shield.id = 0x45;
-  source.shield.limb = 3;
-  source.shield.index = 0xE2;
-  source.gems[0].id = 0x234;
-  source.gems[2].id = 0x236;
-  return source;
-}
-
-template <typename Entry>
-bool IsBound(unsigned address, Entry entry) {
-  return VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
-                                           "MENU/MENUB.PRG", address) ==
-         reinterpret_cast<const void*>(entry);
-}
-
-void FillBlades(items::InventoryContents& target, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) {
-    target.blades[i].id = static_cast<std::uint8_t>(i + 1);
+void CheckLootGemAttributes(const std::optional<items::GemItem>& gem,
+                            const items::Attributes& expected) {
+  if (gem) {
+    CHECK(gem->attributes == expected);
+  } else {
+    FAIL("expected loot gem missing");
   }
 }
 
-void FillGrips(items::InventoryContents& target, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) {
-    target.grips[i].id = static_cast<std::uint16_t>(i + 1);
+void CheckAttachedLootGem(const items::InventoryModel& model,
+                          items::ItemHandle parent,
+                          const std::optional<std::uint16_t>& socket,
+                          const items::GemItem& expected) {
+  REQUIRE(socket);
+  if (!socket) return;
+  const auto handle = model.HandleAt(Table::kGem, *socket);
+  if (!handle) {
+    FAIL("sparse gem missing");
+    return;
+  }
+  const auto* gem = model.Gem(*handle);
+  if (gem == nullptr) {
+    FAIL("sparse gem missing");
+    return;
+  }
+  CHECK(*gem == expected);
+  CHECK(Take(model.Parent(*handle)) == parent);
+  CHECK_FALSE(loot::CanClaimStagedItem(support::Model(), *handle, model));
+}
+
+void CheckDeliveredParts(const items::InventoryModel& model,
+                         const items::WeaponItem& weapon,
+                         const items::LootedWeapon& expected) {
+  const auto blade_handle = model.HandleAt(Table::kBlade, weapon.blade);
+  const auto grip_handle = model.HandleAt(Table::kGrip, weapon.grip);
+  const auto* blade = blade_handle ? model.Blade(*blade_handle) : nullptr;
+  const auto* grip = grip_handle ? model.Grip(*grip_handle) : nullptr;
+  if (!blade || !grip) {
+    FAIL("delivered weapon part missing");
+    return;
+  }
+  CHECK(*blade == expected.blade);
+  CHECK(*grip == expected.grip);
+}
+
+void Fill(items::InventoryModel& model, Table table) {
+  for (std::size_t i = 0; i < model.Policy().Capacity(table); ++i) {
+    switch (table) {
+      case Table::kWeapon: {
+        auto weapon = support::Weapon();
+        weapon.gems.clear();
+        Take(loot::StageWeapon(weapon, model));
+        break;
+      }
+      case Table::kBlade:
+        Take(model.Add(support::Blade()));
+        break;
+      case Table::kGrip:
+        Take(model.Add(support::Grip()));
+        break;
+      case Table::kGem:
+        Take(model.Add(support::Gem()));
+        break;
+      case Table::kShield: {
+        auto shield = support::Shield();
+        shield.gems.clear();
+        Take(loot::StageShield(shield, model));
+        break;
+      }
+      default:
+        FAIL("unsupported full-table fixture");
+    }
   }
 }
 
-void FillGems(items::InventoryContents& target, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) {
-    target.gems[i].id = static_cast<std::uint16_t>(i + 1);
-  }
-}
-
-void FillWeapons(items::InventoryContents& target, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) {
-    target.weapons[i].blade = 1;
-  }
-}
-
-void FillShields(items::InventoryContents& target, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) {
-    target.shields[i].base.id = static_cast<std::uint8_t>(i + 1);
-  }
-}
-
-void FillArmor(items::InventoryContents& target, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) {
-    target.armor[i].id = static_cast<std::uint8_t>(i + 1);
-  }
-}
-
-void FillMisc(items::InventoryContents& target, std::size_t count) {
-  for (std::size_t i = 0; i < count; ++i) {
-    target.misc[i].id = static_cast<std::uint16_t>(i + 1);
-  }
+VS::Content::RoomLoot AuthoredLoot() {
+  namespace content = VS::Content;
+  content::RoomLootBlade blade{.item = 1,
+                               .weapon_model = 2,
+                               .category = 1,
+                               .max_dp = 50,
+                               .max_pp = 100,
+                               .dp = 40,
+                               .pp = 10,
+                               .strength = 513,
+                               .intelligence = -300,
+                               .agility = 256,
+                               .cost = 4,
+                               .damage_type = 1,
+                               .recovery_delay = 300,
+                               .range = 2,
+                               .attack_shape = 3,
+                               .attack_angle = 20,
+                               .material = 3};
+  content::RoomLootGrip grip{.item = 96,
+                             .category = 1,
+                             .gem_slots = 3,
+                             .strength = 400,
+                             .intelligence = -500};
+  content::RoomLootGem gem{.item = 261,
+                           .gem_effects = 1,
+                           .strength = -301,
+                           .intelligence = 700,
+                           .agility = 257};
+  content::RoomLootArmor armor{.item = 143,
+                               .weapon_model = 1,
+                               .category = 2,
+                               .max_dp = 40,
+                               .dp = 30,
+                               .strength = 500,
+                               .agility = -600,
+                               .material = 4};
+  content::RoomLoot loot;
+  loot.weapon =
+      content::RoomLootWeapon{.difficulty_flags = 3,
+                              .blade = blade,
+                              .grip = grip,
+                              .gems = {std::nullopt, std::nullopt, gem},
+                              .name = {'W', 0xE7}};
+  loot.blade = content::RoomLootPart<content::RoomLootBlade>{3, blade};
+  loot.grip = content::RoomLootPart<content::RoomLootGrip>{3, grip};
+  loot.armor = {std::nullopt,
+                content::RoomLootPart<content::RoomLootArmor>{2, armor}};
+  armor.item = 207;
+  loot.accessory = content::RoomLootPart<content::RoomLootArmor>{3, armor};
+  armor.item = 127;
+  armor.category = 1;
+  armor.gem_slots = 3;
+  loot.shield = content::RoomLootShield{
+      .difficulty_flags = 3, .shield = armor, .gems = {gem, std::nullopt, gem}};
+  loot.gem = content::RoomLootPart<content::RoomLootGem>{3, gem};
+  loot.items = {
+      std::nullopt,
+      content::RoomLootItem{.item = 323, .difficulty_flags = 3, .count = 5}};
+  return loot;
 }
 }  // namespace
 
-TEST_CASE("F02846 blade staging copies the record and uses all sixteen slots",
-          "[loot-staging][F02846]") {
-  items::InventoryContents target{};
-  items::InventoryBlade blade{};
-  blade.id = 0x35;
-  blade.material = 0x1245;
-  blade.assembled_weapon_index = static_cast<char>(-31);
-  blade.index = static_cast<char>(-30);
-
-  CHECK(staging::StageBlade(blade, 7, target) == 1);
-  CHECK(target.blades[0].id == blade.id);
-  CHECK(target.blades[0].material == blade.material);
-  CHECK(target.blades[0].assembled_weapon_index == 7);
-  CHECK(target.blades[0].index == 1);
+TEST_CASE("Loot staging retains wide native part values",
+          "[loot-native][loot-staging][F02846][F02847][F02848][F02850]") {
+  auto model = support::Model();
+  auto blade_source = support::Blade(14);
+  blade_source.material = "material.damascus";
+  blade_source.durability = {0x1234, 0x2345, 120, 240};
+  auto grip_source = support::Grip();
+  grip_source.definition = "grip.item-97";
+  grip_source.gem_capacity = 2;
+  const auto gem_source = support::Gem(262);
+  auto armor_source = support::Armor(144);
+  armor_source.material = "material.silver";
+  armor_source.durability = {300, 400, 50, 90};
+  armor_source.worn_limb = 2;
+  const auto blade = Take(loot::StageBlade(blade_source, model));
+  const auto grip = Take(loot::StageGrip(grip_source, model));
+  const auto gem = Take(loot::StageGem(gem_source, model));
+  const auto armor = Take(loot::StageArmor(armor_source, model));
+  const auto* blade_value = model.Blade(blade);
+  const auto* grip_value = model.Grip(grip);
+  const auto* gem_value = model.Gem(gem);
+  const auto* armor_item = model.Armor(armor);
+  if (!blade_value || !grip_value || !gem_value || !armor_item) {
+    FAIL("staged part missing");
+    return;
+  }
+  CHECK(*blade_value == blade_source);
+  CHECK(*grip_value == grip_source);
+  CHECK(*gem_value == gem_source);
+  armor_source.worn_limb = items::kNotWorn;
+  CHECK(*armor_item == armor_source);
 }
 
-TEST_CASE("F02846 blade staging uses every inventory slot",
-          "[loot-staging][F02846]") {
-  items::InventoryBlade blade{};
-  items::InventoryContents last{};
-  FillBlades(last, items::kBladeSlots - 1);
-  CHECK(staging::StageBlade(blade, 3, last) ==
-        static_cast<int>(items::kBladeSlots));
-  CHECK(last.blades.back().id == blade.id);
-  CHECK(last.blades.back().index == items::kBladeSlots);
-
-  FillBlades(last, items::kBladeSlots);
-  const auto full = last;
-  CHECK(staging::StageBlade(blade, 3, last) == 0);
-  CHECK(last == full);
+TEST_CASE("Loot weapon delivery preserves sparse sockets and checked parents",
+          "[loot-native][loot-staging][F02849]") {
+  auto model = support::Model();
+  const auto source = support::Weapon();
+  const auto handle = Take(loot::StageWeapon(source, model));
+  const auto* weapon = model.Weapon(handle);
+  if (weapon == nullptr) {
+    FAIL("weapon delivery missing");
+    return;
+  }
+  CHECK(weapon->name == source.name);
+  CheckDeliveredParts(model, *weapon, source);
+  REQUIRE(weapon->gems[0]);
+  CHECK_FALSE(weapon->gems[1]);
+  CheckAttachedLootGem(model, handle, weapon->gems[2], support::Gem(262));
 }
 
-TEST_CASE("F02847 grip staging copies the record and uses all sixteen slots",
-          "[loot-staging][F02847]") {
-  items::InventoryContents target{};
-  items::InventoryGrip grip{};
-  grip.id = 0x1234;
-  grip.gem_slots = 3;
-  grip.assembled_weapon_index = 0xE1;
-  grip.index = 0xE2;
-
-  CHECK(staging::StageGrip(grip, 6, target) == 1);
-  CHECK(target.grips[0].id == grip.id);
-  CHECK(target.grips[0].gem_slots == grip.gem_slots);
-  CHECK(target.grips[0].assembled_weapon_index == 6);
-  CHECK(target.grips[0].index == 1);
+TEST_CASE("Loot delivery rolls every table back when a weapon cannot fit",
+          "[loot-native][loot-staging][F02849]") {
+  const auto full_table =
+      GENERATE(Table::kWeapon, Table::kBlade, Table::kGrip, Table::kGem);
+  auto model = support::Model();
+  Fill(model, full_table);
+  const auto sentinel = Take(model.Add(support::Misc()));
+  const auto before = model.State();
+  CHECK_FALSE(loot::StageWeapon(support::Weapon(), model));
+  CHECK(model.State() == before);
+  CHECK(model.Check(sentinel));
 }
 
-TEST_CASE("F02847 grip staging uses every inventory slot",
-          "[loot-staging][F02847]") {
-  items::InventoryGrip grip{};
-  items::InventoryContents last{};
-  FillGrips(last, items::kGripSlots - 1);
-  CHECK(staging::StageGrip(grip, 2, last) ==
-        static_cast<int>(items::kGripSlots));
-  CHECK(last.grips.back().index == items::kGripSlots);
+TEST_CASE("Loot shield staging keeps sparse sockets without slot-byte flags",
+          "[loot-native][loot-staging][F02851]") {
+  auto model = support::Model();
+  auto source = support::Shield();
+  source.shield.worn_limb = 7;
+  const auto handle = Take(loot::StageShield(source, model));
+  const auto* shield = model.Shield(handle);
+  if (shield == nullptr) {
+    FAIL("shield delivery missing");
+    return;
+  }
+  CHECK_FALSE(shield->gems[1]);
+  const auto& socket = shield->gems[2];
+  REQUIRE(socket);
+  if (!socket) return;
+  const auto gem = model.HandleAt(Table::kGem, *socket);
+  if (!gem) {
+    FAIL("shield gem missing");
+    return;
+  }
+  CHECK(Take(model.Parent(*gem)) == handle);
+  source.shield.worn_limb = items::kNotWorn;
+  CHECK(shield->base == source.shield);
+}
 
-  FillGrips(last, items::kGripSlots);
-  const auto full = last;
-  CHECK(staging::StageGrip(grip, 2, last) == 0);
-  CHECK(last == full);
+TEST_CASE("Loot shield delivery rolls back a full parent or gem table",
+          "[loot-native][loot-staging][F02851]") {
+  const auto full_table = GENERATE(Table::kShield, Table::kGem);
+  auto model = support::Model();
+  Fill(model, full_table);
+  const auto before = model.State();
+  CHECK_FALSE(loot::StageShield(support::Shield(), model));
+  CHECK(model.State() == before);
+}
+
+TEST_CASE("Loot refuses excess sockets without allocating partial equipment",
+          "[loot-native][loot-staging]") {
+  auto model = support::Model();
+  auto weapon = support::Weapon();
+  weapon.gems.push_back(std::nullopt);
+  auto shield = support::Shield();
+  shield.gems.push_back(support::Gem());
+  const auto before = model.State();
+  CHECK_FALSE(loot::StageWeapon(weapon, model));
+  CHECK_FALSE(loot::StageShield(shield, model));
+  CHECK(model.State() == before);
+}
+
+TEST_CASE("Loot delivery rolls back when only the first sparse gem fits",
+          "[loot-native][loot-staging]") {
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kGem)] = 1;
+  auto model = support::Model(policy);
+  const auto held = Take(model.Add(support::Misc()));
+  const auto before = model.State();
+  CHECK_FALSE(loot::StageWeapon(support::Weapon(), model));
+  CHECK(model.State() == before);
+  CHECK_FALSE(loot::StageShield(support::Shield(), model));
+  CHECK(model.State() == before);
+  CHECK(model.Check(held));
+}
+
+TEST_CASE("Loot handles address slots beyond a byte and reject reused slots",
+          "[loot-native][loot-staging]") {
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kGem)] = 300;
+  auto model = support::Model(policy);
+  std::optional<items::ItemHandle> last;
+  for (std::size_t i = 0; i < 300; ++i) {
+    last = Take(loot::StageGem(support::Gem(), model));
+  }
+  if (!last) FAIL("missing wide gem slot");
+  CHECK(last->slot > 255);
+  CHECK(model.Gem(*last) != nullptr);
+  Ok(model.Remove(*last));
+  const auto replacement = Take(loot::StageGem(support::Gem(262), model));
+  CHECK(replacement.slot == last->slot);
+  CHECK_FALSE(model.Check(*last));
+  CHECK(model.Check(replacement));
+}
+
+TEST_CASE("Loot staging keeps separate stacks while claiming merges natively",
+          "[loot-native][loot-staging][F02852]") {
+  auto staged = support::Model();
+  const auto first = Take(loot::StageMiscItem({3, support::Misc(3)}, staged));
+  const auto second = Take(loot::StageMiscItem({3, support::Misc(4)}, staged));
+  CHECK(first != second);
+  auto target = support::Model();
+  const auto held = Take(target.Add(support::Misc(90)));
+  CHECK(Take(loot::ClaimStagedItem(target, first, staged)) == held);
+  CHECK(Take(loot::ClaimStagedItem(target, second, staged)) == held);
+  const auto* stack = target.Misc(held);
+  if (stack == nullptr) FAIL("receiving stack missing");
+  CHECK(stack->count == 97);
+  CHECK(staged.State().misc.empty());
+  CHECK_FALSE(staged.Check(first));
+}
+
+TEST_CASE("Refused loot claims roll back stack merges and source removal",
+          "[loot-native][loot-staging]") {
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kMisc)] = 2;
+  auto target = support::Model(policy);
+  const auto held = Take(target.Add(support::Misc(90)));
+  Take(target.Add(support::Misc(1, 324)));
+  auto staged = support::Model();
+  const auto incoming = Take(staged.Add(support::Misc(25)));
+  const auto before = target.State();
+  const auto original = staged.State();
+  CHECK_FALSE(loot::CanClaimStagedItem(target, incoming, staged));
+  CHECK_FALSE(loot::ClaimStagedItem(target, incoming, staged));
+  CHECK(target.State() == before);
+  CHECK(staged.State() == original);
+  CHECK(target.Check(held));
+  CHECK(staged.Check(incoming));
+}
+
+TEST_CASE("Loot claims reject stale and foreign handles without owner changes",
+          "[loot-native][loot-staging]") {
+  auto source = support::Model();
+  const auto item = Take(source.Add(support::Blade()));
+  auto other = source;
+  auto target = support::Model();
+  const auto held = Take(target.Add(support::Misc()));
+  const auto before = target.State();
+  CHECK_FALSE(loot::ClaimStagedItem(target, item, other));
+  Ok(source.Remove(item));
+  const auto replacement = Take(source.Add(support::Blade(2)));
+  CHECK_FALSE(loot::ClaimStagedItem(target, item, source));
+  CHECK(source.Check(replacement));
+  CHECK(target.State() == before);
+  CHECK(target.Check(held));
+}
+
+TEST_CASE("Loot claim preserves sparse assemblies and invalidates their source",
+          "[loot-native][loot-staging]") {
+  auto source = support::Model();
+  const auto item = Take(loot::StageWeapon(support::Weapon(), source));
+  auto target = support::Model();
+  const auto delivered = Take(loot::ClaimStagedItem(target, item, source));
+  const auto* weapon = target.Weapon(delivered);
+  if (weapon == nullptr) FAIL("claimed weapon missing");
+  CHECK_FALSE(weapon->gems[1]);
+  REQUIRE(weapon->gems[2]);
+  CHECK(source.State().weapons.empty());
+  CHECK(source.State().blades.empty());
+  CHECK(source.State().gems.empty());
+  CHECK_FALSE(source.Check(item));
 }
 
 TEST_CASE(
-    "F02848 gem staging preserves its owner and uses all forty-eight slots",
-    "[loot-staging][F02848]") {
-  items::InventoryContents target{};
-  items::InventoryGem gem{};
-  gem.id = 0x1234;
-  gem.strength = -7;
-  gem.set_item_index = 0xE1;
-  gem.index = 0xE2;
-
-  CHECK(staging::StageGem(gem, 0x82, target) == 1);
-  CHECK(target.gems[0].id == gem.id);
-  CHECK(target.gems[0].strength == gem.strength);
-  CHECK(target.gems[0].set_item_index == 0x82);
-  CHECK(target.gems[0].index == 1);
+    "Live loot staging returns native handles without replacing its owner",
+    "[loot-native][loot-staging][live]") {
+  LiveStageFixture fixture;
+  const auto held = Take(fixture.staged.Add(support::Misc()));
+  const auto source = support::Weapon();
+  const auto staged = loot::Live::StageWeapon(&source);
+  if (!staged) FAIL("live weapon staging failed");
+  CHECK(fixture.staged.Weapon(*staged) != nullptr);
+  CHECK(fixture.staged.Check(held));
+  const auto before = fixture.staged.State();
+  CHECK_FALSE(loot::Live::StageWeapon(nullptr));
+  CHECK(fixture.staged.State() == before);
 }
 
-TEST_CASE("F02848 gem staging uses every inventory slot",
-          "[loot-staging][F02848]") {
-  items::InventoryGem gem{};
-  items::InventoryContents last{};
-  FillGems(last, items::kGemSlots - 1);
-  CHECK(staging::StageGem(gem, 4, last) == static_cast<int>(items::kGemSlots));
-  CHECK(last.gems.back().index == items::kGemSlots);
-
-  FillGems(last, items::kGemSlots);
-  const auto full = last;
-  CHECK(staging::StageGem(gem, 4, last) == 0);
-  CHECK(last == full);
+TEST_CASE("Enemy drops retain wide native attributes and sparse sockets",
+          "[loot-native][loot-drops]") {
+  const auto source = EnemyWeapon();
+  items::LootedWeapon dropped;
+  Draw random;
+  REQUIRE(
+      items::RollEnemyWeaponDrop(dropped, source, random, *support::Catalog()));
+  CHECK(dropped.blade.attributes == support::Blade().attributes);
+  CHECK(dropped.grip.attributes == support::Grip().attributes);
+  CHECK_FALSE(dropped.gems[1]);
+  REQUIRE(dropped.gems[2]);
+  CheckLootGemAttributes(dropped.gems[2], support::Gem(262).attributes);
+  auto staged = support::Model();
+  CHECK(loot::StageWeapon(dropped, staged));
+  CHECK(random.count == 1);
 }
 
-TEST_CASE("F02849 weapon staging copies its entry", "[loot-staging][F02849]") {
-  const auto source = MakeWeapon();
-  items::InventoryContents target{};
-  CHECK(staging::StageWeapon(source, target) == 1);
-  CHECK(target.weapons[0].index == 1);
-  CHECK(target.weapons[0].blade == 1);
-  CHECK(target.weapons[0].grip == 1);
-  CHECK(target.weapons[0].name == source.name);
+TEST_CASE(
+    "Enemy drop conversion fails atomically and clears old sockets on reuse",
+    "[loot-native][loot-drops]") {
+  auto source = EnemyWeapon();
+  auto dropped = support::Weapon();
+  const auto before = dropped;
+  Draw random;
+  source.gems[2].id = 600;
+  CHECK_FALSE(
+      items::RollEnemyWeaponDrop(dropped, source, random, *support::Catalog()));
+  CHECK(dropped == before);
+  source.gems[2] = {};
+  REQUIRE(
+      items::RollEnemyWeaponDrop(dropped, source, random, *support::Catalog()));
+  CHECK_FALSE(dropped.gems[2]);
+  source.drop_rate = 0;
+  const auto successful = dropped;
+  CHECK_FALSE(
+      items::RollEnemyWeaponDrop(dropped, source, random, *support::Catalog()));
+  CHECK(dropped == successful);
 }
 
-TEST_CASE("F02849 weapon staging copies blade and grip components",
-          "[loot-staging][F02849]") {
-  const auto source = MakeWeapon();
-  items::InventoryContents target{};
-  CHECK(staging::StageWeapon(source, target) == 1);
-  CHECK(target.blades[0].id == source.blade.id);
-  CHECK(target.blades[0].assembled_weapon_index == 1);
-  CHECK(target.blades[0].index == 1);
-  CHECK(target.grips[0].id == source.grip.id);
-  CHECK(target.grips[0].assembled_weapon_index == 1);
-  CHECK(target.grips[0].index == 1);
+TEST_CASE("Enemy shield drops preserve native base values and socket positions",
+          "[loot-native][loot-drops]") {
+  const auto native = support::Shield();
+  items::ShieldLoadout source;
+  source.drop_rate = 255;
+  Ok(items::ReadInventoryArmorStats(source.base, native.shield,
+                                    *support::Catalog()));
+  Ok(items::ReadInventoryGemStats(source.gems[2], support::Gem(262),
+                                  *support::Catalog()));
+  Draw random;
+  items::LootedShield dropped;
+  REQUIRE(
+      items::RollEnemyShieldDrop(dropped, source, random, *support::Catalog()));
+  CHECK(dropped.shield.attributes == native.shield.attributes);
+  CHECK_FALSE(dropped.gems[0]);
+  CHECK_FALSE(dropped.gems[1]);
+  REQUIRE(dropped.gems[2]);
+  CheckLootGemAttributes(dropped.gems[2], support::Gem(262).attributes);
+  auto staged = support::Model();
+  CHECK(loot::StageShield(dropped, staged));
 }
 
-TEST_CASE("F02849 weapon staging maps each gem reference",
-          "[loot-staging][F02849]") {
-  const auto source = MakeWeapon();
-  items::InventoryContents target{};
-  CHECK(staging::StageWeapon(source, target) == 1);
-  CHECK(target.weapons[0].gems[0] == 1);
-  CHECK(target.weapons[0].gems[1] == 0);
-  CHECK(target.weapons[0].gems[2] == 2);
+TEST_CASE("Script item drops resolve stable native definitions before staging",
+          "[loot-native][loot-drops]") {
+  items::BattleLoot dropped;
+  const std::array<items::MiscItemStack, 2> stacks{{{323, 4}, {458, 1}}};
+  REQUIRE(items::CopyGuaranteedEnemyItemDrops(dropped, stacks,
+                                              *support::Catalog()));
+  CHECK(dropped.misc[0].item == support::Misc(4));
+  CHECK(dropped.misc[1].item == support::Misc(1, 458));
+  auto staged = support::Model();
+  CHECK(loot::StageMiscItem(dropped.misc[0], staged));
+  CHECK(loot::StageMiscItem(dropped.misc[1], staged));
 }
 
-TEST_CASE("F02849 weapon staging copies each gem component",
-          "[loot-staging][F02849]") {
-  const auto source = MakeWeapon();
-  items::InventoryContents target{};
-  CHECK(staging::StageWeapon(source, target) == 1);
-  CHECK(target.gems[0].id == source.gems[0].id);
-  CHECK(target.gems[0].set_item_index == 1);
-  CHECK(target.gems[0].index == 1);
-  CHECK(target.gems[1].id == source.gems[2].id);
-  CHECK(target.gems[1].set_item_index == 1);
-  CHECK(target.gems[1].index == 2);
+TEST_CASE(
+    "Chest conversion retains native attributes and sparse authored sockets",
+    "[loot-native][loot-chest]") {
+  const auto native =
+      Take(items::ChestLoot(AuthoredLoot(), support::Catalog()));
+  CHECK(native.weapon.blade.attributes == support::Blade().attributes);
+  CHECK(native.weapon.blade.recovery_delay == 300);
+  CHECK(native.weapon.grip.attributes == support::Grip().attributes);
+  CHECK(native.weapon.blade.material == "material.bronze");
+  CHECK_FALSE(native.weapon.gems[0]);
+  CHECK_FALSE(native.weapon.gems[1]);
+  CheckLootGemAttributes(native.weapon.gems[2], support::Gem().attributes);
+  CHECK(static_cast<std::uint8_t>(native.weapon.name[1]) == 0xE7);
 }
 
-TEST_CASE("F02849 weapon staging uses the final component slots",
-          "[loot-staging][F02849]") {
-  auto source = MakeWeapon();
-  source.gems[2].id = 0;
-  items::InventoryContents last{};
-  FillWeapons(last, items::kWeaponSlots - 1);
-  FillBlades(last, items::kBladeSlots - 1);
-  FillGrips(last, items::kGripSlots - 1);
-  FillGems(last, items::kGemSlots - 1);
-  CHECK(staging::StageWeapon(source, last) ==
-        static_cast<int>(items::kWeaponSlots));
-  CHECK(last.weapons.back().index == items::kWeaponSlots);
-  CHECK(last.blades.back().index == items::kBladeSlots);
-  CHECK(last.grips.back().index == items::kGripSlots);
-  CHECK(last.gems.back().index == items::kGemSlots);
+TEST_CASE("Chest conversion preserves part identity and empty authored rows",
+          "[loot-native][loot-chest]") {
+  const auto native =
+      Take(items::ChestLoot(AuthoredLoot(), support::Catalog()));
+  CHECK(native.blade.blade.definition == "blade.item-1");
+  CHECK(native.grip.grip.definition == "grip.item-96");
+  CHECK(native.armor[0].armor.definition.empty());
+  CHECK(native.armor[1].armor.definition == "helm.item-143");
+  CHECK(native.accessory.armor.definition == "accessory.item-207");
+  CHECK(native.shield.shield.definition == "shield.item-127");
+  CHECK(native.gem.gem.definition == "gem.item-261");
+  CHECK(native.misc[0].item.definition.empty());
+  CHECK(native.misc[1].item == support::Misc(5));
 }
 
-TEST_CASE("F02849 weapon staging rejects a full parent table unchanged",
-          "[loot-staging][F02849]") {
-  const auto source = MakeWeapon();
-  items::InventoryContents full{};
-  FillWeapons(full, items::kWeaponSlots);
-  const auto before = full;
-  CHECK(staging::StageWeapon(source, full) == 0);
-  CHECK(full == before);
-}
-
-TEST_CASE("F02849 weapon staging rejects full component tables unchanged",
-          "[loot-staging][F02849]") {
-  const auto source = MakeWeapon();
-  for (const auto full_table : {0, 1, 2}) {
-    items::InventoryContents full{};
-    if (full_table == 0) FillBlades(full, items::kBladeSlots);
-    if (full_table == 1) FillGrips(full, items::kGripSlots);
-    if (full_table == 2) FillGems(full, items::kGemSlots);
-    const auto before = full;
-    CHECK(staging::StageWeapon(source, full) == 0);
-    CHECK(full == before);
+TEST_CASE("Authored chest equipment stages and claims without legacy records",
+          "[loot-native][loot-chest]") {
+  const auto native =
+      Take(items::ChestLoot(AuthoredLoot(), support::Catalog()));
+  auto staged = support::Model();
+  auto target = support::Model();
+  const auto item = Take(loot::StageWeapon(native.weapon, staged));
+  const auto claimed = Take(loot::ClaimStagedItem(target, item, staged));
+  const auto* weapon = target.Weapon(claimed);
+  if (weapon == nullptr) FAIL("claimed chest weapon missing");
+  const auto blade = target.HandleAt(Table::kBlade, weapon->blade);
+  if (!blade || target.Blade(*blade) == nullptr) {
+    FAIL("claimed chest blade missing");
+    return;
   }
+  CHECK(target.Blade(*blade)->attributes == native.weapon.blade.attributes);
+  CHECK_FALSE(weapon->gems[0]);
+  CHECK_FALSE(weapon->gems[1]);
+  CHECK(weapon->gems[2]);
+  CHECK_FALSE(staged.Check(item));
 }
 
-TEST_CASE("F02850 armor staging copies all fields and uses all sixteen slots",
-          "[loot-staging][F02850]") {
-  items::InventoryContents target{};
-  items::InventoryArmor armor{};
-  armor.id = 0x35;
-  armor.limb = 4;
-  armor.index = 0xE2;
-  armor.current_dp = 0x1234;
-
-  CHECK(staging::StageArmor(armor, target) == 1);
-  CHECK(target.armor[0].id == armor.id);
-  CHECK(target.armor[0].limb == armor.limb);
-  CHECK(target.armor[0].current_dp == armor.current_dp);
-  CHECK(target.armor[0].index == 1);
+TEST_CASE(
+    "Chest conversion refuses unknown definitions and unrepresentable fields",
+    "[loot-native][loot-chest]") {
+  const auto defect = GENERATE(0, 1, 2, 3, 4, 5);
+  auto authored = AuthoredLoot();
+  if (!authored.weapon) FAIL("fixture weapon missing");
+  switch (defect) {
+    case 0:
+      authored.weapon->blade.item = 600;
+      break;
+    case 1:
+      authored.weapon->grip.item = 1;
+      break;
+    case 2:
+      authored.weapon->blade.material = 8;
+      break;
+    case 3:
+      authored.weapon->blade.weapon_model = 256;
+      break;
+    case 4:
+      authored.weapon->blade.classes[0] = 128;
+      break;
+    case 5:
+      authored.weapon->name.resize(items::kNameBytes + 1);
+      break;
+    default:
+      FAIL("unknown chest fixture defect");
+      return;
+  }
+  const auto result = items::ChestLoot(authored, support::Catalog());
+  REQUIRE_FALSE(result);
+  if (!result) CHECK_FALSE(result.error().empty());
 }
 
-TEST_CASE("F02850 armor staging uses every inventory slot",
-          "[loot-staging][F02850]") {
-  items::InventoryArmor armor{};
-  items::InventoryContents last{};
-  FillArmor(last, items::kArmorSlots - 1);
-  CHECK(staging::StageArmor(armor, last) ==
-        static_cast<int>(items::kArmorSlots));
-  CHECK(last.armor.back().index == items::kArmorSlots);
-
-  FillArmor(last, items::kArmorSlots);
-  const auto full = last;
-  CHECK(staging::StageArmor(armor, last) == 0);
-  CHECK(last == full);
+TEST_CASE("Chest conversion refuses socket overflow and recovers on re-entry",
+          "[loot-native][loot-chest]") {
+  auto authored = AuthoredLoot();
+  if (!authored.weapon) FAIL("fixture weapon missing");
+  authored.weapon->grip.gem_slots = 1;
+  CHECK_FALSE(items::ChestLoot(authored, support::Catalog()));
+  authored.weapon->grip.gem_slots = 3;
+  CHECK(items::ChestLoot(authored, support::Catalog()));
+  authored.weapon->gems.push_back(std::nullopt);
+  CHECK_FALSE(items::ChestLoot(authored, support::Catalog()));
+  CHECK_FALSE(items::ChestLoot(AuthoredLoot(), {}));
 }
 
-TEST_CASE("F02851 shield staging copies its header and references",
-          "[loot-staging][F02851]") {
-  const auto source = MakeShield();
-  items::InventoryContents target{};
-  CHECK(staging::StageShield(source, target) == 1);
-  CHECK(target.shields[0].index == 0);
-  CHECK(target.shields[0].base.id == source.shield.id);
-  CHECK(target.shields[0].base.limb == 1);
-  CHECK(target.shields[0].base.index == source.shield.index);
-  CHECK(target.shields[0].gems[0] == 1);
-  CHECK(target.shields[0].gems[1] == 0);
-  CHECK(target.shields[0].gems[2] == 2);
-}
-
-TEST_CASE("F02851 shield staging copies the gem components",
-          "[loot-staging][F02851]") {
-  const auto source = MakeShield();
-  items::InventoryContents target{};
-  CHECK(staging::StageShield(source, target) == 1);
-  CHECK(target.gems[0].id == source.gems[0].id);
-  CHECK(target.gems[0].set_item_index == (1 | items::kShieldGemFlag));
-  CHECK(target.gems[0].index == 1);
-  CHECK(target.gems[1].id == source.gems[2].id);
-  CHECK(target.gems[1].set_item_index == (1 | items::kShieldGemFlag));
-  CHECK(target.gems[1].index == 2);
-}
-
-TEST_CASE("F02851 shield staging uses the final shield and gem slots",
-          "[loot-staging][F02851]") {
-  auto source = MakeShield();
-  source.gems[2].id = 0;
-  items::InventoryContents last{};
-  FillShields(last, items::kShieldSlots - 1);
-  FillGems(last, items::kGemSlots - 1);
-  CHECK(staging::StageShield(source, last) ==
-        static_cast<int>(items::kShieldSlots));
-  CHECK(last.shields.back().index == 0);
-  CHECK(last.shields.back().base.limb == items::kShieldSlots);
-  CHECK(last.gems.back().index == items::kGemSlots);
-  CHECK(last.gems.back().set_item_index ==
-        (items::kShieldSlots | items::kShieldGemFlag));
-}
-
-TEST_CASE("F02851 shield staging rejects a full shield table unchanged",
-          "[loot-staging][F02851]") {
-  const auto source = MakeShield();
-  items::InventoryContents full{};
-  FillShields(full, items::kShieldSlots);
-  const auto before = full;
-  CHECK(staging::StageShield(source, full) == 0);
-  CHECK(full == before);
-}
-
-TEST_CASE("F02851 shield staging rejects a full gem table unchanged",
-          "[loot-staging][F02851]") {
-  const auto source = MakeShield();
-  items::InventoryContents full{};
-  FillGems(full, items::kGemSlots);
-  const auto before = full;
-  CHECK(staging::StageShield(source, full) == 0);
-  CHECK(full == before);
-}
-
-TEST_CASE("F02852 misc staging does not merge and preserves the reserved index",
-          "[loot-staging][F02852]") {
-  items::InventoryContents target{};
-  items::LootedItem source{
-      .item_id = 0x1234, .difficulty_flags = 0x7F, .count = 9};
-  target.misc[0] = {source.item_id, 100, 0x44};
-  target.misc[1].index = 0x77;
-
-  CHECK(staging::StageMiscItem(source, target) == 2);
-  CHECK(target.misc[0].count == 100);
-  CHECK(target.misc[1].id == source.item_id);
-  CHECK(target.misc[1].count == source.count);
-  CHECK(target.misc[1].index == 0x77);
-}
-
-TEST_CASE("F02852 misc staging uses every inventory slot",
-          "[loot-staging][F02852]") {
-  items::LootedItem source{
-      .item_id = 0x1234, .difficulty_flags = 0x7F, .count = 9};
-  items::InventoryContents last{};
-  FillMisc(last, items::kMiscSlots - 1);
-  last.misc.back().index = 0x66;
-  CHECK(staging::StageMiscItem(source, last) ==
-        static_cast<int>(items::kMiscSlots));
-  CHECK(last.misc.back().id == source.item_id);
-  CHECK(last.misc.back().count == source.count);
-  CHECK(last.misc.back().index == 0x66);
-
-  FillMisc(last, items::kMiscSlots);
-  const auto full = last;
-  CHECK(staging::StageMiscItem(source, last) == 0);
-  CHECK(last == full);
-}
-
-TEST_CASE("F02846 live binding writes staged blades through the menu inventory",
-          "[loot-staging][F02846][live]") {
-  static_assert(std::is_same_v<decltype(&live::StageBlade),
-                               int (*)(VS::Items::InventoryBlade*, int)>);
-  LiveStageFixture fixture;
-  VS::Items::InventoryBlade blade{};
-  blade.id = 0x35;
-  blade.assembled_weapon_index = static_cast<char>(-31);
-  blade.index = static_cast<char>(-30);
-
-  CHECK(live::StageBlade(&blade, 7) == 1);
-  CHECK(fixture.staged.blades[0].id == blade.id);
-  CHECK(fixture.staged.blades[0].assembled_weapon_index == 7);
-  CHECK(fixture.staged.blades[0].index == 1);
-}
-
-TEST_CASE("F02847 live binding writes staged grips through the menu inventory",
-          "[loot-staging][F02847][live]") {
-  static_assert(std::is_same_v<decltype(&live::StageGrip),
-                               int (*)(VS::Items::InventoryGrip*, int)>);
-  LiveStageFixture fixture;
-  VS::Items::InventoryGrip grip{};
-  grip.id = 0x1234;
-  grip.assembled_weapon_index = 0xE1;
-  grip.index = 0xE2;
-
-  CHECK(live::StageGrip(&grip, 6) == 1);
-  CHECK(fixture.staged.grips[0].id == grip.id);
-  CHECK(fixture.staged.grips[0].assembled_weapon_index == 6);
-  CHECK(fixture.staged.grips[0].index == 1);
-}
-
-TEST_CASE("F02848 live binding writes staged gems through the menu inventory",
-          "[loot-staging][F02848][live]") {
-  static_assert(std::is_same_v<decltype(&live::StageGem),
-                               int (*)(VS::Items::InventoryGem*, int)>);
-  LiveStageFixture fixture;
-  VS::Items::InventoryGem gem{};
-  gem.id = 0x1234;
-  gem.set_item_index = 0xE1;
-  gem.index = 0xE2;
-
-  CHECK(live::StageGem(&gem, 0x82) == 1);
-  CHECK(fixture.staged.gems[0].id == gem.id);
-  CHECK(fixture.staged.gems[0].set_item_index == 0x82);
-  CHECK(fixture.staged.gems[0].index == 1);
-}
-
-TEST_CASE("F02849 live binding stages a weapon and its components",
-          "[loot-staging][F02849][live]") {
-  static_assert(std::is_same_v<decltype(&live::StageWeapon),
-                               int (*)(VS::Items::LootedWeapon*)>);
-  LiveStageFixture fixture;
-  VS::Items::LootedWeapon weapon{};
-  weapon.blade.id = 0x31;
-  weapon.grip.id = 0x1234;
-  weapon.gems[0].id = 0x234;
-  weapon.name[0] = 'W';
-
-  CHECK(live::StageWeapon(&weapon) == 1);
-  CHECK(fixture.staged.weapons[0].index == 1);
-  CHECK(fixture.staged.weapons[0].blade == 1);
-  CHECK(fixture.staged.weapons[0].grip == 1);
-  CHECK(fixture.staged.weapons[0].gems[0] == 1);
-  CHECK(fixture.staged.weapons[0].name[0] == 'W');
-  CHECK(fixture.staged.blades[0].assembled_weapon_index == 1);
-  CHECK(fixture.staged.grips[0].assembled_weapon_index == 1);
-  CHECK(fixture.staged.gems[0].set_item_index == 1);
-}
-
-TEST_CASE("F02850 live binding writes staged armor through the menu inventory",
-          "[loot-staging][F02850][live]") {
-  static_assert(std::is_same_v<decltype(&live::StageArmor),
-                               int (*)(VS::Items::InventoryArmor*)>);
-  LiveStageFixture fixture;
-  VS::Items::InventoryArmor armor{};
-  armor.id = 0x35;
-  armor.limb = 4;
-  armor.index = 0xE2;
-
-  CHECK(live::StageArmor(&armor) == 1);
-  CHECK(fixture.staged.armor[0].id == armor.id);
-  CHECK(fixture.staged.armor[0].limb == armor.limb);
-  CHECK(fixture.staged.armor[0].index == 1);
-}
-
-TEST_CASE("F02851 live binding stages a shield with its shield gem owner flag",
-          "[loot-staging][F02851][live]") {
-  static_assert(std::is_same_v<decltype(&live::StageShield),
-                               int (*)(VS::Items::LootedShield*)>);
-  LiveStageFixture fixture;
-  VS::Items::LootedShield shield{};
-  shield.shield.id = 0x45;
-  shield.gems[0].id = 0x234;
-
-  CHECK(live::StageShield(&shield) == 1);
-  CHECK(fixture.staged.shields[0].index == 0);
-  CHECK(fixture.staged.shields[0].base.limb == 1);
-  CHECK(fixture.staged.shields[0].gems[0] == 1);
-  CHECK(fixture.staged.gems[0].set_item_index == (1 | items::kShieldGemFlag));
-}
-
-TEST_CASE("F02852 live binding writes the misc ID and count",
-          "[loot-staging][F02852][live]") {
-  static_assert(std::is_same_v<decltype(&live::StageMiscItem),
-                               int (*)(VS::Items::LootedItem*)>);
-  LiveStageFixture fixture;
-  VS::Items::LootedItem item{};
-  item.item_id = 0x1234;
-  item.difficulty_flags = 0x7F;
-  item.count = 9;
-  fixture.staged.misc[0].index = 0x77;
-
-  CHECK(live::StageMiscItem(&item) == 1);
-  CHECK(fixture.staged.misc[0].id == item.item_id);
-  CHECK(fixture.staged.misc[0].count == item.count);
-  CHECK(fixture.staged.misc[0].index == 0x77);
-}
-
-TEST_CASE("F02846 through F02852 resolve their verified MENUB module entries",
-          "[loot-staging][module]") {
-  CHECK(IsBound(0x80107C54, &live::StageBlade));
-  CHECK(IsBound(0x80107CE8, &live::StageGrip));
-  CHECK(IsBound(0x80107D7C, &live::StageGem));
-  CHECK(IsBound(0x80107E10, &live::StageWeapon));
-  CHECK(IsBound(0x80107F1C, &live::StageArmor));
-  CHECK(IsBound(0x80107F9C, &live::StageShield));
-  CHECK(IsBound(0x8010808C, &live::StageMiscItem));
+TEST_CASE("A refused chest conversion leaves the current room intact",
+          "[loot-native][loot-chest]") {
+  VS::test_support::ScopedRoomInstance current(
+      VS::test_support::ContainerRoom(1));
+  auto* const previous = VS::Field::CurrentRoomInstance();
+  auto room = VS::test_support::ContainerRoom(1);
+  room.gameplay.loot = AuthoredLoot();
+  if (!room.gameplay.loot->weapon) FAIL("fixture weapon missing");
+  room.gameplay.loot->weapon->grip.gem_slots = 1;
+  CHECK_THROWS_AS(VS::Field::InstallCurrentRoom(room, support::Catalog()),
+                  std::invalid_argument);
+  CHECK(VS::Field::CurrentRoomInstance() == previous);
+  CHECK(current.Chests().front().loot.weapon.blade.definition.empty());
+  room.gameplay.loot->weapon->grip.gem_slots = 3;
+  auto& loaded = VS::Field::InstallCurrentRoom(room, support::Catalog());
+  REQUIRE(loaded.chests.size() == 1);
+  CHECK(loaded.chests.front().loot.weapon.blade.attributes ==
+        support::Blade().attributes);
 }

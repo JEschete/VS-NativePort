@@ -16,6 +16,7 @@
 #include "Actors/BattleActorState.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Content {
@@ -83,11 +84,6 @@ inline constexpr std::uint8_t kModelLoadMaterial = 2;
 // The sub-kind of a model load without a texture override.
 inline constexpr std::uint8_t kDefaultSubKind = 0xFF;
 
-// Ashley's inventory extents (vs_main_inventory_t).
-inline constexpr std::size_t kInventoryWeapons = 8;
-inline constexpr std::size_t kInventoryBlades = 16;
-inline constexpr std::size_t kInventoryShields = 8;
-inline constexpr std::size_t kInventoryArmor = 16;
 // The armor limb byte that marks an accessory.
 inline constexpr std::uint8_t kAccessoryLimb = 7;
 // The actor slot Ashley takes.
@@ -583,43 +579,12 @@ struct AshleySnapshot {
                          const AshleySnapshot&) = default;
 };
 
-struct InventoryWeaponView {
-  bool equipped = false;
-  // The weapon's blade, one-based into the blades.
-  std::uint8_t blade = 0;
-
-  friend bool operator==(const InventoryWeaponView&,
-                         const InventoryWeaponView&) = default;
-};
-
-struct InventoryModelView {
-  bool equipped = false;
-  std::uint8_t model = 0;
-  std::uint16_t material = 0;
-
-  friend bool operator==(const InventoryModelView&,
-                         const InventoryModelView&) = default;
-};
-
-// The parts of Ashley's inventory her spawn reads.
-struct AshleyInventory {
-  std::array<InventoryWeaponView, kInventoryWeapons> weapons{};
-  // `equipped` is unused for blades.
-  std::array<InventoryModelView, kInventoryBlades> blades{};
-  std::array<InventoryModelView, kInventoryShields> shields{};
-  // The limb each armor piece is worn on (1-6), or kAccessoryLimb.
-  std::array<std::uint8_t, kInventoryArmor> armor_limbs{};
-
-  friend bool operator==(const AshleyInventory&,
-                         const AshleyInventory&) = default;
-};
-
-// The equipment Ashley spawns with: the last equipped weapon and shield.
+// The equipped instances Ashley spawns with.
 struct AshleyEquipment {
-  std::optional<std::size_t> weapon;
+  std::optional<Items::ItemHandle> weapon;
   std::uint8_t blade_model = 0;
   std::uint16_t blade_material = 0;
-  std::optional<std::size_t> shield;
+  std::optional<Items::ItemHandle> shield;
   std::uint8_t shield_model = 0;
   std::uint16_t shield_material = 0;
 
@@ -687,10 +652,9 @@ struct EquippedModels {
 // kept.
 [[nodiscard]] SpawnPlacement RoomEnemyPlacement(
     const RoomSpawn& spawn, const std::optional<RememberedSpawn>& remembered);
-// The last equipped weapon and shield in Ashley's inventory; nothing when
-// the weapon names blade 0 or one past the blades (kAshleyBlade).
+// Nothing when an equipped instance cannot produce a native loadout.
 [[nodiscard]] std::optional<AshleyEquipment> ChooseAshleyEquipment(
-    const AshleyInventory& inventory);
+    const Items::InventoryModel& inventory);
 
 // --- Host
 // ------------------------------------------------------------------------
@@ -859,16 +823,17 @@ class ActorSpawnHost {
   virtual void SetHudBattleMode(int mode) = 0;
   virtual void ClearAshleySnapshotPending() = 0;
   virtual void RestoreCamera(std::int32_t pitch, std::int32_t distance) = 0;
-  [[nodiscard]] virtual AshleyInventory ReadAshleyInventory() const = 0;
+  [[nodiscard]] virtual const Items::InventoryModel& ReadAshleyInventory()
+      const = 0;
   [[nodiscard]] virtual CharacterTemplate AshleyTemplate() const = 0;
   // Each loads the character's equipment from the inventory entry, or
   // clears it without one.
   [[nodiscard]] virtual WeaponRange LoadAshleyWeapon(
-      std::optional<std::size_t> weapon) = 0;
-  virtual void LoadAshleyShield(std::optional<std::size_t> shield) = 0;
+      std::optional<Items::ItemHandle> weapon) = 0;
+  virtual void LoadAshleyShield(std::optional<Items::ItemHandle> shield) = 0;
   virtual void LoadAshleyArmor(std::size_t limb,
-                               std::optional<std::size_t> armor) = 0;
-  virtual void LoadAshleyAccessory(std::optional<std::size_t> armor) = 0;
+                               std::optional<Items::ItemHandle> armor) = 0;
+  virtual void LoadAshleyAccessory(std::optional<Items::ItemHandle> armor) = 0;
 };
 
 // --- Spawning

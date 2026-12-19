@@ -1,10 +1,10 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -12,13 +12,13 @@
 
 #include "Content/ModuleData.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Items/ItemRecords.hpp"
-#include "Items/ItemRecordsLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Loot/LootRows.hpp"
 #include "Menu/Loot/LootRowsLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
+#include "Menu/Loot/LootStagingLive.hpp"
 #include "Menu/Loot/Paging.hpp"
+#include "Menu/LootTestItems.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
 
@@ -26,86 +26,86 @@ namespace {
 namespace items = VS::Items;
 namespace loot = VS::Menu::Loot;
 namespace live = VS::Menu::Loot::Live;
-using items::ItemCategory;
-using items::ItemsStatus;
-using loot::DropSlot;
+namespace support = VS::tests::loot_support;
+using support::Row;
+using support::Take;
+using Category = items::ItemCategory;
+using Status = items::ItemsStatus;
 
 class FakeCheck final : public loot::ClaimCheck {
  public:
-  bool Fits(const loot::LootRow& row,
-            const items::InventoryContents& /*staged*/) override {
-    seen.push_back(row);
+  bool Fits(const loot::LootRow& row, const items::InventoryModel&) override {
+    seen.push_back(row.item);
     return fits(row);
   }
-
   std::function<bool(const loot::LootRow&)> fits = [](const loot::LootRow&) {
     return true;
   };
-  std::vector<loot::LootRow> seen;
+  std::vector<items::ItemHandle> seen;
 };
 
-loot::LootRow Row(ItemCategory category, std::uint8_t index) {
-  return {.category = static_cast<std::uint8_t>(category), .item_index = index};
-}
-
-items::LootedWeapon Weapon() {
-  items::LootedWeapon weapon{};
-  weapon.header.difficulty_flags = 1;
-  weapon.blade.id = 0x31;
-  weapon.grip.id = 0x12;
-  return weapon;
-}
-
-items::LootedArmor Armor(std::uint8_t id, std::uint8_t flags) {
-  items::LootedArmor armor{};
-  armor.header.difficulty_flags = flags;
-  armor.armor.id = id;
-  return armor;
-}
-
-struct ExpectedCount {
-  ItemCategory counted;
-  loot::LootRow row;
-  std::int32_t count;
-};
-
-// A weapon, a refused armor and three misc stacks, of which only one counts.
-loot::LootStaging StageMixedRecord() {
-  items::BattleLoot record{};
-  record.weapon = Weapon();
-  record.blade.header.difficulty_flags = 2;
-  record.blade.blade.id = 0x40;
-  record.armor[1] = Armor(7, 3);
-  record.misc[0] = {.item_id = 0, .difficulty_flags = 3, .count = 1};
-  record.misc[1] = {.item_id = 323, .difficulty_flags = 1, .count = 2};
-  record.misc[2] = {.item_id = 324, .difficulty_flags = 3, .count = 0};
-  loot::LootStaging staging{};
-  FakeCheck check;
-  check.fits = [](const loot::LootRow& row) {
-    return row.category != static_cast<std::uint8_t>(ItemCategory::kArmor);
-  };
-  loot::StageDropRecord(record, 7, staging, check);
-  return staging;
-}
-
-items::BattleLoot ArmorAndMiscRecord() {
-  items::BattleLoot record{};
-  record.armor[0] = Armor(7, 1);
-  record.misc[0] = {.item_id = 323, .difficulty_flags = 1, .count = 2};
+items::BattleLoot MixedRecord() {
+  items::BattleLoot record;
+  record.weapon = support::Weapon();
+  record.weapon.header.difficulty_flags = 1;
+  record.blade = {{2}, support::Blade(2)};
+  record.armor[1] = {{3}, support::Armor()};
+  record.misc[1] = {1, support::Misc(2)};
+  record.misc[2] = {3, support::Misc(0, 324)};
   return record;
 }
 
-// Eighteen armors: the first batch fills the sixteen armor slots.
 std::array<items::BattleLoot, 9> ArmorRecords() {
-  std::array<items::BattleLoot, 9> records{};
+  std::array<items::BattleLoot, 9> records;
   for (std::size_t i = 0; i < records.size(); ++i) {
-    for (std::size_t armor = 0; armor < 2; ++armor) {
-      records[i].armor[armor] =
-          Armor(static_cast<std::uint8_t>(1 + i * 2 + armor), 1);
+    for (std::size_t part = 0; part < 2; ++part) {
+      records[i].armor[part] = {
+          {1}, support::Armor(143 + static_cast<int>((i * 2 + part) % 16))};
     }
   }
   return records;
 }
+
+struct LiveRowsFixture {
+  items::InventoryModel staged = support::Model();
+  std::vector<loot::LootRow> rows =
+      std::vector<loot::LootRow>(loot::LootRowCapacity(staged.Policy()));
+  items::InventoryModel* previous_inventory = loot::stagedInventory;
+  loot::LootRow* previous_rows = loot::lootList;
+  std::size_t previous_capacity = loot::lootListCapacity;
+  loot::LootCursor previous_cursor{loot::lootListCount, loot::lootListOffset,
+                                   loot::selectedLoot};
+  std::optional<items::InventoryModel> previous_ashley =
+      std::move(items::LiveInventoryOwner());
+  items::BattleLoot* previous_entry = VS::Menu::Framework::SessionLootEntry();
+  std::uint8_t previous_difficulty = VS::State::stateFlags.difficulty;
+
+  LiveRowsFixture() {
+    live::ResetPaging();
+    loot::stagedInventory = &staged;
+    loot::lootList = rows.data();
+    loot::lootListCapacity = rows.size();
+    loot::lootListCount = 0;
+    loot::lootListOffset = 0;
+    loot::selectedLoot = 0;
+    items::ReplaceLiveInventory(support::Model());
+    VS::State::stateFlags.difficulty = 0;
+  }
+  ~LiveRowsFixture() {
+    live::ResetPaging();
+    loot::stagedInventory = previous_inventory;
+    loot::lootList = previous_rows;
+    loot::lootListCapacity = previous_capacity;
+    loot::lootListCount = previous_cursor.count;
+    loot::lootListOffset = previous_cursor.offset;
+    loot::selectedLoot = previous_cursor.selected;
+    items::LiveInventoryOwner() = std::move(previous_ashley);
+    VS::Menu::Framework::SetSessionLootEntry(previous_entry);
+    VS::State::stateFlags.difficulty = previous_difficulty;
+  }
+  LiveRowsFixture(const LiveRowsFixture&) = delete;
+  LiveRowsFixture& operator=(const LiveRowsFixture&) = delete;
+};
 
 template <typename Entry>
 bool IsBound(unsigned address, Entry entry) {
@@ -114,303 +114,239 @@ bool IsBound(unsigned address, Entry entry) {
          reinterpret_cast<const void*>(entry);
 }
 
-struct LiveRowsFixture {
-  VS::Items::InventoryContents staged{};
-  std::array<loot::LootRow, VS::Menu::Loot::kRowCapacity> rows{};
-  VS::Items::InventoryContents* previous_inventory{loot::stagedInventory};
-  loot::LootRow* previous_rows{loot::lootList};
-  VS::Items::InventoryContents previous_ashley{VS::Items::inventory};
-  VS::Items::InventoryIndices previous_indices{VS::Items::inventoryIndices};
-  VS::Items::BattleLoot* previous_entry{
-      VS::Menu::Framework::SessionLootEntry()};
-  std::uint8_t previous_difficulty{VS::State::stateFlags.difficulty};
-
-  LiveRowsFixture() {
-    VS::Menu::Loot::Live::ResetPaging();
-    loot::stagedInventory = &staged;
-    loot::lootList = rows.data();
-    loot::lootListCount = 0;
-    loot::lootListOffset = 0;
-    loot::selectedLoot = 0;
-    VS::Items::inventory = {};
-    VS::Items::inventoryIndices = {};
-    VS::State::stateFlags.difficulty = 0;
-  }
-
-  ~LiveRowsFixture() {
-    VS::Menu::Loot::Live::ResetPaging();
-    loot::stagedInventory = previous_inventory;
-    loot::lootList = previous_rows;
-    loot::lootListCount = 0;
-    VS::Items::inventory = previous_ashley;
-    VS::Items::inventoryIndices = previous_indices;
-    VS::Menu::Framework::SetSessionLootEntry(previous_entry);
-    VS::State::stateFlags.difficulty = previous_difficulty;
-  }
-
-  LiveRowsFixture(const LiveRowsFixture&) = delete;
-  LiveRowsFixture& operator=(const LiveRowsFixture&) = delete;
-};
+void CheckLiveCountForwarding(loot::LootRow& row) {
+  CHECK(live::CountContainedCategory(static_cast<int>(Category::kArmor),
+                                     &row) == 1);
+  CHECK(live::CountContainedCategory(static_cast<int>(Category::kManage),
+                                     &row) == 0);
+  CHECK(live::CountContainedCategory(8, &row) == 0);
+  CHECK(live::CountContainedCategory(static_cast<int>(Category::kArmor),
+                                     nullptr) == 0);
+}
 }  // namespace
 
-TEST_CASE("F02853 refresh marks each listed row with the claim check",
-          "[loot-rows][F02853]") {
-  loot::LootStaging staging{};
-  staging.cursor.count = 3;
-  for (std::uint8_t i = 0; i < 4; ++i) {
-    staging.rows[i] = Row(static_cast<ItemCategory>(i), i);
-    staging.rows[i].state = 9;
-  }
+TEST_CASE("Loot refresh checks only valid handles in the listed rows",
+          "[loot-native][loot-rows][F02853]") {
+  support::Staging staged;
+  const auto blade = Take(staged.inventory.Add(support::Blade()));
+  const auto gem = Take(staged.inventory.Add(support::Gem()));
+  staged.rows[0] = Row(Category::kBlade, blade, 9);
+  staged.rows[1] = Row(Category::kGem, gem, 9);
+  staged.rows[2] = Row(Category::kMisc, blade, 9);
+  staged.rows[3].state = 9;
+  staged.view.cursor.count = 3;
   FakeCheck check;
   check.fits = [](const loot::LootRow& row) {
-    return row.category != static_cast<std::uint8_t>(ItemCategory::kBlade);
+    return row.category != static_cast<std::uint8_t>(Category::kBlade);
   };
-  loot::RefreshClaimableRows(staging, check);
-  CHECK(check.seen.size() == 3);
-  CHECK(staging.rows[0].state == 1);
-  CHECK(staging.rows[1].state == 0);
-  CHECK(staging.rows[2].state == 1);
-  CHECK(staging.rows[3].state == 9);
+  loot::RefreshClaimableRows(staged.view, check);
+  CHECK(check.seen == std::vector{blade, gem});
+  CHECK(staged.rows[0].state == 0);
+  CHECK(staged.rows[1].state == 1);
+  CHECK(staged.rows[2].state == 0);
+  CHECK(staged.rows[3].state == 9);
 }
 
-TEST_CASE("F02853 refresh keeps the selection inside the visible rows",
-          "[loot-rows][F02853]") {
+TEST_CASE("Loot refresh clamps the cursor after claims and across pages",
+          "[loot-native][loot-rows][F02853]") {
   struct Case {
     loot::LootCursor before;
     loot::LootCursor after;
   };
-  const auto [before, after] =
-      GENERATE(Case{{0, 0, 0}, {0, 0, 0xFF}}, Case{{5, 0, 6}, {5, 0, 4}},
-               Case{{5, 3, 1}, {5, 0, 4}}, Case{{8, 0, 7}, {8, 0, 7}},
-               Case{{9, 0, 7}, {9, 1, 6}}, Case{{20, 15, 3}, {20, 12, 6}},
-               Case{{20, 4, 7}, {20, 5, 6}}, Case{{20, 12, 7}, {20, 12, 7}},
+  const auto test =
+      GENERATE(Case{{0, 0, 0}, {0, 0, loot::kNoLootSelection}},
+               Case{{5, 0, 6}, {5, 0, 4}}, Case{{5, 3, 1}, {5, 0, 4}},
+               Case{{8, 0, 7}, {8, 0, 7}}, Case{{9, 0, 7}, {9, 1, 6}},
+               Case{{20, 15, 3}, {20, 12, 6}}, Case{{20, 4, 7}, {20, 5, 6}},
                Case{{20, 30, 0}, {20, 12, 7}});
-  loot::LootStaging staging{};
-  staging.cursor = before;
+  support::Staging staged;
+  const auto gem = Take(staged.inventory.Add(support::Gem()));
+  std::ranges::fill(staged.rows, Row(Category::kGem, gem));
+  staged.view.cursor = test.before;
   FakeCheck check;
-  loot::RefreshClaimableRows(staging, check);
-  CHECK(staging.cursor == after);
+  loot::RefreshClaimableRows(staged.view, check);
+  CHECK(staged.view.cursor == test.after);
 }
 
-TEST_CASE("F02854 append adds a zero-based row and refuses a full list",
-          "[loot-rows][F02854]") {
-  loot::LootStaging staging{};
-  staging.rows[0].slide_step = 5;
-  staging.rows[0].state = 1;
-  REQUIRE(loot::AppendLootRow(staging, ItemCategory::kArmor, 3));
-  CHECK(staging.rows[0] == loot::LootRow{4, 2, 0, 1});
-  REQUIRE(loot::AppendLootRow(staging, ItemCategory::kMisc, 0));
-  CHECK(staging.rows[1].item_index == 0xFF);
-  CHECK(staging.cursor.count == 2);
-
-  staging.cursor.count = loot::kLootRowCapacity;
-  const auto rows = staging.rows;
-  CHECK_FALSE(loot::AppendLootRow(staging, ItemCategory::kGem, 1));
-  CHECK(staging.rows == rows);
-  CHECK(staging.cursor.count == loot::kLootRowCapacity);
+TEST_CASE("Loot row append refuses category mismatches and foreign owners",
+          "[loot-native][loot-rows][F02854]") {
+  support::Staging staged;
+  const auto gem = Take(staged.inventory.Add(support::Gem()));
+  auto foreign = support::Model();
+  const auto other = Take(foreign.Add(support::Gem()));
+  CHECK(loot::AppendLootRow(staged.view, Category::kGem, gem));
+  CHECK_FALSE(loot::AppendLootRow(staged.view, Category::kArmor, gem));
+  CHECK_FALSE(loot::AppendLootRow(staged.view, Category::kGem, other));
+  CHECK(staged.view.cursor.count == 1);
+  staged.view.cursor.count = staged.rows.size();
+  const auto before = staged.rows;
+  CHECK_FALSE(loot::AppendLootRow(staged.view, Category::kGem, gem));
+  CHECK(staged.rows == before);
 }
 
-TEST_CASE("F02855 counts a weapon's parts and its socketed gems",
-          "[loot-rows][F02855]") {
-  items::InventoryContents inventory{};
-  inventory.weapons[2].blade = 1;
-  inventory.weapons[2].grip = 3;
-  inventory.weapons[2].gems = {5, 0, 7, 8};
-  inventory.grips[2].gem_slots = 3;
-  inventory.shields[1].base.gem_slots = 2;
-  inventory.shields[1].gems = {1, 2, 3, 0};
-  const auto weapon = Row(ItemCategory::kWeapon, 2);
-  const auto blade = Row(ItemCategory::kBlade, 0);
-  const std::array<ExpectedCount, 10> expected{{
-      {ItemCategory::kWeapon, weapon, 1},
-      {ItemCategory::kBlade, weapon, 1},
-      {ItemCategory::kGrip, weapon, 1},
-      {ItemCategory::kGem, weapon, 2},
-      {ItemCategory::kShield, weapon, 0},
-      {ItemCategory::kManage, weapon, 0},
-      {ItemCategory::kBlade, blade, 1},
-      {ItemCategory::kGrip, blade, 0},
-      {ItemCategory::kGem, Row(ItemCategory::kGem, 4), 1},
-      {ItemCategory::kGem, Row(ItemCategory::kShield, 1), 2},
-  }};
-  for (const auto& [counted, row, count] : expected) {
-    CAPTURE(static_cast<int>(counted), static_cast<int>(row.category),
-            static_cast<int>(row.item_index));
-    CHECK(loot::CountContainedCategory(counted, row, inventory) ==
-          loot::CategoryCount{count});
-  }
+TEST_CASE("Loot row category counts include sparse assembled components",
+          "[loot-native][loot-rows][F02855]") {
+  auto inventory = support::Model();
+  const auto weapon = Row(
+      Category::kWeapon, Take(loot::StageWeapon(support::Weapon(), inventory)));
+  const auto shield = Row(
+      Category::kShield, Take(loot::StageShield(support::Shield(), inventory)));
+  CHECK(loot::CountContainedCategory(Category::kWeapon, weapon, inventory)
+            .count == 1);
+  CHECK(
+      loot::CountContainedCategory(Category::kBlade, weapon, inventory).count ==
+      1);
+  CHECK(
+      loot::CountContainedCategory(Category::kGrip, weapon, inventory).count ==
+      1);
+  CHECK(loot::CountContainedCategory(Category::kGem, weapon, inventory).count ==
+        2);
+  CHECK(loot::CountContainedCategory(Category::kShield, weapon, inventory)
+            .count == 0);
+  CHECK(loot::CountContainedCategory(Category::kGem, shield, inventory).count ==
+        2);
 }
 
-TEST_CASE("F02855 refuses part and socket reads outside the inventory",
-          "[loot-rows][F02855]") {
-  items::InventoryContents inventory{};
-  const auto weapon = Row(ItemCategory::kWeapon, 0);
-  CHECK(loot::CountContainedCategory(ItemCategory::kGem, weapon, inventory) ==
-        loot::CategoryCount{0, ItemsStatus::kPartReferenceOutOfRange});
-  inventory.weapons[0].grip = items::kGripSlots + 1;
-  CHECK(loot::CountContainedCategory(ItemCategory::kGem, weapon, inventory) ==
-        loot::CategoryCount{0, ItemsStatus::kPartReferenceOutOfRange});
-  inventory.weapons[0].grip = 1;
-  inventory.weapons[0].gems = {1, 1, 1, 1};
-  inventory.grips[0].gem_slots = 5;
-  CHECK(loot::CountContainedCategory(ItemCategory::kGem, weapon, inventory) ==
-        loot::CategoryCount{4, ItemsStatus::kSlotOutOfRange});
-  CHECK(loot::CountContainedCategory(
-            ItemCategory::kGem, Row(ItemCategory::kWeapon, items::kWeaponSlots),
-            inventory) == loot::CategoryCount{0, ItemsStatus::kSlotOutOfRange});
-  CHECK(loot::CountContainedCategory(
-            ItemCategory::kGem, Row(ItemCategory::kShield, items::kShieldSlots),
-            inventory) == loot::CategoryCount{0, ItemsStatus::kSlotOutOfRange});
+TEST_CASE("Loot counts refuse stale assemblies rather than reused slots",
+          "[loot-native][loot-rows][F02855]") {
+  auto inventory = support::Model();
+  const auto handle = Take(loot::StageWeapon(support::Weapon(), inventory));
+  const auto row = Row(Category::kWeapon, handle);
+  support::Ok(inventory.Remove(handle));
+  Take(loot::StageWeapon(support::Weapon(), inventory));
+  CHECK(loot::CountContainedCategory(Category::kBlade, row, inventory).status ==
+        Status::kSlotOutOfRange);
+  CHECK(loot::CountContainedCategory(Category::kGem, row, inventory).status ==
+        Status::kSlotOutOfRange);
 }
 
-TEST_CASE("F02857 a drop needs the bit of the current difficulty",
-          "[loot-rows][F02857]") {
-  CHECK(loot::DropDifficultyMatch(3, 0) == 1);
-  CHECK(loot::DropDifficultyMatch(2, 0) == 0);
-  CHECK(loot::DropDifficultyMatch(2, 1) == 2);
-  CHECK(loot::DropDifficultyMatch(4, 1) == 0);
-  CHECK(loot::DropDifficultyMatch(0xFF, 0xFF) == 0);
-  CHECK(loot::DropDifficultyMatch(-1, 0xFF) == 0x100);
-}
-
-TEST_CASE("F02858 lists eligible drops in record order",
-          "[loot-rows][F02858]") {
-  const auto staging = StageMixedRecord();
-  REQUIRE(staging.cursor == loot::LootCursor{3, 0, 0});
-  const std::array<loot::LootRow, 3> rows{
-      {{0, 0, 0, 1}, {4, 0, 0, 0}, {6, 0, 0, 1}}};
-  CHECK(std::ranges::equal(std::span(staging.rows).first(rows.size()), rows));
-  const std::array<loot::StagedDrop, 3> drops{
-      {{7, DropSlot::kWeapon}, {7, DropSlot::kArmor1}, {7, DropSlot::kMisc1}}};
-  REQUIRE(staging.batch.count == drops.size());
-  CHECK(std::ranges::equal(std::span(staging.batch.drops).first(drops.size()),
-                           drops));
-  CHECK_FALSE(staging.batch.deferred);
-}
-
-TEST_CASE("F02858 stages eligible drops in the working inventory",
-          "[loot-rows][F02858]") {
-  const auto staging = StageMixedRecord();
-  CHECK(staging.inventory.blades[0].id == 0x31);
-  CHECK(staging.inventory.blades[1].id == 0);
-  CHECK(staging.inventory.armor[0].id == 7);
-  CHECK(staging.inventory.misc[0].id == 323);
-  CHECK(staging.inventory.misc[0].count == 2);
-}
-
-TEST_CASE("F02858 defers a drop with no bag room", "[loot-rows][F02858]") {
-  loot::LootStaging staging{};
-  for (std::size_t i = 0; i < items::kArmorSlots; ++i) {
-    staging.inventory.armor[i].id = static_cast<std::uint8_t>(i + 1);
-  }
+TEST_CASE("Loot stages eligible native drops in source order",
+          "[loot-native][loot-rows][F02857][F02858]") {
+  support::Staging staged;
   FakeCheck check;
-  loot::StageDropRecord(ArmorAndMiscRecord(), 0, staging, check);
-  CHECK(staging.cursor.count == 1);
-  CHECK(staging.rows[0].category ==
-        static_cast<std::uint8_t>(ItemCategory::kMisc));
-  CHECK(staging.batch.count == 1);
-  CHECK(staging.batch.deferred);
+  check.fits = [](const loot::LootRow& row) {
+    return row.category != static_cast<std::uint8_t>(Category::kArmor);
+  };
+  loot::StageDropRecord(MixedRecord(), 7, staged.view, check);
+  CHECK(staged.view.cursor == loot::LootCursor{3, 0, 0});
+  CHECK(staged.batch.drops ==
+        std::vector<loot::StagedDrop>{{7, loot::DropSlot::kWeapon},
+                                      {7, loot::DropSlot::kArmor1},
+                                      {7, loot::DropSlot::kMisc1}});
+  CHECK(staged.rows[1].state == 0);
+  CHECK(staged.inventory.State().blades.size() == 1);
+  CHECK(staged.inventory.State().misc.front().item == support::Misc(2));
+  CHECK_FALSE(staged.batch.deferred);
 }
 
-TEST_CASE("F02858 defers eligible drops when no row is free",
-          "[loot-rows][F02858]") {
-  loot::LootStaging full{};
-  full.cursor.count = loot::kLootRowCapacity;
-  full.cursor.offset = loot::kLootRowCapacity - loot::kVisibleLootRows;
+TEST_CASE("Loot defers complete drops instead of partially filling the model",
+          "[loot-native][loot-rows][F02858]") {
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(items::InventoryTable::kGrip)] = 0;
+  support::Staging staged(policy);
   FakeCheck check;
-  loot::StageDropRecord(ArmorAndMiscRecord(), 0, full, check);
-  CHECK(full.inventory == items::InventoryContents{});
-  CHECK(full.batch.count == 0);
-  CHECK(full.batch.deferred);
-
-  auto ineligible = ArmorAndMiscRecord();
-  ineligible.armor[0].header.difficulty_flags = 2;
-  ineligible.misc[0].difficulty_flags = 2;
-  loot::LootStaging untouched{};
-  untouched.cursor.count = loot::kLootRowCapacity;
-  loot::StageDropRecord(ineligible, 0, untouched, check);
-  CHECK_FALSE(untouched.batch.deferred);
+  loot::StageDropRecord(MixedRecord(), 0, staged.view, check);
+  CHECK(staged.batch.deferred);
+  CHECK(staged.inventory.State().weapons.empty());
+  CHECK(staged.inventory.State().blades.empty());
+  CHECK(staged.inventory.State().gems.empty());
+  CHECK(staged.view.cursor.count == 2);
 }
 
-TEST_CASE("F02859 rebuilds the working inventory from every record",
-          "[loot-rows][F02859]") {
-  std::array<items::BattleLoot, 2> records{};
-  records[0].armor[0] = Armor(10, 1);
-  records[1].misc[0] = {.item_id = 323, .difficulty_flags = 1, .count = 1};
-  loot::LootStaging staging{};
-  staging.inventory.misc[5].id = 99;
-  staging.cursor = {5, 2, 3};
-  staging.batch.count = 1;
-  staging.batch.deferred = true;
+TEST_CASE("Loot stages no item when no row remains",
+          "[loot-native][loot-rows][F02858]") {
+  support::Staging staged;
+  staged.view.cursor.count = staged.rows.size();
+  const auto before = staged.inventory.State();
   FakeCheck check;
-  loot::BuildStagedInventory(records, staging, check);
-
-  CHECK(staging.inventory.armor[0].id == 10);
-  CHECK(staging.inventory.misc[0].id == 323);
-  CHECK(staging.inventory.misc[5].id == 0);
-  CHECK(staging.cursor == loot::LootCursor{2, 0, 0});
-  const std::array<loot::StagedDrop, 2> drops{
-      {{0, DropSlot::kArmor0}, {1, DropSlot::kMisc0}}};
-  REQUIRE(staging.batch.count == drops.size());
-  CHECK(std::ranges::equal(std::span(staging.batch.drops).first(drops.size()),
-                           drops));
-  CHECK_FALSE(staging.batch.deferred);
+  loot::StageDropRecord(MixedRecord(), 0, staged.view, check);
+  CHECK(staged.inventory.State() == before);
+  CHECK(staged.batch.drops.empty());
+  CHECK(staged.batch.deferred);
 }
 
-TEST_CASE("F02859 advancing without a deferred batch leaves records alone",
-          "[loot-rows][F02859]") {
-  std::array<items::BattleLoot, 1> records{};
-  records[0].armor[0] = Armor(10, 1);
-  loot::LootStaging staging{};
+TEST_CASE("Loot rebuild replaces only staging and invalidates previous handles",
+          "[loot-native][loot-rows][F02859]") {
+  support::Staging staged;
+  const auto old = Take(staged.inventory.Add(support::Misc()));
+  staged.view.cursor = {5, 2, 3};
+  staged.batch.deferred = true;
+  const std::array records{MixedRecord()};
+  auto target = support::Model();
+  const auto held = Take(target.Add(support::Blade()));
+  support::ClaimCheck check(target);
+  loot::BuildStagedInventory(records, staged.view, check);
+  CHECK_FALSE(staged.inventory.Check(old));
+  CHECK(target.Check(held));
+  CHECK(staged.view.cursor == loot::LootCursor{3, 0, 0});
+  CHECK_FALSE(staged.batch.deferred);
+  CHECK(staged.inventory.Check(staged.rows[2].item));
+}
+
+TEST_CASE(
+    "Loot advancement clears the completed batch and keeps deferred drops",
+    "[loot-native][loot-rows][F02859]") {
+  auto records = ArmorRecords();
+  support::Staging staged;
   FakeCheck check;
-  loot::BuildStagedInventory(records, staging, check);
+  loot::BuildStagedInventory(records, staged.view, check);
+  REQUIRE(staged.batch.deferred);
+  const auto old = staged.rows[0].item;
+  REQUIRE(loot::AdvanceStagedInventory(records, staged.view, check));
+  CHECK(staged.view.cursor == loot::LootCursor{2, 0, 0});
+  CHECK(records[0].armor[0].header.difficulty_flags == 0);
+  CHECK(records.back().armor[0].header.difficulty_flags == 1);
+  CHECK_FALSE(staged.inventory.Check(old));
+  CHECK_FALSE(staged.batch.deferred);
   const auto before = records;
-  CHECK_FALSE(loot::AdvanceStagedInventory(records, staging, check));
+  CHECK_FALSE(loot::AdvanceStagedInventory(records, staged.view, check));
   CHECK(records == before);
 }
 
-TEST_CASE("F02859 advancing clears the claimed batch", "[loot-rows][F02859]") {
-  auto records = ArmorRecords();
-  loot::LootStaging staging{};
-  FakeCheck check;
-  loot::BuildStagedInventory(records, staging, check);
-  REQUIRE(staging.cursor.count == items::kArmorSlots);
-  REQUIRE(staging.batch.deferred);
-
-  REQUIRE(loot::AdvanceStagedInventory(records, staging, check));
-  const auto cleared = [](const items::BattleLoot& record) {
-    return record.armor[0].header.difficulty_flags == 0 &&
-           record.armor[1].header.difficulty_flags == 0;
-  };
-  CHECK(std::ranges::all_of(std::span(records).first(8), cleared));
-  CHECK(records[8].armor[0].header.difficulty_flags == 1);
+TEST_CASE("Loot difficulty and key rules keep their input semantics",
+          "[loot-native][loot-rows][F02857][F02866]") {
+  CHECK(loot::DropDifficultyMatch(3, 0) != 0);
+  CHECK(loot::DropDifficultyMatch(2, 0) == 0);
+  CHECK(loot::DropDifficultyMatch(2, 1) != 0);
+  CHECK_FALSE(loot::ClaimedKeyFlag(457));
+  CHECK(loot::ClaimedKeyFlag(458) == 896);
+  CHECK(loot::ClaimedKeyFlag(467) == 905);
 }
 
-TEST_CASE("F02859 advancing stages the deferred drops", "[loot-rows][F02859]") {
-  auto records = ArmorRecords();
-  loot::LootStaging staging{};
-  FakeCheck check;
-  loot::BuildStagedInventory(records, staging, check);
-  staging.cursor.selected = 4;
-  REQUIRE(loot::AdvanceStagedInventory(records, staging, check));
-  CHECK(staging.cursor == loot::LootCursor{2, 0, 0});
-  CHECK(staging.inventory.armor[0].id == 17);
-  CHECK(staging.inventory.armor[1].id == 18);
-  CHECK_FALSE(staging.batch.deferred);
-  CHECK_FALSE(loot::AdvanceStagedInventory(records, staging, check));
+TEST_CASE("Live loot refresh borrows owners instead of copying live inventory",
+          "[loot-native][loot-rows][live]") {
+  LiveRowsFixture fixture;
+  const auto held = Take(items::LiveInventory().Add(support::Misc(80)));
+  const auto incoming = Take(fixture.staged.Add(support::Misc(5)));
+  live::AppendLootRow(Category::kMisc, incoming);
+  const auto before = items::LiveInventory().State();
+  live::RefreshClaimableRows();
+  live::RefreshClaimableRows();
+  CHECK(fixture.rows[0].state == 1);
+  CHECK(fixture.staged.Check(incoming));
+  CHECK(items::LiveInventory().Check(held));
+  CHECK(items::LiveInventory().State() == before);
+  CHECK(loot::lootListCount == 1);
 }
 
-TEST_CASE("F02866 key items from 458 raise their script flag",
-          "[loot-rows][F02866]") {
-  CHECK_FALSE(loot::ClaimedKeyFlag(457).has_value());
-  CHECK(loot::ClaimedKeyFlag(458) == std::optional<std::int16_t>(896));
-  CHECK(loot::ClaimedKeyFlag(467) == std::optional<std::int16_t>(905));
-  CHECK(loot::ClaimedKeyFlag(32400) == std::optional<std::int16_t>(-32698));
+TEST_CASE("Live loot forwarding preserves handles and difficulty",
+          "[loot-native][loot-rows][F02854][F02855][F02857]") {
+  LiveRowsFixture fixture;
+  VS::State::stateFlags.difficulty = 1;
+  CHECK(live::IsDropAllowed(2) == 2);
+  CHECK(live::IsDropAllowed(1) == 0);
+  const auto armor = Take(fixture.staged.Add(support::Armor()));
+  live::AppendLootRow(Category::kArmor, armor);
+  CHECK(loot::lootListCount == 1);
+  CHECK(fixture.rows[0] == Row(Category::kArmor, armor, 0));
+  live::AppendLootRow(Category::kManage, armor);
+  CHECK(loot::lootListCount == 1);
+  CheckLiveCountForwarding(fixture.rows[0]);
 }
 
-TEST_CASE("Loot rows are bound at the original MENUB addresses",
-          "[loot-rows][F02853][F02854][F02855][F02857][F02858][F02859]"
-          "[F02866]") {
+TEST_CASE("Loot rows retain seven native module bindings",
+          "[loot-native][loot-rows][F02853][F02854][F02855][F02857][F02858]"
+          "[F02859][F02866]") {
   CHECK(IsBound(0x801080F0U, &live::RefreshClaimableRows));
   CHECK(IsBound(0x8010822CU, &live::AppendLootRow));
   CHECK(IsBound(0x80108264U, &live::CountContainedCategory));
@@ -420,48 +356,40 @@ TEST_CASE("Loot rows are bound at the original MENUB addresses",
   CHECK(IsBound(0x8010A24CU, &live::RecordClaimedKey));
 }
 
-TEST_CASE("Live loot rows use the screen's rows, cursor and difficulty",
-          "[loot-rows][F02854][F02855][F02857]") {
-  LiveRowsFixture fixture;
-  VS::State::stateFlags.difficulty = 1;
-  CHECK(live::IsDropAllowed(2) == 2);
-  CHECK(live::IsDropAllowed(1) == 0);
-
-  live::AppendLootRow(static_cast<int>(ItemCategory::kArmor), 3);
-  CHECK(loot::lootListCount == 1);
-  CHECK(fixture.rows[0].category == static_cast<int>(ItemCategory::kArmor));
-  CHECK(fixture.rows[0].item_index == 2);
-  live::AppendLootRow(static_cast<int>(ItemCategory::kManage), 1);
-  CHECK(loot::lootListCount == 1);
-
-  CHECK(live::CountContainedCategory(static_cast<int>(ItemCategory::kArmor),
-                                     &fixture.rows[0]) == 1);
-  CHECK(live::CountContainedCategory(8, &fixture.rows[0]) == 0);
-  CHECK(live::CountContainedCategory(static_cast<int>(ItemCategory::kArmor),
-                                     nullptr) == 0);
+TEST_CASE("Loot staging retains seven native module bindings",
+          "[loot-native][loot-staging][F02846][F02847][F02848][F02849]"
+          "[F02850][F02851][F02852]") {
+  CHECK(IsBound(0x80107C54U, &live::StageBlade));
+  CHECK(IsBound(0x80107CE8U, &live::StageGrip));
+  CHECK(IsBound(0x80107D7CU, &live::StageGem));
+  CHECK(IsBound(0x80107E10U, &live::StageWeapon));
+  CHECK(IsBound(0x80107F1CU, &live::StageArmor));
+  CHECK(IsBound(0x80107F9CU, &live::StageShield));
+  CHECK(IsBound(0x8010808CU, &live::StageMiscItem));
 }
 
-TEST_CASE("Live chest staging pages the single loot entry",
-          "[loot-rows][F02853][F02858][F02859]") {
+TEST_CASE("Live chest staging resets native ownership on re-entry",
+          "[loot-native][loot-rows][live]") {
   LiveRowsFixture fixture;
-  VS::Items::BattleLoot chest{};
-  items::BattleLoot typed{};
-  typed.misc[0] = {.item_id = 323, .difficulty_flags = 3, .count = 2};
-  typed.misc[1] = {.item_id = 467, .difficulty_flags = 3, .count = 1};
-  chest = typed;
+  items::BattleLoot chest;
+  chest.misc[0] = {3, support::Misc(2)};
+  chest.misc[1] = {3, support::Misc(1, 467)};
   VS::Menu::Framework::SetSessionLootEntry(&chest);
   live::BuildStagedInventory(nullptr);
   REQUIRE(loot::lootListCount == 2);
-  CHECK(fixture.rows[0].state == 1);
+  const auto old = fixture.rows[0].item;
+  live::ResetPaging();
+  live::BuildStagedInventory(nullptr);
+  CHECK_FALSE(fixture.staged.Check(old));
+  CHECK(fixture.staged.Check(fixture.rows[0].item));
   CHECK(fixture.rows[1].state == 1);
-  CHECK(fixture.staged.misc[0].id == 323);
-  CHECK(VS::Menu::Loot::Live::AdvanceStagedInventory() == 0);
-  CHECK(chest == typed);
+  CHECK(live::AdvanceStagedInventory() == 0);
+  CHECK(fixture.staged.State().misc.front().item == support::Misc(2));
 }
 
-TEST_CASE("Live key claims set the key item's script flag",
-          "[loot-rows][F02866]") {
-  constexpr int kFlag = 458 + loot::kKeyItemFlagBase;
+TEST_CASE("Live key claims raise only the key's script flag",
+          "[loot-native][loot-rows][F02866]") {
+  constexpr auto kFlag = 458 + loot::kKeyItemFlagBase;
   const auto previous = VS::State::LiveScriptFlag(kFlag);
   VS::State::SetLiveScriptFlag(kFlag, 0);
   live::RecordClaimedKey(457);

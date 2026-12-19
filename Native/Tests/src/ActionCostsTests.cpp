@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -29,6 +30,7 @@
 #include "Content/ModuleData.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/EquipmentStats.hpp"
+#include "TestSupport/Inventory.hpp"
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionState;
@@ -38,7 +40,8 @@ namespace battle = VS::Battle;
 struct CostActorStub final : battle::ActionCostActor {
   battle::ActionResources resources{100, 100, 0, 100, 2, 1};
   std::uint16_t timer{};
-  std::uint8_t bonus{}, delay{};
+  std::uint8_t bonus{};
+  std::uint16_t delay{};
   std::uint32_t statuses{};
   int payments{}, timer_writes{};
   battle::ActionResources Resources() override { return resources; }
@@ -67,7 +70,7 @@ struct CostActorStub final : battle::ActionCostActor {
     ++timer_writes;
   }
   std::uint8_t RecoveryBonus() override { return bonus; }
-  std::uint8_t WeaponRecoveryDelay() override { return delay; }
+  std::uint16_t WeaponRecoveryDelay() override { return delay; }
   std::uint32_t Statuses() override { return statuses; }
 };
 struct CostDefinitionStub final : battle::ActionCostDefinition {
@@ -524,10 +527,10 @@ TEST_CASE("Captured chain steps price risk without the live action state",
 TEST_CASE("Actual Items empty and weapon transitions feed live cost queries",
           "[action-costs][F00510][items]") {
   LiveFixture fixture;
-  VS::Items::InventoryContents inventory{};
+  auto inventory = VS::test_support::EmptyInventory();
   VS::Items::WeaponLoadout weapon{};
-  REQUIRE(VS::Items::LoadInventoryWeaponStats(weapon, nullptr, inventory) ==
-          VS::Items::ItemsStatus::kOk);
+  VS::test_support::InventoryOk(
+      VS::Items::LoadInventoryWeaponStats(weapon, std::nullopt, inventory));
   fixture.stats.weapon = weapon;
   VS::Battle::actionState = nullptr;
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 1) ==
@@ -543,8 +546,8 @@ TEST_CASE("Actual Items empty and weapon transitions feed live cost queries",
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 1) ==
         0x01020001);
   CHECK(fixture.stats.risk == 1);
-  REQUIRE(VS::Items::LoadInventoryWeaponStats(weapon, nullptr, inventory) ==
-          VS::Items::ItemsStatus::kOk);
+  VS::test_support::InventoryOk(
+      VS::Items::LoadInventoryWeaponStats(weapon, std::nullopt, inventory));
   fixture.stats.weapon = weapon;
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 1) ==
         0x01000000);
@@ -567,24 +570,24 @@ TEST_CASE("Live recovery and restrictions preserve their exact interfaces",
 TEST_CASE("Equipping and unequipping preserves the live resource contract",
           "[action-costs][F00510][items]") {
   LiveFixture fixture;
-  VS::Items::InventoryContents inventory{};
-  auto& blade = inventory.blades.at(0);
-  blade.id = 15;
-  blade.category = 2;
-  blade.cost = 1;
-  blade.type_bits = 2 << VS::Items::kBladeCostTypeShift;
-  inventory.weapons.at(0).blade = 1;
+  auto inventory = VS::test_support::EmptyInventory();
+  auto delivery = VS::test_support::InventoryWeapon();
+  delivery.blade = VS::test_support::InventoryBlade(15);
+  delivery.blade.category = 2;
+  delivery.blade.cost = 1;
+  delivery.blade.cost_type = 2;
+  const auto item =
+      VS::test_support::InventoryValue(inventory.Deliver(std::move(delivery)));
   VS::Items::AshleyWeaponState ashley;
   EquipHost host;
-  REQUIRE(VS::Items::EquipAshleyWeapon(ashley, &inventory.weapons.at(0),
-                                       inventory,
-                                       host) == VS::Items::ItemsStatus::kOk);
+  VS::test_support::InventoryOk(
+      VS::Items::EquipAshleyWeapon(ashley, item, inventory, host));
   fixture.stats.weapon = ashley.weapon;
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 1) ==
         0x01020001);
   CHECK(fixture.stats.risk == 1);
-  REQUIRE(VS::Items::EquipAshleyWeapon(ashley, nullptr, inventory, host) ==
-          VS::Items::ItemsStatus::kOk);
+  VS::test_support::InventoryOk(
+      VS::Items::EquipAshleyWeapon(ashley, std::nullopt, inventory, host));
   CHECK(ashley.equipped_weapon_category == VS::Items::kUnarmedWeaponCategory);
   fixture.stats.weapon = ashley.weapon;
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 1) ==
@@ -601,8 +604,8 @@ TEST_CASE(
   REQUIRE(action == 1);
   VS::Battle::actionDefinitions[action] = ReadRecord<ActionDefinition>(
       main, 0x3C1DC + action * sizeof(ActionDefinition));
-  VS::Items::BuildLiveWeaponStatsFromParts(&fixture.stats.weapon,
-                                           &natural.weapon);
+  const auto equipment = VS::Items::records::Decode(natural.weapon);
+  VS::Items::BuildLiveWeaponStatsFromParts(&fixture.stats.weapon, &equipment);
   fixture.stats.current_hp = natural.hp;
   fixture.stats.current_mp = natural.mp;
   const auto before = SnapshotValue(fixture.stats);
@@ -618,8 +621,8 @@ TEST_CASE(
     "[action-costs][F00510][items]") {
   LiveFixture fixture;
   const auto armed = ZoneNineActor(9);
-  VS::Items::BuildLiveWeaponStatsFromParts(&fixture.stats.weapon,
-                                           &armed.weapon);
+  const auto equipment = VS::Items::records::Decode(armed.weapon);
+  VS::Items::BuildLiveWeaponStatsFromParts(&fixture.stats.weapon, &equipment);
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 1) ==
         0x01020002);
   CHECK(fixture.stats.risk == 2);

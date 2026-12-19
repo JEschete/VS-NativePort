@@ -2,7 +2,7 @@
 // Live binding for the equipment statistics, growth, wear and recovery rules
 // (EquipmentStats.hpp, EquipmentAffinity.hpp, EquipmentWear.hpp,
 // Recovery.hpp): the battle actor records, Ashley's battle actor and the
-// inventory (VS::Items::inventory).
+// owned native inventory.
 #include "Items/EquipmentLive.hpp"
 
 #include <array>
@@ -115,129 +115,139 @@ void BuildLiveArmorStatsFromPart(VS::Items::ArmorLoadout* target,
 // decomp: BATTLE.PRG vs_battle_copyInventoryBladeStats
 // (src/BATTLE/BATTLE.PRG/146C.c:796)
 void ReadLiveInventoryBladeStats(VS::Items::EquipmentPart* target,
-                                 const VS::Items::InventoryBlade* source) {
+                                 const BladeItem* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("ReadInventoryBladeStats");
     return;
   }
-  ReadInventoryBladeStats(*target, *source);
+  WarnRefusal(
+      "ReadInventoryBladeStats",
+      ReadInventoryBladeStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG vs_battle_copyInventoryGripStats
 // (src/BATTLE/BATTLE.PRG/146C.c:832)
 void ReadLiveInventoryGripStats(VS::Items::EquipmentPart* target,
-                                const VS::Items::InventoryGrip* source) {
+                                const GripItem* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("ReadInventoryGripStats");
     return;
   }
-  ReadInventoryGripStats(*target, *source);
+  WarnRefusal(
+      "ReadInventoryGripStats",
+      ReadInventoryGripStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG vs_battle_copyInventoryArmorStats
 // (src/BATTLE/BATTLE.PRG/146C.c:850)
 void ReadLiveInventoryArmorStats(VS::Items::EquipmentPart* target,
-                                 const VS::Items::InventoryArmor* source) {
+                                 const ArmorItem* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("ReadInventoryArmorStats");
     return;
   }
-  ReadInventoryArmorStats(*target, *source);
+  WarnRefusal(
+      "ReadInventoryArmorStats",
+      ReadInventoryArmorStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG vs_battle_copyInventoryGemStats
 // (src/BATTLE/BATTLE.PRG/146C.c:886)
 void ReadLiveInventoryGemStats(VS::Items::EquipmentPart* target,
-                               const VS::Items::InventoryGem* source) {
+                               const GemItem* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("ReadInventoryGemStats");
     return;
   }
-  ReadInventoryGemStats(*target, *source);
+  WarnRefusal("ReadInventoryGemStats",
+              ReadInventoryGemStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG vs_battle_applyWeapon (src/BATTLE/BATTLE.PRG/146C.c:907)
 void LoadLiveInventoryWeaponStats(VS::Items::WeaponLoadout* target,
-                                  const VS::Items::InventoryWeapon* source) {
+                                  std::optional<ItemHandle> source) {
   if (target == nullptr) {
     WarnNullRecord("LoadInventoryWeaponStats");
     return;
   }
   auto weapon = *target;
   WarnRefusal("LoadInventoryWeaponStats",
-              LoadInventoryWeaponStats(weapon, source, VS::Items::inventory));
+              LoadInventoryWeaponStats(weapon, source, LiveInventory()));
   *target = weapon;
 }
 
 // decomp: BATTLE.PRG vs_battle_applyShield (src/BATTLE/BATTLE.PRG/146C.c:945)
 void LoadLiveInventoryShieldStats(VS::Items::ShieldLoadout* target,
-                                  const VS::Items::InventoryShield* source) {
+                                  std::optional<ItemHandle> source) {
   if (target == nullptr) {
     WarnNullRecord("LoadInventoryShieldStats");
     return;
   }
   auto shield = *target;
   WarnRefusal("LoadInventoryShieldStats",
-              LoadInventoryShieldStats(shield, source, VS::Items::inventory));
+              LoadInventoryShieldStats(shield, source, LiveInventory()));
   *target = shield;
 }
 
 // decomp: BATTLE.PRG vs_battle_applyArmor (src/BATTLE/BATTLE.PRG/146C.c:971)
 void LoadLiveInventoryArmorStats(VS::Items::ArmorLoadout* target,
-                                 const VS::Items::InventoryArmor* source) {
+                                 std::optional<ItemHandle> source) {
   if (target == nullptr) {
     WarnNullRecord("LoadInventoryArmorStats");
     return;
   }
   auto armor = *target;
-  LoadInventoryArmorStats(armor, source);
+  WarnRefusal("LoadInventoryArmorStats",
+              LoadInventoryArmorStats(armor, source, LiveInventory()));
   *target = armor;
 }
 
 // decomp: BATTLE.PRG vs_battle_applyAccessory
 // (src/BATTLE/BATTLE.PRG/146C.c:988)
 void LoadLiveInventoryAccessoryStats(VS::Items::AccessorySpawnLoadout* target,
-                                     const VS::Items::InventoryArmor* source) {
+                                     std::optional<ItemHandle> source) {
   if (target == nullptr) {
     WarnNullRecord("LoadInventoryAccessoryStats");
     return;
   }
   auto accessory = *target;
-  LoadInventoryAccessoryStats(accessory, source);
+  WarnRefusal("LoadInventoryAccessoryStats",
+              LoadInventoryAccessoryStats(accessory, source, LiveInventory()));
   *target = accessory;
 }
 
 // decomp: BATTLE.PRG vs_battle_equipWeapon (src/BATTLE/BATTLE.PRG/146C.c:1035)
-void EquipLiveAshleyWeapon(const VS::Items::InventoryWeapon* weapon) {
+void EquipLiveAshleyWeapon(std::optional<ItemHandle> weapon) {
   auto* stats = AshleyStats("EquipAshleyWeapon");
   if (stats == nullptr) return;
   auto& actor = *VS::Battle::characterState;
   auto ashley = Live::ToAshleyWeapon(*stats, actor);
   LiveEquipStatusHost host(
       *stats, [&] { Live::CommitAshleyWeapon(*stats, actor, ashley); });
-  const auto status =
-      EquipAshleyWeapon(ashley, weapon, VS::Items::inventory, host);
-  host.Finish();
+  const auto status = EquipAshleyWeapon(ashley, weapon, LiveInventory(), host);
+  if (status) host.Finish();
   WarnRefusal("EquipAshleyWeapon", status);
 }
 
 // decomp: BATTLE.PRG vs_battle_equipShield (src/BATTLE/BATTLE.PRG/146C.c:1060)
-void EquipLiveAshleyShield(const VS::Items::InventoryShield* shield) {
+void EquipLiveAshleyShield(std::optional<ItemHandle> shield) {
   auto* stats = AshleyStats("EquipAshleyShield");
   if (stats == nullptr) return;
   auto loadout = stats->shield;
   LiveEquipStatusHost host(*stats, [&] { stats->shield = loadout; });
-  const auto status =
-      EquipAshleyShield(loadout, shield, VS::Items::inventory, host);
-  host.Finish();
+  const auto status = EquipAshleyShield(loadout, shield, LiveInventory(), host);
+  if (status) host.Finish();
   WarnRefusal("EquipAshleyShield", status);
 }
 
 // decomp: BATTLE.PRG vs_battle_equipArmor (src/BATTLE/BATTLE.PRG/146C.c:1068)
-void EquipLiveAshleyArmor(int body_part,
-                          const VS::Items::InventoryArmor* armor) {
+void EquipLiveAshleyArmor(int body_part, std::optional<ItemHandle> armor) {
   auto* stats = AshleyStats("EquipAshleyArmor");
   if (stats == nullptr) return;
+  if (stats->limbs.size() < kLimbCount) {
+    WarnRefusal("EquipAshleyArmor", ItemsStatus::kBodyPartOutOfRange);
+    return;
+  }
   std::array<ArmorLoadout, kLimbCount> limb_armor{};
   for (std::size_t i = 0; i < kLimbCount; ++i) {
     limb_armor[i] = stats->limbs[i].armor;
@@ -247,96 +257,102 @@ void EquipLiveAshleyArmor(int body_part,
       stats->limbs[i].armor = limb_armor[i];
     }
   });
-  const auto status = EquipAshleyArmor(limb_armor, body_part, armor, host);
-  host.Finish();
+  const auto status =
+      EquipAshleyArmor(limb_armor, body_part, armor, LiveInventory(), host);
+  if (status) host.Finish();
   WarnRefusal("EquipAshleyArmor", status);
 }
 
 // decomp: BATTLE.PRG vs_battle_equipAccessory
 // (src/BATTLE/BATTLE.PRG/146C.c:1076)
-void EquipLiveAshleyAccessory(const VS::Items::InventoryArmor* accessory) {
+void EquipLiveAshleyAccessory(std::optional<ItemHandle> accessory) {
   auto* stats = AshleyStats("EquipAshleyAccessory");
   if (stats == nullptr) return;
   auto loadout = stats->accessory;
   LiveEquipStatusHost host(*stats, [&] { stats->accessory = loadout; });
-  EquipAshleyAccessory(loadout, accessory, host);
-  host.Finish();
+  const auto status =
+      EquipAshleyAccessory(loadout, accessory, LiveInventory(), host);
+  if (status) host.Finish();
+  WarnRefusal("EquipAshleyAccessory", status);
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiBladeStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1084)
-void WriteLiveInventoryBladeStats(VS::Items::InventoryBlade* target,
+void WriteLiveInventoryBladeStats(BladeItem* target,
                                   const VS::Items::EquipmentPart* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("WriteInventoryBladeStats");
     return;
   }
-  WriteInventoryBladeStats(*target, *source);
+  WarnRefusal(
+      "WriteInventoryBladeStats",
+      WriteInventoryBladeStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiGripStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1119)
-void WriteLiveInventoryGripStats(VS::Items::InventoryGrip* target,
+void WriteLiveInventoryGripStats(GripItem* target,
                                  const VS::Items::EquipmentPart* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("WriteInventoryGripStats");
     return;
   }
-  WriteInventoryGripStats(*target, *source);
+  WarnRefusal(
+      "WriteInventoryGripStats",
+      WriteInventoryGripStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiGemStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1136)
-void WriteLiveInventoryGemStats(VS::Items::InventoryGem* target,
+void WriteLiveInventoryGemStats(GemItem* target,
                                 const VS::Items::EquipmentPart* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("WriteInventoryGemStats");
     return;
   }
-  WriteInventoryGemStats(*target, *source);
+  WarnRefusal(
+      "WriteInventoryGemStats",
+      WriteInventoryGemStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG copyUiEquipmentStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1156; was vs_battle_copyUiEquipmentStats)
-void WriteLiveInventoryArmorStats(VS::Items::InventoryArmor* target,
+void WriteLiveInventoryArmorStats(ArmorItem* target,
                                   const VS::Items::EquipmentPart* source) {
   if (target == nullptr || source == nullptr) {
     WarnNullRecord("WriteInventoryArmorStats");
     return;
   }
-  WriteInventoryArmorStats(*target, *source);
+  WarnRefusal(
+      "WriteInventoryArmorStats",
+      WriteInventoryArmorStats(*target, *source, LiveInventory().Items()));
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiWeaponStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1191)
-// `target` is usually a weapon of the inventory itself: the inventory is
-// committed first so the record's new name is not overwritten.
-void StoreLiveInventoryWeaponStats(VS::Items::InventoryWeapon* target,
+void StoreLiveInventoryWeaponStats(ItemHandle target,
                                    VS::Items::WeaponLoadout* source) {
-  if (target == nullptr || source == nullptr) {
+  if (source == nullptr) {
     WarnNullRecord("StoreInventoryWeaponStats");
     return;
   }
-  auto record = *target;
   auto weapon = *source;
-  auto inventory = VS::Items::inventory;
-  const auto status = StoreInventoryWeaponStats(record, weapon, inventory);
-  VS::Items::inventory = inventory;
-  *target = record;
-  *source = weapon;
+  const auto status =
+      StoreInventoryWeaponStats(target, weapon, LiveInventory());
+  if (status) *source = weapon;
   WarnRefusal("StoreInventoryWeaponStats", status);
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiAccessoryStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1244)
 void StoreLiveInventoryAccessoryStats(
-    VS::Items::InventoryArmor* target,
-    const VS::Items::AccessorySpawnLoadout* source) {
-  if (target == nullptr || source == nullptr) {
+    ItemHandle target, const VS::Items::AccessorySpawnLoadout* source) {
+  if (source == nullptr) {
     WarnNullRecord("StoreInventoryAccessoryStats");
     return;
   }
-  StoreInventoryAccessoryStats(*target, *source);
+  WarnRefusal("StoreInventoryAccessoryStats",
+              StoreInventoryAccessoryStats(target, *source, LiveInventory()));
 }
 
 // decomp: BATTLE.PRG calculateArmorClassAffinity

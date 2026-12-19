@@ -626,6 +626,7 @@
     <ClInclude Include="include\Battle\HudShortcutLiveFixture.hpp" />
     <ClInclude Include="include\Battle\RewardPresentationRecorder.hpp" />
     <ClInclude Include="include\Items\ContainerIndexingLiveFixture.hpp" />
+    <ClInclude Include="include\Items\ContainerTestModels.hpp" />
     <ClInclude Include="include\Items\ContainerTransfersLiveFixture.hpp" />
     <ClInclude Include="include\Items\ContainerTransfersWorld.hpp" />
     <ClInclude Include="include\Menu\AbilityFoundationWorld.hpp" />
@@ -659,6 +660,7 @@
     <ClInclude Include="include\Menu\ItemDetailDispatchLiveFixture.hpp" />
     <ClInclude Include="include\Menu\ItemDetailDispatchWorld.hpp" />
     <ClInclude Include="include\Menu\LootTerminalWorld.hpp" />
+    <ClInclude Include="include\Menu\LootTestItems.hpp" />
     <ClInclude Include="include\Menu\MagicMenusTestWorld.hpp" />
     <ClInclude Include="include\Menu\MenuSessionRestore.hpp" />
     <ClInclude Include="include\Menu\OverlayLoadFixture.hpp" />
@@ -673,6 +675,7 @@
     <ClInclude Include="include\Menu\TimeAttackTerminalFixture.hpp" />
     <ClInclude Include="include\Menu\TimeAttackTerminalLiveFixture.hpp" />
     <ClInclude Include="include\Menu\UnlockNotificationsLiveFixture.hpp" />
+    <ClInclude Include="include\Menu\WorkshopInventory.hpp" />
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp" />
     <ClInclude Include="include\TestSupport\ActionAnimationsFixture.hpp" />
     <ClInclude Include="include\TestSupport\ActionCameraSelectionFixture.hpp" />
@@ -697,6 +700,7 @@
     <ClInclude Include="include\TestSupport\FloatingLabelQueueFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelQueueLiveFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelRenderingLiveFixture.hpp" />
+    <ClInclude Include="include\TestSupport\Inventory.hpp" />
     <ClInclude Include="include\TestSupport\ItemCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\LearningRoot.hpp" />
     <ClInclude Include="include\TestSupport\LiveProjection.hpp" />

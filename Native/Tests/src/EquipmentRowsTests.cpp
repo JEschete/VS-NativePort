@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -34,6 +35,7 @@
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/TextBox.hpp"
+#include "TestSupport/Inventory.hpp"
 
 // Contracts of the equipment menus' choice list (MENU3.PRG 16C.c:39-336) and
 // preview model reload (68C4.c:12-127).
@@ -56,7 +58,7 @@ struct Restore {
   T& target;
   T previous;
   explicit Restore(T& value) : target(value), previous(value) {}
-  ~Restore() { target = previous; }
+  ~Restore() { target = std::move(previous); }
   Restore(const Restore&) = delete;
   Restore& operator=(const Restore&) = delete;
 };
@@ -76,11 +78,22 @@ struct GlobalArrayRestore {
 };
 
 // A row's flags word: unselectable bit, outset (biased by 100), material,
-// equipped item and icon (16C.c:95-99).
+// icon (16C.c:95-99). Item identity travels beside the flags.
 [[nodiscard]] std::int32_t Flags(int unselectable, int outset, int material,
-                                 int equipped, int icon) {
-  return unselectable | (outset << 9) | (material << 16) | (equipped << 19) |
-         (icon << 26);
+                                 int icon) {
+  return unselectable | (outset << 9) | (material << 16) | (icon << 26);
+}
+
+VS::Items::InventoryModel ChoiceInventory(std::uint16_t count) {
+  auto policy = VS::Items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(VS::Items::InventoryTable::kGem)] =
+      std::max(count, policy.Capacity(VS::Items::InventoryTable::kGem));
+  VS::Items::InventoryState state;
+  for (std::uint16_t slot = 0; slot < count; ++slot) {
+    state.gems.push_back({slot, VS::test_support::InventoryGem()});
+  }
+  return VS::test_support::InventoryValue(VS::Items::InventoryModel::FromState(
+      VS::test_support::InventoryCatalog(), policy, std::move(state)));
 }
 
 struct Strings {
@@ -148,18 +161,22 @@ class RecordingRowsHost final : public inv::EquipmentRowsHost {
   }
 };
 
-// An open list of `count` records whose flags name each record's index as
-// its equipped item.
+// An open list with one native item handle per row.
 struct OpenList {
+  VS::Items::InventoryModel inventory;
   RecordingRowsHost host;
   inv::EquipmentRowsState state;
-  explicit OpenList(int count, std::uint8_t step = inv::kEquipmentRowsInput) {
+  explicit OpenList(int count, std::uint8_t step = inv::kEquipmentRowsInput)
+      : inventory(ChoiceInventory(static_cast<std::uint16_t>(count))) {
     host.storage.assign(static_cast<std::size_t>(count), fw::ItemText{});
     for (int i = 0; i < count; ++i) {
-      host.storage[static_cast<std::size_t>(i)].flags = Flags(0, 0, 0, i, 0);
+      state.items.push_back(VS::test_support::InventoryHandle(
+          inventory, VS::Items::InventoryTable::kGem,
+          static_cast<std::size_t>(i)));
     }
     state.text = host.storage;
-    state.row_count = static_cast<std::uint8_t>(count);
+    state.row_count = count;
+    state.equipped_item = state.items.front();
     state.step = step;
   }
   bool Update(std::uint32_t pressed, std::uint32_t repeat = 0,
@@ -190,7 +207,7 @@ void CheckCopiedRecord(const fw::ItemText& record, const Strings& source,
 }
 
 // The title row CreateEquipmentRows placed for a first record with the
-// flags Flags(1, 0, 5, 9, 3).
+// flags Flags(1, 0, 5, 3).
 void CheckTitlePlacement(const RecordingRowsHost& host,
                          const inv::EquipmentRowsState& state) {
   REQUIRE(host.placements.size() == 1);
@@ -217,9 +234,12 @@ TEST_CASE(
     "[equipment-rows]") {
   const Strings first(1);
   const Strings second(40);
+  const auto inventory = ChoiceInventory(10);
+  const auto item = VS::test_support::InventoryHandle(
+      inventory, VS::Items::InventoryTable::kGem, 9);
   const std::array rows{
-      inv::EquipmentRowSource{first.name, first.description,
-                              Flags(1, 0, 5, 9, 3)},
+      inv::EquipmentRowSource{first.name, first.description, Flags(1, 0, 5, 3),
+                              item},
       inv::EquipmentRowSource{second.name, second.description, 0x1234}};
   RecordingRowsHost host;
   inv::EquipmentRowsState state;
@@ -231,7 +251,7 @@ TEST_CASE(
   CHECK(state.first_row == 0);
   CHECK(state.selected_row == 0);
   CHECK(state.step == 1);
-  CHECK(state.equipped_item == 9);
+  CHECK(state.equipped_item == item);
   REQUIRE(state.text.size() == 2);
   CheckCopiedRecord(state.text[0], first, rows[0].flags);
   CheckCopiedRecord(state.text[1], second, rows[1].flags);
@@ -254,16 +274,30 @@ TEST_CASE("CreateEquipmentRows marks missing strings with terminators",
   CHECK(record.description[94] == 0);
 }
 
-TEST_CASE("CreateEquipmentRows refuses empty, oversized and short rows",
+TEST_CASE(
+    "CreateEquipmentRows pads a full native weapon name to the row extent",
+    "[equipment-rows]") {
+  std::array<std::uint8_t, VS::Items::kNameBytes> name{};
+  name.fill(0x21);
+  const std::array rows{inv::EquipmentRowSource{.name = name}};
+  RecordingRowsHost host;
+  inv::EquipmentRowsState state;
+  REQUIRE(inv::CreateEquipmentRows(state, host, rows));
+  const auto& copied = state.text.front().name;
+  CHECK(std::equal(name.begin(), name.end(), copied.begin()));
+  CHECK(copied[24] == 0xE7);
+  CHECK(copied[25] == 0xE7);
+  CHECK(copied[26] == 0xE7);
+  CHECK(copied[27] == 0xE7);
+}
+
+TEST_CASE("CreateEquipmentRows refuses empty and short rows",
           "[equipment-rows]") {
   RecordingRowsHost host;
   inv::EquipmentRowsState state;
   state.step = 9;
   CHECK_FALSE(inv::CreateEquipmentRows(state, host, {}));
-  const std::vector<inv::EquipmentRowSource> many(inv::kEquipmentRowCapacity +
-                                                  1);
-  CHECK_FALSE(inv::CreateEquipmentRows(state, host, many));
-  const std::array<std::uint8_t, 25> short_name{};
+  const std::array<std::uint8_t, VS::Items::kNameBytes - 1> short_name{};
   const std::array rows{inv::EquipmentRowSource{short_name, {}, 0}};
   CHECK_FALSE(inv::CreateEquipmentRows(state, host, rows));
   CHECK(state.step == 9);
@@ -320,7 +354,7 @@ TEST_CASE("UpdateEquipmentChoices finishes sliding after the last row",
 TEST_CASE("UpdateEquipmentChoices starts a slid row with the record's flags",
           "[equipment-rows]") {
   OpenList list(3, 1);
-  list.host.storage[1].flags = Flags(1, 104, 6, 0, 2);
+  list.host.storage[1].flags = Flags(1, 104, 6, 2);
   REQUIRE(list.Update(0));
   const fw::MenuRow& row = list.host.rows[21];
   CHECK(row.state == fw::RowState::kSlideX);
@@ -425,10 +459,9 @@ TEST_CASE(
 TEST_CASE("UpdateEquipmentChoices moves the cursor down a short list",
           "[equipment-rows]") {
   OpenList list(4);
-  list.host.storage[1].flags = Flags(0, 0, 0, 77, 0);
   REQUIRE(list.Update(0, kDown));
   CHECK(list.state.selected_row == 1);
-  CHECK(list.state.equipped_item == 77);
+  CHECK(list.state.equipped_item == list.state.items[1]);
   CHECK(list.host.rows[21].selected == 1);
   CHECK(list.host.log ==
         std::vector<std::string>{
@@ -461,7 +494,7 @@ struct ScrolledList {
     for (std::size_t i = 1; i < 6; ++i) {
       list.host.rows[20 + i].gradient_state = static_cast<std::uint8_t>(10 + i);
     }
-    list.host.storage[3].flags = Flags(1, 101, 2, 3, 5);
+    list.host.storage[3].flags = Flags(1, 101, 2, 5);
     REQUIRE(list.Update(0, kDown));
   }
 };
@@ -472,7 +505,7 @@ TEST_CASE("UpdateEquipmentChoices scrolls a long list down one row",
   const OpenList& list = scrolled.list;
   CHECK(list.state.first_row == 1);
   CHECK(list.state.selected_row == 4);
-  CHECK(list.state.equipped_item == 5);
+  CHECK(list.state.equipped_item == list.state.items[5]);
   CHECK(list.host.rows[21].is_scrollable == 1);
   CHECK(list.host.rows[25].is_scrollable == 2);
   CHECK(list.host.rows[24].selected == 1);
@@ -541,6 +574,51 @@ TEST_CASE("UpdateEquipmentChoices refuses positions outside the list",
   CHECK(past.host.messages.empty());
 }
 
+TEST_CASE("Equipment choices scroll and select beyond byte-sized rows",
+          "[equipment-rows]") {
+  OpenList list(300);
+  list.state.first_row = 255;
+  list.state.selected_row = 4;
+  list.state.equipped_item = list.state.items[259];
+  const auto selected = list.state.items[260];
+  REQUIRE(list.Update(0, kDown));
+  CHECK(list.state.first_row == 256);
+  CHECK(list.state.equipped_item == selected);
+  REQUIRE(list.Update(kCircle));
+  CHECK(list.state.selected_row == 260);
+  CHECK(list.state.equipped_item == selected);
+  CHECK(list.state.items.empty());
+}
+
+TEST_CASE("Equipment choices refuse missing native row identities",
+          "[equipment-rows]") {
+  OpenList list(3);
+  list.state.items.resize(2);
+  CHECK_FALSE(list.Update(0, kDown));
+  CHECK(list.host.log.empty());
+  CHECK(list.host.messages.empty());
+}
+
+TEST_CASE("Equipment choice re-entry replaces the previous owner's identities",
+          "[equipment-rows]") {
+  OpenList list(3);
+  const auto previous = list.state.equipped_item;
+  REQUIRE(list.Update(kCross, 0, 0));
+  const auto inventory = ChoiceInventory(1);
+  const auto item = VS::test_support::InventoryHandle(
+      inventory, VS::Items::InventoryTable::kGem);
+  const std::array sources{inv::EquipmentRowSource{.item = item},
+                           inv::EquipmentRowSource{}};
+  REQUIRE(inv::CreateEquipmentRows(list.state, list.host, sources));
+  CHECK(list.state.equipped_item == item);
+  CHECK(list.state.equipped_item != previous);
+  CHECK(list.state.items ==
+        std::vector<std::optional<VS::Items::ItemHandle>>{item, std::nullopt});
+  list.state.step = inv::kEquipmentRowsInput;
+  REQUIRE(list.Update(0, kDown));
+  CHECK_FALSE(list.state.equipped_item.has_value());
+}
+
 class RecordingAccessoryHost final : public inv::AccessoryPreviewHost {
  public:
   std::int32_t slots = 4;
@@ -565,7 +643,7 @@ class RecordingAccessoryHost final : public inv::AccessoryPreviewHost {
                      std::to_string(intelligence) + " " +
                      std::to_string(agility) + " " + std::to_string(known));
   }
-  void SetStatusItem(std::uint8_t subtype, std::uint8_t item) override {
+  void SetStatusItem(std::uint8_t subtype, std::uint16_t item) override {
     log.emplace_back("item " + std::to_string(subtype) + " " +
                      std::to_string(item));
   }
@@ -622,6 +700,19 @@ TEST_CASE("SetAccessoryPreviewStats refuses slots outside the armor table",
   CHECK_FALSE(inv::SetAccessoryPreviewStats(host, 5));
   CHECK_FALSE(inv::SetAccessoryPreviewStats(host, -1));
   CHECK(host.log.empty());
+}
+
+TEST_CASE("Accessory previews retain wide signed values and native slots",
+          "[equipment-rows]") {
+  RecordingAccessoryHost host;
+  host.slots = 300;
+  host.stats.strength = 70000;
+  host.stats.intelligence = -60000;
+  host.stats.agility = 300;
+  REQUIRE(inv::SetAccessoryPreviewStats(host, 260));
+  CHECK(host.log == std::vector<std::string>{"reset", "load 259",
+                                             "primary 70000 -60000 300 2",
+                                             "item 32 260", "pages 7"});
 }
 
 class RecordingModelHost final : public inv::EquipmentModelHost {
@@ -905,12 +996,16 @@ TEST_CASE("QueueEquipmentModel skips model zero and refuses a missing slot",
 
 // The live list globals, rows and a game heap for the list text.
 struct LiveRowsFixture {
+  VS::Items::InventoryModel inventory = ChoiceInventory(2);
   Restore<fw::ItemText*> saved_text{VS::Menu::Inventory::itemsText};
   Restore<int> saved_selected{VS::Menu::Inventory::selectedItemRow};
   Restore<std::uint8_t> saved_step{VS::Menu::Inventory::equipListStep};
-  Restore<std::uint8_t> saved_count{VS::Menu::Inventory::menuRowCount};
-  Restore<std::uint8_t> saved_first{VS::Menu::Inventory::itemsFirstRow};
-  Restore<std::uint8_t> saved_equipped{VS::Menu::Inventory::equippedItem};
+  Restore<std::int32_t> saved_count{VS::Menu::Inventory::menuRowCount};
+  Restore<std::int32_t> saved_first{VS::Menu::Inventory::itemsFirstRow};
+  Restore<std::optional<VS::Items::ItemHandle>> saved_equipped{
+      VS::Menu::Inventory::equippedItem};
+  Restore<std::vector<std::optional<VS::Items::ItemHandle>>> saved_choices{
+      VS::Menu::Inventory::equipmentChoices};
   Restore<std::span<fw::MenuRow>> saved_rows{
       VS::Menu::Framework::SessionWorkspace().rows};
   Restore<decltype(VS::Input::LiveControllerState().buttons.pressed)>
@@ -919,23 +1014,30 @@ struct LiveRowsFixture {
       VS::Input::LiveControllerState().buttons.repeat};
   GlobalArrayRestore<VS::Menu::textBoxes> saved_text_boxes;
   alignas(VS::Core::Memory::kHeapUnitBytes)
-      std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 256> arena{};
+      std::array<std::byte, sizeof(fw::ItemText) * 512> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   std::array<fw::MenuRow, 40> rows{};
   Strings first{1};
   Strings second{60};
-  std::array<std::uint16_t*, 4> texts{};
-  std::array<int, 2> flags{Flags(0, 0, 3, 1, 4), Flags(1, 0, 0, 2, 0)};
+  std::array<inv::EquipmentRowSource, 2> sources{};
 
   LiveRowsFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Inventory::itemsText = nullptr;
     VS::Input::LiveControllerState().buttons.pressed = 0;
     VS::Input::LiveControllerState().buttons.repeat = 0;
-    texts[0] = reinterpret_cast<std::uint16_t*>(first.name.data());
-    texts[1] = reinterpret_cast<std::uint16_t*>(first.description.data());
-    texts[2] = reinterpret_cast<std::uint16_t*>(second.name.data());
-    texts[3] = nullptr;
+    VS::Menu::Inventory::equipmentChoices.clear();
+    VS::Menu::Inventory::equippedItem.reset();
+    sources = {inv::EquipmentRowSource{
+                   first.name, first.description, Flags(0, 0, 3, 4),
+                   VS::test_support::InventoryHandle(
+                       inventory, VS::Items::InventoryTable::kGem, 0)},
+               inv::EquipmentRowSource{
+                   second.name,
+                   {},
+                   Flags(1, 0, 0, 0),
+                   VS::test_support::InventoryHandle(
+                       inventory, VS::Items::InventoryTable::kGem, 1)}};
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenu3);
   }
@@ -954,7 +1056,7 @@ TEST_CASE("LiveCreateEquipmentRows allocates the list text from the game heap",
           "[equipment-rows-live]") {
   LiveRowsFixture fixture;
   VS::Menu::Inventory::itemsFirstRow = 3;
-  inv::LiveCreateEquipmentRows(2, fixture.texts.data(), fixture.flags.data());
+  inv::LiveCreateEquipmentRows(fixture.sources);
   REQUIRE(VS::Menu::Inventory::itemsText != nullptr);
   CHECK(VS::Core::Memory::LivePayloadContaining(VS::Menu::Inventory::itemsText)
             .has_value());
@@ -962,35 +1064,51 @@ TEST_CASE("LiveCreateEquipmentRows allocates the list text from the game heap",
   CHECK(VS::Menu::Inventory::itemsFirstRow == 0);
   CHECK(VS::Menu::Inventory::selectedItemRow == 0);
   CHECK(VS::Menu::Inventory::equipListStep == 1);
-  CHECK(VS::Menu::Inventory::equippedItem == 1);
+  CHECK(VS::Menu::Inventory::equippedItem == fixture.sources[0].item);
   CHECK(inv::LiveSelectedEquipmentRow() == -1);
 }
 
 TEST_CASE("LiveCreateEquipmentRows copies the records and sets the title row",
           "[equipment-rows-live]") {
   LiveRowsFixture fixture;
-  inv::LiveCreateEquipmentRows(2, fixture.texts.data(), fixture.flags.data());
+  inv::LiveCreateEquipmentRows(fixture.sources);
   REQUIRE(VS::Menu::Inventory::itemsText != nullptr);
   const fw::ItemText* text = VS::Menu::Inventory::itemsText;
   CHECK(text[0].name[0] == 1);
   CHECK(text[1].name[0] == 60);
   CHECK(text[1].description[0] == 0xE7);
-  CHECK(text[1].flags == fixture.flags[1]);
+  CHECK(text[1].flags == fixture.sources[1].flags);
   const fw::MenuRow& row = fw::LiveMenuRow(20);
   CHECK(row.row_icon == 4);
   CHECK(row.material == 3);
   CHECK(row.selected == 1);
 }
 
-TEST_CASE("LiveCreateEquipmentRows refuses counts outside the list capacity",
+TEST_CASE("Live equipment lists retain native handles beyond 255 rows",
+          "[equipment-rows-live]") {
+  LiveRowsFixture fixture;
+  const auto inventory = ChoiceInventory(300);
+  const auto item = VS::test_support::InventoryHandle(
+      inventory, VS::Items::InventoryTable::kGem, 299);
+  std::vector<inv::EquipmentRowSource> sources(300);
+  sources.front().item = item;
+  inv::LiveCreateEquipmentRows(sources);
+  CHECK(VS::Menu::Inventory::menuRowCount == 300);
+  CHECK(VS::Menu::Inventory::equipmentChoices.size() == 300);
+  CHECK(VS::Menu::Inventory::equippedItem == item);
+  CHECK(VS::Menu::Inventory::itemsText != nullptr);
+}
+
+TEST_CASE("LiveCreateEquipmentRows refuses empty and short source rows",
           "[equipment-rows-live]") {
   LiveRowsFixture fixture;
   VS::Menu::Inventory::equipListStep = 9;
   const std::uint64_t before = inv::LiveEquipmentRowsRefusalCount();
-  inv::LiveCreateEquipmentRows(0, fixture.texts.data(), fixture.flags.data());
-  inv::LiveCreateEquipmentRows(65, fixture.texts.data(), fixture.flags.data());
-  inv::LiveCreateEquipmentRows(2, nullptr, fixture.flags.data());
-  CHECK(inv::LiveEquipmentRowsRefusalCount() == before + 3);
+  inv::LiveCreateEquipmentRows({});
+  fixture.sources[0].name =
+      fixture.sources[0].name.first(VS::Items::kNameBytes - 1);
+  inv::LiveCreateEquipmentRows(fixture.sources);
+  CHECK(inv::LiveEquipmentRowsRefusalCount() == before + 2);
   CHECK(VS::Menu::Inventory::itemsText == nullptr);
   CHECK(VS::Menu::Inventory::equipListStep == 9);
 }
@@ -1007,7 +1125,7 @@ TEST_CASE("LiveSelectedEquipmentRow reports the choice once the text is freed",
 TEST_CASE("UpdateLiveEquipmentChoices slides rows in and closes on Cross",
           "[equipment-rows-live]") {
   LiveRowsFixture fixture;
-  inv::LiveCreateEquipmentRows(2, fixture.texts.data(), fixture.flags.data());
+  inv::LiveCreateEquipmentRows(fixture.sources);
   inv::UpdateLiveEquipmentChoices(0);
   CHECK(VS::Menu::Inventory::equipListStep == 2);
   const fw::MenuRow& row = fw::LiveMenuRow(21);
@@ -1040,22 +1158,28 @@ TEST_CASE("UpdateLiveEquipmentChoices refuses text outside the game heap",
 }
 
 struct LiveAccessoryFixture {
+  VS::test_support::LiveInventoryScope saved_inventory;
   Restore<fw::ShownItems> saved_shown{fw::SessionShownItems()};
-  Restore<VS::Items::InventoryContents> saved_inventory{VS::Items::inventory};
   Restore<fw::EquipmentDetailsState> saved_details{
       fw::SessionEquipmentDetails()};
+
+  LiveAccessoryFixture() { fw::SessionEquipmentDetails() = {}; }
 };
 
 TEST_CASE("SetLiveAccessoryPreviewStats spreads Ashley's accessory",
           "[equipment-rows-live]") {
   LiveAccessoryFixture fixture;
-  VS::Items::InventoryArmor& accessory = VS::Items::inventory.armor[1];
-  accessory = {};
-  accessory.id = 1;
+  auto accessory = VS::test_support::InventoryArmor(223);
   accessory.classes[0] = 6;
   accessory.affinities[2] = -4;
   accessory.types[1] = -7;
-  fw::SessionShownItems().Show(VS::Items::inventory);
+  VS::Items::InventoryState state;
+  state.armor.push_back({1, accessory});
+  VS::Items::ReplaceLiveInventory(
+      VS::test_support::InventoryValue(VS::Items::InventoryModel::FromState(
+          VS::test_support::InventoryCatalog(), VS::Items::kCarriedPolicy,
+          std::move(state))));
+  fw::SessionShownItems().Show(VS::Items::LiveInventory());
   inv::SetLiveAccessoryPreviewStats(2);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == 6);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[8] == 6);
@@ -1069,15 +1193,36 @@ TEST_CASE("SetLiveAccessoryPreviewStats spreads Ashley's accessory",
 TEST_CASE("SetLiveAccessoryPreviewStats refuses an unbound armor table",
           "[equipment-rows-live]") {
   LiveAccessoryFixture fixture;
-  auto foreign = std::make_unique<VS::Items::ContainerData>();
-  fw::SessionShownItems().Show(*foreign);
+  fw::SessionShownItems().Clear();
   VS::Menu::Framework::SessionEquipmentDetails().subtype = 5;
   const std::uint64_t before = inv::LiveEquipmentRowsRefusalCount();
   inv::SetLiveAccessoryPreviewStats(1);
-  fw::SessionShownItems().Show(VS::Items::inventory);
+  fw::SessionShownItems().Show(VS::Items::LiveInventory());
   inv::SetLiveAccessoryPreviewStats(17);
   CHECK(inv::LiveEquipmentRowsRefusalCount() == before + 2);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 5);
+}
+
+TEST_CASE("Live accessory previews read high native slots without narrowing",
+          "[equipment-rows-live]") {
+  LiveAccessoryFixture fixture;
+  auto policy = VS::Items::kCarriedPolicy;
+  policy
+      .capacities[static_cast<std::size_t>(VS::Items::InventoryTable::kArmor)] =
+      300;
+  auto accessory = VS::test_support::InventoryArmor(223);
+  accessory.attributes = {70000, -60000, 300};
+  VS::Items::InventoryState state;
+  state.armor.push_back({259, accessory});
+  VS::Items::ReplaceLiveInventory(
+      VS::test_support::InventoryValue(VS::Items::InventoryModel::FromState(
+          VS::test_support::InventoryCatalog(), policy, std::move(state))));
+  fw::SessionShownItems().Show(VS::Items::LiveInventory());
+  inv::SetLiveAccessoryPreviewStats(260);
+  CHECK(fw::SessionEquipmentDetails().item == 260);
+  CHECK(fw::SessionEquipmentDetails().primary[0] == 70000);
+  CHECK(fw::SessionEquipmentDetails().primary[1] == -60000);
+  CHECK(fw::SessionEquipmentDetails().primary[2] == 300);
 }
 
 struct LiveModelFixture {

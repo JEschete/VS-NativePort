@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -51,8 +52,10 @@
 #include "Menu/Setup/SetupLive.hpp"
 #include "Menu/Setup/SetupScreen.hpp"
 #include "Menu/TextBox.hpp"
+#include "Menu/WorkshopInventory.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 
@@ -160,28 +163,28 @@ struct BreakArtMenuFixture {
   static constexpr int kStateIndex = 2;
 
   CursorFixture rows;
-  std::array<std::uint16_t, VS::Menu::break_arts::kMenuStringHalfwords>
-      saved_strings = std::to_array(VS::Menu::break_arts::strings);
-  std::array<ActionDefinition, 4> saved_actions{};
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[0];
-  decltype(VS::Menu::Framework::SessionState().shortcut_invoked)
-      saved_shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
+  menu_session_tests::SavedMenuControl saved_control;
+  VS::Battle::Actor actor{};
+  VS::Battle::ActorStats stats{};
   decltype(VS::Menu::Framework::SessionState()
                .action_restrictions) saved_restrictions =
       VS::Menu::Framework::SessionState().action_restrictions;
+  int category;
+  int first_action;
+  VS::Menu::Framework::ActionSelection saved_selection =
+      VS::Menu::Framework::SessionState().action_selection;
+  std::array<ActionDefinition, 4> saved_actions{};
+  std::array<std::uint16_t, VS::Menu::break_arts::kMenuStringHalfwords>
+      saved_strings = std::to_array(VS::Menu::break_arts::strings);
+  decltype(VS::Menu::Framework::SessionState().shortcut_invoked)
+      saved_shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
   decltype(VS::Menu::Framework::SessionState()
                .main_menu.display_action_cost) saved_cost =
       VS::Menu::Framework::SessionState().main_menu.display_action_cost;
-  menu_session_tests::SavedMenuControl saved_control;
-  VS::Menu::Framework::ActionSelection saved_selection =
-      VS::Menu::Framework::SessionState().action_selection;
   std::uint8_t saved_state =
       VS::Menu::Framework::SessionState().submenu_states[kStateIndex];
-  VS::Battle::Actor actor{};
-  VS::Battle::ActorStats stats{};
-  int category;
-  int first_action;
   std::uint8_t saved_arts;
 
   explicit BreakArtMenuFixture(int weapon_category)
@@ -284,9 +287,7 @@ struct EquipmentGateFixture {
   decltype(std::to_array(VS::Menu::Inventory::menuText)) saved_strings =
       std::to_array(VS::Menu::Inventory::menuText);
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
-  decltype(VS::Items::inventory) saved_inventory = VS::Items::inventory;
-  decltype(VS::Items::inventoryIndices) saved_indices =
-      VS::Items::inventoryIndices;
+  VS::test_support::LiveInventoryScope inventory_scope;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   decltype(VS::Menu::Framework::SessionState()
                .action_restrictions) saved_restrictions =
@@ -298,8 +299,6 @@ struct EquipmentGateFixture {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
     std::fill_n(VS::Menu::Inventory::menuText, saved_strings.size(), 0xE7E7);
     std::fill_n(VS::Menu::Inventory::menuText, 128, 128);
-    VS::Items::inventory = {};
-    VS::Items::inventoryIndices = {};
     actor.stats = &stats;
     VS::Battle::characterState = &actor;
   }
@@ -309,8 +308,6 @@ struct EquipmentGateFixture {
     std::copy(saved_strings.begin(), saved_strings.end(),
               VS::Menu::Inventory::menuText);
     VS::State::stateFlags = saved_flags;
-    VS::Items::inventory = saved_inventory;
-    VS::Items::inventoryIndices = saved_indices;
     VS::Battle::characterState = saved_character;
     VS::Menu::Framework::SessionState().action_restrictions =
         saved_restrictions;
@@ -335,7 +332,9 @@ int RunSetup(setup::Session& session, const Call& call) {
 
 struct WorkshopGateFixture {
   CursorFixture rows;
-  decltype(VS::Items::inventory) saved_inventory = VS::Items::inventory;
+  workshop_tests::LiveInventory inventory;
+  VS::Menu::Framework::ShownItems saved_shown =
+      VS::Menu::Framework::SessionShownItems();
   std::uint16_t* saved_text = VS::Menu::Framework::menu12Text;
   std::span<std::int32_t> saved_types =
       VS::Menu::Framework::SessionWorkspace().row_types;
@@ -348,20 +347,22 @@ struct WorkshopGateFixture {
     std::fill_n(strings.begin(), 16, 32);
     VS::Menu::Framework::menu12Text = strings.data();
     VS::Menu::Framework::SessionWorkspace().row_types = rows.row_types;
-    VS::Items::inventory = {};
+    VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
     VS::Content::RoomEnvironment environment;
     environment.workshop = static_cast<std::uint32_t>(workshop);
     room.Room().gameplay.environment = environment;
     VS::Input::LiveSettings().cursor_memory = static_cast<char>(cursor_memory);
     for (int index = 0; index < weapon_count; ++index) {
-      VS::Items::inventory.weapons[index].index = static_cast<char>(index + 1);
-      VS::Items::inventory.weapons[index].blade =
-          static_cast<std::uint8_t>(index + 1);
+      REQUIRE(VS::Items::LiveInventory()
+                  .Deliver(VS::Items::WeaponDelivery{
+                      .blade = workshop_tests::Blade(),
+                      .grip = workshop_tests::Grip()})
+                  .has_value());
     }
   }
 
   ~WorkshopGateFixture() {
-    VS::Items::inventory = saved_inventory;
+    VS::Menu::Framework::SessionShownItems() = saved_shown;
     VS::Menu::Framework::menu12Text = saved_text;
     VS::Menu::Framework::SessionWorkspace().row_types = saved_types;
   }
@@ -380,8 +381,6 @@ struct WorkshopGateFixture {
 
 struct WorkshopChoicesFixture {
   WorkshopGateFixture setup{6, 0, false};
-  decltype(VS::Items::inventoryIndices) saved_indices =
-      VS::Items::inventoryIndices;
   decltype(VS::Battle::stringContext) saved_context = VS::Battle::stringContext;
   VS::Menu::Framework::ItemNameRows saved_names =
       VS::Menu::Framework::ItemNames();
@@ -406,9 +405,8 @@ struct WorkshopChoicesFixture {
     VS::Menu::Framework::itemHelp = help.data();
     VS::Menu::Framework::ItemNames() = names;
     VS::Menu::Framework::SessionWorkspace().row_types = types;
-    VS::Menu::Framework::SessionShownItems().Show(VS::Items::inventory);
+    VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
     setup.session.state.combination.workshop = 6;
-    VS::Items::inventoryIndices = {};
     FillParts();
     FillProtection();
     for (int category = 1; category <= 5; ++category) {
@@ -417,7 +415,6 @@ struct WorkshopChoicesFixture {
   }
 
   ~WorkshopChoicesFixture() {
-    VS::Items::inventoryIndices = saved_indices;
     VS::Battle::stringContext = saved_context;
     VS::Menu::Framework::ItemNames() = saved_names;
     VS::Menu::Framework::itemHelp = saved_help;
@@ -426,46 +423,36 @@ struct WorkshopChoicesFixture {
 
   void FillParts() {
     for (int index = 0; index < 16; ++index) {
-      auto& blade = VS::Items::inventory.blades[index];
-      blade.id = 1;
-      blade.index = static_cast<char>(index + 1);
-      blade.category = 1;
-      blade.SetDamageType(1);
-      blade.material = 3;
-      auto& grip = VS::Items::inventory.grips[index];
-      grip.id = 97;
-      grip.index = static_cast<std::uint16_t>(index + 1);
-      grip.category = 1;
+      auto blade = workshop_tests::Blade();
+      blade.damage_type = 1;
+      REQUIRE(VS::Items::LiveInventory().Add(blade).has_value());
+      auto grip = workshop_tests::Grip();
+      grip.definition = workshop_tests::Definition(97);
+      REQUIRE(VS::Items::LiveInventory().Add(grip).has_value());
     }
     for (int index = 0; index < 48; ++index) {
-      auto& gem = VS::Items::inventory.gems[index];
-      gem.id = 261;
-      gem.index = static_cast<int16_t>(index + 1);
+      REQUIRE(
+          VS::Items::LiveInventory().Add(workshop_tests::Gem()).has_value());
     }
   }
 
   void FillProtection() {
     for (int index = 0; index < 16; ++index) {
-      auto& armor = VS::Items::inventory.armor[index];
-      armor.id = 161;
-      armor.index = static_cast<std::uint8_t>(index + 1);
-      armor.category = 1;
-      armor.material = 3;
-      armor.max_dp = 1000;
+      auto armor = workshop_tests::Armor(161, 3);
+      armor.durability.max_dp = 1000;
+      REQUIRE(VS::Items::LiveInventory().Add(armor).has_value());
       if (index < 8) {
-        auto& shield = VS::Items::inventory.shields[index];
-        shield.base.id = 132;
-        shield.base.material = 3;
-        shield.base.max_dp = 1000;
+        auto base = workshop_tests::Armor(132, 1);
+        base.durability.max_dp = 1000;
+        REQUIRE(VS::Items::LiveInventory()
+                    .Deliver(VS::Items::ShieldDelivery{.base = base})
+                    .has_value());
       }
     }
   }
 
-  std::array<std::byte, sizeof(VS::Items::InventoryContents)> InventoryBytes()
-      const {
-    std::array<std::byte, sizeof(VS::Items::InventoryContents)> bytes{};
-    std::memcpy(bytes.data(), &VS::Items::inventory, bytes.size());
-    return bytes;
+  VS::Items::InventoryState InventoryState() const {
+    return VS::Items::LiveInventory().State();
   }
 
   using Selector = int (*)(setup::Context&, int);
@@ -502,13 +489,37 @@ struct WorkshopChoicesFixture {
     CHECK((items[0].flags & 1) == 1);
     for (int row = 1; row <= capacity; ++row) {
       CAPTURE(row);
-      CHECK(setup.session.state.available_items[row] == row);
+      const auto& selected = setup.session.state.available_items[row];
+      REQUIRE(selected.has_value());
+      if (!selected) return;
+      CHECK(selected->slot == row - 1);
+      CHECK(VS::Items::LiveInventory().Check(*selected).has_value());
       CHECK((items[row].flags & 1) == 0);
       CHECK(items[row].name[0] == 0x0A);
       CHECK(items[row].name[1] == 0xE7);
     }
   }
 };
+
+int SelectWorkshopBlade(setup::Context& context, int initialize) {
+  return setup::SelectAssemblyBlade(
+      context, initialize != 0 ? std::optional{setup::PartSelectionRequest{}}
+                               : std::nullopt);
+}
+
+int SelectWorkshopGrip(setup::Context& context, int initialize) {
+  return setup::SelectAssemblyGrip(
+      context, initialize != 0 ? std::optional{setup::PartSelectionRequest{}}
+                               : std::nullopt);
+}
+
+int SelectWorkshopGem(setup::Context& context, int initialize) {
+  return setup::SelectGem(
+      context,
+      initialize != 0
+          ? std::optional{setup::PartSelectionRequest{.header_row = 13}}
+          : std::nullopt);
+}
 
 struct WorkshopRepairFixture {
   WorkshopChoicesFixture setup;
@@ -529,25 +540,25 @@ struct WorkshopRepairFixture {
 
   WorkshopRepairFixture(int missing_dp, int pp) {
     sfx_offsets.fill(UINT32_MAX);
-    auto& inventory = VS::Items::inventory;
-    inventory = {};
-    auto initialize = [missing_dp, pp](auto& item, int id) {
-      item.id = static_cast<decltype(item.id)>(id);
-      item.max_dp = 10000;
-      item.current_dp = static_cast<std::uint16_t>(10000 - missing_dp);
-      item.max_pp = 200;
-      item.current_pp = static_cast<std::uint16_t>(pp);
+    VS::Items::ReplaceLiveInventory(workshop_tests::Inventory());
+    auto& inventory = VS::Items::LiveInventory();
+    auto initialize = [missing_dp, pp](auto item) {
+      item.durability = {.dp = static_cast<std::uint16_t>(10000 - missing_dp),
+                         .max_dp = 10000,
+                         .pp = static_cast<std::uint16_t>(pp),
+                         .max_pp = 200};
+      return item;
     };
-    initialize(inventory.blades[0], 14);
-    inventory.blades[0].index = 1;
-    initialize(inventory.shields[0].base, 132);
-    inventory.shields[0].index = 1;
-    initialize(inventory.armor[0], 161);
-    inventory.armor[0].index = 1;
-    inventory.armor[0].category = 3;
-    initialize(inventory.armor[1], 223);
-    inventory.armor[1].index = 2;
-    inventory.armor[1].category = 7;
+    REQUIRE(
+        inventory.Add(initialize(workshop_tests::Blade(14, 2))).has_value());
+    REQUIRE(inventory
+                .Deliver(VS::Items::ShieldDelivery{
+                    .base = initialize(workshop_tests::Armor(132, 1))})
+                .has_value());
+    REQUIRE(
+        inventory.Add(initialize(workshop_tests::Armor(161, 3))).has_value());
+    REQUIRE(
+        inventory.Add(initialize(workshop_tests::Armor(223, 7))).has_value());
     for (int category : {1, 3, 4}) {
       VS::Items::Inventory::RebuildLiveDisplayIndices(category);
     }
@@ -571,23 +582,21 @@ struct WorkshopRepairFixture {
   }
 
   void Equip() {
-    auto& inventory = VS::Items::inventory;
+    auto& inventory = VS::Items::LiveInventory();
     VS::Battle::characterState = VS::Battle::actors[0] = &actor;
     actor.stats = &stats;
-    inventory.weapons[0].index = 1;
-    inventory.weapons[0].blade = inventory.weapons[0].grip = 1;
-    inventory.weapons[0].is_equipped = 1;
-    inventory.blades[0].assembled_weapon_index = 1;
-    inventory.blades[0].category = 2;
-    inventory.grips[0].id = 96;
-    inventory.grips[0].category = 1;
-    inventory.grips[0].index = inventory.grips[0].assembled_weapon_index = 1;
-    inventory.shields[0].is_equipped = 1;
-    inventory.armor[0].limb = 1;
+    const auto blade =
+        workshop_tests::At(inventory, VS::Items::InventoryTable::kBlade, 0);
+    const auto grip = inventory.Add(workshop_tests::Grip());
+    REQUIRE(grip.has_value());
+    const auto weapon = inventory.Assemble({.blade = blade, .grip = *grip});
+    REQUIRE(weapon.has_value());
     VS::Items::Inventory::RebuildLiveDisplayIndices(0);
-    VS::Items::EquipLiveAshleyWeapon(&inventory.weapons[0]);
-    VS::Items::EquipLiveAshleyShield(&inventory.shields[0]);
-    VS::Items::EquipLiveAshleyArmor(0, &inventory.armor[0]);
+    VS::Items::EquipLiveAshleyWeapon(*weapon);
+    VS::Items::EquipLiveAshleyShield(
+        workshop_tests::At(inventory, VS::Items::InventoryTable::kShield, 0));
+    VS::Items::EquipLiveAshleyArmor(
+        0, workshop_tests::At(inventory, VS::Items::InventoryTable::kArmor, 0));
   }
 
   void Prompt(int button) {
@@ -620,7 +629,8 @@ struct WorkshopRecipeFixture {
     return *std::move(book);
   }
 
-  // Shields 6 and 7 (armor 65 and 66) make record 12; material 3 (category
+  // Shields 6 and 7 make record 12; armor 65 and 66 make record 60.
+  // Material 3 (category
   // 5) with `second_material` (category 4) gives material 5.
   [[nodiscard]] static setup::RecipeBook ArmorBook(bool shield,
                                                    int second_material) {
@@ -630,14 +640,14 @@ struct WorkshopRecipeFixture {
     table.pairs.push_back(
         {.first = VS::test_support::WorkshopResultId(kind, shield ? 6 : 65),
          .second = VS::test_support::WorkshopResultId(kind, shield ? 7 : 66),
-         .result = VS::test_support::WorkshopResultId(kind, 12)});
+         .result = VS::test_support::WorkshopResultId(kind, shield ? 12 : 60)});
     table.materials.push_back(
         {.first_material = 3,
          .first_category = static_cast<std::uint8_t>(shield ? 0 : 5),
          .second_material = static_cast<std::uint8_t>(second_material),
          .second_category = static_cast<std::uint8_t>(shield ? 0 : 4),
          .material = 5});
-    VS::Content::PieceResult& record = table.pieces.at(12);
+    VS::Content::PieceResult& record = table.pieces.at(shield ? 12 : 60);
     record.model = 9;
     record.category = 4;
     record.gem_slots = 3;
@@ -675,27 +685,22 @@ struct WorkshopRecipeFixture {
     return Build(table);
   }
 
-  void CheckArmor(const VS::Items::InventoryArmor& result, bool shield) const {
-    const std::array<int, 16> actual{result.id,
-                                     result.sub_id,
-                                     result.material,
-                                     result.category,
-                                     result.strength,
-                                     result.intelligence,
-                                     result.agility,
-                                     result.max_dp,
-                                     result.current_dp,
-                                     result.max_pp,
-                                     result.current_pp,
-                                     result.gem_slots,
-                                     result.weapon_model_id,
-                                     result.index,
-                                     result.limb,
+  void CheckArmor(const VS::Items::ArmorItem& result, bool shield) const {
+    CHECK(result.definition == workshop_tests::Definition(shield ? 138 : 186));
+    CHECK(result.material == VS::Content::kMaterialIds[5]);
+    const std::array<int, 12> actual{result.category,
+                                     result.attributes.strength,
+                                     result.attributes.intelligence,
+                                     result.attributes.agility,
+                                     result.durability.max_dp,
+                                     result.durability.dp,
+                                     result.durability.max_pp,
+                                     result.durability.pp,
+                                     result.gem_capacity,
+                                     result.model,
+                                     result.worn_limb,
                                      result.types[0]};
-    const std::array<int, 16> expected{138,
-                                       12,
-                                       5,
-                                       4,
+    const std::array<int, 12> expected{4,
                                        13,
                                        -7,
                                        -2,
@@ -705,7 +710,6 @@ struct WorkshopRecipeFixture {
                                        shield ? 61 : 41,
                                        shield ? 3 : 0,
                                        shield ? 9 : 0,
-                                       7,
                                        2,
                                        7};
     for (std::size_t index = 0; index < actual.size(); ++index) {
@@ -714,16 +718,25 @@ struct WorkshopRecipeFixture {
     }
   }
 
-  void CheckBlade(const VS::Items::InventoryBlade& result) const {
-    const std::array<int, 18> actual{
-        result.id,           result.sub_id,     result.weapon_model_id,
-        result.category,     result.material,   result.strength,
-        result.intelligence, result.agility,    result.DamageType(),
-        result.CostType(),   result.cost,       result.recovery_delay,
-        result.max_dp,       result.current_dp, result.max_pp,
-        result.current_pp,   result.index,      result.assembled_weapon_index};
-    const std::array<int, 18> expected{31, 31, 35, 4,    5,    13,  4,  -2, 2,
-                                       5,  7,  9,  1501, 1501, 151, 61, 7,  2};
+  void CheckBlade(const VS::Items::BladeItem& result) const {
+    CHECK(result.definition == workshop_tests::Definition(31));
+    CHECK(result.material == VS::Content::kMaterialIds[5]);
+    const std::array<int, 14> actual{result.model,
+                                     result.category,
+                                     result.attributes.strength,
+                                     result.attributes.intelligence,
+                                     result.attributes.agility,
+                                     result.damage_type,
+                                     result.cost_type,
+                                     result.cost,
+                                     result.recovery_delay,
+                                     result.durability.max_dp,
+                                     result.durability.dp,
+                                     result.durability.max_pp,
+                                     result.durability.pp,
+                                     result.source_flags};
+    const std::array<int, 14> expected{35, 4, 13,   4,    -2,  2,  5,
+                                       7,  9, 1501, 1501, 151, 61, 1};
     for (std::size_t index = 0; index < actual.size(); ++index) {
       CAPTURE(index);
       CHECK(actual[index] == expected[index]);
@@ -796,19 +809,28 @@ struct SetupOwnerFixture {
     CHECK(session->state.combination.workshop == 6);
     CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
           6);
-    session->state.assembly.gems = kStaged;
+    for (auto& gem : staged) {
+      const auto added = VS::Items::LiveInventory().Add(workshop_tests::Gem());
+      REQUIRE(added.has_value());
+      gem = *added;
+    }
+    session->state.assembly.gems = staged;
     session->state.item_list.cursor = kStagedCursor;
     return *session;
   }
 
   // The session still exists and keeps what EnterStaged put in it.
-  static void CheckStaged(const setup::Session& session) {
+  void CheckStaged(const setup::Session& session) const {
     REQUIRE(VS::Menu::Framework::LiveSetupSession() == &session);
-    CHECK(session.state.assembly.gems == kStaged);
+    CHECK(session.state.assembly.gems == staged);
+    for (const auto& gem : staged) {
+      REQUIRE(gem.has_value());
+      CHECK(VS::Items::LiveInventory().Check(*gem).has_value());
+    }
     CHECK(session.state.item_list.cursor == kStagedCursor);
   }
 
-  static constexpr setup::GemIds kStaged{1, 2, 3, 0};
+  setup::GemSelection staged{};
   static constexpr std::uint8_t kStagedCursor = 5;
 };
 
@@ -824,23 +846,23 @@ TEST_CASE("Workshop repair restores DP with original rounded PP cost",
   const int pp = GENERATE(0, 1, 50, 200);
   CAPTURE(missing, pp);
   WorkshopRepairFixture fixture(missing, pp);
-  const auto original = VS::Items::inventory;
+  const auto original = VS::Items::LiveInventory().State();
   fixture.Prompt(VS::Input::Cross);
-  CHECK(std::memcmp(&original, &VS::Items::inventory, sizeof(original)) == 0);
+  CHECK(VS::Items::LiveInventory().State() == original);
   REQUIRE(fixture.Tick() == -1);
   auto expected = original;
   auto repaired = [missing, pp](auto& item) {
-    item.current_dp = item.max_dp;
-    item.current_pp =
+    item.durability.dp = item.durability.max_dp;
+    item.durability.pp =
         static_cast<std::uint16_t>(std::max(0, pp - missing / 100));
   };
-  repaired(expected.blades[0]);
-  repaired(expected.shields[0].base);
-  repaired(expected.armor[0]);
+  repaired(expected.blades[0].item);
+  repaired(expected.shields[0].item.base);
+  repaired(expected.armor[0].item);
   for (int repeat = 0; repeat < 2; ++repeat) {
     fixture.Prompt(VS::Input::Circle);
     REQUIRE(fixture.Tick() == 0);
-    CHECK(std::memcmp(&expected, &VS::Items::inventory, sizeof(expected)) == 0);
+    CHECK(VS::Items::LiveInventory().State() == expected);
     REQUIRE(fixture.Tick() == 0);
     REQUIRE(fixture.Tick() == -1);
   }
@@ -852,30 +874,22 @@ TEST_CASE("Workshop armor recipes retain original ownership and result rules",
   const int second_material = GENERATE(3, 4);
   CAPTURE(shield, second_material);
   WorkshopRecipeFixture fixture;
-  VS::Items::InventoryArmor first{}, second{};
-  first.id = 191;
-  first.sub_id = static_cast<std::uint8_t>(shield ? 6 : 65);
-  first.category = 5;
-  first.material = 3;
-  first.index = 7;
-  first.limb = 2;
-  first.max_dp = 1001;
-  first.current_dp = 123;
-  first.max_pp = 101;
-  first.current_pp = 41;
+  auto first = workshop_tests::Armor(shield ? 132 : 191, 5, 3);
+  auto second = workshop_tests::Armor(
+      shield ? 133 : 192, 4, static_cast<std::size_t>(second_material));
+  first.worn_limb = 2;
+  first.durability = {.dp = 123, .max_dp = 1001, .pp = 41, .max_pp = 101};
   first.types[0] = 7;
-  second.sub_id = static_cast<std::uint8_t>(shield ? 7 : 66);
-  second.category = 4;
-  second.material = static_cast<std::uint16_t>(second_material);
-  second.max_dp = 2002;
-  second.max_pp = 202;
-  second.current_pp = 82;
+  second.durability = {.max_dp = 2002, .pp = 82, .max_pp = 202};
+  const auto original = first;
   const auto build =
       shield ? setup::BuildCombinedShield : setup::BuildCombinedArmor;
   const auto book = WorkshopRecipeFixture::ArmorBook(shield, second_material);
-  const auto result = build(first, second, book, fixture.bonuses);
+  const auto result =
+      build(first, second, book, fixture.bonuses, *workshop_tests::Catalog());
   REQUIRE(result.has_value());
   fixture.CheckArmor(*result, shield);
+  CHECK(first == original);
 }
 
 TEST_CASE("Workshop repair refreshes equipped runtime DP and PP",
@@ -897,36 +911,28 @@ TEST_CASE("Workshop repair refreshes equipped runtime DP and PP",
   const std::array<int, 5> expected{10000, 10000, 10000, remaining_pp,
                                     remaining_pp};
   CHECK(actual == expected);
-  CHECK(VS::Items::inventory.weapons[0].is_equipped == 1);
-  CHECK(VS::Items::inventory.shields[0].is_equipped == 1);
-  CHECK(VS::Items::inventory.armor[0].limb == 1);
+  CHECK(VS::Items::LiveInventory().State().weapons[0].item.equipped);
+  CHECK(VS::Items::LiveInventory().State().shields[0].item.equipped);
+  CHECK(VS::Items::LiveInventory().State().armor[0].item.worn_limb == 1);
 }
 
 TEST_CASE("Workshop blade recipes use ordered IDs materials and native stats",
           "[menu][equipment][workshop][recipes][menu-setup]") {
   const int second_material = GENERATE(3, 4);
   WorkshopRecipeFixture fixture;
-  VS::Items::InventoryBlade first{}, second{};
-  first.id = 14;
-  first.category = 3;
-  first.material = 3;
-  first.index = 7;
-  first.assembled_weapon_index = 2;
-  first.max_dp = 1001;
-  first.current_dp = 123;
-  first.max_pp = 101;
-  first.current_pp = 41;
-  second.id = 26;
-  second.category = 4;
-  second.material = static_cast<std::uint16_t>(second_material);
-  second.max_dp = 2002;
-  second.max_pp = 202;
-  second.current_pp = 82;
+  auto first = workshop_tests::Blade(14, 3, 3);
+  auto second =
+      workshop_tests::Blade(26, 4, static_cast<std::size_t>(second_material));
+  first.source_flags = 1;
+  first.durability = {.dp = 123, .max_dp = 1001, .pp = 41, .max_pp = 101};
+  second.durability = {.max_dp = 2002, .pp = 82, .max_pp = 202};
+  const auto original = first;
   const auto result = setup::BuildCombinedBlade(
       first, second, WorkshopRecipeFixture::BladeBook(second_material),
-      fixture.bonuses);
+      fixture.bonuses, *workshop_tests::Catalog());
   REQUIRE(result.has_value());
   fixture.CheckBlade(*result);
+  CHECK(first == original);
 }
 
 TEST_CASE("Workshop stat fusion preserves extrema truncation and bounds",
@@ -951,26 +957,25 @@ TEST_CASE("Original blade recipe produces the inspected ordered result",
           "[menu][equipment][workshop][recipes][disc][menu-setup]") {
   WorkshopRecipeFixture fixture;
   const auto recipes = ConvertedWorkshopRecipes();
-  VS::Items::InventoryBlade first{}, second{};
-  first.id = 14;
-  first.category = 2;
-  first.material = 3;
-  first.max_dp = 1001;
-  second.id = 25;
-  second.category = 3;
-  second.material = 4;
-  second.max_dp = 2002;
+  auto first = workshop_tests::Blade(14, 2, 3);
+  auto second = workshop_tests::Blade(25, 3, 4);
+  first.durability.max_dp = 1001;
+  second.durability.max_dp = 2002;
   const auto book =
       WorkshopRecipeFixture::Build(recipes.Of(WorkshopKind::kBlade));
-  const auto result =
-      setup::BuildCombinedBlade(first, second, book, fixture.bonuses);
+  const auto result = setup::BuildCombinedBlade(
+      first, second, book, fixture.bonuses, *workshop_tests::Catalog());
   REQUIRE(result.has_value());
-  const std::array<int, 10> actual{
-      result->id,           result->sub_id,   result->weapon_model_id,
-      result->category,     result->material, result->strength,
-      result->intelligence, result->agility,  result->max_dp,
-      result->current_dp};
-  const std::array<int, 10> expected{13, 13, 14, 2, 4, 5, 0, -1, 1501, 1501};
+  CHECK(result->definition == workshop_tests::Definition(13));
+  CHECK(result->material == VS::Content::kMaterialIds[4]);
+  const std::array<int, 7> actual{result->model,
+                                  result->category,
+                                  result->attributes.strength,
+                                  result->attributes.intelligence,
+                                  result->attributes.agility,
+                                  result->durability.max_dp,
+                                  result->durability.dp};
+  const std::array<int, 7> expected{14, 2, 5, 0, -1, 1501, 1501};
   CHECK(actual == expected);
 }
 
@@ -978,37 +983,28 @@ TEST_CASE("Every workshop result kind accepts widened material modifiers",
           "[material-catalog][workshop][menu-setup]") {
   const int kind = GENERATE(0, 1, 2);
   WorkshopRecipeFixture fixture;
-  fixture.bonuses[5].strength = 150;
+  fixture.bonuses[5].strength = 40000;
   if (kind == 0) {
     auto book = WorkshopRecipeFixture::BladeBook(4);
-    book.blades.at(31).strength = static_cast<std::uint8_t>(-40);
-    VS::Items::InventoryBlade first{}, second{};
-    first.id = 14;
-    first.material = 3;
-    first.category = 3;
-    second.id = 26;
-    second.material = 4;
-    second.category = 4;
-    const auto result =
-        setup::BuildCombinedBlade(first, second, book, fixture.bonuses);
+    book.blades.at(31).strength = -40;
+    const auto first = workshop_tests::Blade(14, 3, 3);
+    const auto second = workshop_tests::Blade(26, 4, 4);
+    const auto result = setup::BuildCombinedBlade(
+        first, second, book, fixture.bonuses, *workshop_tests::Catalog());
     if (!result) FAIL(result.error());
-    CHECK(result->strength == 110);
+    CHECK(result->attributes.strength == 39960);
   } else {
     const bool shield = kind == 1;
     auto book = WorkshopRecipeFixture::ArmorBook(shield, 4);
-    book.armor.at(12).strength = static_cast<std::uint8_t>(-40);
-    VS::Items::InventoryArmor first{}, second{};
-    first.sub_id = static_cast<std::uint8_t>(shield ? 6 : 65);
-    second.sub_id = static_cast<std::uint8_t>(shield ? 7 : 66);
-    first.material = 3;
-    second.material = 4;
-    first.category = 5;
-    second.category = 4;
+    book.armor.at(shield ? 12 : 60).strength = -40;
+    const auto first = workshop_tests::Armor(shield ? 132 : 191, 5, 3);
+    const auto second = workshop_tests::Armor(shield ? 133 : 192, 4, 4);
     const auto build =
         shield ? setup::BuildCombinedShield : setup::BuildCombinedArmor;
-    const auto result = build(first, second, book, fixture.bonuses);
+    const auto result =
+        build(first, second, book, fixture.bonuses, *workshop_tests::Catalog());
     if (!result) FAIL(result.error());
-    CHECK(result->strength == 110);
+    CHECK(result->attributes.strength == 39960);
   }
 }
 
@@ -1018,28 +1014,26 @@ TEST_CASE(
   const bool shield = GENERATE(false, true);
   WorkshopRecipeFixture fixture;
   const auto recipes = ConvertedWorkshopRecipes();
-  VS::Items::InventoryArmor first{}, second{};
-  first.sub_id = static_cast<std::uint8_t>(shield ? 6 : 65);
-  second.sub_id = static_cast<std::uint8_t>(shield ? 7 : 66);
-  first.category = second.category = 5;
-  first.material = static_cast<std::uint16_t>(shield ? 3 : 2);
-  second.material = static_cast<std::uint16_t>(shield ? 4 : 3);
-  first.max_dp = 1001;
-  second.max_dp = 2002;
+  auto first = workshop_tests::Armor(shield ? 132 : 191, 5, shield ? 3 : 2);
+  auto second = workshop_tests::Armor(shield ? 133 : 192, 5, shield ? 4 : 3);
+  first.durability.max_dp = 1001;
+  second.durability.max_dp = 2002;
   const auto build =
       shield ? setup::BuildCombinedShield : setup::BuildCombinedArmor;
   const auto book = WorkshopRecipeFixture::Build(
       recipes.Of(shield ? WorkshopKind::kShield : WorkshopKind::kArmor));
-  const auto result = build(first, second, book, fixture.bonuses);
+  const auto result =
+      build(first, second, book, fixture.bonuses, *workshop_tests::Catalog());
   REQUIRE(result.has_value());
-  const std::array<int, 9> actual{
-      result->id,       result->sub_id,   result->category,
-      result->material, result->strength, result->intelligence,
-      result->agility,  result->max_dp,   result->current_dp};
-  const std::array<int, 9> expected{shield ? 134 : 192,
-                                    shield ? 8 : 66,
-                                    shield ? 1 : 5,
-                                    shield ? 5 : 3,
+  CHECK(result->definition == workshop_tests::Definition(shield ? 134 : 192));
+  CHECK(result->material == VS::Content::kMaterialIds[shield ? 5 : 3]);
+  const std::array<int, 6> actual{result->category,
+                                  result->attributes.strength,
+                                  result->attributes.intelligence,
+                                  result->attributes.agility,
+                                  result->durability.max_dp,
+                                  result->durability.dp};
+  const std::array<int, 6> expected{shield ? 1 : 5,
                                     shield ? 17 : 2,
                                     shield ? 11 : 4,
                                     shield ? -6 : 0,
@@ -1067,40 +1061,88 @@ TEST_CASE("Workshop physical fusion preserves sentinel type and signed bounds",
   }
 }
 
+namespace {
+void ReserveAssemblySlots(VS::Items::InventoryModel& inventory) {
+  for (std::size_t part = 1; part < 3; ++part) {
+    REQUIRE(
+        inventory
+            .Assemble({.blade = workshop_tests::At(
+                           inventory, VS::Items::InventoryTable::kBlade, part),
+                       .grip = workshop_tests::At(
+                           inventory, VS::Items::InventoryTable::kGrip, part)})
+            .has_value());
+  }
+  REQUIRE(
+      inventory.RebuildOrder(VS::Items::InventoryTable::kWeapon).has_value());
+}
+
+void CheckAssemblyOwners(const VS::Items::InventoryModel& inventory,
+                         VS::Items::ItemHandle blade,
+                         VS::Items::ItemHandle grip,
+                         VS::Items::ItemHandle assembled) {
+  CHECK(inventory.Parent(blade).value() == assembled);
+  CHECK(inventory.Parent(grip).value() == assembled);
+}
+
+std::optional<VS::Items::ItemHandle> CheckRepeatedAssembly(
+    WorkshopChoicesFixture& fixture, const setup::GemSelection& gems,
+    const VS::Items::InventoryState& expected) {
+  auto& inventory = VS::Items::LiveInventory();
+  const auto blade =
+      workshop_tests::At(inventory, VS::Items::InventoryTable::kBlade, 0);
+  const auto grip =
+      workshop_tests::At(inventory, VS::Items::InventoryTable::kGrip, 0);
+  REQUIRE(fixture.Run([&](setup::Context& c) {
+    return setup::AssembleWeapon(c, blade, grip, gems);
+  }) == 1);
+  const auto assembled = fixture.State().assembly.weapon;
+  REQUIRE(assembled.has_value());
+  if (!assembled) return std::nullopt;
+  CHECK(assembled->slot == 2);
+  CHECK(inventory.State() == expected);
+  CheckAssemblyOwners(inventory, blade, grip, *assembled);
+  REQUIRE(fixture.Run([&](setup::Context& c) {
+    return setup::AssembleWeapon(c, blade, grip, gems);
+  }) == 1);
+  CHECK(fixture.State().assembly.weapon == assembled);
+  return assembled;
+}
+}  // namespace
+
 TEST_CASE("Assembly and disassembly preserve parts and release gem ownership",
           "[menu][equipment][workshop][ownership][menu-setup]") {
   const int slots = GENERATE(0, 1, 2, 3);
   WorkshopChoicesFixture fixture;
-  auto& inventory = VS::Items::inventory;
-  inventory.weapons[2].index = 3;
-  inventory.grips[0].gem_slots = static_cast<char>(slots);
-  fixture.State().combining_item = 2;
-  auto expected = inventory;
-  auto& weapon = expected.weapons[2];
-  weapon.blade = weapon.grip = 1;
+  auto& inventory = VS::Items::LiveInventory();
+  using Table = VS::Items::InventoryTable;
+  const auto blade = workshop_tests::At(inventory, Table::kBlade, 0);
+  const auto grip = workshop_tests::At(inventory, Table::kGrip, 0);
+  auto grip_value = *inventory.Grip(grip);
+  grip_value.gem_capacity = static_cast<std::uint8_t>(slots);
+  REQUIRE(inventory.Update(grip, grip_value).has_value());
+  ReserveAssemblySlots(inventory);
+  const auto before = inventory.State();
+  auto expected = before;
+  VS::Items::WeaponItem weapon{.blade = blade.slot, .grip = grip.slot};
   weapon.name.fill(static_cast<char>(0xE7));
-  expected.blades[0].assembled_weapon_index = 3;
-  expected.grips[0].assembled_weapon_index = 3;
+  setup::GemSelection gems{};
   for (int index = 0; index < slots; ++index) {
-    weapon.gems[index] = static_cast<std::uint8_t>(index + 1);
-    expected.gems[index].set_item_index = 3;
+    const auto gem = workshop_tests::At(inventory, Table::kGem,
+                                        static_cast<std::size_t>(index));
+    gems[index] = gem;
+    weapon.gems[index] = gem.slot;
   }
-  constexpr std::array<std::uint8_t, 4> kGems{1, 2, 3, 0};
+  expected.weapons.push_back({.slot = 2, .item = weapon});
+  expected.order.weapons.push_back(2);
   for (int repeat = 0; repeat < 2; ++repeat) {
-    fixture.Run(
-        [&](setup::Context& c) { setup::AssembleWeapon(c, 0, 0, kGems); });
-    CHECK(std::memcmp(&inventory, &expected, sizeof(inventory)) == 0);
-  }
-  expected.weapons[2] = {};
-  expected.weapons[2].index = 3;
-  expected.blades[0].assembled_weapon_index = 0;
-  expected.grips[0].assembled_weapon_index = 0;
-  for (int index = 0; index < slots; ++index) {
-    expected.gems[index].set_item_index = 0;
-  }
-  for (int repeat = 0; repeat < 2; ++repeat) {
-    fixture.Run([](setup::Context& c) { setup::DisassembleWeapon(c, 2); });
-    CHECK(std::memcmp(&inventory, &expected, sizeof(inventory)) == 0);
+    const auto assembled = CheckRepeatedAssembly(fixture, gems, expected);
+    if (!assembled) return;
+    REQUIRE(fixture.Run([&](setup::Context& c) {
+      return setup::DisassembleWeapon(c, *assembled);
+    }) == 1);
+    CHECK(inventory.State() == before);
+    CHECK_FALSE(inventory.Check(*assembled).has_value());
+    CHECK(inventory.Parent(blade).value() == std::nullopt);
   }
 }
 
@@ -1108,19 +1150,28 @@ TEST_CASE("Shield disassembly releases only its attached gem ownership",
           "[menu][equipment][workshop][ownership][menu-setup]") {
   const int slots = GENERATE(0, 1, 2, 3);
   WorkshopChoicesFixture fixture;
-  auto& inventory = VS::Items::inventory;
-  inventory.shields[4].base.gem_slots = static_cast<char>(slots);
+  auto& inventory = VS::Items::LiveInventory();
+  const auto shield =
+      workshop_tests::At(inventory, VS::Items::InventoryTable::kShield, 4);
+  auto base = inventory.Shield(shield)->base;
+  base.gem_capacity = static_cast<std::uint8_t>(slots);
+  REQUIRE(inventory.Update(shield, base).has_value());
+  VS::Items::GemHandles gems;
   for (int index = 0; index < slots; ++index) {
-    inventory.shields[4].gems[index] = static_cast<std::uint8_t>(index + 1);
-    inventory.gems[index].set_item_index = 0x85;
+    gems.push_back(workshop_tests::At(inventory,
+                                      VS::Items::InventoryTable::kGem,
+                                      static_cast<std::size_t>(index)));
   }
-  auto expected = inventory;
-  std::fill_n(expected.shields[4].gems.begin(), slots, 0);
-  for (int index = 0; index < slots; ++index) {
-    expected.gems[index].set_item_index = 0;
+  REQUIRE(inventory.SetGems(shield, gems).has_value());
+  auto expected = inventory.State();
+  expected.shields[4].item.gems = {};
+  REQUIRE(fixture.Run([&](setup::Context& c) {
+    return setup::DetachShieldGems(c, shield);
+  }) == 1);
+  CHECK(inventory.State() == expected);
+  for (const auto& gem : gems) {
+    CHECK(inventory.Parent(*gem).value() == std::nullopt);
   }
-  fixture.Run([](setup::Context& c) { setup::DetachShieldGems(c, 4); });
-  CHECK(std::memcmp(&inventory, &expected, sizeof(inventory)) == 0);
 }
 
 TEST_CASE("Workshop combination choices enforce original material masks",
@@ -1131,20 +1182,38 @@ TEST_CASE("Workshop combination choices enforce original material masks",
   CAPTURE(workshop, material, category);
   WorkshopChoicesFixture fixture;
   fixture.State().combination.workshop = static_cast<std::uint8_t>(workshop);
-  for (auto& blade : VS::Items::inventory.blades) {
-    blade.material = static_cast<std::uint16_t>(material);
+  auto& inventory = VS::Items::LiveInventory();
+  std::vector<VS::Items::ItemUpdate> updates;
+  for (const auto& entry : inventory.State().blades) {
+    auto blade = entry.item;
+    blade.material = VS::Content::kMaterialIds[material];
+    updates.push_back(
+        {workshop_tests::At(inventory, VS::Items::InventoryTable::kBlade,
+                            entry.slot),
+         blade});
   }
-  for (auto& shield : VS::Items::inventory.shields) {
-    shield.base.material = static_cast<std::uint16_t>(material);
+  for (const auto& entry : inventory.State().shields) {
+    auto base = entry.item.base;
+    base.material = VS::Content::kMaterialIds[material];
+    updates.push_back(
+        {workshop_tests::At(inventory, VS::Items::InventoryTable::kShield,
+                            entry.slot),
+         base});
   }
-  for (auto& armor : VS::Items::inventory.armor) {
-    armor.material = static_cast<std::uint16_t>(material);
+  for (const auto& entry : inventory.State().armor) {
+    auto armor = entry.item;
+    armor.material = VS::Content::kMaterialIds[material];
+    updates.push_back(
+        {workshop_tests::At(inventory, VS::Items::InventoryTable::kArmor,
+                            entry.slot),
+         armor});
   }
+  REQUIRE(inventory.Update(updates).has_value());
   constexpr std::array<WorkshopChoicesFixture::Selector, 3> kSelectors{
       setup::SelectCombinationBlade, setup::SelectCombinationShield,
       setup::SelectCombinationArmor};
   const int capacity = category == 1 ? 8 : 16;
-  const auto original = fixture.InventoryBytes();
+  const auto original = fixture.InventoryState();
   fixture.Open(kSelectors[category], 1, capacity);
   constexpr std::array kMasks{0, 0x0E, 0x18, 0x38, 0xC0, 0x3E, 0xFE};
   const bool disabled = (kMasks[workshop] & (1 << material)) == 0;
@@ -1152,30 +1221,58 @@ TEST_CASE("Workshop combination choices enforce original material masks",
   for (int row = 1; row <= capacity; ++row) {
     CHECK((rows[row].flags & 1) == disabled);
   }
-  CHECK(original == fixture.InventoryBytes());
+  CHECK(original == fixture.InventoryState());
 }
+
+namespace {
+void PrepareCombinationIngredients(WorkshopChoicesFixture& fixture) {
+  auto& combination = fixture.State().combination;
+  auto& inventory = VS::Items::LiveInventory();
+  using Table = VS::Items::InventoryTable;
+  for (std::size_t slot = 0; slot < 2; ++slot) {
+    combination.blade_ids[slot] =
+        workshop_tests::At(inventory, Table::kBlade, slot);
+    combination.shield_ids[slot] =
+        workshop_tests::At(inventory, Table::kShield, slot);
+    combination.armor_ids[slot] =
+        workshop_tests::At(inventory, Table::kArmor, slot);
+  }
+  REQUIRE(inventory.Remove(workshop_tests::At(inventory, Table::kArmor, 15))
+              .has_value());
+  REQUIRE(inventory.Add(workshop_tests::Armor(207, 7)).has_value());
+  REQUIRE(inventory.RebuildOrder(Table::kArmor).has_value());
+}
+
+void CheckCombinationIngredients(WorkshopChoicesFixture& fixture,
+                                 int capacity) {
+  const auto& available = fixture.State().available_items;
+  const auto& first = available[0];
+  REQUIRE(first.has_value());
+  if (!first) return;
+  CHECK(first->slot == 0);
+  CHECK((fixture.List().items[0].flags & 1) == 0);
+  for (int row = 1; row <= capacity; ++row) {
+    const auto& selected = available[row];
+    REQUIRE(selected.has_value());
+    if (!selected) return;
+    CHECK(selected->slot == row + 1);
+  }
+}
+}  // namespace
 
 TEST_CASE("Combination choices exclude the other ingredient and accessories",
           "[menu][equipment][workshop][choices][menu-setup]") {
   const int category = GENERATE(0, 1, 2);
   WorkshopChoicesFixture fixture;
-  auto& combination = fixture.State().combination;
-  combination.blade_ids = combination.shield_ids =
-      combination.armor_ids = {1, 2};
-  VS::Items::inventory.armor[15].category = 7;
+  PrepareCombinationIngredients(fixture);
   const int capacity = category == 1 ? 6 : (category == 2 ? 13 : 14);
   constexpr std::array<WorkshopChoicesFixture::Selector, 3> kSelectors{
       setup::SelectCombinationBlade, setup::SelectCombinationShield,
       setup::SelectCombinationArmor};
-  const auto original = fixture.InventoryBytes();
+  const auto original = fixture.InventoryState();
   fixture.Open(kSelectors[category], 1, capacity);
-  const auto& available = fixture.State().available_items;
-  CHECK(available[0] == 1);
-  CHECK((fixture.List().items[0].flags & 1) == 0);
-  for (int row = 1; row <= capacity; ++row) {
-    CHECK(available[row] == row + 2);
-  }
-  CHECK(original == fixture.InventoryBytes());
+  CheckCombinationIngredients(fixture, capacity);
+  CHECK(original == fixture.InventoryState());
 }
 
 TEST_CASE("Workshop selectors copy full stock-capacity component lists",
@@ -1186,9 +1283,9 @@ TEST_CASE("Workshop selectors copy full stock-capacity component lists",
     int capacity;
   };
   constexpr std::array kSelectors{
-      Selector{setup::SelectAssemblyBlade, 0x80, 16},
-      Selector{setup::SelectAssemblyGrip, 0x80, 16},
-      Selector{setup::SelectGem, 11, 48},
+      Selector{SelectWorkshopBlade, 1, 16},
+      Selector{SelectWorkshopGrip, 1, 16},
+      Selector{SelectWorkshopGem, 1, 48},
       Selector{setup::SelectCombinationBlade, 1, 16},
       Selector{setup::SelectCombinationShield, 1, 8},
       Selector{setup::SelectCombinationArmor, 1, 16}};
@@ -1196,10 +1293,10 @@ TEST_CASE("Workshop selectors copy full stock-capacity component lists",
   CAPTURE(index);
   const auto& selector = kSelectors[index];
   WorkshopChoicesFixture fixture;
-  const auto inventory = fixture.InventoryBytes();
+  const auto inventory = fixture.InventoryState();
   fixture.Open(selector.select, selector.initial, selector.capacity);
   fixture.CheckRows(selector.capacity);
-  CHECK(inventory == fixture.InventoryBytes());
+  CHECK(inventory == fixture.InventoryState());
 }
 
 TEST_CASE("Setup actions obey original workshop and weapon-capacity gates",
@@ -1228,18 +1325,18 @@ TEST_CASE("The framework workshop session persists across frames and reloads",
   setup::Session& session = fixture.EnterStaged();
   REQUIRE(fixture.Frame(SetupOwnerFixture::kReturn) ==
           SetupOwnerFixture::kTitle);
-  SetupOwnerFixture::CheckStaged(session);
+  fixture.CheckStaged(session);
   {
     menu_overlay_tests::Load other(3, kMenu2Program);
     REQUIRE(other.Complete() == 1);
   }
-  SetupOwnerFixture::CheckStaged(session);
+  fixture.CheckStaged(session);
   {
     menu_overlay_tests::Load pending(13, kMenucProgram);
     REQUIRE(pending.Poll() == 0);
-    SetupOwnerFixture::CheckStaged(session);
+    fixture.CheckStaged(session);
   }
-  SetupOwnerFixture::CheckStaged(session);
+  fixture.CheckStaged(session);
   VS::Menu::Framework::DestroyLiveMenuScreens();
   CHECK(VS::Menu::Framework::LiveSetupSession() == nullptr);
 }
@@ -1257,7 +1354,7 @@ TEST_CASE("A completed MENUC load replaces the framework workshop session",
           SetupOwnerFixture::kTitle);
   const setup::Session* const fresh = VS::Menu::Framework::LiveSetupSession();
   REQUIRE(fresh != nullptr);
-  CHECK(fresh->state.assembly.gems == setup::GemIds{});
+  CHECK(fresh->state.assembly.gems == setup::GemSelection{});
   CHECK(fresh->state.item_list.cursor == 0);
 }
 

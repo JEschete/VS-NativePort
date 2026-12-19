@@ -36,7 +36,18 @@ constexpr std::uint32_t kDown = 0x4000;
 constexpr std::size_t kOptionTextOffset = 150;
 constexpr std::size_t kGridByte = 108;
 constexpr std::uint8_t kGridGlyph = 0x21;
-constexpr int kWeapon = 4;
+constexpr VS::Items::ItemHandle kWeapon = {
+    .table = VS::Items::InventoryTable::kWeapon,
+    .slot = 260,
+    .generation = 1,
+    .owner = 1,
+};
+constexpr VS::Items::ItemHandle kBlade = {
+    .table = VS::Items::InventoryTable::kBlade,
+    .slot = 270,
+    .generation = 1,
+    .owner = 1,
+};
 
 constexpr std::uint32_t Xy(int x, int y) {
   return static_cast<std::uint32_t>(x) | (static_cast<std::uint32_t>(y) << 16);
@@ -82,8 +93,10 @@ class FakeHost final : public rename::Host {
   std::vector<std::vector<std::uint8_t>> prompt_names;
   int prompts_dismissed = 0;
   int menu_returns = 0;
-  std::vector<std::pair<int, std::vector<std::uint8_t>>> stored_names;
-  std::vector<int> equipped;
+  std::vector<std::pair<VS::Items::ItemHandle, std::vector<std::uint8_t>>>
+      stored_names;
+  std::vector<VS::Items::ItemHandle> equipped;
+  bool reject_store = false;
 
   FakeHost() {
     // Every index entry points at the option texts; the three options
@@ -163,20 +176,29 @@ class FakeHost final : public rename::Host {
   void DismissConfirmPrompt() override { ++prompts_dismissed; }
   void ReturnToMenu() override { ++menu_returns; }
   std::optional<rename::Request> RenameRequest() override { return request; }
-  std::optional<rename::Weapon> LoadWeapon(int /*weapon*/) override {
+  std::optional<rename::Weapon> LoadWeapon(
+      VS::Items::ItemHandle /*weapon*/) override {
     return weapon;
   }
-  std::optional<std::uint16_t> BladeItem(int /*blade*/) override {
+  std::optional<std::uint16_t> BladeItem(
+      VS::Items::ItemHandle /*blade*/) override {
     return blade_item;
   }
   std::span<const std::uint8_t> ItemName(int /*item*/) override {
     return item_name;
   }
-  void StoreWeaponName(int target,
+  bool StoreWeaponName(VS::Items::ItemHandle target,
                        std::span<const std::uint8_t> name) override {
+    if (reject_store) {
+      Refuse("rename write refused");
+      return false;
+    }
     stored_names.emplace_back(target, std::vector(name.begin(), name.end()));
+    return true;
   }
-  void EquipWeapon(int target) override { equipped.push_back(target); }
+  void EquipWeapon(VS::Items::ItemHandle target) override {
+    equipped.push_back(target);
+  }
 };
 
 struct RenameFixture {
@@ -407,7 +429,7 @@ TEST_CASE("Rename editor types and erases grid glyphs",
 TEST_CASE("Rename confirmation prompt shows the trimmed name",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
-  fixture.host.weapon = rename::Weapon{.blade = 1, .equipped = true};
+  fixture.host.weapon = rename::Weapon{.blade = kBlade, .equipped = true};
   fixture.SetName({0x0A, 0x0B});
   CHECK(fixture.ConfirmName(true) == 1);
   REQUIRE(fixture.host.prompt_names.size() == 1);
@@ -419,7 +441,7 @@ TEST_CASE("Rename confirmation prompt shows the trimmed name",
 TEST_CASE("Rename stores the confirmed name and re-equips the weapon",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
-  fixture.host.weapon = rename::Weapon{.blade = 1, .equipped = true};
+  fixture.host.weapon = rename::Weapon{.blade = kBlade, .equipped = true};
   fixture.SetName({0x0A, 0x0B});
   CHECK(fixture.ConfirmName(true) == 1);
   CHECK(fixture.host.effects == std::vector{0xD});
@@ -432,7 +454,7 @@ TEST_CASE("Rename stores the confirmed name and re-equips the weapon",
 TEST_CASE("Rename offers the blade's name for a blank name",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
-  fixture.host.weapon = rename::Weapon{.blade = 2};
+  fixture.host.weapon = rename::Weapon{.blade = kBlade};
   fixture.host.blade_item = 77;
   CHECK(fixture.ConfirmName(false) == 0);
   REQUIRE(fixture.host.prompt_names.size() == 1);
@@ -448,7 +470,7 @@ TEST_CASE("Rename refuses to name a weapon without a blade",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
   fixture.host.blade_item = 77;
-  fixture.host.weapon = rename::Weapon{.blade = 0};
+  fixture.host.weapon = rename::Weapon{};
   CHECK(fixture.ConfirmName(true) == 1);
   CHECK(fixture.host.refusals.front() == "renamed weapon has no blade");
 }
@@ -456,7 +478,8 @@ TEST_CASE("Rename refuses to name a weapon without a blade",
 TEST_CASE("Rename screen loads the weapon's name",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
-  fixture.host.request = rename::Request{.edit_existing = true, .weapon = 3};
+  fixture.host.request =
+      rename::Request{.edit_existing = true, .weapon = kWeapon};
   rename::Weapon weapon{};
   weapon.name = {0x0A, kSpace, 0x0B, VS::Render::kTextSpacing,
                  0x05, 0x0C,   kEnd};
@@ -464,7 +487,7 @@ TEST_CASE("Rename screen loads the weapon's name",
   std::uint8_t step = 0;
   CHECK(rename::Update(fixture.ctx, step) == 0);
   CHECK(step == 1);
-  CHECK(fixture.state.weapon == 3);
+  CHECK(fixture.state.weapon == kWeapon);
   CHECK(fixture.state.name[0] == 0x0A);
   CHECK(fixture.state.name[1] == kSpace);
   CHECK(fixture.state.name[3] == kSpace);
@@ -475,7 +498,8 @@ TEST_CASE("Rename screen loads the weapon's name",
 TEST_CASE("Rename screen slides its frame in after loading the name",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
-  fixture.host.request = rename::Request{.edit_existing = true, .weapon = 3};
+  fixture.host.request =
+      rename::Request{.edit_existing = true, .weapon = kWeapon};
   rename::Weapon weapon{};
   weapon.name = {0x0A, kSpace, 0x0B, VS::Render::kTextSpacing,
                  0x05, 0x0C,   kEnd};
@@ -526,4 +550,19 @@ TEST_CASE("Rename retires the MENU8.PRG naming module symbols",
     CHECK(VS::Content::ResolveModuleAddress(symbols, "MENU/MENU8.PRG",
                                             address) == nullptr);
   }
+}
+
+TEST_CASE("A refused rename neither equips nor plays the success sound",
+          "[menu-rename][native-inventory]") {
+  RenameFixture fixture;
+  fixture.host.weapon = rename::Weapon{.blade = kBlade, .equipped = true};
+  fixture.host.reject_store = true;
+  fixture.SetName({0x0A, 0x0B});
+  CHECK(fixture.ConfirmName(true) == 0);
+  CHECK(fixture.host.stored_names.empty());
+  CHECK(fixture.host.equipped.empty());
+  CHECK(fixture.host.effects.empty());
+  CHECK(fixture.state.editor_step == rename::EditorStep::kReturnToGrid);
+  CHECK(fixture.host.refusals ==
+        std::vector<std::string>{"rename write refused"});
 }

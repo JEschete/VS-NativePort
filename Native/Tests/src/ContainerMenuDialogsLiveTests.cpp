@@ -15,6 +15,9 @@ using LiveFixture = container_dialog_live_tests::DialogLiveFixture;
 namespace dialogs = VS::Menu::container;
 namespace framework = VS::Menu::Framework;
 namespace input = VS::Input;
+namespace model = container_test_models;
+namespace items = VS::Items;
+using Table = items::InventoryTable;
 constexpr std::uint8_t kMaximumQuantity = 255;
 constexpr std::uint8_t kSmallStack = 10;
 constexpr char kReplacementStack = 20;
@@ -84,8 +87,8 @@ TEST_CASE("F02969 live uses actual controller edges and halfword misc slot 256",
           0);
   fixture.Frame(dialogs::UpdateLiveSortMenu);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveSortMenu, input::Circle) == 2);
-  REQUIRE(owner.indices.misc[0] == 256);
-  REQUIRE(owner.indices.misc[1] == 1);
+  REQUIRE(owner.Order(items::ItemCategory::kMisc)[0].slot == 255);
+  REQUIRE(owner.Order(items::ItemCategory::kMisc)[1].slot == 0);
 }
 
 TEST_CASE(
@@ -126,21 +129,21 @@ TEST_CASE(
     "[container-menu-dialogs-live]") {
   LiveFixture fixture;
   fixture.OpenQuantity(kMaximumQuantity);
-  auto& stack =
-      std::span(fixture.containers.storage->container.items.misc).back();
+  auto& inventory = fixture.containers.storage->container.items;
   fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Up);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveDiscardMenu,
                         input::Triangle | input::Circle | input::Cross) == -2);
-  REQUIRE(static_cast<std::uint8_t>(stack.count) == 255);
+  REQUIRE(inventory.Misc(fixture.quantity_item)->count == 255);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Circle) == 0);
   fixture.RunFrames(dialogs::UpdateLiveDiscardMenu);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Up);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Circle) == 1);
-  REQUIRE(static_cast<std::uint8_t>(stack.count) == 254);
-  REQUIRE(stack.id == 321);
+  REQUIRE(inventory.Misc(fixture.quantity_item)->count == 254);
+  REQUIRE(inventory.Misc(fixture.quantity_item)->definition ==
+          model::Misc(254, 321).definition);
 }
 
 TEST_CASE(
@@ -199,28 +202,32 @@ TEST_CASE(
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveSortMenu, input::Circle) == 2);
-  REQUIRE(owner.indices.misc[0] == 256);
+  REQUIRE(owner.Order(items::ItemCategory::kMisc)[0].slot == 255);
 }
 
 TEST_CASE("F02970 production-equipped gadget-bag weapons cannot select discard",
           "[container-menu-dialogs-live]") {
   container_dialog_live_tests::EquippedFixture fixture;
   fixture.EquipThroughProductionMenu();
-  REQUIRE(VS::Items::inventory.weapons[0].is_equipped != 0);
+  const auto carried_weapon =
+      model::Handle(items::LiveInventory(), Table::kWeapon);
+  REQUIRE(items::LiveInventory().Weapon(carried_weapon)->equipped);
   fixture.OpenEquippedContainerActions();
-  const auto before = fixture.containers.storage->gadget_bag.items.weapons[0];
-  REQUIRE(before.is_equipped != 0);
+  auto& bag = fixture.containers.storage->gadget_bag.items;
+  const auto weapon = model::Handle(bag, Table::kWeapon);
+  const auto before = *bag.Weapon(weapon);
+  REQUIRE(before.equipped);
   REQUIRE(fixture.rows[33].unselectable != 0);
   fixture.Frame(VS::Menu::container::LiveUpdateItemList, input::Down);
   fixture.Frame(VS::Menu::container::LiveUpdateItemList);
   REQUIRE(fixture.Frame(VS::Menu::container::LiveUpdateItemList,
                         input::Circle) == 0);
   REQUIRE(framework::LiveActionSelectionResult() == -1);
-  REQUIRE(fixture.containers.storage->gadget_bag.items.weapons[0] == before);
+  REQUIRE(*bag.Weapon(weapon) == before);
 }
 
 TEST_CASE(
-    "F02970 live resolves the current owner only when confirming the discard",
+    "F02970 live cancels a stale discard rather than modifying a foreign owner",
     "[container-menu-dialogs-live]") {
   LiveFixture fixture;
   fixture.OpenQuantity(kSmallStack);
@@ -231,14 +238,16 @@ TEST_CASE(
   fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Up);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu);
   auto& replacement = fixture.containers.replacement->container;
-  std::span(replacement.items.misc).back() = {
-      .id = kReplacementItem, .count = kReplacementStack, .index = 0};
+  items::InventoryState state;
+  state.misc.push_back({255, model::Misc(kReplacementStack, kReplacementItem)});
+  replacement = model::Storage(items::kStoragePolicy, state);
+  const auto item = model::Handle(replacement.items, Table::kMisc, 255);
   VS::Menu::container::containerData = &replacement;
-  REQUIRE(fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Circle) == 1);
-  REQUIRE(std::span(replacement.items.misc).back().count == 19);
-  REQUIRE(std::span(fixture.containers.storage->container.items.misc)
-              .back()
-              .count == 10);
+  REQUIRE(fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Circle) == -1);
+  REQUIRE(replacement.items.Misc(item)->count == 20);
+  REQUIRE(
+      fixture.containers.storage->container.items.Misc(fixture.quantity_item)
+          ->count == 10);
 }
 
 TEST_CASE(
@@ -257,9 +266,9 @@ TEST_CASE(
   fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Up);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Circle) == 1);
-  REQUIRE(std::span(fixture.containers.storage->container.items.misc)
-              .back()
-              .count == 9);
+  REQUIRE(
+      fixture.containers.storage->container.items.Misc(fixture.quantity_item)
+          ->count == 9);
 }
 
 TEST_CASE("F02984 live cancellation retains the full triangle result",

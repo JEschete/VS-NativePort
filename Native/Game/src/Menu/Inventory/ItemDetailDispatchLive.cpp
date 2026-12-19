@@ -12,6 +12,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Pad.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Framework/DetailDispatchLiveSupport.hpp"
@@ -28,6 +29,7 @@
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/ItemDetailDispatch.hpp"
 #include "Menu/Inventory/ItemDetailLiveSupport.hpp"
+#include "Menu/Inventory/ItemList.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
@@ -61,16 +63,15 @@ Framework::MenuRow& Row(Framework::Context& framework, DetailRowId row) {
   return Framework::MenuItem(framework, row.index);
 }
 
-template <typename Record, std::size_t Count>
-Record& Referenced(std::array<Record, Count>& table, InventorySlot slot) {
-  if (slot.one_based == 0 || slot.one_based > Count) {
-    Refuse("item detail reference outside its inventory table");
-  }
-  return table[slot.one_based - 1];
+Items::ItemHandle Referenced(Category category, InventorySlot slot) {
+  const auto item = Items::Inventory::ReferenceItem(Items::LiveInventory(),
+                                                    category, slot.one_based);
+  if (!item) Refuse(item.error().c_str());
+  return *item;
 }
 
 void RequireInventoryShown() {
-  if (!VS::Menu::Framework::SessionShownItems().Shows(VS::Items::inventory)) {
+  if (!VS::Menu::Framework::SessionShownItems().Shows(Items::LiveInventory())) {
     Refuse("item detail table is not the current inventory");
   }
 }
@@ -146,10 +147,7 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
         category_(category) {}
 
   InventorySlot CurrentItem(DetailPage page) override {
-    const std::span<const std::uint8_t> order =
-        category_ == Category::kArmor
-            ? std::span<const std::uint8_t>{VS::Items::inventoryIndices.armor}
-            : std::span<const std::uint8_t>{VS::Items::inventoryIndices.gems};
+    const auto order = CategoryOrder(category_);
     if (page.index < 0 ||
         static_cast<std::size_t>(page.index) >= order.size()) {
       Refuse("current item detail page outside its direct display order");
@@ -160,8 +158,10 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
     if (category_ == Category::kArmor) {
       if (slot.one_based != 0) {
         RequireInventoryShown();
-        const auto armor = Referenced(VS::Items::inventory.armor, slot);
-        if (armor.limb >= 1 && armor.limb <= Items::kLimbCount &&
+        const auto* armor =
+            Items::LiveInventory().Armor(Referenced(category_, slot));
+        if (armor == nullptr) Refuse("armor instance is missing");
+        if (armor->worn_limb >= 1 && armor->worn_limb <= Items::kLimbCount &&
             (VS::Battle::characterState == nullptr ||
              VS::Battle::characterState->stats == nullptr)) {
           Refuse("missing equipped limb armor statistics");
@@ -170,13 +170,15 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
       Framework::SetLiveArmorStats(slot.one_based);
     } else {
       RequireInventoryShown();
-      (void)Referenced(VS::Items::inventory.gems, slot);
+      (void)Referenced(category_, slot);
       Framework::SetLiveGemStats(slot.one_based);
     }
   }
   bool ArmorShowsDp(InventorySlot slot) override {
-    return Referenced(VS::Items::inventory.armor, slot).category !=
-           kAccessoryCategory;
+    const auto* armor =
+        Items::LiveInventory().Armor(Referenced(Category::kArmor, slot));
+    if (armor == nullptr) Refuse("armor instance is missing");
+    return armor->category != kAccessoryCategory;
   }
   void OpenDpBar() override {
     Framework::UpdateLiveDpPpBars(Framework::dp_pp_bars::kDp);
@@ -193,7 +195,7 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
                                    static_cast<int>(category_), page.index)};
   }
   InventorySlot SelectItem(DetailPage page) override {
-    return {static_cast<std::uint8_t>(SelectOwnedDetailsItem(
+    return {static_cast<std::uint16_t>(SelectOwnedDetailsItem(
         FrameworkContext(), static_cast<int>(category_), page.index))};
   }
   DetailRowView FormatItem(InventorySlot slot) override {
@@ -203,18 +205,20 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
         VS::Menu::Framework::SessionWorkspace().strings;
     char* const buffer = borrowed_buffer.data();
     if (category_ == Category::kArmor) {
-      auto& record = Referenced(VS::Items::inventory.armor, slot);
-      const auto armor = record;
-      if (armor.category == 0 || armor.category > kAccessoryCategory) {
+      const auto* armor =
+          Items::LiveInventory().Armor(Referenced(category_, slot));
+      if (armor == nullptr) Refuse("armor instance is missing");
+      if (armor->category == 0 || armor->category > kAccessoryCategory) {
         Refuse("used armor row category outside its help entries");
       }
-      RequireRowText(armor.category != kAccessoryCategory);
-      Framework::FormatLiveInventoryArmorRow(&record, text.data(), &row_type,
+      RequireRowText(armor->category != kAccessoryCategory);
+      Framework::FormatLiveInventoryArmorRow(armor, text.data(), &row_type,
                                              buffer);
     } else {
-      auto& record = Referenced(VS::Items::inventory.gems, slot);
+      const auto* gem = Items::LiveInventory().Gem(Referenced(category_, slot));
+      if (gem == nullptr) Refuse("gem instance is missing");
       RequireRowText(true);
-      Framework::FormatLiveGemRow(&record, text.data(), &row_type, buffer);
+      Framework::FormatLiveGemRow(gem, text.data(), &row_type, buffer);
     }
     return {.name = TextView(text[0], borrowed_buffer),
             .description = TextView(text[1], borrowed_buffer),
@@ -223,11 +227,13 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
   void ChangePage(DetailRowId row, const DetailRowView& text,
                   DetailPage page) override {
     RequireLiveDetailRow(row);
-    std::array<char*, 2> borrowed{text.name.data(), text.description.data()};
-    Framework::UpdateItemDetailsSelection(
-        FrameworkContext(), row.index,
-        Framework::LegacyRowTexts(borrowed.data(), 1).front(), text.row_type,
-        page.index);
+    const Framework::RowText bounded{
+        {reinterpret_cast<const std::uint8_t*>(text.name.data()),
+         text.name.size()},
+        {reinterpret_cast<const std::uint8_t*>(text.description.data()),
+         text.description.size()}};
+    Framework::UpdateItemDetailsSelection(FrameworkContext(), row.index,
+                                          bounded, text.row_type, page.index);
   }
 
  private:

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,11 +18,11 @@
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/ItemList.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace {
 namespace inventory = VS::Menu::Inventory;
 namespace fw = VS::Menu::Framework;
-constexpr std::size_t kIndexedCategories = 7;
 constexpr int kSelectedRow = 20;
 
 struct LiveFixture {
@@ -29,7 +30,7 @@ struct LiveFixture {
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuMemory previous_memory =
       VS::Menu::Framework::SessionMenuMemory();
-  VS::Items::InventoryContents previous_inventory = VS::Items::inventory;
+  VS::test_support::LiveInventoryScope previous_inventory;
   std::uint32_t previous_held = VS::Input::LiveControllerState().buttons.held;
   std::uint32_t previous_repeat =
       VS::Input::LiveControllerState().buttons.repeat;
@@ -45,16 +46,10 @@ struct LiveFixture {
   std::uint8_t previous_header =
       VS::Menu::Inventory::selectedItemCategoryIconOnTop;
   fw::EquipmentDetailsState previous_details = fw::SessionEquipmentDetails();
-  std::array<std::uint8_t*, kIndexedCategories> previous_orders{};
   std::array<fw::MenuRow, fw::kRowCount> rows{};
-  std::array<std::uint8_t, 48> order{};
 
   LiveFixture() {
-    for (std::size_t i = 0; i < previous_orders.size(); ++i) {
-      previous_orders[i] = VS::Menu::Inventory::CategoryOrders()[i];
-    }
     VS::Menu::Framework::SessionWorkspace().rows = rows;
-    VS::Items::inventory = {};
     VS::Input::LiveControllerState().buttons.held = 0;
     VS::Input::LiveControllerState().buttons.repeat = 0;
     VS::Input::LiveControllerState().buttons.pressed = 0;
@@ -69,7 +64,6 @@ struct LiveFixture {
   ~LiveFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = previous_rows;
     VS::Menu::Framework::SessionMenuMemory() = previous_memory;
-    VS::Items::inventory = previous_inventory;
     VS::Input::LiveControllerState().buttons.held = previous_held;
     VS::Input::LiveControllerState().buttons.repeat = previous_repeat;
     VS::Input::LiveControllerState().buttons.pressed = previous_pressed;
@@ -82,9 +76,6 @@ struct LiveFixture {
     VS::Menu::Inventory::selectedItemCategoryIconOnTop = previous_header;
     fw::EndProgramState(fw::MenuProgram::kMainMenu);
     fw::SessionEquipmentDetails() = previous_details;
-    for (std::size_t i = 0; i < previous_orders.size(); ++i) {
-      VS::Menu::Inventory::CategoryOrders()[i] = previous_orders[i];
-    }
   }
 };
 
@@ -109,8 +100,10 @@ TEST_CASE("F02566 live panels need no row or actor owner",
 TEST_CASE("F02567 live paging uses the production inventory count lazily",
           "[inventory-detail-helpers-live][F02567]") {
   LiveFixture fixture;
-  VS::Items::inventory.weapons[0].blade = 1;
-  VS::Items::inventory.weapons[7].blade = 16;
+  VS::test_support::InventoryValue(
+      VS::Items::LiveInventory().Deliver(VS::test_support::InventoryWeapon()));
+  VS::test_support::InventoryValue(
+      VS::Items::LiveInventory().Deliver(VS::test_support::InventoryWeapon()));
   VS::Input::LiveControllerState().buttons.repeat = VS::Input::L1;
   CHECK(inventory::PollLiveDetailsPaging(0, 0) == 1);
   VS::Input::LiveControllerState().buttons.repeat = VS::Input::R1;
@@ -160,14 +153,23 @@ TEST_CASE("F02573 live selection preserves the full cursor record and peers",
   initial.fill(0xA5);
   VS::Menu::Framework::SessionMenuMemory() =
       std::bit_cast<VS::Menu::Framework::MenuMemory>(initial);
-  VS::Menu::Inventory::CategoryOrders()[5] = fixture.order.data();
-  fixture.order[47] = 48;
-  auto expected = initial;
-  expected[0x3C + 5 * 2] = 0;
-  expected[0x3C + 5 * 2 + 1] = 47;
+  auto& owner = VS::Items::LiveInventory();
+  std::array<VS::Items::ItemHandle, VS::Items::kGemSlots> gems{};
+  for (auto& gem : gems) {
+    gem = VS::test_support::InventoryValue(
+        owner.Add(VS::test_support::InventoryGem()));
+  }
+  VS::test_support::InventoryOk(
+      owner.SetOrder(VS::Items::InventoryTable::kGem, gems));
+  auto expected = VS::Menu::Framework::SessionMenuMemory();
+  expected.inventory_cursors.positions[5].row = 0;
+  expected.inventory_cursors.positions[5].page = 47;
   CHECK(inventory::SelectLiveDetailsItem(5, 47) == 48);
-  CHECK(MemoryBytes(VS::Menu::Framework::SessionMenuMemory()) == expected);
-  fixture.order[47] = 1;
+  CHECK(MemoryBytes(VS::Menu::Framework::SessionMenuMemory()) ==
+        MemoryBytes(expected));
+  std::swap(gems.front(), gems.back());
+  VS::test_support::InventoryOk(
+      owner.SetOrder(VS::Items::InventoryTable::kGem, gems));
   CHECK(inventory::SelectLiveDetailsItem(5, 47) == 1);
 }
 

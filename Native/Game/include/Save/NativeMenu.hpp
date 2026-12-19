@@ -3,7 +3,7 @@
 #include <filesystem>
 
 #include "Boot/Session.hpp"
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 
 namespace VS::Game::Save {
 
@@ -25,8 +25,12 @@ int InitialTitleSelection();
 void DrawFileOverlay(bool title);
 void DrawFileOverlay(FileMenuLiveResources& resources, bool title);
 // The selected file's container storage; aborts without a selection.
-VS::Items::ContainerData* ContainerData();
+[[nodiscard]] VS::Items::InventoryModel& ContainerInventory();
 void ReleaseContainer();
+// A successful write retires rollback; reset/shutdown cancel an unfinished
+// owned chest session and clear all borrowed presentation bindings.
+void AcceptContainerChanges();
+void CancelContainerSession();
 // TITLE stages the clear save its session offered after the ending committed
 // the clear. Reset/return to title/shutdown release the owned staging copy.
 void StageClearGame(const VS::Boot::ClearSaveOffer& offer);

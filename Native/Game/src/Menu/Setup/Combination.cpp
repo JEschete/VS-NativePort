@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -16,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+#include "Content/MaterialCatalog.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/Inventory.hpp"
 #include "Menu/Setup/Assembly.hpp"
 
@@ -54,8 +55,6 @@ constexpr int kFactorDivisor = 10;
 constexpr std::size_t kFirstPhysicalType = 1;
 constexpr std::size_t kPhysicalTypeCount = 3;
 
-// A material is one bit of a workshop's mask byte.
-constexpr std::size_t kByteBits = 8;
 // BLADE.SYD's material table by both blades' material (from bronze, 3) and
 // category, and its result table by both blade ids.
 constexpr int kBladeMaterialBase = 3;
@@ -183,22 +182,16 @@ std::int8_t ScaledSum(int first, int second, int factor) {
                  -kCombinedValueLimit, kCombinedValueLimit));
 }
 
-// The source fields are signed recipe bytes and material halfwords; MIPS
-// optimizes their byte-stored sum to low-byte loads. Native definitions keep
-// the full modifier. Retained inventory/save bytes (#542) refuse overflow,
-// rather than wrap the result or invent a gameplay stat clamp.
-std::expected<std::int8_t, std::string> WithBonus(std::uint8_t base,
-                                                  std::int32_t bonus,
-                                                  std::string_view stat) {
-  const auto sum =
-      static_cast<std::int64_t>(std::bit_cast<std::int8_t>(base)) + bonus;
-  if (sum < std::numeric_limits<std::int8_t>::min() ||
-      sum > std::numeric_limits<std::int8_t>::max()) {
+std::expected<std::int32_t, std::string> WithBonus(std::int32_t base,
+                                                   std::int32_t bonus,
+                                                   std::string_view stat) {
+  const auto sum = static_cast<std::int64_t>(base) + bonus;
+  if (sum < std::numeric_limits<std::int32_t>::min() ||
+      sum > std::numeric_limits<std::int32_t>::max()) {
     return std::unexpected(std::format(
-        "combined {} {} exceeds retained inventory stat storage (#542)", stat,
-        sum));
+        "combined {} {} exceeds native attribute range", stat, sum));
   }
-  return static_cast<std::int8_t>(sum);
+  return static_cast<std::int32_t>(sum);
 }
 
 template <typename Record, typename Recipe>
@@ -218,10 +211,67 @@ std::expected<void, std::string> ApplyBonuses(Record& record,
   if (!agility) {
     return std::unexpected(agility.error());
   }
-  record.strength = *strength;
-  record.intelligence = *intelligence;
-  record.agility = *agility;
+  record.attributes = {.strength = *strength,
+                       .intelligence = *intelligence,
+                       .agility = *agility};
   return {};
+}
+
+std::expected<int, std::string> RecipeMaterial(std::string_view material) {
+  const auto found = std::ranges::find(Content::kMaterialIds, material);
+  if (found == Content::kMaterialIds.end()) {
+    return std::unexpected(std::format(
+        "unsupported workshop material '{}': recipe policy has eight kinds",
+        material));
+  }
+  return static_cast<int>(found - Content::kMaterialIds.begin());
+}
+
+std::expected<int, std::string> RecipeId(const Content::ItemCatalog& catalog,
+                                         std::string_view definition,
+                                         RecipeKind kind) {
+  const auto ref = catalog.Find(definition);
+  const auto* item = ref ? catalog.Get(*ref) : nullptr;
+  if (item == nullptr || item->legacy_id == 0) {
+    return std::unexpected(std::format(
+        "workshop item '{}' has no recipe presentation mapping", definition));
+  }
+  const bool matches =
+      kind == RecipeKind::kBlade ? item->kind == Content::ItemKind::kBlade
+      : kind == RecipeKind::kShield
+          ? item->kind == Content::ItemKind::kShield
+          : item->kind == Content::ItemKind::kHelm ||
+                item->kind == Content::ItemKind::kBreastArmor ||
+                item->kind == Content::ItemKind::kLeggings ||
+                item->kind == Content::ItemKind::kGlove;
+  if (!matches) {
+    return std::unexpected(
+        std::format("workshop ingredient '{}' has the wrong kind", definition));
+  }
+  return static_cast<int>(item->legacy_id);
+}
+
+std::expected<std::string, std::string> ResultDefinition(
+    const Content::ItemCatalog& catalog, int legacy_id, RecipeKind kind) {
+  const auto ref = catalog.FindLegacy(static_cast<std::uint32_t>(legacy_id));
+  const auto* item = ref ? catalog.Get(*ref) : nullptr;
+  if (item == nullptr) {
+    return std::unexpected(std::format(
+        "workshop result {} has no native item definition", legacy_id));
+  }
+  const bool matches =
+      kind == RecipeKind::kBlade ? item->kind == Content::ItemKind::kBlade
+      : kind == RecipeKind::kShield
+          ? item->kind == Content::ItemKind::kShield
+          : item->kind == Content::ItemKind::kHelm ||
+                item->kind == Content::ItemKind::kBreastArmor ||
+                item->kind == Content::ItemKind::kLeggings ||
+                item->kind == Content::ItemKind::kGlove;
+  if (!matches) {
+    return std::unexpected(std::format(
+        "workshop result {} has the wrong native item kind", legacy_id));
+  }
+  return item->id;
 }
 
 std::expected<std::uint8_t, std::string> RecipeEntry(
@@ -288,24 +338,27 @@ std::expected<RecipeResult, std::string> LookUpRecipe(
 
 // _combineShields' and _combineArmor's shared part: the material, ids,
 // stats, DP and values; the shield also takes the model and gem slots.
-std::expected<Items::InventoryArmor, std::string> BuildCombinedArmorPiece(
-    const Items::InventoryArmor& first, const Items::InventoryArmor& second,
-    const RecipeBook& recipes, const RecipeResult& recipe) {
+std::expected<Items::ArmorItem, std::string> BuildCombinedArmorPiece(
+    const Items::ArmorItem& first, const Items::ArmorItem& second,
+    const RecipeBook& recipes, const RecipeResult& recipe,
+    const Content::ItemCatalog& catalog) {
   const auto info = RecipeRecord(recipes.armor, recipe.sub_id);
   if (!info) {
     return std::unexpected(info.error());
   }
-  Items::InventoryArmor result = first;
-  result.material = recipe.material;
-  result.sub_id = recipe.sub_id;
-  result.id = static_cast<std::uint8_t>(recipe.sub_id + kArmorIdOffset);
+  const auto definition =
+      ResultDefinition(catalog, recipe.sub_id + kArmorIdOffset, recipes.kind);
+  if (!definition) return std::unexpected(definition.error());
+  Items::ArmorItem result = first;
+  result.material = Content::kMaterialIds[recipe.material];
+  result.definition = *definition;
   result.category = info->category;
   if (auto applied = ApplyBonuses(result, *info, recipe.bonus); !applied) {
     return std::unexpected(applied.error());
   }
-  result.max_dp =
-      static_cast<std::uint16_t>((first.max_dp + second.max_dp) / 2);
-  result.current_dp = result.max_dp;
+  result.durability.max_dp = static_cast<std::uint16_t>(
+      (first.durability.max_dp + second.durability.max_dp) / 2);
+  result.durability.dp = result.durability.max_dp;
   const bool different = first.material != second.material;
   CombineClassOrAffinityValues(first.classes, second.classes, result.classes,
                                different, false);
@@ -332,18 +385,20 @@ void ShowClassesAndAffinities(Context& context,
 }
 
 // A shield's or armor piece's values, DP and stats as the details show them.
-void ShowArmorValues(Context& context, const Items::InventoryArmor& armor,
+void ShowArmorValues(Context& context, const Items::ArmorItem& armor,
                      int subtype) {
   ShowClassesAndAffinities(context, armor.classes, armor.affinities);
   for (std::size_t i = 0; i < armor.types.size(); ++i) {
     context.host.SetEquipmentStat(kTypeStatBase + i, armor.types[i]);
   }
-  context.host.SetDpPp(armor.current_dp, armor.max_dp, 0, 0);
-  context.host.SetPrimaryStats(armor.strength, armor.intelligence,
-                               armor.agility, 1);
-  context.host.SetPrimaryStatValue(kStrengthValue, armor.strength);
-  context.host.SetPrimaryStatValue(kIntelligenceValue, armor.intelligence);
-  context.host.SetPrimaryStatValue(kAgilityValue, armor.agility);
+  context.host.SetDpPp(armor.durability.dp, armor.durability.max_dp, 0, 0);
+  context.host.SetPrimaryStats(armor.attributes.strength,
+                               armor.attributes.intelligence,
+                               armor.attributes.agility, 1);
+  context.host.SetPrimaryStatValue(kStrengthValue, armor.attributes.strength);
+  context.host.SetPrimaryStatValue(kIntelligenceValue,
+                                   armor.attributes.intelligence);
+  context.host.SetPrimaryStatValue(kAgilityValue, armor.attributes.agility);
   context.host.SetEquipmentSubtype(subtype);
 }
 
@@ -352,30 +407,25 @@ void ClearBladeStats(Context& context) {
   context.host.SetRangeAndRisk(0, 0, 0, 1);
 }
 
-void ClearSlot(Context& context, ItemCategory category, int slot) {
-  const Items::ItemsStatus status =
-      Items::Inventory::ClearItemSlot(category, slot, context.host.Inventory());
-  if (status != Items::ItemsStatus::kOk) {
-    context.host.Refuse(Items::Describe(status));
-  }
-}
-
 // Whether the current workshop works `material`.
-bool WorkshopWorks(Context& context, int material) {
+bool WorkshopWorks(Context& context, std::string_view material) {
   const std::uint8_t workshop = context.state.combination.workshop;
   if (workshop >= kWorkshopMaterials.size()) {
     context.host.Refuse(std::format("workshop {} outside the table", workshop));
     return false;
   }
-  if (material < 0 || material >= static_cast<int>(kByteBits)) {
+  const auto number = RecipeMaterial(material);
+  if (!number) {
+    context.host.Refuse(number.error());
     return false;
   }
-  return ((kWorkshopMaterials[workshop] >> material) & 1) != 0;
+  return ((kWorkshopMaterials[workshop] >> *number) & 1) != 0;
 }
 
 // The three combination screens' differences.
 struct BladeKind {
-  using Record = Items::InventoryBlade;
+  using Record = Items::BladeItem;
+  static constexpr auto kTable = Items::InventoryTable::kBlade;
   static constexpr int kItemType = 0;
   static constexpr std::size_t kHeaderText = menu12::kCombineBlade;
   static constexpr int kIcon = kWeaponIcon;
@@ -384,7 +434,6 @@ struct BladeKind {
   static constexpr std::size_t kInvalidMaterialText =
       menu12::kInvalidBladeMaterial;
   static constexpr ItemCategory kCategory = ItemCategory::kBlade;
-  static constexpr std::string_view kName = "blade";
   static constexpr bool kReloads = true;
   static constexpr int kReloadMode = 0;
 
@@ -394,43 +443,47 @@ struct BladeKind {
   static IngredientSelectionState& Selection(CombinationState& state) {
     return state.blade_selection;
   }
-  static std::array<std::uint8_t, 2>& Ids(CombinationState& state) {
+  static std::array<ItemSelection, 2>& Ids(CombinationState& state) {
     return state.blade_ids;
   }
   static Record& Buffer(CombinationState& state) { return state.blade; }
-  static auto& Table(Items::InventoryContents& inventory) {
-    return inventory.blades;
+  static const Record* Get(const Items::InventoryModel& inventory,
+                           Items::ItemHandle item) {
+    return inventory.Blade(item);
   }
-  static std::span<const std::uint8_t> Order(Items::InventoryIndices& order) {
-    return order.blades;
+  static int Id(Context& context, const Record& record) {
+    return static_cast<int>(PresentationId(context, record.definition));
   }
-  static int Id(const Record& record) { return record.id; }
-  static int Material(const Record& record) { return record.material; }
+  static std::string_view Material(const Record& record) {
+    return record.material;
+  }
   static bool Listable(const Record& /*record*/) { return true; }
-  static bool InUse(Context& /*context*/, const Record& record) {
-    return record.assembled_weapon_index != 0;
+  static bool InUse(Context& context, const Record& /*record*/,
+                    Items::ItemHandle item) {
+    const auto parent = context.host.Inventory().Parent(item);
+    return parent && parent->has_value();
   }
-  static std::int32_t InUseFlags(Context& context, const Record& record) {
-    if (record.assembled_weapon_index == 0) {
-      return 0;
-    }
-    const Items::InventoryWeapon* weapon =
-        InventorySlot(context, context.host.Inventory().weapons,
-                      record.assembled_weapon_index, "blade's weapon");
+  static std::int32_t InUseFlags(Context& context, const Record& /*record*/,
+                                 Items::ItemHandle item) {
+    const auto& inventory = context.host.Inventory();
+    const auto parent = inventory.Parent(item);
+    const auto* weapon =
+        parent && *parent ? inventory.Weapon(**parent) : nullptr;
     if (weapon == nullptr) {
       return 0;
     }
-    return weapon->is_equipped == 0 ? kInUseCarried : kInUseEquipped;
+    return weapon->equipped ? kInUseEquipped : kInUseCarried;
   }
   static Framework::ItemRowText Format(Context& context, const Record& record,
                                        std::span<std::uint8_t> buffer) {
     return Framework::FormatBladeRow(context.host.ItemRows(), record, buffer);
   }
-  static void SetRow(Context& context, MenuRow& row, const Record& record) {
-    SetCombinationBladeRow(context, row, record);
+  static void SetRow(Context& context, MenuRow& row, const Record& record,
+                     ItemSelection item = std::nullopt) {
+    SetCombinationBladeRow(context, row, record, item);
   }
-  static void ShowListed(Context& context, int id) {
-    if (id != 0) {
+  static void ShowListed(Context& context, ItemSelection id) {
+    if (id) {
       context.host.SetBladeStats(id);
     } else {
       ClearBladeStats(context);
@@ -444,30 +497,26 @@ struct BladeKind {
   }
   static std::expected<Record, std::string> Build(
       const Record& first, const Record& second, const RecipeBook& recipes,
-      const MaterialBonuses& bonuses) {
-    return BuildCombinedBlade(first, second, recipes, bonuses);
+      const MaterialBonuses& bonuses, const Content::ItemCatalog& catalog) {
+    return BuildCombinedBlade(first, second, recipes, bonuses, catalog);
   }
   static void Store(Record& buffer, const Record& built) { buffer = built; }
-  static void ClearInUse(Record& record) { record.assembled_weapon_index = 0; }
-  // Takes the blade off its weapon; true when Ashley's weapon came off.
-  static bool Consume(Context& context, const Record& record, int /*id*/) {
-    const int weapon = record.assembled_weapon_index;
-    if (weapon == 0) {
-      return false;
-    }
-    const Items::InventoryWeapon* owner = InventorySlot(
-        context, context.host.Inventory().weapons, weapon, "blade's weapon");
-    const bool equipped = owner != nullptr && owner->is_equipped != 0;
-    if (equipped) {
-      context.host.UnequipWeapon();
-    }
-    DisassembleWeapon(context, weapon - 1);
-    return equipped;
+  static void ClearInUse(Record& /*record*/) {}
+  static Record Result(const Record& record) { return record; }
+  static int Equipped(Context& context, const Record& record,
+                      Items::ItemHandle item) {
+    return InUseFlags(context, record, item) == kInUseEquipped ? 1 : 0;
+  }
+  static bool Finish(Context& context, int equipped) {
+    if (equipped == 0) return false;
+    context.host.UnequipWeapon();
+    return true;
   }
 };
 
 struct ShieldKind {
-  using Record = Items::InventoryShield;
+  using Record = Items::ShieldItem;
+  static constexpr auto kTable = Items::InventoryTable::kShield;
   static constexpr int kItemType = 1;
   static constexpr std::size_t kHeaderText = menu12::kCombineShield;
   static constexpr int kIcon = kShieldIcon;
@@ -476,7 +525,6 @@ struct ShieldKind {
   static constexpr std::size_t kInvalidMaterialText =
       menu12::kInvalidShieldMaterial;
   static constexpr ItemCategory kCategory = ItemCategory::kShield;
-  static constexpr std::string_view kName = "shield";
   static constexpr bool kReloads = true;
   static constexpr int kReloadMode = 1;
 
@@ -486,45 +534,42 @@ struct ShieldKind {
   static IngredientSelectionState& Selection(CombinationState& state) {
     return state.shield_selection;
   }
-  static std::array<std::uint8_t, 2>& Ids(CombinationState& state) {
+  static std::array<ItemSelection, 2>& Ids(CombinationState& state) {
     return state.shield_ids;
   }
   static Record& Buffer(CombinationState& state) { return state.shield; }
-  static auto& Table(Items::InventoryContents& inventory) {
-    return inventory.shields;
+  static const Record* Get(const Items::InventoryModel& inventory,
+                           Items::ItemHandle item) {
+    return inventory.Shield(item);
   }
-  static std::span<const std::uint8_t> Order(Items::InventoryIndices& order) {
-    return order.shields;
+  static int Id(Context& context, const Record& record) {
+    return static_cast<int>(PresentationId(context, record.base.definition));
   }
-  static int Id(const Record& record) { return record.base.id; }
-  static int Material(const Record& record) { return record.base.material; }
+  static std::string_view Material(const Record& record) {
+    return record.base.material;
+  }
   static bool Listable(const Record& /*record*/) { return true; }
   // Equipped, or holding a gem in one of its slots.
-  static bool InUse(Context& context, const Record& record) {
-    std::size_t slots = record.base.gem_slots;
-    if (slots > record.gems.size()) {
-      context.host.Refuse(std::format("shield with {} gem slots", slots));
-      slots = record.gems.size();
-    }
-    return record.is_equipped != 0 ||
-           std::ranges::any_of(std::span(record.gems).first(slots),
-                               [](std::uint8_t gem) { return gem != 0; });
+  static bool InUse(Context& /*context*/, const Record& record,
+                    Items::ItemHandle /*item*/) {
+    return record.equipped ||
+           std::ranges::any_of(record.gems,
+                               [](const auto& gem) { return gem.has_value(); });
   }
-  static std::int32_t InUseFlags(Context& /*context*/, const Record& record) {
-    return record.is_equipped != 0 ? kInUseEquipped : 0;
+  static std::int32_t InUseFlags(Context& /*context*/, const Record& record,
+                                 Items::ItemHandle /*item*/) {
+    return record.equipped ? kInUseEquipped : 0;
   }
   static Framework::ItemRowText Format(Context& context, const Record& record,
                                        std::span<std::uint8_t> buffer) {
     return SetShieldRowWithoutGems(context, record, buffer);
   }
-  static void SetRow(Context& /*context*/, MenuRow& row, const Record& record) {
-    SetCombinationShieldRow(row, record);
+  static void SetRow(Context& context, MenuRow& row, const Record& record,
+                     ItemSelection /*item*/ = std::nullopt) {
+    SetCombinationShieldRow(context, row, record);
   }
-  static void ShowListed(Context& context, int id) {
-    const Record* shield =
-        id != 0 ? InventorySlot(context, context.host.Inventory().shields, id,
-                                kName)
-                : nullptr;
+  static void ShowListed(Context& context, ItemSelection id) {
+    const Record* shield = id ? context.host.Inventory().Shield(*id) : nullptr;
     if (shield != nullptr) {
       SetShieldBaseStats(context, *shield);
     } else {
@@ -537,29 +582,32 @@ struct ShieldKind {
   static int Select(Context& context, int slot) {
     return SelectCombinationShield(context, slot);
   }
-  static std::expected<Items::InventoryArmor, std::string> Build(
+  static std::expected<Items::ArmorItem, std::string> Build(
       const Record& first, const Record& second, const RecipeBook& recipes,
-      const MaterialBonuses& bonuses) {
-    return BuildCombinedShield(first.base, second.base, recipes, bonuses);
+      const MaterialBonuses& bonuses, const Content::ItemCatalog& catalog) {
+    return BuildCombinedShield(first.base, second.base, recipes, bonuses,
+                               catalog);
   }
   // The preview keeps the rest of the shield empty.
-  static void Store(Record& buffer, const Items::InventoryArmor& built) {
+  static void Store(Record& buffer, const Items::ArmorItem& built) {
     buffer.base = built;
   }
-  static void ClearInUse(Record& record) { record.is_equipped = 0; }
-  // Takes the shield off Ashley and its gems out; true when it was equipped.
-  static bool Consume(Context& context, const Record& record, int id) {
-    const bool equipped = record.is_equipped != 0;
-    if (equipped) {
-      context.host.UnequipShield();
-    }
-    DetachShieldGems(context, id - 1);
-    return equipped;
+  static void ClearInUse(Record& record) { record.equipped = false; }
+  static Items::ArmorItem Result(const Record& record) { return record.base; }
+  static int Equipped(Context& /*context*/, const Record& record,
+                      Items::ItemHandle /*item*/) {
+    return record.equipped ? 1 : 0;
+  }
+  static bool Finish(Context& context, int equipped) {
+    if (equipped == 0) return false;
+    context.host.UnequipShield();
+    return true;
   }
 };
 
 struct ArmorKind {
-  using Record = Items::InventoryArmor;
+  using Record = Items::ArmorItem;
+  static constexpr auto kTable = Items::InventoryTable::kArmor;
   static constexpr int kItemType = 2;
   static constexpr std::size_t kHeaderText = menu12::kCombineArmor;
   static constexpr int kIcon = kArmorIcon;
@@ -568,7 +616,6 @@ struct ArmorKind {
   static constexpr std::size_t kInvalidMaterialText =
       menu12::kInvalidArmorMaterial;
   static constexpr ItemCategory kCategory = ItemCategory::kArmor;
-  static constexpr std::string_view kName = "armor";
   static constexpr bool kReloads = false;
 
   static CombinationMenuState& Menu(CombinationState& state) {
@@ -577,38 +624,43 @@ struct ArmorKind {
   static IngredientSelectionState& Selection(CombinationState& state) {
     return state.armor_selection;
   }
-  static std::array<std::uint8_t, 2>& Ids(CombinationState& state) {
+  static std::array<ItemSelection, 2>& Ids(CombinationState& state) {
     return state.armor_ids;
   }
   static Record& Buffer(CombinationState& state) { return state.armor; }
-  static auto& Table(Items::InventoryContents& inventory) {
-    return inventory.armor;
+  static const Record* Get(const Items::InventoryModel& inventory,
+                           Items::ItemHandle item) {
+    return inventory.Armor(item);
   }
-  static std::span<const std::uint8_t> Order(Items::InventoryIndices& order) {
-    return order.armor;
+  static int Id(Context& context, const Record& record) {
+    return static_cast<int>(PresentationId(context, record.definition));
   }
-  static int Id(const Record& record) { return record.id; }
-  static int Material(const Record& record) { return record.material; }
+  static std::string_view Material(const Record& record) {
+    return record.material;
+  }
   // Accessories share the table but do not combine.
   static bool Listable(const Record& record) {
     return record.category != kAccessoryCategory;
   }
-  static bool InUse(Context& /*context*/, const Record& record) {
-    return record.limb != 0;
+  static bool InUse(Context& /*context*/, const Record& record,
+                    Items::ItemHandle /*item*/) {
+    return record.worn_limb != Items::kNotWorn;
   }
-  static std::int32_t InUseFlags(Context& /*context*/, const Record& record) {
-    return record.limb != 0 ? kInUseEquipped : 0;
+  static std::int32_t InUseFlags(Context& /*context*/, const Record& record,
+                                 Items::ItemHandle /*item*/) {
+    return record.worn_limb != Items::kNotWorn ? kInUseEquipped : 0;
   }
   static Framework::ItemRowText Format(Context& context, const Record& record,
                                        std::span<std::uint8_t> buffer) {
     return Framework::FormatInventoryArmorRow(context.host.ItemRows(), record,
                                               buffer);
   }
-  static void SetRow(Context& /*context*/, MenuRow& row, const Record& record) {
-    SetCombinationArmorRow(row, record);
+  static void SetRow(Context& context, MenuRow& row, const Record& record,
+                     ItemSelection /*item*/ = std::nullopt) {
+    SetCombinationArmorRow(context, row, record);
   }
-  static void ShowListed(Context& context, int id) {
-    if (id != 0) {
+  static void ShowListed(Context& context, ItemSelection id) {
+    if (id) {
       context.host.SetArmorStats(id);
     } else {
       context.host.ResetEquipmentStats();
@@ -622,20 +674,19 @@ struct ArmorKind {
   }
   static std::expected<Record, std::string> Build(
       const Record& first, const Record& second, const RecipeBook& recipes,
-      const MaterialBonuses& bonuses) {
-    return BuildCombinedArmor(first, second, recipes, bonuses);
+      const MaterialBonuses& bonuses, const Content::ItemCatalog& catalog) {
+    return BuildCombinedArmor(first, second, recipes, bonuses, catalog);
   }
   static void Store(Record& buffer, const Record& built) { buffer = built; }
-  static void ClearInUse(Record& record) { record.limb = 0; }
-  // Takes the piece off Ashley's body part; Ashley's model stays.
-  static bool Consume(Context& context, const Record& record, int id) {
-    if (record.limb != 0) {
-      context.host.EquipArmor(record.limb - 1, std::nullopt);
-      Record* worn =
-          InventorySlot(context, context.host.Inventory().armor, id, kName);
-      if (worn != nullptr) {
-        worn->limb = 0;
-      }
+  static void ClearInUse(Record& record) { record.worn_limb = Items::kNotWorn; }
+  static Record Result(const Record& record) { return record; }
+  static int Equipped(Context& /*context*/, const Record& record,
+                      Items::ItemHandle /*item*/) {
+    return record.worn_limb;
+  }
+  static bool Finish(Context& context, int limb) {
+    if (limb != Items::kNotWorn) {
+      context.host.EquipArmor(limb - 1, std::nullopt);
     }
     return false;
   }
@@ -647,17 +698,18 @@ struct ArmorKind {
 template <typename Kind>
 int BuildPreview(Context& context) {
   CombinationState& combination = context.state.combination;
-  const std::array<std::uint8_t, 2>& ids = Kind::Ids(combination);
-  const int mask = (ids[0] != 0 ? 1 : 0) + (ids[1] != 0 ? 2 : 0);
+  const auto& ids = Kind::Ids(combination);
+  const int mask = (ids[0] ? 1 : 0) + (ids[1] ? 2 : 0);
   typename Kind::Record& buffer = Kind::Buffer(combination);
-  auto& table = Kind::Table(context.host.Inventory());
+  const auto& inventory = context.host.Inventory();
   buffer = {};
   combination.refused = false;
   if (mask == kBothIngredients) {
-    const auto* first = InventorySlot(context, table, ids[0], Kind::kName);
-    const auto* second = InventorySlot(context, table, ids[1], Kind::kName);
+    const auto* first = Kind::Get(inventory, *ids[0]);
+    const auto* second = Kind::Get(inventory, *ids[1]);
     const RecipeBook* recipes = context.host.Recipes();
-    if (first == nullptr || second == nullptr) {
+    if (first == nullptr || second == nullptr || ids[0] == ids[1]) {
+      context.host.Refuse("combination needs two distinct current ingredients");
       combination.refused = true;
     } else if (recipes == nullptr) {
       context.host.Refuse("combination without a loaded recipe book");
@@ -667,8 +719,8 @@ int BuildPreview(Context& context) {
       if (!materials) {
         context.host.Refuse(materials.error());
         combination.refused = true;
-      } else if (auto built =
-                     Kind::Build(*first, *second, *recipes, *materials)) {
+      } else if (auto built = Kind::Build(*first, *second, *recipes, *materials,
+                                          inventory.Items())) {
         Kind::Store(buffer, *built);
       } else {
         context.host.Refuse(built.error());
@@ -676,11 +728,11 @@ int BuildPreview(Context& context) {
       }
     }
   } else if (mask != 0) {
-    const auto* record =
-        InventorySlot(context, table, ids[0] + ids[1], Kind::kName);
+    const auto* record = Kind::Get(inventory, *(ids[0] ? ids[0] : ids[1]));
     if (record != nullptr) {
       buffer = *record;
     } else {
+      context.host.Refuse("combination ingredient is stale or foreign");
       combination.refused = true;
     }
   }
@@ -692,26 +744,24 @@ int BuildPreview(Context& context) {
 // placeholder), then the other listable records in display order, those
 // the workshop cannot work unselectable.
 template <typename Kind>
-void ListIngredients(Context& context, int current) {
+void ListIngredients(Context& context, ItemSelection current) {
   CombinationState& combination = context.state.combination;
-  const std::array<std::uint8_t, 2>& ids = Kind::Ids(combination);
-  auto& table = Kind::Table(context.host.Inventory());
-  PartListRows rows;
+  const auto& ids = Kind::Ids(combination);
+  const auto& inventory = context.host.Inventory();
+  PartListRows rows(inventory.Policy().Capacity(Kind::kTable));
   const typename Kind::Record* record =
-      current != 0 ? InventorySlot(context, table, current, Kind::kName)
-                   : nullptr;
+      current ? Kind::Get(inventory, *current) : nullptr;
   if (record == nullptr) {
     AddPlaceholderRow(context, rows, Kind::kEmptyText, Kind::kSelectText);
   } else {
     AddPartRow(context, rows,
                Kind::Format(context, *record, NextPartBuffer(rows)), current);
   }
-  for (const std::uint8_t id : Kind::Order(context.host.Indices())) {
-    if (id == 0 || id == ids[0] || id == ids[1]) {
+  for (const auto id : OrderedItems(context, Kind::kCategory)) {
+    if (id == ids[0] || id == ids[1]) {
       continue;
     }
-    const typename Kind::Record* listed =
-        InventorySlot(context, table, id, Kind::kName);
+    const typename Kind::Record* listed = Kind::Get(inventory, id);
     if (listed == nullptr || !Kind::Listable(*listed)) {
       continue;
     }
@@ -724,18 +774,22 @@ void ListIngredients(Context& context, int current) {
     if (!WorkshopWorks(context, Kind::Material(*listed))) {
       MarkLastPartInvalid(context, rows, Kind::kInvalidMaterialText);
     }
-    rows.types[rows.count - 1] |= Kind::InUseFlags(context, *listed);
+    rows.types[rows.count - 1] |= Kind::InUseFlags(context, *listed, id);
   }
   ShowPartList(context, rows);
 }
 
-// _selectBlade, _selectShields and _initUiArmor: a slot (1-2) opens the
-// list; then 0 while choosing, the chosen record's 1-based slot, or < 0.
+// A slot (1-2) opens the list. Its state retains the chosen handle; the
+// return value reports completion or cancellation.
 template <typename Kind>
 int SelectIngredient(Context& context, int slot) {
   CombinationState& combination = context.state.combination;
   IngredientSelectionState& selection = Kind::Selection(combination);
   if (slot != 0) {
+    if (!CheckReference(context, slot, kIngredientCount, "ingredient slot")) {
+      return -1;
+    }
+    selection = {};
     selection.slot = static_cast<std::uint8_t>(slot);
     AnimateItemHeader(context, slot + kDetailRow);
     selection.step = kIngredientList;
@@ -746,8 +800,8 @@ int SelectIngredient(Context& context, int slot) {
       if (!context.host.RowsIdle()) {
         break;
       }
-      const std::array<std::uint8_t, 2>& ids = Kind::Ids(combination);
-      int current = 0;
+      const auto& ids = Kind::Ids(combination);
+      ItemSelection current;
       if (CheckReference(context, selection.slot, ids.size(),
                          "ingredient slot")) {
         current = ids[static_cast<std::size_t>(selection.slot - 1)];
@@ -758,9 +812,14 @@ int SelectIngredient(Context& context, int slot) {
     }
     case kIngredientChoose:
       Kind::ShowListed(context, ListedPart(context));
-      return ChoosePart(context, selection.selected_row, selection.step);
+      return ChoosePart(context, selection.selected_row, selection.chosen,
+                        selection.step);
     case kIngredientChosen:
       if (context.host.RowsIdle()) {
+        if (selection.chosen &&
+            !CheckItem(context, *selection.chosen, Kind::kTable)) {
+          return -1;
+        }
         return selection.selected_row;
       }
       break;
@@ -781,13 +840,12 @@ RowPlacement IngredientPlacement(int slot, int x) {
 // The ingredient record in slot `slot` (1-2); null when empty or refused.
 template <typename Kind>
 const typename Kind::Record* Ingredient(Context& context, int slot) {
-  const int id =
+  const auto id =
       Kind::Ids(context.state.combination)[static_cast<std::size_t>(slot - 1)];
-  if (id == 0) {
+  if (!id) {
     return nullptr;
   }
-  return InventorySlot(context, Kind::Table(context.host.Inventory()), id,
-                       Kind::kName);
+  return Kind::Get(context.host.Inventory(), *id);
 }
 
 // Steps 0-1: the result row and the two ingredient rows slide in.
@@ -795,7 +853,7 @@ template <typename Kind>
 void ShowCombinationRows(Context& context) {
   CombinationState& combination = context.state.combination;
   const typename Kind::Record& buffer = Kind::Buffer(combination);
-  const int result_id = Kind::Id(buffer);
+  const int result_id = Kind::Id(context, buffer);
   MenuRow& result =
       AnimateCombinationResult(context, Kind::kItemType, result_id);
   if (result_id != 0) {
@@ -806,13 +864,14 @@ void ShowCombinationRows(Context& context) {
     MenuRow& row = context.host.SetMenuItem(
         IngredientPlacement(slot, kIngredientStartX),
         record == nullptr ? Menu12Text(context, Kind::kEmptyText)
-                          : ItemName(context, Kind::Id(*record)));
+                          : ItemName(context, Kind::Id(context, *record)));
     row.state = RowState::kSlideX;
     row.target0 = kIngredientX;
     if (record == nullptr) {
       row.font_color = 1;
     } else {
-      Kind::SetRow(context, row, *record);
+      Kind::SetRow(context, row, *record,
+                   Kind::Ids(combination)[static_cast<std::size_t>(slot - 1)]);
     }
   }
 }
@@ -833,7 +892,7 @@ int ReturnIngredient(Context& context) {
   }
   context.host.PlaySound(MenuSound::kLeave);
   menu.row = static_cast<std::uint8_t>(slot);
-  Kind::Ids(combination)[static_cast<std::size_t>(slot - 1)] = 0;
+  Kind::Ids(combination)[static_cast<std::size_t>(slot - 1)].reset();
   Kind::Preview(context, slot);
   MenuRow& row =
       context.host.SetMenuItem(IngredientPlacement(slot, kIngredientX),
@@ -841,7 +900,7 @@ int ReturnIngredient(Context& context) {
   row.selected = 1;
   row.font_color = 1;
   const typename Kind::Record& buffer = Kind::Buffer(combination);
-  const int result_id = Kind::Id(buffer);
+  const int result_id = Kind::Id(context, buffer);
   MenuRow& result =
       SetCombinationResultRow(context, Kind::kItemType, result_id);
   if (result_id != 0) {
@@ -859,7 +918,7 @@ std::span<const std::uint8_t> CombinationMessage(Context& context, int row) {
       Menu12Text(context, Kind::kSelectText);
   const typename Kind::Record* record = nullptr;
   if (row == 0) {
-    if (Kind::Id(Kind::Buffer(combination)) != 0) {
+    if (Kind::Id(context, Kind::Buffer(combination)) != 0) {
       record = &Kind::Buffer(combination);
     }
   } else if (row == kOkRow) {
@@ -882,12 +941,12 @@ template <typename Kind>
 void ShowCombinationChoice(Context& context, int row) {
   CombinationState& combination = context.state.combination;
   CombinationMenuState& menu = Kind::Menu(combination);
-  const std::array<std::uint8_t, 2>& ids = Kind::Ids(combination);
+  const auto& ids = Kind::Ids(combination);
   const std::span<std::int32_t> types = context.host.RowTypes();
   if (types.size() <= static_cast<std::size_t>(kOkRow)) {
     context.host.Refuse("row type buffer shorter than the combination rows");
   } else {
-    types[0] = Kind::Id(Kind::Buffer(combination)) < 1 ? 1 : 0;
+    types[0] = Kind::Id(context, Kind::Buffer(combination)) < 1 ? 1 : 0;
     types[kOkRow] = 1;
   }
   for (int slot = 1; slot <= kIngredientCount; ++slot) {
@@ -895,7 +954,7 @@ void ShowCombinationChoice(Context& context, int row) {
         static_cast<std::uint8_t>(slot == menu.row);
     if (types.size() > static_cast<std::size_t>(kOkRow)) {
       types[static_cast<std::size_t>(slot)] =
-          ids[static_cast<std::size_t>(slot - 1)] == 0 ? 1 : 0;
+          ids[static_cast<std::size_t>(slot - 1)] ? 0 : 1;
     }
   }
   context.host.UpdateInformationVisibility(row, kInformationRowState);
@@ -935,9 +994,9 @@ int ChooseCombinationRow(Context& context, bool ready) {
       context.host.PlaySound(MenuSound::kInvalid);
     } else {
       context.host.PlaySound(MenuSound::kSelect);
-      if (row == kOkRow) {
+      if (row == kOkRow && ready) {
         menu.step = kCombineAsk;
-      } else {
+      } else if (row != kOkRow) {
         context.host.ClearMenuExcept(kNoRow);
         Kind::Select(context, row);
         menu.step = kCombinePick;
@@ -966,26 +1025,27 @@ template <typename Kind>
 int PickIngredient(Context& context) {
   CombinationState& combination = context.state.combination;
   CombinationMenuState& menu = Kind::Menu(combination);
-  const int chosen = Kind::Select(context, 0);
-  if (chosen == 0) {
+  const int result = Kind::Select(context, 0);
+  if (result == 0) {
     return 0;
   }
-  if (chosen == -2) {
+  if (result == -2) {
     return LeaveItemSelection(context, true);
   }
+  const auto chosen = Kind::Selection(combination).chosen;
   const int slot = menu.row - 1;
-  if (chosen > 0 && (slot < 0 || slot >= kIngredientCount)) {
+  if (result > 0 && (slot < 0 || slot >= kIngredientCount)) {
     context.host.Refuse(std::format("ingredient row {} chosen", menu.row));
-  } else if (chosen > 0) {
-    std::uint8_t& id = Kind::Ids(combination)[static_cast<std::size_t>(slot)];
+  } else if (result > 0 && chosen) {
+    auto& id = Kind::Ids(combination)[static_cast<std::size_t>(slot)];
     if (chosen == id) {
-      id = 0;
+      id.reset();
       PopSlotSelection(context, slot);
     } else {
-      id = static_cast<std::uint8_t>(chosen);
+      id = chosen;
       RecordSlotSelection(context, slot);
       ++menu.row;
-      if (slot == 1 && Kind::Ids(combination)[0] == 0) {
+      if (slot == 1 && !Kind::Ids(combination)[0]) {
         menu.row = static_cast<std::uint8_t>(slot);
       }
     }
@@ -1004,7 +1064,10 @@ void AskCombination(Context& context) {
   bool in_use = false;
   for (int slot = 1; slot <= kIngredientCount; ++slot) {
     const typename Kind::Record* record = Ingredient<Kind>(context, slot);
-    in_use = (record != nullptr && Kind::InUse(context, *record)) || in_use;
+    const auto id = Kind::Ids(
+        context.state.combination)[static_cast<std::size_t>(slot - 1)];
+    in_use = (record != nullptr && id && Kind::InUse(context, *record, *id)) ||
+             in_use;
   }
   context.host.SetInformationMessage(
       Menu12Text(context, in_use ? menu12::kCancelCombineConfirm
@@ -1019,13 +1082,34 @@ template <typename Kind>
 int CombineIngredients(Context& context) {
   CombinationState& combination = context.state.combination;
   CombinationMenuState& menu = Kind::Menu(combination);
-  const std::array<std::uint8_t, 2> ids = Kind::Ids(combination);
-  const auto capacity = Kind::Table(context.host.Inventory()).size();
-  if (combination.refused ||
-      !CheckReference(context, ids[0], capacity, Kind::kName) ||
-      !CheckReference(context, ids[1], capacity, Kind::kName)) {
+  const auto ids = Kind::Ids(combination);
+  if (BuildPreview<Kind>(context) != kBothIngredients || combination.refused) {
     context.host.Refuse("combination without a recipe result");
-    return LeaveItemSelection(context, true);
+    menu.step = kCombineChoose;
+    return 0;
+  }
+  std::array<int, kIngredientCount> equipped{};
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    const auto* ingredient = Kind::Get(context.host.Inventory(), *ids[i]);
+    if (ingredient == nullptr ||
+        !WorkshopWorks(context, Kind::Material(*ingredient))) {
+      context.host.Refuse(
+          "combination ingredient is unavailable to this workshop");
+      menu.step = kCombineChoose;
+      return 0;
+    }
+    equipped[i] = Kind::Equipped(context, *ingredient, *ids[i]);
+  }
+  const auto combined = context.host.Inventory().Combine(
+      *ids[0], *ids[1], Kind::Result(Kind::Buffer(combination)));
+  if (!combined) {
+    context.host.Refuse(combined.error());
+    combination.refused = true;
+    menu.step = kCombineChoose;
+    return 0;
+  }
+  for (const int worn : equipped) {
+    if (Kind::Finish(context, worn)) menu.step = kCombineReload;
   }
   context.host.PlaySoundEffect(sfx::kCombine);
   context.host.InitializeInformationBox();
@@ -1033,23 +1117,7 @@ int CombineIngredients(Context& context) {
   context.host.UpdateDpPpBars(kHideDpPp);
   context.host.ClearMenuExcept(kNoRow);
   context.host.FlyOutRowLeft(kTitleRow);
-  for (const std::uint8_t id : ids) {
-    const typename Kind::Record record =
-        Kind::Table(context.host.Inventory())[id - 1U];
-    if (Kind::Consume(context, record, id)) {
-      menu.step = kCombineReload;
-    }
-    ClearSlot(context, Kind::kCategory, id);
-  }
-  typename Kind::Record& combined =
-      Kind::Table(context.host.Inventory())[ids[0] - 1U];
-  combined = Kind::Buffer(combination);
-  combined.index = ids[0];
-  const Items::ItemsStatus status = Items::Inventory::RebuildDisplayIndices(
-      Kind::kCategory, context.host.Indices(), context.host.Inventory());
-  if (status != Items::ItemsStatus::kOk) {
-    context.host.Refuse(Items::Describe(status));
-  }
+  Kind::Ids(combination) = {};
   return menu.step != kCombineReload ? 1 : 0;
 }
 
@@ -1078,16 +1146,18 @@ template <typename Kind>
 int UpdateCombinationMenu(Context& context, bool initialize) {
   CombinationState& combination = context.state.combination;
   CombinationMenuState& menu = Kind::Menu(combination);
-  std::array<std::uint8_t, 2>& ids = Kind::Ids(combination);
+  auto& ids = Kind::Ids(combination);
   if (initialize) {
     RecordSlotSelection(context, kSlotHistoryCount);
     ids = {};
+    Kind::Selection(combination) = {};
+    menu = {};
     Kind::Preview(context, 0);
     menu.row = 1;
     menu.step = kCombineHeader;
     return 0;
   }
-  const bool ready = ids[0] != 0 && ids[1] != 0;
+  const bool ready = ids[0] && ids[1] && !combination.refused;
   menu.ok_blink = static_cast<std::uint8_t>(menu.ok_blink + kBlinkStep);
   if (menu.step != kCombineChoose) {
     menu.ok_blink = 0;
@@ -1248,17 +1318,34 @@ void CombinePhysicalTypeValues(const Items::PartTypes& first,
 
 // decomp: MENUC.PRG combineBlades (src/MENU/MENUC.PRG/168.c:4938; was
 // _combineBlades)
-std::expected<Items::InventoryBlade, std::string> BuildCombinedBlade(
-    const Items::InventoryBlade& first, const Items::InventoryBlade& second,
-    const RecipeBook& recipes, const MaterialBonuses& bonuses) {
+std::expected<Items::BladeItem, std::string> BuildCombinedBlade(
+    const Items::BladeItem& first, const Items::BladeItem& second,
+    const RecipeBook& recipes, const MaterialBonuses& bonuses,
+    const Content::ItemCatalog& catalog) {
+  const auto first_material = RecipeMaterial(first.material);
+  const auto second_material = RecipeMaterial(second.material);
+  if (!first_material) return std::unexpected(first_material.error());
+  if (!second_material) return std::unexpected(second_material.error());
+  if (*first_material < kBladeMaterialBase ||
+      *second_material < kBladeMaterialBase ||
+      first.category >= kBladeSecondMaterialStride ||
+      second.category >= kBladeSecondMaterialStride) {
+    return std::unexpected(
+        "blade material or category is outside the recipe policy");
+  }
+  const auto first_id = RecipeId(catalog, first.definition, RecipeKind::kBlade);
+  const auto second_id =
+      RecipeId(catalog, second.definition, RecipeKind::kBlade);
+  if (!first_id) return std::unexpected(first_id.error());
+  if (!second_id) return std::unexpected(second_id.error());
   const int material_index =
-      ((first.material - kBladeMaterialBase) * kBladeFirstMaterialStride) +
+      ((*first_material - kBladeMaterialBase) * kBladeFirstMaterialStride) +
       (first.category * kBladeFirstCategoryStride) +
-      ((second.material - kBladeMaterialBase) * kBladeSecondMaterialStride) +
+      ((*second_material - kBladeMaterialBase) * kBladeSecondMaterialStride) +
       second.category;
   const auto recipe =
       LookUpRecipe(recipes, RecipeKind::kBlade, bonuses, material_index,
-                   (first.id * kBladeIdStride) + second.id);
+                   (*first_id * kBladeIdStride) + *second_id);
   if (!recipe) {
     return std::unexpected(recipe.error());
   }
@@ -1266,25 +1353,28 @@ std::expected<Items::InventoryBlade, std::string> BuildCombinedBlade(
   if (!info) {
     return std::unexpected(info.error());
   }
-  Items::InventoryBlade result = first;
-  result.material = recipe->material;
-  result.sub_id = recipe->sub_id;
-  result.id = recipe->sub_id;
-  result.weapon_model_id = info->model;
+  const auto definition =
+      ResultDefinition(catalog, recipe->sub_id, RecipeKind::kBlade);
+  if (!definition) return std::unexpected(definition.error());
+  Items::BladeItem result = first;
+  result.material = Content::kMaterialIds[recipe->material];
+  result.definition = *definition;
+  result.model = info->model;
   result.category = info->category;
   result.cost = info->cost;
-  // The blade's type byte keeps its bits above the damage and cost types.
-  result.SetDamageType(info->damage_type);
-  result.SetCostType(info->cost_type);
+  result.damage_type = info->damage_type;
+  result.cost_type = info->cost_type;
   result.recovery_delay = info->recovery_delay;
   result.range = info->range;
   if (auto applied = ApplyBonuses(result, *info, recipe->bonus); !applied) {
     return std::unexpected(applied.error());
   }
-  result.max_dp = HalfSum(first.max_dp, second.max_dp);
-  result.current_dp = result.max_dp;
-  result.max_pp = HalfSum(first.max_pp, second.max_pp);
-  result.current_pp = HalfSum(first.current_pp, second.current_pp);
+  result.durability.max_dp =
+      HalfSum(first.durability.max_dp, second.durability.max_dp);
+  result.durability.dp = result.durability.max_dp;
+  result.durability.max_pp =
+      HalfSum(first.durability.max_pp, second.durability.max_pp);
+  result.durability.pp = HalfSum(first.durability.pp, second.durability.pp);
   const bool different = first.material != second.material;
   CombineClassOrAffinityValues(first.classes, second.classes, result.classes,
                                different, false);
@@ -1295,46 +1385,76 @@ std::expected<Items::InventoryBlade, std::string> BuildCombinedBlade(
 
 // decomp: MENUC.PRG combineShields (src/MENU/MENUC.PRG/168.c:5017; was
 // _combineShields)
-std::expected<Items::InventoryArmor, std::string> BuildCombinedShield(
-    const Items::InventoryArmor& first, const Items::InventoryArmor& second,
-    const RecipeBook& recipes, const MaterialBonuses& bonuses) {
+std::expected<Items::ArmorItem, std::string> BuildCombinedShield(
+    const Items::ArmorItem& first, const Items::ArmorItem& second,
+    const RecipeBook& recipes, const MaterialBonuses& bonuses,
+    const Content::ItemCatalog& catalog) {
+  const auto first_material = RecipeMaterial(first.material);
+  const auto second_material = RecipeMaterial(second.material);
+  if (!first_material) return std::unexpected(first_material.error());
+  if (!second_material) return std::unexpected(second_material.error());
+  const auto first_id =
+      RecipeId(catalog, first.definition, RecipeKind::kShield);
+  const auto second_id =
+      RecipeId(catalog, second.definition, RecipeKind::kShield);
+  if (!first_id) return std::unexpected(first_id.error());
+  if (!second_id) return std::unexpected(second_id.error());
   const auto recipe =
       LookUpRecipe(recipes, RecipeKind::kShield, bonuses,
-                   (first.material * kShieldMaterialStride) + second.material,
-                   (first.sub_id * kShieldSubIdStride) + second.sub_id);
+                   (*first_material * kShieldMaterialStride) + *second_material,
+                   ((*first_id - kArmorIdOffset) * kShieldSubIdStride) +
+                       (*second_id - kArmorIdOffset));
   if (!recipe) {
     return std::unexpected(recipe.error());
   }
-  auto result = BuildCombinedArmorPiece(first, second, recipes, *recipe);
+  auto result =
+      BuildCombinedArmorPiece(first, second, recipes, *recipe, catalog);
   if (result) {
     const ArmorRecipe& info = recipes.armor[recipe->sub_id];
-    result->weapon_model_id = info.model;
-    result->gem_slots = info.gem_slots;
-    result->max_pp = HalfSum(first.max_pp, second.max_pp);
-    result->current_pp = HalfSum(first.current_pp, second.current_pp);
+    result->model = info.model;
+    result->gem_capacity = info.gem_slots;
+    result->durability.max_pp =
+        HalfSum(first.durability.max_pp, second.durability.max_pp);
+    result->durability.pp = HalfSum(first.durability.pp, second.durability.pp);
   }
   return result;
 }
 
 // decomp: MENUC.PRG combineArmor (src/MENU/MENUC.PRG/168.c:5067; was
 // _combineArmor)
-std::expected<Items::InventoryArmor, std::string> BuildCombinedArmor(
-    const Items::InventoryArmor& first, const Items::InventoryArmor& second,
-    const RecipeBook& recipes, const MaterialBonuses& bonuses) {
+std::expected<Items::ArmorItem, std::string> BuildCombinedArmor(
+    const Items::ArmorItem& first, const Items::ArmorItem& second,
+    const RecipeBook& recipes, const MaterialBonuses& bonuses,
+    const Content::ItemCatalog& catalog) {
+  const auto first_material = RecipeMaterial(first.material);
+  const auto second_material = RecipeMaterial(second.material);
+  if (!first_material) return std::unexpected(first_material.error());
+  if (!second_material) return std::unexpected(second_material.error());
+  if (first.category < kArmorCategoryBase ||
+      second.category < kArmorCategoryBase ||
+      first.category >= kArmorCategoryBase + kArmorSecondMaterialStride ||
+      second.category >= kArmorCategoryBase + kArmorSecondMaterialStride) {
+    return std::unexpected("armor category is outside the recipe policy");
+  }
+  const auto first_id = RecipeId(catalog, first.definition, RecipeKind::kArmor);
+  const auto second_id =
+      RecipeId(catalog, second.definition, RecipeKind::kArmor);
+  if (!first_id) return std::unexpected(first_id.error());
+  if (!second_id) return std::unexpected(second_id.error());
   const int material_index =
-      (first.material * kArmorFirstMaterialStride) +
+      (*first_material * kArmorFirstMaterialStride) +
       ((first.category - kArmorCategoryBase) * kArmorFirstCategoryStride) +
-      (second.material * kArmorSecondMaterialStride) +
+      (*second_material * kArmorSecondMaterialStride) +
       (second.category - kArmorCategoryBase);
   const int result_index =
-      ((first.sub_id - kArmorSubIdBase) * kArmorSubIdStride) +
-      (second.sub_id - kArmorSubIdBase);
+      ((*first_id - kArmorIdOffset - kArmorSubIdBase) * kArmorSubIdStride) +
+      (*second_id - kArmorIdOffset - kArmorSubIdBase);
   const auto recipe = LookUpRecipe(recipes, RecipeKind::kArmor, bonuses,
                                    material_index, result_index);
   if (!recipe) {
     return std::unexpected(recipe.error());
   }
-  return BuildCombinedArmorPiece(first, second, recipes, *recipe);
+  return BuildCombinedArmorPiece(first, second, recipes, *recipe, catalog);
 }
 
 std::expected<RecipeBook, std::string> BuildRecipeBook(
@@ -1361,9 +1481,9 @@ std::expected<RecipeBook, std::string> BuildRecipeBook(
          .cost_type = blade.cost_type,
          .cost = blade.cost,
          .recovery_delay = blade.recovery_delay,
-         .strength = static_cast<std::uint8_t>(blade.stats.strength),
-         .intelligence = static_cast<std::uint8_t>(blade.stats.intelligence),
-         .agility = static_cast<std::uint8_t>(blade.stats.agility),
+         .strength = blade.stats.strength,
+         .intelligence = blade.stats.intelligence,
+         .agility = blade.stats.agility,
          .range = {.range = blade.range,
                    .range_y = blade.range_y,
                    .range_z = blade.range_z,
@@ -1372,13 +1492,12 @@ std::expected<RecipeBook, std::string> BuildRecipeBook(
                        (blade.attack_angle << kAttackAngleShift))}});
   }
   for (const Content::PieceResult& piece : table.pieces) {
-    book.armor.push_back(
-        {.model = piece.model,
-         .category = piece.category,
-         .gem_slots = piece.gem_slots,
-         .strength = static_cast<std::uint8_t>(piece.stats.strength),
-         .intelligence = static_cast<std::uint8_t>(piece.stats.intelligence),
-         .agility = static_cast<std::uint8_t>(piece.stats.agility)});
+    book.armor.push_back({.model = piece.model,
+                          .category = piece.category,
+                          .gem_slots = piece.gem_slots,
+                          .strength = piece.stats.strength,
+                          .intelligence = piece.stats.intelligence,
+                          .agility = piece.stats.agility});
   }
   return book;
 }
@@ -1437,16 +1556,17 @@ MenuRow& AnimateCombinationResult(Context& context, int item_type,
 // _setCombineBladeUi)
 void PreviewBladeCombination(Context& context, int selection) {
   const int mask = BuildPreview<BladeKind>(context);
-  const Items::InventoryBlade& blade = context.state.combination.blade;
+  const auto& blade = context.state.combination.blade;
   ClearBladeStats(context);
   const auto ingredient = static_cast<unsigned>(selection - 1);
   if (ingredient >= static_cast<unsigned>(kIngredientCount)) {
-    if (blade.id != 0) {
+    if (!blade.definition.empty()) {
       ShowClassesAndAffinities(context, blade.classes, blade.affinities);
-      context.host.SetDpPp(blade.current_dp, blade.max_dp, blade.current_pp,
-                           blade.max_pp);
-      context.host.SetPrimaryStats(blade.strength, blade.intelligence,
-                                   blade.agility, 1);
+      context.host.SetDpPp(blade.durability.dp, blade.durability.max_dp,
+                           blade.durability.pp, blade.durability.max_pp);
+      context.host.SetPrimaryStats(blade.attributes.strength,
+                                   blade.attributes.intelligence,
+                                   blade.attributes.agility, 1);
       context.host.SetRangeAndRisk(blade.range.range, blade.cost, 0, 1);
       context.host.SetEquipmentSubtype(kBladeSubtype);
     }
@@ -1464,18 +1584,17 @@ int SelectCombinationBlade(Context& context, int slot) {
 // decomp: MENUC.PRG setBladeMenuItem (src/MENU/MENUC.PRG/168.c:2927; was
 // _setBladeMenuItem)
 void SetCombinationBladeRow(Context& context, MenuRow& row,
-                            const Items::InventoryBlade& blade) {
+                            const Items::BladeItem& blade, ItemSelection item) {
   row.row_icon = blade.category;
-  row.material = static_cast<std::uint8_t>(blade.material);
-  if (blade.assembled_weapon_index == 0) {
+  row.material = MaterialIndex(context, blade.material);
+  if (!item) {
     return;
   }
-  const Items::InventoryWeapon* weapon =
-      InventorySlot(context, context.host.Inventory().weapons,
-                    blade.assembled_weapon_index, "blade's weapon");
+  const auto& inventory = context.host.Inventory();
+  const auto parent = inventory.Parent(*item);
+  const auto* weapon = parent && *parent ? inventory.Weapon(**parent) : nullptr;
   if (weapon != nullptr) {
-    row.outset_icon =
-        weapon->is_equipped == 0 ? kCarriedOutset : kEquippedOutset;
+    row.outset_icon = weapon->equipped ? kEquippedOutset : kCarriedOutset;
   }
 }
 
@@ -1487,8 +1606,7 @@ int UpdateBladeCombination(Context& context, bool initialize) {
 
 // decomp: MENUC.PRG setShieldUi (src/MENU/MENUC.PRG/168.c:3324; was
 // _setShieldUi)
-void SetShieldBaseStats(Context& context,
-                        const Items::InventoryShield& shield) {
+void SetShieldBaseStats(Context& context, const Items::ShieldItem& shield) {
   context.host.ResetEquipmentStats();
   ShowArmorValues(context, shield.base, kShieldSubtype);
 }
@@ -1497,15 +1615,15 @@ void SetShieldBaseStats(Context& context,
 // _initCombineShields)
 void PreviewShieldCombination(Context& context, int selection) {
   const int mask = BuildPreview<ShieldKind>(context);
-  const Items::InventoryShield& shield = context.state.combination.shield;
+  const auto& shield = context.state.combination.shield;
   context.host.ResetEquipmentStats();
   const auto ingredient = static_cast<unsigned>(selection - 1);
   if (ingredient >= static_cast<unsigned>(kIngredientCount)) {
-    if (shield.base.id != 0) {
+    if (!shield.base.definition.empty()) {
       SetShieldBaseStats(context, shield);
     }
   } else if ((mask & selection) != 0) {
-    const Items::InventoryShield* listed =
+    const Items::ShieldItem* listed =
         Ingredient<ShieldKind>(context, selection);
     if (listed != nullptr) {
       SetShieldBaseStats(context, *listed);
@@ -1515,13 +1633,20 @@ void PreviewShieldCombination(Context& context, int selection) {
 
 // decomp: MENUC.PRG initUiShield (src/MENU/MENUC.PRG/168.c:3411; was
 // _initUiShield)
-Framework::ItemRowText SetShieldRowWithoutGems(
-    Context& context, const Items::InventoryShield& shield,
-    std::span<std::uint8_t> buffer) {
-  Items::InventoryShield bare = shield;
-  bare.gems = {};
-  return Framework::FormatInventoryShieldRow(context.host.ItemRows(), bare,
-                                             buffer);
+Framework::ItemRowText SetShieldRowWithoutGems(Context& context,
+                                               const Items::ShieldItem& shield,
+                                               std::span<std::uint8_t> buffer) {
+  Items::ShieldSpawnLoadout parts{};
+  const auto read = Items::ReadInventoryArmorStats(
+      parts.base, shield.base, context.host.Inventory().Items());
+  if (!read) {
+    context.host.Refuse(read.error());
+    return {};
+  }
+  parts.material = parts.base.material;
+  Items::ShieldLoadout bare{};
+  Items::BuildShieldStatsFromParts(bare, parts);
+  return Framework::FormatShieldRow(context.host.ItemRows(), bare, buffer);
 }
 
 // decomp: MENUC.PRG selectShields (src/MENU/MENUC.PRG/168.c:3428; was
@@ -1532,11 +1657,11 @@ int SelectCombinationShield(Context& context, int slot) {
 
 // decomp: MENUC.PRG setShieldMenuItem (src/MENU/MENUC.PRG/168.c:3555; was
 // _setShieldMenuItem)
-void SetCombinationShieldRow(MenuRow& row,
-                             const Items::InventoryShield& shield) {
+void SetCombinationShieldRow(Context& context, MenuRow& row,
+                             const Items::ShieldItem& shield) {
   row.row_icon = kShieldRowIcon;
-  row.material = static_cast<std::uint8_t>(shield.base.material);
-  row.outset_icon = shield.is_equipped != 0 ? 1 : 0;
+  row.material = MaterialIndex(context, shield.base.material);
+  row.outset_icon = shield.equipped ? 1 : 0;
 }
 
 // decomp: MENUC.PRG combineShieldMenu (src/MENU/MENUC.PRG/168.c:3568; was
@@ -1549,11 +1674,11 @@ int UpdateShieldCombination(Context& context, bool initialize) {
 // _initCombineArmor)
 void PreviewArmorCombination(Context& context, int selection) {
   const int mask = BuildPreview<ArmorKind>(context);
-  const Items::InventoryArmor& armor = context.state.combination.armor;
+  const auto& armor = context.state.combination.armor;
   context.host.ResetEquipmentStats();
   const auto ingredient = static_cast<unsigned>(selection - 1);
   if (ingredient >= static_cast<unsigned>(kIngredientCount)) {
-    if (armor.id != 0) {
+    if (!armor.definition.empty()) {
       ShowArmorValues(context, armor, kArmorSubtype);
     }
   } else if ((mask & selection) != 0) {
@@ -1569,10 +1694,11 @@ int SelectCombinationArmor(Context& context, int slot) {
 
 // decomp: MENUC.PRG setArmorMenuItem (src/MENU/MENUC.PRG/168.c:4131; was
 // _setArmorMenuItem)
-void SetCombinationArmorRow(MenuRow& row, const Items::InventoryArmor& armor) {
+void SetCombinationArmorRow(Context& context, MenuRow& row,
+                            const Items::ArmorItem& armor) {
   row.row_icon = static_cast<std::uint8_t>(armor.category + kArmorRowIconBase);
-  row.material = static_cast<std::uint8_t>(armor.material);
-  row.outset_icon = armor.limb != 0 ? 1 : 0;
+  row.material = MaterialIndex(context, armor.material);
+  row.outset_icon = armor.worn_limb != Items::kNotWorn ? 1 : 0;
 }
 
 // decomp: MENUC.PRG combineArmorMenu (src/MENU/MENUC.PRG/168.c:4144; was
@@ -1583,16 +1709,16 @@ int UpdateArmorCombination(Context& context, bool initialize) {
 
 // decomp: MENUC.PRG countItems (src/MENU/MENUC.PRG/168.c:4432; was _countItems)
 int CountCombinationIngredients(Context& context, int category) {
-  const Items::InventoryContents& inventory = context.host.Inventory();
+  const auto& inventory = context.host.Inventory();
   switch (category) {
     case 0:
       return Items::Inventory::CountItems(ItemCategory::kBlade, inventory);
     case 1:
       return Items::Inventory::CountItems(ItemCategory::kShield, inventory);
     case 2:
-      return static_cast<int>(std::ranges::count_if(
-          inventory.armor, [](const Items::InventoryArmor& armor) {
-            return armor.id != 0 && armor.category != kAccessoryCategory;
+      return static_cast<int>(
+          std::ranges::count_if(inventory.State().armor, [](const auto& armor) {
+            return armor.item.category != kAccessoryCategory;
           }));
     default:
       context.host.Refuse(

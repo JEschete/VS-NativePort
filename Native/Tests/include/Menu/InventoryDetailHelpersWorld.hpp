@@ -51,8 +51,8 @@ class World final : public inventory::DetailsWorld {
       rows{};
   decltype(rows) replacement_rows{};
   bool replacement_owner = false;
-  std::array<std::uint8_t, 8> order{1, 2, 3, 4, 5, 6, 7, 8};
-  std::span<const std::uint8_t> displayed = order;
+  std::array<std::uint16_t, 8> order{1, 2, 3, 4, 5, 6, 7, 8};
+  std::span<const std::uint16_t> displayed = order;
   std::array<inventory::CursorMemory, 8> cursors{};
   std::size_t category = 0;
   inventory::PanelVisibility panels{5, 6, 7};
@@ -89,7 +89,9 @@ class World final : public inventory::DetailsWorld {
     cursors.at(category) = memory;
     if (on_remember) on_remember();
   }
-  std::span<const std::uint8_t> DisplayOrder() override { return displayed; }
+  std::vector<std::uint16_t> DisplayOrder() override {
+    return {displayed.begin(), displayed.end()};
+  }
   [[noreturn]] void Refuse(std::string_view reason) override {
     throw std::out_of_range(std::string(reason));
   }

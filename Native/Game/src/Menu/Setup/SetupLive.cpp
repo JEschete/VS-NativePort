@@ -5,9 +5,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,6 +20,8 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Audio/SfxLive.hpp"
+#include "Battle/AbilityState.hpp"
+#include "Battle/Actor.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
@@ -30,7 +35,6 @@
 #include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Items/ItemRecordsLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
@@ -42,6 +46,7 @@
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
+#include "Menu/RenameLive.hpp"
 #include "Menu/Setup/Combination.hpp"  // NOLINT(build/include): typed API
 #include "Menu/Setup/SetupScreen.hpp"  // NOLINT(build/include): typed API
 #include "Menu/Sounds.hpp"
@@ -205,15 +210,11 @@ std::vector<Framework::RowText> RowTexts(const std::vector<char*>& pointers) {
 class LiveHost final : public Host {
  public:
   LiveHost(RecipeStore& recipes, Framework::Context* framework)
-      : recipes_(recipes), framework_(framework), rows_(framework) {
-    Reload();
-  }
-
-  // Writes the inventory and its display order back.
-  void Commit() {
-    VS::Items::inventory = inventory_;
-    VS::Items::inventoryIndices = indices_;
-  }
+      : recipes_(recipes),
+        framework_(framework),
+        rows_(framework, Items::LiveInventoryOwner()
+                             ? &*Items::LiveInventoryOwner()
+                             : nullptr) {}
 
   void Refuse(std::string_view what) override {
     VS::Core::LogWarn("menu.setup", "{}", what);
@@ -313,6 +314,13 @@ class LiveHost final : public Host {
     return Route(
         [](Framework::Context& ctx) { return Framework::GetSelectedRow(ctx); },
         [] { return Framework::LiveSelectedRow(); });
+  }
+  int SelectedMenuRow() override {
+    const auto& menu = framework_ != nullptr
+                           ? framework_->state.main_menu
+                           : Framework::SessionState().main_menu;
+    return menu.selected_row - menu.sub_menu_page +
+           (menu.sub_menu_row_info * kDetailRow);
   }
   int HighlightedRow() override {
     return Route(
@@ -443,33 +451,39 @@ class LiveHost final : public Host {
   void OpenMenu(int menu) override {
     Control().current_menu = static_cast<std::uint8_t>(menu);
   }
+  bool RequestRename(Rename::Request request) override {
+    if (Inventory().Weapon(request.weapon) == nullptr) {
+      Refuse("rename request has no current inventory weapon");
+      return false;
+    }
+    Rename::RequestLiveRename(request);
+    return true;
+  }
 
   void ResetEquipmentStats() override {
     Call(Framework::ResetLiveEquipmentStats);
   }
-  void SetWeaponStats(int weapon) override {
-    Commit();
-    Call(Framework::SetLiveWeaponStats, weapon);
+  void SetWeaponStats(ItemSelection weapon) override {
+    SetStats(Framework::SetLiveWeaponStats, weapon,
+             Items::InventoryTable::kWeapon);
   }
-  void SetBladeStats(int blade) override {
-    Commit();
-    Call(Framework::SetLiveBladeStats, blade);
+  void SetBladeStats(ItemSelection blade) override {
+    SetStats(Framework::SetLiveBladeStats, blade,
+             Items::InventoryTable::kBlade);
   }
-  void SetGripStats(int grip) override {
-    Commit();
-    Call(Framework::SetLiveGripStats, grip);
+  void SetGripStats(ItemSelection grip) override {
+    SetStats(Framework::SetLiveGripStats, grip, Items::InventoryTable::kGrip);
   }
-  void SetShieldStats(int shield) override {
-    Commit();
-    Call(Framework::SetLiveShieldStats, shield);
+  void SetShieldStats(ItemSelection shield) override {
+    SetStats(Framework::SetLiveShieldStats, shield,
+             Items::InventoryTable::kShield);
   }
-  void SetArmorStats(int armor) override {
-    Commit();
-    Call(Framework::SetLiveArmorStats, armor);
+  void SetArmorStats(ItemSelection armor) override {
+    SetStats(Framework::SetLiveArmorStats, armor,
+             Items::InventoryTable::kArmor);
   }
-  void SetGemStats(int gem) override {
-    Commit();
-    Call(Framework::SetLiveGemStats, gem);
+  void SetGemStats(ItemSelection gem) override {
+    SetStats(Framework::SetLiveGemStats, gem, Items::InventoryTable::kGem);
   }
   void SetEnabledStatPages(int pages) override {
     Call(Framework::SetLiveEnabledStatPages, pages);
@@ -516,7 +530,7 @@ class LiveHost final : public Host {
       Refuse("workshop primary stat outside the details table");
       return;
     }
-    primary[index] = static_cast<std::int16_t>(value);
+    primary[index] = value;
   }
 
   std::span<const std::uint8_t> Menu12() override {
@@ -528,7 +542,7 @@ class LiveHost final : public Host {
         Framework::kMenu12Bytes};
   }
   Framework::ItemRowsHost& ItemRows() override {
-    Commit();
+    static_cast<void>(Inventory());
     return rows_;
   }
   void SetTextInteger(std::size_t slot, int value) override {
@@ -539,45 +553,17 @@ class LiveHost final : public Host {
     VS::Battle::stringContext.integers[slot] = value;
   }
 
-  Items::InventoryContents& Inventory() override { return inventory_; }
-  Items::InventoryIndices& Indices() override { return indices_; }
-  void UnequipWeapon() override {
-    Commit();
-    Items::Inventory::UnequipLiveWeapon();
-    Reload();
+  Items::InventoryModel& Inventory() override { return Items::LiveInventory(); }
+  void UnequipWeapon() override { Items::Inventory::UnequipLiveWeapon(); }
+  void UnequipShield() override { Items::Inventory::UnequipLiveShield(); }
+  void EquipWeapon(Items::ItemHandle weapon) override {
+    Items::EquipLiveAshleyWeapon(weapon);
   }
-  void UnequipShield() override {
-    Commit();
-    Items::Inventory::UnequipLiveShield();
-    Reload();
+  void EquipShield(Items::ItemHandle shield) override {
+    Items::EquipLiveAshleyShield(shield);
   }
-  void EquipWeapon(std::size_t slot) override {
-    if (slot >= std::size(VS::Items::inventory.weapons)) {
-      Refuse("equipped weapon outside the inventory");
-      return;
-    }
-    Commit();
-    Items::EquipLiveAshleyWeapon(&VS::Items::inventory.weapons[slot]);
-    Reload();
-  }
-  void EquipShield(std::size_t slot) override {
-    if (slot >= std::size(VS::Items::inventory.shields)) {
-      Refuse("equipped shield outside the inventory");
-      return;
-    }
-    Commit();
-    Items::EquipLiveAshleyShield(&VS::Items::inventory.shields[slot]);
-    Reload();
-  }
-  void EquipArmor(int body_part, std::optional<std::size_t> slot) override {
-    if (slot && *slot >= std::size(VS::Items::inventory.armor)) {
-      Refuse("equipped armor outside the inventory");
-      return;
-    }
-    Commit();
-    Items::EquipLiveAshleyArmor(
-        body_part, slot ? &VS::Items::inventory.armor[*slot] : nullptr);
-    Reload();
+  void EquipArmor(int body_part, ItemSelection armor) override {
+    Items::EquipLiveAshleyArmor(body_part, armor);
   }
   std::expected<MaterialBonuses, std::string> Materials() override {
     const auto* store = Content::DataStore::Get();
@@ -624,7 +610,6 @@ class LiveHost final : public Host {
   }
   std::optional<Content::ActorAssetTicket> QueueWeaponAnimations(
       int sequence_model) override {
-    Commit();
     return Framework::SubmitLiveAshleyWeaponAnimations(sequence_model);
   }
   void UpdateAssetQueue() override { Content::UpdateLiveActorAssetQueue(); }
@@ -636,7 +621,6 @@ class LiveHost final : public Host {
     Content::ForgetLiveActorAsset(ticket);
   }
   void ResetEquipmentPose() override {
-    Commit();
     Framework::ResetLiveAshleyEquipmentPose();
   }
   int EquipmentModelLoadStep() override {
@@ -647,9 +631,23 @@ class LiveHost final : public Host {
   }
 
  private:
-  void Reload() {
-    inventory_ = VS::Items::inventory;
-    indices_ = VS::Items::inventoryIndices;
+  template <typename Setter>
+  void SetStats(Setter setter, ItemSelection item,
+                Items::InventoryTable table) {
+    auto& inventory = Inventory();
+    if (item) {
+      const auto checked = inventory.Check(*item);
+      if (!checked) {
+        Refuse(checked.error());
+        return;
+      }
+      if (item->table != table) {
+        Refuse("workshop statistics requested for another item kind");
+        return;
+      }
+    }
+    Framework::SessionShownItems().Show(inventory);
+    Call(setter, item ? static_cast<int>(item->slot) + 1 : 0);
   }
 
   Framework::MenuControl& Control() {
@@ -675,8 +673,6 @@ class LiveHost final : public Host {
 
   RecipeStore& recipes_;
   Framework::Context* framework_;
-  Items::InventoryContents inventory_{};
-  Items::InventoryIndices indices_{};
   Framework::LiveItemRowsHost rows_;
 };
 
@@ -730,15 +726,55 @@ int RunWithLiveHost(Session& session, Framework::Context* framework,
                     const Call& call) {
   LiveHost host(session.recipes, framework);
   Context ctx{.state = session.state, .host = host};
-  const int result = call(ctx);
-  host.Commit();
-  return result;
+  return call(ctx);
+}
+
+[[noreturn]] void FailDraftCleanup(const char* reason) {
+  std::fputs("menu.setup: unfinished inventory cleanup failed: ", stderr);
+  std::fputs(reason, stderr);
+  std::fputc('\n', stderr);
+  std::abort();
+}
+
+void CancelDrafts(State& state) {
+  auto& inventory = Items::LiveInventoryOwner();
+  if (!inventory) return;
+  if (state.assembly.weapon &&
+      inventory->Weapon(*state.assembly.weapon) != nullptr) {
+    const auto cancelled = inventory->Disassemble(*state.assembly.weapon);
+    if (!cancelled) FailDraftCleanup(cancelled.error().c_str());
+  }
+  const auto& attachment = state.gem_attachment;
+  const auto item = attachment.screen.item;
+  if (!attachment.active || !item || !inventory->Check(*item)) return;
+  const auto* weapon = inventory->Weapon(*item);
+  const auto* shield = inventory->Shield(*item);
+  const bool equipped = (weapon != nullptr && weapon->equipped) ||
+                        (shield != nullptr && shield->equipped);
+  const auto restored = inventory->SetGems(
+      *item, {attachment.target.begin(), attachment.target.end()});
+  if (!restored) {
+    FailDraftCleanup(restored.error().c_str());
+  }
+  if (equipped && VS::Battle::characterState != nullptr &&
+      VS::Battle::characterState->stats != nullptr) {
+    if (attachment.screen.is_shield) {
+      Items::EquipLiveAshleyShield(*item);
+    } else {
+      Items::EquipLiveAshleyWeapon(*item);
+    }
+  }
 }
 }  // namespace
 
 Session::~Session() {
   if (state.equipment_reload_ticket != Content::ActorAssetTicket::kNone) {
     Content::ForgetLiveActorAsset(state.equipment_reload_ticket);
+  }
+  try {
+    CancelDrafts(state);
+  } catch (const std::bad_alloc&) {
+    FailDraftCleanup("out of memory");
   }
 }
 

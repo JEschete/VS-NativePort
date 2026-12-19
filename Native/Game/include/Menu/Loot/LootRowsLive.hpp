@@ -5,7 +5,7 @@
 
 namespace VS::Menu::Loot::Live {  // NOLINT(readability-identifier-naming)
 void RefreshClaimableRows();
-void AppendLootRow(int category, int slot);
+void AppendLootRow(Items::ItemCategory category, Items::ItemHandle item);
 [[nodiscard]] int CountContainedCategory(int counted_category, LootRow* row);
 [[nodiscard]] int IsDropAllowed(int difficulty_flags);
 void StageDropRecord(VS::Items::BattleLoot* record);

@@ -6,8 +6,10 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Items/ContainerIndexing.hpp"
+#include "Menu/Container/ContainerMenuDialogs.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 
@@ -99,7 +101,7 @@ class TransferWorld {
   [[nodiscard]] virtual std::uint16_t MenuTextEntry(std::size_t index) = 0;
   [[nodiscard]] virtual std::uint16_t ItemHelpEntry(std::size_t index) = 0;
   [[nodiscard]] virtual std::uint8_t RowAnimationStep(std::size_t index) = 0;
-  [[nodiscard]] virtual std::uint8_t InventoryCapacity(
+  [[nodiscard]] virtual std::uint16_t InventoryCapacity(
       Items::ItemCategory category) = 0;
   [[nodiscard]] virtual std::uint16_t ContainerCapacity(
       Items::ItemCategory category) = 0;
@@ -108,9 +110,9 @@ class TransferWorld {
   // Record owners.
   [[nodiscard]] virtual Items::ContainerWorld& Records(
       TransferStorage storage) = 0;
-  [[nodiscard]] virtual std::span<std::uint16_t> Indices(
-      TransferStorage storage) = 0;
-  [[nodiscard]] virtual std::span<std::uint16_t> PendingTransfers() = 0;
+  [[nodiscard]] virtual std::vector<Items::ItemHandle>& Indices(
+      TransferStorage storage, Items::ItemCategory category) = 0;
+  [[nodiscard]] virtual std::vector<Items::ItemHandle>& PendingTransfers() = 0;
   virtual void SelectStorages(bool browsing_gadget_bag) = 0;
   virtual void ClearStagedTransfers() = 0;
   virtual void PublishActiveRecords() = 0;
@@ -122,14 +124,9 @@ class TransferWorld {
   virtual void RebuildPendingTransfers() = 0;
   virtual void PreviewTransferredMisc() = 0;
   virtual void RefreshMiscTransferCount() = 0;
-  [[nodiscard]] virtual std::int32_t CopyItem(std::int32_t flags,
-                                              TransferStorage target,
-                                              std::int32_t slot,
-                                              TransferStorage source) = 0;
   [[nodiscard]] virtual std::int32_t TransferCapacityError(
-      Items::ItemCategory category, std::int32_t slot) = 0;
-  virtual void StageItemTransfer(Items::ItemCategory category,
-                                 std::int32_t slot) = 0;
+      Items::ItemHandle item) = 0;
+  virtual void StageItemTransfer(Items::ItemHandle item) = 0;
   virtual void UndoPendingTransfer(std::int32_t row) = 0;
 
   // Menu rows.
@@ -176,7 +173,7 @@ class TransferWorld {
   [[nodiscard]] virtual std::int32_t UpdateTransferConfirmation(
       std::int32_t initialize) = 0;
   [[nodiscard]] virtual std::int32_t UpdateDiscardMenu(
-      std::int32_t selection) = 0;
+      std::optional<DiscardEntry> selection) = 0;
   [[nodiscard]] virtual std::int32_t UpdateSortMenu(std::int32_t selection) = 0;
   [[nodiscard]] virtual std::int32_t UpdateItemList(std::int32_t direction) = 0;
   [[nodiscard]] virtual std::int32_t UpdateTransferDirection(
@@ -242,13 +239,13 @@ struct WeaponRow {
 // decomp: MENUD.PRG setWeaponUi (src/MENU/MENUD.PRG/234.c:811; was
 // _setWeaponUi)
 [[nodiscard]] WeaponRow BuildWeaponRow(Framework::ItemTextHost& host,
-                                       const Items::InventoryWeapon& weapon,
+                                       Items::ItemHandle weapon,
                                        Items::ContainerWorld& records,
                                        std::span<std::uint8_t> buffer);
 // decomp: MENUD.PRG setShieldUi (src/MENU/MENUD.PRG/234.c:821; was
 // _setShieldUi)
 [[nodiscard]] Framework::ItemRowText BuildShieldRow(
-    Framework::ItemTextHost& host, const Items::InventoryShield& shield,
+    Framework::ItemTextHost& host, Items::ItemHandle shield,
     Items::ContainerWorld& records, std::span<std::uint8_t> buffer);
 // decomp: MENUD.PRG func_80107490 (src/MENU/MENUD.PRG/234.c:2394)
 [[nodiscard]] std::int32_t UpdateItemList(std::int32_t direction,

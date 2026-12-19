@@ -2,15 +2,17 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <cstdint>
+#include <expected>
 #include <span>
+#include <string>
 
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 
 // Equipment statistics: building an actor's weapon, shield, armour and
-// accessory loadouts from part records, moving parts between the inventory
-// tables and loadouts, and equipping Ashley. The functions work on the typed
-// records of ItemRecords.hpp; the status effects that equipping clears are
-// reached through EquipStatusHost.
+// accessory loadouts from native parts, transferring values through checked
+// inventory handles, and equipping Ashley. EquipStatusHost applies the
+// status effects that a successful equipment change clears.
 namespace VS::Items {
 // Builds a weapon loadout from its blade, grip and gems. A blade damage type
 // past the grip's type, class and affinity tables leaves damage_type_value 0
@@ -23,28 +25,33 @@ void BuildAccessoryStatsFromPart(AccessorySpawnLoadout& target,
                                  const AccessoryInit& source);
 void BuildArmorStatsFromPart(ArmorLoadout& target, const ArmorInit& source);
 
-// Copy an inventory record's fields into a loadout part. Fields the record
-// does not carry keep their values.
-void ReadInventoryBladeStats(EquipmentPart& target,
-                             const InventoryBlade& source);
-void ReadInventoryGripStats(EquipmentPart& target, const InventoryGrip& source);
-void ReadInventoryArmorStats(EquipmentPart& target,
-                             const InventoryArmor& source);
-void ReadInventoryGemStats(EquipmentPart& target, const InventoryGem& source);
+[[nodiscard]] std::expected<void, std::string> ReadInventoryBladeStats(
+    EquipmentPart& target, const BladeItem& source,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> ReadInventoryGripStats(
+    EquipmentPart& target, const GripItem& source,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> ReadInventoryArmorStats(
+    EquipmentPart& target, const ArmorItem& source,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> ReadInventoryGemStats(
+    EquipmentPart& target, const GemItem& source,
+    const Content::ItemCatalog& catalog);
 
-// Rebuild a loadout from an inventory record and the parts it references in
-// `inventory`; no record builds the empty loadout. A part reference outside
-// its table leaves that part empty and returns kPartReferenceOutOfRange.
-[[nodiscard]] ItemsStatus LoadInventoryWeaponStats(
-    WeaponLoadout& target, const InventoryWeapon* source,
-    const InventoryContents& inventory);
-[[nodiscard]] ItemsStatus LoadInventoryShieldStats(
-    ShieldLoadout& target, const InventoryShield* source,
-    const InventoryContents& inventory);
-void LoadInventoryArmorStats(ArmorLoadout& target,
-                             const InventoryArmor* source);
-void LoadInventoryAccessoryStats(AccessorySpawnLoadout& target,
-                                 const InventoryArmor* source);
+// Rebuild from checked instance handles. No handle builds an empty loadout;
+// invalid references leave the destination unchanged.
+[[nodiscard]] std::expected<void, std::string> LoadInventoryWeaponStats(
+    WeaponLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory);
+[[nodiscard]] std::expected<void, std::string> LoadInventoryShieldStats(
+    ShieldLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory);
+[[nodiscard]] std::expected<void, std::string> LoadInventoryArmorStats(
+    ArmorLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory);
+[[nodiscard]] std::expected<void, std::string> LoadInventoryAccessoryStats(
+    AccessorySpawnLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory);
 
 // Ashley's status effects that a change of equipment ends.
 class EquipStatusHost {
@@ -90,47 +97,45 @@ struct AshleyWeaponState {
 // Weapon category of an unarmed actor.
 inline constexpr std::uint8_t kUnarmedWeaponCategory = 10;
 
-// Equip `weapon` (none: unarmed), then end the boost and weapon enchantments.
-// A blade reference outside the table keeps the previous weapon category.
-[[nodiscard]] ItemsStatus EquipAshleyWeapon(AshleyWeaponState& ashley,
-                                            const InventoryWeapon* weapon,
-                                            const InventoryContents& inventory,
-                                            EquipStatusHost& host);
-[[nodiscard]] ItemsStatus EquipAshleyShield(ShieldLoadout& target,
-                                            const InventoryShield* shield,
-                                            const InventoryContents& inventory,
-                                            EquipStatusHost& host);
+// Publish equipment and inventory placement before ending its status effects.
+[[nodiscard]] std::expected<void, std::string> EquipAshleyWeapon(
+    AshleyWeaponState& ashley, std::optional<ItemHandle> weapon,
+    InventoryModel& inventory, EquipStatusHost& host);
+[[nodiscard]] std::expected<void, std::string> EquipAshleyShield(
+    ShieldLoadout& target, std::optional<ItemHandle> shield,
+    InventoryModel& inventory, EquipStatusHost& host);
 // `limb_armor` holds each limb's armour; a body part outside it changes
 // nothing and returns kBodyPartOutOfRange.
-[[nodiscard]] ItemsStatus EquipAshleyArmor(std::span<ArmorLoadout> limb_armor,
-                                           std::int32_t body_part,
-                                           const InventoryArmor* armor,
-                                           EquipStatusHost& host);
-void EquipAshleyAccessory(AccessorySpawnLoadout& target,
-                          const InventoryArmor* accessory,
-                          EquipStatusHost& host);
+[[nodiscard]] std::expected<void, std::string> EquipAshleyArmor(
+    std::span<ArmorLoadout> limb_armor, std::int32_t body_part,
+    std::optional<ItemHandle> armor, InventoryModel& inventory,
+    EquipStatusHost& host);
+[[nodiscard]] std::expected<void, std::string> EquipAshleyAccessory(
+    AccessorySpawnLoadout& target, std::optional<ItemHandle> accessory,
+    InventoryModel& inventory, EquipStatusHost& host);
 
-// Copy a loadout part's fields back into an inventory record. The record's
-// slot and owner fields keep their values.
-void WriteInventoryBladeStats(InventoryBlade& target,
-                              const EquipmentPart& source);
-void WriteInventoryGripStats(InventoryGrip& target,
-                             const EquipmentPart& source);
-void WriteInventoryGemStats(InventoryGem& target, const EquipmentPart& source);
-void WriteInventoryArmorStats(InventoryArmor& target,
-                              const EquipmentPart& source);
+// Project a loadout part into a native item value before model validation.
+[[nodiscard]] std::expected<void, std::string> WriteInventoryBladeStats(
+    BladeItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> WriteInventoryGripStats(
+    GripItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> WriteInventoryGemStats(
+    GemItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> WriteInventoryArmorStats(
+    ArmorItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog);
 
-// Store a loadout's worn state back into the inventory. The weapon and
-// shield also carry their current DP and PP into the part records first. A
-// part reference outside its table skips that part and returns
-// kPartReferenceOutOfRange.
-[[nodiscard]] ItemsStatus StoreInventoryWeaponStats(
-    InventoryWeapon& target, WeaponLoadout& source,
-    InventoryContents& inventory);
-[[nodiscard]] ItemsStatus StoreInventoryShieldStats(
-    InventoryShield& target, ShieldLoadout& source,
-    InventoryContents& inventory);
-void StoreInventoryArmorStats(InventoryArmor& target, ArmorLoadout& source);
-void StoreInventoryAccessoryStats(InventoryArmor& target,
-                                  const AccessorySpawnLoadout& source);
+// Store mutable loadout values atomically, retaining native item identities.
+[[nodiscard]] std::expected<void, std::string> StoreInventoryWeaponStats(
+    ItemHandle target, WeaponLoadout& source, InventoryModel& inventory);
+[[nodiscard]] std::expected<void, std::string> StoreInventoryShieldStats(
+    ItemHandle target, ShieldLoadout& source, InventoryModel& inventory);
+[[nodiscard]] std::expected<void, std::string> StoreInventoryArmorStats(
+    ItemHandle target, ArmorLoadout& source, InventoryModel& inventory);
+[[nodiscard]] std::expected<void, std::string> StoreInventoryAccessoryStats(
+    ItemHandle target, const AccessorySpawnLoadout& source,
+    InventoryModel& inventory);
 }  // namespace VS::Items

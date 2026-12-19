@@ -2,7 +2,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,7 +18,6 @@
 #include "Core/Log.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Items/Categories.hpp"
 #include "Items/ChestLoot.hpp"
 #include "Items/EquipmentAffinity.hpp"
 #include "Items/EquipmentLive.hpp"
@@ -27,7 +25,6 @@
 #include "Items/EquipmentWear.hpp"
 #include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Items/InventoryLiveState.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Items/Loot.hpp"
@@ -36,6 +33,7 @@
 #include "Items/Recovery.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -46,6 +44,10 @@ namespace inv = VS::Items::Inventory;
 namespace live = VS::Items::Live;
 using items::ItemCategory;
 using items::ItemsStatus;
+using VS::test_support::InventoryCatalog;
+using VS::test_support::InventoryHandle;
+using VS::test_support::InventoryOk;
+using VS::test_support::InventoryValue;
 
 // ---------------------------------------------------------------------------
 // Scripted hosts.
@@ -196,26 +198,14 @@ struct ItemsWarnings {
   ~ItemsWarnings() { VS::Core::SetLogObserver(std::move(saved)); }
 };
 
-// Ashley's inventory, its display order, her battle actor, the room record
-// and the item id categories, cleared for one test and then restored.
+// Ashley's native inventory and battle actor for one test.
 struct LiveItemsState {
-  VS::Items::InventoryContents saved_inventory = VS::Items::inventory;
-  VS::Items::InventoryIndices saved_indices = VS::Items::inventoryIndices;
-  unsigned char saved_invoked = VS::Items::miscItemInvoked;
+  VS::test_support::LiveInventoryScope inventory_scope;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
-  std::array<std::uint32_t, 8> saved_upper_ids{};
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
 
   LiveItemsState() {
-    std::copy(std::begin(VS::Items::itemCategoryUpperIds),
-              std::end(VS::Items::itemCategoryUpperIds),
-              saved_upper_ids.begin());
-    std::fill(std::begin(VS::Items::itemCategoryUpperIds),
-              std::end(VS::Items::itemCategoryUpperIds), 0U);
-    VS::Items::inventory = {};
-    VS::Items::inventoryIndices = {};
-    VS::Items::miscItemInvoked = 0;
     actor.stats = &stats;
     VS::Battle::characterState = &actor;
   }
@@ -223,14 +213,7 @@ struct LiveItemsState {
   LiveItemsState& operator=(const LiveItemsState&) = delete;
   LiveItemsState(LiveItemsState&&) = delete;
   LiveItemsState& operator=(LiveItemsState&&) = delete;
-  ~LiveItemsState() {
-    VS::Items::inventory = saved_inventory;
-    VS::Items::inventoryIndices = saved_indices;
-    VS::Items::miscItemInvoked = saved_invoked;
-    VS::Battle::characterState = saved_character;
-    std::copy(saved_upper_ids.begin(), saved_upper_ids.end(),
-              std::begin(VS::Items::itemCategoryUpperIds));
-  }
+  ~LiveItemsState() { VS::Battle::characterState = saved_character; }
 };
 
 // ---------------------------------------------------------------------------
@@ -244,9 +227,9 @@ items::EquipmentPart MakePart(std::uint16_t id, std::int8_t rating) {
   part.sub_id = -2;
   part.weapon_model_id = -7;
   part.category = 3;
-  part.strength = rating;
-  part.intelligence = static_cast<std::int8_t>(2 * rating);
-  part.agility = static_cast<std::int8_t>(-rating);
+  part.strength = static_cast<std::int16_t>(rating);
+  part.intelligence = static_cast<std::int16_t>(2 * rating);
+  part.agility = static_cast<std::int16_t>(-rating);
   part.current_dp = 300;
   part.max_dp = 400;
   part.current_pp = 50;
@@ -257,7 +240,6 @@ items::EquipmentPart MakePart(std::uint16_t id, std::int8_t rating) {
   part.material = 4;
   part.recovery_delay = 9;
   part.gem_slots = 2;
-  part.index = 5;
   part.range = {10, 20, 30, 0x2D};
   part.types = {1, -2, 3, -4};
   for (std::size_t i = 0; i < items::kPartClassSlots; ++i) {
@@ -315,7 +297,8 @@ items::WeaponSpawnLoadout MakeWeaponSpawn() {
   spawn.gems = {MakePart(31, 0), MakePart(32, 1), MakePart(33, 2)};
   spawn.material = 6;
   spawn.drop_rate = 77;
-  spawn.index = 0x102;
+  spawn.inventory_item =
+      items::ItemHandle{items::InventoryTable::kWeapon, 257, 1, 1};
   spawn.name = Name('W');
   return spawn;
 }
@@ -327,88 +310,83 @@ items::ShieldSpawnLoadout MakeShieldSpawn() {
   spawn.gems = {MakePart(51, 1), items::EquipmentPart{}, MakePart(53, -2)};
   spawn.material = 3;
   spawn.drop_rate = 12;
-  spawn.index = -1;
+  spawn.inventory_item =
+      items::ItemHandle{items::InventoryTable::kShield, 299, 1, 1};
   return spawn;
 }
 
-items::InventoryBlade MakeInventoryBlade(std::uint8_t id) {
-  items::InventoryBlade blade{};
-  blade.id = id;
-  blade.sub_id = 0xFE;
-  blade.weapon_model_id = 0xF9;
+items::BladeItem MakeInventoryBlade(std::uint8_t id) {
+  items::BladeItem blade{};
+  blade.definition = VS::test_support::ItemDefinition(id);
+  blade.model = 0xF9;
   blade.category = 2;
-  blade.max_dp = 410;
-  blade.max_pp = 91;
-  blade.current_dp = 310;
-  blade.current_pp = 51;
-  blade.strength = 3;
-  blade.intelligence = -6;
-  blade.agility = 1;
+  blade.durability = {310, 410, 51, 91};
+  blade.attributes = {3, -6, 1};
   blade.cost = 13;
-  blade.type_bits = 0xE6;
+  blade.damage_type = 2;
+  blade.cost_type = 1;
+  blade.source_flags = 7;
   blade.recovery_delay = 0x1234;
   blade.range = {1, 2, 3, 0x2C};
   blade.classes = {1, 2, 3, 4, 5, 6, 0, 0};
   blade.affinities = {-1, -2, -3, -4, -5, -6, -7, 0};
-  blade.material = 0x0107;
-  blade.assembled_weapon_index = 3;
-  blade.index = 4;
+  blade.material = "material.damascus";
   return blade;
 }
 
-items::InventoryArmor MakeInventoryArmor(std::uint8_t id) {
-  items::InventoryArmor armor{};
-  armor.id = id;
-  armor.sub_id = 0x82;
-  armor.weapon_model_id = 0x83;
-  armor.category = 9;
-  armor.max_dp = 500;
-  armor.max_pp = 60;
-  armor.current_dp = 450;
-  armor.current_pp = 20;
-  armor.gem_slots = 1;
-  armor.strength = 4;
-  armor.intelligence = -4;
-  armor.agility = 2;
+items::ArmorItem MakeInventoryArmor(std::uint8_t id) {
+  auto armor = VS::test_support::InventoryArmor(id);
+  armor.model = 0x83;
+  armor.durability = {450, 500, 20, 60};
+  armor.gem_capacity = 1;
+  armor.attributes = {4, -4, 2};
   armor.types = {2, -2, 1, -1};
   armor.classes = {3, -3, 2, -2, 1, -1, 0, 0};
   armor.affinities = {4, -4, 3, -3, 2, -2, 1, 0};
-  armor.material = 0x0205;
-  armor.limb = 3;
-  armor.index = 6;
+  armor.material = "material.hagane";
   return armor;
 }
 
-items::InventoryGem MakeInventoryGem(std::uint16_t id, std::uint8_t effects) {
-  items::InventoryGem gem{};
-  gem.id = id;
-  gem.sub_id = 0x90;
-  gem.gem_effects = effects;
-  gem.strength = 1;
-  gem.intelligence = 2;
-  gem.agility = 3;
+items::GemItem MakeInventoryGem(std::uint16_t id, std::uint8_t effects) {
+  items::GemItem gem{};
+  gem.definition = VS::test_support::ItemDefinition(id);
+  gem.effects = effects;
+  gem.attributes = {1, 2, 3};
   gem.classes = {1, 2, 3, 4, 5, 6, 0, 0};
   gem.affinities = {-1, -2, -3, -4, -5, -6, -7, 0};
-  gem.index = 0x107;
   return gem;
 }
 
 // One weapon (blade 1, grip 2, gems 3 and 5), one shield (gems 3 and 5 under
 // the shield flag), an armour piece and a misc stack.
-items::InventoryContents MakeInventory() {
-  items::InventoryContents inventory{};
-  inventory.blades[0] = MakeInventoryBlade(0x11);
-  inventory.blades[0].category = 5;
-  inventory.blades[0].range = {254, 20, 30, 0x2D};
-  inventory.grips[1] = {0x1234, 0x81, 7, 3, -2, 5, -9, {9, -9, 8, -8}, 1, 2};
-  inventory.gems[2] = MakeInventoryGem(0x31, items::kPpGemEffect);
-  inventory.gems[4] = MakeInventoryGem(0x32, 0);
-  inventory.armor[0] = MakeInventoryArmor(0x21);
-  inventory.weapons[0] = {1, 1, 2, 1, {3, 0, 5, 0}, Name('W')};
-  inventory.shields[0] = {
-      1, 1, 0, MakeInventoryArmor(0x31), {0x83, 0, 0x85, 0}};
-  inventory.misc[0] = {0x150, 7, 1};
-  return inventory;
+items::InventoryModel MakeInventory() {
+  items::InventoryState state;
+  auto blade = MakeInventoryBlade(17);
+  blade.category = 5;
+  blade.range = {254, 20, 30, 0x2D};
+  auto grip = VS::test_support::InventoryGrip();
+  grip.attributes = {-2, 5, -9};
+  grip.types = {9, -9, 8, -8};
+  state.blades = {{0, blade}};
+  state.grips = {{1, grip}};
+  state.gems = {{2, MakeInventoryGem(261, items::kPpGemEffect)},
+                {4, MakeInventoryGem(262, 0)},
+                {6, MakeInventoryGem(261, items::kPpGemEffect)},
+                {7, MakeInventoryGem(262, 0)}};
+  state.armor = {{0, MakeInventoryArmor(143)}, {1, MakeInventoryArmor(207)}};
+  state.weapons = {{0,
+                    {.blade = 0,
+                     .grip = 1,
+                     .gems = {2, std::nullopt, 4},
+                     .name = Name('W'),
+                     .equipped = true}}};
+  auto shield = MakeInventoryArmor(127);
+  shield.gem_capacity = 3;
+  state.shields = {
+      {0, {.base = shield, .gems = {6, std::nullopt, 7}, .equipped = true}}};
+  state.misc = {{0, {VS::test_support::ItemDefinition(0x150), 7}}};
+  return InventoryValue(items::InventoryModel::FromState(
+      InventoryCatalog(), items::kCarriedPolicy, std::move(state)));
 }
 
 // The equipment of a defender: a shield and six armoured limbs.
@@ -432,10 +410,6 @@ items::WeaponLoadout WeaponWithPpGem() {
   return weapon;
 }
 
-constexpr std::array<std::uint32_t, items::kItemIdCategoryCount> kUpperIds{
-    10, 20, 30, 40, 50, 60, 70, 80,
-};
-
 items::WeaponLoadout ExpectedWeapon(const items::WeaponSpawnLoadout& spawn) {
   items::WeaponLoadout weapon{};
   weapon.name = spawn.name;
@@ -448,7 +422,7 @@ items::WeaponLoadout ExpectedWeapon(const items::WeaponSpawnLoadout& spawn) {
   weapon.risk = 12;
   weapon.recovery_delay = 9;
   weapon.drop_rate = 77;
-  weapon.index = 2;
+  weapon.inventory_item = spawn.inventory_item;
   weapon.damage_type = 1;
   weapon.action_type = 2;
   weapon.current_pp = 50;
@@ -484,9 +458,9 @@ void CheckDamageTypeValues(std::span<const DamageTypeCase> cases) {
 items::EquipmentPart ReadArmorPart(std::uint8_t id) {
   items::EquipmentPart part{};
   part.id = id;
-  part.sub_id = -126;
+  part.sub_id = static_cast<std::int8_t>(id - 126);
   part.weapon_model_id = -125;
-  part.category = 9;
+  part.category = VS::test_support::InventoryArmor(id).category;
   part.max_dp = 500;
   part.max_pp = 60;
   part.current_dp = 450;
@@ -495,7 +469,6 @@ items::EquipmentPart ReadArmorPart(std::uint8_t id) {
   part.strength = 4;
   part.intelligence = -4;
   part.agility = 2;
-  part.index = 6;
   part.types = {2, -2, 1, -1};
   part.classes = {3, -3, 2, -2, 1, -1, 0, 0};
   part.affinities = {4, -4, 3, -3, 2, -2, 1, 0};
@@ -503,50 +476,36 @@ items::EquipmentPart ReadArmorPart(std::uint8_t id) {
   return part;
 }
 
-items::EquipmentPart ReadGemPart(const items::InventoryGem& gem) {
-  items::EquipmentPart part{};
-  items::ReadInventoryGemStats(part, gem);
-  return part;
-}
-
 // The weapon MakeInventory's weapon 1 assembles.
 items::WeaponLoadout ExpectedInventoryWeapon(
-    const items::InventoryContents& inventory) {
-  items::WeaponSpawnLoadout parts{};
-  items::ReadInventoryBladeStats(parts.blade, inventory.blades[0]);
-  items::ReadInventoryGripStats(parts.grip, inventory.grips[1]);
-  parts.gems[0] = ReadGemPart(inventory.gems[2]);
-  parts.gems[2] = ReadGemPart(inventory.gems[4]);
-  parts.material = 7;
-  parts.index = 1;
-  parts.name = Name('W');
+    const items::InventoryModel& inventory) {
   items::WeaponLoadout weapon{};
-  CHECK(items::BuildWeaponStatsFromParts(weapon, parts) == ItemsStatus::kOk);
+  InventoryOk(items::LoadInventoryWeaponStats(
+      weapon, InventoryHandle(inventory, items::InventoryTable::kWeapon),
+      inventory));
   return weapon;
 }
 
 items::ShieldLoadout ExpectedInventoryShield(
-    const items::InventoryContents& inventory) {
-  items::ShieldSpawnLoadout parts{};
-  parts.base = ReadArmorPart(0x31);
-  parts.gems[0] = ReadGemPart(inventory.gems[2]);
-  parts.gems[2] = ReadGemPart(inventory.gems[4]);
-  parts.material = 5;
-  parts.index = 1;
+    const items::InventoryModel& inventory) {
   items::ShieldLoadout shield{};
-  items::BuildShieldStatsFromParts(shield, parts);
+  InventoryOk(items::LoadInventoryShieldStats(
+      shield, InventoryHandle(inventory, items::InventoryTable::kShield),
+      inventory));
   return shield;
 }
 
 items::ArmorLoadout ExpectedInventoryArmor(std::uint8_t id) {
   items::ArmorLoadout armor{};
-  items::BuildArmorStatsFromPart(armor, {ReadArmorPart(id), 5, 0, 0, 6});
+  items::BuildArmorStatsFromPart(
+      armor, {.equipment = ReadArmorPart(id), .material = 5});
   return armor;
 }
 
 items::AccessorySpawnLoadout ExpectedInventoryAccessory(std::uint8_t id) {
   items::AccessorySpawnLoadout accessory{};
-  items::BuildAccessoryStatsFromPart(accessory, {ReadArmorPart(id), 0, 6});
+  items::BuildAccessoryStatsFromPart(accessory,
+                                     {.equipment = ReadArmorPart(id)});
   return accessory;
 }
 
@@ -604,7 +563,7 @@ TEST_CASE("A shield loadout totals its base and gems", "[items-slice][items]") {
   expected.gems = spawn.gems;
   expected.weapon_model_id = 249;
   expected.drop_rate = 12;
-  expected.index = 255;
+  expected.inventory_item = spawn.inventory_item;
   expected.current_pp = 50;
   expected.max_pp = 90;
   expected.current_dp = 300;
@@ -622,14 +581,16 @@ TEST_CASE("An accessory loadout widens its part's ratings",
   items::AccessorySpawnLoadout accessory{};
   accessory.classes.fill(0x7777);
   accessory.affinities.fill(0x7777);
-  items::BuildAccessoryStatsFromPart(accessory, {part, 33, 4, 0, 0});
+  const items::ItemHandle item{items::InventoryTable::kArmor, 259, 1, 1};
+  items::BuildAccessoryStatsFromPart(
+      accessory, {.equipment = part, .drop_rate = 33, .inventory_item = item});
   items::AccessorySpawnLoadout expected{};
   expected.accessory = part;
   expected.current_strength = 2;
   expected.current_intelligence = 4;
   expected.current_agility = -2;
   expected.drop_rate = 33;
-  expected.index = 4;
+  expected.inventory_item = item;
   expected.types = {1, 0xFFFE, 3, 0xFFFC};
   expected.classes = {2, 3, 4, 5, 6, 7, 0x7777, 0x7777};
   expected.affinities = {2, 1, 0, 0xFFFF, 0xFFFE, 0xFFFD, 0xFFFC, 0x7777};
@@ -642,7 +603,12 @@ TEST_CASE("An armour loadout copies its part's ratings",
   items::ArmorLoadout armor{};
   armor.affinity_modifiers.fill(5);
   armor.reserved9b = 0x9B;
-  items::BuildArmorStatsFromPart(armor, {part, 7, 40, 0x33, 9});
+  const items::ItemHandle item{items::InventoryTable::kArmor, 264, 1, 1};
+  items::BuildArmorStatsFromPart(armor, {.equipment = part,
+                                         .material = 7,
+                                         .drop_rate = 40,
+                                         .opaque32 = 0x33,
+                                         .inventory_item = item});
   items::ArmorLoadout expected{};
   expected.armor = part;
   expected.armor.material = 7;
@@ -654,7 +620,7 @@ TEST_CASE("An armour loadout copies its part's ratings",
   expected.affinity_modifiers[7] = 5;
   expected.drop_rate = 40;
   expected.opaque99 = 0x33;
-  expected.index = 9;
+  expected.inventory_item = item;
   expected.reserved9b = 0x9B;
   expected.baseline = RampBaseline({2, 1}, {2, -1});
   CHECK(armor == expected);
@@ -669,10 +635,11 @@ TEST_CASE("Inventory blades and grips read into part records",
   blade.types = {9, 9, 9, 9};
   blade.gem_slots = 7;
   blade.classes[7] = 44;
-  items::ReadInventoryBladeStats(blade, MakeInventoryBlade(0x42));
+  InventoryOk(items::ReadInventoryBladeStats(blade, MakeInventoryBlade(0x42),
+                                             *InventoryCatalog()));
   items::EquipmentPart expected{};
   expected.id = 0x42;
-  expected.sub_id = -2;
+  expected.sub_id = 0x42;
   expected.weapon_model_id = -7;
   expected.category = 2;
   expected.max_dp = 410;
@@ -685,9 +652,8 @@ TEST_CASE("Inventory blades and grips read into part records",
   expected.cost = 13;
   expected.damage_type = 2;
   expected.cost_type = 1;
-  expected.recovery_delay = 0x34;
+  expected.recovery_delay = 0x1234;
   expected.range = {1, 2, 3, 0x2C};
-  expected.index = 4;
   expected.classes = {1, 2, 3, 4, 5, 6, 0, 44};
   expected.affinities = {-1, -2, -3, -4, -5, -6, -7, 0};
   expected.material = 7;
@@ -696,17 +662,22 @@ TEST_CASE("Inventory blades and grips read into part records",
   CHECK(blade == expected);
 
   items::EquipmentPart grip{};
-  items::ReadInventoryGripStats(
-      grip, {0x1234, 0x81, 7, 3, -2, 5, -9, {9, -9, 8, -8}, 1, 0x105});
+  InventoryOk(items::ReadInventoryGripStats(
+      grip,
+      {.definition = VS::test_support::ItemDefinition(96),
+       .category = 1,
+       .gem_capacity = 3,
+       .attributes = {-2, 5, -9},
+       .types = {9, -9, 8, -8}},
+      *InventoryCatalog()));
   items::EquipmentPart expected_grip{};
-  expected_grip.id = 0x1234;
-  expected_grip.sub_id = -127;
-  expected_grip.category = 7;
+  expected_grip.id = 96;
+  expected_grip.sub_id = 1;
+  expected_grip.category = 1;
   expected_grip.gem_slots = 3;
   expected_grip.strength = -2;
   expected_grip.intelligence = 5;
   expected_grip.agility = -9;
-  expected_grip.index = 5;
   expected_grip.types = {9, -9, 8, -8};
   CHECK(grip == expected_grip);
 }
@@ -714,20 +685,21 @@ TEST_CASE("Inventory blades and grips read into part records",
 TEST_CASE("Inventory armour and gems read into part records",
           "[items-slice][items]") {
   items::EquipmentPart armor{};
-  items::ReadInventoryArmorStats(armor, MakeInventoryArmor(0x21));
-  CHECK(armor == ReadArmorPart(0x21));
+  InventoryOk(items::ReadInventoryArmorStats(armor, MakeInventoryArmor(143),
+                                             *InventoryCatalog()));
+  CHECK(armor == ReadArmorPart(143));
 
   items::EquipmentPart gem{};
   gem.material = 8;
-  items::ReadInventoryGemStats(gem, MakeInventoryGem(0x1FF, 9));
+  InventoryOk(items::ReadInventoryGemStats(gem, MakeInventoryGem(307, 9),
+                                           *InventoryCatalog()));
   items::EquipmentPart expected{};
-  expected.id = 0x1FF;
-  expected.sub_id = -112;
+  expected.id = 307;
+  expected.sub_id = 47;
   expected.gem_effects = 9;
   expected.strength = 1;
   expected.intelligence = 2;
   expected.agility = 3;
-  expected.index = 7;
   expected.classes = {1, 2, 3, 4, 5, 6, 0, 0};
   expected.affinities = {-1, -2, -3, -4, -5, -6, -7, 0};
   expected.material = 8;
@@ -736,89 +708,73 @@ TEST_CASE("Inventory armour and gems read into part records",
 
 TEST_CASE("Part records write back into inventory blades and grips",
           "[items-slice][items]") {
-  items::InventoryBlade blade{};
-  blade.type_bits = 0xE3;
-  blade.reserved11 = 0x55;
-  blade.assembled_weapon_index = 3;
-  blade.index = 4;
-  auto part = MakePart(0x1AB, 5);
-  part.damage_type = 5;
-  part.cost_type = 0xE;
-  items::WriteInventoryBladeStats(blade, part);
-  const items::InventoryBlade expected{0xAB,
-                                       0xFE,
-                                       0xF9,
-                                       3,
-                                       400,
-                                       90,
-                                       300,
-                                       50,
-                                       5,
-                                       10,
-                                       -5,
-                                       12,
-                                       0xF9,
-                                       0x55,
-                                       9,
-                                       {10, 20, 30, 0x2D},
-                                       {5, 6, 7, 8, 9, 10, 0, 0},
-                                       {5, 4, 3, 2, 1, 0, -1, 0},
-                                       4,
-                                       3,
-                                       4};
+  items::BladeItem blade{};
+  blade.source_flags = 7;
+  auto part = MakePart(66, 5);
+  part.strength = 35000;
+  InventoryOk(
+      items::WriteInventoryBladeStats(blade, part, *InventoryCatalog()));
+  const items::BladeItem expected{
+      .definition = VS::test_support::ItemDefinition(66),
+      .model = 0xF9,
+      .category = 3,
+      .durability = {300, 400, 50, 90},
+      .attributes = {35000, 10, -5},
+      .cost = 12,
+      .damage_type = 1,
+      .cost_type = 2,
+      .source_flags = 7,
+      .recovery_delay = 9,
+      .range = {10, 20, 30, 0x2D},
+      .classes = {5, 6, 7, 8, 9, 10, 0, 0},
+      .affinities = {5, 4, 3, 2, 1, 0, -1, 0},
+      .material = "material.iron"};
   CHECK(blade == expected);
 
-  items::InventoryGrip grip{};
-  grip.assembled_weapon_index = 7;
-  grip.index = 8;
-  items::WriteInventoryGripStats(grip, MakePart(0x1234, 1));
-  CHECK(grip == items::InventoryGrip{
-                    0x1234, 0xFE, 3, 2, 1, 2, -1, {1, -2, 3, -4}, 7, 8});
+  items::GripItem grip{};
+  InventoryOk(items::WriteInventoryGripStats(grip, MakePart(96, 1),
+                                             *InventoryCatalog()));
+  CHECK(grip ==
+        items::GripItem{.definition = VS::test_support::ItemDefinition(96),
+                        .category = 3,
+                        .gem_capacity = 2,
+                        .attributes = {1, 2, -1},
+                        .types = {1, -2, 3, -4}});
+  const auto before = blade;
+  CHECK_FALSE(items::WriteInventoryBladeStats(blade, MakePart(0x1234, 1),
+                                              *InventoryCatalog()));
+  CHECK(blade == before);
 }
 
 TEST_CASE("Part records write back into inventory gems and armour",
           "[items-slice][items]") {
-  items::InventoryGem gem{};
-  gem.reserved3 = 0x77;
-  gem.set_item_index = 5;
-  gem.index = 6;
-  auto gem_part = MakePart(0x222, 3);
+  items::GemItem gem{};
+  auto gem_part = MakePart(261, 3);
   gem_part.gem_effects = 9;
-  items::WriteInventoryGemStats(gem, gem_part);
-  CHECK(gem == items::InventoryGem{0x222,
-                                   0xFE,
-                                   0x77,
-                                   9,
-                                   3,
-                                   6,
-                                   -3,
-                                   {3, 4, 5, 6, 7, 8, 0, 0},
-                                   {3, 2, 1, 0, -1, -2, -3, 0},
-                                   5,
-                                   6});
-
-  items::InventoryArmor armor{};
-  armor.limb = 3;
-  armor.index = 6;
-  items::WriteInventoryArmorStats(armor, MakePart(0x1C5, -1));
-  CHECK(armor == items::InventoryArmor{0xC5,
-                                       0xFE,
-                                       0xF9,
-                                       3,
-                                       400,
-                                       90,
-                                       300,
-                                       50,
-                                       2,
-                                       -1,
-                                       -2,
-                                       1,
-                                       {1, -2, 3, -4},
-                                       {-1, 0, 1, 2, 3, 4, 0, 0},
-                                       {-1, -2, -3, -4, -5, -6, -7, 0},
-                                       4,
-                                       3,
-                                       6});
+  InventoryOk(
+      items::WriteInventoryGemStats(gem, gem_part, *InventoryCatalog()));
+  CHECK(gem ==
+        items::GemItem{.definition = VS::test_support::ItemDefinition(261),
+                       .effects = 9,
+                       .attributes = {3, 6, -3},
+                       .classes = {3, 4, 5, 6, 7, 8, 0, 0},
+                       .affinities = {3, 2, 1, 0, -1, -2, -3, 0}});
+  items::ArmorItem armor{};
+  armor.worn_limb = 3;
+  InventoryOk(items::WriteInventoryArmorStats(armor, MakePart(159, -1),
+                                              *InventoryCatalog()));
+  CHECK(armor ==
+        items::ArmorItem{.definition = VS::test_support::ItemDefinition(159),
+                         .model = 0xF9,
+                         .category = 3,
+                         .durability = {300, 400, 50, 90},
+                         .gem_capacity = 2,
+                         .attributes = {-1, -2, 1},
+                         .types = {1, -2, 3, -4},
+                         .classes = {-1, 0, 1, 2, 3, 4, 0, 0},
+                         .affinities = {-1, -2, -3, -4, -5, -6, -7, 0},
+                         .material = "material.iron",
+                         .worn_limb = 3});
 }
 
 // ---------------------------------------------------------------------------
@@ -828,85 +784,87 @@ TEST_CASE("An inventory weapon loads its referenced parts",
           "[items-slice][items]") {
   const auto inventory = MakeInventory();
   items::WeaponLoadout weapon{};
-  CHECK(items::LoadInventoryWeaponStats(weapon, &inventory.weapons[0],
-                                        inventory) == ItemsStatus::kOk);
-  CHECK(weapon == ExpectedInventoryWeapon(inventory));
+  const auto item = InventoryHandle(inventory, items::InventoryTable::kWeapon);
+  InventoryOk(items::LoadInventoryWeaponStats(weapon, item, inventory));
+  CHECK(weapon.inventory_item == item);
+  CHECK(weapon.blade.id == 17);
+  CHECK(weapon.grip.id == 96);
+  CHECK(weapon.gems[0].id == 261);
+  CHECK(weapon.gems[1].id == 0);
+  CHECK(weapon.gems[2].id == 262);
   CHECK(weapon.blade.material == 7);
   CHECK(weapon.damage_type_value == 8);
 
   items::WeaponLoadout unarmed{};
   unarmed.risk = 9;
-  CHECK(items::LoadInventoryWeaponStats(unarmed, nullptr, inventory) ==
-        ItemsStatus::kOk);
+  InventoryOk(
+      items::LoadInventoryWeaponStats(unarmed, std::nullopt, inventory));
   CHECK(unarmed == BuiltFromNothing<items::WeaponLoadout>());
 }
 
-TEST_CASE("An inventory weapon refuses part references past their tables",
+TEST_CASE("An inventory weapon refuses stale foreign and wrong-kind handles",
           "[items-slice][items]") {
-  const auto inventory = MakeInventory();
-  using Refs = std::array<std::uint8_t, 4>;
-  for (const auto& [blade, grip, gems] :
-       {std::tuple{17, 0, Refs{}}, std::tuple{0, 17, Refs{}},
-        std::tuple{0, 0, Refs{49, 0, 0, 0}},
-        std::tuple{0, 0, Refs{0, 0, 49, 0}}}) {
-    const items::InventoryWeapon source{1,
-                                        static_cast<std::uint8_t>(blade),
-                                        static_cast<std::uint8_t>(grip),
-                                        0,
-                                        gems,
-                                        {}};
-    items::WeaponLoadout weapon{};
-    CHECK(items::LoadInventoryWeaponStats(weapon, &source, inventory) ==
-          ItemsStatus::kPartReferenceOutOfRange);
-    CHECK(weapon.index == 1);
-  }
-  const items::InventoryWeapon bare{};
+  auto inventory = MakeInventory();
+  const auto other = inventory;
+  const auto stale = InventoryHandle(inventory, items::InventoryTable::kWeapon);
+  InventoryOk(inventory.Remove(stale));
   items::WeaponLoadout weapon{};
-  CHECK(items::LoadInventoryWeaponStats(weapon, &bare, inventory) ==
-        ItemsStatus::kOk);
+  weapon.current_dp = 23;
+  const auto before = weapon;
+  for (const auto item :
+       {stale, InventoryHandle(other, items::InventoryTable::kWeapon),
+        InventoryHandle(inventory, items::InventoryTable::kArmor)}) {
+    CHECK_FALSE(items::LoadInventoryWeaponStats(weapon, item, inventory));
+    CHECK(weapon == before);
+  }
 }
 
-TEST_CASE("An inventory shield masks the shield flag off its gem references",
+TEST_CASE("An inventory shield loads sparse native gem handles",
           "[items-slice][items]") {
   const auto inventory = MakeInventory();
   items::ShieldLoadout shield{};
-  CHECK(items::LoadInventoryShieldStats(shield, &inventory.shields[0],
-                                        inventory) == ItemsStatus::kOk);
-  CHECK(shield == ExpectedInventoryShield(inventory));
-
-  for (const std::uint8_t reference :
-       {std::uint8_t{0x80}, std::uint8_t{0xB1}}) {
-    auto source = inventory.shields[0];
-    source.gems = {reference, 0, 0, 0};
-    items::ShieldLoadout refused{};
-    CHECK(items::LoadInventoryShieldStats(refused, &source, inventory) ==
-          ItemsStatus::kPartReferenceOutOfRange);
-    CHECK(refused.base.id == 0x31);
-  }
+  const auto item = InventoryHandle(inventory, items::InventoryTable::kShield);
+  InventoryOk(items::LoadInventoryShieldStats(shield, item, inventory));
+  CHECK(shield.inventory_item == item);
+  CHECK(shield.gems[0].inventory_item ==
+        InventoryHandle(inventory, items::InventoryTable::kGem, 6));
+  CHECK(shield.gems[1].id == 0);
+  CHECK(shield.gems[2].inventory_item ==
+        InventoryHandle(inventory, items::InventoryTable::kGem, 7));
   items::ShieldLoadout none{};
-  CHECK(items::LoadInventoryShieldStats(none, nullptr, inventory) ==
-        ItemsStatus::kOk);
+  InventoryOk(items::LoadInventoryShieldStats(none, std::nullopt, inventory));
   CHECK(none == BuiltFromNothing<items::ShieldLoadout>());
 }
 
 TEST_CASE("Inventory armour and accessories load their records",
           "[items-slice][items]") {
-  const auto record = MakeInventoryArmor(0x21);
+  const auto inventory = MakeInventory();
+  const auto item = InventoryHandle(inventory, items::InventoryTable::kArmor);
   items::ArmorLoadout armor{};
-  items::LoadInventoryArmorStats(armor, &record);
-  CHECK(armor == ExpectedInventoryArmor(0x21));
+  InventoryOk(items::LoadInventoryArmorStats(armor, item, inventory));
+  auto expected = ExpectedInventoryArmor(143);
+  expected.inventory_item = item;
+  expected.armor.inventory_item = item;
+  CHECK(armor == expected);
   CHECK(armor.armor.material == 5);
   items::ArmorLoadout no_armor{};
   no_armor.armor.id = 9;
-  items::LoadInventoryArmorStats(no_armor, nullptr);
+  InventoryOk(
+      items::LoadInventoryArmorStats(no_armor, std::nullopt, inventory));
   CHECK(no_armor == items::ArmorLoadout{});
 
   items::AccessorySpawnLoadout accessory{};
-  items::LoadInventoryAccessoryStats(accessory, &record);
-  CHECK(accessory == ExpectedInventoryAccessory(0x21));
+  const auto ring =
+      InventoryHandle(inventory, items::InventoryTable::kArmor, 1);
+  InventoryOk(items::LoadInventoryAccessoryStats(accessory, ring, inventory));
+  auto expected_ring = ExpectedInventoryAccessory(207);
+  expected_ring.inventory_item = ring;
+  expected_ring.accessory.inventory_item = ring;
+  CHECK(accessory == expected_ring);
   items::AccessorySpawnLoadout no_accessory{};
-  no_accessory.index = 3;
-  items::LoadInventoryAccessoryStats(no_accessory, nullptr);
+  no_accessory.inventory_item = ring;
+  InventoryOk(items::LoadInventoryAccessoryStats(no_accessory, std::nullopt,
+                                                 inventory));
   CHECK(no_accessory == items::AccessorySpawnLoadout{});
 }
 
@@ -922,13 +880,14 @@ std::array<int, 5> ReachOf(const items::AshleyWeaponState& ashley) {
 
 TEST_CASE("Equipping Ashley's weapon sets her reach and attack shape",
           "[items-slice][items]") {
-  const auto inventory = MakeInventory();
+  auto inventory = MakeInventory();
   items::AshleyWeaponState ashley{};
   ashley.reach = 3;
   ashley.equipped_weapon_category = 7;
   FakeStatusHost host(0);
-  CHECK(items::EquipAshleyWeapon(ashley, &inventory.weapons[0], inventory,
-                                 host) == ItemsStatus::kOk);
+  InventoryOk(items::EquipAshleyWeapon(
+      ashley, InventoryHandle(inventory, items::InventoryTable::kWeapon),
+      inventory, host));
   CHECK(ashley.weapon == ExpectedInventoryWeapon(inventory));
   CHECK(ashley.equipped_weapon_category == 5);
   CHECK(ReachOf(ashley) == std::array{1, 23, 33, 1, 5});
@@ -938,40 +897,44 @@ TEST_CASE("Equipping Ashley's weapon sets her reach and attack shape",
 
 TEST_CASE("Unequipping Ashley's weapon leaves her unarmed",
           "[items-slice][items]") {
-  const auto inventory = MakeInventory();
+  auto inventory = MakeInventory();
   items::AshleyWeaponState ashley{};
   ashley.equipped_weapon_category = 7;
   FakeStatusHost host(0);
-  CHECK(items::EquipAshleyWeapon(ashley, nullptr, inventory, host) ==
-        ItemsStatus::kOk);
+  InventoryOk(items::EquipAshleyWeapon(ashley, std::nullopt, inventory, host));
   CHECK(ashley.equipped_weapon_category == items::kUnarmedWeaponCategory);
   CHECK(ashley.weapon == BuiltFromNothing<items::WeaponLoadout>());
 
-  // A weapon without a blade has no category to take.
-  const items::InventoryWeapon bladeless{1, 0, 2, 0, {}, {}};
+  const auto other = inventory;
+  const auto foreign = InventoryHandle(other, items::InventoryTable::kWeapon);
   ashley.equipped_weapon_category = 7;
-  CHECK(items::EquipAshleyWeapon(ashley, &bladeless, inventory, host) ==
-        ItemsStatus::kPartReferenceOutOfRange);
+  const auto before = inventory.State();
+  const auto reads = host.reads;
+  CHECK_FALSE(items::EquipAshleyWeapon(ashley, foreign, inventory, host));
   CHECK(ashley.equipped_weapon_category == 7);
-  CHECK(ashley.weapon.index == 1);
+  CHECK_FALSE(ashley.weapon.inventory_item);
+  CHECK(inventory.State() == before);
+  CHECK(host.reads == reads);
 }
 
 TEST_CASE("Equipping ends boosts and enchantments in the original's order",
           "[items-slice][items]") {
-  const auto inventory = MakeInventory();
+  auto inventory = MakeInventory();
   items::AshleyWeaponState ashley{};
   FakeStatusHost weapon_host(0x200000);
   weapon_host.added_on_label = 0x400000;
-  CHECK(items::EquipAshleyWeapon(ashley, &inventory.weapons[0], inventory,
-                                 weapon_host) == ItemsStatus::kOk);
+  InventoryOk(items::EquipAshleyWeapon(
+      ashley, InventoryHandle(inventory, items::InventoryTable::kWeapon),
+      inventory, weapon_host));
   CHECK(weapon_host.labels == std::vector<std::int32_t>{0x200000});
   CHECK(weapon_host.removed == std::vector<std::int32_t>{0x600000});
   CHECK(weapon_host.reads == 3);
 
   items::ShieldLoadout shield{};
   FakeStatusHost shield_host(0x02300000);
-  CHECK(items::EquipAshleyShield(shield, &inventory.shields[0], inventory,
-                                 shield_host) == ItemsStatus::kOk);
+  InventoryOk(items::EquipAshleyShield(
+      shield, InventoryHandle(inventory, items::InventoryTable::kShield),
+      inventory, shield_host));
   CHECK(shield == ExpectedInventoryShield(inventory));
   CHECK(shield_host.labels == std::vector<std::int32_t>{0x100000, 0x02000000});
   CHECK(shield_host.removed == std::vector<std::int32_t>{0x100000, 0x02000000});
@@ -980,24 +943,41 @@ TEST_CASE("Equipping ends boosts and enchantments in the original's order",
 
 TEST_CASE("Equipping armour refuses a body part outside the limbs",
           "[items-slice][items]") {
-  const auto record = MakeInventoryArmor(0x21);
+  auto inventory = MakeInventory();
+  const auto item = InventoryHandle(inventory, items::InventoryTable::kArmor);
   std::array<items::ArmorLoadout, items::kLimbCount> limbs{};
   for (const auto body_part : {-1, 6}) {
     FakeStatusHost host(0);
-    CHECK(items::EquipAshleyArmor(limbs, body_part, &record, host) ==
-          ItemsStatus::kBodyPartOutOfRange);
+    CHECK_FALSE(
+        items::EquipAshleyArmor(limbs, body_part, item, inventory, host));
     CHECK(host.reads == 0);
   }
+}
+
+TEST_CASE("Equipping native armor stores its selected identity",
+          "[items-slice][items]") {
+  auto inventory = MakeInventory();
+  const auto item = InventoryHandle(inventory, items::InventoryTable::kArmor);
+  std::array<items::ArmorLoadout, items::kLimbCount> limbs{};
   FakeStatusHost host(0);
-  CHECK(items::EquipAshleyArmor(limbs, 2, &record, host) == ItemsStatus::kOk);
-  CHECK(limbs[2] == ExpectedInventoryArmor(0x21));
+  InventoryOk(items::EquipAshleyArmor(limbs, 2, item, inventory, host));
+  CHECK(limbs[2].inventory_item == item);
+  CHECK(limbs[2].armor.id == 143);
   CHECK(limbs[1] == items::ArmorLoadout{});
   CHECK(host.reads == 2);
+}
 
+TEST_CASE("Equipping a native accessory stores its selected identity",
+          "[items-slice][items]") {
+  auto inventory = MakeInventory();
   items::AccessorySpawnLoadout accessory{};
   FakeStatusHost accessory_host(0);
-  items::EquipAshleyAccessory(accessory, &record, accessory_host);
-  CHECK(accessory == ExpectedInventoryAccessory(0x21));
+  const auto ring =
+      InventoryHandle(inventory, items::InventoryTable::kArmor, 1);
+  InventoryOk(
+      items::EquipAshleyAccessory(accessory, ring, inventory, accessory_host));
+  CHECK(accessory.inventory_item == ring);
+  CHECK(accessory.accessory.id == 207);
   CHECK(accessory_host.reads == 2);
 }
 
@@ -1005,123 +985,109 @@ TEST_CASE("Equipping armour refuses a body part outside the limbs",
 // Storing loadouts back into the inventory.
 
 namespace {
-items::WeaponLoadout MakeStoredWeapon() {
-  items::WeaponLoadout weapon{};
-  weapon.blade = MakePart(0x11, 2);
-  weapon.grip = MakePart(0x22, 1);
-  weapon.gems[0] = MakePart(0x33, 1);
+items::WeaponLoadout MakeStoredWeapon(const items::InventoryModel& inventory) {
+  auto weapon = ExpectedInventoryWeapon(inventory);
   weapon.current_dp = 123;
   weapon.current_pp = 45;
+  weapon.blade.strength = 35000;
+  weapon.grip.agility = -260;
+  weapon.gems[0].intelligence = 512;
   weapon.name = Name('S');
   return weapon;
 }
 
-items::ShieldLoadout MakeStoredShield() {
-  items::ShieldLoadout shield{};
-  shield.base = MakePart(0x44, 1);
-  shield.gems[0] = MakePart(0x55, 1);
+items::ShieldLoadout MakeStoredShield(const items::InventoryModel& inventory) {
+  auto shield = ExpectedInventoryShield(inventory);
   shield.current_dp = 77;
   shield.current_pp = 8;
   return shield;
 }
 
-template <typename Record>
-Record Written(Record record, const items::EquipmentPart& part) {
-  if constexpr (std::is_same_v<Record, items::InventoryBlade>) {
-    items::WriteInventoryBladeStats(record, part);
-  } else if constexpr (std::is_same_v<Record, items::InventoryGrip>) {
-    items::WriteInventoryGripStats(record, part);
-  } else if constexpr (std::is_same_v<Record, items::InventoryGem>) {
-    items::WriteInventoryGemStats(record, part);
-  } else {
-    items::WriteInventoryArmorStats(record, part);
-  }
-  return record;
-}
 }  // namespace
 
 TEST_CASE("A weapon loadout stores its parts and name into the inventory",
           "[items-slice][items]") {
-  items::InventoryContents inventory{};
-  items::InventoryWeapon target{1, 1, 1, 1, {1, 0, 0, 0}, Name('W')};
-  auto weapon = MakeStoredWeapon();
-  CHECK(items::StoreInventoryWeaponStats(target, weapon, inventory) ==
-        ItemsStatus::kOk);
+  auto inventory = MakeInventory();
+  const auto target =
+      InventoryHandle(inventory, items::InventoryTable::kWeapon);
+  auto weapon = MakeStoredWeapon(inventory);
+  InventoryOk(items::StoreInventoryWeaponStats(target, weapon, inventory));
   CHECK(weapon.blade.current_dp == 123);
   CHECK(weapon.blade.current_pp == 45);
-  CHECK(inventory.blades[0] == Written(items::InventoryBlade{}, weapon.blade));
-  CHECK(inventory.grips[0] == Written(items::InventoryGrip{}, weapon.grip));
-  CHECK(inventory.gems[0] == Written(items::InventoryGem{}, weapon.gems[0]));
-  CHECK(target.name == Name('S'));
+  CHECK(inventory.State().blades.front().item.attributes.strength == 35000);
+  CHECK(inventory.State().grips.front().item.attributes.agility == -260);
+  CHECK(inventory.State().gems.front().item.attributes.intelligence == 512);
+  CHECK(inventory.State().weapons.front().item.name == Name('S'));
+  CHECK(inventory.Check(target));
 }
 
-TEST_CASE("A weapon loadout refuses a gem reference past the gem table",
+TEST_CASE("A weapon loadout refuses mismatched gems without partial writes",
           "[items-slice][items]") {
-  items::InventoryContents inventory{};
-  items::InventoryWeapon target{1, 1, 1, 1, {49, 0, 0, 0}, Name('W')};
-  auto weapon = MakeStoredWeapon();
-  CHECK(items::StoreInventoryWeaponStats(target, weapon, inventory) ==
-        ItemsStatus::kPartReferenceOutOfRange);
-  CHECK(inventory.blades[0].id == 0x11);
-  CHECK(target.name == Name('S'));
-
-  // A weapon without a blade stores nothing.
-  items::InventoryContents untouched{};
-  items::InventoryWeapon kept{1, 1, 1, 1, {1, 0, 0, 0}, Name('W')};
+  auto inventory = MakeInventory();
+  const auto other = inventory;
+  const auto target =
+      InventoryHandle(inventory, items::InventoryTable::kWeapon);
+  auto weapon = MakeStoredWeapon(inventory);
+  weapon.gems[0].inventory_item =
+      InventoryHandle(other, items::InventoryTable::kGem, 2);
+  const auto before = inventory.State();
+  const auto loadout = weapon;
+  CHECK_FALSE(items::StoreInventoryWeaponStats(target, weapon, inventory));
+  CHECK(inventory.State() == before);
+  CHECK(weapon == loadout);
+  weapon = MakeStoredWeapon(inventory);
   weapon.blade.id = 0;
-  CHECK(items::StoreInventoryWeaponStats(kept, weapon, untouched) ==
-        ItemsStatus::kOk);
-  CHECK(untouched == items::InventoryContents{});
-  CHECK(kept.name == Name('W'));
+  CHECK_FALSE(items::StoreInventoryWeaponStats(target, weapon, inventory));
+  CHECK(inventory.State() == before);
 }
 
-TEST_CASE("A shield loadout stores its gems through raw references",
+TEST_CASE("A shield loadout stores its gems through native identities",
           "[items-slice][items]") {
-  items::InventoryContents inventory{};
-  items::InventoryShield target{1, 1, 0, {}, {0x83, 0, 0, 0}};
-  auto shield = MakeStoredShield();
-  CHECK(items::StoreInventoryShieldStats(target, shield, inventory) ==
-        ItemsStatus::kPartReferenceOutOfRange);
-  CHECK(target.base == Written(items::InventoryArmor{}, shield.base));
-  CHECK(target.base.current_dp == 77);
-
-  target.gems = {3, 0, 0, 0};
-  CHECK(items::StoreInventoryShieldStats(target, shield, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(inventory.gems[2] == Written(items::InventoryGem{}, shield.gems[0]));
-
-  const auto stored = target;
+  auto inventory = MakeInventory();
+  const auto target =
+      InventoryHandle(inventory, items::InventoryTable::kShield);
+  auto shield = MakeStoredShield(inventory);
+  shield.gems[0].agility = -999;
+  InventoryOk(items::StoreInventoryShieldStats(target, shield, inventory));
+  CHECK(inventory.State().shields.front().item.base.durability.dp == 77);
+  const auto gem = InventoryHandle(inventory, items::InventoryTable::kGem, 6);
+  const auto* stored_gem = inventory.Gem(gem);
+  REQUIRE(stored_gem != nullptr);
+  if (stored_gem == nullptr) return;
+  CHECK(stored_gem->attributes.agility == -999);
+  const auto stored = inventory.State();
   shield.base.id = 0;
   shield.current_dp = 1;
-  CHECK(items::StoreInventoryShieldStats(target, shield, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(target == stored);
+  CHECK_FALSE(items::StoreInventoryShieldStats(target, shield, inventory));
+  CHECK(inventory.State() == stored);
 }
 
 TEST_CASE("Armour and accessory loadouts store into their inventory records",
           "[items-slice][items]") {
-  auto target = MakeInventoryArmor(0x21);
+  auto inventory = MakeInventory();
+  const auto target = InventoryHandle(inventory, items::InventoryTable::kArmor);
+  InventoryOk(inventory.Wear(target, 3));
   items::ArmorLoadout armor{};
-  armor.armor = MakePart(0x66, 1);
+  InventoryOk(items::LoadInventoryArmorStats(armor, target, inventory));
   armor.current_dp = 77;
-  items::StoreInventoryArmorStats(target, armor);
+  InventoryOk(items::StoreInventoryArmorStats(target, armor, inventory));
   CHECK(armor.armor.current_dp == 77);
-  CHECK(target == Written(MakeInventoryArmor(0x21), armor.armor));
-  CHECK(target.limb == 3);
+  CHECK(inventory.State().armor.front().item.durability.dp == 77);
+  CHECK(inventory.State().armor.front().item.worn_limb == 3);
   armor.armor.id = 0;
-  auto kept = MakeInventoryArmor(0x21);
-  items::StoreInventoryArmorStats(kept, armor);
-  CHECK(kept == MakeInventoryArmor(0x21));
+  const auto before = inventory.State();
+  CHECK_FALSE(items::StoreInventoryArmorStats(target, armor, inventory));
+  CHECK(inventory.State() == before);
 
   items::AccessorySpawnLoadout accessory{};
-  accessory.accessory = MakePart(0x67, 2);
-  auto ring = MakeInventoryArmor(0x21);
-  items::StoreInventoryAccessoryStats(ring, accessory);
-  CHECK(ring == Written(MakeInventoryArmor(0x21), accessory.accessory));
+  const auto ring =
+      InventoryHandle(inventory, items::InventoryTable::kArmor, 1);
+  InventoryOk(items::LoadInventoryAccessoryStats(accessory, ring, inventory));
+  accessory.accessory.strength = 80000;
+  InventoryOk(items::StoreInventoryAccessoryStats(ring, accessory, inventory));
+  CHECK(inventory.State().armor.back().item.attributes.strength == 80000);
   accessory.accessory.id = 0;
-  auto kept_ring = MakeInventoryArmor(0x21);
-  items::StoreInventoryAccessoryStats(kept_ring, accessory);
-  CHECK(kept_ring == MakeInventoryArmor(0x21));
+  CHECK_FALSE(items::StoreInventoryAccessoryStats(ring, accessory, inventory));
 }
 
 // ---------------------------------------------------------------------------
@@ -1686,229 +1652,187 @@ TEST_CASE("An item's recovery is five points per stat factor",
 
 TEST_CASE("An item id counts what the inventory holds of it",
           "[items-slice][items]") {
-  items::InventoryContents inventory{};
-  inventory.blades[3].id = 7;
-  inventory.grips[0].id = 15;
-  inventory.armor[2].id = 25;
-  // Ids between the armour and gem bounds are never searched for.
-  inventory.armor[3].id = 35;
-  inventory.gems[5].id = 45;
-  inventory.misc[0] = {55, 0, 0};
-  inventory.misc[1] = {55, 9, 0};
-  inventory.misc[2] = {55, 4, 0};
-  inventory.misc[3] = {72, 3, 0};
-  inventory.misc[4] = {85, 2, 0};
+  auto inventory = MakeInventory();
+  InventoryValue(inventory.Add(
+      items::MiscItem{VS::test_support::ItemDefinition(0x150), 4}));
   using Case = std::pair<std::int32_t, std::int32_t>;
   for (const auto& [id, expected] :
-       {Case{0, 1}, Case{7, 1}, Case{8, 0}, Case{15, 1}, Case{16, 0},
-        Case{25, 1}, Case{35, 0}, Case{45, 1}, Case{46, 0}, Case{55, 9},
-        Case{56, 0}, Case{72, 3}, Case{85, 0}, Case{-1, 0}}) {
+       {Case{0, 1}, Case{17, 1}, Case{18, 0}, Case{96, 1}, Case{97, 0},
+        Case{143, 1}, Case{127, 0}, Case{261, 1}, Case{263, 0}, Case{0x150, 7},
+        Case{0x151, 0}, Case{512, 0}, Case{-1, 0}}) {
     INFO("id " << id);
-    CHECK(items::InventoryItemCount(id, kUpperIds, inventory) == expected);
+    CHECK(items::InventoryItemCount(id, inventory) == expected);
   }
 }
 
 namespace {
-items::InventoryContents MiscStacks() {
-  items::InventoryContents inventory{};
-  inventory.misc[1] = {0x100, 5, 0};
-  inventory.misc[2] = {0x150, 2, 0};
-  inventory.misc[5] = {0x150, 1, 0};
-  inventory.misc[10] = {0x160, 0, 0};
-  return inventory;
+items::InventoryModel MiscStacks() {
+  items::InventoryState state;
+  state.misc = {{1, {VS::test_support::ItemDefinition(308), 5}},
+                {2, {VS::test_support::ItemDefinition(0x150), 2}},
+                {5, {VS::test_support::ItemDefinition(0x150), 1}}};
+  return InventoryValue(items::InventoryModel::FromState(
+      InventoryCatalog(), items::kCarriedPolicy, std::move(state)));
 }
 }  // namespace
 
 TEST_CASE("Consuming a misc item takes one from the next stack holding it",
           "[items-slice][items]") {
   auto inventory = MiscStacks();
-  std::uint8_t invoked = 3;
-  CHECK(items::ConsumeMiscItem(0x150, invoked, inventory));
-  CHECK(inventory.misc[5] == items::InventoryMisc{});
-  CHECK(inventory.misc[2].count == 2);
+  std::uint16_t invoked = 3;
+  const auto exhausted =
+      InventoryHandle(inventory, items::InventoryTable::kMisc, 5);
+  CHECK(InventoryValue(items::ConsumeMiscItem(0x150, invoked, inventory)));
+  CHECK_FALSE(inventory.Check(exhausted));
+  CHECK(inventory.State().misc.back().item.count == 2);
   CHECK(invoked == 3);
   // The scan wraps past the last slot.
-  CHECK(items::ConsumeMiscItem(0x150, invoked, inventory));
-  CHECK(inventory.misc[2] == items::InventoryMisc{0x150, 1, 0});
+  CHECK(InventoryValue(items::ConsumeMiscItem(0x150, invoked, inventory)));
+  CHECK(inventory.State().misc.back().item.count == 1);
 }
 
 TEST_CASE("Consuming a misc item restarts below the invoked items and wraps",
           "[items-slice][items]") {
   auto inventory = MiscStacks();
   // An id below the invoked items scans from the first slot.
-  std::uint8_t invoked = 7;
-  CHECK(items::ConsumeMiscItem(0x100, invoked, inventory));
+  std::uint16_t invoked = 7;
+  CHECK(InventoryValue(items::ConsumeMiscItem(308, invoked, inventory)));
   CHECK(invoked == 0);
-  CHECK(inventory.misc[1].count == 4);
+  CHECK(inventory.State().misc.front().item.count == 4);
 
-  // An empty stack wraps to 255 and keeps its id.
+  // Empty stacks are refused at the ownership boundary.
   invoked = 0;
-  CHECK(items::ConsumeMiscItem(0x160, invoked, inventory));
-  CHECK(inventory.misc[10] == items::InventoryMisc{0x160, 255, 0});
+  CHECK_FALSE(inventory.Add(
+      items::MiscItem{VS::test_support::ItemDefinition(0x160), 0}));
+  const auto before = inventory.State();
+  CHECK_FALSE(
+      InventoryValue(items::ConsumeMiscItem(0x160, invoked, inventory)));
+  CHECK(inventory.State() == before);
 
   invoked = 9;
-  CHECK_FALSE(items::ConsumeMiscItem(0x170, invoked, inventory));
+  CHECK_FALSE(
+      InventoryValue(items::ConsumeMiscItem(0x170, invoked, inventory)));
   CHECK(invoked == 9);
 }
-
-namespace {
-// An emptied record that keeps its 1-based slot number.
-template <typename Record>
-Record Emptied(std::int32_t slot) {
-  Record record{};
-  record.index = static_cast<decltype(record.index)>(slot);
-  return record;
-}
-}  // namespace
 
 TEST_CASE("Clearing a weapon slot empties the weapon and its parts",
           "[items-slice][items]") {
   auto inventory = MakeInventory();
-  auto expected = inventory;
-  expected.weapons[0] = Emptied<items::InventoryWeapon>(1);
-  expected.blades[0] = Emptied<items::InventoryBlade>(1);
-  expected.grips[1] = Emptied<items::InventoryGrip>(2);
-  expected.gems[2] = Emptied<items::InventoryGem>(3);
-  expected.gems[4] = Emptied<items::InventoryGem>(5);
-  CHECK(inv::ClearItemSlot(ItemCategory::kWeapon, 1, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(inventory == expected);
-
-  // A weapon without parts refuses them and still empties its slot.
-  inventory.weapons[1] = {2, 0, 0, 1, {}, Name('X')};
-  expected.weapons[1] = Emptied<items::InventoryWeapon>(2);
-  CHECK(inv::ClearItemSlot(ItemCategory::kWeapon, 2, inventory) ==
-        ItemsStatus::kSlotOutOfRange);
-  CHECK(inventory == expected);
-
-  for (const auto slot : {0, 9}) {
-    CHECK(inv::ClearItemSlot(ItemCategory::kWeapon, slot, inventory) ==
-          ItemsStatus::kSlotOutOfRange);
-  }
-  CHECK(inventory == expected);
+  const auto weapon =
+      InventoryHandle(inventory, items::InventoryTable::kWeapon);
+  const auto blade = InventoryHandle(inventory, items::InventoryTable::kBlade);
+  InventoryOk(inv::ClearItemSlot(weapon, inventory));
+  CHECK_FALSE(inventory.Check(weapon));
+  CHECK_FALSE(inventory.Check(blade));
+  CHECK(inventory.State().grips.empty());
+  CHECK(inventory.State().gems.size() == 2);
+  const auto before = inventory.State();
+  CHECK_FALSE(inv::ClearItemSlot(weapon, inventory));
+  CHECK(inventory.State() == before);
 }
 
 TEST_CASE("Clearing a shield slot empties the shield and its gems",
           "[items-slice][items]") {
   auto inventory = MakeInventory();
-  inventory.shields[0].gems = {3, 0, 5, 0};
-  auto expected = inventory;
-  expected.shields[0] = Emptied<items::InventoryShield>(1);
-  expected.gems[2] = Emptied<items::InventoryGem>(3);
-  expected.gems[4] = Emptied<items::InventoryGem>(5);
-  CHECK(inv::ClearItemSlot(ItemCategory::kShield, 1, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(inventory == expected);
-
-  // Gem references that carry the shield flag name no gem slot.
-  auto flagged = MakeInventory();
-  auto flagged_expected = flagged;
-  flagged_expected.shields[0] = Emptied<items::InventoryShield>(1);
-  CHECK(inv::ClearItemSlot(ItemCategory::kShield, 1, flagged) ==
-        ItemsStatus::kSlotOutOfRange);
-  CHECK(flagged == flagged_expected);
+  const auto shield =
+      InventoryHandle(inventory, items::InventoryTable::kShield);
+  const auto gem = InventoryHandle(inventory, items::InventoryTable::kGem, 6);
+  const auto weapon_gem =
+      InventoryHandle(inventory, items::InventoryTable::kGem, 2);
+  InventoryOk(inv::ClearItemSlot(shield, inventory));
+  CHECK_FALSE(inventory.Check(shield));
+  CHECK_FALSE(inventory.Check(gem));
+  CHECK(inventory.Check(weapon_gem));
+  CHECK(inventory.State().shields.empty());
 }
 
-TEST_CASE("Clearing a part or stack slot keeps only its slot number",
+TEST_CASE("Clearing native parts and stacks refuses attached and foreign items",
           "[items-slice][items]") {
   auto inventory = MakeInventory();
-  auto expected = inventory;
-  expected.misc[0] = Emptied<items::InventoryMisc>(1);
-  expected.armor[0] = Emptied<items::InventoryArmor>(1);
-  expected.grips[1] = Emptied<items::InventoryGrip>(2);
-  CHECK(inv::ClearItemSlot(ItemCategory::kMisc, 1, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(inv::ClearItemSlot(ItemCategory::kArmor, 1, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(inv::ClearItemSlot(ItemCategory::kGrip, 2, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(inventory == expected);
-
-  CHECK(inv::ClearItemSlot(ItemCategory::kArmor, 17, inventory) ==
-        ItemsStatus::kSlotOutOfRange);
-  CHECK(inv::ClearItemSlot(ItemCategory::kGem, 49, inventory) ==
-        ItemsStatus::kSlotOutOfRange);
-  CHECK(inv::ClearItemSlot(ItemCategory::kManage, 1, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(inventory == expected);
+  const auto other = inventory;
+  InventoryOk(inv::ClearItemSlot(
+      InventoryHandle(inventory, items::InventoryTable::kMisc), inventory));
+  InventoryOk(inv::ClearItemSlot(
+      InventoryHandle(inventory, items::InventoryTable::kArmor), inventory));
+  const auto before = inventory.State();
+  CHECK_FALSE(inv::ClearItemSlot(
+      InventoryHandle(inventory, items::InventoryTable::kGrip, 1), inventory));
+  CHECK_FALSE(inv::ClearItemSlot(
+      InventoryHandle(other, items::InventoryTable::kArmor), inventory));
+  CHECK(inventory.State() == before);
+  CHECK(inventory.State().misc.empty());
 }
 
-TEST_CASE("A slot's occupancy is its blade or item id",
+TEST_CASE("A slot's occupancy returns its native identity",
           "[items-slice][items]") {
   const auto inventory = MakeInventory();
-  using Case = std::tuple<ItemCategory, std::size_t, std::optional<int>>;
+  using Case = std::tuple<ItemCategory, std::size_t, bool>;
   for (const auto& [category, index, expected] :
-       {Case{ItemCategory::kWeapon, 0, 1}, Case{ItemCategory::kBlade, 0, 0x11},
-        Case{ItemCategory::kGrip, 1, 0x1234}, Case{ItemCategory::kGrip, 0, 0},
-        Case{ItemCategory::kShield, 0, 0x31},
-        Case{ItemCategory::kArmor, 0, 0x21}, Case{ItemCategory::kGem, 4, 0x32},
-        Case{ItemCategory::kMisc, 0, 0x150}, Case{ItemCategory::kManage, 0, 0},
-        Case{ItemCategory::kWeapon, 8, std::nullopt},
-        Case{ItemCategory::kGem, 48, std::nullopt},
-        Case{ItemCategory::kMisc, 64, std::nullopt}}) {
+       {Case{ItemCategory::kWeapon, 0, true},
+        Case{ItemCategory::kBlade, 0, true}, Case{ItemCategory::kGrip, 1, true},
+        Case{ItemCategory::kGrip, 0, false},
+        Case{ItemCategory::kShield, 0, true},
+        Case{ItemCategory::kArmor, 0, true}, Case{ItemCategory::kGem, 4, true},
+        Case{ItemCategory::kMisc, 0, true},
+        Case{ItemCategory::kManage, 0, false}}) {
     INFO("category " << static_cast<int>(category) << " index " << index);
     const auto id = inv::ItemOccupancyId(category, index, inventory);
-    REQUIRE(id.has_value() == expected.has_value());
-    if (id) CHECK(int{*id} == *expected);
+    CHECK(id.has_value() == expected);
+    if (id) CHECK(inventory.Check(*id));
   }
+  CHECK_THROWS_AS(inv::ItemOccupancyId(ItemCategory::kWeapon, 8, inventory),
+                  std::out_of_range);
 }
 
-TEST_CASE("Each category's display order is its row of the indices",
+TEST_CASE("Each category projects its native ordering at policy capacity",
           "[items-slice][items]") {
-  items::InventoryIndices indices{};
-  using Case = std::pair<ItemCategory, std::span<std::uint8_t>>;
-  for (const auto& [category, row] :
-       {Case{ItemCategory::kWeapon, indices.weapons},
-        Case{ItemCategory::kBlade, indices.blades},
-        Case{ItemCategory::kGrip, indices.grips},
-        Case{ItemCategory::kShield, indices.shields},
-        Case{ItemCategory::kArmor, indices.armor},
-        Case{ItemCategory::kGem, indices.gems},
-        Case{ItemCategory::kMisc, indices.misc}}) {
-    const auto order = inv::DisplayOrder(indices, category);
-    CHECK(order.data() == row.data());
-    CHECK(order.size() == row.size());
+  auto inventory = MakeInventory();
+  for (const auto category :
+       {ItemCategory::kWeapon, ItemCategory::kBlade, ItemCategory::kGrip,
+        ItemCategory::kShield, ItemCategory::kArmor, ItemCategory::kGem,
+        ItemCategory::kMisc}) {
+    InventoryOk(inv::RebuildDisplayIndices(category, inventory));
+    const auto table = inv::TableForCategory(category);
+    REQUIRE(table.has_value());
+    if (!table) continue;
+    const auto order = inv::DisplayOrder(inventory, category);
+    CHECK(order.size() == inventory.Policy().Capacity(*table));
+    CHECK(order.front() == inventory.State().order.Rows(*table).front() + 1U);
   }
-  CHECK(inv::DisplayOrder(indices, ItemCategory::kManage).empty());
+  CHECK(inv::DisplayOrder(inventory, ItemCategory::kManage).empty());
 }
 
 TEST_CASE("A display position is found and appended by 1-based slot",
           "[items-slice][items]") {
-  std::array<std::uint8_t, 4> order{3, 1, 6, 0};
+  std::array<std::uint16_t, 4> order{3, 1, 6, 0};
   CHECK(inv::FindDisplayPosition(order, 0) == 2);
   CHECK(inv::FindDisplayPosition(order, 5) == 3);
   CHECK(inv::FindDisplayPosition(order, 7) == 0);
   CHECK(inv::FindDisplayPosition(order, 255) == 0);
 
-  inv::AppendDisplayIndex(order, 8);
-  CHECK(order == std::array<std::uint8_t, 4>{3, 1, 6, 9});
-  inv::AppendDisplayIndex(order, 10);
-  CHECK(order == std::array<std::uint8_t, 4>{3, 1, 6, 9});
+  auto inventory = MakeInventory();
+  const auto item = InventoryHandle(inventory, items::InventoryTable::kGrip, 1);
+  InventoryOk(inv::AppendDisplayIndex(inventory, item));
+  InventoryOk(inv::AppendDisplayIndex(inventory, item));
+  CHECK(inventory.State().order.grips == std::vector<std::uint16_t>{1});
 }
 
 TEST_CASE("Rebuilding a display order drops stale rows and lists new items",
           "[items-slice][items]") {
-  items::InventoryContents inventory{};
-  inventory.blades[0].id = 1;
-  inventory.blades[2].id = 3;
-  inventory.blades[5].id = 6;
-  items::InventoryIndices indices{};
-  indices.blades[0] = 3;
-  indices.blades[1] = 17;
-  indices.blades[2] = 2;
-  auto expected = items::InventoryIndices{};
-  expected.blades[0] = 3;
-  expected.blades[1] = 1;
-  expected.blades[2] = 6;
-  CHECK(inv::RebuildDisplayIndices(ItemCategory::kBlade, indices, inventory) ==
-        ItemsStatus::kDisplayEntryOutOfRange);
-  CHECK(indices == expected);
-  CHECK(inv::RebuildDisplayIndices(ItemCategory::kBlade, indices, inventory) ==
-        ItemsStatus::kOk);
-  CHECK(indices == expected);
-  CHECK(inv::RebuildDisplayIndices(ItemCategory::kManage, indices, inventory) ==
-        ItemsStatus::kCategoryOutOfRange);
-  CHECK(indices == expected);
+  auto inventory = VS::test_support::EmptyInventory();
+  const auto first = InventoryValue(inventory.Add(MakeInventoryBlade(1)));
+  const auto second = InventoryValue(inventory.Add(MakeInventoryBlade(3)));
+  InventoryValue(inventory.Add(MakeInventoryBlade(6)));
+  InventoryOk(
+      inventory.SetOrder(items::InventoryTable::kBlade, std::array{second}));
+  InventoryOk(inventory.Remove(first));
+  InventoryOk(inv::RebuildDisplayIndices(ItemCategory::kBlade, inventory));
+  CHECK(inventory.State().order.blades == std::vector<std::uint16_t>{1, 2});
+  const auto expected = inventory.State();
+  InventoryOk(inv::RebuildDisplayIndices(ItemCategory::kBlade, inventory));
+  CHECK(inventory.State() == expected);
+  CHECK_FALSE(inv::RebuildDisplayIndices(ItemCategory::kManage, inventory));
+  CHECK(inventory.State() == expected);
 }
 
 TEST_CASE("Item counts and first empty slots follow the category tables",
@@ -1918,15 +1842,19 @@ TEST_CASE("Item counts and first empty slots follow the category tables",
   for (const auto& [category, count, empty] :
        {Case{ItemCategory::kWeapon, 1, 1}, Case{ItemCategory::kBlade, 1, 1},
         Case{ItemCategory::kGrip, 1, 0}, Case{ItemCategory::kShield, 1, 1},
-        Case{ItemCategory::kArmor, 1, 1}, Case{ItemCategory::kGem, 2, 0},
+        Case{ItemCategory::kArmor, 2, 2}, Case{ItemCategory::kGem, 4, 0},
         Case{ItemCategory::kMisc, 1, 1}, Case{ItemCategory::kManage, 0, 0}}) {
     INFO("category " << static_cast<int>(category));
     CHECK(inv::CountItems(category, inventory) == count);
     CHECK(inv::FirstEmptySlot(category, inventory) == empty);
   }
 
-  items::InventoryContents full{};
-  for (auto& stack : full.misc) stack = {1, 1, 0};
+  auto full = VS::test_support::EmptyInventory();
+  for (std::size_t i = 0;
+       i < full.Policy().Capacity(items::InventoryTable::kMisc); ++i) {
+    InventoryValue(
+        full.Add(items::MiscItem{VS::test_support::ItemDefinition(323), 1}));
+  }
   CHECK(inv::CountItems(ItemCategory::kMisc, full) == 64);
   CHECK(inv::FirstEmptySlot(ItemCategory::kMisc, full) == 64);
 }
@@ -1935,278 +1863,216 @@ TEST_CASE("Item counts and first empty slots follow the category tables",
 // Copying items between inventories.
 
 namespace {
-using CopyResult = std::pair<std::int32_t, ItemsStatus>;
-
-CopyResult Result(const inv::ItemCopy& copy) {
-  return {copy.slot, copy.status};
-}
-
-constexpr std::int32_t CopyFlags(ItemCategory category, bool write,
-                                 std::int32_t parent = 0) {
-  return (parent << inv::kCopyItemParentShift) |
-         static_cast<std::int32_t>(category) |
-         (write ? inv::kCopyItemWrite : 0);
-}
-
-// Copies between two inventories with the target as the displayed one.
 struct CopyBench {
-  items::InventoryContents source = MakeInventory();
-  items::InventoryContents target{};
-  items::InventoryIndices indices{};
+  items::InventoryModel source = MakeInventory();
+  items::InventoryModel target = VS::test_support::EmptyInventory();
 
-  CopyResult Copy(std::int32_t flags, std::int32_t source_index) {
-    return Result(
-        inv::CopyItem(flags, target, source_index, source, indices, target));
+  std::expected<items::ItemHandle, std::string> Copy(ItemCategory category,
+                                                     std::size_t slot) {
+    const auto table = inv::TableForCategory(category);
+    if (!table) return std::unexpected("category has no item table");
+    const auto item = source.HandleAt(*table, slot);
+    if (!item) return std::unexpected("source instance is missing");
+    return inv::CopyItem(target, *item, source);
   }
 };
-
-template <typename Record>
-Record Copied(Record record, std::int32_t slot) {
-  record.index = static_cast<decltype(record.index)>(slot);
-  return record;
-}
 }  // namespace
 
-TEST_CASE("A copied part takes the first empty slot and its parent",
+TEST_CASE("Copied native parts take free slots with independent identities",
           "[items-slice][items]") {
   CopyBench bench;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kBlade, true, 5), 0) ==
-        CopyResult{1, ItemsStatus::kOk});
-  auto blade = Copied(bench.source.blades[0], 1);
-  blade.assembled_weapon_index = 5;
-  CHECK(bench.target.blades[0] == blade);
-
-  auto grip = Copied(bench.source.grips[1], 1);
-  grip.assembled_weapon_index = 0x102;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kGrip, true, 0x102), 1) ==
-        CopyResult{1, ItemsStatus::kOk});
-  CHECK(bench.target.grips[0] == grip);
-
-  auto gem = Copied(bench.source.gems[2], 1);
-  gem.set_item_index = 0x83;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kGem, true, 0x83), 2) ==
-        CopyResult{1, ItemsStatus::kOk});
-  CHECK(bench.target.gems[0] == gem);
-
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kArmor, true, 7), 0) ==
-        CopyResult{1, ItemsStatus::kOk});
-  CHECK(bench.target.armor[0] == Copied(bench.source.armor[0], 1));
+  for (const auto& [category, slot] :
+       {std::pair{ItemCategory::kBlade, 0U}, std::pair{ItemCategory::kGrip, 1U},
+        std::pair{ItemCategory::kGem, 2U},
+        std::pair{ItemCategory::kArmor, 0U}}) {
+    const auto copied = InventoryValue(bench.Copy(category, slot));
+    CHECK(copied.slot == 0);
+    CHECK(bench.target.Check(copied));
+    CHECK_FALSE(bench.source.Check(copied));
+    CHECK_FALSE(InventoryValue(bench.target.Parent(copied)));
+  }
 }
 
-TEST_CASE("A part copy only probes without the write flag and refuses others",
+TEST_CASE("A native part copy probe refuses invalid handles and full tables",
           "[items-slice][items]") {
   CopyBench bench;
-  bench.target.blades[0].id = 9;
-  const auto before = bench.target;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kBlade, false), 0) ==
-        CopyResult{2, ItemsStatus::kOk});
-  for (const auto source_index : {-1, 16}) {
-    CHECK(bench.Copy(CopyFlags(ItemCategory::kBlade, true), source_index) ==
-          CopyResult{0, ItemsStatus::kSlotOutOfRange});
+  const auto source =
+      InventoryHandle(bench.source, items::InventoryTable::kBlade);
+  const auto before = bench.target.State();
+  InventoryOk(inv::CanCopyItem(bench.target, source, bench.source));
+  CHECK(bench.target.State() == before);
+  CHECK_FALSE(inv::CopyItem(bench.target, items::ItemHandle{}, bench.source));
+  for (std::size_t i = 0;
+       i < bench.target.Policy().Capacity(items::InventoryTable::kBlade); ++i) {
+    InventoryValue(bench.target.Add(MakeInventoryBlade(9)));
   }
-  for (const auto flags : {8, 0x1F}) {
-    CHECK(bench.Copy(flags, 0) ==
-          CopyResult{0, ItemsStatus::kCategoryOutOfRange});
-  }
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kManage, true), 0) ==
-        CopyResult{0, ItemsStatus::kOk});
-  CHECK(bench.target == before);
-
-  for (auto& blade : bench.target.blades) blade.id = 9;
-  const auto full = bench.target;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kBlade, true), 0) ==
-        CopyResult{0, ItemsStatus::kOk});
-  CHECK(bench.target == full);
+  const auto full = bench.target.State();
+  CHECK_FALSE(inv::CanCopyItem(bench.target, source, bench.source));
+  CHECK_FALSE(bench.Copy(ItemCategory::kBlade, 0));
+  CHECK(bench.target.State() == full);
 }
 
 TEST_CASE("A copied weapon copies its parts and points at their new slots",
           "[items-slice][items]") {
   CopyBench bench;
-  bench.target.blades[0].id = 9;
-  bench.target.gems[0].id = 9;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kWeapon, true), 0) ==
-        CopyResult{1, ItemsStatus::kOk});
-  CHECK(bench.target.weapons[0] ==
-        items::InventoryWeapon{1, 2, 1, 0, {2, 0, 3, 0}, Name('W')});
-  auto blade = Copied(bench.source.blades[0], 2);
-  blade.assembled_weapon_index = 1;
-  CHECK(bench.target.blades[1] == blade);
-  auto grip = Copied(bench.source.grips[1], 1);
-  grip.assembled_weapon_index = 1;
-  CHECK(bench.target.grips[0] == grip);
-  auto first_gem = Copied(bench.source.gems[2], 2);
-  first_gem.set_item_index = 1;
-  auto second_gem = Copied(bench.source.gems[4], 3);
-  second_gem.set_item_index = 1;
-  CHECK(bench.target.gems[1] == first_gem);
-  CHECK(bench.target.gems[2] == second_gem);
+  InventoryValue(bench.target.Add(MakeInventoryBlade(9)));
+  InventoryValue(bench.target.Add(MakeInventoryGem(263, 0)));
+  const auto copied = InventoryValue(bench.Copy(ItemCategory::kWeapon, 0));
+  const auto* weapon = bench.target.Weapon(copied);
+  REQUIRE(weapon != nullptr);
+  if (weapon == nullptr) return;
+  CHECK(weapon->blade == 1);
+  CHECK(weapon->grip == 0);
+  CHECK(weapon->gems == items::GemSockets{1, std::nullopt, 2});
+  CHECK_FALSE(weapon->equipped);
+  CHECK(weapon->name == Name('W'));
 }
 
 TEST_CASE("A weapon copy probe or a bad weapon slot leaves the target alone",
           "[items-slice][items]") {
   CopyBench bench;
-  bench.target.blades[0].id = 9;
-  bench.target.gems[0].id = 9;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kWeapon, true), 0) ==
-        CopyResult{1, ItemsStatus::kOk});
-  const auto copied = bench.target;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kWeapon, false), 0) ==
-        CopyResult{2, ItemsStatus::kOk});
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kWeapon, true), 8) ==
-        CopyResult{0, ItemsStatus::kSlotOutOfRange});
-  CHECK(bench.target == copied);
+  InventoryValue(bench.Copy(ItemCategory::kWeapon, 0));
+  const auto copied = bench.target.State();
+  InventoryOk(inv::CanCopyItem(
+      bench.target,
+      InventoryHandle(bench.source, items::InventoryTable::kWeapon),
+      bench.source));
+  CHECK_FALSE(bench.Copy(ItemCategory::kWeapon, 8));
+  CHECK(bench.target.State() == copied);
 }
 
 TEST_CASE("A weapon copy needs room for the weapon, its parts and its gems",
           "[items-slice][items]") {
-  CopyBench full_blades;
-  for (auto& blade : full_blades.target.blades) blade.id = 9;
-  CHECK(full_blades.Copy(CopyFlags(ItemCategory::kWeapon, true), 0) ==
-        CopyResult{0, ItemsStatus::kOk});
-
-  CopyBench full_grips;
-  for (auto& grip : full_grips.target.grips) grip.id = 9;
-  CHECK(full_grips.Copy(CopyFlags(ItemCategory::kWeapon, true), 0) ==
-        CopyResult{0, ItemsStatus::kOk});
-
-  CopyBench full_weapons;
-  for (auto& weapon : full_weapons.target.weapons) weapon.blade = 1;
-  CHECK(full_weapons.Copy(CopyFlags(ItemCategory::kWeapon, true), 0) ==
-        CopyResult{0, ItemsStatus::kOk});
-
-  // Two set gems need two free gem slots.
-  CopyBench gems;
-  for (std::size_t i = 0; i + 1 < gems.target.gems.size(); ++i) {
-    gems.target.gems[i].id = 9;
+  for (const auto table :
+       {items::InventoryTable::kBlade, items::InventoryTable::kGrip,
+        items::InventoryTable::kWeapon, items::InventoryTable::kGem}) {
+    CopyBench bench;
+    const auto capacity = bench.target.Policy().Capacity(table);
+    const auto count =
+        table == items::InventoryTable::kGem ? capacity - 1U : capacity;
+    for (std::size_t i = 0; i < count; ++i) {
+      if (table == items::InventoryTable::kBlade) {
+        InventoryValue(bench.target.Add(MakeInventoryBlade(9)));
+      } else if (table == items::InventoryTable::kGrip) {
+        InventoryValue(bench.target.Add(VS::test_support::InventoryGrip()));
+      } else if (table == items::InventoryTable::kGem) {
+        InventoryValue(bench.target.Add(MakeInventoryGem(263, 0)));
+      } else {
+        InventoryValue(
+            bench.target.Deliver(VS::test_support::InventoryWeapon()));
+      }
+    }
+    const auto before = bench.target.State();
+    CHECK_FALSE(bench.Copy(ItemCategory::kWeapon, 0));
+    CHECK(bench.target.State() == before);
   }
-  const auto before = gems.target;
-  CHECK(gems.Copy(CopyFlags(ItemCategory::kWeapon, true), 0) ==
-        CopyResult{0, ItemsStatus::kOk});
-  CHECK(gems.target == before);
 }
 
-TEST_CASE("A copied shield flags its gems with its slot",
+TEST_CASE("A copied shield owns sparse gems without packed references",
           "[items-slice][items]") {
   CopyBench bench;
-  bench.source.shields[0].gems = {3, 0, 5, 0};
-  bench.target.shields[0].base.id = 9;
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kShield, true), 0) ==
-        CopyResult{2, ItemsStatus::kOk});
-  CHECK(bench.target.shields[1] ==
-        items::InventoryShield{
-            2, 0, 0, bench.source.shields[0].base, {1, 0, 2, 0}});
-  auto first_gem = Copied(bench.source.gems[2], 1);
-  first_gem.set_item_index = 0x82;
-  auto second_gem = Copied(bench.source.gems[4], 2);
-  second_gem.set_item_index = 0x82;
-  CHECK(bench.target.gems[0] == first_gem);
-  CHECK(bench.target.gems[1] == second_gem);
-
-  // Flagged gem references name no source gem; the shield still copies.
-  CopyBench flagged;
-  CHECK(flagged.Copy(CopyFlags(ItemCategory::kShield, true), 0) ==
-        CopyResult{1, ItemsStatus::kSlotOutOfRange});
-  CHECK(flagged.target.shields[0].gems ==
-        std::array<std::uint8_t, items::kShieldGemSlots>{});
-  CHECK(flagged.Copy(CopyFlags(ItemCategory::kShield, true), 8) ==
-        CopyResult{0, ItemsStatus::kSlotOutOfRange});
+  InventoryValue(bench.target.Deliver(
+      items::ShieldDelivery{.base = MakeInventoryArmor(127), .gems = {}}));
+  const auto copied = InventoryValue(bench.Copy(ItemCategory::kShield, 0));
+  const auto* shield = bench.target.Shield(copied);
+  REQUIRE(shield != nullptr);
+  if (shield == nullptr) return;
+  CHECK(copied.slot == 1);
+  CHECK(shield->gems == items::GemSockets{0, std::nullopt, 1});
+  const auto gem = InventoryHandle(bench.target, items::InventoryTable::kGem);
+  CHECK(InventoryValue(bench.target.Parent(gem)) == copied);
+  CHECK_FALSE(bench.Copy(ItemCategory::kShield, 8));
 }
 
 TEST_CASE("A copied misc stack fills matching stacks before a new one",
           "[items-slice][items]") {
   CopyBench bench;
-  bench.target.misc[0] = {0x150, 95, 1};
-  bench.target.misc[1] = {0x200, 3, 2};
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kMisc, false), 0) ==
-        CopyResult{3, ItemsStatus::kOk});
-  CHECK(bench.target.misc[0].count == 95);
-  CHECK(bench.Copy(CopyFlags(ItemCategory::kMisc, true), 0) ==
-        CopyResult{3, ItemsStatus::kOk});
-  CHECK(bench.target.misc[0] == items::InventoryMisc{0x150, 100, 1});
-  CHECK(bench.target.misc[2] == items::InventoryMisc{0x150, 2, 0});
-  CHECK(bench.indices.misc[0] == 1);
-  CHECK(bench.indices.misc[1] == 2);
-  CHECK(bench.indices.misc[2] == 0);
+  InventoryValue(bench.target.Add(
+      items::MiscItem{VS::test_support::ItemDefinition(0x150), 95}));
+  InventoryValue(bench.target.Add(
+      items::MiscItem{VS::test_support::ItemDefinition(0x151), 3}));
+  InventoryOk(inv::CanCopyItem(
+      bench.target, InventoryHandle(bench.source, items::InventoryTable::kMisc),
+      bench.source));
+  CHECK(bench.target.State().misc.front().item.count == 95);
+  const auto copied = InventoryValue(bench.Copy(ItemCategory::kMisc, 0));
+  CHECK(copied.slot == 2);
+  CHECK(bench.target.State().misc.front().item.count == 100);
+  CHECK(bench.target.State().misc.back().item.count == 2);
+  CHECK(bench.target.State().order.misc == std::vector<std::uint16_t>{0, 1});
+  InventoryOk(bench.target.RebuildOrder(items::InventoryTable::kMisc));
+  CHECK(bench.target.State().order.misc == std::vector<std::uint16_t>{0, 1, 2});
 }
 
 TEST_CASE("A copied misc stack that fits merges without a new stack",
           "[items-slice][items]") {
   CopyBench fits;
-  fits.target.misc[0] = {0x150, 90, 1};
-  CHECK(fits.Copy(CopyFlags(ItemCategory::kMisc, true), 0) ==
-        CopyResult{1, ItemsStatus::kOk});
-  CHECK(fits.target.misc[0] == items::InventoryMisc{0x150, 97, 1});
-  CHECK(fits.target.misc[1] == items::InventoryMisc{});
-
-  CHECK(fits.Copy(CopyFlags(ItemCategory::kMisc, true), 64) ==
-        CopyResult{0, ItemsStatus::kSlotOutOfRange});
+  const auto original = InventoryValue(fits.target.Add(
+      items::MiscItem{VS::test_support::ItemDefinition(0x150), 90}));
+  CHECK(InventoryValue(fits.Copy(ItemCategory::kMisc, 0)) == original);
+  CHECK(fits.target.State().misc.front().item.count == 97);
+  CHECK(fits.target.State().misc.size() == 1);
+  CHECK_FALSE(fits.Copy(ItemCategory::kMisc, 64));
 }
 
 TEST_CASE("A misc copy into a full table only merges", "[items-slice][items]") {
   CopyBench full;
-  for (auto& stack : full.target.misc) stack = {0x200, 1, 0};
-  const auto before = full.target;
-  CHECK(full.Copy(CopyFlags(ItemCategory::kMisc, true), 0) ==
-        CopyResult{0, ItemsStatus::kOk});
-  CHECK(full.target == before);
-
-  full.target.misc[10] = {0x150, 50, 0};
-  CHECK(full.Copy(CopyFlags(ItemCategory::kMisc, true), 0) ==
-        CopyResult{1, ItemsStatus::kOk});
-  CHECK(full.target.misc[10] == items::InventoryMisc{0x150, 57, 0});
-
-  // An empty source stack copies nothing.
-  CopyBench empty;
-  empty.source.misc[0].count = 0;
-  CHECK(empty.Copy(CopyFlags(ItemCategory::kMisc, true), 0) ==
-        CopyResult{1, ItemsStatus::kOk});
-  CHECK(empty.target.misc == decltype(empty.target.misc){});
+  for (std::size_t i = 0;
+       i < full.target.Policy().Capacity(items::InventoryTable::kMisc); ++i) {
+    InventoryValue(full.target.Add(
+        items::MiscItem{VS::test_support::ItemDefinition(0x151), 1}));
+  }
+  const auto before = full.target.State();
+  CHECK_FALSE(full.Copy(ItemCategory::kMisc, 0));
+  CHECK(full.target.State() == before);
+  InventoryOk(full.target.Remove(
+      InventoryHandle(full.target, items::InventoryTable::kMisc, 10)));
+  const auto receiving = InventoryValue(full.target.Add(
+      items::MiscItem{VS::test_support::ItemDefinition(0x150), 50}));
+  CHECK(InventoryValue(full.Copy(ItemCategory::kMisc, 0)) == receiving);
+  CHECK(full.target.State().misc[10].item.count == 57);
 }
 
 TEST_CASE("Ashley's equipped loadouts store back into their inventory slots",
           "[items-slice][items]") {
   inv::EquippedLoadouts ashley{};
-  ashley.weapon.index = 1;
-  ashley.weapon.current_dp = 77;
-  ashley.limb_armor[2].index = 1;
-  ashley.limb_armor[2].current_dp = 33;
-  ashley.accessory.index = 0;
   auto inventory = MakeInventory();
-
-  auto expected_ashley = ashley;
-  auto expected = inventory;
-  CHECK(items::StoreInventoryWeaponStats(expected.weapons[0],
-                                         expected_ashley.weapon,
-                                         expected) == ItemsStatus::kOk);
-  items::StoreInventoryArmorStats(expected.armor[0],
-                                  expected_ashley.limb_armor[2]);
-
-  CHECK(inv::StoreEquippedStats(ashley, inventory) == ItemsStatus::kOk);
-  CHECK(inventory == expected);
-  CHECK(ashley.weapon == expected_ashley.weapon);
-
-  ashley.shield.index = 9;
-  const auto stored = inventory;
-  CHECK(inv::StoreEquippedStats(ashley, inventory) ==
-        ItemsStatus::kPartReferenceOutOfRange);
-  CHECK(inventory.shields == stored.shields);
+  ashley.weapon = ExpectedInventoryWeapon(inventory);
+  ashley.weapon.current_dp = 77;
+  const auto armor = InventoryHandle(inventory, items::InventoryTable::kArmor);
+  InventoryOk(
+      items::LoadInventoryArmorStats(ashley.limb_armor[2], armor, inventory));
+  ashley.limb_armor[2].current_dp = 33;
+  InventoryOk(inv::StoreEquippedStats(ashley, inventory));
+  CHECK(inventory.State().blades.front().item.durability.dp == 77);
+  CHECK(inventory.State().armor.front().item.durability.dp == 33);
+  CHECK(ashley.weapon.blade.current_dp == 77);
+  const auto stored = inventory.State();
+  const auto foreign = inventory;
+  ashley.shield = ExpectedInventoryShield(foreign);
+  ashley.weapon.current_dp = 12;
+  const auto source = ashley.weapon;
+  CHECK_FALSE(inv::StoreEquippedStats(ashley, inventory));
+  CHECK(inventory.State() == stored);
+  CHECK(ashley.weapon == source);
 }
 
 TEST_CASE("Unequipping clears Ashley's loadout and every equipped mark",
           "[items-slice][items]") {
   auto inventory = MakeInventory();
-  inventory.weapons[3].is_equipped = 1;
   items::AshleyWeaponState ashley{};
   ashley.weapon.blade.id = 4;
   auto expected_ashley = ashley;
   FakeStatusHost expected_host(0);
-  CHECK(items::EquipAshleyWeapon(expected_ashley, nullptr, inventory,
-                                 expected_host) == ItemsStatus::kOk);
+  InventoryOk(items::EquipAshleyWeapon(expected_ashley, std::nullopt, inventory,
+                                       expected_host));
   FakeStatusHost host(0);
-  CHECK(inv::UnequipWeapon(ashley, inventory, host) == ItemsStatus::kOk);
+  InventoryOk(inv::UnequipWeapon(ashley, inventory, host));
   CHECK(ashley.weapon == expected_ashley.weapon);
-  for (const auto& weapon : inventory.weapons) CHECK(weapon.is_equipped == 0);
-  CHECK(inventory.shields[0].is_equipped == 1);
+  for (const auto& weapon : inventory.State().weapons) {
+    CHECK_FALSE(weapon.item.equipped);
+  }
+  CHECK(inventory.State().shields.front().item.equipped);
 }
 
 TEST_CASE("Unequipping a shield clears it and every equipped shield mark",
@@ -2217,11 +2083,13 @@ TEST_CASE("Unequipping a shield clears it and every equipped shield mark",
   items::ShieldLoadout shield{};
   shield.base.id = 4;
   auto expected_shield = shield;
-  CHECK(items::EquipAshleyShield(expected_shield, nullptr, inventory,
-                                 expected_host) == ItemsStatus::kOk);
-  CHECK(inv::UnequipShield(shield, inventory, host) == ItemsStatus::kOk);
+  InventoryOk(items::EquipAshleyShield(expected_shield, std::nullopt, inventory,
+                                       expected_host));
+  InventoryOk(inv::UnequipShield(shield, inventory, host));
   CHECK(shield == expected_shield);
-  for (const auto& entry : inventory.shields) CHECK(entry.is_equipped == 0);
+  for (const auto& entry : inventory.State().shields) {
+    CHECK_FALSE(entry.item.equipped);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2231,8 +2099,10 @@ namespace {
 items::WeaponLoadout DroppingWeapon(std::uint8_t drop_rate) {
   items::WeaponLoadout weapon{};
   weapon.blade = MakePart(0x11, 2);
-  weapon.grip = MakePart(0x22, 1);
-  weapon.gems = {MakePart(0x31, 1), items::EquipmentPart{}, MakePart(0x33, 0)};
+  weapon.grip = MakePart(96, 1);
+  weapon.grip.category = 1;
+  weapon.grip.gem_slots = 3;
+  weapon.gems = {MakePart(261, 1), items::EquipmentPart{}, MakePart(263, 0)};
   weapon.name = Name('D');
   weapon.drop_rate = drop_rate;
   return weapon;
@@ -2240,10 +2110,18 @@ items::WeaponLoadout DroppingWeapon(std::uint8_t drop_rate) {
 
 items::LootedWeapon ExpectedLootedWeapon(const items::WeaponLoadout& base) {
   items::LootedWeapon looted{};
-  items::WriteInventoryBladeStats(looted.blade, base.blade);
-  items::WriteInventoryGripStats(looted.grip, base.grip);
-  items::WriteInventoryGemStats(looted.gems[0], base.gems[0]);
-  items::WriteInventoryGemStats(looted.gems[2], base.gems[2]);
+  InventoryOk(items::WriteInventoryBladeStats(looted.blade, base.blade,
+                                              *InventoryCatalog()));
+  InventoryOk(items::WriteInventoryGripStats(looted.grip, base.grip,
+                                             *InventoryCatalog()));
+  looted.gems.resize(items::kWeaponGemCount);
+  for (std::size_t socket = 0; socket < base.gems.size(); ++socket) {
+    if (base.gems[socket].id == 0) continue;
+    items::GemItem gem;
+    InventoryOk(items::WriteInventoryGemStats(gem, base.gems[socket],
+                                              *InventoryCatalog()));
+    looted.gems[socket] = std::move(gem);
+  }
   looted.name = base.name;
   looted.header.difficulty_flags = items::kLootDropped;
   return looted;
@@ -2255,72 +2133,86 @@ TEST_CASE("An enemy's weapon drops when the draw is below its rate",
   const auto weapon = DroppingWeapon(10);
   items::LootedWeapon looted{};
   ScriptedHost missed({10});
-  CHECK_FALSE(items::RollEnemyWeaponDrop(looted, weapon, missed));
+  CHECK_FALSE(
+      items::RollEnemyWeaponDrop(looted, weapon, missed, *InventoryCatalog()));
   CHECK(looted == items::LootedWeapon{});
   CHECK(missed.bounds == std::vector<std::int32_t>{items::kDropRateDraw});
 
   ScriptedHost hit({9});
-  CHECK(items::RollEnemyWeaponDrop(looted, weapon, hit));
+  CHECK(items::RollEnemyWeaponDrop(looted, weapon, hit, *InventoryCatalog()));
   CHECK(looted == ExpectedLootedWeapon(weapon));
 
   // A rate of 0 never drops; 255 always does, since draws are below 255.
   ScriptedHost never({0});
-  CHECK_FALSE(items::RollEnemyWeaponDrop(looted, DroppingWeapon(0), never));
+  CHECK_FALSE(items::RollEnemyWeaponDrop(looted, DroppingWeapon(0), never,
+                                         *InventoryCatalog()));
   ScriptedHost always({254});
-  CHECK(items::RollEnemyWeaponDrop(looted, DroppingWeapon(255), always));
+  CHECK(items::RollEnemyWeaponDrop(looted, DroppingWeapon(255), always,
+                                   *InventoryCatalog()));
 }
 
-TEST_CASE("An enemy's shield and accessory drop as inventory records",
+TEST_CASE("An enemy's shield and accessory drop as native inventory values",
           "[items-slice][items]") {
   items::ShieldLoadout shield{};
-  shield.base = MakePart(0x41, 3);
-  shield.gems = {items::EquipmentPart{}, MakePart(0x52, 1),
+  shield.base = MakePart(127, 3);
+  shield.base.category = 1;
+  shield.gems = {items::EquipmentPart{}, MakePart(262, 1),
                  items::EquipmentPart{}};
   shield.drop_rate = 1;
   items::LootedShield looted_shield{};
   ScriptedHost host({0, 0, 1});
-  CHECK(items::RollEnemyShieldDrop(looted_shield, shield, host));
+  CHECK(items::RollEnemyShieldDrop(looted_shield, shield, host,
+                                   *InventoryCatalog()));
   items::LootedShield expected_shield{};
-  items::WriteInventoryArmorStats(expected_shield.shield, shield.base);
-  items::WriteInventoryGemStats(expected_shield.gems[1], shield.gems[1]);
+  InventoryOk(items::WriteInventoryArmorStats(
+      expected_shield.shield, shield.base, *InventoryCatalog()));
+  expected_shield.gems.resize(items::kWeaponGemCount);
+  items::GemItem gem;
+  InventoryOk(
+      items::WriteInventoryGemStats(gem, shield.gems[1], *InventoryCatalog()));
+  expected_shield.gems[1] = std::move(gem);
   expected_shield.header.difficulty_flags = items::kLootDropped;
   CHECK(looted_shield == expected_shield);
 
   items::AccessorySpawnLoadout accessory{};
-  accessory.accessory = MakePart(0x61, -1);
+  accessory.accessory = MakePart(207, -1);
   accessory.drop_rate = 1;
   items::LootedArmor looted_accessory{};
-  CHECK(items::RollEnemyAccessoryDrop(looted_accessory, accessory, host));
+  CHECK(items::RollEnemyAccessoryDrop(looted_accessory, accessory, host,
+                                      *InventoryCatalog()));
   items::LootedArmor expected_accessory{};
-  items::WriteInventoryArmorStats(expected_accessory.armor,
-                                  accessory.accessory);
+  InventoryOk(items::WriteInventoryArmorStats(
+      expected_accessory.armor, accessory.accessory, *InventoryCatalog()));
   expected_accessory.header.difficulty_flags = items::kLootDropped;
   CHECK(looted_accessory == expected_accessory);
 
   items::LootedArmor missed{};
-  CHECK_FALSE(items::RollEnemyAccessoryDrop(missed, accessory, host));
+  CHECK_FALSE(items::RollEnemyAccessoryDrop(missed, accessory, host,
+                                            *InventoryCatalog()));
   CHECK(missed == items::LootedArmor{});
 }
 
 TEST_CASE("Dropped armour fills the first free armour slot",
           "[items-slice][items]") {
   items::ArmorLoadout armor{};
-  armor.armor = MakePart(0x21, 2);
+  armor.armor = MakePart(143, 2);
   armor.drop_rate = 200;
   std::array<items::LootedArmor, items::kLootArmorSlots> looted{};
   ScriptedHost host({0, 0, 0});
-  CHECK(items::RollEnemyArmorDrop(looted, armor, host));
+  CHECK(items::RollEnemyArmorDrop(looted, armor, host, *InventoryCatalog()));
   items::LootedArmor expected{};
-  items::WriteInventoryArmorStats(expected.armor, armor.armor);
+  InventoryOk(items::WriteInventoryArmorStats(expected.armor, armor.armor,
+                                              *InventoryCatalog()));
   expected.header.difficulty_flags = items::kLootDropped;
   CHECK(looted[0] == expected);
   CHECK(looted[1] == items::LootedArmor{});
-  CHECK(items::RollEnemyArmorDrop(looted, armor, host));
+  CHECK(items::RollEnemyArmorDrop(looted, armor, host, *InventoryCatalog()));
   CHECK(looted[1] == expected);
 
   // With both slots full the draw is still taken and nothing drops.
   const auto full = looted;
-  CHECK_FALSE(items::RollEnemyArmorDrop(looted, armor, host));
+  CHECK_FALSE(
+      items::RollEnemyArmorDrop(looted, armor, host, *InventoryCatalog()));
   CHECK(looted == full);
   CHECK(host.bounds.size() == 3);
 }
@@ -2328,28 +2220,36 @@ TEST_CASE("Dropped armour fills the first free armour slot",
 TEST_CASE("An enemy's guaranteed and random items fill the item rows",
           "[items-slice][items]") {
   items::BattleLoot loot{};
-  loot.misc[0] = {0x99, 0, 9};
+  loot.misc[0] = {3, {VS::test_support::ItemDefinition(323), 9}};
   const std::array<items::MiscItemStack, items::kGuaranteedDropCount> none{};
-  CHECK_FALSE(items::CopyGuaranteedEnemyItemDrops(loot, none));
-  CHECK(loot.misc[0] == items::LootedItem{0, 0, 9});
+  CHECK_FALSE(
+      items::CopyGuaranteedEnemyItemDrops(loot, none, *InventoryCatalog()));
+  CHECK(loot.misc[0] == items::LootedItem{});
 
   const std::array<items::MiscItemStack, items::kGuaranteedDropCount> stacks{
       {{0, 4, 0}, {0x150, 3, 0}}};
-  CHECK(items::CopyGuaranteedEnemyItemDrops(loot, stacks));
-  CHECK(loot.misc[0] == items::LootedItem{0, 0, 9});
-  CHECK(loot.misc[1] == items::LootedItem{0x150, items::kLootDropped, 3});
+  CHECK(items::CopyGuaranteedEnemyItemDrops(loot, stacks, *InventoryCatalog()));
+  CHECK(loot.misc[0] == items::LootedItem{});
+  CHECK(loot.misc[1] ==
+        items::LootedItem{items::kLootDropped,
+                          {VS::test_support::ItemDefinition(0x150), 3}});
 }
 
 TEST_CASE("An enemy's random item fills the third item row when drawn",
           "[items-slice][items]") {
   items::BattleLoot loot{};
   ScriptedHost host({5, 4});
-  CHECK_FALSE(items::RollEnemyItemDrop(loot, {0, 255, 0}, host));
+  CHECK_FALSE(
+      items::RollEnemyItemDrop(loot, {0, 255, 0}, host, *InventoryCatalog()));
   CHECK(host.bounds.empty());
-  CHECK_FALSE(items::RollEnemyItemDrop(loot, {0x160, 5, 0}, host));
-  CHECK(loot.misc[2] == items::LootedItem{0x160, 0, 0});
-  CHECK(items::RollEnemyItemDrop(loot, {0x161, 5, 0}, host));
-  CHECK(loot.misc[2] == items::LootedItem{0x161, items::kLootDropped, 1});
+  CHECK_FALSE(
+      items::RollEnemyItemDrop(loot, {0x160, 5, 0}, host, *InventoryCatalog()));
+  CHECK(loot.misc[2] == items::LootedItem{});
+  CHECK(
+      items::RollEnemyItemDrop(loot, {0x161, 5, 0}, host, *InventoryCatalog()));
+  CHECK(loot.misc[2] ==
+        items::LootedItem{items::kLootDropped,
+                          {VS::test_support::ItemDefinition(0x161), 1}});
 }
 
 namespace {
@@ -2359,19 +2259,19 @@ items::EnemyDrops ArmouredEnemy() {
   enemy.weapon = DroppingWeapon(1);
   enemy.equipment_drop_chances.weapon = {1,
                                          items::kLegacyDropChanceDenominator};
-  enemy.shield.base = MakePart(0x41, 3);
+  enemy.shield.base = MakePart(127, 3);
   enemy.shield.drop_rate = 1;
   enemy.equipment_drop_chances.shield = {1,
                                          items::kLegacyDropChanceDenominator};
-  enemy.accessory.accessory = MakePart(0x61, 1);
+  enemy.accessory.accessory = MakePart(207, 1);
   enemy.accessory.drop_rate = 1;
   enemy.equipment_drop_chances.accessory = {
       1, items::kLegacyDropChanceDenominator};
-  enemy.limb_armor[1].armor = MakePart(0x21, 2);
+  enemy.limb_armor[1].armor = MakePart(143, 2);
   enemy.limb_armor[1].drop_rate = 1;
   enemy.equipment_drop_chances.armor[1] = {1,
                                            items::kLegacyDropChanceDenominator};
-  enemy.limb_armor[4].armor = MakePart(0x22, 2);
+  enemy.limb_armor[4].armor = MakePart(144, 2);
   enemy.limb_armor[4].drop_rate = 1;
   enemy.equipment_drop_chances.armor[4] = {1,
                                            items::kLegacyDropChanceDenominator};
@@ -2389,7 +2289,7 @@ TEST_CASE("Enemy loot uses exact equipment drop chance denominators",
 
   FakeLootFlow dropped;
   ScriptedHost below_threshold({512, 0, 0});
-  items::QueueEnemyLoot(enemy, dropped, below_threshold);
+  items::QueueEnemyLoot(enemy, dropped, below_threshold, *InventoryCatalog());
   CHECK(below_threshold.bounds ==
         std::vector<std::int32_t>{1024, items::kDropRateDraw,
                                   items::kDropRateDraw});
@@ -2398,7 +2298,7 @@ TEST_CASE("Enemy loot uses exact equipment drop chance denominators",
 
   FakeLootFlow missed;
   ScriptedHost at_threshold({513, 0, 0});
-  items::QueueEnemyLoot(enemy, missed, at_threshold);
+  items::QueueEnemyLoot(enemy, missed, at_threshold, *InventoryCatalog());
   CHECK(at_threshold.bounds == below_threshold.bounds);
   CHECK(missed.calls == std::vector<std::string>{"reserve", "release"});
   CHECK(missed.pushed.empty());
@@ -2409,7 +2309,7 @@ TEST_CASE("An enemy's loot is rolled into a reserved list entry",
   const auto enemy = ArmouredEnemy();
   FakeLootFlow list;
   ScriptedHost host({0, 9, 9, 0, 0, 0});
-  items::QueueEnemyLoot(enemy, list, host);
+  items::QueueEnemyLoot(enemy, list, host, *InventoryCatalog());
   CHECK(host.bounds == std::vector<std::int32_t>(6, items::kDropRateDraw));
   CHECK(list.calls == std::vector<std::string>{"reserve", "push"});
   CHECK(list.droppers == std::vector<std::int32_t>{4});
@@ -2421,14 +2321,18 @@ TEST_CASE("An enemy's rolled loot keeps only the equipment that dropped",
           "[items-slice][items]") {
   FakeLootFlow list;
   ScriptedHost host({0, 9, 9, 0, 0, 0});
-  items::QueueEnemyLoot(ArmouredEnemy(), list, host);
+  items::QueueEnemyLoot(ArmouredEnemy(), list, host, *InventoryCatalog());
   REQUIRE(list.pushed.size() == 1);
   const auto& loot = list.pushed.front();
   CHECK(loot.shield == items::LootedShield{});
   CHECK(loot.accessory == items::LootedArmor{});
-  CHECK(loot.armor[0].armor.id == 0x21);
-  CHECK(loot.armor[1].armor.id == 0x22);
-  CHECK(loot.misc[2] == items::LootedItem{0x170, items::kLootDropped, 1});
+  CHECK(loot.armor[0].armor.definition ==
+        VS::test_support::ItemDefinition(143));
+  CHECK(loot.armor[1].armor.definition ==
+        VS::test_support::ItemDefinition(144));
+  CHECK(loot.misc[2] ==
+        items::LootedItem{items::kLootDropped,
+                          {VS::test_support::ItemDefinition(0x170), 1}});
 }
 
 TEST_CASE("An enemy's loot entry is released when nothing new drops",
@@ -2437,7 +2341,7 @@ TEST_CASE("An enemy's loot entry is released when nothing new drops",
   bare.actor_id = 2;
   FakeLootFlow nothing;
   ScriptedHost nothing_host;
-  items::QueueEnemyLoot(bare, nothing, nothing_host);
+  items::QueueEnemyLoot(bare, nothing, nothing_host, *InventoryCatalog());
   CHECK(nothing_host.bounds ==
         std::vector<std::int32_t>(3, items::kDropRateDraw));
   CHECK(nothing.calls == std::vector<std::string>{"reserve", "release"});
@@ -2447,13 +2351,13 @@ TEST_CASE("An enemy's loot entry is released when nothing new drops",
   FakeLootFlow listed;
   listed.listed = {4};
   ScriptedHost listed_host;
-  items::QueueEnemyLoot(listed_enemy, listed, listed_host);
+  items::QueueEnemyLoot(listed_enemy, listed, listed_host, *InventoryCatalog());
   CHECK(listed.calls == std::vector<std::string>{"reserve", "release"});
 
   FakeLootFlow full;
   full.can_reserve = false;
   ScriptedHost full_host;
-  items::QueueEnemyLoot(listed_enemy, full, full_host);
+  items::QueueEnemyLoot(listed_enemy, full, full_host, *InventoryCatalog());
   CHECK(full.calls == std::vector<std::string>{"reserve"});
   CHECK(full_host.bounds.empty());
 }
@@ -2477,7 +2381,7 @@ TEST_CASE("Scripted loot is listed under the script's dropper",
   const std::array<items::MiscItemStack, items::kGuaranteedDropCount> loot{
       {{0x150, 2, 0}, {0, 0, 0}}};
   FakeLootFlow flow;
-  items::PresentScriptedLoot(loot, flow, flow);
+  items::PresentScriptedLoot(loot, flow, flow, *InventoryCatalog());
   CHECK(flow.calls ==
         std::vector<std::string>{"reserve", "push", "open-scripted"});
   CHECK(flow.droppers ==
@@ -2485,14 +2389,14 @@ TEST_CASE("Scripted loot is listed under the script's dropper",
 
   const std::array<items::MiscItemStack, items::kGuaranteedDropCount> none{};
   FakeLootFlow empty;
-  items::PresentScriptedLoot(none, empty, empty);
+  items::PresentScriptedLoot(none, empty, empty, *InventoryCatalog());
   CHECK(empty.calls ==
         std::vector<std::string>{"reserve", "release", "resume"});
 
   FakeLootFlow listed;
   listed.can_reserve = false;
   listed.empty = false;
-  items::PresentScriptedLoot(loot, listed, listed);
+  items::PresentScriptedLoot(loot, listed, listed, *InventoryCatalog());
   CHECK(listed.calls == std::vector<std::string>{"reserve", "open-scripted"});
 }
 
@@ -2556,8 +2460,7 @@ TEST_CASE("A room's chests open again when their script flag is set",
 TEST_CASE("A room's chest section holds whole chest records",
           "[items-slice][items]") {
   constexpr auto kChestBytes =
-      static_cast<std::uint32_t>(sizeof(items::TreasureChest));
-  static_assert(kChestBytes == 0x234);
+      static_cast<std::uint32_t>(items::layout::kTreasureChestBytes);
   CHECK(items::RoomTreasureChests(std::nullopt) == 0);
   CHECK(items::RoomTreasureChests(0U) == 0);
   CHECK(items::RoomTreasureChests(kChestBytes - 1) == 0);
@@ -2566,7 +2469,8 @@ TEST_CASE("A room's chest section holds whole chest records",
   std::array<items::TreasureChest, 2> chests{Chest({1, 2, 0, 0}),
                                              Chest({3, 4, 0, 0})};
   items::BattleLoot loot{};
-  loot.misc[0] = {0x150, items::kLootDropped, 2};
+  loot.misc[0] = {items::kLootDropped,
+                  {VS::test_support::ItemDefinition(0x150), 2}};
   CHECK(items::LoadRoomChestLoot(chests, loot) == ItemsStatus::kOk);
   CHECK(chests[0].loot == loot);
   CHECK(chests[1].loot == items::BattleLoot{});
@@ -2588,19 +2492,16 @@ constexpr int CategoryId(ItemCategory category) {
 
 TEST_CASE("Ashley's live inventory counts item ids", "[items-slice][items]") {
   LiveItemsState state;
-  std::copy(kUpperIds.begin(), kUpperIds.end(),
-            std::begin(VS::Items::itemCategoryUpperIds));
-  items::InventoryContents counted{};
-  counted.blades[3].id = 7;
-  counted.misc[1] = {55, 9, 0};
-  VS::Items::inventory = counted;
+  InventoryValue(items::LiveInventory().Add(MakeInventoryBlade(7)));
+  InventoryValue(items::LiveInventory().Add(
+      items::MiscItem{VS::test_support::ItemDefinition(323), 9}));
   CHECK(items::CountLiveInventoryItem(7) == 1);
   CHECK(items::CountLiveInventoryItem(8) == 0);
-  CHECK(items::CountLiveInventoryItem(55) == 9);
-  CHECK(items::CountLiveInventoryItem(85) == 0);
+  CHECK(items::CountLiveInventoryItem(323) == 9);
+  CHECK(items::CountLiveInventoryItem(512) == 0);
   const auto saved = VS::State::LiveScriptFlag(1023);
-  for (const auto [id, count] :
-       {std::pair{7, 1}, std::pair{8, 0}, std::pair{55, 9}, std::pair{85, 0}}) {
+  for (const auto [id, count] : {std::pair{7, 1}, std::pair{8, 0},
+                                 std::pair{323, 9}, std::pair{512, 0}}) {
     const VS::Event::ScriptInstruction instruction{
         .command = {.opcode = 0x52, .arguments = {id, 1023}},
         .location = {},
@@ -2616,24 +2517,23 @@ TEST_CASE("Ashley's live inventory counts item ids", "[items-slice][items]") {
 TEST_CASE("Ashley's live inventory consumes misc items from the invoked slot",
           "[items-slice][items]") {
   LiveItemsState state;
-  VS::Items::inventory = MakeInventory();
-  VS::Items::miscItemInvoked = 5;
+  items::ReplaceLiveInventory(MakeInventory());
+  items::LiveInvokedMiscSlot() = 5;
   CHECK(items::ConsumeLiveMiscItem(0x150) == 1);
-  CHECK(VS::Items::inventory.misc[0] == items::InventoryMisc{0x150, 6, 1});
-  CHECK(VS::Items::miscItemInvoked == 5);
+  CHECK(items::LiveInventory().State().misc.front().item.count == 6);
+  CHECK(items::LiveInvokedMiscSlot() == 5);
   // An id below the invoked items rescans from the first slot.
   CHECK(items::ConsumeLiveMiscItem(0x100) == 0);
-  CHECK(VS::Items::miscItemInvoked == 0);
-  CHECK(VS::Items::inventory.misc[0].count == 6);
+  CHECK(items::LiveInvokedMiscSlot() == 0);
+  CHECK(items::LiveInventory().State().misc.front().item.count == 6);
 }
 
 TEST_CASE("Ashley's live inventory refuses categories outside its tables",
           "[items-slice][items]") {
   LiveItemsState state;
-  VS::Items::inventory = MakeInventory();
+  items::ReplaceLiveInventory(MakeInventory());
+  const auto before = items::LiveInventory().State();
   ItemsWarnings warnings;
-  inv::ClearLiveItemSlot(8, 1);
-  inv::ClearLiveItemSlot(-1, 1);
   CHECK(inv::CountLiveItems(8, nullptr) == 0);
   CHECK(inv::FindLiveFirstEmptySlot(-1, nullptr) == 0);
   // The manage row has no display order.
@@ -2641,37 +2541,33 @@ TEST_CASE("Ashley's live inventory refuses categories outside its tables",
         0);
   inv::RebuildLiveDisplayIndices(CategoryId(ItemCategory::kManage));
   inv::RebuildLiveDisplayIndices(8);
-  CHECK(inv::CopyLiveItem(CopyFlags(ItemCategory::kBlade, true), nullptr, 0,
-                          &VS::Items::inventory) == 0);
   constexpr std::string_view kCategory =
       "item category outside the inventory tables";
   CHECK(warnings.messages == std::vector<std::string>{
-                                 Refused("ClearItemSlot", kCategory),
-                                 Refused("ClearItemSlot", kCategory),
                                  Refused("CountItems", kCategory),
                                  Refused("FirstEmptySlot", kCategory),
                                  Refused("FindDisplayPosition", kCategory),
                                  Refused("RebuildDisplayIndices", kCategory),
                                  Refused("RebuildDisplayIndices", kCategory),
-                                 "CopyItem refused: null record",
                              });
-  CHECK(VS::Items::inventory == MakeInventory());
-  CHECK(VS::Items::inventoryIndices == items::InventoryIndices{});
+  CHECK(items::LiveInventory().State() == before);
 }
 
 TEST_CASE("Ashley's live inventory counts and finds slots in any inventory",
           "[items-slice][items]") {
   LiveItemsState state;
-  VS::Items::inventory = MakeInventory();
+  items::ReplaceLiveInventory(MakeInventory());
   ItemsWarnings warnings;
 
-  CHECK(inv::CountLiveItems(CategoryId(ItemCategory::kGem), nullptr) == 2);
+  CHECK(inv::CountLiveItems(CategoryId(ItemCategory::kGem), nullptr) == 4);
   CHECK(inv::FindLiveFirstEmptySlot(CategoryId(ItemCategory::kGrip), nullptr) ==
         0);
-  VS::Items::InventoryContents full{};
-  items::InventoryContents full_misc{};
-  for (auto& stack : full_misc.misc) stack = {1, 1, 0};
-  full = full_misc;
+  auto full = VS::test_support::EmptyInventory();
+  for (std::size_t i = 0;
+       i < full.Policy().Capacity(items::InventoryTable::kMisc); ++i) {
+    InventoryValue(
+        full.Add(items::MiscItem{VS::test_support::ItemDefinition(323), 1}));
+  }
   CHECK(inv::CountLiveItems(CategoryId(ItemCategory::kMisc), &full) == 64);
   CHECK(inv::FindLiveFirstEmptySlot(CategoryId(ItemCategory::kMisc), &full) ==
         64);
@@ -2681,61 +2577,64 @@ TEST_CASE("Ashley's live inventory counts and finds slots in any inventory",
 TEST_CASE("Ashley's live inventory commits slot, display and copy changes",
           "[items-slice][items]") {
   LiveItemsState state;
-  const auto inventory = MakeInventory();
-  VS::Items::inventory = inventory;
+  items::ReplaceLiveInventory(MakeInventory());
+  auto& inventory = items::LiveInventory();
   ItemsWarnings warnings;
 
-  inv::ClearLiveItemSlot(CategoryId(ItemCategory::kMisc), 1);
-  auto expected = inventory;
-  expected.misc[0] = Emptied<items::InventoryMisc>(1);
-  CHECK(VS::Items::inventory == expected);
+  const auto misc = InventoryHandle(inventory, items::InventoryTable::kMisc);
+  inv::ClearLiveItemSlot(misc);
+  CHECK_FALSE(inventory.Check(misc));
 
   inv::RebuildLiveDisplayIndices(CategoryId(ItemCategory::kGem));
-  auto indices = items::InventoryIndices{};
-  indices.gems[0] = 3;
-  indices.gems[1] = 5;
-  CHECK(VS::Items::inventoryIndices == indices);
+  CHECK(inventory.State().order.gems == std::vector<std::uint16_t>{2, 4, 6, 7});
   CHECK(inv::FindLiveDisplayPosition(CategoryId(ItemCategory::kGem), 4) == 2);
   CHECK(inv::FindLiveDisplayPosition(CategoryId(ItemCategory::kGem), 3) == 0);
 
-  VS::Items::InventoryContents other{};
-  CHECK(inv::CopyLiveItem(CopyFlags(ItemCategory::kBlade, true, 5), &other, 0,
-                          &VS::Items::inventory) == 1);
-  auto blade = Copied(inventory.blades[0], 1);
-  blade.assembled_weapon_index = 5;
-  CHECK(other.blades[0] == blade);
+  auto other = VS::test_support::EmptyInventory();
+  const auto copied = InventoryValue(inv::CopyLiveItem(
+      other, InventoryHandle(inventory, items::InventoryTable::kBlade),
+      inventory));
+  CHECK(copied.slot == 0);
+  CHECK(other.State().blades.front().item ==
+        inventory.State().blades.front().item);
   CHECK(warnings.messages.empty());
 }
 
-TEST_CASE("A live misc copy into another inventory lists Ashley's stacks",
+TEST_CASE("A live misc copy changes only the destination inventory",
           "[items-slice][items]") {
   LiveItemsState state;
-  VS::Items::inventory = MakeInventory();
+  items::ReplaceLiveInventory(MakeInventory());
+  const auto before = items::LiveInventory().State();
   ItemsWarnings warnings;
-  VS::Items::InventoryContents other{};
-  CHECK(inv::CopyLiveItem(CopyFlags(ItemCategory::kMisc, true), &other, 0,
-                          &VS::Items::inventory) == 1);
-  CHECK(other.misc[0] == items::InventoryMisc{0x150, 7, 0});
-  CHECK(VS::Items::inventoryIndices.misc[0] == 1);
-  CHECK(VS::Items::inventory == MakeInventory());
+  auto other = VS::test_support::EmptyInventory();
+  InventoryValue(inv::CopyLiveItem(
+      other,
+      InventoryHandle(items::LiveInventory(), items::InventoryTable::kMisc),
+      items::LiveInventory()));
+  CHECK(other.State().misc.front().item.count == 7);
+  CHECK(other.State().order.misc.empty());
+  InventoryOk(other.RebuildOrder(items::InventoryTable::kMisc));
+  CHECK(other.State().order.misc == std::vector<std::uint16_t>{0});
+  CHECK(items::LiveInventory().State() == before);
   CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("Ashley's live loadouts are refused without her battle actor",
           "[items-slice][items]") {
   LiveItemsState state;
-  VS::Items::inventory = MakeInventory();
-  VS::Items::InventoryArmor record{};
-  record = MakeInventoryArmor(0x21);
+  items::ReplaceLiveInventory(MakeInventory());
+  const auto before = items::LiveInventory().State();
+  const auto armor =
+      InventoryHandle(items::LiveInventory(), items::InventoryTable::kArmor);
   ItemsWarnings warnings;
   VS::Battle::characterState = nullptr;
   inv::UnequipLiveWeapon();
   inv::UnequipLiveShield();
   inv::StoreLiveEquippedStats();
-  items::EquipLiveAshleyArmor(2, &record);
+  items::EquipLiveAshleyArmor(2, armor);
   state.actor.stats = nullptr;
   VS::Battle::characterState = &state.actor;
-  items::EquipLiveAshleyAccessory(&record);
+  items::EquipLiveAshleyAccessory(armor);
   constexpr std::string_view kActor = "actor outside the battle actor table";
   CHECK(warnings.messages == std::vector<std::string>{
                                  Refused("UnequipWeapon", kActor),
@@ -2744,41 +2643,45 @@ TEST_CASE("Ashley's live loadouts are refused without her battle actor",
                                  Refused("EquipAshleyArmor", kActor),
                                  Refused("EquipAshleyAccessory", kActor),
                              });
-  CHECK(VS::Items::inventory == MakeInventory());
+  CHECK(items::LiveInventory().State() == before);
 }
 
 TEST_CASE("Unequipping Ashley's live shield clears every equipped mark",
           "[items-slice][items]") {
   LiveItemsState state;
   auto inventory = MakeInventory();
-  VS::Items::inventory = inventory;
+  items::ReplaceLiveInventory(inventory);
   items::ShieldLoadout shield{};
   shield.base.id = 4;
   state.stats.shield = shield;
   FakeStatusHost host(0);
-  CHECK(items::EquipAshleyShield(shield, nullptr, inventory, host) ==
-        ItemsStatus::kOk);
+  InventoryOk(items::EquipAshleyShield(shield, std::nullopt, inventory, host));
   ItemsWarnings warnings;
   inv::UnequipLiveShield();
   CHECK(state.stats.shield == shield);
-  const auto unequipped = VS::Items::inventory;
-  for (const auto& entry : unequipped.shields) CHECK(entry.is_equipped == 0);
-  CHECK(unequipped.weapons == inventory.weapons);
+  const auto& unequipped = items::LiveInventory().State();
+  for (const auto& entry : unequipped.shields) CHECK_FALSE(entry.item.equipped);
+  CHECK(unequipped.weapons == inventory.State().weapons);
   CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("Ashley's live armour and accessory follow the equip rules",
           "[items-slice][items]") {
   LiveItemsState state;
-  VS::Items::InventoryArmor record{};
-  record = MakeInventoryArmor(0x21);
+  items::ReplaceLiveInventory(MakeInventory());
+  const auto armor =
+      InventoryHandle(items::LiveInventory(), items::InventoryTable::kArmor);
+  const auto ring =
+      InventoryHandle(items::LiveInventory(), items::InventoryTable::kArmor, 1);
   ItemsWarnings warnings;
-  items::EquipLiveAshleyArmor(2, &record);
-  CHECK(state.stats.limbs[2].armor == ExpectedInventoryArmor(0x21));
+  items::EquipLiveAshleyArmor(2, armor);
+  CHECK(state.stats.limbs[2].armor.inventory_item == armor);
+  CHECK(state.stats.limbs[2].armor.armor.id == 143);
   CHECK(state.stats.limbs[1].armor == items::ArmorLoadout{});
-  items::EquipLiveAshleyArmor(6, &record);
-  items::EquipLiveAshleyAccessory(&record);
-  CHECK(state.stats.accessory == ExpectedInventoryAccessory(0x21));
+  items::EquipLiveAshleyArmor(6, armor);
+  items::EquipLiveAshleyAccessory(ring);
+  CHECK(state.stats.accessory.inventory_item == ring);
+  CHECK(state.stats.accessory.accessory.id == 207);
 
   auto rebuilt = state.stats.limbs[2].armor;
   items::RebuildArmorClassAffinity(rebuilt);
@@ -2900,11 +2803,12 @@ TEST_CASE("The live room's first chest takes the room's loot",
   ItemsWarnings warnings;
 
   const items::BattleLoot& loot = room.Chests()[0].loot;
-  CHECK(loot.misc[0] ==
-        items::LootedItem{.item_id = 0x150,
-                          .difficulty_flags = items::kLootDropped,
-                          .count = 2});
-  CHECK(loot == items::ChestLoot(RoomLoot()));
+  CHECK(
+      loot.misc[0] ==
+      items::LootedItem{.difficulty_flags = items::kLootDropped,
+                        .item = {VS::test_support::ItemDefinition(0x150), 2}});
+  CHECK(loot ==
+        InventoryValue(items::ChestLoot(RoomLoot(), InventoryCatalog())));
   CHECK(room.Chests()[1].loot == items::BattleLoot{});
   CHECK(warnings.messages.empty());
 }
@@ -2938,6 +2842,7 @@ namespace content = VS::Content;
 content::RoomLoot FullRoomLoot() {
   content::RoomLootBlade blade;
   blade.item = 1;
+  blade.category = 1;
   blade.max_dp = 300;
   blade.dp = 250;
   blade.strength = -4;
@@ -2951,14 +2856,17 @@ content::RoomLoot FullRoomLoot() {
   blade.material = 4;
   content::RoomLootGrip grip;
   grip.item = 96;
+  grip.category = 1;
   grip.gem_slots = 2;
   grip.types.at(2) = -3;
   content::RoomLootGem gem;
-  gem.item = 0xC0;
+  gem.item = 261;
   gem.agility = -2;
   gem.affinities.at(6) = 5;
   content::RoomLootArmor armor;
   armor.item = 128;
+  armor.category = 1;
+  armor.gem_slots = 1;
   armor.max_dp = 50;
   armor.types.at(0) = -1;
   content::RoomLoot loot;
@@ -2973,8 +2881,12 @@ content::RoomLoot FullRoomLoot() {
       .difficulty_flags = 2, .record = grip};
   loot.shield = content::RoomLootShield{
       .difficulty_flags = 1, .shield = armor, .gems = {gem}};
+  armor.item = 143;
+  armor.category = 2;
   loot.armor = {std::nullopt, content::RoomLootPart<content::RoomLootArmor>{
                                   .difficulty_flags = 3, .record = armor}};
+  armor.item = 207;
+  armor.category = 7;
   loot.accessory = content::RoomLootPart<content::RoomLootArmor>{
       .difficulty_flags = 2, .record = armor};
   loot.gem = content::RoomLootPart<content::RoomLootGem>{.difficulty_flags = 3,
@@ -2988,11 +2900,11 @@ content::RoomLoot FullRoomLoot() {
 // The weapon slot keeps signed statistics, the blade's packed bits, gem gaps
 // and the name.
 void CheckChestWeapon(const items::LootedWeapon& weapon) {
-  CHECK(weapon.blade.strength == -4);
-  CHECK(weapon.blade.DamageType() == 2);
-  CHECK(weapon.blade.CostType() == 4);
+  CHECK(weapon.blade.attributes.strength == -4);
+  CHECK(weapon.blade.damage_type == 2);
+  CHECK(weapon.blade.cost_type == 4);
   CHECK(weapon.blade.range.AttackShapeAngle() == 17);
-  CHECK(weapon.gems[0] == items::InventoryGem{});
+  CHECK_FALSE(weapon.gems[0]);
   CHECK(std::string_view(weapon.name.data()) == "\x0B\x24\x37\xE7");
 }
 
@@ -3001,23 +2913,26 @@ void CheckChestGaps(const items::BattleLoot& loot) {
   CHECK(loot.armor[0] == items::LootedArmor{});
   CHECK(loot.armor[1].header.difficulty_flags == 3);
   CHECK(loot.misc[0] == items::LootedItem{});
-  CHECK(loot.misc[1] ==
-        items::LootedItem{.item_id = 0x150, .difficulty_flags = 3, .count = 2});
+  CHECK(
+      loot.misc[1] ==
+      items::LootedItem{.difficulty_flags = 3,
+                        .item = {VS::test_support::ItemDefinition(0x150), 2}});
 }
 }  // namespace
 
-TEST_CASE("A room's typed loot is the loot record its room file holds",
+TEST_CASE("A room's native loot survives the room import boundary",
           "[items-slice][items]") {
   content::RoomGameplay records;
   records.loot = FullRoomLoot();
   content::MpdFile file;
   REQUIRE(content::EncodeRoomGameplay(records, nullptr, file).has_value());
-  REQUIRE(file.loot.size() == sizeof(items::BattleLoot));
-  items::BattleLoot encoded{};
-  std::memcpy(&encoded, file.loot.data(), sizeof encoded);
-
-  const items::BattleLoot loot = items::ChestLoot(*records.loot);
-  CHECK(loot == encoded);
+  REQUIRE(file.loot.size() == items::layout::kBattleLootBytes);
+  const auto decoded = InventoryValue(content::DecodeRoomGameplay(file));
+  if (!decoded.records.loot) FAIL("canonical room loot missing");
+  const auto loot =
+      InventoryValue(items::ChestLoot(*records.loot, InventoryCatalog()));
+  CHECK(loot == InventoryValue(items::ChestLoot(*decoded.records.loot,
+                                                InventoryCatalog())));
   CheckChestWeapon(loot.weapon);
   CheckChestGaps(loot);
 }
@@ -3051,6 +2966,6 @@ TEST_CASE("Items native bindings retire the module entries they replace",
   CHECK(resolve(0x80083430u) ==
         reinterpret_cast<void*>(&items::CalculateLiveItemRecovery));
   CHECK(resolve(0x800F1900u) == static_cast<void*>(&VS::Items::lootListHead));
-  CHECK(resolve(0x800F5210u) ==
-        static_cast<void*>(&VS::Items::miscItemInvoked));
+  CHECK(resolve(0x800F5210u) == nullptr);
+  CHECK(resolve(0x800E8214u) == nullptr);
 }

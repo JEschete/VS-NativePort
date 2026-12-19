@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
@@ -29,6 +30,7 @@
 #include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomEffectsLive.hpp"
+#include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Items/Loot.hpp"
@@ -100,6 +102,7 @@ class LiveLootList final : public LootList {
     auto* node = std::exchange(lootListHead, nullptr);
     while (node != nullptr) {
       auto* const next = node->next;
+      std::destroy_at(node);
       Core::Memory::FreeLiveFromHighEnd(node);
       node = next;
     }
@@ -108,7 +111,9 @@ class LiveLootList final : public LootList {
  private:
   void FreeReserved() {
     if (reserved_ == nullptr) return;
-    Core::Memory::FreeLiveFromHighEnd(std::exchange(reserved_, nullptr));
+    auto* const node = std::exchange(reserved_, nullptr);
+    std::destroy_at(node);
+    Core::Memory::FreeLiveFromHighEnd(node);
   }
 
   VS::Items::LootListNode* reserved_ = nullptr;
@@ -202,7 +207,7 @@ void QueueLiveEnemyLoot(const VS::Battle::Actor* enemy) {
   }
   LiveLootList list;
   Live::LiveItemRandom random;
-  QueueEnemyLoot(*drops, list, random);
+  QueueEnemyLoot(*drops, list, random, LiveInventory().Items());
 }
 
 // decomp: BATTLE.PRG func_8006FB48 (src/BATTLE/BATTLE.PRG/146C.c:3076)
@@ -221,7 +226,7 @@ void PresentLiveScriptedLoot(int id0, int count0, int id1, int count1) {
   }};
   LiveLootList list;
   LiveLootFlowHost flow;
-  PresentScriptedLoot(items, list, flow);
+  PresentScriptedLoot(items, list, flow, LiveInventory().Items());
 }
 
 // decomp: BATTLE.PRG func_8008A6FC (src/BATTLE/BATTLE.PRG/146C.c:15466)

@@ -107,21 +107,8 @@ class World final : public detail::DetailsWorld {
 
 class Records final : public VS::Items::ContainerWorld {
  public:
-  VS::Items::ContainerStorage storage;
-  std::vector<std::pair<VS::Items::ItemCategory, std::size_t>> reads;
-  bool wrong_type = false;
-  std::uint16_t Capacity(VS::Items::ItemCategory category) override {
-    return storage.Capacity(category);
-  }
-  Record Read(VS::Items::ItemCategory category, std::size_t index) override {
-    reads.emplace_back(category, index);
-    if (wrong_type) return VS::Items::InventoryMisc{};
-    return storage.Read(category, index);
-  }
-  void Write(VS::Items::ItemCategory category, std::size_t index,
-             const Record& item) override {
-    storage.Write(category, index, item);
-  }
+  VS::Items::ContainerStorage storage = container_test_models::Storage();
+  VS::Items::InventoryModel& Inventory() override { return storage.items; }
   [[noreturn]] void Refuse(std::string_view reason) override {
     throw std::out_of_range(std::string(reason));
   }

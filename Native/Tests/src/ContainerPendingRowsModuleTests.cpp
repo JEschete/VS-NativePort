@@ -19,14 +19,14 @@ bool IsBound(unsigned address, Entry entry) {
 TEST_CASE("F02979 binds its actual MENUD two-word int-return ABI",
           "[container-pending-rows-module][F02979]") {
   static_assert(std::is_same_v<decltype(&rows::FindLivePendingTransfer),
-                               int (*)(int, int)>);
+                               int (*)(VS::Items::ItemHandle)>);
   CHECK(IsBound(0x801069B0, &rows::FindLivePendingTransfer));
 }
 
 TEST_CASE("F02980 binds its actual MENUD two-word void-return ABI",
           "[container-pending-rows-module][F02980]") {
   static_assert(std::is_same_v<decltype(&rows::AppendLivePendingTransfer),
-                               void (*)(int, int)>);
+                               void (*)(VS::Items::ItemHandle)>);
   CHECK(IsBound(0x80106A04, &rows::AppendLivePendingTransfer));
 }
 
@@ -40,6 +40,6 @@ TEST_CASE("F02981 binds its actual MENUD zero-argument void ABI",
 TEST_CASE("F02982 binds its actual MENUD category/text/type/buffer ABI",
           "[container-pending-rows-module][F02982]") {
   static_assert(std::is_same_v<decltype(&rows::BuildLiveItemRows),
-                               int (*)(int, char**, int*, char*)>);
+                               int (*)(int, rows::ItemRowsWorkspace&)>);
   CHECK(IsBound(0x80106C64, &rows::BuildLiveItemRows));
 }

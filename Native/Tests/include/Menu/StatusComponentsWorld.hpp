@@ -68,15 +68,9 @@ class World final : public Framework::ItemTextHost,
     arguments.strings.at(slot) = text;
     string_slots.push_back(slot);
   }
-  std::optional<Items::WeaponLoadout> InventoryWeaponLoadout(
-      const Items::InventoryWeapon&) override {
-    Refuse("unexpected inventory weapon lookup");
-    return std::nullopt;
-  }
-  std::optional<Items::ShieldLoadout> InventoryShieldLoadout(
-      const Items::InventoryShield&) override {
-    Refuse("unexpected inventory shield lookup");
-    return std::nullopt;
+  const Items::InventoryModel* Inventory() override {
+    Refuse("unexpected inventory lookup");
+    return nullptr;
   }
 
   void ShowBladeStats(const Items::WeaponLoadout& weapon) override {
@@ -214,7 +208,7 @@ inline Items::WeaponLoadout Weapon() {
   weapon.grip.id = 101;
   weapon.grip.category = 4;
   weapon.gems[0].id = 261;
-  weapon.gems[2].id = 322;
+  weapon.gems[2].id = 307;
   return weapon;
 }
 }  // namespace vs_test::status_components

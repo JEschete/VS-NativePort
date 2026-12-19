@@ -16,6 +16,7 @@
 #include "Field/CollisionSampling.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Items/ItemRecords.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 
 // A synthetic room as the current room's instance for one test's scope
 // (Field/LoadedRoom.hpp, #198): the records the room's consumers read in
@@ -141,7 +142,7 @@ inline void ZeroPlatforms(std::vector<Field::MovingPlatform>& platforms,
 class ScopedRoomInstance {
  public:
   explicit ScopedRoomInstance(Content::RoomDefinition room = {})
-      : instance_(&Field::InstallCurrentRoom(std::move(room))) {}
+      : instance_(&Field::InstallCurrentRoom(std::move(room), ItemCatalog())) {}
   ~ScopedRoomInstance() { Field::ClearCurrentRoom(); }
   ScopedRoomInstance(const ScopedRoomInstance&) = delete;
   ScopedRoomInstance& operator=(const ScopedRoomInstance&) = delete;
@@ -188,6 +189,10 @@ class ScopedRoomInstance {
   void RebuildHeights() const { RebuildRoomHeights(*instance_); }
 
  private:
+  static const Items::InventoryModel::Catalog& ItemCatalog() {
+    static const auto catalog = AllItemCatalog();
+    return catalog;
+  }
   Field::RoomInstance* instance_;
 };
 

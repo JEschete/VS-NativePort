@@ -262,10 +262,8 @@ Result<void> CheckSockets(const InventoryState& state,
   for (std::size_t socket = 0; socket < sockets.size(); ++socket) {
     if (!sockets[socket]) continue;
     const auto gem = *sockets[socket];
-    const bool unrecordable =
-        table == InventoryTable::kShield && gem >= kShieldGemSlotMask;
-    if (socket >= capacity || unrecordable ||
-        ItemAt(state.gems, gem) == nullptr || gems_used[gem]) {
+    if (socket >= capacity || ItemAt(state.gems, gem) == nullptr ||
+        gems_used[gem]) {
       return SlotError(
           policy.scope, table, slot,
           std::format("gems[{}]={}: dangling, duplicate or excess reference",
@@ -978,8 +976,8 @@ Result<void> CheckRecordAttributes(const Attributes& attributes,
   return {};
 }
 
-Result<void> CheckRecordAttributes(const InventoryState& state,
-                                   const InventoryPolicy& policy) {
+Result<void> CheckRecordRepresentation(const InventoryState& state,
+                                       const InventoryPolicy& policy) {
   Result<void> valid;
   ForEachTable(state, [&](InventoryTable table, const auto& entries) {
     for (const auto& entry : entries) {
@@ -993,6 +991,15 @@ Result<void> CheckRecordAttributes(const InventoryState& state,
       }
     }
   });
+  if (!valid) return valid;
+  for (const auto& entry : state.shields) {
+    for (const auto& socket : entry.item.gems) {
+      if (socket && *socket >= kShieldGemSlotMask) {
+        return SlotError(policy.scope, InventoryTable::kShield, entry.slot,
+                         "gem slot exceeds the legacy shield reference");
+      }
+    }
+  }
   return valid;
 }
 
@@ -1314,7 +1321,7 @@ InventoryModel::Result<InventoryRecords> InventoryModel::ToInventoryRecords()
         std::format("{} is not the carried inventory", m_policy_.scope));
   }
   InventoryRecords records;
-  const auto exact = CheckRecordAttributes(m_state_, m_policy_);
+  const auto exact = CheckRecordRepresentation(m_state_, m_policy_);
   if (!exact) return std::unexpected(exact.error());
   Export(m_state_, m_policy_, *m_catalog_, records.items);
   ExportOrder(m_state_.order, records.order);
@@ -1328,7 +1335,7 @@ InventoryModel::Result<ContainerData> InventoryModel::ToContainerRecords()
         std::format("{} is not the storage container", m_policy_.scope));
   }
   ContainerData records;
-  const auto exact = CheckRecordAttributes(m_state_, m_policy_);
+  const auto exact = CheckRecordRepresentation(m_state_, m_policy_);
   if (!exact) return std::unexpected(exact.error());
   Export(m_state_, m_policy_, *m_catalog_, records);
   return records;
@@ -1340,9 +1347,14 @@ ItemHandle InventoryModel::MakeHandle(InventoryTable table,
 }
 
 std::optional<ItemHandle> InventoryModel::HandleAt(InventoryTable table,
-                                                   std::uint16_t slot) const {
-  if (!Holds(m_state_, table, slot)) return std::nullopt;
-  return MakeHandle(table, slot);
+                                                   std::size_t slot) const {
+  if (static_cast<std::size_t>(table) >= kInventoryTableCount ||
+      slot >= m_policy_.Capacity(table)) {
+    return std::nullopt;
+  }
+  const auto native_slot = static_cast<std::uint16_t>(slot);
+  if (!Holds(m_state_, table, native_slot)) return std::nullopt;
+  return MakeHandle(table, native_slot);
 }
 
 InventoryModel::Result<void> InventoryModel::Check(ItemHandle handle) const {
@@ -1381,6 +1393,32 @@ const GemItem* InventoryModel::Gem(ItemHandle handle) const {
 }
 const MiscItem* InventoryModel::Misc(ItemHandle handle) const {
   return Check(handle) ? LookupIn<MiscItem>(m_state_, handle) : nullptr;
+}
+
+InventoryModel::Result<std::optional<ItemHandle>> InventoryModel::Parent(
+    ItemHandle part) const {
+  const auto valid = Check(part);
+  if (!valid) return std::unexpected(valid.error());
+  for (const auto& weapon : m_state_.weapons) {
+    if ((part.table == InventoryTable::kBlade &&
+         weapon.item.blade == part.slot) ||
+        (part.table == InventoryTable::kGrip &&
+         weapon.item.grip == part.slot) ||
+        (part.table == InventoryTable::kGem &&
+         std::ranges::find(weapon.item.gems, part.slot) !=
+             weapon.item.gems.end())) {
+      return HandleAt(InventoryTable::kWeapon, weapon.slot);
+    }
+  }
+  if (part.table == InventoryTable::kGem) {
+    for (const auto& shield : m_state_.shields) {
+      if (std::ranges::find(shield.item.gems, part.slot) !=
+          shield.item.gems.end()) {
+        return HandleAt(InventoryTable::kShield, shield.slot);
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 InventoryModel::Result<void> InventoryModel::Commit(InventoryState next) {
@@ -1458,18 +1496,29 @@ InventoryModel::Result<ItemHandle> InventoryModel::Add(MiscItem item) {
 
 InventoryModel::Result<ItemHandle> InventoryModel::Deliver(
     WeaponDelivery delivery) {
+  if (delivery.gems.size() > kWeaponGemCount) {
+    return std::unexpected("weapon delivery exceeds its gem sockets");
+  }
   auto next = m_state_;
   auto blade = Insert(next.blades, m_policy_, std::move(delivery.blade));
   if (!blade) return std::unexpected(blade.error());
   auto grip = Insert(next.grips, m_policy_, std::move(delivery.grip));
   if (!grip) return std::unexpected(grip.error());
-  auto gems = PlaceGems(next, m_policy_, std::move(delivery.gems));
-  if (!gems) return std::unexpected(gems.error());
-  auto weapon = Insert(next.weapons, m_policy_,
-                       WeaponItem{.blade = *blade,
-                                  .grip = *grip,
-                                  .gems = *gems,
-                                  .name = delivery.name});
+  std::vector<GemItem> present;
+  for (auto& gem : delivery.gems) {
+    if (gem) present.push_back(std::move(*gem));
+  }
+  const auto placed = PlaceGems(next, m_policy_, std::move(present));
+  if (!placed) return std::unexpected(placed.error());
+  GemSockets gems{};
+  std::size_t component = 0;
+  for (std::size_t socket = 0; socket < delivery.gems.size(); ++socket) {
+    if (delivery.gems[socket]) gems[socket] = (*placed)[component++];
+  }
+  auto weapon = Insert(
+      next.weapons, m_policy_,
+      WeaponItem{
+          .blade = *blade, .grip = *grip, .gems = gems, .name = delivery.name});
   if (!weapon) return std::unexpected(weapon.error());
   auto committed = Commit(std::move(next));
   if (!committed) return std::unexpected(committed.error());
@@ -1478,12 +1527,24 @@ InventoryModel::Result<ItemHandle> InventoryModel::Deliver(
 
 InventoryModel::Result<ItemHandle> InventoryModel::Deliver(
     ShieldDelivery delivery) {
+  if (delivery.gems.size() > kWeaponGemCount) {
+    return std::unexpected("shield delivery exceeds its gem sockets");
+  }
   auto next = m_state_;
-  auto gems = PlaceGems(next, m_policy_, std::move(delivery.gems));
-  if (!gems) return std::unexpected(gems.error());
+  std::vector<GemItem> present;
+  for (auto& gem : delivery.gems) {
+    if (gem) present.push_back(std::move(*gem));
+  }
+  const auto placed = PlaceGems(next, m_policy_, std::move(present));
+  if (!placed) return std::unexpected(placed.error());
+  GemSockets gems{};
+  std::size_t component = 0;
+  for (std::size_t socket = 0; socket < delivery.gems.size(); ++socket) {
+    if (delivery.gems[socket]) gems[socket] = (*placed)[component++];
+  }
   auto shield =
       Insert(next.shields, m_policy_,
-             ShieldItem{.base = std::move(delivery.base), .gems = *gems});
+             ShieldItem{.base = std::move(delivery.base), .gems = gems});
   if (!shield) return std::unexpected(shield.error());
   auto committed = Commit(std::move(next));
   if (!committed) return std::unexpected(committed.error());
@@ -1859,6 +1920,41 @@ InventoryModel::Result<void> InventoryModel::UpdateItem(ItemHandle handle,
   return Commit(std::move(next));
 }
 
+InventoryModel::Result<void> InventoryModel::MoveMiscCount(ItemHandle source,
+                                                           ItemHandle target,
+                                                           std::uint8_t count) {
+  auto valid = RequireKind(source, InventoryTable::kMisc);
+  if (valid) valid = RequireKind(target, InventoryTable::kMisc);
+  if (!valid) return valid;
+  const auto* from = Misc(source);
+  const auto* to = Misc(target);
+  if (from == nullptr || to == nullptr || source == target || count == 0) {
+    return std::unexpected(
+        "misc movement requires distinct stacks and a quantity");
+  }
+  if (from->definition != to->definition || count > from->count ||
+      static_cast<unsigned>(to->count) + count > Inventory::kMiscStackLimit) {
+    return std::unexpected("misc movement exceeds the compatible stack bounds");
+  }
+  auto prepared = *this;
+  auto receiving = *to;
+  receiving.count = static_cast<std::uint8_t>(receiving.count + count);
+  valid = prepared.Update(prepared.MakeHandle(target.table, target.slot),
+                          std::move(receiving));
+  if (!valid) return valid;
+  const auto staged_source = prepared.MakeHandle(source.table, source.slot);
+  if (count == from->count) {
+    valid = prepared.Remove(staged_source);
+  } else {
+    auto remaining = *from;
+    remaining.count = static_cast<std::uint8_t>(remaining.count - count);
+    valid = prepared.Update(staged_source, std::move(remaining));
+  }
+  if (!valid) return valid;
+  ApplyPrepared(std::move(prepared));
+  return {};
+}
+
 InventoryModel::Result<void> InventoryModel::Update(ItemHandle handle,
                                                     BladeItem item) {
   return UpdateItem(handle, std::move(item));
@@ -1878,6 +1974,32 @@ InventoryModel::Result<void> InventoryModel::Update(ItemHandle handle,
 InventoryModel::Result<void> InventoryModel::Update(ItemHandle handle,
                                                     MiscItem item) {
   return UpdateItem(handle, std::move(item));
+}
+
+InventoryModel::Result<void> InventoryModel::Update(
+    std::span<const ItemUpdate> items) {
+  auto next = m_state_;
+  for (const auto& item : items) {
+    const auto valid = Check(item.handle);
+    if (!valid) return valid;
+    const auto replaced = std::visit(
+        [&](const auto& value) -> Result<void> {
+          if constexpr (std::is_same_v<std::decay_t<decltype(value)>,
+                                       ItemName>) {
+            if (item.handle.table != InventoryTable::kWeapon) {
+              return HandleError(m_policy_.scope, item.handle,
+                                 "only a weapon has a name");
+            }
+            ItemAt(next.weapons, item.handle.slot)->name = value;
+            return {};
+          } else {
+            return Replace(next, m_policy_.scope, item.handle, value);
+          }
+        },
+        item.value);
+    if (!replaced) return replaced;
+  }
+  return Commit(std::move(next));
 }
 
 InventoryModel::Result<void> InventoryModel::Rename(ItemHandle weapon,

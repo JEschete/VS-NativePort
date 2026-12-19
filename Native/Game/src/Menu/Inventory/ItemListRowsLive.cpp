@@ -11,6 +11,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
@@ -29,7 +30,7 @@ using Items::ItemCategory;
 
 constexpr std::uint64_t kRefusalLogLimit = 16;
 constexpr std::uint64_t kRefusalLogInterval = 1024;
-// VS::Menu::Inventory::CategoryOrders() names the seven item tables.
+// The seven item tables exclude the manage row.
 constexpr auto kManage = ItemCategory::kManage;
 constexpr auto kOrderedCategories = static_cast<std::size_t>(kManage);
 std::uint64_t refusals = 0;
@@ -67,29 +68,6 @@ std::string_view Describe(ItemRowsRefusal refusal) {
   return "item list refused";
 }
 
-std::span<const std::uint8_t> OrderTable(ItemCategory category) {
-  const auto& order = VS::Items::inventoryIndices;
-  const std::array<std::span<const std::uint8_t>, kOrderedCategories> tables{
-      order.weapons, order.blades, order.grips, order.shields,
-      order.armor,   order.gems,   order.misc};
-  return tables[static_cast<std::size_t>(category)];
-}
-
-// The order from VS::Menu::Inventory::CategoryOrders()[category] to the end of
-// the index table holding it, or nullopt outside every table.
-std::optional<std::span<const std::uint8_t>> KnownOrder(ItemCategory category) {
-  const auto* pointer =
-      VS::Menu::Inventory::CategoryOrders()[static_cast<std::size_t>(category)];
-  if (pointer == nullptr) return std::nullopt;
-  for (std::size_t table = 0; table < kOrderedCategories; ++table) {
-    const auto entries = OrderTable(static_cast<ItemCategory>(table));
-    for (std::size_t offset = 0; offset < entries.size(); ++offset) {
-      if (pointer == &entries[offset]) return entries.subspan(offset);
-    }
-  }
-  return std::nullopt;
-}
-
 // The `stride`-byte rows a live heap payload holds from `buffer` on.
 std::size_t HeapRows(const void* buffer, std::size_t stride) {
   if (buffer == nullptr) return 0;
@@ -121,39 +99,41 @@ class LiveItemRowsWorld final : public ItemRowsWorld {
 
   void FormatRow(ItemCategory category, std::size_t slot,
                  std::size_t row) override {
-    auto& inventory = VS::Items::inventory;
+    const auto& inventory = Items::LiveInventory();
+    const auto item =
+        Items::Inventory::ItemOccupancyId(category, slot, inventory);
+    if (!item) {
+      Refuse("item row references a missing native instance");
+      return;
+    }
     // The core bounded every row by the caller's heap payloads.
     char** text = menu_text_ + (row * 2);
     int* type = row_types_ + row;
     void* buffer = text_buf_ + (row * Framework::kRowDescriptionBufferBytes);
     switch (category) {
       case ItemCategory::kWeapon:
-        Framework::FormatLiveInventoryWeaponRow(
-            &std::span(inventory.weapons)[slot], text, type, buffer);
+        Framework::FormatLiveInventoryWeaponRow(*item, text, type, buffer);
         break;
       case ItemCategory::kBlade:
-        Framework::FormatLiveBladeRow(&std::span(inventory.blades)[slot], text,
-                                      type, buffer);
+        Framework::FormatLiveBladeRow(inventory.Blade(*item), text, type,
+                                      buffer);
         break;
       case ItemCategory::kGrip:
-        Framework::FormatLiveGripRow(&std::span(inventory.grips)[slot], text,
-                                     type, buffer);
+        Framework::FormatLiveGripRow(inventory.Grip(*item), text, type, buffer);
         break;
       case ItemCategory::kShield:
-        Framework::FormatLiveInventoryShieldRow(
-            &std::span(inventory.shields)[slot], text, type, buffer);
+        Framework::FormatLiveInventoryShieldRow(*item, text, type, buffer);
         break;
       case ItemCategory::kArmor:
-        Framework::FormatLiveInventoryArmorRow(
-            &std::span(inventory.armor)[slot], text, type, buffer);
+        Framework::FormatLiveInventoryArmorRow(inventory.Armor(*item), text,
+                                               type, buffer);
         break;
       case ItemCategory::kGem:
-        Framework::FormatLiveGemRow(&std::span(inventory.gems)[slot], text,
-                                    type, buffer);
+        Framework::FormatLiveGemRow(inventory.Gem(*item), text, type, buffer);
         break;
       case ItemCategory::kMisc:
-        Framework::FormatLiveMiscItemRow(&std::span(inventory.misc)[slot], text,
-                                         type, buffer);
+        Framework::FormatLiveMiscItemRow(inventory.Misc(*item), text, type,
+                                         buffer);
         break;
       case ItemCategory::kManage:
         break;
@@ -209,23 +189,20 @@ int BuildLiveRows(ItemRowsContext context, int item_category, char* menu_text[],
     return 0;
   }
   const auto category = static_cast<ItemCategory>(item_category);
-  const auto order = KnownOrder(category);
-  if (!order) {
-    Refuse("item list order outside the inventory index tables");
-    return 0;
-  }
+  const auto order = CategoryOrder(category);
+  miscActions.resize(
+      Items::LiveInventory().Policy().Capacity(Items::InventoryTable::kMisc));
   const ItemRowsInput input{
       .category = category,
       .context = context,
-      .order = *order,
-      .capacity =
-          std::span(VS::Items::kCategoryCapacities)[static_cast<std::size_t>(
-              item_category)],
+      .order = order,
+      .capacity = order.size(),
       .misc_action_map = VS::Menu::Inventory::kMiscItemToActionMap,
+      .misc_action_capacity = miscActions.size(),
       .row_capacity = RowCapacity(menu_text, row_types, text_buf),
   };
   LiveItemRowsWorld world(menu_text, row_types, text_buf);
-  const auto rows = BuildItemRows(input, VS::Items::inventory, world);
+  const auto rows = BuildItemRows(input, Items::LiveInventory(), world);
   if (!rows) {
     Refuse(Describe(rows.error()));
     return 0;
@@ -238,8 +215,8 @@ int BuildLiveRows(ItemRowsContext context, int item_category, char* menu_text[],
 // _getParentWeaponIndex), 80104EC0.
 int LiveParentWeaponIndex(int item_category, int index) {
   const auto parent =
-      ParentWeaponIndex(item_category, index, VS::Items::inventory);
-  if (!parent || *parent > Items::kWeaponSlots) {
+      ParentWeaponIndex(item_category, index, Items::LiveInventory());
+  if (!parent) {
     Refuse(parent ? Describe(ItemRowsRefusal::kParentWeapon)
                   : Describe(ItemRowsRefusal::kSlot));
     return 0;
@@ -251,8 +228,8 @@ int LiveParentWeaponIndex(int item_category, int index) {
 // _getParentShieldIndex), 80104F50.
 int LiveParentShieldIndex(int item_category, int item_index) {
   const auto parent =
-      ParentShieldIndex(item_category, item_index, VS::Items::inventory);
-  if (!parent || *parent > Items::kShieldSlots) {
+      ParentShieldIndex(item_category, item_index, Items::LiveInventory());
+  if (!parent) {
     Refuse(parent ? Describe(ItemRowsRefusal::kParentShield)
                   : Describe(ItemRowsRefusal::kSlot));
     return 0;

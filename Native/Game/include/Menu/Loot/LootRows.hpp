@@ -7,15 +7,28 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
+#include <vector>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/LootRecords.hpp"
 
 namespace VS::Menu::Loot {  // NOLINT(readability-identifier-naming)
 // A working inventory holds at most one item per inventory slot, so one row
 // per slot covers every staged item.
-inline constexpr std::size_t kLootRowCapacity = sizeof(Items::InventoryIndices);
+[[nodiscard]] constexpr std::size_t LootRowCapacity(
+    const Items::InventoryPolicy& policy) {
+  std::size_t capacity = 0;
+  for (const auto slots : policy.capacities) capacity += slots;
+  return capacity;
+}
+inline constexpr std::size_t kLootRowCapacity = {
+    LootRowCapacity(Items::kCarriedPolicy),
+};
+inline constexpr std::size_t kNoLootSelection = {
+    std::numeric_limits<std::size_t>::max(),
+};
 // Rows the loot window shows at once.
 inline constexpr std::int32_t kVisibleLootRows = 8;
 // Claimed key items at or above this id raise their script flag.
@@ -27,8 +40,7 @@ inline constexpr std::int32_t kKeyItemFlagBase = 438;
 struct LootRow {
   // An Items::ItemCategory value.
   std::uint8_t category{};
-  // The 0-based slot of the staged item in its category's table.
-  std::uint8_t item_index{};
+  Items::ItemHandle item{};
   // The screen's slide-in step; staging clears it.
   std::uint8_t slide_step{};
   // 1 when Ashley has room for the item, then the screen's row state.
@@ -38,11 +50,11 @@ struct LootRow {
 
 // decomp: _lootListCount, _lootListOffset and _selectedLoot.
 struct LootCursor {
-  std::uint8_t count{};
+  std::size_t count{};
   // The first visible row.
-  std::uint8_t offset{};
-  // The selected row relative to `offset`; 0xFF with no rows.
-  std::uint8_t selected{};
+  std::size_t offset{};
+  // The selected row relative to `offset`; kNoLootSelection with no rows.
+  std::size_t selected{};
   friend bool operator==(const LootCursor&, const LootCursor&) = default;
 };
 
@@ -57,7 +69,7 @@ class ClaimCheck {
   virtual ~ClaimCheck() = default;
 
   [[nodiscard]] virtual bool Fits(const LootRow& row,
-                                  const Items::InventoryContents& staged) = 0;
+                                  const Items::InventoryModel& staged) = 0;
 };
 
 // The drops of one loot record, in the order the original stages them.
@@ -85,16 +97,15 @@ struct StagedDrop {
 // The drops the current rows came from. Drops that did not fit (no row or
 // no bag room) stay in their records for the next batch.
 struct StagingBatch {
-  std::array<StagedDrop, kLootRowCapacity> drops{};
-  std::size_t count{};
+  std::vector<StagedDrop> drops;
   bool deferred{};
 };
 
 struct LootStaging {
-  Items::InventoryContents inventory{};
-  std::array<LootRow, kLootRowCapacity> rows{};
+  Items::InventoryModel& inventory;
+  std::span<LootRow> rows;
   LootCursor cursor{};
-  StagingBatch batch{};
+  StagingBatch& batch;
   // decomp: vs_main_stateFlags.difficulty
   std::uint8_t difficulty{};
 };
@@ -107,16 +118,17 @@ struct CategoryCount {
 };
 
 void RefreshClaimableRows(LootStaging& staging, ClaimCheck& check);
-// Appends a row for 1-based `slot`; refuses (and changes nothing) when every
-// row is used.
+[[nodiscard]] Items::ItemsStatus CheckLootRow(
+    const LootRow& row, const Items::InventoryModel& inventory);
+// Refuses stale/foreign handles, a mismatched category or a full row list.
 [[nodiscard]] bool AppendLootRow(LootStaging& staging,
                                  Items::ItemCategory category,
-                                 std::int32_t slot);
+                                 Items::ItemHandle item);
 // The items of `counted` that claiming `row` would add, including a staged
 // weapon's parts and set gems.
 [[nodiscard]] CategoryCount CountContainedCategory(
     Items::ItemCategory counted, const LootRow& row,
-    const Items::InventoryContents& inventory);
+    const Items::InventoryModel& inventory);
 // The difficulty bits of `difficulty_flags` that allow the drop; nonzero
 // allows it.
 [[nodiscard]] std::int32_t DropDifficultyMatch(std::int32_t difficulty_flags,

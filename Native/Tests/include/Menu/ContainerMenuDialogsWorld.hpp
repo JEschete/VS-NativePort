@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Items/ContainerTestModels.hpp"
 #include "Menu/Container/ContainerMenuDialogs.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 
@@ -82,8 +83,8 @@ struct DialogWorld : dialogs::MenuDialogWorld, dialogs::ItemRowRestoreWorld {
       framework::kItemHelpBytes, VS::Render::kTextTerminator);
   std::vector<std::uint8_t> container = std::vector<std::uint8_t>(
       kContainerTextBytes, VS::Render::kTextTerminator);
-  items::ContainerStorage first_owner;
-  items::ContainerStorage second_owner;
+  items::ContainerStorage first_owner = container_test_models::Storage();
+  items::ContainerStorage second_owner = container_test_models::Storage();
   items::ContainerWorld* active = &first_owner;
   std::vector<Event> events;
   std::function<void(Operation)> callback;

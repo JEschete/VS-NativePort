@@ -1,5 +1,6 @@
 #include <array>
-#include <stdexcept>
+#include <memory>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -7,435 +8,402 @@
 
 namespace {
 namespace items = VS::Items;
-using container_transfers_tests::BagWorld;
-using container_transfers_tests::Check;
-using container_transfers_tests::Copy;
-using items::ItemCategory;
+namespace sample = container_test_models;
+using Table = items::InventoryTable;
+using Category = items::ItemCategory;
 }  // namespace
 
-TEST_CASE("F02934 copies only misc and merges selected pending slots",
-          "[container-transfers][F02934]") {
-  items::ContainerStorage preview;
-  items::ContainerStorage other;
-  items::ContainerStorage staged;
-  preview.items.weapons[0].blade = 9;
-  other.items.misc[0] = {.id = 12, .count = 95, .index = 41};
-  staged.items.misc[255] = {.id = 12, .count = 8, .index = 99};
-  const std::array<std::uint16_t, 4> pending{0x100, 0x600, 0, 0x601};
-  items::PreviewTransferredMisc(preview, other, staged, pending);
-  CHECK(preview.items.misc[0].count == 100);
-  CHECK(preview.items.misc[1].count == 3);
-  CHECK(preview.items.misc[1].index == 0);
-  CHECK(preview.items.weapons[0].blade == 9);
-  CHECK(other.items.misc[0].count == 95);
-  CHECK(staged.items.misc[255].count == 8);
-}
-
-TEST_CASE("F02934 refuses a missing terminator after completed preview writes",
-          "[container-transfers][F02934]") {
-  items::ContainerStorage preview;
-  items::ContainerStorage other;
-  items::ContainerStorage staged;
-  other.items.misc[0].id = 15;
-  const std::array<std::uint16_t, 1> pending{0x101};
-  CHECK_THROWS_AS(
-      items::PreviewTransferredMisc(preview, other, staged, pending),
-      std::out_of_range);
-  CHECK(preview.items.misc[0].id == 15);
-}
-
-TEST_CASE("F02935 counts occupied preview records rather than quantities",
-          "[container-transfers][F02935]") {
-  items::ContainerStorage preview;
-  items::ContainerStorage other;
-  items::ContainerStorage staged;
-  other.items.misc[0] = {.id = 3, .count = 100};
-  other.items.misc[255] = {.id = 4, .count = 0};
-  staged.items.misc[0] = {.id = 3, .count = 1};
-  const std::array<std::uint16_t, 2> pending{0x601, 0};
-  CHECK(items::RefreshMiscTransferCount(preview, other, staged, pending) == 3);
-  CHECK(preview.items.misc[1].id == 3);
-  other.items.misc = {};
-  CHECK(items::RefreshMiscTransferCount(preview, other, staged,
-                                        std::array<std::uint16_t, 1>{0}) == 0);
-}
-
-TEST_CASE(
-    "F02936 weapon dry check and shared gem copies preserve source ownership",
-    "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  source.items.weapons[0] = {.index = 5,
-                             .blade = 64,
-                             .grip = 64,
-                             .is_equipped = 1,
-                             .gems = {192, 192, 0, 77}};
-  source.items.weapons[0].name[0] = 'W';
-  source.items.blades[63].id = 11;
-  source.items.grips[63].id = 12;
-  source.items.gems[191].id = 13;
-  target.items.weapons[0].is_equipped = 1;
-  target.items.weapons[0].gems[3] = 165;
-  const auto original = source.items;
-  const auto original_target = target.items;
-  CHECK(items::CopyContainerItem(Check(ItemCategory::kWeapon), target, 0,
-                                 source) == 1);
-  CHECK(target.items == original_target);
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kWeapon), target, 0,
-                                 source) == 1);
-  CHECK(target.items.weapons[0].gems ==
-        std::array<std::uint8_t, 4>{1, 2, 0, 0});
-  CHECK(target.items.weapons[0].name[0] == 'W');
-  CHECK(target.items.weapons[0].is_equipped == 0);
-  CHECK(target.items.gems[1].set_item_index == 1);
-  CHECK(source.items == original);
-}
-
-TEST_CASE(
-    "F02936 preserves partial target construction before missing mandatory "
-    "grip",
-    "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  source.items.weapons[0].blade = 1;
-  source.items.blades[0].id = 7;
-  target.items.weapons[0].name[0] = 'X';
-  CHECK_THROWS_AS(
-      items::CopyContainerItem(Copy(ItemCategory::kWeapon), target, 0, source),
-      std::out_of_range);
-  CHECK(target.items.weapons[0].index == 1);
-  CHECK(target.items.weapons[0].blade == 1);
-  CHECK(target.items.weapons[0].name[0] == 0);
-  CHECK(target.items.blades[0].id == 7);
-  CHECK(target.items.grips[0].id == 0);
-}
-
-TEST_CASE("F02936 diagnoses zero blade after clearing aliased source weapon",
+TEST_CASE("Container transfer checks leave both native owners unchanged",
           "[container-transfers][F02936]") {
-  items::ContainerStorage owner;
-  owner.items.weapons[0].grip = 1;
-  owner.items.weapons[0].name[0] = 'A';
-  CHECK_THROWS_AS(
-      items::CopyContainerItem(Copy(ItemCategory::kWeapon), owner, 0, owner),
-      std::out_of_range);
-  CHECK(owner.items.weapons[0].index == 1);
-  CHECK(owner.items.weapons[0].grip == 0);
-  CHECK(owner.items.weapons[0].name[0] == 0);
+  auto source = sample::Model();
+  auto target = sample::Model();
+  const auto item =
+      sample::Take(source.Deliver(sample::Weapon({sample::Gem()})));
+  const auto before = source.State();
+  CHECK(items::CanTransferContainerItem(target, item, source).has_value());
+  CHECK(source.State() == before);
+  CHECK(target.State().weapons.empty());
+  CHECK(source.Check(item).has_value());
 }
 
-TEST_CASE(
-    "F02936 positive mandatory references may name valid empty part records",
-    "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  source.items.weapons[0].blade = 1;
-  source.items.weapons[0].grip = 64;
-  source.items.blades[0].recovery_delay = 32769;
-  source.items.grips[63].sub_id = 231;
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kWeapon), target, 0,
-                                 source) == 1);
-  CHECK(target.items.weapons[0].blade == 1);
-  CHECK(target.items.weapons[0].grip == 1);
-  CHECK(target.items.blades[0].id == 0);
-  CHECK(target.items.blades[0].recovery_delay == 32769);
-  CHECK(target.items.grips[0].sub_id == 231);
-}
-
-TEST_CASE("F02936 shield copies three optional gems with shield parent flag",
+TEST_CASE("Native container copy preserves full snapshots",
           "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  source.items.shields[31].base.id = 7;
-  source.items.shields[31].base.index = 91;
-  source.items.shields[31].is_equipped = 1;
-  source.items.shields[31].gems = {192, 0, 192, 17};
-  source.items.gems[191].id = 88;
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kShield), target, 31,
-                                 source) == 1);
-  CHECK(target.items.shields[0].base == source.items.shields[31].base);
-  CHECK(target.items.shields[0].is_equipped == 0);
-  CHECK(target.items.shields[0].gems ==
-        std::array<std::uint8_t, 4>{1, 0, 2, 0});
-  CHECK(target.items.gems[1].set_item_index == 0x81);
+  for (const bool fits : {true, false}) {
+    auto source_state = sample::SparseWeapon();
+    source_state.misc.push_back({255, sample::Misc(8)});
+    auto source = sample::Model(items::kStoragePolicy, source_state);
+    const auto selected = sample::Handle(source, Table::kMisc, 255);
+    auto policy = items::kCarriedPolicy;
+    policy.capacities[static_cast<std::size_t>(Table::kMisc)] = 1;
+    auto target = sample::Model(policy, sample::SparseWeapon(7, 15, 47));
+    sample::Take(target.Deliver(sample::Shield()));
+    sample::Take(target.Add(sample::Armor()));
+    const auto held = sample::Take(target.Add(sample::Misc(fits ? 90 : 95)));
+    sample::Accept(target.SetOrder(Table::kMisc, std::array{held}));
+    const auto target_before = target.State();
+    CHECK(
+        items::CanTransferContainerItem(target, selected, source).has_value() ==
+        fits);
+    CHECK(source.State() == source_state);
+    CHECK(target.State() == target_before);
+    auto expected = target_before;
+    if (fits) expected.misc.front().item.count = 98;
+    CHECK(items::CopyContainerItem(target, selected, source).has_value() ==
+          fits);
+    CHECK(source.State() == source_state);
+    CHECK(target.State() == expected);
+  }
 }
 
-TEST_CASE("F02936 aliased empty shield is zeroed before its base is reread",
+TEST_CASE("Container weapon copy preserves values and rebuilds all relations",
           "[container-transfers][F02936]") {
-  items::ContainerStorage owner;
-  owner.items.shields[0].base.material = 73;
-  owner.items.shields[0].gems[0] = 192;
-  owner.items.gems[191].id = 8;
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kShield), owner, 0,
-                                 owner) == 1);
-  CHECK(owner.items.shields[0].base.material == 0);
-  CHECK(owner.items.shields[0].gems[0] == 0);
-  CHECK(owner.items.gems[0].id == 0);
-  CHECK(owner.items.gems[191].id == 8);
+  auto source = sample::Model(items::kStoragePolicy, sample::SparseWeapon());
+  auto target = sample::Model();
+  const auto item = sample::Handle(source, Table::kWeapon, 31);
+  const auto copied =
+      sample::Take(items::CopyContainerItem(target, item, source));
+  const auto* weapon = target.Weapon(copied);
+  REQUIRE(weapon != nullptr);
+  if (weapon == nullptr) return;
+  const auto blade = sample::Handle(target, Table::kBlade, weapon->blade);
+  const auto gem = sample::Handle(target, Table::kGem);
+  CHECK(sample::Take(target.Parent(blade)) == std::optional{copied});
+  CHECK(sample::Take(target.Parent(gem)) == std::optional{copied});
+  CHECK(*target.Blade(blade) == sample::Blade());
+  CHECK_FALSE(target.Check(item).has_value());
+  CHECK(source.Check(item).has_value());
 }
 
-TEST_CASE(
-    "F02936 copies valid empty parts and preserves exact parent field widths",
-    "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  source.items.blades[63].recovery_delay = 49152;
-  source.items.grips[63].sub_id = 231;
-  source.items.gems[191].reserved3 = 199;
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kBlade, -1), target, 63,
-                                 source) == 1);
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kGrip, -1), target, 63,
-                                 source) == 1);
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kGem, -1), target, 191,
-                                 source) == 1);
-  CHECK(target.items.blades[0].assembled_weapon_index == 255);
-  CHECK(target.items.grips[0].assembled_weapon_index == 65535);
-  CHECK(target.items.gems[0].set_item_index == 65535);
-  CHECK(target.items.blades[0].recovery_delay == 49152);
+TEST_CASE("Container shield copy preserves sparse sockets without parent bits",
+          "[container-transfers][F02936][F02941]") {
+  auto source = sample::Storage();
+  auto target = sample::Storage();
+  const auto shield = sample::Take(source.items.Deliver(sample::Shield()));
+  const auto gem = sample::Take(source.items.Add(sample::Gem()));
+  sample::Accept(source.items.SetGems(shield, {std::nullopt, gem}));
+  const auto copied = sample::Take(
+      items::CopyContainerItem(target.items, shield, source.items));
+  const auto* record = target.items.Shield(copied);
+  REQUIRE(record != nullptr);
+  if (record == nullptr) return;
+  CHECK_FALSE(record->gems[0]);
+  REQUIRE(record->gems[1]);
+  if (!record->gems[1]) return;
+  const auto copied_gem =
+      sample::Handle(target.items, Table::kGem, *record->gems[1]);
+  CHECK(items::ContainerParentShieldIndex(copied_gem, target) == copied);
+  CHECK_FALSE(items::ContainerParentWeaponIndex(copied_gem, target));
 }
 
-TEST_CASE(
-    "F02936 full target and plain-part dry check do not read missing source",
-    "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  for (auto& blade : target.items.blades) blade.id = 1;
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kBlade), target, -1,
-                                 source) == 0);
-  target.items.blades[63].id = 0;
-  CHECK(items::CopyContainerItem(Check(ItemCategory::kBlade), target, -1,
-                                 source) == 64);
-  CHECK(target.items.blades[63].id == 0);
-  CHECK_THROWS_AS(
-      items::CopyContainerItem(Copy(ItemCategory::kBlade), target, -1, source),
-      std::out_of_range);
-}
-
-TEST_CASE("F02936 gem capacity counts duplicate attached references separately",
+TEST_CASE("Container copy keeps signed native attributes beyond byte storage",
           "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  source.items.weapons[0] = {.blade = 1, .grip = 1, .gems = {1, 1, 1, 0}};
-  for (auto& gem : target.items.gems) gem.id = 1;
-  target.items.gems[191].id = 0;
-  target.items.gems[190].id = 0;
-  CHECK(items::CopyContainerItem(Check(ItemCategory::kWeapon), target, 0,
-                                 source) == 0);
-  target.items.gems[189].id = 0;
-  CHECK(items::CopyContainerItem(Check(ItemCategory::kWeapon), target, 0,
-                                 source) == 1);
+  auto source = sample::Model();
+  auto target = sample::Model();
+  auto blade = sample::Blade();
+  blade.attributes = {.strength = 300, .intelligence = -270, .agility = 500};
+  const auto item = sample::Take(source.Add(blade));
+  const auto copied =
+      sample::Take(items::CopyContainerItem(target, item, source));
+  CHECK(target.Blade(copied)->attributes == blade.attributes);
+  CHECK(source.Check(item).has_value());
+}
+
+TEST_CASE("Container misc copies merge stacks before allocating another slot",
+          "[container-transfers][F02936]") {
+  auto source = sample::Model();
+  auto target = sample::Model(items::kCarriedPolicy);
+  const auto first = sample::Take(target.Add(sample::Misc(95)));
+  const auto item = sample::Take(source.Add(sample::Misc(9)));
+  const auto copied =
+      sample::Take(items::CopyContainerItem(target, item, source));
+  CHECK(target.Misc(first)->count == 100);
+  CHECK(target.Misc(copied)->count == 4);
+  CHECK(target.State().misc.size() == 2);
+  CHECK(source.Misc(item)->count == 9);
 }
 
 TEST_CASE(
-    "F02936 misc merging preserves existing indices and continues after zero "
-    "remainder",
+    "A full container accepts only a misc transfer that completely merges",
     "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  target.items.misc[0] = {.id = 2, .count = 99, .index = 91};
-  target.items.misc[1] = {.id = 2, .count = 150, .index = 92};
-  source.items.misc[0] = {.id = 2, .count = 1, .index = 4};
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kMisc), target, 0,
-                                 source) == 3);
-  CHECK(target.items.misc[0].count == 100);
-  CHECK(target.items.misc[1].count == 100);
-  CHECK(target.items.misc[2].count == 50);
-  CHECK(target.items.misc[0].index == 91);
-  CHECK(target.items.misc[2].index == 0);
+  auto policy = items::kStoragePolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kMisc)] = 1;
+  auto target = sample::Model(policy);
+  auto source = sample::Model();
+  const auto held = sample::Take(target.Add(sample::Misc(95)));
+  const auto fits = sample::Take(source.Add(sample::Misc(5)));
+  const auto overflow = sample::Take(source.Add(sample::Misc(1)));
+  CHECK(items::TransferContainerItem(target, fits, source).has_value());
+  const auto before = source.State();
+  CHECK_FALSE(
+      items::TransferContainerItem(target, overflow, source).has_value());
+  CHECK(target.Misc(held)->count == 100);
+  CHECK(source.State() == before);
+  CHECK(source.Check(overflow).has_value());
 }
 
 TEST_CASE(
-    "F02936 misc dry run and aliased records retain original merge behavior",
+    "Container transfer refuses every full assembly dependency atomically",
     "[container-transfers][F02936]") {
-  items::ContainerStorage owner;
-  owner.items.misc[0] = {.id = 2, .count = 60, .index = 77};
-  const auto original = owner.items;
-  CHECK(items::CopyContainerItem(Check(ItemCategory::kMisc), owner, 0, owner) ==
+  for (const auto table :
+       {Table::kWeapon, Table::kBlade, Table::kGrip, Table::kGem}) {
+    auto policy = items::kStoragePolicy;
+    policy.capacities[static_cast<std::size_t>(table)] = 0;
+    auto target = sample::Model(policy);
+    auto source = sample::Model();
+    const auto item =
+        sample::Take(source.Deliver(sample::Weapon({sample::Gem()})));
+    const auto before = source.State();
+    CHECK_FALSE(items::TransferContainerItem(target, item, source).has_value());
+    CHECK(source.State() == before);
+    CHECK(source.Check(item).has_value());
+    CHECK(target.State() == items::InventoryState{});
+  }
+}
+
+TEST_CASE("Invalid stale foreign and attached transfer handles cannot mutate",
+          "[container-transfers][F02936][F02940]") {
+  auto source = sample::Model();
+  auto target = sample::Model();
+  const auto weapon = sample::Take(source.Deliver(sample::Weapon()));
+  const auto part = sample::Handle(source, Table::kBlade);
+  const auto stale = sample::Take(source.Add(sample::Gem()));
+  sample::Accept(source.Remove(stale));
+  const auto foreign = sample::Take(target.Add(sample::Gem()));
+  const auto before_source = source.State();
+  const auto before_target = target.State();
+  for (const auto invalid : {items::ItemHandle{}, stale, foreign, part}) {
+    CHECK_FALSE(
+        items::TransferContainerItem(target, invalid, source).has_value());
+  }
+  CHECK(source.State() == before_source);
+  CHECK(target.State() == before_target);
+  CHECK(source.Check(weapon).has_value());
+}
+
+TEST_CASE("Equipped gadget bag equipment cannot be staged for chest transfer",
+          "[container-transfers][F02936]") {
+  auto source = sample::Model(items::kCarriedPolicy);
+  auto target = sample::Model();
+  const auto weapon = sample::Take(source.Deliver(sample::Weapon()));
+  sample::Accept(source.SetEquipped(weapon, true));
+  const auto before = source.State();
+  CHECK_FALSE(items::TransferContainerItem(target, weapon, source).has_value());
+  CHECK(source.State() == before);
+  CHECK(target.State().weapons.empty());
+}
+
+TEST_CASE("Misc preview handles the last default storage slot without packing",
+          "[container-transfers][F02934][F02935]") {
+  auto preview = sample::Storage();
+  auto receiving = sample::Storage(items::kCarriedPolicy);
+  items::InventoryState state;
+  state.misc.push_back({255, sample::Misc(9)});
+  auto staged = sample::Storage(items::kStoragePolicy, state);
+  sample::Take(receiving.items.Add(sample::Misc(95)));
+  const std::array pending{sample::Handle(staged.items, Table::kMisc, 255)};
+  CHECK(items::RefreshMiscTransferCount(preview, receiving, staged, pending) ==
         2);
-  CHECK(owner.items == original);
-  CHECK(items::CopyContainerItem(Copy(ItemCategory::kMisc), owner, 0, owner) ==
-        2);
-  CHECK(owner.items.misc[0].count == 100);
-  CHECK(owner.items.misc[1].count == 20);
-  CHECK(owner.items.misc[1].id == 2);
+  CHECK(preview.items.State().misc[0].item.count == 100);
+  CHECK(preview.items.State().misc[1].item.count == 4);
+  CHECK(staged.items.State() == state);
+  CHECK(receiving.items.State().misc[0].item.count == 95);
 }
 
-TEST_CASE("F02936 dry checking a zero quantity clamps the merge remainder",
-          "[container-transfers][F02936]") {
-  items::ContainerStorage target;
-  items::ContainerStorage source;
-  target.items.misc[0] = {.id = 12, .count = 1};
-  source.items.misc[0] = {.id = 12, .count = 0};
-  CHECK(items::CopyContainerItem(Check(ItemCategory::kMisc), target, 0,
-                                 source) == 1);
-  CHECK(target.items.misc[0].count == 1);
-  CHECK(target.items.misc[1].id == 0);
+TEST_CASE("Native misc preview preserves non-misc snapshot contents",
+          "[container-transfers][F02934]") {
+  auto preview = sample::Storage(items::kStoragePolicy, sample::SparseWeapon());
+  sample::Take(preview.items.Add(sample::Armor()));
+  auto receiving = sample::Storage();
+  sample::Take(receiving.items.Add(sample::Misc(95)));
+  auto staged = sample::Storage();
+  const auto misc = sample::Take(staged.items.Add(sample::Misc(8)));
+  const auto blade = sample::Take(staged.items.Add(sample::Blade(2)));
+  const auto receiving_before = receiving.items.State();
+  const auto staged_before = staged.items.State();
+  auto expected = preview.items.State();
+  expected.misc = {{0, sample::Misc(100)}, {1, sample::Misc(3)}};
+  items::PreviewTransferredMisc(preview, receiving, staged,
+                                std::array{blade, misc});
+  CHECK(preview.items.State() == expected);
+  CHECK(receiving.items.State() == receiving_before);
+  CHECK(staged.items.State() == staged_before);
+}
+
+TEST_CASE("Failed container previews retain their owned state and handles",
+          "[container-transfers][container-rollback][F02934]") {
+  auto preview = sample::Storage();
+  auto receiving = sample::Storage();
+  auto staged = sample::Storage();
+  const auto held = sample::Take(preview.items.Add(sample::Gem()));
+  const auto item = sample::Take(staged.items.Add(sample::Misc()));
+  const auto before = preview.items.State();
+  CHECK_THROWS(items::PreviewTransferredMisc(preview, receiving, staged,
+                                             std::array{item, item}));
+  CHECK(preview.items.State() == before);
+  sample::Accept(staged.items.Remove(item));
+  CHECK_THROWS(items::PreviewTransferredMisc(preview, receiving, staged,
+                                             std::array{item}));
+  CHECK(preview.items.State() == before);
+  CHECK(preview.items.Check(held).has_value());
+}
+
+TEST_CASE("Misc previews validate the destination policy before replacement",
+          "[container-transfers][container-rollback][F02934]") {
+  auto policy = items::kStoragePolicy;
+  policy.capacities[static_cast<std::size_t>(items::InventoryTable::kMisc)] = 1;
+  auto preview = sample::Storage(policy, sample::SparseWeapon());
+  const auto held =
+      sample::Handle(preview.items, items::InventoryTable::kWeapon, 31);
+  auto receiving = sample::Storage();
+  sample::Take(receiving.items.Add(sample::Misc(5)));
+  sample::Take(receiving.items.Add(sample::Misc(6, 324)));
+  auto staged = sample::Storage();
+  const auto before = preview.items.State();
+  const auto receiving_before = receiving.items.State();
+  CHECK_THROWS(items::PreviewTransferredMisc(preview, receiving, staged, {}));
+  CHECK(preview.items.State() == before);
+  CHECK(preview.items.Policy() == policy);
+  CHECK(preview.items.Check(held));
+  CHECK(receiving.items.State() == receiving_before);
+}
+
+TEST_CASE("Misc previews keep the destination catalog on incompatible input",
+          "[container-transfers][container-rollback][F02934]") {
+  auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      sample::Take(VS::Content::ItemCatalog::Create(
+          {{.id = "consumable.foreign",
+            .legacy_id = 323,
+            .kind = VS::Content::ItemKind::kConsumable}})));
+  items::ContainerStorage receiving(sample::Take(
+      items::InventoryModel::Create(catalog, items::kStoragePolicy)));
+  sample::Take(receiving.items.Add(
+      items::MiscItem{.definition = "consumable.foreign", .count = 5}));
+  auto preview = sample::Storage();
+  auto staged = sample::Storage();
+  const auto held = sample::Take(preview.items.Add(sample::Gem()));
+  const auto before = preview.items.State();
+  CHECK_THROWS(items::PreviewTransferredMisc(preview, receiving, staged, {}));
+  CHECK(preview.items.State() == before);
+  CHECK(preview.items.SharedCatalog() == sample::Catalog());
+  CHECK(preview.items.Check(held));
+}
+
+TEST_CASE("Batch chest commit preflights every transfer before mutating owners",
+          "[container-transfers][container-rollback]") {
+  auto policy = items::kStoragePolicy;
+  policy.capacities[static_cast<std::size_t>(Table::kMisc)] = 1;
+  auto target = sample::Model(policy);
+  auto source = sample::Model();
+  const auto held = sample::Take(target.Add(sample::Misc(75)));
+  const auto first = sample::Take(source.Add(sample::Misc(20)));
+  const auto second = sample::Take(source.Add(sample::Misc(20)));
+  const auto before = source.State();
+  CHECK_FALSE(
+      items::CommitContainerTransfers(target, source, std::array{first, second})
+          .has_value());
+  CHECK(target.Misc(held)->count == 75);
+  CHECK(source.State() == before);
+  CHECK(source.Check(first).has_value());
+  CHECK(source.Check(second).has_value());
+}
+
+TEST_CASE("Batch chest commit moves assemblies once and retires staged handles",
+          "[container-transfers][container-rollback]") {
+  auto source = sample::Model();
+  auto target = sample::Model(items::kCarriedPolicy);
+  const auto held = sample::Take(target.Add(sample::Misc()));
+  const auto weapon =
+      sample::Take(source.Deliver(sample::Weapon({sample::Gem()})));
+  std::vector<items::ItemHandle> pending;
+  items::RebuildPendingContainerItems(source, pending);
+  CHECK(pending.size() == 4);
+  CHECK(items::CommitContainerTransfers(target, source, pending).has_value());
+  CHECK(source.State().weapons.empty());
+  CHECK(source.State().gems.empty());
+  CHECK_FALSE(source.Check(weapon).has_value());
+  CHECK(target.Check(held).has_value());
+  CHECK(target.State().weapons.size() == 1);
+}
+
+TEST_CASE("Batch chest commit rejects stale foreign duplicate and orphan rows",
+          "[container-transfers][container-rollback]") {
+  auto source = sample::Model();
+  auto target = sample::Model();
+  const auto weapon =
+      sample::Take(source.Deliver(sample::Weapon({sample::Gem()})));
+  const auto part = sample::Handle(source, Table::kBlade);
+  const auto before = source.State();
+  CHECK_FALSE(items::CommitContainerTransfers(target, source,
+                                              std::array{weapon, weapon})
+                  .has_value());
+  CHECK_FALSE(items::CommitContainerTransfers(target, source, std::array{part})
+                  .has_value());
+  auto copy = source;
+  CHECK_FALSE(items::CommitContainerTransfers(target, copy, std::array{weapon})
+                  .has_value());
+  CHECK(source.State() == before);
+  CHECK(target.State().weapons.empty());
+}
+
+TEST_CASE("Native assembly transfers preserve references beyond byte slots",
+          "[container-transfers][F02936][F02940]") {
+  auto policy = items::kStoragePolicy;
+  policy.capacities.fill(601);
+  auto source = sample::Model(policy, sample::SparseWeapon(500, 550, 600));
+  auto target = sample::Model(items::kCarriedPolicy);
+  const auto weapon = sample::Handle(source, Table::kWeapon, 500);
+  const auto moved =
+      sample::Take(items::TransferContainerItem(target, weapon, source));
+  const auto blade = sample::Handle(target, Table::kBlade);
+  const auto gem = sample::Handle(target, Table::kGem);
+  CHECK(sample::Take(target.Parent(blade)) == std::optional{moved});
+  CHECK(sample::Take(target.Parent(gem)) == std::optional{moved});
+  CHECK_FALSE(source.Check(weapon).has_value());
+  CHECK(source.State().gems.empty());
 }
 
 TEST_CASE(
-    "F02937 prunes empty slots preserves duplicate order and appends missing "
-    "records",
-    "[container-transfers][F02937]") {
-  BagWorld world;
-  world.storage.items.blades[0].id = 1;
-  world.storage.items.blades[2].id = 2;
-  world.storage.items.blades[4].id = 3;
-  world.storage.items.blades[63].id = 4;
-  auto order = world.BagOrder(ItemCategory::kBlade);
-  order[0] = 5;
-  order[2] = 2;
-  order[3] = 5;
-  order[5] = 3;
-  items::RebuildContainerCategoryIndices(ItemCategory::kBlade, order,
-                                         world.storage);
-  CHECK(order[0] == 5);
-  CHECK(order[1] == 5);
-  CHECK(order[2] == 3);
-  CHECK(order[3] == 1);
-  CHECK(order[4] == 64);
-  CHECK(order[5] == 0);
-}
-
-TEST_CASE("F02937 retains earlier pruning before a later invalid record token",
-          "[container-transfers][F02937]") {
-  BagWorld world;
-  auto order = world.BagOrder(ItemCategory::kBlade);
-  order[0] = 1;
-  order[1] = 65;
-  CHECK_THROWS_AS(items::RebuildContainerCategoryIndices(ItemCategory::kBlade,
-                                                         order, world.storage),
-                  std::out_of_range);
-  CHECK(order[0] == 0);
-  CHECK(order[1] == 65);
-}
-
-TEST_CASE(
-    "F02937 refuses short and degenerate used orders without fabricated "
-    "completion",
-    "[container-transfers][F02937]") {
-  items::ContainerStorage owner;
-  std::array<std::uint16_t, 1> short_order{};
-  CHECK_THROWS_AS(items::RebuildContainerCategoryIndices(ItemCategory::kBlade,
-                                                         short_order, owner),
-                  std::out_of_range);
-  owner.capacities[1] = 1;
-  CHECK_NOTHROW(items::RebuildContainerCategoryIndices(ItemCategory::kBlade,
-                                                       short_order, owner));
-  owner.items.blades[0].id = 1;
-  short_order[0] = 1;
-  CHECK_THROWS_AS(items::RebuildContainerCategoryIndices(ItemCategory::kBlade,
-                                                         short_order, owner),
-                  std::out_of_range);
-}
-
-TEST_CASE(
-    "F02938 snapshots real inventory extents and zero extends byte display "
-    "tokens",
+    "Gadget bag snapshots keep carried policy and independent row handles",
     "[container-transfers][F02938]") {
-  BagWorld world;
-  world.storage.items.misc[255].id = 8;
-  world.storage.items.weapons[31].index = 32;
-  world.storage.indices.fill(65535);
-  world.inventory.weapons[0].is_equipped = 1;
-  world.inventory.blades[15].recovery_delay = 32769;
-  world.inventory.misc[63] = {.id = 65535, .count = 255, .index = 99};
-  world.indices.misc[0] = 255;
+  container_transfers_tests::BagWorld world;
+  const auto first = sample::Take(world.inventory.Add(sample::Misc(10)));
+  const auto second = sample::Take(world.inventory.Add(sample::Misc(20, 324)));
+  sample::Accept(
+      world.inventory.SetOrder(Table::kMisc, std::array{second, first}));
   items::SnapshotGadgetBag(world);
-  CHECK(world.storage.items.misc[63] == world.inventory.misc[63]);
-  CHECK(world.storage.items.misc[255].id == 0);
-  CHECK(world.storage.items.weapons[31].index == 0);
-  CHECK(world.storage.items.weapons[0].is_equipped == 1);
-  CHECK(world.storage.items.blades[15].recovery_delay == 32769);
-  CHECK(world.BagOrder(ItemCategory::kMisc)[0] == 255);
-  CHECK(world.BagOrder(ItemCategory::kMisc)[64] == 0);
+  const auto copied_second =
+      sample::Handle(world.storage.items, Table::kMisc, second.slot);
+  CHECK(world.storage.items.Policy() == items::kCarriedPolicy);
+  CHECK(world.storage.Order(Category::kMisc).front() == copied_second);
+  CHECK_FALSE(world.storage.items.Check(second).has_value());
+  CHECK(world.inventory.Check(second).has_value());
 }
 
-TEST_CASE("F02938 repeated entry clears stale records and display rows",
-          "[container-transfers][F02938]") {
-  BagWorld world;
-  world.inventory.misc[0].id = 9;
-  world.indices.misc[0] = 1;
-  items::SnapshotGadgetBag(world);
-  world.inventory.misc[0] = {};
-  world.indices.misc[0] = 0;
-  items::SnapshotGadgetBag(world);
-  CHECK(world.storage.items.misc[0].id == 0);
-  CHECK(world.BagOrder(ItemCategory::kMisc)[0] == 0);
-  CHECK(world.clears == 2);
-}
-
-TEST_CASE(
-    "F02939 keeps container slots distinct from truncated inventory display "
-    "tokens",
-    "[container-transfers][F02939]") {
-  BagWorld world;
-  world.storage.items.misc[0] = {.id = 5, .count = 3, .index = 71};
-  world.storage.items.misc[255] = {.id = 6, .count = 4, .index = 72};
-  auto order = world.BagOrder(ItemCategory::kMisc);
-  order[0] = 256;
-  order[1] = 1;
+TEST_CASE("Gadget bag commit preserves the staged owner and native row order",
+          "[container-transfers][F02939]") {
+  container_transfers_tests::BagWorld world;
+  const auto first = sample::Take(world.storage.items.Add(sample::Misc(10)));
+  const auto second =
+      sample::Take(world.storage.items.Add(sample::Misc(20, 324)));
+  world.storage.SetOrder(Category::kMisc, std::array{second, first});
   items::CommitGadgetBag(world);
-  CHECK(world.indices.misc[0] == 0);
-  CHECK(world.indices.misc[1] == 1);
-  CHECK(world.inventory.misc[0].id == 5);
-  CHECK(world.inventory.misc[0].index == 71);
-  CHECK(order[0] == 256);
-  CHECK(world.storage.items.misc[255].id == 6);
-  CHECK(world.order_calls[0] == 8);
+  CHECK(world.replacements == 1);
+  CHECK(world.inventory.Check(first).has_value());
+  CHECK(world.inventory.Check(second).has_value());
+  CHECK(world.inventory.State().order.misc ==
+        std::vector<std::uint16_t>{second.slot, first.slot});
 }
 
-TEST_CASE(
-    "F02939 repeated commit preserves duplicate rows and copies empty record "
-    "metadata",
-    "[container-transfers][F02939]") {
-  BagWorld world;
-  world.storage.items.blades[15].material = 65535;
-  world.storage.items.grips[0].id = 2;
-  auto order = world.BagOrder(ItemCategory::kGrip);
-  order[0] = 1;
-  order[2] = 1;
-  items::CommitGadgetBag(world);
-  CHECK(world.indices.grips[0] == 1);
-  CHECK(world.indices.grips[1] == 1);
-  CHECK(world.inventory.blades[15].material == 65535);
-  world.storage.items.grips[0].id = 0;
-  items::CommitGadgetBag(world);
-  CHECK(world.indices.grips[0] == 0);
-  CHECK(world.inventory.grips[0].id == 0);
-}
-
-TEST_CASE(
-    "F02940 returns parent field widths without masking nonshield upper bits",
-    "[container-transfers][F02940]") {
-  items::ContainerStorage owner;
-  owner.items.blades[63].assembled_weapon_index = 255;
-  owner.items.grips[63].assembled_weapon_index = 65535;
-  owner.items.gems[191].set_item_index = 0xFF01;
-  CHECK(items::ContainerParentWeaponIndex(ItemCategory::kBlade, 63, owner) ==
-        255);
-  CHECK(items::ContainerParentWeaponIndex(ItemCategory::kGrip, 63, owner) ==
-        65535);
-  CHECK(items::ContainerParentWeaponIndex(ItemCategory::kGem, 191, owner) ==
-        0xFF01);
-  owner.items.gems[191].set_item_index = 0xFF81;
-  CHECK(items::ContainerParentWeaponIndex(ItemCategory::kGem, 191, owner) == 0);
-  CHECK(items::ContainerParentWeaponIndex(ItemCategory::kArmor, -1, owner) ==
-        0);
-}
-
-TEST_CASE(
-    "F02941 returns only shield tagged seven-bit parent and checks used slots",
-    "[container-transfers][F02941]") {
-  items::ContainerStorage owner;
-  owner.items.gems[191].set_item_index = 0xFF81;
-  CHECK(items::ContainerParentShieldIndex(ItemCategory::kGem, 191, owner) == 1);
-  owner.items.gems[191].set_item_index = 0xFF01;
-  CHECK(items::ContainerParentShieldIndex(ItemCategory::kGem, 191, owner) == 0);
-  CHECK(items::ContainerParentShieldIndex(ItemCategory::kBlade, -1, owner) ==
-        0);
-  CHECK_THROWS_AS(
-      items::ContainerParentShieldIndex(ItemCategory::kGem, 192, owner),
-      std::out_of_range);
-  CHECK_THROWS_AS(
-      items::ContainerParentWeaponIndex(ItemCategory::kGrip, -1, owner),
-      std::out_of_range);
+TEST_CASE("Container parent lookup returns native owner handles for parts",
+          "[container-transfers][F02940][F02941]") {
+  auto storage = sample::Storage();
+  const auto weapon =
+      sample::Take(storage.items.Deliver(sample::Weapon({sample::Gem()})));
+  const auto gem = sample::Handle(storage.items, Table::kGem);
+  const auto loose = sample::Take(storage.items.Add(sample::Gem(262)));
+  CHECK(items::ContainerParentWeaponIndex(gem, storage) == weapon);
+  CHECK_FALSE(items::ContainerParentShieldIndex(gem, storage));
+  CHECK_FALSE(items::ContainerParentWeaponIndex(loose, storage));
+  auto copy = storage;
+  CHECK_THROWS(items::ContainerParentWeaponIndex(gem, copy));
 }

@@ -17,6 +17,9 @@
 namespace {
 namespace detail = container_detail_controllers_tests::detail;
 namespace fw = container_detail_controllers_tests::fw;
+namespace model = container_test_models;
+namespace items = VS::Items;
+using Table = items::InventoryTable;
 using container_detail_controllers_tests::kChangedStrength;
 using container_detail_controllers_tests::kContainerFrames;
 using container_detail_controllers_tests::kContainerGem;
@@ -44,10 +47,8 @@ constexpr std::uint32_t kIconTextureV = 128U << fw::kByteShift;
 constexpr std::size_t kArmorBoundaryCount = 3;
 constexpr std::uint16_t kLastInventoryArmor = 16;
 constexpr std::uint16_t kFirstContainerOnlyArmor = 17;
-constexpr char kArmorCategory = 1;
+constexpr char kArmorCategory = 2;
 constexpr char kAccessoryCategory = 7;
-constexpr std::uint8_t kArmorId = 143;
-constexpr std::uint8_t kAccessoryId = 223;
 
 void DrawExpectedIcons() {
   for (int category = 0; category < kCategoryCount; ++category) {
@@ -172,14 +173,20 @@ TEST_CASE(
       LiveFixture fixture;
       fixture.AddContainerArmor();
       auto& owner = fixture.containers.storage->container;
-      auto& selected = owner.items.armor[reference - 1];
-      selected = owner.items.armor[0];
+      auto selected =
+          *owner.items.Armor(model::Handle(owner.items, Table::kArmor));
       selected.category = accessory ? kAccessoryCategory : kArmorCategory;
-      selected.id = accessory ? kAccessoryId : kArmorId;
-      owner.indices.armor[0] = reference;
-      for (auto& armor : VS::Items::inventory.armor) {
-        armor.category = accessory ? kArmorCategory : kAccessoryCategory;
-      }
+      selected.definition = accessory ? "accessory.item-223" : "helm.item-143";
+      items::InventoryState state;
+      state.armor.push_back(
+          {static_cast<std::uint16_t>(reference - 1), selected});
+      owner = model::Storage(items::kStoragePolicy, state);
+      auto opposite = selected;
+      opposite.category = accessory ? kArmorCategory : kAccessoryCategory;
+      opposite.definition = accessory ? "helm.item-143" : "accessory.item-223";
+      items::InventoryState carried;
+      carried.armor.push_back({0, opposite});
+      items::ReplaceLiveInventory(model::Model(items::kCarriedPolicy, carried));
       fixture.Open(detail::UpdateLiveArmorDetails);
       for (int tick = 0; tick < kContainerFrames; ++tick) {
         fixture.ResetFrame();
@@ -199,18 +206,20 @@ TEST_CASE("F02957 real reentry resolves replacement container-only armor",
   LiveFixture fixture;
   fixture.AddContainerArmor();
   auto& previous = fixture.containers.storage->container;
-  previous.items.armor[kLastInventoryArmor - 1] = previous.items.armor[0];
-  previous.indices.armor[0] = kLastInventoryArmor;
+  auto selected =
+      *previous.items.Armor(model::Handle(previous.items, Table::kArmor));
+  items::InventoryState state;
+  state.armor.push_back({kLastInventoryArmor - 1, selected});
+  previous = model::Storage(items::kStoragePolicy, state);
   fixture.Open(detail::UpdateLiveArmorDetails);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
         kLastInventoryArmor);
   auto& next = fixture.containers.replacement->container;
-  auto& selected = next.items.armor[kFirstContainerOnlyArmor - 1];
-  selected = previous.items.armor[0];
   selected.category = kAccessoryCategory;
-  selected.id = kAccessoryId;
-  selected.strength = kChangedStrength;
-  next.indices.armor[0] = kFirstContainerOnlyArmor;
+  selected.definition = "accessory.item-223";
+  selected.attributes.strength = kChangedStrength;
+  state.armor = {{kFirstContainerOnlyArmor - 1, selected}};
+  next = model::Storage(items::kStoragePolicy, state);
   LiveFixture::Bind(next);
   CHECK(detail::UpdateLiveArmorDetails((kContainerRow << fw::kByteShift) | 1) ==
         0);
@@ -243,8 +252,10 @@ TEST_CASE("F02958 live re-entry resolves the new owner before loading stats",
   fixture.AddContainerGems();
   fixture.Open(detail::UpdateLiveGemDetails);
   auto& next = fixture.containers.replacement->container;
-  next.items.gems[0].strength = kChangedStrength;
-  next.indices.gems[0] = 1;
+  auto gem = model::Gem();
+  gem.attributes.strength = kChangedStrength;
+  model::Take(next.items.Add(gem));
+  next.RebuildOrders();
   LiveFixture::Bind(next);
   CHECK(detail::UpdateLiveGemDetails((kContainerRow << fw::kByteShift) | 1) ==
         0);

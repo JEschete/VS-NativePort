@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Items/ItemRecords.hpp"
+#include "Items/ContainerTestModels.hpp"
 
 namespace container_detail_helpers_tests::samples {
 inline constexpr std::uint8_t kTitle = 7;
@@ -56,35 +56,45 @@ inline constexpr auto kTabPalettes = [] {
       5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 7, 7, 7, 7};
   return kPalettes;
 }();
-inline constexpr auto kBlade = [] {
-  constexpr auto kSample = VS::Items::InventoryBlade{
-      .id = 41, .strength = -8, .intelligence = 12, .material = 0x1234};
-  return kSample;
-}();
-inline constexpr auto kGrip = [] {
-  constexpr auto kSample = VS::Items::InventoryGrip{
-      .id = 300, .strength = 5, .types = {-7, 0, 0, 0}};
-  return kSample;
-}();
-inline constexpr VS::Items::InventoryGem kWeaponGem{.id = 511, .strength = 11};
-inline constexpr VS::Items::InventoryGem kShieldGem{.id = 500, .strength = -9};
-inline constexpr auto kWeapon = [] {
-  constexpr auto kParts = VS::Items::InventoryWeapon{
-      .index = 0xFE, .blade = 64, .grip = 64, .gems = {192, 0, 192, 255}};
-  auto weapon = kParts;
+inline VS::Items::InventoryState WeaponState() {
+  namespace model = container_test_models;
+  auto state = model::SparseWeapon();
+  auto& blade = state.blades.front().item;
+  blade.definition = "blade.item-41";
+  blade.attributes = {.strength = -8, .intelligence = 12};
+  blade.damage_type = 0;
+  blade.material = "material.iron";
+  auto& grip = state.grips.front().item;
+  grip.definition = "grip.item-100";
+  grip.attributes = {.strength = 5};
+  grip.types = {-7, 0, 0, 0};
+  auto gem = model::Gem();
+  gem.attributes = {.strength = 11};
+  auto second = gem;
+  second.definition = "gem.item-262";
+  state.gems = {{190, second}, {191, gem}};
+  auto& weapon = state.weapons.front().item;
+  weapon.gems = {191, std::nullopt, 190};
   for (std::size_t i = 0; i < weapon.name.size(); ++i) {
     weapon.name[i] = static_cast<char>(i + 1);
   }
-  return weapon;
-}();
-inline constexpr auto kShield = [] {
-  constexpr auto kSample =
-      VS::Items::InventoryShield{.index = 0xFF,
-                                 .base = {.id = 31,
-                                          .strength = 12,
-                                          .types = {-1, 2, -3, 4},
-                                          .material = 0x1234},
-                                 .gems = {255, 0, 127, 128}};
-  return kSample;
-}();
+  return state;
+}
+
+inline VS::Items::InventoryState ShieldState() {
+  namespace model = container_test_models;
+  auto base = model::Shield().base;
+  base.attributes = {.strength = 12};
+  base.types = {-1, 2, -3, 4};
+  base.material = "material.iron";
+  auto gem = model::Gem();
+  gem.attributes = {.strength = -9};
+  auto second = gem;
+  second.definition = "gem.item-262";
+  VS::Items::InventoryState state;
+  state.gems = {{126, gem}, {127, second}};
+  state.shields.push_back(
+      {31, {.base = base, .gems = {126, std::nullopt, 127}}});
+  return state;
+}
 }  // namespace container_detail_helpers_tests::samples

@@ -797,7 +797,7 @@ std::expected<VS::Items::WeaponSpawnLoadout, std::string> ReadEncounterWeapon(
                       "choice={} source={} actor={} blade={} grip={} model={}",
                       EncounterWeaponId(weapon), path, source.actor,
                       source.blade, source.grip, source.model);
-    return result;
+    return VS::Items::records::Decode(result);
   } catch (const std::runtime_error& error) {
     return std::unexpected(path + ": " + error.what());
   }

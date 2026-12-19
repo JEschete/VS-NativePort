@@ -1723,8 +1723,6 @@
     <ClInclude Include="src\Field\Weather.hpp" />
     <ClInclude Include="src\Field\Zone.hpp" />
     <ClInclude Include="src\Items\Categories.hpp" />
-    <ClInclude Include="src\Items\ContainerTables.hpp" />
-    <ClInclude Include="src\Items\InventoryLiveState.hpp" />
     <ClInclude Include="src\Items\ItemRecordsLive.hpp" />
     <ClInclude Include="src\Items\LootLiveState.hpp" />
     <ClInclude Include="src\Items\Materials.hpp" />
@@ -2182,15 +2180,18 @@
     <ClInclude Include="include\Items\ContainerTransfersLive.hpp" />
     <ClInclude Include="include\Items\EquipmentAffinity.hpp" />
     <ClInclude Include="include\Items\EquipmentLive.hpp" />
+    <ClInclude Include="include\Items\EquipmentRecords.hpp" />
     <ClInclude Include="include\Items\EquipmentStats.hpp" />
     <ClInclude Include="include\Items\EquipmentWear.hpp" />
     <ClInclude Include="include\Items\Inventory.hpp" />
     <ClInclude Include="include\Items\InventoryLive.hpp" />
     <ClInclude Include="include\Items\InventoryModel.hpp" />
+    <ClInclude Include="include\Items\ItemHandle.hpp" />
     <ClInclude Include="include\Items\ItemRandomLive.hpp" />
     <ClInclude Include="include\Items\ItemRecords.hpp" />
     <ClInclude Include="include\Items\Loot.hpp" />
     <ClInclude Include="include\Items\LootLive.hpp" />
+    <ClInclude Include="include\Items\LootRecords.hpp" />
     <ClInclude Include="include\Items\Recovery.hpp" />
     <ClInclude Include="include\Menu\AreaScene.hpp" />
     <ClInclude Include="include\Menu\BattleAbilities.hpp" />

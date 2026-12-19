@@ -19,6 +19,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
@@ -43,11 +44,12 @@
 #include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace equipment_detail_tests {
 namespace inventory = VS::Menu::Inventory;
 namespace fw = VS::Menu::Framework;
-constexpr std::size_t kIndexedCategories = VS::Items::kItemCategoryCount - 1;
+namespace test = VS::test_support;
 constexpr std::size_t kPrimitiveBytes = 0x20000;
 constexpr std::size_t kOrderingEntries = 32;
 constexpr std::size_t kSceneOrderingEntry = 18;
@@ -95,7 +97,7 @@ struct ValueRestore {
   T& target;
   T previous;
   explicit ValueRestore(T& value) : target(value), previous(value) {}
-  ~ValueRestore() { target = previous; }
+  ~ValueRestore() { target = std::move(previous); }
 };
 
 template <typename T, std::size_t Count>
@@ -125,14 +127,9 @@ struct DrawnSprite {
 struct LiveFixture {
   ValueRestore<std::span<fw::MenuRow>> saved_rows{
       VS::Menu::Framework::SessionWorkspace().rows};
-  ValueRestore<VS::Items::InventoryContents> saved_inventory{
-      VS::Items::inventory};
-  ValueRestore<VS::Items::InventoryIndices> saved_indices{
-      VS::Items::inventoryIndices};
+  VS::test_support::LiveInventoryScope saved_inventory;
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
       VS::Menu::Framework::SessionMenuMemory()};
-  ValueRestore<VS::Menu::Inventory::CategoryOrderTable> saved_orders{
-      VS::Menu::Inventory::CategoryOrders()};
   ValueRestore<std::uint32_t> saved_held{
       VS::Input::LiveControllerState().buttons.held};
   ValueRestore<std::uint32_t> saved_repeat{
@@ -231,18 +228,7 @@ struct LiveFixture {
 
   void BindInventory() {
     VS::Menu::Framework::SessionWorkspace().rows = rows;
-    VS::Items::inventory = {};
-    VS::Items::inventoryIndices = {};
-    VS::Menu::Framework::SessionShownItems().Show(VS::Items::inventory);
-    const std::array<std::uint8_t*, kIndexedCategories> orders{
-        VS::Items::inventoryIndices.weapons.data(),
-        VS::Items::inventoryIndices.blades.data(),
-        VS::Items::inventoryIndices.grips.data(),
-        VS::Items::inventoryIndices.shields.data(),
-        VS::Items::inventoryIndices.armor.data(),
-        VS::Items::inventoryIndices.gems.data(),
-        VS::Items::inventoryIndices.misc.data()};
-    VS::Menu::Inventory::CategoryOrders() = orders;
+    VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
     VS::Input::LiveControllerState().buttons.held = 0;
     VS::Input::LiveControllerState().buttons.repeat = 0;
     VS::Input::LiveControllerState().buttons.pressed = 0;
@@ -297,53 +283,67 @@ struct LiveFixture {
     return result;
   }
   void AddParts() {
-    VS::Items::InventoryBlade blade{.id = 1,
-                                    .category = 1,
-                                    .max_dp = kMaxDp,
-                                    .max_pp = kMaxPp,
-                                    .current_dp = kCurrentDp,
-                                    .current_pp = kCurrentPp,
-                                    .strength = kBladeStrength,
-                                    .cost = kBladeCost,
-                                    .type_bits = 1,
-                                    .range = {.range = kBladeRange},
-                                    .material = 1};
+    auto& owner = VS::Items::LiveInventory();
+    if (!owner.State().blades.empty() || !owner.State().grips.empty()) return;
+    auto state = owner.State();
+    auto blade = test::InventoryBlade();
+    blade.model = 0;
+    blade.durability = {kCurrentDp, kMaxDp, kCurrentPp, kMaxPp};
+    blade.attributes = {.strength = kBladeStrength};
+    blade.cost = kBladeCost;
+    blade.damage_type = 1;
+    blade.cost_type = 0;
+    blade.range.range = kBladeRange;
+    blade.material = "material.wood";
     blade.classes[0] = kBladeClass;
     blade.affinities[0] = kBladeAffinity;
-    VS::Items::inventory.blades[0] = blade;
-    blade.id = 2;
-    blade.strength = kSecondBladeStrength;
-    VS::Items::inventory.blades[VS::Items::kBladeSlots - 1] = blade;
-    VS::Items::InventoryGrip grip{
-        .id = 1, .gem_slots = 2, .strength = kGripStrength};
+    state.blades.push_back({0, blade});
+    blade.definition = test::ItemDefinition(2);
+    blade.attributes.strength = kSecondBladeStrength;
+    state.blades.push_back({VS::Items::kBladeSlots - 1, blade});
+    auto grip = test::InventoryGrip();
+    grip.gem_capacity = 2;
+    grip.attributes.strength = kGripStrength;
     grip.types[1] = -2;
-    VS::Items::inventory.grips[0] = grip;
-    grip.id = 2;
-    grip.gem_slots = VS::Items::kWeaponGemCount;
-    VS::Items::inventory.grips[VS::Items::kGripSlots - 1] = grip;
-    VS::Items::inventoryIndices.blades[0] = VS::Items::kBladeSlots;
-    VS::Items::inventoryIndices.blades[1] = 1;
-    VS::Items::inventoryIndices.grips[0] = 1;
-    VS::Items::inventoryIndices.grips[1] = VS::Items::kGripSlots;
+    state.grips.push_back({0, grip});
+    grip.definition = test::ItemDefinition(97);
+    grip.gem_capacity = VS::Items::kWeaponGemCount;
+    state.grips.push_back({VS::Items::kGripSlots - 1, grip});
+    state.order.blades = {VS::Items::kBladeSlots - 1, 0};
+    state.order.grips = {0, VS::Items::kGripSlots - 1};
+    VS::Items::ReplaceLiveInventory(
+        test::InventoryValue(VS::Items::InventoryModel::FromState(
+            test::InventoryCatalog(), owner.Policy(), std::move(state))));
+    fw::SessionShownItems().Show(VS::Items::LiveInventory());
   }
   void AddWeapon() {
     AddParts();
-    VS::Items::InventoryWeapon weapon{.blade = 1, .grip = 1};
-    weapon.name.fill(static_cast<char>(VS::Render::kTextTerminator));
-    weapon.name[0] = 1;
-    VS::Items::inventory.weapons[0] = weapon;
-    VS::Items::inventoryIndices.weapons[0] = 1;
+    auto& owner = VS::Items::LiveInventory();
+    if (!owner.State().weapons.empty()) return;
+    VS::Items::ItemName name{};
+    name.fill(static_cast<char>(VS::Render::kTextTerminator));
+    name[0] = 1;
+    const auto weapon = test::InventoryValue(owner.Assemble(
+        {.blade =
+             test::InventoryHandle(owner, VS::Items::InventoryTable::kBlade),
+         .grip = test::InventoryHandle(owner, VS::Items::InventoryTable::kGrip),
+         .name = name}));
+    test::InventoryOk(
+        owner.SetOrder(VS::Items::InventoryTable::kWeapon, std::array{weapon}));
   }
   void AddShield() {
-    VS::Items::InventoryShield shield{};
-    shield.base.id = 1;
-    shield.base.category = kShieldCategory;
-    shield.base.material = 1;
-    shield.base.max_dp = kMaxDp;
-    shield.base.max_pp = kMaxPp;
-    shield.base.gem_slots = VS::Items::kWeaponGemCount;
-    VS::Items::inventory.shields[0] = shield;
-    VS::Items::inventoryIndices.shields[0] = 1;
+    auto& owner = VS::Items::LiveInventory();
+    if (!owner.State().shields.empty()) return;
+    auto base = test::InventoryArmor(127);
+    base.model = 0;
+    base.category = kShieldCategory;
+    base.material = "material.wood";
+    base.durability = {.max_dp = kMaxDp, .max_pp = kMaxPp};
+    base.gem_capacity = VS::Items::kWeaponGemCount;
+    const auto shield = test::InventoryValue(
+        owner.Deliver(VS::Items::ShieldDelivery{.base = base}));
+    test::InventoryOk(
+        owner.SetOrder(VS::Items::InventoryTable::kShield, std::array{shield}));
   }
   void Open(int (*entry)(int)) {
     (void)entry((kSelectedRow << fw::kByteShift) | 1);

@@ -4,10 +4,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
+#include <utility>
 
 #include "Core/Diagnostics.hpp"
+#include "Core/Log.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Items/ItemRecords.hpp"
 
@@ -22,52 +26,96 @@ DropChance LegacyDropChance(std::uint8_t drop_rate) {
   return {.numerator = drop_rate, .denominator = kLegacyDropChanceDenominator};
 }
 
-void CopyPresentGems(std::span<InventoryGem, kWeaponGemCount> looted,
-                     std::span<const EquipmentPart, kWeaponGemCount> base) {
+bool Copied(const std::expected<void, std::string>& result) {
+  if (result) return true;
+  Core::LogWarn("items", "Loot conversion refused: {}", result.error());
+  return false;
+}
+
+bool CopyPresentGems(std::vector<std::optional<GemItem>>& looted,
+                     std::span<const EquipmentPart, kWeaponGemCount> base,
+                     const Content::ItemCatalog& catalog) {
+  looted.resize(base.size());
   for (std::size_t i = 0; i < kWeaponGemCount; ++i) {
-    if (base[i].id != 0) WriteInventoryGemStats(looted[i], base[i]);
+    if (base[i].id == 0) continue;
+    GemItem gem;
+    if (!Copied(WriteInventoryGemStats(gem, base[i], catalog))) return false;
+    looted[i] = std::move(gem);
   }
+  return true;
 }
 
 bool RollWeaponDrop(LootedWeapon& looted, const WeaponLoadout& base,
-                    DropChance chance, ItemRandom& random) {
+                    DropChance chance, ItemRandom& random,
+                    const Content::ItemCatalog& catalog) {
   if (!DrawDrops(chance, random)) return false;
-  WriteInventoryBladeStats(looted.blade, base.blade);
-  WriteInventoryGripStats(looted.grip, base.grip);
-  CopyPresentGems(looted.gems, base.gems);
-  looted.name = base.name;
-  looted.header.difficulty_flags = kLootDropped;
+  LootedWeapon next;
+  if (!Copied(WriteInventoryBladeStats(next.blade, base.blade, catalog)) ||
+      !Copied(WriteInventoryGripStats(next.grip, base.grip, catalog)) ||
+      !CopyPresentGems(next.gems, base.gems, catalog)) {
+    return false;
+  }
+  next.name = base.name;
+  next.header.difficulty_flags = kLootDropped;
+  looted = std::move(next);
   return true;
 }
 
 bool RollShieldDrop(LootedShield& looted, const ShieldLoadout& base,
-                    DropChance chance, ItemRandom& random) {
+                    DropChance chance, ItemRandom& random,
+                    const Content::ItemCatalog& catalog) {
   if (!DrawDrops(chance, random)) return false;
-  WriteInventoryArmorStats(looted.shield, base.base);
-  CopyPresentGems(looted.gems, base.gems);
-  looted.header.difficulty_flags = kLootDropped;
+  LootedShield next;
+  if (!Copied(WriteInventoryArmorStats(next.shield, base.base, catalog)) ||
+      !CopyPresentGems(next.gems, base.gems, catalog)) {
+    return false;
+  }
+  next.header.difficulty_flags = kLootDropped;
+  looted = std::move(next);
   return true;
 }
 
 bool RollAccessoryDrop(LootedArmor& looted, const AccessorySpawnLoadout& base,
-                       DropChance chance, ItemRandom& random) {
+                       DropChance chance, ItemRandom& random,
+                       const Content::ItemCatalog& catalog) {
   if (!DrawDrops(chance, random)) return false;
-  WriteInventoryArmorStats(looted.armor, base.accessory);
-  looted.header.difficulty_flags = kLootDropped;
+  LootedArmor next;
+  if (!Copied(WriteInventoryArmorStats(next.armor, base.accessory, catalog))) {
+    return false;
+  }
+  next.header.difficulty_flags = kLootDropped;
+  looted = std::move(next);
   return true;
 }
 
 bool RollArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
                    const ArmorLoadout& base, DropChance chance,
-                   ItemRandom& random) {
+                   ItemRandom& random, const Content::ItemCatalog& catalog) {
   if (!DrawDrops(chance, random)) return false;
-  const auto empty =
-      std::find_if(looted.begin(), looted.end(),
-                   [](const LootedArmor& slot) { return slot.armor.id == 0; });
+  const auto empty = std::find_if(
+      looted.begin(), looted.end(),
+      [](const LootedArmor& slot) { return slot.armor.definition.empty(); });
   if (empty == looted.end()) return false;
-  WriteInventoryArmorStats(empty->armor, base.armor);
-  empty->header.difficulty_flags = kLootDropped;
+  LootedArmor next;
+  if (!Copied(WriteInventoryArmorStats(next.armor, base.armor, catalog))) {
+    return false;
+  }
+  next.header.difficulty_flags = kLootDropped;
+  *empty = std::move(next);
   return true;
+}
+
+std::optional<MiscItem> MiscDrop(std::uint16_t id, std::uint8_t count,
+                                 const Content::ItemCatalog& catalog) {
+  if (id == 0 || count == 0) return std::nullopt;
+  const auto reference = catalog.FindLegacy(id);
+  const auto* definition = reference ? catalog.Get(*reference) : nullptr;
+  if (definition == nullptr ||
+      definition->kind < Content::ItemKind::kConsumable) {
+    Core::LogWarn("items", "Loot item {} has no miscellaneous definition", id);
+    return std::nullopt;
+  }
+  return MiscItem{.definition = definition->id, .count = count};
 }
 
 }  // namespace
@@ -75,45 +123,53 @@ bool RollArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
 // decomp: BATTLE.PRG dropWeaponRand (src/BATTLE/BATTLE.PRG/146C.c:1251; was
 // _dropWeaponRand)
 bool RollEnemyWeaponDrop(LootedWeapon& looted, const WeaponLoadout& base,
-                         ItemRandom& random) {
-  return RollWeaponDrop(looted, base, LegacyDropChance(base.drop_rate), random);
+                         ItemRandom& random,
+                         const Content::ItemCatalog& catalog) {
+  return RollWeaponDrop(looted, base, LegacyDropChance(base.drop_rate), random,
+                        catalog);
 }
 
 // decomp: BATTLE.PRG dropShieldRand (src/BATTLE/BATTLE.PRG/146C.c:1275; was
 // _dropShieldRand)
 bool RollEnemyShieldDrop(LootedShield& looted, const ShieldLoadout& base,
-                         ItemRandom& random) {
-  return RollShieldDrop(looted, base, LegacyDropChance(base.drop_rate), random);
+                         ItemRandom& random,
+                         const Content::ItemCatalog& catalog) {
+  return RollShieldDrop(looted, base, LegacyDropChance(base.drop_rate), random,
+                        catalog);
 }
 
 // decomp: BATTLE.PRG dropAccessoryRand (src/BATTLE/BATTLE.PRG/146C.c:1295; was
 // _dropAccessoryRand)
 bool RollEnemyAccessoryDrop(LootedArmor& looted,
                             const AccessorySpawnLoadout& base,
-                            ItemRandom& random) {
+                            ItemRandom& random,
+                            const Content::ItemCatalog& catalog) {
   return RollAccessoryDrop(looted, base, LegacyDropChance(base.drop_rate),
-                           random);
+                           random, catalog);
 }
 
 // decomp: BATTLE.PRG dropArmorRand (src/BATTLE/BATTLE.PRG/146C.c:1308; was
 // _dropArmorRand)
 bool RollEnemyArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
-                        const ArmorLoadout& base, ItemRandom& random) {
-  return RollArmorDrop(looted, base, LegacyDropChance(base.drop_rate), random);
+                        const ArmorLoadout& base, ItemRandom& random,
+                        const Content::ItemCatalog& catalog) {
+  return RollArmorDrop(looted, base, LegacyDropChance(base.drop_rate), random,
+                       catalog);
 }
 
 // decomp: BATTLE.PRG dropMisc (src/BATTLE/BATTLE.PRG/146C.c:1327; was
 // _dropMisc)
 bool CopyGuaranteedEnemyItemDrops(
     BattleLoot& looted,
-    std::span<const MiscItemStack, kGuaranteedDropCount> base) {
+    std::span<const MiscItemStack, kGuaranteedDropCount> base,
+    const Content::ItemCatalog& catalog) {
   bool dropped = false;
   for (std::size_t i = 0; i < kGuaranteedDropCount; ++i) {
     auto& item = looted.misc[i];
-    item.item_id = base[i].id;
-    if (item.item_id == 0) continue;
-    item.count = base[i].count;
-    item.difficulty_flags = kLootDropped;
+    item = {};
+    const auto value = MiscDrop(base[i].id, base[i].count, catalog);
+    if (!value) continue;
+    item = {.difficulty_flags = kLootDropped, .item = *value};
     dropped = true;
   }
   return dropped;
@@ -122,23 +178,23 @@ bool CopyGuaranteedEnemyItemDrops(
 // decomp: BATTLE.PRG dropMiscRand (src/BATTLE/BATTLE.PRG/146C.c:1348; was
 // _dropMiscRand)
 bool RollEnemyItemDrop(BattleLoot& looted, const MiscItemDrop& base,
-                       ItemRandom& random) {
-  auto& item = looted.misc[kRandomDropSlot];
-  item.item_id = base.id;
-  if (item.item_id == 0 ||
-      !DrawDrops(LegacyDropChance(base.drop_rate), random)) {
+                       ItemRandom& random,
+                       const Content::ItemCatalog& catalog) {
+  if (base.id == 0 || !DrawDrops(LegacyDropChance(base.drop_rate), random)) {
     return false;
   }
-  item.count = 1;
-  item.difficulty_flags = kLootDropped;
+  const auto value = MiscDrop(base.id, 1, catalog);
+  if (!value) return false;
+  looted.misc[kRandomDropSlot] = {.difficulty_flags = kLootDropped,
+                                  .item = *value};
   return true;
 }
 
 // decomp: BATTLE.PRG dropLoot (src/BATTLE/BATTLE.PRG/146C.c:1363; was
 // _dropLoot) The original rolled into the reserved node; an enemy already
 // listed (or one that dropped nothing) gives the node back.
-void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list,
-                    ItemRandom& random) {
+void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list, ItemRandom& random,
+                    const Content::ItemCatalog& catalog) {
   if (enemy.limb_armor.size() != enemy.equipment_drop_chances.armor.size()) {
     Core::Errorf("items", "Enemy %d has %zu armor parts but %zu drop chances",
                  enemy.actor_id, enemy.limb_armor.size(),
@@ -147,21 +203,26 @@ void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list,
   }
   if (!list.ReserveEntry()) return;
   BattleLoot loot{};
-  bool dropped = RollWeaponDrop(loot.weapon, enemy.weapon,
-                                enemy.equipment_drop_chances.weapon, random);
-  dropped |= RollShieldDrop(loot.shield, enemy.shield,
-                            enemy.equipment_drop_chances.shield, random);
+  bool dropped =
+      RollWeaponDrop(loot.weapon, enemy.weapon,
+                     enemy.equipment_drop_chances.weapon, random, catalog);
+  dropped |=
+      RollShieldDrop(loot.shield, enemy.shield,
+                     enemy.equipment_drop_chances.shield, random, catalog);
   dropped |= RollAccessoryDrop(loot.accessory, enemy.accessory,
-                               enemy.equipment_drop_chances.accessory, random);
+                               enemy.equipment_drop_chances.accessory, random,
+                               catalog);
   for (std::size_t limb = 0; limb < enemy.limb_armor.size(); ++limb) {
     const auto& armor = enemy.limb_armor[limb];
     if (armor.armor.id != 0) {
-      dropped |= RollArmorDrop(
-          loot.armor, armor, enemy.equipment_drop_chances.armor[limb], random);
+      dropped |= RollArmorDrop(loot.armor, armor,
+                               enemy.equipment_drop_chances.armor[limb], random,
+                               catalog);
     }
   }
-  dropped |= CopyGuaranteedEnemyItemDrops(loot, enemy.guaranteed_items);
-  dropped |= RollEnemyItemDrop(loot, enemy.random_item, random);
+  dropped |=
+      CopyGuaranteedEnemyItemDrops(loot, enemy.guaranteed_items, catalog);
+  dropped |= RollEnemyItemDrop(loot, enemy.random_item, random, catalog);
   if (dropped && !list.HasEntryFrom(enemy.actor_id)) {
     list.PushReservedEntry(enemy.actor_id, loot);
     return;
@@ -185,10 +246,10 @@ void OpenPendingEnemyLoot(const LootList& list, LootFlowHost& flow) {
 // decomp: BATTLE.PRG func_8007BA98 (src/BATTLE/BATTLE.PRG/146C.c:8399)
 void PresentScriptedLoot(
     std::span<const MiscItemStack, kGuaranteedDropCount> items, LootList& list,
-    LootFlowHost& flow) {
+    LootFlowHost& flow, const Content::ItemCatalog& catalog) {
   if (list.ReserveEntry()) {
     BattleLoot loot{};
-    if (CopyGuaranteedEnemyItemDrops(loot, items)) {
+    if (CopyGuaranteedEnemyItemDrops(loot, items, catalog)) {
       list.PushReservedEntry(kScriptedLootDropper, loot);
     } else {
       list.ReleaseReservedEntry();
@@ -241,7 +302,7 @@ void RestoreRoomChestStates(std::span<TreasureChest> chests,
 
 // decomp: BATTLE.PRG func_8008E370 (src/BATTLE/BATTLE.PRG/146C.c:17164)
 std::size_t RoomTreasureChests(std::optional<std::uint32_t> section_bytes) {
-  return section_bytes ? *section_bytes / sizeof(TreasureChest) : 0;
+  return section_bytes ? *section_bytes / layout::kTreasureChestBytes : 0;
 }
 
 // decomp: BATTLE.PRG loadMpdLootSection (src/BATTLE/BATTLE.PRG/146C.c:17268;

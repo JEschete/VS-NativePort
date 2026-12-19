@@ -37,14 +37,14 @@ TEST_CASE("F02972 binds the actual no-argument void summaries entry",
 TEST_CASE("F02973 binds the actual integer weapon gem count entry",
           "[container-capacity-module][F02973]") {
   static_assert(std::is_same_v<decltype(&items::CountLiveContainerWeaponGems),
-                               int (*)(int)>);
+                               int (*)(items::ItemHandle)>);
   CHECK(IsBound(0x80106624, &items::CountLiveContainerWeaponGems));
 }
 
 TEST_CASE("F02974 binds the actual integer shield gem count entry",
           "[container-capacity-module][F02974]") {
   static_assert(std::is_same_v<decltype(&items::CountLiveContainerShieldGems),
-                               int (*)(int)>);
+                               int (*)(items::ItemHandle)>);
   CHECK(IsBound(0x80106684, &items::CountLiveContainerShieldGems));
 }
 
@@ -58,7 +58,7 @@ TEST_CASE("F02975 binds the actual two-integer receiving capacity entry",
 TEST_CASE("F02976 binds the actual two-integer error-code entry",
           "[container-capacity-module][F02976]") {
   static_assert(std::is_same_v<decltype(&capacity::LiveTransferCapacityError),
-                               int (*)(int, int)>);
+                               int (*)(items::ItemHandle)>);
   CHECK(IsBound(0x80106784, &capacity::LiveTransferCapacityError));
 }
 
@@ -72,6 +72,6 @@ TEST_CASE("F02977 binds the actual integer-row void undo entry",
 TEST_CASE("F02978 binds the actual two-integer void staging entry",
           "[container-capacity-module][F02978]") {
   static_assert(std::is_same_v<decltype(&capacity::StageLiveItemTransfer),
-                               void (*)(int, int)>);
+                               void (*)(items::ItemHandle)>);
   CHECK(IsBound(0x80106948, &capacity::StageLiveItemTransfer));
 }

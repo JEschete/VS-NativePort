@@ -392,9 +392,11 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
       return Framework::FormatArmorRow(
           items, actor.limbs[row - kFirstArmor].armor, buffer);
     }
-    Items::InventoryArmor accessory{};
-    Items::StoreInventoryAccessoryStats(accessory, actor.accessory);
-    return Framework::FormatInventoryArmorRow(items, accessory, buffer);
+    Items::ArmorLoadout accessory{};
+    Items::BuildArmorStatsFromPart(
+        accessory, {.equipment = actor.accessory.accessory,
+                    .material = actor.accessory.accessory.material});
+    return Framework::FormatArmorRow(items, accessory, buffer);
   }
 };
 }  // namespace

@@ -1,12 +1,20 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Items/EquipmentStats.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <span>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "Battle/StatValues.hpp"
+#include "Content/MaterialCatalog.hpp"
+#include "Items/Inventory.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Items {
@@ -121,7 +129,7 @@ ItemsStatus BuildWeaponStatsFromParts(WeaponLoadout& target,
   target.weapon_model_id =
       static_cast<std::uint8_t>(source.blade.weapon_model_id);
   target.drop_rate = source.drop_rate;
-  target.index = static_cast<std::uint8_t>(source.index);
+  target.inventory_item = source.inventory_item;
   target.blade.material = source.material;
   target.damage_type = source.blade.damage_type;
   target.action_type = source.blade.cost_type;
@@ -156,7 +164,7 @@ void BuildShieldStatsFromParts(ShieldLoadout& target,
   target.weapon_model_id =
       static_cast<std::uint8_t>(source.base.weapon_model_id);
   target.drop_rate = source.drop_rate;
-  target.index = static_cast<std::uint8_t>(source.index);
+  target.inventory_item = source.inventory_item;
   target.base.material = source.material;
   for (std::size_t i = 0; i < kPartTypeSlots; ++i) {
     target.types[i] = static_cast<std::uint8_t>(source.base.types[i]);
@@ -178,11 +186,11 @@ void BuildAccessoryStatsFromPart(AccessorySpawnLoadout& target,
                                  const AccessoryInit& source) {
   const auto& part = source.equipment;
   target.accessory = part;
-  target.current_strength = SignExtend<std::int32_t>(part.strength);
-  target.current_intelligence = SignExtend<std::int32_t>(part.intelligence);
-  target.current_agility = SignExtend<std::int32_t>(part.agility);
+  target.current_strength = part.strength;
+  target.current_intelligence = part.intelligence;
+  target.current_agility = part.agility;
   target.drop_rate = source.drop_rate;
-  target.index = source.index;
+  target.inventory_item = source.inventory_item;
   for (std::size_t i = 0; i < kPartTypeSlots; ++i) {
     target.types[i] = SignExtend<std::uint16_t>(part.types[i]);
   }
@@ -203,7 +211,7 @@ void BuildArmorStatsFromPart(ArmorLoadout& target, const ArmorInit& source) {
   target.current_dp = part.current_dp;
   target.max_dp = part.max_dp;
   SetAttributes(target.attributes, SumAttributes(part));
-  target.index = source.index;
+  target.inventory_item = source.inventory_item;
   for (std::size_t i = 0; i < kPartTypeSlots; ++i) {
     target.types[i] = SignExtend<std::uint16_t>(part.types[i]);
   }
@@ -219,20 +227,82 @@ void BuildArmorStatsFromPart(ArmorLoadout& target, const ArmorInit& source) {
 }
 
 namespace {
+using Result = std::expected<void, std::string>;
+
+Result ReadIdentity(EquipmentPart& target, std::string_view id,
+                    Content::ItemKind family,
+                    const Content::ItemCatalog& catalog) {
+  const auto reference = catalog.Find(id);
+  const auto* definition = reference ? catalog.Get(*reference) : nullptr;
+  if (definition == nullptr) {
+    return std::unexpected(
+        std::format("unknown equipment definition '{}'", id));
+  }
+  const bool armor = family == Content::ItemKind::kShield &&
+                     definition->kind >= Content::ItemKind::kShield &&
+                     definition->kind <= Content::ItemKind::kAccessory;
+  if (definition->kind != family && !armor) {
+    return std::unexpected(
+        std::format("equipment '{}' has the wrong kind", id));
+  }
+  const auto range = std::ranges::find(Content::kItemKindRanges, family,
+                                       &Content::ItemKindRange::kind);
+  if (range == Content::kItemKindRanges.end()) {
+    return std::unexpected("unknown equipment family");
+  }
+  const auto sub =
+      static_cast<std::int64_t>(definition->legacy_id) - (range->first - 1);
+  if (!std::in_range<std::uint16_t>(definition->legacy_id) ||
+      !std::in_range<std::int8_t>(sub)) {
+    return std::unexpected(std::format(
+        "equipment '{}' has no supported presentation mapping", id));
+  }
+  target.id = static_cast<std::uint16_t>(definition->legacy_id);
+  target.sub_id = static_cast<std::int8_t>(sub);
+  target.inventory_item.reset();
+  return {};
+}
+
+std::expected<std::uint8_t, std::string> MaterialNumber(std::string_view id) {
+  const auto found = std::ranges::find(Content::kMaterialIds, id);
+  if (found == Content::kMaterialIds.end()) {
+    return std::unexpected(std::format("unknown equipment material '{}'", id));
+  }
+  return static_cast<std::uint8_t>(found - Content::kMaterialIds.begin());
+}
+
+std::expected<std::string, std::string> PartDefinition(
+    const EquipmentPart& source, const Content::ItemCatalog& catalog,
+    Content::ItemKind family) {
+  const auto reference = catalog.FindLegacy(source.id);
+  const auto* definition = reference ? catalog.Get(*reference) : nullptr;
+  if (definition == nullptr) {
+    return std::unexpected(
+        std::format("equipment item {} has no definition", source.id));
+  }
+  const bool armor = family == Content::ItemKind::kShield &&
+                     definition->kind >= Content::ItemKind::kShield &&
+                     definition->kind <= Content::ItemKind::kAccessory;
+  if (definition->kind != family && !armor) {
+    return std::unexpected("equipment definition has the wrong kind");
+  }
+  return definition->id;
+}
+
 // The durability, points and attributes every part record carries.
 template <typename Record>
 void ReadWornStats(EquipmentPart& target, const Record& source) {
-  target.current_dp = source.current_dp;
-  target.max_dp = source.max_dp;
-  target.current_pp = source.current_pp;
-  target.max_pp = source.max_pp;
+  target.current_dp = source.durability.dp;
+  target.max_dp = source.durability.max_dp;
+  target.current_pp = source.durability.pp;
+  target.max_pp = source.durability.max_pp;
 }
 
 template <typename Record>
 void ReadAttributes(EquipmentPart& target, const Record& source) {
-  target.strength = source.strength;
-  target.intelligence = source.intelligence;
-  target.agility = source.agility;
+  target.strength = source.attributes.strength;
+  target.intelligence = source.attributes.intelligence;
+  target.agility = source.attributes.agility;
 }
 
 template <typename Record>
@@ -247,17 +317,13 @@ void ReadClassAffinity(EquipmentPart& target, const Record& source) {
 
 template <typename Record>
 void WriteWornStats(Record& target, const EquipmentPart& source) {
-  target.current_dp = source.current_dp;
-  target.max_dp = source.max_dp;
-  target.current_pp = source.current_pp;
-  target.max_pp = source.max_pp;
+  target.durability = {source.current_dp, source.max_dp, source.current_pp,
+                       source.max_pp};
 }
 
 template <typename Record>
 void WriteAttributes(Record& target, const EquipmentPart& source) {
-  target.strength = source.strength;
-  target.intelligence = source.intelligence;
-  target.agility = source.agility;
+  target.attributes = {source.strength, source.intelligence, source.agility};
 }
 
 template <typename Record>
@@ -273,150 +339,219 @@ void WriteClassAffinity(Record& target, const EquipmentPart& source) {
 
 // decomp: BATTLE.PRG vs_battle_copyInventoryBladeStats
 // (src/BATTLE/BATTLE.PRG/146C.c:796)
-void ReadInventoryBladeStats(EquipmentPart& target,
-                             const InventoryBlade& source) {
-  target.id = source.id;
-  target.sub_id = static_cast<std::int8_t>(source.sub_id);
-  target.weapon_model_id = static_cast<std::int8_t>(source.weapon_model_id);
-  target.category = source.category;
-  ReadWornStats(target, source);
-  ReadAttributes(target, source);
-  target.cost = source.cost;
-  target.damage_type = source.DamageType();
-  target.cost_type = source.CostType();
-  target.recovery_delay = static_cast<std::uint8_t>(source.recovery_delay);
-  target.range = source.range;
-  target.index = source.index;
-  ReadClassAffinity(target, source);
-  target.material = static_cast<std::uint8_t>(source.material);
+std::expected<void, std::string> ReadInventoryBladeStats(
+    EquipmentPart& target, const BladeItem& source,
+    const Content::ItemCatalog& catalog) {
+  auto part = target;
+  const auto identity =
+      ReadIdentity(part, source.definition, Content::ItemKind::kBlade, catalog);
+  if (!identity) return identity;
+  const auto material = MaterialNumber(source.material);
+  if (!material) return std::unexpected(material.error());
+  part.weapon_model_id = std::bit_cast<std::int8_t>(source.model);
+  part.category = source.category;
+  ReadWornStats(part, source);
+  ReadAttributes(part, source);
+  part.cost = source.cost;
+  part.damage_type = source.damage_type;
+  part.cost_type = source.cost_type;
+  part.recovery_delay = source.recovery_delay;
+  part.range = source.range;
+  ReadClassAffinity(part, source);
+  part.material = *material;
+  target = std::move(part);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_copyInventoryGripStats
 // (src/BATTLE/BATTLE.PRG/146C.c:832)
-void ReadInventoryGripStats(EquipmentPart& target,
-                            const InventoryGrip& source) {
-  target.id = source.id;
-  target.sub_id = static_cast<std::int8_t>(source.sub_id);
-  target.category = source.category;
-  target.gem_slots = source.gem_slots;
-  ReadAttributes(target, source);
-  target.index = static_cast<std::uint8_t>(source.index);
-  target.types = source.types;
+std::expected<void, std::string> ReadInventoryGripStats(
+    EquipmentPart& target, const GripItem& source,
+    const Content::ItemCatalog& catalog) {
+  auto part = target;
+  const auto identity =
+      ReadIdentity(part, source.definition, Content::ItemKind::kGrip, catalog);
+  if (!identity) return identity;
+  part.category = source.category;
+  part.gem_slots = source.gem_capacity;
+  ReadAttributes(part, source);
+  part.types = source.types;
+  target = std::move(part);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_copyInventoryArmorStats
 // (src/BATTLE/BATTLE.PRG/146C.c:850)
-void ReadInventoryArmorStats(EquipmentPart& target,
-                             const InventoryArmor& source) {
-  target.id = source.id;
-  target.sub_id = static_cast<std::int8_t>(source.sub_id);
-  target.weapon_model_id = static_cast<std::int8_t>(source.weapon_model_id);
-  target.category = source.category;
-  ReadWornStats(target, source);
-  target.gem_slots = source.gem_slots;
-  ReadAttributes(target, source);
-  target.index = source.index;
-  target.types = source.types;
-  ReadClassAffinity(target, source);
-  target.material = static_cast<std::uint8_t>(source.material);
+std::expected<void, std::string> ReadInventoryArmorStats(
+    EquipmentPart& target, const ArmorItem& source,
+    const Content::ItemCatalog& catalog) {
+  auto part = target;
+  const auto identity = ReadIdentity(part, source.definition,
+                                     Content::ItemKind::kShield, catalog);
+  if (!identity) return identity;
+  const auto material = MaterialNumber(source.material);
+  if (!material) return std::unexpected(material.error());
+  part.weapon_model_id = std::bit_cast<std::int8_t>(source.model);
+  part.category = source.category;
+  ReadWornStats(part, source);
+  part.gem_slots = source.gem_capacity;
+  ReadAttributes(part, source);
+  part.types = source.types;
+  ReadClassAffinity(part, source);
+  part.material = *material;
+  target = std::move(part);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_copyInventoryGemStats
 // (src/BATTLE/BATTLE.PRG/146C.c:886)
-void ReadInventoryGemStats(EquipmentPart& target, const InventoryGem& source) {
-  target.id = source.id;
-  target.sub_id = static_cast<std::int8_t>(source.sub_id);
-  target.gem_effects = source.gem_effects;
-  ReadAttributes(target, source);
-  target.index = static_cast<std::uint8_t>(source.index);
-  ReadClassAffinity(target, source);
+std::expected<void, std::string> ReadInventoryGemStats(
+    EquipmentPart& target, const GemItem& source,
+    const Content::ItemCatalog& catalog) {
+  auto part = target;
+  const auto identity =
+      ReadIdentity(part, source.definition, Content::ItemKind::kGem, catalog);
+  if (!identity) return identity;
+  part.gem_effects = source.effects;
+  ReadAttributes(part, source);
+  ReadClassAffinity(part, source);
+  target = std::move(part);
+  return {};
 }
+
+namespace {
+template <typename Item, typename Read>
+Result ReadOwnedPart(EquipmentPart& target, const InventoryModel& inventory,
+                     std::optional<ItemHandle> handle, const Item* item,
+                     Read read) {
+  if (!handle || item == nullptr) {
+    return std::unexpected("missing native equipment part");
+  }
+  const auto valid = inventory.Check(*handle);
+  if (!valid) return valid;
+  const auto copied = read(target, *item, inventory.Items());
+  if (copied) target.inventory_item = *handle;
+  return copied;
+}
+
+Result ReadOwnedGems(std::span<EquipmentPart> target, const GemSockets& sockets,
+                     const InventoryModel& inventory) {
+  if (target.size() != sockets.size()) {
+    return std::unexpected("equipment gem storage has the wrong size");
+  }
+  for (std::size_t socket = 0; socket < sockets.size(); ++socket) {
+    const auto& slot = sockets[socket];
+    if (!slot) continue;
+    const auto handle = inventory.HandleAt(InventoryTable::kGem, *slot);
+    const auto read = ReadOwnedPart(target[socket], inventory, handle,
+                                    handle ? inventory.Gem(*handle) : nullptr,
+                                    ReadInventoryGemStats);
+    if (!read) return read;
+  }
+  return {};
+}
+}  // namespace
 
 // decomp: BATTLE.PRG vs_battle_applyWeapon (src/BATTLE/BATTLE.PRG/146C.c:907)
 // The original assembled the parts in a high-end heap block; the parts here
 // are a local record.
-ItemsStatus LoadInventoryWeaponStats(WeaponLoadout& target,
-                                     const InventoryWeapon* source,
-                                     const InventoryContents& inventory) {
-  auto status = ItemsStatus::kOk;
+std::expected<void, std::string> LoadInventoryWeaponStats(
+    WeaponLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory) {
   WeaponSpawnLoadout parts{};
-  if (source != nullptr) {
-    parts.index = source->index;
-    if (source->blade != 0) {
-      if (const auto* blade = ReferencedSlot(inventory.blades, source->blade)) {
-        ReadInventoryBladeStats(parts.blade, *blade);
-        parts.material = static_cast<std::uint8_t>(blade->material);
-      } else {
-        KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
-      }
+  if (source) {
+    const auto valid = inventory.Check(*source);
+    if (!valid) return valid;
+    const auto* weapon = inventory.Weapon(*source);
+    if (weapon == nullptr) {
+      return std::unexpected("expected an inventory weapon");
     }
-    if (source->grip != 0) {
-      if (const auto* grip = ReferencedSlot(inventory.grips, source->grip)) {
-        ReadInventoryGripStats(parts.grip, *grip);
-      } else {
-        KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
-      }
-    }
-    for (std::size_t i = 0; i < kWeaponGemCount; ++i) {
-      if (source->gems[i] == 0) continue;
-      if (const auto* gem = ReferencedSlot(inventory.gems, source->gems[i])) {
-        ReadInventoryGemStats(parts.gems[i], *gem);
-      } else {
-        KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
-      }
-    }
-    parts.name = source->name;
+    const auto blade =
+        inventory.HandleAt(InventoryTable::kBlade, weapon->blade);
+    auto read = ReadOwnedPart(parts.blade, inventory, blade,
+                              blade ? inventory.Blade(*blade) : nullptr,
+                              ReadInventoryBladeStats);
+    if (!read) return read;
+    const auto grip = inventory.HandleAt(InventoryTable::kGrip, weapon->grip);
+    read = ReadOwnedPart(parts.grip, inventory, grip,
+                         grip ? inventory.Grip(*grip) : nullptr,
+                         ReadInventoryGripStats);
+    if (read) read = ReadOwnedGems(parts.gems, weapon->gems, inventory);
+    if (!read) return read;
+    parts.inventory_item = source;
+    parts.material = parts.blade.material;
+    parts.name = weapon->name;
   }
-  KeepFirstRefusal(status, BuildWeaponStatsFromParts(target, parts));
-  return status;
+  auto loadout = target;
+  const auto built = BuildWeaponStatsFromParts(loadout, parts);
+  if (built != ItemsStatus::kOk) {
+    return std::unexpected(std::string(Describe(built)));
+  }
+  target = std::move(loadout);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_applyShield (src/BATTLE/BATTLE.PRG/146C.c:945)
-ItemsStatus LoadInventoryShieldStats(ShieldLoadout& target,
-                                     const InventoryShield* source,
-                                     const InventoryContents& inventory) {
-  auto status = ItemsStatus::kOk;
+std::expected<void, std::string> LoadInventoryShieldStats(
+    ShieldLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory) {
   ShieldSpawnLoadout parts{};
-  if (source != nullptr) {
-    parts.index = source->index;
-    ReadInventoryArmorStats(parts.base, source->base);
-    parts.material = static_cast<std::uint8_t>(source->base.material);
-    for (std::size_t i = 0; i < kWeaponGemCount; ++i) {
-      if (source->gems[i] == 0) continue;
-      const auto slot = source->gems[i] & kShieldGemSlotMask;
-      if (const auto* gem = ReferencedSlot(inventory.gems, slot)) {
-        ReadInventoryGemStats(parts.gems[i], *gem);
-      } else {
-        KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
-      }
+  if (source) {
+    const auto valid = inventory.Check(*source);
+    if (!valid) return valid;
+    const auto* shield = inventory.Shield(*source);
+    if (shield == nullptr) {
+      return std::unexpected("expected an inventory shield");
     }
+    auto read = ReadOwnedPart(parts.base, inventory, source, &shield->base,
+                              ReadInventoryArmorStats);
+    if (read) read = ReadOwnedGems(parts.gems, shield->gems, inventory);
+    if (!read) return read;
+    parts.inventory_item = source;
+    parts.material = parts.base.material;
   }
-  BuildShieldStatsFromParts(target, parts);
-  return status;
+  auto loadout = target;
+  BuildShieldStatsFromParts(loadout, parts);
+  target = std::move(loadout);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_applyArmor (src/BATTLE/BATTLE.PRG/146C.c:971)
-void LoadInventoryArmorStats(ArmorLoadout& target,
-                             const InventoryArmor* source) {
+std::expected<void, std::string> LoadInventoryArmorStats(
+    ArmorLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory) {
   ArmorInit part{};
-  if (source != nullptr) {
-    part.index = source->index;
-    ReadInventoryArmorStats(part.equipment, *source);
-    part.material = static_cast<std::uint8_t>(source->material);
+  if (source) {
+    const auto read =
+        ReadOwnedPart(part.equipment, inventory, source,
+                      inventory.Armor(*source), ReadInventoryArmorStats);
+    if (!read) return read;
+    part.inventory_item = source;
+    part.material = part.equipment.material;
   }
-  BuildArmorStatsFromPart(target, part);
+  auto loadout = target;
+  BuildArmorStatsFromPart(loadout, part);
+  target = std::move(loadout);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_applyAccessory
 // (src/BATTLE/BATTLE.PRG/146C.c:988)
-void LoadInventoryAccessoryStats(AccessorySpawnLoadout& target,
-                                 const InventoryArmor* source) {
+std::expected<void, std::string> LoadInventoryAccessoryStats(
+    AccessorySpawnLoadout& target, std::optional<ItemHandle> source,
+    const InventoryModel& inventory) {
   AccessoryInit part{};
-  if (source != nullptr) {
-    part.index = source->index;
-    ReadInventoryArmorStats(part.equipment, *source);
+  if (source) {
+    const auto read =
+        ReadOwnedPart(part.equipment, inventory, source,
+                      inventory.Armor(*source), ReadInventoryArmorStats);
+    if (!read) return read;
+    part.inventory_item = source;
   }
-  BuildAccessoryStatsFromPart(target, part);
+  auto loadout = target;
+  BuildAccessoryStatsFromPart(loadout, part);
+  target = std::move(loadout);
+  return {};
 }
 
 // decomp: BATTLE.PRG func_8006B214 (src/BATTLE/BATTLE.PRG/146C.c:1005)
@@ -437,6 +572,36 @@ void EndStatuses(EquipStatusHost& host, std::int32_t mask) {
     host.RemoveStatuses(host.AshleyStatuses() & mask);
   }
 }
+
+Result SelectEquipped(InventoryModel& inventory, InventoryTable table,
+                      std::optional<ItemHandle> selected) {
+  if (selected) return inventory.SetEquipped(*selected, true);
+  const auto current = [](const auto& entries) -> std::optional<std::uint16_t> {
+    for (const auto& entry : entries) {
+      if (entry.item.equipped) return entry.slot;
+    }
+    return std::nullopt;
+  };
+  const auto slot = table == InventoryTable::kWeapon
+                        ? current(inventory.State().weapons)
+                        : current(inventory.State().shields);
+  if (!slot) return {};
+  const auto handle = inventory.HandleAt(table, *slot);
+  if (!handle) return std::unexpected("equipped inventory instance is missing");
+  return inventory.SetEquipped(*handle, false);
+}
+
+Result SelectWorn(InventoryModel& inventory, std::uint8_t limb,
+                  std::optional<ItemHandle> selected) {
+  if (selected) return inventory.Wear(*selected, limb);
+  for (const auto& entry : inventory.State().armor) {
+    if (entry.item.worn_limb != limb) continue;
+    const auto handle = inventory.HandleAt(InventoryTable::kArmor, entry.slot);
+    if (!handle) return std::unexpected("worn inventory instance is missing");
+    return inventory.Wear(*handle, kNotWorn);
+  }
+  return {};
+}
 }  // namespace
 
 // decomp: BATTLE.PRG func_8006B270 (src/BATTLE/BATTLE.PRG/146C.c:1015)
@@ -452,198 +617,405 @@ void RemoveArmorEnchantmentOnEquip(EquipStatusHost& host) {
 // decomp: BATTLE.PRG vs_battle_equipWeapon (src/BATTLE/BATTLE.PRG/146C.c:1035)
 // The actor callback the original ran after loading (vs_battle_nop0) has no
 // effect.
-ItemsStatus EquipAshleyWeapon(AshleyWeaponState& ashley,
-                              const InventoryWeapon* weapon,
-                              const InventoryContents& inventory,
-                              EquipStatusHost& host) {
-  auto status = LoadInventoryWeaponStats(ashley.weapon, weapon, inventory);
-  if (weapon == nullptr) {
-    ashley.equipped_weapon_category = kUnarmedWeaponCategory;
-  } else if (const auto* blade =
-                 ReferencedSlot(inventory.blades, weapon->blade)) {
-    ashley.equipped_weapon_category = blade->category;
-  } else {
-    KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
+std::expected<void, std::string> EquipAshleyWeapon(
+    AshleyWeaponState& ashley, std::optional<ItemHandle> weapon,
+    InventoryModel& inventory, EquipStatusHost& host) {
+  auto equipped = ashley;
+  auto status = LoadInventoryWeaponStats(equipped.weapon, weapon, inventory);
+  if (status) {
+    status = SelectEquipped(inventory, InventoryTable::kWeapon, weapon);
   }
-  const auto& range = ashley.weapon.range;
-  ashley.current_range = static_cast<std::uint8_t>(range.range + ashley.reach);
-  ashley.current_range_y =
-      static_cast<std::uint8_t>(range.range_y + ashley.reach);
-  ashley.current_range_z =
-      static_cast<std::uint8_t>(range.range_z + ashley.reach);
-  ashley.current_attack_shape_angle = range.AttackShapeAngle();
-  ashley.current_attack_shape = 1;
+  if (!status) return status;
+  if (!weapon) {
+    equipped.equipped_weapon_category = kUnarmedWeaponCategory;
+  } else {
+    equipped.equipped_weapon_category = equipped.weapon.blade.category;
+  }
+  const auto& range = equipped.weapon.range;
+  equipped.current_range =
+      static_cast<std::uint8_t>(range.range + equipped.reach);
+  equipped.current_range_y =
+      static_cast<std::uint8_t>(range.range_y + equipped.reach);
+  equipped.current_range_z =
+      static_cast<std::uint8_t>(range.range_z + equipped.reach);
+  equipped.current_attack_shape_angle = range.AttackShapeAngle();
+  equipped.current_attack_shape = 1;
+  ashley = std::move(equipped);
   RemoveEquipmentBoostOnEquip(host);
   RemoveWeaponEnchantmentOnEquip(host);
   return status;
 }
 
 // decomp: BATTLE.PRG vs_battle_equipShield (src/BATTLE/BATTLE.PRG/146C.c:1060)
-ItemsStatus EquipAshleyShield(ShieldLoadout& target,
-                              const InventoryShield* shield,
-                              const InventoryContents& inventory,
-                              EquipStatusHost& host) {
-  const auto status = LoadInventoryShieldStats(target, shield, inventory);
+std::expected<void, std::string> EquipAshleyShield(
+    ShieldLoadout& target, std::optional<ItemHandle> shield,
+    InventoryModel& inventory, EquipStatusHost& host) {
+  auto equipped = target;
+  auto status = LoadInventoryShieldStats(equipped, shield, inventory);
+  if (status) {
+    status = SelectEquipped(inventory, InventoryTable::kShield, shield);
+  }
+  if (!status) return status;
+  target = std::move(equipped);
   RemoveEquipmentBoostOnEquip(host);
   RemoveArmorEnchantmentOnEquip(host);
   return status;
 }
 
 // decomp: BATTLE.PRG vs_battle_equipArmor (src/BATTLE/BATTLE.PRG/146C.c:1068)
-ItemsStatus EquipAshleyArmor(std::span<ArmorLoadout> limb_armor,
-                             std::int32_t body_part,
-                             const InventoryArmor* armor,
-                             EquipStatusHost& host) {
+std::expected<void, std::string> EquipAshleyArmor(
+    std::span<ArmorLoadout> limb_armor, std::int32_t body_part,
+    std::optional<ItemHandle> armor, InventoryModel& inventory,
+    EquipStatusHost& host) {
   if (body_part < 0 ||
       static_cast<std::size_t>(body_part) >= limb_armor.size()) {
-    return ItemsStatus::kBodyPartOutOfRange;
+    return std::unexpected(
+        std::string(Describe(ItemsStatus::kBodyPartOutOfRange)));
   }
-  LoadInventoryArmorStats(limb_armor[static_cast<std::size_t>(body_part)],
-                          armor);
+  if (body_part >= static_cast<std::int32_t>(kLimbCount)) {
+    return std::unexpected(
+        "armor placement is outside the carried equipment policy");
+  }
+  auto equipped = limb_armor[static_cast<std::size_t>(body_part)];
+  auto loaded = LoadInventoryArmorStats(equipped, armor, inventory);
+  if (loaded) {
+    loaded =
+        SelectWorn(inventory, static_cast<std::uint8_t>(body_part + 1), armor);
+  }
+  if (!loaded) return loaded;
+  limb_armor[static_cast<std::size_t>(body_part)] = std::move(equipped);
   RemoveEquipmentBoostOnEquip(host);
   RemoveArmorEnchantmentOnEquip(host);
-  return ItemsStatus::kOk;
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_equipAccessory
 // (src/BATTLE/BATTLE.PRG/146C.c:1076)
-void EquipAshleyAccessory(AccessorySpawnLoadout& target,
-                          const InventoryArmor* accessory,
-                          EquipStatusHost& host) {
-  LoadInventoryAccessoryStats(target, accessory);
+std::expected<void, std::string> EquipAshleyAccessory(
+    AccessorySpawnLoadout& target, std::optional<ItemHandle> accessory,
+    InventoryModel& inventory, EquipStatusHost& host) {
+  auto equipped = target;
+  auto loaded = LoadInventoryAccessoryStats(equipped, accessory, inventory);
+  if (loaded) loaded = SelectWorn(inventory, kAccessoryWorn, accessory);
+  if (!loaded) return loaded;
+  target = std::move(equipped);
   RemoveEquipmentBoostOnEquip(host);
   RemoveArmorEnchantmentOnEquip(host);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiBladeStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1084)
-void WriteInventoryBladeStats(InventoryBlade& target,
-                              const EquipmentPart& source) {
-  constexpr auto kTypeFields = static_cast<std::uint8_t>(
-      kBladeDamageTypeMask | (kBladeCostTypeMask << kBladeCostTypeShift));
-  target.id = static_cast<std::uint8_t>(source.id);
-  target.sub_id = static_cast<std::uint8_t>(source.sub_id);
-  target.weapon_model_id = static_cast<std::uint8_t>(source.weapon_model_id);
-  target.category = source.category;
-  WriteWornStats(target, source);
-  WriteAttributes(target, source);
-  target.cost = source.cost;
-  target.type_bits = static_cast<std::uint8_t>(
-      (target.type_bits & ~kTypeFields) |
-      (source.damage_type & kBladeDamageTypeMask) |
-      ((source.cost_type & kBladeCostTypeMask) << kBladeCostTypeShift));
-  target.recovery_delay = source.recovery_delay;
-  target.range = source.range;
-  WriteClassAffinity(target, source);
-  target.material = source.material;
+std::expected<void, std::string> WriteInventoryBladeStats(
+    BladeItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog) {
+  const auto definition =
+      PartDefinition(source, catalog, Content::ItemKind::kBlade);
+  if (!definition) return std::unexpected(definition.error());
+  if (source.material >= Content::kMaterialIds.size()) {
+    return std::unexpected("equipment material has no definition");
+  }
+  auto item = target;
+  item.definition = *definition;
+  item.model = std::bit_cast<std::uint8_t>(source.weapon_model_id);
+  item.category = source.category;
+  WriteWornStats(item, source);
+  WriteAttributes(item, source);
+  item.cost = source.cost;
+  item.damage_type = source.damage_type & kBladeDamageTypeMask;
+  item.cost_type = source.cost_type & kBladeCostTypeMask;
+  item.recovery_delay = source.recovery_delay;
+  item.range = source.range;
+  WriteClassAffinity(item, source);
+  item.material = Content::kMaterialIds[source.material];
+  target = std::move(item);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiGripStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1119)
-void WriteInventoryGripStats(InventoryGrip& target,
-                             const EquipmentPart& source) {
-  target.id = source.id;
-  target.sub_id = static_cast<std::uint8_t>(source.sub_id);
-  target.category = source.category;
-  target.gem_slots = source.gem_slots;
-  WriteAttributes(target, source);
-  target.types = source.types;
+std::expected<void, std::string> WriteInventoryGripStats(
+    GripItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog) {
+  const auto definition =
+      PartDefinition(source, catalog, Content::ItemKind::kGrip);
+  if (!definition) return std::unexpected(definition.error());
+  auto item = target;
+  item.definition = *definition;
+  item.category = source.category;
+  item.gem_capacity = source.gem_slots;
+  WriteAttributes(item, source);
+  item.types = source.types;
+  target = std::move(item);
+  return {};
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiGemStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1136)
-void WriteInventoryGemStats(InventoryGem& target, const EquipmentPart& source) {
-  target.id = source.id;
-  target.sub_id = static_cast<std::uint8_t>(source.sub_id);
-  target.gem_effects = source.gem_effects;
-  WriteAttributes(target, source);
-  WriteClassAffinity(target, source);
+std::expected<void, std::string> WriteInventoryGemStats(
+    GemItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog) {
+  const auto definition =
+      PartDefinition(source, catalog, Content::ItemKind::kGem);
+  if (!definition) return std::unexpected(definition.error());
+  auto item = target;
+  item.definition = *definition;
+  item.effects = source.gem_effects;
+  WriteAttributes(item, source);
+  WriteClassAffinity(item, source);
+  target = std::move(item);
+  return {};
 }
 
 // decomp: BATTLE.PRG copyUiEquipmentStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1156; was vs_battle_copyUiEquipmentStats)
-void WriteInventoryArmorStats(InventoryArmor& target,
-                              const EquipmentPart& source) {
-  target.id = static_cast<std::uint8_t>(source.id);
-  target.sub_id = static_cast<std::uint8_t>(source.sub_id);
-  target.weapon_model_id = static_cast<std::uint8_t>(source.weapon_model_id);
-  target.category = source.category;
-  WriteWornStats(target, source);
-  target.gem_slots = source.gem_slots;
-  WriteAttributes(target, source);
-  target.types = source.types;
-  WriteClassAffinity(target, source);
-  target.material = source.material;
+std::expected<void, std::string> WriteInventoryArmorStats(
+    ArmorItem& target, const EquipmentPart& source,
+    const Content::ItemCatalog& catalog) {
+  const auto definition =
+      PartDefinition(source, catalog, Content::ItemKind::kShield);
+  if (!definition) return std::unexpected(definition.error());
+  if (source.material >= Content::kMaterialIds.size()) {
+    return std::unexpected("equipment material has no definition");
+  }
+  auto item = target;
+  item.definition = *definition;
+  item.model = std::bit_cast<std::uint8_t>(source.weapon_model_id);
+  item.category = source.category;
+  WriteWornStats(item, source);
+  item.gem_capacity = source.gem_slots;
+  WriteAttributes(item, source);
+  item.types = source.types;
+  WriteClassAffinity(item, source);
+  item.material = Content::kMaterialIds[source.material];
+  target = std::move(item);
+  return {};
 }
+
+namespace {
+template <typename Item, typename Write>
+Result AppendPartUpdate(std::vector<ItemUpdate>& updates,
+                        const InventoryModel& inventory,
+                        std::optional<ItemHandle> handle, const Item* before,
+                        const EquipmentPart& source, Write write) {
+  if (!handle || before == nullptr) {
+    return std::unexpected("missing native equipment part");
+  }
+  if (source.inventory_item != handle) {
+    return std::unexpected(
+        "loadout part belongs to a different inventory instance");
+  }
+  auto item = *before;
+  const auto copied = write(item, source, inventory.Items());
+  if (!copied) return copied;
+  updates.push_back({*handle, std::move(item)});
+  return {};
+}
+
+Result AppendGemUpdates(
+    std::vector<ItemUpdate>& updates, const InventoryModel& inventory,
+    const GemSockets& sockets,
+    const std::array<EquipmentPart, kWeaponGemCount>& gems) {
+  for (std::size_t socket = 0; socket < sockets.size(); ++socket) {
+    const auto& slot = sockets[socket];
+    if (gems[socket].id == 0) {
+      if (slot || gems[socket].inventory_item) {
+        return std::unexpected("inventory socket has no matching loadout gem");
+      }
+      continue;
+    }
+    if (!slot) return std::unexpected("loadout gem has no inventory socket");
+    const auto handle = inventory.HandleAt(InventoryTable::kGem, *slot);
+    const auto appended = AppendPartUpdate(
+        updates, inventory, handle, handle ? inventory.Gem(*handle) : nullptr,
+        gems[socket], WriteInventoryGemStats);
+    if (!appended) return appended;
+  }
+  return {};
+}
+Result AppendWeaponUpdates(std::vector<ItemUpdate>& updates, ItemHandle target,
+                           const WeaponLoadout& source,
+                           const InventoryModel& inventory) {
+  const auto valid = inventory.Check(target);
+  if (!valid) return valid;
+  const auto* weapon = inventory.Weapon(target);
+  if (weapon == nullptr) return std::unexpected("expected an inventory weapon");
+  if (source.inventory_item != target) {
+    return std::unexpected(
+        "weapon loadout belongs to a different inventory instance");
+  }
+  auto worn = source.blade;
+  worn.current_dp = source.current_dp;
+  worn.current_pp = source.current_pp;
+  const auto blade = inventory.HandleAt(InventoryTable::kBlade, weapon->blade);
+  auto stored = AppendPartUpdate(updates, inventory, blade,
+                                 blade ? inventory.Blade(*blade) : nullptr,
+                                 worn, WriteInventoryBladeStats);
+  if (!stored) return stored;
+  const auto grip = inventory.HandleAt(InventoryTable::kGrip, weapon->grip);
+  stored = AppendPartUpdate(updates, inventory, grip,
+                            grip ? inventory.Grip(*grip) : nullptr, source.grip,
+                            WriteInventoryGripStats);
+  if (stored) {
+    stored = AppendGemUpdates(updates, inventory, weapon->gems, source.gems);
+  }
+  if (!stored) return stored;
+  updates.push_back({target, source.name});
+  return {};
+}
+
+Result AppendShieldUpdates(std::vector<ItemUpdate>& updates, ItemHandle target,
+                           const ShieldLoadout& source,
+                           const InventoryModel& inventory) {
+  const auto valid = inventory.Check(target);
+  if (!valid) return valid;
+  const auto* shield = inventory.Shield(target);
+  if (shield == nullptr) return std::unexpected("expected an inventory shield");
+  if (source.inventory_item != target) {
+    return std::unexpected(
+        "shield loadout belongs to a different inventory instance");
+  }
+  auto worn = source.base;
+  worn.current_dp = source.current_dp;
+  worn.current_pp = source.current_pp;
+  auto stored = AppendPartUpdate(updates, inventory, target, &shield->base,
+                                 worn, WriteInventoryArmorStats);
+  if (stored) {
+    stored = AppendGemUpdates(updates, inventory, shield->gems, source.gems);
+  }
+  return stored;
+}
+
+Result AppendArmorUpdates(std::vector<ItemUpdate>& updates, ItemHandle target,
+                          const ArmorLoadout& source,
+                          const InventoryModel& inventory) {
+  const auto valid = inventory.Check(target);
+  if (!valid) return valid;
+  const auto* armor = inventory.Armor(target);
+  if (armor == nullptr) return std::unexpected("expected inventory armor");
+  if (source.inventory_item != target ||
+      source.armor.inventory_item != target) {
+    return std::unexpected(
+        "armor loadout belongs to a different inventory instance");
+  }
+  auto value = *armor;
+  auto worn = source.armor;
+  worn.current_dp = source.current_dp;
+  auto stored = WriteInventoryArmorStats(value, worn, inventory.Items());
+  if (stored) updates.push_back({target, std::move(value)});
+  return stored;
+}
+
+Result AppendAccessoryUpdates(std::vector<ItemUpdate>& updates,
+                              ItemHandle target,
+                              const AccessorySpawnLoadout& source,
+                              const InventoryModel& inventory) {
+  const auto valid = inventory.Check(target);
+  if (!valid) return valid;
+  const auto* accessory = inventory.Armor(target);
+  if (accessory == nullptr) {
+    return std::unexpected("expected an inventory accessory");
+  }
+  if (source.inventory_item != target ||
+      source.accessory.inventory_item != target) {
+    return std::unexpected(
+        "accessory loadout belongs to a different inventory instance");
+  }
+  auto value = *accessory;
+  auto stored =
+      WriteInventoryArmorStats(value, source.accessory, inventory.Items());
+  if (stored) updates.push_back({target, std::move(value)});
+  return stored;
+}
+}  // namespace
 
 // decomp: BATTLE.PRG vs_battle_copyUiWeaponStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1191)
-ItemsStatus StoreInventoryWeaponStats(InventoryWeapon& target,
-                                      WeaponLoadout& source,
-                                      InventoryContents& inventory) {
-  if (source.blade.id == 0) return ItemsStatus::kOk;
-  auto status = ItemsStatus::kOk;
-  source.blade.current_dp = source.current_dp;
-  source.blade.current_pp = source.current_pp;
-  if (auto* blade = ReferencedSlot(inventory.blades, target.blade)) {
-    WriteInventoryBladeStats(*blade, source.blade);
-  } else {
-    KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
+std::expected<void, std::string> StoreInventoryWeaponStats(
+    ItemHandle target, WeaponLoadout& source, InventoryModel& inventory) {
+  std::vector<ItemUpdate> updates;
+  auto stored = AppendWeaponUpdates(updates, target, source, inventory);
+  if (stored) stored = inventory.Update(updates);
+  if (stored) {
+    source.blade.current_dp = source.current_dp;
+    source.blade.current_pp = source.current_pp;
   }
-  if (auto* grip = ReferencedSlot(inventory.grips, target.grip)) {
-    WriteInventoryGripStats(*grip, source.grip);
-  } else {
-    KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
-  }
-  for (std::size_t i = 0; i < kWeaponGemCount; ++i) {
-    if (source.gems[i].id == 0) continue;
-    if (auto* gem = ReferencedSlot(inventory.gems, target.gems[i])) {
-      WriteInventoryGemStats(*gem, source.gems[i]);
-    } else {
-      KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
-    }
-  }
-  target.name = source.name;
-  return status;
+  return stored;
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiShieldStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1217)
-// Unlike loading, storing uses the gem references without masking the shield
-// flag.
-ItemsStatus StoreInventoryShieldStats(InventoryShield& target,
-                                      ShieldLoadout& source,
-                                      InventoryContents& inventory) {
-  if (source.base.id == 0) return ItemsStatus::kOk;
-  auto status = ItemsStatus::kOk;
-  source.base.current_dp = source.current_dp;
-  source.base.current_pp = source.current_pp;
-  WriteInventoryArmorStats(target.base, source.base);
-  for (std::size_t i = 0; i < kWeaponGemCount; ++i) {
-    if (source.gems[i].id == 0) continue;
-    if (auto* gem = ReferencedSlot(inventory.gems, target.gems[i])) {
-      WriteInventoryGemStats(*gem, source.gems[i]);
-    } else {
-      KeepFirstRefusal(status, ItemsStatus::kPartReferenceOutOfRange);
-    }
+std::expected<void, std::string> StoreInventoryShieldStats(
+    ItemHandle target, ShieldLoadout& source, InventoryModel& inventory) {
+  std::vector<ItemUpdate> updates;
+  auto stored = AppendShieldUpdates(updates, target, source, inventory);
+  if (stored) stored = inventory.Update(updates);
+  if (stored) {
+    source.base.current_dp = source.current_dp;
+    source.base.current_pp = source.current_pp;
   }
-  return status;
+  return stored;
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiArmorStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1236)
-void StoreInventoryArmorStats(InventoryArmor& target, ArmorLoadout& source) {
-  if (source.armor.id == 0) return;
-  source.armor.current_dp = source.current_dp;
-  WriteInventoryArmorStats(target, source.armor);
+std::expected<void, std::string> StoreInventoryArmorStats(
+    ItemHandle target, ArmorLoadout& source, InventoryModel& inventory) {
+  std::vector<ItemUpdate> updates;
+  auto stored = AppendArmorUpdates(updates, target, source, inventory);
+  if (stored) stored = inventory.Update(updates);
+  if (stored) source.armor.current_dp = source.current_dp;
+  return stored;
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiAccessoryStats
 // (src/BATTLE/BATTLE.PRG/146C.c:1244)
-void StoreInventoryAccessoryStats(InventoryArmor& target,
-                                  const AccessorySpawnLoadout& source) {
-  if (source.accessory.id != 0) {
-    WriteInventoryArmorStats(target, source.accessory);
-  }
+std::expected<void, std::string> StoreInventoryAccessoryStats(
+    ItemHandle target, const AccessorySpawnLoadout& source,
+    InventoryModel& inventory) {
+  std::vector<ItemUpdate> updates;
+  auto stored = AppendAccessoryUpdates(updates, target, source, inventory);
+  if (stored) stored = inventory.Update(updates);
+  return stored;
 }
+
+namespace Inventory {
+// decomp: MAINMENU.PRG vs_mainMenu_initInventory
+// (src/MENU/MAINMENU.PRG/C48.c:51)
+std::expected<void, std::string> StoreEquippedStats(EquippedLoadouts& ashley,
+                                                    InventoryModel& inventory) {
+  std::vector<ItemUpdate> updates;
+  const auto append = [&](const auto& source, auto collect,
+                          std::uint16_t id) -> Result {
+    if (!source.inventory_item) {
+      if (id != 0) {
+        return std::unexpected("equipped loadout has no inventory instance");
+      }
+      return {};
+    }
+    return collect(updates, *source.inventory_item, source, inventory);
+  };
+  auto stored =
+      append(ashley.weapon, AppendWeaponUpdates, ashley.weapon.blade.id);
+  if (stored) {
+    stored = append(ashley.shield, AppendShieldUpdates, ashley.shield.base.id);
+  }
+  for (const auto& limb : ashley.limb_armor) {
+    if (!stored) return stored;
+    stored = append(limb, AppendArmorUpdates, limb.armor.id);
+  }
+  if (stored) {
+    stored = append(ashley.accessory, AppendAccessoryUpdates,
+                    ashley.accessory.accessory.id);
+  }
+  if (stored) stored = inventory.Update(updates);
+  if (!stored) return stored;
+  ashley.weapon.blade.current_dp = ashley.weapon.current_dp;
+  ashley.weapon.blade.current_pp = ashley.weapon.current_pp;
+  ashley.shield.base.current_dp = ashley.shield.current_dp;
+  ashley.shield.base.current_pp = ashley.shield.current_pp;
+  for (auto& limb : ashley.limb_armor) limb.armor.current_dp = limb.current_dp;
+  return {};
+}
+}  // namespace Inventory
 }  // namespace VS::Items

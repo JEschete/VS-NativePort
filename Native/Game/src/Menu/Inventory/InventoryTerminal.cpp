@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Items/Inventory.hpp"
 #include "Render/EncodedText.hpp"
 
 namespace VS::Menu::Inventory {
@@ -196,16 +197,47 @@ void SlideTitle(InventoryTerminalHost& host) {
   title.state = Framework::RowState::kSlideX;
   title.target0 = kTitleX;
 }
-void RequireSlot(InventoryTerminalHost& host, Category category,
-                 std::uint8_t one_based) {
-  const auto index = CategoryIndex(category);
-  if (index >= CategoryIndex(Category::kManage) || one_based == 0 ||
-      one_based > Items::kCategoryCapacities[index]) {
+Items::ItemHandle RequireSlot(InventoryTerminalHost& host, Category category,
+                              std::uint16_t one_based) {
+  const auto table = Items::Inventory::TableForCategory(category);
+  const auto& inventory = host.Inventory();
+  if (!table || one_based == 0 ||
+      one_based > inventory.Policy().Capacity(*table)) {
     host.Refuse("inventory selection outside its category table");
   }
+  const auto item =
+      inventory.HandleAt(*table, static_cast<std::uint16_t>(one_based - 1U));
+  if (!item) host.Refuse("inventory selection names a missing instance");
+  return *item;
 }
-std::uint8_t ListedSlot(InventoryTerminalHost& host, Category category,
-                        std::int32_t row) {
+void RequireItem(InventoryTerminalHost& host,
+                 const InventoryDiscardEntry& entry) {
+  const auto valid = host.Inventory().Check(entry.item);
+  if (!valid) host.Refuse(valid.error());
+  if (Items::Inventory::TableForCategory(entry.category) != entry.item.table) {
+    host.Refuse("inventory selection has the wrong category");
+  }
+}
+const Items::MiscItem& MiscAt(InventoryTerminalHost& host, std::size_t slot) {
+  if (slot >=
+      host.Inventory().Policy().Capacity(Items::InventoryTable::kMisc)) {
+    host.Refuse("misc selection is outside the inventory");
+  }
+  const auto item =
+      RequireSlot(host, Category::kMisc, static_cast<std::uint16_t>(slot + 1U));
+  const auto* misc = host.Inventory().Misc(item);
+  if (misc == nullptr) host.Refuse("misc selection is missing");
+  return *misc;
+}
+std::uint16_t MiscId(InventoryTerminalHost& host, std::size_t slot) {
+  const auto& inventory = host.Inventory();
+  const auto ref = inventory.Items().Find(MiscAt(host, slot).definition);
+  const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+  if (definition == nullptr) host.Refuse("misc definition is missing");
+  return static_cast<std::uint16_t>(definition->legacy_id);
+}
+std::uint16_t ListedSlot(InventoryTerminalHost& host, Category category,
+                         std::int32_t row) {
   const auto order = host.Order(category);
   if (row <= 0 || static_cast<std::size_t>(row) > order.size()) {
     host.Refuse("inventory row outside its display order");
@@ -228,8 +260,9 @@ class RowLease {
  private:
   InventoryTerminalHost& host_;
 };
-std::size_t RowCount(InventoryTerminalHost& host, std::int32_t count) {
-  if (count < 0 || static_cast<std::size_t>(count) > kTerminalRows) {
+std::size_t RowCount(InventoryTerminalHost& host, const TerminalRows& rows,
+                     std::int32_t count) {
+  if (count < 0 || static_cast<std::size_t>(count) > rows.text.size()) {
     host.Refuse("inventory formatter exceeded its native row workspace");
   }
   return static_cast<std::size_t>(count);
@@ -347,28 +380,32 @@ std::int32_t DiscardInput(InventoryDiscardState& state,
     host.PlaySound(TerminalSound::kLeave);
     return result;
   }
-  RequireSlot(host, state.item.category, state.item.one_based_slot);
+  RequireItem(host, state.item);
   host.PlaySound(TerminalSound::kDiscard);
   if (quantity) {
-    const auto slot = state.item.one_based_slot - 1U;
-    if (state.item.category != Category::kMisc || slot >= Items::kMiscSlots) {
+    const auto* misc = host.Inventory().Misc(state.item.item);
+    if (state.item.category != Category::kMisc || misc == nullptr) {
       host.Refuse("inventory quantity discard is not a miscellaneous stack");
     }
-    const auto count = host.Inventory().misc[slot].count;
+    const auto count = misc->count;
+    if (state.quantity > count) {
+      host.Refuse("discard quantity exceeds the selected stack");
+    }
     if (count != state.quantity) {
-      host.SetMiscCount(slot,
+      host.SetMiscCount(state.item.item,
                         static_cast<std::uint8_t>(count - state.quantity));
       return result;
     }
   }
-  host.ClearItem(state.item.category, state.item.one_based_slot);
+  host.ClearItem(state.item.item);
   return result;
 }
 void InitializeList(InventoryNavigationState& state,
                     InventoryTerminalHost& host, ItemRowsContext context,
                     Category category) {
   const RowLease lease(host);
-  TerminalRows rows{};
+  TerminalRows rows(
+      std::max<std::size_t>(host.Capacity(category), Items::kManageEntries));
   host.Runtime().freeze_tabs = 1;
   for (std::size_t table = 0; table < CategoryIndex(Category::kManage);
        ++table) {
@@ -391,7 +428,7 @@ void InitializeList(InventoryNavigationState& state,
       }
     }
   } else {
-    count = RowCount(host, host.PopulateRows(context, category, rows));
+    count = RowCount(host, rows, host.PopulateRows(context, category, rows));
   }
   if (context == ItemRowsContext::kItemMenu &&
       (host.Runtime().restrictions & kRestrictionMask) != 0) {
@@ -415,8 +452,9 @@ void InitializeList(InventoryNavigationState& state,
 void SelectListRow(InventoryNavigationState& state, InventoryTerminalHost& host,
                    ItemRowsContext context, Category category) {
   const RowLease lease(host);
-  TerminalRows rows{};
-  const auto count = RowCount(host, host.PopulateRows(context, category, rows));
+  TerminalRows rows(host.Capacity(category));
+  const auto count =
+      RowCount(host, rows, host.PopulateRows(context, category, rows));
   if (state.selected_row <= 0 ||
       static_cast<std::size_t>(state.selected_row) > count) {
     host.Refuse("selected inventory row outside its populated list");
@@ -533,25 +571,32 @@ std::int32_t Rearrange(InventoryNavigationState& state,
   }
   const auto target = ListedSlot(host, category, row);
   const auto selected = ListedSlot(host, category, state.selected_row);
-  const auto inventory = host.Inventory();
+  auto& inventory = host.Inventory();
   if (category == Category::kMisc &&
-      inventory.misc[target - 1U].id == inventory.misc[selected - 1U].id) {
-    const auto combined =
-        static_cast<std::uint8_t>(inventory.misc[selected - 1U].count +
-                                  inventory.misc[target - 1U].count);
-    host.SetMiscCount(selected - 1U, combined);
-    if (combined > kStackLimit) {
-      host.SetMiscCount(target - 1U, combined - kStackLimit);
-      host.SetMiscCount(selected - 1U, kStackLimit);
-    } else {
+      MiscAt(host, target - 1U).definition ==
+          MiscAt(host, selected - 1U).definition) {
+    const auto target_item = RequireSlot(host, category, target);
+    const auto selected_item = RequireSlot(host, category, selected);
+    const auto selected_count = MiscAt(host, selected - 1U).count;
+    const auto target_count = MiscAt(host, target - 1U).count;
+    const auto combined = static_cast<unsigned>(selected_count) + target_count;
+    if (combined <= kStackLimit && context == ItemRowsContext::kLoot) {
       // MENUB really clears the selected stack, not the other stack (#405).
-      host.ClearItem(Category::kMisc,
-                     context == ItemRowsContext::kItemMenu ? target : selected);
+      host.ClearItem(selected_item);
+    } else {
+      const auto count = static_cast<std::uint8_t>(
+          std::min<unsigned>(target_count, kStackLimit - selected_count));
+      if (count != 0) {
+        const auto moved =
+            inventory.MoveMiscCount(target_item, selected_item, count);
+        if (!moved) host.Refuse(moved.error());
+      }
     }
   } else {
     auto order = host.Order(category);
     order[static_cast<std::size_t>(row - 1)] = selected;
     order[static_cast<std::size_t>(state.selected_row - 1)] = target;
+    host.SetOrder(category, order);
   }
   host.ClearExcept(kTitleRow);
   state.step = kListTitle;
@@ -559,47 +604,50 @@ std::int32_t Rearrange(InventoryNavigationState& state,
 }
 std::int32_t DiscardRestriction(InventoryTerminalHost& host, Category category,
                                 std::int32_t slot) {
-  const auto inventory = host.Inventory();
+  const auto& inventory = host.Inventory();
   std::int32_t restriction = 0;
-  const auto index = static_cast<std::size_t>(slot);
+  if (slot < 0 || static_cast<std::uint32_t>(slot) >= host.Capacity(category)) {
+    host.Refuse("discard slot is outside the inventory");
+  }
+  const auto item =
+      RequireSlot(host, category, static_cast<std::uint16_t>(slot + 1));
   switch (category) {
-    case Category::kWeapon:
-      restriction = inventory.weapons[index].is_equipped != 0;
+    case Category::kWeapon: {
+      const auto* weapon = inventory.Weapon(item);
+      if (weapon == nullptr) host.Refuse("discard weapon is missing");
+      restriction = weapon->equipped;
       break;
-    case Category::kShield:
-      restriction = inventory.shields[index].is_equipped != 0;
+    }
+    case Category::kShield: {
+      const auto* shield = inventory.Shield(item);
+      if (shield == nullptr) host.Refuse("discard shield is missing");
+      restriction = shield->equipped;
       break;
-    case Category::kArmor:
-      restriction = inventory.armor[index].limb != 0;
+    }
+    case Category::kArmor: {
+      const auto* armor = inventory.Armor(item);
+      if (armor == nullptr) host.Refuse("discard armor is missing");
+      restriction = armor->worn_limb != Items::kNotWorn;
       break;
+    }
     case Category::kMisc:
-      restriction =
-          inventory.misc[index].id >= kFirstKey ? kDiscardKeyRestriction : 0;
+      restriction = MiscId(host, static_cast<std::size_t>(slot)) >= kFirstKey
+                        ? kDiscardKeyRestriction
+                        : 0;
       break;
     default:
       break;
   }
-  const auto weapon = host.ParentWeapon(category, slot);
-  if (weapon != 0) {
-    if (weapon < 0 || weapon > static_cast<int>(Items::kWeaponSlots)) {
-      host.Refuse("inventory discard parent weapon outside its table");
+  const auto parent = inventory.Parent(item);
+  if (!parent) host.Refuse(parent.error());
+  if (*parent) {
+    if (const auto* weapon = inventory.Weapon(**parent)) {
+      restriction = weapon->equipped ? 1 : 2;
+    } else if (const auto* shield = inventory.Shield(**parent)) {
+      restriction = shield->equipped ? 1 : 2;
+    } else {
+      host.Refuse("discard parent is missing");
     }
-    restriction = host.Inventory()
-                              .weapons[static_cast<std::size_t>(weapon - 1)]
-                              .is_equipped != 0
-                      ? 1
-                      : 2;
-  }
-  const auto shield = host.ParentShield(category, slot);
-  if (shield != 0) {
-    if (shield < 0 || shield > static_cast<int>(Items::kShieldSlots)) {
-      host.Refuse("inventory discard parent shield outside its table");
-    }
-    restriction = host.Inventory()
-                              .shields[static_cast<std::size_t>(shield - 1)]
-                              .is_equipped != 0
-                      ? 1
-                      : 2;
   }
   return restriction;
 }
@@ -623,8 +671,7 @@ void PopulateActions(InventoryNavigationState& state,
     if (context == ItemRowsContext::kLoot) {
       description = TerminalText::kUseProhibited;
       disabled = true;
-    } else if (host.Inventory().misc[static_cast<std::size_t>(slot)].id >=
-               kFirstKey) {
+    } else if (MiscId(host, static_cast<std::size_t>(slot)) >= kFirstKey) {
       description = TerminalText::kCannotUse;
       disabled = true;
     } else if ((host.ActionFlags(host.MiscAction(
@@ -651,7 +698,7 @@ void PopulateActions(InventoryNavigationState& state,
       restriction != 0, restriction);
   if (category == Category::kMisc) {
     const bool disabled =
-        host.Inventory().misc[static_cast<std::size_t>(slot)].id >= kFirstKey;
+        MiscId(host, static_cast<std::size_t>(slot)) >= kFirstKey;
     add(InventoryAction::kDiscardAll, TerminalText::kDiscardAll,
         disabled ? TerminalText::kCannotDiscard
                  : TerminalText::kDiscardAllDescription,
@@ -663,12 +710,12 @@ void PopulateActions(InventoryNavigationState& state,
                      std::span(flags).first(count));
   state.step = kListActions;
 }
-void QueueItemUse(InventoryTerminalHost& host, std::uint8_t slot,
+void QueueItemUse(InventoryTerminalHost& host, std::uint16_t slot,
                   std::uint8_t action) {
   RequireSlot(host, Category::kMisc, slot);
-  host.Runtime().use.slot = static_cast<std::uint8_t>(slot - 1U);
+  host.Runtime().use.slot = static_cast<std::uint16_t>(slot - 1U);
   host.Runtime().use.action = action;
-  host.Runtime().use.item = host.Inventory().misc[slot - 1U].id;
+  host.Runtime().use.item = MiscId(host, slot - 1U);
 }
 std::int32_t RunAction(InventoryNavigationState& state,
                        InventoryTerminalHost& host, ItemRowsContext context,
@@ -693,11 +740,11 @@ std::int32_t RunAction(InventoryNavigationState& state,
       const auto slot = ListedSlot(host, category, state.selected_row);
       std::uint8_t kind = action == InventoryAction::kDiscardAll ? 2 : 0;
       if (kind == 0 && category == Category::kMisc &&
-          host.Inventory().misc[slot - 1U].count >= 2) {
+          MiscAt(host, slot - 1U).count >= 2) {
         kind = 1;
       }
-      static_cast<void>(
-          host.Discard(InventoryDiscardEntry{category, slot, kind}));
+      static_cast<void>(host.Discard(InventoryDiscardEntry{
+          category, RequireSlot(host, category, slot), kind}));
       state.step = kListDiscard;
       break;
     }
@@ -775,17 +822,18 @@ std::uint8_t ShortcutAction(InventoryTerminalHost& host, std::uint16_t item) {
 }
 void PopulateShortcut(MiscShortcutState& state, InventoryTerminalHost& host) {
   const RowLease lease(host);
-  TerminalRows rows{};
+  TerminalRows rows(host.Capacity(Category::kMisc));
+  state.actions.resize(rows.text.size());
   host.RebuildInventory(Category::kMisc);
   const auto order = host.Order(Category::kMisc);
   std::size_t count = 0;
-  while (count < kTerminalRows) {
+  while (count < rows.text.size()) {
     if (count >= order.size()) host.Refuse("shortcut order has no terminator");
     if (order[count] == 0) break;
     RequireSlot(host, Category::kMisc, order[count]);
     const auto slot = order[count] - 1U;
     host.FormatMisc(slot, count, rows);
-    const auto item = host.Inventory().misc[slot].id;
+    const auto item = MiscId(host, slot);
     if (item < kFirstKey) state.actions[count] = ShortcutAction(host, item);
     if ((host.Runtime().restrictions & kRestrictionMask) != 0 ||
         item >= kFirstKey ||
@@ -1037,7 +1085,7 @@ std::int32_t UpdateDiscardMenu(InventoryDiscardState& state,
                                InventoryTerminalHost& host,
                                std::optional<InventoryDiscardEntry> entry) {
   if (entry) {
-    RequireSlot(host, entry->category, entry->one_based_slot);
+    RequireItem(host, *entry);
     if (entry->kind > 2 ||
         (entry->kind == 1 && entry->category != Category::kMisc)) {
       host.Refuse("inventory discard entry has an invalid kind");
@@ -1059,9 +1107,12 @@ std::int32_t UpdateDiscardMenu(InventoryDiscardState& state,
       ConfirmDiscard(state, host, false);
       break;
     case kDiscardCreateQuantity: {
-      RequireSlot(host, Category::kMisc, state.item.one_based_slot);
-      state.maximum =
-          host.Inventory().misc[state.item.one_based_slot - 1U].count;
+      RequireItem(host, state.item);
+      const auto* misc = host.Inventory().Misc(state.item.item);
+      if (misc == nullptr) {
+        host.Refuse("discard quantity needs a misc instance");
+      }
+      state.maximum = misc->count;
       StoreQuantityDigits(presentation, kMaximumDigitOffset, state.maximum);
       std::fill_n(presentation.text.begin() + 2, kQuantityDigits,
                   std::uint8_t{0});

@@ -8,10 +8,13 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "Items/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminal.hpp"
 #include "Render/EncodedText.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace VS::tests::inventory_terminal {
 inline auto LootText(std::uint8_t glyph = 1) {
@@ -93,16 +96,16 @@ class World final : public Inventory::InventoryTerminalHost {
   static constexpr std::int64_t kFormattedText = 100000;
   Inventory::TerminalRuntime runtime;
   Input::PadState input;
-  Items::InventoryContents inventory;
-  std::array<std::array<std::uint8_t, Inventory::kTerminalRows>, 7> order{};
-  std::array<std::uint8_t, Inventory::kTerminalRows> misc_actions{};
+  Items::InventoryModel inventory;
+  std::array<std::vector<std::uint16_t>, 7> order{};
+  std::vector<std::uint8_t> misc_actions;
   std::array<std::uint8_t, Inventory::kMiscActionMapEntries> action_map{};
   std::array<std::uint8_t, 256> unlocked{};
   std::array<std::int32_t, 256> action_flags{};
   std::array<Framework::MenuRow, Framework::kRowCount> rows{};
-  std::array<std::int32_t, Inventory::kTerminalRows> formatted_flags{};
+  std::vector<std::int32_t> formatted_flags;
   std::array<std::uint8_t, kTextStride * kTextKinds> text_bank{};
-  std::array<std::uint8_t, Inventory::kTerminalRows * 2> formatted_text{};
+  std::vector<std::uint8_t> formatted_text;
   std::array<int, 8> ready_values{};
   std::vector<std::int64_t> calls;
   std::size_t ready_position = 0;
@@ -133,20 +136,50 @@ class World final : public Inventory::InventoryTerminalHost {
   // Optional callee-side panel edits expose stale Live snapshots.
   bool nested_navigation_changes_panels = false;
 
-  World() {
+  explicit World(const Items::InventoryPolicy& policy = Items::kCarriedPolicy)
+      : inventory(test_support::EmptyInventory(policy)) {
     ready_values.fill(1);
     for (std::size_t category = 0; category < order.size(); ++category) {
-      for (std::size_t slot = 0; slot < Items::kCategoryCapacities[category];
-           ++slot) {
-        order[category][slot] = static_cast<std::uint8_t>(slot + 1U);
+      const auto count = Capacity(static_cast<Category>(category));
+      order[category].resize(count);
+      for (std::size_t slot = 0; slot < count; ++slot) {
+        order[category][slot] = static_cast<std::uint16_t>(slot + 1U);
       }
     }
-    for (std::size_t index = 0; index < inventory.misc.size(); ++index) {
-      inventory.misc[index].id = Inventory::kFirstMiscActionItem;
-      inventory.misc[index].count = 10;
+    const auto count = Capacity(Category::kMisc);
+    misc_actions.resize(count);
+    const auto rows_count =
+        std::max<std::size_t>(2, *std::ranges::max_element(policy.capacities));
+    formatted_flags.resize(rows_count);
+    formatted_text.resize(rows_count * 2);
+    for (std::size_t index = 0; index < count; ++index) {
+      test_support::InventoryValue(inventory.Add(Items::MiscItem{
+          test_support::ItemDefinition(Inventory::kFirstMiscActionItem), 10}));
     }
+    test_support::InventoryValue(
+        inventory.Deliver(test_support::InventoryWeapon()));
     for (std::size_t step = 0; step < animation.size(); ++step) {
       animation[step] = static_cast<int>(step * 32);
+    }
+  }
+
+  Items::ItemHandle Item(Category category, std::size_t slot = 0) const {
+    const auto table = Items::Inventory::TableForCategory(category);
+    if (!table) throw std::runtime_error("category has no item");
+    return test_support::InventoryHandle(inventory, *table, slot);
+  }
+  const Items::MiscItem& Misc(std::size_t slot = 0) const {
+    const auto* item = inventory.Misc(Item(Category::kMisc, slot));
+    if (item == nullptr) throw std::runtime_error("missing misc fixture");
+    return *item;
+  }
+  void ReplaceMisc(std::uint32_t id, std::size_t slot = 0,
+                   std::uint8_t count = 10) {
+    test_support::InventoryOk(inventory.Remove(Item(Category::kMisc, slot)));
+    const auto item = test_support::InventoryValue(inventory.Add(
+        Items::MiscItem{test_support::ItemDefinition(id), count}));
+    if (item.slot != slot) {
+      throw std::runtime_error("unexpected fixture slot reuse");
     }
   }
 
@@ -250,17 +283,29 @@ class World final : public Inventory::InventoryTerminalHost {
     Record(Call::kCursor, animation_value, x, y);
     return cursor_animation;
   }
-  Items::InventoryContents Inventory() override { return inventory; }
-  std::span<std::uint8_t> Order(Category category) override {
+  Items::InventoryModel& Inventory() override { return inventory; }
+  std::vector<std::uint16_t> Order(Category category) override {
     const auto index = static_cast<std::size_t>(category);
     if (index >= order.size()) Refuse("order category");
-    return std::span(order[index]).first(Items::kCategoryCapacities[index]);
+    return order[index];
   }
-  void SetMiscCount(std::size_t slot, std::uint8_t count) override {
-    inventory.misc.at(slot).count = count;
+  void SetOrder(Category category,
+                std::span<const std::uint16_t> rows) override {
+    test_support::InventoryOk(
+        Items::Inventory::SetDisplayOrder(inventory, category, rows));
+    order.at(static_cast<std::size_t>(category))
+        .assign(rows.begin(), rows.end());
   }
-  void ClearItem(Category category, std::uint8_t slot) override {
-    Record(Call::kClearItem, category, slot);
+  void SetMiscCount(Items::ItemHandle handle, std::uint8_t count) override {
+    const auto* previous = inventory.Misc(handle);
+    if (previous == nullptr) Refuse("missing misc item");
+    auto item = *previous;
+    item.count = count;
+    test_support::InventoryOk(inventory.Update(handle, std::move(item)));
+  }
+  void ClearItem(Items::ItemHandle item) override {
+    Record(Call::kClearItem, item.table, item.slot + 1U);
+    test_support::InventoryOk(inventory.Remove(item));
   }
   void RebuildInventory(Category category) override {
     Record(Call::kRebuild, category);
@@ -314,7 +359,7 @@ class World final : public Inventory::InventoryTerminalHost {
     Record(Call::kPopulate, context, category);
     if (fail_population) Refuse("population failure");
     if (populate_count < 0 ||
-        populate_count > static_cast<int>(Inventory::kTerminalRows)) {
+        static_cast<std::size_t>(populate_count) > result.text.size()) {
       return populate_count;
     }
     for (int row = 0; row < populate_count; ++row) {
@@ -351,7 +396,7 @@ class World final : public Inventory::InventoryTerminalHost {
   std::int32_t Discard(
       std::optional<Inventory::InventoryDiscardEntry> entry) override {
     Record(Call::kDiscard, entry ? static_cast<int>(entry->category) : -1,
-           entry ? entry->one_based_slot : 0, entry ? entry->kind : 0);
+           entry ? entry->item.slot + 1U : 0, entry ? entry->kind : 0);
     return discard_result;
   }
   std::int32_t SortMenu(std::optional<Category> category) override {
@@ -399,8 +444,9 @@ class World final : public Inventory::InventoryTerminalHost {
   std::int32_t AnimationOffset(std::size_t step) override {
     return animation.at(step);
   }
-  std::uint8_t Capacity(Category category) override {
-    return Items::kCategoryCapacities.at(static_cast<std::size_t>(category));
+  std::uint16_t Capacity(Category category) override {
+    const auto table = Items::Inventory::TableForCategory(category);
+    return table ? inventory.Policy().Capacity(*table) : Items::kManageEntries;
   }
   std::int32_t CountItems(Category category) override {
     Record(Call::kCount, category);

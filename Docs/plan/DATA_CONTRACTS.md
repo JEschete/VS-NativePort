@@ -35,6 +35,13 @@ struct BladeInstance {            // mutable, lives in GameState / save
 - At load, a `Registry<T>` interns them into dense `Handle<T>` (a `uint32_t` index) for O(1) lookup. Code uses handles, and data and saves use strings.
 - Phase 1 also records the **original numeric ID** (`legacyId`) on every Def, so that copied logic and `.mcd` import still work.
 
+The live inventory migration ([#542](https://github.com/JEschete/VS-NativePort/issues/542)) uses one owned
+`Items::InventoryModel` for carried items and separate owned models for staged loot and storage transactions.
+`ItemHandle` binds a table slot to its owner and generation. A copy creates a new owner, so consumers rebind handles
+to the copy; moving preserves identity. Equipment writes validate their complete part graph before committing.
+Default capacities remain `InventoryPolicy` values. Fixed inventory records survive only at legacy save/import/export
+and built-in template boundaries, not as a second live representation.
+
 ### 9.3 Catalogs (one schema each, `Native\Content\schemas\`)
 
 | Catalog | Source on disc (to verify per CONTENT_LEDGER) |

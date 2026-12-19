@@ -37,7 +37,7 @@ class ActionCostActor {
   virtual std::uint16_t RecoveryTimer() = 0;
   virtual void SetRecoveryTimer(std::uint16_t value) = 0;
   virtual std::uint8_t RecoveryBonus() = 0;
-  virtual std::uint8_t WeaponRecoveryDelay() = 0;
+  virtual std::uint16_t WeaponRecoveryDelay() = 0;
   virtual std::uint32_t Statuses() = 0;
 };
 

@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
+#include "Content/MaterialCatalog.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Loot/LootRows.hpp"
@@ -62,9 +64,6 @@ constexpr std::uint8_t kGripIconBase = 10;
 constexpr std::uint8_t kShieldIcon = 15;
 constexpr std::uint8_t kArmorIconBase = 0xE;
 constexpr std::uint8_t kGemIcon = 22;
-// _displayCurrentLoot's 256-byte gradientStates, indexed up to 255 + 7.
-constexpr std::size_t kGradientSlots = 256 + kVisibleLootRows;
-
 constexpr int kPromptX = 0x140;
 constexpr int kPromptFirstY = 0x92;
 constexpr int kPromptSecondY = 0xA2;
@@ -95,9 +94,20 @@ constexpr int kYShift = 16;
   return kCapacityDimColor << (shift & kShiftMask);
 }
 
-[[nodiscard]] bool InTable(ItemCategory category, std::uint8_t index) {
-  return index <
-         Items::kCategoryCapacities.at(static_cast<std::size_t>(category));
+std::optional<std::uint16_t> NameId(const Items::InventoryModel& inventory,
+                                    std::string_view definition) {
+  const auto reference = inventory.Items().Find(definition);
+  const auto* item = reference ? inventory.Items().Get(*reference) : nullptr;
+  return item == nullptr
+             ? std::nullopt
+             : std::optional(static_cast<std::uint16_t>(item->legacy_id));
+}
+
+std::uint8_t MaterialIcon(std::string_view material) {
+  const auto found = std::ranges::find(Content::kMaterialIds, material);
+  return found == Content::kMaterialIds.end()
+             ? 0
+             : static_cast<std::uint8_t>(found - Content::kMaterialIds.begin());
 }
 
 // The preview: nullopt for none, a null row for every row, else the row.
@@ -110,12 +120,16 @@ struct Preview {
 
 [[nodiscard]] std::optional<Preview> ReadPreview(const CapacityPanel& panel) {
   Preview preview;
+  if (panel.cursor.count > panel.rows.size() ||
+      panel.cursor.offset > panel.cursor.count) {
+    return std::nullopt;
+  }
   if (panel.previewed == 0) return preview;
   preview.shown = true;
   if ((panel.previewed & kPreviewRowMask) == 0) return preview;
   const std::size_t index =
       static_cast<std::size_t>(panel.cursor.offset) + panel.previewed - 1;
-  if (index >= panel.rows.size() || panel.cursor.count > panel.rows.size()) {
+  if (index >= panel.cursor.count) {
     return std::nullopt;
   }
   preview.row = &panel.rows[index];
@@ -178,7 +192,7 @@ void DrawCommands(std::int32_t edge_x, const CapacityPanel& panel,
 }
 
 [[nodiscard]] std::span<const std::uint8_t> WeaponName(
-    const Items::InventoryWeapon& weapon) {
+    const Items::WeaponItem& weapon) {
   const auto bytes = std::as_bytes(std::span(weapon.name));
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   return {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
@@ -187,65 +201,70 @@ void DrawCommands(std::int32_t edge_x, const CapacityPanel& panel,
 // The row the item's name and look fill in; false when its slot is outside
 // its table (the menu row keeps its old look).
 bool FillItemRow(const LootRow& loot, const RowPlacement& placement,
-                 const Items::InventoryContents& inventory, LootRowsHost& host,
+                 const Items::InventoryModel& inventory, LootRowsHost& host,
                  MenuRow*& row) {
   const auto category = static_cast<ItemCategory>(loot.category);
-  const std::uint8_t index = loot.item_index;
-  if (loot.category >= kListedCategories || !InTable(category, index)) {
-    return false;
-  }
+  if (CheckLootRow(loot, inventory) != ItemsStatus::kOk) return false;
+  const auto named = [&](std::string_view definition) {
+    const auto id = NameId(inventory, definition);
+    if (!id) return false;
+    row = &host.SetRow(placement, host.ItemName(*id));
+    return true;
+  };
   switch (category) {
     case ItemCategory::kWeapon: {
-      const auto& weapon = inventory.weapons.at(index);
-      row = &host.SetRow(placement, WeaponName(weapon));
+      const auto* weapon = inventory.Weapon(loot.item);
+      if (weapon == nullptr) return false;
+      row = &host.SetRow(placement, WeaponName(*weapon));
       // decomp: the blade is read at blades[blade - 1]; blade 0 is not one.
-      if (weapon.blade == 0 || weapon.blade > inventory.blades.size()) {
-        return false;
-      }
-      const auto& blade = inventory.blades.at(weapon.blade - 1U);
-      row->row_icon = blade.category;
-      row->material = static_cast<std::uint8_t>(blade.material);
+      const auto part =
+          inventory.HandleAt(Items::InventoryTable::kBlade, weapon->blade);
+      const auto* blade = part ? inventory.Blade(*part) : nullptr;
+      if (blade == nullptr) return false;
+      row->row_icon = blade->category;
+      row->material = MaterialIcon(blade->material);
       return true;
     }
     case ItemCategory::kBlade: {
-      const auto& blade = inventory.blades.at(index);
-      row = &host.SetRow(placement, host.ItemName(blade.id));
-      row->row_icon = blade.category;
-      row->material = static_cast<std::uint8_t>(blade.material);
+      const auto* blade = inventory.Blade(loot.item);
+      if (blade == nullptr || !named(blade->definition)) return false;
+      row->row_icon = blade->category;
+      row->material = MaterialIcon(blade->material);
       return true;
     }
     case ItemCategory::kGrip: {
-      const auto& grip = inventory.grips.at(index);
-      row = &host.SetRow(placement, host.ItemName(grip.id));
-      row->row_icon = static_cast<std::uint8_t>(grip.category + kGripIconBase);
+      const auto* grip = inventory.Grip(loot.item);
+      if (grip == nullptr || !named(grip->definition)) return false;
+      row->row_icon = static_cast<std::uint8_t>(grip->category + kGripIconBase);
       return true;
     }
     case ItemCategory::kShield: {
-      const auto& shield = inventory.shields.at(index);
-      row = &host.SetRow(placement, host.ItemName(shield.base.id));
+      const auto* shield = inventory.Shield(loot.item);
+      if (shield == nullptr || !named(shield->base.definition)) return false;
       row->row_icon = kShieldIcon;
-      row->material = static_cast<std::uint8_t>(shield.base.material);
+      row->material = MaterialIcon(shield->base.material);
       return true;
     }
     case ItemCategory::kArmor: {
-      const auto& armor = inventory.armor.at(index);
-      row = &host.SetRow(placement, host.ItemName(armor.id));
+      const auto* armor = inventory.Armor(loot.item);
+      if (armor == nullptr || !named(armor->definition)) return false;
       row->row_icon =
-          static_cast<std::uint8_t>(armor.category + kArmorIconBase);
-      row->material = static_cast<std::uint8_t>(armor.material);
+          static_cast<std::uint8_t>(armor->category + kArmorIconBase);
+      row->material = MaterialIcon(armor->material);
       return true;
     }
     case ItemCategory::kGem: {
-      const auto& gem = inventory.gems.at(index);
-      row = &host.SetRow(placement, host.ItemName(gem.id));
+      const auto* gem = inventory.Gem(loot.item);
+      if (gem == nullptr || !named(gem->definition)) return false;
       row->row_icon = kGemIcon;
       return true;
     }
     case ItemCategory::kMisc: {
-      const auto& misc = inventory.misc.at(index);
-      row = &host.SetRow(placement, host.ItemName(misc.id));
-      row->count = misc.count;
-      row->font_color = misc.id < kFirstKeyItemId ? 0 : 1;
+      const auto* misc = inventory.Misc(loot.item);
+      if (misc == nullptr || !named(misc->definition)) return false;
+      row->count = misc->count;
+      const auto id = NameId(inventory, misc->definition);
+      row->font_color = id && *id >= kFirstKeyItemId ? 1 : 0;
       return true;
     }
     case ItemCategory::kManage:
@@ -386,16 +405,20 @@ bool RenderBagCapacities(std::int32_t edge_x, const CapacityPanel& panel,
 // decomp: MENUB.PRG displayCurrentLoot (src/MENU/MENUB.PRG/260.c:1194; was
 // _displayCurrentLoot), 80108938
 ItemsStatus RenderLootRows(std::int32_t x, LootRowsView& view,
-                           const Items::InventoryContents& inventory,
+                           const Items::InventoryModel& inventory,
                            LootRowsHost& host) {
-  std::array<std::uint8_t, kGradientSlots> gradients{};
+  if (view.cursor.count > view.rows.size() ||
+      view.cursor.offset > view.cursor.count) {
+    return ItemsStatus::kSlotOutOfRange;
+  }
+  std::array<std::uint8_t, kVisibleLootRows> gradients{};
   for (int i = 0; i < kVisibleLootRows; ++i) {
     MenuRow& row = host.Row(kFirstLootMenuRow + i);
-    gradients.at(static_cast<std::size_t>(i) + view.gradient_state_index) =
-        row.gradient_state;
+    gradients[static_cast<std::size_t>(i)] = row.gradient_state;
     row.state = RowState::kInactive;
   }
-  const int count = std::min<int>(view.cursor.count, kVisibleLootRows);
+  const auto count = static_cast<int>(std::min<std::size_t>(
+      view.cursor.count - view.cursor.offset, kVisibleLootRows));
   ItemsStatus status = ItemsStatus::kOk;
   for (int i = 0; i < count; ++i) {
     const std::size_t at = static_cast<std::size_t>(view.cursor.offset) + i;
@@ -410,11 +433,20 @@ ItemsStatus RenderLootRows(std::int32_t x, LootRowsView& view,
                                  .y = kRowTop + (i * kRowStepY),
                                  .w = kRowWidth,
                                  .background_width = 0};
-    if (!FillItemRow(loot, placement, inventory, host, row) &&
-        loot.category < kListedCategories) {
+    if (loot.slide_step != 0 && !inventory.Check(loot.item)) {
+      // The claimed item has moved owners; the menu already owns its text.
+      row->state = RowState::kIdle;
+      row->x = static_cast<std::int16_t>(placement.x);
+      row->y = static_cast<std::int16_t>(placement.y);
+    } else if (!FillItemRow(loot, placement, inventory, host, row)) {
       status = ItemsStatus::kSlotOutOfRange;
     }
-    MarkRow(i, loot, view.cursor, gradients.at(at), *row);
+    const auto previous = at - std::min(at, view.gradient_state_index);
+    const auto gradient =
+        at >= view.gradient_state_index && previous < gradients.size()
+            ? gradients[previous]
+            : std::uint8_t{0};
+    MarkRow(i, loot, view.cursor, gradient, *row);
   }
   view.gradient_state_index = view.cursor.offset;
   return status;
@@ -422,16 +454,12 @@ ItemsStatus RenderLootRows(std::int32_t x, LootRowsView& view,
 
 // decomp: MENUB.PRG populateLootItem (src/MENU/MENUB.PRG/260.c:1321; was
 // _populateLootItem), 80108E78
-ItemsStatus ShowLootDescription(const LootRow& row, DescriptionHost& host) {
-  if (row.category >= kListedCategories) {
-    return ItemsStatus::kCategoryOutOfRange;
-  }
-  const auto category = static_cast<ItemCategory>(row.category);
-  if (!InTable(category, row.item_index)) return ItemsStatus::kSlotOutOfRange;
-  host.BackupInventory();
-  host.LoadStagedInventory();
-  host.ShowInformation(host.FormatDescription(category, row.item_index));
-  host.RestoreInventory();
+ItemsStatus ShowLootDescription(const LootRow& row,
+                                const Items::InventoryModel& inventory,
+                                DescriptionHost& host) {
+  const auto status = CheckLootRow(row, inventory);
+  if (status != ItemsStatus::kOk) return status;
+  host.ShowInformation(host.FormatDescription(row.item, inventory));
   return ItemsStatus::kOk;
 }
 
@@ -439,7 +467,7 @@ ItemsStatus ShowLootDescription(const LootRow& row, DescriptionHost& host) {
 // _discardItems), 801090A4 (the init != 0 half)
 ItemsStatus InitLeaveConfirmation(LeaveConfirmation& prompt,
                                   const LeaveContext& context,
-                                  const Items::InventoryContents& inventory) {
+                                  const Items::InventoryModel& inventory) {
   prompt.choice = kNoChoice;
   prompt.state = 0;
   if (context.count == 0) {
@@ -458,13 +486,14 @@ ItemsStatus InitLeaveConfirmation(LeaveConfirmation& prompt,
     if (row.category != static_cast<std::uint8_t>(ItemCategory::kMisc)) {
       continue;
     }
-    if (!InTable(ItemCategory::kMisc, row.item_index)) {
+    const auto* item = inventory.Misc(row.item);
+    if (item == nullptr) {
       status = ItemsStatus::kSlotOutOfRange;
       continue;
     }
-    const std::uint16_t id = inventory.misc.at(row.item_index).id;
-    if (id >= kFirstKeyItemId) {
-      prompt.kept_item = id;
+    const auto id = NameId(inventory, item->definition);
+    if (id && *id >= kFirstKeyItemId) {
+      prompt.kept_item = *id;
       prompt.state = kLeaveKeyItemState;
     }
   }
@@ -520,13 +549,14 @@ std::optional<std::int32_t> UpdateLeaveConfirmation(LeaveConfirmation& prompt,
 // decomp: MENUB.PRG organizeInventory (src/MENU/MENUB.PRG/260.c:1513; was
 // _organizeInventory), 80109444 (the loot != NULL half)
 ItemsStatus InitOrganizeMenu(OrganizeMenu& menu, const LootRow& row,
-                             const Items::InventoryContents& inventory,
+                             const Items::InventoryModel& inventory,
                              PromptHost& host) {
   const bool misc =
       row.category == static_cast<std::uint8_t>(ItemCategory::kMisc);
-  if (misc && !InTable(ItemCategory::kMisc, row.item_index)) {
-    return ItemsStatus::kSlotOutOfRange;
-  }
+  const auto status = CheckLootRow(row, inventory);
+  if (status != ItemsStatus::kOk) return status;
+  const auto* item = misc ? inventory.Misc(row.item) : nullptr;
+  const auto id = item ? NameId(inventory, item->definition) : std::nullopt;
   host.InitInformationBox();
   menu.category = row.category;
   menu.state = 0;
@@ -535,7 +565,7 @@ ItemsStatus InitOrganizeMenu(OrganizeMenu& menu, const LootRow& row,
   if (row.category == static_cast<std::uint8_t>(ItemCategory::kWeapon) ||
       row.category == static_cast<std::uint8_t>(ItemCategory::kShield)) {
     menu.action = kDisassembleAction;
-  } else if (misc && inventory.misc.at(row.item_index).id < kFirstKeyItemId) {
+  } else if (id && *id < kFirstKeyItemId) {
     menu.action = kOrganizeStackAction;
   } else {
     menu.selected_row = kOrganizeInventoryRow;

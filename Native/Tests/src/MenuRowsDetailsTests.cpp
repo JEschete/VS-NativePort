@@ -4,9 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,6 +18,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/TargetingState.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
@@ -23,11 +27,13 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/UiPackets.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 
 namespace {
 namespace fw = VS::Menu::Framework;
@@ -57,7 +63,60 @@ constexpr TextRef NameRow(std::size_t row) {
 
 constexpr TextRef kBufferText{.source = TextSource::kBuffer};
 constexpr TextRef kEmptyText{.source = TextSource::kEmpty};
-constexpr TextRef kWeaponNameText{.source = TextSource::kWeaponName};
+TextRef WeaponName(items::ItemHandle weapon) {
+  return {.source = TextSource::kWeaponName, .item = weapon};
+}
+
+template <typename Value>
+Value Required(std::expected<Value, std::string> result) {
+  if (!result) FAIL(result.error());
+  return std::move(*result);
+}
+
+void RequireOk(const std::expected<void, std::string>& result) {
+  if (!result) FAIL(result.error());
+}
+
+items::InventoryModel MakeInventory(
+    const items::InventoryPolicy& policy = items::kCarriedPolicy) {
+  static const auto catalog = VS::test_support::AllItemCatalog();
+  return Required(items::InventoryModel::Create(catalog, policy));
+}
+
+items::BladeItem Blade() {
+  return {.definition = "blade.item-5",
+          .category = 1,
+          .damage_type = 3,
+          .cost_type = 4,
+          .material = "material.bronze"};
+}
+
+items::GripItem Grip() {
+  return {.definition = "grip.item-100", .category = 3, .gem_capacity = 2};
+}
+
+items::ArmorItem Armor() {
+  return {.definition = "helm.item-143",
+          .category = 2,
+          .material = "material.iron"};
+}
+
+items::GemItem Gem() { return {.definition = "gem.item-262"}; }
+
+items::WeaponDelivery Weapon() {
+  items::ItemName name{};
+  name.fill(static_cast<char>(kTerminator));
+  name[0] = 0x31;
+  return {.blade = Blade(), .grip = Grip(), .gems = {Gem()}, .name = name};
+}
+
+items::ShieldDelivery Shield() {
+  return {.base = {.definition = "shield.item-127",
+                   .category = 1,
+                   .gem_capacity = 2,
+                   .material = "material.hagane"},
+          .gems = {Gem()}};
+}
 
 // "name(a,b)" in decimal, the form the fakes log their calls in.
 std::string Call(std::string_view name,
@@ -116,31 +175,34 @@ class FakeRows final : public fw::ItemRowsHost {
                          std::span<const std::uint8_t> text) override {
     strings.at(slot) = Locate(text);
   }
+  const items::InventoryModel* Inventory() override {
+    return bound ? &inventory : nullptr;
+  }
   std::optional<items::WeaponLoadout> InventoryWeaponLoadout(
-      const items::InventoryWeapon& /*weapon*/) override {
-    return weapon_loadout;
+      items::ItemHandle weapon) override {
+    if (!bound || inventory.Weapon(weapon) == nullptr) return std::nullopt;
+    if (weapon_loadout) {
+      auto loadout = *weapon_loadout;
+      loadout.inventory_item = weapon;
+      return loadout;
+    }
+    return ItemTextHost::InventoryWeaponLoadout(weapon);
   }
   std::optional<items::ShieldLoadout> InventoryShieldLoadout(
-      const items::InventoryShield& /*shield*/) override {
-    return shield_loadout;
+      items::ItemHandle shield) override {
+    if (!bound || inventory.Shield(shield) == nullptr) return std::nullopt;
+    if (shield_loadout) {
+      auto loadout = *shield_loadout;
+      loadout.inventory_item = shield;
+      return loadout;
+    }
+    return ItemTextHost::InventoryShieldLoadout(shield);
   }
-  std::optional<items::InventoryWeapon> Weapon(int reference) override {
-    return Lookup(weapons, reference);
-  }
-  std::optional<items::InventoryBlade> Blade(int reference) override {
-    return Lookup(blades, reference);
-  }
-  std::optional<items::InventoryGrip> Grip(int reference) override {
-    return Lookup(grips, reference);
-  }
-  std::optional<items::InventoryShield> Shield(int reference) override {
-    return Lookup(shields, reference);
-  }
-  std::optional<items::InventoryArmor> Armor(int reference) override {
-    return Lookup(armor, reference);
-  }
-  std::optional<items::InventoryGem> Gem(int reference) override {
-    return Lookup(gems, reference);
+  [[nodiscard]] items::ItemHandle Handle(items::InventoryTable table,
+                                         std::uint16_t slot = 0) const {
+    const auto handle = inventory.HandleAt(table, slot);
+    if (!handle) FAIL("missing native item fixture");
+    return *handle;
   }
   std::span<std::uint8_t> StringBuffer() override { return buffer; }
   void DeactivateRow(int row_index) override {
@@ -166,12 +228,8 @@ class FakeRows final : public fw::ItemRowsHost {
   StringSlots strings{};
   std::optional<items::WeaponLoadout> weapon_loadout;
   std::optional<items::ShieldLoadout> shield_loadout;
-  std::vector<items::InventoryWeapon> weapons;
-  std::vector<items::InventoryBlade> blades;
-  std::vector<items::InventoryGrip> grips;
-  std::vector<items::InventoryShield> shields;
-  std::vector<items::InventoryArmor> armor;
-  std::vector<items::InventoryGem> gems;
+  items::InventoryModel inventory = MakeInventory();
+  bool bound = true;
   std::array<std::uint8_t, fw::kRowDescriptionBufferBytes> buffer{};
   std::vector<std::string> placements;
   std::vector<TextRef> row_texts;
@@ -180,15 +238,6 @@ class FakeRows final : public fw::ItemRowsHost {
   std::vector<std::string> refusals;
 
  private:
-  template <typename Record>
-  static std::optional<Record> Lookup(const std::vector<Record>& table,
-                                      int reference) {
-    if (reference < 1 || static_cast<std::size_t>(reference) > table.size()) {
-      return std::nullopt;
-    }
-    return table[static_cast<std::size_t>(reference) - 1];
-  }
-
   static std::optional<TextRef> Find(std::span<const std::uint8_t> text,
                                      const std::vector<std::uint8_t>& table,
                                      TextSource source) {
@@ -210,6 +259,31 @@ class FakeRows final : public fw::ItemRowsHost {
     }
     return Find(text, names, TextSource::kNames);
   }
+};
+
+struct ShownItemsRestore {
+  fw::ShownItems previous = fw::SessionShownItems();
+  ShownItemsRestore() = default;
+  ~ShownItemsRestore() { fw::SessionShownItems() = previous; }
+  ShownItemsRestore(const ShownItemsRestore&) = delete;
+  ShownItemsRestore& operator=(const ShownItemsRestore&) = delete;
+};
+
+struct LiveTextBinding {
+  fw::ItemNameRows names = fw::ItemNames();
+  std::uint16_t* help = fw::itemHelp;
+  VS::Menu::StringContext strings = VS::Battle::stringContext;
+  explicit LiveTextBinding(FakeRows& text) {
+    fw::ItemNames() = reinterpret_cast<fw::ItemNameRows>(text.names.data());
+    fw::itemHelp = reinterpret_cast<std::uint16_t*>(text.help.data());
+  }
+  ~LiveTextBinding() {
+    fw::ItemNames() = names;
+    fw::itemHelp = help;
+    VS::Battle::stringContext = strings;
+  }
+  LiveTextBinding(const LiveTextBinding&) = delete;
+  LiveTextBinding& operator=(const LiveTextBinding&) = delete;
 };
 
 class FakeTextLoad final : public fw::ItemTextLoadHost {
@@ -419,10 +493,13 @@ TEST_CASE("Weapon rows refuse templates that do not fit the buffer",
 TEST_CASE("Inventory weapon rows name the weapon and format its stats",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  fake.weapon_loadout = SampleWeapon();
+  auto source = Weapon();
+  source.blade.category = 2;
+  source.blade.material = "material.leather";
+  const auto weapon = Required(fake.inventory.Deliver(std::move(source)));
   const fw::ItemRowText row =
-      fw::FormatInventoryWeaponRow(fake, items::InventoryWeapon{}, fake.buffer);
-  CHECK(row.name == kWeaponNameText);
+      fw::FormatInventoryWeaponRow(fake, weapon, fake.buffer);
+  CHECK(row.name == WeaponName(weapon));
   CHECK(row.description == kBufferText);
   CHECK(row.row_type == 0x08020000);
   CHECK(fake.refusals.empty());
@@ -433,14 +510,38 @@ TEST_CASE("Inventory weapon rows without stats are refused",
   FakeRows fake;
   fake.buffer[0] = 0x55;
   const fw::ItemRowText row =
-      fw::FormatInventoryWeaponRow(fake, items::InventoryWeapon{}, fake.buffer);
+      fw::FormatInventoryWeaponRow(fake, items::ItemHandle{}, fake.buffer);
   CHECK(fake.refusals ==
         std::vector<std::string>{
             "item text: no stats for the weapon's inventory table"});
-  CHECK(row.name == kWeaponNameText);
+  CHECK(row.name == WeaponName(items::ItemHandle{}));
   CHECK(row.description == kEmptyText);
   CHECK(row.row_type == 0);
   CHECK(fake.buffer[0] == kTerminator);
+}
+
+TEST_CASE("Inventory weapon rows do not alias equal instances or stale handles",
+          "[menu][menu-rows-details]") {
+  FakeRows fake;
+  const auto first = Required(fake.inventory.Deliver(Weapon()));
+  const auto second = Required(fake.inventory.Deliver(Weapon()));
+  const auto row = fw::FormatInventoryWeaponRow(fake, second, fake.buffer);
+  CHECK(row.name == WeaponName(second));
+  auto copy = fake.inventory;
+  const auto foreign =
+      copy.HandleAt(items::InventoryTable::kWeapon, second.slot);
+  if (!foreign) FAIL("missing copied weapon");
+  CHECK(fw::FormatInventoryWeaponRow(fake, *foreign, fake.buffer).row_type ==
+        0);
+  RequireOk(fake.inventory.Remove(first));
+  const auto replacement = Required(fake.inventory.Deliver(Weapon()));
+  CHECK(replacement.slot == first.slot);
+  CHECK(fw::FormatInventoryWeaponRow(fake, first, fake.buffer).row_type == 0);
+  CHECK(fw::FormatInventoryWeaponRow(fake, replacement, fake.buffer).row_type ==
+        0x04030000);
+  fake.inventory = std::move(copy);
+  CHECK(fw::FormatInventoryWeaponRow(fake, second, fake.buffer).row_type == 0);
+  CHECK(fake.refusals.size() == 3);
 }
 
 // ---------------------------------------------------------------- parts
@@ -451,11 +552,7 @@ TEST_CASE("Blade rows format the blade's description",
   fake.SetText(Entry(4), {0x30, kTerminator});
   fake.SetText(Help(fw::item_text::kWeaponDescTemplateOffset),
                {0x10, kTerminator});
-  items::InventoryBlade blade;
-  blade.id = 5;
-  blade.category = 1;
-  blade.type_bits = 0x23;
-  blade.material = 3;
+  const auto blade = Blade();
   const fw::ItemRowText row = fw::FormatBladeRow(fake, blade, fake.buffer);
   CHECK(row.name == NameRow(5));
   CHECK(row.description == kBufferText);
@@ -474,9 +571,7 @@ TEST_CASE("Grip rows format the grip's description",
   FakeRows fake;
   fake.SetText(Entry(94), {0x31, kTerminator});
   fake.SetText(Help(fw::item_text::kGripTemplateOffset), {0x11, kTerminator});
-  items::InventoryGrip grip;
-  grip.id = 100;
-  grip.category = 3;
+  const auto grip = Grip();
   const fw::ItemRowText row = fw::FormatGripRow(fake, grip, fake.buffer);
   CHECK(row.name == NameRow(100));
   CHECK(row.description == kBufferText);
@@ -511,7 +606,7 @@ TEST_CASE("Inventory shield rows need the shield's stats",
           "[menu][menu-rows-details]") {
   FakeRows fake;
   const fw::ItemRowText refused =
-      fw::FormatInventoryShieldRow(fake, items::InventoryShield{}, fake.buffer);
+      fw::FormatInventoryShieldRow(fake, items::ItemHandle{}, fake.buffer);
   CHECK(fake.refusals ==
         std::vector<std::string>{
             "item text: no stats for the shield's inventory table"});
@@ -519,10 +614,10 @@ TEST_CASE("Inventory shield rows need the shield's stats",
   CHECK(refused.description == kEmptyText);
   CHECK(refused.row_type == 0);
   fake.refusals.clear();
-  fake.shield_loadout = SampleShield();
+  const auto shield = Required(fake.inventory.Deliver(Shield()));
   const fw::ItemRowText row =
-      fw::FormatInventoryShieldRow(fake, items::InventoryShield{}, fake.buffer);
-  CHECK(row.name == NameRow(70));
+      fw::FormatInventoryShieldRow(fake, shield, fake.buffer);
+  CHECK(row.name == NameRow(127));
   CHECK(row.row_type == 0x3C050000);
   CHECK(fake.refusals.empty());
 }
@@ -561,13 +656,10 @@ TEST_CASE("Accessory rows show the accessory's own description",
 TEST_CASE("Inventory armor rows assemble the armour's stats",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  items::InventoryArmor armor;
-  armor.id = 30;
-  armor.category = 2;
-  armor.material = 4;
+  const auto armor = Armor();
   const fw::ItemRowText row =
       fw::FormatInventoryArmorRow(fake, armor, fake.buffer);
-  CHECK(row.name == NameRow(30));
+  CHECK(row.name == NameRow(143));
   CHECK(row.description == kBufferText);
   CHECK(row.row_type == 0x40040000);
   CHECK(fake.strings.at(1) == Entry(393));
@@ -577,8 +669,7 @@ TEST_CASE("Inventory armor rows assemble the armour's stats",
 TEST_CASE("Gem rows copy the gem's description", "[menu][menu-rows-details]") {
   FakeRows fake;
   fake.SetText(Entry(122), {0x41, 0x42});
-  items::InventoryGem gem;
-  gem.id = 262;
+  const auto gem = Gem();
   const fw::ItemRowText row = fw::FormatGemRow(fake, gem, fake.buffer);
   CHECK(row.name == NameRow(262));
   CHECK(row.description == kBufferText);
@@ -591,8 +682,7 @@ TEST_CASE("Gem rows copy the gem's description", "[menu][menu-rows-details]") {
 TEST_CASE("Gem rows refuse a copy past the buffer",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  items::InventoryGem gem;
-  gem.id = 262;
+  const auto gem = Gem();
   std::array<std::uint8_t, 10> small{};
   const fw::ItemRowText row = fw::FormatGemRow(fake, gem, small);
   CHECK(fake.refusals ==
@@ -609,8 +699,7 @@ TEST_CASE("Gem rows refuse a description copy past the text",
   // Entry 122 names halfword 14300: 72 bytes before the end of the text.
   fake.help[244] = 0xDC;
   fake.help[245] = 0x37;
-  items::InventoryGem gem;
-  gem.id = 262;
+  const auto gem = Gem();
   (void)fw::FormatGemRow(fake, gem, fake.buffer);
   CHECK(fake.refusals ==
         std::vector<std::string>{
@@ -621,15 +710,13 @@ TEST_CASE("Misc item rows copy the description and count",
           "[menu][menu-rows-details]") {
   FakeRows fake;
   fake.SetText(Entry(184), {0x43});
-  items::InventoryMisc misc;
-  misc.id = 324;
-  misc.count = 7;
+  const items::MiscItem misc{.definition = "consumable.item-324", .count = 7};
   const fw::ItemRowText row = fw::FormatMiscItemRow(fake, misc, fake.buffer);
   CHECK(row.name == NameRow(324));
   CHECK(row.description == kBufferText);
   CHECK(row.row_type == 0xE00);
   CHECK(fake.buffer[0] == 0x43);
-  misc.id = 600;
+  fake.names.resize(324 * fw::kItemNameRowBytes);
   const fw::ItemRowText refused =
       fw::FormatMiscItemRow(fake, misc, fake.buffer);
   CHECK(fake.refusals ==
@@ -638,38 +725,48 @@ TEST_CASE("Misc item rows copy the description and count",
   CHECK(refused.description == kEmptyText);
 }
 
+TEST_CASE("Native part rows refuse missing definitions and materials",
+          "[menu][menu-rows-details]") {
+  FakeRows fake;
+  auto blade = Blade();
+  blade.definition = "grip.item-100";
+  CHECK(fw::FormatBladeRow(fake, blade, fake.buffer).name == kEmptyText);
+  auto armor = Armor();
+  armor.material = "material.unknown";
+  CHECK(fw::FormatInventoryArmorRow(fake, armor, fake.buffer).description ==
+        kEmptyText);
+  const items::MiscItem misc{.definition = "consumable.unknown", .count = 1};
+  CHECK(fw::FormatMiscItemRow(fake, misc, fake.buffer).name == kEmptyText);
+  CHECK(fake.refusals == std::vector<std::string>{
+                             "equipment 'grip.item-100' has the wrong kind",
+                             "unknown equipment material 'material.unknown'",
+                             "item text: unknown misc item definition"});
+  CHECK(fake.buffer.front() == kTerminator);
+}
+
+TEST_CASE("Native part rows refuse an unbound catalog",
+          "[menu][menu-rows-details]") {
+  FakeRows fake;
+  fake.bound = false;
+  const auto row = fw::FormatGemRow(fake, Gem(), fake.buffer);
+  CHECK(row.name == kEmptyText);
+  CHECK(row.description == kEmptyText);
+  CHECK(fake.refusals ==
+        std::vector<std::string>{"item text: no inventory model is bound"});
+}
+
 // ---------------------------------------------------------------- detail rows
 
-// Weapon 1: blade 1 (id 5), grip 1 (id 100, two gem slots) and gem 1 (id 262)
-// in its first slot.
-void AddSampleWeapon(FakeRows& fake) {
-  items::InventoryWeapon weapon;
-  weapon.blade = 1;
-  weapon.grip = 1;
-  weapon.gems = {1, 0, 0, 0};
-  fake.weapons.push_back(weapon);
-  items::InventoryBlade blade;
-  blade.id = 5;
-  blade.category = 1;
-  blade.type_bits = 0x23;
-  blade.material = 3;
-  fake.blades.push_back(blade);
-  items::InventoryGrip grip;
-  grip.id = 100;
-  grip.category = 3;
-  grip.gem_slots = 2;
-  fake.grips.push_back(grip);
-  items::InventoryGem gem;
-  gem.id = 262;
-  fake.gems.push_back(gem);
+items::ItemHandle AddSampleWeapon(FakeRows& fake) {
+  return Required(fake.inventory.Deliver(Weapon()));
 }
 
 TEST_CASE("Weapon component rows place the blade and grip",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleWeapon(fake);
-  CHECK(fw::CreateWeaponComponentRow(fake, 1, 1, false) == &fake.row);
-  CHECK(fw::CreateWeaponComponentRow(fake, 2, 1, true) == &fake.row);
+  const auto weapon = AddSampleWeapon(fake);
+  CHECK(fw::CreateWeaponComponentRow(fake, 1, weapon, false) == &fake.row);
+  CHECK(fw::CreateWeaponComponentRow(fake, 2, weapon, true) == &fake.row);
   CHECK(fake.placements ==
         std::vector<std::string>{"Deactivate(11)", "Place(11,162,34,158,0)",
                                  "Deactivate(12)", "Place(12,162,50,158,0)"});
@@ -680,8 +777,8 @@ TEST_CASE("Weapon component rows place the blade and grip",
 TEST_CASE("Weapon component rows style the blade row",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleWeapon(fake);
-  REQUIRE(fw::CreateWeaponComponentRow(fake, 1, 1, false) == &fake.row);
+  const auto weapon = AddSampleWeapon(fake);
+  REQUIRE(fw::CreateWeaponComponentRow(fake, 1, weapon, false) == &fake.row);
   CHECK(fake.row.row_icon == 1);
   CHECK(fake.row.material == 3);
   CHECK(fake.row.unselectable == 0);
@@ -691,8 +788,8 @@ TEST_CASE("Weapon component rows style the blade row",
 TEST_CASE("Weapon component rows slide the grip row in",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleWeapon(fake);
-  REQUIRE(fw::CreateWeaponComponentRow(fake, 2, 1, true) == &fake.row);
+  const auto weapon = AddSampleWeapon(fake);
+  REQUIRE(fw::CreateWeaponComponentRow(fake, 2, weapon, true) == &fake.row);
   CHECK(fake.row.row_icon == 13);
   CHECK(fake.row.x == 320);
   CHECK(fake.row.state == fw::RowState::kSlideX);
@@ -702,10 +799,10 @@ TEST_CASE("Weapon component rows slide the grip row in",
 TEST_CASE("Weapon component rows place the gem slots",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleWeapon(fake);
-  CHECK(fw::CreateWeaponComponentRow(fake, 3, 1, false) == &fake.row);
-  CHECK(fw::CreateWeaponComponentRow(fake, 4, 1, false) == &fake.row);
-  CHECK(fw::CreateWeaponComponentRow(fake, 5, 1, false) == nullptr);
+  const auto weapon = AddSampleWeapon(fake);
+  CHECK(fw::CreateWeaponComponentRow(fake, 3, weapon, false) == &fake.row);
+  CHECK(fw::CreateWeaponComponentRow(fake, 4, weapon, false) == &fake.row);
+  CHECK(fw::CreateWeaponComponentRow(fake, 5, weapon, false) == nullptr);
   CHECK(fake.placements ==
         std::vector<std::string>{"Deactivate(13)", "Place(13,169,66,151,0)",
                                  "Deactivate(14)", "Place(14,169,82,151,0)",
@@ -718,70 +815,60 @@ TEST_CASE("Weapon component rows place the gem slots",
 TEST_CASE("Weapon component rows style filled and empty gem slots",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleWeapon(fake);
-  REQUIRE(fw::CreateWeaponComponentRow(fake, 3, 1, false) == &fake.row);
+  const auto weapon = AddSampleWeapon(fake);
+  REQUIRE(fw::CreateWeaponComponentRow(fake, 3, weapon, false) == &fake.row);
   CHECK(fake.row.row_icon == 0x16);
   CHECK(fake.row.unselectable == 0);
-  REQUIRE(fw::CreateWeaponComponentRow(fake, 4, 1, false) == &fake.row);
+  REQUIRE(fw::CreateWeaponComponentRow(fake, 4, weapon, false) == &fake.row);
   CHECK(fake.row.row_icon == 0x16);
   CHECK(fake.row.unselectable == 1);
 }
 
-TEST_CASE("Weapon component rows refuse missing records",
+TEST_CASE("Weapon component rows refuse stale, foreign and wrong-kind handles",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleWeapon(fake);
-  CHECK(fw::CreateWeaponComponentRow(fake, 1, 2, false) == nullptr);
-  fake.weapons[0].blade = 2;
-  CHECK(fw::CreateWeaponComponentRow(fake, 1, 1, false) == nullptr);
-  fake.weapons[0].grip = 2;
-  CHECK(fw::CreateWeaponComponentRow(fake, 2, 1, false) == nullptr);
-  fake.weapons[0].grip = 1;
-  fake.weapons[0].gems = {5, 0, 0, 0};
-  CHECK(fw::CreateWeaponComponentRow(fake, 3, 1, false) == nullptr);
-  fake.grips[0].gem_slots = 6;
-  CHECK(fw::CreateWeaponComponentRow(fake, 7, 1, false) == nullptr);
-  CHECK(fw::CreateWeaponComponentRow(fake, 0, 1, false) == nullptr);
-  CHECK(fake.refusals ==
-        std::vector<std::string>{
-            "weapon component row: no such weapon",
-            "weapon component row: the weapon's blade is missing",
-            "weapon component row: the weapon's grip is missing",
-            "weapon component row: the slot's gem is missing",
-            "weapon component row: a gem slot past the weapon",
-            "weapon component row: a gem slot past the weapon"});
+  const auto weapon = AddSampleWeapon(fake);
+  auto other = MakeInventory();
+  const auto foreign = Required(other.Deliver(Weapon()));
+  const auto blade = fake.Handle(items::InventoryTable::kBlade);
+  CHECK(fw::CreateWeaponComponentRow(fake, 1, foreign, false) == nullptr);
+  CHECK(fw::CreateWeaponComponentRow(fake, 1, blade, false) == nullptr);
+  CHECK(fw::CreateWeaponComponentRow(fake, 0, weapon, false) == nullptr);
+  RequireOk(fake.inventory.Remove(weapon));
+  const auto replacement = AddSampleWeapon(fake);
+  CHECK(replacement.slot == weapon.slot);
+  CHECK(fw::CreateWeaponComponentRow(fake, 1, weapon, false) == nullptr);
+  CHECK(fake.refusals == std::vector<std::string>{
+                             "weapon component row: no such weapon",
+                             "weapon component row: no such weapon",
+                             "weapon component row: a gem slot past the weapon",
+                             "weapon component row: no such weapon"});
   CHECK(fake.placements.empty());
 }
 
 TEST_CASE("Weapon component rows return no row the menu refused",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleWeapon(fake);
+  const auto weapon = AddSampleWeapon(fake);
   fake.refuse_rows = true;
-  CHECK(fw::CreateWeaponComponentRow(fake, 1, 1, true) == nullptr);
+  CHECK(fw::CreateWeaponComponentRow(fake, 1, weapon, true) == nullptr);
   CHECK(fake.placements ==
         std::vector<std::string>{"Deactivate(11)", "Place(11,162,34,158,0)"});
 }
 
-void AddSampleShield(FakeRows& fake) {
-  items::InventoryShield shield;
-  shield.base.gem_slots = 2;
-  shield.gems = {1, 0, 0, 0};
-  fake.shields.push_back(shield);
-  items::InventoryGem gem;
-  gem.id = 262;
-  fake.gems.push_back(gem);
+items::ItemHandle AddSampleShield(FakeRows& fake) {
+  return Required(fake.inventory.Deliver(Shield()));
 }
 
 TEST_CASE("Shield gem rows place the shield's gem slots",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleShield(fake);
-  CHECK(fw::CreateShieldGemRow(fake, 1, 1, false) == &fake.row);
-  CHECK(fw::CreateShieldGemRow(fake, 2, 1, true) == &fake.row);
+  const auto shield = AddSampleShield(fake);
+  CHECK(fw::CreateShieldGemRow(fake, 1, shield, false) == &fake.row);
+  CHECK(fw::CreateShieldGemRow(fake, 2, shield, true) == &fake.row);
   CHECK(fake.row.state == fw::RowState::kSlideX);
   CHECK(fake.row.target0 == 169);
-  CHECK(fw::CreateShieldGemRow(fake, 3, 1, false) == nullptr);
+  CHECK(fw::CreateShieldGemRow(fake, 3, shield, false) == nullptr);
   CHECK(fake.placements ==
         std::vector<std::string>{"Deactivate(11)", "Place(11,169,34,151,0)",
                                  "Deactivate(12)", "Place(12,169,50,151,0)",
@@ -793,30 +880,34 @@ TEST_CASE("Shield gem rows place the shield's gem slots",
 TEST_CASE("Shield gem rows style filled and empty gem slots",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleShield(fake);
-  REQUIRE(fw::CreateShieldGemRow(fake, 1, 1, false) == &fake.row);
+  const auto shield = AddSampleShield(fake);
+  REQUIRE(fw::CreateShieldGemRow(fake, 1, shield, false) == &fake.row);
   CHECK(fake.row.row_icon == 0x16);
   CHECK(fake.row.unselectable == 0);
-  REQUIRE(fw::CreateShieldGemRow(fake, 2, 1, true) == &fake.row);
+  REQUIRE(fw::CreateShieldGemRow(fake, 2, shield, true) == &fake.row);
   CHECK(fake.row.row_icon == 0x16);
   CHECK(fake.row.unselectable == 1);
 }
 
-TEST_CASE("Shield gem rows refuse missing records",
+TEST_CASE("Shield gem rows refuse stale, foreign and wrong-kind handles",
           "[menu][menu-rows-details]") {
   FakeRows fake;
-  AddSampleShield(fake);
-  CHECK(fw::CreateShieldGemRow(fake, 0, 1, false) == nullptr);
-  CHECK(fw::CreateShieldGemRow(fake, 1, 2, false) == nullptr);
-  fake.shields[0].gems = {9, 0, 0, 0};
-  CHECK(fw::CreateShieldGemRow(fake, 1, 1, false) == nullptr);
-  fake.shields[0].base.gem_slots = 6;
-  CHECK(fw::CreateShieldGemRow(fake, 5, 1, false) == nullptr);
+  const auto shield = AddSampleShield(fake);
+  auto other = MakeInventory();
+  const auto foreign = Required(other.Deliver(Shield()));
+  const auto gem = fake.Handle(items::InventoryTable::kGem);
+  CHECK(fw::CreateShieldGemRow(fake, 0, shield, false) == nullptr);
+  CHECK(fw::CreateShieldGemRow(fake, 1, foreign, false) == nullptr);
+  CHECK(fw::CreateShieldGemRow(fake, 1, gem, false) == nullptr);
+  RequireOk(fake.inventory.Remove(shield));
+  const auto replacement = AddSampleShield(fake);
+  CHECK(replacement.slot == shield.slot);
+  CHECK(fw::CreateShieldGemRow(fake, 1, shield, false) == nullptr);
   CHECK(fake.refusals ==
         std::vector<std::string>{"shield gem row: a gem slot past the shield",
                                  "shield gem row: no such shield",
-                                 "shield gem row: the slot's gem is missing",
-                                 "shield gem row: a gem slot past the shield"});
+                                 "shield gem row: no such shield",
+                                 "shield gem row: no such shield"});
   CHECK(fake.placements.empty());
 }
 
@@ -887,6 +978,7 @@ TEST_CASE("Live item rows refuse a null record", "[menu][menu-rows-details]") {
 
 TEST_CASE("Live gem rows point into the loaded text block",
           "[menu][menu-rows-details]") {
+  auto inventory = MakeInventory();
   std::vector<std::uint16_t> block(
       (fw::kItemNamesBytes + fw::kItemHelpBytes) / 2, 0xE7E7);
   auto* const saved_names = VS::Menu::Framework::ItemNames();
@@ -895,12 +987,12 @@ TEST_CASE("Live gem rows point into the loaded text block",
       reinterpret_cast<VS::Menu::Framework::ItemNameRows>(block.data());
   VS::Menu::Framework::itemHelp = block.data() + (fw::kItemNamesBytes / 2);
   VS::Menu::Framework::itemHelp[122] = 2000;
-  VS::Items::InventoryGem gem{};
-  gem.id = 262;
+  const auto gem = Gem();
   std::array<char*, 2> menu_text{};
   int row_type = 0;
   std::array<std::uint8_t, fw::kRowDescriptionBufferBytes> buffer{};
-  fw::FormatLiveGemRow(&gem, menu_text.data(), &row_type, buffer.data());
+  fw::FormatLiveGemRow(&gem, menu_text.data(), &row_type, buffer.data(),
+                       &inventory);
   VS::Menu::Framework::ItemNames() = saved_names;
   VS::Menu::Framework::itemHelp = saved_help;
   CHECK(menu_text[0] ==
@@ -908,6 +1000,109 @@ TEST_CASE("Live gem rows point into the loaded text block",
   CHECK(menu_text[1] == reinterpret_cast<char*>(buffer.data()));
   CHECK(row_type == 0x58000000);
   CHECK(buffer[0] == kTerminator);
+}
+
+void CheckWideRowAttributes(const items::WeaponLoadout& loadout) {
+  CHECK(loadout.blade.strength == 350);
+  CHECK(loadout.blade.agility == 70000);
+  CHECK(loadout.attributes.current_strength == 280);
+  CHECK(loadout.attributes.current_intelligence == -387);
+  CHECK(loadout.attributes.current_agility == 10009);
+}
+
+TEST_CASE("Native item row loadouts retain wide signed attributes and identity",
+          "[menu][menu-rows-details]") {
+  auto inventory = MakeInventory();
+  auto source = Weapon();
+  source.blade.attributes = {350, -500, 70000};
+  source.grip.attributes = {-75, 125, -60000};
+  if (source.gems.empty()) FAIL("fixture has no gem socket");
+  auto& gem = source.gems.front();
+  if (!gem) FAIL("fixture has no native gem");
+  gem->attributes = {5, -12, 9};
+  const auto first = Required(inventory.Deliver(source));
+  const auto second = Required(inventory.Deliver(source));
+  fw::LiveItemRowsHost host(inventory);
+  const auto loadout = host.InventoryWeaponLoadout(second);
+  if (!loadout) FAIL("missing native weapon loadout");
+  CHECK(loadout->inventory_item == second);
+  CHECK(loadout->inventory_item != first);
+  CheckWideRowAttributes(*loadout);
+}
+
+TEST_CASE("Live item row hosts follow explicit shown-owner changes",
+          "[menu][menu-rows-details]") {
+  auto first = MakeInventory();
+  auto next = MakeInventory(items::kStoragePolicy);
+  const auto first_weapon = Required(first.Deliver(Weapon()));
+  const auto next_weapon = Required(next.Deliver(Weapon()));
+  const ShownItemsRestore restore;
+  fw::SessionShownItems().Show(first);
+  fw::LiveItemRowsHost host;
+  CHECK(host.Inventory() == &first);
+  fw::SessionShownItems().Show(next);
+  CHECK_FALSE(fw::SessionShownItems().Shows(first));
+  CHECK(host.Inventory() == &next);
+  VS::test_support::ChannelWarnings warnings{"menu.framework"};
+  CHECK_FALSE(host.InventoryWeaponLoadout(first_weapon).has_value());
+  const auto loadout = host.InventoryWeaponLoadout(next_weapon);
+  if (!loadout) FAIL("missing newly shown weapon");
+  CHECK(loadout->inventory_item == next_weapon);
+  fw::SessionShownItems().Clear();
+  CHECK_FALSE(host.InventoryWeaponLoadout(next_weapon).has_value());
+  CHECK(warnings.messages.size() == 2);
+}
+
+TEST_CASE("Live row formatting uses an explicit model instead of shown items",
+          "[menu][menu-rows-details]") {
+  FakeRows text;
+  const auto weapon = AddSampleWeapon(text);
+  auto other = MakeInventory(items::kStoragePolicy);
+  Required(other.Deliver(Weapon()));
+  const ShownItemsRestore restore;
+  fw::SessionShownItems().Show(other);
+  const LiveTextBinding live_text(text);
+  VS::test_support::ChannelWarnings warnings{"menu.framework"};
+  std::array<char*, 2> menu_text{};
+  int row_type = 0;
+  fw::FormatLiveInventoryWeaponRow(weapon, menu_text.data(), &row_type,
+                                   text.buffer.data(), &text.inventory);
+  const auto* current = text.inventory.Weapon(weapon);
+  if (current == nullptr) FAIL("missing current weapon");
+  CHECK(menu_text[0] == current->name.data());
+  CHECK(menu_text[1] == reinterpret_cast<char*>(text.buffer.data()));
+  CHECK(row_type == 0x04030000);
+  CHECK(warnings.messages.empty());
+}
+
+TEST_CASE("Weapon name references resolve the current model-owned name",
+          "[menu][menu-rows-details]") {
+  FakeRows text;
+  const auto weapon = AddSampleWeapon(text);
+  const auto row = fw::FormatInventoryWeaponRow(text, weapon, text.buffer);
+  if (!row.name) FAIL("missing weapon name reference");
+  auto name = Weapon().name;
+  name[0] = 0x44;
+  RequireOk(text.inventory.Rename(weapon, name));
+  AddSampleWeapon(text);
+  const auto* current = text.inventory.Weapon(weapon);
+  if (current == nullptr) FAIL("missing renamed weapon");
+  const auto* resolved =
+      fw::ResolveLiveItemRowText(*row.name, nullptr, &text.inventory);
+  CHECK(resolved == current->name.data());
+  CHECK(resolved[0] == 0x44);
+  auto foreign = text.inventory;
+  VS::test_support::ChannelWarnings warnings{"menu.framework"};
+  const auto* refused =
+      fw::ResolveLiveItemRowText(*row.name, nullptr, &foreign);
+  CHECK(static_cast<std::uint8_t>(refused[0]) == kTerminator);
+  RequireOk(text.inventory.Remove(weapon));
+  const auto* stale =
+      fw::ResolveLiveItemRowText(*row.name, nullptr, &text.inventory);
+  CHECK(static_cast<std::uint8_t>(stale[0]) == kTerminator);
+  CHECK(warnings.messages ==
+        std::vector<std::string>{"item rows: no such weapon for its name",
+                                 "item rows: no such weapon for its name"});
 }
 
 TEST_CASE("Live item text unloads with no block report it freed",
@@ -979,22 +1174,36 @@ class FakeDetails final : public fw::EquipmentDetailsHost {
  public:
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
   fw::ItemRowsHost& Rows() override { return rows; }
-  std::optional<items::WeaponLoadout> EquippedWeapon() override {
+  std::optional<items::WeaponLoadout> EquippedWeapon(
+      items::ItemHandle weapon) override {
     calls.emplace_back("EquippedWeapon()");
+    equipment_requests.push_back(weapon);
     return equipped_weapon;
   }
-  std::optional<items::ShieldLoadout> EquippedShield() override {
+  std::optional<items::ShieldLoadout> EquippedShield(
+      items::ItemHandle shield) override {
     calls.emplace_back("EquippedShield()");
+    equipment_requests.push_back(shield);
     return equipped_shield;
   }
-  std::optional<items::ArmorLoadout> EquippedArmor(int limb) override {
-    calls.push_back(Call("EquippedArmor", {limb}));
+  std::optional<items::ArmorLoadout> EquippedArmor(
+      items::ItemHandle armor) override {
+    equipment_requests.push_back(armor);
+    const auto* item = rows.inventory.Armor(armor);
+    if (item == nullptr) return std::nullopt;
+    calls.push_back(Call("EquippedArmor", {item->worn_limb - 1}));
     return armor_loadout;
   }
   std::optional<items::ArmorLoadout> InventoryArmorLoadout(
-      const items::InventoryArmor& /*armor*/) override {
+      items::ItemHandle armor) override {
     calls.emplace_back("InventoryArmor()");
-    return armor_loadout;
+    if (!rows.bound || rows.inventory.Armor(armor) == nullptr ||
+        !armor_loadout) {
+      return std::nullopt;
+    }
+    auto loadout = *armor_loadout;
+    loadout.inventory_item = armor;
+    return loadout;
   }
   std::optional<fw::ActorComparisonStats> ActorStats(int actor) override {
     calls.push_back(Call("ActorStats", {actor}));
@@ -1066,6 +1275,7 @@ class FakeDetails final : public fw::EquipmentDetailsHost {
   std::optional<items::WeaponLoadout> equipped_weapon;
   std::optional<items::ShieldLoadout> equipped_shield;
   std::optional<items::ArmorLoadout> armor_loadout;
+  std::vector<items::ItemHandle> equipment_requests;
   std::vector<fw::ActorComparisonStats> actors;
   fw::Buttons input;
   std::vector<std::uint8_t> steps{kSlideSteps.begin(), kSlideSteps.end()};
@@ -1152,11 +1362,7 @@ items::ArmorLoadout StatArmor(std::uint8_t category) {
 
 // Inventory armour 1 shown on the detail screen, the cursor on the item.
 void ShowArmor(Details& details) {
-  items::InventoryArmor armor;
-  armor.id = 30;
-  armor.category = 2;
-  armor.material = 4;
-  details.host.rows.armor.push_back(armor);
+  Required(details.host.rows.inventory.Add(Armor()));
   details.state.subtype = fw::equipment_subtype::kArmor;
   details.state.item = 1;
   details.state.selected = fw::kFirstDetailElement;
@@ -1286,9 +1492,10 @@ TEST_CASE("Weapon stats show every page of the inventory weapon",
 TEST_CASE("Weapon stats read an equipped weapon from Ashley",
           "[menu][menu-rows-details]") {
   Details d;
-  AddSampleWeapon(d.host.rows);
-  d.host.rows.weapons[0].is_equipped = 1;
+  const auto weapon = AddSampleWeapon(d.host.rows);
+  RequireOk(d.host.rows.inventory.SetEquipped(weapon, true));
   d.host.equipped_weapon = StatWeapon();
+  d.host.equipped_weapon->inventory_item = weapon;
   fw::SetWeaponStats(d.ctx, 1);
   CHECK(d.host.calls == std::vector<std::string>{"EquippedWeapon()"});
   CHECK(d.state.primary == Primary{11, 12, 13, 1, 21, 22, 23, 1});
@@ -1304,8 +1511,8 @@ TEST_CASE("Weapon stats read an equipped weapon from Ashley",
 TEST_CASE("Weapon stats refuse a missing weapon or loadout",
           "[menu][menu-rows-details]") {
   Details d;
-  AddSampleWeapon(d.host.rows);
-  d.host.rows.weapons[0].is_equipped = 1;
+  const auto weapon = AddSampleWeapon(d.host.rows);
+  RequireOk(d.host.rows.inventory.SetEquipped(weapon, true));
   fw::SetWeaponStats(d.ctx, 1);
   fw::SetWeaponStats(d.ctx, 2);
   CHECK(d.host.refusals ==
@@ -1315,6 +1522,40 @@ TEST_CASE("Weapon stats refuse a missing weapon or loadout",
   CHECK(d.state.range_risk == RangeRisk{0, 0, 0, 1, 0, 0, 0, 0});
   CHECK(d.state.subtype == fw::equipment_subtype::kWeapon);
   CHECK(d.state.item == 2);
+}
+
+TEST_CASE("Weapon stats require the actor loadout's exact native instance",
+          "[menu][menu-rows-details]") {
+  Details d;
+  const auto first = AddSampleWeapon(d.host.rows);
+  const auto selected = AddSampleWeapon(d.host.rows);
+  RequireOk(d.host.rows.inventory.SetEquipped(selected, true));
+  d.host.equipped_weapon = StatWeapon();
+  d.host.equipped_weapon->inventory_item = first;
+  fw::SetWeaponStats(d.ctx, 2);
+  CHECK(d.host.equipment_requests == std::vector<items::ItemHandle>{selected});
+  CHECK(d.state.primary == Primary{0, 0, 0, 1, 0, 0, 0, 1});
+  CHECK(d.host.refusals ==
+        std::vector<std::string>{"weapon stats without the weapon's loadout"});
+}
+
+TEST_CASE("Weapon stats refuse an actor loadout from the replaced owner",
+          "[menu][menu-rows-details]") {
+  Details d;
+  const auto weapon = AddSampleWeapon(d.host.rows);
+  RequireOk(d.host.rows.inventory.SetEquipped(weapon, true));
+  d.host.equipped_weapon = StatWeapon();
+  d.host.equipped_weapon->inventory_item = weapon;
+  const auto copied = d.host.rows.inventory;
+  d.host.rows.inventory = copied;
+  const auto replacement = d.host.rows.Handle(items::InventoryTable::kWeapon);
+  fw::SetWeaponStats(d.ctx, 1);
+  CHECK(d.host.equipment_requests ==
+        std::vector<items::ItemHandle>{replacement});
+  CHECK(replacement != weapon);
+  CHECK(d.state.primary == Primary{0, 0, 0, 1, 0, 0, 0, 1});
+  CHECK(d.host.refusals ==
+        std::vector<std::string>{"weapon stats without the weapon's loadout"});
 }
 
 // Inventory shield 1 with StatShield's loadout over a stale range.
@@ -1350,10 +1591,11 @@ TEST_CASE("Shield stats show every page of the inventory shield",
 TEST_CASE("Shield stats read an equipped shield and refuse missing ones",
           "[menu][menu-rows-details]") {
   Details d;
-  AddSampleShield(d.host.rows);
-  d.host.rows.shields[0].is_equipped = 1;
+  const auto shield = AddSampleShield(d.host.rows);
+  RequireOk(d.host.rows.inventory.SetEquipped(shield, true));
   fw::SetShieldStats(d.ctx, 1);
   d.host.equipped_shield = StatShield();
+  d.host.equipped_shield->inventory_item = shield;
   fw::SetShieldStats(d.ctx, 1);
   CHECK(d.state.primary == Primary{1, 3, 5, 1, 2, 4, 6, 1});
   fw::SetShieldStats(d.ctx, 3);
@@ -1366,12 +1608,27 @@ TEST_CASE("Shield stats read an equipped shield and refuse missing ones",
   CHECK(d.state.primary == Primary{0, 0, 0, 1, 0, 0, 0, 1});
 }
 
+TEST_CASE("Shield stats require the actor loadout's exact native instance",
+          "[menu][menu-rows-details]") {
+  Details d;
+  const auto first = AddSampleShield(d.host.rows);
+  const auto selected = AddSampleShield(d.host.rows);
+  RequireOk(d.host.rows.inventory.SetEquipped(selected, true));
+  d.host.equipped_shield = StatShield();
+  d.host.equipped_shield->inventory_item = first;
+  fw::SetShieldStats(d.ctx, 2);
+  CHECK(d.host.equipment_requests == std::vector<items::ItemHandle>{selected});
+  CHECK(d.state.primary == Primary{0, 0, 0, 1, 0, 0, 0, 1});
+  CHECK(d.host.refusals ==
+        std::vector<std::string>{"shield stats without the shield's loadout"});
+}
+
 // Inventory armour 1 for limb 2, whose equipped armour is StatArmor(2).
 void ShowArmorStats(Details& details) {
-  items::InventoryArmor armor;
-  armor.limb = 2;
-  details.host.rows.armor.push_back(armor);
+  const auto armor = Required(details.host.rows.inventory.Add(Armor()));
+  RequireOk(details.host.rows.inventory.Wear(armor, 2));
   details.host.armor_loadout = StatArmor(2);
+  details.host.armor_loadout->inventory_item = armor;
   fw::SetArmorStats(details.ctx, 1);
 }
 
@@ -1396,10 +1653,29 @@ TEST_CASE("Armor stats show every page of the armour",
   CHECK(d.host.refusals.empty());
 }
 
+TEST_CASE("Armor stats require the worn loadout's exact native instance",
+          "[menu][menu-rows-details]") {
+  Details d;
+  const auto first = Required(d.host.rows.inventory.Add(Armor()));
+  const auto selected = Required(d.host.rows.inventory.Add(Armor()));
+  RequireOk(d.host.rows.inventory.Wear(selected, 2));
+  d.host.armor_loadout = StatArmor(2);
+  d.host.armor_loadout->inventory_item = first;
+  fw::SetArmorStats(d.ctx, 2);
+  CHECK(d.host.equipment_requests == std::vector<items::ItemHandle>{selected});
+  CHECK(d.host.calls == std::vector<std::string>{"EquippedArmor(1)"});
+  CHECK(d.state.primary == Primary{0, 0, 0, 1, 0, 0, 0, 1});
+  CHECK(d.host.refusals ==
+        std::vector<std::string>{"armor stats without the armor's loadout"});
+}
+
 TEST_CASE("Accessory stats read the inventory loadout",
           "[menu][menu-rows-details]") {
   Details d;
-  d.host.rows.armor.emplace_back();
+  Required(d.host.rows.inventory.Add(
+      items::ArmorItem{.definition = "accessory.item-225",
+                       .category = 7,
+                       .material = "material.none"}));
   d.host.armor_loadout = StatArmor(7);
   fw::SetArmorStats(d.ctx, 1);
   CHECK(d.host.calls == std::vector<std::string>{"InventoryArmor()"});
@@ -1411,7 +1687,7 @@ TEST_CASE("Accessory stats read the inventory loadout",
 TEST_CASE("Armor stats refuse a missing armour or loadout",
           "[menu][menu-rows-details]") {
   Details d;
-  d.host.rows.armor.emplace_back();
+  Required(d.host.rows.inventory.Add(Armor()));
   fw::SetArmorStats(d.ctx, 1);
   fw::SetArmorStats(d.ctx, 2);
   fw::SetArmorStats(d.ctx, 0);
@@ -1424,25 +1700,92 @@ TEST_CASE("Armor stats refuse a missing armour or loadout",
 }
 
 // A blade with a class and an affinity for every stat row.
-items::InventoryBlade StatBlade() {
-  items::InventoryBlade blade;
+items::BladeItem StatBlade() {
+  auto blade = Blade();
   blade.classes = {1, 2, 3, 4, 5, 6, 7, 8};
   blade.affinities = {-1, -2, -3, -4, -5, -6, -7, -8};
-  blade.current_dp = 150;
-  blade.max_dp = 300;
-  blade.current_pp = 4;
-  blade.max_pp = 8;
-  blade.strength = 3;
-  blade.intelligence = -2;
-  blade.agility = 1;
+  blade.durability = {.dp = 150, .max_dp = 300, .pp = 4, .max_pp = 8};
+  blade.attributes = {.strength = 300, .intelligence = -500, .agility = 70000};
   blade.range.range = 6;
   blade.cost = 12;
   return blade;
 }
 
+items::InventoryModel WideInventory() {
+  constexpr std::uint16_t kSlot = 259;
+  auto policy = items::kCarriedPolicy;
+  policy.scope = "wide-menu";
+  policy.capacities.fill(300);
+  items::InventoryState state;
+  items::WeaponItem weapon{
+      .blade = kSlot, .grip = kSlot, .name = Weapon().name};
+  weapon.gems[0] = kSlot;
+  state.weapons.push_back({kSlot, weapon});
+  state.blades.push_back({kSlot, StatBlade()});
+  state.grips.push_back({kSlot, Grip()});
+  state.gems.push_back({kSlot, Gem()});
+  state.shields.push_back({kSlot, {.base = Shield().base}});
+  state.armor.push_back({kSlot, Armor()});
+  return Required(items::InventoryModel::FromState(
+      VS::test_support::AllItemCatalog(), policy, std::move(state)));
+}
+
+TEST_CASE("Equipment detail setters and cursor retain native high-slot tokens",
+          "[menu][menu-rows-details]") {
+  Details d;
+  d.host.rows.inventory = WideInventory();
+  d.host.armor_loadout = StatArmor(2);
+  const std::array setters{fw::SetWeaponStats, fw::SetShieldStats,
+                           fw::SetArmorStats,  fw::SetBladeStats,
+                           fw::SetGripStats,   fw::SetGemStats};
+  for (const auto set : setters) {
+    set(d.ctx, 260);
+    CHECK(d.state.item == 260);
+    CHECK(d.host.refusals.empty());
+  }
+  d.state.selected = fw::kFirstDetailElement;
+  fw::UpdateItemDetails(d.ctx);
+  CHECK(d.display.previous_item == 260);
+  CHECK(d.host.messages == std::vector<TextRef>{kBufferText});
+  CHECK(d.host.refusals.empty());
+}
+
+TEST_CASE("Native weapon and shield details preserve their high-slot selection",
+          "[menu][menu-rows-details]") {
+  Details d;
+  d.host.rows.inventory = WideInventory();
+  fw::SetWeaponStats(d.ctx, 260);
+  CHECK(fw::SelectWeaponDetailRow(d.ctx, 1) == kBufferText);
+  CHECK(d.state.primary == Primary{300, -500, 70000, 1, 300, -500, 70000, 1});
+  CHECK(d.state.item == 260);
+  fw::SetShieldStats(d.ctx, 260);
+  CHECK(fw::SelectShieldDetailRow(d.ctx, 0) == kBufferText);
+  CHECK(d.state.item == 260);
+  CHECK(d.host.refusals.empty());
+  CHECK(d.host.rows.refusals.empty());
+}
+
+TEST_CASE("Equipment detail tokens outside uint16 do not wrap to another item",
+          "[menu][menu-rows-details]") {
+  Details d;
+  AddSampleWeapon(d.host.rows);
+  d.host.rows.weapon_loadout = StatWeapon();
+  fw::SetWeaponStats(d.ctx, 65537);
+  CHECK(d.state.item == 0);
+  CHECK(d.state.primary == Primary{0, 0, 0, 1, 0, 0, 0, 1});
+  fw::SetShieldStats(d.ctx, -1);
+  CHECK(d.state.item == 0);
+  fw::SetArmorStats(d.ctx, 65536);
+  CHECK(d.state.item == 0);
+  CHECK(d.host.refusals ==
+        std::vector<std::string>{"weapon stats of a weapon past the table",
+                                 "shield stats of a shield past the table",
+                                 "armor stats of an armor past the table"});
+}
+
 // Inventory blade 1 set from the type page, whose stat 33 the copy keeps.
 void ShowBladeStats(Details& details) {
-  details.host.rows.blades.push_back(StatBlade());
+  Required(details.host.rows.inventory.Add(StatBlade()));
   details.state.page = fw::stat_page::kType;
   details.state.stats[33] = 9;
   fw::SetBladeStats(details.ctx, 1);
@@ -1459,7 +1802,7 @@ TEST_CASE("Blade stats copy the blade's parts", "[menu][menu-rows-details]") {
                                   -4, -5, -6, -7, -8});
   CHECK(d.state.stats[33] == 9);
   CHECK(DpPp(d.display) == fw::DpPpValues{2, 3, 4, 8});
-  CHECK(d.state.primary == Primary{3, -2, 1, 1, 3, -2, 1, 1});
+  CHECK(d.state.primary == Primary{300, -500, 70000, 1, 300, -500, 70000, 1});
   CHECK(d.state.range_risk == RangeRisk{6, 12, 0, 1, 0, 0, 0, 0});
 }
 
@@ -1475,14 +1818,13 @@ TEST_CASE("Blade stats show the class and affinity pages",
 
 TEST_CASE("Grip stats copy the grip's types", "[menu][menu-rows-details]") {
   Details d;
-  items::InventoryGrip grip;
+  auto grip = Grip();
   grip.types = {1, -2, 3, 0};
-  grip.strength = 4;
-  grip.agility = -1;
-  d.host.rows.grips.push_back(grip);
+  grip.attributes = {.strength = -400, .agility = 70000};
+  Required(d.host.rows.inventory.Add(grip));
   fw::SetGripStats(d.ctx, 1);
   CHECK(StatRange(d.state, 32, 4) == std::vector<std::int16_t>{1, -2, 3, 0});
-  CHECK(d.state.primary == Primary{4, 0, -1, 1, 4, 0, -1, 1});
+  CHECK(d.state.primary == Primary{-400, 0, 70000, 1, -400, 0, 70000, 1});
   CHECK(d.state.subtype == fw::equipment_subtype::kGrip);
   CHECK(d.state.enabled_pages == fw::stat_page::kTypeEnabled);
   CHECK(d.state.page == fw::stat_page::kType);
@@ -1492,19 +1834,17 @@ TEST_CASE("Grip stats copy the grip's types", "[menu][menu-rows-details]") {
 TEST_CASE("Gem stats copy the gem's classes and affinities",
           "[menu][menu-rows-details]") {
   Details d;
-  items::InventoryGem gem;
+  auto gem = Gem();
   gem.classes = {2, 0, 0, 0, 0, 0, 0, 0};
   gem.affinities = {0, 3, 0, 0, 0, 0, 0, 0};
-  gem.strength = 1;
-  gem.intelligence = 2;
-  gem.agility = 3;
-  d.host.rows.gems.push_back(gem);
+  gem.attributes = {.strength = -300, .intelligence = 400, .agility = 70000};
+  Required(d.host.rows.inventory.Add(gem));
   d.state.page = fw::stat_page::kType;
   fw::SetGemStats(d.ctx, 1);
   const std::array<std::int16_t, 4> copied{
       d.state.stats[0], d.state.stats[8], d.state.stats[17], d.state.stats[25]};
   CHECK(copied == std::array<std::int16_t, 4>{2, 2, 3, 3});
-  CHECK(d.state.primary == Primary{1, 2, 3, 1, 1, 2, 3, 1});
+  CHECK(d.state.primary == Primary{-300, 400, 70000, 1, -300, 400, 70000, 1});
   CHECK(d.state.subtype == fw::equipment_subtype::kGem);
   CHECK(d.state.enabled_pages == 3);
   CHECK(d.state.page == fw::stat_page::kClass);
@@ -1532,11 +1872,7 @@ TEST_CASE("Detail descriptions format the shown part",
           "[menu][menu-rows-details]") {
   Details d;
   AddSampleWeapon(d.host.rows);
-  items::InventoryArmor armor;
-  armor.id = 30;
-  armor.category = 2;
-  armor.material = 4;
-  d.host.rows.armor.push_back(armor);
+  Required(d.host.rows.inventory.Add(Armor()));
   d.state.item = 1;
   CHECK(fw::BladeDetailDescription(d.ctx) == kBufferText);
   CHECK(fw::GripDetailDescription(d.ctx) == kBufferText);
@@ -1610,25 +1946,23 @@ TEST_CASE("Weapon detail rows show no gems in empty slots",
   CHECK(d.host.refusals.empty());
 }
 
-TEST_CASE("Weapon detail rows refuse missing weapons and parts",
+TEST_CASE("Weapon detail rows refuse missing and removed weapons",
           "[menu][menu-rows-details]") {
   Details d;
-  AddSampleWeapon(d.host.rows);
+  const auto weapon = AddSampleWeapon(d.host.rows);
   d.state.item = 3;
   CHECK(fw::SelectWeaponDetailRow(d.ctx, 0) == kNoGems);
   CHECK(d.state.item == 3);
   d.state.item = 1;
-  d.host.rows.weapons[0].blade = 9;
-  d.host.rows.weapons[0].grip = 9;
-  d.host.rows.weapons[0].gems = {9, 0, 0, 0};
+  RequireOk(d.host.rows.inventory.Remove(weapon));
   CHECK(fw::SelectWeaponDetailRow(d.ctx, 1) == kNoGems);
   CHECK(fw::SelectWeaponDetailRow(d.ctx, 2) == kNoGems);
   CHECK(fw::SelectWeaponDetailRow(d.ctx, 3) == kNoGems);
   CHECK(d.host.refusals ==
         std::vector<std::string>{"detail row of a weapon past the table",
-                                 "detail row of a blade past the table",
-                                 "detail row of a grip past the table",
-                                 "detail row of a gem past the table"});
+                                 "detail row of a weapon past the table",
+                                 "detail row of a weapon past the table",
+                                 "detail row of a weapon past the table"});
 }
 
 // Inventory shield 1 and its loadout on the detail screen.
@@ -1691,8 +2025,9 @@ TEST_CASE("Weapon details reach the grip's gem slots",
 TEST_CASE("Shield details reach the shield's gem slots",
           "[menu][menu-rows-details]") {
   Details d;
-  AddSampleShield(d.host.rows);
-  d.host.rows.shields[0].base.gem_slots = 1;
+  auto shield = Shield();
+  shield.base.gem_capacity = 1;
+  Required(d.host.rows.inventory.Deliver(std::move(shield)));
   d.state.subtype = fw::equipment_subtype::kShield;
   d.state.item = 1;
   d.state.page = fw::stat_page::kType;

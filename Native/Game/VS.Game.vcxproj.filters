@@ -2364,9 +2364,6 @@
     <ClCompile Include="src\Items\ContainerIndexingLive.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
-    <ClInclude Include="src\Items\ContainerTables.hpp">
-      <Filter>src\Items</Filter>
-    </ClInclude>
     <ClCompile Include="src\Items\ContainerTransfers.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
@@ -2391,9 +2388,6 @@
     <ClCompile Include="src\Items\InventoryLive.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
-    <ClInclude Include="src\Items\InventoryLiveState.hpp">
-      <Filter>src\Items</Filter>
-    </ClInclude>
     <ClCompile Include="src\Items\InventoryModel.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
@@ -4386,6 +4380,9 @@
     <ClInclude Include="include\Items\EquipmentLive.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
+    <ClInclude Include="include\Items\EquipmentRecords.hpp">
+      <Filter>include\Items</Filter>
+    </ClInclude>
     <ClInclude Include="include\Items\EquipmentStats.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
@@ -4401,6 +4398,9 @@
     <ClInclude Include="include\Items\InventoryModel.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
+    <ClInclude Include="include\Items\ItemHandle.hpp">
+      <Filter>include\Items</Filter>
+    </ClInclude>
     <ClInclude Include="include\Items\ItemRandomLive.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
@@ -4411,6 +4411,9 @@
       <Filter>include\Items</Filter>
     </ClInclude>
     <ClInclude Include="include\Items\LootLive.hpp">
+      <Filter>include\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Items\LootRecords.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
     <ClInclude Include="include\Items\Recovery.hpp">

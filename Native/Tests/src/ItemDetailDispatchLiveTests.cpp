@@ -1,4 +1,7 @@
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -111,6 +114,39 @@ TEST_CASE(
             .page == 1);
   CHECK(fixture.rows[31].item_page == 2);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 5);
+}
+
+TEST_CASE("F02580 high-slot details rebind to the new native owner on re-entry",
+          "[item-detail-dispatch-live][F02580]") {
+  DispatchLiveFixture fixture;
+  auto policy = VS::Items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(VS::Items::InventoryTable::kGem)] =
+      300;
+  auto gem = VS::test_support::InventoryGem();
+  gem.attributes.strength = 70000;
+  VS::Items::InventoryState state;
+  state.gems.push_back({259, gem});
+  state.order.gems = {259};
+  VS::Items::ReplaceLiveInventory(
+      VS::test_support::InventoryValue(VS::Items::InventoryModel::FromState(
+          VS::test_support::InventoryCatalog(), policy, std::move(state))));
+  fw::SessionShownItems().Show(VS::Items::LiveInventory());
+  const auto previous = VS::test_support::InventoryHandle(
+      VS::Items::LiveInventory(), VS::Items::InventoryTable::kGem, 259);
+  fixture.Open(inv::UpdateLiveGemDetails);
+  CHECK(fw::SessionEquipmentDetails().item == 260);
+  CHECK(fw::SessionEquipmentDetails().primary[0] == 70000);
+  auto replacement = VS::test_support::EmptyInventory();
+  gem.attributes.strength = -90000;
+  const auto current = VS::test_support::InventoryValue(replacement.Add(gem));
+  VS::test_support::InventoryOk(replacement.SetOrder(
+      VS::Items::InventoryTable::kGem, std::array{current}));
+  VS::Items::ReplaceLiveInventory(std::move(replacement));
+  fw::SessionShownItems().Show(VS::Items::LiveInventory());
+  fixture.Open(inv::UpdateLiveGemDetails);
+  CHECK_FALSE(VS::Items::LiveInventory().Check(previous).has_value());
+  CHECK(fw::SessionEquipmentDetails().item == 1);
+  CHECK(fw::SessionEquipmentDetails().primary[0] == -90000);
 }
 
 TEST_CASE("F02581 packed list selection enters the real gem controller",

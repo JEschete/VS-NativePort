@@ -15,6 +15,7 @@
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/DetailTransitions.hpp"
 #include "Menu/StatusComponentsWorld.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace vs_test::status_transitions {
 namespace Framework = VS::Menu::Framework;
@@ -82,6 +83,7 @@ class World final : public Framework::ItemRowsHost,
   }
 
   status_components::World text;
+  Items::InventoryModel inventory = VS::test_support::EmptyInventory();
   std::array<Framework::MenuRow, Framework::kRowCount> rows{};
   std::array<std::uint8_t, kStatusBytes> status_text{};
   std::vector<std::uint32_t> events;
@@ -109,32 +111,7 @@ class World final : public Framework::ItemRowsHost,
     text.SetStringArgument(slot, value);
   }
   std::span<std::uint8_t> StringBuffer() override { return text.buffer; }
-  std::optional<Items::WeaponLoadout> InventoryWeaponLoadout(
-      const Items::InventoryWeapon& weapon) override {
-    return text.InventoryWeaponLoadout(weapon);
-  }
-  std::optional<Items::ShieldLoadout> InventoryShieldLoadout(
-      const Items::InventoryShield& shield) override {
-    return text.InventoryShieldLoadout(shield);
-  }
-  std::optional<Items::InventoryWeapon> Weapon(int) override {
-    return UnexpectedInventory<Items::InventoryWeapon>();
-  }
-  std::optional<Items::InventoryBlade> Blade(int) override {
-    return UnexpectedInventory<Items::InventoryBlade>();
-  }
-  std::optional<Items::InventoryGrip> Grip(int) override {
-    return UnexpectedInventory<Items::InventoryGrip>();
-  }
-  std::optional<Items::InventoryShield> Shield(int) override {
-    return UnexpectedInventory<Items::InventoryShield>();
-  }
-  std::optional<Items::InventoryArmor> Armor(int) override {
-    return UnexpectedInventory<Items::InventoryArmor>();
-  }
-  std::optional<Items::InventoryGem> Gem(int) override {
-    return UnexpectedInventory<Items::InventoryGem>();
-  }
+  const Items::InventoryModel* Inventory() override { return &inventory; }
 
   Framework::MenuRow* CreateTitle(
       const Framework::RowPlacement& placement,
@@ -171,12 +148,6 @@ class World final : public Framework::ItemRowsHost,
   }
 
  private:
-  template <typename Record>
-  std::optional<Record> UnexpectedInventory() {
-    Refuse("status transition unexpectedly looked up inventory ownership");
-    return std::nullopt;
-  }
-
   void EventArgument(Event kind, int argument) {
     events.insert(events.end(), {static_cast<std::uint32_t>(kind),
                                  static_cast<std::uint32_t>(argument)});
@@ -224,7 +195,7 @@ inline Items::ShieldLoadout Shield() {
   Items::ShieldLoadout shield{};
   shield.base.gem_slots = 3;
   shield.gems[0].id = 261;
-  shield.gems[2].id = 322;
+  shield.gems[2].id = 307;
   return shield;
 }
 }  // namespace vs_test::status_transitions

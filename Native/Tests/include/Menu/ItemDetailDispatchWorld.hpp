@@ -19,8 +19,8 @@ struct ItemWorld final : inventory::ItemDetailWorld {
   std::int32_t ready = 1;
   std::uint32_t pressed = 0;
   inventory::DetailPage next_page{0};
-  std::array<std::uint8_t, 48> direct{};
-  std::array<std::uint8_t, 48> bound{};
+  std::array<std::uint16_t, 48> direct{};
+  std::array<std::uint16_t, 48> bound{};
   std::array<std::uint8_t, 48> armor_categories{};
   std::array<char, 2> name{'n', '\0'};
   std::array<char, 2> description{'d', '\0'};

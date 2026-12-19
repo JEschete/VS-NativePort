@@ -16,6 +16,7 @@ namespace detail = VS::Menu::container;
 namespace items = VS::Items;
 namespace fw = VS::Menu::Framework;
 namespace samples = container_detail_helpers_tests::samples;
+namespace model = container_test_models;
 using container_detail_helpers_tests::Call;
 using container_detail_helpers_tests::Event;
 using container_detail_helpers_tests::Records;
@@ -23,12 +24,18 @@ using container_detail_helpers_tests::World;
 constexpr detail::DetailRow kSelected{20};
 constexpr std::size_t kHeader = 31;
 
-items::InventoryWeapon LastPartsWeapon(Records& records) {
-  auto& contents = records.storage.items;
-  contents.blades.back() = samples::kBlade;
-  contents.grips.back() = samples::kGrip;
-  contents.gems.back() = samples::kWeaponGem;
-  return samples::kWeapon;
+items::ItemHandle LastPartsWeapon(Records& records) {
+  records.storage =
+      model::Storage(items::kStoragePolicy, samples::WeaponState());
+  return model::Handle(records.storage.items, items::InventoryTable::kWeapon,
+                       31);
+}
+
+items::ItemHandle LastPartsShield(Records& records) {
+  records.storage =
+      model::Storage(items::kStoragePolicy, samples::ShieldState());
+  return model::Handle(records.storage.items, items::InventoryTable::kShield,
+                       31);
 }
 }  // namespace
 
@@ -38,12 +45,11 @@ TEST_CASE("F02925 assembles signed stats from full container extents",
   const auto weapon = LastPartsWeapon(records);
   items::WeaponLoadout target;
   target.baseline.classes.back() = samples::kRetainedClassTotal;
-  CHECK(detail::BuildWeaponStats(target, &weapon, records) ==
-        items::ItemsStatus::kOk);
-  CHECK(target.index == 0xFE);
+  CHECK(detail::BuildWeaponStats(target, weapon, records).has_value());
+  CHECK(target.inventory_item == weapon);
   CHECK(target.blade.id == 41);
-  CHECK(target.blade.material == 0x34);
-  CHECK(target.grip.id == 300);
+  CHECK(target.blade.material == 4);
+  CHECK(target.grip.id == 100);
 }
 
 TEST_CASE("F02925 retains full name and aggregates repeated signed gem parts",
@@ -52,84 +58,71 @@ TEST_CASE("F02925 retains full name and aggregates repeated signed gem parts",
   const auto weapon = LastPartsWeapon(records);
   items::WeaponLoadout target;
   target.baseline.classes.back() = samples::kRetainedClassTotal;
-  REQUIRE(detail::BuildWeaponStats(target, &weapon, records) ==
-          items::ItemsStatus::kOk);
-  CHECK(target.gems[0].id == 511);
+  REQUIRE(detail::BuildWeaponStats(target, weapon, records).has_value());
+  CHECK(target.gems[0].id == 261);
   CHECK(target.gems[1].id == 0);
-  CHECK(target.gems[2].id == 511);
+  CHECK(target.gems[2].id == 262);
   CHECK(target.attributes.current_strength == 19);
   CHECK(target.damage_type_value == 249);
-  CHECK(target.name == weapon.name);
+  CHECK(target.name == records.storage.items.Weapon(weapon)->name);
   CHECK(target.baseline.classes.back() == 1901);
-  CHECK(records.reads.size() == 4);
+  CHECK(target.gems[0].inventory_item ==
+        model::Handle(records.storage.items, items::InventoryTable::kGem, 191));
 }
 
-TEST_CASE("F02925 optional zeros are lazy but the name is mandatory",
+TEST_CASE("F02925 native weapon handles are mandatory",
           "[container-detail-helpers][F02925]") {
   Records records;
-  items::InventoryWeapon source;
-  source.name.fill('n');
   items::WeaponLoadout target;
-  CHECK(detail::BuildWeaponStats(target, &source, records) ==
-        items::ItemsStatus::kOk);
-  CHECK(records.reads.empty());
-  CHECK(target.name == source.name);
+  target.name.fill('n');
   const auto before = target;
-  CHECK_THROWS_WITH(detail::BuildWeaponStats(target, nullptr, records),
-                    "missing mandatory weapon name source");
+  CHECK_FALSE(detail::BuildWeaponStats(target, {}, records).has_value());
   CHECK(target == before);
 }
 
-TEST_CASE("F02925 invalid later parts retain target and earlier read order",
+TEST_CASE("F02925 stale and foreign weapon handles retain the target",
           "[container-detail-helpers][F02925]") {
   Records records;
-  auto source = LastPartsWeapon(records);
-  source.grip = samples::kInvalidGrip;
+  const auto source = LastPartsWeapon(records);
   items::WeaponLoadout target;
-  target.index = samples::kOldWeaponIndex;
-  CHECK_THROWS_AS(detail::BuildWeaponStats(target, &source, records),
-                  std::out_of_range);
-  CHECK(target.index == 91);
-  REQUIRE(records.reads.size() == 2);
-  CHECK(records.reads[0].first == items::ItemCategory::kBlade);
-  CHECK(records.reads[0].second == 63);
-  CHECK(records.reads[1].second == 64);
-  records.wrong_type = true;
-  CHECK_THROWS_WITH(detail::BuildWeaponStats(target, &source, records),
-                    "detail part type disagrees with container category");
+  target.inventory_item = source;
+  const auto before = target;
+  Records other;
+  CHECK_FALSE(detail::BuildWeaponStats(target, source, other).has_value());
+  CHECK(target == before);
+  model::Accept(records.storage.items.Remove(source));
+  CHECK_FALSE(detail::BuildWeaponStats(target, source, records).has_value());
+  CHECK(target == before);
 }
 
-TEST_CASE("F02926 masks flagged shield gems and ignores the fourth slot",
+TEST_CASE("F02926 follows sparse native shield sockets",
           "[container-detail-helpers][F02926]") {
   Records records;
-  records.storage.items.gems[samples::kFlaggedGemIndex] = samples::kShieldGem;
-  const auto source = samples::kShield;
+  const auto source = LastPartsShield(records);
   items::ShieldLoadout target;
-  target.reserved0.fill(samples::kReservedHeader);
-  target.reserved_db = samples::kReservedByte;
-  detail::BuildShieldStats(target, &source, records);
-  CHECK(target.index == 255);
-  CHECK(target.base.id == 31);
-  CHECK(target.base.material == 0x34);
-  CHECK(target.gems[0].id == 500);
+  REQUIRE(detail::BuildShieldStats(target, source, records).has_value());
+  CHECK(target.inventory_item == source);
+  CHECK(target.base.id == 127);
+  CHECK(target.base.material == 4);
+  CHECK(target.gems[0].id == 261);
   CHECK(target.gems[1].id == 0);
-  CHECK(target.gems[2].id == 500);
+  CHECK(target.gems[2].id == 262);
 }
 
 TEST_CASE("F02926 keeps signed type totals and untouched header bytes",
           "[container-detail-helpers][F02926]") {
   Records records;
-  records.storage.items.gems[samples::kFlaggedGemIndex] = samples::kShieldGem;
-  const auto source = samples::kShield;
+  const auto source = LastPartsShield(records);
   items::ShieldLoadout target;
   target.reserved0.fill(samples::kReservedHeader);
   target.reserved_db = samples::kReservedByte;
-  detail::BuildShieldStats(target, &source, records);
+  REQUIRE(detail::BuildShieldStats(target, source, records).has_value());
   CHECK(target.types == std::array<std::uint8_t, 4>{255, 2, 253, 4});
   CHECK(target.attributes.current_strength == -6);
   CHECK(target.reserved0.front() == 98);
   CHECK(target.reserved_db == 0xA5);
-  CHECK(records.reads.size() == 2);
+  CHECK(target.gems[2].inventory_item ==
+        model::Handle(records.storage.items, items::InventoryTable::kGem, 127));
 }
 
 TEST_CASE("F02926 absent shield produces empty stats without reading records",
@@ -138,25 +131,21 @@ TEST_CASE("F02926 absent shield produces empty stats without reading records",
   items::ShieldLoadout target;
   target.base.id = samples::kOldPhase;
   target.reserved0.back() = samples::kReservedHeaderTail;
-  detail::BuildShieldStats(target, nullptr, records);
+  REQUIRE(detail::BuildShieldStats(target, std::nullopt, records).has_value());
   CHECK(target.base.id == 0);
-  CHECK(target.index == 0);
+  CHECK_FALSE(target.inventory_item);
   CHECK(target.reserved0.back() == 71);
-  CHECK(records.reads.empty());
 }
 
-TEST_CASE("F02926 nonzero flag-only gem is not an optional empty gem",
+TEST_CASE("F02926 wrong-kind handles are not an optional absent shield",
           "[container-detail-helpers][F02926]") {
   Records records;
-  items::InventoryShield source{.gems = {1, samples::kFlagOnlyGem, 0, 0}};
+  const auto source = model::Take(records.storage.items.Add(model::Gem()));
   items::ShieldLoadout target;
-  target.index = samples::kOldShieldIndex;
-  CHECK_THROWS_AS(detail::BuildShieldStats(target, &source, records),
-                  std::out_of_range);
-  REQUIRE(records.reads.size() == 2);
-  CHECK(records.reads[0].second == 0);
-  CHECK(records.reads[1].second == std::numeric_limits<std::uint32_t>::max());
-  CHECK(target.index == 87);
+  target.reserved_db = samples::kReservedByte;
+  const auto before = target;
+  CHECK_FALSE(detail::BuildShieldStats(target, source, records).has_value());
+  CHECK(target == before);
 }
 
 TEST_CASE("F02942 copies the complete visibility byte only",
@@ -184,7 +173,7 @@ TEST_CASE("F02943 simultaneous held shoulders bypass count and input rereads",
 TEST_CASE("F02943 paging wraps once and samples count callback input changes",
           "[container-detail-helpers][F02943]") {
   World world;
-  world.count = samples::kWeapon.gems[0];
+  world.count = static_cast<int>(items::kContainerGems);
   world.on_call = [&](Event event, std::int32_t) {
     if (event == Event::kCount) world.repeat = VS::Input::L1;
   };

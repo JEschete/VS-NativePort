@@ -68,8 +68,7 @@
 #include "Field/LoadedRoom.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Items/Categories.hpp"
-#include "Items/EquipmentLive.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
@@ -99,8 +98,7 @@ using VS::Core::Math::kQ12Unit;
 namespace {
 namespace Save = VS::Game::Save;
 namespace Content = VS::Content;
-using CategoryEnds = std::array<unsigned, 8>;
-constexpr CategoryEnds kBounds{96, 127, 254, 261, 308, 323, 458, 512};
+namespace Items = VS::Items;
 
 std::filesystem::path CreateFixtureRoot() {
   static std::atomic<std::uint64_t> sequence{0};
@@ -168,8 +166,6 @@ std::string FixtureLocations(const std::filesystem::path& root) {
 struct ContentFixture {
   Content::DataStore::ScopedOverride service;
   std::filesystem::path root = CreateFixtureRoot();
-  std::size_t categories_offset = 0;
-  std::string categories_module;
 
   explicit ContentFixture(const Content::RoomDefinition& room = FixtureRoom()) {
     BuildIndex(room);
@@ -198,18 +194,6 @@ struct ContentFixture {
   }
 
   void BuildIndex(const Content::RoomDefinition& room) {
-    for (const auto& slice : VS::Content::ModuleDataEntries()) {
-      if (slice.target != &VS::Items::itemCategoryUpperIds) continue;
-      categories_offset = slice.offset;
-      categories_module = slice.module;
-      break;
-    }
-    REQUIRE_FALSE(categories_module.empty());
-    std::vector<std::byte> battle(categories_offset + sizeof(kBounds));
-    std::memcpy(battle.data() + categories_offset, kBounds.data(),
-                sizeof(kBounds));
-    Write(root / "disc" / categories_module, battle);
-
     const auto mpd = VS::test_support::Required(Content::EncodeMpdFile(
         VS::test_support::Required(Content::EncodeRoom(room, nullptr))));
     const auto sector_bytes = Content::DataStore::kDataSectorBytes;
@@ -239,8 +223,6 @@ struct ContentFixture {
     Write(root / "disc" / "OBJ" / "01.WEP", model);
     Write(root / "disc" / "OBJ" / "02.WEP", model);
     Write(root / "disc" / "OBJ" / "10.WEP", model);
-    manifest << "10000\t" << battle.size() << "\traw\t" << categories_module
-             << "\n";
     manifest << "20000\t4\traw\tOBJ/01.WEP\n";
     manifest << "20001\t4\traw\tOBJ/02.WEP\n";
     manifest << "20002\t4\traw\tOBJ/10.WEP\n";
@@ -255,11 +237,40 @@ struct ContentFixture {
   }
 };
 
+Items::InventoryModel MakeInventory(const Items::InventoryPolicy& policy,
+                                    Items::InventoryState state = {}) {
+  const auto* store = Content::DataStore::Get();
+  if (store == nullptr) throw std::runtime_error("missing fixture catalog");
+  auto model = Items::InventoryModel::FromState(store->ItemsShared(), policy,
+                                                std::move(state));
+  if (!model) throw std::runtime_error(model.error());
+  return std::move(*model);
+}
+
+Items::ItemHandle RequireHandle(const Items::InventoryModel& inventory,
+                                Items::InventoryTable table,
+                                std::uint16_t slot) {
+  const auto handle = inventory.HandleAt(table, slot);
+  if (!handle) throw std::runtime_error("empty fixture inventory slot");
+  return *handle;
+}
+
+template <class Item, class Predicate>
+std::optional<Items::ItemHandle> SelectedHandle(
+    const Items::InventoryModel& inventory, Items::InventoryTable table,
+    const std::vector<Items::Slotted<Item>>& entries, Predicate selected) {
+  const auto found =
+      std::ranges::find_if(entries, selected, &Items::Slotted<Item>::item);
+  return found == entries.end() ? std::nullopt
+                                : inventory.HandleAt(table, found->slot);
+}
+
 struct RuntimeFixture {
   ContentFixture content;
   decltype(VS::State::stateFlags) flags = VS::State::stateFlags;
-  decltype(VS::Items::inventory) inventory = VS::Items::inventory;
-  decltype(VS::Items::inventoryIndices) order = VS::Items::inventoryIndices;
+  std::optional<Items::InventoryModel> inventory =
+      std::exchange(Items::LiveInventoryOwner(), std::nullopt);
+  std::uint16_t invoked_misc_slot = Items::LiveInvokedMiscSlot();
   VS::Input::Settings settings = VS::Input::LiveSettings();
   decltype(VS::State::roomVisitProgress) visits = VS::State::roomVisitProgress;
   decltype(VS::State::artsStatus) arts = VS::State::artsStatus;
@@ -284,8 +295,6 @@ struct RuntimeFixture {
   decltype(VS::Actors::actorRecords) models = VS::Actors::actorRecords;
   decltype(std::to_array(VS::Core::randomShuffleTable)) shuffle =
       std::to_array(VS::Core::randomShuffleTable);
-  decltype(std::to_array(VS::Items::itemCategoryUpperIds)) bounds =
-      std::to_array(VS::Items::itemCategoryUpperIds);
   VS::Battle::Actor* character = VS::Battle::characterState;
   unsigned bios = VS::Core::BiosRand().State();
   unsigned interface_random = VS::Core::interfaceRandomState;
@@ -326,12 +335,11 @@ struct RuntimeFixture {
   // The room instance whose environment shows the fixture's scene.
   VS::test_support::ScopedRoomInstance instance;
   VS::Field::CameraTransitionRecord camera_transition{};
-  VS::Items::ContainerData storage{};
+  Items::InventoryModel storage = MakeInventory(Items::kStoragePolicy);
 
   RuntimeFixture() {
     REQUIRE_FALSE(Save::ResumePending());
     VS::Actors::ResetLiveActorHandles();
-    std::copy(kBounds.begin(), kBounds.end(), VS::Items::itemCategoryUpperIds);
     std::fill_n(VS::Battle::actors.begin(), actors.size(), nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), models.size(), nullptr);
     VS::Battle::characterState = &player;
@@ -378,8 +386,6 @@ struct RuntimeFixture {
       limb.types[3] = -29;
       limb.affinities[7] = -32768;
     }
-    VS::Items::inventory = {};
-    VS::Items::inventoryIndices = {};
     SetEquipment();
     SetProgress();
     SetWorld();
@@ -479,108 +485,99 @@ struct RuntimeFixture {
   }
 
   void SetStorage() {
-    storage.misc[255].id = 511;
-    storage.misc[255].count = 99;
-    auto& stored_weapon = storage.weapons[31];
-    stored_weapon.index = 32;
-    stored_weapon.blade = stored_weapon.grip = 64;
-    stored_weapon.gems[0] = 192;
-    storage.blades[63].id = 95;
-    storage.blades[63].sub_id = 95;
-    storage.blades[63].weapon_model_id = 1;
-    storage.blades[63].assembled_weapon_index = 32;
-    storage.grips[63].id = 126;
-    storage.grips[63].sub_id = 31;
-    storage.grips[63].gem_slots = 1;
-    storage.grips[63].assembled_weapon_index = 32;
-    storage.gems[191].id = 307;
-    storage.gems[191].sub_id = 47;
-    storage.gems[191].set_item_index = 32;
-    storage.gems[191].index = 192;
+    Items::InventoryState state;
+    state.misc.push_back({255, {"sigil.item-511", 99}});
+    state.weapons.push_back(
+        {31,
+         {.blade = 63, .grip = 63, .gems = {191, std::nullopt, std::nullopt}}});
+    state.blades.push_back({63,
+                            {.definition = "blade.item-95",
+                             .model = 1,
+                             .material = "material.none"}});
+    state.grips.push_back(
+        {63, {.definition = "grip.item-126", .gem_capacity = 1}});
+    state.gems.push_back({191, {.definition = "gem.item-307"}});
+    storage = MakeInventory(Items::kStoragePolicy, std::move(state));
   }
 
   void SetEquipment() {
-    auto& items = VS::Items::inventory;
-    auto& blade = items.blades[0];
-    blade.id = 14;
-    blade.sub_id = 14;
-    blade.index = 1;
-    blade.weapon_model_id = 1;
-    blade.category = 3;
-    blade.assembled_weapon_index = 1;
-    blade.max_dp = 500;
-    blade.current_dp = 400;
-    blade.max_pp = 200;
-    blade.current_pp = 150;
-    auto& grip = items.grips[0];
-    grip.id = 96;
-    grip.sub_id = 1;
-    grip.index = 1;
-    grip.gem_slots = 3;
-    grip.assembled_weapon_index = 1;
-    auto& weapon = items.weapons[0];
-    weapon.index = 1;
-    weapon.is_equipped = 1;
-    weapon.blade = weapon.grip = 1;
-    weapon.gems[0] = 1;
-    auto& shield = items.shields[0];
-    shield.index = shield.is_equipped = 1;
-    shield.base.id = 127;
-    shield.base.sub_id = 1;
-    shield.base.weapon_model_id = 2;
-    shield.base.gem_slots = 1;
-    shield.base.max_dp = shield.base.current_dp = 300;
-    shield.base.max_pp = shield.base.current_pp = 100;
-    shield.gems[0] = 2;
-    items.gems[0].id = 261;
-    items.gems[0].sub_id = 1;
-    items.gems[0].index = 1;
-    items.gems[0].set_item_index = 1;
-    items.gems[1].id = 262;
-    items.gems[1].sub_id = 2;
-    items.gems[1].index = 2;
-    items.gems[1].set_item_index = 0x81;
-    auto& armor = items.armor[0];
-    armor.id = 143;
-    armor.sub_id = 17;
-    armor.index = armor.limb = 1;
-    armor.max_dp = armor.current_dp = 500;
-    auto& accessory = items.armor[1];
-    accessory.id = 207;
-    accessory.sub_id = 81;
-    accessory.category = 7;
-    accessory.index = 2;
-    accessory.limb = 7;
-    items.misc[0].id = 308;
-    items.misc[0].count = 2;
-    items.misc[0].index = 1;
-    auto& indices = VS::Items::inventoryIndices;
-    indices.weapons[0] = indices.shields[0] = indices.blades[0] = 1;
-    indices.grips[0] = indices.armor[0] = indices.gems[0] = indices.misc[0] = 1;
-    indices.armor[1] = indices.gems[1] = 2;
+    Items::InventoryState items;
+    items.blades.push_back({0,
+                            {.definition = "blade.item-14",
+                             .model = 1,
+                             .category = 3,
+                             .durability = {400, 500, 150, 200},
+                             .material = "material.none"}});
+    items.grips.push_back(
+        {0, {.definition = "grip.item-96", .gem_capacity = 3}});
+    items.weapons.push_back({0,
+                             {.blade = 0,
+                              .grip = 0,
+                              .gems = {0, std::nullopt, std::nullopt},
+                              .equipped = true}});
+    items.shields.push_back({0,
+                             {.base = {.definition = "shield.item-127",
+                                       .model = 2,
+                                       .durability = {300, 300, 100, 100},
+                                       .gem_capacity = 1,
+                                       .material = "material.none"},
+                              .gems = {1, std::nullopt, std::nullopt},
+                              .equipped = true}});
+    items.gems.push_back({0, {.definition = "gem.item-261"}});
+    items.gems.push_back({1, {.definition = "gem.item-262"}});
+    items.armor.push_back({0,
+                           {.definition = "helm.item-143",
+                            .durability = {500, 500, 0, 0},
+                            .material = "material.none",
+                            .worn_limb = 1}});
+    items.armor.push_back({1,
+                           {.definition = "accessory.item-207",
+                            .category = 7,
+                            .material = "material.none",
+                            .worn_limb = Items::kAccessoryWorn}});
+    items.misc.push_back({0, {"consumable.item-308", 2}});
+    items.order = {{0}, {0}, {0}, {0}, {0, 1}, {0, 1}, {0}};
+    Items::ReplaceLiveInventory(
+        MakeInventory(Items::kCarriedPolicy, std::move(items)));
+    LoadEquipment();
     auto& runtime_weapon = player_stats.weapon;
-    runtime_weapon.index = 1;
-    VS::Items::ReadLiveInventoryBladeStats(&runtime_weapon.blade, &blade);
-    VS::Items::ReadLiveInventoryGripStats(&runtime_weapon.grip, &grip);
-    VS::Items::ReadLiveInventoryGemStats(&runtime_weapon.gems[0],
-                                         &items.gems[0]);
     runtime_weapon.current_dp = 101;
     runtime_weapon.current_pp = 67;
     runtime_weapon.name[3] = static_cast<char>(0xE7);
-    player_stats.shield.index = 1;
-    VS::Items::ReadLiveInventoryArmorStats(&player_stats.shield.base,
-                                           &shield.base);
-    VS::Items::ReadLiveInventoryGemStats(&player_stats.shield.gems[0],
-                                         &items.gems[1]);
     player_stats.shield.current_dp = 201;
     player_stats.shield.current_pp = 37;
-    auto& runtime_armor = player_stats.limbs[0].armor;
-    runtime_armor.index = 1;
-    VS::Items::ReadLiveInventoryArmorStats(&runtime_armor.armor, &armor);
-    runtime_armor.current_dp = 321;
-    player_stats.accessory.index = 2;
-    VS::Items::ReadLiveInventoryArmorStats(&player_stats.accessory.accessory,
-                                           &accessory);
+    player_stats.limbs[0].armor.current_dp = 321;
+  }
+
+  void LoadEquipment() {
+    const auto& owned = Items::LiveInventory();
+    const auto& state = owned.State();
+    const auto equipped = [](const auto& item) { return item.equipped; };
+    REQUIRE(Items::LoadInventoryWeaponStats(
+        player_stats.weapon,
+        SelectedHandle(owned, Items::InventoryTable::kWeapon, state.weapons,
+                       equipped),
+        owned));
+    REQUIRE(Items::LoadInventoryShieldStats(
+        player_stats.shield,
+        SelectedHandle(owned, Items::InventoryTable::kShield, state.shields,
+                       equipped),
+        owned));
+    for (std::size_t limb = 0; limb < player_stats.limbs.size(); ++limb) {
+      REQUIRE(Items::LoadInventoryArmorStats(
+          player_stats.limbs[limb].armor,
+          SelectedHandle(
+              owned, Items::InventoryTable::kArmor, state.armor,
+              [limb](const auto& item) { return item.worn_limb == limb + 1; }),
+          owned));
+    }
+    REQUIRE(Items::LoadInventoryAccessoryStats(
+        player_stats.accessory,
+        SelectedHandle(owned, Items::InventoryTable::kArmor, state.armor,
+                       [](const auto& item) {
+                         return item.worn_limb == Items::kAccessoryWorn;
+                       }),
+        owned));
   }
 
   void AddEnemy() {
@@ -656,8 +653,8 @@ struct RuntimeFixture {
     Save::CancelResume();
     VS::Actors::ResetLiveActorHandles();
     VS::State::stateFlags = flags;
-    VS::Items::inventory = inventory;
-    VS::Items::inventoryIndices = order;
+    Items::LiveInventoryOwner() = std::move(inventory);
+    Items::LiveInvokedMiscSlot() = invoked_misc_slot;
     VS::Input::LiveSettings() = settings;
     VS::State::roomVisitProgress = visits;
     VS::State::artsStatus = arts;
@@ -679,7 +676,6 @@ struct RuntimeFixture {
     std::copy(actors.begin(), actors.end(), VS::Battle::actors.begin());
     std::copy(models.begin(), models.end(), VS::Actors::actorRecords.begin());
     std::copy(shuffle.begin(), shuffle.end(), VS::Core::randomShuffleTable);
-    std::copy(bounds.begin(), bounds.end(), VS::Items::itemCategoryUpperIds);
     VS::Battle::characterState = character;
     VS::Core::SeedBiosRand(bios);
     VS::Core::interfaceRandomState = interface_random;
@@ -717,17 +713,32 @@ void Append(std::vector<std::uint8_t>& bytes, const T& value) {
 // Test-only fingerprints, never serialized as native save data.
 struct LiveStateFingerprint {
   std::vector<std::uint8_t> scalars;
+  std::optional<Items::InventoryState> inventory;
+  Items::InventoryState storage;
+  std::vector<Items::ItemHandle> handles;
   std::array<VS::State::RoomEnemyStates, VS::State::kRecentRoomCount> rooms;
   VS::Battle::ActorStats player;
   VS::Battle::ActorStats enemy;
   bool operator==(const LiveStateFingerprint&) const = default;
 };
 
+void AppendHandles(std::vector<Items::ItemHandle>& handles,
+                   const Items::InventoryModel& inventory) {
+  for (std::size_t table = 0; table < Items::kInventoryTableCount; ++table) {
+    const auto kind = static_cast<Items::InventoryTable>(table);
+    for (std::uint16_t slot = 0; slot < inventory.Policy().Capacity(kind);
+         ++slot) {
+      if (const auto handle = inventory.HandleAt(kind, slot)) {
+        handles.push_back(*handle);
+      }
+    }
+  }
+}
+
 LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
   std::vector<std::uint8_t> bytes;
   Append(bytes, VS::State::stateFlags);
-  Append(bytes, VS::Items::inventory);
-  Append(bytes, VS::Items::inventoryIndices);
+  Append(bytes, Items::LiveInvokedMiscSlot());
   Append(bytes, VS::Input::LiveSettings());
   Append(bytes, VS::State::roomVisitProgress);
   Append(bytes, VS::State::artsStatus);
@@ -760,7 +771,6 @@ LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
       VS::Actors::LiveActorIdentity(&fixture.enemy));
   Append(bytes, enemy_ai != nullptr);
   if (enemy_ai != nullptr) Append(bytes, *enemy_ai);
-  Append(bytes, fixture.storage);
   Append(bytes, VS::Core::BiosRand().State());
   Append(bytes, VS::Core::interfaceRandomState);
   Append(bytes, VS::Core::randomShuffleTable);
@@ -769,8 +779,20 @@ LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes,
          VS::Battle::Ai::CaptureLiveFrameContinuation().work.randomState);
   Append(bytes, VS::Audio::Driver::controlLatches.mix_behavior);
-  return {std::move(bytes), std::to_array(VS::State::recentRoomEnemyStates),
-          fixture.player_stats, fixture.enemy_stats};
+  std::optional<Items::InventoryState> inventory;
+  std::vector<Items::ItemHandle> handles;
+  if (const auto& owner = Items::LiveInventoryOwner()) {
+    inventory = owner->State();
+    AppendHandles(handles, *owner);
+  }
+  AppendHandles(handles, fixture.storage);
+  return {std::move(bytes),
+          std::move(inventory),
+          fixture.storage.State(),
+          std::move(handles),
+          std::to_array(VS::State::recentRoomEnemyStates),
+          fixture.player_stats,
+          fixture.enemy_stats};
 }
 }  // namespace
 
@@ -864,6 +886,101 @@ void CheckCapturedRandom(const Save::Snapshot& state) {
   CHECK(state.random.bios_state == 0x12345678);
   CHECK(state.random.movement_state == 0xFEDCBA98);
 }
+
+std::optional<Items::ItemHandle>& EquipmentHandle(RuntimeFixture& fixture,
+                                                  std::size_t part) {
+  auto& stats = fixture.player_stats;
+  const std::array handles{&stats.weapon.inventory_item,
+                           &stats.weapon.blade.inventory_item,
+                           &stats.weapon.grip.inventory_item,
+                           &stats.weapon.gems[0].inventory_item,
+                           &stats.shield.inventory_item,
+                           &stats.shield.base.inventory_item,
+                           &stats.shield.gems[0].inventory_item,
+                           &stats.limbs[0].armor.inventory_item,
+                           &stats.limbs[0].armor.armor.inventory_item,
+                           &stats.accessory.inventory_item,
+                           &stats.accessory.accessory.inventory_item};
+  return *handles.at(part);
+}
+
+Items::ItemHandle ReuseWeaponSlot() {
+  auto& inventory = Items::LiveInventory();
+  const auto old = RequireHandle(inventory, Items::InventoryTable::kWeapon, 0);
+  const auto weapon = At(inventory.State().weapons, 0);
+  Items::WeaponAssembly assembly{
+      .blade =
+          RequireHandle(inventory, Items::InventoryTable::kBlade, weapon.blade),
+      .grip =
+          RequireHandle(inventory, Items::InventoryTable::kGrip, weapon.grip),
+      .gems = {},
+      .name = weapon.name};
+  for (const auto& gem : weapon.gems) {
+    assembly.gems.push_back(
+        gem ? inventory.HandleAt(Items::InventoryTable::kGem, *gem)
+            : std::nullopt);
+  }
+  REQUIRE(inventory.Disassemble(old));
+  const auto replacement = inventory.Assemble(assembly);
+  if (!replacement) FAIL(replacement.error());
+  REQUIRE(inventory.SetEquipped(*replacement, true));
+  CHECK(replacement->slot == old.slot);
+  return old;
+}
+
+Items::ItemHandle ReuseWeaponGemSlot() {
+  auto& inventory = Items::LiveInventory();
+  const auto weapon =
+      RequireHandle(inventory, Items::InventoryTable::kWeapon, 0);
+  const auto old = RequireHandle(inventory, Items::InventoryTable::kGem, 0);
+  const auto gem = At(inventory.State().gems, 0);
+  REQUIRE(inventory.SetGems(weapon, {}));
+  REQUIRE(inventory.Remove(old));
+  const auto replacement = inventory.Add(gem);
+  if (!replacement) FAIL(replacement.error());
+  REQUIRE(inventory.SetGems(weapon, {*replacement}));
+  CHECK(replacement->slot == old.slot);
+  return old;
+}
+
+void SetWideEquipment(RuntimeFixture& fixture) {
+  auto& stats = fixture.player_stats;
+  stats.weapon.blade.strength = 70000;
+  stats.weapon.blade.intelligence = -80000;
+  stats.weapon.grip.agility = -90000;
+  stats.weapon.gems[0].strength = 100000;
+  stats.shield.base.agility = 110000;
+  stats.shield.gems[0].intelligence = -120000;
+  stats.limbs[0].armor.armor.strength = 130000;
+  stats.accessory.accessory.agility = -140000;
+  REQUIRE(Items::LiveInventory().Add(Items::BladeItem{
+      .definition = "blade.item-95",
+      .model = 1,
+      .attributes = {std::numeric_limits<std::int32_t>::min(),
+                     std::numeric_limits<std::int32_t>::max(), -40000},
+      .material = "material.none"}));
+  const auto stored =
+      RequireHandle(fixture.storage, Items::InventoryTable::kBlade, 63);
+  auto blade = At(fixture.storage.State().blades, 63);
+  blade.attributes = {200000, -300000, 400000};
+  REQUIRE(fixture.storage.Update(stored, std::move(blade)));
+}
+
+void CheckWideEquipment(const Save::Snapshot& state) {
+  const auto& items = state.inventory;
+  CHECK(At(items.blades, 0).attributes == Items::Attributes{70000, -80000, 0});
+  CHECK(At(items.grips, 0).attributes.agility == -90000);
+  CHECK(At(items.gems, 0).attributes.strength == 100000);
+  CHECK(At(items.shields, 0).base.attributes.agility == 110000);
+  CHECK(At(items.gems, 1).attributes.intelligence == -120000);
+  CHECK(At(items.armor, 0).attributes.strength == 130000);
+  CHECK(At(items.armor, 1).attributes.agility == -140000);
+  CHECK(At(items.blades, 1).attributes ==
+        Items::Attributes{std::numeric_limits<std::int32_t>::min(),
+                          std::numeric_limits<std::int32_t>::max(), -40000});
+  CHECK(At(state.storage.blades, 63).attributes ==
+        Items::Attributes{200000, -300000, 400000});
+}
 }  // namespace
 
 TEST_CASE("Runtime capture reads canonical gameplay without modifying it",
@@ -881,6 +998,134 @@ TEST_CASE("Runtime capture reads canonical gameplay without modifying it",
   CheckCapturedProgress(state);
   CheckCapturedCache(state);
   CheckCapturedRandom(state);
+}
+
+TEST_CASE("Runtime capture refuses foreign loadout and part handles",
+          "[save][runtime-snapshot][inventory-live-save]") {
+  RuntimeFixture fixture;
+  const auto part = GENERATE(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u);
+  const auto foreign = Items::LiveInventory();
+  auto& handle = EquipmentHandle(fixture, part);
+  if (!handle) FAIL("missing fixture equipment handle");
+  handle = RequireHandle(foreign, handle->table, handle->slot);
+  const auto before = LiveFingerprint(fixture);
+
+  const auto captured = Save::Capture(fixture.storage);
+
+  REQUIRE_FALSE(captured);
+  CHECK_THAT(captured.error(), ContainsSubstring("handles"));
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
+TEST_CASE("Runtime capture refuses stale handles after same-slot replacement",
+          "[save][runtime-snapshot][inventory-live-save]") {
+  RuntimeFixture fixture;
+  const bool replace_gem = GENERATE(false, true);
+  const auto stale = replace_gem ? ReuseWeaponGemSlot() : ReuseWeaponSlot();
+  REQUIRE_FALSE(Items::LiveInventory().Check(stale));
+  const auto before = LiveFingerprint(fixture);
+
+  const auto captured = Save::Capture(fixture.storage);
+
+  REQUIRE_FALSE(captured);
+  CHECK_THAT(captured.error(), ContainsSubstring("handles"));
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
+TEST_CASE("Refused equipment overlays leave the live inventory untouched",
+          "[save][runtime-snapshot][inventory-live-save]") {
+  RuntimeFixture fixture;
+  const auto part = GENERATE(0, 1, 2);
+  if (part == 0) fixture.player_stats.weapon.current_dp = 501;
+  if (part == 1) fixture.player_stats.shield.current_pp = 101;
+  if (part == 2) fixture.player_stats.limbs[0].armor.current_dp = 501;
+  const auto before = LiveFingerprint(fixture);
+
+  const auto captured = Save::Capture(fixture.storage);
+
+  REQUIRE_FALSE(captured);
+  CHECK_THAT(captured.error(), ContainsSubstring("above its maximum"));
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
+TEST_CASE("Runtime capture and native storage retain wide item attributes",
+          "[save][runtime-snapshot][inventory-live-save]") {
+  RuntimeFixture fixture;
+  SetWideEquipment(fixture);
+  const auto before = LiveFingerprint(fixture);
+  const auto state = fixture.Capture();
+  CHECK(LiveFingerprint(fixture) == before);
+  CheckWideEquipment(state);
+  const auto encoded = Save::Encode({1, 0, state});
+  if (!encoded) FAIL(encoded.error());
+  const auto decoded = Save::Decode(*encoded);
+  if (!decoded) FAIL(decoded.error());
+  REQUIRE(Save::ValidateContent(*decoded));
+  CHECK(decoded->state.inventory == state.inventory);
+  const auto storage = Save::StorageInventory(decoded->state.storage);
+  if (!storage) FAIL(storage.error());
+  CHECK(storage->State() == state.storage);
+}
+
+TEST_CASE("Native inventory resume creates fresh handles and supports reentry",
+          "[save][runtime-snapshot][inventory-live-save]") {
+  RuntimeFixture fixture;
+  SetWideEquipment(fixture);
+  const auto state = fixture.Capture();
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    const auto previous = RequireHandle(Items::LiveInventory(),
+                                        Items::InventoryTable::kWeapon, 0);
+    REQUIRE(Save::PrepareResume({1, 0, state}));
+    CHECK_FALSE(Items::LiveInventory().Check(previous));
+    CHECK(Items::LiveInventory().State() == state.inventory);
+    fixture.LoadEquipment();
+    VS::State::ashleySnapshot.stats.is_pending = 0;
+    REQUIRE(Save::FinishResume());
+    CHECK_FALSE(Save::ResumePending());
+    const auto captured = fixture.Capture();
+    CHECK(captured.inventory == state.inventory);
+    CheckWideEquipment(captured);
+  }
+}
+
+TEST_CASE("Failed resume cancellation restores the exact optional owner",
+          "[save][runtime-snapshot][inventory-live-save]") {
+  RuntimeFixture fixture;
+  const auto state = fixture.Capture();
+  const auto previous =
+      RequireHandle(Items::LiveInventory(), Items::InventoryTable::kBlade, 0);
+  const bool absent = GENERATE(false, true);
+  if (absent) Items::LiveInventoryOwner().reset();
+  Items::LiveInvokedMiscSlot() = 17;
+  const auto before = LiveFingerprint(fixture);
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    REQUIRE(Save::PrepareResume({1, 0, state}));
+    CHECK(Items::LiveInvokedMiscSlot() == 0);
+    const auto staged = LiveFingerprint(fixture);
+    REQUIRE_FALSE(Save::FinishResume());
+    CHECK(LiveFingerprint(fixture) == staged);
+    Save::CancelResume();
+    CHECK(LiveFingerprint(fixture) == before);
+    CHECK(Items::LiveInventoryOwner().has_value() == !absent);
+    if (!absent) CHECK(Items::LiveInventory().Check(previous));
+  }
+}
+
+TEST_CASE("Resume refuses loadouts that still belong to the previous owner",
+          "[save][runtime-snapshot][inventory-live-save]") {
+  RuntimeFixture fixture;
+  const auto state = fixture.Capture();
+  const auto before = LiveFingerprint(fixture);
+  REQUIRE(Save::PrepareResume({1, 0, state}));
+  VS::State::ashleySnapshot.stats.is_pending = 0;
+  const auto staged = LiveFingerprint(fixture);
+  const auto finished = Save::FinishResume();
+  REQUIRE_FALSE(finished);
+  CHECK_THAT(finished.error(), ContainsSubstring("handles"));
+  CHECK(Save::ResumePending());
+  CHECK(LiveFingerprint(fixture) == staged);
+  Save::CancelResume();
+  CHECK(LiveFingerprint(fixture) == before);
 }
 
 TEST_CASE("Runtime capture preserves every native enemy body part",
@@ -940,6 +1185,7 @@ TEST_CASE("Runtime resume restores only Ashley's retained components",
   RuntimeFixture fixture;
   const auto state = fixture.Capture();
   REQUIRE(Save::PrepareResume({1, 0, state}).has_value());
+  fixture.LoadEquipment();
   VS::State::ashleySnapshot.stats.is_pending = 0;
   fixture.player_stats.current_hp = 2;
   fixture.player_model.instance.facing = 3;
@@ -1100,8 +1346,16 @@ void InvalidateLiveFixture(RuntimeFixture& fixture, int defect) {
   InvalidateLiveMotion(fixture, defect);
   if (defect == 0) VS::Field::zoneContext.scene_id = 38;
   if (defect == 1) VS::Boot::LiveSessionState().gameplay_active = false;
-  if (defect == 2) fixture.player_stats.weapon.index = 9;
-  if (defect == 3) VS::Items::inventory.weapons[0].grip = 255;
+  if (defect == 2) {
+    auto invalid = RequireHandle(Items::LiveInventory(),
+                                 Items::InventoryTable::kWeapon, 0);
+    invalid.slot = 8;
+    fixture.player_stats.weapon.inventory_item = invalid;
+  }
+  if (defect == 3) {
+    fixture.player_stats.weapon.grip.inventory_item =
+        fixture.player_stats.weapon.blade.inventory_item;
+  }
   if (defect == 4) VS::State::currentRoomStateSlot = 4;
   if (defect == 5) fixture.instance.Room().gameplay.environment.reset();
   if (defect == 6) fixture.player_model.instance.current_tile_layer = 2;
@@ -1250,10 +1504,11 @@ TEST_CASE("Runtime content validation works before BATTLE globals initialize",
           "[save][runtime-snapshot]") {
   RuntimeFixture fixture;
   const auto state = fixture.Capture();
-  std::fill_n(VS::Items::itemCategoryUpperIds, 8, 0);
+  const auto* store = Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr) return;
+  CHECK(store->Find("BATTLE/BATTLE.PRG") == nullptr);
   REQUIRE(Save::ValidateContent(state).has_value());
-  CHECK(std::ranges::all_of(VS::Items::itemCategoryUpperIds,
-                            [](auto value) { return value == 0; }));
 }
 
 TEST_CASE("Original New Game inventory accepts its lazy display-index state",
@@ -1311,34 +1566,15 @@ TEST_CASE(
 
 namespace {
 void ConsumeOrderedMiscItems() {
-  auto& items = VS::Items::inventory.misc;
-  auto& order = VS::Items::inventoryIndices.misc;
-  items[9].id = 425;
-  items[9].index = 10;
-  items[9].count = 1;
-  items[10].id = 432;
-  items[10].index = 11;
-  items[10].count = 1;
-  items[11].id = 323;
-  items[11].index = 12;
-  items[11].count = 2;
-  order[0] = 11;
-  order[1] = 12;
-  order[2] = 10;
+  auto& items = Items::LiveInventory();
+  const auto first = items.Add(Items::MiscItem{"grimoire.item-425", 1});
+  const auto second = items.Add(Items::MiscItem{"grimoire.item-432", 1});
+  const auto third = items.Add(Items::MiscItem{"consumable.item-323", 2});
+  if (!first || !second || !third) FAIL("could not create fixture misc items");
+  REQUIRE(items.SetOrder(Items::InventoryTable::kMisc,
+                         std::array{*second, *third, *first}));
   REQUIRE(VS::Items::ConsumeLiveMiscItem(432) == 1);
   REQUIRE(VS::Items::ConsumeLiveMiscItem(323) == 1);
-}
-
-void CheckNoStaleDisplayRows(const Save::Snapshot& state) {
-  using Rows = std::vector<std::uint16_t>;
-  const auto& order = state.inventory.order;
-  CHECK(order.weapons == Rows{0});
-  CHECK(order.blades == Rows{0});
-  CHECK(order.grips == Rows{0});
-  CHECK(order.shields == Rows{0});
-  CHECK(order.armor == Rows{0, 1});
-  CHECK(order.gems == Rows{0, 1});
-  CHECK(order.misc == Rows{0});
 }
 
 void CheckConsumedMiscResume(const Save::Snapshot& state) {
@@ -1347,58 +1583,56 @@ void CheckConsumedMiscResume(const Save::Snapshot& state) {
   const auto decoded = Save::Decode(*encoded);
   REQUIRE(decoded.has_value());
   REQUIRE(Save::PrepareResume(*decoded).has_value());
-  CHECK(VS::Items::inventoryIndices.misc[0] == 12);
-  CHECK(VS::Items::inventoryIndices.misc[1] == 10);
-  CHECK(VS::Items::inventory.misc[10].id == 0);
+  CHECK(Items::LiveInventory().State().order.misc ==
+        std::vector<std::uint16_t>{3, 1});
+  CHECK_FALSE(Items::LiveInventory().HandleAt(Items::InventoryTable::kMisc, 2));
+  CHECK(Items::LiveInventory().State() == state.inventory);
 }
 }  // namespace
 
-TEST_CASE("Runtime capture projects consumed misc items out of display order",
-          "[save][runtime-snapshot]") {
+TEST_CASE("Runtime capture preserves native consumption and display order",
+          "[save][runtime-snapshot][inventory-live-save]") {
   RuntimeFixture fixture;
   ConsumeOrderedMiscItems();
   const auto before = LiveFingerprint(fixture);
   const auto state = fixture.Capture();
   CHECK(LiveFingerprint(fixture) == before);
-  CHECK(std::ranges::find(state.inventory.misc, 10,
+  CHECK(std::ranges::find(state.inventory.misc, 2,
                           &VS::Items::Slotted<VS::Items::MiscItem>::slot) ==
         state.inventory.misc.end());
-  CHECK(At(state.inventory.misc, 11).count == 1);
-  CHECK(state.inventory.order.misc == std::vector<std::uint16_t>{11, 9});
+  CHECK(At(state.inventory.misc, 3).count == 1);
+  CHECK(state.inventory.order.misc == std::vector<std::uint16_t>{3, 1});
   CheckConsumedMiscResume(state);
 }
 
-TEST_CASE("Runtime capture removes stale display rows in every category",
-          "[save][runtime-snapshot]") {
+TEST_CASE("Runtime capture retains partial native display orders",
+          "[save][runtime-snapshot][inventory-live-save]") {
   RuntimeFixture fixture;
-  auto& order = VS::Items::inventoryIndices;
-  const auto add_stale = [](auto& category) {
-    category[std::size(category) - 1] = std::size(category);
-  };
-  add_stale(order.weapons);
-  add_stale(order.blades);
-  add_stale(order.grips);
-  add_stale(order.shields);
-  add_stale(order.armor);
-  add_stale(order.gems);
-  add_stale(order.misc);
+  auto& inventory = Items::LiveInventory();
+  for (std::size_t table = 0; table < Items::kInventoryTableCount; ++table) {
+    REQUIRE(inventory.SetOrder(static_cast<Items::InventoryTable>(table), {}));
+  }
+  REQUIRE(inventory.SetOrder(
+      Items::InventoryTable::kGem,
+      std::array{RequireHandle(inventory, Items::InventoryTable::kGem, 1)}));
+  const auto order = inventory.State().order;
   const auto before = LiveFingerprint(fixture);
   const auto state = fixture.Capture();
   CHECK(LiveFingerprint(fixture) == before);
-  CheckNoStaleDisplayRows(state);
+  CHECK(state.inventory.order == order);
+  CHECK(state.inventory.gems.size() == 2);
 }
 
-TEST_CASE("Runtime capture does not repair corrupt display references",
-          "[save][runtime-snapshot]") {
+TEST_CASE("Runtime capture requires the live owner and a storage policy",
+          "[save][runtime-snapshot][inventory-live-save]") {
   RuntimeFixture fixture;
-  auto& order = VS::Items::inventoryIndices.misc;
-  const auto defect = GENERATE(0, 1);
-  order[0] = 64;
-  order[1] = defect == 0 ? 65 : 64;
+  SECTION("No carried owner") { Items::LiveInventoryOwner().reset(); }
+  SECTION("A carried inventory is not storage") {
+    fixture.storage = MakeInventory(Items::kCarriedPolicy);
+  }
   const auto before = LiveFingerprint(fixture);
   const auto state = Save::Capture(fixture.storage);
   REQUIRE_FALSE(state.has_value());
-  CHECK(state.error().find("inventory_order.misc") != std::string::npos);
   CHECK(LiveFingerprint(fixture) == before);
 }
 
@@ -1477,6 +1711,7 @@ TEST_CASE(
   Save::CancelResume();
   CHECK(LiveFingerprint(fixture) == before);
   REQUIRE(Save::PrepareResume({1, 0, state}).has_value());
+  fixture.LoadEquipment();
   VS::State::ashleySnapshot.stats.is_pending = 0;
   VS::Audio::LiveSetMonoOutput(mono ? 0 : 1);
   VS::Audio::Driver::controlLatches.mix_behavior |= 0x10;
@@ -1541,6 +1776,7 @@ namespace {
 void SimulateRoomEntryWork(RuntimeFixture& fixture) {
   // Exercise the finalization contract without running the original boot or
   // pretending these scalar fixture writes are controller acceptance tests.
+  fixture.LoadEquipment();
   VS::State::ashleySnapshot.stats.is_pending = 0;
   fixture.player_model.instance.position = {64, 0, 64, 0};
   fixture.player_stats.current_hp = 7;
@@ -1817,7 +2053,7 @@ void CheckResumeStaged() {
 }  // namespace
 
 TEST_CASE("Ending component capture preserves carryover without live actors",
-          "[save][runtime-snapshot][save-clear]") {
+          "[save][runtime-snapshot][save-clear][inventory-live-save]") {
   RuntimeFixture fixture;
   const auto document = fixture.ClearGame();
   CheckClearProgress(document);
@@ -1827,7 +2063,10 @@ TEST_CASE("Ending component capture preserves carryover without live actors",
   VS::Actors::actorRecords[0] = nullptr;
   VS::Field::ClearCurrentRoom();
   const auto before = LiveFingerprint(fixture);
-  const auto captured = Save::CaptureClearGame(fixture.clear_offer);
+  const auto offer =
+      Save::PrepareClearSaveOffer(fixture.clear_offer.clear_count);
+  if (!offer) FAIL(offer.error());
+  const auto captured = Save::CaptureClearGame(*offer);
   REQUIRE(captured);
   CHECK(Save::SameDocument(document, *captured) == true);
   CHECK(LiveFingerprint(fixture) == before);
@@ -1863,6 +2102,14 @@ TEST_CASE("A committed clear offer does not reread later session state",
   SECTION("Persistent progress changes") {
     VS::State::scoreData.completion_time_minutes = 0;
     VS::Input::LiveSettings().cumulative_save_count = 0;
+  }
+  SECTION("Native inventory changes") {
+    Items::ItemName renamed{};
+    renamed[0] = 'X';
+    REQUIRE(Items::LiveInventory().Rename(
+        RequireHandle(Items::LiveInventory(), Items::InventoryTable::kWeapon,
+                      0),
+        renamed));
   }
   const auto captured = Save::CaptureClearGame(fixture.clear_offer);
   if (!captured) FAIL(captured.error());
@@ -1913,6 +2160,7 @@ void CheckResumeCancels(RuntimeFixture& fixture,
 void CheckResumeRestoresAshley(RuntimeFixture& fixture) {
   // Component setup only: the production spawn restoration consumes the
   // actual persistent Ashley data; this is not an ending playthrough.
+  fixture.LoadEquipment();
   VS::Actors::RestoreLiveAshleyRuntimeState();
   CHECK(fixture.player_stats.current_hp == 123);
   CHECK(fixture.player_stats.current_mp == 31);

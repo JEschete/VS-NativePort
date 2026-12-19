@@ -20,9 +20,9 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Log.hpp"
-#include "Items/EquipmentLive.hpp"
+#include "Items/EquipmentStats.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Items/ItemRecordsLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
@@ -87,35 +87,59 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
 
   ItemRowsHost& Rows() override { return rows_; }
 
-  std::optional<Items::WeaponLoadout> EquippedWeapon() override {
+  std::optional<Items::WeaponLoadout> EquippedWeapon(
+      Items::ItemHandle weapon) override {
     const VS::Battle::ActorStats* stats = AshleyStats();
-    if (stats == nullptr) {
+    const auto* inventory = rows_.Inventory();
+    const auto* item =
+        inventory == nullptr ? nullptr : inventory->Weapon(weapon);
+    if (stats == nullptr || item == nullptr || !item->equipped ||
+        stats->weapon.inventory_item != weapon) {
       return std::nullopt;
     }
     return stats->weapon;
   }
 
-  std::optional<Items::ShieldLoadout> EquippedShield() override {
+  std::optional<Items::ShieldLoadout> EquippedShield(
+      Items::ItemHandle shield) override {
     const VS::Battle::ActorStats* stats = AshleyStats();
-    if (stats == nullptr) {
+    const auto* inventory = rows_.Inventory();
+    const auto* item =
+        inventory == nullptr ? nullptr : inventory->Shield(shield);
+    if (stats == nullptr || item == nullptr || !item->equipped ||
+        stats->shield.inventory_item != shield) {
       return std::nullopt;
     }
     return stats->shield;
   }
 
-  std::optional<Items::ArmorLoadout> EquippedArmor(int limb) override {
+  std::optional<Items::ArmorLoadout> EquippedArmor(
+      Items::ItemHandle armor) override {
     const VS::Battle::ActorStats* stats = AshleyStats();
-    if (stats == nullptr || limb < 0 ||
-        static_cast<std::size_t>(limb) >= std::size(stats->limbs)) {
+    const auto* inventory = rows_.Inventory();
+    const auto* item = inventory == nullptr ? nullptr : inventory->Armor(armor);
+    if (stats == nullptr || item == nullptr || item->worn_limb == 0) {
       return std::nullopt;
     }
-    return stats->limbs[static_cast<std::size_t>(limb)].armor;
+    const auto limb = static_cast<std::size_t>(item->worn_limb - 1);
+    if (limb >= std::size(stats->limbs) ||
+        stats->limbs[limb].armor.inventory_item != armor) {
+      return std::nullopt;
+    }
+    return stats->limbs[limb].armor;
   }
 
   std::optional<Items::ArmorLoadout> InventoryArmorLoadout(
-      const Items::InventoryArmor& armor) override {
-    VS::Items::ArmorLoadout loadout{};
-    Items::LoadLiveInventoryArmorStats(&loadout, &armor);
+      Items::ItemHandle armor) override {
+    const auto* inventory = rows_.Inventory();
+    if (inventory == nullptr) return std::nullopt;
+    Items::ArmorLoadout loadout{};
+    const auto result =
+        Items::LoadInventoryArmorStats(loadout, armor, *inventory);
+    if (!result) {
+      Refuse(result.error());
+      return std::nullopt;
+    }
     return loadout;
   }
 

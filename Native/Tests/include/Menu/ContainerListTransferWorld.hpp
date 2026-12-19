@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "Items/ContainerTestModels.hpp"
+#include "Items/ContainerTransfers.hpp"
 #include "Menu/Container/ContainerListTransfer.hpp"
 
 namespace container_list_transfer_tests {
@@ -55,17 +57,8 @@ struct ActionMenu {
 };
 
 struct Storage final : items::ContainerWorld {
-  items::ContainerStorage storage;
-  std::uint16_t Capacity(Category category) override {
-    return storage.Capacity(category);
-  }
-  items::ContainerRecord Read(Category category, std::size_t index) override {
-    return storage.Read(category, index);
-  }
-  void Write(Category category, std::size_t index,
-             const items::ContainerRecord& record) override {
-    storage.Write(category, index, record);
-  }
+  items::ContainerStorage storage = container_test_models::Storage();
+  items::InventoryModel& Inventory() override { return storage.items; }
   [[noreturn]] void Refuse(std::string_view reason) override {
     throw Refused(std::string(reason));
   }
@@ -83,8 +76,7 @@ struct World final : transfer::TransferWorld {
   std::uint32_t repeated = 0;
   std::uint16_t transferred_misc = 0;
   std::array<Storage, kStorageCount> storages{};
-  std::array<std::uint16_t, transfer::kPendingTransferCount> pending{};
-  std::size_t pending_limit = pending.size();
+  std::vector<items::ItemHandle> pending;
   std::function<void()> on_rebuild_pending;
   std::int32_t item_rows = 0;
   std::int32_t selected = -1;
@@ -100,7 +92,6 @@ struct World final : transfer::TransferWorld {
   std::int32_t direction_result = 0;
   std::int32_t load_result = 0;
   bool unload_ready = false;
-  std::int32_t copy_result = 0;
   std::int32_t capacity_error = 0;
   std::int16_t title_x = 0;
   std::uint8_t cursor_result = 0;
@@ -110,6 +101,8 @@ struct World final : transfer::TransferWorld {
   std::vector<DrawnText> texts;
   std::optional<ActionMenu> action_menu;
   std::vector<TransferSound> sounds;
+  std::optional<transfer::DiscardEntry> discard_entry;
+  std::optional<items::ItemHandle> staged_item;
 
   void Log(std::string name, std::int64_t first = 0, std::int64_t second = 0) {
     events.push_back({std::move(name), first, second});
@@ -179,8 +172,8 @@ struct World final : transfer::TransferWorld {
   std::uint8_t RowAnimationStep(std::size_t index) override {
     return static_cast<std::uint8_t>(index * kAnimationScale);
   }
-  std::uint8_t InventoryCapacity(Category category) override {
-    return static_cast<std::uint8_t>(static_cast<int>(category) + 10);
+  std::uint16_t InventoryCapacity(Category category) override {
+    return static_cast<std::uint16_t>(static_cast<int>(category) + 10);
   }
   std::uint16_t ContainerCapacity(Category category) override {
     return static_cast<std::uint16_t>(static_cast<int>(category) + 100);
@@ -190,11 +183,12 @@ struct World final : transfer::TransferWorld {
   items::ContainerWorld& Records(TransferStorage storage) override {
     return Of(storage);
   }
-  std::span<std::uint16_t> Indices(TransferStorage storage) override {
-    return Of(storage).storage.indices;
+  std::vector<items::ItemHandle>& Indices(TransferStorage storage,
+                                          Category category) override {
+    return Of(storage).storage.Order(category);
   }
-  std::span<std::uint16_t> PendingTransfers() override {
-    return std::span(pending).first(pending_limit);
+  std::vector<items::ItemHandle>& PendingTransfers() override {
+    return pending;
   }
   void SelectStorages(bool browsing) override {
     Log("select-storages", browsing ? 1 : 0);
@@ -208,27 +202,25 @@ struct World final : transfer::TransferWorld {
                               Category category) override {
     Log("rebuild-indices", static_cast<std::int64_t>(storage),
         static_cast<std::int64_t>(category));
+    Of(storage).storage.RebuildOrder(category);
   }
   void RebuildPendingTransfers() override {
     Log("rebuild-pending");
+    items::RebuildPendingContainerItems(
+        Of(TransferStorage::kStaged).storage.items, pending);
     if (on_rebuild_pending) on_rebuild_pending();
   }
   void PreviewTransferredMisc() override { Log("preview-misc"); }
   void RefreshMiscTransferCount() override { Log("refresh-misc"); }
-  std::int32_t CopyItem(std::int32_t flags_value, TransferStorage target,
-                        std::int32_t slot, TransferStorage source) override {
-    Log("copy", flags_value, slot);
-    Log("copy-owners", static_cast<std::int64_t>(target),
-        static_cast<std::int64_t>(source));
-    return copy_result;
-  }
-  std::int32_t TransferCapacityError(Category category,
-                                     std::int32_t slot) override {
-    Log("capacity-error", static_cast<std::int64_t>(category), slot);
+  std::int32_t TransferCapacityError(items::ItemHandle item) override {
+    Log("capacity-error",
+        static_cast<std::int64_t>(items::ContainerCategory(item)), item.slot);
     return capacity_error;
   }
-  void StageItemTransfer(Category category, std::int32_t slot) override {
-    Log("stage", static_cast<std::int64_t>(category), slot);
+  void StageItemTransfer(items::ItemHandle item) override {
+    staged_item = item;
+    Log("stage", static_cast<std::int64_t>(items::ContainerCategory(item)),
+        item.slot);
   }
   void UndoPendingTransfer(std::int32_t row) override { Log("undo", row); }
 
@@ -312,8 +304,11 @@ struct World final : transfer::TransferWorld {
     Log("confirmation", initialize);
     return confirmation_result;
   }
-  std::int32_t UpdateDiscardMenu(std::int32_t selection) override {
-    Log("discard", selection);
+  std::int32_t UpdateDiscardMenu(
+      std::optional<transfer::DiscardEntry> selection) override {
+    discard_entry = selection;
+    Log("discard", selection ? selection->item.slot + 1U : 0,
+        selection ? selection->kind : 0);
     return discard_result;
   }
   std::int32_t UpdateSortMenu(std::int32_t selection) override {

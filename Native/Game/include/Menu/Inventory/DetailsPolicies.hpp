@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Menu/Framework/DetailInput.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -26,7 +27,7 @@ struct DetailRowId {
 };
 
 struct InventorySlot {
-  std::uint8_t one_based = 0;
+  std::uint16_t one_based = 0;
   friend bool operator==(InventorySlot, InventorySlot) = default;
 };
 
@@ -48,7 +49,7 @@ inline constexpr DetailRowId kCategoryHeaderRow{31};
 class DetailsWorld : public Framework::DetailInputWorld {
  public:
   virtual void RememberPage(CursorMemory memory) = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> DisplayOrder() = 0;
+  [[nodiscard]] virtual std::vector<std::uint16_t> DisplayOrder() = 0;
   [[noreturn]] virtual void Refuse(std::string_view reason) = 0;
 
   virtual void ClearRows() = 0;

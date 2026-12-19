@@ -4,7 +4,7 @@
 // the session's details, the item tables the menus show and the status view
 // tables. EquipmentDetailsLive.cpp defines them.
 
-#include "Items/ItemRecords.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 
 namespace VS::Menu::Framework {
@@ -25,26 +25,21 @@ namespace VS::Menu::Framework {
 // menu shows its container; nothing is shown before either.
 class ShownItems {
  public:
-  void Show(VS::Items::InventoryContents& inventory) noexcept {
+  void Show(const Items::InventoryModel& inventory) noexcept {
     inventory_ = &inventory;
-    container_ = nullptr;
   }
-  void Show(VS::Items::ContainerData& container) noexcept {
-    inventory_ = nullptr;
-    container_ = &container;
-  }
+  void Clear() noexcept { inventory_ = nullptr; }
   [[nodiscard]] bool Shows(
-      const VS::Items::InventoryContents& inventory) const noexcept {
+      const Items::InventoryModel& inventory) const noexcept {
     return inventory_ == &inventory;
   }
-  [[nodiscard]] bool Shows(
-      const VS::Items::ContainerData& container) const noexcept {
-    return container_ == &container;
+  // Null before a model is shown or after its owner clears the binding.
+  [[nodiscard]] const Items::InventoryModel* Get() const noexcept {
+    return inventory_;
   }
 
  private:
-  const VS::Items::InventoryContents* inventory_ = nullptr;
-  const VS::Items::ContainerData* container_ = nullptr;
+  const Items::InventoryModel* inventory_ = nullptr;
 };
 // The session's shown item tables; they last, like the original variables,
 // for the session.

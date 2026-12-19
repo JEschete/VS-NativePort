@@ -62,7 +62,7 @@ FileMenuLiveResources& DefaultPicker() {
 }
 std::optional<std::filesystem::path> directory;
 std::optional<Files> files;
-std::optional<VS::Items::ContainerData> stagedStorage;
+std::optional<VS::Items::InventoryModel> stagedStorage;
 std::optional<Document> stagedClear;
 
 std::string& ClearError() {
@@ -90,18 +90,11 @@ void ForgetPicker(FileMenuLiveResources& picker) {
   picker.confirmed.reset();
 }
 
-bool BankEmpty(const VS::Items::ContainerData& bank) {
-  const auto empty = [](const auto& item) { return item.id == 0; };
-  return std::ranges::all_of(
-             bank.weapons, [](const auto& item) { return item.blade == 0; }) &&
-         std::ranges::all_of(
-             bank.shields,
-             [](const auto& item) { return item.base.id == 0; }) &&
-         std::ranges::all_of(bank.blades, empty) &&
-         std::ranges::all_of(bank.grips, empty) &&
-         std::ranges::all_of(bank.armor, empty) &&
-         std::ranges::all_of(bank.gems, empty) &&
-         std::ranges::all_of(bank.misc, empty);
+bool BankEmpty(const VS::Items::InventoryModel& bank) {
+  const auto& state = bank.State();
+  return state.weapons.empty() && state.shields.empty() &&
+         state.blades.empty() && state.grips.empty() && state.armor.empty() &&
+         state.gems.empty() && state.misc.empty();
 }
 
 void Status(FileMenuLiveResources& picker, FileMenuScreen screen,
@@ -228,7 +221,7 @@ std::expected<FileInfo, FileMenuError> ReadConfirmedSelection(
   return std::move(*current);
 }
 
-std::expected<VS::Items::ContainerData, std::string> BankFor(
+std::expected<VS::Items::InventoryModel, std::string> BankFor(
     const file_menu::FileMenu& menu, const FileInfo& selected) {
   if (menu.container) {
     if (!stagedStorage) {
@@ -237,9 +230,9 @@ std::expected<VS::Items::ContainerData, std::string> BankFor(
     return *stagedStorage;
   }
   if (selected.document) {
-    return StorageRecords(selected.document->state.storage);
+    return StorageInventory(selected.document->state.storage);
   }
-  return VS::Items::ContainerData{};
+  return StorageInventory({});
 }
 
 std::expected<Document, std::string> BuildDocument(
@@ -253,8 +246,12 @@ std::expected<Document, std::string> BuildDocument(
     }
     document = *stagedClear;
     // F03601 TITLE 22C.c:698 preserves the source's partial container reset.
-    std::fill_n(std::begin(bank->misc), kClearContainerResetStacks,
-                VS::Items::InventoryMisc{});
+    for (std::size_t slot = 0; slot < kClearContainerResetStacks; ++slot) {
+      const auto item = bank->HandleAt(VS::Items::InventoryTable::kMisc, slot);
+      if (!item) continue;
+      const auto removed = bank->Remove(*item);
+      if (!removed) return std::unexpected(removed.error());
+    }
     auto storage = StorageState(*bank);
     if (!storage) return std::unexpected(storage.error());
     document.state.storage = std::move(*storage);
@@ -363,9 +360,12 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
   }
   std::expected<void, std::string> WriteSelection(
       const file_menu::FileMenu& menu, VS::Save::WriteConsent consent) override;
-  void OpenEmptyContainer() override {
-    stagedStorage.emplace();
+  std::expected<void, std::string> OpenEmptyContainer() override {
+    auto storage = StorageInventory({});
+    if (!storage) return std::unexpected(storage.error());
+    stagedStorage = std::move(*storage);
     VS::Input::LiveSettings().container_empty = 1;
+    return {};
   }
   std::expected<void, std::string> OpenConfirmedContainer() override;
   std::expected<void, std::string> ResumeConfirmedSelection() override;
@@ -493,6 +493,7 @@ std::expected<void, std::string> LiveFileMenuHost::WriteSelection(
   const auto written = (*opened)->Write(selected.slot, *document, consent);
   if (!written) return std::unexpected(written.error());
   AdoptSettings(*document);
+  if (menu.container) AcceptContainerChanges();
   VS::Menu::Files::dataNotSaved = 1;
   VS::Core::LogInfo(
       "save", "Saved native slot {} generation {} zone {} room {} scene {}",
@@ -510,9 +511,9 @@ std::expected<void, std::string> LiveFileMenuHost::WriteSelection(
 std::expected<void, std::string> LiveFileMenuHost::OpenConfirmedContainer() {
   const auto& document = ConfirmedDocument();
   const auto& current = ConfirmedFile();
-  auto records = StorageRecords(document.state.storage);
-  if (!records) return std::unexpected(records.error());
-  stagedStorage = *records;
+  auto storage = StorageInventory(document.state.storage);
+  if (!storage) return std::unexpected(storage.error());
+  stagedStorage = std::move(*storage);
   VS::Input::LiveSettings().container_empty = BankEmpty(*stagedStorage);
   VS::Core::LogInfo("save", "Opened native container in slot {} recovered {}",
                     current.slot, current.status == FileStatus::kRecovered);
@@ -588,6 +589,7 @@ void ConfigureDirectory(std::filesystem::path root) {
 }
 
 void ResetFileMenuSession() {
+  CancelContainerSession();
   ResetFileMenuSession(DefaultPicker());
   stagedStorage.reset();
   stagedClear.reset();
@@ -654,13 +656,13 @@ void DrawFileOverlay(FileMenuLiveResources& resources, bool title) {
   }
 }
 
-VS::Items::ContainerData* ContainerData() {
+VS::Items::InventoryModel& ContainerInventory() {
   if (!stagedStorage) {
     VS::Core::LogError("save",
                        "Container access without a selected native file");
     std::abort();
   }
-  return &*stagedStorage;
+  return *stagedStorage;
 }
 
 void ReleaseContainer() { stagedStorage.reset(); }

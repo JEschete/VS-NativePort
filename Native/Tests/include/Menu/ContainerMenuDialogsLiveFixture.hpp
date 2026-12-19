@@ -46,11 +46,10 @@ inline constexpr int kOtherMiscItemId = 322;
 inline constexpr int kMiscSortMenu = 7;
 inline constexpr int kLargeMiscCount = 99;
 inline constexpr int kLastMiscToken = 256;
-inline constexpr int kMultipleDiscardCommand = 0x10000;
-inline constexpr int kMiscDiscardCategory = 0x6000;
 inline constexpr int kInformationWaitMultiplier = 4;
 inline constexpr int kInformationBox = 7;
 using TickFunction = int (*)(int);
+using DiscardTickFunction = int (*)(std::optional<dialogs::DiscardEntry>);
 
 struct DialogLiveFixture : equipment::LiveFixture {
   container_transfers_tests::LiveFixture containers;
@@ -75,6 +74,7 @@ struct DialogLiveFixture : equipment::LiveFixture {
       VS::Menu::Framework::SessionState().main_menu.items_list_row};
   equipment::ValueRestore<VS::Menu::TextBoxOrdering> saved_text_ordering{
       VS::Menu::SessionTextBoxOrdering()};
+  VS::Items::ItemHandle quantity_item;
 
   DialogLiveFixture() {
     framework::ResetLiveMainMenuStatics();
@@ -135,7 +135,16 @@ struct DialogLiveFixture : equipment::LiveFixture {
     VS::Menu::UpdateLiveTextBoxes();
     return result;
   }
-  int RunFrames(TickFunction update, int frames = kDialogFrames) {
+  int Frame(DiscardTickFunction update, std::uint32_t buttons = 0) {
+    ResetFrame();
+    Buttons(buttons);
+    const int result = update(std::nullopt);
+    framework::UpdateLiveScreen();
+    VS::Menu::UpdateLiveTextBoxes();
+    return result;
+  }
+  template <typename Function>
+  int RunFrames(Function update, int frames = kDialogFrames) {
     int result = 0;
     for (int tick = 0; tick < frames; ++tick) {
       const auto current = Frame(update);
@@ -145,23 +154,27 @@ struct DialogLiveFixture : equipment::LiveFixture {
   }
   void OpenMiscSort() {
     auto& owner = containers.storage->container;
-    owner.items.misc[0] = {.id = kMiscItemId, .count = 1, .index = 1};
-    std::span(owner.items.misc).back() = {
-        .id = kOtherMiscItemId, .count = kLargeMiscCount, .index = 0};
-    owner.indices.misc[0] = 1;
-    owner.indices.misc[1] = kLastMiscToken;
+    VS::Items::InventoryState state;
+    state.misc = {
+        {0, container_test_models::Misc(1, kMiscItemId)},
+        {255, container_test_models::Misc(kLargeMiscCount, kOtherMiscItemId)}};
+    owner = container_test_models::Storage(VS::Items::kStoragePolicy, state);
     if (dialogs::UpdateLiveSortMenu(kMiscSortMenu) != 0) {
       throw std::runtime_error("sort initializer unexpectedly completed");
     }
     RunFrames(dialogs::UpdateLiveSortMenu);
   }
   void OpenQuantity(std::uint8_t count, int one_based = kLastMiscToken) {
-    auto& stack = VS::Menu::container::containerData->items.misc[one_based - 1];
-    stack.id = kMiscItemId;
-    stack.count = static_cast<char>(count);
-    const int command =
-        kMultipleDiscardCommand | kMiscDiscardCategory | one_based;
-    if (dialogs::UpdateLiveDiscardMenu(command) != 0) {
+    auto& owner = *VS::Menu::container::containerData;
+    VS::Items::InventoryState state;
+    const auto slot = static_cast<std::uint16_t>(one_based - 1);
+    state.misc.push_back(
+        {slot, container_test_models::Misc(count, kMiscItemId)});
+    owner = container_test_models::Storage(owner.items.Policy(), state);
+    quantity_item = container_test_models::Handle(
+        owner.items, VS::Items::InventoryTable::kMisc, slot);
+    if (dialogs::UpdateLiveDiscardMenu(
+            dialogs::DiscardEntry{quantity_item, 1}) != 0) {
       throw std::runtime_error(
           "discard initializer returned a completed result");
     }
@@ -258,7 +271,9 @@ struct EquippedFixture : DialogLiveFixture {
     Frame(VS::Menu::Inventory::UpdateLiveWeaponMenu, VS::Input::Down);
     Frame(VS::Menu::Inventory::UpdateLiveWeaponMenu);
     Frame(VS::Menu::Inventory::UpdateLiveWeaponMenu, VS::Input::Circle);
-    if (VS::Items::inventory.weapons[0].is_equipped == 0) {
+    const auto weapon = VS::Items::LiveInventory().HandleAt(
+        VS::Items::InventoryTable::kWeapon, 0);
+    if (!weapon || !VS::Items::LiveInventory().Weapon(*weapon)->equipped) {
       throw std::runtime_error(
           "real equipment-menu input did not equip the weapon");
     }

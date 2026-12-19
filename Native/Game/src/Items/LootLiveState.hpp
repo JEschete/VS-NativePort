@@ -1,5 +1,5 @@
 #pragma once
-#include "Items/ItemRecords.hpp"
+#include "Items/LootRecords.hpp"
 // Hand-maintained (tools/port/owned.csv).
 // The legacy view of the battle loot list that the copied code reads and the
 // loot menu pages through. LootLive.cpp defines it and is the only code that

@@ -1,21 +1,28 @@
 #pragma once
 
-#include "Items/Inventory.hpp"
+#include "Items/LootRecords.hpp"
 
 namespace VS::Menu::Loot {  // NOLINT(readability-identifier-naming)
-[[nodiscard]] int StageBlade(const Items::InventoryBlade& blade,
-                             int weapon_index,
-                             Items::InventoryContents& inventory);
-[[nodiscard]] int StageGrip(const Items::InventoryGrip& grip, int weapon_index,
-                            Items::InventoryContents& inventory);
-[[nodiscard]] int StageGem(const Items::InventoryGem& gem, int item_index,
-                           Items::InventoryContents& inventory);
-[[nodiscard]] int StageWeapon(const Items::LootedWeapon& weapon,
-                              Items::InventoryContents& inventory);
-[[nodiscard]] int StageArmor(const Items::InventoryArmor& armor,
-                             Items::InventoryContents& inventory);
-[[nodiscard]] int StageShield(const Items::LootedShield& shield,
-                              Items::InventoryContents& inventory);
-[[nodiscard]] int StageMiscItem(const Items::LootedItem& item,
-                                Items::InventoryContents& inventory);
+using StagedItem = Items::InventoryModel::Result<Items::ItemHandle>;
+
+[[nodiscard]] StagedItem StageBlade(const Items::BladeItem& blade,
+                                    Items::InventoryModel& inventory);
+[[nodiscard]] StagedItem StageGrip(const Items::GripItem& grip,
+                                   Items::InventoryModel& inventory);
+[[nodiscard]] StagedItem StageGem(const Items::GemItem& gem,
+                                  Items::InventoryModel& inventory);
+[[nodiscard]] StagedItem StageWeapon(const Items::LootedWeapon& weapon,
+                                     Items::InventoryModel& inventory);
+[[nodiscard]] StagedItem StageArmor(const Items::ArmorItem& armor,
+                                    Items::InventoryModel& inventory);
+[[nodiscard]] StagedItem StageShield(const Items::LootedShield& shield,
+                                     Items::InventoryModel& inventory);
+[[nodiscard]] StagedItem StageMiscItem(const Items::LootedItem& item,
+                                       Items::InventoryModel& inventory);
+[[nodiscard]] Items::InventoryModel::Result<void> CanClaimStagedItem(
+    const Items::InventoryModel& target, Items::ItemHandle item,
+    const Items::InventoryModel& staged);
+[[nodiscard]] StagedItem ClaimStagedItem(Items::InventoryModel& target,
+                                         Items::ItemHandle item,
+                                         Items::InventoryModel& staged);
 }  // namespace VS::Menu::Loot

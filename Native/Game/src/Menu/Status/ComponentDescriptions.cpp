@@ -311,10 +311,11 @@ ComponentDescription AccessoryDescription(
   if (accessory.accessory.id == 0) {
     return Refuse(host, "status component: absent accessory (#418)");
   }
-  Items::InventoryArmor inventory{};
-  Items::StoreInventoryAccessoryStats(inventory, accessory);
-  return RowDescription(
-      Framework::FormatInventoryArmorRow(host, inventory, buffer));
+  Items::ArmorLoadout loadout{};
+  Items::BuildArmorStatsFromPart(loadout,
+                                 {.equipment = accessory.accessory,
+                                  .material = accessory.accessory.material});
+  return RowDescription(Framework::FormatArmorRow(host, loadout, buffer));
 }
 
 // decomp: equipmentDetailElementSelectable (src/MENU/MENU4.PRG/120.c:405; was

@@ -1,8 +1,14 @@
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <expected>
 #include <iterator>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -16,6 +22,7 @@
 #include "Actors/ActorSpawningLive.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SfxChannelGroups.hpp"
+#include "Audio/SfxLive.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
@@ -47,6 +54,7 @@
 #include "Battle/StatusLifecycleLive.hpp"
 #include "Battle/StatusQueueLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/MaterialCatalog.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
@@ -58,6 +66,7 @@
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Items/EquipmentLive.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -66,6 +75,7 @@
 #include "Items/LootLive.hpp"
 #include "Items/LootLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -73,11 +83,15 @@
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/InventoryTerminalWorld.hpp"
+#include "Menu/Loot/LootPoliciesLive.hpp"
 #include "Menu/Loot/LootRowsLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
+#include "Menu/Loot/LootStaging.hpp"
 #include "Menu/Loot/LootStagingLive.hpp"
+#include "Menu/Loot/LootTerminal.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
 #include "Menu/Loot/Paging.hpp"
+#include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/UnlockNotificationsLiveFixture.hpp"
@@ -91,6 +105,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "TestSupport/LearningRoot.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -107,6 +122,17 @@ using VS::Legacy::ClearOTagR;
 int Tests_CombatTargetResults(void);
 
 namespace {
+namespace items = VS::Items;
+namespace inventory = VS::Items::Inventory;
+namespace loot_menu = VS::Menu::Loot;
+namespace test_items = VS::test_support;
+using InventoryTable = items::InventoryTable;
+using ItemHandle = items::ItemHandle;
+using test_items::InventoryCatalog;
+using test_items::InventoryHandle;
+using test_items::InventoryOk;
+using test_items::InventoryValue;
+
 // Original named action definitions, SLUS_010.40 file offset 0x3C1DC.
 constexpr std::array<std::pair<int, int>, 28> kAbilityCosts{{
     {22, 1}, {23, 2}, {24, 1}, {25, 2}, {26, 1}, {27, 1}, {28, 2},
@@ -136,6 +162,7 @@ constexpr std::array<std::uint16_t, 22> kAbilityThresholds{{
 
 struct AbilityFixture {
   VS::test_support::BattleCatalogRoot catalogs;
+  test_items::LiveInventoryScope inventory_scope;
   decltype(VS::Battle::actionDefinitions) saved_definitions =
       VS::Battle::actionDefinitions;
   ActionState* saved_action = VS::Battle::actionState;
@@ -471,77 +498,153 @@ struct ArtResolutionFixture : AbilityEffectFixture {
   }
 };
 
-struct LootInventoryFixture {
-  VS::Items::InventoryContents saved_inventory = VS::Items::inventory;
-  VS::Items::InventoryIndices saved_indices = VS::Items::inventoryIndices;
-  std::uint8_t* saved_index_pointer = VS::Menu::Inventory::CategoryOrders()[6];
-  VS::Items::InventoryContents source{};
+items::MiscItem MiscValue(int id, int count) {
+  return {
+      .definition = id == 0 ? std::string{} : test_items::ItemDefinition(id),
+      .count = static_cast<std::uint8_t>(count)};
+}
 
-  LootInventoryFixture() {
-    VS::Items::inventory = {};
-    VS::Items::inventoryIndices = {};
-    VS::Menu::Inventory::CategoryOrders()[6] =
-        VS::Items::inventoryIndices.misc.data();
-    for (auto& item : VS::Items::inventory.misc) {
-      item.id = 324;
-      item.count = 100;
+std::vector<ItemHandle> HeldHandles(const items::InventoryModel& model) {
+  std::vector<ItemHandle> handles;
+  const auto append = [&](InventoryTable table, const auto& entries) {
+    for (const auto& entry : entries) {
+      handles.push_back(InventoryHandle(model, table, entry.slot));
     }
-    VS::Items::inventory.misc[0].id = 323;
-    VS::Items::inventory.misc[0].count = 99;
-    source.misc[0].id = 323;
-    source.misc[0].count = 2;
+  };
+  const auto& state = model.State();
+  append(InventoryTable::kWeapon, state.weapons);
+  append(InventoryTable::kShield, state.shields);
+  append(InventoryTable::kBlade, state.blades);
+  append(InventoryTable::kGrip, state.grips);
+  append(InventoryTable::kArmor, state.armor);
+  append(InventoryTable::kGem, state.gems);
+  append(InventoryTable::kMisc, state.misc);
+  return handles;
+}
+
+void CheckHeldHandles(const items::InventoryModel& model,
+                      std::span<const ItemHandle> handles) {
+  CHECK(std::ranges::all_of(
+      handles, [&](ItemHandle item) { return model.Check(item).has_value(); }));
+}
+
+void ClearInventory(items::InventoryModel& model) {
+  for (const auto handle : HeldHandles(model)) {
+    if (model.Check(handle)) InventoryOk(model.Remove(handle));
+  }
+}
+
+std::uint8_t MiscCount(const items::InventoryModel& model, std::size_t slot) {
+  const auto handle = InventoryHandle(model, InventoryTable::kMisc, slot);
+  const auto* item = model.Misc(handle);
+  if (item == nullptr) FAIL("misc instance is missing");
+  return item->count;
+}
+
+struct LootInventoryFixture {
+  test_items::LiveInventoryScope live_inventory;
+  loot_menu::LootTerminalWorkspace workspace{test_items::EmptyInventory()};
+  items::InventoryModel& source = workspace.inventory;
+
+  LootInventoryFixture() { Configure(99, -1, 2, false, false); }
+
+  static items::InventoryModel& Target() { return items::LiveInventory(); }
+
+  void Configure(int first, int second, int incoming, bool free_slot,
+                 bool reverse_order) {
+    items::InventoryState state;
+    const auto capacity = Target().Policy().Capacity(InventoryTable::kMisc);
+    for (int slot = 0; slot < capacity - (free_slot ? 1 : 0); ++slot) {
+      const auto item = slot == 0                  ? MiscValue(323, first)
+                        : slot == 1 && second >= 0 ? MiscValue(323, second)
+                                                   : MiscValue(324, 100);
+      const auto item_slot = static_cast<std::uint16_t>(slot);
+      state.misc.push_back({item_slot, item});
+      state.order.misc.push_back(item_slot);
+    }
+    if (reverse_order) std::ranges::reverse(state.order.misc);
+    items::ReplaceLiveInventory(InventoryValue(items::InventoryModel::FromState(
+        InventoryCatalog(), items::kCarriedPolicy, std::move(state))));
+    source = test_items::EmptyInventory();
+    InventoryValue(source.Add(MiscValue(323, incoming)));
   }
 
-  ~LootInventoryFixture() {
-    VS::Items::inventory = saved_inventory;
-    VS::Items::inventoryIndices = saved_indices;
-    VS::Menu::Inventory::CategoryOrders()[6] = saved_index_pointer;
+  static void FillMiscStock(int occupied) {
+    items::InventoryState state;
+    for (int slot = 0; slot < occupied; ++slot) {
+      state.misc.push_back(
+          {static_cast<std::uint16_t>(slot), MiscValue(324, 100)});
+      state.order.misc.push_back(static_cast<std::uint16_t>(slot));
+    }
+    items::ReplaceLiveInventory(InventoryValue(items::InventoryModel::FromState(
+        InventoryCatalog(), items::kCarriedPolicy, std::move(state))));
   }
 
-  int Copy(bool write) {
-    const int flags = static_cast<int>(VS::Items::ItemCategory::kMisc) |
-                      (write ? VS::Items::Inventory::kCopyItemWrite : 0);
-    return VS::Items::Inventory::CopyLiveItem(flags, &VS::Items::inventory, 0,
-                                              &source);
+  ItemHandle SourceItem() const {
+    return InventoryHandle(source, InventoryTable::kMisc);
   }
-
+  bool CanCopy() const {
+    return inventory::CanCopyItem(Target(), SourceItem(), source).has_value();
+  }
+  items::InventoryModel::Result<ItemHandle> Copy() {
+    return inventory::CopyLiveItem(Target(), SourceItem(), source);
+  }
   static int Quantity(int id) {
+    const auto definition =
+        test_items::ItemDefinition(static_cast<std::uint32_t>(id));
     int quantity = 0;
-    for (const auto& item : VS::Items::inventory.misc) {
-      if (item.id == id) quantity += item.count;
+    for (const auto& entry : Target().State().misc) {
+      if (entry.item.definition == definition) quantity += entry.item.count;
     }
     return quantity;
   }
 
-  static void CheckUnchanged(
-      const decltype(VS::Items::inventory.misc)& before) {
-    for (std::size_t slot = 0; slot < before.size(); ++slot) {
-      CHECK(VS::Items::inventory.misc[slot].id == before[slot].id);
-      CHECK(VS::Items::inventory.misc[slot].count == before[slot].count);
-    }
+  void CheckQueryUnchanged(bool expected) {
+    const auto before = Target().State();
+    const auto original = source.State();
+    const auto held = HeldHandles(Target());
+    const auto incoming = SourceItem();
+    CHECK(CanCopy() == expected);
+    CHECK(Target().State() == before);
+    CHECK(source.State() == original);
+    CheckHeldHandles(Target(), held);
+    CHECK(source.Check(incoming));
   }
 
-  void CheckQueryUnchanged(int expected) {
-    const auto before = VS::Items::inventory.misc;
-    CHECK(Copy(false) == expected);
-    CheckUnchanged(before);
-  }
-
-  void CheckWrite(int expected) {
-    const auto inventory_before = VS::Items::inventory.misc;
-    const int before = Quantity(323);
+  std::optional<ItemHandle> CheckWrite(bool fits, bool transfer = false) {
+    const auto before = Target().State();
+    const auto original = source.State();
+    const auto held = HeldHandles(Target());
+    const auto item = SourceItem();
+    const auto incoming = MiscCount(source, item.slot);
+    const int quantity = Quantity(323);
     const int other = Quantity(324);
-    const auto incoming = source.misc[0].count;
-    CHECK(Copy(true) == expected);
-    if (expected == 0) CheckUnchanged(inventory_before);
-    CHECK(Quantity(323) == before + (expected != 0 ? incoming : 0));
+    const auto result =
+        transfer ? loot_menu::ClaimStagedItem(Target(), item, source) : Copy();
+    CHECK(result.has_value() == fits);
+    if (!fits) CHECK(Target().State() == before);
+    CHECK(Quantity(323) == quantity + (fits ? incoming : 0));
     CHECK(Quantity(324) == other);
-    CHECK(source.misc[0].id == 323);
-    CHECK(source.misc[0].count == incoming);
-    for (const auto& item : VS::Items::inventory.misc) {
-      CHECK(item.count >= 0);
-      CHECK(item.count <= 100);
-    }
+    CHECK(source.State() ==
+          (fits && transfer ? items::InventoryState{} : original));
+    CHECK(source.Check(item).has_value() == (!fits || !transfer));
+    CheckHeldHandles(Target(), held);
+    CHECK(std::ranges::all_of(Target().State().misc, [](const auto& entry) {
+      return entry.item.count > 0 &&
+             entry.item.count <= inventory::kMiscStackLimit;
+    }));
+    if (result) CheckReceivingOrder(*result, before.order.misc);
+    return result ? std::optional(*result) : std::nullopt;
+  }
+
+  static void CheckReceivingOrder(ItemHandle received,
+                                  const std::vector<std::uint16_t>& before) {
+    CHECK(Target().Check(received));
+    InventoryOk(Target().RebuildOrder(InventoryTable::kMisc));
+    const auto& order = Target().State().order.misc;
+    REQUIRE(order.size() >= before.size());
+    CHECK(std::ranges::equal(std::span(order).first(before.size()), before));
+    CHECK(std::ranges::count(order, received.slot) == 1);
   }
 };
 
@@ -584,27 +687,34 @@ struct LootRandomFixture {
 
 void CheckLootItem(const VS::Items::LootedItem& item, int id, int count,
                    int flags) {
-  CHECK(item.item_id == id);
-  CHECK(static_cast<int>(item.count) == count);
+  CHECK(
+      item.item.definition ==
+      (id != 0 && count != 0 ? test_items::ItemDefinition(id) : std::string{}));
+  CHECK(static_cast<int>(item.item.count) == count);
   CHECK(static_cast<int>(item.difficulty_flags) == flags);
 }
 
 struct EnemyLootFixture : LootInventoryFixture {
+  static constexpr std::size_t kHeapUnits =
+      384 + 10 * ((sizeof(items::LootListNode) +
+                   VS::Core::Memory::kHeapUnitBytes - 1) /
+                  VS::Core::Memory::kHeapUnitBytes);
   LootRandomFixture random;
-  alignas(VS::Core::Memory::kHeapUnitBytes)
-      std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 384> arena{};
+  alignas(VS::Core::Memory::kHeapUnitBytes) std::array<
+      std::byte, VS::Core::Memory::kHeapUnitBytes * kHeapUnits> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   VS::Items::LootListNode* saved_head = VS::Items::lootListHead;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[1];
   VS::Battle::Actor* saved_second_actor = VS::Battle::actors[2];
-  VS::Items::InventoryContents* saved_staging = VS::Menu::Loot::stagedInventory;
+  items::InventoryModel* saved_staging = VS::Menu::Loot::stagedInventory;
   VS::Items::BattleLoot* saved_entry = VS::Menu::Framework::SessionLootEntry();
   VS::Menu::Loot::LootRow* saved_rows = VS::Menu::Loot::lootList;
-  std::uint8_t saved_count = VS::Menu::Loot::lootListCount;
-  std::uint8_t saved_offset = VS::Menu::Loot::lootListOffset;
-  std::uint8_t saved_selection = VS::Menu::Loot::selectedLoot;
+  std::size_t saved_count = VS::Menu::Loot::lootListCount;
+  std::size_t saved_offset = VS::Menu::Loot::lootListOffset;
+  std::size_t saved_selection = VS::Menu::Loot::selectedLoot;
+  std::size_t saved_capacity = VS::Menu::Loot::lootListCapacity;
   std::uint8_t saved_difficulty = VS::State::stateFlags.difficulty;
-  std::array<VS::Menu::Loot::LootRow, VS::Menu::Loot::kRowCapacity> rows{};
+  std::vector<loot_menu::LootRow>& rows = workspace.rows;
   VS::Battle::Actor enemy{};
   VS::Battle::Actor second_enemy{};
   VS::Battle::ActorStats stats{};
@@ -618,11 +728,13 @@ struct EnemyLootFixture : LootInventoryFixture {
     identity = Register(1, enemy);
     UpdateDropChances(identity);
     VS::Items::lootListHead = nullptr;
-    VS::Items::inventory = {};
-    source = {};
+    items::ReplaceLiveInventory(test_items::EmptyInventory());
+    source = test_items::EmptyInventory();
+    loot_menu::Live::ResetPaging();
     VS::Menu::Loot::stagedInventory = &source;
     VS::Menu::Framework::SetSessionLootEntry(nullptr);
     VS::Menu::Loot::lootList = rows.data();
+    VS::Menu::Loot::lootListCapacity = rows.size();
     VS::Menu::Loot::lootListCount = 0;
     VS::Menu::Loot::lootListOffset = 0;
     VS::Menu::Loot::selectedLoot = 0;
@@ -644,6 +756,7 @@ struct EnemyLootFixture : LootInventoryFixture {
     VS::Menu::Loot::lootListCount = saved_count;
     VS::Menu::Loot::lootListOffset = saved_offset;
     VS::Menu::Loot::selectedLoot = saved_selection;
+    VS::Menu::Loot::lootListCapacity = saved_capacity;
     VS::State::stateFlags.difficulty = saved_difficulty;
   }
 
@@ -692,6 +805,8 @@ struct EnemyLootFixture : LootInventoryFixture {
   }
 
   void SetGuaranteed(int count) {
+    stats.drop_item = {};
+    stats.second_drop_item = {};
     if (count > 0) {
       stats.drop_item.id = 323;
       stats.drop_item.count = 2;
@@ -702,7 +817,7 @@ struct EnemyLootFixture : LootInventoryFixture {
     }
   }
 
-  void CheckQueued(int guaranteed, bool candidate, bool success) {
+  void CheckQueued(int guaranteed, bool /*candidate*/, bool success) {
     REQUIRE(VS::Items::lootListHead != nullptr);
     CHECK(VS::Items::lootListHead->actor_id == enemy.id);
     CHECK(VS::Items::lootListHead->next == nullptr);
@@ -711,21 +826,22 @@ struct EnemyLootFixture : LootInventoryFixture {
                   guaranteed > 0 ? 2 : 0, guaranteed > 0 ? 3 : 0);
     CheckLootItem(loot.misc[1], guaranteed > 1 ? 324 : 0,
                   guaranteed > 1 ? 3 : 0, guaranteed > 1 ? 3 : 0);
-    CheckLootItem(loot.misc[2], candidate ? 325 : 0, success ? 1 : 0,
+    CheckLootItem(loot.misc[2], success ? 325 : 0, success ? 1 : 0,
                   success ? 3 : 0);
   }
 
   void DeliverRows(int count) {
-    REQUIRE(VS::Menu::Loot::lootListCount == count);
+    REQUIRE(std::cmp_equal(VS::Menu::Loot::lootListCount, count));
     for (int index = 0; index < count; ++index) {
       const auto& row = rows[index];
       CHECK(row.category == static_cast<int>(VS::Items::ItemCategory::kMisc));
       CHECK(row.state == 1);
       CHECK(row.slide_step == 0);
-      const int flags =
-          static_cast<int>(row.category) | VS::Items::Inventory::kCopyItemWrite;
-      CHECK(VS::Items::Inventory::CopyLiveItem(flags, &VS::Items::inventory,
-                                               row.item_index, &source) != 0);
+      const auto received =
+          loot_menu::ClaimStagedItem(Target(), row.item, source);
+      REQUIRE(received);
+      if (received) CHECK(Target().Check(*received));
+      CHECK_FALSE(source.Check(row.item));
     }
   }
 
@@ -741,10 +857,13 @@ VS::Items::EquipmentPart EquipmentDropPart(std::uint16_t id) {
   part.id = id;
   part.sub_id = 7;
   part.weapon_model_id = 44;
-  part.category = 2;
-  part.strength = 12;
-  part.intelligence = -5;
-  part.agility = 6;
+  part.category = id >= 127 && id <= 253
+                      ? test_items::InventoryArmor(id).category
+                  : id >= 96 && id <= 126 ? 1
+                                          : 2;
+  part.strength = 40012;
+  part.intelligence = -60005;
+  part.agility = 262;
   part.current_dp = 1234;
   part.max_dp = 9876;
   part.current_pp = 345;
@@ -771,26 +890,22 @@ VS::Items::EquipmentPart EquipmentDropPart(std::uint16_t id) {
 
 template <typename Item>
 void CheckDropIdentity(const Item& item, const VS::Items::EquipmentPart& part) {
-  CHECK(item.id == part.id);
-  CHECK(static_cast<std::uint8_t>(item.sub_id) ==
-        static_cast<std::uint8_t>(part.sub_id));
-  CHECK(item.strength == part.strength);
-  CHECK(item.intelligence == part.intelligence);
-  CHECK(item.agility == part.agility);
+  CHECK(item.definition == test_items::ItemDefinition(part.id));
+  CHECK(item.attributes.strength == part.strength);
+  CHECK(item.attributes.intelligence == part.intelligence);
+  CHECK(item.attributes.agility == part.agility);
 }
 
 template <typename Item>
 void CheckDropDurability(const Item& item,
                          const VS::Items::EquipmentPart& part) {
-  CHECK(static_cast<std::uint8_t>(item.weapon_model_id) ==
-        static_cast<std::uint8_t>(part.weapon_model_id));
-  CHECK(static_cast<std::uint8_t>(item.category) ==
-        static_cast<std::uint8_t>(part.category));
-  CHECK(item.current_dp == part.current_dp);
-  CHECK(item.max_dp == part.max_dp);
-  CHECK(item.current_pp == part.current_pp);
-  CHECK(item.max_pp == part.max_pp);
-  CHECK(item.material == part.material);
+  CHECK(item.model == static_cast<std::uint8_t>(part.weapon_model_id));
+  CHECK(item.category == part.category);
+  CHECK(item.durability.dp == part.current_dp);
+  CHECK(item.durability.max_dp == part.max_dp);
+  CHECK(item.durability.pp == part.current_pp);
+  CHECK(item.durability.max_pp == part.max_pp);
+  CHECK(item.material == VS::Content::kMaterialIds[part.material]);
 }
 
 template <typename Item>
@@ -810,39 +925,44 @@ void CheckDropTypes(const Item& item, const VS::Items::EquipmentPart& part) {
 }
 
 template <typename Item>
-void CheckZeroedDrop(const Item& item) {
-  const Item empty{};
-  CHECK(std::memcmp(&item, &empty, sizeof(item)) == 0);
+void CheckEmptyDrop(const Item& item) {
+  CHECK(item == Item{});
 }
 
-void CheckBladeDrop(const VS::Items::InventoryBlade& item,
+void CheckBladeDrop(const items::BladeItem& item,
                     const VS::Items::EquipmentPart& part) {
   CheckDropIdentity(item, part);
   CheckDropDurability(item, part);
   CheckDropAffinities(item, part);
-  CHECK(static_cast<std::uint8_t>(item.cost) == part.cost);
-  CHECK(item.DamageType() == (part.damage_type & 3));
-  CHECK(item.CostType() == (part.cost_type & 7));
+  CHECK(item.cost == part.cost);
+  CHECK(item.damage_type == (part.damage_type & items::kBladeDamageTypeMask));
+  CHECK(item.cost_type == (part.cost_type & items::kBladeCostTypeMask));
   CHECK(item.recovery_delay == part.recovery_delay);
-  CHECK(std::memcmp(&item.range, &part.range, sizeof(item.range)) == 0);
+  CHECK(item.range == part.range);
 }
 
-void CheckGripDrop(const VS::Items::InventoryGrip& item,
+void CheckGripDrop(const items::GripItem& item,
                    const VS::Items::EquipmentPart& part) {
   CheckDropIdentity(item, part);
   CheckDropTypes(item, part);
-  CHECK(static_cast<std::uint8_t>(item.category) ==
-        static_cast<std::uint8_t>(part.category));
-  CHECK(static_cast<std::uint8_t>(item.gem_slots) == part.gem_slots);
+  CHECK(item.category == part.category);
+  CHECK(item.gem_capacity == part.gem_slots);
 }
 
-void CheckArmorDrop(const VS::Items::InventoryArmor& item,
+void CheckArmorDrop(const items::ArmorItem& item,
                     const VS::Items::EquipmentPart& part) {
   CheckDropIdentity(item, part);
   CheckDropDurability(item, part);
   CheckDropTypes(item, part);
   CheckDropAffinities(item, part);
-  CHECK(static_cast<std::uint8_t>(item.gem_slots) == part.gem_slots);
+  CHECK(item.gem_capacity == part.gem_slots);
+}
+
+template <typename Item, typename Write>
+Item NativeDropPart(const items::EquipmentPart& part, Write write) {
+  Item item;
+  InventoryOk(write(item, part, *InventoryCatalog()));
+  return item;
 }
 
 template <typename Loadout>
@@ -853,15 +973,17 @@ void PrepareDropGems(Loadout& source) {
 
 template <typename Drop, typename Loadout>
 void CheckDropGems(const Drop& drop, const Loadout& source) {
-  for (int index = 0; index < 3; ++index) {
+  REQUIRE(drop.gems.size() == source.gems.size());
+  for (std::size_t index = 0; index < source.gems.size(); ++index) {
     const auto& gem = drop.gems[index];
     const auto& part = source.gems[index];
     if (part.id == 0) {
-      CheckZeroedDrop(gem);
+      CHECK_FALSE(gem);
     } else {
-      CheckDropIdentity(gem, part);
-      CheckDropAffinities(gem, part);
-      CHECK(static_cast<std::uint8_t>(gem.gem_effects) == part.gem_effects);
+      if (!gem) FAIL("dropped gem socket is missing");
+      CheckDropIdentity(*gem, part);
+      CheckDropAffinities(*gem, part);
+      CHECK(gem->effects == part.gem_effects);
     }
   }
 }
@@ -879,7 +1001,7 @@ void PrepareEquipmentDrop(VS::Items::WeaponLoadout& source) {
 }
 
 void PrepareEquipmentDrop(VS::Items::ShieldLoadout& source) {
-  source.base = EquipmentDropPart(147);
+  source.base = EquipmentDropPart(127);
   PrepareDropGems(source);
   source.current_dp = 9;
   source.current_pp = 8;
@@ -922,49 +1044,37 @@ void CheckEquipmentDrop(const VS::Items::LootedArmor& drop,
   CheckArmorDrop(drop.armor, source.accessory);
 }
 
-// The typed loot rolls (Loot.hpp) over the legacy records, drawing from the
-// game's random sequence as the battle loot does.
+// Native loot rolls draw from the battle's random sequence.
 template <typename Drop, typename Loadout, auto Roll>
-int RollLegacyDrop(Drop* looted, Loadout* base) {
+bool RollDrop(Drop* looted, const Loadout* base) {
   VS::Items::Live::LiveItemRandom random;
-  auto typed = *looted;
-  const bool dropped = Roll(typed, *base, random);
-  *looted = typed;
-  return dropped ? 1 : 0;
+  return Roll(*looted, *base, random, *InventoryCatalog());
 }
 
-int RollLegacyArmorDrop(VS::Items::LootedArmor* looted,
-                        VS::Items::ArmorLoadout* base) {
+bool RollArmorDrop(VS::Items::LootedArmor* looted,
+                   const VS::Items::ArmorLoadout* base) {
   VS::Items::Live::LiveItemRandom random;
-  std::array typed{looted[0], looted[1]};
-  const bool dropped = VS::Items::RollEnemyArmorDrop(typed, *base, random);
-  looted[0] = typed[0];
-  looted[1] = typed[1];
-  return dropped ? 1 : 0;
+  return items::RollEnemyArmorDrop(
+      std::span<items::LootedArmor, items::kLootArmorSlots>(
+          looted, items::kLootArmorSlots),
+      *base, random, *InventoryCatalog());
 }
 
-bool CopyLegacyGuaranteedDrops(
+bool CopyGuaranteedDrops(
     VS::Items::BattleLoot& loot,
     const std::array<VS::Items::MiscItemStack, 2>& source) {
-  auto typed = loot;
-  const std::array typed_source{source[0], source[1]};
-  const bool copied =
-      VS::Items::CopyGuaranteedEnemyItemDrops(typed, typed_source);
-  loot = typed;
-  return copied;
+  return items::CopyGuaranteedEnemyItemDrops(loot, source, *InventoryCatalog());
 }
 
-bool RollLegacyItemDrop(VS::Items::BattleLoot& loot,
-                        const VS::Items::MiscItemDrop& source) {
+bool RollItemDrop(VS::Items::BattleLoot& loot,
+                  const VS::Items::MiscItemDrop& source) {
   VS::Items::Live::LiveItemRandom random;
-  auto typed = loot;
-  const bool dropped = VS::Items::RollEnemyItemDrop(typed, source, random);
-  loot = typed;
-  return dropped;
+  return items::RollEnemyItemDrop(loot, source, random, *InventoryCatalog());
 }
 
 template <typename Drop, typename Loadout>
-void CheckEquipmentRoll(int roll, int rate, int (*drop)(Drop*, Loadout*)) {
+void CheckEquipmentRoll(int roll, int rate,
+                        bool (*drop)(Drop*, const Loadout*)) {
   LootRandomFixture random;
   random.ForceFirstRoll(roll);
   Loadout source{};
@@ -977,8 +1087,8 @@ void CheckEquipmentRoll(int roll, int rate, int (*drop)(Drop*, Loadout*)) {
     CheckEquipmentDrop(result[0], source);
     result[0] = {};
   }
-  CheckZeroedDrop(result);
-  CHECK(std::memcmp(&source, &before, sizeof(source)) == 0);
+  CheckEmptyDrop(result);
+  CHECK(source == before);
   random.CheckOneForcedDraw();
 }
 
@@ -995,39 +1105,154 @@ void EnableEquipmentDrop(Loadout& source) {
   source.drop_rate = static_cast<decltype(source.drop_rate)>(255);
 }
 
+items::BattleLoot EquipmentBundle(unsigned gem_mask) {
+  items::WeaponLoadout weapon;
+  PrepareEquipmentDrop(weapon);
+  items::BattleLoot loot;
+  loot.weapon.header.difficulty_flags = items::kLootDropped;
+  loot.weapon.blade = NativeDropPart<items::BladeItem>(
+      weapon.blade, items::WriteInventoryBladeStats);
+  loot.weapon.grip = NativeDropPart<items::GripItem>(
+      weapon.grip, items::WriteInventoryGripStats);
+  loot.weapon.name = weapon.name;
+  loot.weapon.gems.resize(items::kWeaponGemCount);
+  loot.shield.header.difficulty_flags = items::kLootDropped;
+  loot.shield.shield = NativeDropPart<items::ArmorItem>(
+      EquipmentDropPart(127), items::WriteInventoryArmorStats);
+  loot.shield.gems.resize(items::kWeaponGemCount);
+  for (std::size_t socket = 0; socket < items::kWeaponGemCount; ++socket) {
+    if ((gem_mask & (1U << socket)) == 0) continue;
+    const auto gem = NativeDropPart<items::GemItem>(
+        EquipmentDropPart(static_cast<std::uint16_t>(300 + socket)),
+        items::WriteInventoryGemStats);
+    loot.weapon.gems[socket] = gem;
+    loot.shield.gems[socket] = gem;
+  }
+  loot.blade = {{items::kLootDropped}, loot.weapon.blade};
+  loot.grip = {{items::kLootDropped}, loot.weapon.grip};
+  loot.armor[0] = {
+      {items::kLootDropped},
+      NativeDropPart<items::ArmorItem>(EquipmentDropPart(149),
+                                       items::WriteInventoryArmorStats)};
+  loot.gem = {{items::kLootDropped},
+              NativeDropPart<items::GemItem>(EquipmentDropPart(300),
+                                             items::WriteInventoryGemStats)};
+  loot.misc[0] = {items::kLootDropped, MiscValue(323, 1)};
+  return loot;
+}
+
+items::InventoryModel::Result<ItemHandle> StageCategory(
+    items::ItemCategory category, const items::BattleLoot& loot,
+    items::InventoryModel& model) {
+  switch (category) {
+    case items::ItemCategory::kWeapon:
+      return loot_menu::StageWeapon(loot.weapon, model);
+    case items::ItemCategory::kBlade:
+      return loot_menu::StageBlade(loot.blade.blade, model);
+    case items::ItemCategory::kGrip:
+      return loot_menu::StageGrip(loot.grip.grip, model);
+    case items::ItemCategory::kShield:
+      return loot_menu::StageShield(loot.shield, model);
+    case items::ItemCategory::kArmor:
+      return loot_menu::StageArmor(loot.armor[0].armor, model);
+    case items::ItemCategory::kGem:
+      return loot_menu::StageGem(loot.gem.gem, model);
+    case items::ItemCategory::kMisc:
+      return loot_menu::StageMiscItem(loot.misc[0], model);
+    case items::ItemCategory::kManage:
+      break;
+  }
+  return std::unexpected("fixture category has no inventory table");
+}
+
+items::InventoryModel WideSocketInventory(const items::BattleLoot& bundle,
+                                          bool shield, std::uint16_t slot) {
+  auto policy = items::kCarriedPolicy;
+  policy.capacities[static_cast<std::size_t>(InventoryTable::kGem)] = 300;
+  const auto& gem = bundle.weapon.gems.at(2);
+  if (!gem) {
+    throw std::logic_error("fixture socket is missing");
+  }
+  items::InventoryState state;
+  state.gems = {{slot, *gem}};
+  const items::GemSockets sockets{std::nullopt, std::nullopt, slot};
+  if (shield) {
+    state.shields = {{0, {.base = bundle.shield.shield, .gems = sockets}}};
+  } else {
+    state.blades = {{0, bundle.weapon.blade}};
+    state.grips = {{0, bundle.weapon.grip}};
+    state.weapons = {
+        {0,
+         {.blade = 0, .grip = 0, .gems = sockets, .name = bundle.weapon.name}}};
+  }
+  return InventoryValue(items::InventoryModel::FromState(
+      InventoryCatalog(), policy, std::move(state)));
+}
+
+std::optional<ItemHandle> LoadedLastGem(const items::InventoryModel& model,
+                                        ItemHandle item) {
+  if (item.table == InventoryTable::kShield) {
+    items::ShieldLoadout loadout;
+    InventoryOk(items::LoadInventoryShieldStats(loadout, item, model));
+    return loadout.gems[2].inventory_item;
+  }
+  items::WeaponLoadout loadout;
+  InventoryOk(items::LoadInventoryWeaponStats(loadout, item, model));
+  return loadout.gems[2].inventory_item;
+}
+
+void CheckTransferredWideGem(const items::InventoryModel& target,
+                             ItemHandle received,
+                             const items::GemItem& expected) {
+  const auto copied_gem = InventoryHandle(target, InventoryTable::kGem);
+  CHECK(LoadedLastGem(target, received) == copied_gem);
+  CHECK(InventoryValue(target.Parent(copied_gem)) == received);
+  const auto* value = target.Gem(copied_gem);
+  if (value == nullptr) {
+    FAIL("transferred gem missing");
+    return;
+  }
+  CHECK(*value == expected);
+}
+
 template <typename Item, typename Loadout>
-void CheckClaimedGems(const Item& item, const Loadout& source, int parent) {
-  for (int index = 0; index < 3; ++index) {
-    const int slot = item.gems[index];
+void CheckClaimedGems(const Item& item, const Loadout& source,
+                      ItemHandle parent) {
+  const auto& model = items::LiveInventory();
+  for (std::size_t index = 0; index < source.gems.size(); ++index) {
+    const auto slot = item.gems[index];
     const auto& part = source.gems[index];
-    CHECK((slot != 0) == (part.id != 0));
-    CHECK(slot <= 48);
-    if (slot > 0 && slot <= 48) {
-      const auto& gem = VS::Items::inventory.gems[slot - 1];
-      CheckDropIdentity(gem, part);
-      CheckDropAffinities(gem, part);
-      CHECK(static_cast<std::uint8_t>(gem.gem_effects) == part.gem_effects);
-      CHECK(gem.index == slot);
-      CHECK(gem.set_item_index == parent);
+    CHECK(slot.has_value() == (part.id != 0));
+    if (slot) {
+      const auto handle = InventoryHandle(model, InventoryTable::kGem, *slot);
+      const auto* gem = model.Gem(handle);
+      if (gem == nullptr) FAIL("claimed gem is missing");
+      CheckDropIdentity(*gem, part);
+      CheckDropAffinities(*gem, part);
+      CHECK(gem->effects == part.gem_effects);
+      CHECK(InventoryValue(model.Parent(handle)) == parent);
     }
   }
 }
 
 struct EquipmentStagingFixture : EnemyLootFixture {
   void CollectArmorPage(std::vector<int>& seen, bool claim) {
-    for (int index = 0; index < VS::Menu::Loot::lootListCount; ++index) {
+    for (std::size_t index = 0; index < VS::Menu::Loot::lootListCount;
+         ++index) {
       const auto& row = rows[index];
       REQUIRE(row.category ==
               static_cast<int>(VS::Items::ItemCategory::kArmor));
-      if (row.item_index < 0 || row.item_index >= 16) {
-        FAIL("Staged armor row points outside the original capacity");
-        return;
-      }
-      seen.push_back(source.armor[row.item_index].id);
+      const auto* armor = source.Armor(row.item);
+      if (armor == nullptr) FAIL("staged armor has a stale or foreign handle");
+      const auto reference = source.Items().Find(armor->definition);
+      const auto* definition =
+          reference ? source.Items().Get(*reference) : nullptr;
+      if (definition == nullptr) FAIL("staged armor has no definition");
+      seen.push_back(static_cast<int>(definition->legacy_id));
       if (claim) {
         CHECK(row.state == 1);
-        CHECK(VS::Items::Inventory::CopyLiveItem(0x14, &VS::Items::inventory,
-                                                 row.item_index, &source) != 0);
+        CHECK(loot_menu::ClaimStagedItem(Target(), row.item, source));
+        CHECK_FALSE(source.Check(row.item));
       }
     }
   }
@@ -1039,14 +1264,19 @@ struct EquipmentStagingFixture : EnemyLootFixture {
     for (int index = 0; index < 8; ++index) {
       CHECK(rows[index].state == !first_claimed);
     }
-    VS::Items::inventory = {};
+    ClearInventory(Target());
     VS::Menu::Loot::Live::RefreshClaimableRows();
   }
 
   void CheckArmorBatchComplete(std::vector<int>& seen) {
     std::sort(seen.begin(), seen.end());
-    REQUIRE(seen.size() == 24);
-    for (int index = 0; index < 24; ++index) CHECK(seen[index] == 149 + index);
+    std::vector<int> expected_ids;
+    for (int actor = 0; actor < 8; ++actor) {
+      expected_ids.insert(expected_ids.end(),
+                          {149 + actor * 2, 150 + actor * 2, 207 + actor});
+    }
+    std::ranges::sort(expected_ids);
+    CHECK(seen == expected_ids);
     VS::Menu::Loot::lootListCount = 0;
     CHECK(VS::Menu::Loot::Live::AdvanceStagedInventory() == 0);
     VS::Core::Random expected;
@@ -1062,12 +1292,12 @@ struct EquipmentStagingFixture : EnemyLootFixture {
       EnableEquipmentDrop(stats.limbs[0].armor);
       EnableEquipmentDrop(stats.limbs[1].armor);
       EnableEquipmentDrop(stats.accessory);
-      stats.limbs[0].armor.armor.id =
-          static_cast<std::uint16_t>(149 + actor * 3);
-      stats.limbs[1].armor.armor.id =
-          static_cast<std::uint16_t>(150 + actor * 3);
-      stats.accessory.accessory.id =
-          static_cast<std::uint16_t>(151 + actor * 3);
+      stats.limbs[0].armor.armor =
+          EquipmentDropPart(static_cast<std::uint16_t>(149 + actor * 2));
+      stats.limbs[1].armor.armor =
+          EquipmentDropPart(static_cast<std::uint16_t>(150 + actor * 2));
+      stats.accessory.accessory =
+          EquipmentDropPart(static_cast<std::uint16_t>(207 + actor));
       Queue();
     }
     REQUIRE(VS::Items::lootListHead != nullptr);
@@ -1083,17 +1313,17 @@ struct EquipmentStagingFixture : EnemyLootFixture {
     Queue();
     REQUIRE(VS::Items::lootListHead != nullptr);
     auto& loot = VS::Items::lootListHead->loot;
-    loot.weapon.header.difficulty_flags = static_cast<char>(flags);
-    loot.shield.header.difficulty_flags = static_cast<char>(flags);
-    loot.accessory.header.difficulty_flags = static_cast<char>(flags);
+    loot.weapon.header.difficulty_flags = static_cast<std::uint8_t>(flags);
+    loot.shield.header.difficulty_flags = static_cast<std::uint8_t>(flags);
+    loot.accessory.header.difficulty_flags = static_cast<std::uint8_t>(flags);
     for (auto& armor : loot.armor) {
-      armor.header.difficulty_flags = static_cast<char>(flags);
+      armor.header.difficulty_flags = static_cast<std::uint8_t>(flags);
     }
     VS::Menu::Loot::Live::BuildStagedInventory(VS::Items::lootListHead);
   }
 
-  static void CheckRow(const VS::Menu::Loot::LootRow& row, int index,
-                       bool fits) {
+  void CheckRow(const VS::Menu::Loot::LootRow& row, int index,
+                bool fits) const {
     const std::array categories{
         static_cast<int>(VS::Items::ItemCategory::kWeapon),
         static_cast<int>(VS::Items::ItemCategory::kShield),
@@ -1101,28 +1331,45 @@ struct EquipmentStagingFixture : EnemyLootFixture {
         static_cast<int>(VS::Items::ItemCategory::kArmor),
         static_cast<int>(VS::Items::ItemCategory::kArmor)};
     CHECK(row.category == categories[index]);
-    CHECK(row.item_index == (index < 2 ? 0 : index - 2));
+    CHECK(source.Check(row.item));
+    CHECK(row.item.table ==
+          inventory::TableForCategory(
+              static_cast<items::ItemCategory>(row.category)));
     CHECK(row.slide_step == 0);
     CHECK(row.state == fits);
   }
 
   void Claim(int armor_count) {
-    const auto source_before = source;
+    auto remaining = source.State();
     int claimed_armor = 0;
     for (int index = 0; index < 5; ++index) {
       const auto& row = rows[index];
-      const bool fits = index < 2 || armor_count + claimed_armor < 16;
+      const bool fits =
+          index < 2 || armor_count + claimed_armor <
+                           Target().Policy().Capacity(InventoryTable::kArmor);
       CheckRow(row, index, fits);
-      const int flags =
-          static_cast<int>(row.category) | VS::Items::Inventory::kCopyItemWrite;
-      const int result = VS::Items::Inventory::CopyLiveItem(
-          flags, &VS::Items::inventory, row.item_index, &source);
-      CHECK(result ==
-            (fits ? (index < 2 ? 1 : armor_count + claimed_armor + 1) : 0));
+      const auto target_before = Target().State();
+      const auto source_before = source.State();
+      const auto result =
+          loot_menu::ClaimStagedItem(Target(), row.item, source);
+      CHECK(result.has_value() == fits);
+      CHECK(source.Check(row.item).has_value() == !fits);
+      if (!fits) {
+        CHECK(Target().State() == target_before);
+        CHECK(source.State() == source_before);
+      }
       if (index >= 2 && fits) ++claimed_armor;
       VS::Menu::Loot::Live::RefreshClaimableRows();
     }
-    CHECK(std::memcmp(&source, &source_before, sizeof(source)) == 0);
+    remaining.weapons.clear();
+    remaining.shields.clear();
+    remaining.blades.clear();
+    remaining.grips.clear();
+    remaining.gems.clear();
+    std::erase_if(remaining.armor, [&](const auto& entry) {
+      return entry.slot < claimed_armor;
+    });
+    CHECK(source.State() == remaining);
     CheckClaimedArmor(armor_count, claimed_armor);
   }
 
@@ -1130,38 +1377,264 @@ struct EquipmentStagingFixture : EnemyLootFixture {
     for (int index = 0; index < claimed_armor; ++index) {
       const auto& expected = index < 2 ? stats.limbs[index].armor.armor
                                        : stats.accessory.accessory;
-      const auto& armor = VS::Items::inventory.armor[armor_count + index];
-      CheckArmorDrop(armor, expected);
-      CHECK(armor.index == armor_count + index + 1);
-      CHECK(armor.limb == 0);
+      const auto handle = InventoryHandle(Target(), InventoryTable::kArmor,
+                                          armor_count + index);
+      const auto* armor = Target().Armor(handle);
+      if (armor == nullptr) FAIL("claimed armor is missing");
+      CheckArmorDrop(*armor, expected);
+      CHECK(armor->worn_limb == items::kNotWorn);
+      CHECK_FALSE(InventoryValue(Target().Parent(handle)));
     }
   }
 
   void CheckWeaponParts() {
-    const auto& inventory = VS::Items::inventory;
-    const auto& weapon = inventory.weapons[0];
-    CHECK(weapon.index == 1);
-    CHECK(weapon.blade == 1);
-    CHECK(weapon.grip == 1);
-    CHECK(weapon.is_equipped == 0);
-    CHECK(weapon.name == stats.weapon.name);
-    CheckBladeDrop(inventory.blades[0], stats.weapon.blade);
-    CheckGripDrop(inventory.grips[0], stats.weapon.grip);
-    CHECK(inventory.blades[0].assembled_weapon_index == 1);
-    CHECK(inventory.grips[0].assembled_weapon_index == 1);
-    CheckClaimedGems(weapon, stats.weapon, 1);
+    const auto& model = Target();
+    const auto root = InventoryHandle(model, InventoryTable::kWeapon);
+    const auto* weapon = model.Weapon(root);
+    if (weapon == nullptr) FAIL("claimed weapon is missing");
+    const auto blade =
+        InventoryHandle(model, InventoryTable::kBlade, weapon->blade);
+    const auto grip =
+        InventoryHandle(model, InventoryTable::kGrip, weapon->grip);
+    const auto* blade_item = model.Blade(blade);
+    const auto* grip_item = model.Grip(grip);
+    if (!blade_item || !grip_item) FAIL("claimed weapon parts are missing");
+    CHECK_FALSE(weapon->equipped);
+    CHECK(weapon->name == stats.weapon.name);
+    CheckBladeDrop(*blade_item, stats.weapon.blade);
+    CheckGripDrop(*grip_item, stats.weapon.grip);
+    CHECK(InventoryValue(model.Parent(blade)) == root);
+    CHECK(InventoryValue(model.Parent(grip)) == root);
+    CheckClaimedGems(*weapon, stats.weapon, root);
+    CheckWeaponLoadout(root, blade, grip);
+  }
+
+  void CheckWeaponLoadout(ItemHandle root, ItemHandle blade,
+                          ItemHandle grip) const {
+    items::WeaponLoadout loaded;
+    InventoryOk(items::LoadInventoryWeaponStats(loaded, root, Target()));
+    CHECK(loaded.inventory_item == root);
+    CHECK(loaded.blade.inventory_item == blade);
+    CHECK(loaded.grip.inventory_item == grip);
+    CHECK(loaded.blade.strength == stats.weapon.blade.strength);
   }
 
   void CheckShieldParts() {
-    const auto& shield = VS::Items::inventory.shields[0];
-    CHECK(shield.index == 1);
-    CHECK(shield.is_equipped == 0);
-    CheckArmorDrop(shield.base, stats.shield.base);
-    CheckClaimedGems(shield, stats.shield, 0x81);
+    const auto& model = Target();
+    const auto root = InventoryHandle(model, InventoryTable::kShield);
+    const auto* shield = model.Shield(root);
+    if (shield == nullptr) FAIL("claimed shield is missing");
+    CHECK_FALSE(shield->equipped);
+    CheckArmorDrop(shield->base, stats.shield.base);
+    CheckClaimedGems(*shield, stats.shield, root);
     CHECK(VS::Items::Inventory::CountLiveItems(
-              static_cast<int>(VS::Items::ItemCategory::kGem),
-              &VS::Items::inventory) == 4);
+              static_cast<int>(VS::Items::ItemCategory::kGem), &model) == 4);
+    items::ShieldLoadout loaded;
+    InventoryOk(items::LoadInventoryShieldStats(loaded, root, model));
+    CHECK(loaded.inventory_item == root);
+    CHECK(loaded.base.inventory_item == root);
+    CHECK(loaded.base.intelligence == stats.shield.base.intelligence);
   }
+};
+
+// The production selection controller over this fixture's explicit owner.
+// Prompt, row, sound and paging services remain the live implementations.
+class PagingTerminalHost final : public loot_menu::LootTerminalHost {
+ public:
+  explicit PagingTerminalHost(loot_menu::LootTerminalWorkspace& workspace)
+      : workspace_(workspace) {
+    Read();
+  }
+  loot_menu::LootTerminalRuntime& Runtime() override { return runtime_; }
+  loot_menu::LootTerminalWorkspace& Workspace() override { return workspace_; }
+  void RequireBackups(bool) override {}
+  const items::InventoryModel& AshleyInventory() override {
+    return items::LiveInventory();
+  }
+  VS::Input::PadState Buttons() override {
+    const auto buttons = VS::Input::LiveButtons();
+    return {.pressed = buttons.pressed, .repeat = buttons.repeat, .sticks = {}};
+  }
+  bool RowsReady() override {
+    return VS::Menu::Framework::AreLiveMenuRowsIdle() != 0;
+  }
+  bool InformationDone() override {
+    return VS::Menu::textBoxes[7].flags.done != 0;
+  }
+  std::span<const std::uint8_t> Text(loot_menu::LootTerminalText,
+                                     std::int32_t) override {
+    Unsupported();
+  }
+  VS::Menu::Framework::MenuRow& Row(std::int32_t row) override {
+    return VS::Menu::Framework::LiveMenuRow(row);
+  }
+  VS::Menu::Framework::MenuRow& SetRow(
+      const VS::Menu::Framework::RowPlacement& placement,
+      std::span<const std::uint8_t> text) override {
+    return VS::Menu::Framework::SetLiveMenuItemText(placement, text);
+  }
+  void SetWeaponName(ItemHandle) override { Unsupported(); }
+  void SetItemName(std::uint16_t) override { Unsupported(); }
+  void InitializeInformation(bool caution) override {
+    if (caution) {
+      VS::Menu::InitLiveInformationTextBox(
+          VS::Menu::InformationHeader::kCaution);
+    } else {
+      VS::Menu::Framework::InitializeLiveInformationBox();
+    }
+  }
+  void SetInformation(std::span<const std::uint8_t> text) override {
+    VS::Menu::Framework::SetLiveInformationMessageText(text);
+  }
+  void DismissInformation() override {
+    VS::Menu::Framework::DismissLiveInformationBox();
+  }
+  void FlyOutRight(std::int32_t row) override {
+    VS::Menu::Framework::FlyOutLiveRowRight(row);
+  }
+  void PlaySound(loot_menu::LootTerminalSound sound) override {
+    using Sound = loot_menu::LootTerminalSound;
+    switch (sound) {
+      case Sound::kOpen:
+        VS::Menu::PlayOpenSound();
+        break;
+      case Sound::kSelect:
+        VS::Menu::PlaySelectSound();
+        break;
+      case Sound::kLeave:
+        VS::Menu::PlayLeaveSound();
+        break;
+      case Sound::kChange:
+        VS::Menu::PlayChangeSound();
+        break;
+      case Sound::kInvalid:
+        VS::Menu::PlayInvalidSound();
+        break;
+      case Sound::kClaim:
+        VS::Audio::LivePlaySfxCentered(126, 13);
+        break;
+      case Sound::kDisassemble:
+        VS::Audio::LivePlaySfxCentered(126, 25);
+        break;
+    }
+  }
+  std::uint8_t DrawPromptCursor(std::uint8_t step, std::int32_t row) override {
+    return static_cast<std::uint8_t>(
+        VS::Menu::Framework::DrawLiveMainMenuCursor(step, row));
+  }
+  std::uint8_t DrawLootCursor(std::uint8_t step, std::int32_t x,
+                              std::int32_t y) override {
+    return static_cast<std::uint8_t>(VS::Menu::Framework::DrawLiveCursor(
+        step, static_cast<int>(VS::Menu::Framework::PackXy(x, y))));
+  }
+  void SetBackgroundFade(bool) override { Unsupported(); }
+  void SetMenuCommand(bool) override { Unsupported(); }
+  void HideInventoryPanels() override { Unsupported(); }
+  void ClearMenu() override { Unsupported(); }
+  void SetFieldRenderingEnabled(bool) override { Unsupported(); }
+  void SetHudHidden(bool) override { Unsupported(); }
+  void RenderAshley(VS::Menu::Framework::AshleyRenderMode) override {
+    Unsupported();
+  }
+  std::int32_t LootInventory(bool) override { Unsupported(); }
+  std::int32_t AnimationOffset(std::size_t) override { Unsupported(); }
+  std::uint16_t Capacity(loot_menu::LootCategory category) override {
+    const auto table = inventory::TableForCategory(category);
+    if (!table) Unsupported();
+    return items::LiveInventory().Policy().Capacity(*table);
+  }
+  std::int32_t CountItems(loot_menu::LootCategory category) override {
+    return inventory::CountItems(category, items::LiveInventory());
+  }
+  void DrawCategoryIcons(std::uint8_t, std::uint8_t) override { Unsupported(); }
+  void DrawStatusCommand(std::int32_t, std::uint8_t) override { Unsupported(); }
+  void RefreshClaimableRows() override {
+    Publish();
+    loot_menu::Live::RefreshClaimableRows();
+    Read();
+  }
+  void ShowDescription(std::size_t row) override {
+    Publish();
+    loot_menu::Live::ShowLootDescription(static_cast<int>(row));
+  }
+  bool ClaimItem(const loot_menu::LootRow& row) override {
+    return loot_menu::ClaimStagedItem(items::LiveInventory(), row.item,
+                                      workspace_.inventory)
+        .has_value();
+  }
+  void RecordKey(std::uint16_t id) override {
+    loot_menu::Live::RecordClaimedKey(id);
+  }
+  std::int32_t LeaveMenu(bool initialize) override {
+    Publish();
+    return loot_menu::Live::UpdateLeaveConfirmation(initialize ? 1 : 0);
+  }
+  std::int32_t OrganizeMenu(std::optional<std::size_t>) override {
+    Unsupported();
+  }
+  std::int32_t InventoryTransition(
+      std::optional<loot_menu::LootCategory>) override {
+    Unsupported();
+  }
+  std::int32_t Disassemble(std::optional<std::size_t>) override {
+    Unsupported();
+  }
+  std::int32_t Consolidate(std::optional<std::size_t>) override {
+    Unsupported();
+  }
+  bool AdvanceBatch() override {
+    Publish();
+    const bool advanced = loot_menu::Live::AdvanceStagedInventory() != 0;
+    Read();
+    return advanced;
+  }
+  void PopulateBaseStats(std::int32_t) override { Unsupported(); }
+  void RebuildInventory(loot_menu::LootCategory) override { Unsupported(); }
+  void AcquireWorkspace() override { Unsupported(); }
+  void ReleaseWorkspace() override { Unsupported(); }
+  void ResetPaging() override { loot_menu::Live::ResetPaging(); }
+  void BuildStagedInventory() override { Unsupported(); }
+  bool HaveRoomLoot() override { return items::lootListHead != nullptr; }
+  void ClearRoomLoot() override { items::ClearLiveRoomLootList(); }
+  bool LoadItemText(bool) override { Unsupported(); }
+  bool UnloadItemText() override { Unsupported(); }
+  bool DismissScreenText() override { Unsupported(); }
+  std::int32_t Selection(bool) override { Unsupported(); }
+  void RenderCapacities(std::int32_t) override { Unsupported(); }
+  void RenderLoot(std::int32_t) override { Unsupported(); }
+  [[noreturn]] void Refuse(std::string_view reason) override {
+    throw std::runtime_error(std::string(reason));
+  }
+
+  void Publish() const {
+    loot_menu::lootListCount = runtime_.cursor.count;
+    loot_menu::lootListOffset = runtime_.cursor.offset;
+    loot_menu::selectedLoot = runtime_.cursor.selected;
+    loot_menu::lootClaimed = runtime_.claimed;
+    loot_menu::ScreenControls().controls_enabled = runtime_.controls_enabled;
+    loot_menu::showLoot = runtime_.show_loot;
+    loot_menu::lootLeftEdge = runtime_.loot_step;
+    loot_menu::previewedLoot = runtime_.previewed;
+  }
+
+ private:
+  [[noreturn]] static void Unsupported() {
+    throw std::logic_error(
+        "paging property called an unrelated terminal service");
+  }
+  void Read() {
+    runtime_.cursor = {loot_menu::lootListCount, loot_menu::lootListOffset,
+                       loot_menu::selectedLoot};
+    runtime_.claimed = loot_menu::lootClaimed;
+    runtime_.controls_enabled = loot_menu::ScreenControls().controls_enabled;
+    runtime_.show_loot = loot_menu::showLoot;
+    runtime_.loot_step = loot_menu::lootLeftEdge;
+    runtime_.previewed = loot_menu::previewedLoot;
+    runtime_.information_shown =
+        static_cast<std::uint8_t>(VS::Input::LiveSettings().information);
+  }
+  loot_menu::LootTerminalWorkspace& workspace_;
+  loot_menu::LootTerminalRuntime runtime_;
 };
 
 struct LootPagingMenuFixture : EquipmentStagingFixture {
@@ -1198,6 +1671,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
   std::array<std::uint32_t, 32> ordering{};
   std::array<std::uint32_t, 0x180> sfx_offsets{};
   std::array<std::uint16_t, 0x180> sfx_selectors{};
+  loot_menu::LootSelectionState selection;
   VS::Audio::Playback::ScopedLiveEffectTables sfx_tables{
       {.program_offsets = sfx_offsets,
        .bank_selectors = sfx_selectors,
@@ -1225,7 +1699,9 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Menu::Loot::UpdateLiveLootSelection(1);
+    PagingTerminalHost host(workspace);
+    static_cast<void>(loot_menu::UpdateLootSelection(selection, host, true));
+    host.Publish();
   }
 
   ~LootPagingMenuFixture() {
@@ -1251,18 +1727,21 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Menu::Loot::lootLeftEdge = saved_edge;
   }
 
-  static int Tick(int buttons = 0) {
+  int Tick(int buttons = 0) {
     VS::Input::LiveControllerState().buttons.pressed =
         static_cast<std::uint16_t>(buttons);
     VS::Input::LiveControllerState().buttons.repeat =
         static_cast<std::uint16_t>(buttons);
-    return VS::Menu::Loot::UpdateLiveLootSelection(0);
+    PagingTerminalHost host(workspace);
+    const auto result = loot_menu::UpdateLootSelection(selection, host);
+    host.Publish();
+    return result;
   }
 
-  static void Step(int buttons = 0) { CHECK(Tick(buttons) == 0); }
+  void Step(int buttons = 0) { CHECK(Tick(buttons) == 0); }
 
   static void CheckClaims(int claimed, int bag_count) {
-    CHECK(VS::Menu::Loot::lootClaimed == claimed);
+    CHECK(std::cmp_equal(VS::Menu::Loot::lootClaimed, claimed));
     CHECK(VS::Items::Inventory::CountLiveItems(
               static_cast<int>(VS::Items::ItemCategory::kArmor), nullptr) ==
           bag_count);
@@ -1294,151 +1773,166 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
 
 struct EquipmentLootFixture : LootInventoryFixture {
   bool shield;
+  unsigned gem_mask;
   int attached;
   EquipmentCapacity occupied;
+  ItemHandle source_item;
 
-  EquipmentLootFixture(bool is_shield, int gem_count, EquipmentCapacity counts)
-      : shield(is_shield), attached(gem_count), occupied(counts) {
-    VS::Items::inventory = {};
-    source = {};
+  EquipmentLootFixture(bool is_shield, unsigned sockets,
+                       EquipmentCapacity counts)
+      : shield(is_shield),
+        gem_mask(sockets),
+        attached(std::popcount(sockets)),
+        occupied(counts) {
+    items::ReplaceLiveInventory(test_items::EmptyInventory());
+    source = test_items::EmptyInventory();
     PrepareSource();
-    FillTarget(VS::Items::inventory, shield, occupied);
+    FillTarget(Target(), shield, occupied);
   }
 
   void PrepareSource() {
-    if (shield) {
-      auto part = EquipmentDropPart(147);
-      VS::Items::WriteLiveInventoryArmorStats(&source.shields[0].base, &part);
-      source.shields[0].index = 1;
-      source.shields[0].is_equipped = 1;
-      source.shields[0].base.limb = 1;
-    } else {
-      auto blade = EquipmentDropPart(14);
-      auto grip = EquipmentDropPart(96);
-      VS::Items::WriteLiveInventoryBladeStats(&source.blades[0], &blade);
-      VS::Items::WriteLiveInventoryGripStats(&source.grips[0], &grip);
-      source.blades[0].index = 1;
-      source.blades[0].assembled_weapon_index = 1;
-      source.grips[0].index = 1;
-      source.grips[0].assembled_weapon_index = 1;
-      source.weapons[0].index = 1;
-      source.weapons[0].is_equipped = 1;
-      source.weapons[0].blade = 1;
-      source.weapons[0].grip = 1;
-      for (int index = 0; index < 23; ++index) {
-        source.weapons[0].name[index] = static_cast<char>(10 + index);
-      }
-      source.weapons[0].name[23] = static_cast<char>(0xE7);
-    }
-    for (int index = 0; index < attached; ++index) {
-      auto gem = EquipmentDropPart(static_cast<std::uint16_t>(300 + index));
-      VS::Items::WriteLiveInventoryGemStats(&source.gems[index], &gem);
-      source.gems[index].index = static_cast<std::int16_t>(index + 1);
-      source.gems[index].set_item_index = shield ? 0x81 : 1;
-      auto& slots = shield ? source.shields[0].gems : source.weapons[0].gems;
-      slots[index] = static_cast<std::uint8_t>(index + 1);
-    }
+    const auto loot = EquipmentBundle(gem_mask);
+    source_item =
+        InventoryValue(shield ? loot_menu::StageShield(loot.shield, source)
+                              : loot_menu::StageWeapon(loot.weapon, source));
+    InventoryOk(source.SetEquipped(source_item, true));
   }
 
-  static void FillTarget(VS::Items::InventoryContents& target, bool shield,
+  static void FillTarget(items::InventoryModel& target, bool shield,
                          EquipmentCapacity occupied) {
+    items::InventoryState state;
     for (int index = 0; index < occupied.parents; ++index) {
+      const auto slot = static_cast<std::uint16_t>(index);
       if (shield) {
-        target.shields[index].base.id = 147;
-        target.shields[index].index = static_cast<char>(index + 1);
+        state.shields.push_back(
+            {slot, {.base = test_items::InventoryArmor(127)}});
       } else {
-        target.weapons[index].blade = static_cast<std::uint8_t>(index + 1);
-        target.weapons[index].grip = static_cast<std::uint8_t>(index + 1);
-        target.weapons[index].index = static_cast<char>(index + 1);
+        state.weapons.push_back({slot, {.blade = slot, .grip = slot}});
       }
     }
     for (int index = 0; index < occupied.blades; ++index) {
-      target.blades[index].id = 14;
-      target.blades[index].index = static_cast<char>(index + 1);
-      if (!shield && index < occupied.parents) {
-        target.blades[index].assembled_weapon_index =
-            static_cast<char>(index + 1);
-      }
+      state.blades.push_back(
+          {static_cast<std::uint16_t>(index), test_items::InventoryBlade(14)});
     }
     for (int index = 0; index < occupied.grips; ++index) {
-      target.grips[index].id = 96;
-      target.grips[index].index = static_cast<std::uint16_t>(index + 1);
-      if (!shield && index < occupied.parents) {
-        target.grips[index].assembled_weapon_index =
-            static_cast<std::uint16_t>(index + 1);
-      }
+      state.grips.push_back(
+          {static_cast<std::uint16_t>(index), test_items::InventoryGrip(96)});
     }
     for (int index = 0; index < occupied.gems; ++index) {
-      target.gems[index].id = 300;
-      target.gems[index].index = static_cast<std::int16_t>(index + 1);
+      state.gems.push_back(
+          {static_cast<std::uint16_t>(index), test_items::InventoryGem(300)});
     }
+    target = InventoryValue(items::InventoryModel::FromState(
+        target.SharedCatalog(), target.Policy(), std::move(state)));
   }
 
-  int CopyEquipment(bool write) {
-    const int category =
-        shield ? static_cast<int>(VS::Items::ItemCategory::kShield)
-               : static_cast<int>(VS::Items::ItemCategory::kWeapon);
-    const int flags =
-        category | (write ? VS::Items::Inventory::kCopyItemWrite : 0);
-    return VS::Items::Inventory::CopyLiveItem(flags, &VS::Items::inventory, 0,
-                                              &source);
+  items::GemSockets ExpectedGems(items::InventoryState& expected,
+                                 const items::GemSockets& sockets) const {
+    items::GemSockets placed{};
+    for (std::size_t socket = 0; socket < sockets.size(); ++socket) {
+      if (!sockets[socket]) continue;
+      const auto gem =
+          InventoryHandle(source, InventoryTable::kGem, *sockets[socket]);
+      const auto* item = source.Gem(gem);
+      if (item == nullptr) FAIL("source gem missing");
+      const auto slot = static_cast<std::uint16_t>(expected.gems.size());
+      expected.gems.push_back({slot, *item});
+      placed[socket] = slot;
+    }
+    return placed;
   }
 
-  VS::Items::InventoryContents ExpectedInventory(
-      const VS::Items::InventoryContents& before) const {
+  items::InventoryState ExpectedInventory(
+      const items::InventoryState& before) const {
     auto expected = before;
-    const int parent = occupied.parents + 1;
+    const auto slot = static_cast<std::uint16_t>(occupied.parents);
     if (shield) {
-      expected.shields[occupied.parents] = source.shields[0];
-      expected.shields[occupied.parents].index = static_cast<char>(parent);
-      expected.shields[occupied.parents].is_equipped = 0;
+      const auto* original = source.Shield(source_item);
+      if (original == nullptr) FAIL("source shield missing");
+      auto item = *original;
+      item.equipped = false;
+      item.gems = ExpectedGems(expected, original->gems);
+      expected.shields.push_back({slot, std::move(item)});
     } else {
-      auto& weapon = expected.weapons[occupied.parents];
-      weapon = source.weapons[0];
-      weapon.index = static_cast<char>(parent);
-      weapon.is_equipped = 0;
-      weapon.blade = static_cast<std::uint8_t>(occupied.blades + 1);
-      weapon.grip = static_cast<std::uint8_t>(occupied.grips + 1);
-      auto& blade = expected.blades[occupied.blades];
-      blade = source.blades[0];
-      blade.index = static_cast<char>(occupied.blades + 1);
-      blade.assembled_weapon_index = static_cast<char>(parent);
-      auto& grip = expected.grips[occupied.grips];
-      grip = source.grips[0];
-      grip.index = static_cast<std::uint16_t>(occupied.grips + 1);
-      grip.assembled_weapon_index = static_cast<std::uint16_t>(parent);
-    }
-    for (int index = 0; index < attached; ++index) {
-      const int slot = occupied.gems + index;
-      expected.gems[slot] = source.gems[index];
-      expected.gems[slot].index = static_cast<std::int16_t>(slot + 1);
-      expected.gems[slot].set_item_index =
-          static_cast<std::uint16_t>(parent | (shield ? 0x80 : 0));
-      auto& slots = shield ? expected.shields[occupied.parents].gems
-                           : expected.weapons[occupied.parents].gems;
-      slots[index] = static_cast<std::uint8_t>(slot + 1);
+      const auto* original = source.Weapon(source_item);
+      if (original == nullptr) FAIL("source weapon missing");
+      const auto blade =
+          InventoryHandle(source, InventoryTable::kBlade, original->blade);
+      const auto grip =
+          InventoryHandle(source, InventoryTable::kGrip, original->grip);
+      const auto* blade_item = source.Blade(blade);
+      const auto* grip_item = source.Grip(grip);
+      if (!blade_item || !grip_item) FAIL("source weapon parts missing");
+      auto item = *original;
+      item.equipped = false;
+      item.blade = static_cast<std::uint16_t>(occupied.blades);
+      item.grip = static_cast<std::uint16_t>(occupied.grips);
+      item.gems = ExpectedGems(expected, original->gems);
+      expected.blades.push_back({item.blade, *blade_item});
+      expected.grips.push_back({item.grip, *grip_item});
+      expected.weapons.push_back({slot, std::move(item)});
     }
     return expected;
   }
 
-  static void CheckInventory(const VS::Items::InventoryContents& actual,
-                             const VS::Items::InventoryContents& expected) {
-    CHECK(std::memcmp(&actual, &expected, sizeof(actual)) == 0);
+  static void CheckInventory(const items::InventoryModel& actual,
+                             const items::InventoryState& expected) {
+    CHECK(actual.State() == expected);
   }
 
-  void CheckTransfer() {
-    const auto before = VS::Items::inventory;
-    const auto source_before = source;
-    const bool fits = occupied.parents < 8 && occupied.gems + attached <= 48 &&
-                      (shield || (occupied.blades < 16 && occupied.grips < 16));
-    const int result = fits ? occupied.parents + 1 : 0;
-    CHECK(CopyEquipment(false) == result);
-    CheckInventory(VS::Items::inventory, before);
+  void CheckTransfer(bool transfer) {
+    const auto before = Target().State();
+    const auto source_before = source.State();
+    const auto held = HeldHandles(Target());
+    const auto original_handles = HeldHandles(source);
+    const auto& policy = Target().Policy();
+    const bool fits =
+        occupied.parents < policy.Capacity(source_item.table) &&
+        occupied.gems + attached <= policy.Capacity(InventoryTable::kGem) &&
+        (shield || (occupied.blades < policy.Capacity(InventoryTable::kBlade) &&
+                    occupied.grips < policy.Capacity(InventoryTable::kGrip)));
+    const auto expected = fits ? ExpectedInventory(before) : before;
+    CHECK(loot_menu::CanClaimStagedItem(Target(), source_item, source)
+              .has_value() == fits);
+    CheckInventory(Target(), before);
     CheckInventory(source, source_before);
-    CHECK(CopyEquipment(true) == result);
-    CheckInventory(source, source_before);
-    CheckInventory(VS::Items::inventory,
-                   fits ? ExpectedInventory(before) : before);
+    const auto result =
+        transfer ? loot_menu::ClaimStagedItem(Target(), source_item, source)
+                 : inventory::CopyLiveItem(Target(), source_item, source);
+    CHECK(result.has_value() == fits);
+    CheckInventory(Target(), expected);
+    CheckInventory(source,
+                   fits && transfer ? items::InventoryState{} : source_before);
+    CheckHeldHandles(Target(), held);
+    CHECK(std::ranges::all_of(original_handles, [&](ItemHandle handle) {
+      return source.Check(handle).has_value() == (!fits || !transfer);
+    }));
+    if (result) CheckAssembly(Target(), *result);
+  }
+
+  static void CheckAssembly(const items::InventoryModel& model,
+                            ItemHandle root) {
+    CHECK(model.Check(root));
+    const items::GemSockets* sockets = nullptr;
+    if (const auto* weapon = model.Weapon(root)) {
+      CHECK_FALSE(weapon->equipped);
+      const auto blade =
+          InventoryHandle(model, InventoryTable::kBlade, weapon->blade);
+      const auto grip =
+          InventoryHandle(model, InventoryTable::kGrip, weapon->grip);
+      CHECK(InventoryValue(model.Parent(blade)) == root);
+      CHECK(InventoryValue(model.Parent(grip)) == root);
+      sockets = &weapon->gems;
+    } else if (const auto* shield = model.Shield(root)) {
+      CHECK_FALSE(shield->equipped);
+      sockets = &shield->gems;
+    }
+    if (sockets == nullptr) FAIL("copied root is not equipment");
+    for (const auto& socket : *sockets) {
+      if (!socket) continue;
+      const auto gem = InventoryHandle(model, InventoryTable::kGem, *socket);
+      CHECK(InventoryValue(model.Parent(gem)) == root);
+    }
   }
 };
 
@@ -2489,16 +2983,19 @@ TEST_CASE("Armor-wearing arts saturate both original DP application stages",
 TEST_CASE("Rejected loot transfers leave partial misc stacks unchanged",
           "[combat][loot][inventory-capacity]") {
   LootInventoryFixture fixture;
-  CHECK(fixture.Copy(false) == 0);
-  CHECK(static_cast<int>(VS::Items::inventory.misc[0].count) == 99);
-  CHECK(fixture.Copy(true) == 0);
-  CHECK(static_cast<int>(VS::Items::inventory.misc[0].count) == 99);
-  CHECK(fixture.source.misc[0].count == 2);
-  VS::Items::inventory.misc[63] = {};
-  CHECK(fixture.Copy(true) == 64);
-  CHECK(VS::Items::inventory.misc[0].count +
-            VS::Items::inventory.misc[63].count ==
-        101);
+  fixture.CheckQueryUnchanged(false);
+  static_cast<void>(fixture.CheckWrite(false, true));
+  auto& target = fixture.Target();
+  const auto incoming = fixture.SourceItem();
+  const auto last = target.Policy().Capacity(InventoryTable::kMisc) - 1U;
+  const auto vacated = InventoryHandle(target, InventoryTable::kMisc, last);
+  InventoryOk(target.Remove(vacated));
+  const auto received = InventoryValue(
+      loot_menu::ClaimStagedItem(target, incoming, fixture.source));
+  CHECK(received.slot == last);
+  CHECK(MiscCount(target, 0) + MiscCount(target, last) == 101);
+  CHECK_FALSE(target.Check(vacated));
+  CHECK_FALSE(fixture.source.Check(incoming));
 }
 
 TEST_CASE("Misc loot capacity queries and writes preserve stack limits",
@@ -2507,38 +3004,51 @@ TEST_CASE("Misc loot capacity queries and writes preserve stack limits",
   const int first = GENERATE(1, 98, 99, 100);
   const int second = GENERATE(-1, 1, 99, 100);
   const int incoming = GENERATE(1, 2, 100);
+  const bool reverse_order = GENERATE(false, true);
+  const bool transfer = GENERATE(false, true);
   LootInventoryFixture fixture;
-  auto& inventory = VS::Items::inventory;
-  inventory.misc[0].count =
-      static_cast<decltype(inventory.misc[0].count)>(first);
-  if (second >= 0) {
-    inventory.misc[1].id = 323;
-    inventory.misc[1].count =
-        static_cast<decltype(inventory.misc[1].count)>(second);
-  }
-  if (free_slot) inventory.misc[63] = {};
-  fixture.source.misc[0].count =
-      static_cast<decltype(fixture.source.misc[0].count)>(incoming);
+  fixture.Configure(first, second, incoming, free_slot, reverse_order);
   const int stack_space = 100 - first + (second >= 0 ? 100 - second : 0);
   const int capacity = stack_space + (free_slot ? 100 : 0);
-  const int expected =
-      incoming <= stack_space ? 1 : (incoming <= capacity ? 64 : 0);
-  fixture.CheckQueryUnchanged(expected);
-  fixture.CheckWrite(expected);
+  const bool fits = incoming <= capacity;
+  fixture.CheckQueryUnchanged(fits);
+  const auto received = fixture.CheckWrite(fits, transfer);
+  if (!received) return;
+  const int second_space = second >= 0 ? 100 - second : 0;
+  const int first_gain =
+      std::min(100 - first,
+               reverse_order ? std::max(0, incoming - second_space) : incoming);
+  const int second_gain = std::min(
+      second_space,
+      reverse_order ? incoming : std::max(0, incoming - (100 - first)));
+  CHECK(MiscCount(fixture.Target(), 0) == first + first_gain);
+  if (second >= 0) {
+    CHECK(MiscCount(fixture.Target(), 1) == second + second_gain);
+  }
+  const int remaining = incoming - first_gain - second_gain;
+  if (remaining != 0) {
+    const auto last =
+        fixture.Target().Policy().Capacity(InventoryTable::kMisc) - 1U;
+    CHECK(received->slot == last);
+    CHECK(MiscCount(fixture.Target(), last) == remaining);
+  } else {
+    CHECK(received->slot == (reverse_order && second_gain != 0 ? 1
+                             : first_gain != 0                 ? 0
+                                                               : 1));
+  }
 }
 
 TEST_CASE("Unmatched misc loot uses only available stock slots",
           "[combat][loot][inventory-capacity]") {
   const int occupied = GENERATE(0, 1, 63, 64);
+  const bool transfer = GENERATE(false, true);
   LootInventoryFixture fixture;
-  VS::Items::inventory = {};
-  for (int slot = 0; slot < occupied; ++slot) {
-    VS::Items::inventory.misc[slot].id = 324;
-    VS::Items::inventory.misc[slot].count = 100;
-  }
-  const int expected = occupied < 64 ? occupied + 1 : 0;
-  fixture.CheckQueryUnchanged(expected);
-  fixture.CheckWrite(expected);
+  fixture.FillMiscStock(occupied);
+  const bool fits =
+      occupied < fixture.Target().Policy().Capacity(InventoryTable::kMisc);
+  fixture.CheckQueryUnchanged(fits);
+  const auto received = fixture.CheckWrite(fits, transfer);
+  if (received) CHECK(received->slot == occupied);
 }
 
 TEST_CASE("Guaranteed enemy items retain both entries without random draws",
@@ -2552,10 +3062,8 @@ TEST_CASE("Guaranteed enemy items retain both entries without random draws",
   source[1].id = (present & 2) != 0 ? 324 : 0;
   source[1].count = 3;
   VS::Items::BattleLoot loot{};
-  loot.misc[2].item_id = 325;
-  loot.misc[2].count = 1;
-  loot.misc[2].difficulty_flags = 2;
-  CHECK(CopyLegacyGuaranteedDrops(loot, source) == (present != 0));
+  loot.misc[2] = {2, MiscValue(325, 1)};
+  CHECK(CopyGuaranteedDrops(loot, source) == (present != 0));
   CheckLootItem(loot.misc[0], source[0].id, source[0].id != 0 ? 2 : 0,
                 source[0].id != 0 ? 3 : 0);
   CheckLootItem(loot.misc[1], source[1].id, source[1].id != 0 ? 3 : 0,
@@ -2575,7 +3083,7 @@ TEST_CASE("Random enemy items use the strict original 255-value threshold",
   source.drop_rate = static_cast<decltype(source.drop_rate)>(rate);
   VS::Items::BattleLoot loot{};
   const bool success = roll < rate;
-  CHECK(RollLegacyItemDrop(loot, source) == success);
+  CHECK(RollItemDrop(loot, source) == success);
   CheckLootItem(loot.misc[2], 325, success ? 1 : 0, success ? 3 : 0);
   fixture.CheckOneForcedDraw();
 }
@@ -2587,7 +3095,7 @@ TEST_CASE("Absent random enemy items consume no draw",
   VS::Items::MiscItemDrop source{};
   source.drop_rate = static_cast<decltype(source.drop_rate)>(255);
   VS::Items::BattleLoot loot{};
-  CHECK(!RollLegacyItemDrop(loot, source));
+  CHECK(!RollItemDrop(loot, source));
   CheckLootItem(loot.misc[2], 0, 0, 0);
   fixture.CheckSequence(expected);
 }
@@ -2601,7 +3109,8 @@ TEST_CASE("Enemy loot rolls equipment before its optional item candidate",
   EnemyLootFixture fixture;
   fixture.SetGuaranteed(guaranteed);
   for (int index = 0; index < armor_count; ++index) {
-    fixture.stats.limbs[index].armor.armor.id = 1;
+    fixture.stats.limbs[index].armor.armor =
+        EquipmentDropPart(static_cast<std::uint16_t>(149 + index));
   }
   VS::Core::Random expected;
   for (int index = 0; index < 3 + armor_count; ++index) expected.Next(255);
@@ -2714,13 +3223,10 @@ TEST_CASE("Loot staging filters difficulty and incomplete misc candidates",
   EnemyLootFixture fixture;
   VS::State::stateFlags.difficulty = static_cast<char>(difficulty);
   VS::Items::BattleLoot loot{};
-  loot.misc[0].item_id = has_id ? 323 : 0;
-  loot.misc[0].count = has_count ? 2 : 0;
-  loot.misc[0].difficulty_flags = static_cast<char>(flags);
-  loot.misc[1].item_id = 324;
-  loot.misc[1].count = 3;
-  loot.misc[1].difficulty_flags = 3;
-  loot.misc[2].item_id = 325;
+  loot.misc[0] = {static_cast<std::uint8_t>(flags),
+                  MiscValue(has_id ? 323 : 0, has_count ? 2 : 0)};
+  loot.misc[1] = {3, MiscValue(324, 3)};
+  loot.misc[2].item = MiscValue(325, 0);
   const bool eligible = has_id && has_count && (flags & (difficulty + 1)) != 0;
   VS::Menu::Loot::Live::StageDropRecord(&loot);
   fixture.DeliverRows(eligible ? 2 : 1);
@@ -2757,37 +3263,128 @@ TEST_CASE("Composite equipment loot respects component capacities atomically",
   const int blades = GENERATE_COPY(shield ? 0 : parents, 15, 16);
   const int grips = GENERATE_COPY(shield ? 0 : parents, 15, 16);
   const int gems = GENERATE(0, 45, 46, 47, 48);
-  const int attached = GENERATE(0, 1, 2, 3);
-  EquipmentLootFixture fixture(shield, attached,
-                               {parents, blades, grips, gems});
-  fixture.CheckTransfer();
+  const unsigned sockets = GENERATE(0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U);
+  const bool transfer = GENERATE(false, true);
+  EquipmentLootFixture fixture(shield, sockets, {parents, blades, grips, gems});
+  fixture.CheckTransfer(transfer);
+}
+
+TEST_CASE("Loot copies and claims reject handles issued by another owner",
+          "[combat][loot][inventory-capacity]") {
+  const auto category =
+      static_cast<items::ItemCategory>(GENERATE(0, 1, 2, 3, 4, 5, 6));
+  const bool transfer = GENERATE(false, true);
+  auto source = test_items::EmptyInventory();
+  const auto handle =
+      InventoryValue(StageCategory(category, EquipmentBundle(5), source));
+  auto foreign = source;
+  auto target = test_items::EmptyInventory();
+  const auto held = InventoryValue(target.Add(MiscValue(324, 1)));
+  const auto before = target.State();
+  const auto original = foreign.State();
+  CHECK_FALSE(inventory::CanCopyItem(target, handle, foreign));
+  const auto result = transfer
+                          ? loot_menu::ClaimStagedItem(target, handle, foreign)
+                          : inventory::CopyItem(target, handle, foreign);
+  CHECK_FALSE(result);
+  CHECK(target.State() == before);
+  CHECK(foreign.State() == original);
+  CHECK(target.Check(held));
+  CHECK(source.Check(handle));
+}
+
+TEST_CASE("Removed loot handles cannot address replacement instances",
+          "[combat][loot][inventory-capacity]") {
+  const auto category =
+      static_cast<items::ItemCategory>(GENERATE(0, 1, 2, 3, 4, 5, 6));
+  const bool transfer = GENERATE(false, true);
+  auto source = test_items::EmptyInventory();
+  const auto value = EquipmentBundle(5);
+  const auto old = InventoryValue(StageCategory(category, value, source));
+  InventoryOk(source.Remove(old));
+  const auto replacement =
+      InventoryValue(StageCategory(category, value, source));
+  auto target = test_items::EmptyInventory();
+  const auto before = source.State();
+  const auto result = transfer ? loot_menu::ClaimStagedItem(target, old, source)
+                               : inventory::CopyItem(target, old, source);
+  CHECK_FALSE(result);
+  CHECK(target.State() == items::InventoryState{});
+  CHECK(source.State() == before);
+  CHECK(source.Check(replacement));
+  CHECK(replacement.slot == old.slot);
+  CHECK(replacement.owner == old.owner);
+}
+
+TEST_CASE("Attached loot components refuse transfer before native detachment",
+          "[combat][loot][equipment-drops]") {
+  const bool shield = GENERATE(false, true);
+  auto source = test_items::EmptyInventory();
+  const auto value = EquipmentBundle(5);
+  const auto root = InventoryValue(StageCategory(
+      shield ? items::ItemCategory::kShield : items::ItemCategory::kWeapon,
+      value, source));
+  const auto gem = InventoryHandle(source, InventoryTable::kGem);
+  auto target = test_items::EmptyInventory();
+  const auto original = source.State();
+  CHECK_FALSE(loot_menu::CanClaimStagedItem(target, gem, source));
+  CHECK_FALSE(loot_menu::ClaimStagedItem(target, gem, source));
+  CHECK(target.State() == items::InventoryState{});
+  CHECK(source.State() == original);
+  InventoryOk(shield ? source.SetGems(root, {}) : source.Disassemble(root));
+  const auto received =
+      InventoryValue(loot_menu::ClaimStagedItem(target, gem, source));
+  CHECK(target.Gem(received) != nullptr);
+  CHECK_FALSE(InventoryValue(target.Parent(received)));
+  CHECK_FALSE(source.Check(gem));
+}
+
+TEST_CASE("Wide native gem sockets survive equipment stats and transfers",
+          "[combat][loot][equipment-drops]") {
+  const bool shield = GENERATE(false, true);
+  const auto slot =
+      static_cast<std::uint16_t>(GENERATE(127, 128, 255, 256, 299));
+  const auto bundle = EquipmentBundle(4);
+  auto source = WideSocketInventory(bundle, shield, slot);
+  const auto root = InventoryHandle(
+      source, shield ? InventoryTable::kShield : InventoryTable::kWeapon);
+  const auto gem = InventoryHandle(source, InventoryTable::kGem, slot);
+  CHECK(LoadedLastGem(source, root) == gem);
+  auto target = test_items::EmptyInventory();
+  const auto received =
+      InventoryValue(loot_menu::ClaimStagedItem(target, root, source));
+  if (const auto& expected = bundle.weapon.gems.at(2)) {
+    CheckTransferredWideGem(target, received, *expected);
+  } else {
+    FAIL("fixture socket is missing");
+  }
+  CHECK_FALSE(source.Check(root));
+  CHECK_FALSE(source.Check(gem));
 }
 
 TEST_CASE("Weapon drops preserve properties at every original rate boundary",
           "[combat][loot][equipment-drops]") {
   const int roll = GENERATE(Catch::Generators::range(0, 255));
   const int rate = GENERATE_COPY(0, roll, roll + 1, 255);
-  CheckEquipmentRoll(
-      roll, rate,
-      RollLegacyDrop<VS::Items::LootedWeapon, VS::Items::WeaponLoadout,
-                     &VS::Items::RollEnemyWeaponDrop>);
+  CheckEquipmentRoll(roll, rate,
+                     RollDrop<VS::Items::LootedWeapon, VS::Items::WeaponLoadout,
+                              &VS::Items::RollEnemyWeaponDrop>);
 }
 
 TEST_CASE("Shield drops preserve properties at every original rate boundary",
           "[combat][loot][equipment-drops]") {
   const int roll = GENERATE(Catch::Generators::range(0, 255));
   const int rate = GENERATE_COPY(0, roll, roll + 1, 255);
-  CheckEquipmentRoll(
-      roll, rate,
-      RollLegacyDrop<VS::Items::LootedShield, VS::Items::ShieldLoadout,
-                     &VS::Items::RollEnemyShieldDrop>);
+  CheckEquipmentRoll(roll, rate,
+                     RollDrop<VS::Items::LootedShield, VS::Items::ShieldLoadout,
+                              &VS::Items::RollEnemyShieldDrop>);
 }
 
 TEST_CASE("Armor drops preserve properties at every original rate boundary",
           "[combat][loot][equipment-drops]") {
   const int roll = GENERATE(Catch::Generators::range(0, 255));
   const int rate = GENERATE_COPY(0, roll, roll + 1, 255);
-  CheckEquipmentRoll(roll, rate, RollLegacyArmorDrop);
+  CheckEquipmentRoll(roll, rate, RollArmorDrop);
 }
 
 TEST_CASE("Accessory drops preserve properties at every original rate boundary",
@@ -2796,8 +3393,8 @@ TEST_CASE("Accessory drops preserve properties at every original rate boundary",
   const int rate = GENERATE_COPY(0, roll, roll + 1, 255);
   CheckEquipmentRoll(
       roll, rate,
-      RollLegacyDrop<VS::Items::LootedArmor, VS::Items::AccessorySpawnLoadout,
-                     &VS::Items::RollEnemyAccessoryDrop>);
+      RollDrop<VS::Items::LootedArmor, VS::Items::AccessorySpawnLoadout,
+               &VS::Items::RollEnemyAccessoryDrop>);
 }
 
 TEST_CASE("Six limb rolls retain only the first two successful armor drops",
@@ -2829,7 +3426,7 @@ TEST_CASE("Six limb rolls retain only the first two successful armor drops",
       CheckEquipmentDrop(loot.armor[index],
                          fixture.stats.limbs[selected[index]].armor);
     }
-    if (selected.size() == 1) CheckZeroedDrop(loot.armor[1]);
+    if (selected.size() == 1) CheckEmptyDrop(loot.armor[1]);
   }
   fixture.random.CheckSequence(expected);
   fixture.CheckCleared();
@@ -2839,36 +3436,38 @@ TEST_CASE("Armor and accessory claims honor the original shared bag capacity",
           "[combat][loot][equipment-drops]") {
   const int count = GENERATE(0, 15, 16);
   const int id = GENERATE(149, 237);
+  const bool transfer = GENERATE(false, true);
   LootInventoryFixture fixture;
-  VS::Items::inventory = {};
-  fixture.source = {};
-  auto part = EquipmentDropPart(static_cast<std::uint16_t>(id));
-  VS::Items::WriteLiveInventoryArmorStats(&fixture.source.armor[0], &part);
-  fixture.source.armor[0].index = 1;
+  auto& target = fixture.Target();
+  ClearInventory(target);
+  ClearInventory(fixture.source);
+  const auto part = EquipmentDropPart(static_cast<std::uint16_t>(id));
+  const auto armor =
+      NativeDropPart<items::ArmorItem>(part, items::WriteInventoryArmorStats);
+  const auto incoming = InventoryValue(fixture.source.Add(armor));
   for (int index = 0; index < count; ++index) {
-    VS::Items::inventory.armor[index].id = 150;
-    VS::Items::inventory.armor[index].index =
-        static_cast<std::uint8_t>(index + 1);
+    InventoryValue(target.Add(test_items::InventoryArmor(150)));
   }
-  auto expected = VS::Items::inventory;
-  const auto source_before = fixture.source;
-  CHECK(VS::Items::Inventory::CopyLiveItem(
-            static_cast<int>(VS::Items::ItemCategory::kArmor),
-            &VS::Items::inventory, 0,
-            &fixture.source) == (count < 16 ? count + 1 : 0));
-  EquipmentLootFixture::CheckInventory(VS::Items::inventory, expected);
-  CHECK(VS::Items::Inventory::CopyLiveItem(
-            static_cast<int>(VS::Items::ItemCategory::kArmor) |
-                VS::Items::Inventory::kCopyItemWrite,
-            &VS::Items::inventory, 0,
-            &fixture.source) == (count < 16 ? count + 1 : 0));
-  if (count < 16) {
-    expected.armor[count] = fixture.source.armor[0];
-    expected.armor[count].index = static_cast<std::uint8_t>(count + 1);
-    expected.armor[count].limb = 0;
+  const bool fits = count < target.Policy().Capacity(InventoryTable::kArmor);
+  auto expected = target.State();
+  const auto source_before = fixture.source.State();
+  const auto held = HeldHandles(target);
+  CHECK(loot_menu::CanClaimStagedItem(target, incoming, fixture.source)
+            .has_value() == fits);
+  EquipmentLootFixture::CheckInventory(target, expected);
+  const auto received =
+      transfer ? loot_menu::ClaimStagedItem(target, incoming, fixture.source)
+               : inventory::CopyLiveItem(target, incoming, fixture.source);
+  CHECK(received.has_value() == fits);
+  if (fits) {
+    expected.armor.push_back({static_cast<std::uint16_t>(count), armor});
   }
-  EquipmentLootFixture::CheckInventory(VS::Items::inventory, expected);
-  EquipmentLootFixture::CheckInventory(fixture.source, source_before);
+  EquipmentLootFixture::CheckInventory(target, expected);
+  EquipmentLootFixture::CheckInventory(
+      fixture.source,
+      transfer && fits ? items::InventoryState{} : source_before);
+  CheckHeldHandles(target, held);
+  CHECK(fixture.source.Check(incoming).has_value() == (!transfer || !fits));
 }
 
 TEST_CASE(
@@ -2880,9 +3479,7 @@ TEST_CASE(
   EquipmentStagingFixture fixture;
   VS::State::stateFlags.difficulty = static_cast<char>(difficulty);
   for (int index = 0; index < armor_count; ++index) {
-    VS::Items::inventory.armor[index].id = 150;
-    VS::Items::inventory.armor[index].index =
-        static_cast<std::uint8_t>(index + 1);
+    InventoryValue(fixture.Target().Add(test_items::InventoryArmor(150)));
   }
   fixture.Stage(flags);
   const bool allowed = (flags & (difficulty + 1)) != 0;
@@ -2892,7 +3489,7 @@ TEST_CASE(
     fixture.CheckWeaponParts();
     fixture.CheckShieldParts();
   } else {
-    CheckZeroedDrop(fixture.source);
+    CHECK(fixture.source.State() == items::InventoryState{});
   }
   VS::Core::Random expected;
   for (int index = 0; index < 5; ++index) expected.Next(255);
@@ -2903,49 +3500,51 @@ TEST_CASE(
 TEST_CASE("Loot staging uses every slot of the original inventory capacities",
           "[combat][loot][staging-capacity]") {
   const int category = GENERATE(0, 1, 2, 3, 4, 5, 6);
-  const std::array capacities{8, 16, 16, 8, 16, 48, 64};
   EnemyLootFixture fixture;
-  VS::Items::BattleLoot loot{};
-  loot.weapon.blade.id = 14;
-  loot.weapon.grip.id = 96;
-  loot.blade.blade.id = 14;
-  loot.grip.grip.id = 96;
-  loot.shield.shield.id = 147;
-  loot.armor[0].armor.id = 149;
-  loot.gem.gem.id = 300;
-  loot.misc[0].item_id = 323;
-  loot.misc[0].count = 1;
-  const std::array<int (*)(VS::Items::BattleLoot&), 7> stage{
-      [](VS::Items::BattleLoot& value) {
-        return VS::Menu::Loot::Live::StageWeapon(&value.weapon);
-      },
-      [](VS::Items::BattleLoot& value) {
-        return VS::Menu::Loot::Live::StageBlade(&value.blade.blade, 0);
-      },
-      [](VS::Items::BattleLoot& value) {
-        return VS::Menu::Loot::Live::StageGrip(&value.grip.grip, 0);
-      },
-      [](VS::Items::BattleLoot& value) {
-        return VS::Menu::Loot::Live::StageShield(&value.shield);
-      },
-      [](VS::Items::BattleLoot& value) {
-        return VS::Menu::Loot::Live::StageArmor(&value.armor[0].armor);
-      },
-      [](VS::Items::BattleLoot& value) {
-        return VS::Menu::Loot::Live::StageGem(&value.gem.gem, 0);
-      },
-      [](VS::Items::BattleLoot& value) {
-        return VS::Menu::Loot::Live::StageMiscItem(&value.misc[0]);
-      }};
-  for (int index = 0; index < capacities[category]; ++index) {
+  const auto loot = EquipmentBundle(0);
+  const auto table =
+      inventory::TableForCategory(static_cast<items::ItemCategory>(category));
+  if (!table) FAIL("fixture category has no inventory table");
+  const auto capacity = fixture.source.Policy().Capacity(*table);
+  const std::array<std::optional<ItemHandle> (*)(const items::BattleLoot&), 7>
+      stage{[](const items::BattleLoot& value) {
+              return VS::Menu::Loot::Live::StageWeapon(&value.weapon);
+            },
+            [](const items::BattleLoot& value) {
+              return VS::Menu::Loot::Live::StageBlade(&value.blade.blade);
+            },
+            [](const items::BattleLoot& value) {
+              return VS::Menu::Loot::Live::StageGrip(&value.grip.grip);
+            },
+            [](const items::BattleLoot& value) {
+              return VS::Menu::Loot::Live::StageShield(&value.shield);
+            },
+            [](const items::BattleLoot& value) {
+              return VS::Menu::Loot::Live::StageArmor(&value.armor[0].armor);
+            },
+            [](const items::BattleLoot& value) {
+              return VS::Menu::Loot::Live::StageGem(&value.gem.gem);
+            },
+            [](const items::BattleLoot& value) {
+              return VS::Menu::Loot::Live::StageMiscItem(&value.misc[0]);
+            }};
+  std::vector<ItemHandle> staged;
+  for (std::size_t index = 0; index < capacity; ++index) {
     CAPTURE(category, index);
-    CHECK(stage[category](loot) == index + 1);
-    CHECK(VS::Items::Inventory::CountLiveItems(category, &fixture.source) ==
-          index + 1);
+    const auto item = stage[category](loot);
+    if (!item) FAIL("staging refused an available native slot");
+    staged.push_back(*item);
+    CHECK(item->slot == index);
+    CHECK(item->table == *table);
+    CHECK(std::cmp_equal(
+        VS::Items::Inventory::CountLiveItems(category, &fixture.source),
+        index + 1));
+    CheckHeldHandles(fixture.source, staged);
   }
-  const auto full = fixture.source;
-  CHECK(stage[category](loot) == 0);
+  const auto full = fixture.source.State();
+  CHECK_FALSE(stage[category](loot));
   EquipmentLootFixture::CheckInventory(fixture.source, full);
+  CheckHeldHandles(fixture.source, staged);
 }
 
 TEST_CASE("Composite loot staging preflights all component storage",
@@ -2955,31 +3554,32 @@ TEST_CASE("Composite loot staging preflights all component storage",
   const int blades = GENERATE_COPY(shield ? 0 : parents, 15, 16);
   const int grips = GENERATE_COPY(shield ? 0 : parents, 15, 16);
   const int gems = GENERATE(0, 45, 46, 47, 48);
-  const int attached = GENERATE(0, 1, 2, 3);
+  const unsigned sockets = GENERATE(0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U);
+  const int attached = std::popcount(sockets);
   EnemyLootFixture fixture;
   EquipmentLootFixture::FillTarget(fixture.source, shield,
                                    {parents, blades, grips, gems});
-  VS::Items::BattleLoot loot{};
-  auto part = EquipmentDropPart(14);
-  VS::Items::WriteLiveInventoryBladeStats(&loot.weapon.blade, &part);
-  part.id = 96;
-  VS::Items::WriteLiveInventoryGripStats(&loot.weapon.grip, &part);
-  part.id = 147;
-  VS::Items::WriteLiveInventoryArmorStats(&loot.shield.shield, &part);
-  for (int index = 0; index < attached; ++index) {
-    part.id = static_cast<std::uint16_t>(300 + index);
-    VS::Items::WriteLiveInventoryGemStats(&loot.weapon.gems[index], &part);
-    VS::Items::WriteLiveInventoryGemStats(&loot.shield.gems[index], &part);
-  }
-  const auto before = fixture.source;
+  const auto loot = EquipmentBundle(sockets);
+  const auto before = fixture.source.State();
+  const auto held = HeldHandles(fixture.source);
   const auto input_before = loot;
-  const bool fits = parents < 8 && gems + attached <= 48 &&
-                    (shield || (blades < 16 && grips < 16));
-  const int result = shield ? VS::Menu::Loot::Live::StageShield(&loot.shield)
-                            : VS::Menu::Loot::Live::StageWeapon(&loot.weapon);
-  CHECK(result == (fits ? parents + 1 : 0));
-  CHECK(std::memcmp(&loot, &input_before, sizeof(loot)) == 0);
+  const auto& policy = fixture.source.Policy();
+  const bool fits =
+      parents < policy.Capacity(shield ? InventoryTable::kShield
+                                       : InventoryTable::kWeapon) &&
+      gems + attached <= policy.Capacity(InventoryTable::kGem) &&
+      (shield || (blades < policy.Capacity(InventoryTable::kBlade) &&
+                  grips < policy.Capacity(InventoryTable::kGrip)));
+  const auto result = shield ? VS::Menu::Loot::Live::StageShield(&loot.shield)
+                             : VS::Menu::Loot::Live::StageWeapon(&loot.weapon);
+  CHECK(result.has_value() == fits);
+  CHECK(loot == input_before);
   if (!fits) EquipmentLootFixture::CheckInventory(fixture.source, before);
+  CheckHeldHandles(fixture.source, held);
+  if (result) {
+    CHECK(result->slot == parents);
+    EquipmentLootFixture::CheckAssembly(fixture.source, *result);
+  }
   CHECK(VS::Items::Inventory::CountLiveItems(
             static_cast<int>(VS::Items::ItemCategory::kGem), &fixture.source) ==
         gems + (fits ? attached : 0));
@@ -3009,8 +3609,7 @@ TEST_CASE("Pending loot pages reset safely before source release and reopen",
   const auto first = VS::Items::lootListHead->loot;
   VS::Menu::Loot::Live::ResetPaging();
   CHECK(VS::Menu::Loot::Live::AdvanceStagedInventory() == 0);
-  CHECK(std::memcmp(&VS::Items::lootListHead->loot, &first, sizeof(first)) ==
-        0);
+  CHECK(VS::Items::lootListHead->loot == first);
   VS::Menu::Loot::Live::BuildStagedInventory(VS::Items::lootListHead);
   REQUIRE(VS::Menu::Loot::lootListCount == 16);
   fixture.CheckCleared();
@@ -3029,18 +3628,18 @@ TEST_CASE("Single chest loot remains intact when staging is abandoned",
           "[combat][loot][staging-capacity]") {
   EnemyLootFixture fixture;
   VS::Items::BattleLoot chest{};
-  chest.misc[0] = {323, 3, 2};
-  chest.misc[1] = {467, 3, 1};
+  chest.misc[0] = {3, MiscValue(323, 2)};
+  chest.misc[1] = {3, MiscValue(467, 1)};
   VS::Menu::Framework::SetSessionLootEntry(&chest);
   const auto before = chest;
   VS::Menu::Loot::Live::BuildStagedInventory(nullptr);
   REQUIRE(VS::Menu::Loot::lootListCount == 2);
   CHECK(VS::Menu::Loot::Live::AdvanceStagedInventory() == 0);
   VS::Menu::Loot::Live::ResetPaging();
-  CHECK(std::memcmp(&chest, &before, sizeof(chest)) == 0);
+  CHECK(chest == before);
   VS::Menu::Loot::Live::BuildStagedInventory(nullptr);
   fixture.DeliverRows(2);
-  CHECK(std::memcmp(&chest, &before, sizeof(chest)) == 0);
+  CHECK(chest == before);
 }
 
 TEST_CASE("Loot menu cancellation retains the page until positive confirmation",
@@ -3048,14 +3647,13 @@ TEST_CASE("Loot menu cancellation retains the page until positive confirmation",
   LootPagingMenuFixture fixture;
   fixture.QueueArmorBatch();
   VS::Menu::Loot::Live::BuildStagedInventory(VS::Items::lootListHead);
-  const auto before = fixture.source;
+  const auto before = fixture.source.State();
   const auto queued = VS::Items::lootListHead->loot;
   fixture.OpenLeaveConfirmation();
   fixture.Step(VS::Input::Cross);
   CHECK(VS::Menu::Loot::lootListCount == 16);
   EquipmentLootFixture::CheckInventory(fixture.source, before);
-  CHECK(std::memcmp(&VS::Items::lootListHead->loot, &queued, sizeof(queued)) ==
-        0);
+  CHECK(VS::Items::lootListHead->loot == queued);
   fixture.SettleRows();
   fixture.Step();
   fixture.OpenLeaveConfirmation();
@@ -3076,7 +3674,7 @@ TEST_CASE("Loot menu take-all advances only after the current claims finish",
   }
   REQUIRE(VS::Menu::Loot::lootListCount == 8);
   fixture.CheckClaims(16, 16);
-  VS::Items::inventory = {};
+  ClearInventory(fixture.Target());
   VS::Menu::Loot::Live::RefreshClaimableRows();
   fixture.Step(VS::Input::Square);
   int result = 0;
@@ -3091,17 +3689,16 @@ TEST_CASE("Loot menu cannot abandon a key while another page is pending",
           "[combat][loot][staging-capacity][loot-paging-ui]") {
   LootPagingMenuFixture fixture;
   fixture.QueueArmorBatch();
-  VS::Items::lootListHead->loot.misc[0] = {467, 3, 1};
+  VS::Items::lootListHead->loot.misc[0] = {3, MiscValue(467, 1)};
   VS::Menu::Loot::Live::BuildStagedInventory(VS::Items::lootListHead);
   REQUIRE(VS::Menu::Loot::lootListCount == 17);
-  const auto before = fixture.source;
+  const auto before = fixture.source.State();
   const auto queued = VS::Items::lootListHead->loot;
   CHECK(fixture.Tick(VS::Input::Cross) == 0);
   CHECK(fixture.Tick() == 0);
   CHECK(fixture.Tick(VS::Input::Cross) == 0);
   CHECK(VS::Menu::Loot::lootListCount == 17);
   EquipmentLootFixture::CheckInventory(fixture.source, before);
-  CHECK(std::memcmp(&VS::Items::lootListHead->loot, &queued, sizeof(queued)) ==
-        0);
+  CHECK(VS::Items::lootListHead->loot == queued);
   CHECK(VS::Menu::Loot::lootClaimed == 0);
 }

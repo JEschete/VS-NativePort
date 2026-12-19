@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace VS::Menu::Loot {
 namespace {
@@ -99,23 +102,53 @@ void RequireCategory(LootCategory category, LootTerminalHost& host) {
   }
 }
 void RequireCount(std::size_t count, LootTerminalHost& host) {
-  if (count > kLootRowCapacity) host.Refuse("loot count exceeds owned rows");
+  if (count > host.Workspace().rows.size()) {
+    host.Refuse("loot count exceeds owned rows");
+  }
 }
 void RequireItem(const LootRow& row, LootTerminalHost& host) {
   const auto category = static_cast<LootCategory>(row.category);
   RequireCategory(category, host);
-  if (row.item_index >= Items::kCategoryCapacities[row.category]) {
-    host.Refuse("loot item index outside its category table");
+  if (CheckLootRow(row, host.Workspace().inventory) !=
+      Items::ItemsStatus::kOk) {
+    host.Refuse("loot row has a stale, foreign or mismatched item handle");
+  }
+}
+void RequireRows(std::span<const LootRow> rows, std::size_t count,
+                 const Items::InventoryModel& inventory,
+                 LootTerminalHost& host) {
+  RequireCount(count, host);
+  if (count > rows.size()) host.Refuse("loot row span is too short");
+  for (const auto& row : rows.first(count)) {
+    if (CheckLootRow(row, inventory) != Items::ItemsStatus::kOk) {
+      host.Refuse("loot row has a stale, foreign or mismatched item handle");
+    }
   }
 }
 void RequireRows(std::span<const LootRow> rows, std::size_t count,
                  LootTerminalHost& host) {
-  RequireCount(count, host);
-  for (const auto& row : rows.first(count)) RequireItem(row, host);
+  RequireRows(rows, count, host.Workspace().inventory, host);
+}
+Items::ItemHandle PartHandle(const Items::InventoryModel& inventory,
+                             Items::InventoryTable table, std::size_t slot,
+                             LootTerminalHost& host) {
+  const auto part = inventory.HandleAt(table, slot);
+  if (!part) host.Refuse("loot component is missing");
+  return *part;
+}
+std::uint16_t NameId(const Items::InventoryModel& inventory,
+                     std::string_view definition, LootTerminalHost& host) {
+  const auto reference = inventory.Items().Find(definition);
+  const auto* item = reference ? inventory.Items().Get(*reference) : nullptr;
+  if (item == nullptr) host.Refuse("loot item definition is missing");
+  return static_cast<std::uint16_t>(item->legacy_id);
 }
 std::size_t SelectedRow(LootTerminalHost& host) {
   const auto& cursor = host.Runtime().cursor;
   RequireCount(cursor.count, host);
+  if (cursor.selected >= kVisibleLootRows || cursor.offset >= cursor.count) {
+    host.Refuse("selected loot row outside the visible list");
+  }
   const auto index = std::size_t{cursor.selected} + cursor.offset;
   if (cursor.selected >= kVisibleLootRows || index >= cursor.count) {
     host.Refuse("selected loot row outside the visible list");
@@ -123,9 +156,10 @@ std::size_t SelectedRow(LootTerminalHost& host) {
   RequireItem(host.Workspace().rows[index], host);
   return index;
 }
-void EraseRow(std::span<LootRow> rows, std::uint8_t& count, std::size_t index) {
+void EraseRow(std::span<LootRow> rows, std::size_t& count, std::size_t index) {
   --count;
   for (; index < count; ++index) rows[index] = rows[index + 1];
+  rows[count] = {};
 }
 void ShowPromptRow(LootTerminalHost& host, bool yes) {
   auto& row = host.SetRow(
@@ -236,42 +270,40 @@ void EndInventoryView(InventoryTransitionState& state, LootTerminalHost& host) {
   state.step = kTransitionReturn;
   if (host.Runtime().information_shown == 0) host.DismissInformation();
 }
-std::span<std::uint8_t> AttachedGems(Items::InventoryContents& inventory,
-                                     LootCategory category, std::size_t slot,
-                                     LootTerminalHost& host) {
+Items::GemSockets AttachedGems(const Items::InventoryModel& inventory,
+                               LootCategory category, Items::ItemHandle item,
+                               LootTerminalHost& host) {
   RequireCategory(category, host);
-  if (slot >= Items::kCategoryCapacities[static_cast<std::size_t>(category)]) {
-    host.Refuse("disassembly target outside inventory");
-  }
-  std::span<std::uint8_t> gems;
-  std::size_t slots = 0;
+  Items::GemSockets gems{};
   if (category == LootCategory::kWeapon) {
-    auto& weapon = inventory.weapons[slot];
-    auto* blade = Items::ReferencedSlot(inventory.blades, weapon.blade);
-    auto* grip = Items::ReferencedSlot(inventory.grips, weapon.grip);
-    if (blade == nullptr || grip == nullptr) {
-      host.Refuse("disassembly weapon has a missing blade or grip");
+    const auto* weapon = inventory.Weapon(item);
+    if (weapon == nullptr) {
+      host.Refuse("disassembly weapon is stale or foreign");
     }
-    slots = grip->gem_slots;
-    gems = weapon.gems;
+    static_cast<void>(PartHandle(inventory, Items::InventoryTable::kBlade,
+                                 weapon->blade, host));
+    static_cast<void>(PartHandle(inventory, Items::InventoryTable::kGrip,
+                                 weapon->grip, host));
+    gems = weapon->gems;
   } else if (category == LootCategory::kShield) {
-    auto& shield = inventory.shields[slot];
-    slots = shield.base.gem_slots;
-    gems = shield.gems;
+    const auto* shield = inventory.Shield(item);
+    if (shield == nullptr) {
+      host.Refuse("disassembly shield is stale or foreign");
+    }
+    gems = shield->gems;
   } else {
     host.Refuse("only weapons and shields can be disassembled");
   }
-  if (slots > gems.size()) host.Refuse("gem count exceeds disassembly owner");
-  gems = gems.first(slots);
   for (auto gem : gems) {
-    if (gem != 0 && Items::ReferencedSlot(inventory.gems, gem) == nullptr) {
-      host.Refuse("disassembly gem reference outside inventory");
+    if (gem) {
+      static_cast<void>(
+          PartHandle(inventory, Items::InventoryTable::kGem, *gem, host));
     }
   }
   return gems;
 }
-std::size_t DisassemblySlot(const DisassemblyState& state,
-                            LootTerminalHost& host) {
+Items::ItemHandle DisassemblyItem(const DisassemblyState& state,
+                                  LootTerminalHost& host) {
   RequireCount(state.saved_count, host);
   if (state.target_row >= state.saved_count) {
     host.Refuse("disassembly target outside saved loot rows");
@@ -281,36 +313,54 @@ std::size_t DisassemblySlot(const DisassemblyState& state,
     host.Refuse("disassembly target category changed during preview");
   }
   RequireItem(row, host);
-  return row.item_index;
+  return row.item;
 }
 void PreviewDisassembly(const DisassemblyState& state, LootTerminalHost& host) {
   auto& workspace = host.Workspace();
   auto& runtime = host.Runtime();
-  const auto slot = DisassemblySlot(state, host);
+  const auto item = DisassemblyItem(state, host);
   const auto gems =
-      AttachedGems(workspace.inventory, state.category, slot, host);
-  workspace.rows.fill({});
-  workspace.rows[0] = {static_cast<std::uint8_t>(state.category),
-                       static_cast<std::uint8_t>(slot), 0, kDisassemblyRoot};
+      AttachedGems(workspace.inventory, state.category, item, host);
+  const auto components = std::ranges::count_if(
+      gems, [](const auto& gem) { return gem.has_value(); });
+  const std::size_t preview_count =
+      (state.category == LootCategory::kWeapon ? 3U : 2U) +
+      static_cast<std::size_t>(components);
+  if (preview_count > workspace.rows.size()) {
+    host.Refuse("disassembly preview exceeds the owned rows");
+  }
+  std::ranges::fill(workspace.rows, LootRow{});
+  workspace.rows[0] = {static_cast<std::uint8_t>(state.category), item, 0,
+                       kDisassemblyRoot};
   if (state.category == LootCategory::kWeapon) {
-    const auto& weapon = workspace.inventory.weapons[slot];
-    workspace.rows[1] = {static_cast<std::uint8_t>(LootCategory::kBlade),
-                         static_cast<std::uint8_t>(weapon.blade - 1U), 0,
-                         kDetachedPart};
-    workspace.rows[2] = {static_cast<std::uint8_t>(LootCategory::kGrip),
-                         static_cast<std::uint8_t>(weapon.grip - 1U), 0,
-                         kDetachedPart};
+    const auto* weapon = workspace.inventory.Weapon(item);
+    if (weapon == nullptr) host.Refuse("disassembly weapon disappeared");
+    workspace.rows[1] = {
+        static_cast<std::uint8_t>(LootCategory::kBlade),
+        PartHandle(workspace.inventory, Items::InventoryTable::kBlade,
+                   weapon->blade, host),
+        0, kDetachedPart};
+    workspace.rows[2] = {
+        static_cast<std::uint8_t>(LootCategory::kGrip),
+        PartHandle(workspace.inventory, Items::InventoryTable::kGrip,
+                   weapon->grip, host),
+        0, kDetachedPart};
     runtime.cursor.count = kWeaponPartsWithRoot;
   } else {
-    workspace.rows[1] = {static_cast<std::uint8_t>(LootCategory::kShield),
-                         static_cast<std::uint8_t>(slot), 0, kDetachedShield};
+    workspace.rows[1] = {static_cast<std::uint8_t>(LootCategory::kShield), item,
+                         0, kDetachedShield};
     runtime.cursor.count = 2;
   }
   for (auto gem : gems) {
-    if (gem != 0) {
+    if (gem) {
+      if (runtime.cursor.count >= workspace.rows.size()) {
+        host.Refuse("disassembly preview exceeds the owned rows");
+      }
       workspace.rows[runtime.cursor.count++] = {
           static_cast<std::uint8_t>(LootCategory::kGem),
-          static_cast<std::uint8_t>(gem - 1U), 0, kDetachedGem};
+          PartHandle(workspace.inventory, Items::InventoryTable::kGem, *gem,
+                     host),
+          0, kDetachedGem};
     }
   }
   runtime.loot_step = kAnimationSteps;
@@ -319,27 +369,22 @@ void PreviewDisassembly(const DisassemblyState& state, LootTerminalHost& host) {
 void ApplyDisassembly(DisassemblyState& state, LootTerminalHost& host) {
   auto& workspace = host.Workspace();
   const auto count = host.Runtime().cursor.count;
-  const auto slot = DisassemblySlot(state, host);
-  auto gems = AttachedGems(workspace.inventory, state.category, slot, host);
-  if (count < 2 || std::size_t{state.saved_count} + count - 1 >
-                       workspace.working_rows.size()) {
+  const auto item = DisassemblyItem(state, host);
+  if (count < 2 ||
+      state.saved_count + count - 2 > workspace.working_rows.size()) {
     host.Refuse("disassembly component rows exceed the backup");
   }
   RequireRows(workspace.rows, count, host);
-  std::ranges::copy(std::span(workspace.rows).subspan(1, count - 1),
-                    workspace.working_rows.begin() + state.saved_count);
-  if (state.category == LootCategory::kWeapon) {
-    const auto& weapon = workspace.inventory.weapons[slot];
-    workspace.inventory.blades[weapon.blade - 1U].assembled_weapon_index = 0;
-    workspace.inventory.grips[weapon.grip - 1U].assembled_weapon_index = 0;
-  }
-  for (auto& gem : gems) {
-    if (gem == 0) continue;
-    workspace.inventory.gems[gem - 1U].set_item_index = 0;
-    gem = 0;
-  }
-  state.saved_count = static_cast<std::uint8_t>(state.saved_count + count - 1U);
+  const auto changed = state.category == LootCategory::kWeapon
+                           ? workspace.inventory.Disassemble(item)
+                           : workspace.inventory.SetGems(item, {});
+  if (!changed) host.Refuse(changed.error());
   EraseRow(workspace.working_rows, state.saved_count, state.target_row);
+  const auto destination =
+      std::span(workspace.working_rows).subspan(state.saved_count);
+  std::ranges::copy(std::span(workspace.rows).subspan(1, count - 1),
+                    destination.begin());
+  state.saved_count += count - 1;
 }
 void RestoreDisassembly(DisassemblyState& state, LootTerminalHost& host) {
   RequireCount(state.saved_count, host);
@@ -350,80 +395,115 @@ void RestoreDisassembly(DisassemblyState& state, LootTerminalHost& host) {
   host.Runtime().show_loot = 1;
   state.step = kWaitExit;
 }
-void RemoveMatchingStacks(std::span<LootRow> rows, std::uint8_t& count,
-                          Items::InventoryContents& inventory, std::uint16_t id,
-                          std::uint16_t& total, LootTerminalHost& host) {
-  RequireRows(rows, count, host);
-  for (std::size_t row = 0; row < count;) {
-    const auto entry = rows[row];
-    if (entry.category == static_cast<std::uint8_t>(LootCategory::kMisc) &&
-        inventory.misc[entry.item_index].id == id) {
-      auto& item = inventory.misc[entry.item_index];
-      if (item.count > kStackMaximum) {
-        host.Refuse("loot stack exceeds 100 items");
-      }
-      total = static_cast<std::uint16_t>(total + item.count);
-      item = {};
-      EraseRow(rows, count, row);
-    } else {
-      ++row;
-    }
+void BeginConsolidation(StackConsolidationState& state, LootTerminalHost& host,
+                        std::size_t row) {
+  auto& workspace = host.Workspace();
+  auto& runtime = host.Runtime();
+  if (workspace.inventory_backup) {
+    host.Refuse("consolidation cannot reenter an active preview");
   }
-}
-std::size_t EmptyMiscSlot(Items::InventoryContents& inventory) {
-  const auto found =
-      std::ranges::find(inventory.misc, 0, &Items::InventoryMisc::id);
-  return static_cast<std::size_t>(found - inventory.misc.begin());
+  RequireCount(runtime.cursor.count, host);
+  if (row >= runtime.cursor.count) {
+    host.Refuse("consolidation row outside loot");
+  }
+  const auto target = workspace.rows[row];
+  RequireItem(target, host);
+  if (target.category != static_cast<std::uint8_t>(LootCategory::kMisc)) {
+    host.Refuse("only misc loot can be consolidated");
+  }
+  const auto* item = workspace.inventory.Misc(target.item);
+  if (item == nullptr) host.Refuse("consolidation item disappeared");
+  const auto id = NameId(workspace.inventory, item->definition, host);
+  if (id == 0 || id >= kFirstKeyItemId) {
+    host.Refuse("consolidation requires an ordinary nonempty misc item");
+  }
+  workspace.working_rows = workspace.rows;
+  state = {};
+  runtime.show_loot = 0;
+  state.saved_count = runtime.cursor.count;
+  state.item_id = id;
+  state.definition = item->definition;
+  runtime.cursor.selected = 0;
+  runtime.cursor.offset = 0;
+  state.choice = 0;
+  state.step = kPreview;
 }
 void PreviewConsolidation(StackConsolidationState& state,
                           LootTerminalHost& host) {
-  auto workspace = host.Workspace();
-  auto count = host.Runtime().cursor.count;
-  std::uint16_t room = 0;
-  for (const auto& item : host.AshleyInventory().misc) {
-    if (item.id != state.item_id) continue;
-    if (item.count > kStackMaximum) {
-      host.Refuse("Ashley stack exceeds 100 items");
-    }
-    room = static_cast<std::uint16_t>(room + kStackMaximum - item.count);
+  auto& workspace = host.Workspace();
+  if (workspace.inventory_backup) {
+    host.Refuse("consolidation preview already open");
   }
-  std::uint16_t remaining = 0;
-  RemoveMatchingStacks(workspace.rows, count, workspace.inventory,
-                       state.item_id, remaining, host);
-  count = 0;
-  while (remaining != 0) {
-    const auto slot = EmptyMiscSlot(workspace.inventory);
-    if (slot == Items::kMiscSlots) {
-      host.Refuse("consolidation preview has no free misc slot");
+  const auto count = host.Runtime().cursor.count;
+  RequireRows(workspace.rows, count, host);
+  std::size_t room = 0;
+  for (const auto& entry : host.AshleyInventory().State().misc) {
+    if (entry.item.definition == state.definition) {
+      if (entry.item.count > kStackMaximum) {
+        host.Refuse("Ashley stack exceeds 100 items");
+      }
+      room += kStackMaximum - entry.item.count;
     }
-    auto& row = workspace.rows[count++];
-    row = {static_cast<std::uint8_t>(LootCategory::kMisc),
-           static_cast<std::uint8_t>(slot), 0,
-           static_cast<std::uint8_t>(room != 0)};
+  }
+  auto preview = workspace.inventory;
+  std::size_t remaining = 0;
+  for (const auto& row : std::span(workspace.rows).first(count)) {
+    const auto* item = workspace.inventory.Misc(row.item);
+    if (item == nullptr || item->definition != state.definition) continue;
+    if (item->count > kStackMaximum) {
+      host.Refuse("loot stack exceeds 100 items");
+    }
+    remaining += item->count;
+    const auto handle =
+        PartHandle(preview, row.item.table, row.item.slot, host);
+    const auto removed = preview.Remove(handle);
+    if (!removed) host.Refuse(removed.error());
+  }
+  std::vector<LootRow> rows(workspace.rows.size());
+  std::size_t preview_count = 0;
+  while (remaining != 0) {
     // #412: existing-stack capacity is not a supply of loot.
     const auto amount = std::min(
-        remaining, room != 0 ? std::min(room, kStackMaximum) : kStackMaximum);
-    auto& item = workspace.inventory.misc[slot];
-    item.id = state.item_id;
-    item.count = static_cast<std::uint8_t>(amount);
-    remaining = static_cast<std::uint16_t>(remaining - amount);
-    if (room != 0) room = static_cast<std::uint16_t>(room - amount);
+        remaining,
+        room != 0 ? std::min<std::size_t>(room, kStackMaximum) : kStackMaximum);
+    const auto item = preview.Add(
+        Items::MiscItem{.definition = state.definition,
+                        .count = static_cast<std::uint8_t>(amount)});
+    if (!item) host.Refuse(item.error());
+    if (preview_count >= rows.size()) {
+      host.Refuse("consolidation has no free row");
+    }
+    rows[preview_count++] = {static_cast<std::uint8_t>(LootCategory::kMisc),
+                             *item, 0, static_cast<std::uint8_t>(room != 0)};
+    remaining -= amount;
+    if (room != 0) room -= amount;
   }
-  host.Workspace() = workspace;
+  workspace.inventory_backup.emplace(std::move(workspace.inventory));
+  workspace.inventory = std::move(preview);
+  workspace.rows = std::move(rows);
   state.remaining = remaining;
   state.stack_room = room;
-  host.Runtime().cursor.count = count;
+  host.Runtime().cursor.count = preview_count;
   host.Runtime().loot_step = kAnimationSteps;
   host.Runtime().show_loot = 1;
 }
 void ApplyConsolidation(StackConsolidationState& state,
                         LootTerminalHost& host) {
-  auto workspace = host.Workspace();
-  auto count = state.saved_count;
-  std::uint16_t ignored_total = 0;
-  RemoveMatchingStacks(workspace.working_rows, count,
-                       workspace.inventory_backup, state.item_id, ignored_total,
-                       host);
+  auto& workspace = host.Workspace();
+  if (!workspace.inventory_backup) {
+    host.Refuse("missing consolidation original");
+  }
+  const auto& original = *workspace.inventory_backup;
+  RequireRows(workspace.working_rows, state.saved_count, original, host);
+  std::vector<LootRow> rows(workspace.rows.size());
+  std::size_t count = 0;
+  for (auto row : std::span(workspace.working_rows).first(state.saved_count)) {
+    const auto* item = original.Misc(row.item);
+    if (item != nullptr && item->definition == state.definition) continue;
+    row.item =
+        PartHandle(workspace.inventory, row.item.table, row.item.slot, host);
+    rows[count++] = row;
+  }
   const auto preview_count = host.Runtime().cursor.count;
   RequireRows(workspace.rows, preview_count, host);
   for (std::size_t row = 0; row < preview_count; ++row) {
@@ -431,26 +511,20 @@ void ApplyConsolidation(StackConsolidationState& state,
     if (preview.category != static_cast<std::uint8_t>(LootCategory::kMisc)) {
       host.Refuse("consolidation preview contains a non-misc row");
     }
-    const auto slot = EmptyMiscSlot(workspace.inventory_backup);
-    if (slot == Items::kMiscSlots || count == workspace.working_rows.size()) {
+    if (count == rows.size()) {
       host.Refuse("consolidation result exceeds the saved inventory");
     }
-    workspace.working_rows[count++] = {
-        static_cast<std::uint8_t>(LootCategory::kMisc),
-        static_cast<std::uint8_t>(slot), 0, preview.state};
-    auto& item = workspace.inventory_backup.misc[slot];
-    item.id = state.item_id;
-    item.count = workspace.inventory.misc[preview.item_index].count;
+    rows[count++] = preview;
   }
-  host.Workspace() = workspace;
+  workspace.working_rows = std::move(rows);
+  workspace.inventory_backup.reset();
   state.saved_count = count;
 }
 void NavigateLoot(LootCursor& cursor, const Input::PadState& buttons) {
   const auto last = cursor.count - 1U;
   if ((buttons.repeat & kUp) != 0) {
     if (cursor.count <= kVisibleLootRows) {
-      cursor.selected = static_cast<std::uint8_t>(
-          cursor.selected == 0 ? last : cursor.selected - 1U);
+      cursor.selected = cursor.selected == 0 ? last : cursor.selected - 1U;
     } else if (cursor.offset == 0) {
       if (cursor.selected != 0) {
         --cursor.selected;
@@ -466,8 +540,7 @@ void NavigateLoot(LootCursor& cursor, const Input::PadState& buttons) {
   }
   if ((buttons.repeat & kDown) == 0) return;
   if (cursor.count <= kVisibleLootRows) {
-    cursor.selected = static_cast<std::uint8_t>(
-        cursor.selected == last ? 0 : cursor.selected + 1U);
+    cursor.selected = cursor.selected == last ? 0 : cursor.selected + 1U;
   } else if (cursor.offset == cursor.count - kVisibleLootRows) {
     if (cursor.selected != kVisibleLootRows - 1) {
       ++cursor.selected;
@@ -481,11 +554,13 @@ void NavigateLoot(LootCursor& cursor, const Input::PadState& buttons) {
     ++cursor.selected;
   }
 }
-void RecordKey(const LootRow& row, LootTerminalHost& host) {
-  if (row.category != static_cast<std::uint8_t>(LootCategory::kMisc)) return;
-  RequireItem(row, host);
-  const auto id = host.Workspace().inventory.misc[row.item_index].id;
-  if (id >= kFirstKeyItemId) host.RecordKey(id);
+bool ClaimRow(const LootRow& row, LootTerminalHost& host) {
+  auto& inventory = host.Workspace().inventory;
+  const auto* item = inventory.Misc(row.item);
+  const auto id = item ? NameId(inventory, item->definition, host) : 0;
+  if (!host.ClaimItem(row)) return false;
+  if (id >= kFirstKeyItemId) host.RecordKey(static_cast<std::uint16_t>(id));
+  return true;
 }
 bool ClaimAll(LootTerminalHost& host) {
   auto& runtime = host.Runtime();
@@ -494,8 +569,7 @@ bool ClaimAll(LootTerminalHost& host) {
   const auto previous = runtime.claimed;
   for (std::size_t index = 0; index < runtime.cursor.count; ++index) {
     const auto row = rows[index];
-    if (!host.ClaimItem(row)) continue;
-    RecordKey(row, host);
+    if (!ClaimRow(row, host)) continue;
     rows[index].slide_step = 1;
     ++runtime.claimed;
   }
@@ -510,6 +584,12 @@ void ProcessLootInput(LootSelectionState& state, LootTerminalHost& host) {
   auto& runtime = host.Runtime();
   runtime.controls_enabled = 1;
   const auto buttons = host.Buttons();
+  if (runtime.cursor.count == 0) {
+    runtime.controls_enabled = 0;
+    static_cast<void>(host.LeaveMenu(true));
+    state.step = kLeave;
+    return;
+  }
   if ((buttons.pressed & kCancel) != 0) {
     host.PlaySound(LootTerminalSound::kLeave);
     runtime.controls_enabled = 0;
@@ -530,16 +610,20 @@ void ProcessLootInput(LootSelectionState& state, LootTerminalHost& host) {
     host.ShowDescription(selected);
     state.cursor_animation = host.DrawLootCursor(
         state.cursor_animation, kLootCursorX,
-        runtime.cursor.selected * kRowHeight + kLootCursorY);
+        static_cast<std::int32_t>(runtime.cursor.selected) * kRowHeight +
+            kLootCursorY);
   } else if (row.state == 0) {
     host.PlaySound(LootTerminalSound::kSelect);
     runtime.controls_enabled = 0;
     static_cast<void>(host.OrganizeMenu(index));
     state.step = kOrganize;
   } else {
+    if (!ClaimRow(row, host)) {
+      host.PlaySound(LootTerminalSound::kInvalid);
+      host.RefreshClaimableRows();
+      return;
+    }
     host.PlaySound(LootTerminalSound::kClaim);
-    RecordKey(row, host);
-    static_cast<void>(host.ClaimItem(row));
     host.Workspace().rows[index].slide_step = 1;
     state.removal_delay = kClaimDelay;
     ++runtime.claimed;
@@ -637,6 +721,7 @@ void InitializeScreen(std::uint8_t& step, LootTerminalHost& host) {
   runtime.claimed = 0;
   runtime.cursor.count = 0;
   runtime.cursor.offset = 0;
+  runtime.cursor.selected = 0;
   static_cast<void>(host.LoadItemText(true));
   host.BuildStagedInventory();
   runtime.controls_enabled = 0;
@@ -721,6 +806,9 @@ std::int32_t UpdateDisassembly(DisassemblyState& state, LootTerminalHost& host,
   auto& workspace = host.Workspace();
   auto& runtime = host.Runtime();
   if (row) {
+    if (workspace.inventory_backup) {
+      host.Refuse("disassembly cannot replace a consolidation preview");
+    }
     RequireCount(runtime.cursor.count, host);
     if (*row >= runtime.cursor.count) {
       host.Refuse("disassembly row outside loot");
@@ -729,11 +817,12 @@ std::int32_t UpdateDisassembly(DisassemblyState& state, LootTerminalHost& host,
     RequireItem(target, host);
     const auto category = static_cast<LootCategory>(target.category);
     static_cast<void>(
-        AttachedGems(workspace.inventory, category, target.item_index, host));
+        AttachedGems(workspace.inventory, category, target.item, host));
+    state = {};
     workspace.working_rows = workspace.rows;
     runtime.show_loot = 0;
     state.saved_count = runtime.cursor.count;
-    state.target_row = static_cast<std::uint8_t>(*row);
+    state.target_row = *row;
     state.category = category;
     runtime.cursor.selected = 0;
     runtime.cursor.offset = 0;
@@ -753,12 +842,15 @@ std::int32_t UpdateDisassembly(DisassemblyState& state, LootTerminalHost& host,
       state.step = kShowNo;
       break;
     case kShowNo: {
-      const auto slot = DisassemblySlot(state, host);
+      const auto item = DisassemblyItem(state, host);
       ShowPromptRow(host, false);
       if (state.category == LootCategory::kWeapon) {
-        host.SetWeaponName(slot);
+        host.SetWeaponName(item);
       } else {
-        host.SetItemName(workspace.inventory.shields[slot].base.id);
+        const auto* shield = workspace.inventory.Shield(item);
+        if (shield == nullptr) host.Refuse("disassembly shield disappeared");
+        host.SetItemName(
+            NameId(workspace.inventory, shield->base.definition, host));
       }
       host.InitializeInformation(true);
       host.SetInformation(host.Text(LootTerminalText::kDisassembleConfirm));
@@ -796,33 +888,12 @@ std::int32_t UpdateStackConsolidation(StackConsolidationState& state,
                                       LootTerminalHost& host,
                                       std::optional<std::size_t> row) {
   host.RequireBackups(true);
-  auto& workspace = host.Workspace();
-  auto& runtime = host.Runtime();
   if (row) {
-    RequireCount(runtime.cursor.count, host);
-    if (*row >= runtime.cursor.count) {
-      host.Refuse("consolidation row outside loot");
-    }
-    const auto target = workspace.rows[*row];
-    RequireItem(target, host);
-    if (target.category != static_cast<std::uint8_t>(LootCategory::kMisc)) {
-      host.Refuse("only misc loot can be consolidated");
-    }
-    const auto id = workspace.inventory.misc[target.item_index].id;
-    if (id == 0 || id >= kFirstKeyItemId) {
-      host.Refuse("consolidation requires an ordinary nonempty misc item");
-    }
-    workspace.working_rows = workspace.rows;
-    workspace.inventory_backup = workspace.inventory;
-    runtime.show_loot = 0;
-    state.saved_count = runtime.cursor.count;
-    state.item_id = id;
-    runtime.cursor.selected = 0;
-    runtime.cursor.offset = 0;
-    state.choice = 0;
-    state.step = kPreview;
+    BeginConsolidation(state, host, *row);
     return 0;
   }
+  auto& workspace = host.Workspace();
+  auto& runtime = host.Runtime();
   switch (state.step) {
     case kPreview:
       if (runtime.loot_step == kPreviewChangeStep) {
@@ -857,7 +928,10 @@ std::int32_t UpdateStackConsolidation(StackConsolidationState& state,
         RequireCount(state.saved_count, host);
         runtime.cursor.count = state.saved_count;
         workspace.rows = workspace.working_rows;
-        workspace.inventory = workspace.inventory_backup;
+        if (workspace.inventory_backup) {
+          workspace.inventory = std::move(*workspace.inventory_backup);
+          workspace.inventory_backup.reset();
+        }
         runtime.loot_step = kAnimationSteps;
         runtime.show_loot = 1;
         state.step = kWaitExit;
@@ -879,7 +953,7 @@ std::int32_t UpdateLootSelection(LootSelectionState& state,
   auto& runtime = host.Runtime();
   if (initialize) {
     runtime.cursor.selected = 0;
-    state.step = kInitialize;
+    state = {};
     return 0;
   }
   switch (state.step) {
@@ -932,7 +1006,7 @@ std::int32_t UpdateLootSelection(LootSelectionState& state,
       host.Refuse("unknown loot selection state");
   }
   runtime.previewed =
-      (state.step & kSelectionStateMask) == kInput
+      state.step == kInput
           ? static_cast<std::uint8_t>(runtime.cursor.selected + 1U)
           : kPreviewAll;
   return 0;

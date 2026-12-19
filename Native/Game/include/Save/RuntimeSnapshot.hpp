@@ -17,17 +17,17 @@ namespace VS::Game::Save {
 // first-person, non-orbit/custom projection and unfinished transitions remain
 // unsupported.
 std::expected<Snapshot, std::string> Capture(
-    const VS::Items::ContainerData& storage);
+    const VS::Items::InventoryModel& storage);
 // No application/mutation. Requires stable DataStore and module-table lifetime;
 // concurrent DataStore::Open or module initialization is not synchronized here.
 std::expected<void, std::string> ValidateContent(const Snapshot& state);
 std::expected<void, std::string> ValidateContent(const Document& document);
 
-// The storage container between the game's records and a saved state, through
-// the open DataStore's item catalog.
+// Storage uses its owned model in gameplay and semantic state in documents.
+// Restoring a model resolves definitions through the open item catalog.
 std::expected<VS::Items::InventoryState, std::string> StorageState(
-    const VS::Items::ContainerData& records);
-std::expected<VS::Items::ContainerData, std::string> StorageRecords(
+    const VS::Items::InventoryModel& storage);
+std::expected<VS::Items::InventoryModel, std::string> StorageInventory(
     const VS::Items::InventoryState& storage);
 
 // Snapshot the ending's committed persistent inputs before title can change
@@ -48,15 +48,17 @@ std::expected<Document, std::string> CaptureClearGame(
 std::expected<void, std::string> PrepareResume(const Document& document);
 bool ResumePending();
 // Also call on reset, return to title, shutdown and an abandoned boot. Restores
-// the pre-prepare persistent inputs and output mode; never follows old
-// actor/room pointers. Cancel before tearing down the audio consumer.
+// the pre-prepare inventory owner (including handle identity), persistent
+// inputs and output mode; never follows old actor/room pointers. Cancel before
+// tearing down the audio consumer.
 void CancelResume();
 
 // VS::Field::FinishRoomLoad: after camera setup and
 // VS::Render::ConfigureFieldDisplay, before the temp_s4/event-trigger branch.
 // The first zone load must preserve saved zone flags while ResumePending(),
 // rather than resetting flags64..127.
-// No boot/longjmp is performed here. Failure leaves the pending state intact.
+// Spawned loadouts must belong to the installed inventory. No boot/longjmp is
+// performed here. Failure leaves the pending state intact.
 std::expected<void, std::string> FinishResume();
 
 }  // namespace VS::Game::Save

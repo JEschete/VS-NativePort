@@ -1572,6 +1572,9 @@
     <ClInclude Include="include\Items\ContainerIndexingLiveFixture.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
+    <ClInclude Include="include\Items\ContainerTestModels.hpp">
+      <Filter>include\Items</Filter>
+    </ClInclude>
     <ClInclude Include="include\Items\ContainerTransfersLiveFixture.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
@@ -1671,6 +1674,9 @@
     <ClInclude Include="include\Menu\LootTerminalWorld.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
+    <ClInclude Include="include\Menu\LootTestItems.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
     <ClInclude Include="include\Menu\MagicMenusTestWorld.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
@@ -1711,6 +1717,9 @@
       <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\UnlockNotificationsLiveFixture.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Menu\WorkshopInventory.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp">
@@ -1783,6 +1792,9 @@
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\FloatingLabelRenderingLiveFixture.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
+    <ClInclude Include="include\TestSupport\Inventory.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\ItemCatalogRoot.hpp">

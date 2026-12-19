@@ -12,9 +12,9 @@
 // the menu framework, the frame's ordering tables, the pad, Ashley's
 // inventory and equipment, the item texts, the battle string context and the
 // data store's workshop recipe tables, in the shape the framework's submenu
-// dispatch calls. The inventory and its display order are read once a call
-// and written back before each legacy call that reads them and when the call
-// returns. Refusals are logged on the "menu.setup" channel.
+// dispatch calls. Every frame uses the same native inventory owner directly;
+// no inventory copy is published on return. Refusals are logged on the
+// "menu.setup" channel.
 namespace VS::Menu::Setup {
 // _sydData: the recipe book _loadSyd built (pending until the menu polls it)
 // and the book the combination screens read. The books come from the
@@ -28,9 +28,9 @@ struct RecipeStore {
 // One workshop session: the menu state the MENUC.PRG statics held and the
 // recipe books. The framework owns the live session from the first workshop
 // frame until MENUC.PRG reloads (restoring the image's statics, #544), the
-// interface resets or the scene changes. Ending a session forgets a weapon
-// animation request still in flight; the books go with it (the original lost
-// _sydData's block on a reload).
+// interface resets or the scene changes. Ending a session cancels its own
+// unfinished assembly or attachment, forgets an animation request still in
+// flight and releases its recipe books.
 struct Session {
   Session() = default;
   Session(const Session&) = delete;

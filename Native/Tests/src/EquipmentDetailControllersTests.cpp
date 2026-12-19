@@ -44,6 +44,18 @@ TEST_CASE("F02575 entry applies the prepared typed row transition",
   CHECK(world.policies.rows[31].target0 == 18);
 }
 
+TEST_CASE("F02575 preserves native high-slot tokens for stats and components",
+          "[equipment-detail-controllers][F02575]") {
+  World world;
+  world.order[0] = 260;
+  EquipmentDetailState state{DetailStage::kInitialize, 0, 20, 0};
+  CHECK(inventory::UpdateWeaponDetails(state, world) == 0);
+  CHECK(world.calls[2] == Call{Event::kStats, 260});
+  world.calls.clear();
+  CHECK(inventory::UpdateWeaponDetails(state, world) == 0);
+  CHECK(world.calls.back() == Call{Event::kComponent, 1, 260, 1});
+}
+
 TEST_CASE("F02575 uses five rows and does not wait twice for readiness",
           "[equipment-detail-controllers][F02575]") {
   World world;

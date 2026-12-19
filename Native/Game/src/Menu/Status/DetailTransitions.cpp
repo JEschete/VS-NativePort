@@ -109,9 +109,19 @@ bool ValidComponentRow(Framework::ItemRowsHost& host, int row) {
 std::optional<Framework::ItemRowText> GemText(Framework::ItemRowsHost& host,
                                               const Items::EquipmentPart& gem) {
   if (gem.id != 0) {
-    Items::InventoryGem inventory{};
-    Items::WriteInventoryGemStats(inventory, gem);
-    return Framework::FormatGemRow(host, inventory, host.StringBuffer());
+    const auto* inventory = host.Inventory();
+    if (inventory == nullptr) {
+      host.Refuse("status transition: item definitions are unavailable");
+      return std::nullopt;
+    }
+    Items::GemItem item{};
+    const auto written =
+        Items::WriteInventoryGemStats(item, gem, inventory->Items());
+    if (!written) {
+      host.Refuse(written.error());
+      return std::nullopt;
+    }
+    return Framework::FormatGemRow(host, item, host.StringBuffer());
   }
   const auto name = Framework::ItemHelpText(host.HelpText(),
                                             Framework::item_text::kNoneOffset);
@@ -162,13 +172,33 @@ std::optional<Framework::ItemRowText> WeaponText(
     Framework::ItemRowsHost& host, int row,
     const Items::WeaponLoadout& weapon) {
   if (row == kBladeRow) {
-    Items::InventoryBlade blade{};
-    Items::WriteInventoryBladeStats(blade, weapon.blade);
+    const auto* inventory = host.Inventory();
+    if (inventory == nullptr) {
+      host.Refuse("status transition: item definitions are unavailable");
+      return std::nullopt;
+    }
+    Items::BladeItem blade{};
+    const auto written = Items::WriteInventoryBladeStats(blade, weapon.blade,
+                                                         inventory->Items());
+    if (!written) {
+      host.Refuse(written.error());
+      return std::nullopt;
+    }
     return Framework::FormatBladeRow(host, blade, host.StringBuffer());
   }
   if (row == kGripRow) {
-    Items::InventoryGrip grip{};
-    Items::WriteInventoryGripStats(grip, weapon.grip);
+    const auto* inventory = host.Inventory();
+    if (inventory == nullptr) {
+      host.Refuse("status transition: item definitions are unavailable");
+      return std::nullopt;
+    }
+    Items::GripItem grip{};
+    const auto written =
+        Items::WriteInventoryGripStats(grip, weapon.grip, inventory->Items());
+    if (!written) {
+      host.Refuse(written.error());
+      return std::nullopt;
+    }
     return Framework::FormatGripRow(host, grip, host.StringBuffer());
   }
   const auto slot = static_cast<std::size_t>(row - kFirstWeaponGem);

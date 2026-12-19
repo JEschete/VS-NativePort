@@ -1,25 +1,32 @@
 #pragma once
 
 #include <array>
+#include <vector>
 
 #include "Items/ContainerIndexing.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 
 namespace VS::Menu::container {
-inline constexpr auto kItemRowCount = Items::ContainerContents{}.misc.size();
-
-// The compatibility caller's three buffers have native pointer-width storage.
-// The typed row policy borrows each reached description and emits into them.
-struct ItemRowsWorkspace {
-  std::array<char, kItemRowCount * Framework::kRowDescriptionBufferBytes>
-      descriptions{};
-  std::array<int, kItemRowCount> types{};
-  std::array<char*, kItemRowCount * 2> texts{};
+inline constexpr auto kItemRowCount{
+    Items::kStoragePolicy
+        .capacities[static_cast<std::size_t>(Items::InventoryTable::kMisc)],
 };
 
-[[nodiscard]] int FindLivePendingTransfer(int category, int slot);
-void AppendLivePendingTransfer(int category, int slot);
+struct ItemRowsWorkspace {
+  explicit ItemRowsWorkspace(std::size_t count = kItemRowCount)
+      : names(count),
+        descriptions(count * Framework::kRowDescriptionBufferBytes),
+        types(count),
+        texts(count * 2) {}
+  std::vector<std::array<char, Framework::kItemNameBytes>> names;
+  std::vector<char> descriptions;
+  std::vector<int> types;
+  std::vector<char*> texts;
+};
+
+[[nodiscard]] int FindLivePendingTransfer(Items::ItemHandle item);
+void AppendLivePendingTransfer(Items::ItemHandle item);
 void RebuildLivePendingTransfers();
-[[nodiscard]] int BuildLiveItemRows(int category, char** text, int* row_types,
-                                    char* descriptions);
+[[nodiscard]] int BuildLiveItemRows(int category, ItemRowsWorkspace& rows);
 }  // namespace VS::Menu::container

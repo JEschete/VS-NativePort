@@ -4,6 +4,10 @@
 #include "Field/InteractionTarget.hpp"
 #include "Items/ItemRecords.hpp"
 
+namespace VS::Items {
+struct TreasureChest;
+}
+
 namespace VS::Field {
 struct FloorTrigger;
 struct LockTrigger;

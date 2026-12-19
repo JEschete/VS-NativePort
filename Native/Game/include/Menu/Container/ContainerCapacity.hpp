@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Items/ContainerIndexing.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -40,11 +41,6 @@ class StorageCapacityWorld : public CapacityRenderer {
                                             Items::ItemCategory category) = 0;
 };
 
-struct TransferItem {
-  Items::ItemCategory category{};
-  std::int32_t slot{};
-};
-
 enum class TransferError : std::uint8_t {
   kFits,
   kPendingListFull,
@@ -62,7 +58,7 @@ class CapacityTransferWorld {
   [[nodiscard]] virtual Items::ContainerWorld& Active() = 0;
   [[nodiscard]] virtual Items::ContainerWorld& Receiving() = 0;
   [[nodiscard]] virtual Items::ContainerWorld& Staging() = 0;
-  [[nodiscard]] virtual std::span<const std::uint16_t> PendingTransfers() = 0;
+  [[nodiscard]] virtual std::vector<Items::ItemHandle>& PendingTransfers() = 0;
   [[nodiscard]] virtual std::uint16_t ReceivingLimit(
       Items::ItemCategory category) = 0;
   [[noreturn]] virtual void Refuse(std::string_view reason) = 0;
@@ -74,8 +70,8 @@ void DrawStorageCapacities(StorageCapacityWorld& world);
 [[nodiscard]] bool WouldExceedCapacity(Items::ItemCategory category,
                                        std::int32_t additional,
                                        CapacityTransferWorld& world);
-[[nodiscard]] TransferError TransferCapacityError(TransferItem item,
+[[nodiscard]] TransferError TransferCapacityError(Items::ItemHandle item,
                                                   CapacityTransferWorld& world);
 void UndoPendingTransfer(std::int32_t row, CapacityTransferWorld& world);
-void StageItemTransfer(TransferItem item, CapacityTransferWorld& world);
+void StageItemTransfer(Items::ItemHandle item, CapacityTransferWorld& world);
 }  // namespace VS::Menu::container

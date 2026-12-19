@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,6 +16,26 @@ namespace fw = VS::Menu::Framework;
 using equipment_detail_tests::LiveFixture;
 constexpr int kShieldGemRows = static_cast<int>(VS::Items::kWeaponGemCount);
 constexpr int kWeaponDetailRows = kShieldGemRows + 2;
+
+void CheckInitialGripSlotCount(LiveFixture& fixture) {
+  fixture.ResetFrame();
+  CHECK(inventory::UpdateLiveGripDetails(0) == 0);
+  const auto actual = fixture.Sprites();
+  fixture.ResetFrame();
+  fw::DrawLiveRowIcon(equipment_detail_tests::kCountIcon,
+                      equipment_detail_tests::kCountIconX,
+                      equipment_detail_tests::kCountIconY);
+  VS::Render::DrawLiveCompactText(
+      "X     2",
+      static_cast<int>(fw::PackXy(equipment_detail_tests::kCountTextX,
+                                  equipment_detail_tests::kCountTextY)),
+      nullptr);
+  const auto expected = fixture.Sprites();
+  REQUIRE(expected.size() >= 3);
+  CHECK(actual == expected);
+  CHECK(fixture.CountLabel(actual) == "X     2");
+  CHECK(VS::Menu::Inventory::selectedItemCategoryIconOnTop == 1);
+}
 }  // namespace
 
 TEST_CASE("F02575 live initialization uses production weapon stats and layout",
@@ -95,24 +116,15 @@ TEST_CASE(
   fixture.AddParts();
   fixture.Open(inventory::UpdateLiveGripDetails);
   fixture.Wait(inventory::UpdateLiveGripDetails);
-  fixture.ResetFrame();
-  CHECK(inventory::UpdateLiveGripDetails(0) == 0);
-  const auto actual = fixture.Sprites();
-  fixture.ResetFrame();
-  fw::DrawLiveRowIcon(equipment_detail_tests::kCountIcon,
-                      equipment_detail_tests::kCountIconX,
-                      equipment_detail_tests::kCountIconY);
-  VS::Render::DrawLiveCompactText(
-      "X     2",
-      static_cast<int>(fw::PackXy(equipment_detail_tests::kCountTextX,
-                                  equipment_detail_tests::kCountTextY)),
-      nullptr);
-  const auto expected = fixture.Sprites();
-  REQUIRE(expected.size() >= 3);
-  CHECK(actual == expected);
-  CHECK(fixture.CountLabel(actual) == "X     2");
-  CHECK(VS::Menu::Inventory::selectedItemCategoryIconOnTop == 1);
-  VS::Items::inventory.grips[0].gem_slots = VS::Items::kWeaponGemCount;
+  CheckInitialGripSlotCount(fixture);
+  auto& owner = VS::Items::LiveInventory();
+  const auto grip_handle = VS::test_support::InventoryHandle(
+      owner, VS::Items::InventoryTable::kGrip);
+  const auto* current_grip = owner.Grip(grip_handle);
+  if (current_grip == nullptr) FAIL("missing grip fixture");
+  auto grip = *current_grip;
+  grip.gem_capacity = VS::Items::kWeaponGemCount;
+  VS::test_support::InventoryOk(owner.Update(grip_handle, std::move(grip)));
   fixture.ResetFrame();
   CHECK(inventory::UpdateLiveGripDetails(0) == 0);
   CHECK(fixture.CountLabel(fixture.Sprites()) == "X     3");

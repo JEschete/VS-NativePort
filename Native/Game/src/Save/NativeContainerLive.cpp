@@ -3,17 +3,17 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <span>
+#include <utility>
 
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Memory/Copy.hpp"
-#include "Core/Memory/HeapLive.hpp"
-#include "Core/Memory/WordCopyLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Items/ContainerTransfersLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Container/ItemView.hpp"
@@ -21,6 +21,7 @@
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
+#include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -56,6 +57,7 @@ constexpr int kContainerBackgroundPriority = 2046;
 constexpr int kContainerBackgroundAlpha = 128;
 constexpr int kContainerRestorePriority = -4;
 constexpr int kContainerInformationBox = 7;
+std::unique_ptr<VS::Menu::container::InventoryStorage> ownedStorage;
 
 char* ContainerString(int offset) {
   return reinterpret_cast<char*>(&containerStrings[offset]);
@@ -91,19 +93,21 @@ class LiveContainerSave final : public ContainerSaveHost {
         framework_(framework) {}
 
   void BeginSession() override {
+    if (VS::Menu::Framework::SessionContainer().storage != nullptr) {
+      RestoreInventory();
+      EndSession();
+    }
     VS::Menu::PlayOpenSound();
     VS::Menu::Framework::SessionContainer().empty_backup =
         static_cast<char>(VS::Input::LiveSettings().container_empty);
-    VS::Menu::Framework::SessionContainer().storage =
-        static_cast<VS::Menu::container::InventoryStorage*>(
-            VS::Core::Memory::AllocateLiveFromHighEnd(
-                sizeof *VS::Menu::Framework::SessionContainer().storage));
-    static_assert(sizeof(VS::Menu::container::InventoryStorage) %
-                      sizeof(std::uint32_t) ==
-                  0);
-    VS::Core::Memory::ZeroWordsBackward(
-        std::as_writable_bytes(std::span(&Storage(), 1)),
-        static_cast<std::int32_t>(sizeof Storage()));
+    VS::Menu::Framework::SessionShownItems().Clear();
+    VS::Menu::container::containerData = nullptr;
+    VS::Menu::container::otherStorage = nullptr;
+    ownedStorage = std::make_unique<VS::Menu::container::InventoryStorage>(
+        VS::Items::LiveInventory(),
+        VS::Menu::container::EmptyInventory(VS::Items::LiveInventory(),
+                                            VS::Items::kStoragePolicy));
+    VS::Menu::Framework::SessionContainer().storage = ownedStorage.get();
     VS::Menu::Framework::SetLiveActorComparisonStats(kContainerComparisonActor);
   }
 
@@ -208,15 +212,8 @@ class LiveContainerSave final : public ContainerSaveHost {
 
   void OpenContainerScreen() override {
     VS::Menu::container::InventoryStorage& storage = Storage();
-    VS::Core::Memory::CopyLiveHalfwordBlocks(&storage.saved_inventory,
-                                             &VS::Items::inventory,
-                                             sizeof storage.saved_inventory);
-    VS::Core::Memory::CopyLiveHalfwordBlocks(
-        &storage.saved_inventory_indices, &VS::Items::inventoryIndices,
-        sizeof storage.saved_inventory_indices);
-    VS::Core::Memory::CopyLiveHalfwordBlocks(&storage.stored_container,
-                                             VS::Game::Save::ContainerData(),
-                                             sizeof storage.stored_container);
+    VS::Items::Inventory::StoreLiveEquippedStats();
+    storage.stored_container = VS::Game::Save::ContainerInventory();
     VS::Save::MemoryCard::ReleaseLiveMenuResources();
     Framework::MenuControl& control = Control();
     control.return_state = control.current_menu;
@@ -236,9 +233,11 @@ class LiveContainerSave final : public ContainerSaveHost {
 
   void BeginWrite() override {
     VS::Menu::container::InventoryStorage& storage = Storage();
-    VS::Menu::Files::CopyLiveSelectedContainerItems(
-        VS::Game::Save::ContainerData(), &storage.container.items,
-        &storage.container.indices);
+    if (!VS::Menu::Files::CopyLiveSelectedContainerItems(
+            &VS::Game::Save::ContainerInventory(), &storage.container.items)) {
+      VS::Core::Errorf("save", "Invalid native container snapshot");
+      std::abort();
+    }
     if (file_menu_resources_ != nullptr) {
       UpdateLiveDataSaveMenu(kContainerSaveInit, *file_menu_resources_);
     } else {
@@ -255,15 +254,9 @@ class LiveContainerSave final : public ContainerSaveHost {
   bool DataNotSaved() override { return dataNotSaved != 0; }
 
   void RestoreInventory() override {
-    VS::Menu::container::InventoryStorage& storage = Storage();
     VS::Input::LiveSettings().container_empty =
         VS::Menu::Framework::SessionContainer().empty_backup;
-    VS::Core::Memory::CopyLiveHalfwordBlocks(&VS::Items::inventory,
-                                             &storage.saved_inventory,
-                                             sizeof storage.saved_inventory);
-    VS::Core::Memory::CopyLiveHalfwordBlocks(
-        &VS::Items::inventoryIndices, &storage.saved_inventory_indices,
-        sizeof storage.saved_inventory_indices);
+    VS::Items::RestoreLiveGadgetBag();
   }
 
   void CloseFilePicker() override {
@@ -304,13 +297,15 @@ class LiveContainerSave final : public ContainerSaveHost {
   }
 
   void EndSession() override {
-    VS::Core::Memory::FreeLiveFromHighEnd(
-        VS::Menu::Framework::SessionContainer().storage);
-    VS::Menu::Framework::SessionContainer().storage = nullptr;
+    VS::Menu::Framework::SessionShownItems().Clear();
     // The browsed storages point into the freed storage; the next session
     // starts with none, as each MENUD.PRG load did.
     VS::Menu::container::containerData = nullptr;
     VS::Menu::container::otherStorage = nullptr;
+    const auto* const released =
+        VS::Menu::Framework::SessionContainer().storage;
+    VS::Menu::Framework::SessionContainer().storage = nullptr;
+    if (ownedStorage.get() == released) ownedStorage.reset();
     VS::Game::Save::ReleaseContainer();
   }
 
@@ -374,3 +369,31 @@ int UpdateLiveContainerSave(
 }
 
 }  // namespace VS::Menu::Files
+
+namespace VS::Game::Save {
+void AcceptContainerChanges() {
+  auto& session = VS::Menu::Framework::SessionContainer();
+  if (!VS::Menu::Files::ownedStorage ||
+      session.storage != VS::Menu::Files::ownedStorage.get()) {
+    return;
+  }
+  session.storage->saved_inventory.reset();
+  session.empty_backup =
+      static_cast<char>(VS::Input::LiveSettings().container_empty);
+}
+
+void CancelContainerSession() {
+  auto& session = VS::Menu::Framework::SessionContainer();
+  if (!VS::Menu::Files::ownedStorage ||
+      session.storage != VS::Menu::Files::ownedStorage.get()) {
+    return;
+  }
+  VS::Items::RestoreLiveGadgetBag(false);
+  VS::Input::LiveSettings().container_empty = session.empty_backup;
+  VS::Menu::Framework::SessionShownItems().Clear();
+  VS::Menu::container::containerData = nullptr;
+  VS::Menu::container::otherStorage = nullptr;
+  session.storage = nullptr;
+  VS::Menu::Files::ownedStorage.reset();
+}
+}  // namespace VS::Game::Save

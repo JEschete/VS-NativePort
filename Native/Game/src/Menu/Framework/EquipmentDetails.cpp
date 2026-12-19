@@ -7,8 +7,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "Battle/StatValues.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
@@ -289,19 +291,39 @@ void SetCurrentStats(EquipmentDetailsState& state,
                    attributes.current_agility, known});
 }
 
+std::optional<Items::ItemHandle> ItemReference(
+    const Items::InventoryModel* inventory, Items::InventoryTable table,
+    int reference) {
+  if (inventory == nullptr || reference < 1 ||
+      reference > inventory->Policy().Capacity(table)) {
+    return std::nullopt;
+  }
+  return inventory->HandleAt(table, static_cast<std::size_t>(reference - 1));
+}
+
+std::uint16_t ItemToken(int reference) {
+  return std::in_range<std::uint16_t>(reference)
+             ? static_cast<std::uint16_t>(reference)
+             : 0;
+}
+
 std::optional<Items::WeaponLoadout> WeaponLoadoutOf(
     EquipmentDetailsContext& ctx, int weapon) {
   auto& rows = ctx.host.Rows();
-  const auto record = rows.Weapon(weapon);
-  if (!record) {
+  const auto* inventory = rows.Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kWeapon, weapon);
+  const auto* record =
+      inventory != nullptr && handle ? inventory->Weapon(*handle) : nullptr;
+  if (record == nullptr || !handle) {
     ctx.host.Refuse("weapon stats of a weapon past the table");
     return std::nullopt;
   }
-  auto loadout = record->is_equipped != 0
-                     ? ctx.host.EquippedWeapon()
-                     : rows.InventoryWeaponLoadout(*record);
-  if (!loadout) {
+  auto loadout = record->equipped ? ctx.host.EquippedWeapon(*handle)
+                                  : rows.InventoryWeaponLoadout(*handle);
+  if (!loadout || loadout->inventory_item != *handle) {
     ctx.host.Refuse("weapon stats without the weapon's loadout");
+    return std::nullopt;
   }
   return loadout;
 }
@@ -309,71 +331,88 @@ std::optional<Items::WeaponLoadout> WeaponLoadoutOf(
 std::optional<Items::ShieldLoadout> ShieldLoadoutOf(
     EquipmentDetailsContext& ctx, int shield) {
   auto& rows = ctx.host.Rows();
-  const auto record = rows.Shield(shield);
-  if (!record) {
+  const auto* inventory = rows.Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kShield, shield);
+  const auto* record =
+      inventory != nullptr && handle ? inventory->Shield(*handle) : nullptr;
+  if (record == nullptr || !handle) {
     ctx.host.Refuse("shield stats of a shield past the table");
     return std::nullopt;
   }
-  auto loadout = record->is_equipped != 0
-                     ? ctx.host.EquippedShield()
-                     : rows.InventoryShieldLoadout(*record);
-  if (!loadout) {
+  auto loadout = record->equipped ? ctx.host.EquippedShield(*handle)
+                                  : rows.InventoryShieldLoadout(*handle);
+  if (!loadout || loadout->inventory_item != *handle) {
     ctx.host.Refuse("shield stats without the shield's loadout");
+    return std::nullopt;
   }
   return loadout;
 }
 
 std::optional<Items::ArmorLoadout> ArmorLoadoutOf(EquipmentDetailsContext& ctx,
                                                   int armor) {
-  const auto record = ctx.host.Rows().Armor(armor);
-  if (!record) {
+  const auto* inventory = ctx.host.Rows().Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kArmor, armor);
+  const auto* record =
+      inventory != nullptr && handle ? inventory->Armor(*handle) : nullptr;
+  if (record == nullptr || !handle) {
     ctx.host.Refuse("armor stats of an armor past the table");
     return std::nullopt;
   }
-  const std::uint32_t limb = static_cast<std::uint32_t>(record->limb) - 1U;
+  const std::uint32_t limb = static_cast<std::uint32_t>(record->worn_limb) - 1U;
   auto loadout = limb < kEquippedLimbs
-                     ? ctx.host.EquippedArmor(static_cast<int>(limb))
-                     : ctx.host.InventoryArmorLoadout(*record);
-  if (!loadout) {
+                     ? ctx.host.EquippedArmor(*handle)
+                     : ctx.host.InventoryArmorLoadout(*handle);
+  if (!loadout || loadout->inventory_item != *handle) {
     ctx.host.Refuse("armor stats without the armor's loadout");
+    return std::nullopt;
   }
   return loadout;
 }
 
-// The 1-based gem's row and stats; no gem resets the stats.
-std::optional<TextRef> SelectGemDetail(EquipmentDetailsContext& ctx, int gem) {
-  if (gem == 0) {
+// A native gem socket's row and stats; no gem resets the stats.
+std::optional<TextRef> SelectGemDetail(EquipmentDetailsContext& ctx,
+                                       std::optional<std::uint16_t> gem) {
+  if (!gem) {
     ResetEquipmentStats(ctx.state, ctx.display);
     return std::nullopt;
   }
   auto& rows = ctx.host.Rows();
-  const auto record = rows.Gem(gem);
-  if (!record) {
+  const auto* inventory = rows.Inventory();
+  const int reference = static_cast<int>(*gem) + 1;
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kGem, reference);
+  const auto* record =
+      inventory != nullptr && handle ? inventory->Gem(*handle) : nullptr;
+  if (record == nullptr) {
     ctx.host.Refuse("detail row of a gem past the table");
     return std::nullopt;
   }
   auto description = FormatGemRow(rows, *record, rows.StringBuffer());
-  SetGemStats(ctx, gem);
+  SetGemStats(ctx, reference);
   return description.description;
 }
 
 std::optional<TextRef> SelectWeaponComponent(
-    EquipmentDetailsContext& ctx, const Items::InventoryWeapon& weapon,
-    int row) {
+    EquipmentDetailsContext& ctx, const Items::InventoryModel& inventory,
+    Items::ItemHandle handle, const Items::WeaponItem& weapon, int row) {
   auto& rows = ctx.host.Rows();
   if (row == 0) {
-    return FormatInventoryWeaponRow(rows, weapon, rows.StringBuffer())
+    return FormatInventoryWeaponRow(rows, handle, rows.StringBuffer())
         .description;
   }
   if (row == kWeaponBladeRow) {
     UpdateDpPpBars(ctx, dp_pp_bars::kBoth | dp_pp_bars::kStatic);
-    const auto blade = rows.Blade(weapon.blade);
-    if (!blade) {
+    const auto blade_handle =
+        inventory.HandleAt(Items::InventoryTable::kBlade, weapon.blade);
+    const auto* blade = blade_handle ? inventory.Blade(*blade_handle) : nullptr;
+    if (blade == nullptr) {
       ctx.host.Refuse("detail row of a blade past the table");
       return std::nullopt;
     }
     auto description = FormatBladeRow(rows, *blade, rows.StringBuffer());
-    SetBladeStats(ctx, weapon.blade);
+    SetBladeStats(ctx, static_cast<int>(weapon.blade) + 1);
     return description.description;
   }
   UpdateDpPpBars(ctx, dp_pp_bars::kStatic);
@@ -381,13 +420,15 @@ std::optional<TextRef> SelectWeaponComponent(
     return SelectGemDetail(
         ctx, weapon.gems[static_cast<std::size_t>(row - kWeaponFirstGemRow)]);
   }
-  const auto grip = rows.Grip(weapon.grip);
-  if (!grip) {
+  const auto grip_handle =
+      inventory.HandleAt(Items::InventoryTable::kGrip, weapon.grip);
+  const auto* grip = grip_handle ? inventory.Grip(*grip_handle) : nullptr;
+  if (grip == nullptr) {
     ctx.host.Refuse("detail row of a grip past the table");
     return std::nullopt;
   }
   auto description = FormatGripRow(rows, *grip, rows.StringBuffer());
-  SetGripStats(ctx, weapon.grip);
+  SetGripStats(ctx, static_cast<int>(weapon.grip) + 1);
   return description.description;
 }
 
@@ -399,31 +440,44 @@ std::optional<TextRef> NoGemsText(EquipmentDetailsContext& ctx) {
                                                int element) {
   const auto& state = ctx.state;
   auto& rows = ctx.host.Rows();
+  const auto* inventory = rows.Inventory();
   if (element <= kLastShieldGemElement &&
       (state.subtype & equipment_subtype::kShield) != 0 && state.item != 0) {
     const int slot = element - kShieldFirstGemElement;
     if (slot < 0) {
       return true;
     }
-    const auto shield = rows.Shield(state.item);
-    if (!shield) {
+    const auto handle =
+        ItemReference(inventory, Items::InventoryTable::kShield, state.item);
+    const auto* shield =
+        inventory != nullptr && handle ? inventory->Shield(*handle) : nullptr;
+    if (shield == nullptr) {
       ctx.host.Refuse("detail element of a shield past the table");
       return false;
     }
-    return slot < shield->base.gem_slots;
+    return slot < shield->base.gem_capacity;
   }
   if ((state.subtype & equipment_subtype::kWeapon) != 0 && state.item != 0) {
     const int slot = element - kFirstWeaponGemElement;
     if (slot < 0) {
       return true;
     }
-    const auto weapon = rows.Weapon(state.item);
-    const auto grip = weapon ? rows.Grip(weapon->grip) : std::nullopt;
-    if (!grip) {
+    const auto handle =
+        ItemReference(inventory, Items::InventoryTable::kWeapon, state.item);
+    const auto* weapon =
+        inventory != nullptr && handle ? inventory->Weapon(*handle) : nullptr;
+    const auto grip_handle =
+        weapon != nullptr
+            ? inventory->HandleAt(Items::InventoryTable::kGrip, weapon->grip)
+            : std::nullopt;
+    const auto* grip = inventory != nullptr && grip_handle
+                           ? inventory->Grip(*grip_handle)
+                           : nullptr;
+    if (grip == nullptr) {
       ctx.host.Refuse("detail element of a weapon past the tables");
       return false;
     }
-    return slot < grip->gem_slots;
+    return slot < grip->gem_capacity;
   }
   return element == kFirstDetailElement;
 }
@@ -915,7 +969,7 @@ void SetWeaponStats(EquipmentDetailsContext& ctx, int weapon) {
     }
   }
   state.subtype = equipment_subtype::kWeapon;
-  state.item = static_cast<std::uint8_t>(weapon);
+  state.item = ItemToken(weapon);
   SetEnabledStatPages(ctx, stat_page::kAllEnabled);
 }
 
@@ -923,19 +977,25 @@ void SetWeaponStats(EquipmentDetailsContext& ctx, int weapon) {
 // (src/MENU/MAINMENU.PRG/2D10.c:409)
 void SetBladeStats(EquipmentDetailsContext& ctx, int blade) {
   auto& state = ctx.state;
-  const auto record = ctx.host.Rows().Blade(blade);
-  if (!record) {
+  const auto* inventory = ctx.host.Rows().Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kBlade, blade);
+  const auto* record =
+      inventory != nullptr && handle ? inventory->Blade(*handle) : nullptr;
+  if (record == nullptr) {
     ctx.host.Refuse("blade stats of a blade past the table");
     return;
   }
   CopyPartClassAffinity(state, record->classes, record->affinities);
-  SetDpPp(ctx.display, {record->current_dp, record->max_dp, record->current_pp,
-                        record->max_pp});
-  SetPrimaryStats(state,
-                  {record->strength, record->intelligence, record->agility, 1});
+  const auto& durability = record->durability;
+  SetDpPp(ctx.display,
+          {durability.dp, durability.max_dp, durability.pp, durability.max_pp});
+  const auto& attributes = record->attributes;
+  SetPrimaryStats(state, {attributes.strength, attributes.intelligence,
+                          attributes.agility, 1});
   SetRangeAndRisk(state, {record->range.range, record->cost, 0, 1});
   state.subtype = equipment_subtype::kBlade;
-  state.item = static_cast<std::uint8_t>(blade);
+  state.item = ItemToken(blade);
   SetEnabledStatPages(ctx,
                       stat_page::kClassEnabled | stat_page::kAffinityEnabled);
 }
@@ -944,16 +1004,21 @@ void SetBladeStats(EquipmentDetailsContext& ctx, int blade) {
 // (src/MENU/MAINMENU.PRG/2D10.c:429)
 void SetGripStats(EquipmentDetailsContext& ctx, int grip) {
   auto& state = ctx.state;
-  const auto record = ctx.host.Rows().Grip(grip);
-  if (!record) {
+  const auto* inventory = ctx.host.Rows().Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kGrip, grip);
+  const auto* record =
+      inventory != nullptr && handle ? inventory->Grip(*handle) : nullptr;
+  if (record == nullptr) {
     ctx.host.Refuse("grip stats of a grip past the table");
     return;
   }
   CopyTypes(state, record->types);
-  SetPrimaryStats(state,
-                  {record->strength, record->intelligence, record->agility, 1});
+  const auto& attributes = record->attributes;
+  SetPrimaryStats(state, {attributes.strength, attributes.intelligence,
+                          attributes.agility, 1});
   state.subtype = equipment_subtype::kGrip;
-  state.item = static_cast<std::uint8_t>(grip);
+  state.item = ItemToken(grip);
   SetEnabledStatPages(ctx, stat_page::kTypeEnabled);
 }
 
@@ -973,7 +1038,7 @@ void SetShieldStats(EquipmentDetailsContext& ctx, int shield) {
     }
   }
   state.subtype = equipment_subtype::kShield;
-  state.item = static_cast<std::uint8_t>(shield);
+  state.item = ItemToken(shield);
   SetEnabledStatPages(ctx, stat_page::kAllEnabled);
 }
 
@@ -995,7 +1060,7 @@ void SetArmorStats(EquipmentDetailsContext& ctx, int armor) {
   }
   state.subtype =
       accessory ? equipment_subtype::kAccessory : equipment_subtype::kArmor;
-  state.item = static_cast<std::uint8_t>(armor);
+  state.item = ItemToken(armor);
   SetEnabledStatPages(ctx, stat_page::kAllEnabled);
 }
 
@@ -1003,16 +1068,21 @@ void SetArmorStats(EquipmentDetailsContext& ctx, int armor) {
 // (src/MENU/MAINMENU.PRG/2D10.c:533)
 void SetGemStats(EquipmentDetailsContext& ctx, int gem) {
   auto& state = ctx.state;
-  const auto record = ctx.host.Rows().Gem(gem);
-  if (!record) {
+  const auto* inventory = ctx.host.Rows().Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kGem, gem);
+  const auto* record =
+      inventory != nullptr && handle ? inventory->Gem(*handle) : nullptr;
+  if (record == nullptr) {
     ctx.host.Refuse("gem stats of a gem past the table");
     return;
   }
   CopyPartClassAffinity(state, record->classes, record->affinities);
-  SetPrimaryStats(state,
-                  {record->strength, record->intelligence, record->agility, 1});
+  const auto& attributes = record->attributes;
+  SetPrimaryStats(state, {attributes.strength, attributes.intelligence,
+                          attributes.agility, 1});
   state.subtype = equipment_subtype::kGem;
-  state.item = static_cast<std::uint8_t>(gem);
+  state.item = ItemToken(gem);
   SetEnabledStatPages(ctx,
                       stat_page::kClassEnabled | stat_page::kAffinityEnabled);
 }
@@ -1022,10 +1092,16 @@ void SetGemStats(EquipmentDetailsContext& ctx, int gem) {
 std::optional<TextRef> SelectWeaponDetailRow(EquipmentDetailsContext& ctx,
                                              int row) {
   auto description = NoGemsText(ctx);
-  const std::uint8_t weapon_id = ctx.state.item;
+  const std::uint16_t weapon_id = ctx.state.item;
   if (row >= 0 && row <= kWeaponLastGemRow) {
-    if (const auto weapon = ctx.host.Rows().Weapon(weapon_id)) {
-      if (const auto text = SelectWeaponComponent(ctx, *weapon, row)) {
+    const auto* inventory = ctx.host.Rows().Inventory();
+    const auto handle =
+        ItemReference(inventory, Items::InventoryTable::kWeapon, weapon_id);
+    const auto* weapon =
+        inventory != nullptr && handle ? inventory->Weapon(*handle) : nullptr;
+    if (inventory != nullptr && weapon != nullptr && handle) {
+      if (const auto text =
+              SelectWeaponComponent(ctx, *inventory, *handle, *weapon, row)) {
         description = text;
       }
     } else {
@@ -1042,8 +1118,12 @@ std::optional<TextRef> SelectWeaponDetailRow(EquipmentDetailsContext& ctx,
 // _bladeStatusView)
 std::optional<TextRef> BladeDetailDescription(EquipmentDetailsContext& ctx) {
   auto& rows = ctx.host.Rows();
-  const auto blade = rows.Blade(ctx.state.item);
-  if (!blade) {
+  const auto* inventory = rows.Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kBlade, ctx.state.item);
+  const auto* blade =
+      inventory != nullptr && handle ? inventory->Blade(*handle) : nullptr;
+  if (blade == nullptr) {
     ctx.host.Refuse("detail description of a blade past the table");
     return std::nullopt;
   }
@@ -1054,8 +1134,12 @@ std::optional<TextRef> BladeDetailDescription(EquipmentDetailsContext& ctx) {
 // _gripStatusView)
 std::optional<TextRef> GripDetailDescription(EquipmentDetailsContext& ctx) {
   auto& rows = ctx.host.Rows();
-  const auto grip = rows.Grip(ctx.state.item);
-  if (!grip) {
+  const auto* inventory = rows.Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kGrip, ctx.state.item);
+  const auto* grip =
+      inventory != nullptr && handle ? inventory->Grip(*handle) : nullptr;
+  if (grip == nullptr) {
     ctx.host.Refuse("detail description of a grip past the table");
     return std::nullopt;
   }
@@ -1067,15 +1151,19 @@ std::optional<TextRef> GripDetailDescription(EquipmentDetailsContext& ctx) {
 std::optional<TextRef> SelectShieldDetailRow(EquipmentDetailsContext& ctx,
                                              int row) {
   auto description = NoGemsText(ctx);
-  const std::uint8_t shield_id = ctx.state.item;
+  const std::uint16_t shield_id = ctx.state.item;
   if (row >= 0 && row <= kShieldLastGemRow) {
     auto& rows = ctx.host.Rows();
-    const auto shield = rows.Shield(shield_id);
+    const auto* inventory = rows.Inventory();
+    const auto handle =
+        ItemReference(inventory, Items::InventoryTable::kShield, shield_id);
+    const auto* shield =
+        inventory != nullptr && handle ? inventory->Shield(*handle) : nullptr;
     std::optional<TextRef> text;
-    if (!shield) {
+    if (shield == nullptr || !handle) {
       ctx.host.Refuse("detail row of a shield past the table");
     } else if (row == 0) {
-      text = FormatInventoryShieldRow(rows, *shield, rows.StringBuffer())
+      text = FormatInventoryShieldRow(rows, *handle, rows.StringBuffer())
                  .description;
     } else {
       UpdateDpPpBars(ctx, dp_pp_bars::kStatic);
@@ -1097,8 +1185,12 @@ std::optional<TextRef> SelectShieldDetailRow(EquipmentDetailsContext& ctx,
 // _armorStatusView)
 std::optional<TextRef> ArmorDetailDescription(EquipmentDetailsContext& ctx) {
   auto& rows = ctx.host.Rows();
-  const auto armor = rows.Armor(ctx.state.item);
-  if (!armor) {
+  const auto* inventory = rows.Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kArmor, ctx.state.item);
+  const auto* armor =
+      inventory != nullptr && handle ? inventory->Armor(*handle) : nullptr;
+  if (armor == nullptr) {
     ctx.host.Refuse("detail description of an armor past the table");
     return std::nullopt;
   }
@@ -1109,8 +1201,12 @@ std::optional<TextRef> ArmorDetailDescription(EquipmentDetailsContext& ctx) {
 // _gemStatusView)
 std::optional<TextRef> GemDetailDescription(EquipmentDetailsContext& ctx) {
   auto& rows = ctx.host.Rows();
-  const auto gem = rows.Gem(ctx.state.item);
-  if (!gem) {
+  const auto* inventory = rows.Inventory();
+  const auto handle =
+      ItemReference(inventory, Items::InventoryTable::kGem, ctx.state.item);
+  const auto* gem =
+      inventory != nullptr && handle ? inventory->Gem(*handle) : nullptr;
+  if (gem == nullptr) {
     ctx.host.Refuse("detail description of a gem past the table");
     return std::nullopt;
   }

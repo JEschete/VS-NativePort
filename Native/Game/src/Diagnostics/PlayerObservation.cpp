@@ -291,19 +291,26 @@ void InspectItemOptions(PlayerObservationState& state) {
 }
 
 void InspectItemMenuRow(EncounterMenuRowState& row) {
-  if (row.index < 0 || static_cast<std::size_t>(row.index) >=
-                           std::size(VS::Items::inventoryIndices.misc)) {
+  const auto& inventory = Items::LiveInventory();
+  const auto& order = inventory.State().order.misc;
+  if (row.index < 0 || static_cast<std::size_t>(row.index) >= order.size()) {
     throw std::runtime_error("item menu row exceeds inventory index storage");
   }
-  const auto slot =
-      static_cast<unsigned char>(VS::Items::inventoryIndices.misc[row.index]);
-  if (slot == 0 || slot > std::size(VS::Items::inventory.misc)) {
+  const auto handle = inventory.HandleAt(
+      Items::InventoryTable::kMisc, order[static_cast<std::size_t>(row.index)]);
+  const auto* item = handle ? inventory.Misc(*handle) : nullptr;
+  if (item == nullptr) {
     throw std::runtime_error(
         "item menu row has an invalid native inventory index");
   }
-  const auto& item = VS::Items::inventory.misc[slot - 1];
-  row.item_id = item.id;
-  row.item_count = static_cast<unsigned char>(item.count);
+  const auto reference = inventory.Items().Find(item->definition);
+  const auto* definition =
+      reference ? inventory.Items().Get(*reference) : nullptr;
+  if (definition == nullptr) {
+    throw std::runtime_error("item menu row has no inventory definition");
+  }
+  row.item_id = definition->legacy_id;
+  row.item_count = item->count;
 }
 
 EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
@@ -540,9 +547,16 @@ void InspectRoomChests(PlayerObservationState& state) {
                           static_cast<std::int16_t>(snapshot.opened_flag)) != 0;
     for (std::size_t slot = 0; slot < std::size(chest.loot.misc); ++slot) {
       const auto& item = chest.loot.misc[slot];
-      if (item.item_id != 0 && item.count != 0) {
-        snapshot.misc.push_back(
-            {static_cast<int>(slot), item.item_id, item.count});
+      if (!item.item.definition.empty() && item.item.count != 0) {
+        const auto& catalog = Items::LiveInventory().Items();
+        const auto ref = catalog.Find(item.item.definition);
+        const auto* definition = ref ? catalog.Get(*ref) : nullptr;
+        if (definition == nullptr) {
+          throw std::runtime_error("chest loot definition is missing");
+        }
+        snapshot.misc.push_back({static_cast<int>(slot),
+                                 static_cast<int>(definition->legacy_id),
+                                 item.item.count});
       }
     }
     state.chests.push_back(std::move(snapshot));
