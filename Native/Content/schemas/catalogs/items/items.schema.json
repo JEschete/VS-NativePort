@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "table": "items",
-  "description": "Native item definitions: stable identity and kind, independent of an optional original record number. Unused original rows and material names remain in catalogs/items/import/items.json.",
+  "description": "Native item definitions: stable identity, native text name and kind, independent of an optional original record number. Every original ITEMNAME.BIN byte remains in catalogs/items/import/items.json.",
   "key": ["id"],
   "columns": [
     {
@@ -43,6 +43,13 @@
       },
       "legacy_numeric_aliases": true,
       "description": "What the item is; a supplied import number must belong to this kind."
+    },
+    {
+      "name": "name",
+      "type": "reference",
+      "references": "text.catalog.en",
+      "optional": true,
+      "description": "Native text name ID; empty only for an identity-only definition. The display_name label is not runtime text."
     }
   ]
 }

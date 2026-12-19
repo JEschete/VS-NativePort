@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Content/ItemCatalog.hpp"
+#include "Content/JsonText.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
 
 namespace VS::Extract {
@@ -27,6 +28,8 @@ struct SkippedItemName {
 struct ImportedItems {
   std::vector<Content::ItemRow> rows;
   std::vector<SkippedItemName> skipped;
+  Content::JsonDocument strings = Content::JsonDocument::object();
+  Content::JsonDocument provenance = Content::JsonDocument::object();
 };
 
 // Definitions for decoded names indexed by legacy number. Ids are
@@ -39,9 +42,15 @@ struct ImportedItems {
     std::span<const std::byte> bytes);
 [[nodiscard]] std::string FormatItemProvenance(const ImportedItems& imported,
                                                std::string_view source_sha256);
+// Offline original reconstruction only; never encodes authored native names.
+// Label-only ImportItemNames results have no original bytes to reconstruct.
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+ReconstructItemNames(const ImportedItems& imported);
+[[nodiscard]] std::expected<ImportedItems, std::string> ParseItemProvenance(
+    std::span<const std::byte> bytes);
 
-// catalogs/items/items.csv, its schema and import provenance from
-// MENU/ITEMNAME.BIN; nothing when the tree has no such file.
+// Item definitions, exact import provenance and a shared native text
+// contribution from MENU/ITEMNAME.BIN; nothing when the tree has no such file.
 [[nodiscard]] std::expected<TableConversionReport, std::string>
 ConvertDiscItems(const std::filesystem::path& root, bool force);
 

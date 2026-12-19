@@ -13,6 +13,8 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/GameTextCodec.hpp"
+#include "Content/NativeText.hpp"
+#include "Content/TextCatalogRegistration.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -50,16 +52,24 @@ constexpr std::array kColumns{
                .description = "What the item is; a supplied import number "
                               "must belong to this kind.",
                .enumeration = kKindValues},
+    ColumnSpec{.name = "name",
+               .type = ColumnType::kReference,
+               .references = kNativeTextCatalogId,
+               .description =
+                   "Native text name ID; empty only for an identity-only "
+                   "definition. The display_name label is not runtime text.",
+               .optional = true},
 };
 constexpr std::array<std::string_view, 1> kKey{"id"};
 constexpr std::size_t kLegacyAt = 1;
 constexpr std::size_t kKindAt = 2;
+constexpr std::size_t kNameAt = 3;
 constexpr TableSpec kSpec = {
     .name = "items",
     .description =
-        "Native item definitions: stable identity and kind, independent of an "
-        "optional original record number. Unused original rows and material "
-        "names remain in catalogs/items/import/items.json.",
+        "Native item definitions: stable identity, native text name and kind, "
+        "independent of an optional original record number. Every original "
+        "ITEMNAME.BIN byte remains in catalogs/items/import/items.json.",
     .columns = kColumns,
     .key = kKey,
 };
@@ -80,7 +90,8 @@ std::expected<ItemCatalog, std::string> FromRows(
                           ? std::nullopt
                           : std::optional(static_cast<std::uint32_t>(
                                 row.values.at(kLegacyAt))),
-         .kind = static_cast<ItemKind>(row.values.at(kKindAt))});
+         .kind = static_cast<ItemKind>(row.values.at(kKindAt)),
+         .name = row.cells.at(kNameAt)});
   }
   auto catalog = ItemCatalog::Create(std::move(definitions));
   if (!catalog) {
@@ -121,6 +132,10 @@ std::expected<ItemCatalog, std::string> ItemCatalog::Create(
     if (!IsContentId(definition.id)) {
       return std::unexpected(
           std::format("item '{}': not a content id", definition.id));
+    }
+    if (!definition.name.empty() && !IsContentId(definition.name)) {
+      return std::unexpected(std::format("item {}: name '{}' is not a text id",
+                                         definition.id, definition.name));
     }
     if (std::ranges::find(kItemKindRanges, definition.kind,
                           &ItemKindRange::kind) == kItemKindRanges.end()) {
@@ -268,11 +283,12 @@ std::string FormatItems(std::span<const ItemRow> rows) {
   }
   records.front().emplace_back("display_name");
   for (const auto& row : rows) {
-    records.push_back(
-        {row.definition.id,
-         row.definition.legacy_id ? std::to_string(*row.definition.legacy_id)
-                                  : std::string{},
-         std::string(ItemKindName(row.definition.kind)), row.display_name});
+    records.push_back({row.definition.id,
+                       row.definition.legacy_id
+                           ? std::to_string(*row.definition.legacy_id)
+                           : std::string{},
+                       std::string(ItemKindName(row.definition.kind)),
+                       row.definition.name, row.display_name});
   }
   return FormatCsv(records);
 }
@@ -288,6 +304,31 @@ std::expected<ItemCatalog, std::string> LoadItems(
   auto rows = database.Read(kSpec);
   if (!rows) return std::unexpected(rows.error());
   return FromRows(*rows);
+}
+
+std::expected<void, std::string> ValidateItemTextReferences(
+    std::span<const TableRow> rows, const NativeTextCatalog* text) {
+  for (const auto& row : rows) {
+    const auto& name = row.cells.at(kNameAt);
+    if (name.empty()) continue;
+    if (text == nullptr) {
+      return std::unexpected(
+          CellError(row.source, row.line, "name",
+                    "missing native text catalog for " + name));
+    }
+    if (auto found = text->Find(name); !found) {
+      return std::unexpected(
+          CellError(row.source, row.line, "name", found.error()));
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> ValidateItemTextReferences(
+    const CatalogDatabase& database, const NativeTextCatalog* text) {
+  auto rows = database.Read(kSpec);
+  if (!rows) return std::unexpected(rows.error());
+  return ValidateItemTextReferences(*rows, text);
 }
 
 }  // namespace VS::Content

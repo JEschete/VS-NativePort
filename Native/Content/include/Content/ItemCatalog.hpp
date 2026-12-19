@@ -13,13 +13,13 @@
 #include "Content/MaterialCatalog.hpp"
 
 // Immutable item definitions: the stable semantic identity of every named
-// item, its kind, and its optional import number. Native identities need no
-// original record. Instances (Items::InventoryModel) refer to definitions
-// through ItemRef, never through the import number.
+// item, its native text name, kind, and optional import number. Native
+// identities need no original record. Instances (Items::InventoryModel) refer
+// to definitions through ItemRef, never through the import number.
 namespace VS::Content {
 
 inline constexpr std::string_view kItemConverterName = "item-csv";
-inline constexpr std::uint32_t kItemConverterVersion = 2;
+inline constexpr std::uint32_t kItemConverterVersion = 3;
 inline constexpr std::string_view kItemSource = "MENU/ITEMNAME.BIN";
 inline constexpr std::string_view kItemOutputId = "catalog.items.definitions";
 inline constexpr std::string_view kItemTablePath{"catalogs/items/items.csv"};
@@ -81,6 +81,7 @@ struct ItemDefinition {
   std::string id;
   std::optional<std::uint32_t> legacy_id{};
   ItemKind kind = ItemKind::kBlade;
+  std::string name{};  // Native text ID; empty for an identity-only definition.
 
   bool operator==(const ItemDefinition&) const = default;
 };
@@ -145,5 +146,14 @@ struct ItemRow {
     std::string_view text);
 [[nodiscard]] std::expected<ItemCatalog, std::string> LoadItems(
     const CatalogDatabase& database);
+
+struct NativeTextCatalog;
+// Empty names need no text catalog. Every nonempty reference is resolved with
+// its CSV source/row/column, including rows restored from the compiled cache.
+// The row overload accepts rows read with ItemTableSpec.
+[[nodiscard]] std::expected<void, std::string> ValidateItemTextReferences(
+    std::span<const TableRow> rows, const NativeTextCatalog* text);
+[[nodiscard]] std::expected<void, std::string> ValidateItemTextReferences(
+    const CatalogDatabase& database, const NativeTextCatalog* text);
 
 }  // namespace VS::Content

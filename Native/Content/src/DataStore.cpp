@@ -597,8 +597,13 @@ std::expected<CatalogRecords, std::string> ReadCatalogGraph(
     const DataStore& store) {
   auto records = ReadCatalogRecords(database, families);
   if (!records) return std::unexpected(records.error());
-  if (!families.enemies) return records;
   const auto* text = store.SaveText();
+  if (records->items) {
+    auto references = ValidateItemTextReferences(
+        database, text == nullptr ? nullptr : &text->catalog);
+    if (!references) return std::unexpected(references.error());
+  }
+  if (!families.enemies) return records;
   if (!records->items || !records->materials || !records->actions ||
       text == nullptr) {
     return std::unexpected(
