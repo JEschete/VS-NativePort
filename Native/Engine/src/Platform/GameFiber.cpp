@@ -5,6 +5,10 @@
 #include <exception>
 #include <utility>
 
+#if __has_feature(address_sanitizer)
+#include <sanitizer/common_interface_defs.h>
+#endif
+
 #include "Core/Log.hpp"
 #include "Platform/CrashHandler.hpp"
 
@@ -23,7 +27,17 @@ GameFiber::GameFiber(Entry entry, usize stack_bytes) : m_entry_(entry) {
   if (m_fiber_ == nullptr) {
     VS::Core::LogError("fiber", "CreateFiber failed ({})", GetLastError());
     m_finished_ = true;
+    return;
   }
+#if __has_feature(address_sanitizer)
+  ULONG_PTR low = 0;
+  ULONG_PTR high = 0;
+  GetCurrentThreadStackLimits(&low, &high);
+  m_host_stack_.bottom = reinterpret_cast<const void*>(low);
+  m_host_stack_.bytes = high - low;
+  // Discover the OS-owned stack before the first instrumented switch.
+  SwitchToFiber(m_fiber_);
+#endif
 }
 
 GameFiber::~GameFiber() {
@@ -44,7 +58,15 @@ GameFiber::~GameFiber() {
 void GameFiber::SwitchIn() {
   GameFiber* const previous = currentFiber;
   currentFiber = this;
+#if __has_feature(address_sanitizer)
+  __sanitizer_start_switch_fiber(&m_host_stack_.fake_stack,
+                                 m_game_stack_.bottom, m_game_stack_.bytes);
+#endif
   SwitchToFiber(m_fiber_);
+#if __has_feature(address_sanitizer)
+  __sanitizer_finish_switch_fiber(m_host_stack_.fake_stack,
+                                  &m_game_stack_.bottom, &m_game_stack_.bytes);
+#endif
   currentFiber = previous;
 }
 
@@ -99,7 +121,17 @@ void GameFiber::YieldToHost() {
     return;
   }
   if (!fiber->m_cancel_requested_) {
+#if __has_feature(address_sanitizer)
+    __sanitizer_start_switch_fiber(&fiber->m_game_stack_.fake_stack,
+                                   fiber->m_host_stack_.bottom,
+                                   fiber->m_host_stack_.bytes);
+#endif
     SwitchToFiber(fiber->m_host_);
+#if __has_feature(address_sanitizer)
+    __sanitizer_finish_switch_fiber(fiber->m_game_stack_.fake_stack,
+                                    &fiber->m_host_stack_.bottom,
+                                    &fiber->m_host_stack_.bytes);
+#endif
   }
   // A destructor that waits while the cancellation unwinds just continues.
   if (fiber->m_cancel_requested_ && std::uncaught_exceptions() == 0) {
@@ -128,8 +160,22 @@ bool GameFiber::InGame() {
   return currentFiber != nullptr && GetCurrentFiber() == currentFiber->m_fiber_;
 }
 
+#if __has_feature(address_sanitizer)
+__attribute__((no_sanitize("address")))
+#endif
 void __stdcall GameFiber::Start(void* self) {
   auto* fiber = static_cast<GameFiber*>(self);
+#if __has_feature(address_sanitizer)
+  ULONG_PTR low = 0;
+  ULONG_PTR high = 0;
+  GetCurrentThreadStackLimits(&low, &high);
+  fiber->m_game_stack_.bottom = reinterpret_cast<const void*>(low);
+  fiber->m_game_stack_.bytes = high - low;
+  SwitchToFiber(fiber->m_host_);
+  __sanitizer_finish_switch_fiber(fiber->m_game_stack_.fake_stack,
+                                  &fiber->m_host_stack_.bottom,
+                                  &fiber->m_host_stack_.bytes);
+#endif
   // Nothing may leave a fiber's start routine: an exception ends the entry
   // here and the host sees it from Resume().
   try {
@@ -148,6 +194,10 @@ void __stdcall GameFiber::Start(void* self) {
   fiber->m_finished_ = true;
   // a fiber must never return: hand control back for good
   for (;;) {
+#if __has_feature(address_sanitizer)
+    __sanitizer_start_switch_fiber(nullptr, fiber->m_host_stack_.bottom,
+                                   fiber->m_host_stack_.bytes);
+#endif
     SwitchToFiber(fiber->m_host_);
   }
 }

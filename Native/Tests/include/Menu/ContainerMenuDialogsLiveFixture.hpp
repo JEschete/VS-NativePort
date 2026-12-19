@@ -20,6 +20,7 @@
 #include "Items/InventoryLive.hpp"
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ContainerMenuDialogsLive.hpp"
+#include "Menu/ContainerPendingRowsWorld.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -39,7 +40,6 @@ inline constexpr std::size_t kDialogHeapBytes = 0x40000;
 inline constexpr int kDialogFrames = 48;
 inline constexpr int kQuantityRow = 34;
 inline constexpr int kQuantityY = 130;
-inline constexpr std::size_t kMenuTextOffset = 0x6D2C;
 inline constexpr std::size_t kVisitLimit = 1024;
 inline constexpr int kMiscItemId = 321;
 inline constexpr int kOtherMiscItemId = 322;
@@ -110,15 +110,8 @@ struct DialogLiveFixture : equipment::LiveFixture {
     std::ranges::fill(output, std::byte{0});
     std::ranges::transform(text, output.begin(),
                            [](unsigned char byte) { return std::byte{byte}; });
-    const auto module = ReadData(R"(Native\data\disc\MENU\MENUD.PRG)");
-    auto menu =
-        std::as_writable_bytes(std::span(VS::Menu::container::menuText));
-    if (kMenuTextOffset + menu.size() > module.size()) {
-      throw std::runtime_error("short original container dialog text");
-    }
-    std::ranges::transform(
-        std::span(module).subspan(kMenuTextOffset, menu.size()), menu.begin(),
-        [](unsigned char byte) { return std::byte{byte}; });
+    container_pending_rows_tests::LoadContainerMenuText(
+        std::as_writable_bytes(std::span(VS::Menu::container::menuText)));
   }
   static void Buttons(std::uint32_t buttons) {
     VS::Input::SubmitLivePad(VS::Input::ControllerPort::kFirst,

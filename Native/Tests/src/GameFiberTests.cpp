@@ -180,3 +180,18 @@ TEST_CASE("Waiting outside the game fiber is a no-op", "[fiber]") {
   GameFiber::YieldToHost();
   CHECK_FALSE(GameFiber::InGame());
 }
+
+TEST_CASE("Repeated game fiber lifetimes do not run entry during setup",
+          "[fiber]") {
+  record = {};
+  for (int visit = 0; visit < 8; ++visit) {
+    GameFiber fiber(&EndlessGame);
+    CHECK(record.entered == visit);
+    REQUIRE(fiber.Resume());
+    fiber.Cancel();
+    CHECK(fiber.Cancelled());
+    CHECK(record.unwound == visit + 1);
+    CHECK_FALSE(GameFiber::InGame());
+  }
+  CHECK(record.waits == 0);
+}

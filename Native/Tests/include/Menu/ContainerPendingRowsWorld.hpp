@@ -1,9 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -37,6 +40,18 @@ inline std::vector<std::uint8_t> ReadText(const char* path) {
   std::ifstream stream(path, std::ios::binary);
   if (!stream) throw std::runtime_error("missing required original item text");
   return {std::istreambuf_iterator<char>(stream), {}};
+}
+
+inline void LoadContainerMenuText(std::span<std::byte> target) {
+  constexpr std::size_t kMenuTextOffset = 0x6D2C;
+  const auto module = ReadText(R"(Native\data\disc\MENU\MENUD.PRG)");
+  if (kMenuTextOffset > module.size() ||
+      target.size() > module.size() - kMenuTextOffset) {
+    throw std::runtime_error("short original container dialog text");
+  }
+  std::ranges::transform(
+      std::span(module).subspan(kMenuTextOffset, target.size()), target.begin(),
+      [](std::uint8_t byte) { return std::byte{byte}; });
 }
 
 struct RowTextHost final : framework::ItemTextHost {

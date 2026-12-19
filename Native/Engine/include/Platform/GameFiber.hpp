@@ -21,6 +21,8 @@ struct FiberCancelled {};
 // returns at once. Any other exception that leaves the entry is logged with the
 // throwing call stack and rethrown on the host by Resume(). Destroying the
 // fiber from inside the game terminates the process.
+// Address-sanitized builds register both stacks before entry and notify every
+// switch; stack discovery does not run the game's entry function.
 class GameFiber {
  public:
   using Entry = void (*)();
@@ -64,6 +66,15 @@ class GameFiber {
   bool m_cancel_requested_ = false;
   bool m_cancelled_ = false;
   bool m_finished_ = false;
+#if __has_feature(address_sanitizer)
+  struct SanitizerStack {
+    const void* bottom = nullptr;
+    usize bytes = 0;
+    void* fake_stack = nullptr;
+  };
+  SanitizerStack m_host_stack_;
+  SanitizerStack m_game_stack_;
+#endif
 };
 
 }  // namespace VS::Platform

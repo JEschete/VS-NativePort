@@ -342,7 +342,9 @@ struct WorkshopGateFixture {
       VS::Menu::Framework::SessionWorkspace().row_types;
   VS::test_support::ScopedRoomInstance room;
   setup::Session session;
-  std::array<std::uint16_t, 1024> strings{};
+  std::array<std::uint16_t,
+             VS::Menu::Framework::kMenu12Bytes / sizeof(std::uint16_t)>
+      strings{};
 
   WorkshopGateFixture(int workshop, int weapon_count, bool cursor_memory) {
     std::fill(strings.begin(), strings.end(), 0xE7E7);
@@ -389,7 +391,9 @@ struct WorkshopChoicesFixture {
   std::uint16_t* saved_help = VS::Menu::Framework::itemHelp;
   VS::Menu::Framework::ShownItems saved_shown =
       VS::Menu::Framework::SessionShownItems();
-  std::array<std::uint16_t, 2048> strings{};
+  std::array<std::uint16_t,
+             VS::Menu::Framework::kMenu12Bytes / sizeof(std::uint16_t)>
+      strings{};
   std::array<std::uint16_t, 16384> help{};
   char names[512][24]{};
   std::array<int, 49> types{};

@@ -110,6 +110,11 @@ exit status under `build\regression-failures`
 ([#644](https://github.com/JEschete/VS-NativePort/issues/644)). Ordinary assertion failures
 still participate in the full regression comparison and also retain diagnostics.
 
+Address-sanitized builds use `GameFiber` stack-switch notifications, including
+cancellation and stack reuse; ordinary builds keep their existing lifecycle.
+Sanitizer coverage limits from uninstrumented dependencies must be recorded,
+not mistaken for complete instrumentation or used to change normal test gates.
+
 Recording a new baseline is a deliberate, reviewable act, because its diff is the behavior someone chose to give up.
 
 ### Why replays step the frame counter
