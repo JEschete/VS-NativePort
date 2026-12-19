@@ -33,8 +33,8 @@ naming the file, line and column and telling the user to rerun `VS.Extract table
 start when a SYD has no tables or its source hash is stale. The workshop builds its recipe book from the loaded
 tables (`Menu::Setup::BuildRecipeBook`) as semantic lookups and never reads the SYD or reconstructs matrices.
 
-Native material and directed combination behavior are implemented under #542, whose final
-integration acceptance remains open. Shared item-definition authoring remains #499.
+Native material and directed combination adoption is complete under #542.
+Shared item-definition authoring remains #499.
 
 #### Native lookup and material eligibility (#542)
 
@@ -105,7 +105,7 @@ Generated material-rule captions name the categories (`Bronze + Iron -> Hagane (
 the old `(categories N + M)` captions it generated but keeps edited ones.
 
 `model` is the blade or shield WEP number (`OBJ/<hex>.WEP`, converted to `models/weapons/<hex>.gltf`); armor
-results keep 0. It stays a number until item definitions reference model assets (#204, #542). Enum numeric aliases
+results keep 0. It stays a number until item definitions reference model assets (#204, #499). Enum numeric aliases
 remain explicitly accepted for legacy imports; the authoring pass emits canonical names. Material aliases require
 the versioned identity upgrade; duplicate resolved keys are refused.
 

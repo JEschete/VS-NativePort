@@ -234,4 +234,4 @@ unconverted in the file-level content ledger; the note records this partial exte
   Legacy export separately refuses values it cannot encode. The original class/affinity fusion clamp at -100..100
   is unchanged.
 
-Native materials/recipes are implemented. Integration remains #542; item definitions remain #499.
+Native material/recipe integration is complete (#542). Shared item definitions remain #499.

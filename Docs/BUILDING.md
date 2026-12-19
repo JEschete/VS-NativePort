@@ -522,7 +522,7 @@ and [native recipe rules](pipeline/WORKSHOP_RECIPES.md).
 **Current scope:** the nine workshop recipe tables and material definitions.
 The remaining gameplay and zone tables, asset-path overrides and shared
 item-definition authoring are still tracked in #499, #199 and #520; live inventory
-integration acceptance remains #542. A CSV under a layer's `catalogs`
+migration is complete (#542). A CSV under a layer's `catalogs`
 directory that is not registered in this scope is rejected, not silently ignored.
 
 ### 5.2 Native audio assets
