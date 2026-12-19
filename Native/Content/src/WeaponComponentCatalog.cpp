@@ -227,10 +227,9 @@ std::expected<BladeTemplateDefinition, std::string> ReadBlade(
     const TableRow& row, const MaterialCatalog& materials,
     const EquipmentAppearanceResolver& resolve,
     std::set<std::pair<std::string, std::string>>& appearances) {
-  if (auto valid = equipment_fields::CheckMaterial(row, kMaterial, materials);
-      !valid) {
-    return std::unexpected(valid.error());
-  }
+  const auto material =
+      equipment_fields::CheckMaterial(row, kMaterial, materials);
+  if (!material) return std::unexpected(material.error());
   if (row.values[kDp] > row.values[kMaxDp] ||
       row.values[kPp] > row.values[kMaxPp]) {
     const auto column =
@@ -246,7 +245,7 @@ std::expected<BladeTemplateDefinition, std::string> ReadBlade(
     return std::unexpected(CellError(row.source, row.line, "model",
                                      "blade requires an appearance resolver"));
   }
-  const auto appearance = std::pair{row.cells[kModel], row.cells[kMaterial]};
+  const auto appearance = std::pair{row.cells[kModel], (*material)->appearance};
   if (!appearances.contains(appearance)) {
     if (auto valid = resolve(appearance.first, appearance.second); !valid) {
       return std::unexpected(
@@ -336,6 +335,9 @@ WeaponComponentCatalog::FromRows(
     const std::array<std::vector<TableRow>, kWeaponComponentKindCount>& rows,
     ItemCatalog items, const MaterialCatalog& materials,
     const EquipmentAppearanceResolver& resolve_appearance) {
+  auto bound_items = items.WithMaterials(materials);
+  if (!bound_items) return std::unexpected(bound_items.error());
+  items = std::move(*bound_items);
   std::set<std::pair<std::string, std::string>> appearances;
   auto blades = ReadComponents<BladeTemplateDefinition>(
       kSpecs[0], rows[0], items, ItemKind::kBlade, [&](const TableRow& row) {

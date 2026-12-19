@@ -161,7 +161,7 @@ std::expected<std::uint32_t, std::string> CategoryOf(
 }
 
 std::expected<std::optional<std::string>, std::string> ResolveAppearance(
-    const TableRow& row, ItemKind kind,
+    const TableRow& row, ItemKind kind, std::string_view material,
     const EquipmentAppearanceResolver& resolve, AppearanceSet& appearances) {
   const auto& model = row.cells[kModel];
   const bool absent =
@@ -179,7 +179,7 @@ std::expected<std::optional<std::string>, std::string> ResolveAppearance(
         CellError(row.source, row.line, "model",
                   "shield requires a model and appearance resolver"));
   }
-  const auto key = std::pair{model, row.cells[kMaterial]};
+  const auto key = std::pair{model, std::string(material)};
   if (!appearances.contains(key)) {
     if (auto valid = resolve(key.first, key.second); !valid) {
       return std::unexpected(
@@ -206,11 +206,11 @@ std::expected<ArmorTemplateDefinition, std::string> ReadArmor(
   }
   const auto category = CategoryOf(row, *item);
   if (!category) return std::unexpected(category.error());
-  if (auto valid = equipment_fields::CheckMaterial(row, kMaterial, materials);
-      !valid) {
-    return std::unexpected(valid.error());
-  }
-  auto model = ResolveAppearance(row, item->kind, resolve, appearances);
+  const auto material =
+      equipment_fields::CheckMaterial(row, kMaterial, materials);
+  if (!material) return std::unexpected(material.error());
+  auto model = ResolveAppearance(row, item->kind, (*material)->appearance,
+                                 resolve, appearances);
   if (!model) return std::unexpected(model.error());
   return ArmorTemplateDefinition{
       .id = row.cells[kId],
@@ -244,8 +244,10 @@ std::expected<ArmorTemplateCatalog, std::string> ArmorTemplateCatalog::FromRows(
   }
   auto expanded = ExpandTableInheritance(kSpec, rows);
   if (!expanded) return std::unexpected(expanded.error());
+  auto bound_items = items.WithMaterials(materials);
+  if (!bound_items) return std::unexpected(bound_items.error());
   ArmorTemplateCatalog catalog;
-  catalog.m_items_ = std::move(items);
+  catalog.m_items_ = std::move(*bound_items);
   AppearanceSet appearances;
   for (const auto& row : *expanded) {
     auto definition = ReadArmor(row, catalog.m_items_, materials,

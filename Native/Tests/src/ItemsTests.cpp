@@ -473,6 +473,7 @@ items::EquipmentPart ReadArmorPart(std::uint8_t id) {
   part.classes = {3, -3, 2, -2, 1, -1, 0, 0};
   part.affinities = {4, -4, 3, -3, 2, -2, 1, 0};
   part.material = 5;
+  part.material_id = "material.hagane";
   return part;
 }
 
@@ -629,6 +630,58 @@ TEST_CASE("An armour loadout copies its part's ratings",
 // ---------------------------------------------------------------------------
 // Reading and writing inventory records.
 
+TEST_CASE("Native equipment retains a material identity beyond the import map",
+          "[items-slice][items][native-materials]") {
+  const auto catalog = VS::test_support::InventoryCatalogWithMaterial(
+      {.id = "material.mithril",
+       .legacy_id = std::nullopt,
+       .name = "Mithril",
+       .appearance = "material.silver"});
+  auto inventory = InventoryValue(
+      items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  auto delivery = VS::test_support::InventoryWeapon();
+  delivery.blade.material = "material.mithril";
+  const auto weapon = InventoryValue(inventory.Deliver(delivery));
+  items::AshleyWeaponState ashley;
+  FakeStatusHost host(0);
+  InventoryOk(items::EquipAshleyWeapon(ashley, weapon, inventory, host));
+  CHECK(ashley.weapon.blade.material_id == "material.mithril");
+  CHECK(ashley.weapon.blade.material == 6);
+  ashley.weapon.blade.strength = 70;
+  InventoryOk(
+      items::StoreInventoryWeaponStats(weapon, ashley.weapon, inventory));
+  CHECK(inventory.State().blades.front().item.material == "material.mithril");
+  CHECK(inventory.State().blades.front().item.attributes.strength == 70);
+  const auto exported = inventory.ToInventoryRecords();
+  REQUIRE_FALSE(exported);
+  CHECK(exported.error().contains("material"));
+}
+
+TEST_CASE("Native material mismatches refuse equipment writes atomically",
+          "[items-slice][items][native-materials]") {
+  const auto catalog = VS::test_support::InventoryCatalogWithMaterial(
+      {.id = "material.mithril",
+       .legacy_id = std::nullopt,
+       .name = "Mithril",
+       .appearance = "material.silver"});
+  auto inventory = InventoryValue(
+      items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  auto delivery = VS::test_support::InventoryWeapon();
+  delivery.blade.material = "material.mithril";
+  const auto weapon = InventoryValue(inventory.Deliver(delivery));
+  items::WeaponLoadout loadout;
+  InventoryOk(items::LoadInventoryWeaponStats(loadout, weapon, inventory));
+  const auto before = inventory.State();
+  loadout.blade.material = 3;
+  loadout.blade.strength = 90;
+  CHECK_FALSE(items::StoreInventoryWeaponStats(weapon, loadout, inventory));
+  CHECK(inventory.State() == before);
+  auto unknown = VS::test_support::EmptyInventory();
+  CHECK_FALSE(unknown.CopyFrom(inventory, weapon));
+  CHECK(unknown.State() == items::InventoryState{});
+  CHECK(inventory.State() == before);
+}
+
 TEST_CASE("Inventory blades and grips read into part records",
           "[items-slice][items]") {
   items::EquipmentPart blade{};
@@ -657,6 +710,7 @@ TEST_CASE("Inventory blades and grips read into part records",
   expected.classes = {1, 2, 3, 4, 5, 6, 0, 44};
   expected.affinities = {-1, -2, -3, -4, -5, -6, -7, 0};
   expected.material = 7;
+  expected.material_id = "material.damascus";
   expected.types = {9, 9, 9, 9};
   expected.gem_slots = 7;
   CHECK(blade == expected);

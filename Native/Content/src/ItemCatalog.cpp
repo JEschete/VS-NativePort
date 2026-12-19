@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <format>
+#include <functional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "Content/ConversionManifest.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -101,8 +105,10 @@ std::optional<ItemKind> LegacyItemKind(std::uint32_t legacy_id) {
 }
 
 std::expected<ItemCatalog, std::string> ItemCatalog::Create(
-    std::vector<ItemDefinition> definitions) {
+    std::vector<ItemDefinition> definitions, MaterialCatalog materials) {
   ItemCatalog catalog;
+  const auto bound = catalog.BindMaterials(std::move(materials));
+  if (!bound) return std::unexpected(bound.error());
   for (std::size_t index = 0; index < definitions.size(); ++index) {
     const auto& definition = definitions[index];
     if (!IsContentId(definition.id)) {
@@ -137,6 +143,76 @@ std::expected<ItemCatalog, std::string> ItemCatalog::Create(
   catalog.m_definitions_ = std::move(definitions);
   catalog.m_token_ = NextToken();
   return catalog;
+}
+
+std::expected<void, std::string> ItemCatalog::BindMaterials(
+    MaterialCatalog materials) {
+  std::set<std::string_view> identities;
+  std::array<bool, kMaterialIds.size()> imported{};
+  m_material_names_.clear();
+  m_material_names_.reserve(materials.size());
+  for (const auto& material : materials) {
+    if (!IsContentId(material.id) || !material.id.starts_with("material.") ||
+        !identities.insert(material.id).second) {
+      return std::unexpected("invalid or duplicate material identity: " +
+                             material.id);
+    }
+    if (!MaterialAppearance(material)) {
+      return std::unexpected("material has an unknown appearance: " +
+                             material.id);
+    }
+    if (material.legacy_id) {
+      const auto slot = *material.legacy_id;
+      if (slot >= kMaterialIds.size() || kMaterialIds[slot] != material.id ||
+          imported[slot]) {
+        return std::unexpected("material has an invalid import identity: " +
+                               material.id);
+      }
+      imported[slot] = true;
+    } else if (material.name.empty()) {
+      return std::unexpected("native material requires a display name: " +
+                             material.id);
+    }
+    std::vector<std::uint8_t> name;
+    if (!material.name.empty()) {
+      const auto encoded = EncodeGameText(material.name, material.id);
+      if (!encoded) return std::unexpected(encoded.error());
+      name.reserve(encoded->size());
+      for (const auto byte : *encoded) {
+        name.push_back(std::to_integer<std::uint8_t>(byte));
+      }
+    }
+    m_material_names_.push_back(std::move(name));
+  }
+  if (!std::ranges::all_of(imported, std::identity{})) {
+    return std::unexpected(
+        "item catalog is missing an imported material identity");
+  }
+  m_materials_ = std::move(materials);
+  return {};
+}
+
+std::expected<ItemCatalog, std::string> ItemCatalog::WithMaterials(
+    MaterialCatalog materials) const {
+  auto catalog = *this;
+  const auto bound = catalog.BindMaterials(std::move(materials));
+  if (!bound) return std::unexpected(bound.error());
+  return catalog;
+}
+
+const MaterialDefinition* ItemCatalog::Material(std::string_view id) const {
+  return FindMaterial(m_materials_, id);
+}
+
+std::expected<std::span<const std::uint8_t>, std::string>
+ItemCatalog::MaterialName(std::string_view id) const {
+  const auto found =
+      std::ranges::find(m_materials_, id, &MaterialDefinition::id);
+  if (found == m_materials_.end()) {
+    return std::unexpected("item catalog has no material: " + std::string(id));
+  }
+  return m_material_names_[static_cast<std::size_t>(found -
+                                                    m_materials_.begin())];
 }
 
 std::optional<ItemRef> ItemCatalog::Find(std::string_view id) const {

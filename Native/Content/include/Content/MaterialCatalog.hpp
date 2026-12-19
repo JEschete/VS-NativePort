@@ -4,17 +4,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Content/CatalogDatabase.hpp"
 
 namespace VS::Content {
 
 inline constexpr std::string_view kMaterialConverterName = "material-csv";
-// Version 1 tables also held the unread class, affinity and base-DP values;
-// version 2 archives them in the import provenance.
-inline constexpr std::uint32_t kMaterialConverterVersion = 2;
+// Version 2 archives unread class/affinity/DP fields; version 3 separates
+// native identity and authored presentation from the optional import number.
+inline constexpr std::uint32_t kMaterialConverterVersion = 3;
 inline constexpr std::string_view kMaterialSource = "SLUS_010.40";
 inline constexpr std::string_view kMaterialOutputId = "catalog.items.materials";
 inline constexpr std::string_view kMaterialTablePath{
@@ -24,8 +26,8 @@ inline constexpr std::string_view kMaterialSchemaPath{
     "catalogs/items/materials.schema.json",
 };
 
-// Explicit compatibility policy for existing inventory, palette and save
-// material kinds. New instances/appearances require #542, not a byte slot.
+// Original save/import numbers and existing palette appearances, not a limit
+// on native material identities.
 inline constexpr std::array<std::string_view, 8> kMaterialIds{
     "material.none", "material.wood",   "material.leather", "material.bronze",
     "material.iron", "material.hagane", "material.silver",  "material.damascus",
@@ -35,17 +37,24 @@ inline constexpr std::array<std::string_view, 8> kMaterialIds{
 // stay in the import provenance.
 struct MaterialDefinition {
   std::string id;
-  std::uint32_t legacy_id = 0;
+  std::optional<std::uint32_t> legacy_id;
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
+  std::string name;
+  // Explicit reuse of one existing palette appearance, independent of id.
+  std::string appearance;
 
   bool operator==(const MaterialDefinition&) const = default;
 };
 
-// Indexed only through the deliberate compatibility map above, not source
-// record offsets. The schema and typed loader both reject unsupported kinds.
-using MaterialCatalog = std::array<MaterialDefinition, kMaterialIds.size()>;
+using MaterialCatalog = std::vector<MaterialDefinition>;
+
+[[nodiscard]] MaterialCatalog OriginalMaterialDefinitions();
+[[nodiscard]] const MaterialDefinition* FindMaterial(
+    const MaterialCatalog& materials, std::string_view id);
+[[nodiscard]] std::optional<std::uint8_t> MaterialAppearance(
+    const MaterialDefinition& material);
 
 [[nodiscard]] const TableSpec& MaterialTableSpec();
 [[nodiscard]] CatalogTableSource MaterialCatalogSource();

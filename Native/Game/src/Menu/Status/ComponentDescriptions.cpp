@@ -194,16 +194,10 @@ ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
   if (blade.category == 0 || blade.category > hands.size()) {
     return Refuse(host, "status component: blade category outside hand table");
   }
-  const auto names = host.NameText();
-  const auto material_row =
-      static_cast<std::size_t>(blade.material) + text::kWoodName - 1;
-  if (material_row >= names.size() / Framework::kItemNameRowBytes) {
-    return Refuse(host, "status component: material name unavailable");
-  }
+  const auto material = host.MaterialText(blade);
+  if (!material) return Refuse(host, material.error());
   DescriptionBuilder description(host);
-  description.Argument(
-      kMaterialArgument,
-      names.subspan(material_row * Framework::kItemNameRowBytes));
+  description.Argument(kMaterialArgument, *material);
   description.Argument(kCategoryArgument,
                        Help(host, blade.category + text::kDagger - 1));
   description.Argument(kDamageArgument,

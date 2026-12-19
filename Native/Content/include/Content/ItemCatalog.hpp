@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Content/CatalogDatabase.hpp"
+#include "Content/MaterialCatalog.hpp"
 
 // Immutable item definitions: the stable semantic identity of every named
 // item, its kind, and the compatibility number existing inventory layouts,
@@ -98,7 +99,8 @@ class ItemCatalog {
   // Refuses an empty or malformed id, duplicate ids or legacy numbers, and a
   // kind that disagrees with the legacy number's range.
   [[nodiscard]] static std::expected<ItemCatalog, std::string> Create(
-      std::vector<ItemDefinition> definitions);
+      std::vector<ItemDefinition> definitions,
+      MaterialCatalog materials = OriginalMaterialDefinitions());
 
   [[nodiscard]] std::span<const ItemDefinition> Definitions() const {
     return m_definitions_;
@@ -109,12 +111,25 @@ class ItemCatalog {
   // Null for a reference this catalog did not issue.
   [[nodiscard]] const ItemDefinition* Get(ItemRef ref) const;
   [[nodiscard]] std::uint64_t Token() const { return m_token_; }
+  [[nodiscard]] const MaterialDefinition* Material(std::string_view id) const;
+  // Empty only for an imported name retained by the existing text catalog.
+  [[nodiscard]] std::expected<std::span<const std::uint8_t>, std::string>
+  MaterialName(std::string_view id) const;
+  [[nodiscard]] const MaterialCatalog& Materials() const {
+    return m_materials_;
+  }
+  [[nodiscard]] std::expected<ItemCatalog, std::string> WithMaterials(
+      MaterialCatalog materials) const;
 
  private:
+  [[nodiscard]] std::expected<void, std::string> BindMaterials(
+      MaterialCatalog materials);
   std::vector<ItemDefinition> m_definitions_;
   std::vector<std::uint32_t> m_by_id_;  // definition indices sorted by id
   std::array<std::uint32_t, kLegacyItemEnd> m_by_legacy_{};  // index + 1
   std::uint64_t m_token_ = 0;
+  MaterialCatalog m_materials_;
+  std::vector<std::vector<std::uint8_t>> m_material_names_;
 };
 
 // A definition with the informational display_name label the table carries.

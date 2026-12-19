@@ -173,8 +173,7 @@ bool ValidDefinition(std::string_view id) {
 }
 
 bool ValidMaterial(std::string_view id) {
-  return std::ranges::find(Content::kMaterialIds, id) !=
-         Content::kMaterialIds.end();
+  return id.starts_with("material.") && Content::IsContentId(id);
 }
 
 bool ValidDurability(const Durability& durability) {
@@ -388,6 +387,17 @@ const Content::ItemDefinition* Resolve(const Content::ItemCatalog& catalog,
   return ref ? catalog.Get(*ref) : nullptr;
 }
 
+template <class T>
+const std::string* MaterialOf(const T& item) {
+  if constexpr (requires { item.material; }) {
+    return &item.material;
+  } else if constexpr (requires { item.base.material; }) {
+    return &item.base.material;
+  } else {
+    return nullptr;
+  }
+}
+
 Result<void> CheckDefinitions(const InventoryState& state,
                               const InventoryPolicy& policy,
                               const Content::ItemCatalog& catalog) {
@@ -405,6 +415,11 @@ Result<void> CheckDefinitions(const InventoryState& state,
             SlotError(policy.scope, table, slot,
                       std::format("'{}' is a {} definition", *id,
                                   Content::ItemKindName(definition->kind)));
+      } else if (const auto* material = MaterialOf(item);
+                 material != nullptr &&
+                 catalog.Material(*material) == nullptr) {
+        result = SlotError(policy.scope, table, slot,
+                           std::format("unknown material '{}'", *material));
       }
     }
   });
@@ -982,6 +997,14 @@ Result<void> CheckRecordRepresentation(const InventoryState& state,
   ForEachTable(state, [&](InventoryTable table, const auto& entries) {
     for (const auto& entry : entries) {
       if (!valid) return;
+      if (const auto* material = MaterialOf(entry.item);
+          material != nullptr &&
+          std::ranges::find(Content::kMaterialIds, *material) ==
+              Content::kMaterialIds.end()) {
+        valid = SlotError(policy.scope, table, entry.slot,
+                          "material has no legacy save representation");
+        return;
+      }
       if constexpr (requires { entry.item.attributes; }) {
         valid = CheckRecordAttributes(entry.item.attributes, policy.scope,
                                       table, entry.slot);

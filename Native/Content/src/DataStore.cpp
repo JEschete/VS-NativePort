@@ -584,6 +584,11 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
   ReadFamily(database, families.bestiary, records.bestiary, &LoadBestiary,
              error);
   if (error) return std::unexpected(std::move(*error));
+  if (records.items && records.materials) {
+    auto bound = records.items->WithMaterials(*records.materials);
+    if (!bound) return std::unexpected(bound.error());
+    records.items = std::move(*bound);
+  }
   return records;
 }
 

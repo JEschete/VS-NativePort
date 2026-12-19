@@ -18,6 +18,18 @@ namespace fixture = vs_test::status_components;
 namespace status = VS::Menu::Status;
 namespace Framework = VS::Menu::Framework;
 using fixture::World;
+
+void CheckNativeComponent(const World& world,
+                          const VS::Items::WeaponLoadout& weapon, int row) {
+  if (row == 1) {
+    CHECK(world.shown_weapon == weapon);
+  } else if (row == 2) {
+    CHECK(world.shown_part == weapon.grip);
+  } else {
+    CHECK(world.shown_part ==
+          weapon.gems.at(static_cast<std::size_t>(row - 3)));
+  }
+}
 }  // namespace
 
 TEST_CASE("F02647 blade description expands material category damage and hands",
@@ -131,7 +143,6 @@ TEST_CASE("F02650 weapon parts format before stats and highlight the right row",
   for (const int row : {1, 2, 3, 5}) {
     World world;
     const auto weapon = fixture::Weapon();
-    world.origin = &weapon;
     auto context = world.Context();
     const auto result = status::SelectWeaponComponent(context, row, weapon);
     REQUIRE(result);
@@ -141,6 +152,7 @@ TEST_CASE("F02650 weapon parts format before stats and highlight the right row",
     CHECK(world.events.back() == row + 20);
     CHECK(world.selected[static_cast<std::size_t>(row + 20)] == 1);
     CHECK(world.refusals.empty());
+    CheckNativeComponent(world, weapon, row);
   }
 }
 
@@ -192,13 +204,18 @@ TEST_CASE("F02651 shield has three selectable gem slots not four",
     for (auto& gem : shield.gems) {
       gem.id = 261;
     }
-    world.origin = &shield;
     auto context = world.Context();
     const auto result = status::SelectShieldComponent(context, row, shield);
     REQUIRE(result);
     CHECK(world.events.front() == (row == 4 ? 6 : 3));
     CHECK(world.events.back() == row + 20);
     CHECK(world.selected[static_cast<std::size_t>(row + 20)] == 1);
+    if (row < 4) {
+      CHECK(world.shown_part ==
+            shield.gems.at(static_cast<std::size_t>(row - 1)));
+    } else {
+      CHECK_FALSE(world.shown_part);
+    }
   }
 }
 

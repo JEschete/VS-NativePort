@@ -1272,7 +1272,7 @@ std::expected<content::EnemyCatalog, std::string> LoadShieldGraph(
     const content::CatalogDatabase& database, const content::DataStore& store) {
   auto items = VS::test_support::Required(content::ItemCatalog::Create(
       {{"shield.round", 127, content::ItemKind::kShield}}));
-  content::MaterialCatalog materials{};
+  auto materials = content::OriginalMaterialDefinitions();
   for (std::size_t index = 0; index < materials.size(); ++index) {
     materials[index].id = content::kMaterialIds[index];
     materials[index].legacy_id = static_cast<std::uint32_t>(index);

@@ -815,13 +815,16 @@ std::uint32_t PresentationId(Context& context, std::string_view definition) {
 }
 
 std::uint8_t MaterialIndex(Context& context, std::string_view material) {
-  const auto found = std::ranges::find(Content::kMaterialIds, material);
-  if (found == Content::kMaterialIds.end()) {
+  const auto* definition = context.host.Inventory().Items().Material(material);
+  const auto appearance = definition == nullptr
+                              ? std::nullopt
+                              : Content::MaterialAppearance(*definition);
+  if (!appearance) {
     context.host.Refuse(
-        std::format("unsupported workshop material '{}'", material));
+        std::format("unknown workshop material appearance '{}'", material));
     return 0;
   }
-  return static_cast<std::uint8_t>(found - Content::kMaterialIds.begin());
+  return *appearance;
 }
 
 std::span<const std::uint8_t> RowTextBytes(

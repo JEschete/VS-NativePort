@@ -28,6 +28,7 @@ constexpr std::string_view kImportSchema = "vs.material-import";
 constexpr std::uint32_t kImportVersion = 2;
 // Version 1 tables held the archived fields as columns.
 constexpr std::uint32_t kColumnsVersion = 1;
+constexpr std::uint32_t kBonusesOnlyVersion = 2;
 constexpr std::size_t kAttackReserved = 13;
 constexpr std::size_t kDefenseReserved = 21;
 constexpr std::size_t kDpOffset = 22;
@@ -441,6 +442,62 @@ std::expected<SplitTable, std::string> SplitColumns(
   return split;
 }
 
+std::expected<std::string, std::string> AddPresentationColumns(
+    std::string_view text) {
+  auto records = Content::ParseCsv(text, Content::kMaterialTablePath);
+  if (!records) return std::unexpected(records.error());
+  if (records->empty()) return std::unexpected("materials table has no header");
+  const auto original = Content::OriginalMaterialDefinitions();
+  auto& header = records->front().fields;
+  const auto id_column = ColumnOf(header, "id");
+  if (!id_column) return std::unexpected("materials table has no id column");
+  const auto width = header.size();
+  const bool add_name = !ColumnOf(header, "name");
+  const bool add_appearance = !ColumnOf(header, "appearance");
+  for (auto& row : std::span(*records).subspan(1)) {
+    if (row.fields.size() != width) {
+      return std::unexpected(Content::CellError(Content::kMaterialTablePath,
+                                                row.line, "id",
+                                                "incorrect field count"));
+    }
+    const auto* material =
+        Content::FindMaterial(original, row.fields[*id_column]);
+    if (material == nullptr) {
+      return std::unexpected(Content::CellError(
+          Content::kMaterialTablePath, row.line, "id",
+          "legacy material table contains an unknown identity"));
+    }
+    if (add_name) row.fields.push_back(material->name);
+    if (add_appearance) row.fields.push_back(material->appearance);
+  }
+  if (add_name) header.emplace_back("name");
+  if (add_appearance) header.emplace_back("appearance");
+  std::vector<std::vector<std::string>> rows;
+  rows.reserve(records->size());
+  for (auto& row : *records) rows.push_back(std::move(row.fields));
+  auto upgraded = Content::FormatCsv(rows);
+  const auto checked = Content::ParseMaterials(upgraded);
+  if (!checked) return std::unexpected(checked.error());
+  return upgraded;
+}
+
+std::expected<MaterialAuthoringReport, std::string> UpgradeBonusesTable(
+    const fs::path& root, std::string_view table,
+    std::span<const std::byte> provenance) {
+  const auto archived = ParseMaterialProvenance(provenance);
+  if (!archived) return std::unexpected(archived.error());
+  auto upgraded = AddPresentationColumns(table);
+  if (!upgraded) return std::unexpected(upgraded.error());
+  const auto schema = Content::FormatTableSchema(Content::MaterialTableSpec());
+  const std::array files{OutputBytes{Content::kMaterialTablePath,
+                                     std::as_bytes(std::span(*upgraded))},
+                         OutputBytes{Content::kMaterialSchemaPath,
+                                     std::as_bytes(std::span(schema))}};
+  const auto written = WriteOutputFiles(root, files);
+  if (!written) return std::unexpected(written.error());
+  return MaterialAuthoringReport{.written = files.size()};
+}
+
 std::expected<void, std::string> WriteMaterials(
     const fs::path& root, const ImportedMaterials& imported,
     std::string_view hash) {
@@ -502,6 +559,10 @@ std::expected<ImportedMaterials, std::string> DecodeMaterials(
 
 std::expected<std::vector<std::byte>, std::string> EncodeMaterials(
     const ImportedMaterials& imported) {
+  if (imported.definitions.size() != kImportedMaterialCount) {
+    return std::unexpected(
+        "offline material encoder requires exactly eight imported materials");
+  }
   std::vector<std::byte> bytes;
   for (std::size_t slot = 0; slot < imported.definitions.size(); ++slot) {
     const auto& material = imported.definitions[slot];
@@ -572,7 +633,8 @@ std::expected<MaterialAuthoringReport, std::string> UpgradeMaterialAuthoring(
       version->second == Content::kMaterialConverterVersion) {
     return MaterialAuthoringReport{};
   }
-  if (version->second != kColumnsVersion) {
+  if (version->second != kColumnsVersion &&
+      version->second != kBonusesOnlyVersion) {
     return std::unexpected(
         "unsupported material table version for authoring migration");
   }
@@ -596,20 +658,29 @@ std::expected<MaterialAuthoringReport, std::string> UpgradeMaterialAuthoring(
   if (!provenance_text) {
     return std::unexpected(provenance_text.error());
   }
+  const std::string_view table_text(
+      reinterpret_cast<const char*>(columns_text->data()),
+      columns_text->size());
+  if (version->second == kBonusesOnlyVersion) {
+    auto upgraded = UpgradeBonusesTable(root, table_text, *provenance_text);
+    if (!upgraded) return std::unexpected(upgraded.error());
+    version->second = Content::kMaterialConverterVersion;
+    const auto written = WriteConversionManifest(root, **manifest);
+    if (!written) return std::unexpected(written.error());
+    ++upgraded->written;
+    return upgraded;
+  }
   auto provenance = ParseColumnsProvenance(*provenance_text);
   if (!provenance) {
     return std::unexpected(provenance.error());
   }
-  auto split = SplitColumns(
-      std::string_view(reinterpret_cast<const char*>(columns_text->data()),
-                       columns_text->size()),
-      *provenance);
+  auto split = SplitColumns(table_text, *provenance);
   if (!split) {
     return std::unexpected(split.error());
   }
-  if (auto parsed = Content::ParseMaterials(split->table); !parsed) {
-    return std::unexpected(parsed.error());
-  }
+  auto upgraded = AddPresentationColumns(split->table);
+  if (!upgraded) return std::unexpected(upgraded.error());
+  split->table = std::move(*upgraded);
   Content::JsonDocument document =
       ProvenanceDocument(split->archived, provenance->source_sha256);
   if (provenance->display_name) {

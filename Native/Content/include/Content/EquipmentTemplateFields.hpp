@@ -44,16 +44,15 @@ std::array<std::int32_t, kCount> Ratings(const TableRow& row,
   return values;
 }
 
-inline std::expected<void, std::string> CheckMaterial(
+inline std::expected<const MaterialDefinition*, std::string> CheckMaterial(
     const TableRow& row, std::size_t column, const MaterialCatalog& materials) {
   const auto found =
       std::ranges::find(materials, row.cells[column], &MaterialDefinition::id);
-  if (found == materials.end() || found->legacy_id >= kMaterialIds.size() ||
-      kMaterialIds[found->legacy_id] != found->id) {
+  if (found == materials.end() || !MaterialAppearance(*found)) {
     return std::unexpected(CellError(row.source, row.line, "material",
                                      "missing or incompatible material"));
   }
-  return {};
+  return &*found;
 }
 
 }  // namespace VS::Content::equipment_fields

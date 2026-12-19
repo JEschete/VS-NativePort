@@ -20,7 +20,8 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 7,
-      "description": "Compatibility kind for existing inventory, saves and palettes; not a definition field-width limit."
+      "optional": true,
+      "description": "Original save/import number, absent for a native-only material. Not its identity or palette."
     },
     {
       "name": "strength",
@@ -42,6 +43,18 @@
       "minimum": -2147483648,
       "maximum": 2147483647,
       "description": "Added to a workshop result's base agility when it is made of this material."
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "optional": true,
+      "description": "Authored display name; required without a legacy_id. Empty preserves an imported material's localized name."
+    },
+    {
+      "name": "appearance",
+      "type": "reference",
+      "references": "materials",
+      "description": "Existing palette appearance reused by this material; independent of its identity and bonuses."
     }
   ]
 }

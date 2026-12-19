@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -25,6 +26,14 @@ inline void InventoryOk(const std::expected<void, std::string>& value) {
 inline const Items::InventoryModel::Catalog& InventoryCatalog() {
   static const auto catalog = AllItemCatalog();
   return catalog;
+}
+
+inline Items::InventoryModel::Catalog InventoryCatalogWithMaterial(
+    Content::MaterialDefinition material) {
+  auto materials = Content::OriginalMaterialDefinitions();
+  materials.push_back(std::move(material));
+  return std::make_shared<const Content::ItemCatalog>(
+      InventoryValue(InventoryCatalog()->WithMaterials(std::move(materials))));
 }
 
 inline std::string ItemDefinition(std::uint32_t legacy) {

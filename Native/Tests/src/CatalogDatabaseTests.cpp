@@ -759,12 +759,7 @@ content::ItemCatalog ArmorItems() {
 }
 
 content::MaterialCatalog ArmorMaterials() {
-  content::MaterialCatalog materials{};
-  for (std::size_t index = 0; index < materials.size(); ++index) {
-    materials[index].id = content::kMaterialIds[index];
-    materials[index].legacy_id = static_cast<std::uint32_t>(index);
-  }
-  return materials;
+  return content::OriginalMaterialDefinitions();
 }
 
 std::expected<void, std::string> ArmorAppearance(
@@ -2686,6 +2681,31 @@ TEST_CASE("Blade templates separate appearance and retain wide field units",
   CHECK(blade.durability == content::EquipmentDurability{70000, 90000, 5, 15});
   CHECK(blade.range == content::EquipmentRange{400, 300, 200, 1, 31});
   CHECK(blade.recovery_delay == 600);
+}
+
+TEST_CASE("Equipment templates resolve native material appearances by identity",
+          "[weapon-component-catalog][native-materials]") {
+  ComponentFixture fixture;
+  fixture.Set(0, "material", "material.mithril");
+  auto materials = ArmorMaterials();
+  materials.push_back({.id = "material.mithril",
+                       .legacy_id = std::nullopt,
+                       .name = "Mithril",
+                       .appearance = "material.silver"});
+  std::vector<std::string> appearances;
+  const auto catalog = content::WeaponComponentCatalog::Parse(
+      fixture.Text(0), fixture.Text(1), fixture.Text(2), ComponentItems(),
+      materials, [&](std::string_view model, std::string_view appearance) {
+        appearances.emplace_back(appearance);
+        return ComponentAppearance(model, appearance);
+      });
+  if (!catalog) FAIL(catalog.error());
+  CHECK(ComponentBlade(*catalog).material == "material.mithril");
+  CHECK(appearances == std::vector<std::string>{"material.silver"});
+  const auto* material = catalog->Items().Material("material.mithril");
+  if (material == nullptr) FAIL("material snapshot was not retained");
+  CHECK(material->name == "Mithril");
+  CHECK_FALSE(material->legacy_id);
 }
 
 TEST_CASE("Blade templates preserve named attack fields and signed ratings",

@@ -103,11 +103,15 @@ std::optional<std::uint16_t> NameId(const Items::InventoryModel& inventory,
              : std::optional(static_cast<std::uint16_t>(item->legacy_id));
 }
 
-std::uint8_t MaterialIcon(std::string_view material) {
-  const auto found = std::ranges::find(Content::kMaterialIds, material);
-  return found == Content::kMaterialIds.end()
-             ? 0
-             : static_cast<std::uint8_t>(found - Content::kMaterialIds.begin());
+bool SetMaterialIcon(MenuRow& row, std::string_view id,
+                     const Items::InventoryModel& inventory) {
+  const auto* material = inventory.Items().Material(id);
+  const auto appearance = material == nullptr
+                              ? std::nullopt
+                              : Content::MaterialAppearance(*material);
+  if (!appearance) return false;
+  row.material = *appearance;
+  return true;
 }
 
 // The preview: nullopt for none, a null row for every row, else the row.
@@ -222,15 +226,13 @@ bool FillItemRow(const LootRow& loot, const RowPlacement& placement,
       const auto* blade = part ? inventory.Blade(*part) : nullptr;
       if (blade == nullptr) return false;
       row->row_icon = blade->category;
-      row->material = MaterialIcon(blade->material);
-      return true;
+      return SetMaterialIcon(*row, blade->material, inventory);
     }
     case ItemCategory::kBlade: {
       const auto* blade = inventory.Blade(loot.item);
       if (blade == nullptr || !named(blade->definition)) return false;
       row->row_icon = blade->category;
-      row->material = MaterialIcon(blade->material);
-      return true;
+      return SetMaterialIcon(*row, blade->material, inventory);
     }
     case ItemCategory::kGrip: {
       const auto* grip = inventory.Grip(loot.item);
@@ -242,16 +244,14 @@ bool FillItemRow(const LootRow& loot, const RowPlacement& placement,
       const auto* shield = inventory.Shield(loot.item);
       if (shield == nullptr || !named(shield->base.definition)) return false;
       row->row_icon = kShieldIcon;
-      row->material = MaterialIcon(shield->base.material);
-      return true;
+      return SetMaterialIcon(*row, shield->base.material, inventory);
     }
     case ItemCategory::kArmor: {
       const auto* armor = inventory.Armor(loot.item);
       if (armor == nullptr || !named(armor->definition)) return false;
       row->row_icon =
           static_cast<std::uint8_t>(armor->category + kArmorIconBase);
-      row->material = MaterialIcon(armor->material);
-      return true;
+      return SetMaterialIcon(*row, armor->material, inventory);
     }
     case ItemCategory::kGem: {
       const auto* gem = inventory.Gem(loot.item);

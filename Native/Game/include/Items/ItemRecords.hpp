@@ -5,16 +5,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
 
 #include "Items/ItemHandle.hpp"
 
-// Typed item records: equipment parts, the loadouts an actor fights with, the
-// inventory tables the menus edit and the loot an enemy or chest drops.
-// Legacy inventory records retain their saved layouts; combat loadouts are
-// native values and do not share that storage contract.
+// Native equipment values and combat loadouts, plus explicit legacy inventory
+// import/export layouts. Loadouts own native identities and do not share the
+// saved records' byte-layout or trivial-copy contract.
 namespace VS::Items {
 // Record extents.
 inline constexpr std::size_t kNameBytes = 24;
@@ -210,6 +210,9 @@ struct EquipmentPart {
   PartTypes types{};
   PartClasses classes{};
   PartAffinities affinities{};
+  // Native identity is independent of the palette appearance in material.
+  // Empty is reserved for values decoded from the original equipment layout.
+  std::string material_id{};
   friend bool operator==(const EquipmentPart&, const EquipmentPart&) = default;
 };
 

@@ -19,6 +19,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/TargetingState.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
@@ -30,9 +31,11 @@
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
+#include "Menu/Status/ComponentDescriptions.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/UiPackets.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 
 namespace {
@@ -545,6 +548,34 @@ TEST_CASE("Inventory weapon rows do not alias equal instances or stale handles",
 }
 
 // ---------------------------------------------------------------- parts
+
+TEST_CASE("Native material names and appearances reach item descriptions",
+          "[menu][menu-rows-details][native-materials]") {
+  FakeRows fake;
+  const auto catalog = VS::test_support::InventoryCatalogWithMaterial(
+      {.id = "material.mithril",
+       .legacy_id = std::nullopt,
+       .name = "Mithril",
+       .appearance = "material.silver"});
+  fake.inventory =
+      Required(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  fake.SetText(Help(fw::item_text::kWeaponDescTemplateOffset),
+               {kPrintString, 9, kTerminator});
+  auto blade = Blade();
+  blade.material = "material.mithril";
+  const auto row = fw::FormatBladeRow(fake, blade, fake.buffer);
+  const auto name = Required(catalog->MaterialName(blade.material));
+  CHECK(row.name == NameRow(5));
+  CHECK(row.row_type == 0x04060000);
+  CHECK(std::ranges::equal(std::span(fake.buffer).first(name.size()), name));
+  CHECK(fake.refusals.empty());
+  CHECK(fake.inventory.Items().Material(blade.material)->id ==
+        "material.mithril");
+  items::EquipmentPart part;
+  RequireOk(items::ReadInventoryBladeStats(part, blade, *catalog));
+  CHECK(VS::Menu::Status::FormatBladeDescription(fake, part, fake.buffer));
+  CHECK(std::ranges::equal(std::span(fake.buffer).first(name.size()), name));
+}
 
 TEST_CASE("Blade rows format the blade's description",
           "[menu][menu-rows-details]") {

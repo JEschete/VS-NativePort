@@ -3,8 +3,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Items/InventoryModel.hpp"
@@ -121,6 +123,8 @@ class ItemTextHost {
                                  std::span<const std::uint8_t> text) = 0;
   // Null when no model is bound. Never substitute another owner's items.
   [[nodiscard]] virtual const Items::InventoryModel* Inventory() = 0;
+  [[nodiscard]] std::expected<std::span<const std::uint8_t>, std::string>
+  MaterialText(const Items::EquipmentPart& part);
   [[nodiscard]] virtual std::optional<Items::WeaponLoadout>
   InventoryWeaponLoadout(Items::ItemHandle weapon);
   [[nodiscard]] virtual std::optional<Items::ShieldLoadout>

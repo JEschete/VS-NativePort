@@ -44,7 +44,7 @@ struct ArchivedMaterial {
 using ArchivedMaterials = std::array<ArchivedMaterial, kImportedMaterialCount>;
 
 struct ImportedMaterials {
-  Content::MaterialCatalog definitions;
+  Content::MaterialCatalog definitions = Content::OriginalMaterialDefinitions();
   ArchivedMaterials archived{};
 };
 

@@ -1147,11 +1147,7 @@ void AddEnemySharedCatalogs(const ImportedTextFixture& fixture,
       fixture.root, VS::test_support::OriginalActionCategories(), manifest);
   VS::test_support::AddActionCatalog(
       fixture.root, VS::test_support::SyntheticActions().definitions, manifest);
-  text::MaterialCatalog materials{};
-  for (std::size_t index = 0; index < materials.size(); ++index) {
-    materials[index].id = text::kMaterialIds[index];
-    materials[index].legacy_id = static_cast<std::uint32_t>(index);
-  }
+  const auto materials = text::OriginalMaterialDefinitions();
   WriteEnemyStoreTable(fixture, text::MaterialCatalogSource(),
                        text::FormatMaterials(materials));
   manifest.converters.emplace(text::kMaterialConverterName,

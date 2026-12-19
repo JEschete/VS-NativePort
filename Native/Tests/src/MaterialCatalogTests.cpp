@@ -10,6 +10,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -287,7 +288,103 @@ std::uint32_t ConverterVersion(const WorkshopRecipeRoot& root) {
   }
   return found->second;
 }
+
+void Version2(const WorkshopRecipeRoot& root) {
+  std::vector<std::vector<std::string>> rows{{"id", "legacy_id", "strength",
+                                              "intelligence", "agility",
+                                              "display_name"}};
+  for (std::size_t slot = 0; slot < content::kMaterialIds.size(); ++slot) {
+    rows.push_back({std::string(content::kMaterialIds[slot]),
+                    std::to_string(slot), slot == 3 ? "70000" : "0", "-2", "1",
+                    "Retained, label"});
+  }
+  Write(root.Root() / content::kMaterialTablePath, content::FormatCsv(rows));
+  auto manifest = Manifest(root);
+  manifest.converters[std::string(content::kMaterialConverterName)] = 2;
+  REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
+}
 }  // namespace
+
+TEST_CASE("Native materials keep identity separate from import and appearance",
+          "[material-catalog][native-materials]") {
+  auto materials = content::OriginalMaterialDefinitions();
+  materials.push_back({.id = "material.mithril",
+                       .legacy_id = std::nullopt,
+                       .strength = 70000,
+                       .name = "Mithril",
+                       .appearance = "material.silver"});
+  const auto parsed = RequireValue(
+      content::ParseMaterials(content::FormatMaterials(materials)));
+  CHECK(parsed == materials);
+  const auto* material = content::FindMaterial(parsed, "material.mithril");
+  if (material == nullptr) FAIL("native material is missing");
+  CHECK_FALSE(material->legacy_id);
+  CHECK(material->strength == 70000);
+  CHECK(content::MaterialAppearance(*material) == 6);
+  auto imported = Synthetic();
+  imported.definitions = parsed;
+  CHECK_FALSE(extract::EncodeMaterials(imported));
+}
+
+TEST_CASE(
+    "Native material layers add definitions without altering imported rows",
+    "[material-catalog][native-materials][catalog-layers]") {
+  content::DataStore::ScopedOverride restore;
+  WorkshopRecipeRoot root;
+  Prepare(root);
+  const auto base = Read(root.Root() / content::kMaterialTablePath);
+  Layers(root,
+         "id,legacy_id,strength,intelligence,agility,name,appearance\n"
+         "material.mithril,,70000,3,-2,Mithril,material.silver\n");
+  Open(root);
+  const auto* material = content::FindMaterial(Materials(), "material.mithril");
+  if (material == nullptr) FAIL("layered native material is missing");
+  CHECK(material->name == "Mithril");
+  CHECK(material->strength == 70000);
+  CHECK_FALSE(material->legacy_id);
+  CHECK(Materials().size() == content::kMaterialIds.size() + 1);
+  CHECK(Read(root.Root() / content::kMaterialTablePath) == base);
+}
+
+TEST_CASE("Material presentation migration preserves edits and provenance",
+          "[material-catalog][native-materials]") {
+  content::DataStore::ScopedOverride restore;
+  WorkshopRecipeRoot root;
+  Prepare(root);
+  Version2(root);
+  const auto import = root.Root() / extract::kMaterialImportPath;
+  const auto archived = Read(import);
+  const auto report =
+      RequireValue(extract::UpgradeMaterialAuthoring(root.Root()));
+  CHECK(report.archived_columns == 0);
+  CHECK(report.written == 3);
+  const auto table = Read(root.Root() / content::kMaterialTablePath);
+  const auto definitions = RequireValue(content::ParseMaterials(table));
+  CHECK(definitions.at(3).strength == 70000);
+  CHECK(definitions.at(3).name.empty());
+  CHECK(table.contains("\"Retained, label\""));
+  CHECK(Read(import) == archived);
+  CHECK(RequireValue(extract::UpgradeMaterialAuthoring(root.Root())).written ==
+        0);
+  CHECK(Read(root.Root() / content::kMaterialTablePath) == table);
+}
+
+TEST_CASE("Native materials refuse invalid names and palette references",
+          "[material-catalog][native-materials]") {
+  const auto [column, value] =
+      GENERATE(std::pair{"appearance", "material.missing"},
+               std::pair{"name", ""}, std::pair{"name", "Bad\tname"});
+  auto materials = content::OriginalMaterialDefinitions();
+  materials.push_back({.id = "material.mithril",
+                       .legacy_id = std::nullopt,
+                       .name = "Mithril",
+                       .appearance = "material.iron"});
+  const auto text = Edit(content::FormatMaterials(materials), materials.size(),
+                         column, value);
+  const auto parsed = content::ParseMaterials(text);
+  REQUIRE_FALSE(parsed);
+  CHECK(parsed.error().contains(column));
+}
 
 TEST_CASE("Material import preserves signed fields and both reserved bytes",
           "[material-catalog][content-tables]") {
@@ -354,7 +451,7 @@ TEST_CASE("Material catalogs refuse duplicate keys and missing kind references",
   CHECK_FALSE(
       content::ParseMaterials(content::FormatMaterials(imported.definitions)));
   auto csv = content::FormatMaterials(Synthetic().definitions);
-  csv.erase(csv.rfind("material.damascus"));
+  csv.erase(csv.find("\nmaterial.damascus") + 1);
   const auto parsed = content::ParseMaterials(csv);
   REQUIRE_FALSE(parsed.has_value());
   CHECK(parsed.error().contains(
@@ -507,8 +604,9 @@ TEST_CASE(
   CHECK(converted.unchanged == 1);
   CHECK(ConverterVersion(root) == content::kMaterialConverterVersion);
   const auto table = Read(root.Root() / content::kMaterialTablePath);
-  CHECK(table.starts_with(
-      "id,legacy_id,strength,intelligence,agility,display_name\n"));
+  CHECK(
+      table.starts_with("id,legacy_id,strength,intelligence,agility,display_"
+                        "name,name,appearance\n"));
   CHECK(
       table.contains("material.bronze,3,40000,-2,1,\"Material 3, labelled\""));
   const auto import = Read(root.Root() / extract::kMaterialImportPath);

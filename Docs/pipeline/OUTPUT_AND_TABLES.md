@@ -200,23 +200,25 @@ to a sidecar or adding `unknown_` names does not satisfy the gate.
 `VS.Extract tables <datadir>`, `authoring <datadir>` and full `extract` import G01905 from **only** `SLUS_010.40`
 offset `0x3F5DC`, eight 30-byte records (`kMaterialSourceOffset` and `DecodeMaterials` in
 [MaterialConversion.hpp](../../Native/Tools/Extract/include/Extract/MaterialConversion.hpp) define the table and
-fields). Converter `material-csv` version 2 registers `catalog.items.materials`, writing
+fields). Converter `material-csv` version 3 registers `catalog.items.materials`, writing
 `catalogs\items\materials.csv`; its columns are described in
 [materials.schema.json](../../Native/Content/schemas/catalogs/items/materials.schema.json). The executable remains
 unconverted in the file-level content ledger; the note records this partial extent.
 
-- **Identities:** `material.none`, `.wood`, `.leather`, `.bronze`, `.iron`, `.hagane`, `.silver` and `.damascus`.
-  `legacy_id` maps them to the eight existing inventory, save and palette kinds. Missing, duplicate or mismatched
-  identities are errors; additional kinds require #542's live instance and appearance expansion.
-- **Columns and widths:** the table holds what game code reads, the strength, intelligence and agility modifiers, as
-  signed 32-bit native quantities rather than the import's halfwords. The original MENUC.PRG machine code is the
-  only reader: three `lui 0x8005`/`addiu -4644` sites (file offsets `0x8C3C`, `0x8E84`, `0x9100`) load record
-  offsets 24, 26 and 28, and no other code in the executable or overlays addresses the table. The class,
-  attack/defense affinity and base-DP fields and the two padding bytes per record therefore live only in
-  `catalogs\items\import\materials.json`'s `original_records` (version 2), with source hash, byte offset, record
-  size and material identity. Offline encoding checks its own legacy limits and reproduces the records. `authoring`
-  and unforced conversion move a version 1 table's class, affinity and `max_dp` columns there, edits included;
-  labels and other cells are unchanged, and a cell that cannot be archived is refused with the tree untouched.
+- **Identities:** the eight imported `material.*` identities retain their optional `legacy_id` mappings.
+  Native additions have no import number and are not limited to eight identities. Missing original mappings,
+  duplicate IDs and mismatched import numbers remain errors.
+- **Presentation:** `appearance` explicitly reuses an existing material palette independently of identity and bonuses.
+  `name` is authored display text, required for native-only definitions; an empty imported name keeps its localized
+  item text. Unsupported glyphs and unknown appearances are errors. `display_name` remains informational.
+  New palette assets are not fabricated from material names.
+- **Columns and widths:** strength, intelligence and agility are signed 32-bit workshop bonuses, not import-width
+  halfwords. Unread class, affinity, base-DP and padding fields stay in
+  `catalogs\items\import\materials.json`'s `original_records` (version 2), with source identity and layout.
+  Offline encoding separately checks legacy representability. `authoring`
+  and unforced conversion move a version 1 table's class, affinity and `max_dp` columns there, edits included.
+  Version 1/2 upgrades add explicit original appearances without overriding localized names, modifiers, labels or
+  provenance; a cell that cannot be preserved is refused before publication. Repeated upgrades change nothing.
 - **Loading:** the layered SQLite compiler/cache loads this table with any listed workshop tables, validates typed
   records before publication and recompiles a cache whose material records fail validation. Raw/synthetic stores and
   initial extractor bootstrap need no material outputs; production conversion checks require them when the
@@ -232,4 +234,4 @@ unconverted in the file-level content ledger; the note records this partial exte
   Legacy export separately refuses values it cannot encode. The original class/affinity fusion clamp at -100..100
   is unchanged.
 
-Open work: #499, #542.
+Native material/instance integration and semantic workshop rules remain tracked by #542 and #499.

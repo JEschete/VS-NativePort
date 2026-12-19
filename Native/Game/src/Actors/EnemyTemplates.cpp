@@ -179,13 +179,15 @@ class TemplateBuilder {
   }
 
   std::uint8_t Material(std::string_view id) {
-    const auto found = std::ranges::find(Content::kMaterialIds, id);
-    if (found == Content::kMaterialIds.end()) {
-      Refuse(std::format("material {} has no live material code", id));
+    const auto* material = Equipment().Components().Items().Material(id);
+    const auto appearance = material == nullptr
+                                ? std::nullopt
+                                : Content::MaterialAppearance(*material);
+    if (!appearance) {
+      Refuse(std::format("material {} has no native appearance", id));
       return 0;
     }
-    return static_cast<std::uint8_t>(
-        std::distance(Content::kMaterialIds.begin(), found));
+    return *appearance;
   }
 
   std::optional<std::string> NameMarkup(const std::string& id) {
@@ -458,6 +460,7 @@ class TemplateBuilder {
         "range pitch", blade.range.pitch, 0, kAttackShapeAngleMask));
     Ratings("class", blade.classes, part.classes);
     Ratings("affinity", blade.affinities, part.affinities);
+    part.material_id = blade.material;
     weapon.material = Material(blade.material);
   }
 
@@ -524,6 +527,7 @@ class TemplateBuilder {
     Ratings("type", worn.types, part.types);
     Ratings("class", worn.classes, part.classes);
     Ratings("affinity", worn.affinities, part.affinities);
+    part.material_id = worn.material;
     return Material(worn.material);
   }
 

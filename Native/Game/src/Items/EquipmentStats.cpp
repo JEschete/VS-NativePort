@@ -263,12 +263,33 @@ Result ReadIdentity(EquipmentPart& target, std::string_view id,
   return {};
 }
 
-std::expected<std::uint8_t, std::string> MaterialNumber(std::string_view id) {
-  const auto found = std::ranges::find(Content::kMaterialIds, id);
-  if (found == Content::kMaterialIds.end()) {
+std::expected<std::uint8_t, std::string> MaterialNumber(
+    std::string_view id, const Content::ItemCatalog& catalog) {
+  const auto* material = catalog.Material(id);
+  const auto appearance = material == nullptr
+                              ? std::nullopt
+                              : Content::MaterialAppearance(*material);
+  if (!appearance) {
     return std::unexpected(std::format("unknown equipment material '{}'", id));
   }
-  return static_cast<std::uint8_t>(found - Content::kMaterialIds.begin());
+  return *appearance;
+}
+
+std::expected<std::string, std::string> MaterialIdentity(
+    const EquipmentPart& source, const Content::ItemCatalog& catalog) {
+  if (source.material_id.empty()) {
+    if (source.material >= Content::kMaterialIds.size()) {
+      return std::unexpected("equipment material has no definition");
+    }
+    return std::string(Content::kMaterialIds[source.material]);
+  }
+  const auto appearance = MaterialNumber(source.material_id, catalog);
+  if (!appearance) return std::unexpected(appearance.error());
+  if (*appearance != source.material) {
+    return std::unexpected(
+        "equipment material appearance disagrees with its definition");
+  }
+  return source.material_id;
 }
 
 std::expected<std::string, std::string> PartDefinition(
@@ -346,7 +367,7 @@ std::expected<void, std::string> ReadInventoryBladeStats(
   const auto identity =
       ReadIdentity(part, source.definition, Content::ItemKind::kBlade, catalog);
   if (!identity) return identity;
-  const auto material = MaterialNumber(source.material);
+  const auto material = MaterialNumber(source.material, catalog);
   if (!material) return std::unexpected(material.error());
   part.weapon_model_id = std::bit_cast<std::int8_t>(source.model);
   part.category = source.category;
@@ -359,6 +380,7 @@ std::expected<void, std::string> ReadInventoryBladeStats(
   part.range = source.range;
   ReadClassAffinity(part, source);
   part.material = *material;
+  part.material_id = source.material;
   target = std::move(part);
   return {};
 }
@@ -389,7 +411,7 @@ std::expected<void, std::string> ReadInventoryArmorStats(
   const auto identity = ReadIdentity(part, source.definition,
                                      Content::ItemKind::kShield, catalog);
   if (!identity) return identity;
-  const auto material = MaterialNumber(source.material);
+  const auto material = MaterialNumber(source.material, catalog);
   if (!material) return std::unexpected(material.error());
   part.weapon_model_id = std::bit_cast<std::int8_t>(source.model);
   part.category = source.category;
@@ -399,6 +421,7 @@ std::expected<void, std::string> ReadInventoryArmorStats(
   part.types = source.types;
   ReadClassAffinity(part, source);
   part.material = *material;
+  part.material_id = source.material;
   target = std::move(part);
   return {};
 }
@@ -712,9 +735,8 @@ std::expected<void, std::string> WriteInventoryBladeStats(
   const auto definition =
       PartDefinition(source, catalog, Content::ItemKind::kBlade);
   if (!definition) return std::unexpected(definition.error());
-  if (source.material >= Content::kMaterialIds.size()) {
-    return std::unexpected("equipment material has no definition");
-  }
+  const auto material = MaterialIdentity(source, catalog);
+  if (!material) return std::unexpected(material.error());
   auto item = target;
   item.definition = *definition;
   item.model = std::bit_cast<std::uint8_t>(source.weapon_model_id);
@@ -727,7 +749,7 @@ std::expected<void, std::string> WriteInventoryBladeStats(
   item.recovery_delay = source.recovery_delay;
   item.range = source.range;
   WriteClassAffinity(item, source);
-  item.material = Content::kMaterialIds[source.material];
+  item.material = *material;
   target = std::move(item);
   return {};
 }
@@ -775,9 +797,8 @@ std::expected<void, std::string> WriteInventoryArmorStats(
   const auto definition =
       PartDefinition(source, catalog, Content::ItemKind::kShield);
   if (!definition) return std::unexpected(definition.error());
-  if (source.material >= Content::kMaterialIds.size()) {
-    return std::unexpected("equipment material has no definition");
-  }
+  const auto material = MaterialIdentity(source, catalog);
+  if (!material) return std::unexpected(material.error());
   auto item = target;
   item.definition = *definition;
   item.model = std::bit_cast<std::uint8_t>(source.weapon_model_id);
@@ -787,7 +808,7 @@ std::expected<void, std::string> WriteInventoryArmorStats(
   WriteAttributes(item, source);
   item.types = source.types;
   WriteClassAffinity(item, source);
-  item.material = Content::kMaterialIds[source.material];
+  item.material = *material;
   target = std::move(item);
   return {};
 }

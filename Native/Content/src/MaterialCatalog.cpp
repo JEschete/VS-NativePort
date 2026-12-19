@@ -1,12 +1,15 @@
 #include "Content/MaterialCatalog.hpp"
 
+#include <algorithm>
 #include <format>
 #include <limits>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "Content/GameTextCodec.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -38,8 +41,9 @@ constexpr std::array kColumns{
                .maximum = 7,
                .references = {},
                .description =
-                   "Compatibility kind for existing inventory, saves and "
-                   "palettes; not a definition field-width limit."},
+                   "Original save/import number, absent for a native-only "
+                   "material. Not its identity or palette.",
+               .optional = true},
     Modifier("strength",
              "Added to a workshop result's base strength when it is made of "
              "this material."),
@@ -49,10 +53,25 @@ constexpr std::array kColumns{
     Modifier("agility",
              "Added to a workshop result's base agility when it is made of "
              "this material."),
+    ColumnSpec{.name = "name",
+               .type = ColumnType::kText,
+               .references = {},
+               .description =
+                   "Authored display name; required without a legacy_id. "
+                   "Empty preserves an imported material's localized name.",
+               .optional = true},
+    ColumnSpec{.name = "appearance",
+               .type = ColumnType::kReference,
+               .references = "materials",
+               .description =
+                   "Existing palette appearance reused by this material; "
+                   "independent of its identity and bonuses."},
 };
 constexpr std::array<std::string_view, 1> kKey{"id"};
 // strength, intelligence and agility follow id and legacy_id.
 constexpr std::size_t kStrengthAt = 2;
+constexpr std::size_t kNameAt = 5;
+constexpr std::size_t kAppearanceAt = 6;
 constexpr std::string_view kDescription{
     "Native material definitions: the stat bonuses a workshop result made of "
     "the material gains. The original records' class, affinity and base-DP "
@@ -72,30 +91,55 @@ constexpr std::array<std::string_view, 8> kLabels = {
 
 std::expected<MaterialCatalog, std::string> FromRows(
     std::span<const TableRow> rows) {
-  MaterialCatalog materials;
+  MaterialCatalog materials(kMaterialIds.size());
   std::array<bool, kMaterialIds.size()> seen{};
+  std::unordered_set<std::string> identities;
   for (const auto& row : rows) {
-    const auto slot = static_cast<std::size_t>(row.values.at(1));
     const std::string& id = row.cells.at(0);
-    if (slot >= materials.size() || id != kMaterialIds.at(slot)) {
+    if (!id.starts_with("material.") || !identities.insert(id).second) {
       return std::unexpected(
           CellError(row.source, row.line, "id",
-                    "unsupported material identity/kind; new inventory, save "
-                    "and palette kinds require #542"));
+                    "invalid or duplicate material identity"));
     }
-    if (seen[slot]) {
-      return std::unexpected(CellError(row.source, row.line, "legacy_id",
-                                       "duplicate compatibility kind"));
-    }
-    seen[slot] = true;
-    auto& material = materials[slot];
+    MaterialDefinition material;
     material.id = id;
-    material.legacy_id = static_cast<std::uint32_t>(slot);
     material.strength = static_cast<std::int32_t>(row.values.at(kStrengthAt));
     material.intelligence =
         static_cast<std::int32_t>(row.values.at(kStrengthAt + 1));
     material.agility =
         static_cast<std::int32_t>(row.values.at(kStrengthAt + 2));
+    material.name = row.cells.at(kNameAt);
+    material.appearance = row.cells.at(kAppearanceAt);
+    if (!MaterialAppearance(material)) {
+      return std::unexpected(CellError(row.source, row.line, "appearance",
+                                       "unknown palette appearance"));
+    }
+    if (!material.name.empty()) {
+      if (const auto encoded = EncodeGameText(material.name, material.id);
+          !encoded) {
+        return std::unexpected(
+            CellError(row.source, row.line, "name", encoded.error()));
+      }
+    }
+    if (row.cells.at(1).empty()) {
+      if (material.name.empty()) {
+        return std::unexpected(
+            CellError(row.source, row.line, "name",
+                      "native material requires a display name"));
+      }
+      materials.push_back(std::move(material));
+      continue;
+    }
+    const auto slot = static_cast<std::size_t>(row.values.at(1));
+    if (slot >= kMaterialIds.size() || id != kMaterialIds.at(slot) ||
+        seen[slot]) {
+      return std::unexpected(
+          CellError(row.source, row.line, "legacy_id",
+                    "duplicate or mismatched import identity"));
+    }
+    material.legacy_id = static_cast<std::uint32_t>(slot);
+    seen[slot] = true;
+    materials[slot] = std::move(material);
   }
   for (std::size_t slot = 0; slot < seen.size(); ++slot) {
     if (!seen[slot]) {
@@ -110,6 +154,31 @@ std::expected<MaterialCatalog, std::string> FromRows(
 
 }  // namespace
 
+MaterialCatalog OriginalMaterialDefinitions() {
+  MaterialCatalog materials;
+  materials.reserve(kMaterialIds.size());
+  for (std::size_t slot = 0; slot < kMaterialIds.size(); ++slot) {
+    materials.push_back({.id = std::string(kMaterialIds[slot]),
+                         .legacy_id = static_cast<std::uint32_t>(slot),
+                         .name = {},
+                         .appearance = std::string(kMaterialIds[slot])});
+  }
+  return materials;
+}
+
+const MaterialDefinition* FindMaterial(const MaterialCatalog& materials,
+                                       std::string_view id) {
+  const auto found = std::ranges::find(materials, id, &MaterialDefinition::id);
+  return found == materials.end() ? nullptr : &*found;
+}
+
+std::optional<std::uint8_t> MaterialAppearance(
+    const MaterialDefinition& material) {
+  const auto found = std::ranges::find(kMaterialIds, material.appearance);
+  if (found == kMaterialIds.end()) return std::nullopt;
+  return static_cast<std::uint8_t>(found - kMaterialIds.begin());
+}
+
 const TableSpec& MaterialTableSpec() { return kSpec; }
 
 CatalogTableSource MaterialCatalogSource() {
@@ -123,12 +192,17 @@ std::string FormatMaterials(const MaterialCatalog& materials) {
   }
   rows.front().emplace_back("display_name");
   for (const auto& material : materials) {
-    std::vector<std::string> row{material.id,
-                                 std::to_string(material.legacy_id)};
+    std::vector<std::string> row{
+        material.id, material.legacy_id ? std::to_string(*material.legacy_id)
+                                        : std::string{}};
     row.push_back(std::to_string(material.strength));
     row.push_back(std::to_string(material.intelligence));
     row.push_back(std::to_string(material.agility));
-    row.emplace_back(kLabels.at(material.legacy_id));
+    row.push_back(material.name);
+    row.push_back(material.appearance);
+    row.emplace_back(material.name.empty() && material.legacy_id
+                         ? kLabels.at(*material.legacy_id)
+                         : std::string_view(material.name));
     rows.push_back(std::move(row));
   }
   return FormatCsv(rows);

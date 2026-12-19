@@ -13,6 +13,7 @@
 
 #include "Items/InventoryModel.hpp"
 #include "Save/NativeSnapshot.hpp"
+#include "TestSupport/Inventory.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "nlohmann/json.hpp"
 
@@ -324,6 +325,32 @@ TEST_CASE("Native snapshots preserve wide item attributes as semantic numbers",
   CHECK(decoded->state.inventory.blades.front().item.attributes == attributes);
   CHECK(decoded->state.inventory.shields.front().item.base.attributes ==
         attributes);
+}
+
+TEST_CASE(
+    "Native saves preserve material identity independently of its appearance",
+    "[native-snapshot][native-materials]") {
+  auto document = SampleDocument();
+  document.state.inventory.blades.front().item.material = "material.mithril";
+  const auto encoded = Save::Encode(document);
+  if (!encoded) FAIL(encoded.error());
+  const auto decoded = Save::Decode(*encoded);
+  if (!decoded) FAIL(decoded.error());
+  CHECK(decoded->state.inventory.blades.front().item.material ==
+        "material.mithril");
+  const auto catalog = VS::test_support::InventoryCatalogWithMaterial(
+      {.id = "material.mithril",
+       .legacy_id = std::nullopt,
+       .name = "Mithril",
+       .appearance = "material.silver"});
+  const auto restored = VS::Items::InventoryModel::FromState(
+      catalog, VS::Items::kCarriedPolicy, decoded->state.inventory);
+  REQUIRE(restored);
+  if (!restored) return;
+  CHECK(restored->State() == document.state.inventory);
+  CHECK_FALSE(VS::Items::InventoryModel::FromState(
+      VS::test_support::InventoryCatalog(), VS::Items::kCarriedPolicy,
+      decoded->state.inventory));
 }
 
 TEST_CASE("Native snapshots retain variable enemy body parts",
@@ -723,8 +750,8 @@ TEST_CASE("Native save inventories reject invalid slots and references",
     inventory["shields"][0]["gem_slots"][2] = 47;
     expected += "shields/slot 8: gems[2]=48";
   }
-  SECTION("unknown material") {
-    inventory["armor"][0]["material"] = "material.mythril";
+  SECTION("malformed material identity") {
+    inventory["armor"][0]["material"] = "material invalid";
     expected += "armor/slot 16: unknown material";
   }
   SECTION("list order names an empty slot") {

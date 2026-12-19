@@ -4997,7 +4997,7 @@ void WriteEnemyGraph(const ModelRoot& root) {
 }
 
 content::MaterialCatalog EnemyGraphMaterials() {
-  content::MaterialCatalog materials{};
+  auto materials = content::OriginalMaterialDefinitions();
   for (std::size_t index = 0; index < materials.size(); ++index) {
     materials[index].id = content::kMaterialIds[index];
     materials[index].legacy_id = static_cast<std::uint32_t>(index);

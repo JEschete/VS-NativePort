@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "Content/MaterialCatalog.hpp"
 #include "Items/ItemRecords.hpp"
 
 // ZND import records, separate from the native loadouts used in combat.
@@ -112,6 +113,9 @@ static_assert(std::is_trivially_copyable_v<Weapon>);
                             .material = source.material,
                             .drop_rate = source.drop_rate,
                             .name = source.name};
+  if (source.blade.id != 0) {
+    target.blade.material_id = Content::kMaterialIds.at(source.material);
+  }
   for (std::size_t gem = 0; gem < source.gems.size(); ++gem) {
     target.gems[gem] = Decode(source.gems[gem]);
   }
@@ -122,6 +126,9 @@ static_assert(std::is_trivially_copyable_v<Weapon>);
   ShieldSpawnLoadout target{.base = Decode(source.base),
                             .material = source.material,
                             .drop_rate = source.drop_rate};
+  if (source.base.id != 0) {
+    target.base.material_id = Content::kMaterialIds.at(source.material);
+  }
   for (std::size_t gem = 0; gem < source.gems.size(); ++gem) {
     target.gems[gem] = Decode(source.gems[gem]);
   }
@@ -129,16 +136,25 @@ static_assert(std::is_trivially_copyable_v<Weapon>);
 }
 
 [[nodiscard]] constexpr ArmorInit Decode(const Armor& source) {
-  return {.equipment = Decode(source.equipment),
-          .material = source.material,
-          .drop_rate = source.drop_rate,
-          .opaque32 = source.opaque32};
+  ArmorInit target{.equipment = Decode(source.equipment),
+                   .material = source.material,
+                   .drop_rate = source.drop_rate,
+                   .opaque32 = source.opaque32};
+  if (source.equipment.id != 0) {
+    target.equipment.material_id = Content::kMaterialIds.at(source.material);
+  }
+  return target;
 }
 
 [[nodiscard]] constexpr AccessoryInit Decode(const Accessory& source) {
-  return {.equipment = Decode(source.equipment),
-          .drop_rate = source.drop_rate,
-          .reserved32 = source.reserved32,
-          .reserved33 = source.reserved33};
+  AccessoryInit target{.equipment = Decode(source.equipment),
+                       .drop_rate = source.drop_rate,
+                       .reserved32 = source.reserved32,
+                       .reserved33 = source.reserved33};
+  if (source.equipment.id != 0) {
+    target.equipment.material_id =
+        Content::kMaterialIds.at(source.equipment.material);
+  }
+  return target;
 }
 }  // namespace VS::Items::records

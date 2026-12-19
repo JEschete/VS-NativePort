@@ -131,6 +131,17 @@ class RowFormatter {
     host_.SetStringArgument(slot, view);
   }
 
+  void SetMaterial(std::size_t slot, const Items::EquipmentPart& part) {
+    if (!ok_) return;
+    const auto encoded = host_.MaterialText(part);
+    if (!encoded) {
+      Fail(encoded.error());
+      return;
+    }
+    arguments_.strings.at(slot) = *encoded;
+    host_.SetStringArgument(slot, *encoded);
+  }
+
   // vs_battle_printf(vs_battle_printf(buffer, first), second).
   void Format(TextRef first, TextRef second) {
     if (!ok_) {
@@ -210,12 +221,39 @@ class RowFormatter {
   Render::EncodedTextArguments arguments_;
   std::span<std::uint8_t> buffer_;
   bool ok_ = true;
-  std::string_view what_;
+  std::string what_;
 };
 
 constexpr TextRef kBufferText{.source = TextSource::kBuffer};
 constexpr TextRef kEmptyText{.source = TextSource::kEmpty};
 }  // namespace
+
+std::expected<std::span<const std::uint8_t>, std::string>
+ItemTextHost::MaterialText(const Items::EquipmentPart& part) {
+  std::uint32_t legacy = part.material;
+  if (!part.material_id.empty()) {
+    const auto* inventory = Inventory();
+    const auto* material = inventory == nullptr
+                               ? nullptr
+                               : inventory->Items().Material(part.material_id);
+    if (material == nullptr) {
+      return std::unexpected("item text: material definition is unavailable");
+    }
+    const auto encoded = inventory->Items().MaterialName(material->id);
+    if (!encoded) return std::unexpected(encoded.error());
+    if (!encoded->empty()) return *encoded;
+    if (!material->legacy_id) {
+      return std::unexpected("item text: native material name is unavailable");
+    }
+    legacy = *material->legacy_id;
+  }
+  const auto names = NameText();
+  const auto row = static_cast<std::size_t>(legacy) + item_text::kWoodName - 1;
+  if (row >= names.size() / kItemNameRowBytes) {
+    return std::unexpected("item text: material name is outside the names");
+  }
+  return names.subspan(row * kItemNameRowBytes);
+}
 
 std::optional<Items::WeaponLoadout> ItemTextHost::InventoryWeaponLoadout(
     Items::ItemHandle weapon) {
@@ -425,8 +463,7 @@ ItemRowText FormatWeaponRow(ItemTextHost& host,
                     return text.HelpEntry(blade.category - 1 +
                                           item_text::kWeaponBasePrestige);
                   });
-  text.SetString(kMaterialString,
-                 text.Name(blade.material - 1 + item_text::kWoodName));
+  text.SetMaterial(kMaterialString, blade);
   text.SetString(kCategoryString,
                  text.HelpEntry(blade.category - 1 + item_text::kDagger));
   text.SetString(kDamageTypeString,
@@ -469,8 +506,7 @@ ItemRowText FormatBladeRow(ItemTextHost& host, const Items::BladeItem& blade,
     return RefusedRow(host, buffer, part.error(), kEmptyText);
   }
   RowFormatter text(host, buffer);
-  text.SetString(kMaterialString,
-                 text.Name(part->material - 1 + item_text::kWoodName));
+  text.SetMaterial(kMaterialString, *part);
   text.SetString(kCategoryString,
                  text.HelpEntry(part->category - 1 + item_text::kDagger));
   text.SetString(kDamageTypeString,
@@ -514,8 +550,7 @@ ItemRowText FormatShieldRow(ItemTextHost& host,
                     return text.HelpAt(item_text::kArmorBasePrestigeOffset);
                   });
   text.SetString(kCategoryString, text.HelpAt(item_text::kArmorCategoryOffset));
-  text.SetString(kMaterialString,
-                 text.Name(base.material - 1 + item_text::kWoodName));
+  text.SetMaterial(kMaterialString, base);
   text.Format(text.HelpAt(item_text::kClassTemplateOffset),
               text.HelpAt(item_text::kArmorTemplateOffset));
   return text.Finish({.name = text.Name(base.id + item_text::kItem0Name),
@@ -565,8 +600,7 @@ ItemRowText FormatArmorRow(ItemTextHost& host, const Items::ArmorLoadout& armor,
                   });
   text.SetString(kCategoryString,
                  text.HelpEntry(base.category - 1 + item_text::kArmorCategory));
-  text.SetString(kMaterialString,
-                 text.Name(base.material - 1 + item_text::kWoodName));
+  text.SetMaterial(kMaterialString, base);
   text.Format(text.HelpAt(item_text::kClassTemplateOffset),
               text.HelpAt(item_text::kArmorTemplateOffset));
   row.description = kBufferText;

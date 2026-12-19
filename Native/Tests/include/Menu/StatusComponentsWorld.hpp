@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -27,7 +26,6 @@ namespace Render = VS::Render;
 inline constexpr std::uint32_t kHelpAddress = 0x80500000;
 inline constexpr std::uint32_t kNamesAddress = 0x80600000;
 inline constexpr std::uint32_t kBufferAddress = 0x80420000;
-inline constexpr std::uint32_t kItemAddress = 0x80410000;
 inline constexpr std::size_t kEntryCount = 960;
 inline constexpr std::size_t kEntryBase = 2048;
 inline constexpr std::size_t kEntryStride = 16;
@@ -45,8 +43,9 @@ class World final : public Framework::ItemTextHost,
   std::array<std::uint8_t, Framework::kRowCount> selected{};
   std::vector<std::string> refusals;
   std::vector<std::uint32_t> events;
+  std::optional<Items::WeaponLoadout> shown_weapon;
+  std::optional<Items::EquipmentPart> shown_part;
   std::vector<std::size_t> string_slots;
-  const void* origin = nullptr;
   bool rows_available = true;
   std::size_t help_extent = Framework::kItemHelpBytes;
   std::size_t names_extent = Framework::kItemNamesBytes;
@@ -74,13 +73,16 @@ class World final : public Framework::ItemTextHost,
   }
 
   void ShowBladeStats(const Items::WeaponLoadout& weapon) override {
-    Record(1, weapon);
+    shown_weapon = weapon;
+    Record(1);
   }
   void ShowGripStats(const Items::EquipmentPart& grip) override {
-    Record(2, grip);
+    shown_part = grip;
+    Record(2);
   }
   void ShowGemStats(const Items::EquipmentPart& gem) override {
-    Record(3, gem);
+    shown_part = gem;
+    Record(3);
   }
   void HideComponentBars() override { events.insert(events.end(), {4, 8}); }
   void ClearComponentStats() override { events.push_back(5); }
@@ -181,17 +183,8 @@ class World final : public Framework::ItemTextHost,
                       help.begin() + static_cast<std::ptrdiff_t>(
                                          halfword * sizeof(std::uint16_t)));
   }
-  template <typename RecordType>
-  void Record(std::uint32_t kind, const RecordType& record) {
-    const auto pointer = reinterpret_cast<std::uintptr_t>(&record);
-    const auto base = reinterpret_cast<std::uintptr_t>(origin);
-    const auto address =
-        kItemAddress + static_cast<std::uint32_t>(pointer - base);
-    const auto bytes =
-        std::bit_cast<std::array<std::uint8_t, sizeof(RecordType)>>(record);
-    events.insert(events.end(),
-                  {kind, address, static_cast<std::uint32_t>(bytes.size())});
-    events.insert(events.end(), bytes.begin(), bytes.end());
+  void Record(std::uint32_t kind) {
+    events.push_back(kind);
     events.insert(events.end(), buffer.begin(), buffer.end());
     for (const auto argument : arguments.strings) {
       events.push_back(Address(argument));
