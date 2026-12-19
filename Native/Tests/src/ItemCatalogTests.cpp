@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -15,8 +16,11 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ItemCatalog.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/ConverterBatch.hpp"
 #include "Extract/ItemConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace content = VS::Content;
@@ -84,6 +88,24 @@ void CheckItemConversionStable(const fs::path& root) {
   CHECK(provenance.find("\"definitions\": 2") != std::string::npos);
 }
 
+void MarkVersionOne(const fs::path& root) {
+  auto manifest = RequireValue(content::LoadConversionManifest(root));
+  if (!manifest) {
+    FAIL("item conversion did not publish its manifest");
+    return;
+  }
+  manifest->converters.at(std::string(content::kItemConverterName)) = 1;
+  const auto written = extract::WriteConversionManifest(root, *manifest);
+  if (!written) FAIL(written.error());
+  auto spec = content::ItemTableSpec();
+  std::vector<content::ColumnSpec> columns(spec.columns.begin(),
+                                           spec.columns.end());
+  columns.at(1).optional = false;
+  spec.columns = columns;
+  VS::test_support::WriteTestFile(root, content::kItemSchemaPath,
+                                  content::FormatTableSchema(spec));
+}
+
 }  // namespace
 
 TEST_CASE("Item catalog resolves ids and legacy numbers it issued",
@@ -116,18 +138,62 @@ TEST_CASE("Item references reject foreign catalogs and invalid slots",
   CHECK(catalog.Get({.index = 3, .catalog = catalog.Token()}) == nullptr);
 }
 
+TEST_CASE("Native item identities need no numeric import alias",
+          "[item-catalog][native-item-identity]") {
+  const auto catalog = RequireValue(content::ItemCatalog::Create({
+      {.id = "blade.battle-knife", .legacy_id = 1, .kind = ItemKind::kBlade},
+      {.id = "blade.practice-knife", .kind = ItemKind::kBlade},
+      {.id = "shield.practice-buckler", .kind = ItemKind::kShield},
+  }));
+  CHECK(catalog.FindLegacy(1) == catalog.Find("blade.battle-knife"));
+  CHECK_FALSE(catalog.FindLegacy(0));
+  const auto knife = catalog.Find("blade.practice-knife");
+  const auto shield = catalog.Find("shield.practice-buckler");
+  REQUIRE(knife);
+  REQUIRE(shield);
+  if (!knife || !shield) return;
+  const auto* knife_definition = catalog.Get(*knife);
+  const auto* shield_definition = catalog.Get(*shield);
+  REQUIRE(knife_definition != nullptr);
+  REQUIRE(shield_definition != nullptr);
+  if (knife_definition == nullptr || shield_definition == nullptr) return;
+  CHECK(knife_definition->kind == ItemKind::kBlade);
+  CHECK(shield_definition->kind == ItemKind::kShield);
+}
+
+TEST_CASE("Native item CSV leaves the import alias empty",
+          "[item-catalog][native-item-identity][content-tables]") {
+  const auto catalog = RequireValue(content::ParseItems(
+      "id,legacy_id,kind,display_name\n"
+      "blade.practice-knife,,blade,Practice Knife\n"
+      "shield.practice-buckler,,shield,Practice Buckler\n"));
+  CHECK(catalog.Find("blade.practice-knife"));
+  CHECK(catalog.Find("shield.practice-buckler"));
+  CHECK_FALSE(catalog.FindLegacy(0));
+  std::vector<content::ItemRow> rows;
+  for (const auto& definition : catalog.Definitions()) {
+    rows.push_back({.definition = definition, .display_name = "Authored"});
+  }
+  const auto text = content::FormatItems(rows);
+  CHECK(text.find("blade.practice-knife,,blade,Authored") != std::string::npos);
+  const auto roundtrip = RequireValue(content::ParseItems(text));
+  CHECK(std::ranges::equal(roundtrip.Definitions(), catalog.Definitions()));
+}
+
 TEST_CASE("Item catalog refuses malformed definitions", "[item-catalog]") {
   using Definitions = std::vector<content::ItemDefinition>;
-  const auto definitions =
-      GENERATE(Definitions{{.id = "Blade Knife", .legacy_id = 1}},
-               Definitions{{.id = "", .legacy_id = 1}},
-               Definitions{{.id = "blade.a", .legacy_id = 0}},
-               Definitions{{.id = "material.wood", .legacy_id = 254}},
-               Definitions{{.id = "blade.a", .legacy_id = 96}},
-               Definitions{{.id = "blade.a", .legacy_id = 1},
-                           {.id = "blade.b", .legacy_id = 1}},
-               Definitions{{.id = "blade.a", .legacy_id = 1},
-                           {.id = "blade.a", .legacy_id = 2}});
+  const auto definitions = GENERATE(
+      Definitions{{.id = "Blade Knife", .legacy_id = 1}},
+      Definitions{{.id = "", .legacy_id = 1}},
+      Definitions{{.id = "blade.a", .legacy_id = 0}},
+      Definitions{{.id = "blade.a",
+                   .kind = std::bit_cast<ItemKind>(std::uint8_t{255})}},
+      Definitions{{.id = "material.wood", .legacy_id = 254}},
+      Definitions{{.id = "blade.a", .legacy_id = 96}},
+      Definitions{{.id = "blade.a", .legacy_id = 1},
+                  {.id = "blade.b", .legacy_id = 1}},
+      Definitions{{.id = "blade.a", .legacy_id = 1},
+                  {.id = "blade.a", .legacy_id = 2}});
   CHECK_FALSE(content::ItemCatalog::Create(definitions).has_value());
 }
 
@@ -214,6 +280,93 @@ TEST_CASE("Item conversion publishes definitions the data store requires",
   const auto* store = content::DataStore::Get();
   REQUIRE(store != nullptr);
   if (store != nullptr) CheckPublishedItems(*store);
+}
+
+TEST_CASE("Item schema upgrades preserve authored tables and provenance",
+          "[item-catalog][native-item-identity][content-tables]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 2> kNamed{
+      {{1, 0x0A}, {127, 0x0B}}};
+  const VS::test_support::ModelRoot root(
+      {{.path = std::string(content::kItemSource), .bytes = NameFile(kNamed)}});
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  MarkVersionOne(root.Root());
+  VS::test_support::WriteTestFile(
+      root.Root(), content::kItemTablePath,
+      "id,legacy_id,kind,display_name\n"
+      "blade.training-knife,1,blade,Authored Knife\n"
+      "shield.b,127,shield,Authored Shield\n");
+  const auto table = root.Root() / content::kItemTablePath;
+  const auto provenance = root.Root() / content::kItemImportPath;
+  const auto csv_before = RequireValue(extract::ReadFileBytes(table));
+  const auto import_before = RequireValue(extract::ReadFileBytes(provenance));
+  const auto table_time = fs::last_write_time(table);
+  CHECK(RequireValue(extract::ConvertDiscItems(root.Root(), false)).converted ==
+        1);
+  CHECK(RequireValue(extract::ReadFileBytes(table)) == csv_before);
+  CHECK(RequireValue(extract::ReadFileBytes(provenance)) == import_before);
+  CHECK(fs::last_write_time(table) == table_time);
+  CHECK(Read(root.Root() / content::kItemSchemaPath) ==
+        content::FormatTableSchema(content::ItemTableSpec()));
+  CheckItemConversionStable(root.Root());
+}
+
+TEST_CASE("Item schema upgrades refuse foreign ownership before writing",
+          "[item-catalog][native-item-identity][content-tables]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 1> kNamed{
+      {{1, 0x0A}}};
+  const VS::test_support::ModelRoot root(
+      {{.path = std::string(content::kItemSource), .bytes = NameFile(kNamed)}});
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  MarkVersionOne(root.Root());
+  auto manifest = RequireValue(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest);
+  if (!manifest) return;
+  manifest->outputs.front().id = "catalog.foreign.items";
+  const auto written = extract::WriteConversionManifest(root.Root(), *manifest);
+  if (!written) FAIL(written.error());
+  const auto schema = root.Root() / content::kItemSchemaPath;
+  const auto before = RequireValue(extract::ReadFileBytes(schema));
+  const auto converted =
+      extract::ConvertDiscItems(root.Root(), GENERATE(false, true));
+  REQUIRE_FALSE(converted);
+  if (converted) return;
+  CHECK(converted.error().find("another converter") != std::string::npos);
+  CHECK(RequireValue(extract::ReadFileBytes(schema)) == before);
+}
+
+TEST_CASE("Layered native item definitions survive compiled cache reload",
+          "[item-catalog][native-item-identity][catalog-layers]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 1> kNamed{
+      {{1, 0x0A}}};
+  const VS::test_support::ModelRoot root(
+      {{.path = std::string(content::kItemSource), .bytes = NameFile(kNamed)}});
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  const auto base = RequireValue(
+      extract::ReadFileBytes(root.Root() / content::kItemTablePath));
+  VS::test_support::WriteTestFile(
+      root.Root(), "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  VS::test_support::WriteTestFile(root.Root() / "mod", content::kItemTablePath,
+                                  "id,legacy_id,kind,_op\n"
+                                  "blade.practice-knife,,blade,add\n"
+                                  "shield.practice-buckler,,shield,add\n");
+  const std::array sources{content::ItemCatalogSource()};
+  const auto database =
+      RequireValue(content::CatalogDatabase::Load(root.Root(), sources));
+  const auto catalog = RequireValue(content::LoadItems(database));
+  CHECK(catalog.Find("blade.practice-knife"));
+  CHECK(catalog.Find("shield.practice-buckler"));
+  CHECK(catalog.FindLegacy(1) == catalog.Find("blade.a"));
+  const auto published = database.PublishCache();
+  if (!published) FAIL(published.error());
+  const auto repeated =
+      RequireValue(content::CatalogDatabase::Load(root.Root(), sources));
+  CHECK(repeated.CacheHit());
+  CHECK(std::ranges::equal(
+      RequireValue(content::LoadItems(repeated)).Definitions(),
+      catalog.Definitions()));
+  CHECK(RequireValue(extract::ReadFileBytes(root.Root() /
+                                            content::kItemTablePath)) == base);
 }
 
 TEST_CASE("Extracted item definitions keep the workshop result ids",

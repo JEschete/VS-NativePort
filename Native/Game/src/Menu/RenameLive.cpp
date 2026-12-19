@@ -266,8 +266,8 @@ class LiveHost final : public Host {
     if (part == nullptr) return std::nullopt;
     const auto ref = inventory.Items().Find(part->definition);
     const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
-    if (definition == nullptr) return std::nullopt;
-    return static_cast<std::uint16_t>(definition->legacy_id);
+    if (definition == nullptr || !definition->legacy_id) return std::nullopt;
+    return static_cast<std::uint16_t>(*definition->legacy_id);
   }
   std::span<const std::uint8_t> ItemName(int item) override {
     if (VS::Menu::Framework::ItemNames() == nullptr || item < 0 ||

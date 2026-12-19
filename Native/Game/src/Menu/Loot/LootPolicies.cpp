@@ -98,9 +98,9 @@ std::optional<std::uint16_t> NameId(const Items::InventoryModel& inventory,
                                     std::string_view definition) {
   const auto reference = inventory.Items().Find(definition);
   const auto* item = reference ? inventory.Items().Get(*reference) : nullptr;
-  return item == nullptr
+  return item == nullptr || !item->legacy_id
              ? std::nullopt
-             : std::optional(static_cast<std::uint16_t>(item->legacy_id));
+             : std::optional(static_cast<std::uint16_t>(*item->legacy_id));
 }
 
 bool SetMaterialIcon(MenuRow& row, std::string_view id,

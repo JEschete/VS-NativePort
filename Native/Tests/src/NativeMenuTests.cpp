@@ -1691,7 +1691,10 @@ struct LoadedState {
     if (definition == nullptr) {
       throw std::runtime_error("missing loaded item definition");
     }
-    return static_cast<int>(definition->legacy_id);
+    if (!definition->legacy_id) {
+      throw std::runtime_error("original loaded item has no import number");
+    }
+    return static_cast<int>(*definition->legacy_id);
   }
 
   static LoadedState Capture() {

@@ -7,6 +7,7 @@
 #include <format>
 #include <iterator>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -992,11 +993,21 @@ Result<void> CheckRecordAttributes(const Attributes& attributes,
 }
 
 Result<void> CheckRecordRepresentation(const InventoryState& state,
-                                       const InventoryPolicy& policy) {
+                                       const InventoryPolicy& policy,
+                                       const Content::ItemCatalog& catalog) {
   Result<void> valid;
   ForEachTable(state, [&](InventoryTable table, const auto& entries) {
     for (const auto& entry : entries) {
       if (!valid) return;
+      if (const auto* id = DefinitionOf(entry.item); id != nullptr) {
+        const auto* definition = Resolve(catalog, *id);
+        if (definition == nullptr || !definition->legacy_id) {
+          valid = SlotError(
+              policy.scope, table, entry.slot,
+              std::format("item '{}' has no legacy save representation", *id));
+          return;
+        }
+      }
       if (const auto* material = MaterialOf(entry.item);
           material != nullptr &&
           std::ranges::find(Content::kMaterialIds, *material) ==
@@ -1029,7 +1040,10 @@ Result<void> CheckRecordRepresentation(const InventoryState& state,
 std::uint32_t LegacyId(const Content::ItemCatalog& catalog,
                        std::string_view id) {
   const auto* definition = Resolve(catalog, id);
-  return definition == nullptr ? 0 : definition->legacy_id;
+  if (definition == nullptr || !definition->legacy_id) {
+    throw std::logic_error("validated item has no legacy save representation");
+  }
+  return *definition->legacy_id;
 }
 
 InventoryArmor ArmorRecord(const ArmorItem& item,
@@ -1344,7 +1358,8 @@ InventoryModel::Result<InventoryRecords> InventoryModel::ToInventoryRecords()
         std::format("{} is not the carried inventory", m_policy_.scope));
   }
   InventoryRecords records;
-  const auto exact = CheckRecordRepresentation(m_state_, m_policy_);
+  const auto exact =
+      CheckRecordRepresentation(m_state_, m_policy_, *m_catalog_);
   if (!exact) return std::unexpected(exact.error());
   Export(m_state_, m_policy_, *m_catalog_, records.items);
   ExportOrder(m_state_.order, records.order);
@@ -1358,7 +1373,8 @@ InventoryModel::Result<ContainerData> InventoryModel::ToContainerRecords()
         std::format("{} is not the storage container", m_policy_.scope));
   }
   ContainerData records;
-  const auto exact = CheckRecordRepresentation(m_state_, m_policy_);
+  const auto exact =
+      CheckRecordRepresentation(m_state_, m_policy_, *m_catalog_);
   if (!exact) return std::unexpected(exact.error());
   Export(m_state_, m_policy_, *m_catalog_, records);
   return records;

@@ -811,7 +811,12 @@ std::uint32_t PresentationId(Context& context, std::string_view definition) {
     context.host.Refuse(std::format("unknown workshop item '{}'", definition));
     return 0;
   }
-  return item->legacy_id;
+  if (!item->legacy_id) {
+    context.host.Refuse(std::format(
+        "workshop item '{}' has no legacy text mapping", definition));
+    return 0;
+  }
+  return *item->legacy_id;
 }
 
 std::uint8_t MaterialIndex(Context& context, std::string_view material) {

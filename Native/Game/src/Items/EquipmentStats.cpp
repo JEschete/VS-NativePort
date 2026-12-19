@@ -250,14 +250,18 @@ Result ReadIdentity(EquipmentPart& target, std::string_view id,
   if (range == Content::kItemKindRanges.end()) {
     return std::unexpected("unknown equipment family");
   }
+  if (!definition->legacy_id) {
+    return std::unexpected(std::format(
+        "equipment '{}' has no supported presentation mapping", id));
+  }
   const auto sub =
-      static_cast<std::int64_t>(definition->legacy_id) - (range->first - 1);
-  if (!std::in_range<std::uint16_t>(definition->legacy_id) ||
+      static_cast<std::int64_t>(*definition->legacy_id) - (range->first - 1);
+  if (!std::in_range<std::uint16_t>(*definition->legacy_id) ||
       !std::in_range<std::int8_t>(sub)) {
     return std::unexpected(std::format(
         "equipment '{}' has no supported presentation mapping", id));
   }
-  target.id = static_cast<std::uint16_t>(definition->legacy_id);
+  target.id = static_cast<std::uint16_t>(*definition->legacy_id);
   target.sub_id = static_cast<std::int8_t>(sub);
   target.inventory_item.reset();
   return {};

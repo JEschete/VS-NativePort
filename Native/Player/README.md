@@ -255,6 +255,9 @@ See [the diagnostic interface](../Game/include/Diagnostics/PlayerObservation.hpp
 and [its read-only producers](../Game/src/Diagnostics/PlayerObservation.cpp).
 The opt-in observations contain facts only. Model inference, navigation,
 retrieval, tactics and input execution remain entirely in this external tool.
+Native-only items expose `definition` (menu rows: `item_definition`) and numeric
+ID zero, meaning no import alias. Original-item shapes are unchanged; a semantic
+identity alone does not supply an item-use binding.
 Per-process SDL settings exclude hardware gamepads and prevent automatic
 window activation. Input messages target only the verified child PID/window;
 the tool does not move foreground focus or send global keyboard input.

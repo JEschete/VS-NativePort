@@ -139,11 +139,13 @@ void CheckStockedSlots(std::set<int>& supplied) {
     const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
     REQUIRE(definition != nullptr);
     if (definition == nullptr) return;
+    REQUIRE(definition->legacy_id);
+    if (!definition->legacy_id) return;
     CAPTURE(slot, definition->legacy_id);
     CHECK(item.item.count == 10);
     CHECK(item.slot == slot);
     CHECK(inventory.State().order.misc.at(slot) == slot);
-    CHECK(supplied.insert(static_cast<int>(definition->legacy_id)).second);
+    CHECK(supplied.insert(static_cast<int>(*definition->legacy_id)).second);
   }
 }
 
@@ -765,7 +767,10 @@ VS::Items::InventoryState CheckWeaponParts(
     if (definition == nullptr) {
       throw std::runtime_error("missing Lab item definition");
     }
-    return static_cast<int>(definition->legacy_id);
+    if (!definition->legacy_id) {
+      throw std::runtime_error("original Lab item has no import number");
+    }
+    return static_cast<int>(*definition->legacy_id);
   };
   CHECK(std::tuple(number(blade->definition), number(grip->definition),
                    blade->model, blade->category) ==

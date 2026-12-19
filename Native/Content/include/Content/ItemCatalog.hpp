@@ -13,13 +13,13 @@
 #include "Content/MaterialCatalog.hpp"
 
 // Immutable item definitions: the stable semantic identity of every named
-// item, its kind, and the compatibility number existing inventory layouts,
-// enemy drops and chest loot use for it. Instances (Items::InventoryModel)
-// refer to definitions through ItemRef, never through the legacy number.
+// item, its kind, and its optional import number. Native identities need no
+// original record. Instances (Items::InventoryModel) refer to definitions
+// through ItemRef, never through the import number.
 namespace VS::Content {
 
 inline constexpr std::string_view kItemConverterName = "item-csv";
-inline constexpr std::uint32_t kItemConverterVersion = 1;
+inline constexpr std::uint32_t kItemConverterVersion = 2;
 inline constexpr std::string_view kItemSource = "MENU/ITEMNAME.BIN";
 inline constexpr std::string_view kItemOutputId = "catalog.items.definitions";
 inline constexpr std::string_view kItemTablePath{"catalogs/items/items.csv"};
@@ -79,7 +79,7 @@ inline constexpr std::array kItemKindRanges{
 
 struct ItemDefinition {
   std::string id;
-  std::uint32_t legacy_id = 0;
+  std::optional<std::uint32_t> legacy_id{};
   ItemKind kind = ItemKind::kBlade;
 
   bool operator==(const ItemDefinition&) const = default;
@@ -96,8 +96,8 @@ struct ItemRef {
 
 class ItemCatalog {
  public:
-  // Refuses an empty or malformed id, duplicate ids or legacy numbers, and a
-  // kind that disagrees with the legacy number's range.
+  // Refuses malformed/duplicate ids, unknown kinds, duplicate import numbers
+  // and a kind that disagrees with a supplied import number.
   [[nodiscard]] static std::expected<ItemCatalog, std::string> Create(
       std::vector<ItemDefinition> definitions,
       MaterialCatalog materials = OriginalMaterialDefinitions());

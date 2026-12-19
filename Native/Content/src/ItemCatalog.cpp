@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <format>
 #include <functional>
+#include <limits>
 #include <set>
 #include <string>
 #include <utility>
@@ -38,15 +39,16 @@ constexpr std::array kColumns{
                .maximum = kLegacyItemEnd - 1,
                .references = {},
                .description =
-                   "Compatibility number of existing inventory layouts, enemy "
-                   "drops, chest loot and ITEMNAME.BIN rows; unique."},
+                   "Optional original inventory/ITEMNAME.BIN number; unique "
+                   "when present. Empty for a native-only definition.",
+               .optional = true},
     ColumnSpec{.name = "kind",
                .type = ColumnType::kEnum,
                .minimum = 0,
                .maximum = static_cast<std::int64_t>(ItemKind::kSigil),
                .references = {},
-               .description = "What the item is; it must agree with the "
-                              "legacy number's range.",
+               .description = "What the item is; a supplied import number "
+                              "must belong to this kind.",
                .enumeration = kKindValues},
 };
 constexpr std::array<std::string_view, 1> kKey{"id"};
@@ -55,10 +57,9 @@ constexpr std::size_t kKindAt = 2;
 constexpr TableSpec kSpec = {
     .name = "items",
     .description =
-        "Native item definitions: every named item's stable identity, kind "
-        "and the compatibility number the original layouts use. Unnamed "
-        "(untitled) rows and the material names of ITEMNAME.BIN have no "
-        "definition; catalogs/items/import/items.json records them.",
+        "Native item definitions: stable identity and kind, independent of an "
+        "optional original record number. Unused original rows and material "
+        "names remain in catalogs/items/import/items.json.",
     .columns = kColumns,
     .key = kKey,
 };
@@ -75,7 +76,10 @@ std::expected<ItemCatalog, std::string> FromRows(
   for (const auto& row : rows) {
     definitions.push_back(
         {.id = row.cells.at(0),
-         .legacy_id = static_cast<std::uint32_t>(row.values.at(kLegacyAt)),
+         .legacy_id = row.cells.at(kLegacyAt).empty()
+                          ? std::nullopt
+                          : std::optional(static_cast<std::uint32_t>(
+                                row.values.at(kLegacyAt))),
          .kind = static_cast<ItemKind>(row.values.at(kKindAt))});
   }
   auto catalog = ItemCatalog::Create(std::move(definitions));
@@ -109,24 +113,34 @@ std::expected<ItemCatalog, std::string> ItemCatalog::Create(
   ItemCatalog catalog;
   const auto bound = catalog.BindMaterials(std::move(materials));
   if (!bound) return std::unexpected(bound.error());
+  if (definitions.size() > std::numeric_limits<std::uint32_t>::max()) {
+    return std::unexpected("item definition count exceeds native references");
+  }
   for (std::size_t index = 0; index < definitions.size(); ++index) {
     const auto& definition = definitions[index];
     if (!IsContentId(definition.id)) {
       return std::unexpected(
           std::format("item '{}': not a content id", definition.id));
     }
-    if (LegacyItemKind(definition.legacy_id) != definition.kind) {
-      return std::unexpected(std::format(
-          "item {}: legacy number {} is not a {} number", definition.id,
-          definition.legacy_id, ItemKindName(definition.kind)));
-    }
-    auto& legacy = catalog.m_by_legacy_.at(definition.legacy_id);
-    if (legacy != 0) {
+    if (std::ranges::find(kItemKindRanges, definition.kind,
+                          &ItemKindRange::kind) == kItemKindRanges.end()) {
       return std::unexpected(
-          std::format("item {}: legacy number {} is already {}", definition.id,
-                      definition.legacy_id, definitions[legacy - 1].id));
+          std::format("item {}: unknown kind", definition.id));
     }
-    legacy = static_cast<std::uint32_t>(index + 1);
+    if (definition.legacy_id) {
+      if (LegacyItemKind(*definition.legacy_id) != definition.kind) {
+        return std::unexpected(std::format(
+            "item {}: legacy number {} is not a {} number", definition.id,
+            *definition.legacy_id, ItemKindName(definition.kind)));
+      }
+      auto& legacy = catalog.m_by_legacy_.at(*definition.legacy_id);
+      if (legacy != 0) {
+        return std::unexpected(std::format(
+            "item {}: legacy number {} is already {}", definition.id,
+            *definition.legacy_id, definitions[legacy - 1].id));
+      }
+      legacy = static_cast<std::uint32_t>(index + 1);
+    }
     catalog.m_by_id_.push_back(static_cast<std::uint32_t>(index));
   }
   std::ranges::sort(catalog.m_by_id_, {}, [&](std::uint32_t index) {
@@ -255,7 +269,9 @@ std::string FormatItems(std::span<const ItemRow> rows) {
   records.front().emplace_back("display_name");
   for (const auto& row : rows) {
     records.push_back(
-        {row.definition.id, std::to_string(row.definition.legacy_id),
+        {row.definition.id,
+         row.definition.legacy_id ? std::to_string(*row.definition.legacy_id)
+                                  : std::string{},
          std::string(ItemKindName(row.definition.kind)), row.display_name});
   }
   return FormatCsv(records);

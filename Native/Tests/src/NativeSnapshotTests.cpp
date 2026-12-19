@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -325,6 +326,35 @@ TEST_CASE("Native snapshots preserve wide item attributes as semantic numbers",
   CHECK(decoded->state.inventory.blades.front().item.attributes == attributes);
   CHECK(decoded->state.inventory.shields.front().item.base.attributes ==
         attributes);
+}
+
+TEST_CASE("Native snapshots restore item identities without import aliases",
+          "[native-snapshot][native-item-identity]") {
+  auto document = SampleDocument();
+  document.state.inventory.blades.front().item.definition =
+      "blade.practice-knife";
+  const auto encoded = Save::Encode(document);
+  if (!encoded) FAIL(encoded.error());
+  const auto decoded = Save::Decode(*encoded);
+  if (!decoded) FAIL(decoded.error());
+  const auto original = VS::test_support::InventoryCatalog();
+  const auto definitions = original->Definitions();
+  std::vector<VS::Content::ItemDefinition> extended(definitions.begin(),
+                                                    definitions.end());
+  extended.push_back(
+      {.id = "blade.practice-knife", .kind = VS::Content::ItemKind::kBlade});
+  auto created = VS::Content::ItemCatalog::Create(std::move(extended));
+  if (!created) FAIL(created.error());
+  const auto catalog =
+      std::make_shared<const VS::Content::ItemCatalog>(std::move(*created));
+  const auto restored = VS::Items::InventoryModel::FromState(
+      catalog, VS::Items::kCarriedPolicy, decoded->state.inventory);
+  REQUIRE(restored);
+  if (!restored) return;
+  CHECK(restored->State() == document.state.inventory);
+  CHECK_FALSE(restored->ToInventoryRecords());
+  CHECK_FALSE(VS::Items::InventoryModel::FromState(
+      original, VS::Items::kCarriedPolicy, decoded->state.inventory));
 }
 
 TEST_CASE(

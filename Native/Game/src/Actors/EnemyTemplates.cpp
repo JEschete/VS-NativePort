@@ -238,10 +238,14 @@ class TemplateBuilder {
       Refuse("equipment names an item its catalog did not issue");
       return;
     }
-    part.id = Fit<std::uint16_t>("item number", item->legacy_id);
+    if (!item->legacy_id) {
+      Refuse("equipment definition has no supported presentation mapping");
+      return;
+    }
+    part.id = Fit<std::uint16_t>("item number", *item->legacy_id);
     part.sub_id = Fit<std::int8_t>(
         "item sub id",
-        static_cast<std::int64_t>(item->legacy_id) - SubIdBase(item->kind));
+        static_cast<std::int64_t>(*item->legacy_id) - SubIdBase(item->kind));
   }
 
   void Attributes(const Content::EquipmentAttributes& from,

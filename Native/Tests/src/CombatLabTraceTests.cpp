@@ -601,6 +601,26 @@ TEST_CASE(
   CHECK(state.pending_loot.front().items.front().count == 2);
 }
 
+TEST_CASE("Combat Lab traces retain native item identities without aliases",
+          "[combat][encounter][trace][native-item-identity]") {
+  TraceScope scope;
+  auto state = SampleState();
+  state.items = {{0, 323, 2}, {1, 0, 5, "consumable.practice"}};
+  state.pending_loot.front().items.push_back(state.items.back());
+  const auto frame = FlushedFrame(scope, state);
+  const auto& data = frame.at("data");
+  CHECK(data.at("items").at(0) ==
+        nlohmann::json{{"slot", 0}, {"id", 323}, {"count", 2}});
+  CHECK(data.at("items").at(1) ==
+        nlohmann::json{{"slot", 1},
+                       {"id", 0},
+                       {"count", 5},
+                       {"definition", "consumable.practice"}});
+  CHECK(data.at("pending_loot").at(0).at("items").back() ==
+        data.at("items").at(1));
+  CHECK(state.items.back().definition == "consumable.practice");
+}
+
 TEST_CASE("Combat Lab trace preserves read-only game-over and render state",
           "[combat][encounter][trace]") {
   TraceScope scope;

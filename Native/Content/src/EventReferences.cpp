@@ -144,7 +144,8 @@ std::expected<void, std::string> AddEventReferences(
     }
   }
   for (const ItemDefinition& item : catalogs.items) {
-    if (auto bound = references.Add(kRoomItemDomain, item.legacy_id, item.id);
+    if (!item.legacy_id) continue;
+    if (auto bound = references.Add(kRoomItemDomain, *item.legacy_id, item.id);
         !bound) {
       return bound;
     }

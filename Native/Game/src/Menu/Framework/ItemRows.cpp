@@ -659,7 +659,12 @@ ItemRowText FormatMiscItemRow(ItemTextHost& host, const Items::MiscItem& misc,
                       "item text: misc item definition has the wrong kind",
                       kEmptyText);
   }
-  const int id = static_cast<int>(definition->legacy_id);
+  if (!definition->legacy_id) {
+    return RefusedRow(host, buffer,
+                      "item text: misc definition has no legacy text mapping",
+                      kEmptyText);
+  }
+  const int id = static_cast<int>(*definition->legacy_id);
   RowFormatter text(host, buffer);
   text.Copy(text.HelpEntry(id - kFirstMiscId + item_text::kCureRootDesc));
   return text.Finish(

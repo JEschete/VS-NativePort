@@ -309,6 +309,9 @@ nlohmann::json EncodeInventory(const std::vector<EncounterItemState>& items) {
   for (const auto& item : items) {
     result.push_back(
         {{"slot", item.slot}, {"id", item.id}, {"count", item.count}});
+    if (!item.definition.empty()) {
+      result.back()["definition"] = item.definition;
+    }
   }
   return result;
 }

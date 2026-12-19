@@ -1248,7 +1248,8 @@ struct EquipmentStagingFixture : EnemyLootFixture {
       const auto* definition =
           reference ? source.Items().Get(*reference) : nullptr;
       if (definition == nullptr) FAIL("staged armor has no definition");
-      seen.push_back(static_cast<int>(definition->legacy_id));
+      if (!definition->legacy_id) FAIL("staged original armor has no alias");
+      seen.push_back(static_cast<int>(*definition->legacy_id));
       if (claim) {
         CHECK(row.state == 1);
         CHECK(loot_menu::ClaimStagedItem(Target(), row.item, source));

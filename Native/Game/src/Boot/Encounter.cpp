@@ -899,8 +899,11 @@ void InspectInventory(EncounterState& state) {
     if (definition == nullptr) {
       throw std::runtime_error("encounter misc item definition is missing");
     }
-    state.items.push_back({entry.slot, static_cast<int>(definition->legacy_id),
-                           entry.item.count});
+    state.items.push_back(
+        {entry.slot,
+         definition->legacy_id ? static_cast<int>(*definition->legacy_id) : 0,
+         entry.item.count,
+         definition->legacy_id ? std::string{} : definition->id});
   }
 }
 
@@ -921,9 +924,12 @@ void InspectPendingLoot(EncounterState& state) {
         if (definition == nullptr) {
           throw std::runtime_error("pending loot definition is missing");
         }
-        loot.items.push_back({static_cast<int>(slot),
-                              static_cast<int>(definition->legacy_id),
-                              item.item.count});
+        loot.items.push_back(
+            {static_cast<int>(slot),
+             definition->legacy_id ? static_cast<int>(*definition->legacy_id)
+                                   : 0,
+             item.item.count,
+             definition->legacy_id ? std::string{} : definition->id});
       }
     }
     state.pending_loot.push_back(std::move(loot));

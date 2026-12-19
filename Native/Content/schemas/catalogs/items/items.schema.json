@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "table": "items",
-  "description": "Native item definitions: every named item's stable identity, kind and the compatibility number the original layouts use. Unnamed (untitled) rows and the material names of ITEMNAME.BIN have no definition; catalogs/items/import/items.json records them.",
+  "description": "Native item definitions: stable identity and kind, independent of an optional original record number. Unused original rows and material names remain in catalogs/items/import/items.json.",
   "key": ["id"],
   "columns": [
     {
@@ -20,7 +20,8 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 511,
-      "description": "Compatibility number of existing inventory layouts, enemy drops, chest loot and ITEMNAME.BIN rows; unique."
+      "optional": true,
+      "description": "Optional original inventory/ITEMNAME.BIN number; unique when present. Empty for a native-only definition."
     },
     {
       "name": "kind",
@@ -41,7 +42,7 @@
         "12": "sigil"
       },
       "legacy_numeric_aliases": true,
-      "description": "What the item is; it must agree with the legacy number's range."
+      "description": "What the item is; a supplied import number must belong to this kind."
     }
   ]
 }

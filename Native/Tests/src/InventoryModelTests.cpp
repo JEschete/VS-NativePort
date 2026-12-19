@@ -920,6 +920,33 @@ TEST_CASE("Inventory records round trip through the model",
   (void)shield;
 }
 
+TEST_CASE("Native item identities remain native at legacy inventory export",
+          "[inventory-model][native-item-identity]") {
+  const auto definitions = Catalog()->Definitions();
+  std::vector<VS::Content::ItemDefinition> extended(definitions.begin(),
+                                                    definitions.end());
+  extended.push_back(
+      {.id = "blade.practice-knife", .kind = VS::Content::ItemKind::kBlade});
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      RequireValue(VS::Content::ItemCatalog::Create(std::move(extended))));
+  auto model =
+      RequireValue(InventoryModel::Create(catalog, items::kCarriedPolicy));
+  auto delivery = Weapon();
+  delivery.blade.definition = "blade.practice-knife";
+  const auto weapon = RequireValue(model.Deliver(delivery));
+  CHECK(model.Check(weapon));
+  const auto before = model.State();
+  RequireRefusal(model.ToInventoryRecords(), "no legacy save representation");
+  CHECK(model.State() == before);
+  auto stored = before;
+  stored.order = {};
+  auto storage = RequireValue(InventoryModel::FromState(
+      catalog, items::kStoragePolicy, std::move(stored)));
+  RequireRefusal(storage.ToContainerRecords(), "no legacy save representation");
+  CHECK(storage.State().blades.front().item.definition ==
+        "blade.practice-knife");
+}
+
 TEST_CASE("Inventory record import refuses inconsistent records",
           "[inventory-model]") {
   auto model = Carried();

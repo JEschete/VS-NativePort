@@ -107,7 +107,9 @@ JsonDocument ReferenceIdentity(const RoomCatalogs& catalogs,
   }
   JsonDocument items = JsonDocument::array();
   for (const auto& item : catalogs.items) {
-    items.push_back(JsonDocument::array({item.legacy_id, item.id}));
+    items.push_back(JsonDocument::array(
+        {item.legacy_id ? JsonDocument(*item.legacy_id) : JsonDocument(nullptr),
+         item.id}));
   }
   JsonDocument imports = JsonDocument::array();
   for (const auto& import : catalogs.enemy_imports) {

@@ -58,7 +58,16 @@ std::optional<std::string_view> OverrideOf(std::uint32_t legacy_id) {
 
 std::expected<void, std::string> Write(const std::filesystem::path& root,
                                        const ImportedItems& imported,
-                                       std::string_view hash, bool preserve) {
+                                       std::string_view hash, bool preserve,
+                                       bool upgrade_schema) {
+  const auto existing = root / Content::kItemTablePath;
+  if (preserve && std::filesystem::exists(existing)) {
+    const auto bytes = ReadFileBytes(existing);
+    if (!bytes) return std::unexpected(bytes.error());
+    const auto checked = Content::ParseItems(std::string_view(
+        reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+    if (!checked) return std::unexpected(checked.error());
+  }
   const auto table = Content::FormatItems(imported.rows);
   const auto schema = Content::FormatTableSchema(Content::ItemTableSpec());
   const auto provenance = FormatItemProvenance(imported, hash);
@@ -69,7 +78,8 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
                   std::as_bytes(std::span(provenance))}};
   std::vector<OutputBytes> pending;
   for (const auto& file : files) {
-    if (!preserve || !std::filesystem::exists(root / file.name)) {
+    if (!preserve || !std::filesystem::exists(root / file.name) ||
+        (upgrade_schema && file.name == Content::kItemSchemaPath)) {
       pending.push_back(file);
     }
   }
@@ -168,6 +178,16 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
     const std::filesystem::path& root, bool force) {
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
+  const auto version =
+      start->previous.converters.find(Content::kItemConverterName);
+  if (!force && version != start->previous.converters.end() &&
+      version->second != 1 &&
+      version->second != Content::kItemConverterVersion) {
+    return std::unexpected("unsupported item table version for migration");
+  }
+  const bool upgrade_schema = !force &&
+                              version != start->previous.converters.end() &&
+                              version->second == 1;
   auto batch = StartBatch(start->previous, Content::kItemConverterName,
                           Content::kItemConverterVersion, force);
   const auto entry = std::ranges::find(start->entries, Content::kItemSource,
@@ -187,7 +207,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
       .dependencies = {},
       .note =
           "Item definitions: one per named ITEMNAME.BIN row, keyed by a "
-          "semantic id with its legacy number and kind. The runtime "
+          "semantic id with its optional import number and kind. The runtime "
           "still reads the names from ITEMNAME.BIN.",
       .alias_of = {}};
   if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
@@ -198,9 +218,11 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
   output.files = {std::string(Content::kItemTablePath),
                   std::string(Content::kItemSchemaPath),
                   std::string(Content::kItemImportPath)};
-  auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force,
-      [&] { return Write(root, *imported, output.source_sha256, !force); });
+  auto published =
+      PublishAuthoredBatch(start->previous, root, batch, output, force, [&] {
+        return Write(root, *imported, output.source_sha256, !force,
+                     upgrade_schema);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

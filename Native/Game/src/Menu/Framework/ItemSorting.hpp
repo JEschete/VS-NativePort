@@ -130,8 +130,11 @@ std::int32_t ItemValue(World& world, Items::ItemHandle item,
     const auto ref = inventory.Items().Find(misc->definition);
     const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
     if (definition == nullptr) world.Refuse("sort misc definition is missing");
+    if (!definition->legacy_id) {
+      world.Refuse("sort misc definition has no legacy mapping");
+    }
     return world.MiscValue(
-        stat, {.id = static_cast<std::int32_t>(definition->legacy_id),
+        stat, {.id = static_cast<std::int32_t>(*definition->legacy_id),
                .count = misc->count});
   }
   Items::EquipmentPart part;

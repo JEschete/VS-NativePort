@@ -57,6 +57,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 4.10.1 | [CREDITS_TIMELINE](pipeline/CREDITS_TIMELINE.md#4101-seeded-credits-timeline-cold-read) | Seeded credits-timeline cold read (#62) |
 | 4.11 | [CREDITS_FONT](pipeline/CREDITS_FONT.md#411-native-credits-font-metrics-62) | Native credits font metrics (#62) |
 | 4.11.1 | [CREDITS_FONT](pipeline/CREDITS_FONT.md#4111-seeded-credits-font-cold-read) | Seeded credits-font cold read (#62) |
+| 4.12 | [ITEM_DEFINITIONS](pipeline/ITEM_DEFINITIONS.md#412-native-item-identities-499) | Native item identities and optional import numbers |
 | 5 | [TEXT](pipeline/TEXT.md#5-tier-2-text-and-fonts) | Tier 2: text and fonts |
 | 5.1 | [TEXT](pipeline/TEXT.md#51-native-file-picker-prompt-adoption-54500) | Native file-picker prompt adoption (#54/#500) |
 | 5.1.1 | [SAVE_SCREEN_ASSETS](pipeline/SAVE_SCREEN_ASSETS.md#511-save-screen-assets-without-card-shaped-resources-62) | Save-screen assets without card-shaped resources (#62) |

@@ -68,13 +68,14 @@ std::expected<PlannedRow, ItemRowsRefusal> PlanRow(
     const auto ref =
         misc ? inventory.Items().Find(misc->definition) : std::nullopt;
     const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
-    if (definition == nullptr || definition->legacy_id < kFirstMiscActionItem ||
-        definition->legacy_id - kFirstMiscActionItem >=
+    if (definition == nullptr || !definition->legacy_id ||
+        *definition->legacy_id < kFirstMiscActionItem ||
+        *definition->legacy_id - kFirstMiscActionItem >=
             input.misc_action_map.size()) {
       return std::unexpected(ItemRowsRefusal::kMiscItem);
     }
     row.action =
-        input.misc_action_map[definition->legacy_id - kFirstMiscActionItem];
+        input.misc_action_map[*definition->legacy_id - kFirstMiscActionItem];
   }
   const auto parent = inventory.Parent(*handle);
   if (!parent) return std::unexpected(ItemRowsRefusal::kSlot);

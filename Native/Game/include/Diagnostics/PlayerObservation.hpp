@@ -84,6 +84,7 @@ struct EncounterMenuRowState {
   bool selected = false;
   std::uint32_t item_id = 0;
   int item_count = 0;
+  std::string item_definition{};
 };
 
 struct EncounterMenuState {

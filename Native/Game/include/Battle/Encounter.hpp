@@ -253,6 +253,9 @@ struct EncounterItemState {
   int slot = 0;
   int id = 0;
   int count = 0;
+  // Native-only items have no numeric id; preserve the original trace
+  // otherwise.
+  std::string definition{};
 };
 
 struct EncounterLootState {

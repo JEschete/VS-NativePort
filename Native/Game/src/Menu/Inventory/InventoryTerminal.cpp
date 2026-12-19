@@ -234,7 +234,10 @@ std::uint16_t MiscId(InventoryTerminalHost& host, std::size_t slot) {
   const auto ref = inventory.Items().Find(MiscAt(host, slot).definition);
   const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
   if (definition == nullptr) host.Refuse("misc definition is missing");
-  return static_cast<std::uint16_t>(definition->legacy_id);
+  if (!definition->legacy_id) {
+    host.Refuse("misc item has no legacy action mapping");
+  }
+  return static_cast<std::uint16_t>(*definition->legacy_id);
 }
 std::uint16_t ListedSlot(InventoryTerminalHost& host, Category category,
                          std::int32_t row) {

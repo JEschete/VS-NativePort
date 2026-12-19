@@ -141,7 +141,8 @@ std::uint16_t NameId(const Items::InventoryModel& inventory,
   const auto reference = inventory.Items().Find(definition);
   const auto* item = reference ? inventory.Items().Get(*reference) : nullptr;
   if (item == nullptr) host.Refuse("loot item definition is missing");
-  return static_cast<std::uint16_t>(item->legacy_id);
+  if (!item->legacy_id) host.Refuse("loot item has no legacy text mapping");
+  return static_cast<std::uint16_t>(*item->legacy_id);
 }
 std::size_t SelectedRow(LootTerminalHost& host) {
   const auto& cursor = host.Runtime().cursor;

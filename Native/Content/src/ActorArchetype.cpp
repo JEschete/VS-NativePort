@@ -203,11 +203,15 @@ Result<std::uint8_t> ItemByte(const std::optional<std::string>& id,
     return std::unexpected(std::format(
         "header.{} \"{}\" is no {} of the item catalog", key, *id, name));
   }
-  const std::uint32_t byte = item->legacy_id - offset;
-  if (item->legacy_id <= offset || byte > kByteMax) {
+  if (!item->legacy_id) {
+    return std::unexpected(std::format(
+        "header.{} \"{}\" has no legacy item representation", key, *id));
+  }
+  const std::uint32_t byte = *item->legacy_id - offset;
+  if (*item->legacy_id <= offset || byte > kByteMax) {
     return std::unexpected(std::format(
         "header.{} \"{}\" has legacy id {}, which no header byte holds", key,
-        *id, item->legacy_id));
+        *id, *item->legacy_id));
   }
   return static_cast<std::uint8_t>(byte);
 }

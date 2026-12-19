@@ -309,7 +309,8 @@ void InspectItemMenuRow(EncounterMenuRowState& row) {
   if (definition == nullptr) {
     throw std::runtime_error("item menu row has no inventory definition");
   }
-  row.item_id = definition->legacy_id;
+  row.item_id = definition->legacy_id.value_or(0);
+  row.item_definition = definition->legacy_id ? std::string{} : definition->id;
   row.item_count = item->count;
 }
 
@@ -554,9 +555,12 @@ void InspectRoomChests(PlayerObservationState& state) {
         if (definition == nullptr) {
           throw std::runtime_error("chest loot definition is missing");
         }
-        snapshot.misc.push_back({static_cast<int>(slot),
-                                 static_cast<int>(definition->legacy_id),
-                                 item.item.count});
+        snapshot.misc.push_back(
+            {static_cast<int>(slot),
+             definition->legacy_id ? static_cast<int>(*definition->legacy_id)
+                                   : 0,
+             item.item.count,
+             definition->legacy_id ? std::string{} : definition->id});
       }
     }
     state.chests.push_back(std::move(snapshot));
@@ -737,6 +741,9 @@ nlohmann::json EncodePlayerMenu(const EncounterMenuState& menu) {
                     {"selected", row.selected},
                     {"item_id", row.item_id},
                     {"item_count", row.item_count}});
+    if (!row.item_definition.empty()) {
+      rows.back()["item_definition"] = row.item_definition;
+    }
   }
   return {{"available", menu.available},
           {"event_owned", menu.event_owned},
@@ -863,6 +870,9 @@ nlohmann::json EncodePlayerChests(const PlayerObservationState& state) {
     for (const auto& item : chest.misc) {
       misc.push_back(
           {{"slot", item.slot}, {"id", item.id}, {"count", item.count}});
+      if (!item.definition.empty()) {
+        misc.back()["definition"] = item.definition;
+      }
     }
     chests.push_back({{"index", chest.index},
                       {"tile_x", chest.tile_x},
