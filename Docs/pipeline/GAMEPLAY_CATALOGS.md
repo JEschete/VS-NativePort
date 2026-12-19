@@ -200,9 +200,14 @@ Rules beyond the schemas:
 
 **Bridge (EC-04):** `Content::LoadModuleData` calls `LoadCatalogBackedGlobals`, which fills the
 `Battle::actionDefinitions` array from the catalog through `Battle::BuildActionTable`. This is a **temporary
-bridge**: code still reads the 52-byte bitfield record, and the table retires with those readers under #499/#542.
+bridge**: remaining consumers still read the 52-byte bitfield record, and the table retires with those readers under #499.
 A missing catalog logs and leaves the table unchanged; it never yields an all-zero rule. The module data entry for
 G01904 is removed.
 
-Open work: #499, #542 (identically behaving hit prerequisites and effects keep separate names; Learning's `action`
-column names break arts by slug rather than action identity).
+Live targeting volumes/reach, cancelled target selection and hit-reaction category decisions read the immutable
+`ActionRule` from the active layered catalog directly. A missing rule refuses the operation; these paths do not
+fall back to the rebuilt record. Other cost, hit-dispatch, AI, presentation and mutable-unlock consumers remain,
+as do the fixed identity/category domains.
+
+Open work: #499 (identically behaving hit prerequisites and effects keep separate names; Learning's `action`
+column names break arts by slug rather than action identity). Inventory acceptance is complete under #542.

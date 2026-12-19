@@ -256,8 +256,16 @@ struct AbilityFixture {
     action.ability_window = 100;
   }
 
+  void PublishTargetRules() {
+    auto& rules = catalogs.actions.emplace(
+        VS::test_support::SyntheticActions().definitions);
+    rules.actions[1].category = 0;
+    catalogs.Publish();
+  }
+
   void PrepareLimbResults(int limb_count, unsigned queue_index,
                           bool filtered_entries) {
+    PublishTargetRules();
     Prepare(false, 1, queue_index);
     VS::Actors::actorRecords[1] = nullptr;
     auto& target = stats[1];
@@ -2134,6 +2142,9 @@ void CheckAbilityProgress(const VS::State::ArtsStatus& before) {
 TEST_CASE(
     "Combat sandbox applies matching target HP and MP effects with clamping",
     "[combat][sandbox]") {
+  VS::test_support::BattleCatalogRoot catalogs;
+  catalogs.actions = VS::test_support::SyntheticActions().definitions;
+  catalogs.Publish();
   REQUIRE(Tests_CombatTargetResults() == 1);
 }
 
@@ -2164,6 +2175,7 @@ TEST_CASE("Every matching limb result contributes once to its actor",
 TEST_CASE("Indestructible gimmick hit applies without an actor record",
           "[combat][sandbox][gimmick]") {
   AbilityFixture fixture;
+  fixture.PublishTargetRules();
   auto& hit = fixture.Request().targets[0];
   hit.target.impact_kind = 4;
   fixture.actors[1].room_spawn_index = 0x80;
@@ -2183,6 +2195,7 @@ TEST_CASE("Indestructible gimmick hit applies without an actor record",
 TEST_CASE("Blocked hit still plays the defense reaction on a real actor",
           "[combat][sandbox][gimmick]") {
   AbilityFixture fixture;
+  fixture.PublishTargetRules();
   fixture.Request().targets[0].target.impact_kind = 4;
   auto& instance = fixture.records[1].instance;
   instance.movement_mode = 1;
@@ -2192,6 +2205,30 @@ TEST_CASE("Blocked hit still plays the defense reaction on a real actor",
 
   CHECK(static_cast<int>(instance.movement_mode) == 0);
   CHECK(static_cast<int>(instance.jump_countdown) == 0);
+}
+
+TEST_CASE("Native action category layers suppress blocked area hit reactions",
+          "[combat][sandbox][gimmick][native-action-targeting]") {
+  AbilityFixture fixture;
+  fixture.PublishTargetRules();
+  fixture.catalogs.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mods/area"]})");
+  fixture.catalogs.Write(
+      "mods/area/catalogs/battle/actions.csv",
+      "id,category\n" +
+          VS::test_support::SyntheticActions().definitions.actions[1].id + "," +
+          VS::Content::ActionCategoryIdentity(2) + "\n");
+  fixture.catalogs.Open();
+  fixture.Request().targets[0].target.impact_kind = 4;
+  auto& instance = fixture.records[1].instance;
+  instance.movement_mode = 1;
+  instance.jump_countdown = 5;
+
+  VS::Battle::ApplyLiveActionTargetEffects(1, nullptr);
+
+  CHECK(static_cast<int>(instance.movement_mode) == 1);
+  CHECK(static_cast<int>(instance.jump_countdown) == 5);
 }
 
 TEST_CASE("Stat item effects bind plugin-local renderers, not EFFPURGE",

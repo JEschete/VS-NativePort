@@ -69,7 +69,7 @@ claims.
 | EC-04-T-ARM | Retired (#201). The map terminal opens areas from `Content::LoadAreaMaps` (`areas\<slug>.json`, `area.<slug>` ids) and builds an owned `Menu::map::AreaScene` (F00774): rooms by id with zone and map number, plan geometry, markers with kinds, exit destinations and lock states, NEXT/BACK links and game-text names. The save summary names the saved room from the same catalog. The SCEN/DUMMY ARM disc table (`_sceneArmFiles`), the scene buffer, its disc request and the in-place record resolution are gone; a room past 256 vertices or with a name past 32 bytes reaches the map and the save screen. `EncodeAreaMapBytes` / `DecodeAreaMapBytes` are conversion-only. The field minimap reads the room's typed minimap records (#198). | #201 | Area maps by semantic id; no ARM records, offsets or byte buffers between the loader and the map terminal or save summary. |
 | EC-04-T-P | Load path retired (#216). Effects play from typed `effects\<slug>.json` packages (`Content::EffectPackage`, `p-json` 3): sprites, programs, timelines, curves, particles, scripts, parameters, transforms, vibrations and sounds, the palette and pages by image id, and the native behavior each renderer slot runs, by name. The P-file binders, the EFFPURGE purge tables (`PurgeTables.cpp`, F01612) and the EFFPURGE, PLG, FBT and FBC disc reads are gone; the purge-overlay and plugin phases take the overlay workspace and load without a read. `DecodeEffectPackage` / `EncodeEffectPackage` are conversion-only, and the extractor reads EFFPURGE.BIN to bind each package. Runtime effect keys are still package numbers 1-255 (D26 names them by effect id in actions and scripts). | #216 | Effects by id with typed definitions and named native behaviors; no P bytes, purge tables, plugin addresses or sectors between the loader and playback, and no package-number limit on native effects. |
 | EC-04-T-SYD | Directed semantic item/material lookups replace runtime matrices; `DenseWorkshopTables` is offline-only. Native-width results display through [#643](https://github.com/JEschete/VS-NativePort/issues/643), and inventory acceptance is complete under #542. | #499, #542 | Preserve native-width results and directed behavior through the live workshop. Shared item-definition authoring remains #499. |
-| EC-04-T-ACTION | `Battle::BuildActionTable` (called by `LoadCatalogBackedGlobals` from `LoadModuleData`) rebuilds the 256 fifty-two-byte `ActionDefinition` bitfield records that about 110 references in 62 files still read; names, ids and categories stay within the original field widths. | #499 | Battle code reads `Content::ActionRule` directly: named kinds, categories by identity, hits as rules, no 256-entry or four-bit-category limit. Mediator and top-level effect ids become named effect definitions. |
+| EC-04-T-ACTION | `Battle::BuildActionTable` still rebuilds 256 fifty-two-byte records for remaining cost, hit-dispatch, AI, presentation and unlock consumers. Targeting geometry, cancelled target selection and hit-reaction categories now read immutable `ActionRule` definitions directly. Names, ids and categories retain compatibility limits until all readers migrate. | #499 | Battle code reads `Content::ActionRule` directly: named kinds, categories by identity, hits as rules, no 256-entry or four-bit-category limit. Mediator and top-level effect ids become named effect definitions. |
 
 Partial typed adoptions that do **not** retire any row above:
 
@@ -93,11 +93,10 @@ Partial typed adoptions that do **not** retire any row above:
   Native int32 thresholds may exceed uint16 progress storage; missing definitions refuse, and unrepresentable weapon
   credit refuses without marking or wrapping. #183 timing banking is unchanged; action/category adapters, mutable
   progress/saves and general definitions remain #499 scope (ASSET_PIPELINE §4.4).
-- **G01904 actions (#499):** the 256 action records are authored as a named `Content::ActionCatalog` (name, kind,
-  category identity, behavior flags, one row per hit) and the raw module-data entry is gone, but
-  `LoadCatalogBackedGlobals` still fills `Battle::actionDefinitions` through `BuildActionTable` (EC-04-T-ACTION), so
-  G01904's readers and byte-width limits remain #499 work. Hits name their battle effect slot and actions their
-  effect by effect id (ASSET_PIPELINE §4.7), but the rebuilt records still carry the package number in a byte.
+- **G01904 actions (#499):** native catalogs own names, categories, behavior and hit rules; the raw module entry is
+  gone. Targeting geometry/cancellation and hit-reaction categories now bypass `BuildActionTable`.
+  Remaining readers, byte-width limits and rebuilt effect package numbers keep EC-04-T-ACTION open
+  (ASSET_PIPELINE §4.7).
 
 For every row, retirement requires:
 1. Trace and migrate producers, consumers, callbacks, persistence and cleanup to

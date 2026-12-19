@@ -10,11 +10,11 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionCameraSelection.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCategoryCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPresentationLive.hpp"
 #include "Battle/ActionPreviewLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereLifecycleLive.hpp"
@@ -188,8 +188,7 @@ class LiveSelectionWorld final : public ActionSelectionWorld {
   void Commit(int mode) override { CommitLiveSelectedAction(mode); }
   void FilterArea() override { LiveFilterAreaActionTargets(); }
   std::optional<bool> NeedsTargeting(std::uint16_t action) override {
-    Require(action < std::size(VS::Battle::actionDefinitions));
-    const auto category = VS::Battle::actionDefinitions[action].category;
+    const auto category = RequireLiveActionRule(action).category;
     return RequireLiveActionCategory(category).needs_target_selection;
   }
   void InitializeTargeting(std::uint16_t action) override {

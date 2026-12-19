@@ -1,11 +1,13 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 
 #include "Content/ActionCategoryCatalog.hpp"
 #include "Content/StatusCatalog.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
@@ -20,10 +22,12 @@ inline Content::StatusCatalog DefaultStatusCatalog() {
 // root that already lists its own files.
 inline void PublishBattleCatalogs(
     const std::filesystem::path& root, const Content::StatusCatalog& status,
-    const Content::ActionCategoryCatalog& categories) {
+    const Content::ActionCategoryCatalog& categories,
+    const Content::ActionCatalog* actions = nullptr) {
   Content::ConversionManifest manifest;
   AddStatusCatalog(root, status, manifest);
   AddActionCategoryCatalog(root, categories, manifest);
+  if (actions != nullptr) AddActionCatalog(root, *actions, manifest);
   const auto written = Extract::WriteConversionManifest(root, manifest);
   if (!written) FAIL(written.error());
 }
@@ -41,9 +45,11 @@ class BattleCatalogRoot : public ScratchDataRoot {
 
   Content::StatusCatalog status;
   Content::ActionCategoryCatalog categories;
+  std::optional<Content::ActionCatalog> actions;
   void Publish() const {
     Write(Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
-    PublishBattleCatalogs(Root(), status, categories);
+    PublishBattleCatalogs(Root(), status, categories,
+                          actions ? &*actions : nullptr);
     Open();
   }
 };

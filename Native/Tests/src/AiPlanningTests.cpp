@@ -48,6 +48,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
@@ -2578,7 +2579,7 @@ SlotBytes SlotBytesOf(const VS::Battle::Ai::ActorAiState& state) {
 }
 
 // Action 42 as a radial category-14 action reaching 96 units.
-void DefineMetadataAction(unsigned type) {
+void DefineMetadataAction(unsigned type, VS::Content::ActionRule& native) {
   ActionDefinition& action = VS::Battle::actionDefinitions[42];
   action = {};
   action.type = type;
@@ -2589,6 +2590,9 @@ void DefineMetadataAction(unsigned type) {
   action.shape = 1;
   action.ai_flags.radial_area = 1;
   action.area_range_y = 3;
+  native.range = {{1, 0, 4}, 1, 0};
+  native.area.extent[1] = 3;
+  native.behavior = 0x2000;
 }
 }  // namespace
 
@@ -2597,8 +2601,10 @@ TEST_CASE("AI action metadata writes the typed slot fields and keeps the rest",
   const int fill = GENERATE(0x00, 0xA5, 0xFF);
   const unsigned type = GENERATE(0u, 1u);
   PlanningAdvanceFixture fixture;
+  VS::test_support::ActionRoot catalog;
   fixture.room.allows_non_spell_actions = 1;
-  DefineMetadataAction(type);
+  DefineMetadataAction(type, catalog.definitions.actions[42]);
+  catalog.Publish();
   std::memset(&fixture.state.action_slots, fill,
               sizeof(fixture.state.action_slots));
   fixture.state.max_spell_cost = 10;
@@ -2626,9 +2632,14 @@ TEST_CASE("AI action metadata writes the typed slot fields and keeps the rest",
 TEST_CASE("AI action metadata reads weapon ranges from the actor's stats",
           "[ai][planning][action-metadata-live]") {
   PlanningAdvanceFixture fixture;
-  DefineMetadataAction(0);
+  VS::test_support::ActionRoot catalog;
+  auto& rule = catalog.definitions.actions[42];
+  DefineMetadataAction(0, rule);
   VS::Battle::actionDefinitions[42].range_x = 0xFF;
   VS::Battle::actionDefinitions[42].ai_flags.radial_area = 0;
+  rule.range.extent[0] = 255;
+  rule.behavior = 0;
+  catalog.Publish();
   fixture.stats.current_range_z = 4;
   fixture.stats.current_attack_shape = 1;
   VS::Battle::Ai::BuildLiveAiActionMetadata(&fixture.state);

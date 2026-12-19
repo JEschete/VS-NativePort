@@ -44,6 +44,7 @@
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -3924,29 +3925,35 @@ TEST_CASE("Live single target writes an actor's limb and focus",
 }
 
 TEST_CASE("Live action range reads the action table",
-          "[battle][battle-targeting]") {
+          "[battle][battle-targeting][native-action-targeting]") {
+  VS::test_support::ActionRoot root;
   const ScopedOverride<ActionDefinition> saved(
       VS::Battle::actionDefinitions[250], ActionDefinition{});
-  ActionDefinition& action = VS::Battle::actionDefinitions[250];
-  action.range_x = 1;
-  action.range_z = 4;
-  action.shape = 1;
+  auto& action = root.definitions.actions[250];
+  action.range = {{1, 0, 4}, 1, 0};
+  root.Publish();
   const BattleLog log;
   CHECK(battle::LiveCalculateActionRangeSquared(nullptr, 250) == 96 * 96);
-  CHECK(VS::Battle::LiveCalculateActionRangeSquared(nullptr, 250) == 96 * 96);
-  action.range_x = 0xFF;
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mods/reach"]})");
+  root.Write("mods/reach/catalogs/battle/actions.csv",
+             "id,range_z\n" + action.id + ",6\n");
+  root.Open();
+  CHECK(battle::LiveCalculateActionRangeSquared(nullptr, 250) == 160 * 160);
+  root.Write("mods/reach/catalogs/battle/actions.csv",
+             "id,range_x\n" + action.id + ",255\n");
+  root.Open();
   CHECK(battle::LiveCalculateActionRangeSquared(nullptr, 250) == 0);
   CHECK(log.Saw("action 250 range refused: no attacker weapon range"));
 }
 
 TEST_CASE("Live action range borrows the attacker's weapon range",
           "[battle][battle-targeting]") {
-  const ScopedOverride<ActionDefinition> saved(
-      VS::Battle::actionDefinitions[250], ActionDefinition{});
-  ActionDefinition& action = VS::Battle::actionDefinitions[250];
-  action.range_x = 0xFF;
-  action.range_z = 4;
-  action.shape = 1;
+  VS::test_support::ActionRoot root;
+  auto& action = root.definitions.actions[250];
+  action.range = {{255, 0, 4}, 1, 0};
+  root.Publish();
   const BattleLog log;
   VS::Battle::ActorStats weapon{};
   weapon.current_range_z = 4;
@@ -3954,19 +3961,23 @@ TEST_CASE("Live action range borrows the attacker's weapon range",
   VS::Battle::Ai::ActionRangeView view{};
   view.stats = &weapon;
   CHECK(battle::LiveCalculateActionRangeSquared(&view, 250) == 96 * 96);
-  action.ai_flags.radial_area = 1;
-  action.area_range_y = 3;
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mods/reach"]})");
+  root.Write("mods/reach/catalogs/battle/actions.csv",
+             "id,behavior,area_range_y\n" + action.id + ",radial-area,3\n");
+  root.Open();
   CHECK(battle::LiveCalculateActionAreaReach(0, 250, 1000) == 96);
   CHECK(battle::LiveCalculateActionRangeSquared(&view, 300) == 0);
-  CHECK(log.Saw("action 300 is outside the action table"));
+  CHECK(log.Saw("action 300 has no published native rule"));
 }
 
 TEST_CASE("Live actor action range reads the weapon range from the stats",
           "[battle][battle-targeting]") {
-  const ScopedOverride<ActionDefinition> saved(
-      VS::Battle::actionDefinitions[250], ActionDefinition{});
-  ActionDefinition& action = VS::Battle::actionDefinitions[250];
-  action.range_x = 0xFF;
+  VS::test_support::ActionRoot root;
+  auto& action = root.definitions.actions[250];
+  action.range.extent[0] = 255;
+  root.Publish();
   const BattleLog log;
   VS::Battle::ActorStats stats{};
   stats.current_range_z = 4;
@@ -3975,12 +3986,26 @@ TEST_CASE("Live actor action range reads the weapon range from the stats",
   CHECK(battle::LiveCalculateActorActionRangeSquared(nullptr, 250) == 0);
   CHECK(log.Saw("action 250 range refused: no attacker weapon range"));
   // An action with its own range never reads the stats.
-  action.range_x = 1;
-  action.range_z = 4;
-  action.shape = 1;
+  action.range = {{1, 0, 4}, 1, 0};
+  root.Publish();
   CHECK(battle::LiveCalculateActorActionRangeSquared(nullptr, 250) == 96 * 96);
   CHECK(battle::LiveCalculateActorActionRangeSquared(&stats, 300) == 0);
-  CHECK(log.Saw("action 300 is outside the action table"));
+  CHECK(log.Saw("action 300 has no published native rule"));
+}
+
+TEST_CASE(
+    "Live action targeting refuses a missing catalog instead of old bytes",
+    "[battle][battle-targeting][native-action-targeting]") {
+  const VS::Content::DataStore::ScopedOverride missing;
+  const ScopedOverride<ActionDefinition> saved(
+      VS::Battle::actionDefinitions[250], ActionDefinition{});
+  auto& old = VS::Battle::actionDefinitions[250];
+  old.range_x = 1;
+  old.range_z = 4;
+  old.shape = 1;
+  const BattleLog log;
+  CHECK(battle::LiveCalculateActionRangeSquared(nullptr, 250) == 0);
+  CHECK(log.Saw("action 250 has no published native rule"));
 }
 
 TEST_CASE("Live range shape extent refuses without a shape",

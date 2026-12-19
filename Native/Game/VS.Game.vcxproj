@@ -159,6 +159,7 @@
     <ClCompile Include="src\Battle\ActionCameraSelectionLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Battle\ActionCatalogLive.cpp" />
     <ClCompile Include="src\Battle\ActionCategoryCatalogLive.cpp" />
     <ClCompile Include="src\Battle\ActionCosts.cpp" />
     <ClCompile Include="src\Battle\ActionCostsLive.cpp">
@@ -1825,6 +1826,7 @@
     <ClInclude Include="include\Battle\ActionAnimationsLive.hpp" />
     <ClInclude Include="include\Battle\ActionCameraSelection.hpp" />
     <ClInclude Include="include\Battle\ActionCameraSelectionLive.hpp" />
+    <ClInclude Include="include\Battle\ActionCatalogLive.hpp" />
     <ClInclude Include="include\Battle\ActionCategoryCatalogLive.hpp" />
     <ClInclude Include="include\Battle\ActionCosts.hpp" />
     <ClInclude Include="include\Battle\ActionCostsLive.hpp" />

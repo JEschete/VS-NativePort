@@ -25,13 +25,13 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCategoryCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPhasesLive.hpp"
 #include "Battle/ActionPresentationLive.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
 #include "Battle/BattleTypes.hpp"
@@ -83,7 +83,6 @@
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
 using VS::Battle::TargetSphereLabelView;
@@ -97,9 +96,8 @@ using battle::TargetingVolume;
 using battle::TargetingVolumeSlot;
 using battle::TargetPoint;
 
-// The area shape byte keeps the shape in its low bits and the angle above.
-constexpr int kAreaShapeMask = 7;
-constexpr int kAreaAngleShift = 3;
+constexpr std::uint32_t kShapedAreaBehavior = 0x80;
+constexpr std::uint32_t kRadialAreaBehavior = 0x2000;
 constexpr int kCommandLimbSignBit = 128;
 constexpr int kCommandLimbByteRange = 256;
 // The text box the target list describes its targets in.
@@ -310,23 +308,25 @@ battle::RangeShape WeaponRangeOf(const VS::Battle::ActorStats& stats) {
 }
 
 std::optional<battle::TargetingActionView> ActionView(int action_id) {
-  if (!InRange(VS::Battle::actionDefinitions, action_id)) {
+  const auto* action = battle::LiveActionRule(action_id);
+  if (action == nullptr) {
     VS::Core::LogError("battle.targeting",
-                       "action {} is outside the action table", action_id);
+                       "action {} has no published native rule", action_id);
     return std::nullopt;
   }
-  const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
+  const auto& first_hit = action->hits.front();
   return battle::TargetingActionView{
-      .category = action.category,
-      .effect = static_cast<int>(action.hits[0].effect_id),
-      .returns_to_menu_on_cancel = action.returns_to_menu_on_cancel != 0,
-      .range = {action.range_x, action.range_y, action.range_z, action.shape,
-                action.angle},
-      .area = {action.area_range_x, action.area_range_y, action.area_range_z,
-               action.area_shape & kAreaShapeMask,
-               action.area_shape >> kAreaAngleShift},
-      .radial_area = action.ai_flags.radial_area != 0,
-      .shaped_area = action.ai_flags.shaped_area != 0};
+      .category = action->category,
+      .effect = first_hit ? first_hit->effect : 0,
+      .returns_to_menu_on_cancel =
+          (action->behavior & VS::Content::kBehaviorMenuAction) != 0,
+      .range = {action->range.extent[0], action->range.extent[1],
+                action->range.extent[2], action->range.shape,
+                action->range.angle},
+      .area = {action->area.extent[0], action->area.extent[1],
+               action->area.extent[2], action->area.shape, action->area.angle},
+      .radial_area = (action->behavior & kRadialAreaBehavior) != 0,
+      .shaped_area = (action->behavior & kShapedAreaBehavior) != 0};
 }
 
 // decomp: BATTLE.PRG func_800E5698 (src/BATTLE/BATTLE.PRG/7CD68.c:113); a

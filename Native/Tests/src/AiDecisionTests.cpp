@@ -28,6 +28,7 @@
 #include "Core/Random.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -443,13 +444,15 @@ TEST_CASE(
     "[ai][decisions]") {
   REQUIRE(offsetof(VS::Battle::Ai::ActionRangeView, stats) ==
           offsetof(VS::Battle::Ai::ActorAiState, stats));
+  VS::test_support::ActionRoot catalog;
+  catalog.definitions.actions[42].range.extent[0] = 255;
+  catalog.Publish();
   DecisionFixture fixture;
   fixture.state.stats = &fixture.stats[1];
   fixture.stats[1].current_range_y = 4;
   fixture.stats[1].current_range_z = 6;
   fixture.stats[1].current_attack_shape = 1;
   fixture.stats[1].current_attack_shape_angle = 0;
-  VS::Battle::actionDefinitions[42].range_x = 0xFF;
   CHECK(VS::Battle::LiveCalculateActionRangeSquared(
             reinterpret_cast<VS::Battle::Ai::ActionRangeView*>(&fixture.state),
             42) == 25600);

@@ -14,12 +14,12 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionAnimation.hpp"
 #include "Battle/ActionAnimationsLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCategoryCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreview.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResults.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorVitalsLive.hpp"
 #include "Battle/CombatActionLive.hpp"
@@ -84,7 +84,7 @@ class LiveActionTargetEffects final : public ActionTargetEffects {
 
   bool IsAreaAction() override {
     return RequireLiveActionCategory(
-               VS::Battle::actionDefinitions[action_->action_id].category)
+               RequireLiveActionRule(action_->action_id).category)
         .area_target;
   }
 
@@ -186,7 +186,7 @@ void ApplyLiveActionTargetEffects(int actor_id, SVECTOR* position) {
       VS::Battle::actionState
           ->queue[VS::Battle::actionState->queue_index & queue_mask];
   if (action.target_count > std::size(action.targets) ||
-      action.action_id >= std::size(VS::Battle::actionDefinitions)) {
+      LiveActionRule(action.action_id) == nullptr) {
     VS::Core::LogError("combat", "Invalid action {} with {} targets",
                        action.action_id, action.target_count);
     std::abort();
