@@ -243,19 +243,55 @@ def run_tests(executable: Path) -> TestRun:
     return run
 
 
+def preserve_test_failure(directory: Path, command: list[str], returncode: int | None, reason: str) -> Path:
+    failures = ROOT / "build" / "regression-failures"
+    failures.mkdir(parents=True, exist_ok=True)
+    kept = Path(tempfile.mkdtemp(prefix=f"{Path(command[0]).stem}-", dir=failures))
+    for name in ("tests.xml", "console.log"):
+        source = directory / name
+        if source.is_file():
+            shutil.copyfile(source, kept / name)
+    (kept / "failure.json").write_text(
+        json.dumps({"command": command, "returncode": returncode, "reason": reason}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return kept
+
+
 def run_test_part(executable: Path, spec: str) -> TestRun:
+    label = f"{executable.name} {spec}"
+    print(f"Running {label}", flush=True)
     with tempfile.TemporaryDirectory() as directory:
-        report = Path(directory) / "tests.xml"
+        temporary = Path(directory)
+        report = temporary / "tests.xml"
+        command = [str(executable), spec, "--reporter", "xml", "--out", str(report)]
         try:
-            subprocess.run(
-                [str(executable), spec, "--reporter", "xml", "--out", str(report)], cwd=ROOT, check=False,
-                timeout=TEST_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
+            with (temporary / "console.log").open("w", encoding="utf-8") as console:
+                result = subprocess.run(
+                    command, cwd=ROOT, check=False, timeout=TEST_TIMEOUT_SECONDS,
+                    stdout=console, stderr=subprocess.STDOUT,
+                )
         except subprocess.TimeoutExpired:
-            raise SystemExit(f"{executable.name} {spec} ran past {TEST_TIMEOUT_SECONDS // 60} minutes") from None
+            reason = f"ran past {TEST_TIMEOUT_SECONDS // 60} minutes"
+            kept = preserve_test_failure(temporary, command, None, reason)
+            raise SystemExit(f"{label} {reason}; diagnostics: {kept}") from None
+        status = f"exited {result.returncode} (0x{result.returncode & 0xFFFFFFFF:08X})"
         if not report.is_file():
-            raise SystemExit(f"{executable.name} {spec} wrote no report")
-        return parse_report(report.read_text(encoding="utf-8", errors="replace"))
+            kept = preserve_test_failure(temporary, command, result.returncode, "no test report")
+            raise SystemExit(f"{label} {status} with no test report; diagnostics: {kept}")
+        try:
+            run = parse_report(report.read_text(encoding="utf-8", errors="replace"))
+        except (ET.ParseError, ValueError) as error:
+            kept = preserve_test_failure(temporary, command, result.returncode, f"invalid test report: {error}")
+            raise SystemExit(f"{label} {status} with an invalid test report; diagnostics: {kept}") from None
+        if result.returncode and (not run.failed or not 0 <= result.returncode <= 255):
+            reason = "passing test report" if not run.failed else "unexpected native process status"
+            kept = preserve_test_failure(temporary, command, result.returncode, reason)
+            raise SystemExit(f"{label} {status} with a {reason}; diagnostics: {kept}")
+        if run.failed:
+            kept = preserve_test_failure(temporary, command, result.returncode, "test assertions failed")
+            print(f"{label} failed tests; diagnostics: {kept}", flush=True)
+        return run
 
 
 @dataclass(frozen=True)

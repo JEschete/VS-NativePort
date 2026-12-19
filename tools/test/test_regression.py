@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from unittest import mock
 
@@ -56,6 +57,14 @@ class ReportTests(unittest.TestCase):
 class TestPartTests(unittest.TestCase):
     """The test parts run as separate processes, each with the whole time limit (#561, #590)."""
 
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        root = mock.patch.object(regression, "ROOT", self.root)
+        root.start()
+        self.addCleanup(root.stop)
+
     @staticmethod
     def part_report(index: int, beta: str = "true") -> str:
         """A report whose cases only part `index` holds."""
@@ -63,7 +72,7 @@ class TestPartTests(unittest.TestCase):
         return text.replace('"alpha"', f'"alpha{index}"').replace('"beta"', f'"beta{index}"')
 
     @staticmethod
-    def fake_run(reports: dict[str, str | None], calls: list[tuple[str, int]]):
+    def fake_run(reports: Mapping[str, str | None], calls: list[tuple[str, int]], returncode: int = 0):
         """Stands in for VS.Tests.exe: each test spec writes its report, or runs past the limit when it has none."""
         def run(command: list[str], **kwargs) -> types.SimpleNamespace:
             calls.append((command[1], kwargs["timeout"]))
@@ -71,7 +80,9 @@ class TestPartTests(unittest.TestCase):
             if text is None:
                 raise regression.subprocess.TimeoutExpired(command, kwargs["timeout"])
             Path(command[command.index("--out") + 1]).write_text(text, encoding="utf-8")
-            return types.SimpleNamespace(returncode=0)
+            if kwargs["stdout"] != regression.subprocess.DEVNULL:
+                kwargs["stdout"].write("native diagnostic output\n")
+            return types.SimpleNamespace(returncode=returncode)
 
         return mock.patch.object(regression.subprocess, "run", run)
 
@@ -95,8 +106,43 @@ class TestPartTests(unittest.TestCase):
         reports: dict[str, str | None] = {spec: report() for spec in finished}
         reports[late] = None
         with self.fake_run(reports, []), \
-                self.assertRaisesRegex(SystemExit, rf"^VS\.Tests\.exe {re.escape(late)} ran past 30 minutes$"):
+                self.assertRaisesRegex(SystemExit, rf"^VS\.Tests\.exe {re.escape(late)} ran past 30 minutes; diagnostics:"):
             regression.run_tests(Path("VS.Tests.exe"))
+
+    def test_crashed_part_retains_partial_xml_console_and_exit_status(self) -> None:
+        partial = '<Catch2TestRun rng-seed="17"><TestCase name="last native case">'
+        with self.fake_run({"[native]": partial}, [], 0xC0000374), \
+                self.assertRaisesRegex(SystemExit, r"0xC0000374.*diagnostics:"):
+            regression.run_test_part(Path("VS.Tests.exe"), "[native]")
+        kept = list((self.root / "build" / "regression-failures").iterdir())
+        self.assertEqual(len(kept), 1)
+        self.assertEqual((kept[0] / "tests.xml").read_text(encoding="utf-8"), partial)
+        self.assertIn("native diagnostic output", (kept[0] / "console.log").read_text(encoding="utf-8"))
+        metadata = json.loads((kept[0] / "failure.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata["returncode"], 0xC0000374)
+        self.assertEqual(metadata["command"][:2], ["VS.Tests.exe", "[native]"])
+
+    def test_passing_xml_cannot_hide_a_nonzero_native_exit(self) -> None:
+        with self.fake_run({"[native]": report()}, [], 1), \
+                self.assertRaisesRegex(SystemExit, r"exited 1 .*passing test report"):
+            regression.run_test_part(Path("VS.Tests.exe"), "[native]")
+
+    def test_assertion_failures_still_reach_the_regression_comparison(self) -> None:
+        with self.fake_run({"[native]": report(beta="false")}, [], 1):
+            result = regression.run_test_part(Path("VS.Tests.exe"), "[native]")
+        self.assertEqual(result.failed, {"beta"})
+        self.assertEqual(result.passed, {"alpha"})
+
+    def test_zero_exit_with_incomplete_xml_is_not_success(self) -> None:
+        with self.fake_run({"[native]": "<Catch2TestRun>"}, []), \
+                self.assertRaisesRegex(SystemExit, r"exited 0 .*invalid test report"):
+            regression.run_test_part(Path("VS.Tests.exe"), "[native]")
+
+    def test_success_leaves_no_persistent_diagnostics(self) -> None:
+        with self.fake_run({"[native]": report()}, []):
+            result = regression.run_test_part(Path("VS.Tests.exe"), "[native]")
+        self.assertEqual(result.passed, {"alpha", "beta"})
+        self.assertFalse((self.root / "build" / "regression-failures").exists())
 
 
 class CompareTests(unittest.TestCase):
