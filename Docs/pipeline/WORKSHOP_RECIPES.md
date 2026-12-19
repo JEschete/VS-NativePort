@@ -33,7 +33,8 @@ naming the file, line and column and telling the user to rerun `VS.Extract table
 start when a SYD has no tables or its source hash is stale. The workshop builds its recipe book from the loaded
 tables (`Menu::Setup::BuildRecipeBook`) as semantic lookups and never reads the SYD or reconstructs matrices.
 
-Open work: #542, #499 (shared item-definition authoring and controller-driven combination acceptance).
+Native material and directed combination behavior are implemented under #542, whose final
+integration acceptance remains open. Shared item-definition authoring remains #499.
 
 #### Native lookup and material eligibility (#542)
 

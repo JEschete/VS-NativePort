@@ -43,8 +43,9 @@ refuse foreign/default references.
 
 Shield appearances require an `EquipmentAppearanceResolver` validating model, selected
 material/palette and dependencies. Results are shared by model/material pair only within one load
-and revalidated on SQL cache hits. Non-shields need no appearance resolver. Material identities
-retain the compatibility policy; additional kinds remain #542 work.
+and revalidated on SQL cache hits. Non-shields need no appearance resolver. Native material
+identities are independent of appearance: an authored kind explicitly reuses a supported palette
+without taking its identity or workshop eligibility (#542).
 The [typed weapon producer and material binding](MODEL_READERS.md#equipment-appearances)
 provide the concrete appearance check, including when shield table rows came from cache.
 
