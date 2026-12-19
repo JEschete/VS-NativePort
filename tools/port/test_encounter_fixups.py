@@ -5081,7 +5081,8 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
                 self.assertEqual(owned[fid]["name"], f"VS::Menu::Setup::{function}")
                 self.assertEqual(owned[fid]["path"], rf"Native\Game\src\Menu\Setup\{filename}")
                 source = (root / filename).read_text(encoding="utf-8")
-                self.assertIn(f"int {function}(Context& context, int ", source)
+                argument = r"std::optional<PartSelectionRequest>" if filename == "Assembly.cpp" else "int"
+                self.assertRegex(source, rf"int {function}\(Context& context,\s+{argument} ")
                 self.assertNotIn("char**", source)
                 self.assertNotRegex(source, r"0x(?:6A4|384|1324)\b")
         screen = (root / "SetupScreen.cpp").read_text(encoding="utf-8")
@@ -5099,7 +5100,9 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             "F02852": "StageMiscItem",
         }
         source = (root / "Native/Game/src/Menu/Loot/LootStaging.cpp").read_text()
+        header = (root / "Native/Game/include/Menu/Loot/LootStaging.hpp").read_text()
         tests = (root / "Native/Tests/src/LootStagingTests.cpp").read_text()
+        self.assertIn("using StagedItem = Items::InventoryModel::Result<Items::ItemHandle>;", header)
         for fid, function in functions.items():
             with self.subTest(function=function):
                 binding = f"VS::Menu::Loot::Live::{function}"
@@ -5109,10 +5112,10 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
                     copy_fixups.NATIVE_HELPER_HEADERS[binding],
                     r"Native\Game\include\Menu\Loot\LootStagingLive.hpp",
                 )
-                self.assertIn(f"int {function}(", source)
-                self.assertIn(f"[loot-staging][{fid}]", tests)
-        self.assertIn("weapon staging rejects full component tables unchanged", tests)
-        self.assertIn("shield staging rejects a full gem table unchanged", tests)
+                self.assertRegex(source, rf"StagedItem {function}\([^)]*Items::InventoryModel& inventory\)")
+                self.assertIn(f"[{fid}]", tests)
+        self.assertIn("Loot delivery rolls every table back when a weapon cannot fit", tests)
+        self.assertIn("Loot shield delivery rolls back a full parent or gem table", tests)
 
     def test_loot_rows_are_owned_and_overflow_defers(self):
         root = Path(__file__).resolve().parents[2]
@@ -5136,20 +5139,26 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
                 )
         source = (root / "Native/Game/src/Menu/Loot/LootRows.cpp").read_text()
         stage = source.split("void StageDrop(", 1)[1].split("}  // namespace", 1)[0]
-        self.assertLess(stage.index("if (slot == 0"), stage.index("batch.drops[batch.count] = drop;"))
+        self.assertLess(stage.index("staging.cursor.count >= staging.rows.size()"),
+                        stage.index("std::forward<Stage>(stage)(staging.inventory)"))
+        self.assertLess(stage.index("if (!item)"), stage.index("batch.drops.push_back(drop);"))
+        self.assertLess(stage.index("if (!AppendLootRow("), stage.index("batch.drops.push_back(drop);"))
         self.assertIn("batch.deferred = true;", stage)
         tests = (root / "Native/Tests/src/LootRowsTests.cpp").read_text()
         for fid in functions:
-            self.assertIn(f"[loot-rows][{fid}]", tests)
+            self.assertIn(f"[{fid}]", tests)
 
     def test_loot_pages_share_row_capacity_and_reset_before_source_release(self):
         root = Path(__file__).resolve().parents[2]
         screen = (root / "Native/Game/src/Menu/Loot/LootTerminal.cpp").read_text()
-        for path in ("Native/Game/include/Menu/Loot/LootTerminal.hpp",
-                     "Native/Game/src/Menu/Loot/LootTerminalLive.cpp"):
-            storage = (root / path).read_text()
-            self.assertIn("kLootRowCapacity> rows{}", storage)
-            self.assertIn("kLootRowCapacity> working_rows{}", storage)
+        storage = (root / "Native/Game/include/Menu/Loot/LootTerminal.hpp").read_text()
+        self.assertIn("std::vector<LootRow> rows;", storage)
+        self.assertIn("std::vector<LootRow> working_rows;", storage)
+        self.assertIn("rows(LootRowCapacity(inventory.Policy()))", storage)
+        self.assertIn("working_rows(rows.size())", storage)
+        live = (root / "Native/Game/src/Menu/Loot/LootTerminalLive.cpp").read_text()
+        self.assertIn("std::unique_ptr<LootTerminalWorkspace> workspaceViews;", live)
+        self.assertIn("lootListCapacity = workspaceViews->rows.size();", live)
         self.assertIn("host.AdvanceBatch()", screen)
         teardown = screen.split("std::int32_t UpdateLootScreen(", 1)[1]
         self.assertLess(teardown.index("host.ResetPaging();"),
@@ -5164,13 +5173,16 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
     def test_misc_inventory_write_checks_capacity_before_mutation(self):
         root = Path(__file__).resolve().parents[2]
         source = (
-            root / "Native" / "Game" / "src" / "Items" / "Inventory.cpp"
+            root / "Native" / "Game" / "src" / "Items" / "InventoryModel.cpp"
         ).read_text()
-        merge = source.split("ItemCopy CopyMisc(", 1)[1]
-        probe = merge.index("const auto probe = CopyItem(")
-        self.assertLess(merge.index("if (request.write) {"), probe)
-        self.assertIn("if (probe.slot == 0) return {0, probe.status};", merge)
-        self.assertLess(probe, merge.index("FillStack(*stack, count)"))
+        copy = source.split("InventoryModel::Result<ItemHandle> InventoryModel::CopyFrom(", 1)[1].split("\n}", 1)[0]
+        commit = copy.index("ApplyPrepared(std::move(prepared));")
+        self.assertLess(copy.index("const auto valid = source.Check(handle);"), commit)
+        self.assertLess(copy.index("auto prepared = *this;"), copy.index("prepared.CopyInstance("))
+        self.assertLess(copy.index("if (!copied) return std::unexpected(copied.error());"), commit)
+        self.assertLess(copy.index("Validate(prepared.m_state_, m_policy_, *m_catalog_)"), commit)
+        tests = (root / "Native/Tests/src/CombatTestCases.cpp").read_text()
+        self.assertIn("Misc loot capacity queries and writes preserve stack limits", tests)
         self.assertNotIn("F02511", copy_fixups.FIXES)
 
     def test_particle_cone_preserves_original_zero_height_quotient(self):
@@ -5235,9 +5247,13 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
     def test_misc_shortcut_reserves_all_native_text_pointers(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "Native/Game/src/Menu/Inventory/InventoryTerminalLive.cpp").read_text()
-        self.assertIn("std::array<char*, kTerminalRows * 2> text{};", source)
-        self.assertIn("std::array<int, kTerminalRows> types{};", source)
+        header = (root / "Native/Game/include/Menu/Inventory/InventoryTerminal.hpp").read_text()
+        self.assertIn("std::vector<Framework::RowText> text;", header)
+        self.assertIn("std::vector<std::int32_t> flags;", header)
+        self.assertIn(": text(capacity), flags(capacity)", header)
         self.assertIn("storage_ = std::make_unique<RowStorage>();", source)
+        self.assertIn("storage_->description.resize(", source)
+        self.assertIn("*std::ranges::max_element(Inventory().Policy().capacities)", source)
         self.assertNotIn("0x1900", source)
 
     def test_item_list_reserves_all_native_text_pointers(self):
@@ -5247,7 +5263,8 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         for function in ("InitializeList", "SelectListRow"):
             body = source.split(f"void {function}(", 1)[1].split("\n}", 1)[0]
             self.assertIn("const RowLease lease(host);", body)
-            self.assertIn("TerminalRows rows{};", body)
+            self.assertIn("TerminalRows rows(", body)
+            self.assertIn("host.Capacity(category)", body)
             self.assertIn("host.PopulateRows(context, category, rows)", body)
         self.assertNotIn("0x1900", source)
 
