@@ -2,52 +2,54 @@
 
 ## Code checkpoint
 
-`68b0911cb957f8d2a93fc2b758f7c248dc052069` is the verified inventory checkpoint;
-its exact-revision CI passed.
-Native code is unchanged since `e5b89e945bb8f72fe65e9e75b46d190af0afbc17`,
-which includes the fixture-bounds and sanitizer fiber repairs in `9bb7b0bde`.
+`44d7343c245a150ff426395a2649b2c72ac3efa0` implements the native item-identity
+foundation under [#499](https://github.com/JEschete/VS-NativePort/issues/499).
+Item import numbers are optional; original aliases stay checked. The v2
+converter preserves authored CSV/import data, native inventories/snapshots retain
+alias-free identities, and explicit legacy boundaries refuse unrepresentable
+items. [Contract and remaining limits](pipeline/ITEM_DEFINITIONS.md).
 
 ## Current state
 
-[#542 is closed](https://github.com/JEschete/VS-NativePort/issues/542#issuecomment-7870834220).
-All inventory acceptance criteria are verified: native ownership, unchanged
-policy defaults, direct native save state, explicit hazard dispositions and
-controller-driven loot/storage/workshop/equipment/persistence paths.
-Storage #642 and native-stat display #643 are also closed, as are #640/#641.
+The focused identity/cache/conversion/native-save/export controls pass in both
+configurations. Current Debug/Release hosts build, original item/save/room/event/
+archetype/trace integration passes, and a stock controller load/equipment route
+remains functional. The real-data upgrade preserves authoring/provenance, and a
+second generation is stable. Evidence and publication status belong on #499.
 
-The complete current-source Release regression, Debug non-extraction selection,
-both canonical replay sets and full sanitizer non-extraction selection pass.
-[Verification](https://github.com/JEschete/VS-NativePort/issues/644#issuecomment-7869199272).
-Neither the assertion floor nor the replay fingerprints changed.
+This is **not #499 completion**. Numeric-only presentation, item-use, equipment
+and enemy bindings still require their mapping and refuse unsupported native
+definitions. The fixed action/category bridge and remaining authoring acceptance
+are also open. No complete native-only item playability is claimed.
 
-[#644 is closed as unreproduced](https://github.com/JEschete/VS-NativePort/issues/644#issuecomment-7870821166)
-at the owner's direction on 2026-12-19. The original `0xc0000374` cause is still
-unknown; its seed/test/stack was not retained. The owner accepts it as
-non-blocking while watching for recurrence. Diagnostic retention and the two
-reproduced fixture over-reads are repaired, not claimed to prove that cause.
+[#542 is closed](https://github.com/JEschete/VS-NativePort/issues/542#issuecomment-7870834220),
+as are #489 and the coupled #640/#641/#642/#643 repairs. Their native ownership,
+policy and save contracts must be preserved. No broad regression baseline or
+expected output has been weakened.
 
 ## Next work
 
-Continue the approved order at [#499](https://github.com/JEschete/VS-NativePort/issues/499):
-remaining shared item definitions, native action/category consumers and their
-authoring/retirement gates. Apply #520's semantic authoring rules throughout.
-Do not restore fixed live inventory records or require native content to pass
-an offline legacy encoder.
+Continue #499 with native item presentation and use/equipment bindings, then the
+remaining native action/category consumers and their authoring/retirement gates.
+Reuse the existing native text/catalog infrastructure; do not add a runtime
+string-table repacker or invent numeric aliases for new identities. Preserve
+stock behavior and prove authored changes through the actual controller paths.
+Apply #520 throughout; do not restore fixed live inventory records.
 
 ## Recurrence watch
 
-During subsequent verification, inspect retained native failure diagnostics
-before rerunning. If the heap event recurs, reopen #644 with the revision,
-partition, seed/test, native status and available heap/sanitizer stack.
-A runnable instrumented image and its symbols remain documented there.
-Do not run an unchanged broad matrix solely to keep an unreproduced issue open,
-invent a causal fix, or weaken checks.
+[#644 remains owner-closed as unreproduced](https://github.com/JEschete/VS-NativePort/issues/644#issuecomment-7870821166),
+not causally fixed. Inspect retained native failure diagnostics before rerunning;
+reopen it on recurrence with revision, partition, seed/test, status and stack.
+The retained sanitizer image predates the item-identity change and is not
+current-source verification. Do not repeat unchanged wide matrices without a
+new observation, invent a causal fix, or weaken checks.
 
 ## Open limits
 
-Shared item-definition authoring and remaining action catalogs remain #499;
-presentation aliases and other retained limits are not hidden by the completed
-inventory-handle migration. #644's cause is unknown, not a current closure gate.
+Shared definition presentation and remaining action catalogs remain #499.
+The completed inventory migration and this identity foundation do not hide
+their retained limits. #644's unknown cause is not a current closure gate.
 
 Renderer retirement remains #635/#638/#636/#556/#639/#637 after the closed #604
 foundation. Physical input is unchanged; the camera uses the physical left stick.
