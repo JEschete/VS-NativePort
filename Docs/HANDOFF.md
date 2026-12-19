@@ -2,45 +2,47 @@
 
 ## Code checkpoint
 
-`c4ae7e1a6` carries signed native loadout totals through combat, status,
-traps and equipment UI for [#542](https://github.com/JEschete/VS-NativePort/issues/542).
-The native inventory mutation and wide-instance checkpoints precede it.
-[#489](https://github.com/JEschete/VS-NativePort/issues/489) is closed; EC-07
-retirement is recorded in `df7fc4278`. Evidence belongs on the issues.
+`9751d77f7600541bb9c9b3a5f3849198a705750d` moves live inventory ownership and
+consumers to native models for
+[#542](https://github.com/JEschete/VS-NativePort/issues/542).
+The native-helper ledger classification blocker
+[#640](https://github.com/JEschete/VS-NativePort/issues/640) is closed.
+This is a verified integration milestone, not completion of #542.
 
 ## Work in progress
 
-The owner authorizes the agreed completion queue. #542 is active.
-`InventoryModel` now supports checked consumption, order repair, assembly,
-gem attachment, atomic copies/transfers and combination commits. Combined
-results keep the first ingredient slot while the old identities go stale;
-disassembled grips and gems remain held. Native instance attributes and
-semantic saves keep signed 32-bit values. Live loadout current/base totals
-also use signed 32-bit values and no longer have a fixed runtime layout.
-The live game still uses the record inventory; these verified dependencies
-are not live-owner adoption or issue completion.
+The live owner and gameplay, equipment/menu, storage, loot, workshop and native
+save consumers now use owned `InventoryModel` instances and checked handles.
+There is no mirrored live record inventory. Default capacities are unchanged.
+Fixed records remain at explicit old-save/card and built-in template boundaries;
+ZND equipment import records are separate from native loadouts.
+
+Integration includes recoverable empty-container catalog failure and misc-only
+transfer previews that preserve unrelated preview contents. Verification
+references now describe the native contracts rather than obsolete raw-byte,
+alias and partial-write expectations. Retained gameplay, UI, failure and re-entry
+controls remain required. Regression assertion and replay gates are unchanged.
+Evidence belongs on #542.
 
 ## Next step
 
-Switch the live owner and equipment/menu/loot/workshop consumers to handles
-without adding a mirrored record inventory. Complete the remaining part,
-recipe and material restrictions as those callers move. Move new-game
-initialization and native save capture/restore to the owned model; retain
-old-save decoding at import boundaries. Retire the affected hazards only
-after the actual callers are migrated, then verify controller-driven
-failure/re-entry and save behavior.
-Continue with #499 after #542's complete acceptance and CI gates pass.
-Apply #520's authoring rules throughout.
+Confirm the exact-revision publication gates for the live-owner milestone.
+Remove the remaining native material/recipe compatibility restrictions, then
+complete issue-wide Debug/Release and controller-driven storage/save verification
+before closing #542.
+Continue with #499 only after #542 closes; apply #520's authoring rules throughout.
 
 ## Open limits
 
-Inventory remains PS1-shaped in live memory. EquipmentPart base bytes,
-workshop record calculations, material-kind restrictions, raw new-game
-initialization and the live save record adapter remain #542 work.
-Legacy export refuses unrepresentable native values rather than truncating.
-Default gameplay capacities must not change.
+Material identity/appearance and workshop recipe lookup still retain the eight
+legacy material kinds. Recipe catalogs retain their compatibility matrices;
+native combination instance attributes no longer have byte storage.
+Legacy export refuses unrepresentable values instead of truncating.
+Controller-driven storage/save completion and final issue-wide verification
+remain open; synthetic/Live unit tests are not substitutes for those gates.
+
 Physical input behavior is unchanged; the camera uses the physical left stick.
-The native renderer foundation is closed under #604, but EC-01's remaining
-families stay with #635/#638/#636/#556/#639 and final retirement #637.
+The native renderer foundation is closed under #604, while remaining EC-01
+families belong to #635/#638/#636/#556/#639 and final retirement #637.
 Phase 2 follows the base-game gates and live-toggle contract. Widescreen
 #90/#92 remains hidden preparation until a separate exposure decision.
