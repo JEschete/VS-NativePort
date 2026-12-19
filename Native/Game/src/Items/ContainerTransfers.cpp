@@ -147,7 +147,10 @@ void PreviewTransferredMisc(ContainerWorld& preview, ContainerWorld& other,
   if (!roots) preview.Refuse(roots.error());
   auto state = preview.Inventory().State();
   state.misc = other.Inventory().State().misc;
-  state.order.misc = other.Inventory().State().order.misc;
+  state.order.misc.clear();
+  if (preview.Inventory().Policy().carried) {
+    state.order.misc = other.Inventory().State().order.misc;
+  }
   auto next =
       InventoryModel::FromState(preview.Inventory().SharedCatalog(),
                                 preview.Inventory().Policy(), std::move(state));

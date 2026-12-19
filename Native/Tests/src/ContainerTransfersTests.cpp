@@ -199,14 +199,44 @@ TEST_CASE("Misc preview handles the last default storage slot without packing",
   items::InventoryState state;
   state.misc.push_back({255, sample::Misc(9)});
   auto staged = sample::Storage(items::kStoragePolicy, state);
-  sample::Take(receiving.items.Add(sample::Misc(95)));
+  const auto existing = sample::Take(receiving.items.Add(sample::Misc(95)));
+  sample::Accept(receiving.items.SetOrder(Table::kMisc, std::array{existing}));
   const std::array pending{sample::Handle(staged.items, Table::kMisc, 255)};
   CHECK(items::RefreshMiscTransferCount(preview, receiving, staged, pending) ==
         2);
   CHECK(preview.items.State().misc[0].item.count == 100);
   CHECK(preview.items.State().misc[1].item.count == 4);
+  CHECK(preview.items.State().order.misc.empty());
   CHECK(staged.items.State() == state);
   CHECK(receiving.items.State().misc[0].item.count == 95);
+}
+
+TEST_CASE(
+    "Carried misc previews replace stale ordering for either source policy",
+    "[container-transfers][F02934]") {
+  for (const bool carried : {false, true}) {
+    auto receiving = sample::Storage(carried ? items::kCarriedPolicy
+                                             : items::kStoragePolicy);
+    const auto first = sample::Take(receiving.items.Add(sample::Misc(5)));
+    const auto second = sample::Take(receiving.items.Add(sample::Misc(6, 324)));
+    if (carried) {
+      sample::Accept(
+          receiving.items.SetOrder(Table::kMisc, std::array{second, first}));
+    }
+    items::InventoryState initial;
+    initial.misc.push_back({3, sample::Misc(1)});
+    initial.order.misc = {3};
+    auto preview = sample::Storage(items::kCarriedPolicy, initial);
+    sample::Take(preview.items.Add(sample::Gem()));
+    auto expected = preview.items.State();
+    const auto receiving_before = receiving.items.State();
+    expected.misc = receiving_before.misc;
+    expected.order.misc = receiving_before.order.misc;
+    auto staged = sample::Storage();
+    items::PreviewTransferredMisc(preview, receiving, staged, {});
+    CHECK(preview.items.State() == expected);
+    CHECK(receiving.items.State() == receiving_before);
+  }
 }
 
 TEST_CASE("Native misc preview preserves non-misc snapshot contents",

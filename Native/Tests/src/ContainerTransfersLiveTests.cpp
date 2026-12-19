@@ -1,3 +1,4 @@
+#include <array>
 #include <cstddef>
 
 #include <catch2/catch_test_macros.hpp>
@@ -15,13 +16,17 @@ using Category = items::ItemCategory;
 TEST_CASE("F02934 live misc preview uses the current receiving owner",
           "[container-transfers-live][F02934]") {
   LiveFixture fixture;
-  sample::Take(fixture.storage->gadget_bag.items.Add(sample::Misc(99)));
+  const auto existing =
+      sample::Take(fixture.storage->gadget_bag.items.Add(sample::Misc(99)));
+  sample::Accept(fixture.storage->gadget_bag.items.SetOrder(
+      Table::kMisc, std::array{existing}));
   const auto staged =
       sample::Take(fixture.storage->staged_transfer.Add(sample::Misc(2)));
   fixture.storage->items_to_transfer = {staged};
   items::PreviewLiveTransferredMisc();
   CHECK(fixture.storage->transfer_preview.State().misc[0].item.count == 100);
   CHECK(fixture.storage->transfer_preview.State().misc[1].item.count == 1);
+  CHECK(fixture.storage->transfer_preview.State().order.misc.empty());
   VS::Menu::Framework::SessionContainer().storage = fixture.replacement.get();
   VS::Menu::container::otherStorage = &fixture.replacement->gadget_bag;
   items::PreviewLiveTransferredMisc();
