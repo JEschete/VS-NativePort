@@ -103,8 +103,11 @@ retirement evidence in `CPP_PROMOTION.csv`, `VERIFY_LEDGER.csv` and
 | Coverage | A function that was running and no longer is | Locally: `regression.py coverage` |
 | Ledger check | Starting work with no cover, or `done` without promotion | CI |
 
-The full run uses three processes: non-extraction tests, model/room extraction,
-and other extraction tests, each limited to 30 minutes (#561/#590). A native
+The full run uses three processes: non-extraction tests in the requested
+configuration, then model/room and other extraction tests in Release, each
+limited to 30 minutes (#561/#590). Build both configurations before a Debug
+check. Replays still use the requested configuration; no test or assertion
+floor is removed by the corpus configuration split. A native
 crash, timeout or invalid report retains its XML, console output, command and
 exit status under `build\regression-failures`
 ([#644](https://github.com/JEschete/VS-NativePort/issues/644)). Ordinary assertion failures

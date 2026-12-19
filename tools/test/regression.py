@@ -9,6 +9,9 @@
                                                               from a clean instrumented build whose warnings refresh
                                                               the hazard ledger's compiler rows
 
+Checks and recordings use the selected configuration for non-corpus tests and replays, and Release for corpus
+preservation. Build both Debug and Release before a Debug check. All cases and assertion floors are still required.
+
 tools\\test\\regression_baseline.json holds test names, the assertion total and per-window hashes of each replay's frame
 state: no disc data. Replays request snapshots (--trace-frames) and step the frame counter (--fixed-frame-ticks),
 the wall-clock input to the AI's randomness.
@@ -231,11 +234,12 @@ def compare_configurations(replays: dict) -> list[Problem]:
     ]
 
 
-def run_tests(executable: Path) -> TestRun:
+def run_tests(executable: Path, corpus_executable: Path | None = None) -> TestRun:
     """Each part runs as its own process, so each has the whole time limit (#561, #590)."""
     run = TestRun()
-    for spec in TEST_PARTS:
-        part = run_test_part(executable, spec)
+    for index, spec in enumerate(TEST_PARTS):
+        binary = corpus_executable if index > 0 and corpus_executable is not None else executable
+        part = run_test_part(binary, spec)
         run.passed |= part.passed
         run.failed |= part.failed
         run.skipped |= part.skipped
@@ -259,7 +263,7 @@ def preserve_test_failure(directory: Path, command: list[str], returncode: int |
 
 
 def run_test_part(executable: Path, spec: str) -> TestRun:
-    label = f"{executable.name} {spec}"
+    label = f"{executable} {spec}"
     print(f"Running {label}", flush=True)
     with tempfile.TemporaryDirectory() as directory:
         temporary = Path(directory)
@@ -364,8 +368,9 @@ def check(config: str) -> list[Problem]:
     if not baseline["tests"]:
         return [Problem("baseline-missing", str(BASELINE), "run regression.py record")]
     directory = build_directory(config)
-    run = run_tests(directory / "VS.Tests.exe")
-    print(f"{config} tests: {len(run.passed):,} passed, {len(run.failed)} failed, {len(run.skipped)} skipped, "
+    run = run_tests(directory / "VS.Tests.exe", build_directory("Release") / "VS.Tests.exe")
+    print(f"{config} non-corpus + Release corpus: {len(run.passed):,} passed, "
+          f"{len(run.failed)} failed, {len(run.skipped)} skipped, "
           f"{run.assertions:,} assertions")
     problems = compare_tests(baseline["tests"], run)
     replays = baseline["replays"].get(config, {})
@@ -390,7 +395,7 @@ def record(configs: list[str]) -> list[Problem]:
     baseline = read_baseline()
     for config in configs:
         directory = build_directory(config)
-        run = run_tests(directory / "VS.Tests.exe")
+        run = run_tests(directory / "VS.Tests.exe", build_directory("Release") / "VS.Tests.exe")
         if run.failed:
             return [Problem("test-failed", name, "a failing run cannot become the baseline")
                     for name in sorted(run.failed)]
@@ -409,7 +414,8 @@ def record(configs: list[str]) -> list[Problem]:
                 return kept(missing, first)
             discard(first)
             replays[name] = first.fingerprint
-        print(f"{config}: {len(baseline['tests']['cases']):,} tests, {run.assertions:,} assertions, "
+        print(f"{config} non-corpus + Release corpus: {len(baseline['tests']['cases']):,} tests, "
+              f"{run.assertions:,} assertions, "
               f"{len(replays)} replays")
     differences = compare_configurations(baseline["replays"])
     if differences:

@@ -101,6 +101,15 @@ class TestPartTests(unittest.TestCase):
         self.assertEqual(run.failed, {f"beta{last}"})
         self.assertEqual(run.assertions, sum(10 + index for index in range(len(parts))))
 
+    def test_corpus_binary_does_not_replace_the_selected_native_configuration(self) -> None:
+        debug = self.root / "Debug" / "VS.Tests.exe"
+        release = self.root / "Release" / "VS.Tests.exe"
+        with mock.patch.object(regression, "run_test_part", return_value=regression.TestRun()) as run:
+            regression.run_tests(debug, release)
+        native, *corpus = regression.TEST_PARTS
+        self.assertEqual(run.call_args_list, [mock.call(debug, native)] +
+                         [mock.call(release, spec) for spec in corpus])
+
     def test_a_part_past_the_time_limit_is_named(self) -> None:
         *finished, late = regression.TEST_PARTS
         reports: dict[str, str | None] = {spec: report() for spec in finished}
@@ -362,7 +371,8 @@ class ReplayRunTests(unittest.TestCase):
         self.counter = 0
         for target, value in (("build_directory", lambda config: self.build),
                               ("SCENARIOS", {"w": regression.Scenario("w.json", 120)}),
-                              ("run_tests", lambda executable: regression.parse_report(report()))):
+                              ("run_tests", lambda executable, corpus_executable=None:
+                               regression.parse_report(report()))):
             patcher = mock.patch.object(regression, target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -403,6 +413,13 @@ class ReplayRunTests(unittest.TestCase):
         with self.baseline(trace(120)), self.combat_lab(trace(120)):
             self.assertEqual(regression.check("Debug"), [])
         self.assertEqual(self.remaining(), ["interactive"])
+
+    def test_debug_check_selects_release_corpus(self) -> None:
+        with self.baseline(trace(120)), self.combat_lab(trace(120)), \
+                mock.patch.object(regression, "build_directory", lambda config: self.build.parent / config), \
+                mock.patch.object(regression, "run_tests", return_value=regression.parse_report(report())) as tests:
+            self.assertEqual(regression.check("Debug"), [])
+        tests.assert_called_once_with(self.build / "VS.Tests.exe", self.build.parent / "Release" / "VS.Tests.exe")
 
     def test_a_differing_replay_keeps_and_cites_its_run(self) -> None:
         with self.baseline(trace(120)), self.combat_lab(trace(120, change_at=50)):
