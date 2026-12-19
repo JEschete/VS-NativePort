@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -279,6 +280,14 @@ class FakeQueue final : public VS::Render::PacketQueue {
   std::vector<std::vector<std::uint32_t>> packets;
 };
 
+struct CompactTextDraw {
+  std::string text;
+  std::uint32_t position = 0;
+  std::uint32_t color = 0;
+
+  bool operator==(const CompactTextDraw&) const = default;
+};
+
 // Every request lands in the fake's records; nothing touches a live global.
 class FakeHost final : public fw::Host {
  public:
@@ -356,9 +365,10 @@ class FakeHost final : public fw::Host {
   void SetBackgroundRaised(bool /*raised*/) override {}
   VS::Render::PacketQueue& Queue(fw::Layer /*layer*/) override { return queue; }
   VS::Render::FontStyle& FontStyle() override { return font; }
-  void DrawCompactText(fw::Layer /*layer*/, std::string_view /*text*/,
-                       std::uint32_t /*position*/,
-                       std::uint32_t /*color*/) override {}
+  void DrawCompactText(fw::Layer /*layer*/, std::string_view text,
+                       std::uint32_t position, std::uint32_t color) override {
+    compact_draws.push_back({std::string(text), position, color});
+  }
   int FrameBufferIndex() override { return 0; }
   bool TabArrowsFrozen() override { return false; }
   fw::AshleyPreviewState AshleyPreview() override { return {}; }
@@ -383,6 +393,7 @@ class FakeHost final : public fw::Host {
   std::vector<std::string> refusals;
   std::vector<fw::MenuSound> sounds;
   std::vector<std::uint8_t> shown;
+  std::vector<CompactTextDraw> compact_draws;
   std::vector<fw::Submenu> submenus_run;
   int submenu_result = 0;
   int screens_destroyed = 0;
@@ -397,6 +408,36 @@ struct Fixture {
   fw::Tables tables;
   fw::Context ctx{.state = state, .host = host, .tables = tables};
 };
+
+TEST_CASE("Menu integer glyphs retain the full signed native domain",
+          "[menu-framework][menu][native-stat-display]") {
+  const auto value = GENERATE(std::numeric_limits<std::int32_t>::min(),
+                              std::numeric_limits<std::int32_t>::max(),
+                              1342177280, -99, 0, 999);
+  Fixture fixture;
+  fw::DrawColoredInteger(
+      fixture.ctx,
+      {.value = value, .position = fw::PackXy(300, 80), .color = 0x808080}, {});
+  std::string rendered;
+  for (auto glyph = fixture.host.compact_draws.rbegin();
+       glyph != fixture.host.compact_draws.rend(); ++glyph) {
+    rendered += glyph->text.substr(1);
+  }
+  CHECK(rendered == std::to_string(value));
+  CHECK(fixture.host.refusals.empty());
+}
+
+TEST_CASE("Menu integer comparison preserves stock digit placement and color",
+          "[menu-framework][menu][native-stat-display]") {
+  Fixture fixture;
+  const auto end =
+      fw::DrawComparedInteger(fixture.ctx, 432, fw::PackXy(100, 80), 400, {});
+  CHECK(end == fw::PackXy(76, 80));
+  CHECK(fixture.host.compact_draws ==
+        std::vector<CompactTextDraw>{{"#2", fw::PackXy(100, 80), 0x804020},
+                                     {"#3", fw::PackXy(92, 80), 0x804020},
+                                     {"#4", fw::PackXy(84, 80), 0x804020}});
+}
 
 std::size_t Index(int row) { return static_cast<std::size_t>(row); }
 

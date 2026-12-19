@@ -8,6 +8,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1198,6 +1199,38 @@ class FakeQueue final : public VS::Render::PacketQueue {
 
   std::vector<std::vector<std::uint32_t>> packets;
 };
+
+std::string SmallStatDigits(const FakeQueue& queue, int row, int left,
+                            int right) {
+  constexpr unsigned kSmallDigitTextureStride = 6;
+  std::vector<std::pair<int, char>> digits;
+  for (const auto& packet : queue.packets) {
+    const auto position = packet.at(VS::Render::kSpritePositionWord);
+    const auto x = static_cast<std::int16_t>(position);
+    const auto y = static_cast<std::int16_t>(position >> 16);
+    if (y != row || x < left || x >= right) continue;
+    const auto texture = packet.at(VS::Render::kSpriteTextureWord) & 0xFFFFU;
+    REQUIRE(texture % kSmallDigitTextureStride == 0);
+    digits.emplace_back(
+        x, static_cast<char>('0' + texture / kSmallDigitTextureStride));
+  }
+  std::ranges::sort(digits);
+  std::string text;
+  for (const auto& [position, digit] : digits) {
+    static_cast<void>(position);
+    text += digit;
+  }
+  return text;
+}
+
+bool SmallStatsFitColumns(const FakeQueue& queue) {
+  return std::ranges::all_of(queue.packets, [](const auto& packet) {
+    const auto x =
+        static_cast<std::int16_t>(packet.at(VS::Render::kSpritePositionWord));
+    const auto width = packet.at(VS::Render::kSpriteSizeWord) & 0xFFFFU;
+    return (x >= 180 && x + width <= 244) || (x >= 244 && x + width <= 308);
+  });
+}
 
 // The rows, equipment, actors, input and draws the details reach; every call
 // lands in the fake's logs.
@@ -2568,6 +2601,69 @@ TEST_CASE("Primary stat panels compare the stats with the equipment",
   CHECK(d.host.calls.empty());
 }
 
+TEST_CASE("Wide primary panels render full recipe values in separate columns",
+          "[menu][menu-rows-details][native-stat-display]") {
+  Details d;
+  fw::SetPrimaryStats(d.state, {41500, 8, 0, 1});
+  d.state.comparison_deltas = {100, 0, 0, 0};
+  d.display.primary_animation = 1;
+  fw::UpdatePrimaryStatPanel(d.ctx, 0);
+  CHECK(d.host.draws[0] == TextCall("#ORG", Xy(244, 146), kGray, kPanelSlot));
+  CHECK(d.host.draws[1] == TextCall("#EQP", Xy(308, 146), kGray, kPanelSlot));
+  CHECK(d.host.draws[2] == TextCall("#STR", Xy(180, 156), kGray, kPanelSlot));
+  CHECK(SmallStatDigits(d.host.queue, 156, 180, 244) == "41500");
+  CHECK(SmallStatDigits(d.host.queue, 156, 244, 308) == "41600");
+  CHECK(SmallStatsFitColumns(d.host.queue));
+  CHECK(d.host.queue.packets.at(5).at(VS::Render::kSpriteColorWord) ==
+        ((VS::Render::kSpriteCommand << VS::Render::kPackedCommandShift) |
+         kGain));
+}
+
+TEST_CASE("Wide primary panels fit signed boundaries without hiding the sign",
+          "[menu][menu-rows-details][native-stat-display]") {
+  Details d;
+  fw::SetPrimaryStats(d.state,
+                      {std::numeric_limits<std::int32_t>::min(),
+                       std::numeric_limits<std::int32_t>::max(), 0, 1});
+  d.display.primary_animation = 1;
+  fw::UpdatePrimaryStatPanel(d.ctx, 0);
+  CHECK(SmallStatDigits(d.host.queue, 156, 180, 244) == "2147483648");
+  CHECK(SmallStatDigits(d.host.queue, 156, 244, 308) == "2147483648");
+  CHECK(SmallStatDigits(d.host.queue, 166, 180, 244) == "2147483647");
+  CHECK(SmallStatsFitColumns(d.host.queue));
+  CHECK(std::ranges::find(d.host.draws,
+                          TextCall("#-", Xy(191, 156), kGray, kPanelSlot)) !=
+        d.host.draws.end());
+  CHECK(std::ranges::find(d.host.draws,
+                          TextCall("#-", Xy(255, 156), kGray, kPanelSlot)) !=
+        d.host.draws.end());
+  CHECK(d.host.refusals.empty());
+}
+
+TEST_CASE("Primary panels restore stock layout and keep unknown values hidden",
+          "[menu][menu-rows-details][native-stat-display]") {
+  Details d;
+  fw::SetPrimaryStats(d.state, {41500, 8, 0, 1});
+  d.display.primary_animation = 1;
+  fw::UpdatePrimaryStatPanel(d.ctx, 0);
+  REQUIRE_FALSE(d.host.queue.packets.empty());
+  d.host.draws.clear();
+  d.host.queue.packets.clear();
+  SECTION("stock values after re-entry") {
+    fw::SetPrimaryStats(d.state, {10, 20, 30, 1});
+  }
+  SECTION("unknown native values") { d.state.primary[3] = 0; }
+  fw::UpdatePrimaryStatPanel(d.ctx, 0);
+  CHECK(d.host.queue.packets.empty());
+  CHECK(d.host.draws[0] ==
+        TextCall("ORG/EQP", Xy(252, 146), kGray, kPanelSlot));
+  CHECK(d.host.draws[1] ==
+        TextCall("#STRENGTH", Xy(248, 156), kGray, kPanelSlot));
+  if (d.state.primary[3] == 0) {
+    CHECK(d.host.draws[2] == TextCall("#??", Xy(276, 156), kGray, kPanelSlot));
+  }
+}
+
 // A weapon's range and risk on the panel, compared with actor 2's range.
 void ShowRangeAndRisk(Details& d) {
   d.state.subtype = fw::equipment_subtype::kWeapon;
@@ -2579,6 +2675,21 @@ void ShowRangeAndRisk(Details& d) {
   actor.current_range = 7;
   actor.weapon_range = 4;
   d.host.actors = {{}, {}, actor};
+}
+
+TEST_CASE("Wide primary panels keep range and risk aligned with their columns",
+          "[menu][menu-rows-details][native-stat-display]") {
+  Details d;
+  ShowRangeAndRisk(d);
+  d.state.primary[0] = 41500;
+  fw::UpdatePrimaryStatPanel(d.ctx, 0);
+  CHECK(d.host.draws[0] == TextCall("#ORG", Xy(244, 126), kGray, kPanelSlot));
+  CHECK(d.host.draws[2] == TextCall("#RNG", Xy(180, 136), kGray, kPanelSlot));
+  CHECK(SmallStatDigits(d.host.queue, 136, 180, 244) == "5");
+  CHECK(SmallStatDigits(d.host.queue, 136, 244, 308) == "8");
+  CHECK(SmallStatDigits(d.host.queue, 146, 180, 244) == "9");
+  CHECK(SmallStatsFitColumns(d.host.queue));
+  CHECK(std::ranges::count(d.host.calls, "ActorStats(2)") == 1);
 }
 
 TEST_CASE("Primary stat panels compare the range with the actor's",

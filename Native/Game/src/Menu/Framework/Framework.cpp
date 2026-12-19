@@ -2249,14 +2249,10 @@ constexpr std::uint32_t kCostPanelLight = 0x663040;
 constexpr std::uint32_t kGray = 0x808080;
 constexpr std::uint32_t kDisabledShiftMask = 31;
 
-// The compact digits: "#" selects the digit glyphs.
+// "#" right-aligns each compact glyph on the numeric pen.
 constexpr char kDigitPrefix = '#';
 constexpr int kDigitAdvance = 8;
-constexpr std::int32_t kDigitMask = 0xF;
-constexpr int kDigitShift = 4;
-// SplitDecimalDigit's shifted quotient wraps from here, and the original
-// never terminated.
-constexpr std::int32_t kLargestDrawnInteger = 1342177280;
+constexpr std::uint32_t kDecimalRadix = 10;
 constexpr std::uint32_t kGreaterColor = 0x804020;
 constexpr std::uint32_t kLesserColor = 0x204080;
 
@@ -2675,20 +2671,15 @@ int DrawCursor(Context& ctx, std::uint32_t step, std::uint32_t position) {
 std::uint32_t DrawColoredInteger(Context& ctx, const NumberText& number,
                                  Layer layer) {
   std::uint32_t position = number.position;
-  if (number.value == std::numeric_limits<std::int32_t>::min() ||
-      std::abs(number.value) >= kLargestDrawnInteger) {
-    ctx.host.Refuse(std::format("integer {} too large to draw", number.value));
-    return position;
-  }
-  std::int32_t digits = number.value < 0 ? -number.value : number.value;
+  auto digits = static_cast<std::uint32_t>(
+      number.value < 0 ? -std::int64_t{number.value} : number.value);
   do {
-    digits = Core::Math::SplitDecimalDigit(digits);
     const std::array<char, 2> glyph{
-        kDigitPrefix, static_cast<char>('0' + (digits & kDigitMask))};
+        kDigitPrefix, static_cast<char>('0' + (digits % kDecimalRadix))};
     ctx.host.DrawCompactText(layer,
                              std::string_view(glyph.data(), glyph.size()),
                              position, number.color);
-    digits >>= kDigitShift;
+    digits /= kDecimalRadix;
     position -= kDigitAdvance;
   } while (digits != 0);
   if (number.value < 0) {

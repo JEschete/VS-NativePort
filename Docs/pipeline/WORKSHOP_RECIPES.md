@@ -50,6 +50,10 @@ rule is normal unavailability: the preview stays empty, confirmation remains dis
 work normally. Unknown references and malformed rules are errors, not fallback results. A successful commit still
 uses the atomic `InventoryModel` operation.
 
+Primary-stat comparisons retain the stock layout for ordinary values. Wider
+native values use the existing small numeric font, separate columns and short
+STR/INT/AGI labels; the values and comparison colors are unchanged.
+
 `legacy_id` remains provenance and an unambiguous old-ID alias; it is not a runtime lookup or size constraint.
 Only explicit offline `DenseWorkshopTables`/`EncodeWorkshopAuthoring` reconstruction requires contiguous
 byte-sized import records, original matrix slots, original material IDs, signed-byte attributes and byte-sized

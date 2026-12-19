@@ -187,6 +187,14 @@ constexpr std::uint32_t kPrimaryPanelSkip = PackXy(0, 20);
 constexpr std::uint32_t kPanelHeaderX = 4;
 constexpr std::uint32_t kPanelOriginalX = 28;
 constexpr std::uint32_t kPanelEquippedX = 60;
+constexpr std::uint32_t kWideColumnPitch = 64;
+constexpr int kStockNumberMinimum = -99;
+constexpr int kStockNumberMaximum = 999;
+constexpr int kSmallStatFont = 0;
+constexpr std::uint32_t kSmallStatGlyphWidth = 6;
+constexpr std::uint32_t kSmallStatDigitAdvance = 5;
+constexpr std::uint32_t kSmallStatSignGap = 2;
+constexpr std::uint32_t kDecimalRadix = 10;
 constexpr int kPrimarySlideShift = 5;
 constexpr int kPrimarySlideEnd = 8;
 constexpr int kPrimarySlideBase = 15;
@@ -208,6 +216,12 @@ constexpr std::array<const char*, 11> kPrimaryStatNames{
     "#ATTACK/STR",  "#ATTACK/INT",   "#AGILITY", nullptr,
     "#DEFENSE/STR", "#DEFENSE/INT",  "#AGILITY",
 };
+constexpr std::array<const char*, kPrimaryStats> kWidePrimaryNames{
+    "#STR",
+    "#INT",
+    "#AGI",
+};
+constexpr std::array<const char*, 2> kWideRangeRiskNames{"#RNG", "#RSK"};
 
 // vs_mainMenu_renderDpPpBars' layout.
 constexpr std::uint16_t kBarsShown = 5;
@@ -871,14 +885,100 @@ void DrawStatPageTabs(EquipmentDetailsContext& ctx, int x_offset) {
   }
 }
 
+std::pair<std::int32_t, std::int32_t> PrimaryComparison(
+    const EquipmentDetailsState& state, std::size_t index, int known) {
+  const std::int64_t stat = state.primary[index];
+  const std::int64_t accessory =
+      (known & 1) != 0 ? state.comparison_accessory[index] : 0;
+  return {VS::Battle::SaturateStat(stat + state.comparison_deltas[index] +
+                                   accessory),
+          VS::Battle::SaturateStat(stat + state.comparison_totals[index] +
+                                   accessory)};
+}
+
+bool WidePrimaryPanel(const EquipmentDetailsState& state, int known) {
+  if (known == 0) return false;
+  const auto wide = [](std::int32_t value) {
+    return value < kStockNumberMinimum || value > kStockNumberMaximum;
+  };
+  for (std::size_t i = 0; i < kPrimaryStats; ++i) {
+    if (wide(state.primary[i]) ||
+        wide(PrimaryComparison(state, i, known).first)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+struct PrimaryRowPositions {
+  std::uint32_t label;
+  std::uint32_t original;
+  std::uint32_t equipped;
+};
+
+PrimaryRowPositions PrimaryPositions(std::uint32_t position, bool wide) {
+  const auto equipped = position + kPanelEquippedX;
+  return wide ? PrimaryRowPositions{equipped - 2 * kWideColumnPitch,
+                                    equipped - kWideColumnPitch, equipped}
+              : PrimaryRowPositions{position, position + kPanelOriginalX,
+                                    equipped};
+}
+
+void DrawPrimaryHeader(EquipmentDetailsContext& ctx, std::uint32_t position,
+                       bool wide) {
+  if (!wide) {
+    ctx.host.DrawCompactText("ORG/EQP", position + kPanelHeaderX, kStatTextGray,
+                             detail_layer::kPrimaryPanel);
+    return;
+  }
+  const auto columns = PrimaryPositions(position, true);
+  ctx.host.DrawCompactText("#ORG", columns.original, kStatTextGray,
+                           detail_layer::kPrimaryPanel);
+  ctx.host.DrawCompactText("#EQP", columns.equipped, kStatTextGray,
+                           detail_layer::kPrimaryPanel);
+}
+
+// The small numeric font fits a signed native value in each 64-pixel column.
+void DrawWidePrimaryNumber(EquipmentDetailsContext& ctx, std::int32_t value,
+                           std::uint32_t right, std::int32_t threshold) {
+  const auto color = value == threshold  ? kStatTextGray
+                     : value > threshold ? kStatTextGain
+                                         : kStatTextLoss;
+  auto& queue = ctx.host.SceneQueue(detail_layer::kPrimaryPanel);
+  auto digits =
+      static_cast<std::uint32_t>(value < 0 ? -std::int64_t{value} : value);
+  auto position = right - kSmallStatGlyphWidth;
+  do {
+    auto glyph = Render::BuildNumericGlyphPacket(
+        {.font = kSmallStatFont,
+         .position = static_cast<std::int32_t>(position),
+         .digit = static_cast<std::int32_t>(digits % kDecimalRadix)},
+        queue.ChainLink());
+    glyph[Render::kSpriteColorWord] =
+        (Render::kSpriteCommand << Render::kPackedCommandShift) | color;
+    if (!queue.Emit(glyph)) {
+      ctx.host.Refuse("primary stat number exceeded the render queue");
+      return;
+    }
+    digits /= kDecimalRadix;
+    position -= kSmallStatDigitAdvance;
+  } while (digits != 0);
+  if (value < 0) {
+    ctx.host.DrawCompactText(
+        "#-", position + kSmallStatDigitAdvance - kSmallStatSignGap, color,
+        detail_layer::kPrimaryPanel);
+  }
+}
+
 void DrawRangeRiskRows(EquipmentDetailsContext& ctx, std::uint32_t& position,
-                       bool known) {
+                       bool known, bool wide) {
   auto& host = ctx.host;
-  host.DrawCompactText("ORG/EQP", position + kPanelHeaderX, kStatTextGray,
-                       detail_layer::kPrimaryPanel);
+  DrawPrimaryHeader(ctx, position, wide);
   for (std::size_t i = 0; i < kRangeRiskNames.size(); ++i) {
     position += kPrimaryPanelLine;
-    host.DrawCompactText(kRangeRiskNames[i], position, kStatTextGray,
+    const auto columns = PrimaryPositions(position, wide);
+    host.DrawCompactText(wide ? kWideRangeRiskNames[i] : kRangeRiskNames[i],
+                         columns.label, kStatTextGray,
                          detail_layer::kPrimaryPanel);
     if (!known) {
       host.DrawCompactText("#??", position + kPanelOriginalX, kStatTextGray,
@@ -888,8 +988,12 @@ void DrawRangeRiskRows(EquipmentDetailsContext& ctx, std::uint32_t& position,
       continue;
     }
     int stat = ctx.state.range_risk[i];
-    host.DrawNeutralInteger(stat, position + kPanelOriginalX,
-                            detail_layer::kPrimaryPanel);
+    if (wide) {
+      DrawWidePrimaryNumber(ctx, stat, columns.original, stat);
+    } else {
+      host.DrawNeutralInteger(stat, columns.original,
+                              detail_layer::kPrimaryPanel);
+    }
     if (i == 0) {
       const auto actor =
           host.ActorStats(ctx.state.comparison_deltas[kComparisonActor]);
@@ -899,13 +1003,17 @@ void DrawRangeRiskRows(EquipmentDetailsContext& ctx, std::uint32_t& position,
       }
       stat += actor->current_range - actor->weapon_range;
     }
-    host.DrawNeutralInteger(stat, position + kPanelEquippedX,
-                            detail_layer::kPrimaryPanel);
+    if (wide) {
+      DrawWidePrimaryNumber(ctx, stat, columns.equipped, stat);
+    } else {
+      host.DrawNeutralInteger(stat, columns.equipped,
+                              detail_layer::kPrimaryPanel);
+    }
   }
 }
 
 void DrawPrimaryStatRows(EquipmentDetailsContext& ctx, std::uint32_t position,
-                         int known) {
+                         int known, bool wide) {
   const auto& state = ctx.state;
   auto& host = ctx.host;
   const std::size_t names =
@@ -917,8 +1025,10 @@ void DrawPrimaryStatRows(EquipmentDetailsContext& ctx, std::uint32_t position,
   }
   for (std::size_t i = 0; i < kPrimaryStats; ++i) {
     position += kPrimaryPanelLine;
-    host.DrawCompactText(kPrimaryStatNames[names + i], position, kStatTextGray,
-                         detail_layer::kPrimaryPanel);
+    const auto columns = PrimaryPositions(position, wide);
+    host.DrawCompactText(
+        wide ? kWidePrimaryNames[i] : kPrimaryStatNames[names + i],
+        columns.label, kStatTextGray, detail_layer::kPrimaryPanel);
     if (known == 0) {
       host.DrawCompactText("#??", position + kPanelOriginalX, kStatTextGray,
                            detail_layer::kPrimaryPanel);
@@ -926,17 +1036,18 @@ void DrawPrimaryStatRows(EquipmentDetailsContext& ctx, std::uint32_t position,
                            detail_layer::kPrimaryPanel);
       continue;
     }
-    const std::int64_t stat = state.primary[i];
-    host.DrawComparedInteger(state.primary[i], position + kPanelOriginalX,
-                             state.primary[kComparedPrimaryStats + i],
-                             detail_layer::kPrimaryPanel);
-    const std::int64_t total = stat + state.comparison_totals[i];
-    const std::int64_t accessory =
-        (known & 1) != 0 ? state.comparison_accessory[i] : 0;
-    host.DrawComparedInteger(
-        VS::Battle::SaturateStat(stat + state.comparison_deltas[i] + accessory),
-        position + kPanelEquippedX, VS::Battle::SaturateStat(total + accessory),
-        detail_layer::kPrimaryPanel);
+    const auto [equipped, threshold] = PrimaryComparison(state, i, known);
+    if (wide) {
+      DrawWidePrimaryNumber(ctx, state.primary[i], columns.original,
+                            state.primary[kComparedPrimaryStats + i]);
+      DrawWidePrimaryNumber(ctx, equipped, columns.equipped, threshold);
+    } else {
+      host.DrawComparedInteger(state.primary[i], columns.original,
+                               state.primary[kComparedPrimaryStats + i],
+                               detail_layer::kPrimaryPanel);
+      host.DrawComparedInteger(equipped, columns.equipped, threshold,
+                               detail_layer::kPrimaryPanel);
+    }
   }
 }
 }  // namespace
@@ -1446,6 +1557,7 @@ void UpdatePrimaryStatPanel(EquipmentDetailsContext& ctx, int animate) {
     return;
   }
   const int known = state.primary[kPrimaryKnown];
+  const bool wide = WidePrimaryPanel(state, known);
   std::uint32_t position = kPrimaryPanelOrigin;
   if (display.primary_animation == 1) {
     if (display.primary_slide != 0) {
@@ -1466,13 +1578,12 @@ void UpdatePrimaryStatPanel(EquipmentDetailsContext& ctx, int animate) {
     --display.primary_slide;
   }
   if (state.range_risk[kRangeRiskShown] != 0) {
-    DrawRangeRiskRows(ctx, position, known != 0);
+    DrawRangeRiskRows(ctx, position, known != 0, wide);
   } else {
     position += kPrimaryPanelSkip;
-    ctx.host.DrawCompactText("ORG/EQP", position + kPanelHeaderX, kStatTextGray,
-                             detail_layer::kPrimaryPanel);
+    DrawPrimaryHeader(ctx, position, wide);
   }
-  DrawPrimaryStatRows(ctx, position, known);
+  DrawPrimaryStatRows(ctx, position, known, wide);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setDpPp (src/MENU/MAINMENU.PRG/C48.c:1118)
