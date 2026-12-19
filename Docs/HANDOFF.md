@@ -2,50 +2,47 @@
 
 ## Code checkpoint
 
-`eeef334b1d96306c53b1d1243e17bc3482755669` replaces live workshop matrices
-with directed semantic recipes for
-[#542](https://github.com/JEschete/VS-NativePort/issues/542), on top of the
-owned-inventory and native-material milestones. Confirm this checkpoint's
-exact-revision CI before recording it as published verification.
+`f079392d9af3601e2c8194f55bacaa236361f579` repairs native-width equipment
+comparison rendering under
+[#643](https://github.com/JEschete/VS-NativePort/issues/643).
+Confirm its exact-revision CI, then close that verified blocker.
 
-Storage withdrawal, cancellation/re-entry and persistence are repaired under
-closed [#642](https://github.com/JEschete/VS-NativePort/issues/642#issuecomment-7863814909).
-The earlier gate/source-control blockers #640 and #641 are also closed.
+The directed-native-recipe milestone is published and verified under
+[#542](https://github.com/JEschete/VS-NativePort/issues/542#issuecomment-7864195061).
+Storage withdrawal/cancellation/re-entry is repaired under closed
+[#642](https://github.com/JEschete/VS-NativePort/issues/642#issuecomment-7863814909);
+the earlier #640/#641 gate blockers are closed.
 These milestones do not complete #542.
 
 ## Work in progress
 
 Inventory consumers use owned models and checked handles. Workshop item/material
-rules now use directed semantic lookups and native-width attributes/recovery;
+rules use directed semantic lookups and native-width attributes/recovery;
 legacy matrices and byte reconstruction are offline-only. Original formulas,
 capacities and material restrictions are unchanged. Native-only materials need
-authored recipes, not inferred crafting permissions from their appearance.
-Recipe version upgrades preserve edits, aliases and provenance.
+authored recipes, independently of their explicit appearance reuse.
 
-Original and authored combinations have reached normal controller confirmation
-and native saving. The authored-content route exposed
-[#643](https://github.com/JEschete/VS-NativePort/issues/643): wide equipment stats
-overlap the fixed comparison columns, despite correct arithmetic and persistence.
-Its existing integer renderer also retains a narrower drawing guard.
-Evidence and reproduction belong on the issues, not here.
+Original and authored combinations now pass normal controller confirmation and
+saving. The authored item has also passed reload, equipment selection, unequip,
+re-entry, re-equip, saving and a fresh equipped reload. Wide comparisons retain
+complete values, signs and colors without overlapping columns; ordinary stock
+presentation is unchanged. Evidence belongs on #542/#643.
 
 ## Next step
 
-Fix #643 without changing ordinary stock-number placement, comparison colors or
-stored values. Verify full signed native values, repeat the actual authored
-preview/equipment/save/reload route, publish the scoped fix, confirm CI and close
-that blocker.
+After #643's CI/closure, finish #542's remaining original loot/controller gate.
+Rebuild all affected hosts, including Combat Lab and the launcher, before final
+current-source Debug/Release regression and canonical replay verification.
+Keep the assertion floor and replay fingerprints unchanged.
 
-Then finish #542's current-source Debug/Release regression and remaining
-equipment/loot/controller gates. Keep the pinned assertion floor and replay
-fingerprints unchanged. Close #542 only after all acceptance criteria pass;
-continue with #499 afterward and apply #520's authoring rules throughout.
+Close #542 only after every acceptance criterion is satisfied; continue with
+#499 afterward and apply #520's authoring rules throughout.
 
 ## Open limits
 
-The primary-stat presentation defect and final issue-wide verification remain
-open. Passing data/core tests or a successful save is not complete menu or
-gameplay acceptance. Shared item-definition authoring and remaining action
+Final issue-wide regression and original loot/controller evidence are still
+open. Earlier interrupted Debug/full-regression runs are not passing evidence
+for the current revision. Shared item-definition authoring and remaining action
 catalog adoption belong to #499.
 
 The native renderer foundation is closed under #604; remaining EC-01 families
