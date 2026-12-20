@@ -39,6 +39,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 4.2 | [OUTPUT_AND_TABLES](pipeline/OUTPUT_AND_TABLES.md#42-native-material-definitions-499) | Native material definitions (#499) |
 | 4.3 | [GAMEPLAY_CATALOGS](pipeline/GAMEPLAY_CATALOGS.md#43-native-encyclopedia-definitions-499500) | Native encyclopedia definitions (#499/#500) |
 | 4.4 | [GAMEPLAY_CATALOGS](pipeline/GAMEPLAY_CATALOGS.md#44-native-learning-requirements-499) | Native learning requirements (#499) |
+| 4.4.1 | [LEARNING_COLD_READ](pipeline/LEARNING_COLD_READ.md#441-seeded-learning-and-unlock-cold-read) | Seeded learning and unlock cold read (#646) |
 | 4.5 | [GAMEPLAY_CATALOGS](pipeline/GAMEPLAY_CATALOGS.md#45-native-status-rules-and-shared-timing-499) | Native status rules and shared timing (#499) |
 | 4.6 | [GAMEPLAY_CATALOGS](pipeline/GAMEPLAY_CATALOGS.md#46-native-action-categories-499) | Native action categories (#499) |
 | 4.7 | [GAMEPLAY_CATALOGS](pipeline/GAMEPLAY_CATALOGS.md#47-native-actions-499) | Native actions (#499) |

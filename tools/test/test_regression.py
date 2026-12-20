@@ -339,6 +339,27 @@ class ReplayTests(unittest.TestCase):
             with self.subTest(field=new), self.assertRaisesRegex(ValueError, "Conflicting camera trace fields"):
                 regression.fingerprint(self.camera_trace({old: 1, new: 2}))
 
+    @staticmethod
+    def learned_trace(learned: list) -> str:
+        return json.dumps({"tick": 3, "category": "frame", "data": {"learned_actions": learned}}) + "\n"
+
+    def test_learned_action_identities_keep_existing_fingerprints(self) -> None:
+        numbers = {"action.normal": 1, "action.pincer": 2, "action.heal": 43}
+        with mock.patch.object(regression, "action_numbers", return_value=numbers):
+            expected = regression.fingerprint(self.learned_trace([1, 2, 43]))
+            self.assertEqual(regression.fingerprint(
+                self.learned_trace(["action.heal", "action.normal", "action.pincer"])), expected)
+            self.assertNotEqual(regression.fingerprint(self.learned_trace(["action.normal", "action.heal"])), expected)
+            self.assertNotEqual(regression.fingerprint(
+                self.learned_trace(["action.normal", "action.pincer", "action.heal", "action.authored"])), expected)
+
+    def test_learned_action_identities_need_the_extracted_catalog(self) -> None:
+        regression.action_numbers.cache_clear()
+        self.addCleanup(regression.action_numbers.cache_clear)
+        with mock.patch.object(regression, "ACTION_CATALOG", Path(tempfile.gettempdir()) / "missing-actions.csv"), \
+                self.assertRaisesRegex(FileNotFoundError, "learned action identities"):
+            regression.fingerprint(self.learned_trace(["action.normal"]))
+
     def test_configurations_that_disagree_are_reported(self) -> None:
         same = regression.fingerprint(trace(120))
         other = regression.fingerprint(trace(120, change_at=50))

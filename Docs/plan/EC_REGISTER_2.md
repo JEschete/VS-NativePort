@@ -91,7 +91,8 @@ Partial typed adoptions that do **not** retire any row above:
 - **G01916/G01917 learning thresholds (#499/#646):** layered `LearningCatalog` rows reference semantic action
   identities; mutable unlocks and native snapshots persist identities. The card codec maps original numbers and
   refuses native-only actions; old action bits are a compatibility projection. Native int32 thresholds and #183
-  banking are unchanged. Controller/replay acceptance remains open (#646); category adapters remain #647 (§4.4).
+  banking are unchanged. Stock replays keep their fingerprints; controller gameplay acceptance remains open (#646);
+  category adapters remain #647 (§4.4).
 - **G01904 actions (#499):** catalogs own names, categories, behavior and hit rules; targeting and mutable unlocks
   use semantic identities. `BuildActionTable` remains for cost, hit-dispatch, AI and presentation; its compatibility
   readers keep EC-04-T-ACTION open (#647, §4.7).

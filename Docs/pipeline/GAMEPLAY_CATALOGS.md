@@ -219,7 +219,7 @@ fall back to the rebuilt record. Mutable unlocks and learning references now use
 Other cost, hit-dispatch, AI and presentation consumers remain, as do the fixed compatibility table/category
 domains.
 
-Open work: #646 remains open for authored native-only action learning/use/save/reload through real controller input,
-stock controller-replay fingerprints and exact-revision CI. #647 owns the remaining table readers, named effects and
+Open work: #646 remains open for authored native-only action learning/use/save/reload and a stock unlock through
+real controller input. #647 owns the remaining table readers, named effects and
 hit mediators; identically behaving hit prerequisites and effects keep separate names. Inventory acceptance is
 complete under #542.

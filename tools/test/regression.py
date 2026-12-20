@@ -20,6 +20,8 @@ Recording is a reviewed change: its diff is the list of behavior someone chose t
 from __future__ import annotations
 
 import argparse
+import csv
+import functools
 import hashlib
 import json
 import os
@@ -37,6 +39,8 @@ import gates  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "tools" / "test" / "regression_baseline.json"
 TESTS = ROOT / "Native" / "Tests" / "src"
+# Extracted action catalog (disc-derived, not committed); replays already need the extracted data.
+ACTION_CATALOG = ROOT / "Native" / "data" / "catalogs" / "battle" / "actions.csv"
 
 
 @dataclass(frozen=True)
@@ -150,9 +154,31 @@ def legacy_cursor(cursor: dict | None) -> dict:
     return {"cursor": cursor}
 
 
+@functools.cache
+def action_numbers() -> dict[str, int]:
+    """Semantic action identity -> original action number, from the extracted catalog's import mapping."""
+    if not ACTION_CATALOG.is_file():
+        raise FileNotFoundError(f"{ACTION_CATALOG} is needed to map learned action identities (extract the disc)")
+    with ACTION_CATALOG.open(encoding="utf-8", newline="") as stream:
+        return {row["id"]: int(row["legacy_id"]) for row in csv.DictReader(stream) if row.get("legacy_id")}
+
+
+def legacy_learned_actions(learned: list) -> list:
+    """Since #646 the trace lists unlocked action identities; before, the original numbers in ascending order.
+    Native-only identities have no number and stay as names, after the numbered actions."""
+    if not any(isinstance(action, str) for action in learned):
+        return learned
+    numbers = action_numbers()
+    numbered = [numbers.get(action, action) if isinstance(action, str) else action for action in learned]
+    return sorted(a for a in numbered if isinstance(a, int)) + sorted(a for a in numbered if isinstance(a, str))
+
+
 def canonical_frame(frame: dict) -> dict:
-    """Map script cursors and camera label repairs to the existing fingerprint schema."""
-    scene = frame.get("data", {}).get("scene", {})
+    """Map script cursors, camera label repairs and learned action identities to the existing fingerprint schema."""
+    data = frame.get("data", {})
+    if isinstance(data.get("learned_actions"), list):
+        data["learned_actions"] = legacy_learned_actions(data["learned_actions"])
+    scene = data.get("scene", {})
     event = scene.get("event")
     if isinstance(event, dict):
         for thread in event.get("threads", []):
