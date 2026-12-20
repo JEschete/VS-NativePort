@@ -4,6 +4,8 @@
   <PropertyGroup>
     <VSRepositoryRoot>$(MSBuildThisFileDirectory)</VSRepositoryRoot>
     <OutDir>$(VSRepositoryRoot)build\$(Configuration)\</OutDir>
+    <OutDir
+      Condition="'$(MSBuildProjectName)'=='VS.Desktop' and '$(Configuration)'=='Debug'">$(VSRepositoryRoot)build\$(Configuration)\Desktop\</OutDir>
     <IntDir>$(VSRepositoryRoot)build\$(Configuration)\obj\$(MSBuildProjectName)\</IntDir>
     <VcpkgEnableManifest>true</VcpkgEnableManifest>
     <VcpkgManifestRoot>$(VSRepositoryRoot)</VcpkgManifestRoot>

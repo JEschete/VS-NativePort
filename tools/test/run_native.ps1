@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Test loop for the port: regenerates the copied code (unless -NoCopy), builds VS.Desktop (Debug), runs it with
-    --frames/--capture/--at and prints the end of build\Debug\vs-native.log (crash stacks included).
+    --frames/--capture/--at and prints the end of the Debug Desktop log (crash stacks included).
     Ticks are 1/60 s. The intro movie starts about tick 780 and is skipped by pressing Start (-SkipIntro, or
     "--press 1000:Start"); the title menu is then up much earlier than the tick 3300 of an unskipped run.
     Add -TraceFrames for per-tick diagnostic snapshots; screenshot captures do not require it.
@@ -41,7 +41,7 @@ if (-not $NoCopy) {
     python tools\scaffold\gen_solution.py | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Project generation failed' }
 }
-& $msbuild VagrantStory.Native.sln /m /nologo /v:minimal "/p:Configuration=$Config" /p:Platform=x64 '/t:VS_Desktop' 2>&1 |
+& $msbuild Native\Desktop\VS.Desktop.vcxproj /m /nologo /v:minimal "/p:Configuration=$Config" /p:Platform=x64 2>&1 |
     Out-File -Encoding utf8 build\run_native_build.log
 $buildExit = $LASTEXITCODE
 $errs = Select-String -Path build\run_native_build.log -Pattern ' error |error [A-Z]+\d+' | Select-Object -First 25
@@ -65,11 +65,13 @@ if ($SaveDir) {
     New-Item -ItemType Directory -Force $SaveDir | Out-Null
     $argv += @('--save-dir', "`"$((Resolve-Path $SaveDir).Path)`"")
 }
-$logPath = Join-Path $repo "build\$Config\vs-native.log"
+$desktopOutput = Join-Path $repo "build\$Config"
+if ($Config -eq 'Debug') { $desktopOutput = Join-Path $desktopOutput 'Desktop' }
+$logPath = Join-Path $desktopOutput 'vs-native.log'
 if (Test-Path $logPath) { Remove-Item $logPath -Force }
 # Own the handle from launch; Start-Process can lose the exit code when startup fails immediately.
 $p = New-Object System.Diagnostics.Process
-$p.StartInfo.FileName = Join-Path $repo "build\$Config\VS.Desktop.exe"
+$p.StartInfo.FileName = Join-Path $desktopOutput 'VS.Desktop.exe'
 $p.StartInfo.WorkingDirectory = $repo
 $p.StartInfo.UseShellExecute = $false
 $p.StartInfo.Arguments = $argv -join ' '

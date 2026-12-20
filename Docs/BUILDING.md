@@ -209,7 +209,7 @@ C++ targets, ClangCL, Windows SDK and bundled vcpkg components from section 1.
 3. Set **VS.Desktop** as the startup project (it is the default).
 4. Press F5. The first build restores the vcpkg packages automatically.
 
-`VS.Desktop` Debug keeps Debug symbols, detailed logs, frame tracing and GPU validation but links optimized Release Engine/Content/Game and vcpkg libraries, keeping per-open catalog checks fast. Other Debug targets, including `VS.Tests`, stay Debug. Catalog validation remains enabled on every open ([#592](https://github.com/JEschete/VS-NativePort/issues/592)).
+`VS.Desktop` Debug keeps symbols, detailed/frame logs and GPU validation while linking optimized Release libraries. Its runtime is `build\Debug\Desktop\`; this preserves Debug DLLs for other targets and leaves catalog validation enabled ([#592](https://github.com/JEschete/VS-NativePort/issues/592)).
 
 ### 4.3 Output
 
@@ -217,12 +217,12 @@ Everything goes to `build\<Config>\` (git-ignored):
 
 | File | What it is |
 |---|---|
-| `VS.Desktop.exe` + runtime DLLs | the game; native GPU drawing also requires `SDL3_shadercross.dll` and `dxcompiler.dll` |
+| Desktop + DLLs | game; Debug: `build\Debug\Desktop\`; Release: `build\Release\`; GPU needs `SDL3_shadercross.dll` and `dxcompiler.dll` |
 | `VS.Extract.exe` | the asset extractor (§5) |
 | `VS.Launcher.exe` | native Windows tester setup, asset verification and Play |
 | `VS.Tests.exe` | unit tests |
 | `VS.CombatLab.exe` | standalone live encounter editor and production combat host |
-| `vs-native.log` | the log written by `VS.Desktop` at run time |
+| `vs-native.log` | the runtime log beside the Desktop executable |
 
 Every source compiles as C++ with warnings as errors (`/W4 /WX`), conformance mode and signed plain `char`; no
 file has relaxed per-file settings (#483). Compatibility options are in
@@ -644,7 +644,7 @@ matching clear count.
 Do not use owner saves for replay tests or treat an empty-picker test as a
 successful gameplay round trip.
 
-Debug keeps `session.log` and `events.jsonl` in `build\Debug\game-logs\<run>\`, mirroring the current text log to
+Debug keeps `session.log` and `events.jsonl` in `build\Debug\Desktop\game-logs\<run>\`, mirroring the current text log to
 `vs-native.log`. Console output is Warn/Error only. Tick and lifecycle/warning/error boundaries flush buffered
 logs even without frames. See [Logging](COMBAT_LAB.md#logging).
 `[tick=N]` is the logical tick (0 at startup), not wall time.
@@ -790,7 +790,7 @@ earlier, abandoned emulator-style port (VS 2022/CMake, `vagrant-native.exe`). Th
 | `Asset conversion did not complete: MOV/TITLE.STR` (launcher up to 0.0.10) | That FFmpeg has no `libsvtav1`, usually Gyan's "essentials" build. The disc is fine. Use a full or BtbN build (#254). |
 | `This FFmpeg cannot convert the game's intro movie` | That FFmpeg has neither `libsvtav1` nor `libaom-av1`. Use a full or BtbN build. |
 | `cue sheet has no FILE entry` / the bin cannot be opened | The `.cue` must reference the `.bin` by a name that exists next to it. |
-| The window opens and closes | Read `build\<Config>\vs-native.log`. |
+| The window opens and closes | Read `build\<Config>\Desktop\vs-native.log` for Debug or `build\<Config>\vs-native.log` for Release. |
 
 ---
 

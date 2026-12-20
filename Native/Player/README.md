@@ -8,7 +8,7 @@ memory, HP, flags, positions, loadouts, outcomes or event completion directly.
 
 ## Run
 
-From the repository root, using the existing Python 3.12+ environment:
+From repo root, using Python 3.12+:
 
 ```powershell
 .\.venv-3\Scripts\python.exe Native\Player\player.py bootstrap
@@ -20,7 +20,7 @@ From the repository root, using the existing Python 3.12+ environment:
   --require-chains 1 --require-defenses 1
 
 .\.venv-3\Scripts\python.exe Native\Player\player.py play `
-  --game-exe build\Debug\VS.Desktop.exe --data Native\data `
+  --game-exe build\Debug\Desktop\VS.Desktop.exe --data Native\data `
   --save-file <unchanged-native-save.vssave> --frames 6000 `
   --door-case z009-r017-d002
 

@@ -415,8 +415,8 @@ build\Release\VS.CombatLab.exe --sequence <sequence.json> --speed 64 --scripted 
 Desktop shares the trace writer. `kEnableDetailedGameLogging` in [main.cpp](../Native/Desktop/src/main.cpp) is true
 in Debug and false in Release, where normal logging is also off.
 
-- Each Debug launch writes `build\Debug\game-logs\<timestamp>-<n>\` with `manifest.json`, `session.log` and
-  `events.jsonl`. Opted-in frames include `scene` state: event state, thread script cursors (region, offset,
+- Debug Desktop traces go under `build\Debug\Desktop\game-logs\<run>\` (`manifest.json`, `session.log`,
+  `events.jsonl`). Opted-in frames include `scene` state: event state, thread script cursors (region, offset,
   generation, mounted), dialogue waits, camera, effect progress and model poses.
 - `vs-native.log` beside the executable mirrors the current session and is replaced at each launch; run folders are
   kept. `--trace-frames`, `--verification-log` and `--player-observations` require detailed logging.

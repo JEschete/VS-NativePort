@@ -46,6 +46,10 @@ if (-not $FirstSave) { $FirstSave = 'build\Debug\replay-saves\first-save\slot00.
 $BinRoot = Resolve-Full $BinRoot
 $Out = Resolve-Full $Out
 $FirstSave = Resolve-Full $FirstSave
+if ($Config -eq 'Debug' -or -not (Test-Path (Join-Path $BinRoot 'VS.Desktop.exe'))) {
+    $desktopBin = Join-Path $BinRoot 'Desktop'
+    if (Test-Path (Join-Path $desktopBin 'VS.Desktop.exe')) { $BinRoot = $desktopBin }
+}
 if (-not (Test-Path (Join-Path $BinRoot 'VS.Desktop.exe'))) { throw "No VS.Desktop.exe in $BinRoot" }
 if (-not (Test-Path $FirstSave)) {
     throw "First save not found: $FirstSave (recreate it as described in .github\copilot-instructions.md)"
@@ -173,7 +177,11 @@ foreach ($r in $routes) {
     New-Item -ItemType Directory -Force $bin, $saves, $frames | Out-Null
     Get-ChildItem $BinRoot -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pdb' } |
         Copy-Item -Destination $bin
-    if (Test-Path (Join-Path $BinRoot 'config')) { Copy-Item (Join-Path $BinRoot 'config') $bin -Recurse }
+    $config = Join-Path $BinRoot 'config'
+    if (-not (Test-Path $config) -and (Split-Path $BinRoot -Leaf) -eq 'Desktop') {
+        $config = Join-Path (Split-Path $BinRoot -Parent) 'config'
+    }
+    if (Test-Path $config) { Copy-Item $config $bin -Recurse }
     Copy-Item $FirstSave (Join-Path $saves 'slot00.vssave')
 
     $ticks = @($r.captures | ForEach-Object { $_.tick }) | Sort-Object -Unique

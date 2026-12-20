@@ -530,7 +530,13 @@ RunSettings ParseRunSettings(int argc, char** argv) {
   settings.arguments.assign(argv, argv + argc);
   settings.gpu_validation =
       Render::ChooseGpuValidation(argc, argv, kGpuValidationDefault);
-  settings.input_config = Platform::ExecutableDir() / "config" / "input.json";
+  const auto runtime_config = fs::path("config") / "input.json";
+  settings.input_config =
+      FindUp(runtime_config)
+          .value_or(Platform::ExecutableDir() / runtime_config);
+#ifdef VS_DEBUG_DESKTOP_OUTPUT
+  settings.save_directory = Platform::ExecutableDir().parent_path() / "saves";
+#endif
   if (auto s = Option(argc, argv, "--speed")) {
     std::from_chars(s->data(), s->data() + s->size(), settings.speed);
     settings.speed = std::max(settings.speed, 1u);
@@ -591,8 +597,10 @@ RunSettings ParseRunSettings(int argc, char** argv) {
         return std::string_view(argument) == "--scripted";
       });
   if (!settings.enhancement_config && settings.devices) {
+    const auto runtime_config = fs::path("config") / "enhancements.json";
     settings.enhancement_config =
-        Platform::ExecutableDir() / "config" / "enhancements.json";
+        FindUp(runtime_config)
+            .value_or(Platform::ExecutableDir() / runtime_config);
   }
   if (settings.effect_paths &&
       ParseTick(Option(argc, argv, "--speed").value_or("1")) != 1) {
