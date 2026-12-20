@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Menu/BreakArts.hpp"
 
 namespace VS::Menu::break_arts {
@@ -18,7 +19,6 @@ constexpr std::int32_t kCategoryRowInfo = 0x216;
 constexpr std::int32_t kCategoryIconStep = 0x04000000;
 constexpr std::int32_t kCategoryDisabled = 1;
 constexpr std::int32_t kCategoryEquipped = 4;
-constexpr int kActionNameCount = 256;
 constexpr int kMenuCenterX = 320;
 constexpr int kNoMenuRow = 40;
 constexpr int kHeaderRow = 1;
@@ -47,7 +47,7 @@ constexpr std::uint32_t kPackedCoordinateMask = 0xFFFFU;
 constexpr int kForceCursorMemoryFlag = 0x10;
 constexpr int kMenuSelectionConfirm = 0;
 constexpr int kMenuSelectionQuit = -2;
-constexpr int kMenuSelectionBack = 0xFFFF;
+constexpr int kMenuSelectionBack = -3;
 
 bool ValidMenuOffset(Host& host, std::uint16_t offset) {
   const std::span<const std::uint16_t> strings = host.MenuStrings();
@@ -63,15 +63,16 @@ bool ValidText(Host& host, TextRef text) {
     case TextKind::kMenuOffset:
       return ValidMenuOffset(host, text.value);
     case TextKind::kActionName:
-      if (text.value < kActionNameCount &&
-          host.ActionNameAvailable(text.value)) {
+      if (host.ActionNameAvailable(text.value)) {
         return true;
       }
       host.Refuse("Break Arts action name is unavailable");
       return false;
     case TextKind::kBattleMenuIndex: {
       const std::span<const std::uint16_t> strings = host.BattleMenuStrings();
-      if (text.value < strings.size() && strings[text.value] < strings.size()) {
+      if (text.value >= 0 &&
+          static_cast<std::size_t>(text.value) < strings.size() &&
+          strings[static_cast<std::size_t>(text.value)] < strings.size()) {
         return true;
       }
       host.Refuse("Break Arts header string index exceeds its halfword table");
@@ -117,10 +118,6 @@ bool CreateRows(Host& host, int row_info, std::span<const Row> rows) {
 }
 
 bool ReadActionUnlocked(Host& host, int action_id, bool& unlocked) {
-  if (action_id < 0 || action_id >= kActionNameCount) {
-    host.Refuse("Break Arts action id exceeds the action table");
-    return false;
-  }
   const std::optional<bool> result = host.ActionUnlocked(action_id);
   if (!result) {
     host.Refuse("Break Arts action table is unavailable");
@@ -190,7 +187,7 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
   if (!WeaponTypeIsValid(host, weapon_type)) {
     return false;
   }
-  const std::optional<int> equipped = host.EquippedWeaponCategory();
+  const std::optional<int> equipped = host.EquippedWeaponMenuType();
   if (!equipped) {
     host.Refuse("Break Arts equipped weapon category is unavailable");
     return false;
@@ -198,11 +195,14 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
   const std::span<const std::uint16_t> strings = host.MenuStrings();
   row_count = 0;
   for (std::size_t art = 0; art < kArtCount; ++art) {
-    const int action_id = host.DaggerArtOneId() +
-                          (weapon_type - 1) * static_cast<int>(kArtCount) +
-                          static_cast<int>(art);
+    const auto action_id =
+        host.BreakArtActionId(weapon_type - 1, static_cast<int>(art) + 1);
+    if (!action_id) {
+      host.Refuse("Break Arts learning action is unavailable");
+      return false;
+    }
     bool unlocked = false;
-    if (!ReadActionUnlocked(host, action_id, unlocked)) {
+    if (!ReadActionUnlocked(host, *action_id, unlocked)) {
       return false;
     }
     if (!unlocked) {
@@ -217,7 +217,7 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
       return false;
     }
     const std::optional<std::uint32_t> restrictions =
-        host.ActionRestrictionFlags(action_id);
+        host.ActionRestrictionFlags(*action_id);
     if (!restrictions) {
       host.Refuse("Break Arts action restrictions are unavailable");
       return false;
@@ -227,11 +227,11 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
       row_type = 1;
     }
     rows[row_count] = {
-        .name = {TextKind::kActionName, static_cast<std::uint16_t>(action_id)},
+        .name = {TextKind::kActionName, *action_id},
         .description = {TextKind::kMenuOffset, description_offset},
         .type = row_type,
     };
-    state.action_ids[row_count] = static_cast<std::uint16_t>(action_id);
+    state.action_ids[row_count] = *action_id;
     ++row_count;
   }
   return true;
@@ -247,12 +247,20 @@ int SelectedRowResult(Host& host) {
 }
 }  // namespace
 
+std::optional<int> MenuWeaponTypeFromEquippedCategory(
+    int equipped_category) noexcept {
+  if (equipped_category == VS::Items::kUnarmedWeaponCategory) {
+    return 1;
+  }
+  if (equipped_category < 1 ||
+      equipped_category >= VS::Items::kUnarmedWeaponCategory) {
+    return std::nullopt;
+  }
+  return equipped_category + 1;
+}
+
 // decomp: MENU1.PRG setHPCost (src/MENU/MENU1.PRG/30.c:16; was _setHPCost).
 void SetHpCost(int action_id, Host& host) {
-  if (action_id < 0 || action_id >= kActionNameCount) {
-    host.Refuse("Break Arts action id exceeds the action table");
-    return;
-  }
   const std::optional<std::uint32_t> flags =
       host.ActionRestrictionFlags(action_id);
   const std::optional<std::uint8_t> cost = host.ActionCost(action_id);
@@ -269,15 +277,13 @@ void SetHpCost(int action_id, Host& host) {
 
 // decomp: MENU1.PRG setNextArtUnlockPointsRemaining
 // (src/MENU/MENU1.PRG/30.c:48; was _setNextArtUnlockPointsRemaining).
-void DrawNextUnlockPoints(int x_offset, int weapon_category, int row,
-                          Host& host) {
-  if (weapon_category < 0 ||
-      weapon_category > static_cast<int>(kCategoryCount) || row < 0 ||
-      row > static_cast<int>(kMaxArtRows)) {
+void DrawNextUnlockPoints(int x_offset, int weapon_type, int row, Host& host) {
+  if (weapon_type < 1 || weapon_type > static_cast<int>(kCategoryCount) ||
+      row < 0 || row > static_cast<int>(kMaxArtRows)) {
     host.Refuse("Break Arts unlock-progress category or row is invalid");
     return;
   }
-  const int category = weapon_category % static_cast<int>(kCategoryCount);
+  const int category = weapon_type - 1;
   const std::optional<int> learned = host.ArtsLearned(category);
   if (!learned || *learned < 0 || *learned > static_cast<int>(kArtCount)) {
     host.Refuse("Break Arts learned-art count is unavailable or invalid");
@@ -426,7 +432,7 @@ std::optional<int> WaitForArtSelection(Context& context) {
       host.Refuse("Break Arts highlighted row exceeds the created rows");
       return 0;
     }
-    const std::uint16_t action_id =
+    const int action_id =
         state.action_ids[static_cast<std::size_t>(highlighted)];
     if (action_id != kMenuSelectionBack) {
       SetHpCost(action_id, host);
@@ -501,7 +507,7 @@ namespace {
 bool BuildWeaponCategoryRows(Context& context,
                              std::array<Row, kCategoryCount>& rows) {
   Host& host = context.host;
-  const std::optional<int> equipped = host.EquippedWeaponCategory();
+  const std::optional<int> equipped = host.EquippedWeaponMenuType();
   if (!equipped) {
     host.Refuse("Break Arts equipped weapon category is unavailable");
     return false;
@@ -520,10 +526,14 @@ bool BuildWeaponCategoryRows(Context& context,
         kCategoryIconStep * static_cast<std::int32_t>(category + 1);
     bool any_unlocked = false;
     for (std::size_t art = 0; art < kArtCount; ++art) {
-      const int action_id =
-          host.DaggerArtOneId() + static_cast<int>(category * kArtCount + art);
+      const auto action_id = host.BreakArtActionId(static_cast<int>(category),
+                                                   static_cast<int>(art) + 1);
+      if (!action_id) {
+        host.Refuse("Break Arts learning action is unavailable");
+        return false;
+      }
       bool unlocked = false;
-      if (!ReadActionUnlocked(host, action_id, unlocked)) {
+      if (!ReadActionUnlocked(host, *action_id, unlocked)) {
         return false;
       }
       if (unlocked) {
@@ -648,7 +658,7 @@ void InitializeArtsMenu(Context& context, ScreenStep& step,
       return;
     }
     host.InitializeInformationBox();
-    const std::optional<int> equipped = host.EquippedWeaponCategory();
+    const std::optional<int> equipped = host.EquippedWeaponMenuType();
     if (!equipped || !WeaponTypeIsValid(host, *equipped)) {
       if (!equipped) {
         host.Refuse("Break Arts equipped weapon category is unavailable");
@@ -669,21 +679,16 @@ void InitializeArtsMenuWithTitle(Context& context, ScreenStep& step) {
 }
 
 void HandleArtsMenu(Context& context, ScreenStep& step) {
-  Host& host = context.host;
   const int selected = UpdateArtList(0, context);
   if (selected == kMenuSelectionConfirm) {
     return;
   }
-  if (selected > 0) {
-    if (selected == kMenuSelectionBack) {
-      step = ScreenStep::kWeaponCategoryMenu;
-      UpdateWeaponCategories(1, context);
-    } else if (selected < kActionNameCount) {
-      context.state.selected_action = static_cast<std::uint16_t>(selected);
-      step = ScreenStep::kExecuteArt;
-    } else {
-      host.Refuse("Break Arts returned an invalid action selection");
-    }
+  if (selected == kMenuSelectionBack) {
+    step = ScreenStep::kWeaponCategoryMenu;
+    UpdateWeaponCategories(1, context);
+  } else if (selected > 0) {
+    context.state.selected_action = selected;
+    step = ScreenStep::kExecuteArt;
   } else if (selected != kMenuSelectionQuit) {
     step = ScreenStep::kExitToMainMenu;
   } else {

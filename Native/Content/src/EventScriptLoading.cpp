@@ -51,7 +51,8 @@ std::expected<std::shared_ptr<const EventScript>, std::string> LoadEventScript(
   }
   auto references = LoadEventReferences(store);
   if (!references) return std::unexpected(references.error());
-  auto document = ParseEventDocument(*bytes, path, references->get());
+  auto document =
+      ParseEventDocument(*bytes, path, references->get(), store.Actions());
   if (!document) return std::unexpected(document.error());
   if (output == nullptr && document->origin) {
     return std::unexpected(std::format(

@@ -231,7 +231,7 @@ int func_800F9800(void) {
             "F00059": ("PlayLiveWeaponHitSounds", "BATTLE/BATTLE.PRG", 0x8006C5AC),
             "F00061": ("ApplyLiveActionSourceEffects", "BATTLE/BATTLE.PRG", 0x8006CA20),
             "F00156": ("BeginLiveActorDefeatAnimation", "BATTLE/BATTLE.PRG", 0x80074A20),
-            "F01851": ("ApplyLiveLearnedActionUnlocks", "BATTLE/INITBTL.PRG", 0x800F9818),
+            "F01851": ("ApplyLearnedActionUnlocks", "BATTLE/INITBTL.PRG", 0x800F9818),
         }
         with (Path(__file__).parent / "owned.csv").open(encoding="utf-8", newline="") as table:
             owned = {row["id"]: row for row in csv.DictReader(table)}
@@ -240,7 +240,12 @@ int func_800F9800(void) {
                 binding = f"VS::Battle::{name}"
                 self.assertEqual(copy_fixups.OWNED_CALL_BINDINGS[identifier], binding)
                 self.assertIn((module, address, binding), copy_fixups.MODULE_BINDING_ENTRIES)
-                self.assertEqual(owned[identifier]["path"], r"Native\Game\src\Battle\ActionOutcomes.cpp")
+                source_path = (
+                    r"Native\Game\src\Battle\ActionOutcomesLive.cpp"
+                    if identifier == "F01851"
+                    else r"Native\Game\src\Battle\ActionOutcomes.cpp"
+                )
+                self.assertEqual(owned[identifier]["path"], source_path)
                 self.assertEqual(copy_fixups.NATIVE_HELPER_HEADERS[binding],
                                  r"Native\Game\include\Battle\ActionOutcomesLive.hpp")
         generated = (Path(__file__).resolve().parents[2] / r"Native\Game\src\Battle\ActionFlow.cpp").read_text(
@@ -5337,7 +5342,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         )
         core = (root / "Native/Game/include/Menu/BreakArts.hpp").read_text()
         self.assertIn("kMaxArtRows = kArtCount + 1;", core)
-        self.assertIn("std::array<std::uint16_t, kMaxArtRows> action_ids{}", core)
+        self.assertIn("std::array<int, kMaxArtRows> action_ids{}", core)
         self.assertIn("class Screen {", core)
 
         # The framework owns one screen instance (#60): no global state, no

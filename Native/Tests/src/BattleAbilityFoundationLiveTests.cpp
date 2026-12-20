@@ -11,13 +11,17 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
+#include "Battle/ActionOutcomesLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/LearningCatalog.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Diagnostics/PlayerObservation.hpp"
 #include "Input/ControllerLive.hpp"
@@ -45,7 +49,6 @@ using equipment_detail_tests::ArrayRestore;
 using equipment_detail_tests::ValueRestore;
 using menu_unlock_tests::UnlockNotifications;
 constexpr int kAction = 24;
-constexpr int kArtAction = 184;
 constexpr int kDefenseAction = 47;
 constexpr int kAbilitiesState = 0;
 // The main menu's Battle Abilities entry and its submenu state byte.
@@ -72,9 +75,15 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
       VS::Battle::characterState};
   ValueRestore<decltype(VS::State::artsStatus)> saved_progress{
       VS::State::artsStatus};
+  ValueRestore<decltype(VS::State::unlockedActionIds)> saved_action_unlocks{
+      VS::State::unlockedActionIds};
+  ArrayRestore<std::uint8_t, std::size(VS::State::learnedActionFlags)>
+      saved_legacy_unlocks{VS::State::learnedActionFlags};
   ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
   ArrayRestore<ActionDefinition, std::size(VS::Battle::actionDefinitions)>
       saved_actions{VS::Battle::actionDefinitions.data()};
+  ValueRestore<decltype(VS::Battle::nativeActionDefinitions)>
+      saved_native_actions{VS::Battle::nativeActionDefinitions};
   ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityStrings)>
       saved_ability_text{abilities::battleAbilityStrings};
   ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityMenuStrings)>
@@ -97,6 +106,16 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
 
   LiveFoundationFixture() {
     learning.Publish();
+    const auto actions = VS::test_support::SyntheticActions();
+    const auto* store = VS::Content::DataStore::Get();
+    REQUIRE(store != nullptr);
+    const auto* catalog = store->Actions();
+    REQUIRE(catalog != nullptr);
+    REQUIRE(VS::Battle::BuildActionTable(*catalog, actions.effects,
+                                         VS::Battle::actionDefinitions,
+                                         VS::Battle::nativeActionDefinitions));
+    VS::State::ClearActionUnlocks();
+    VS::Battle::SyncLiveActionUnlockCompatibility();
     VS::Battle::characterState = &actor;
     actor.equipped_weapon_category = 1;
     VS::State::artsStatus = {};
@@ -143,8 +162,8 @@ struct LiveTerminalFixture : LiveFoundationFixture {
     std::ranges::fill(VS::Battle::defenseAbilityActionIds, char{0});
     VS::Battle::chainAbilityActionIds[0] = kAction;
     VS::Battle::defenseAbilityActionIds[0] = kDefenseAction;
-    VS::Battle::actionDefinitions[kAction].unlocked = 1;
-    VS::Battle::actionDefinitions[kDefenseAction].unlocked = 1;
+    VS::Battle::SetLiveActionUnlocked(kAction, true);
+    VS::Battle::SetLiveActionUnlocked(kDefenseAction, true);
     std::ranges::fill(VS::Battle::actionDefinitions[kDefenseAction].name,
                       static_cast<char>(0xE7));
     VS::Battle::actionDefinitions[kDefenseAction].name[0] = 2;
@@ -240,13 +259,33 @@ TEST_CASE("MENU2 unlock notice unlocks a Break Art and reload ends its timer",
   const UnlockNotifications unlock(true, false);
   REQUIRE(UnlockNotifications::Advance() ==
           UnlockNotifications::kUpdateBreakArt);
-  CHECK(VS::Battle::actionDefinitions[kArtAction].unlocked == 1);
+  CHECK(VS::State::IsActionUnlocked(VS::Content::BreakArtActionIdentity(1, 1)));
   // The notice waits out its timer once the box is open.
   VS::Menu::textBoxes[kInformationBox].flags.done = 1;
   CHECK(UnlockNotifications::Advance() == UnlockNotifications::kUpdateBreakArt);
   // A completed MENU2 load ends the screen, so its timer starts expired.
   CHECK(load.Complete() == 1);
   CHECK(UnlockNotifications::Advance() == UnlockNotifications::kCheckBreakArt);
+}
+
+TEST_CASE("Overlay unlock synchronization includes native-only actions",
+          "[battle-abilities-live][action-unlock]") {
+  const LiveFoundationFixture fixture;
+  const auto identity = VS::Content::BreakArtActionIdentity(1, 1);
+  const auto runtime_index = VS::Battle::LiveActionRuntimeIndex(identity);
+  REQUIRE(runtime_index.has_value());
+  REQUIRE(*runtime_index >=
+          static_cast<int>(VS::Battle::actionDefinitions.size()));
+  VS::Battle::SetLiveActionUnlocked(*runtime_index, true);
+  auto* definition =
+      VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(*runtime_index));
+  REQUIRE(definition != nullptr);
+  definition->unlocked = 0;
+
+  VS::Battle::ApplyLearnedActionUnlocks();
+
+  CHECK(VS::State::IsActionUnlocked(identity));
+  CHECK(definition->unlocked == 1);
 }
 
 TEST_CASE("MENU2 unlock notice counts an ability once across a reload",

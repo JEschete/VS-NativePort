@@ -170,9 +170,3 @@ const VS::Title::InventoryTemplateRow
          0x31000000, 0x32000000, 0x33000000, 0x34000000, 0x35000000, 0x36000000,
          0x37000000, 0x38000000, 0x39000000, 0x3A000000, 0x3B000000, 0x3C000000,
          0x3D000000, 0x3E000000, 0x3F000000, 0x40000000}};
-
-// decomp: actionsLearned (actionsLearned@TITLE/TITLE.PRG)
-const std::int32_t
-    VS::Title::kInitialLearnedActionBits[VS::Title::kLearnedActionWords] = {
-        0x0074FE7F, 0x00000000, 0x00000000, 0x00000000,
-        -131837,    0x007EFEFD, 0x00000000, -1};

@@ -3,7 +3,7 @@ import re
 from .chests import RoomChestClaim
 from .controller import InputAction, direction_buttons
 from .observations import Frame
-from .navigation import TerrainNavigator
+from .navigation import TERRAIN_EXHAUSTED, TerrainNavigator
 
 
 class PhysicalDoor:
@@ -31,6 +31,7 @@ class PhysicalDoor:
         # Directional taps that turn Ashley toward a door already inside its opening radius.
         self.face_attempts = 0
         self.navigator = TerrainNavigator()
+        self.navigation_fallback_reason: str | None = None
         self.gate_hostiles_seen = False
         self.gate_quiet_tick: int | None = None
         self.gate_observations: list[dict] = []
@@ -79,13 +80,20 @@ class PhysicalDoor:
     def navigation_request(self, frame: Frame, avoid_hostiles: bool = False) -> dict | None:
         if (self.contract is None or self.waiting_for_gate or self.arrival_tick is not None or self.blocked_reason
                 or frame.player is None or not frame.raw.get("navigation", {}).get("available")
+                or self.navigation_fallback_reason is not None
                 or (frame.zone, frame.room) != (self.source_zone, self.source_room)):
             return None
         destination = (self.contract["tile_x"] * 128 + 64, self.contract["tile_z"] * 128 + 64)
         # Inside the opening radius an unfaced door is turned toward directly; terrain may end at its threshold.
         if self.opening_range(frame) and not self.facing(frame):
             return None
-        return self.navigator.request(frame, destination, avoid_hostiles=avoid_hostiles)
+        try:
+            return self.navigator.request(frame, destination, avoid_hostiles=avoid_hostiles)
+        except ValueError as error:
+            if str(error) not in TERRAIN_EXHAUSTED:
+                raise
+            self.navigation_fallback_reason = str(error)
+            return None
 
     def facing(self, frame: Frame) -> bool:
         navigation = frame.raw.get("navigation", {})
@@ -187,7 +195,8 @@ class PhysicalDoor:
             if buttons:
                 self.face_attempts += 1
                 return InputAction(buttons, 2, "turn toward the authored door before opening it")
-        if frame.raw.get("navigation", {}).get("available"):
+        if (frame.raw.get("navigation", {}).get("available")
+                and self.navigation_fallback_reason is None):
             return self.navigator.step(frame)
         buttons = direction_buttons(dx, dz, frame.camera_yaw)
         if not buttons:
@@ -244,6 +253,7 @@ class PhysicalDoor:
             "jump_attempts": self.jump_attempts,
             "axis_attempts": self.axis_attempts,
             "navigation_feedback": self.navigator.feedback,
+            "navigation_fallback_reason": self.navigation_fallback_reason,
             "waiting_for_gate": self.waiting_for_gate,
             "gate_observations": self.gate_observations,
             "chest": self.chest.result() if self.chest is not None else None,

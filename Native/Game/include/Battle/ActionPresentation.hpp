@@ -56,9 +56,9 @@ class ActionPresentationWorld {
   virtual void SetField(AbilityField field, int value) = 0;
   virtual std::uint8_t ChainSlot() = 0;
   virtual std::uint8_t MappedChain(std::size_t slot) = 0;
-  virtual bool HasPresentation(std::uint16_t action) = 0;
-  virtual std::uint8_t Effect(std::uint16_t action) = 0;
-  virtual std::uint8_t Zoom(std::uint16_t action) = 0;
+  virtual bool HasPresentation(int action) = 0;
+  virtual std::uint8_t Effect(int action) = 0;
+  virtual std::uint8_t Zoom(int action) = 0;
   virtual std::uint32_t PlayerStatuses() = 0;
   virtual void SetFlag(int flag) = 0;
   // Uses the current selection's focus at call entry.
@@ -118,7 +118,7 @@ class ActionPresentationWorld {
   virtual void QueueAsset(PresentationAsset asset) = 0;
   virtual void HideHud() = 0;
   virtual bool InformationEnabled() = 0;
-  virtual void ShowAction(std::uint16_t action) = 0;
+  virtual void ShowAction(int action) = 0;
 };
 bool StartActionAnimation(ActionPresentationWorld& world);
 void AdvanceActionEffectPhase(ActionPresentationWorld& world);

@@ -19,7 +19,7 @@ inline constexpr std::uint16_t kMaxEnemyClassKills = 0xFFFF;
 inline constexpr std::uint8_t kMaxStreak = 100;
 inline constexpr std::uint32_t kMaxStreakScore = 999'999'999;
 // The action ids that extend the weapon kill streak, as the original checked.
-inline constexpr std::uint16_t kWeaponStreakActionLimit = 40;
+inline constexpr int kWeaponStreakActionLimit = 40;
 
 struct KillScore {
   std::array<std::uint16_t, kEnemyClassCount> enemy_kills{};
@@ -56,14 +56,13 @@ struct DefeatedEnemy {
 bool RecordEnemyKill(KillScore& score, const DefeatedEnemy& enemy) noexcept;
 
 // True for the actions that extend the weapon kill streak.
-[[nodiscard]] constexpr bool ExtendsWeaponKillStreak(
-    std::uint16_t action_id) noexcept {
+[[nodiscard]] constexpr bool ExtendsWeaponKillStreak(int action_id) noexcept {
   return action_id < kWeaponStreakActionLimit;
 }
 
 // decomp: BATTLE.PRG updateWeaponKillStreak (src/BATTLE/BATTLE.PRG/146C.c:1448;
 // was _updateWeaponKillStreak). An action that ExtendsWeaponKillStreak extends
 // the weapon kill streak, restarting it when the blade category changed.
-void UpdateWeaponKillStreak(KillScore& score, std::uint16_t action_id,
+void UpdateWeaponKillStreak(KillScore& score, int action_id,
                             std::uint8_t blade_category) noexcept;
 }  // namespace VS::State

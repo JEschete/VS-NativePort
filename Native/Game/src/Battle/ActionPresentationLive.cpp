@@ -93,9 +93,10 @@ VS::Battle::ActorStats& Stats(int slot) {
   Require(stats != nullptr);
   return *stats;
 }
-ActionDefinition& Definition(std::uint16_t action) {
-  Require(action < std::size(VS::Battle::actionDefinitions));
-  return VS::Battle::actionDefinitions[action];
+ActionDefinition& Definition(int action) {
+  auto* definition = VS::Battle::ActionDefinitionAt(action);
+  Require(definition != nullptr);
+  return *definition;
 }
 Menu::Framework::ActionSelection& MenuSelection() {
   Require(VS::Battle::actionSelection != nullptr);
@@ -195,13 +196,13 @@ class LiveWorld final : public ActionPresentationWorld {
     return static_cast<std::uint8_t>(
         VS::Input::LiveSettings().mapped_chain_abilities[slot]);
   }
-  bool HasPresentation(std::uint16_t action) override {
+  bool HasPresentation(int action) override {
     return Definition(action).returns_to_menu_on_cancel != 0;
   }
-  std::uint8_t Effect(std::uint16_t action) override {
+  std::uint8_t Effect(int action) override {
     return Definition(action).effect_id;
   }
-  std::uint8_t Zoom(std::uint16_t action) override {
+  std::uint8_t Zoom(int action) override {
     return static_cast<std::uint8_t>(Definition(action).camera_zoom_mode);
   }
   std::uint32_t PlayerStatuses() override {
@@ -244,7 +245,7 @@ class LiveWorld final : public ActionPresentationWorld {
     return MenuSelection().selection_kind;
   }
   std::uint16_t SelectedItem() override {
-    return Menu::Framework::ExecuteAbilityItem(MenuSelection());
+    return Menu::Framework::ExecuteAbilityItem(MenuSelection(), true);
   }
   void ConsumeItem(std::uint16_t item) override {
     Items::ConsumeLiveMiscItem(item);
@@ -353,7 +354,7 @@ class LiveWorld final : public ActionPresentationWorld {
   bool InformationEnabled() override {
     return VS::Input::LiveSettings().information != 0;
   }
-  void ShowAction(std::uint16_t action) override {
+  void ShowAction(int action) override {
     constexpr int kActionNotification = 0xB;
     Menu::ShowLiveSceneNotification(kActionNotification, action, 1);
   }

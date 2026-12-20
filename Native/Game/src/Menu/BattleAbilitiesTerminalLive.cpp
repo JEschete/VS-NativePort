@@ -7,6 +7,7 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/LearningLive.hpp"
@@ -215,7 +216,7 @@ class LiveListHost final : public AbilityListHost {
             actions.size()};
   }
   bool ActionUnlocked(std::uint8_t action) const override {
-    return VS::Battle::actionDefinitions[action].unlocked != 0;
+    return VS::Battle::LiveActionUnlocked(action);
   }
   void StoreLearnedAction(AbilityKind kind, int index,
                           std::uint8_t action) override {

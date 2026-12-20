@@ -3,8 +3,6 @@
 
 #include <array>
 
-#include "Save/Snapshot.hpp"
-
 namespace VS::Battle {
 namespace {
 constexpr std::uint8_t kDynamicSpawn = 0x80;
@@ -92,14 +90,4 @@ int BeginActorDefeatAnimation(int actor, ActorDefeatWorld& world) {
   return world.Spawn(actor) != kDynamicSpawn || actor == 0 ? 1 : 0;
 }
 
-// decomp: func_800F9818 (src/BATTLE/INITBTL.PRG/18.c:251).
-void ApplyLearnedActionUnlocks(LearnedActionWorld& world) {
-  constexpr std::uint8_t kFirstBit = 0x80;
-  for (std::size_t index = 0; index < Save::kLearnedActionCount; ++index) {
-    const auto learned =
-        world.LearnedByte(index / Save::kActionsPerLearnedByte);
-    const auto mask = kFirstBit >> (index % Save::kActionsPerLearnedByte);
-    world.SetUnlocked(index, (learned & mask) != 0);
-  }
-}
 }  // namespace VS::Battle

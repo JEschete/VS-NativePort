@@ -7,6 +7,7 @@
 #include <iterator>
 
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/LearningLive.hpp"
@@ -65,12 +66,21 @@ std::span<const std::uint8_t> MenuTextBytes(std::size_t offset) {
       std::span<const std::uint16_t>(battleAbilityMenuStrings).subspan(offset));
 }
 
-// An action's name through the end of the action table: the row builder
-// reads past name[24] as the original did.
-std::span<const std::uint8_t> ActionNameBytes(std::uint8_t action) {
+// A legacy name extends through its table record; native names use their
+// bounded definition field.
+std::span<const std::uint8_t> ActionNameBytes(int action) {
+  if (action < 0) return {};
+  auto* definition =
+      VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(action));
+  if (definition == nullptr) return {};
+  if (static_cast<std::size_t>(action) >=
+      std::size(VS::Battle::actionDefinitions)) {
+    return {reinterpret_cast<const std::uint8_t*>(definition->name.data()),
+            definition->name.size()};
+  }
   const auto table = std::as_bytes(std::span(VS::Battle::actionDefinitions));
-  const auto* name = reinterpret_cast<const std::byte*>(
-      VS::Battle::actionDefinitions[action].name.data());
+  const auto* name =
+      reinterpret_cast<const std::byte*>(definition->name.data());
   const auto rest =
       table.subspan(static_cast<std::size_t>(name - table.data()));
   return {reinterpret_cast<const std::uint8_t*>(rest.data()), rest.size()};
@@ -111,6 +121,9 @@ class LiveProgress final : public UnlockProgress {
                                          int tier) const override {
     return VS::Battle::LiveBreakArtRequirement(category, tier);
   }
+  std::optional<int> BreakArtActionId(int category, int tier) const override {
+    return VS::Battle::LiveNextBreakArtAction(category, tier);
+  }
   int BattleAbilitiesUnlocked() const override {
     return VS::State::artsStatus.kills.battle_abilities_unlocked;
   }
@@ -124,11 +137,11 @@ class LiveProgress final : public UnlockProgress {
   int TotalKills() const override {
     return VS::State::artsStatus.kills.total_kills;
   }
-  bool ActionUnlocked(std::uint8_t action) const override {
-    return VS::Battle::actionDefinitions[action].unlocked != 0;
+  bool ActionUnlocked(int action) const override {
+    return VS::Battle::LiveActionUnlocked(action);
   }
-  void UnlockAction(std::uint8_t action) override {
-    VS::Battle::actionDefinitions[action].unlocked = 1;
+  void UnlockAction(int action) override {
+    VS::Battle::SetLiveActionUnlocked(action, true);
   }
 };
 
@@ -142,11 +155,18 @@ class LiveBreakArtHost final : public BreakArtUnlockHost {
   void InitializeInformationBox() override {
     ctx_.host.InitInformationBox(InformationHeader::kCheck);
   }
-  void SetBreakArtMessage(int weapon, std::uint8_t action) override {
+  void SetBreakArtMessage(int weapon, int action) override {
     VS::Battle::stringContext.strings[0] =
         MenuText(battleAbilityMenuStrings[weapon]);
-    VS::Battle::stringContext.strings[1] =
-        VS::Battle::actionDefinitions[action].name.data();
+    auto* definition =
+        action >= 0
+            ? VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(action))
+            : nullptr;
+    if (definition == nullptr) {
+      Refuse("Break Art action definition is unavailable");
+      return;
+    }
+    VS::Battle::stringContext.strings[1] = definition->name.data();
     Framework::SetInformationMessage(
         ctx_,
         MenuTextBytes(menu2_battle_abilities_menu::offset::kBreakArtUnlock));
@@ -227,7 +247,7 @@ class LiveAbilityHost final : public AbilityUnlockHost {
     Framework::CreateMenuRows(ctx_, static_cast<int>(kAbilityCategoryCount),
                               kCategoryRowInfo, texts, types, true);
   }
-  bool ShowAbilityList(AbilityKind kind, std::span<const std::uint8_t> actions,
+  bool ShowAbilityList(AbilityKind kind, std::span<const int> actions,
                        int visible_rows, bool force_cursor) override {
     if (actions.size() > kUnlockableAbilityCount) {
       Refuse("unlock list longer than the unlockable abilities");
@@ -257,10 +277,17 @@ class LiveAbilityHost final : public AbilityUnlockHost {
   bool MenuRowsIdle() const override {
     return Framework::AreMenuRowsIdle(ctx_);
   }
-  void SetAbilityMessage(bool all_unlocked, std::uint8_t action) override {
+  void SetAbilityMessage(bool all_unlocked, int action) override {
     if (!all_unlocked) {
-      VS::Battle::stringContext.strings[1] =
-          VS::Battle::actionDefinitions[action].name.data();
+      auto* definition =
+          action >= 0
+              ? VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(action))
+              : nullptr;
+      if (definition == nullptr) {
+        Refuse("ability action definition is unavailable");
+        return;
+      }
+      VS::Battle::stringContext.strings[1] = definition->name.data();
     }
     Framework::SetInformationMessage(
         ctx_,
@@ -352,13 +379,10 @@ class LiveRowsHost final : public AbilityRowsHost {
     if (index + 1 >= memory.size()) return {};
     return {memory[index], memory[index + 1]};
   }
-  std::optional<std::uint8_t> ActionAt(AbilityMenuType type,
-                                       int index) const override {
+  std::optional<int> ActionAt(AbilityMenuType type, int index) const override {
     return AbilityActionAt(screen_, type, index);
   }
-  void SetRiskCost(std::uint8_t action) override {
-    SetLiveRiskCost(ctx_, action);
-  }
+  void SetRiskCost(int action) override { SetLiveRiskCost(ctx_, action); }
   std::span<std::uint16_t> AllocateAbilityText(std::size_t words) override {
     if (words > screen_.ability_text.size()) return {};
     return std::span(screen_.ability_text).first(words);

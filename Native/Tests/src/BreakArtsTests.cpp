@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -34,9 +35,10 @@ class FakeHost final : public break_arts::Host {
   std::vector<std::uint16_t> menu_strings =
       std::vector<std::uint16_t>(break_arts::kMenuStringHalfwords);
   std::vector<std::uint16_t> battle_strings = std::vector<std::uint16_t>(32);
-  std::array<std::uint8_t, 256> costs{};
-  std::array<std::uint32_t, 256> restrictions{};
-  std::array<bool, 256> unlocked{};
+  std::map<int, std::uint8_t> costs;
+  std::map<int, std::uint32_t> restrictions;
+  std::map<int, bool> unlocked;
+  std::array<std::array<int, 4>, 10> break_art_actions{};
   std::array<int, 12> learned{};
   std::array<int, 10> kills{};
   std::array<std::array<int, 4>, 15> requirements{};
@@ -47,7 +49,6 @@ class FakeHost final : public break_arts::Host {
   std::uint16_t view_name_offset = 400;
   std::uint16_t view_description_offset = 401;
   std::uint16_t header_index = 5;
-  std::int32_t dagger_art_one = 184;
   std::uint8_t cursor_memory = 3;
   bool rows_idle = true;
   bool menu_item_succeeds = true;
@@ -72,6 +73,10 @@ class FakeHost final : public break_arts::Host {
     }
     for (std::size_t category = 0; category < break_arts::kCategoryCount;
          ++category) {
+      for (std::size_t tier = 0; tier < break_arts::kArtCount; ++tier) {
+        break_art_actions[category][tier] =
+            static_cast<int>(184 + category * 4 + tier);
+      }
       for (std::size_t part = 0; part < 3; ++part) {
         menu_strings[category * 3 + part] =
             static_cast<std::uint16_t>(100 + category * 3 + part);
@@ -102,29 +107,27 @@ class FakeHost final : public break_arts::Host {
     return view_description_offset;
   }
   std::uint16_t BreakArtsHeaderIndex() const override { return header_index; }
-  std::int32_t DaggerArtOneId() const override { return dagger_art_one; }
-  std::optional<std::uint8_t> ActionCost(int action_id) override {
-    if (action_id < 0 || action_id >= static_cast<int>(costs.size())) {
+  std::optional<int> BreakArtActionId(int category, int tier) override {
+    if (category < 0 ||
+        category >= static_cast<int>(break_art_actions.size()) || tier < 1 ||
+        tier > static_cast<int>(break_art_actions[0].size())) {
       return std::nullopt;
     }
-    return costs[static_cast<std::size_t>(action_id)];
+    return break_art_actions[static_cast<std::size_t>(category)]
+                            [static_cast<std::size_t>(tier - 1)];
+  }
+  std::optional<std::uint8_t> ActionCost(int action_id) override {
+    return action_id >= 0 ? std::optional{costs[action_id]} : std::nullopt;
   }
   std::optional<std::uint32_t> ActionRestrictionFlags(int action_id) override {
-    if (action_id < 0 || action_id >= static_cast<int>(restrictions.size())) {
-      return std::nullopt;
-    }
-    return restrictions[static_cast<std::size_t>(action_id)];
+    return action_id >= 0 ? std::optional{restrictions[action_id]}
+                          : std::nullopt;
   }
   std::optional<bool> ActionUnlocked(int action_id) override {
-    if (action_id < 0 || action_id >= static_cast<int>(unlocked.size())) {
-      return std::nullopt;
-    }
-    return unlocked[static_cast<std::size_t>(action_id)];
+    return action_id >= 0 ? std::optional{unlocked[action_id]} : std::nullopt;
   }
-  bool ActionNameAvailable(int action_id) override {
-    return action_id >= 0 && action_id < static_cast<int>(unlocked.size());
-  }
-  std::optional<int> EquippedWeaponCategory() override { return equipped; }
+  bool ActionNameAvailable(int action_id) override { return action_id >= 0; }
+  std::optional<int> EquippedWeaponMenuType() override { return equipped; }
   std::optional<int> ArtsLearned(int category) override {
     if (category < 0 || category >= static_cast<int>(learned.size())) {
       return std::nullopt;
@@ -215,7 +218,7 @@ TEST_CASE("Break Arts DrawNextUnlockPoints uses category progress",
   host.learned[0] = 2;
   host.kills[0] = 17;
   host.requirements[0][2] = 25;
-  break_arts::DrawNextUnlockPoints(10, 10, 2, host);
+  break_arts::DrawNextUnlockPoints(10, 1, 2, host);
   REQUIRE(host.drawings.size() == 2);
   CHECK((host.drawings[0] ==
          std::pair<std::string, std::uint32_t>{"NEXT", 0x005200D8}));
@@ -223,7 +226,7 @@ TEST_CASE("Break Arts DrawNextUnlockPoints uses category progress",
          std::pair<std::string, std::uint32_t>{"#8PT", 0x00520138}));
   host.drawings.clear();
   host.learned[0] = 4;
-  break_arts::DrawNextUnlockPoints(10, 10, 2, host);
+  break_arts::DrawNextUnlockPoints(10, 1, 2, host);
   CHECK(host.drawings.empty());
   break_arts::DrawNextUnlockPoints(10, 11, 2, host);
   CHECK(host.refusals.size() == 1);
@@ -233,8 +236,8 @@ TEST_CASE(
     "decimals",
     "[menu-break-arts][learning-catalog]") {
   FakeHost host;
-  host.kills[1] = 65535;
-  host.requirements[1][0] = 2147483647;
+  host.kills[0] = 65535;
+  host.requirements[0][0] = 2147483647;
   break_arts::DrawNextUnlockPoints(0, 1, 0, host);
   REQUIRE(host.drawings.size() == 1);
   CHECK(host.drawings[0].first == "#NEXT 2147418112PT");
@@ -275,6 +278,37 @@ TEST_CASE("Break Arts UpdateArtList creates action and view rows",
   CHECK(host.cursor_memory == 3);
 }
 
+TEST_CASE("Break Arts rows retain native action runtime identities",
+          "[menu-break-arts][action-catalog]") {
+  FakeHost host;
+  constexpr int action = 70000;
+  host.break_art_actions[2][0] = action;
+  host.unlocked[action] = true;
+  break_arts::State state{};
+  state.art_list.step = break_arts::ArtListStep::kInit;
+  state.art_list.weapon_type = 3;
+  break_arts::Context context{.state = state, .host = host};
+
+  CHECK(break_arts::UpdateArtList(0, context) == 0);
+  CHECK(break_arts::UpdateArtList(0, context) == 0);
+
+  REQUIRE(host.created_rows.size() == 1);
+  REQUIRE(host.created_rows[0].rows.size() == 2);
+  CHECK(host.created_rows[0].rows[0].name ==
+        break_arts::TextRef{break_arts::TextKind::kActionName, action});
+  CHECK(state.art_list.action_ids[0] == action);
+}
+
+TEST_CASE("Break Arts maps equipped categories to menu weapon types",
+          "[menu-break-arts]") {
+  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(10) == 1);
+  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(1) == 2);
+  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(2) == 3);
+  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(9) == 10);
+  CHECK_FALSE(break_arts::MenuWeaponTypeFromEquippedCategory(0));
+  CHECK_FALSE(break_arts::MenuWeaponTypeFromEquippedCategory(11));
+}
+
 TEST_CASE("Break Arts UpdateArtList confirms and returns a row",
           "[menu-break-arts]") {
   FakeHost host;
@@ -285,7 +319,7 @@ TEST_CASE("Break Arts UpdateArtList confirms and returns a row",
   state.art_list.row_count = 2;
   state.art_list.remaining_rows = 1;
   state.art_list.action_ids[0] = 184;
-  state.art_list.action_ids[1] = 0xFFFF;
+  state.art_list.action_ids[1] = -3;
   break_arts::Context context{.state = state, .host = host};
   host.selected_row = -1;
   CHECK(break_arts::UpdateArtList(0, context) == 0);
@@ -293,7 +327,7 @@ TEST_CASE("Break Arts UpdateArtList confirms and returns a row",
   host.selected_row = 1;
   CHECK(break_arts::UpdateArtList(0, context) == 0);
   CHECK(host.cleared_rows.back() == 1);
-  CHECK(break_arts::UpdateArtList(0, context) == 0xFFFF);
+  CHECK(break_arts::UpdateArtList(0, context) == -3);
 }
 
 // Issue #462: the slide steps are unsigned bytes. Step 10 is 128 on the disc,
@@ -302,12 +336,12 @@ TEST_CASE("Break Arts UpdateArtList confirms and returns a row",
 TEST_CASE("Break Arts UpdateArtList slides the unlock progress unsigned",
           "[menu-break-arts]") {
   FakeHost host;
-  host.kills[1] = 3;
-  host.requirements[1][0] = 10;
+  host.kills[2] = 3;
+  host.requirements[2][0] = 10;
   host.row_animation_steps[10] = 128;
   break_arts::State state{};
   state.art_list.step = break_arts::ArtListStep::kWaitForSelection;
-  state.art_list.weapon_type = 1;
+  state.art_list.weapon_type = 3;
   state.art_list.row_count = 2;
   state.art_list.remaining_rows = 2;
   state.art_list.animation_index = 10;

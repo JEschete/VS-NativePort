@@ -3,6 +3,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,6 +24,7 @@
 #include "Content/ZoneTables.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/EventScriptConversion.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/PublishedEvents.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
@@ -542,4 +544,87 @@ TEST_CASE("Event splash references migrate source aliases to semantic artwork",
       content::ParseEventDocument(Bytes(written), "native splash", &references);
   if (!reloaded) FAIL(reloaded.error());
   CHECK(reloaded->script == loaded->script);
+}
+
+TEST_CASE("Native event scripts name unlocked actions by identity",
+          "[event-script][action-unlock]") {
+  VS::test_support::ActionRoot root;
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto* stock = store->Actions();
+  REQUIRE(stock != nullptr);
+  auto actions = *stock;
+  constexpr std::size_t kRuntimeIndex = 70000;
+  actions.native_actions.resize(kRuntimeIndex - content::kActionCount + 1);
+  content::ActionRule native{};
+  native.id = "action.native-script";
+  native.name = "Native script action";
+  actions.native_actions.back() = native;
+  const auto runtime_index = actions.RuntimeIndex(native.id);
+  REQUIRE(runtime_index);
+  REQUIRE(*runtime_index > std::numeric_limits<std::uint16_t>::max());
+  CHECK(*runtime_index == static_cast<int>(kRuntimeIndex));
+
+  const std::string text =
+      R"({"schema":"vs.event-script","schema_version":1,"id":"event.native-action","script":{"instructions":[{"op":"run_special_operation","operation":"unlock_action","argument":"action.native-script"},{"op":"finish_event"}]}})";
+  const auto parsed = content::ParseEventDocument(Bytes(text), "native action",
+                                                  nullptr, &actions);
+  if (!parsed) FAIL(parsed.error());
+  const auto& unlock = parsed->script.instructions.front();
+  CHECK(unlock.arguments[1] == *runtime_index);
+
+  const std::string written =
+      content::FormatEventDocument(*parsed, nullptr, &actions);
+  CHECK(written.find(R"("argument": "action.native-script")") !=
+        std::string::npos);
+  const auto restored = content::ParseEventDocument(
+      Bytes(written), "restored action", nullptr, &actions);
+  if (!restored) FAIL(restored.error());
+  CHECK(restored->script == parsed->script);
+
+  const auto native_bytes =
+      content::EncodeEventScriptBytes(parsed->script, nullptr, "native action");
+  CHECK_FALSE(native_bytes);
+  if (!native_bytes) {
+    CHECK(native_bytes.error().find("original 8-bit field") !=
+          std::string::npos);
+  }
+
+  const std::string legacy_text =
+      R"({"schema":"vs.event-script","schema_version":1,"id":"event.legacy-action","script":{"instructions":[{"op":"run_special_operation","operation":"unlock_action","argument":12},{"op":"finish_event"}]}})";
+  const auto legacy = content::ParseEventDocument(
+      Bytes(legacy_text), "legacy action", nullptr, &actions);
+  if (!legacy) FAIL(legacy.error());
+  CHECK(legacy->script.instructions.front().arguments[1] == 12);
+  CHECK(content::FormatEventDocument(*legacy, nullptr, &actions)
+            .find(R"("argument": 12)") != std::string::npos);
+
+  const std::string wrong_operation =
+      ReplacedOnce(text, "unlock_action", "force_skip");
+  const auto refused = content::ParseEventDocument(
+      Bytes(wrong_operation), "wrong action operation", nullptr, &actions);
+  CHECK_FALSE(refused);
+  if (!refused) {
+    CHECK(refused.error().find("only for unlock_action") != std::string::npos);
+  }
+}
+
+TEST_CASE("Subroutine arguments stay numeric without an action catalog",
+          "[event-script][action-unlock]") {
+  const std::string text =
+      R"({"schema":"vs.event-script","schema_version":1,"id":"event.subroutine","script":{"instructions":[{"op":"run_special_operation","operation":"call_subroutine","argument":0},{"op":"finish_event"}]}})";
+  const auto parsed =
+      content::ParseEventDocument(Bytes(text), "subroutine", nullptr, nullptr);
+  if (!parsed) FAIL(parsed.error());
+  REQUIRE(parsed->script.instructions.size() == 2);
+  CHECK(parsed->script.instructions.front().arguments[1] == 0);
+
+  const std::string written =
+      content::FormatEventDocument(*parsed, nullptr, nullptr);
+  CHECK(written.find(R"("operation": "call_subroutine")") != std::string::npos);
+  CHECK(written.find(R"("argument": 0)") != std::string::npos);
+  const auto restored = content::ParseEventDocument(
+      Bytes(written), "restored subroutine", nullptr, nullptr);
+  if (!restored) FAIL(restored.error());
+  CHECK(restored->script == parsed->script);
 }

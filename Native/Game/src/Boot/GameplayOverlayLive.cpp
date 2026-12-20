@@ -120,7 +120,7 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     VS::Input::ResetLiveVibrationPatterns();
   }
   void ApplyLearnedActionUnlocks() override {
-    VS::Battle::ApplyLiveLearnedActionUnlocks();
+    VS::Battle::ApplyLearnedActionUnlocks();
   }
   void ApplyGameplayDefaults(const GameplayOverlayDefaults& defaults) override {
     VS::Field::zoneContext.scene_id = 0;

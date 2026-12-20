@@ -228,6 +228,7 @@ void CheckRecordChanged(const event::ScriptProgram& original,
 // JSON and builds a program that differs in the record alone.
 void CheckColdReadEdit(const content::DataStore& store,
                        const content::RoomReferences* references,
+                       const content::ActionCatalog* actions,
                        const content::ImageFileReader& files,
                        const content::JsonDocument& record) {
   const auto id = record.at("event").get<std::string>();
@@ -239,7 +240,7 @@ void CheckColdReadEdit(const content::DataStore& store,
 
   // The unedited event reads as the game loads it.
   const auto original =
-      Required(content::ParseEventDocument(*text, id, references));
+      Required(content::ParseEventDocument(*text, id, references, actions));
   const auto loaded = Required(content::LoadEventScript(store, id));
   CHECK(*loaded == original.script);
 
@@ -247,7 +248,7 @@ void CheckColdReadEdit(const content::DataStore& store,
   VS::test_support::ApplyColdReadJsonEdits(json, record);
   const std::string edited_text = content::FormatJsonText(json);
   const auto edited =
-      content::ParseEventDocument(Bytes(edited_text), id, references);
+      content::ParseEventDocument(Bytes(edited_text), id, references, actions);
   INFO((edited ? std::string() : edited.error()));
   REQUIRE(edited.has_value());
   if (!edited) return;
@@ -258,7 +259,8 @@ void CheckColdReadEdit(const content::DataStore& store,
 
   // It writes back to the JSON its author wrote, less the informational
   // label the labels pass adds.
-  const std::string written = content::FormatEventDocument(*edited, references);
+  const std::string written =
+      content::FormatEventDocument(*edited, references, actions);
   json.erase(std::string(content::kDisplayName));
   CHECK(Required(content::ParseJsonText(Bytes(written), id)) == json);
 
@@ -274,6 +276,7 @@ TEST_CASE("Each seeded event cold-read edit reads back and builds its program",
           "[event-script][extract]") {
   const content::DataStore& store = ExtractedStore();
   const auto references = Required(content::LoadEventReferences(store));
+  const content::ActionCatalog* actions = store.Actions();
   const auto files = content::DirectoryFileReader(store.Root());
   const std::string fixture_text = VS::test_support::ReadTestFile(
       "Native\\Tests\\data\\events\\cold-read-edits.json");
@@ -281,6 +284,6 @@ TEST_CASE("Each seeded event cold-read edit reads back and builds its program",
       Required(content::ParseJsonText(Bytes(fixture_text), "fixture"));
   REQUIRE(fixture.at("records").size() == 10);
   for (const content::JsonDocument& record : fixture.at("records")) {
-    CheckColdReadEdit(store, references.get(), files, record);
+    CheckColdReadEdit(store, references.get(), actions, files, record);
   }
 }

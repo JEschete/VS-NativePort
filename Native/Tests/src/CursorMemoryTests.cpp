@@ -17,12 +17,14 @@
 
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/LearningCatalog.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/StringTables.hpp"
 #include "Content/WorkshopRecipes.hpp"
@@ -58,12 +60,10 @@
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/Inventory.hpp"
+#include "TestSupport/LearningRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 
-using VS::Battle::ActionDefinition;
-using VS::Battle::kActionIdDaggerArtOne;
-using VS::Battle::kActionTypeBreakArt;
 using VS::Content::WorkshopKind;
 
 namespace menu1_strings = VS::Content::text::menu1_prg::strings;
@@ -165,6 +165,7 @@ struct BreakArtMenuFixture {
   static constexpr int kStateIndex = 2;
 
   CursorFixture rows;
+  VS::test_support::LearningRoot learning;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[0];
   menu_session_tests::SavedMenuControl saved_control;
@@ -174,10 +175,17 @@ struct BreakArtMenuFixture {
                .action_restrictions) saved_restrictions =
       VS::Menu::Framework::SessionState().action_restrictions;
   int category;
-  int first_action;
+  int last_action{};
+  decltype(VS::Battle::actionDefinitions) saved_action_definitions =
+      VS::Battle::actionDefinitions;
+  decltype(VS::Battle::nativeActionDefinitions)
+      saved_native_action_definitions = VS::Battle::nativeActionDefinitions;
+  decltype(VS::State::unlockedActionIds) saved_action_unlocks =
+      VS::State::unlockedActionIds;
+  decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
+      std::to_array(VS::State::learnedActionFlags);
   VS::Menu::Framework::ActionSelection saved_selection =
       VS::Menu::Framework::SessionState().action_selection;
-  std::array<ActionDefinition, 4> saved_actions{};
   std::array<std::uint16_t, VS::Menu::break_arts::kMenuStringHalfwords>
       saved_strings = std::to_array(VS::Menu::break_arts::strings);
   decltype(VS::Menu::Framework::SessionState().shortcut_invoked)
@@ -191,8 +199,26 @@ struct BreakArtMenuFixture {
 
   explicit BreakArtMenuFixture(int weapon_category)
       : category(weapon_category),
-        first_action(kActionIdDaggerArtOne + (category - 1) * 4),
         saved_arts(VS::State::artsStatus.arts_learned[category % 10]) {
+    learning.Publish();
+    const auto actions = VS::test_support::SyntheticActions();
+    const auto* store = VS::Content::DataStore::Get();
+    REQUIRE(store != nullptr);
+    const auto* catalog = store->Actions();
+    REQUIRE(catalog != nullptr);
+    REQUIRE(VS::Battle::BuildActionTable(*catalog, actions.effects,
+                                         VS::Battle::actionDefinitions,
+                                         VS::Battle::nativeActionDefinitions));
+    VS::State::ClearActionUnlocks();
+    VS::Battle::SyncLiveActionUnlockCompatibility();
+    const int learning_category = category % 10;
+    for (int tier = 1; tier <= 4; ++tier) {
+      const auto runtime_index = VS::Battle::LiveActionRuntimeIndex(
+          VS::Content::BreakArtActionIdentity(learning_category, tier));
+      REQUIRE(runtime_index.has_value());
+      VS::Battle::SetLiveActionUnlocked(*runtime_index, true);
+      if (tier == 4) last_action = *runtime_index;
+    }
     VS::Menu::Framework::DestroyLiveMenuScreens();
     std::fill_n(VS::Menu::break_arts::strings, saved_strings.size(), 0xE7E7);
     std::fill_n(VS::Menu::break_arts::strings, 72, 96);
@@ -207,16 +233,6 @@ struct BreakArtMenuFixture {
     stats.current_hp = 999;
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Menu::Framework::SessionState().shortcut_invoked = 0;
-    for (int index = 0; index < 4; ++index) {
-      auto& action = VS::Battle::actionDefinitions[first_action + index];
-      saved_actions[index] = action;
-      action = {};
-      action.type = kActionTypeBreakArt;
-      action.unlocked = 1;
-      std::fill_n(action.name.begin(), action.name.size(),
-                  static_cast<char>(0xE7));
-      action.name[0] = '\0';
-    }
   }
 
   ~BreakArtMenuFixture() {
@@ -226,8 +242,12 @@ struct BreakArtMenuFixture {
         saved_state;
     std::copy(saved_strings.begin(), saved_strings.end(),
               VS::Menu::break_arts::strings);
-    std::copy(saved_actions.begin(), saved_actions.end(),
-              &VS::Battle::actionDefinitions[first_action]);
+    VS::State::unlockedActionIds = std::move(saved_action_unlocks);
+    std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
+              VS::State::learnedActionFlags);
+    VS::Battle::actionDefinitions = saved_action_definitions;
+    VS::Battle::nativeActionDefinitions =
+        std::move(saved_native_action_definitions);
     VS::Battle::characterState = saved_character;
     VS::Battle::actors[0] = saved_actor;
     VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
@@ -1526,8 +1546,11 @@ TEST_CASE(
   BreakArtMenuFixture fixture(category);
   VS::Menu::Framework::SessionState().shortcut_invoked = shortcut;
   VS::Input::LiveSettings().cursor_memory = cursor_memory;
+  const auto weapon_type =
+      VS::Menu::break_arts::MenuWeaponTypeFromEquippedCategory(category);
+  REQUIRE(weapon_type.has_value());
   VS::Menu::Framework::SessionMenuMemory()
-      .cursor_memories[static_cast<std::size_t>(category + 11) * 2] = 3;
+      .cursor_memories[static_cast<std::size_t>(*weapon_type + 11) * 2] = 3;
   // Another equipped weapon disables the listed category's arts.
   fixture.Open([&] {
     if (!equipped) {
@@ -1567,7 +1590,7 @@ TEST_CASE("The fourth learned Break Art remains an action in every category",
             .submenu_states[BreakArtMenuFixture::kStateIndex] == 0);
   CHECK(VS::Menu::Framework::ExecuteAbilityAction(
             VS::Menu::Framework::SessionState().action_selection) ==
-        fixture.first_action + 3);
+        fixture.last_action);
   CHECK(VS::Menu::Framework::SessionState().action_selection.selection_kind ==
         VS::Menu::break_arts::kSelectionKind);
 }

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "Content/ActionCatalog.hpp"
+
 namespace VS::Effects {
 namespace {
 constexpr unsigned kByteBits = 8;
@@ -97,21 +99,29 @@ bool QueueActionHitEffect(std::uint16_t effect_id, const ImpactTarget& target,
 }
 
 // decomp: func_8006C84C (src/BATTLE/BATTLE.PRG/146C.c:1686)
-std::optional<ImpactEffectChoice> ChooseImpactEffect(std::uint16_t action,
+std::optional<ImpactEffectChoice> ChooseImpactEffect(std::int32_t action,
                                                      const ImpactTarget& target,
                                                      ActionImpactWorld& world) {
+  if (action < 0) return std::nullopt;
   if (target.at_position) return ImpactEffectChoice{kPositionHitEffect, 0};
   const std::uint8_t impact = target.impact;
-  if (action >= kImpactDefinedActions ||
-      world.HitPrerequisite(action) == kOwnEffectPrerequisite) {
-    return ImpactEffectChoice{action, impact};
+  if (action >= kImpactDefinedActions) {
+    if (action >= static_cast<std::int32_t>(Content::kActionCount)) {
+      return std::nullopt;
+    }
+    return ImpactEffectChoice{static_cast<std::uint16_t>(action), impact};
+  }
+  if (world.HitPrerequisite(action) == kOwnEffectPrerequisite) {
+    return ImpactEffectChoice{static_cast<std::uint16_t>(action), impact};
   }
   // The original's jump table (0x80068840) over actor impact kinds 0-6.
   if (impact >= kImpactKindEffects.size()) return std::nullopt;
   switch (kImpactKindEffects[impact]) {
     case ImpactKindEffect::kDefaultHit:
-      return ImpactEffectChoice{
-          action < kDefaultHitActions ? kDefaultHitEffect : action, impact};
+      return ImpactEffectChoice{action < kDefaultHitActions
+                                    ? kDefaultHitEffect
+                                    : static_cast<std::uint16_t>(action),
+                                impact};
     case ImpactKindEffect::kKindOne:
       return ImpactEffectChoice{kImpactKindOneEffect, impact};
     case ImpactKindEffect::kPositionHit:

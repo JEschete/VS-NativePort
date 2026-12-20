@@ -111,6 +111,9 @@
     <ClCompile Include="src\ActionSequenceTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ActionUnlockCodecTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ActorAssetsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>

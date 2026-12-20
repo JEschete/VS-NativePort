@@ -12,9 +12,6 @@
 namespace VS::Battle {
 // The ability buttons a chain or defense input can use.
 inline constexpr int kAbilityInputSlots = 3;
-// The highest action id the unlock queries accept.
-inline constexpr std::uint32_t kLastUnlockableAction = 255;
-
 // The action-state fields the ability timing reads and writes. The host
 // keeps each field's original width.
 enum class AbilityField : std::uint8_t {
@@ -96,7 +93,11 @@ class AbilityHost {
                                           int index) const = 0;
   // Whether the player can pay for and use the action now.
   [[nodiscard]] virtual bool ActionAvailable(int action_id) const = 0;
+  [[nodiscard]] virtual std::optional<std::uint8_t> ActionKind(
+      int runtime_index) const = 0;
   [[nodiscard]] virtual bool ActionDefinitionUnlocked(int action_id) const = 0;
+  [[nodiscard]] virtual std::optional<int> BreakArtActionId(int category,
+                                                            int tier) const = 0;
   virtual void SetActionDefinitionUnlocked(int action_id) = 0;
   [[nodiscard]] virtual int ActorRoomSpawnIndex(int actor) const = 0;
   [[nodiscard]] virtual int ActorHp(int actor) const = 0;

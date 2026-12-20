@@ -164,13 +164,13 @@ struct World final
     Record({Op::kSelection});
     return Value(selection);
   }
-  bool DefinitionUnlocked(std::uint16_t action) override {
-    Record({Op::kDefinition, action});
+  bool DefinitionUnlocked(int action) override {
+    Record({Op::kDefinition, static_cast<Word>(action)});
     return definitions.at(action);
   }
-  void MarkDefinitionUnlocked(std::uint16_t action) override {
+  void MarkDefinitionUnlocked(int action) override {
     definitions.at(action) = true;
-    Record({Op::kUnlock, action});
+    Record({Op::kUnlock, static_cast<Word>(action)});
   }
   void RoomPalettes(const VS::Field::ColorTransform&) override {
     Record({Op::kRoomPalette});
@@ -178,8 +178,8 @@ struct World final
   void SceneColors(const VS::Field::ColorTransform&) override {
     Record({Op::kSceneColors});
   }
-  void ShowActionLearned(std::uint16_t action) override {
-    Record({Op::kNotice, action});
+  void ShowActionLearned(int action) override {
+    Record({Op::kNotice, static_cast<Word>(action)});
   }
   void OpenAbilityUnlocks(std::uint16_t art, std::uint16_t ability) override {
     Record({Op::kAbilities, static_cast<Word>(art) << 16 | ability});

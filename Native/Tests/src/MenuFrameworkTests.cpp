@@ -1258,6 +1258,28 @@ TEST_CASE("Menu framework runs a screen's action and resumes the screen",
   CHECK(f.state.control.current_menu == kBreakArtsMenu);
 }
 
+TEST_CASE("Menu framework retains action identities beyond the halfword range",
+          "[menu-framework][menu][menu-screen]") {
+  ScreenExitFixture f;
+  constexpr std::int32_t kNativeAction = 70000;
+  CHECK(fw::ApplyScreenExit(f.ctx, kScreenStateIndex,
+                            {.outcome = fw::ScreenOutcome::kExecuteAction,
+                             .screen = fw::Submenu::kBreakArts,
+                             .action = kNativeAction,
+                             .resume_step = kArtResumeStep,
+                             .selection_kind = kArtSelection}) == 1);
+  CHECK(fw::ExecuteAbilityAction(f.state.action_selection) == kNativeAction);
+  CHECK(fw::ExecuteAbilityItem(f.state.action_selection) == 0);
+}
+
+TEST_CASE("Menu framework preserves the packed item selection boundary",
+          "[menu-framework][menu][menu-screen]") {
+  fw::ActionSelection selection{};
+  fw::SetExecuteAbility(selection, 0x1234, 0x5678);
+  CHECK(fw::ExecuteAbilityAction(selection, true) == 0x1234);
+  CHECK(fw::ExecuteAbilityItem(selection, true) == 0x5678);
+}
+
 TEST_CASE("Menu framework refuses a screen exit outside the state bytes",
           "[menu-framework][menu][menu-screen]") {
   ScreenExitFixture f;

@@ -67,7 +67,7 @@ enum class ActionMenuChoice : std::int16_t {
 struct ActionMenuResult {
   std::int16_t kind = 0;
   // The ability to execute for a break art, spell or item.
-  std::uint16_t action_id = 0;
+  std::int32_t action_id = 0;
   // The teleport spell's destination and cost.
   int location_id = 0;
   int tile_x = 0;
@@ -112,7 +112,7 @@ class FieldModeHost {
   virtual void ReleaseMenuRows() = 0;
   virtual void ClearActionMenuStatus() = 0;
   virtual void BeginActorActionSelection(int actor_id,
-                                         std::uint16_t action_id) = 0;
+                                         std::int32_t action_id) = 0;
   virtual void SpawnTrapTileEffectAtAshley() = 0;
   virtual void SetScriptFlag(int flag, int value) = 0;
   virtual void TeleportToLocation(const TeleportRequest& request) = 0;

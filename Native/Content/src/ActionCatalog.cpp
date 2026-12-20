@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -343,9 +344,9 @@ constexpr std::array kActionColumns{
         .minimum = 0,
         .maximum = kByteMax,
         .references = {},
-        .description = "The original table index, which saves, scripts and "
-                       "the learning catalog still use. Runs from 0 to 255 "
-                       "without gaps.",
+        .description = "The original table index, when this action has a "
+                       "memory-card or imported-script representation.",
+        .optional = true,
     },
     EnumColumn("kind", kKinds,
                "What the action is. Spells spend MP, abilities RISK, break "
@@ -624,15 +625,19 @@ std::expected<ActionCatalog, std::string> FromRows(
     std::span<const TableRow> actions, std::span<const TableRow> hits) {
   ActionCatalog catalog;
   std::array<bool, kActionCount> seen{};
-  std::map<std::string, std::size_t> by_id;
+  catalog.native_actions.reserve(actions.size());
+  std::map<std::string, ActionRule*> by_id;
   for (const auto& row : actions) {
-    const auto legacy = static_cast<std::size_t>(row.values[kLegacyIdColumn]);
-    if (seen[legacy]) {
-      return std::unexpected(CellError(row.source, row.line, "legacy_id",
-                                       "duplicate action index"));
+    const bool has_legacy_id = !row.cells[kLegacyIdColumn].empty();
+    std::size_t legacy = 0;
+    if (has_legacy_id) {
+      legacy = static_cast<std::size_t>(row.values[kLegacyIdColumn]);
+      if (seen[legacy]) {
+        return std::unexpected(CellError(row.source, row.line, "legacy_id",
+                                         "duplicate action index"));
+      }
+      seen[legacy] = true;
     }
-    seen[legacy] = true;
-    by_id.emplace(row.cells[kIdColumn], legacy);
     std::size_t category = 0;
     while (category < kActionCategoryCount &&
            ActionCategoryIdentity(category) != row.cells[kCategoryColumn]) {
@@ -650,7 +655,7 @@ std::expected<ActionCatalog, std::string> FromRows(
     const auto byte = [&row](std::size_t column) {
       return static_cast<std::uint8_t>(row.values[column]);
     };
-    catalog.actions[legacy] = {
+    ActionRule rule{
         .id = row.cells[kIdColumn],
         .name = row.cells[kNameColumn],
         .kind = byte(kKindColumn),
@@ -671,6 +676,22 @@ std::expected<ActionCatalog, std::string> FromRows(
                  byte(kAreaAngleColumn)},
         .hits = {},
     };
+    ActionRule* stored = nullptr;
+    if (has_legacy_id) {
+      catalog.actions[legacy] = std::move(rule);
+      stored = &catalog.actions[legacy];
+    } else {
+      if (catalog.native_actions.size() >
+          static_cast<std::size_t>(std::numeric_limits<int>::max()) -
+              kActionCount) {
+        return std::unexpected(
+            CellError(row.source, row.line, "id",
+                      "native actions exceed the runtime action index range"));
+      }
+      catalog.native_actions.push_back(std::move(rule));
+      stored = &catalog.native_actions.back();
+    }
+    by_id.emplace(row.cells[kIdColumn], stored);
   }
   if (std::ranges::find(seen, false) != seen.end()) {
     return std::unexpected(CellError(kActionsPath, 1, "legacy_id",
@@ -699,8 +720,8 @@ std::expected<ActionCatalog, std::string> FromRows(
           CellError(row.source, row.line, "effect",
                     "an all-zero hit is no hit; remove the row instead"));
     }
-    catalog.actions[owner->second]
-        .hits[static_cast<std::size_t>(row.values[kHitSlotColumn])] = hit;
+    owner->second->hits[static_cast<std::size_t>(row.values[kHitSlotColumn])] =
+        hit;
   }
   return catalog;
 }
@@ -721,6 +742,54 @@ const ActionRule* ActionCatalog::Rule(int legacy_action) const {
                  static_cast<std::size_t>(legacy_action) < actions.size()
              ? &actions[static_cast<std::size_t>(legacy_action)]
              : nullptr;
+}
+
+const ActionRule* ActionCatalog::RuleByIdentity(
+    std::string_view identity) const {
+  const auto legacy = std::ranges::find(actions, identity, &ActionRule::id);
+  if (legacy != actions.end()) return &*legacy;
+  const auto native =
+      std::ranges::find(native_actions, identity, &ActionRule::id);
+  return native == native_actions.end() ? nullptr : &*native;
+}
+
+const ActionRule* ActionCatalog::RuleByRuntimeIndex(int index) const {
+  if (index < 0) return nullptr;
+  if (static_cast<std::size_t>(index) < actions.size()) {
+    return &actions[static_cast<std::size_t>(index)];
+  }
+  const auto native_index = index - static_cast<int>(actions.size());
+  return native_index >= 0 &&
+                 static_cast<std::size_t>(native_index) < native_actions.size()
+             ? &native_actions[static_cast<std::size_t>(native_index)]
+             : nullptr;
+}
+
+std::optional<int> ActionCatalog::RuntimeIndex(
+    std::string_view identity) const {
+  for (std::size_t index = 0; index < actions.size(); ++index) {
+    if (actions[index].id == identity) {
+      return static_cast<int>(index);
+    }
+  }
+  for (std::size_t index = 0; index < native_actions.size(); ++index) {
+    if (native_actions[index].id == identity &&
+        index <= static_cast<std::size_t>(std::numeric_limits<int>::max()) -
+                     actions.size()) {
+      return static_cast<int>(actions.size() + index);
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<std::uint8_t> ActionCatalog::LegacyId(
+    std::string_view identity) const {
+  for (std::size_t index = 0; index < actions.size(); ++index) {
+    if (actions[index].id == identity) {
+      return static_cast<std::uint8_t>(index);
+    }
+  }
+  return std::nullopt;
 }
 
 std::expected<ActionNameBytes, std::string> EncodeActionName(
@@ -798,15 +867,15 @@ std::vector<CatalogTableSource> ActionCatalogSources() {
 
 std::string FormatActions(const ActionCatalog& catalog) {
   std::vector<std::vector<std::string>> rows;
-  for (std::size_t index = 0; index < catalog.actions.size(); ++index) {
-    const auto& rule = catalog.actions[index];
+  const auto append = [&rows](const ActionRule& rule,
+                              std::optional<std::size_t> legacy_id) {
     const auto number = [](std::uint8_t value) {
       return std::to_string(value);
     };
     rows.push_back({
         rule.id,
         rule.name,
-        std::to_string(index),
+        legacy_id ? std::to_string(*legacy_id) : std::string(),
         Label(kKinds, rule.kind),
         ActionCategoryIdentity(rule.category),
         number(rule.cost),
@@ -825,13 +894,19 @@ std::string FormatActions(const ActionCatalog& catalog) {
         number(rule.area.angle),
         FormatFlags(kBehaviors, rule.behavior),
     });
+  };
+  for (std::size_t index = 0; index < catalog.actions.size(); ++index) {
+    append(catalog.actions[index], index);
+  }
+  for (const auto& rule : catalog.native_actions) {
+    append(rule, std::nullopt);
   }
   return FormatTable(kActionsSpec, rows);
 }
 
 std::string FormatActionHits(const ActionCatalog& catalog) {
   std::vector<std::vector<std::string>> rows;
-  for (const auto& rule : catalog.actions) {
+  const auto append = [&rows](const ActionRule& rule) {
     for (std::size_t slot = 0; slot < rule.hits.size(); ++slot) {
       if (!rule.hits[slot]) continue;
       const auto& hit = *rule.hits[slot];
@@ -847,6 +922,12 @@ std::string FormatActionHits(const ActionCatalog& catalog) {
           Label(kAffinities, hit.affinity),
       });
     }
+  };
+  for (const auto& rule : catalog.actions) {
+    append(rule);
+  }
+  for (const auto& rule : catalog.native_actions) {
+    append(rule);
   }
   return FormatTable(kActionHitsSpec, rows);
 }
@@ -874,6 +955,7 @@ std::expected<ActionIds, std::string> ReadActionIds(std::string_view actions) {
   if (!rows) return std::unexpected(rows.error());
   ActionIds ids;
   for (const TableRow& row : *rows) {
+    if (row.cells[kLegacyIdColumn].empty()) continue;
     const std::int64_t legacy = row.values[kLegacyIdColumn];
     std::string& id = ids.at(static_cast<std::size_t>(legacy));
     if (!id.empty()) {

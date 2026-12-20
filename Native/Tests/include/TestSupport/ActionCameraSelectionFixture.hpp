@@ -22,7 +22,7 @@ struct Queue final : b::ActionCameraRequest {
 struct Selection final : b::ActionSelectionState {
   bool selecting{};
   std::uint8_t actor{}, frames{}, preview{}, selected{};
-  std::uint16_t action{};
+  int action{};
   std::function<int()> menu = [] { return 0; };
   std::function<int()> area = [] { return 0; };
   std::function<void()> selected_callback = [] {};
@@ -36,7 +36,7 @@ struct Selection final : b::ActionSelectionState {
     selected = value;
     selected_callback();
   }
-  std::uint16_t ActionId() const override { return action; }
+  int ActionId() const override { return action; }
   int UpdateMenu() override { return menu(); }
   int UpdateArea() override { return area(); }
 };
@@ -109,12 +109,12 @@ struct World final : b::ActionCameraWorld, b::ActionSelectionWorld {
     events.push_back({7, value, 0, 0});
   }
   void FilterArea() override { events.push_back({8, 0, 0, 0}); }
-  std::optional<bool> NeedsTargeting(std::uint16_t action) override {
+  std::optional<bool> NeedsTargeting(int action) override {
     ++definition_reads;
     events.push_back({9, action, 0, 0});
     return targeting;
   }
-  void InitializeTargeting(std::uint16_t action) override {
+  void InitializeTargeting(int action) override {
     events.push_back({10, action, 0, 0});
   }
   void ClearSphereTargets() override { events.push_back({11, 0, 0, 0}); }

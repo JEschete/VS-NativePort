@@ -110,7 +110,7 @@ class LiveFieldModeHost final : public FieldModeHost {
     }
   }
   void BeginActorActionSelection(int actor_id,
-                                 std::uint16_t action_id) override {
+                                 std::int32_t action_id) override {
     VS::Battle::LiveBeginActorActionSelection(actor_id, action_id);
   }
   void SpawnTrapTileEffectAtAshley() override {
@@ -154,7 +154,9 @@ ActionMenuResult ActionMenuResultOf(
       Menu::Magic::UnpackTeleportDestination(selection.execute_ability);
   return ActionMenuResult{
       .kind = selection.selection_kind,
-      .action_id = Menu::Framework::ExecuteAbilityAction(selection),
+      .action_id = Menu::Framework::ExecuteAbilityAction(
+          selection, selection.selection_kind ==
+                         static_cast<std::int16_t>(ActionMenuChoice::kItem)),
       .location_id = teleport.location,
       .tile_x = teleport.tile_x,
       .tile_z = teleport.tile_z,

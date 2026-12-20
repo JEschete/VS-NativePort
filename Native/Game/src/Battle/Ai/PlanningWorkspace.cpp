@@ -303,8 +303,8 @@ bool ReconcileCompletedActionPlan(const std::optional<CompletedAction>& action,
     if (!candidate) {
       return RefusePlan("Completed action requires a ranked candidate");
     }
-    if (action->action_id != candidate->Action() || row != candidate->Row() ||
-        column != candidate->Column()) {
+    if (!std::cmp_equal(action->action_id, candidate->Action()) ||
+        row != candidate->Row() || column != candidate->Column()) {
       continue;
     }
     host.SetDetourTarget(static_cast<std::uint8_t>(candidate->TargetId()));

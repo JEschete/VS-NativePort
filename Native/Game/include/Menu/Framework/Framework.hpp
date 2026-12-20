@@ -174,23 +174,28 @@ static_assert(sizeof(ActionSelection) == kActionSelectionBytes,
               "ActionSelection keeps the record's layout");
 
 // execute_ability's halfwords (D_800F18EC_t's u16[2]).
-[[nodiscard]] constexpr std::uint16_t ExecuteAbilityAction(
-    const ActionSelection& selection) noexcept {
-  return static_cast<std::uint16_t>(
-      static_cast<std::uint32_t>(selection.execute_ability));
+[[nodiscard]] constexpr std::int32_t ExecuteAbilityAction(
+    const ActionSelection& selection, bool packed_item = false) noexcept {
+  return packed_item ? static_cast<std::uint16_t>(static_cast<std::uint32_t>(
+                           selection.execute_ability))
+                     : selection.execute_ability;
 }
 [[nodiscard]] constexpr std::uint16_t ExecuteAbilityItem(
-    const ActionSelection& selection) noexcept {
-  return static_cast<std::uint16_t>(
-      static_cast<std::uint32_t>(selection.execute_ability) >>
-      kExecuteAbilityItemShift);
+    const ActionSelection& selection, bool packed_item = false) noexcept {
+  return packed_item
+             ? static_cast<std::uint16_t>(
+                   static_cast<std::uint32_t>(selection.execute_ability) >>
+                   kExecuteAbilityItemShift)
+             : 0;
 }
 constexpr void SetExecuteAbility(ActionSelection& selection,
-                                 std::uint16_t action,
+                                 std::int32_t action,
                                  std::uint16_t item) noexcept {
-  selection.execute_ability = static_cast<std::int32_t>(
-      static_cast<std::uint32_t>(action) |
-      (static_cast<std::uint32_t>(item) << kExecuteAbilityItemShift));
+  selection.execute_ability =
+      item == 0 ? action
+                : static_cast<std::int32_t>(static_cast<std::uint16_t>(action) |
+                                            (static_cast<std::uint32_t>(item)
+                                             << kExecuteAbilityItemShift));
 }
 
 // decomp: ashleyRenderMode (src/MENU/renderAshley.h:14)
@@ -694,7 +699,7 @@ int ReturnFromSubmenu(Context& ctx, int packed_menu_state);
 struct ScreenExit {
   ScreenOutcome outcome = ScreenOutcome::kRunning;
   Submenu screen = Submenu::kMagic;
-  std::uint16_t action = 0;
+  std::int32_t action = 0;
   std::uint8_t resume_step = 0;
   std::int16_t selection_kind = 0;
 };

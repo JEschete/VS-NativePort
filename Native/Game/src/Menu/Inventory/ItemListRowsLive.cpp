@@ -4,10 +4,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string_view>
 
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -93,8 +95,9 @@ class LiveItemRowsWorld final : public ItemRowsWorld {
       : menu_text_(menu_text), row_types_(row_types), text_buf_(text_buf) {}
 
   bool ActionUnlocked(std::uint32_t action) override {
-    const std::span actions(VS::Battle::actionDefinitions);
-    return action < actions.size() && actions[action].unlocked != 0;
+    return action <=
+               static_cast<std::uint32_t>(std::numeric_limits<int>::max()) &&
+           VS::Battle::LiveActionUnlocked(static_cast<int>(action));
   }
 
   void FormatRow(ItemCategory category, std::size_t slot,

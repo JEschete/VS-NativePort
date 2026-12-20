@@ -168,7 +168,7 @@ struct LiveSelection final : ActionSelectionState {
   void SetSelected(std::uint8_t selected) override {
     state.selected_preview = selected;
   }
-  std::uint16_t ActionId() const override { return state.selection.action_id; }
+  int ActionId() const override { return state.selection.action_id; }
   int UpdateMenu() override {
     return LiveUpdateTargetSelectionMenu(&state.camera_preview);
   }
@@ -187,11 +187,11 @@ class LiveSelectionWorld final : public ActionSelectionWorld {
   }
   void Commit(int mode) override { CommitLiveSelectedAction(mode); }
   void FilterArea() override { LiveFilterAreaActionTargets(); }
-  std::optional<bool> NeedsTargeting(std::uint16_t action) override {
+  std::optional<bool> NeedsTargeting(int action) override {
     const auto category = RequireLiveActionRule(action).category;
     return RequireLiveActionCategory(category).needs_target_selection;
   }
-  void InitializeTargeting(std::uint16_t action) override {
+  void InitializeTargeting(int action) override {
     LiveInitializeActionTargeting(action);
   }
   void ClearSphereTargets() override { ClearSphereTargetsEntry(); }

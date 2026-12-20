@@ -11,6 +11,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Boot/SessionLive.hpp"
@@ -28,7 +29,9 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Render/UiPacketsLive.hpp"
+#include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/ActionRoot.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -59,8 +62,13 @@ constexpr std::size_t kExpectedGlyphs = 10;
 int RunFrameworkMagicFrame();
 
 struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
+  VS::test_support::ActionRoot action_catalog;
   std::vector<std::byte> arena = std::vector<std::byte>(0x20000);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
+  ValueRestore<decltype(VS::State::unlockedActionIds)> saved_action_unlocks{
+      VS::State::unlockedActionIds};
+  ArrayRestore<std::uint8_t, std::size(VS::State::learnedActionFlags)>
+      saved_legacy_unlocks{VS::State::learnedActionFlags};
   ValueRestore<decltype(VS::Battle::characterState)> saved_actor{
       VS::Battle::characterState};
   ValueRestore<VS::Battle::Actor*> saved_ashley{VS::Battle::actors[0]};
@@ -149,7 +157,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
       std::ranges::fill(schools[school], std::uint8_t{0});
       schools[school][0] = static_cast<std::uint8_t>(kActions[school]);
       auto& action = VS::Battle::actionDefinitions[kActions[school]];
-      action.unlocked = 1;
+      VS::Battle::SetLiveActionUnlocked(kActions[school], true);
       action.name[0] = 2;
       action.name[1] = static_cast<char>(0xE7);
     }
@@ -178,7 +186,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     CHECK(item.name[0] == (school == 0 ? 1 : 2));
   }
   void EnterRanks() {
-    VS::Battle::actionDefinitions[kActions[0] + 1].unlocked = 1;
+    VS::Battle::SetLiveActionUnlocked(kActions[0] + 1, true);
     VS::Menu::Framework::SessionState().submenu_states[0] = 7;
     REQUIRE(RunFrameworkMagicFrame() == 0);
     IdleRows();
@@ -275,7 +283,7 @@ void CheckMagicActionSelection() {
 
 // Framework frames open the Warlock ranks until both learned ranks count.
 void EnterFrameworkRanks(MagicLiveFixture& fixture) {
-  VS::Battle::actionDefinitions[kActions[0] + 1].unlocked = 1;
+  VS::Battle::SetLiveActionUnlocked(kActions[0] + 1, true);
   VS::Menu::Framework::SessionState().submenu_states[0] = 7;
   REQUIRE(RunFrameworkMagicFrame() == 0);
   fixture.IdleRows();

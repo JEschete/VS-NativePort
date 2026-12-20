@@ -69,6 +69,7 @@
     <ClCompile Include="src\ActionResultsSliceTests.cpp" />
     <ClCompile Include="src\ActionSequenceLiveTests.cpp" />
     <ClCompile Include="src\ActionSequenceTests.cpp" />
+    <ClCompile Include="src\ActionUnlockCodecTests.cpp" />
     <ClCompile Include="src\ActorAssetsTests.cpp" />
     <ClCompile Include="src\ActorAttachmentTests.cpp" />
     <ClCompile Include="src\ActorCleanupCoreTests.cpp" />

@@ -78,13 +78,15 @@ struct World final : b::ActionPresentationWorld {
   std::uint8_t MappedChain(std::size_t slot) override {
     return mappings.at(slot);
   }
-  bool HasPresentation(std::uint16_t action) override {
-    return presentation.at(action);
+  bool HasPresentation(int action) override {
+    return presentation.at(static_cast<std::size_t>(action));
   }
-  std::uint8_t Effect(std::uint16_t action) override {
-    return effects.at(action);
+  std::uint8_t Effect(int action) override {
+    return effects.at(static_cast<std::size_t>(action));
   }
-  std::uint8_t Zoom(std::uint16_t action) override { return zooms.at(action); }
+  std::uint8_t Zoom(int action) override {
+    return zooms.at(static_cast<std::size_t>(action));
+  }
   std::uint32_t PlayerStatuses() override { return statuses; }
   void SetFlag(int flag) override { Event(0x800BEC14, flag, 1); }
   void Animate(b::ActionPose pose, int actor, int parameter,
@@ -181,8 +183,6 @@ struct World final : b::ActionPresentationWorld {
   }
   void HideHud() override { Event(0x800CB654, 1); }
   bool InformationEnabled() override { return information; }
-  void ShowAction(std::uint16_t action) override {
-    Event(0x800CB2B8, 0xB, action, 1);
-  }
+  void ShowAction(int action) override { Event(0x800CB2B8, 0xB, action, 1); }
 };
 }  // namespace VS::test_support::presentation

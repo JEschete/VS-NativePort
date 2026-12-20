@@ -1,11 +1,13 @@
 #include <algorithm>
 #include <array>
 #include <stdexcept>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionResolution.hpp"
@@ -21,7 +23,8 @@
 #include "Battle/StatusQueueLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Legacy/Psx.hpp"
-#include "TestSupport/StatusRoot.hpp"
+#include "State/Progress.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 
 using VS::Battle::ActionState;
 using VS::Battle::kActionTypeBreakArt;
@@ -36,9 +39,13 @@ struct ConditionFixture {
       VS::Battle::floatingLabels;
   decltype(VS::Battle::floatingLabelCount) saved_label_count =
       VS::Battle::floatingLabelCount;
-  VS::test_support::StatusRoot catalog;
+  VS::test_support::BattleCatalogRoot catalog;
   decltype(VS::Battle::actionDefinitions) saved_definitions =
       VS::Battle::actionDefinitions;
+  decltype(VS::State::unlockedActionIds) saved_action_unlocks =
+      VS::State::unlockedActionIds;
+  decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
+      std::to_array(VS::State::learnedActionFlags);
   decltype(std::to_array(VS::Core::randomShuffleTable)) saved_random =
       std::to_array(VS::Core::randomShuffleTable);
   int saved_random_index = VS::Core::randomShuffleIndex;
@@ -83,6 +90,9 @@ struct ConditionFixture {
     VS::Battle::floatingLabelCount = saved_label_count;
     std::copy(saved_definitions.begin(), saved_definitions.end(),
               VS::Battle::actionDefinitions.data());
+    VS::State::unlockedActionIds = std::move(saved_action_unlocks);
+    std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
+              VS::State::learnedActionFlags);
     std::copy(saved_random.begin(), saved_random.end(),
               VS::Core::randomShuffleTable);
     VS::Core::randomShuffleIndex = saved_random_index;
@@ -99,17 +109,10 @@ struct ConditionFixture {
     stats.mobility_limb0 = 4;
     stats.mobility_limb1 = 5;
     for (auto& limb : stats.limbs) limb.hp = limb.max_hp = 100;
-    for (int id : {97, 141, 224}) {
-      VS::Battle::actionDefinitions[id] = {};
-      VS::Battle::actionDefinitions[id].unlocked = 1;
-      VS::Battle::actionDefinitions[id].type = kActionTypeSpell;
-      VS::Battle::actionDefinitions[id].cost = 10;
-    }
-    VS::Battle::actionDefinitions[141].type = kActionTypeBreakArt;
   }
 
   void InitializePolicies() {
-    auto& rules = catalog.definitions.rules;
+    auto& rules = catalog.status.rules;
     rules[4] = {0x10, 0x800, 0};
     for (int id = 5; id <= 10; ++id) {
       rules[id] = {1U << id, 0x7E0, 0x10000};
@@ -122,7 +125,19 @@ struct ConditionFixture {
     rules[16] = {0x10000, 0x7E0, 0x10000};
     rules[17] = {0x20000, 0, 0x4000};
     rules[19] = {0x80000, 0x1FF80000, 0};
+    catalog.actions = VS::test_support::SyntheticActions().definitions;
+    auto& actions = catalog.actions->actions;
+    for (const int id : {97, 141, 224}) {
+      actions[id].kind = static_cast<std::uint8_t>(kActionTypeSpell);
+      actions[id].cost = 10;
+    }
+    actions[141].kind = static_cast<std::uint8_t>(kActionTypeBreakArt);
     catalog.Publish();
+    VS::State::ClearActionUnlocks();
+    VS::Battle::SyncLiveActionUnlockCompatibility();
+    for (const int id : {97, 141, 224}) {
+      VS::Battle::SetLiveActionUnlocked(id, true);
+    }
   }
 
   bool Apply(int effect) {

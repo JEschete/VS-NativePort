@@ -25,7 +25,7 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Battle/AbilityState.hpp"
-#include "Battle/ActionTable.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -84,8 +84,6 @@ constexpr int kLastAngle = kQ12Unit - 1;
 constexpr int kTileUnits = 128;
 constexpr unsigned kNoRoomSpawn = 0x80;
 constexpr unsigned kAccessoryLimb = 7;
-constexpr unsigned kLearnedBitsPerByte = 8;
-constexpr unsigned kLearnedFirstBit = 0x80;
 constexpr int kQuarterTurn = kQ12Unit / 4;
 constexpr unsigned kActiveAnimationEnd = 6;
 constexpr int kCameraLookAtHeight = 90;
@@ -112,8 +110,6 @@ struct PersistentInputs {
   std::uint16_t invoked_misc_slot = 0;
   VS::State::AshleySnapshot ashley;
   VS::Field::MpdDoorRecord entry;
-  std::array<char, std::size(VS::State::learnedActionFlags)> learned;
-  decltype(Snapshot::learned_actions) unlocked;
   std::uint32_t mix_behavior = 0;
   decltype(VS::State::playTime) play_time{};
 };
@@ -408,19 +404,13 @@ void ApplyCaches(const Snapshot& source) {
   }
 }
 
-void CapturePersistent(Snapshot& state, bool packed_actions = false) {
+void CapturePersistent(Snapshot& state) {
   for (std::size_t index = 0; index < state.script_flags.size(); ++index) {
     state.script_flags[index] = static_cast<unsigned char>(
         VS::State::LiveScriptFlag(static_cast<std::int16_t>(index)));
   }
-  for (std::size_t index = 0; index < state.learned_actions.size(); ++index) {
-    state.learned_actions[index] =
-        packed_actions
-            ? (static_cast<unsigned char>(
-                   VS::State::learnedActionFlags[index / kLearnedBitsPerByte]) &
-               (kLearnedFirstBit >> (index % kLearnedBitsPerByte))) != 0
-            : VS::Battle::actionDefinitions[index].unlocked != 0;
-  }
+  state.learned_actions.assign(VS::State::unlockedActionIds.begin(),
+                               VS::State::unlockedActionIds.end());
   state.settings = VS::Input::LiveSettings();
   state.visits = VS::State::roomVisitProgress;
   state.score = VS::State::scoreData;
@@ -442,20 +432,11 @@ void ApplyPersistent(const Snapshot& state) {
     VS::State::SetLiveScriptFlag(static_cast<std::int16_t>(index),
                                  static_cast<char>(state.script_flags[index]));
   }
-  std::fill_n(VS::State::learnedActionFlags,
-              std::size(VS::State::learnedActionFlags), 0);
-  for (std::size_t index = 0; index < state.learned_actions.size(); ++index) {
-    VS::Battle::actionDefinitions[index].unlocked =
-        state.learned_actions[index];
-    if (state.learned_actions[index]) {
-      const auto value =
-          static_cast<unsigned char>(
-              VS::State::learnedActionFlags[index / kLearnedBitsPerByte]) |
-          (kLearnedFirstBit >> (index % kLearnedBitsPerByte));
-      VS::State::learnedActionFlags[index / kLearnedBitsPerByte] =
-          static_cast<char>(value);
-    }
+  VS::State::ClearActionUnlocks();
+  for (const auto& action : state.learned_actions) {
+    VS::State::SetActionUnlocked(action, true);
   }
+  VS::Battle::SyncLiveActionUnlockCompatibility();
   VS::Input::LiveSettings() = state.settings;
   VS::State::roomVisitProgress = state.visits;
   VS::State::scoreData = state.score;
@@ -1016,7 +997,7 @@ std::expected<VS::Boot::ClearSaveOffer, std::string> PrepareClearSaveOffer(
   document.generation = 1;
   document.new_game_entry = VS::State::savedEntryDoor;
   auto& state = document.state;
-  CapturePersistent(state, true);
+  CapturePersistent(state);
   // The battle overlay has gone away: TITLE copies the already captured
   // Ashley/learned-action values, not the current actor or action-table views.
   state.ashley = VS::State::ashleySnapshot.stats;
@@ -1181,9 +1162,6 @@ std::expected<void, std::string> PrepareResume(const Document& document) {
   staged.previous.invoked_misc_slot = VS::Items::LiveInvokedMiscSlot();
   staged.previous.ashley = VS::State::ashleySnapshot;
   staged.previous.entry = VS::State::savedEntryDoor;
-  std::copy_n(VS::State::learnedActionFlags, staged.previous.learned.size(),
-              staged.previous.learned.begin());
-  staged.previous.unlocked = staged.previous.state.learned_actions;
   staged.previous.mix_behavior = VS::Audio::Driver::controlLatches.mix_behavior;
   staged.previous.play_time = VS::State::playTime;
   // All fallible work, including owning the staging copy, precedes mutation.
@@ -1228,11 +1206,6 @@ void CancelResume() {
   VS::Items::LiveInvokedMiscSlot() = previous.invoked_misc_slot;
   VS::State::ashleySnapshot = previous.ashley;
   VS::State::savedEntryDoor = previous.entry;
-  std::copy(previous.learned.begin(), previous.learned.end(),
-            VS::State::learnedActionFlags);
-  for (std::size_t index = 0; index < previous.unlocked.size(); ++index) {
-    VS::Battle::actionDefinitions[index].unlocked = previous.unlocked[index];
-  }
   if (AudioConsumerReady()) {
     SyncSoundOutput((previous.mix_behavior & kMonoOutput) != 0
                         ? VS::Input::SoundOutput::kMono

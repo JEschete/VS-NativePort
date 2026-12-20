@@ -30,6 +30,8 @@ def main() -> int:
     fixture.add_argument("--save-file", type=Path, help="Copy an unchanged native save; use production Continue")
     fixture.add_argument("--new-game", action="store_true",
                          help="Use Desktop New Game with private saves and the original full prologue")
+    run.add_argument("--debug-zone-jump", default="",
+                     help="Desktop verification route tick:zone:room:x:z; authored destination events run")
     run.add_argument("--frames", type=int, default=3600)
     run.add_argument("--speed", type=int, choices=(1, 2, 4), default=1,
                      help="Simulation rate; accelerated Lab play requires --scene-investigation")
@@ -116,6 +118,7 @@ def main() -> int:
             args.game_exe, args.data, args.scenario, args.frames, args.goal,
             args.require_chains, args.require_defenses, door_case=args.door_case,
             save_file=args.save_file,
+            debug_zone_jump=args.debug_zone_jump,
             door_route=tuple(args.door_route or ()),
             clear_enemies_first=args.clear_enemies_first,
             setup_presses=args.setup_press,

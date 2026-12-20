@@ -45,6 +45,35 @@ TEST_CASE(
                                                  "unlock-action"});
 }
 
+TEST_CASE("F02614 learns catalog-resolved actions beyond byte indices",
+          "[menu][battle-abilities][F02614]") {
+  World world;
+  abilities::BreakArtUnlockState state;
+  world.weapon = 1;
+  world.kills[1] = 100;
+  world.authored_break_art_action = 300;
+
+  CHECK(abilities::UpdateBreakArtUnlock(state, world, world, true) == 0);
+  CHECK(world.message_action == 300);
+  CHECK(world.actions.at(300));
+  CHECK(world.learned[1] == 1);
+}
+
+TEST_CASE("F02614 refuses a missing action mapping before mutating progress",
+          "[menu][battle-abilities][F02614]") {
+  World world;
+  abilities::BreakArtUnlockState state{31};
+  world.weapon = 1;
+  world.kills[1] = 100;
+  world.missing_break_art_action = true;
+
+  CHECK(abilities::UpdateBreakArtUnlock(state, world, world, true) == 1);
+  CHECK(world.learned[1] == 0);
+  CHECK(world.actions.at(184) == false);
+  CHECK(state.timeout == 31);
+  CHECK(world.events == std::vector<std::string>{"refuse"});
+}
+
 TEST_CASE("F02614 leaves ineligible or exhausted progress untouched",
           "[menu][battle-abilities][F02614]") {
   World world;
@@ -132,7 +161,7 @@ TEST_CASE("F02616 collects locked actions in canonical reward order and resets",
   CHECK(state.chain_count == 10);
   CHECK(state.defense_count == 10);
   CHECK(std::ranges::equal(std::span(state.remaining_chain).first(4),
-                           std::array<std::uint8_t, 4>{25, 34, 37, 35}));
+                           std::array<int, 4>{25, 34, 37, 35}));
   CHECK(state.remaining_chain[10] == 0xCC);
   CHECK(state.phase == Phase::kInit);
   CHECK(state.first_visit == 3);

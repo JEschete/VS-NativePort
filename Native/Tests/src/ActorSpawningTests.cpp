@@ -209,8 +209,10 @@ struct ActorActionsFixture {
     std::array<std::vector<actors::ActorLimbAction>, actors::kActorLimbs>
         action_lists{};
     for (std::size_t index = 0; index < 5; ++index) {
+      const int action_id =
+          index == 4 ? 0x10000 : static_cast<int>(0x40 + index);
       action_lists[2].push_back(
-          {.action_id = static_cast<std::uint16_t>(0x40 + index),
+          {.action_id = action_id,
            .index = index,
            .effect_model = static_cast<std::uint8_t>(index)});
     }
@@ -232,7 +234,7 @@ TEST_CASE("Actor limb actions preserve dynamic lists across instance life",
   const auto actions = Required(handles.LimbActionsFor(actor, 2));
   REQUIRE(actions.size() == 5);
   CHECK(actions[4] == actors::ActorLimbAction{
-                          .action_id = 0x44, .index = 4, .effect_model = 4});
+                          .action_id = 0x10000, .index = 4, .effect_model = 4});
   CHECK(Required(handles.LimbActionsFor(actor, 1)).empty());
   fixture.Retire();
   CHECK_FALSE(handles.LimbActionsFor(actor, 2).has_value());

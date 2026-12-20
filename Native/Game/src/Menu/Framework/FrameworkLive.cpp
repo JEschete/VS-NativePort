@@ -25,6 +25,7 @@
 #include "Actors/ModelInstance.hpp"
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -747,7 +748,7 @@ class LiveHost final : public Host {
       Refuse("action outside the action table");
       return false;
     }
-    return VS::Battle::actionDefinitions[action].unlocked != 0;
+    return VS::Battle::LiveActionUnlocked(action);
   }
 
   StoryFlags Story() override {

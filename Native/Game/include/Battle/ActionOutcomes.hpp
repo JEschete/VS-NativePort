@@ -55,17 +55,9 @@ class ActorDefeatWorld {
   virtual std::uint8_t Spawn(int actor) = 0;
 };
 
-class LearnedActionWorld {
- public:
-  virtual ~LearnedActionWorld() = default;
-  virtual std::uint8_t LearnedByte(std::size_t index) const = 0;
-  virtual void SetUnlocked(std::size_t index, bool unlocked) = 0;
-};
-
 void ResolveEnemyDefeat(int source_actor, int count_kill,
                         EnemyDefeatRecord& enemy);
 int PlayWeaponHitSounds(int source_actor, ActionOutcomeWorld& world);
 void ApplyActionSourceEffects(int source_actor, ActionOutcomeWorld& world);
 int BeginActorDefeatAnimation(int actor, ActorDefeatWorld& world);
-void ApplyLearnedActionUnlocks(LearnedActionWorld& world);
 }  // namespace VS::Battle

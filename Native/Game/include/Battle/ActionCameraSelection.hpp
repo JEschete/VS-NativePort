@@ -48,7 +48,7 @@ class ActionSelectionState {
   virtual std::uint8_t Preview() const = 0;
   virtual std::uint8_t Selected() const = 0;
   virtual void SetSelected(std::uint8_t selected) = 0;
-  virtual std::uint16_t ActionId() const = 0;
+  virtual int ActionId() const = 0;
   // Services receive this owner's fields, not a reloaded global owner.
   virtual int UpdateMenu() = 0;
   virtual int UpdateArea() = 0;
@@ -59,8 +59,8 @@ class ActionSelectionWorld {
   virtual ActionSelectionState* Current() = 0;
   virtual void Commit(int mode) = 0;
   virtual void FilterArea() = 0;
-  virtual std::optional<bool> NeedsTargeting(std::uint16_t action) = 0;
-  virtual void InitializeTargeting(std::uint16_t action) = 0;
+  virtual std::optional<bool> NeedsTargeting(int action) = 0;
+  virtual void InitializeTargeting(int action) = 0;
   virtual void ClearSphereTargets() = 0;
   virtual void ClearPrimaryVolume() = 0;
   virtual void ClearSecondaryVolume() = 0;

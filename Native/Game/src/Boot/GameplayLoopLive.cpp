@@ -433,8 +433,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Effects::LiveEndAshleyStandaloneEffect();
   }
   void BeginActorActionSelection(int slot, int action) override {
-    VS::Battle::LiveBeginActorActionSelection(
-        slot, static_cast<std::uint16_t>(action));
+    VS::Battle::LiveBeginActorActionSelection(slot, action);
   }
   void BeginAshleyWeaponToggle() override {
     VS::Battle::BeginLiveAshleyWeaponToggle();

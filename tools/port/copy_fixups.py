@@ -954,7 +954,7 @@ NATIVE_HELPER_HEADERS = {
     "VS::Battle::PlayLiveWeaponHitSounds": r"Native\Game\include\Battle\ActionOutcomesLive.hpp",
     "VS::Battle::ApplyLiveActionSourceEffects": r"Native\Game\include\Battle\ActionOutcomesLive.hpp",
     "VS::Battle::BeginLiveActorDefeatAnimation": r"Native\Game\include\Battle\ActionOutcomesLive.hpp",
-    "VS::Battle::ApplyLiveLearnedActionUnlocks": r"Native\Game\include\Battle\ActionOutcomesLive.hpp",
+    "VS::Battle::ApplyLearnedActionUnlocks": r"Native\Game\include\Battle\ActionOutcomesLive.hpp",
     "VS::Battle::LiveActionTargetLimbPosition": r"Native\Game\include\Battle\ActionCameraSelectionLive.hpp",
     "VS::Battle::LiveActionTargetDistance": r"Native\Game\include\Battle\ActionCameraSelectionLive.hpp",
     "VS::Battle::LiveActionCameraMidpoint": r"Native\Game\include\Battle\ActionCameraSelectionLive.hpp",
@@ -2122,7 +2122,7 @@ OWNED_CALL_BINDINGS["F00048"] = "VS::Battle::ResolveLiveEnemyDefeat"
 OWNED_CALL_BINDINGS["F00059"] = "VS::Battle::PlayLiveWeaponHitSounds"
 OWNED_CALL_BINDINGS["F00061"] = "VS::Battle::ApplyLiveActionSourceEffects"
 OWNED_CALL_BINDINGS["F00156"] = "VS::Battle::BeginLiveActorDefeatAnimation"
-OWNED_CALL_BINDINGS["F01851"] = "VS::Battle::ApplyLiveLearnedActionUnlocks"
+OWNED_CALL_BINDINGS["F01851"] = "VS::Battle::ApplyLearnedActionUnlocks"
 OWNED_CALL_BINDINGS["F00179"] = "VS::Battle::LiveActionTargetLimbPosition"
 OWNED_CALL_BINDINGS["F00180"] = "VS::Battle::LiveActionTargetDistance"
 OWNED_CALL_BINDINGS["F00181"] = "VS::Battle::LiveActionCameraMidpoint"
@@ -4230,7 +4230,7 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x8006C5AC, "VS::Battle::PlayLiveWeaponHitSounds"),  # F00059
     ("BATTLE/BATTLE.PRG", 0x8006CA20, "VS::Battle::ApplyLiveActionSourceEffects"),  # F00061
     ("BATTLE/BATTLE.PRG", 0x80074A20, "VS::Battle::BeginLiveActorDefeatAnimation"),  # F00156
-    ("BATTLE/INITBTL.PRG", 0x800F9818, "VS::Battle::ApplyLiveLearnedActionUnlocks"),  # F01851
+    ("BATTLE/INITBTL.PRG", 0x800F9818, "VS::Battle::ApplyLearnedActionUnlocks"),  # F01851
     ("BATTLE/BATTLE.PRG", 0x80077F14, "VS::Battle::LiveActionTargetLimbPosition"),  # F00179
     ("BATTLE/BATTLE.PRG", 0x80077F70, "VS::Battle::LiveActionTargetDistance"),  # F00180
     ("BATTLE/BATTLE.PRG", 0x800780A8, "VS::Battle::LiveActionCameraMidpoint"),  # F00181

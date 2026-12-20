@@ -3,6 +3,10 @@
 // and the score screen's records.
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <set>
+#include <string>
+#include <string_view>
 
 namespace VS::State {
 inline constexpr std::size_t kLearnedActionFlagBytes = 32;
@@ -79,6 +83,10 @@ static_assert(sizeof(ScoreData) == kScoreDataBytes);
 // decomp: vs_main_actionsLearned (src/SLUS_010.40/main.c:1040): one bit per
 // action.
 extern std::uint8_t learnedActionFlags[kLearnedActionFlagBytes];
+extern std::set<std::string, std::less<>> unlockedActionIds;
+[[nodiscard]] bool IsActionUnlocked(std::string_view identity);
+void SetActionUnlocked(std::string_view identity, bool unlocked);
+void ClearActionUnlocks();
 // decomp: vs_main_mapStatus (src/SLUS_010.40/main.c:1041)
 extern RoomVisitFlags roomVisitProgress;
 // decomp: vs_main_scoredata (src/SLUS_010.40/main.c:1038): the score screen's

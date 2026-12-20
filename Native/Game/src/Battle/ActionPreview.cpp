@@ -266,7 +266,7 @@ bool ResolveHits(ResolutionDefinition& definition, ActionRequest& result,
 }
 ActionRequest FreshPreview(std::uint32_t action, int source) {
   ActionRequest request{};
-  request.action = static_cast<std::uint16_t>(action);
+  request.action = static_cast<std::int32_t>(action);
   request.primary.actor = static_cast<std::uint8_t>(source);
   return request;
 }
@@ -326,7 +326,7 @@ bool ResolveActionTargets(std::uint32_t action, ActionRequest& result,
   auto* definition = world.Definition(action);
   if (definition == nullptr) return false;
   ClearActionRequest(result);
-  result.action = static_cast<std::uint16_t>(action);
+  result.action = static_cast<std::int32_t>(action);
   InitializeTarget(result.primary, source.primary, true);
   ResolutionActor* attacker = nullptr;
   std::optional<ActionPoint> origin;

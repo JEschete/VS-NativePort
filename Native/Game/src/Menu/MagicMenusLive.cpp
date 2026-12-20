@@ -12,6 +12,7 @@
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -104,7 +105,7 @@ class LiveHost final : public MenuHost {
     if (!ValidAction(action)) {
       return std::nullopt;
     }
-    return VS::Battle::actionDefinitions[action].unlocked != 0;
+    return VS::Battle::LiveActionUnlocked(action);
   }
   std::optional<std::uint32_t> SpellRestrictions(int action) override {
     if (!ValidAction(action) || VS::Battle::characterState == nullptr ||

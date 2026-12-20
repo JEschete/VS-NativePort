@@ -10,6 +10,7 @@
 #include <span>
 
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/DataStore.hpp"
@@ -190,7 +191,7 @@ TitleConditions ReadLiveTitleConditions() {
   conditions.chest_key = IsSet(flags.chest_key_obtained);
   for (std::size_t i = 0; i < kTitleActionCount; ++i) {
     conditions.actions_unlocked.at(i) =
-        VS::Battle::actionDefinitions[i].unlocked != 0;
+        VS::Battle::LiveActionUnlocked(static_cast<int>(i));
   }
   return conditions;
 }

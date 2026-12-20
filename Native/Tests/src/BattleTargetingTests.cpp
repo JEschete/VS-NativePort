@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -40,11 +41,14 @@
 #include "Battle/Targeting.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/ActionCatalog.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Legacy/Psx.hpp"
+#include "State/Progress.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
@@ -668,6 +672,8 @@ struct FakeAbilityHost final : battle::AbilityHost {
   std::array<std::array<int, battle::kAbilityInputSlots>, 2> mapped{};
   std::set<int> available;
   std::set<int> unlocked;
+  std::map<int, std::uint8_t> action_kinds;
+  std::map<std::pair<int, int>, int> break_art_actions;
   std::map<int, int> spawn_index;
   std::map<int, int> hp;
   std::map<int, int> default_limb;
@@ -738,8 +744,21 @@ struct FakeAbilityHost final : battle::AbilityHost {
   [[nodiscard]] bool ActionAvailable(int action_id) const override {
     return available.contains(action_id);
   }
+  [[nodiscard]] std::optional<std::uint8_t> ActionKind(
+      int runtime_index) const override {
+    const auto found = action_kinds.find(runtime_index);
+    return found == action_kinds.end()
+               ? std::nullopt
+               : std::optional<std::uint8_t>(found->second);
+  }
   [[nodiscard]] bool ActionDefinitionUnlocked(int action_id) const override {
     return unlocked.contains(action_id);
+  }
+  [[nodiscard]] std::optional<int> BreakArtActionId(int category,
+                                                    int tier) const override {
+    const auto found = break_art_actions.find({category, tier});
+    return found == break_art_actions.end() ? std::nullopt
+                                            : std::optional<int>(found->second);
   }
   void SetActionDefinitionUnlocked(int action_id) override {
     unlocked.insert(action_id);
@@ -863,16 +882,17 @@ void SetUpDefense(FakeAbilityHost& host) {
 TEST_CASE("Action unlock queries accept actions 1 to 255",
           "[battle][battle-targeting]") {
   FakeAbilityHost host;
-  host.unlocked = {0, 255, 256};
+  host.unlocked = {0, 255, 256, UINT16_MAX};
   CHECK_FALSE(battle::IsActionUnlocked(0, host));
   CHECK(battle::IsActionUnlocked(255, host));
-  CHECK_FALSE(battle::IsActionUnlocked(256, host));
+  CHECK(battle::IsActionUnlocked(256, host));
+  CHECK(battle::IsActionUnlocked(UINT16_MAX, host));
   host.unlocked.clear();
   battle::UnlockAction(0, host);
-  battle::UnlockAction(256, host);
-  CHECK(host.unlocked.empty());
+  battle::UnlockAction(UINT16_MAX, host);
+  CHECK(host.unlocked == std::set<int>{UINT16_MAX});
   battle::UnlockAction(9, host);
-  CHECK(host.calls == Calls{"Unlock(9)"});
+  CHECK(host.calls == Calls{"Unlock(65535)", "Unlock(9)"});
   CHECK(battle::IsActionUnlocked(9, host));
 }
 
@@ -885,6 +905,9 @@ TEST_CASE("Spell class and break art unlock queries",
   CHECK(battle::HasUnlockedSpellClass(2, host));
   CHECK_FALSE(battle::HasUnlockedSpellClass(1, host));
   host.weapon_category = 3;
+  for (int tier = 1; tier <= 4; ++tier) {
+    host.break_art_actions[{3, tier}] = 0xBF + tier;
+  }
   host.unlocked = {0xBF, 0xC4};
   CHECK_FALSE(battle::HasUnlockedWeaponBreakArt(host));
   host.unlocked = {0xC0};
@@ -1285,6 +1308,11 @@ TEST_CASE("Ability sequence releases spell and break art actors",
   for (const auto& [action, release] : releases) {
     INFO("action " << action);
     FakeAbilityHost host;
+    if (action >= 0x8D && action < 0xB8) {
+      host.action_kinds[action] = battle::kActionTypeSpell;
+    } else if (action >= 0xB8 && action < 0xE0) {
+      host.action_kinds[action] = battle::kActionTypeBreakArt;
+    }
     host.queued = {.action_id = action, .primary_actor = 4};
     host.tick_speed = 5;
     battle::AdvanceBattleAbilitySequence(host);
@@ -1294,6 +1322,18 @@ TEST_CASE("Ability sequence releases spell and break art actors",
     CHECK(host.calls == expected);
     CHECK(host.tick_speed == 2);
   }
+  FakeAbilityHost native;
+  native.action_kinds[700] = battle::kActionTypeBreakArt;
+  native.queued = {.action_id = 700, .primary_actor = 4};
+  battle::AdvanceBattleAbilitySequence(native);
+  CHECK(native.calls == Calls{"Release(4,4)", "Finish()"});
+
+  FakeAbilityHost native_unlocked;
+  native_unlocked.weapon_category = 3;
+  native_unlocked.break_art_actions[{3, 1}] = 700;
+  native_unlocked.unlocked = {700};
+  CHECK(battle::HasUnlockedWeaponBreakArt(native_unlocked));
+
   FakeAbilityHost limit;
   SetUpChain(limit);
   limit.queue_index = 999;
@@ -1431,15 +1471,39 @@ TEST_CASE("Live ability sequence refuses a missing action state",
 
 TEST_CASE("Live action unlocks round-trip the action table",
           "[battle][battle-targeting]") {
+  VS::test_support::ActionRoot root;
   const ScopedOverride<ActionDefinition> definition(
       VS::Battle::actionDefinitions[200], ActionDefinition{});
+  const ScopedOverride unlocked(VS::State::unlockedActionIds,
+                                std::set<std::string, std::less<>>{});
+  const auto* actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  const auto* rule = actions->Rule(200);
+  REQUIRE(rule != nullptr);
+  VS::State::SetActionUnlocked(rule->id, false);
+
   CHECK(battle::LiveIsActionUnlocked(200) == 0);
   battle::LiveUnlockAction(200);
   CHECK(VS::Battle::actionDefinitions[200].unlocked == 1);
   CHECK(battle::LiveIsActionUnlocked(200) == 1);
+  CHECK(VS::State::IsActionUnlocked(rule->id));
+
+  VS::Content::ActionRule native;
+  native.id = "action.native-unlock";
+  native.name = "Native unlock";
+  root.definitions.native_actions.push_back(std::move(native));
+  root.Publish();
+  const auto* native_actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(native_actions != nullptr);
+  const auto native_index =
+      native_actions->RuntimeIndex("action.native-unlock");
+  REQUIRE(native_index);
+  CHECK(*native_index > 255);
+  battle::LiveUnlockAction(*native_index);
+  CHECK(battle::LiveIsActionUnlocked(*native_index) == 1);
+  CHECK(VS::State::IsActionUnlocked("action.native-unlock"));
+
   CHECK(battle::LiveIsActionUnlocked(0) == 0);
-  CHECK(battle::LiveIsActionUnlocked(256) == 0);
-  battle::LiveUnlockAction(256);
 }
 
 // ---------------------------------------------------------------------------

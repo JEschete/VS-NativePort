@@ -59,7 +59,7 @@ inline constexpr std::size_t kActionRequestTargetCount = 255;
 // keeps no PS1 size.
 // decomp: D_800F19CC_t2 (src/BATTLE/BATTLE.PRG/hitEntity.h:58-67)
 struct ActionRequestRecord {
-  std::uint16_t action_id;
+  std::int32_t action_id;
   std::int8_t affinity;
   std::int8_t damage_type;
   HitResult primary_target;

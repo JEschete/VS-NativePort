@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Save/SaveStore.hpp"
@@ -35,10 +36,12 @@ constexpr std::string_view kSource = "SLUS-01040";
 // name their catalog definitions. 4 and 6 are clear-game restarts.
 constexpr std::uint32_t kLegacyVersion = 3;
 constexpr std::uint32_t kLegacyClearVersion = 4;
-constexpr std::uint32_t kVersion = 5;
-constexpr std::uint32_t kClearVersion = 6;
+constexpr std::uint32_t kPreviousClearVersion = 6;
+constexpr std::uint32_t kVersion = 7;
+constexpr std::uint32_t kClearVersion = 8;
 constexpr int kMaximumDepth = 64;
 constexpr std::size_t kMaximumListEntries = 256;
+constexpr std::size_t kMaximumActionIds = 65536;
 constexpr std::size_t kMaximumTextBytes = 128;
 constexpr unsigned kWordBits = 32;
 constexpr std::int32_t kMaximumAngle = 4095;
@@ -71,6 +74,10 @@ struct IdSet {
   std::string_view prefix;
   std::uint32_t count;
   std::vector<std::uint32_t> values;
+};
+
+struct ActionIds {
+  std::vector<std::string> values;
 };
 
 template <class V, class T>
@@ -602,16 +609,9 @@ void Fields(VS::Field::MpdDoorRecord& r, V&& v) {
 template <class V, class Inventory>
 void SnapshotFields(Snapshot& r, V&& v, Inventory&& inventory) {
   v("script_flags", r.script_flags);
-  IdSet learned{
-      "action", static_cast<std::uint32_t>(r.learned_actions.size()), {}};
-  for (std::size_t index = 0; index < r.learned_actions.size(); ++index) {
-    if (r.learned_actions[index]) {
-      learned.values.push_back(static_cast<std::uint32_t>(index));
-    }
-  }
+  ActionIds learned{r.learned_actions};
   v("learned_actions", learned);
-  r.learned_actions.fill(false);
-  for (const auto id : learned.values) r.learned_actions[id] = true;
+  r.learned_actions = std::move(learned.values);
   v("settings", r.settings);
   v("ashley", r.ashley);
   inventory();
@@ -684,6 +684,8 @@ Json EncodeValue(const T& value) {
       array.push_back(std::format("{}/{}", value.prefix, id));
     }
     return array;
+  } else if constexpr (std::is_same_v<T, ActionIds>) {
+    return value.values;
   } else if constexpr (kOptional<T>) {
     if (!value.has_value()) return nullptr;
     return EncodeValue(*value);
@@ -723,6 +725,8 @@ class Reader {
       ReadBits(json, out, path);
     } else if constexpr (std::is_same_v<T, IdSet>) {
       ReadIds(json, out, path);
+    } else if constexpr (std::is_same_v<T, ActionIds>) {
+      ReadActionIds(json, out, path);
     } else if constexpr (std::is_same_v<T, bool>) {
       if (!json.is_boolean()) {
         Fail(path, "expected a boolean");
@@ -897,6 +901,31 @@ class Reader {
     }
   }
 
+  void ReadActionIds(const Json& json, ActionIds& out,
+                     const std::string& path) {
+    if (!json.is_array() || json.size() > kMaximumActionIds) {
+      Fail(path, "incorrect action identity list extent");
+      return;
+    }
+    out.values.clear();
+    out.values.reserve(json.size());
+    std::string previous;
+    for (std::size_t index = 0; index < json.size(); ++index) {
+      std::string identity;
+      const auto child = std::format("{}/{}", path, index);
+      Read(json[index], identity, child);
+      if (!Good()) return;
+      if (!identity.starts_with("action.") ||
+          !VS::Content::IsContentId(identity) ||
+          (!previous.empty() && identity <= previous)) {
+        Fail(child, "action IDs must be valid, unique and sorted");
+        return;
+      }
+      previous = identity;
+      out.values.push_back(std::move(identity));
+    }
+  }
+
   std::string error_;
 };
 
@@ -986,7 +1015,42 @@ std::expected<void, std::string> ValidateModel(const Document& document) {
 }
 
 bool IsClearVersion(std::uint32_t version) {
-  return version == kClearVersion || version == kLegacyClearVersion;
+  return version == kClearVersion || version == kPreviousClearVersion ||
+         version == kLegacyClearVersion;
+}
+
+std::expected<void, std::string> UpgradeLegacyActionIds(Json& state) {
+  const auto found = state.find("learned_actions");
+  if (!state.is_object() || found == state.end()) {
+    return std::unexpected(
+        "/state/learned_actions: required legacy action set is missing");
+  }
+  Reader reader;
+  IdSet legacy{
+      "action", static_cast<std::uint32_t>(kLegacyLearnedActionCount), {}};
+  reader.Read(*found, legacy, "/state/learned_actions");
+  if (!reader.Good()) return std::unexpected(reader.Error());
+  const auto* store = VS::Content::DataStore::Get();
+  const auto* actions = store != nullptr ? store->Actions() : nullptr;
+  if (actions == nullptr) {
+    return std::unexpected(
+        "/state/learned_actions: migrating legacy action IDs needs the action "
+        "catalog");
+  }
+  std::vector<std::string> identities;
+  identities.reserve(legacy.values.size());
+  for (const std::uint32_t id : legacy.values) {
+    const auto* rule = actions->Rule(static_cast<int>(id));
+    if (rule == nullptr) {
+      return std::unexpected(std::format(
+          "/state/learned_actions: legacy action {} has no catalog identity",
+          id));
+    }
+    identities.push_back(rule->id);
+  }
+  std::ranges::sort(identities);
+  state["learned_actions"] = std::move(identities);
+  return {};
 }
 
 // Schema 3/4 stored the game's fixed records; they enter the semantic state
@@ -1072,7 +1136,7 @@ std::expected<std::string, std::string> Encode(const Document& document) {
 }
 
 std::expected<Document, std::string> Decode(std::string_view data) {
-  const auto encoded = ReadEnvelope(data);
+  auto encoded = ReadEnvelope(data);
   if (!encoded) return std::unexpected(encoded.error());
   Document document;
   Reader reader;
@@ -1081,6 +1145,12 @@ std::expected<Document, std::string> Decode(std::string_view data) {
   reader.Read((*encoded)["generation"], document.generation, "/generation");
   reader.Read((*encoded)["saved_unix_ms"], document.saved_unix_ms,
               "/saved_unix_ms");
+  if (version < kVersion) {
+    auto state = (*encoded)["state"];
+    const auto upgraded = UpgradeLegacyActionIds(state);
+    if (!upgraded) return std::unexpected(upgraded.error());
+    (*encoded)["state"] = std::move(state);
+  }
   if (version == kLegacyVersion || version == kLegacyClearVersion) {
     LegacySnapshot legacy;
     reader.Read((*encoded)["state"], legacy, "/state");

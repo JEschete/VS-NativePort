@@ -6571,14 +6571,42 @@
                 "description": "special operation selector"
               },
               "argument": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 255,
-                "description": "operation-specific argument"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^action\\.[a-z0-9._-]+$"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  }
+                ],
+                "description": "operation-specific argument; unlock_action accepts an action identity or original action number"
               }
             },
             "required": ["op", "operation", "argument"],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "operation": {
+                      "enum": ["unlock_action", 3]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "argument": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    }
+                  }
+                }
+              }
+            ]
           }
         },
         {

@@ -1,10 +1,12 @@
 #pragma once
 
 #include <string>
+#include <utility>
 
 #include "Content/JsonText.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace VS::test_support {
@@ -15,7 +17,7 @@ class LearningRoot : public ScratchDataRoot {
       for (int tier = 1; tier <= 4; ++tier) {
         definitions.break_arts.push_back(
             {Content::BreakArtLearningId(category, tier), category, tier,
-             Content::BreakArtLearningAction(category, tier), tier * 100});
+             Content::BreakArtActionIdentity(category, tier), tier * 100});
       }
     }
     for (int order = 1; order <= 22; ++order) {
@@ -36,6 +38,16 @@ class LearningRoot : public ScratchDataRoot {
     Write("catalogs/battle/battle-ability-learning.schema.json",
           Content::FormatTableSchema(Content::AbilityLearningSpec()));
     Content::ConversionManifest manifest;
+    auto actions = SyntheticActions().definitions;
+    for (const auto& art : definitions.break_arts) {
+      Content::ActionRule action{};
+      action.id = art.action;
+      action.name = "Native break art";
+      action.kind = 3;
+      actions.native_actions.push_back(std::move(action));
+    }
+    AddActionCategoryCatalog(Root(), OriginalActionCategories(), manifest);
+    AddActionCatalog(Root(), actions, manifest);
     manifest.converters.emplace(Content::kLearningConverter.name,
                                 Content::kLearningConverter.version);
     manifest.outputs.push_back(

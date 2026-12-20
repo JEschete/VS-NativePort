@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Actors/RoomActorCache.hpp"
 #include "Field/Mpd.hpp"
@@ -24,7 +25,7 @@ inline constexpr std::size_t kPositionAxes = 3;
 inline constexpr std::size_t kCachedRoomActors = 8;
 inline constexpr std::size_t kRandomShuffleEntries = 97;
 inline constexpr std::size_t kScriptFlagBytes = 0x440;
-inline constexpr std::size_t kLearnedActionCount = 256;
+inline constexpr std::size_t kLegacyLearnedActionCount = 256;
 inline constexpr std::size_t kCachedRooms = 4;
 // F03601 TITLE 80069cbc clears 0x100 bytes, not all container consumables.
 inline constexpr std::size_t kClearContainerResetStacks = 64;
@@ -85,7 +86,7 @@ struct RandomState {
 
 struct Snapshot {
   std::array<std::uint8_t, kScriptFlagBytes> script_flags{};
-  std::array<bool, kLearnedActionCount> learned_actions{};
+  std::vector<std::string> learned_actions;
   VS::Input::Settings settings{};
   VS::State::AshleyStatsSnapshot ashley{};
   // Carried inventory (kCarriedPolicy) and the storage container

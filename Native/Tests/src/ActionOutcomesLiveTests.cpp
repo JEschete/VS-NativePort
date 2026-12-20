@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -18,8 +19,11 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
+#include "Save/Snapshot.hpp"
 #include "State/Progress.hpp"
+#include "TestSupport/ActionRoot.hpp"
 
 using VS::Core::Math::SVECTOR;
 
@@ -36,12 +40,15 @@ struct LiveReset {
       VS::Battle::actionDefinitions;
   decltype(std::to_array(VS::State::learnedActionFlags)) learned =
       std::to_array(VS::State::learnedActionFlags);
+  decltype(VS::State::unlockedActionIds) unlocked =
+      VS::State::unlockedActionIds;
   ~LiveReset() {
     VS::Battle::actionState = state;
     std::ranges::copy(actors, std::begin(VS::Battle::actors));
     std::ranges::copy(records, std::begin(VS::Actors::actorRecords));
     std::ranges::copy(definitions, std::begin(VS::Battle::actionDefinitions));
     std::ranges::copy(learned, std::begin(VS::State::learnedActionFlags));
+    VS::State::unlockedActionIds = std::move(unlocked);
   }
 };
 using Definition = ActionDefinition;
@@ -68,7 +75,7 @@ TEST_CASE("Action outcome module bindings preserve all five original ABIs",
   static_assert(std::is_same_v<decltype(&b::BeginLiveActorDefeatAnimation),
                                int (*)(int)>);
   static_assert(
-      std::is_same_v<decltype(&b::ApplyLiveLearnedActionUnlocks), void (*)()>);
+      std::is_same_v<decltype(&b::ApplyLearnedActionUnlocks), void (*)()>);
   const auto symbols = VS::Content::ModuleSymbols();
   const auto resolve = [&](const char* module, std::uint32_t address) {
     return VS::Content::ResolveModuleAddress(symbols, module, address);
@@ -82,7 +89,7 @@ TEST_CASE("Action outcome module bindings preserve all five original ABIs",
   CHECK(resolve("BATTLE/BATTLE.PRG", 0x80074A20) ==
         reinterpret_cast<void*>(&b::BeginLiveActorDefeatAnimation));
   CHECK(resolve("BATTLE/INITBTL.PRG", 0x800F9818) ==
-        reinterpret_cast<void*>(&b::ApplyLiveLearnedActionUnlocks));
+        reinterpret_cast<void*>(&b::ApplyLearnedActionUnlocks));
 }
 TEST_CASE("F00059 live full native target count uses real placement services",
           "[action-outcomes][F00059][actors-state]") {
@@ -163,6 +170,38 @@ TEST_CASE("F01851 live changes only the unlock bit of every raw definition",
           "[action-outcomes][F01851]") {
   const auto pattern = GENERATE(0, 1, 2);
   const LiveReset reset;
+  VS::test_support::ActionRoot root;
+  const auto* actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  VS::State::ClearActionUnlocks();
+  std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes> expected_flags{};
+  for (std::size_t byte = 0; byte < expected_flags.size(); ++byte) {
+    const auto bits =
+        static_cast<std::uint8_t>(pattern == 0   ? 0x81
+                                  : pattern == 1 ? 0
+                                                 : byte * 109 + 37);
+    expected_flags.at(byte) = bits;
+    for (std::size_t bit = 0; bit < VS::Save::kActionsPerLearnedByte; ++bit) {
+      if ((bits & (0x80u >> bit)) == 0) continue;
+      const auto* rule = actions->Rule(
+          static_cast<int>(byte * VS::Save::kActionsPerLearnedByte + bit));
+      REQUIRE(rule != nullptr);
+      VS::State::SetActionUnlocked(rule->id, true);
+    }
+    VS::State::learnedActionFlags[byte] = static_cast<std::uint8_t>(~bits);
+  }
+  VS::Content::ActionRule native;
+  native.id = "action.native-unlock";
+  native.name = "Native unlock";
+  root.definitions.native_actions.push_back(std::move(native));
+  root.Publish();
+  const auto* native_actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(native_actions != nullptr);
+  const auto native_index =
+      native_actions->RuntimeIndex("action.native-unlock");
+  REQUIRE(native_index);
+  CHECK(*native_index >= static_cast<int>(VS::Save::kLearnedActionCount));
+  VS::State::SetActionUnlocked("action.native-unlock", true);
   for (std::size_t index = 0; index < std::size(VS::Battle::actionDefinitions);
        ++index) {
     DefinitionBytes raw{};
@@ -172,26 +211,23 @@ TEST_CASE("F01851 live changes only the unlock bit of every raw definition",
     raw.at(0) = static_cast<std::uint8_t>(255 - index);
     VS::Battle::actionDefinitions[index] = std::bit_cast<ActionDefinition>(raw);
   }
-  for (std::size_t byte = 0; byte < std::size(VS::State::learnedActionFlags);
-       ++byte) {
-    const auto bits = pattern == 0 ? 0x81 : pattern == 1 ? 0 : byte * 109 + 37;
-    VS::State::learnedActionFlags[byte] = static_cast<char>(bits);
-  }
-  const auto flags = std::to_array(VS::State::learnedActionFlags);
   const auto before = VS::Battle::actionDefinitions;
-  b::ApplyLiveLearnedActionUnlocks();
+  b::ApplyLearnedActionUnlocks();
   for (std::size_t index = 0; index < before.size(); ++index) {
     auto expected = std::bit_cast<DefinitionBytes>(before.at(index));
     const auto bit =
-        static_cast<std::uint8_t>(flags.at(index / 8)) & (0x80 >> (index % 8));
+        expected_flags.at(index / VS::Save::kActionsPerLearnedByte) &
+        (0x80 >> (index % VS::Save::kActionsPerLearnedByte));
     expected.at(13) = static_cast<std::uint8_t>((expected.at(13) & 0x7F) |
                                                 (bit != 0 ? 0x80 : 0));
     CHECK(std::bit_cast<DefinitionBytes>(
               VS::Battle::actionDefinitions[index]) == expected);
   }
-  CHECK(std::to_array(VS::State::learnedActionFlags) == flags);
-  std::ranges::fill(VS::State::learnedActionFlags, 0);
-  b::ApplyLiveLearnedActionUnlocks();
+  CHECK(std::to_array(VS::State::learnedActionFlags) == expected_flags);
+  CHECK(VS::State::IsActionUnlocked("action.native-unlock"));
+  VS::State::ClearActionUnlocks();
+  b::ApplyLearnedActionUnlocks();
+  CHECK_FALSE(VS::State::IsActionUnlocked("action.native-unlock"));
   CHECK(VS::Battle::actionDefinitions[0].unlocked == 0);
   CHECK(VS::Battle::actionDefinitions[255].unlocked == 0);
 }

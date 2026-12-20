@@ -20,6 +20,7 @@
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
@@ -32,6 +33,7 @@
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/EncounterHooks.hpp"
+#include "Battle/LearningLive.hpp"
 #include "Battle/StatusCatalogLive.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
@@ -51,6 +53,7 @@
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/BreakArts.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
@@ -105,15 +108,22 @@ void InspectActorActions(const VS::Battle::Actor& actor,
       if (!action) {
         throw std::runtime_error("diagnostic actor action slot is unavailable");
       }
-      if (action->action_id != 0 &&
-          action->action_id < std::size(VS::Battle::actionDefinitions) &&
-          std::ranges::find(snapshot.action_ids, action->action_id) ==
-              snapshot.action_ids.end()) {
-        snapshot.action_ids.push_back(action->action_id);
-        if (VS::Battle::actionDefinitions[action->action_id].type ==
-            kActionTypeSpell) {
-          snapshot.spell_action_ids.push_back(action->action_id);
-        }
+      if (action->action_id == 0) continue;
+      if (action->action_id < 0) {
+        throw std::runtime_error("diagnostic actor action ID is negative");
+      }
+      const auto* const rule = VS::Battle::LiveActionRule(action->action_id);
+      if (rule == nullptr) {
+        throw std::runtime_error(
+            "diagnostic actor action has no published catalog rule");
+      }
+      if (std::ranges::find(snapshot.action_ids, action->action_id) !=
+          snapshot.action_ids.end()) {
+        continue;
+      }
+      snapshot.action_ids.push_back(action->action_id);
+      if (rule->kind == kActionTypeSpell) {
+        snapshot.spell_action_ids.push_back(action->action_id);
       }
     }
   }
@@ -199,15 +209,14 @@ int WarlockSpellRankCount(int action) {
       kWarlockSpellAvalanche,   kWarlockSpellRadialSurge,
       kWarlockSpellMeteor};
   if (std::ranges::find(kLevelledSpells, action) == kLevelledSpells.end() ||
-      !VS::Battle::actionDefinitions[action + 1].unlocked) {
+      !VS::Battle::LiveActionUnlocked(action + 1)) {
     return 1;
   }
-  if (!VS::Battle::actionDefinitions[action + 2].unlocked) return 2;
+  if (!VS::Battle::LiveActionUnlocked(action + 2)) return 2;
   constexpr int kThirdRank = 3;
   constexpr int kFourthRank = 4;
-  return VS::Battle::actionDefinitions[action + kThirdRank].unlocked
-             ? kFourthRank
-             : kThirdRank;
+  return VS::Battle::LiveActionUnlocked(action + kThirdRank) ? kFourthRank
+                                                             : kThirdRank;
 }
 
 void InspectActionOptions(PlayerObservationState& state) {
@@ -224,7 +233,7 @@ void InspectActionOptions(PlayerObservationState& state) {
     int menu_order = 0;
     for (std::size_t index = 0; index < count; ++index) {
       const auto id = static_cast<unsigned char>(ids[index]);
-      if (id == 0 || !VS::Battle::actionDefinitions[id].unlocked) continue;
+      if (id == 0 || !VS::Battle::LiveActionUnlocked(id)) continue;
       const int ranks = family == "warlock" ? WarlockSpellRankCount(id) : 1;
       for (int rank = 0; rank < ranks; ++rank) {
         const int action = id + rank;
@@ -249,6 +258,44 @@ void InspectActionOptions(PlayerObservationState& state) {
   append(VS::Menu::Magic::enchanterSpellIds, kEnchanterRows, "enchanter");
   append(VS::Battle::chainAbilityActionIds, kBattleAbilityRows, "chain");
   append(VS::Battle::defenseAbilityActionIds, kBattleAbilityRows, "defense");
+
+  if (VS::Battle::characterState == nullptr) {
+    throw std::runtime_error(
+        "Break Art inspection requires the live character state");
+  }
+  const auto weapon_type =
+      VS::Menu::break_arts::MenuWeaponTypeFromEquippedCategory(
+          VS::Battle::characterState->equipped_weapon_category);
+  if (!weapon_type) {
+    throw std::runtime_error(
+        "Break Art inspection has no equipped weapon category");
+  }
+  int menu_order = 0;
+  for (int tier = 1; tier <= 4; ++tier) {
+    const auto action = VS::Battle::LiveBreakArtAction(*weapon_type - 1, tier);
+    if (!action) {
+      throw std::runtime_error(
+          "Break Art inspection has no learning-catalog action");
+    }
+    if (!VS::Battle::LiveActionUnlocked(*action)) continue;
+    const auto* const rule = VS::Battle::LiveActionRule(*action);
+    if (rule == nullptr) {
+      throw std::runtime_error(
+          "Break Art inspection has no published action rule");
+    }
+    state.action_options.push_back(
+        {.id = *action,
+         .name = rule->name,
+         .family = "break-art",
+         .menu_order = menu_order++,
+         .type = rule->kind,
+         .cost = rule->cost,
+         .restrictions =
+             VS::Battle::LiveActorActionRestrictionFlags(0, *action),
+         .ai_flags = rule->behavior & VS::Content::kBehaviorAiMask,
+         .rank = 0,
+         .rank_count = 1});
+  }
 }
 
 void InspectItemOptions(PlayerObservationState& state) {
@@ -270,7 +317,7 @@ void InspectItemOptions(PlayerObservationState& state) {
         action_map[static_cast<std::size_t>(item.id - kFirstItem)];
     if (action - kFirstRankedSpell < kRankedSpellCount) {
       for (unsigned rank = 0; rank < kRanks; ++rank) {
-        if (VS::Battle::actionDefinitions[action].unlocked) ++action;
+        if (VS::Battle::LiveActionUnlocked(static_cast<int>(action))) ++action;
       }
     }
     if (action >= std::size(VS::Battle::actionDefinitions)) {
@@ -409,7 +456,8 @@ void InspectIncomingEffect(const ActionState& action,
                            EncounterReactionTimingState& snapshot) {
   constexpr unsigned kHpDamage = 1, kCombinedDamage = 3;
   const auto incoming_id = action.selection.action_id;
-  if (incoming_id < std::size(VS::Battle::actionDefinitions)) {
+  if (incoming_id >= 0 &&
+      std::cmp_less(incoming_id, std::size(VS::Battle::actionDefinitions))) {
     snapshot.incoming_type = VS::Battle::actionDefinitions[incoming_id].type;
     snapshot.incoming_cost = VS::Battle::actionDefinitions[incoming_id].cost;
     snapshot.incoming_affinity =

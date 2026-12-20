@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <iterator>
 #include <optional>
+#include <vector>
 
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCosts.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
@@ -79,15 +81,18 @@ class LiveCostActor final : public ActionCostActor {
 };
 class LiveCostDefinition final : public ActionCostDefinition {
  public:
-  explicit LiveCostDefinition(ActionDefinition& definition)
-      : definition_(definition) {}
+  LiveCostDefinition(std::uint32_t action, const ActionDefinition& definition)
+      : action_(action), definition_(definition) {}
   std::uint8_t Type() override { return definition_.type; }
   std::uint8_t Cost() override { return definition_.cost; }
   std::uint8_t RecoveryDelay() override { return definition_.recovery_delay; }
-  bool Unlocked() override { return definition_.unlocked != 0; }
+  bool Unlocked() override {
+    return VS::Battle::LiveActionUnlocked(static_cast<int>(action_));
+  }
 
  private:
-  ActionDefinition& definition_;
+  std::uint32_t action_;
+  const ActionDefinition& definition_;
 };
 VS::Battle::Actor* ActorAt(int slot) {
   if (slot < 0 ||
@@ -98,14 +103,18 @@ VS::Battle::Actor* ActorAt(int slot) {
 }
 class LiveCostWorld final : public ActionCostWorld {
  public:
-  LiveCostWorld() = default;
+  LiveCostWorld() : definitions_(DefinitionCount()) {}
   // A captured chain step replaces the live action state for previews.
   explicit LiveCostWorld(const std::optional<ActionQueueInputs>& queue)
-      : captured_(true), queue_(queue) {}
+      : definitions_(DefinitionCount()), captured_(true), queue_(queue) {}
   ActionCostDefinition* Definition(std::uint32_t action) override {
     if (action >= definitions_.size()) return nullptr;
     auto& entry = definitions_.at(action);
-    if (!entry) entry.emplace(VS::Battle::actionDefinitions[action]);
+    if (!entry) {
+      const auto* definition = VS::Battle::ActionDefinitionAt(action);
+      if (definition == nullptr) return nullptr;
+      entry.emplace(action, *definition);
+    }
     return &entry.value();
   }
   std::optional<ActionCostActor*> Actor(int slot) override {
@@ -130,9 +139,11 @@ class LiveCostWorld final : public ActionCostWorld {
   }
 
  private:
-  std::array<std::optional<LiveCostDefinition>,
-             std::size(VS::Battle::actionDefinitions)>
-      definitions_{};
+  static std::size_t DefinitionCount() {
+    return std::size(VS::Battle::actionDefinitions) +
+           VS::Battle::nativeActionDefinitions.size();
+  }
+  std::vector<std::optional<LiveCostDefinition>> definitions_;
   std::optional<LiveCostActor> actor_;
   bool captured_ = false;
   std::optional<ActionQueueInputs> queue_;

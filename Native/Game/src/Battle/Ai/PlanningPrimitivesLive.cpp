@@ -147,7 +147,7 @@ SimulatedActorEffect SimulationEffectOf(const HitResult& entry) {
 // func_800DEEA4_t)
 struct SimulationSnapshot {
   const ActionRequestRecord* source = nullptr;
-  std::uint16_t action_id{};
+  std::int32_t action_id{};
   SimulatedActorEffect primary{};
   std::vector<SimulatedActorEffect> targets;
 };
@@ -1790,7 +1790,9 @@ bool ApplyLiveSimulatedActionResults(
   }
   ActionCost cost{};
   if (!snapshot->primary.ignored) {
-    if (snapshot->action_id >= std::size(VS::Battle::actionDefinitions)) {
+    if (snapshot->action_id < 0 ||
+        !std::cmp_less(snapshot->action_id,
+                       std::size(VS::Battle::actionDefinitions))) {
       return false;
     }
     const auto& action = VS::Battle::actionDefinitions[snapshot->action_id];

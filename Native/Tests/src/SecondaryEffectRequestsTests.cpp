@@ -43,7 +43,7 @@ class FakeWorld final : public fx::ActionImpactWorld {
     if (index >= targets.size()) return std::nullopt;
     return targets[index];
   }
-  std::uint8_t HitPrerequisite(std::uint16_t /*action*/) override {
+  std::uint8_t HitPrerequisite(std::int32_t /*action*/) override {
     return prerequisite;
   }
   std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
@@ -58,7 +58,7 @@ class FakeWorld final : public fx::ActionImpactWorld {
   }
 };
 
-fx::QueuedEffectAction Action(std::uint16_t id, std::uint16_t count = 1) {
+fx::QueuedEffectAction Action(std::int32_t id, std::uint16_t count = 1) {
   return {
       .action_id = id, .affinity = 7, .source_actor = 3, .target_count = count};
 }
@@ -172,6 +172,12 @@ TEST_CASE("Impact effects of defined actions follow the impact kind",
       std::vector<Hit>{
           {1, 0}, {0x27, 1}, {1, 2}, {0x26, 3}, {0x26, 4}, {1, 5}, {0x26, 6}});
   CHECK(world.sounds == std::vector<std::int32_t>(8, 4));
+}
+
+TEST_CASE("Native action impacts do not narrow to legacy effect numbers",
+          "[effects][secondary-requests]") {
+  FakeWorld world;
+  CHECK_FALSE(fx::ChooseImpactEffect(70000, ActorTarget(0), world));
 }
 
 TEST_CASE("Impact effects of later defined actions keep the action effect",

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <new>
 #include <optional>
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include "Audio/SfxLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -205,8 +207,9 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
   runtime.control.execute_ability_type = control.execute_ability_type;
   const auto& use = state.action_selection;
   runtime.use = {use.menu_status, use.selection_kind,
-                 VS::Menu::Framework::ExecuteAbilityAction(use),
-                 VS::Menu::Framework::ExecuteAbilityItem(use),
+                 static_cast<std::uint16_t>(
+                     VS::Menu::Framework::ExecuteAbilityAction(use, true)),
+                 VS::Menu::Framework::ExecuteAbilityItem(use, true),
                  VS::Items::LiveInvokedMiscSlot()};
   runtime.cursor_memory_enabled =
       static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
@@ -637,11 +640,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     return VS::Menu::Inventory::kMiscItemToActionMap;
   }
   bool ActionUnlocked(std::uint32_t action) override {
-    const auto actions = std::span(VS::Battle::actionDefinitions);
-    if (action >= actions.size()) {
+    if (action > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
       Refuse("misc action outside battle definitions");
     }
-    return actions[action].unlocked != 0;
+    return VS::Battle::LiveActionUnlocked(static_cast<int>(action));
   }
   std::int32_t ActionFlags(std::uint8_t action) override {
     if (VS::Battle::characterState == nullptr ||

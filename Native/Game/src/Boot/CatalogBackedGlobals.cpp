@@ -27,8 +27,9 @@ int VS::Content::LoadCatalogBackedGlobals(const DataStore& store) {
     Core::LogError("content", "effect ids: {}", effects.error());
     return 1;
   }
-  if (const auto built = Battle::BuildActionTable(*actions, *effects,
-                                                  Battle::actionDefinitions);
+  if (const auto built = Battle::BuildActionTable(
+          *actions, *effects, Battle::actionDefinitions,
+          Battle::nativeActionDefinitions);
       !built) {
     Core::LogError("content", "action table: {}", built.error());
     return 1;

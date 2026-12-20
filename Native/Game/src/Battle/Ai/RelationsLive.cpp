@@ -394,14 +394,17 @@ class LiveAppliedAction {
       hits_.at(i) = ReadHit(request.targets[i]);
     }
     action_.action = request.action_id;
-    if (request.action_id < std::size(VS::Battle::actionDefinitions)) {
-      const ActionDefinition& definition =
-          VS::Battle::actionDefinitions[request.action_id];
+    const ActionDefinition* definition =
+        request.action_id >= 0
+            ? VS::Battle::ActionDefinitionAt(
+                  static_cast<std::size_t>(request.action_id))
+            : nullptr;
+    if (definition != nullptr) {
       action_.hit_prerequisites = std::array<std::uint8_t, 2>{
           static_cast<std::uint8_t>(
-              definition.hits[0].prerequisite_function_id),
+              definition->hits[0].prerequisite_function_id),
           static_cast<std::uint8_t>(
-              definition.hits[1].prerequisite_function_id)};
+              definition->hits[1].prerequisite_function_id)};
     }
     action_.acting = ReadHit(request.primary_target);
     action_.targets = std::span(hits_).first(request.target_count);

@@ -908,7 +908,8 @@ namespace {
 
 std::expected<void, std::string> ValidateArgument(
     const EventScript& script, const EventArgumentSpec& argument,
-    std::int64_t value, std::string_view where) {
+    std::int64_t value, std::string_view where,
+    std::int64_t special_operation) {
   const auto fail = [&](std::string_view expected) {
     return std::unexpected(std::format("{} {} is {}; it must be {}", where,
                                        argument.name, value, expected));
@@ -949,6 +950,14 @@ std::expected<void, std::string> ValidateArgument(
     case EventArgumentKind::kBoolean:
       if (value != 0 && value != 1) return fail("true or false");
       return {};
+    case EventArgumentKind::kAction:
+      if (special_operation == kUnlockActionOperation) {
+        if (value < 0 || value > std::numeric_limits<std::int32_t>::max()) {
+          return fail("a nonnegative native action runtime index");
+        }
+        return {};
+      }
+      [[fallthrough]];
     default: {
       const ValueRange range = FieldRange(argument);
       if (value < range.min || value > range.max) {
@@ -983,8 +992,10 @@ std::expected<void, std::string> ValidateInstructions(const EventScript& script,
         }
         continue;
       }
-      if (auto valid =
-              ValidateArgument(script, spec->arguments[slot], value, at);
+      const std::int64_t special_operation =
+          spec->name == "run_special_operation" ? instruction.arguments[0] : -1;
+      if (auto valid = ValidateArgument(script, spec->arguments[slot], value,
+                                        at, special_operation);
           !valid) {
         return valid;
       }

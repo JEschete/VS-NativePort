@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Any
 
+MAX_NATIVE_ACTION_ID = (1 << 31) - 1
+
 
 def integer(value: object, field: str, minimum: int, maximum: int) -> int:
     if type(value) is not int or not minimum <= value <= maximum:
@@ -74,7 +76,7 @@ class Actor:
             integer(data["spawn_index"], "actor.spawn_index", 0, 255),
             integer(data["statuses"], "actor.statuses", 0, 2**32-1),
             integer(data["status_immunities"], "actor.status_immunities", 0, 2**32-1),
-            tuple(integer(action, "actor.spell_action", 0, 255)
+            tuple(integer(action, "actor.spell_action", 0, MAX_NATIVE_ACTION_ID)
                   for action in data["spell_action_ids"]),
             integer(data["base_attack_type"], "actor.base_attack_type", 0, 255),
             integer(data["shield_pp"], "actor.shield_pp", 0, 65535),
@@ -199,7 +201,7 @@ class Frame:
             if not isinstance(option["name"], str) or len(option["name"]) > 128:
                 raise ValueError("Invalid native consumable name")
             for key, minimum, maximum in (
-                ("id", 323, 457), ("action_id", 0, 255), ("count", 1, 65535),
+                ("id", 323, 457), ("action_id", 0, MAX_NATIVE_ACTION_ID), ("count", 1, 65535),
                 ("restrictions", 0, 7), ("effect_id", 0, 127),
                 ("calculator_id", 0, 63), ("stat_factor", 0, 31),
             ):

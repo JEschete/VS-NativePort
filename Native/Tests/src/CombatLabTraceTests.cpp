@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include "Actors/ShpModel.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -723,7 +725,7 @@ TEST_CASE("Combat Lab trace records item effect observables",
   actor.run_speed = 400;
   actor.statuses = 0x4000;
   actor.status_timers[5] = 30;
-  state.learned_actions = {54, 97};
+  state.learned_actions = {"action.native-only", "action.stock"};
   const auto data = FlushedFrame(scope, state).at("data");
   const auto snapshot = data.at("actors").at(0);
   CHECK(snapshot.at("max_hp") == 251);
@@ -731,7 +733,8 @@ TEST_CASE("Combat Lab trace records item effect observables",
   CheckItemAttributes(snapshot);
   CHECK(snapshot.at("statuses") == 0x4000);
   CHECK(snapshot.at("status_timers").at(5) == 30);
-  CHECK(data.at("learned_actions") == nlohmann::json::array({54, 97}));
+  CHECK(data.at("learned_actions") ==
+        nlohmann::json::array({"action.native-only", "action.stock"}));
 }
 
 TEST_CASE("Combat Lab scripts retain relative controller inputs",
@@ -1413,6 +1416,10 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
       VS::Battle::characterState;
   decltype(VS::Battle::actionFlowMode) saved_phase = VS::Battle::actionFlowMode;
   int saved_tick_speed = VS::State::tickSpeed;
+  decltype(VS::State::unlockedActionIds) saved_action_unlocks =
+      VS::State::unlockedActionIds;
+  decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
+      std::to_array(VS::State::learnedActionFlags);
   decltype(VS::Battle::actionDefinitions) saved_definitions =
       VS::Battle::actionDefinitions;
   std::unique_ptr<ActionState> action = std::make_unique<ActionState>();
@@ -1425,6 +1432,18 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
       std::to_array(VS::Menu::Magic::shamanSpellIds);
 
   ReactionInspectionFixture() {
+    catalogs.actions = VS::test_support::SyntheticActions().definitions;
+    for (std::size_t slot = 0;
+         slot < VS::Game::EncounterReactionTimingState::kSlots; ++slot) {
+      for (const auto id : {22 + slot, 40 + slot}) {
+        auto& rule = catalogs.actions->actions[id];
+        rule.kind = static_cast<std::uint8_t>(kActionTypeAbility);
+        rule.cost = 5;
+      }
+    }
+    catalogs.Publish();
+    VS::State::ClearActionUnlocks();
+    VS::Battle::SyncLiveActionUnlockCompatibility();
     VS::Field::controlMode = 2;
     VS::Battle::actionFlowMode = 7;
     VS::State::tickSpeed = 2;
@@ -1455,10 +1474,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
           static_cast<char>(22 + slot);
       VS::Input::LiveSettings().mapped_defense_abilities[slot] =
           static_cast<char>(40 + slot);
-      for (const auto id : {22 + slot, 40 + slot}) {
-        VS::Battle::actionDefinitions[id].type = kActionTypeAbility;
-        VS::Battle::actionDefinitions[id].cost = 5;
-      }
     }
     VS::Boot::EncounterPollStop();
   }
@@ -1469,6 +1484,9 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     VS::Battle::characterState = saved_character;
     VS::Battle::actionFlowMode = saved_phase;
     VS::State::tickSpeed = saved_tick_speed;
+    VS::State::unlockedActionIds = std::move(saved_action_unlocks);
+    std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
+              VS::State::learnedActionFlags);
     std::copy(saved_definitions.begin(), saved_definitions.end(),
               VS::Battle::actionDefinitions.data());
     std::copy(saved_shaman.begin(), saved_shaman.end(),
@@ -1599,15 +1617,24 @@ TEST_CASE("Player observations retain an extra part's fifth action",
   fixture.enemy_stats.ResizeBodyParts(9);
   std::vector<std::vector<VS::Actors::ActorLimbAction>> actions(9);
   actions.back().resize(5);
-  actions.back().back() = {.action_id = 97, .index = 4};
+  actions.back().front() = {.action_id = 97, .index = 0};
+  actions.back().back() = {.action_id = 256, .index = 4};
+  fixture.catalogs.actions->actions[97].kind =
+      static_cast<std::uint8_t>(kActionTypeSpell);
+  auto native_spell = fixture.catalogs.actions->actions[97];
+  native_spell.id = "action.native-test-spell";
+  native_spell.name = "Native Test Spell";
+  fixture.catalogs.actions->native_actions.push_back(native_spell);
+  fixture.catalogs.Publish();
   VS::Battle::actionDefinitions[97].type = kActionTypeSpell;
   REQUIRE(VS::Actors::SetLiveActorLimbActions(
       VS::Actors::LiveActorIdentity(&fixture.enemy), actions));
   const auto observed =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   REQUIRE(observed.player_actors.size() == 2);
-  CHECK(observed.player_actors[1].action_ids == std::vector<int>{97});
-  CHECK(observed.player_actors[1].spell_action_ids == std::vector<int>{97});
+  CHECK(observed.player_actors[1].action_ids == std::vector<int>{97, 256});
+  CHECK(observed.player_actors[1].spell_action_ids ==
+        std::vector<int>{97, 256});
   CHECK(fixture.enemy_stats.limb_actions.back().front().action_id == 0);
 }
 
@@ -1807,19 +1834,28 @@ TEST_CASE("Player reads actual learned spell data without granting an action",
   constexpr unsigned kHeal = 96;
   std::ranges::fill(VS::Menu::Magic::shamanSpellIds, std::uint8_t{0});
   VS::Menu::Magic::shamanSpellIds[0] = kHeal;
-  auto& heal = VS::Battle::actionDefinitions[kHeal];
-  heal = {};
-  heal.type = kActionTypeSpell;
+  REQUIRE(fixture.catalogs.actions.has_value());
+  auto& heal = fixture.catalogs.actions->actions[kHeal];
+  heal.kind = static_cast<std::uint8_t>(kActionTypeSpell);
   heal.cost = 5;
-  const std::array<char, 5> name{0x11, 0x28, 0x24, 0x2F,
-                                 static_cast<char>(0xE7)};
-  std::copy(name.begin(), name.end(), heal.name.begin());
+  heal.name = "Heal";
+  fixture.catalogs.Publish();
+  auto& legacy_heal = VS::Battle::actionDefinitions[kHeal];
+  legacy_heal.type = kActionTypeSpell;
+  legacy_heal.cost = 5;
+  const auto encoded_heal = VS::Content::EncodeActionName(heal.name);
+  REQUIRE(encoded_heal.has_value());
+  for (std::size_t index = 0; index < encoded_heal->size(); ++index) {
+    legacy_heal.name[index] = static_cast<char>(
+        std::to_integer<unsigned char>((*encoded_heal)[index]));
+  }
+  VS::Battle::SetLiveActionUnlocked(kHeal, false);
   const auto absent =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   CHECK(std::ranges::none_of(absent.action_options, [](const auto& option) {
     return option.id == kHeal;
   }));
-  heal.unlocked = 1;
+  VS::Battle::SetLiveActionUnlocked(kHeal, true);
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   const auto found = std::ranges::find(state.action_options, kHeal,
@@ -1828,7 +1864,7 @@ TEST_CASE("Player reads actual learned spell data without granting an action",
   CHECK(found->name == "Heal");
   CHECK(found->cost == 5);
   CHECK(found->family == "shaman");
-  CHECK(heal.unlocked == 1);
+  CHECK(VS::State::IsActionUnlocked(heal.id));
 }
 
 TEST_CASE("Incoming effect observations distinguish damage and recovery",
@@ -1836,6 +1872,9 @@ TEST_CASE("Incoming effect observations distinguish damage and recovery",
   ReactionInspectionFixture fixture;
   auto& incoming = fixture.action->queue[0];
   fixture.action->selection.action_id = 1;
+  fixture.catalogs.actions->actions[1].kind =
+      static_cast<std::uint8_t>(kActionTypeBaseAttack);
+  fixture.catalogs.Publish();
   VS::Battle::actionDefinitions[1].type = kActionTypeBaseAttack;
   incoming.primary_target.target.target_actor = 2;
   incoming.target_count = 2;

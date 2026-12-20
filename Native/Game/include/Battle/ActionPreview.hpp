@@ -42,7 +42,7 @@ struct ActionHit {
 };
 inline constexpr std::size_t kActionTargetCapacity = 255;
 struct ActionRequest {
-  std::uint16_t action{};
+  std::int32_t action{};
   std::uint8_t affinity{}, damage_type{};
   ActionHit primary{};
   std::uint16_t animation{}, count{};

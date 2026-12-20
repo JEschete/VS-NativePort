@@ -144,6 +144,8 @@ class PlayOptions:
     setup_interaction: bool = False
     shared_model: bool = False
     model_parallel: int = 1
+    debug_zone_jump: str = ""
+
     def validate_scene_expectation(self) -> None:
         if self.claim_room_chests and not self.door_route:
             raise ValueError("Room-chest claims require a physical door route from the source room")
@@ -184,6 +186,22 @@ class PlayOptions:
                 self.executable.name != "VS.CombatLab.exe" or self.scenario is None
                 or self.new_game or self.save_file is not None):
             raise ValueError("Native scene completion requires an explicit Combat Lab source fixture")
+
+    def validate_debug_zone_jump(self) -> None:
+        if not self.debug_zone_jump:
+            return
+        if (self.executable.name != "VS.Desktop.exe" or self.save_file is None
+                or self.new_game or self.scenario is not None):
+            raise ValueError("A debug zone jump requires Desktop continued from an unchanged native save")
+        fields = self.debug_zone_jump.split(":")
+        if (len(fields) != 5
+                or any(not field.isascii() or not field.isdecimal() for field in fields)):
+            raise ValueError("A debug zone jump requires decimal tick:zone:room:x:z fields")
+        tick, zone, room, tile_x, tile_z = (int(field) for field in fields)
+        if (zone < 1 or zone > 255 or room > 255 or tile_x > 31 or tile_z > 31
+                or tick + 30 >= self.frames):
+            raise ValueError("A debug zone jump requires zone 1-255, room 0-255, tiles 0-31, "
+                             "and 30 stable-control ticks within the frame budget")
 
     def validate_simulation_speed(self) -> None:
         if type(self.simulation_speed) is not int or self.simulation_speed not in (1, 2, 4):
@@ -624,6 +642,8 @@ def _play_game(store: RunStore, run_id: str,
             saves = run / "private-saves"
             saves.mkdir()
             (saves / "slot00.vssave").write_bytes(scenario_bytes)
+        if options.debug_zone_jump:
+            command.extend(["--debug-zone-jump", options.debug_zone_jump])
         command.extend(["--frames", str(options.frames), "--press",
                         presses])
     else:
@@ -639,6 +659,7 @@ def _play_game(store: RunStore, run_id: str,
         "scene_follow_examine_quadrant": options.scene_follow_examine_quadrant,
         "simultaneous_defeat": options.simultaneous_defeat,
         "defeat_order": options.defeat_order,
+        "debug_zone_jump": options.debug_zone_jump,
         "model_control_from_tick": setup_control_tick,
     })
     controller = CombatController()
@@ -712,11 +733,32 @@ def _play_game(store: RunStore, run_id: str,
                         raise RuntimeError("Native game recorded an engine error")
                     if not frames:
                         freshness.check_timeout(now)
+                        active_door = (
+                            goal.door.active_leg if isinstance(goal.door, PhysicalRoute)
+                            else goal.door
+                        )
+                        door_opening = bool(
+                            isinstance(active_door, PhysicalDoor)
+                            and active_door.arrival_tick is None
+                            and active_door.open_ticks
+                        )
+                        transitioning = bool(
+                            door_opening
+                            or (latest is not None and latest.raw.get("transition", 0) != 0)
+                        )
+                        if freshness.wait_for_transition(transitioning, now):
+                            if driver.held:
+                                driver.set_buttons(frozenset())
+                                handshake.released(latest)
+                                handshake.sustained = frozenset()
+                            time.sleep(0.001)
+                            continue
                         if driver.held and now > held_deadline:
                             driver.set_buttons(frozenset())
                             raise TimeoutError("Input lease expired without a fresh game frame")
                         time.sleep(0.001)
                         continue
+                    freshness.wait_for_transition(False, now)
                     for observed_frame in frames:
                         handshake.observe(observed_frame)
                     for historical in frames[:-1]:
@@ -1292,6 +1334,7 @@ def play(paths: PlayerPaths, options: PlayOptions, retention: Retention = Retent
         raise ValueError("Required reaction counts cannot be negative")
     options.validate_simulation_speed()
     options.validate_scene_expectation()
+    options.validate_debug_zone_jump()
     if options.new_game or options.executable.name == "VS.Desktop.exe":
         options.desktop_startup_presses()
     setup_control_tick = options.setup_control_tick()
@@ -1318,6 +1361,7 @@ def play(paths: PlayerPaths, options: PlayOptions, retention: Retention = Retent
         "source_setup_presses": options.setup_presses,
         "scene_expectation": (str(options.scene_expectation.resolve())
                               if options.scene_expectation else None),
+        "debug_zone_jump": options.debug_zone_jump,
         "model_control_from_tick": setup_control_tick,
         "allow_stat_overrides": options.allow_stat_overrides,
         "allow_story_progress": options.allow_story_progress,

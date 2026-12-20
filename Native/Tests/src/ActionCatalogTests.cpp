@@ -394,6 +394,63 @@ TEST_CASE("Action schema refuses unknown duplicate and unfit values",
       Replaced(actions, "menu-action", "menu-action|menu-action"), hits));
 }
 
+TEST_CASE("Action catalog addresses authored actions by identity",
+          "[action-catalog]") {
+  ActionTables tables;
+  tables.actions +=
+      "action.native-test,Native test,,none,action-category.environment,"
+      "0,0,follow,none,0,0,0,none,0,0,0,0,none,0,none\n";
+
+  auto catalog = content::ParseActionCatalog(tables.actions, tables.hits);
+
+  REQUIRE(catalog);
+  REQUIRE(catalog->native_actions.size() == 1);
+  CHECK(catalog->RuleByIdentity("action.native-test") ==
+        &catalog->native_actions.front());
+  CHECK(catalog->RuleByRuntimeIndex(256) == &catalog->native_actions.front());
+  CHECK(catalog->RuntimeIndex("action.native-test") == 256);
+  CHECK_FALSE(catalog->LegacyId("action.native-test"));
+  CHECK(content::ParseActionCatalog(content::FormatActions(*catalog),
+                                    content::FormatActionHits(*catalog)) ==
+        catalog);
+}
+
+TEST_CASE(
+    "Action catalog parses runtime indices beyond the legacy halfword range",
+    "[action-catalog]") {
+  ActionTables tables;
+  constexpr std::size_t runtime_index = 65536;
+  const std::size_t last_native_index = runtime_index - content::kActionCount;
+  for (std::size_t index = 0; index <= last_native_index; ++index) {
+    tables.actions += std::format(
+        "action.native-{0},Native,,none,action-category.environment,"
+        "0,0,follow,none,0,0,0,none,0,0,0,0,none,0,none\n",
+        index);
+  }
+
+  const auto catalog = content::ParseActionCatalog(tables.actions, tables.hits);
+
+  REQUIRE(catalog);
+  CHECK(catalog->RuntimeIndex(
+            std::format("action.native-{}", last_native_index)) ==
+        static_cast<int>(runtime_index));
+  CHECK(catalog->RuleByRuntimeIndex(static_cast<int>(runtime_index)) !=
+        nullptr);
+}
+
+TEST_CASE("Action catalog runtime indices exceed the legacy halfword range",
+          "[action-catalog]") {
+  content::ActionCatalog catalog;
+  constexpr std::size_t runtime_index = 70000;
+  catalog.native_actions.resize(runtime_index - content::kActionCount + 1);
+  catalog.native_actions.back().id = "action.native-wide";
+
+  CHECK(catalog.RuntimeIndex("action.native-wide") ==
+        static_cast<int>(runtime_index));
+  CHECK(catalog.RuleByRuntimeIndex(static_cast<int>(runtime_index)) ==
+        &catalog.native_actions.back());
+}
+
 TEST_CASE("Action hit effects read by name or by legacy code",
           "[action-catalog]") {
   const ActionTables tables;
@@ -754,13 +811,17 @@ TEST_CASE("Action ids match the break art slugs of the learning catalog",
   // The learning catalog names every break art by the slug the action table
   // derives from its in-game name.
   const auto& learning = content::BreakArtLearningSpec().columns;
-  const auto column =
+  const auto action_column =
       std::ranges::find(learning, "action", &content::ColumnSpec::name);
-  REQUIRE(column != learning.end());
-  if (column == learning.end()) return;
-  for (const auto& art : column->enumeration) {
-    CHECK(actions[static_cast<std::size_t>(art.code)].id ==
-          "action." + std::string(art.name));
+  REQUIRE(action_column != learning.end());
+  if (action_column == learning.end()) return;
+  CHECK(action_column->type == content::ColumnType::kId);
+  for (int category = 0; category < 10; ++category) {
+    for (int tier = 1; tier <= 4; ++tier) {
+      const auto action = content::BreakArtLearningAction(category, tier);
+      CHECK(content::BreakArtActionIdentity(category, tier) ==
+            actions[static_cast<std::size_t>(action)].id);
+    }
   }
 }
 

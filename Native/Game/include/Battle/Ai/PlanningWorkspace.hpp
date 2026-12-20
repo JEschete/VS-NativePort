@@ -65,7 +65,7 @@ bool BuildActorActionPlan(ActorActionPlanHost& host);
 // and the primary hit result's actor (+0x04, lbu) and targets-position word
 // (+0x44, lw). That actor performed the action whose plan is reconciled.
 struct CompletedAction {
-  std::uint16_t action_id = 0;
+  std::int32_t action_id = 0;
   std::uint8_t performer = 0;
   bool performer_targets_position = false;
 };

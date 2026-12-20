@@ -56,7 +56,7 @@ and both menu readers use them directly, with no reconstructed halfword table, m
 
 | Table | Identity and meaningful order | Editable quantity |
 |---|---|---|
-| `break-art-learning.csv` | `learning.whistle-sting`, etc.; named weapon category, `first`..`fourth` tier, named action reference | `required_weapon_kills`: cumulative qualifying kills in that category, **not** an incremental price |
+| `break-art-learning.csv` | `learning.whistle-sting`, etc.; named weapon category, `first`..`fourth` tier, semantic `action.*` identity | `required_weapon_kills`: cumulative qualifying kills in that category, **not** an incremental price |
 | `battle-ability-learning.csv` | `learning.first-battle-ability-choice`, etc.; `choice_order` 1..22 is the next opportunity to choose an unlearned chain/defense ability, **not** an action ID | `required_ability_points`: cumulative successful offensive/defensive timing credit, despite the retained save name `total_kills` |
 
 - **Categories:** bare hands, dagger, sword, great sword, axe/mace, great axe, staff, heavy mace, polearm and
@@ -66,17 +66,23 @@ and both menu readers use them directly, with no reconstructed halfword table, m
   while reading progress category zero. Action codes 184..219 belong to weapon categories 1..9; 220..223 are the
   four bare-hands arts. Action references, category/tier and identities must agree.
 - **Refusals:** unsupported identities, missing definitions, duplicate keys/orders, bad values and mismatched
-  references refuse publication with file/row/column diagnostics. General mod-defined action/category/progress
-  identities await #646/#647; no extra compatible action slots are invented.
+  references refuse publication with file/row/column diagnostics. Break Art action references resolve through
+  `ActionCatalog`; the action identity is not a learning-row number or original action number. Remaining fixed
+  action/category compatibility consumers are #647 work; no numeric action slots are invented.
 - **Thresholds:** nonnegative signed 32-bit native quantities, including values above 65535. No monotonic rule:
   production checks the next tier, so a lower later threshold can become eligible immediately. Both next-points
   displays use safe decimal arithmetic and `max(0, requirement-progress)`; more than five remaining digits use one
   right-aligned `NEXT <value>PT` run instead of the original label/value slots (stock positioning unchanged).
-- **Progress stays separate:** mutable kills, learned counts, chosen actions, notification phases and saves.
-  #183's owner policy still banks successful ability timing, including lethal hits and pending rewards, saturating
-  at 65535; only a qualifying death starts learning. A weapon-kill award the uint16 counter cannot hold is refused
-  and rolls back its kill-counted mark; it does not truncate the threshold or add a clamp. Changing persistent
-  progress width is separate work. Threshold edits are authored content, not earned progress.
+- **Progress stays separate:** mutable kills, learned counts, chosen actions, notification phases and saves. Action
+  unlock state is a native set of semantic identities, separate from both `LearningCatalog` and immutable
+  `ActionRule` definitions. Native snapshots persist identities and upgrade legacy numeric lists through the action
+  catalog. The PS1 memory-card bitmap is encoded/decoded by an explicit codec: original numbers map to identities,
+  and export refuses a learned action without an original number. The old action-bit array/table remains a
+  compatibility projection, not the native state source. #183's owner policy still banks successful ability timing,
+  including lethal hits and pending rewards, saturating at 65535; only a qualifying death starts learning. A
+  weapon-kill award the uint16 counter cannot hold is refused and rolls back its kill-counted mark; it does not
+  truncate the threshold or add a clamp. Changing persistent progress width is separate work. Threshold edits are
+  authored content, not earned progress.
 - **Original extent:** `src/SLUS_010.40/main.c:722,735,751,755` and the executable agree on 80 requirement bytes at
   `0x405E4`, 40 unused `artsActionIds` bytes at `0x40634`, 44 requirement bytes at `0x4065C`, then 256
   `actorExtraShp` bytes at `0x40688` (the old G01916/G01917 extents wrongly included the gaps). Only **40 plus 22
@@ -178,7 +184,9 @@ Rules beyond the schemas:
 
 - `catalogs\battle\actions.csv`: one row per action. `id` is `action.<slug>` from the in-game name, with `-2`, `-3`
   after a repeated name and `untitled-NNN` for placeholder records. `name` allows only the `{level}` markup.
-  `legacy_id` is the index saves and scripts still use. `category` references an `action-category.<slug>`.
+  `legacy_id`, when present, is an original-number import/export mapping, not the runtime identity. Legacy numeric
+  event references resolve through the action catalog; native event scripts may name the action identity directly.
+  `category` references an `action-category.<slug>`.
   `behavior` is a `|` set of the twelve named AI bits plus `menu-action`, `hits-first-obstruction` and
   `starts-unlocked` (or `none`); [§4.7.2](ACTION_HITS.md#472-action-behavior-flags-520) defines each. The `range_*`
   and `area_*` columns describe the range and area volumes; [§4.7.3](ACTION_HITS.md#473-action-volumes-520) gives
@@ -200,15 +208,18 @@ Rules beyond the schemas:
 
 **Bridge (EC-04):** `Content::LoadModuleData` calls `LoadCatalogBackedGlobals`, which fills the
 `Battle::actionDefinitions` array from the catalog through `Battle::BuildActionTable`. This is a **temporary
-bridge**: remaining consumers still read the 52-byte bitfield record, and the table retires with those readers under #647.
-A missing catalog logs and leaves the table unchanged; it never yields an all-zero rule. The module data entry for
-G01904 is removed.
+bridge**: remaining consumers still read the 52-byte bitfield record, and the table retires with those readers under
+#647. Action unlock state itself is keyed by identity; the old unlock bits are projected only for compatibility
+readers. A missing catalog logs and leaves the table unchanged; it never yields an all-zero rule. The module data
+entry for G01904 is removed.
 
 Live targeting volumes/reach, cancelled target selection and hit-reaction category decisions read the immutable
 `ActionRule` from the active layered catalog directly. A missing rule refuses the operation; these paths do not
-fall back to the rebuilt record. Other cost, hit-dispatch, AI, presentation and mutable-unlock consumers remain,
-as do the fixed identity/category domains.
+fall back to the rebuilt record. Mutable unlocks and learning references now use semantic action identities.
+Other cost, hit-dispatch, AI and presentation consumers remain, as do the fixed compatibility table/category
+domains.
 
-Open work: #647 (remaining readers, named effects and hit mediators; identically behaving hit prerequisites and
-effects keep separate names) and #646 (mutable unlocks by action identity; Learning's `action` column names break
-arts by slug rather than action identity). Inventory acceptance is complete under #542.
+Open work: #646 remains open for authored native-only action learning/use/save/reload through real controller input,
+stock controller-replay fingerprints and exact-revision CI. #647 owns the remaining table readers, named effects and
+hit mediators; identically behaving hit prerequisites and effects keep separate names. Inventory acceptance is
+complete under #542.

@@ -41,6 +41,12 @@ opening title movie and Circle to choose New Game; it sends no later story-scene
 skip. Ordinary dialogue, combat and original scene producers then remain in
 control. Starting directly in a later Lab room does not establish inherited
 music banks or other predecessor state.
+For bounded content verification, Desktop Continue also accepts
+`--debug-zone-jump tick:zone:room:x:z`. It waits for 30 stable field-control
+ticks, performs the scripted location transition, then runs the destination's
+original entry events. It does not edit saved progress, flags, HP, inventory or
+loadout. The Player requires this option to use an unchanged native save and a
+frame budget long enough to reach the jump.
 Desktop tick-limit observation is not claimed to finish a campaign or execute
 full in-game shutdown; its host/trace completion is reported separately.
 
@@ -74,6 +80,11 @@ not attempted. When a `--scene-expectation` is also set, accepting the route
 does not end the run. The Player keeps its normal combat policy in the
 destination room, so original encounters after a boss intro can be fought
 before the scene contract is checked.
+
+When runtime geometry has no supported route to a physical door, the Player
+falls back to bounded direct walking with ordinary controller input. A room
+transition releases any held input and waits up to 30 seconds for a fresh
+native frame; the route still requires observing the authored destination.
 
 With a scene expectation, the final route leg is also accepted when an
 original event takes control immediately after the observed destination room

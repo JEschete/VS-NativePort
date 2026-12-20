@@ -172,6 +172,8 @@ struct AbilityFixture {
   std::array<VS::Actors::ActorRecord*, 2> saved_records{
       VS::Actors::actorRecords[0], VS::Actors::actorRecords[1]};
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
+  decltype(VS::State::unlockedActionIds) saved_unlocked_actions =
+      VS::State::unlockedActionIds;
   decltype(VS::Input::LiveControllerState().buttons.pressed) saved_pressed =
       VS::Input::LiveControllerState().buttons.pressed;
   decltype(VS::State::scoreData) saved_score = VS::State::scoreData;
@@ -212,6 +214,15 @@ struct AbilityFixture {
     VS::Battle::actionDefinitions[54].type = kActionTypeSpell;
     VS::Battle::actionDefinitions[99].type = kActionTypeSpell;
     VS::Battle::actionDefinitions[141].type = kActionTypeBreakArt;
+    catalogs.actions = VS::test_support::SyntheticActions().definitions;
+    catalogs.Publish();
+    VS::State::ClearActionUnlocks();
+    for (std::size_t index = 0; index < VS::Battle::actionDefinitions.size();
+         ++index) {
+      if (VS::Battle::actionDefinitions[index].unlocked != 0) {
+        VS::State::SetActionUnlocked(catalogs.actions->actions[index].id, true);
+      }
+    }
     VS::Input::LiveSettings() = {};
     for (int index = 0; index < 3; ++index) {
       VS::Input::LiveSettings().mapped_chain_abilities[index] =
@@ -237,6 +248,7 @@ struct AbilityFixture {
       VS::Actors::actorRecords[index] = saved_records[index];
     }
     VS::Input::LiveSettings() = saved_settings;
+    VS::State::unlockedActionIds = std::move(saved_unlocked_actions);
     VS::Input::LiveControllerState().buttons.pressed = saved_pressed;
     VS::State::scoreData = saved_score;
     VS::Battle::floatingLabels = saved_labels;
@@ -257,10 +269,15 @@ struct AbilityFixture {
   }
 
   void PublishTargetRules() {
-    auto& rules = catalogs.actions.emplace(
-        VS::test_support::SyntheticActions().definitions);
-    rules.actions[1].category = 0;
+    catalogs.actions = VS::test_support::SyntheticActions().definitions;
+    catalogs.actions->actions[1].category = 0;
     catalogs.Publish();
+  }
+
+  void SetSemanticUnlock(int action_id, bool unlocked) {
+    VS::State::SetActionUnlocked(
+        catalogs.actions->actions[static_cast<std::size_t>(action_id)].id,
+        unlocked);
   }
 
   void PrepareLimbResults(int limb_count, unsigned queue_index,
@@ -2498,6 +2515,7 @@ TEST_CASE(
   definition.type = kActionTypeBreakArt;
   definition.cost = cost;
   definition.unlocked = gate != 1;
+  fixture.SetSemanticUnlock(action_id, definition.unlocked != 0);
   fixture.actors[0].weapon_drawn = gate != 2;
   auto& actor = fixture.stats[0];
   actor.statuses = gate == 3 ? 0x2000 : (gate == 4 ? 0x1000 : 0);

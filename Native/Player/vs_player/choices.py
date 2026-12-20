@@ -378,6 +378,12 @@ def available_choices(frame: Frame, context: dict) -> dict[str, dict]:
 
     choices.update(healing_choices)
 
+    for enemy in target_enemies:
+        for option in options:
+            if (option["family"] == "break-art" and option["restrictions"] == 0
+                    and not unsuccessful(option["id"], enemy.slot)):
+                add("break_art", enemy.slot, option["id"])
+
     scene = context.get("source_scene_navigation_objective") or {}
     # A pending local scene that is not combat-gated must outrank chasing hostiles the player may never reach.
     scene_navigation = (bool(scene) and scene.get("activation_tick") is None

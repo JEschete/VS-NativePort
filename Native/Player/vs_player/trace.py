@@ -6,13 +6,26 @@ from .observations import Frame
 
 
 class ObservationFreshness:
+    TRANSITION_WAIT_SECONDS = 30.0
+
     def __init__(self, maximum_age: float) -> None:
         self.maximum_age = maximum_age
         self.stale_since: float | None = None
+        self.transition_wait_since: float | None = None
 
     def check_timeout(self, now: float) -> None:
         if self.stale_since is not None and now - self.stale_since >= 2.0:
             raise TimeoutError("Native observations did not recover within2 seconds")
+
+    def wait_for_transition(self, transitioning: bool, now: float) -> bool:
+        if not transitioning:
+            self.transition_wait_since = None
+            return False
+        if self.transition_wait_since is None:
+            self.transition_wait_since = now
+        if now - self.transition_wait_since >= self.TRANSITION_WAIT_SECONDS:
+            raise TimeoutError("Native scene transition did not produce a fresh game frame within 30 seconds")
+        return True
 
     def observe(self, age: float, now: float, ready: bool) -> bool:
         if not ready or age <= self.maximum_age:

@@ -77,7 +77,7 @@ struct ImpactTarget {
 
 // The current queued action (VS::Battle::actionState->queue[queueIndex & 3]).
 struct QueuedEffectAction {
-  std::uint16_t action_id{};
+  std::int32_t action_id{};
   std::uint8_t affinity{};
   // primaryTarget.target.target_actor: the request's source actor.
   std::uint8_t source_actor{};
@@ -119,7 +119,7 @@ class ActionImpactWorld : public SecondaryEffectSink {
   [[nodiscard]] virtual std::optional<ImpactTarget> QueuedTarget(
       std::size_t index) = 0;
   // hits[0].prerequisiteFunctionId of the action's definition.
-  [[nodiscard]] virtual std::uint8_t HitPrerequisite(std::uint16_t action) = 0;
+  [[nodiscard]] virtual std::uint8_t HitPrerequisite(std::int32_t action) = 0;
   // func_800A152C: the bone tag of `actor`'s `limb` of `kind`.
   [[nodiscard]] virtual std::int32_t BoneTag(std::uint8_t actor,
                                              std::int32_t limb,
@@ -131,9 +131,9 @@ class ActionImpactWorld : public SecondaryEffectSink {
 // The bone tag kind a hit effect's actor endpoint uses.
 inline constexpr std::int32_t kHitEffectBoneTagKind = 2;
 // Actions below this have a definition whose prerequisite chooses the effect.
-inline constexpr std::uint16_t kImpactDefinedActions = 0x28;
+inline constexpr std::int32_t kImpactDefinedActions = 0x28;
 // Actions below this use the default hit effect for plain impacts.
-inline constexpr std::uint16_t kDefaultHitActions = 0x16;
+inline constexpr std::int32_t kDefaultHitActions = 0x16;
 // The hit prerequisite that keeps the action's own effect.
 inline constexpr std::uint8_t kOwnEffectPrerequisite = 3;
 
@@ -160,7 +160,7 @@ bool QueueActionHitEffect(std::uint16_t effect_id, const ImpactTarget& target,
 // The hit effect func_8006C84C chooses for a target of `action`; nullopt for
 // an actor impact kind without one (7 and above).
 [[nodiscard]] std::optional<ImpactEffectChoice> ChooseImpactEffect(
-    std::uint16_t action, const ImpactTarget& target, ActionImpactWorld& world);
+    std::int32_t action, const ImpactTarget& target, ActionImpactWorld& world);
 
 // func_8006C84C (146C.c:2044): begins each queued target's hit effect and
 // plays the attacker's weapon hit sounds once per target. Returns 1. A

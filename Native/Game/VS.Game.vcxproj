@@ -1460,6 +1460,7 @@
     <ClCompile Include="src\Save\FileMenuLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Save\MemoryCard\ActionUnlockCodec.cpp" />
     <ClCompile Include="src\Save\MemoryCard\GameFilesLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -2349,6 +2350,7 @@
     <ClInclude Include="include\Menu\TextBoxUpdateLive.hpp" />
     <ClInclude Include="include\Save\FileMenu.hpp" />
     <ClInclude Include="include\Save\FileMenuLive.hpp" />
+    <ClInclude Include="include\Save\MemoryCard\ActionUnlockCodec.hpp" />
     <ClInclude Include="include\Save\MemoryCard\GameFilesLive.hpp" />
     <ClInclude Include="include\Save\MemoryCard\SaveImage.hpp" />
     <ClInclude Include="include\Save\MenuAssets.hpp" />

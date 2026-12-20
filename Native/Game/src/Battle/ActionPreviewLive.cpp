@@ -169,7 +169,9 @@ class LiveWorld final : public ActionPreviewWorld {
  public:
   explicit LiveWorld(ResolutionContext& resolution,
                      const VS::Battle::Ai::FrameContext* frame = nullptr)
-      : frame_(frame), resolution_(resolution) {}
+      : frame_(frame),
+        resolution_(resolution),
+        definitions_(DefinitionCount()) {}
   LiveWorld(ActionRequest& result, ActionRequest& source,
             ActionRequestRecord& live_result, ActionRequestRecord& live_source,
             const VS::Battle::Ai::FrameContext* frame,
@@ -179,14 +181,19 @@ class LiveWorld final : public ActionPreviewWorld {
         live_result_(&live_result),
         live_source_(&live_source),
         frame_(frame),
-        resolution_(resolution) {}
+        resolution_(resolution),
+        definitions_(DefinitionCount()) {}
   const SVECTOR* source_position{};
   const SVECTOR* target_position{};
   ActionRequestRecord* preview_result{};
   ResolutionDefinition* Definition(std::uint32_t action) override {
     if (action >= definitions_.size()) return nullptr;
     auto& definition = definitions_.at(action);
-    if (!definition) definition.emplace(VS::Battle::actionDefinitions[action]);
+    if (!definition) {
+      auto* source = VS::Battle::ActionDefinitionAt(action);
+      if (source == nullptr) return nullptr;
+      definition.emplace(*source);
+    }
     return &definition.value();
   }
   std::optional<ResolutionActor*> Actor(int slot) override {
@@ -455,15 +462,17 @@ class LiveWorld final : public ActionPreviewWorld {
     }
     Refuse();
   }
+  static std::size_t DefinitionCount() {
+    return std::size(VS::Battle::actionDefinitions) +
+           VS::Battle::nativeActionDefinitions.size();
+  }
   ActionRequest* result_{};
   ActionRequest* source_{};
   ActionRequestRecord* live_result_{};
   ActionRequestRecord* live_source_{};
   const VS::Battle::Ai::FrameContext* frame_{};
   ResolutionContext& resolution_;
-  std::array<std::optional<LiveDefinition>,
-             std::size(VS::Battle::actionDefinitions)>
-      definitions_{};
+  std::vector<std::optional<LiveDefinition>> definitions_;
   std::vector<std::unique_ptr<LiveActor>> owners_;
   std::optional<std::uint32_t> native_availability_;
   std::optional<Field::SegmentCollisionContext> collision_context_;

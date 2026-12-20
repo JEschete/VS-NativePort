@@ -62,7 +62,7 @@ bool RecordEnemyKill(KillScore& score, const DefeatedEnemy& enemy) noexcept {
   return counted;
 }
 
-void UpdateWeaponKillStreak(KillScore& score, std::uint16_t action_id,
+void UpdateWeaponKillStreak(KillScore& score, int action_id,
                             std::uint8_t blade_category) noexcept {
   if (!ExtendsWeaponKillStreak(action_id)) return;
   ExtendStreak(score.weapon_kill_streak_blade_category,

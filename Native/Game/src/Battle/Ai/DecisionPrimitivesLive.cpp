@@ -57,6 +57,14 @@ const VS::Battle::Ai::ActorAiState& StateOf(
   return *state;
 }
 
+const ActionDefinition& RequireActionDefinition(std::size_t runtime_index) {
+  const ActionDefinition* definition =
+      VS::Battle::ActionDefinitionAt(runtime_index);
+  Require(definition != nullptr,
+          "AI targeting flag requires an action in the action table");
+  return *definition;
+}
+
 ActionCandidate CandidateOf(
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
   Require(candidate != nullptr, "AI decision gate requires a candidate");
@@ -169,8 +177,9 @@ class LiveExecutionHost final : public ActionExecutionHost {
 };
 
 const VS::Battle::Actor& TargetActor(int action, int actor_id) {
-  Require(action >= 0 && static_cast<unsigned>(action) < kActionDefinitionCount,
+  Require(action >= 0,
           "AI targeting flag requires an action in the action table");
+  (void)RequireActionDefinition(static_cast<std::size_t>(action));
   Require(actor_id >= 0 && static_cast<std::size_t>(actor_id) <
                                std::size(VS::Battle::actors),
           "AI targeting flag requires an ID in the battle actor table");
@@ -182,8 +191,9 @@ const VS::Battle::Actor& TargetActor(int action, int actor_id) {
 
 unsigned TargetEnemyClass(const VS::Battle::Ai::FrameContext& frame, int action,
                           int actor_id) {
-  Require(action >= 0 && static_cast<unsigned>(action) < kActionDefinitionCount,
+  Require(action >= 0,
           "AI targeting flag requires an action in the action table");
+  (void)RequireActionDefinition(static_cast<std::size_t>(action));
   Require(actor_id >= 0 &&
               static_cast<std::size_t>(actor_id) < kCandidateTargetSlots,
           "AI targeting flag requires an ID in the battle actor table");
@@ -193,8 +203,7 @@ unsigned TargetEnemyClass(const VS::Battle::Ai::FrameContext& frame, int action,
 }
 
 std::uint16_t ActionAiFlags(unsigned action) {
-  return std::bit_cast<std::uint16_t>(
-      VS::Battle::actionDefinitions[action].ai_flags);
+  return std::bit_cast<std::uint16_t>(RequireActionDefinition(action).ai_flags);
 }
 
 class LiveFallbackCache final : public FallbackCandidateCache {

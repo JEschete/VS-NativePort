@@ -43,7 +43,7 @@ struct CombatActionIntent {
   CombatControl control = CombatControl::kPlayer;
   Actors::SpawnedActor source = Actors::SpawnedActor::kNone;
   std::int32_t source_limb{};
-  std::uint16_t action{};
+  std::int32_t action{};
   std::vector<CombatTarget> targets;
   bool redirected{};
   ActionPoint focus{};

@@ -21,6 +21,7 @@
 
 #include "Actors/RoomActorCache.hpp"
 #include "Audio/SoundBanksLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
@@ -36,6 +37,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Save/MemoryCard/ActionUnlockCodec.hpp"
 #include "Save/MemoryCard/GameFiles.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "Save/MenuAssetsLive.hpp"
@@ -409,6 +411,7 @@ class LiveSaveState final : public SaveStateHost {
       case SaveSection::kStateFlags:
         return BytesOf(VS::State::stateFlags);
       case SaveSection::kLearnedActions:
+        if (!importing_) return action_unlocks_;
         return std::as_writable_bytes(std::span{VS::State::learnedActionFlags});
       case SaveSection::kMapStatus:
         return BytesOf(VS::State::roomVisitProgress);
@@ -465,6 +468,25 @@ class LiveSaveState final : public SaveStateHost {
     inventory_ = *records;
     return true;
   }
+  bool ValidateActionExport() {
+    const auto* store = Content::DataStore::Get();
+    const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+    if (catalog == nullptr) {
+      Core::Errorf(kDiagnosticChannel,
+                   "Legacy action export refused: the action catalog is "
+                   "unavailable");
+      return false;
+    }
+    const auto encoded =
+        EncodeActionUnlocks(VS::State::unlockedActionIds, *catalog);
+    if (!encoded) {
+      Core::Errorf(kDiagnosticChannel, "Legacy action export refused: %s",
+                   encoded.error().c_str());
+      return false;
+    }
+    action_unlocks_ = *encoded;
+    return true;
+  }
   void CommitClearedMisc() const {
     auto& inventory = Items::LiveInventory();
     const auto stacks = inventory.State().misc;
@@ -488,6 +510,21 @@ class LiveSaveState final : public SaveStateHost {
                    "Legacy inventory import has no catalog");
       return false;
     }
+    const auto* actions = store->Actions();
+    if (actions == nullptr) {
+      Core::Errorf(kDiagnosticChannel,
+                   "Legacy action import refused: the action catalog is "
+                   "unavailable");
+      return false;
+    }
+    const auto& staged_actions = loaded_sections_.at(
+        static_cast<std::size_t>(SaveSection::kLearnedActions));
+    const auto learned_actions = DecodeActionUnlocks(staged_actions, *actions);
+    if (!learned_actions) {
+      Core::Errorf(kDiagnosticChannel, "Legacy action import refused: %s",
+                   learned_actions.error().c_str());
+      return false;
+    }
     auto inventory = Items::InventoryModel::FromRecords(
         catalog, inventory_.items, inventory_.order,
         Items::OrderImport::kCompact);
@@ -503,6 +540,8 @@ class LiveSaveState final : public SaveStateHost {
       std::ranges::copy(staged, target.begin());
     }
     Items::ReplaceLiveInventory(std::move(*inventory));
+    VS::State::unlockedActionIds = std::move(*learned_actions);
+    VS::Battle::SyncLiveActionUnlockCompatibility();
     CommitSettings();
     CommitLoadedRooms();
     if (loaded_play_time_) {
@@ -572,6 +611,7 @@ class LiveSaveState final : public SaveStateHost {
   LegacySection rooms_{};
   bool importing_ = false;
   std::array<std::vector<std::byte>, kSaveSectionCount> loaded_sections_;
+  ActionUnlockImage action_unlocks_{};
   std::optional<std::uint32_t> loaded_play_time_;
   std::optional<VS::Input::SoundOutput> loaded_sound_output_;
 };
@@ -780,6 +820,7 @@ void PackageLiveGameSave(int target_file) {
     return;
   }
   LiveSaveState state{LiveKeystream::kInterface};
+  if (!state.ValidateActionExport()) return;
   if (!state.StageLiveInventory()) return;
   state.StageLiveRooms();
   const auto result =
@@ -842,6 +883,7 @@ void PackageLiveClearSave(int target_file) {
     return;
   }
   LiveSaveState state{LiveKeystream::kTitleCipher};
+  if (!state.ValidateActionExport()) return;
   if (!state.StageLiveInventory()) return;
   state.StageLiveRooms();
   const auto result =

@@ -444,14 +444,14 @@ class LiveActionTargetingHost final : public battle::ActionTargetingHost {
     return state_.selection.action_id;
   }
   void SetSelectionActionId(int action_id) override {
-    state_.selection.action_id = static_cast<std::uint16_t>(action_id);
+    state_.selection.action_id = action_id;
   }
   void ResetSelection(int source_actor, int action_id) override {
     state_.selection = {};
     state_.selection.primary_target.targets_position = 0;
     state_.selection.primary_target.target.target_actor =
         static_cast<std::uint8_t>(source_actor);
-    state_.selection.action_id = static_cast<std::uint16_t>(action_id);
+    state_.selection.action_id = action_id;
   }
   [[nodiscard]] int PrimaryActor() const override {
     return state_.selection.primary_target.target.target_actor;
@@ -1262,8 +1262,7 @@ void LiveInitializeActionTargeting(int action_id) {
   });
 }
 
-void LiveBeginActorActionSelection(int source_actor_slot,
-                                   std::uint16_t action_id) {
+void LiveBeginActorActionSelection(int source_actor_slot, int action_id) {
   VS::Core::LogDebug("battle.targeting", "action selection: actor {} action {}",
                      source_actor_slot, action_id);
   WithActionHost("action selection", [&](ActionTargetingHost& host) {

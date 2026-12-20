@@ -3021,6 +3021,9 @@
     <ClCompile Include="src\Save\FileMenuLive.cpp">
       <Filter>src\Save</Filter>
     </ClCompile>
+    <ClCompile Include="src\Save\MemoryCard\ActionUnlockCodec.cpp">
+      <Filter>src\Save\MemoryCard</Filter>
+    </ClCompile>
     <ClCompile Include="src\Save\MemoryCard\GameFilesLive.cpp">
       <Filter>src\Save\MemoryCard</Filter>
     </ClCompile>
@@ -4886,6 +4889,9 @@
     </ClInclude>
     <ClInclude Include="include\Save\FileMenuLive.hpp">
       <Filter>include\Save</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Save\MemoryCard\ActionUnlockCodec.hpp">
+      <Filter>include\Save\MemoryCard</Filter>
     </ClInclude>
     <ClInclude Include="include\Save\MemoryCard\GameFilesLive.hpp">
       <Filter>include\Save\MemoryCard</Filter>

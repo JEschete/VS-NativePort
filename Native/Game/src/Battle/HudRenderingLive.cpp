@@ -13,6 +13,7 @@
 #include "Actors/ActorTableLive.hpp"
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -168,13 +169,8 @@ class LiveHudIconWorld final : public HudStatusIconWorld {
 };
 
 bool ActionUnlocked(int action) {
-  if (action < 0 || static_cast<std::size_t>(action) >=
-                        std::size(VS::Battle::actionDefinitions)) {
-    Refuse("Shortcut unlock references an action outside its table");
-  }
-  return std::span(
-             VS::Battle::actionDefinitions)[static_cast<std::size_t>(action)]
-             .unlocked != 0;
+  if (action < 0) Refuse("Shortcut unlock references a negative action");
+  return VS::Battle::LiveActionUnlocked(action);
 }
 
 std::span<const std::uint8_t> SpellOwner(const std::uint8_t* ids) {

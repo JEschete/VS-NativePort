@@ -36,6 +36,7 @@
 #include "Menu/Setup/SetupLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 #include "Title/NewGame.hpp"
 
@@ -44,12 +45,15 @@ using VS::Battle::kActionTypeItem;
 
 namespace {
 struct ProfileFixture {
+  VS::test_support::ActionRoot action_root;
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
   decltype(VS::State::artsStatus) saved_arts = VS::State::artsStatus;
   VS::test_support::LiveInventoryScope inventory_scope;
   decltype(std::to_array(VS::State::learnedActionFlags)) saved_learned =
       std::to_array(VS::State::learnedActionFlags);
+  decltype(VS::State::unlockedActionIds) saved_unlocked =
+      VS::State::unlockedActionIds;
   decltype(VS::Battle::actionDefinitions) saved_actions =
       VS::Battle::actionDefinitions;
   decltype(VS::Battle::chainAbilityActionIds) saved_chain =
@@ -90,6 +94,7 @@ struct ProfileFixture {
     VS::State::artsStatus = saved_arts;
     std::copy(saved_learned.begin(), saved_learned.end(),
               VS::State::learnedActionFlags);
+    VS::State::unlockedActionIds = std::move(saved_unlocked);
     std::copy(saved_actions.begin(), saved_actions.end(),
               VS::Battle::actionDefinitions.data());
     std::copy(saved_chain.begin(), saved_chain.end(),

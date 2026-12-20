@@ -60,8 +60,8 @@ static_assert(kEnemySpecialSlots <= kLimbActionFieldMask);
 static_assert(Content::kBareHandsWeaponCategory == kUnarmedWeaponCategory);
 
 // Limb actions in [141, 224) play a special animation; the rest never do.
-constexpr std::uint16_t kFirstSpecialAnimationAction = 141;
-constexpr std::uint16_t kFirstItemAction = 224;
+constexpr int kFirstSpecialAnimationAction = 141;
+constexpr int kFirstItemAction = 224;
 constexpr std::uint32_t kWanderRestartMask = 31;
 constexpr std::string_view kWeaponSourcePrefix = "OBJ/";
 constexpr int kHexBase = 16;
@@ -643,7 +643,7 @@ class TemplateBuilder {
     scope_.clear();
   }
 
-  std::uint16_t ActionIndex(const std::optional<std::string>& id) {
+  int ActionIndex(const std::optional<std::string>& id) {
     if (!id) return 0;
     const auto& actions = Dependencies().actions.actions;
     const auto found =
@@ -653,7 +653,7 @@ class TemplateBuilder {
       Refuse("action " + *id + " has no live action index");
       return 0;
     }
-    return static_cast<std::uint16_t>(std::distance(actions.begin(), found));
+    return static_cast<int>(std::distance(actions.begin(), found));
   }
 
   const std::expected<EnemySpecialSlot, std::string>& Slot(std::size_t slot) {
@@ -666,7 +666,7 @@ class TemplateBuilder {
   }
 
   std::uint8_t SpecialSlot(const Content::EnemyActionBinding& binding,
-                           std::uint16_t action) {
+                           int action) {
     const EnemySpecialSlot wanted{.animation = binding.animation,
                                   .refuse_animation = binding.refuse_animation};
     if (wanted == EnemySpecialSlot{}) return 0;
@@ -701,7 +701,7 @@ class TemplateBuilder {
       actions.reserve(part.actions.size());
       for (std::size_t slot = 0; slot < part.actions.size(); ++slot) {
         const auto& binding = part.actions[slot];
-        const std::uint16_t action_id = ActionIndex(binding.action);
+        const int action_id = ActionIndex(binding.action);
         const std::uint8_t effect_model = SpecialSlot(binding, action_id);
         if (error_) return;
         actions.push_back({.action_id = action_id,

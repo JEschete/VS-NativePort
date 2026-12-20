@@ -25,7 +25,9 @@ from vs_player.choices import available_choices, loot_menu_ready, urgent_recover
 from vs_player.doors import PhysicalDoor, PhysicalRoute
 from vs_player.menus import MenuTransaction
 from vs_player.model import Decision, LocalModel, ModelResponseError, NavigationDecision
-from vs_player.navigation import SceneTileGoal, Terrain, TerrainNavigator, field_navigation_ready
+from vs_player.navigation import (
+    NO_OUTGOING_EDGE, SceneTileGoal, Terrain, TerrainNavigator, field_navigation_ready,
+)
 from vs_player.observations import Frame
 from vs_player.reaction import ReactionController
 from vs_player.processes import model_budget
@@ -500,6 +502,32 @@ class NavigationTests(unittest.TestCase):
         self.assertIsNotNone(door.navigation_request(frame))
         door.interaction_seen = True
         self.assertIsNotNone(door.navigation_request(frame))
+
+    def test_door_uses_direct_controller_walk_when_geometry_has_no_route(self):
+        record = self.frame()
+        record["data"]["actors"][0]["position"] = [32, 0, 384]
+        record["data"]["doors"] = [
+            {"index": 0, "destination_zone": 9, "destination_room": 7,
+             "tile_x": 1, "tile_z": 0, "layer": 0, "required_value": 0,
+             "current_flag_value": 0},
+        ]
+        door = PhysicalDoor("z009-r006-d000")
+        frame = Frame.decode(record)
+        door.observe(frame)
+        with mock.patch.object(door.navigator, "request",
+                               side_effect=ValueError(NO_OUTGOING_EDGE)):
+            self.assertIsNone(door.navigation_request(frame))
+        self.assertEqual(door.navigation_fallback_reason, NO_OUTGOING_EDGE)
+        action = door.step(frame)
+        self.assertIsNotNone(action)
+        self.assertEqual(action.reason, "walk toward the observed original door trigger")
+
+        rejected = PhysicalDoor("z009-r006-d000")
+        rejected.observe(frame)
+        with mock.patch.object(rejected.navigator, "request",
+                               side_effect=ValueError("unexpected route failure")):
+            with self.assertRaisesRegex(ValueError, "unexpected route failure"):
+                rejected.navigation_request(frame)
 
     def test_waypoint_lease_holds_through_collinear_steps_but_not_turns(self):
         def lease(path):
@@ -984,6 +1012,40 @@ class ModelTests(unittest.TestCase):
             Decision.decode(decision | {"target_slot": True}, 3, 2.0)
         with self.assertRaises(ValueError):
             Decision.decode(decision | {"chain_priority": [1, 1, 2]}, 3, 2.0)
+
+    def test_native_action_ids_above_the_legacy_byte_limit_are_accepted(self):
+        decision = {
+            "intent": "cast", "target_slot": 0, "target_limb": -1,
+            "chain_priority": "123", "defense_priority": "321",
+            "reason": "Use the observed authored action.",
+            "action_id": 261, "equip_slot": 0, "item_id": -1,
+        }
+        self.assertEqual(Decision.decode(decision, 3, 2.0).action_id, 261)
+
+        record = sample_record()
+        record["data"]["actors"][1]["spell_action_ids"] = [261]
+        record["data"]["item_options"] = [{
+            "id": 323, "action_id": 261, "count": 1, "name": "Native item",
+            "restrictions": 0, "effect_id": 0, "calculator_id": 0,
+            "stat_factor": 0,
+        }]
+        frame = Frame.decode(record)
+        self.assertEqual(frame.actors[1].spell_action_ids, (261,))
+        self.assertEqual(frame.raw["item_options"][0]["action_id"], 261)
+
+        with self.assertRaises(ValueError):
+            Decision.decode(decision | {"action_id": 1 << 31}, 3, 2.0)
+
+    def test_break_art_decisions_require_a_living_target(self):
+        decision = {
+            "intent": "break_art", "target_slot": 2, "target_limb": -1,
+            "chain_priority": "123", "defense_priority": "321",
+            "reason": "Use the learned authored Break Art.",
+            "action_id": 261, "equip_slot": 0, "item_id": -1,
+        }
+        self.assertEqual(Decision.decode(decision, 3, 2.0).action_id, 261)
+        with self.assertRaisesRegex(ValueError, "Break Art"):
+            Decision.decode(decision | {"target_slot": 0}, 3, 2.0)
 
     def test_remote_and_credentialed_endpoints_are_rejected_before_use(self):
         for endpoint in ("https://example.com", "http://192.0.2.1:11551",
@@ -2499,6 +2561,17 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual({choice["intent"] for choice in choices.values()}, {"equip_defense"})
         self.assertEqual({choice["action_id"] for choice in choices.values()}, {43, 45})
 
+    def test_native_break_art_choice_preserves_runtime_id_and_target(self):
+        record = sample_record(active=False)
+        record["data"]["action_options"] = [{
+            "id": 261, "name": "Authored Gale", "family": "break-art",
+            "cost": 25, "restrictions": 0, "menu_order": 0,
+        }]
+        choices = available_choices(Frame.decode(record), {})
+        self.assertIn("break_art:2:261:1", choices)
+        self.assertEqual(choices["break_art:2:261:1"]["action_id"], 261)
+        self.assertEqual(choices["break_art:2:261:1"]["target_slot"], 2)
+
     def test_defense_preparation_covers_physical_threat_even_when_spell_defense_is_mapped(self):
         record = sample_record(active=False, defense_actions=[40, 41, 42])
         record["data"]["actors"][1]["spell_action_ids"] = [130]
@@ -2612,6 +2685,39 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(transaction.done)
         self.assertEqual(transaction.result["status"], "accepted")
 
+    def test_break_art_uses_native_shortcut_and_verifies_action_effect(self):
+        record = sample_record(active=False)
+        record["data"].update(control_mode=1, action_phase=0)
+        record["data"]["action_options"] = [{
+            "id": 261, "name": "Authored Gale", "family": "break-art",
+            "cost": 25, "restrictions": 0, "menu_order": 0,
+        }]
+        frame = Frame.decode(record)
+        decision = Decision("break_art", 2, -1, (1, 2, 3), (1, 2, 3),
+                            "use authored action", 1, 1, 261)
+        transaction = MenuTransaction(decision, frame)
+        self.assertEqual(transaction.step(frame).button, "L2+Down")
+
+        record["data"]["control_mode"] = 5
+        record["data"]["menu"].update(
+            available=True, shortcut=6, list_phase=17, selected_row=0,
+            rows=[{"index": 0, "text": "Authored Gale", "disabled": False,
+                   "selected": True}],
+        )
+        self.assertEqual(transaction.step(Frame.decode(record)).button, "Circle")
+        self.assertTrue(transaction.selected)
+
+        record["data"].update(control_mode=2, action_phase=4)
+        record["data"]["reaction_timing"].update(active=False, action=261)
+        record["data"]["actors"][1]["hp"] = 15
+        transaction.observe(Frame.decode(record))
+        self.assertTrue(transaction.cast_seen)
+        self.assertTrue(transaction.effect_seen)
+
+        record["data"].update(control_mode=1, action_phase=0)
+        self.assertIsNone(transaction.step(Frame.decode(record)))
+        self.assertEqual(transaction.result["status"], "accepted")
+
     def frame(self, tick=1, **fields):
         record = sample_record(tick, active=False)
         record["data"].update(control_mode=1, action_phase=0)
@@ -2698,6 +2804,39 @@ class RunnerTests(unittest.TestCase):
             arguments = basic | {"simulation_speed": 4, "strict_reactions": False} | changes
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 PlayOptions(**arguments).validate_simulation_speed()
+
+    def test_debug_zone_jump_requires_a_bounded_desktop_save_route(self):
+        basic = {
+            "executable": Path("VS.Desktop.exe"),
+            "data": Path("data"),
+            "scenario": None,
+            "save_file": Path("first-save.vssave"),
+            "frames": 5000,
+            "debug_zone_jump": "4300:9:1:3:12",
+        }
+        PlayOptions(**basic).validate_debug_zone_jump()
+        for changes in (
+            {"executable": Path("VS.CombatLab.exe")},
+            {"save_file": None},
+            {"new_game": True},
+            {"debug_zone_jump": "4300:0:1:3:12"},
+            {"debug_zone_jump": "4300:9:1:32:12"},
+            {"debug_zone_jump": "4300:9:1:3"},
+            {"debug_zone_jump": "4970:9:1:3:12"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                PlayOptions(**(basic | changes)).validate_debug_zone_jump()
+
+    def test_debug_zone_jump_cli_is_wired_to_desktop_play_options(self):
+        from vs_player import cli
+        command = ["player", "play", "--game-exe", "VS.Desktop.exe",
+                   "--data", "data", "--save-file", "first-save.vssave",
+                   "--debug-zone-jump", "4300:9:1:3:12"]
+        with (mock.patch.object(sys, "argv", command),
+              mock.patch.object(cli, "play", return_value={"passed": True}) as run,
+              mock.patch("sys.stdout", new_callable=io.StringIO)):
+            self.assertEqual(cli.main(), 0)
+        self.assertEqual(run.call_args.args[1].debug_zone_jump, "4300:9:1:3:12")
 
     def test_desktop_new_game_and_continue_finalize_from_host_not_lab_results(self):
         with tempfile.TemporaryDirectory(prefix="vs-player-test-") as directory:
@@ -2997,6 +3136,15 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(guard.observe(0.2, 20.0, True))
         with self.assertRaisesRegex(TimeoutError, "recover"):
             guard.check_timeout(22.0)
+
+    def test_native_transition_wait_releases_stale_input_and_is_bounded(self):
+        guard = ObservationFreshness(0.1)
+        self.assertTrue(guard.wait_for_transition(True, 10.0))
+        self.assertTrue(guard.wait_for_transition(True, 39.9))
+        with self.assertRaisesRegex(TimeoutError, "transition"):
+            guard.wait_for_transition(True, 40.0)
+        self.assertFalse(guard.wait_for_transition(False, 41.0))
+        self.assertTrue(guard.wait_for_transition(True, 42.0))
 
     def test_explicit_combat_first_needs_observed_death_not_actor_disappearance(self):
         record = sample_record(active=False)

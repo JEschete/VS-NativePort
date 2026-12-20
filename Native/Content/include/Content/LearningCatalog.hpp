@@ -13,6 +13,8 @@
 
 namespace VS::Content {
 
+struct ActionCatalog;
+
 inline constexpr std::array kLearningConverters{
     ConverterVersion{.name = "learning-csv", .version = 1},
 };
@@ -32,7 +34,7 @@ struct BreakArtLearningDefinition {
   std::string id;
   int weapon_category = 0;
   int tier = 1;
-  int action = 0;
+  std::string action;
   std::int32_t required_weapon_kills = 0;
   bool operator==(const BreakArtLearningDefinition&) const = default;
 };
@@ -50,6 +52,8 @@ struct LearningCatalog {
 
   [[nodiscard]] std::optional<int> BreakArtRequirement(int category,
                                                        int learned) const;
+  [[nodiscard]] std::optional<std::string_view> BreakArtAction(int category,
+                                                               int tier) const;
   [[nodiscard]] std::optional<int> AbilityRequirement(int unlocked) const;
   bool operator==(const LearningCatalog&) const = default;
 };
@@ -60,12 +64,13 @@ struct LearningCatalog {
 [[nodiscard]] std::string BreakArtLearningId(int category, int tier);
 [[nodiscard]] std::string AbilityLearningId(int choice_order);
 [[nodiscard]] int BreakArtLearningAction(int category, int tier);
+[[nodiscard]] std::string BreakArtActionIdentity(int category, int tier);
 [[nodiscard]] std::string FormatBreakArtLearning(
     const LearningCatalog& catalog);
 [[nodiscard]] std::string FormatAbilityLearning(const LearningCatalog& catalog);
 [[nodiscard]] std::expected<LearningCatalog, std::string> ParseLearning(
     std::string_view arts, std::string_view abilities);
 [[nodiscard]] std::expected<LearningCatalog, std::string> LoadLearning(
-    const CatalogDatabase& database);
+    const CatalogDatabase& database, const ActionCatalog* actions = nullptr);
 
 }  // namespace VS::Content

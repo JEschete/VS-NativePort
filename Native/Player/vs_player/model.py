@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from .config import PROJECT, runtime_manifest
-from .observations import Frame, integer
+from .observations import MAX_NATIVE_ACTION_ID, Frame, integer
 from .abilities import defensive_loadout_advice
 from .choices import available_choices, native_target_menu_ready, reward_menu_ready
 
-INTENTS = ("attack", "approach", "retreat", "interact", "wait", "cast", "equip_chain", "equip_defense", "reward", "navigate", "item")
+INTENTS = ("attack", "approach", "retreat", "interact", "wait", "cast", "break_art",
+           "equip_chain", "equip_defense", "reward", "navigate", "item")
 PRIORITY_ORDERS = ("123", "132", "213", "231", "312", "321")
 DECISION_SCHEMA = {
     "type": "object",
@@ -21,7 +22,7 @@ DECISION_SCHEMA = {
         "intent": {"type": "string", "enum": list(INTENTS)},
         "target_slot": {"type": "integer", "minimum": -1, "maximum": 15},
         "target_limb": {"type": "integer", "minimum": -1, "maximum": 255},
-        "action_id": {"type": "integer", "minimum": -1, "maximum": 255},
+        "action_id": {"type": "integer", "minimum": -1, "maximum": MAX_NATIVE_ACTION_ID},
         "equip_slot": {"type": "integer", "enum": [1, 2, 3]},
         "item_id": {"type": "integer", "minimum": -1, "maximum": 65535},
         "chain_priority": {
@@ -60,7 +61,7 @@ class Decision:
         if value["intent"] not in INTENTS:
             raise ValueError("Model proposed an unsupported intent")
         target = integer(value["target_slot"], "decision.target_slot", -1, 15)
-        action_id = integer(value["action_id"], "decision.action_id", -1, 255)
+        action_id = integer(value["action_id"], "decision.action_id", -1, MAX_NATIVE_ACTION_ID)
         equip_slot = integer(value["equip_slot"], "decision.equip_slot", 0, 3)
         item_id = integer(value["item_id"], "decision.item_id", -1, 65535)
         limb = integer(value["target_limb"], "decision.target_limb", -1, 255)
@@ -77,6 +78,8 @@ class Decision:
             raise ValueError("Combat intent requires an observed non-player target")
         if value["intent"] == "cast" and (target < 0 or action_id < 0):
             raise ValueError("Casting requires an explicit observed target and learned action")
+        if value["intent"] == "break_art" and (target <= 0 or action_id < 0):
+            raise ValueError("Using a Break Art requires an observed target and learned action")
         if value["intent"] == "item" and (target != 0 or action_id < 0 or item_id < 323):
             raise ValueError("Healing-item use requires Ashley and an explicit owned item/action")
         if value["intent"] != "item" and item_id != -1:
@@ -260,7 +263,9 @@ class LocalModel:
                     "Priorities are order strings such as '123' or '312', not action IDs. "
                     "For ordinary attack/movement/wait use action_id=-1,equip_slot=1 (ignored). "
                     "Use cast with an available learned spell action_id and target_slot=0 for self "
-                    "buff/healing or an observed hostile slot for a debuff. Use equip_chain or "
+                    "buff/healing or an observed hostile slot for a debuff. Use break_art with its "
+                    "exact available action_id and an observed hostile target when a learned Break "
+                    "Art is requested; the native shortcut/menu selects it. Use equip_chain or "
                     "equip_defense with an available action_id and equip_slot1..3 to change a mapped "
                     "reaction through the menu. Never equip unavailable abilities or invent resources. "
                     "Do not equip a slot already mapped to the desired action. "
@@ -322,7 +327,8 @@ class LocalModel:
             raise ModelResponseError("Model chose an unavailable inventory item or effect", response)
         if decision.action_id >= 0 and decision.intent not in ("reward", "item"):
             options = [option for option in frame.raw["action_options"] if option["id"] == decision.action_id]
-            expected_family = {"equip_chain": "chain", "equip_defense": "defense"}.get(decision.intent)
+            expected_family = {"equip_chain": "chain", "equip_defense": "defense",
+                               "break_art": "break-art"}.get(decision.intent)
             if not options or (expected_family is not None and not any(
                 option["family"] == expected_family for option in options
             )):
@@ -332,6 +338,11 @@ class LocalModel:
                 and option["restrictions"] == 0 for option in options
             ):
                 raise ModelResponseError("Model chose a spell that is unavailable under native restrictions", response)
+            if decision.intent == "break_art" and not any(
+                option["family"] == "break-art" and option["restrictions"] == 0
+                for option in options
+            ):
+                raise ModelResponseError("Model chose a Break Art unavailable under native restrictions", response)
             if decision.intent == "equip_defense":
                 advice = defensive_loadout_advice(frame)
                 recommended = advice.get("recommended_available_actions", [])

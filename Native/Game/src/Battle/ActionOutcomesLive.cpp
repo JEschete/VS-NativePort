@@ -15,6 +15,7 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionAnimation.hpp"
 #include "Battle/ActionAnimationsLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionOutcomes.hpp"
 #include "Battle/ActionResultsLive.hpp"
@@ -28,7 +29,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Items/LootLive.hpp"
-#include "Save/Snapshot.hpp"
 #include "State/KillScoreLive.hpp"
 #include "State/Progress.hpp"
 
@@ -194,21 +194,6 @@ class LiveDefeatWorld final : public ActorDefeatWorld {
     return ActorInSlot(actor).room_spawn_index;
   }
 };
-class LiveLearnedWorld final : public LearnedActionWorld {
- public:
-  std::uint8_t LearnedByte(std::size_t index) const override {
-    Require(index < std::size(VS::State::learnedActionFlags));
-    return static_cast<std::uint8_t>(VS::State::learnedActionFlags[index]);
-  }
-  void SetUnlocked(std::size_t index, bool unlocked) override {
-    Require(index < std::size(VS::Battle::actionDefinitions));
-    VS::Battle::actionDefinitions[index].unlocked = unlocked;
-  }
-};
-static_assert(std::size(VS::State::learnedActionFlags) ==
-              Save::kLearnedActionBytes);
-static_assert(std::size(VS::Battle::actionDefinitions) ==
-              Save::kLearnedActionCount);
 static_assert(std::tuple_size_v<decltype(ActionRequestRecord::targets)> ==
               kActionTargetCapacity);
 }  // namespace
@@ -257,8 +242,5 @@ int BeginLiveActorDefeatAnimation(int actor) {
   LiveDefeatWorld world;
   return BeginActorDefeatAnimation(actor, world);
 }
-void ApplyLiveLearnedActionUnlocks() {
-  LiveLearnedWorld world;
-  ApplyLearnedActionUnlocks(world);
-}
+void ApplyLearnedActionUnlocks() { SyncLiveActionUnlockCompatibility(); }
 }  // namespace VS::Battle

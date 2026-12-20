@@ -379,7 +379,7 @@ void SetCameraPitchPreset(std::uint8_t preset, ScriptVmHost& host) {
                              presets[preset]);
 }
 
-void UnlockActionOnce(std::uint8_t action, ScriptVmHost& host) {
+void UnlockActionOnce(int action, ScriptVmHost& host) {
   if (host.IsActionUnlocked(action)) {
     host.SetFlag(kSpecialResultFlag, 0);
     return;
@@ -1037,8 +1037,7 @@ ScriptFlow CommandSpecialOperation(const ScriptInstruction& instruction,
   const ScriptCommand& command = instruction.command;
   const auto operation = static_cast<std::uint8_t>(
       command[EventArgumentSlot(kOperation, "operation")]);
-  const auto argument = static_cast<std::uint8_t>(
-      command[EventArgumentSlot(kOperation, "argument")]);
+  const int argument = command[EventArgumentSlot(kOperation, "argument")];
   switch (static_cast<SpecialOperation>(operation)) {
     case SpecialOperation::kRunRewardSequence:
       return RunRewardSequence(host);

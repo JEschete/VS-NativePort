@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -17,6 +18,7 @@
 #include "Actors/RoomEnemyMemoryLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/StatValues.hpp"
@@ -160,11 +162,10 @@ class LiveSnapshotHost final : public SnapshotHost {
         .facing = static_cast<std::uint8_t>(target.facing)};
   }
   bool ActionUnlocked(std::size_t action) override {
-    if (action >= std::tuple_size_v<decltype(VS::Battle::actionDefinitions)>) {
+    if (action > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
       return false;
     }
-    const std::span definitions{VS::Battle::actionDefinitions};
-    return definitions[action].unlocked != 0;
+    return VS::Battle::LiveActionUnlocked(static_cast<int>(action));
   }
   std::optional<AshleyCombatStats> AshleyStats() override {
     const VS::Battle::Actor* actor = VS::Battle::characterState;

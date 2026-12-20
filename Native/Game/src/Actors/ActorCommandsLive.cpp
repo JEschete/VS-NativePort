@@ -227,8 +227,8 @@ class LiveCommandHost final : public ActorCommandHost {
   void FinishCombatPose(int actor_id, std::int16_t facing) override {
     Battle::FinishLiveEnemyCombatPose(actor_id, facing);
   }
-  [[nodiscard]] std::optional<std::uint16_t> LimbActionId(
-      int actor_id, unsigned limb, unsigned slot) const override {
+  [[nodiscard]] std::optional<int> LimbActionId(int actor_id, unsigned limb,
+                                                unsigned slot) const override {
     const auto action = LiveActorCommandAction(&Required(actor_id));
     if (!action) {
       VS::Core::Debugf("actors.commands",
@@ -238,7 +238,7 @@ class LiveCommandHost final : public ActorCommandHost {
     }
     return action->action_id;
   }
-  bool BeginActionSelection(int actor_id, std::uint16_t action) override {
+  bool BeginActionSelection(int actor_id, int action) override {
     VS::Battle::LiveBeginActorActionSelection(Required(actor_id).id, action);
     return VS::Battle::actionState->selected_preview == kNoPreviewSelected;
   }

@@ -2,7 +2,9 @@
 #include "Battle/Abilities.hpp"  // NOLINT(build/include): typed API
 
 #include <cstdint>
+#include <limits>
 
+#include "Battle/Action.hpp"
 #include "Battle/StatValues.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -53,15 +55,11 @@ constexpr int kHeavyDefenseAction = 54;
 constexpr std::uint32_t kStepsPerMarginTick = 3;
 constexpr int kMinimumMargin = 2;
 
-// Action id ranges.
+// Action ids.
 constexpr int kFirstAbilityAction = 40;
 constexpr unsigned kAbilityActionCount = 14;
-constexpr int kFirstSpellSequenceAction = 0x8D;
-constexpr int kFirstBreakArtAction = 0xB8;
-constexpr int kEndBreakArtAction = 0xE0;
 constexpr int kSpellSequenceKind = 5;
 constexpr int kBreakArtSequenceKind = 4;
-constexpr int kBreakArtsPerCategory = 4;
 
 // The sequence ends after this many steps.
 constexpr std::uint32_t kMaxChainSteps = 999;
@@ -385,11 +383,10 @@ void GrantPendingAbilityUnlock(AbilityHost& host) {
 void AdvanceBattleAbilitySequence(AbilityHost& host) {
   host.SetTickSpeed(kChainTickSpeed);
   const ActionRequestView action = host.QueuedAction();
-  if (action.action_id >= kFirstSpellSequenceAction &&
-      action.action_id < kFirstBreakArtAction) {
+  const auto action_kind = host.ActionKind(action.action_id);
+  if (action_kind == kActionTypeSpell) {
     host.ReleaseActorSequence(action.primary_actor, kSpellSequenceKind);
-  } else if (action.action_id >= kFirstBreakArtAction &&
-             action.action_id < kEndBreakArtAction) {
+  } else if (action_kind == kActionTypeBreakArt) {
     host.ReleaseActorSequence(action.primary_actor, kBreakArtSequenceKind);
   }
   if (host.QueueIndex() >= kMaxChainSteps) {
@@ -487,14 +484,17 @@ void UpdateBattleAbilityTiming(AbilityHost& host) {
 // decomp: BATTLE.PRG isActionUnlocked
 // (src/BATTLE/BATTLE.PRG/146C.c:9232; was vs_battle_isActionUnlocked)
 bool IsActionUnlocked(std::uint32_t action_id, const AbilityHost& host) {
-  return action_id - 1 < kLastUnlockableAction &&
+  return action_id != 0 &&
+         action_id <=
+             static_cast<std::uint32_t>(std::numeric_limits<int>::max()) &&
          host.ActionDefinitionUnlocked(static_cast<int>(action_id));
 }
 
 // decomp: BATTLE.PRG setActionUnlocked
 // (src/BATTLE/BATTLE.PRG/146C.c:9240; was vs_battle_setActionUnlocked)
 void UnlockAction(std::uint32_t action_id, AbilityHost& host) {
-  if (action_id - 1 < kLastUnlockableAction) {
+  if (action_id != 0 && action_id <= static_cast<std::uint32_t>(
+                                         std::numeric_limits<int>::max())) {
     host.SetActionDefinitionUnlocked(static_cast<int>(action_id));
   }
 }
@@ -515,10 +515,11 @@ bool HasUnlockedSpellClass(int spell_class, const AbilityHost& host) {
 // decomp: BATTLE.PRG breakArtsUnlocked (src/BATTLE/BATTLE.PRG/5BF94.c:3209; was
 // _breakArtsUnlocked)
 bool HasUnlockedWeaponBreakArt(const AbilityHost& host) {
-  const int first = kFirstBreakArtAction +
-                    (host.EquippedWeaponCategory() - 1) * kBreakArtsPerCategory;
-  for (int tier = 0; tier < kBreakArtsPerCategory; ++tier) {
-    if (host.ActionDefinitionUnlocked(first + tier)) return true;
+  const int category = host.EquippedWeaponCategory();
+  if (category <= 0) return false;
+  for (int tier = 1; tier <= kBreakArtTiers; ++tier) {
+    const auto action_id = host.BreakArtActionId(category, tier);
+    if (action_id && host.ActionDefinitionUnlocked(*action_id)) return true;
   }
   return false;
 }

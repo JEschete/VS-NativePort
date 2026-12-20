@@ -6,14 +6,18 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <utility>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Movement.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Menu/Magic.hpp"
+#include "State/Progress.hpp"
+#include "TestSupport/LearningRoot.hpp"
 
 namespace hud_rendering_fixture {
 class LiveShortcut {
@@ -25,6 +29,7 @@ class LiveShortcut {
   LiveShortcut()
       : saved_character_(VS::Battle::characterState),
         saved_record_(VS::Actors::actorRecords[0]) {
+    learning_root_.Publish();
     Capture();
     VS::Battle::characterState = &actor;
     VS::Actors::actorRecords[0] = &record;
@@ -38,12 +43,14 @@ class LiveShortcut {
     std::ranges::fill(VS::Battle::spellClassSpellIds, nullptr);
     std::ranges::fill(VS::Battle::chainAbilityActionIds, char{0});
     std::ranges::fill(VS::Battle::defenseAbilityActionIds, char{0});
-    for (auto& action : VS::Battle::actionDefinitions) action.unlocked = 0;
+    VS::State::ClearActionUnlocks();
+    VS::Battle::SyncLiveActionUnlockCompatibility();
   }
   ~LiveShortcut() {
     Restore();
     VS::Actors::actorRecords[0] = saved_record_;
     VS::Battle::characterState = saved_character_;
+    VS::State::unlockedActionIds = std::move(saved_action_unlocks_);
   }
   LiveShortcut(const LiveShortcut&) = delete;
   LiveShortcut& operator=(const LiveShortcut&) = delete;
@@ -59,8 +66,11 @@ class LiveShortcut {
   }
 
  private:
+  VS::test_support::LearningRoot learning_root_;
   VS::Battle::Actor* saved_character_;
   VS::Actors::ActorRecord* saved_record_;
+  decltype(VS::State::unlockedActionIds) saved_action_unlocks_;
+  std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes> saved_flags_{};
   std::array<std::uint8_t, 4> counts_{};
   std::array<std::uint8_t*, 4> ids_{};
   std::array<char, 16> chain_{}, defense_{};
@@ -69,6 +79,8 @@ class LiveShortcut {
   std::array<std::uint8_t, 256> unlocked_{};
 
   void Capture() {
+    saved_action_unlocks_ = VS::State::unlockedActionIds;
+    std::ranges::copy(VS::State::learnedActionFlags, saved_flags_.begin());
     std::ranges::copy(VS::Battle::spellClassCounts, counts_.begin());
     std::ranges::copy(VS::Battle::spellClassSpellIds, ids_.begin());
     std::ranges::copy(VS::Battle::chainAbilityActionIds, chain_.begin());
@@ -93,6 +105,7 @@ class LiveShortcut {
     std::ranges::copy(shaman_, std::begin(VS::Menu::Magic::shamanSpellIds));
     std::ranges::copy(enchanter_,
                       std::begin(VS::Menu::Magic::enchanterSpellIds));
+    std::ranges::copy(saved_flags_, std::begin(VS::State::learnedActionFlags));
     for (std::size_t index = 0; index < unlocked_.size(); ++index) {
       std::span(VS::Battle::actionDefinitions)[index].unlocked =
           unlocked_.at(index);

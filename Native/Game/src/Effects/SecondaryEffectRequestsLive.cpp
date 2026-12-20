@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <utility>
 
 #include "Actors/Location.hpp"
 #include "Actors/SkeletonLive.hpp"
@@ -135,10 +136,13 @@ class LiveWorld final : public ActionImpactWorld {
     }
     return LiveImpactTarget(queued->targets[index]);
   }
-  std::uint8_t HitPrerequisite(std::uint16_t action) override {
+  std::uint8_t HitPrerequisite(std::int32_t action) override {
     // The adopted rule requires a single "always-1" physical hit.
     if (native_) return 1;
-    if (action >= std::size(VS::Battle::actionDefinitions)) return 0;
+    if (action < 0 ||
+        !std::cmp_less(action, std::size(VS::Battle::actionDefinitions))) {
+      return 0;
+    }
     return static_cast<std::uint8_t>(
         VS::Battle::actionDefinitions[action].hits[0].prerequisite_function_id);
   }

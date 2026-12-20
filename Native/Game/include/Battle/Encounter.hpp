@@ -335,7 +335,7 @@ struct EncounterState {
   EncounterTargetPageState target_page;
   bool rewards_available = false;
   std::vector<EncounterActorState> actors;
-  std::vector<int> learned_actions;
+  std::vector<std::string> learned_actions;
   std::vector<EncounterItemState> items;
   std::vector<EncounterLootState> pending_loot;
   std::vector<EncounterFloorTriggerState> floor_triggers;

@@ -28,6 +28,7 @@
 #include "Audio/SfxLive.hpp"
 #include "Audio/StreamLive.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ConvertedImages.hpp"
@@ -465,9 +466,12 @@ ClearProgress LoadProgress() {
       VS::State::roomVisitProgress.room_flags, progress.visited_rooms.begin(),
       [](int bits) { return static_cast<std::uint32_t>(bits); });
   static_assert(std::size(VS::Battle::actionDefinitions) == kActionCount);
-  std::ranges::transform(
-      VS::Battle::actionDefinitions, progress.unlocked_actions.begin(),
-      [](const ActionDefinition& action) { return action.unlocked != 0; });
+  for (std::size_t action = 0; action < progress.unlocked_actions.size();
+       ++action) {
+    const auto* rule = VS::Battle::LiveActionRule(static_cast<int>(action));
+    progress.unlocked_actions[action] =
+        rule != nullptr && VS::State::IsActionUnlocked(rule->id);
+  }
   return progress;
 }
 

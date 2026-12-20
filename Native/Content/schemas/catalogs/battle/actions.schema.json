@@ -25,7 +25,8 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 255,
-      "description": "The original table index, which saves, scripts and the learning catalog still use. Runs from 0 to 255 without gaps."
+      "optional": true,
+      "description": "The original table index, when this action has a memory-card or imported-script representation."
     },
     {
       "name": "kind",

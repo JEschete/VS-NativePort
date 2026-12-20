@@ -22,6 +22,7 @@
 // room.json in the same form.
 namespace VS::Content {
 class RoomReferences;
+struct ActionCatalog;
 
 // Version 5 names the effects scripts play by effect id (#216).
 inline constexpr ConverterVersion kEventScriptConverter{
@@ -30,6 +31,7 @@ inline constexpr ConverterVersion kEventScriptConverter{
 };
 inline constexpr std::string_view kEventScriptSchema = "vs.event-script";
 inline constexpr std::uint32_t kEventScriptSchemaVersion = 1;
+inline constexpr std::int32_t kUnlockActionOperation = 3;
 inline constexpr std::string_view kEventScriptDirectory = "events";
 inline constexpr std::string_view kEventScriptSchemaPath{
     "events/event-script.schema.json",
@@ -84,6 +86,8 @@ enum class EventArgumentKind : std::uint8_t {
   kRoom,
   // An item by its number.
   kItem,
+  // An action by its identity; numbers name the original action table.
+  kAction,
   // A shared animation set by the request number that loads it.
   kAnimationSetRequest,
   // A music file by its music number.
@@ -348,10 +352,12 @@ ApplyEventImport(std::vector<std::byte> canonical,
 // names each catalog argument by the id `references` binds to its number;
 // reading resolves those ids and refuses one when `references` is null.
 [[nodiscard]] JsonDocument EventScriptJson(
-    const EventScript& script, const RoomReferences* references = nullptr);
+    const EventScript& script, const RoomReferences* references = nullptr,
+    const ActionCatalog* actions = nullptr);
 [[nodiscard]] std::expected<EventScript, std::string> EventScriptOf(
     const JsonDocument& json, std::string_view where,
-    const RoomReferences* references = nullptr);
+    const RoomReferences* references = nullptr,
+    const ActionCatalog* actions = nullptr);
 
 // events/<id>.json: one event, with its id, the disc file it came from (none
 // for an authored event) and its script.
@@ -362,10 +368,12 @@ struct EventDocument {
 };
 
 [[nodiscard]] std::string FormatEventDocument(
-    const EventDocument& document, const RoomReferences* references = nullptr);
+    const EventDocument& document, const RoomReferences* references = nullptr,
+    const ActionCatalog* actions = nullptr);
 [[nodiscard]] std::expected<EventDocument, std::string> ParseEventDocument(
     std::span<const std::byte> text, std::string_view where,
-    const RoomReferences* references = nullptr);
+    const RoomReferences* references = nullptr,
+    const ActionCatalog* actions = nullptr);
 // The committed JSON Schema (Native\Content\schemas\events\).
 [[nodiscard]] std::string FormatEventScriptSchema();
 

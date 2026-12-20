@@ -26,6 +26,7 @@
 #include "Audio/SoundBanksLive.hpp"
 #include "Audio/SoundState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
@@ -349,17 +350,12 @@ void InspectTargeting(EncounterState& state, const ActionState& action) {
 }
 
 void LearnAction(unsigned action) {
-  constexpr unsigned kActionCount = 256;
-  constexpr unsigned kBitsPerByte = 8;
-  if (action == 0 || action >= kActionCount) {
+  const auto* rule = VS::Battle::LiveActionRule(static_cast<int>(action));
+  if (action == 0 || rule == nullptr) {
     throw std::runtime_error("encounter profile references an invalid action");
   }
-  const unsigned index = action / kBitsPerByte;
-  const auto bits = static_cast<std::uint8_t>(
-      static_cast<unsigned char>(VS::State::learnedActionFlags[index]) |
-      (0x80u >> (action % kBitsPerByte)));
-  VS::State::learnedActionFlags[index] = std::bit_cast<char>(bits);
-  VS::Core::LogInfo("encounter.profile", "learned_action={}", action);
+  VS::Battle::SetLiveActionUnlocked(static_cast<int>(action), true);
+  VS::Core::LogInfo("encounter.profile", "learned_action={}", rule->id);
 }
 
 unsigned EquippedBreakArt() {
@@ -555,7 +551,7 @@ void LearnProfileSpells(bool all_spells) {
       }
     }
   }
-  Battle::ApplyLiveLearnedActionUnlocks();
+  Battle::ApplyLearnedActionUnlocks();
 }
 }  // namespace
 
@@ -626,7 +622,7 @@ void InitializeEncounterPlayerProfile(EncounterProfile profile) {
   if (profile == EncounterProfile::kPostMinotaur || all_spells) {
     LearnProfileSpells(all_spells);
   } else if (all_abilities || all_break_arts) {
-    Battle::ApplyLiveLearnedActionUnlocks();
+    Battle::ApplyLearnedActionUnlocks();
   }
   VS::Core::LogInfo("encounter.profile",
                     "Ashley={} representative_test_actions={} all_spells={} "
@@ -889,12 +885,18 @@ EncounterState InspectEncounter() {
 
 namespace {
 void InspectLearnedActions(EncounterState& state) {
-  for (unsigned action = 0; action < std::size(VS::Battle::actionDefinitions);
-       ++action) {
-    if (VS::Battle::actionDefinitions[action].unlocked) {
-      state.learned_actions.push_back(static_cast<int>(action));
+  const auto* store = Content::DataStore::Get();
+  const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+  if (catalog == nullptr) return;
+  const auto append_unlocked = [&](const auto& actions) {
+    for (const auto& action : actions) {
+      if (VS::State::IsActionUnlocked(action.id)) {
+        state.learned_actions.push_back(action.id);
+      }
     }
-  }
+  };
+  append_unlocked(catalog->actions);
+  append_unlocked(catalog->native_actions);
 }
 
 void InspectInventory(EncounterState& state) {

@@ -15,8 +15,11 @@
 
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
+#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/LearningLive.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/LearningConversion.hpp"
@@ -69,6 +72,22 @@ struct LiveProgress {
   ~LiveProgress() {
     battle::characterState = previous;
     VS::State::artsStatus = saved;
+  }
+};
+struct ActionUnlockStateRestore {
+  decltype(VS::State::unlockedActionIds) unlocked =
+      VS::State::unlockedActionIds;
+  decltype(std::to_array(VS::State::learnedActionFlags)) learned =
+      std::to_array(VS::State::learnedActionFlags);
+  decltype(VS::Battle::actionDefinitions) definitions =
+      VS::Battle::actionDefinitions;
+  decltype(VS::Battle::nativeActionDefinitions) native_definitions =
+      VS::Battle::nativeActionDefinitions;
+  ~ActionUnlockStateRestore() {
+    VS::State::unlockedActionIds = std::move(unlocked);
+    std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
+    VS::Battle::actionDefinitions = definitions;
+    VS::Battle::nativeActionDefinitions = std::move(native_definitions);
   }
 };
 struct CatalogPoints : VS::Test::ability_terminal::PointsWorld {
@@ -128,7 +147,7 @@ TEST_CASE(
   const auto patch =
       GENERATE("id,required_weapon_kills\nlearning.whistle-sting,-1\n",
                "id,required_weapon_kills\nlearning.whistle-sting,2147483648\n",
-               "id,action\nlearning.whistle-sting,lotus-palm\n",
+               "id,action\nlearning.whistle-sting,not-an-action\n",
                "id,weapon_category\nlearning.whistle-sting,none\n",
                "id,tier\nlearning.whistle-sting,fourth\n",
                "id,required_weapon_kills\nlearning.unknown,1\n");
@@ -138,8 +157,9 @@ TEST_CASE(
   root.Write("mod/catalogs/battle/break-art-learning.csv", patch);
   const auto opened = content::DataStore::Open(root.Root());
   REQUIRE_FALSE(opened);
-  CHECK(opened.error().contains("column"));
   CHECK(opened.error().contains("break-art-learning.csv"));
+  CHECK(
+      (opened.error().contains("column") || opened.error().contains("action")));
 }
 
 TEST_CASE(
@@ -212,6 +232,64 @@ TEST_CASE(
   CHECK(Read(root.Root() / content::kAbilityLearningPath) == base);
   root.Open();
   CHECK(battle::LiveBattleAbilityRequirement(0) == 70000);
+}
+
+TEST_CASE("Seeded five-record learning and unlock rows cold-read identities",
+          "[learning-catalog][action-catalog][catalog-layers]") {
+  LearningRoot root;
+  std::array<std::string, 5> identities{
+      "action.cold-read-one", "action.cold-read-two", "action.cold-read-three",
+      "action.cold-read-four", "action.cold-read-five"};
+  for (std::size_t index = 0; index < identities.size(); ++index) {
+    root.definitions.break_arts[index].action = identities[index];
+    root.definitions.break_arts[index].required_weapon_kills =
+        50000 + static_cast<int>(index);
+  }
+  root.Publish();
+
+  const auto* base_store = content::DataStore::Get();
+  REQUIRE(base_store != nullptr);
+  REQUIRE(base_store->Actions() != nullptr);
+  auto actions = *base_store->Actions();
+  for (const auto& identity : identities) {
+    const auto rule = std::ranges::find(actions.native_actions, identity,
+                                        &content::ActionRule::id);
+    REQUIRE(rule != actions.native_actions.end());
+    rule->behavior |= content::kBehaviorStartsUnlocked;
+  }
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  root.Write("mod/catalogs/battle/actions.csv",
+             content::FormatActions(actions));
+  root.Write("mod/catalogs/battle/action-hits.csv",
+             content::FormatActionHits(actions));
+  root.Write("mod/catalogs/battle/break-art-learning.csv",
+             content::FormatBreakArtLearning(root.definitions));
+
+  ActionUnlockStateRestore restore;
+  VS::State::ClearActionUnlocks();
+  root.Open();
+  REQUIRE(battle::InitializeLiveActionUnlocks());
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  REQUIRE(store->Learning() != nullptr);
+  REQUIRE(store->Actions() != nullptr);
+  for (std::size_t index = 0; index < identities.size(); ++index) {
+    const auto& art = root.definitions.break_arts[index];
+    const auto action =
+        store->Learning()->BreakArtAction(art.weapon_category, art.tier);
+    REQUIRE(action);
+    CHECK(*action == identities[index]);
+    CHECK(store->Actions()->RuleByIdentity(*action) != nullptr);
+    CHECK(VS::State::IsActionUnlocked(*action));
+    CHECK(battle::LiveBreakArtAction(art.weapon_category, art.tier) ==
+          store->Actions()->RuntimeIndex(*action));
+    CHECK(battle::LiveNextBreakArtAction(art.weapon_category, art.tier - 1) ==
+          store->Actions()->RuntimeIndex(*action));
+    CHECK(battle::LiveBreakArtRequirement(art.weapon_category, art.tier - 1) ==
+          50000 + static_cast<int>(index));
+  }
 }
 
 TEST_CASE(

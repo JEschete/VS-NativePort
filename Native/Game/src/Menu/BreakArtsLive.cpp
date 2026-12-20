@@ -15,6 +15,7 @@
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -30,8 +31,6 @@
 #include "Render/GameFontLive.hpp"
 #include "State/Progress.hpp"
 
-using VS::Battle::kActionIdDaggerArtOne;
-
 namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
 namespace menu1_strings = VS::Content::text::menu1_prg::strings;
 
@@ -40,7 +39,6 @@ namespace VS::Menu::break_arts {
 std::uint16_t strings[kMenuStringHalfwords];
 
 namespace {
-constexpr std::size_t kActionCount = 256;
 constexpr std::size_t kActionNameBytes = 24;
 constexpr std::size_t kAnimationCount = 11;
 constexpr int kMenuItemTargetPosition = 180;
@@ -69,7 +67,8 @@ struct ResolvedText {
 };
 
 bool ValidAction(int action_id) {
-  return action_id >= 0 && static_cast<std::size_t>(action_id) < kActionCount;
+  return action_id >= 0 && VS::Battle::ActionDefinitionAt(
+                               static_cast<std::size_t>(action_id)) != nullptr;
 }
 
 template <class Table>
@@ -95,29 +94,34 @@ std::optional<ResolvedText> Within(std::span<const std::uint8_t> table,
 std::optional<ResolvedText> Resolve(TextRef text) {
   switch (text.kind) {
     case TextKind::kMenuOffset: {
-      if (text.value >= std::size(strings)) {
+      if (text.value < 0 ||
+          static_cast<std::size_t>(text.value) >= std::size(strings)) {
         return std::nullopt;
       }
       const auto table = TableBytes(strings);
-      return Within(table, &strings[text.value], table.size());
+      return Within(table, &strings[static_cast<std::size_t>(text.value)],
+                    table.size());
     }
     case TextKind::kActionName: {
-      if (!ValidAction(text.value)) {
-        return std::nullopt;
-      }
-      return Within(TableBytes(VS::Battle::actionDefinitions),
-                    VS::Battle::actionDefinitions[text.value].name.data(),
+      if (text.value < 0) return std::nullopt;
+      const auto* definition =
+          VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(text.value));
+      if (definition == nullptr) return std::nullopt;
+      return Within(TableBytes(definition->name), definition->name.data(),
                     kActionNameBytes);
     }
     case TextKind::kBattleMenuIndex: {
       const auto size = std::size(VS::Menu::menuStrings);
-      if (text.value >= size || VS::Menu::menuStrings[text.value] >= size) {
+      if (text.value < 0 || static_cast<std::size_t>(text.value) >= size ||
+          VS::Menu::menuStrings[static_cast<std::size_t>(text.value)] >= size) {
         return std::nullopt;
       }
       const auto table = TableBytes(VS::Menu::menuStrings);
-      return Within(table,
-                    &VS::Menu::menuStrings[VS::Menu::menuStrings[text.value]],
-                    table.size());
+      return Within(
+          table,
+          &VS::Menu::menuStrings[VS::Menu::menuStrings[static_cast<std::size_t>(
+              text.value)]],
+          table.size());
     }
   }
   return std::nullopt;
@@ -150,13 +154,16 @@ class FrameworkHost final : public Host {
   std::uint16_t BreakArtsHeaderIndex() const override {
     return battle_menu_strings::index::kBreakArts;
   }
-  std::int32_t DaggerArtOneId() const override { return kActionIdDaggerArtOne; }
+  std::optional<int> BreakArtActionId(int category, int tier) override {
+    return VS::Battle::LiveBreakArtAction(category, tier);
+  }
 
   std::optional<std::uint8_t> ActionCost(int action_id) override {
-    if (!ValidAction(action_id)) {
-      return std::nullopt;
-    }
-    return VS::Battle::actionDefinitions[action_id].cost;
+    const auto* definition = ValidAction(action_id)
+                                 ? VS::Battle::ActionDefinitionAt(action_id)
+                                 : nullptr;
+    return definition != nullptr ? std::optional{definition->cost}
+                                 : std::nullopt;
   }
   std::optional<std::uint32_t> ActionRestrictionFlags(int action_id) override {
     if (!ValidAction(action_id) || VS::Battle::characterState == nullptr) {
@@ -166,23 +173,26 @@ class FrameworkHost final : public Host {
         VS::Battle::LiveActorActionRestrictionFlags(0, action_id));
   }
   std::optional<bool> ActionUnlocked(int action_id) override {
-    if (!ValidAction(action_id)) {
-      return std::nullopt;
-    }
-    return VS::Battle::actionDefinitions[action_id].unlocked != 0;
+    const auto* definition = ValidAction(action_id)
+                                 ? VS::Battle::ActionDefinitionAt(action_id)
+                                 : nullptr;
+    return definition != nullptr
+               ? std::optional{VS::Battle::LiveActionUnlocked(action_id)}
+               : std::nullopt;
   }
   bool ActionNameAvailable(int action_id) override {
-    if (!ValidAction(action_id)) {
-      return false;
-    }
-    return std::memchr(VS::Battle::actionDefinitions[action_id].name.data(),
-                       '\0', kActionNameBytes) != nullptr;
+    const auto* definition = ValidAction(action_id)
+                                 ? VS::Battle::ActionDefinitionAt(action_id)
+                                 : nullptr;
+    return definition != nullptr && std::memchr(definition->name.data(), '\0',
+                                                kActionNameBytes) != nullptr;
   }
-  std::optional<int> EquippedWeaponCategory() override {
+  std::optional<int> EquippedWeaponMenuType() override {
     if (VS::Battle::characterState == nullptr) {
       return std::nullopt;
     }
-    return VS::Battle::characterState->equipped_weapon_category;
+    return MenuWeaponTypeFromEquippedCategory(
+        VS::Battle::characterState->equipped_weapon_category);
   }
   std::optional<int> ArtsLearned(int category) override {
     if (category < 0 || static_cast<std::size_t>(category) >=
@@ -352,7 +362,7 @@ int RunScreen(Framework::Context& ctx, Framework::OwnedScreen<Screen>& screen,
     byte = static_cast<std::uint8_t>(current->Step());
     return 0;
   }
-  const std::uint16_t action = current->SelectedAction();
+  const int action = current->SelectedAction();
   if (outcome != Framework::ScreenOutcome::kExecuteAction) {
     screen.Destroy();
   }

@@ -138,7 +138,7 @@ class FakeCommandHost final : public actors::ActorCommandHost {
       .walk_speed = 3, .gait_class = 0, .run_speed = 7};
   int control_mode = 0;
   int trap_result = 0;
-  std::optional<std::uint16_t> limb_action;
+  std::optional<int> limb_action;
   bool preview_missing = false;
 
   std::vector<std::string> calls;
@@ -158,7 +158,7 @@ class FakeCommandHost final : public actors::ActorCommandHost {
   std::vector<Move> flights;
   std::vector<std::pair<int, int>> combat_poses;
   mutable std::vector<std::pair<unsigned, unsigned>> limb_queries;
-  std::vector<std::pair<int, std::uint16_t>> selections;
+  std::vector<std::pair<int, int>> selections;
 
   void Queue(int actor_id, const ActorCommand& command, unsigned kind = 2) {
     commands.at(actor_id) = command;
@@ -287,12 +287,12 @@ class FakeCommandHost final : public actors::ActorCommandHost {
     calls.emplace_back("combat-pose");
     combat_poses.emplace_back(actor_id, facing);
   }
-  [[nodiscard]] std::optional<std::uint16_t> LimbActionId(
-      int, unsigned limb, unsigned slot) const override {
+  [[nodiscard]] std::optional<int> LimbActionId(int, unsigned limb,
+                                                unsigned slot) const override {
     limb_queries.emplace_back(limb, slot);
     return limb_action;
   }
-  bool BeginActionSelection(int actor_id, std::uint16_t action) override {
+  bool BeginActionSelection(int actor_id, int action) override {
     calls.emplace_back("select");
     selections.emplace_back(actor_id, action);
     return preview_missing;
@@ -724,10 +724,10 @@ TEST_CASE("Queued travel commands face their target or destination",
 TEST_CASE("Queued limb actions select the action or the default",
           "[actors][actor-command-queue]") {
   FakeCommandHost host;
-  host.limb_action = 0x0042;
+  host.limb_action = 0x10042;
   CHECK(RunOne(host, Queued(24, {Halves(3, 2)})) == actors::kCommandIdle);
   CHECK(host.limb_queries.back() == std::pair<unsigned, unsigned>{3, 2});
-  CHECK(host.selections.back() == std::pair<int, std::uint16_t>{0, 0x0042});
+  CHECK(host.selections.back() == std::pair<int, int>{0, 0x10042});
   CHECK(host.head.back() == HeadTrack{0, -2, std::nullopt, -1});
 
   host.limb_action = 0;

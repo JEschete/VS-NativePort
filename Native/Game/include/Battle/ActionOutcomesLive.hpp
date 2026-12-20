@@ -12,5 +12,5 @@ int PlayLiveWeaponHitSounds(int source_actor);
 void ApplyLiveActionSourceEffects(int source_actor,
                                   VS::Core::Math::SVECTOR* unused);
 int BeginLiveActorDefeatAnimation(int actor);
-void ApplyLiveLearnedActionUnlocks();
+void ApplyLearnedActionUnlocks();
 }  // namespace VS::Battle

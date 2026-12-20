@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
@@ -155,6 +156,7 @@ struct JsonContext {
   const EventScript& script;
   std::span<const std::string> labels;
   const RoomReferences* references = nullptr;
+  const ActionCatalog* actions = nullptr;
 };
 
 Json ArgumentJson(const EventArgumentSpec& argument, std::int32_t value,
@@ -193,6 +195,17 @@ Json ArgumentJson(const EventArgumentSpec& argument, std::int32_t value,
         if (named.value == value) return std::string(named.name);
       }
       break;
+    case EventArgumentKind::kAction:
+      if (context.actions != nullptr && value >= 0) {
+        const auto* rule = context.actions->RuleByRuntimeIndex(value);
+        if (rule != nullptr) {
+          if (const auto legacy = context.actions->LegacyId(rule->id)) {
+            return *legacy;
+          }
+          return rule->id;
+        }
+      }
+      break;
     default:
       break;
   }
@@ -212,7 +225,11 @@ Json InstructionJson(const EventInstruction& instruction,
   const std::optional<std::uint32_t> zone =
       InstructionZone(*spec, instruction.arguments);
   for (std::size_t slot = 0; slot < spec->arguments.size(); ++slot) {
-    const EventArgumentSpec& argument = spec->arguments[slot];
+    EventArgumentSpec argument = spec->arguments[slot];
+    if (spec->name == "run_special_operation" && slot == 1 &&
+        instruction.arguments[0] != kUnlockActionOperation) {
+      argument.kind = EventArgumentKind::kUnsigned;
+    }
     json[std::string(argument.name)] =
         ArgumentJson(argument, instruction.arguments.at(slot), context, zone);
   }
@@ -454,6 +471,7 @@ struct Names {
   NameIndex labels;
   NameIndex lines;
   const RoomReferences* references = nullptr;
+  const ActionCatalog* actions = nullptr;
 };
 
 std::expected<std::int32_t, std::string> NamedOf(const JsonMembers& members,
@@ -569,11 +587,50 @@ std::expected<std::int32_t, std::string> ArgumentOf(
                                            members.Where(key), name));
       }
       break;
+    case EventArgumentKind::kAction:
+      if (const Json* value = members.Find(key);
+          value != nullptr && value->is_string()) {
+        if (names.actions == nullptr) {
+          return std::unexpected(std::format(
+              "{} names an action identity, but no action catalog is loaded",
+              members.Where(key)));
+        }
+        const auto runtime_index =
+            names.actions->RuntimeIndex(value->get_ref<const std::string&>());
+        if (!runtime_index) {
+          return std::unexpected(std::format(
+              "{} names an action that is not in the action catalog",
+              members.Where(key)));
+        }
+        return static_cast<std::int32_t>(*runtime_index);
+      }
+      break;
     default:
       break;
   }
   auto value = members.Integer(key, argument.Minimum(), argument.Maximum());
   if (!value) return std::unexpected(value.error());
+  if (argument.kind == EventArgumentKind::kAction) {
+    if (names.actions == nullptr) {
+      return std::unexpected(std::format(
+          "{} maps an original action number, but no action catalog is loaded",
+          members.Where(key)));
+    }
+    const auto* rule = names.actions->Rule(static_cast<int>(*value));
+    if (rule == nullptr) {
+      return std::unexpected(std::format(
+          "{} names original action number {} absent from the action catalog",
+          members.Where(key), *value));
+    }
+    const auto runtime_index = names.actions->RuntimeIndex(rule->id);
+    if (!runtime_index) {
+      return std::unexpected(std::format(
+          "{} maps original action number {} to an unrepresentable runtime "
+          "index",
+          members.Where(key), *value));
+    }
+    return static_cast<std::int32_t>(*runtime_index);
+  }
   return static_cast<std::int32_t>(*value);
 }
 
@@ -601,8 +658,19 @@ std::expected<EventInstruction, std::string> InstructionOf(
     instruction.label = std::move(*label);
   }
   for (std::size_t slot = 0; slot < spec->arguments.size(); ++slot) {
+    EventArgumentSpec argument = spec->arguments[slot];
+    if (spec->name == "run_special_operation" && slot == 1 &&
+        instruction.arguments[0] != kUnlockActionOperation) {
+      const Json* value = members.Find(argument.name);
+      if (value != nullptr && value->is_string()) {
+        return std::unexpected(
+            std::format("{} may name an action only for unlock_action",
+                        members.Where(argument.name)));
+      }
+      argument.kind = EventArgumentKind::kUnsigned;
+    }
     // Zone arguments precede the room arguments that count slots in them.
-    auto value = ArgumentOf(members, spec->arguments[slot], names,
+    auto value = ArgumentOf(members, argument, names,
                             InstructionZone(*spec, instruction.arguments));
     if (!value) return std::unexpected(value.error());
     instruction.arguments.at(slot) = *value;
@@ -612,7 +680,7 @@ std::expected<EventInstruction, std::string> InstructionOf(
 
 std::expected<std::vector<EventInstruction>, std::string> InstructionsOf(
     const JsonMembers& members, std::span<const EventLine> text,
-    const RoomReferences* references) {
+    const RoomReferences* references, const ActionCatalog* actions) {
   auto list = members.Get("instructions");
   if (!list) return std::unexpected(list.error());
   if (!(*list)->is_array()) {
@@ -621,6 +689,7 @@ std::expected<std::vector<EventInstruction>, std::string> InstructionsOf(
   }
   Names names;
   names.references = references;
+  names.actions = actions;
   for (std::size_t index = 0; index < text.size(); ++index) {
     names.lines.emplace(text[index].id, static_cast<std::int32_t>(index));
   }
@@ -653,11 +722,14 @@ std::expected<std::vector<EventInstruction>, std::string> InstructionsOf(
 }  // namespace
 
 JsonDocument EventScriptJson(const EventScript& script,
-                             const RoomReferences* references) {
+                             const RoomReferences* references,
+                             const ActionCatalog* actions) {
   Json json = Json::object();
   const std::vector<std::string> labels = LabelNames(script);
-  const JsonContext context{
-      .script = script, .labels = labels, .references = references};
+  const JsonContext context{.script = script,
+                            .labels = labels,
+                            .references = references,
+                            .actions = actions};
   Json instructions = Json::array();
   for (std::size_t index = 0; index < script.instructions.size(); ++index) {
     instructions.push_back(
@@ -692,7 +764,7 @@ JsonDocument EventScriptJson(const EventScript& script,
 
 std::expected<EventScript, std::string> EventScriptOf(
     const JsonDocument& json, std::string_view where,
-    const RoomReferences* references) {
+    const RoomReferences* references, const ActionCatalog* actions) {
   const JsonMembers members(json, std::string(where));
   if (auto only =
           members.Only({"instructions", "text", "frame_styles", "vibrations"});
@@ -714,7 +786,7 @@ std::expected<EventScript, std::string> EventScriptOf(
       !vibrations) {
     return std::unexpected(vibrations.error());
   }
-  auto instructions = InstructionsOf(members, script.text, references);
+  auto instructions = InstructionsOf(members, script.text, references, actions);
   if (!instructions) return std::unexpected(instructions.error());
   script.instructions = std::move(*instructions);
   if (auto valid = ValidateEventScript(script, where); !valid) {
@@ -724,7 +796,8 @@ std::expected<EventScript, std::string> EventScriptOf(
 }
 
 std::string FormatEventDocument(const EventDocument& document,
-                                const RoomReferences* references) {
+                                const RoomReferences* references,
+                                const ActionCatalog* actions) {
   Json json = Json::object();
   json["schema"] = kEventScriptSchema;
   json["schema_version"] = kEventScriptSchemaVersion;
@@ -733,13 +806,13 @@ std::string FormatEventDocument(const EventDocument& document,
     json["source"] = document.origin->source;
     json["source_sha256"] = document.origin->source_sha256;
   }
-  json["script"] = EventScriptJson(document.script, references);
+  json["script"] = EventScriptJson(document.script, references, actions);
   return FormatJsonText(json) + "\n";
 }
 
 std::expected<EventDocument, std::string> ParseEventDocument(
     std::span<const std::byte> text, std::string_view where,
-    const RoomReferences* references) {
+    const RoomReferences* references, const ActionCatalog* actions) {
   auto json = ParseJsonText(text, where);
   if (!json) return std::unexpected(json.error());
   const JsonMembers members(*json, std::string(where));
@@ -770,7 +843,8 @@ std::expected<EventDocument, std::string> ParseEventDocument(
   document.id = std::move(*id);
   auto script = members.Get("script");
   if (!script) return std::unexpected(script.error());
-  auto parsed = EventScriptOf(**script, members.Where("script"), references);
+  auto parsed =
+      EventScriptOf(**script, members.Where("script"), references, actions);
   if (!parsed) return std::unexpected(parsed.error());
   document.script = std::move(*parsed);
   return document;
@@ -862,7 +936,8 @@ std::expected<EventScriptImport, std::string> ParseEventImport(
 
 namespace {
 
-Json ArgumentSchema(const EventArgumentSpec& argument) {
+Json ArgumentSchema(const EventOpcodeSpec& opcode,
+                    const EventArgumentSpec& argument) {
   Json schema = Json::object();
   switch (argument.kind) {
     case EventArgumentKind::kBranch:
@@ -877,6 +952,16 @@ Json ArgumentSchema(const EventArgumentSpec& argument) {
       break;
     case EventArgumentKind::kBoolean:
       schema["type"] = "boolean";
+      break;
+    case EventArgumentKind::kAction:
+      schema["anyOf"] = Json::array(
+          {{{"type", "string"}, {"pattern", "^action\\.[a-z0-9._-]+$"}},
+           {{"type", "integer"},
+            {"minimum", 0},
+            {"maximum", opcode.name == "run_special_operation" &&
+                                argument.name == "argument"
+                            ? std::numeric_limits<std::uint16_t>::max()
+                            : argument.Maximum()}}});
       break;
     default: {
       const Json number = {{"type", "integer"},
@@ -921,13 +1006,28 @@ Json InstructionSchema() {
     properties[std::string(kDisplayName)] = {{"type", "string"}};
     Json required = Json::array({"op"});
     for (const EventArgumentSpec& argument : spec.arguments) {
-      properties[std::string(argument.name)] = ArgumentSchema(argument);
+      properties[std::string(argument.name)] = ArgumentSchema(spec, argument);
       required.push_back(argument.name);
     }
     Json then = {{"description", spec.summary},
                  {"properties", std::move(properties)},
                  {"required", std::move(required)},
                  {"additionalProperties", false}};
+    if (spec.name == "run_special_operation") {
+      const Json unlock_operation = {
+          {"enum", Json::array({"unlock_action", kUnlockActionOperation})}};
+      const Json operation_selector = {
+          {"properties", {{"operation", unlock_operation}}}};
+      const Json argument_limit = {
+          {"type", "integer"},
+          {"minimum", 0},
+          {"maximum", spec.arguments.back().Maximum()}};
+      Json unlock_action_constraint = Json::object();
+      unlock_action_constraint["if"] = operation_selector;
+      unlock_action_constraint["else"] = {
+          {"properties", {{"argument", argument_limit}}}};
+      then["allOf"] = Json::array({std::move(unlock_action_constraint)});
+    }
     cases.push_back({{"if", {{"properties", {{"op", {{"const", spec.name}}}}}}},
                      {"then", std::move(then)}});
   }

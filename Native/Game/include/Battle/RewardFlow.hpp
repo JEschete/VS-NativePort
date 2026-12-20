@@ -19,7 +19,7 @@ enum class RewardPhase : std::uint32_t {
 };
 
 struct RewardSelection {
-  std::uint16_t action_id = 0;
+  std::int32_t action_id = 0;
   std::uint32_t targets_position = 0;
   std::uint8_t continued = 0;
   std::uint8_t primary_actor = 0;
@@ -36,8 +36,8 @@ class RewardWorld {
   [[nodiscard]] virtual std::uint8_t ScriptFlag(int flag) = 0;
   [[nodiscard]] virtual std::uint32_t PendingUnlocks() = 0;
   [[nodiscard]] virtual RewardSelection Selection() = 0;
-  [[nodiscard]] virtual bool DefinitionUnlocked(std::uint16_t action) = 0;
-  virtual void MarkDefinitionUnlocked(std::uint16_t action) = 0;
+  [[nodiscard]] virtual bool DefinitionUnlocked(int action) = 0;
+  virtual void MarkDefinitionUnlocked(int action) = 0;
 
   virtual void RoomPalettes(const Field::ColorTransform& transform) = 0;
   virtual void SceneColors(const Field::ColorTransform& transform) = 0;
@@ -51,7 +51,7 @@ class RewardWorld {
   virtual void PlayLearnedPose() = 0;
   virtual void SpawnLearnedEffect() = 0;
   virtual void PauseMovingPlatforms() = 0;
-  virtual void ShowActionLearned(std::uint16_t action) = 0;
+  virtual void ShowActionLearned(int action) = 0;
   virtual void OpenAbilityUnlocks(std::uint16_t art, std::uint16_t ability) = 0;
   [[nodiscard]] virtual Menu::Framework::LootListId LootHead() = 0;
   virtual void OpenLoot(Menu::Framework::LootListId owner) = 0;

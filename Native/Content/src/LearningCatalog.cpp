@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/GameplayDomains.hpp"
 #include "Platform/Paths.hpp"
 
@@ -90,14 +91,9 @@ constexpr std::array kArtColumns{
                               "sequence; learned count plus one.",
                .enumeration = kTiers},
     ColumnSpec{.name = "action",
-               .type = ColumnType::kEnum,
-               .minimum = 184,
-               .maximum = 223,
+               .type = ColumnType::kId,
                .references = {},
-               .description =
-                   "Semantic action reference; enum codes explicitly "
-                   "adapt the current action table and saved flags.",
-               .enumeration = kArts},
+               .description = "Semantic action identity learned at this tier."},
     Quantity("required_weapon_kills",
              "Cumulative qualifying kills using this weapon category, not a "
              "per-tier increment. Current persisted counter is uint16.")};
@@ -140,21 +136,16 @@ std::expected<void, std::string> ReadArts(LearningCatalog& catalog,
   for (const auto& row : rows) {
     const int category = static_cast<int>(row.values.at(1));
     const int tier = static_cast<int>(row.values.at(2));
-    const int action = static_cast<int>(row.values.at(3));
     if (row.cells.at(0) != BreakArtLearningId(category, tier)) {
       return std::unexpected(CellError(row.source, row.line, "id",
                                        "unsupported learning identity/tier"));
-    }
-    if (action != BreakArtLearningAction(category, tier)) {
-      return std::unexpected(CellError(row.source, row.line, "action",
-                                       "action does not match category/tier"));
     }
     if (!seen.emplace(category, tier).second) {
       return std::unexpected(
           CellError(row.source, row.line, "tier", "duplicate category/tier"));
     }
     catalog.break_arts.push_back(
-        {row.cells.at(0), category, tier, action,
+        {row.cells.at(0), category, tier, row.cells.at(3),
          static_cast<std::int32_t>(row.values.back())});
   }
   if (seen.size() != kArts.size()) {
@@ -207,6 +198,10 @@ int BreakArtLearningAction(int category, int tier) {
                         : kFirstArt + (category - 1) * kArtTiers) +
          tier - 1;
 }
+std::string BreakArtActionIdentity(int category, int tier) {
+  const int action = BreakArtLearningAction(category, tier);
+  return "action." + std::string(kArts.at(action - kFirstArt).name);
+}
 std::string BreakArtLearningId(int category, int tier) {
   const int action = BreakArtLearningAction(category, tier);
   return "learning." + std::string(kArts.at(action - kFirstArt).name);
@@ -245,16 +240,29 @@ std::optional<int> LearningCatalog::AbilityRequirement(int unlocked) const {
              : std::optional<int>(found->required_ability_points);
 }
 
+std::optional<std::string_view> LearningCatalog::BreakArtAction(
+    int category, int tier) const {
+  const auto found = std::ranges::find_if(
+      break_arts, [category, tier](const BreakArtLearningDefinition& art) {
+        return art.weapon_category == category && art.tier == tier;
+      });
+  return found == break_arts.end()
+             ? std::nullopt
+             : std::optional<std::string_view>(found->action);
+}
+
 std::string FormatBreakArtLearning(const LearningCatalog& catalog) {
   std::vector<std::vector<std::string>> rows{
       {"id", "display_name", "weapon_category", "tier", "action",
        "required_weapon_kills"}};
   for (const auto& art : catalog.break_arts) {
-    const auto name = kArts.at(art.action - kFirstArt).name;
+    const std::string_view name = art.action.starts_with("action.")
+                                      ? std::string_view(art.action).substr(7)
+                                      : std::string_view(art.action);
     rows.push_back(
         {art.id, Label(name),
          std::string(kLearningWeaponCategories.at(art.weapon_category).name),
-         std::string(kTiers.at(art.tier - 1).name), std::string(name),
+         std::string(kTiers.at(art.tier - 1).name), art.action,
          std::to_string(art.required_weapon_kills)});
   }
   return FormatCsv(rows);
@@ -280,11 +288,22 @@ std::expected<LearningCatalog, std::string> ParseLearning(
   return FromRows(*art_rows, *ability_rows);
 }
 std::expected<LearningCatalog, std::string> LoadLearning(
-    const CatalogDatabase& database) {
+    const CatalogDatabase& database, const ActionCatalog* actions) {
   auto arts = database.Read(kArtSpec);
   auto abilities = database.Read(kAbilitySpec);
   if (!arts) return std::unexpected(arts.error());
   if (!abilities) return std::unexpected(abilities.error());
-  return FromRows(*arts, *abilities);
+  auto catalog = FromRows(*arts, *abilities);
+  if (!catalog) return std::unexpected(catalog.error());
+  if (actions != nullptr) {
+    for (const auto& art : catalog->break_arts) {
+      if (actions->RuleByIdentity(art.action) == nullptr) {
+        return std::unexpected(
+            std::format("{}: action '{}' is not in the action catalog",
+                        kBreakArtLearningPath, art.action));
+      }
+    }
+  }
+  return catalog;
 }
 }  // namespace VS::Content

@@ -144,11 +144,10 @@ class ActorCommandHost {
   virtual void FinishCombatPose(int actor_id, std::int16_t facing) = 0;
   // The action id in the actor's limb action table; nothing for an index
   // outside the table.
-  [[nodiscard]] virtual std::optional<std::uint16_t> LimbActionId(
+  [[nodiscard]] virtual std::optional<int> LimbActionId(
       int actor_id, unsigned limb, unsigned slot) const = 0;
   // Starts the action and reports whether no preview was selected.
-  [[nodiscard]] virtual bool BeginActionSelection(int actor_id,
-                                                  std::uint16_t action) = 0;
+  [[nodiscard]] virtual bool BeginActionSelection(int actor_id, int action) = 0;
 };
 
 // decomp: BATTLE.PRG func_800753F8 (src/BATTLE/BATTLE.PRG/146C.c:5328)

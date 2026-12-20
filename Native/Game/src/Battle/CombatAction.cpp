@@ -692,7 +692,8 @@ class Costs final : public ActionCostWorld {
         definition_(rules),
         actor_(rules.Actor(rules.result.intent.source)) {}
   ActionCostDefinition* Definition(std::uint32_t action) override {
-    Require(action == rules_.result.intent.action, "combat action changed");
+    Require(std::cmp_equal(action, rules_.result.intent.action),
+            "combat action changed");
     return &definition_;
   }
   std::optional<ActionCostActor*> Actor(int slot) override {
@@ -753,7 +754,8 @@ class Resolution final : public ActionPreviewWorld {
     for (auto& actor : rules.result.actors) owners_.emplace_back(actor);
   }
   ResolutionDefinition* Definition(std::uint32_t action) override {
-    Require(action == rules_.result.intent.action, "combat action changed");
+    Require(std::cmp_equal(action, rules_.result.intent.action),
+            "combat action changed");
     return &definition_;
   }
   std::optional<ResolutionActor*> Actor(int slot) override {
@@ -899,7 +901,9 @@ CombatActionResult Resolve(const CombatActionIntent& intent,
                            const CombatRuleInputs& inputs,
                            const Content::ActionHit& first_hit, bool execute) {
   ValidateActors(inputs);
-  Require(intent.action < Content::kActionCount, "combat action is invalid");
+  Require(
+      intent.action >= 0 && std::cmp_less(intent.action, Content::kActionCount),
+      "combat action is invalid");
   Require(intent.targets.size() <= kActionTargetCapacity,
           "combat target count exceeds action capacity");
   Rules rules(intent, inputs, first_hit);

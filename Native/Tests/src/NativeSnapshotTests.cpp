@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <format>
@@ -14,13 +15,36 @@
 
 #include "Items/InventoryModel.hpp"
 #include "Save/NativeSnapshot.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "nlohmann/json.hpp"
 
 namespace {
 namespace Save = VS::Game::Save;
+namespace Content = VS::Content;
 using Json = nlohmann::json;
+
+class SaveCatalogRoot : public VS::test_support::ScratchDataRoot {
+ public:
+  SaveCatalogRoot() : ScratchDataRoot("test-native-snapshot-catalog") {
+    Write(Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
+    Content::ConversionManifest manifest;
+    VS::test_support::AddItemCatalog(Root(), VS::test_support::AllItemRows(),
+                                     manifest);
+    VS::test_support::AddActionCategoryCatalog(
+        Root(), VS::test_support::OriginalActionCategories(), manifest);
+    auto actions = VS::test_support::SyntheticActions().definitions;
+    VS::Content::ActionRule native;
+    native.id = "action.native-save";
+    native.name = "Native save action";
+    actions.native_actions.push_back(std::move(native));
+    VS::test_support::AddActionCatalog(Root(), actions, manifest);
+    const auto written = VS::Extract::WriteConversionManifest(Root(), manifest);
+    if (!written) FAIL(written.error());
+    Open();
+  }
+};
 
 void SetSettings(Save::Snapshot& state) {
   state.settings.mode_flags = 8;
@@ -188,9 +212,7 @@ Save::Document SampleDocument() {
   state.camera.view_angles = {-764, 1024, 0};
   state.script_flags[187] = 28;
   state.script_flags.back() = 255;
-  state.learned_actions[1] = true;
-  state.learned_actions[97] = true;
-  state.learned_actions.back() = true;
+  state.learned_actions = {"action.alpha", "action.middle", "action.zeta"};
   SetSettings(state);
   SetAshley(state);
   SetEquipment(state);
@@ -254,8 +276,7 @@ void CheckProgress(const Save::Snapshot& state,
                    const Save::Snapshot& original) {
   CHECK(state.script_flags[187] == 28);
   CHECK(state.script_flags.back() == 255);
-  CHECK(state.learned_actions[97]);
-  CHECK(state.learned_actions.back());
+  CHECK(state.learned_actions == original.learned_actions);
   CHECK(state.location.position == original.location.position);
   CHECK(state.location.scene == original.location.scene);
   CHECK(state.random.shuffle == original.random.shuffle);
@@ -406,13 +427,13 @@ TEST_CASE("Native snapshots retain variable enemy body parts",
 TEST_CASE("Native save identifiers and glyph names have fixed wire shapes",
           "[native-snapshot]") {
   const auto document = EncodedSample();
-  CHECK(document.at("version") == 5);
+  CHECK(document.at("version") == 7);
   const auto& state = document.at("state");
   CHECK(state.at("location").at("zone") == "zone/9");
   CHECK(state.at("location").at("room") == "room/11");
   CHECK(state.at("location").at("scene") == "scene/37");
   CHECK(state.at("learned_actions") ==
-        Json::array({"action/1", "action/97", "action/255"}));
+        Json::array({"action.alpha", "action.middle", "action.zeta"}));
   CHECK(state.at("visits").at("maps") == Json::array({"map/511"}));
   CHECK(state.at("visits").at("areas") == Json::array({"area/63"}));
   CheckGlyphNames(state);
@@ -451,7 +472,8 @@ TEST_CASE("Native save corruption and unsupported formats fail explicitly",
     CheckRejected(document, "/checksum");
   }
   SECTION("future version") {
-    document["version"] = 7;
+    document["version"] = 9;
+    Recheck(document);
     CheckRejected(document, "/version");
   }
   SECTION("old schemas lack explicit layer and camera state") {
@@ -463,6 +485,7 @@ TEST_CASE("Native save corruption and unsupported formats fail explicitly",
     document["state"]["location"].erase("previous_facing");
     document["state"]["location"].erase("saved_placement");
     document["state"].erase("camera");
+    Recheck(document);
     CheckRejected(document, "/version");
   }
   SECTION("foreign source") {
@@ -518,7 +541,7 @@ void CheckCheckpointHasNoRestartEntry(const Save::Document& document) {
   const auto checkpoint = Save::Encode(document);
   REQUIRE(checkpoint);
   auto normal = Json::parse(*checkpoint);
-  CHECK(normal.at("version") == 5);
+  CHECK(normal.at("version") == 7);
   CHECK_FALSE(normal.contains("new_game_entry"));
 }
 }  // namespace
@@ -536,9 +559,9 @@ TEST_CASE("Clear saves have an explicit restart contract without schema3 drift",
   CHECK(Save::Encode(*decoded) == encoded);
   CheckClearEntryIdentity(document, *decoded);
   auto wire = Json::parse(*encoded);
-  CHECK(wire.at("version") == 6);
+  CHECK(wire.at("version") == 8);
   SECTION("missing entry") { wire.erase("new_game_entry"); }
-  SECTION("checkpoint cannot carry a restart entry") { wire["version"] = 5; }
+  SECTION("checkpoint cannot carry a restart entry") { wire["version"] = 7; }
   SECTION("entry bit fields cannot truncate") {
     wire["new_game_entry"]["entry_tile_x"] = 32;
   }
@@ -546,6 +569,57 @@ TEST_CASE("Clear saves have an explicit restart contract without schema3 drift",
   Recheck(wire);
   CHECK_FALSE(Save::Decode(wire.dump()));
 }
+
+TEST_CASE("Native saves preserve action identities and upgrade legacy numbers",
+          "[native-snapshot][action-unlock]") {
+  const SaveCatalogRoot store;
+  const auto* actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  REQUIRE(actions->Rule(1) != nullptr);
+  REQUIRE(actions->Rule(7) != nullptr);
+  REQUIRE(actions->Rule(255) != nullptr);
+  std::vector<std::string> expected{actions->Rule(1)->id, actions->Rule(7)->id,
+                                    actions->Rule(255)->id};
+  std::ranges::sort(expected);
+  const Json legacy_ids = {"action/1", "action/7", "action/255"};
+
+  SECTION("authored native-only action round-trips") {
+    auto document = SampleDocument();
+    document.state.learned_actions = {"action.native-save"};
+    const auto encoded = Save::Encode(document);
+    REQUIRE(encoded);
+    const auto decoded = Save::Decode(*encoded);
+    REQUIRE(decoded);
+    CHECK(decoded->state.learned_actions ==
+          std::vector<std::string>{"action.native-save"});
+  }
+
+  SECTION("schema five upgrades stock unlocks") {
+    Json wire = EncodedSample();
+    wire["version"] = 5;
+    wire["state"]["learned_actions"] = legacy_ids;
+    Recheck(wire);
+    const auto decoded = Save::Decode(wire.dump());
+    REQUIRE(decoded);
+    CHECK(decoded->state.learned_actions == expected);
+  }
+
+  SECTION("schema six clear saves upgrade stock unlocks") {
+    auto document = SampleDocument();
+    FillClearEntry(document.new_game_entry.emplace());
+    const auto encoded = Save::Encode(document);
+    REQUIRE(encoded);
+    Json wire = Json::parse(*encoded);
+    wire["version"] = 6;
+    wire["state"]["learned_actions"] = legacy_ids;
+    Recheck(wire);
+    const auto decoded = Save::Decode(wire.dump());
+    REQUIRE(decoded);
+    REQUIRE(decoded->new_game_entry);
+    CHECK(decoded->state.learned_actions == expected);
+  }
+}
+
 TEST_CASE("Native save scalars reject booleans fractions and signed overflow",
           "[native-snapshot]") {
   auto document = EncodedSample();
@@ -612,7 +686,7 @@ TEST_CASE("Native reference kinds extents and uniqueness are validated",
     document["state"]["ashley"]["native_pointer"] = 1234;
   }
   SECTION("duplicate action") {
-    document["state"]["learned_actions"].push_back("action/1");
+    document["state"]["learned_actions"].push_back("action.alpha");
   }
   Recheck(document);
   CheckRejected(document, "/state/");
@@ -948,6 +1022,8 @@ Json LegacySample(const Save::Document& original) {
   state["inventory"] = LegacyContents(records->items);
   state["inventory_order"] = LegacyOrder(records->order);
   state["storage"] = LegacyContents(*container);
+  state["learned_actions"] =
+      Json::array({"action/1", "action/7", "action/255"});
   Recheck(document);
   return document;
 }
@@ -955,8 +1031,16 @@ Json LegacySample(const Save::Document& original) {
 
 TEST_CASE("Schema 3 saves convert their records through the item catalog",
           "[native-snapshot][save-legacy]") {
-  const VS::test_support::ItemCatalogDataRoot store;
-  const auto original = SampleDocument();
+  const SaveCatalogRoot store;
+  auto original = SampleDocument();
+  const auto* actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  REQUIRE(actions->Rule(1) != nullptr);
+  REQUIRE(actions->Rule(7) != nullptr);
+  REQUIRE(actions->Rule(255) != nullptr);
+  original.state.learned_actions = {actions->Rule(1)->id, actions->Rule(7)->id,
+                                    actions->Rule(255)->id};
+  std::ranges::sort(original.state.learned_actions);
   auto document = LegacySample(original);
   SECTION("conversion") {
     const auto decoded = Save::Decode(document.dump());
@@ -966,7 +1050,7 @@ TEST_CASE("Schema 3 saves convert their records through the item catalog",
     CHECK(Save::SameDocument(original, *decoded) == true);
     const auto upgraded = Save::Encode(*decoded);
     REQUIRE(upgraded);
-    CHECK(Json::parse(*upgraded).at("version") == 5);
+    CHECK(Json::parse(*upgraded).at("version") == 7);
   }
   SECTION("records the catalog cannot place") {
     document["state"]["inventory"]["blades"][15]["definition"] = "blade/200";
@@ -978,8 +1062,8 @@ TEST_CASE("Schema 3 saves convert their records through the item catalog",
     Recheck(document);
     CheckRejected(document, "/state: inventory.weapons/slot 8");
   }
-  SECTION("schema 3 fields under schema 5") {
-    document["version"] = 5;
+  SECTION("schema 3 fields under schema 7") {
+    document["version"] = 7;
     Recheck(document);
     CheckRejected(document, "/state/");
   }

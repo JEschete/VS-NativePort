@@ -1,11 +1,20 @@
 #pragma once
 
+#include <optional>
+#include <string_view>
+
 #include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 
-[[nodiscard]] const Content::ActionRule* LiveActionRule(int legacy_action);
+[[nodiscard]] const Content::ActionRule* LiveActionRule(int runtime_index);
+[[nodiscard]] std::optional<int> LiveActionRuntimeIndex(
+    std::string_view identity);
+[[nodiscard]] bool LiveActionUnlocked(int runtime_index);
+void SetLiveActionUnlocked(int runtime_index, bool unlocked);
+[[nodiscard]] bool InitializeLiveActionUnlocks();
+void SyncLiveActionUnlockCompatibility();
 [[nodiscard]] const Content::ActionRule& RequireLiveActionRule(
-    int legacy_action);
+    int runtime_index);
 
 }  // namespace VS::Battle

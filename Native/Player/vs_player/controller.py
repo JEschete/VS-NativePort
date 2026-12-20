@@ -174,7 +174,7 @@ class CombatController:
                     for target in frame.raw["target_previews"]))):
             raise StaleDecision("The observed native target limb changed during planning")
         transaction = None
-        if decision.intent in ("cast", "item", "equip_chain", "equip_defense"):
+        if decision.intent in ("cast", "break_art", "item", "equip_chain", "equip_defense"):
             transaction = MenuTransaction(decision, frame)
         if self.preparing:
             raise StaleDecision("An observed menu transaction is still in progress")
@@ -511,10 +511,13 @@ class CombatController:
         if frame.control == 2 and frame.source_actor == 0 and frame.action_phase in (1, 3):
             if decision.intent == "wait":
                 return None
-            if decision.intent == "item" and self.transaction is not None and not self.transaction.selected:
-                return self._action(frame, ("Cross",), 2,
-                                    "cancel prior targeting before opening a healing-item menu")
-            if decision.intent not in ("attack", "cast", "item"):
+            if (decision.intent in ("item", "break_art") and self.transaction is not None
+                    and not self.transaction.selected):
+                reason = ("cancel prior targeting before opening a healing-item menu"
+                          if decision.intent == "item" else
+                          "cancel prior targeting before opening a Break Arts menu")
+                return self._action(frame, ("Cross",), 2, reason)
+            if decision.intent not in ("attack", "cast", "break_art", "item"):
                 return self._action(frame, ("Cross",), 2, "cancel targeting before changing strategy")
             page = frame.raw["target_page"]
             selection_step = page["selection_step"]

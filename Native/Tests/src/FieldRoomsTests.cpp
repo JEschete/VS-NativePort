@@ -441,7 +441,7 @@ class FakeModeHost final : public fx::FieldModeHost {
   void ReleaseMenuRows() override { Add("ReleaseRows"); }
   void ClearActionMenuStatus() override { Add("ClearStatus"); }
   void BeginActorActionSelection(int actor_id,
-                                 std::uint16_t action_id) override {
+                                 std::int32_t action_id) override {
     Add(std::format("Select {} {}", actor_id, action_id));
   }
   void SpawnTrapTileEffectAtAshley() override { Add("TrapEffect"); }

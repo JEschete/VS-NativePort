@@ -1341,8 +1341,9 @@ inline constexpr std::array kRunSpecialOperationOperationValues = {
 inline constexpr std::array kRunSpecialOperationArguments = {
     Arg("operation", kEnum, false, {1, 1, 0, 8, 0}, "",
         "special operation selector", kRunSpecialOperationOperationValues),
-    Arg("argument", kUnsigned, false, {2, 1, 0, 8, 0}, "",
-        "operation-specific argument"),
+    Arg("argument", kAction, false, {2, 1, 0, 8, 0}, "",
+        "operation-specific argument; unlock_action accepts an action identity "
+        "or original action number"),
 };
 inline constexpr std::array kRunSpecialOperationReserved = {
     EventReservedBits{3, 3, 0, 24},

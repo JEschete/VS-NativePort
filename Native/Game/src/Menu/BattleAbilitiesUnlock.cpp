@@ -6,7 +6,6 @@ namespace VS::Menu::BattleAbilities {
 namespace {
 constexpr int kWeaponCategories = 10;
 constexpr int kBreakArtTiers = 4;
-constexpr int kFirstBreakArt = 184;
 constexpr int kBattleAbilityTiers = 22;
 constexpr std::uint8_t kMessageTimeout = 120;
 constexpr std::uint8_t kChainFirstVisit = 1;
@@ -31,13 +30,13 @@ constexpr std::uint8_t kUpdateBreakArt = 2;
 constexpr std::uint8_t kCheckAbility = 3;
 constexpr std::uint8_t kUpdateAbility = 4;
 constexpr std::uint8_t kDismiss = 5;
-constexpr auto kChainActions = std::to_array<std::uint8_t>(
+constexpr auto kChainActions = std::to_array<int>(
     {0x18, 0x19, 0x22, 0x25, 0x23, 0x1E, 0x1A, 0x1B, 0x20, 0x1D, 0x1F});
-constexpr auto kDefenseActions = std::to_array<std::uint8_t>(
+constexpr auto kDefenseActions = std::to_array<int>(
     {0x2F, 0x30, 0x31, 0x32, 0x29, 0x2A, 0x33, 0x34, 0x2C, 0x2D, 0x35});
 
-std::uint8_t CollectRemaining(std::span<std::uint8_t> remaining,
-                              std::span<const std::uint8_t> actions,
+std::uint8_t CollectRemaining(std::span<int> remaining,
+                              std::span<const int> actions,
                               const UnlockProgress& progress) {
   std::uint8_t count = 0;
   for (const auto action : actions) {
@@ -115,10 +114,10 @@ void ShowRemaining(AbilityUnlockState& state, AbilityUnlockHost& host,
                    bool chain) {
   if (!host.MenuRowsIdle()) return;
   const auto actions =
-      chain ? std::span<const std::uint8_t>(state.remaining_chain)
-                  .first(state.chain_count)
-            : std::span<const std::uint8_t>(state.remaining_defense)
-                  .first(state.defense_count);
+      chain
+          ? std::span<const int>(state.remaining_chain).first(state.chain_count)
+          : std::span<const int>(state.remaining_defense)
+                .first(state.defense_count);
   const int count = static_cast<int>(actions.size());
   if (count == 0) {
     host.Refuse("empty ability selection");
@@ -145,10 +144,10 @@ void ConfirmAbility(AbilityUnlockState& state, UnlockProgress& progress,
     return;
   }
   const auto actions =
-      chain ? std::span<const std::uint8_t>(state.remaining_chain)
-                  .first(state.chain_count)
-            : std::span<const std::uint8_t>(state.remaining_defense)
-                  .first(state.defense_count);
+      chain
+          ? std::span<const int>(state.remaining_chain).first(state.chain_count)
+          : std::span<const int>(state.remaining_defense)
+                .first(state.defense_count);
   if (static_cast<std::size_t>(row) >= actions.size()) {
     host.Refuse("ability selection outside remaining rows");
     state.phase = AbilityUnlockPhase::kReinit;
@@ -243,12 +242,15 @@ int UpdateBreakArtUnlock(BreakArtUnlockState& state, UnlockProgress& progress,
     if (progress.WeaponCategoryKills(category) < *requirement) {
       return 1;
     }
-    const auto action = static_cast<std::uint8_t>(
-        kFirstBreakArt + (weapon - 1) * kBreakArtTiers + tier);
+    const auto action = progress.BreakArtActionId(category, tier);
+    if (!action) {
+      host.Refuse("Break Art action unavailable");
+      return 1;
+    }
     host.InitializeInformationBox();
     progress.SetArtsLearned(category, tier + 1);
-    host.SetBreakArtMessage(weapon, action);
-    progress.UnlockAction(action);
+    host.SetBreakArtMessage(weapon, *action);
+    progress.UnlockAction(*action);
     state.timeout = kMessageTimeout;
   } else if (host.InformationBoxDone()) {
     if (state.timeout == 0 || host.ConfirmPressed()) return 1;

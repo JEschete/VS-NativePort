@@ -536,12 +536,13 @@ struct CatalogFamilies {
   }
 };
 
-template <typename Catalog>
-using CatalogLoad = std::expected<Catalog, std::string>;
-template <typename Catalog>
-using CatalogLoader = CatalogLoad<Catalog> (*)(const CatalogDatabase&);
-
 // Loads one published family unless an earlier family already failed.
+template <typename Catalog>
+using CatalogResult = std::expected<Catalog, std::string>;
+
+template <typename Catalog>
+using CatalogLoader = CatalogResult<Catalog> (*)(const CatalogDatabase&);
+
 template <typename Catalog>
 void ReadFamily(const CatalogDatabase& database, bool published,
                 std::optional<Catalog>& field,
@@ -574,8 +575,15 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
              &LoadFieldLocationCatalog, error);
   ReadFamily(database, families.puzzle_challenges, records.puzzle_challenges,
              &LoadPuzzleChallengeCatalog, error);
-  ReadFamily(database, families.learning, records.learning, &LoadLearning,
-             error);
+  if (!error && families.learning) {
+    auto loaded =
+        LoadLearning(database, records.actions ? &*records.actions : nullptr);
+    if (!loaded) {
+      error = std::move(loaded.error());
+    } else {
+      records.learning = std::move(*loaded);
+    }
+  }
   ReadFamily(database, families.recipes, records.recipes, &LoadWorkshopRecipes,
              error);
   ReadFamily(database, families.materials, records.materials, &LoadMaterials,

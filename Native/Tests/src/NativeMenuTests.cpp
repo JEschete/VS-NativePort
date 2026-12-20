@@ -859,6 +859,8 @@ struct ClearInputsFixture {
       std::to_array(VS::State::recentRoomEnemyStates);
   decltype(std::to_array(VS::State::learnedActionFlags)) learned =
       std::to_array(VS::State::learnedActionFlags);
+  decltype(VS::State::unlockedActionIds) action_unlocks =
+      VS::State::unlockedActionIds;
   int cache_slot = VS::State::currentRoomStateSlot;
 
   // Without `commit`, the inputs are set and the clear is left to the test.
@@ -895,7 +897,8 @@ struct ClearInputsFixture {
                 VS::State::RoomEnemyStates{});
     std::fill_n(VS::State::learnedActionFlags,
                 std::size(VS::State::learnedActionFlags), 0);
-    VS::State::learnedActionFlags[0] = static_cast<char>(0x80);
+    VS::State::ClearActionUnlocks();
+    VS::State::SetActionUnlocked("action.normal", true);
     VS::Input::LiveSettings() = {};
     VS::Input::LiveSettings().current_game_save_count = 7;
     VS::Input::LiveSettings().cumulative_save_count = 19;
@@ -911,6 +914,7 @@ struct ClearInputsFixture {
     VS::State::playTime = time;
     std::move(caches.begin(), caches.end(), VS::State::recentRoomEnemyStates);
     std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
+    VS::State::unlockedActionIds = std::move(action_unlocks);
     VS::State::currentRoomStateSlot = cache_slot;
   }
 };
@@ -942,7 +946,9 @@ void CheckClearSaveCarryover(const Save::Document& document) {
   CHECK(document.state.ashley.current_hp == 250);
   CHECK(document.state.ashley.current_mp == 50);
   CHECK(document.state.inventory.misc.empty());
-  CHECK(document.state.learned_actions[0]);
+  CHECK(std::find(document.state.learned_actions.begin(),
+                  document.state.learned_actions.end(),
+                  "action.normal") != document.state.learned_actions.end());
 }
 
 void CheckClearSaveSession() {

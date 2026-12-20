@@ -104,13 +104,13 @@ struct World final
     if (!selection.has_value()) throw std::bad_optional_access();
     return selection.value();
   }
-  bool DefinitionUnlocked(std::uint16_t action) override {
+  bool DefinitionUnlocked(int action) override {
     ++definition_reads;
     return (definitions.at(action) & 0x8000) != 0;
   }
-  void MarkDefinitionUnlocked(std::uint16_t action) override {
+  void MarkDefinitionUnlocked(int action) override {
     definitions.at(action) |= 0x8000;
-    Record({Op::kUnlock, action});
+    Record({Op::kUnlock, static_cast<Word>(action)});
   }
   void RoomPalettes(const VS::Field::ColorTransform& value) override {
     transforms.push_back(value);
@@ -120,8 +120,8 @@ struct World final
     transforms.push_back(value);
     Record({Op::kSceneColors});
   }
-  void ShowActionLearned(std::uint16_t action) override {
-    Record({Op::kNotice, action});
+  void ShowActionLearned(int action) override {
+    Record({Op::kNotice, static_cast<Word>(action)});
   }
   void OpenAbilityUnlocks(std::uint16_t art, std::uint16_t ability) override {
     Record({Op::kAbilityMenu, art, ability});

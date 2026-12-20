@@ -318,7 +318,7 @@ std::uint8_t LimbActionCommand(ActorCommandHost& host, int actor_id,
                        kHeadStepDefault);
   const auto limb = static_cast<std::uint16_t>(command.Half(0));
   const auto slot = static_cast<std::uint16_t>(command.Half(1));
-  std::uint16_t action = host.LimbActionId(actor_id, limb, slot).value_or(0);
+  int action = host.LimbActionId(actor_id, limb, slot).value_or(0);
   if (action == 0) {
     action = 1;
   }

@@ -29,13 +29,15 @@ class UnlockProgress {
   [[nodiscard]] virtual int WeaponCategoryKills(int category) const = 0;
   [[nodiscard]] virtual std::optional<int> BreakArtRequirement(
       int category, int tier) const = 0;
+  [[nodiscard]] virtual std::optional<int> BreakArtActionId(int category,
+                                                            int tier) const = 0;
   [[nodiscard]] virtual int BattleAbilitiesUnlocked() const = 0;
   virtual void SetBattleAbilitiesUnlocked(int count) = 0;
   [[nodiscard]] virtual std::optional<int> BattleAbilityRequirement(
       int tier) const = 0;
   [[nodiscard]] virtual int TotalKills() const = 0;
-  [[nodiscard]] virtual bool ActionUnlocked(std::uint8_t action) const = 0;
-  virtual void UnlockAction(std::uint8_t action) = 0;
+  [[nodiscard]] virtual bool ActionUnlocked(int action) const = 0;
+  virtual void UnlockAction(int action) = 0;
 };
 
 struct BreakArtUnlockState {
@@ -50,7 +52,7 @@ class BreakArtUnlockHost {
   virtual ~BreakArtUnlockHost() = default;
   virtual void Refuse(std::string_view reason) = 0;
   virtual void InitializeInformationBox() = 0;
-  virtual void SetBreakArtMessage(int weapon_category, std::uint8_t action) = 0;
+  virtual void SetBreakArtMessage(int weapon_category, int action) = 0;
   [[nodiscard]] virtual bool InformationBoxDone() const = 0;
   [[nodiscard]] virtual bool ConfirmPressed() const = 0;
 };
@@ -74,8 +76,8 @@ enum class AbilityUnlockPhase : std::uint8_t {
 };
 
 struct AbilityUnlockState {
-  std::array<std::uint8_t, kAbilityCapacity> remaining_chain{};
-  std::array<std::uint8_t, kUnlockableAbilityCount> remaining_defense{};
+  std::array<int, kAbilityCapacity> remaining_chain{};
+  std::array<int, kUnlockableAbilityCount> remaining_defense{};
   std::uint8_t chain_count = 0;
   std::uint8_t defense_count = 0;
   AbilityUnlockPhase phase = AbilityUnlockPhase::kInit;
@@ -105,13 +107,12 @@ class AbilityUnlockHost {
   [[nodiscard]] virtual int SelectedRow() const = 0;
   virtual bool ShowCategory(const AbilityCategoryRow& row) = 0;
   virtual void ShowBothCategories() = 0;
-  virtual bool ShowAbilityList(AbilityKind kind,
-                               std::span<const std::uint8_t> actions,
+  virtual bool ShowAbilityList(AbilityKind kind, std::span<const int> actions,
                                int visible_rows, bool force_cursor) = 0;
   virtual void ClearMenu() = 0;
   virtual void FlyOutRowsAndHoistSelection(int row) = 0;
   [[nodiscard]] virtual bool MenuRowsIdle() const = 0;
-  virtual void SetAbilityMessage(bool all_unlocked, std::uint8_t action) = 0;
+  virtual void SetAbilityMessage(bool all_unlocked, int action) = 0;
   virtual void InitializeInformationBox() = 0;
   [[nodiscard]] virtual bool InformationBoxDone() const = 0;
   [[nodiscard]] virtual bool ConfirmPressed() const = 0;
@@ -181,9 +182,9 @@ class AbilityRowsHost {
   [[nodiscard]] virtual bool CursorMemoryEnabled() const = 0;
   [[nodiscard]] virtual AbilityCursor SavedCursor(
       AbilityMenuType type) const = 0;
-  [[nodiscard]] virtual std::optional<std::uint8_t> ActionAt(
-      AbilityMenuType type, int index) const = 0;
-  virtual void SetRiskCost(std::uint8_t action) = 0;
+  [[nodiscard]] virtual std::optional<int> ActionAt(AbilityMenuType type,
+                                                    int index) const = 0;
+  virtual void SetRiskCost(int action) = 0;
   [[nodiscard]] virtual std::span<std::uint16_t> AllocateAbilityText(
       std::size_t words) = 0;
   virtual void PublishRows(const AbilityRowsState& state,

@@ -308,6 +308,14 @@ struct AshleyActionFixture : AshleyAllianceFixture {
   }
 };
 
+struct NativeActionDefinitionsRestore {
+  decltype(VS::Battle::nativeActionDefinitions) saved =
+      VS::Battle::nativeActionDefinitions;
+  ~NativeActionDefinitionsRestore() {
+    VS::Battle::nativeActionDefinitions = std::move(saved);
+  }
+};
+
 static_assert(offsetof(VS::Battle::Ai::SettingsView, saved_decision_callback) ==
               offsetof(VS::Battle::Ai::ActorAiState, reserved_60_6c));
 static_assert(sizeof(VS::Battle::Ai::SettingsView::saved_decision_callback) <=
@@ -649,6 +657,21 @@ TEST_CASE(
   CHECK(fixture.Settings()->decision_callback == AshleyAllianceTestCallback);
   CHECK(fixture.state.relations[0].classification == 3);
   CHECK(fixture.state.awareness_marker == 6);
+}
+
+TEST_CASE("AI action reactions resolve native action definitions",
+          "[ai][relations][action-catalog]") {
+  AshleyActionFixture fixture;
+  NativeActionDefinitionsRestore restore;
+  ActionDefinition native = VS::Battle::actionDefinitions[42];
+  VS::Battle::nativeActionDefinitions = {native};
+  fixture.request.action_id = static_cast<int>(VS::Battle::kActionTableCount);
+
+  fixture.Apply(0);
+
+  CHECK(fixture.Reaction()->alliance_reaction_count == 0);
+  CHECK(fixture.state.relations[0].classification == 0);
+  CHECK(fixture.state.relations[0].timer == 28);
 }
 
 TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",

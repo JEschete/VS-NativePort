@@ -69,7 +69,7 @@ claims.
 | EC-04-T-ARM | Retired (#201). The map terminal opens areas from `Content::LoadAreaMaps` (`areas\<slug>.json`, `area.<slug>` ids) and builds an owned `Menu::map::AreaScene` (F00774): rooms by id with zone and map number, plan geometry, markers with kinds, exit destinations and lock states, NEXT/BACK links and game-text names. The save summary names the saved room from the same catalog. The SCEN/DUMMY ARM disc table (`_sceneArmFiles`), the scene buffer, its disc request and the in-place record resolution are gone; a room past 256 vertices or with a name past 32 bytes reaches the map and the save screen. `EncodeAreaMapBytes` / `DecodeAreaMapBytes` are conversion-only. The field minimap reads the room's typed minimap records (#198). | #201 | Area maps by semantic id; no ARM records, offsets or byte buffers between the loader and the map terminal or save summary. |
 | EC-04-T-P | Load path retired (#216). Effects play from typed `effects\<slug>.json` packages (`Content::EffectPackage`, `p-json` 3): sprites, programs, timelines, curves, particles, scripts, parameters, transforms, vibrations and sounds, the palette and pages by image id, and the native behavior each renderer slot runs, by name. The P-file binders, the EFFPURGE purge tables (`PurgeTables.cpp`, F01612) and the EFFPURGE, PLG, FBT and FBC disc reads are gone; the purge-overlay and plugin phases take the overlay workspace and load without a read. `DecodeEffectPackage` / `EncodeEffectPackage` are conversion-only, and the extractor reads EFFPURGE.BIN to bind each package. Runtime effect keys are still package numbers 1-255 (D26 names them by effect id in actions and scripts). | #216 | Effects by id with typed definitions and named native behaviors; no P bytes, purge tables, plugin addresses or sectors between the loader and playback, and no package-number limit on native effects. |
 | EC-04-T-SYD | Directed semantic item/material lookups replace runtime matrices; `DenseWorkshopTables` is offline-only. Native-width results display through [#643](https://github.com/JEschete/VS-NativePort/issues/643), and inventory acceptance is complete under #542. | #542, #648 | Preserve native-width results and directed behavior through the live workshop. Native-only workshop items remain #648. |
-| EC-04-T-ACTION | `Battle::BuildActionTable` still rebuilds 256 fifty-two-byte records for remaining cost, hit-dispatch, AI, presentation and unlock consumers. Targeting geometry, cancelled target selection and hit-reaction categories now read immutable `ActionRule` definitions directly. Names, ids and categories retain compatibility limits until all readers migrate. | #647, #646 | Battle code reads `Content::ActionRule` directly: named kinds, categories by identity, hits as rules, no 256-entry or four-bit-category limit. Mediator and top-level effect ids become named effect definitions. |
+| EC-04-T-ACTION | `Battle::BuildActionTable` still rebuilds 256 records for cost, hit-dispatch, AI and presentation. Targeting geometry, cancelled selection and hit-reaction categories read `ActionRule` directly. Mutable unlocks and learning references use semantic identities (#646); old unlock bits are only a compatibility projection. | #647, #646 | Read `Content::ActionRule` directly: named kinds/categories and hit rules, without 256-entry or four-bit-category limits. Retire the action table and remaining compatibility readers; name mediator and top-level effects. |
 
 Partial typed adoptions that do **not** retire any row above:
 
@@ -88,15 +88,13 @@ Partial typed adoptions that do **not** retire any row above:
   signed 32-bit with checked 64-bit sums stored in native instances. Native material IDs, names and saved values
   are independent of optional import numbers and explicit palette appearances.
   Reserved bytes and reconstruction are offline-only (ASSET_PIPELINE section 4.2).
-- **G01916/G01917 learning thresholds (#499):** semantic Break Art and battle-ability thresholds feed the battle/menu
-  readers through the layered SQLite `LearningCatalog`; raw arrays, module copies and address bindings are removed.
-  Native int32 thresholds may exceed uint16 progress storage; missing definitions refuse, and unrepresentable weapon
-  credit refuses without marking or wrapping. #183 timing banking is unchanged; action identities and mutable
-    progress/saves remain #646, and action/category adapters #647 (ASSET_PIPELINE §4.4).
-- **G01904 actions (#499):** native catalogs own names, categories, behavior and hit rules; the raw module entry is
-  gone. Targeting geometry/cancellation and hit-reaction categories now bypass `BuildActionTable`.
-  Remaining readers, byte-width limits and rebuilt effect package numbers keep EC-04-T-ACTION open
-  (#647, ASSET_PIPELINE §4.7).
+- **G01916/G01917 learning thresholds (#499/#646):** layered `LearningCatalog` rows reference semantic action
+  identities; mutable unlocks and native snapshots persist identities. The card codec maps original numbers and
+  refuses native-only actions; old action bits are a compatibility projection. Native int32 thresholds and #183
+  banking are unchanged. Controller/replay acceptance remains open (#646); category adapters remain #647 (§4.4).
+- **G01904 actions (#499):** catalogs own names, categories, behavior and hit rules; targeting and mutable unlocks
+  use semantic identities. `BuildActionTable` remains for cost, hit-dispatch, AI and presentation; its compatibility
+  readers keep EC-04-T-ACTION open (#647, §4.7).
 
 For every row, retirement requires:
 1. Trace and migrate producers, consumers, callbacks, persistence and cleanup to

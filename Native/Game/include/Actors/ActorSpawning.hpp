@@ -235,7 +235,7 @@ enum class SpawnRefusal : std::uint8_t {
 // -----------------------------
 
 struct LimbActionTemplate {
-  std::uint16_t action_id = 0;
+  int action_id = 0;
   std::uint8_t effect_model = 0;
   std::size_t index = 0;
 

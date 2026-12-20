@@ -19,6 +19,9 @@ inline constexpr std::size_t kMenuStringHalfwords = 2151;
 // The action selection kind a chosen Break Art leaves for the battle.
 inline constexpr std::int16_t kSelectionKind = 6;
 
+[[nodiscard]] std::optional<int> MenuWeaponTypeFromEquippedCategory(
+    int equipped_category) noexcept;
+
 enum class TextKind : std::uint8_t {
   kMenuOffset,
   kActionName,
@@ -27,7 +30,7 @@ enum class TextKind : std::uint8_t {
 
 struct TextRef {
   TextKind kind = TextKind::kMenuOffset;
-  std::uint16_t value = 0;
+  int value = 0;
   friend bool operator==(const TextRef&, const TextRef&) = default;
 };
 
@@ -79,7 +82,7 @@ struct ArtListState {
   std::uint8_t animation_index = 0;
   std::uint8_t row_count = 0;
   std::uint8_t remaining_rows = 0;
-  std::array<std::uint16_t, kMaxArtRows> action_ids{};
+  std::array<int, kMaxArtRows> action_ids{};
 };
 
 struct CategoryState {
@@ -100,7 +103,7 @@ struct State {
   CategoryState categories;
   std::int32_t update_weapon_type = 0;
   // The Break Art chosen for execution (kExecuteArt onward).
-  std::uint16_t selected_action = 0;
+  int selected_action = 0;
 };
 
 class Host {
@@ -114,7 +117,8 @@ class Host {
   [[nodiscard]] virtual std::uint16_t ViewArtsNameOffset() const = 0;
   [[nodiscard]] virtual std::uint16_t ViewArtsDescriptionOffset() const = 0;
   [[nodiscard]] virtual std::uint16_t BreakArtsHeaderIndex() const = 0;
-  [[nodiscard]] virtual std::int32_t DaggerArtOneId() const = 0;
+  [[nodiscard]] virtual std::optional<int> BreakArtActionId(int category,
+                                                            int tier) = 0;
 
   [[nodiscard]] virtual std::optional<std::uint8_t> ActionCost(
       int action_id) = 0;
@@ -122,7 +126,7 @@ class Host {
       int action_id) = 0;
   [[nodiscard]] virtual std::optional<bool> ActionUnlocked(int action_id) = 0;
   [[nodiscard]] virtual bool ActionNameAvailable(int action_id) = 0;
-  [[nodiscard]] virtual std::optional<int> EquippedWeaponCategory() = 0;
+  [[nodiscard]] virtual std::optional<int> EquippedWeaponMenuType() = 0;
   [[nodiscard]] virtual std::optional<int> ArtsLearned(int category) = 0;
   [[nodiscard]] virtual std::optional<int> CategoryKills(int category) = 0;
   [[nodiscard]] virtual std::optional<int> PointRequirement(int category,
@@ -157,8 +161,7 @@ struct Context {
 // MENU1.PRG _setHPCost (src/MENU/MENU1.PRG/30.c:13).
 void SetHpCost(int action_id, Host& host);
 // MENU1.PRG _setNextArtUnlockPointsRemaining (src/MENU/MENU1.PRG/30.c:45).
-void DrawNextUnlockPoints(int x_offset, int weapon_category, int row,
-                          Host& host);
+void DrawNextUnlockPoints(int x_offset, int weapon_type, int row, Host& host);
 // MENU1.PRG _weaponArtsMenu (src/MENU/MENU1.PRG/30.c:104).
 int UpdateArtList(int type_cursor_memory, Context& context);
 // MENU1.PRG _weaponCategoriesMenu (src/MENU/MENU1.PRG/30.c:266).
@@ -181,9 +184,7 @@ class Screen {
 
   [[nodiscard]] ScreenStep Step() const { return step_; }
   [[nodiscard]] bool Suspended() const { return suspended_; }
-  [[nodiscard]] std::uint16_t SelectedAction() const {
-    return state_.selected_action;
-  }
+  [[nodiscard]] int SelectedAction() const { return state_.selected_action; }
   [[nodiscard]] const State& Model() const { return state_; }
 
  private:

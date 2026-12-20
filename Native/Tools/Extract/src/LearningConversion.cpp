@@ -107,7 +107,7 @@ std::expected<ImportedLearning, std::string> DecodeLearning(
     for (int tier = 1; tier <= kTiers; ++tier) {
       imported.definitions.break_arts.push_back(
           {Content::BreakArtLearningId(category, tier), category, tier,
-           Content::BreakArtLearningAction(category, tier),
+           Content::BreakArtActionIdentity(category, tier),
            Word(bytes,
                 (static_cast<std::size_t>(category) * kTiers + tier - 1) * 2)});
     }

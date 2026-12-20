@@ -1,5 +1,6 @@
 #include "Battle/LearningLive.hpp"
 
+#include "Battle/ActionCatalogLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Core/Log.hpp"
 
@@ -26,6 +27,24 @@ std::optional<int> LiveBreakArtRequirement(int category, int learned) {
                   category, learned);
   }
   return result;
+}
+std::optional<int> LiveBreakArtAction(int category, int tier) {
+  const auto* store = Content::DataStore::Get();
+  const auto* learning = store != nullptr ? store->Learning() : nullptr;
+  const auto action = learning != nullptr
+                          ? learning->BreakArtAction(category, tier)
+                          : std::nullopt;
+  const auto result = action ? LiveActionRuntimeIndex(*action) : std::nullopt;
+  if (!result) {
+    Core::LogWarn("battle.learning",
+                  "Break Art action refused: category={} tier={}", category,
+                  tier);
+  }
+  return result;
+}
+std::optional<int> LiveNextBreakArtAction(int category, int learned) {
+  if (!LiveBreakArtRequirement(category, learned)) return std::nullopt;
+  return LiveBreakArtAction(category, learned + 1);
 }
 std::optional<int> LiveBattleAbilityRequirement(int unlocked) {
   const auto* catalog = Catalog();

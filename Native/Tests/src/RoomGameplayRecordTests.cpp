@@ -597,6 +597,26 @@ TEST_CASE("The gameplay JSON form matches its fixture and reads back",
   CHECK(json.at("loot").at("items").at(0).at("item") == kKeyItem);
 }
 
+TEST_CASE("Room subroutine arguments do not require an action catalog",
+          "[content-tables][mpd][room-play]") {
+  const content::RoomReferences references = SampleReferences();
+  content::JsonDocument json =
+      Required(content::RoomGameplayJson(BoundGameplay(), references));
+  json["entry_script"] = {{"instructions",
+                           {{{"op", "run_special_operation"},
+                             {"operation", "call_subroutine"},
+                             {"argument", 0}},
+                            {{"op", "finish_event"}}}}};
+
+  const auto read = content::RoomGameplayOf(json, references, "gameplay");
+  if (!read) FAIL(read.error());
+  REQUIRE(read->entry_script);
+  CHECK(read->entry_script->instructions.front().arguments[1] == 0);
+
+  const auto written = Required(content::RoomGameplayJson(*read, references));
+  CHECK(written["entry_script"]["instructions"][0]["argument"] == 0);
+}
+
 TEST_CASE("A placement names its enemy and the zone template it came from",
           "[content-tables][mpd][room-play]") {
   const content::RoomReferences references = SampleReferences();

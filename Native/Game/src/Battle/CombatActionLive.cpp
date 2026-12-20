@@ -254,7 +254,7 @@ class Trajectory final : public ActionTrajectoryWorld {
   std::optional<Field::SegmentCollisionContext> collision_context_;
 };
 
-CombatActionIntent Prepare(const ActionRequest& source, std::uint16_t action,
+CombatActionIntent Prepare(const ActionRequest& source, int action,
                            const Content::ActionRule& rule, bool execute) {
   Require(source.count <= source.targets.size(),
           "Combat target count exceeds request capacity");
@@ -387,10 +387,10 @@ std::optional<ActionQueueInputs> CaptureLiveActionQueueInputs() {
       .primary_hp_effect =
           static_cast<std::uint8_t>(source.primary_target.hp_effect),
       .affinity = static_cast<std::uint8_t>(source.affinity)};
-  if (source.action_id < actionDefinitions.size()) {
-    const auto& definition = actionDefinitions[source.action_id];
-    selection.definition = {.type = static_cast<std::uint8_t>(definition.type),
-                            .cost = definition.cost};
+  if (const auto* definition = ActionDefinitionAt(source.action_id);
+      definition != nullptr) {
+    selection.definition = {.type = static_cast<std::uint8_t>(definition->type),
+                            .cost = definition->cost};
   }
   return ActionQueueInputs{.queue_index = actionState->queue_index,
                            .chain_step = actionState->chain_step,
@@ -421,8 +421,7 @@ TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
     }
     if (!queue) throw InputRefusal("Combat request has no action state");
     const ActionQueueInputs inputs = *queue;
-    const auto intent = Prepare(input, static_cast<std::uint16_t>(action),
-                                *definition, execute);
+    const auto intent = Prepare(input, action, *definition, execute);
     auto resolved = ResolveLiveCombatAction(intent, inputs.chain_step, execute);
     if (!resolved) return std::unexpected(resolved.error());
     ForgetLiveCombatRequest(result);

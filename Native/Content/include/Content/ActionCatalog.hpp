@@ -93,8 +93,17 @@ struct ActionCatalog {
   // Indexed by the action's compatibility index (its id in the original
   // table, which saves and scripts still name).
   std::array<ActionRule, kActionCount> actions{};
+  // Authored actions without an original memory-card/script action number.
+  std::vector<ActionRule> native_actions;
 
   [[nodiscard]] const ActionRule* Rule(int legacy_action) const;
+  [[nodiscard]] const ActionRule* RuleByIdentity(
+      std::string_view identity) const;
+  [[nodiscard]] const ActionRule* RuleByRuntimeIndex(int index) const;
+  [[nodiscard]] std::optional<int> RuntimeIndex(
+      std::string_view identity) const;
+  [[nodiscard]] std::optional<std::uint8_t> LegacyId(
+      std::string_view identity) const;
   bool operator==(const ActionCatalog&) const = default;
 };
 

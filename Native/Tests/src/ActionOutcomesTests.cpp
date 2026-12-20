@@ -127,18 +127,6 @@ struct DefeatWorld final : b::ActorDefeatWorld {
   }
   std::uint8_t Spawn(int) override { return current->spawn; }
 };
-struct LearnedWorld final : b::LearnedActionWorld {
-  std::array<std::uint8_t, 32> flags{};
-  std::array<std::uint32_t, 256> words{};
-  std::uint8_t LearnedByte(std::size_t index) const override {
-    return flags.at(index);
-  }
-  void SetUnlocked(std::size_t index, bool unlocked) override {
-    auto& word = words.at(index);
-    word = (word & ~0x8000U) | (unlocked ? 0x8000U : 0U);
-  }
-};
-
 TEST_CASE("F00048 eligible defeat orders services before its final flag",
           "[action-outcomes][F00048]") {
   Enemy enemy;
@@ -362,23 +350,5 @@ TEST_CASE(
                     AnimationCall::kDeath, AnimationCall::kLock});
   CHECK(world.first.command == 0x20);
   CHECK(world.state_reads == 1);
-}
-TEST_CASE("F01851 applies MSB-first flags by index and clears stale unlocks",
-          "[action-outcomes][F01851]") {
-  LearnedWorld world;
-  world.flags.at(0) = 0x81;
-  world.flags.at(1) = 0x80;
-  world.flags.at(31) = 1;
-  world.words.fill(0xFEDC7654);
-  b::ApplyLearnedActionUnlocks(world);
-  CHECK(world.words.at(0) == 0xFEDCF654);
-  CHECK(world.words.at(7) == 0xFEDCF654);
-  CHECK(world.words.at(8) == 0xFEDCF654);
-  CHECK(world.words.at(255) == 0xFEDCF654);
-  CHECK(world.words.at(1) == 0xFEDC7654);
-  world.flags.fill(0);
-  b::ApplyLearnedActionUnlocks(world);
-  CHECK(world.words.at(0) == 0xFEDC7654);
-  CHECK(world.words.at(255) == 0xFEDC7654);
 }
 }  // namespace

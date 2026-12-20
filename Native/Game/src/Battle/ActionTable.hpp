@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <expected>
 #include <string>
+#include <vector>
 
 #include "Battle/Action.hpp"
 
@@ -22,6 +23,12 @@ using ActionDefinitionTable = std::array<ActionDefinition, kActionTableCount>;
 
 // decomp: vs_main_actions (src/SLUS_010.40/actions.h:64)
 extern ActionDefinitionTable actionDefinitions;
+extern std::vector<ActionDefinition> nativeActionDefinitions;
+
+[[nodiscard]] ActionDefinition* ActionDefinitionAt(std::size_t runtime_index);
+[[nodiscard]] const ActionDefinition* ActionDefinitionAt(
+    std::size_t runtime_index, const ActionDefinitionTable& legacy,
+    const std::vector<ActionDefinition>& native);
 
 // Fills `table` with the record layout the battle code still reads, from the
 // typed catalog; `effects` gives each effect id's package number, which must
@@ -31,5 +38,8 @@ extern ActionDefinitionTable actionDefinitions;
 [[nodiscard]] std::expected<void, std::string> BuildActionTable(
     const Content::ActionCatalog& catalog, const Content::EffectIds& effects,
     ActionDefinitionTable& table);
+[[nodiscard]] std::expected<void, std::string> BuildActionTable(
+    const Content::ActionCatalog& catalog, const Content::EffectIds& effects,
+    ActionDefinitionTable& table, std::vector<ActionDefinition>& native);
 
 }  // namespace VS::Battle

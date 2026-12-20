@@ -34,7 +34,7 @@ struct World : abilities::UnlockProgress,
   int unlocked = 0;
   int total_kills = 0;
   std::array<int, 22> ability_requirements{};
-  std::array<bool, 256> actions{};
+  std::array<bool, 100000> actions{};
   std::vector<std::string> events;
   std::vector<CostText> costs;
   int message_weapon = -1;
@@ -47,7 +47,7 @@ struct World : abilities::UnlockProgress,
   bool category_available = true;
   bool list_available = true;
   std::optional<abilities::AbilityCategoryRow> category;
-  std::vector<std::uint8_t> listed;
+  std::vector<int> listed;
   abilities::AbilityKind list_kind{};
   int visible_rows = 0;
   bool forced_cursor = false;
@@ -55,6 +55,8 @@ struct World : abilities::UnlockProgress,
   bool remember_cursor = false;
   abilities::AbilityCursor cursor{};
   bool missing_action = false;
+  bool missing_break_art_action = false;
+  std::optional<int> authored_break_art_action;
   bool fail_allocation = false;
   bool short_allocation = false;
   std::size_t allocation_words = 0;
@@ -85,6 +87,12 @@ struct World : abilities::UnlockProgress,
                                          int tier) const override {
     return art_requirements.at(category_index).at(tier);
   }
+  std::optional<int> BreakArtActionId(int category_index,
+                                      int tier) const override {
+    if (missing_break_art_action) return std::nullopt;
+    if (authored_break_art_action) return authored_break_art_action;
+    return (category_index == 0 ? 220 : 184 + (category_index - 1) * 4) + tier;
+  }
   int BattleAbilitiesUnlocked() const override { return unlocked; }
   void SetBattleAbilitiesUnlocked(int count) override {
     unlocked = count;
@@ -94,16 +102,14 @@ struct World : abilities::UnlockProgress,
     return ability_requirements.at(tier);
   }
   int TotalKills() const override { return total_kills; }
-  bool ActionUnlocked(std::uint8_t action) const override {
-    return actions.at(action);
-  }
-  void UnlockAction(std::uint8_t action) override {
+  bool ActionUnlocked(int action) const override { return actions.at(action); }
+  void UnlockAction(int action) override {
     actions.at(action) = true;
     events.emplace_back("unlock-action");
   }
   void Refuse(std::string_view) override { events.emplace_back("refuse"); }
   void InitializeInformationBox() override { events.emplace_back("box"); }
-  void SetBreakArtMessage(int category_index, std::uint8_t action) override {
+  void SetBreakArtMessage(int category_index, int action) override {
     message_weapon = category_index;
     message_action = action;
     events.emplace_back("art-message");
@@ -119,7 +125,7 @@ struct World : abilities::UnlockProgress,
   }
   void ShowBothCategories() override { events.emplace_back("both"); }
   bool ShowAbilityList(abilities::AbilityKind kind,
-                       std::span<const std::uint8_t> remaining, int visible,
+                       std::span<const int> remaining, int visible,
                        bool force_cursor) override {
     list_kind = kind;
     listed.assign(remaining.begin(), remaining.end());
@@ -133,7 +139,7 @@ struct World : abilities::UnlockProgress,
     events.push_back("fly-" + std::to_string(row));
   }
   bool MenuRowsIdle() const override { return ready; }
-  void SetAbilityMessage(bool all, std::uint8_t action) override {
+  void SetAbilityMessage(bool all, int action) override {
     all_unlocked = all;
     message_action = action;
     events.emplace_back("ability-message");
@@ -148,13 +154,13 @@ struct World : abilities::UnlockProgress,
       abilities::AbilityMenuType) const override {
     return cursor;
   }
-  std::optional<std::uint8_t> ActionAt(abilities::AbilityMenuType type,
-                                       int index) const override {
+  std::optional<int> ActionAt(abilities::AbilityMenuType type,
+                              int index) const override {
     if (missing_action) return std::nullopt;
     const int first = type == abilities::AbilityMenuType::kChain ? 24 : 40;
-    return static_cast<std::uint8_t>(first + index);
+    return first + index;
   }
-  void SetRiskCost(std::uint8_t action) override {
+  void SetRiskCost(int action) override {
     risk_action = action;
     events.emplace_back("risk");
   }

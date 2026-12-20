@@ -9,6 +9,7 @@
 #include "Audio/AmbienceLive.hpp"
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/RewardFlow.hpp"
@@ -30,7 +31,6 @@
 #include "Render/PaletteAnimationLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionState;
 
 namespace VS::Battle {
@@ -45,12 +45,6 @@ void Require(bool valid, const char* reason) {
 ActionState& CurrentAction() {
   Require(VS::Battle::actionState != nullptr, "missing action state");
   return *VS::Battle::actionState;
-}
-
-ActionDefinition& Definition(std::uint16_t action) {
-  Require(action < std::size(VS::Battle::actionDefinitions),
-          "action definition outside table");
-  return VS::Battle::actionDefinitions[action];
 }
 
 class LiveWorld final : public RewardDispatchWorld {
@@ -77,11 +71,11 @@ class LiveWorld final : public RewardDispatchWorld {
         .continued = static_cast<std::uint8_t>(state.defense_continued),
         .primary_actor = state.selection.primary_target.target.target_actor};
   }
-  bool DefinitionUnlocked(std::uint16_t action) override {
-    return Definition(action).unlocked != 0;
+  bool DefinitionUnlocked(int action) override {
+    return VS::Battle::LiveActionUnlocked(action);
   }
-  void MarkDefinitionUnlocked(std::uint16_t action) override {
-    Definition(action).unlocked = 1;
+  void MarkDefinitionUnlocked(int action) override {
+    VS::Battle::SetLiveActionUnlocked(action, true);
   }
   void RoomPalettes(const Field::ColorTransform& transform) override {
     Render::TransformLiveRoomPalettes(
@@ -120,7 +114,7 @@ class LiveWorld final : public RewardDispatchWorld {
   void PauseMovingPlatforms() override {
     VS::Field::SetMovingPlatformsPausedEntry(1);
   }
-  void ShowActionLearned(std::uint16_t action) override {
+  void ShowActionLearned(int action) override {
     constexpr int kLearnedNotice = 0xC;
     Menu::ShowLiveSceneNotification(kLearnedNotice, action, 1);
   }

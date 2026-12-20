@@ -18,6 +18,7 @@
 #include "Actors/TextureAnimationRecords.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
@@ -153,7 +154,11 @@ class LiveAbilityHost final : public battle::AbilityHost {
 
   [[nodiscard]] int MappedAbility(AbilityKind kind, int index) const override;
   [[nodiscard]] bool ActionAvailable(int action_id) const override;
+  [[nodiscard]] std::optional<std::uint8_t> ActionKind(
+      int runtime_index) const override;
   [[nodiscard]] bool ActionDefinitionUnlocked(int action_id) const override;
+  [[nodiscard]] std::optional<int> BreakArtActionId(int category,
+                                                    int tier) const override;
   void SetActionDefinitionUnlocked(int action_id) override;
   [[nodiscard]] int ActorRoomSpawnIndex(int actor) const override;
   [[nodiscard]] int ActorHp(int actor) const override;
@@ -372,22 +377,29 @@ bool LiveAbilityHost::ActionAvailable(int action_id) const {
   return (availability & kActionAvailableMask) != 0;
 }
 
-bool LiveAbilityHost::ActionDefinitionUnlocked(int action_id) const {
-  if (!InRange(VS::Battle::actionDefinitions, action_id)) {
-    VS::Core::LogWarn("battle.ability", "action definition {} out of range",
-                      action_id);
-    return false;
+std::optional<std::uint8_t> LiveAbilityHost::ActionKind(
+    int runtime_index) const {
+  const auto* rule = battle::LiveActionRule(runtime_index);
+  if (rule != nullptr) return rule->kind;
+  if (runtime_index != 0) {
+    VS::Core::LogWarn("battle.ability",
+                      "action kind requested for missing runtime index {}",
+                      runtime_index);
   }
-  return VS::Battle::actionDefinitions[action_id].unlocked != 0;
+  return std::nullopt;
+}
+
+bool LiveAbilityHost::ActionDefinitionUnlocked(int action_id) const {
+  return VS::Battle::LiveActionUnlocked(action_id);
+}
+
+std::optional<int> LiveAbilityHost::BreakArtActionId(int category,
+                                                     int tier) const {
+  return VS::Battle::LiveBreakArtAction(category, tier);
 }
 
 void LiveAbilityHost::SetActionDefinitionUnlocked(int action_id) {
-  if (!InRange(VS::Battle::actionDefinitions, action_id)) {
-    VS::Core::LogWarn("battle.ability",
-                      "unlock of action definition {} out of range", action_id);
-    return;
-  }
-  VS::Battle::actionDefinitions[action_id].unlocked = 1;
+  VS::Battle::SetLiveActionUnlocked(action_id, true);
 }
 
 int LiveAbilityHost::ActorRoomSpawnIndex(int actor) const {

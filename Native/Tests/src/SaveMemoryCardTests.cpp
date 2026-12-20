@@ -33,6 +33,8 @@
 #include "Save/Snapshot.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
+#include "State/Progress.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 #include "Title/SaveFiles.hpp"
 
@@ -1827,6 +1829,28 @@ TEST_CASE("Live card packaging refuses a missing inventory without mutation",
   CHECK_NOTHROW(Files::PackageLiveClearSave(1));
   CHECK(AllEqual(images, std::byte{0x5A}));
   CHECK(settings == VS::Input::LiveSettings());
+  Files::CloseLiveCardWorkspace();
+}
+
+TEST_CASE("Live card exports refuse native-only unlocks before image mutation",
+          "[save][save-memory-card][action-unlock]") {
+  VS::test_support::ActionRoot root;
+  VS::Content::ActionRule native;
+  native.id = "action.native-card-refusal";
+  native.name = "Native card refusal";
+  root.definitions.native_actions.push_back(std::move(native));
+  root.Publish();
+  Restore unlocks(VS::State::unlockedActionIds);
+  VS::State::ClearActionUnlocks();
+  VS::State::SetActionUnlocked("action.native-card-refusal", true);
+
+  Files::ResetLiveCardWorkspace();
+  const std::span<std::byte> images{Files::LiveCardWorkspaceImage(0),
+                                    2 * kImageBytes};
+  std::ranges::fill(images, std::byte{0x5A});
+  Files::PackageLiveGameSave(1);
+  Files::PackageLiveClearSave(1);
+  CHECK(AllEqual(images, std::byte{0x5A}));
   Files::CloseLiveCardWorkspace();
 }
 

@@ -108,7 +108,7 @@ void UpdateLiveWeaponKillStreak(int /*unused*/) {
     VS::Core::Warnf("state", "UpdateWeaponKillStreak refused: no action state");
     return;
   }
-  const std::uint16_t action_id = VS::Battle::actionState->selection.action_id;
+  const int action_id = VS::Battle::actionState->selection.action_id;
   if (!ExtendsWeaponKillStreak(action_id)) return;
   const VS::Battle::Actor* player = VS::Battle::characterState;
   if (player == nullptr || player->stats == nullptr) {

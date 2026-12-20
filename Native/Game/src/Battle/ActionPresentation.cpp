@@ -40,7 +40,7 @@ constexpr std::uint8_t kActorAsset = 5;
 constexpr std::uint8_t kPlayerAsset = 4;
 constexpr int kPlayerModels = 4;
 
-ActionPose Pose(std::uint16_t action) {
+ActionPose Pose(int action) {
   if (action >= kFirstBreakArt && action < kFirstSpecial) {
     return ActionPose::kBreakArt;
   }

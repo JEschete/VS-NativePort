@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -36,6 +37,7 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -99,6 +101,8 @@ namespace {
 namespace Save = VS::Game::Save;
 namespace Content = VS::Content;
 namespace Items = VS::Items;
+std::vector<std::string> ActionIdentities(
+    std::initializer_list<std::size_t> legacy_ids);
 
 std::filesystem::path CreateFixtureRoot() {
   static std::atomic<std::uint64_t> sequence{0};
@@ -180,12 +184,12 @@ struct ContentFixture {
         root, VS::test_support::SampleEndingResults(), conversions);
     VS::test_support::AddFieldLocationsTable(root, FixtureLocations(root),
                                              conversions);
+    VS::test_support::AddActionCatalog(
+        root, VS::test_support::SyntheticActions().definitions, conversions);
     const auto written =
         VS::Extract::WriteConversionManifest(root, conversions);
     INFO((written ? "conversions written" : written.error()));
     REQUIRE(written.has_value());
-    VS::test_support::WriteTestFile(root, Content::kActionsPath,
-                                    VS::test_support::SyntheticActionsText());
     static_cast<void>(
         VS::test_support::Required(VS::Extract::ConvertDiscZones(root, false)));
     static_cast<void>(
@@ -289,6 +293,8 @@ struct RuntimeFixture {
       std::to_array(VS::State::recentRoomEnemyStates);
   decltype(std::to_array(VS::State::learnedActionFlags)) learned =
       std::to_array(VS::State::learnedActionFlags);
+  decltype(VS::State::unlockedActionIds) unlocked_actions =
+      VS::State::unlockedActionIds;
   decltype(VS::Battle::actionDefinitions) actions =
       VS::Battle::actionDefinitions;
   decltype(VS::Battle::actors) actors = VS::Battle::actors;
@@ -409,11 +415,20 @@ struct RuntimeFixture {
     VS::State::scoreData = {};
     VS::State::scoreData.boss_time_trial_scores[7][2].time = 0xABCDEF;
     std::fill_n(VS::State::learnedActionFlags, learned.size(),
-                static_cast<char>(0xFF));
+                static_cast<char>(0));
+    VS::State::ClearActionUnlocks();
     for (auto& action : VS::Battle::actionDefinitions) action.unlocked = 0;
     for (const auto index : {0, 7, 8, 97, 255}) {
-      VS::Battle::actionDefinitions[index].unlocked = 1;
+      const auto* store = Content::DataStore::Get();
+      const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+      const auto* rule =
+          catalog != nullptr ? catalog->Rule(static_cast<int>(index)) : nullptr;
+      if (rule == nullptr) {
+        throw std::runtime_error("runtime fixture action has no catalog rule");
+      }
+      VS::State::SetActionUnlocked(rule->id, true);
     }
+    VS::Battle::SyncLiveActionUnlockCompatibility();
   }
 
   void SetWorld() {
@@ -671,6 +686,7 @@ struct RuntimeFixture {
       VS::State::recentRoomEnemyStates[index] = std::move(caches[index]);
     }
     std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
+    VS::State::unlockedActionIds = std::move(unlocked_actions);
     std::copy(actions.begin(), actions.end(),
               VS::Battle::actionDefinitions.data());
     std::copy(actors.begin(), actors.end(), VS::Battle::actors.begin());
@@ -745,6 +761,11 @@ LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, VS::State::scoreData);
   Append(bytes, VS::State::currentRoomStateSlot);
   Append(bytes, VS::State::learnedActionFlags);
+  for (const auto& identity : VS::State::unlockedActionIds) {
+    const auto length = static_cast<std::uint32_t>(identity.size());
+    Append(bytes, length);
+    bytes.insert(bytes.end(), identity.begin(), identity.end());
+  }
   Append(bytes, VS::Battle::actionDefinitions);
   Append(bytes, VS::State::ashleySnapshot);
   Append(bytes, VS::State::savedEntryDoor);
@@ -797,6 +818,26 @@ LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
 }  // namespace
 
 namespace {
+std::vector<std::string> ActionIdentities(
+    std::initializer_list<std::size_t> legacy_ids) {
+  const auto* store = Content::DataStore::Get();
+  const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+  if (catalog == nullptr) {
+    throw std::runtime_error("runtime fixture action catalog is unavailable");
+  }
+  std::vector<std::string> identities;
+  identities.reserve(legacy_ids.size());
+  for (const auto legacy_id : legacy_ids) {
+    const auto* rule = catalog->Rule(static_cast<int>(legacy_id));
+    if (rule == nullptr) {
+      throw std::runtime_error("runtime fixture action has no catalog rule");
+    }
+    identities.push_back(rule->id);
+  }
+  std::ranges::sort(identities);
+  return identities;
+}
+
 void CheckCapturedLocation(const Save::Snapshot& state) {
   CHECK(state.location.zone == 9);
   CHECK(state.location.room == 0);
@@ -813,11 +854,7 @@ void CheckCapturedStats(const Save::Snapshot& state) {
   CHECK(state.ashley.limbs[5].types[3] == static_cast<std::uint16_t>(-29));
   CHECK(state.ashley.limbs[5].affinities[7] == 32768);
   CHECK(state.script_flags.back() == 0xAB);
-  for (std::size_t index = 0; index < 256; ++index) {
-    CHECK((state.learned_actions[index] ==
-           (index == 0 || index == 7 || index == 8 || index == 97 ||
-            index == 255)));
-  }
+  CHECK(state.learned_actions == ActionIdentities({0, 7, 8, 97, 255}));
 }
 
 // The instance in a table slot; the test fails if the slot is empty.
@@ -1491,8 +1528,8 @@ void CheckStagedInputs() {
   CHECK(VS::State::savedEntryDoor.entry_tile_x == 1);
   CHECK(VS::State::savedEntryDoor.entry_tile_z == 2);
   CHECK(VS::State::ashleySnapshot.stats.is_pending == 1);
-  CHECK(static_cast<unsigned char>(VS::State::learnedActionFlags[12]) == 0x40);
-  CHECK(VS::State::learnedActionFlags[0] == 0);
+  CHECK(VS::State::IsActionUnlocked(ActionIdentities({97}).front()));
+  CHECK_FALSE(VS::State::IsActionUnlocked(ActionIdentities({12}).front()));
 }
 }  // namespace
 
@@ -1812,8 +1849,9 @@ TEST_CASE("Resume staging can be canceled repeatedly without leaking inputs",
   RuntimeFixture fixture;
   auto state = fixture.Capture();
   state.script_flags[64] = 177;
-  state.learned_actions.fill(false);
-  state.learned_actions[97] = true;
+  state.learned_actions = ActionIdentities({97});
+  VS::State::ClearActionUnlocks();
+  VS::Battle::SyncLiveActionUnlockCompatibility();
   const auto before = LiveFingerprint(fixture);
   for (int iteration = 0; iteration < 3; ++iteration) {
     REQUIRE(Save::PrepareResume({1, 0, state}).has_value());
@@ -2094,10 +2132,7 @@ void CheckClearCarryover(const Save::Document& document) {
   CHECK(At(document.state.inventory.weapons, 0).blade == 0);
   CHECK(document.state.score.completion_time_minutes == 12 * 60 + 57);
   CHECK(document.state.arts.kills.total_kills == 1234);
-  CHECK(document.state.learned_actions[0]);
-  // The packed original capture differs deliberately from the now-unavailable
-  // overlay's action-table view.
-  CHECK(document.state.learned_actions[1]);
+  CHECK(document.state.learned_actions == ActionIdentities({0, 7, 8, 97, 255}));
 }
 
 void CheckResumeStaged() {

@@ -35,8 +35,7 @@ void LiveCollectEnvironmentActionTargets();
 // decomp: BATTLE.PRG func_80072BA8 (src/BATTLE/BATTLE.PRG/146C.c:4143)
 void LiveInitializeActionTargeting(int action_id);
 // decomp: BATTLE.PRG func_80072EC4 (src/BATTLE/BATTLE.PRG/146C.c:4216)
-void LiveBeginActorActionSelection(int source_actor_slot,
-                                   std::uint16_t action_id);
+void LiveBeginActorActionSelection(int source_actor_slot, int action_id);
 // decomp: BATTLE.PRG func_800C4794 (src/BATTLE/BATTLE.PRG/5BF94.c:640): 1
 // when the player confirmed or cancelled (a cancel sets the pad to 1).
 int LiveUpdateSphereTargetPosition(VS::Core::Math::SVECTOR* target_position);

@@ -30,6 +30,8 @@
 #include "Content/ModuleData.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/EquipmentStats.hpp"
+#include "State/Progress.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -132,6 +134,8 @@ struct LiveFixture {
   decltype(VS::Battle::actors) saved = VS::Battle::actors;
   decltype(VS::Battle::actionDefinitions) definitions =
       VS::Battle::actionDefinitions;
+  decltype(VS::State::unlockedActionIds) unlocked_actions =
+      VS::State::unlockedActionIds;
   ActionState* saved_state = VS::Battle::actionState;
   ActionState state{};
   VS::Battle::Actor actor{};
@@ -152,6 +156,7 @@ struct LiveFixture {
     std::copy(saved.begin(), saved.end(), std::begin(VS::Battle::actors));
     std::copy(definitions.begin(), definitions.end(),
               std::begin(VS::Battle::actionDefinitions));
+    VS::State::unlockedActionIds = std::move(unlocked_actions);
     VS::Battle::actionState = saved_state;
   }
 };
@@ -554,6 +559,7 @@ TEST_CASE("Actual Items empty and weapon transitions feed live cost queries",
 }
 TEST_CASE("Live recovery and restrictions preserve their exact interfaces",
           "[action-costs][F00512][F00548]") {
+  VS::test_support::ActionRoot root;
   LiveFixture fixture;
   VS::Battle::actionDefinitions[54] = {};
   VS::Battle::actionDefinitions[54].recovery_delay = 255;
@@ -565,6 +571,11 @@ TEST_CASE("Live recovery and restrictions preserve their exact interfaces",
   battle::LiveAddActionRecoveryDelay(54, &fixture.stats, -1);
   CHECK(SnapshotValue(fixture.stats) == SnapshotValue(expected));
   battle::LiveAddActionRecoveryDelay(0xFFFFFFFF, nullptr, 0);
+  const auto* actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  const auto* action = actions->Rule(22);
+  REQUIRE(action != nullptr);
+  VS::State::SetActionUnlocked(action->id, true);
   CHECK(battle::LiveActorActionRestrictionFlags(0, 22) == 1);
 }
 TEST_CASE("Equipping and unequipping preserves the live resource contract",
@@ -630,7 +641,13 @@ TEST_CASE(
 TEST_CASE(
     "Cost group original module bindings have WORD3 VOID2 VOID3 INT2 arity",
     "[action-costs][F00510][F00511][F00512][F00548]") {
+  VS::test_support::ActionRoot root;
   LiveFixture fixture;
+  const auto* actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  const auto* action = actions->Rule(22);
+  REQUIRE(action != nullptr);
+  VS::State::SetActionUnlocked(action->id, true);
   const auto symbols = VS::Content::ModuleSymbols();
   const auto binding = [&](std::uint32_t address) {
     const auto pointer = VS::Content::ResolveModuleAddress(

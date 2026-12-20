@@ -22,7 +22,8 @@ class MenuTransaction:
     """Observe menu progress and effects; never invoke menu/game functions directly."""
 
     def __init__(self, decision: Decision, frame: Frame) -> None:
-        family = {"equip_chain": "chain", "equip_defense": "defense"}.get(decision.intent)
+        family = {"equip_chain": "chain", "equip_defense": "defense",
+                  "break_art": "break-art"}.get(decision.intent)
         if decision.intent == "item":
             options = [option for option in frame.raw["item_options"]
                        if option["id"] == decision.item_id and option["action_id"] == decision.action_id
@@ -39,6 +40,8 @@ class MenuTransaction:
             or self.option["restrictions"] & ~1 != 0
         ):
             raise ValueError("Requested spell is not currently permitted")
+        if decision.intent == "break_art" and self.option["restrictions"] != 0:
+            raise ValueError("Requested Break Art is not currently permitted")
         self.decision = decision
         self.started = frame.tick
         self.opened = False
@@ -99,7 +102,7 @@ class MenuTransaction:
             return
         if frame.tick - self.started > 2400:
             raise TimeoutError("Observed menu/action transaction exceeded its bounded lifetime")
-        if self.decision.intent not in ("cast", "item"):
+        if self.decision.intent not in ("cast", "item", "break_art"):
             mapped = (frame.reaction.chain_actions if self.decision.intent == "equip_chain"
                       else frame.reaction.defense_actions)
             if mapped[self.decision.equip_slot - 1] == self.decision.action_id:
@@ -108,7 +111,7 @@ class MenuTransaction:
         if (frame.control == 2 and frame.source_actor == 0
                 and frame.reaction.action == self.decision.action_id
                 and frame.action_phase >= 4
-                and (self.decision.intent != "item" or self.selected)):
+                and (self.decision.intent not in ("item", "break_art") or self.selected)):
             self.cast_seen = True
         target = next((actor for actor in frame.actors
                        if actor.slot == self.decision.target_slot), None)
@@ -154,13 +157,13 @@ class MenuTransaction:
             self._finish(
                 frame, "accepted" if self.effect_seen else "no_effect",
                 "Native action verified before a room event took control" if self.effect_seen
-                else "Native cast completed before a room event took control",
+                else "Native action completed before a room event took control",
             )
             return None
         menu = frame.raw["menu"]
         if frame.control == 1 and frame.event_phase == 0:
             if self.closing:
-                if self.decision.intent in ("cast", "item"):
+                if self.decision.intent in ("cast", "item", "break_art"):
                     self._finish(frame, "blocked", self.result["reason"] if self.result else "Native targeting refused action")
                 else:
                     self._finish(frame, "accepted", "Equipped mapping verified after normal menu return")
@@ -169,7 +172,7 @@ class MenuTransaction:
                 self._finish(
                     frame, "accepted" if self.effect_seen else "no_effect",
                     "Native action and effect verified" if self.effect_seen
-                    else "Native cast completed without the requested observable effect",
+                    else "Native action completed without the requested observable effect",
                 )
                 return None
             if self.selected and self.opened:
@@ -187,6 +190,15 @@ class MenuTransaction:
                 self.opened = True
                 # GameLoop's shortcut bit0 is L2, not Select.
                 return MenuInput("L2", "open production item shortcut", 8)
+            if self.decision.intent == "break_art":
+                current = next((option for option in frame.raw["action_options"]
+                                if option["id"] == self.decision.action_id
+                                and option["family"] == "break-art"), None)
+                if current is None or current["restrictions"] != 0:
+                    self._finish(frame, "blocked", "Break Art availability changed before opening its menu")
+                    return None
+                self.opened = True
+                return MenuInput("L2+Down", "open the native Break Arts shortcut", 4)
             if self.decision.intent == "cast":
                 current = next((option for option in frame.raw["action_options"]
                                 if option["id"] == self.decision.action_id), None)
@@ -203,12 +215,29 @@ class MenuTransaction:
             return None
         if not menu["available"] or menu["loading"]:
             return None
-        if self.decision.intent == "item" and self.selected and not self.closing:
+        if self.decision.intent in ("item", "break_art") and self.selected and not self.closing:
             return None
         if self.closing:
             if menu["selected_menu"] == 3 and menu["submenu_phase"] in (6, 7):
                 return MenuInput("Cross", "leave ability assignment without toggling another slot")
             return MenuInput("Triangle", "return to gameplay after verified menu operation")
+        if self.decision.intent == "break_art":
+            if menu["shortcut"] != 6:
+                self.closing = True
+                self.result = {"reason": "Native Break Arts shortcut did not open"}
+                return MenuInput("Triangle", "leave a different native menu")
+            if menu["list_phase"] != 17:
+                return None
+            row = next((row for row in menu["rows"]
+                        if row["index"] == self.option["menu_order"]), None)
+            if row is None or row["disabled"]:
+                self.closing = True
+                self.result = {"reason": "Learned Break Art is absent from the native shortcut list"}
+                return MenuInput("Triangle", "leave an unavailable Break Art list")
+            action = self._row(frame, row["index"], "select the learned native Break Art")
+            if action and action.button == "Circle":
+                self.selected = True
+            return action
         selected_menu = menu["selected_menu"]
         wanted_menu = 4 if self.decision.intent == "item" else 1 if self.decision.intent == "cast" else 3
         if selected_menu == 0:

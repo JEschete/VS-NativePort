@@ -143,12 +143,12 @@ struct World final : b::RewardDialogWorld {
     Record({Op::kSelection});
     return ReadPresent(selection);
   }
-  bool DefinitionUnlocked(std::uint16_t action) override {
+  bool DefinitionUnlocked(int action) override {
     ++definition_reads;
-    Record({Op::kDefinition, action});
+    Record({Op::kDefinition, static_cast<Word>(action)});
     return definitions.at(action);
   }
-  void MarkDefinitionUnlocked(std::uint16_t action) override {
+  void MarkDefinitionUnlocked(int action) override {
     definitions.at(action) = true;
   }
   void RoomPalettes(const VS::Field::ColorTransform&) override {}
@@ -171,7 +171,7 @@ struct World final : b::RewardDialogWorld {
   void PlayLearnedPose() override { Record({Op::kPose}); }
   void SpawnLearnedEffect() override { Record({Op::kEffect}); }
   void PauseMovingPlatforms() override { Record({Op::kPlatforms}); }
-  void ShowActionLearned(std::uint16_t) override {}
+  void ShowActionLearned(int) override {}
   void OpenAbilityUnlocks(std::uint16_t, std::uint16_t) override {}
   VS::Menu::Framework::LootListId LootHead() override { return {}; }
   void OpenLoot(VS::Menu::Framework::LootListId) override {}

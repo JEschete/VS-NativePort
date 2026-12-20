@@ -532,6 +532,7 @@ TEST_CASE("Weapon actions extend the weapon kill streak per blade category",
   STATIC_REQUIRE(state::ExtendsWeaponKillStreak(0));
   STATIC_REQUIRE(state::ExtendsWeaponKillStreak(39));
   STATIC_REQUIRE_FALSE(state::ExtendsWeaponKillStreak(40));
+  STATIC_REQUIRE_FALSE(state::ExtendsWeaponKillStreak(70000));
 
   KillScore score;
   score.weapon_kill_streak_blade_category = 3;

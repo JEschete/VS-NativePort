@@ -23,6 +23,7 @@
 #include "Audio/SfxLive.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Audio/XaMixLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Boot/PlayerSettings.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
@@ -86,9 +87,6 @@ constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 // The 16-word primitive buffer DrawPrim reads the packets from.
 constexpr std::size_t kPacketWords = 16;
 constexpr std::uint32_t kTrialTimeMask = 0xFFFFFF;
-
-static_assert(sizeof(VS::Title::kInitialLearnedActionBits) ==
-              sizeof(VS::State::learnedActionFlags));
 
 void Warn(std::string_view what) { VS::Core::LogWarn(kChannel, "{}", what); }
 
@@ -392,9 +390,9 @@ class LiveHost final : public Host {
     std::memset(&VS::State::stateFlags, 0, sizeof VS::State::stateFlags);
   }
   void RestoreInitialLearnedActions() override {
-    Core::Memory::CopyLiveAlignedWords(
-        VS::State::learnedActionFlags, VS::Title::kInitialLearnedActionBits,
-        sizeof VS::Title::kInitialLearnedActionBits);
+    if (!VS::Battle::InitializeLiveActionUnlocks()) {
+      Warn("initial action unlocks could not be restored");
+    }
   }
   void ClearProgressRecords() override {
     Core::Memory::ZeroLiveAlignedWords(&VS::State::roomVisitProgress,
