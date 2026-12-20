@@ -44,8 +44,8 @@ generator-managed output.
 | `compiles` | 3,721 | 0 | 486 |
 | `named` | 981 | 0 | 3,226 |
 | `understood` | 1,132 | 0 | 3,075 |
-| `modernized` | 3,668 | 0 | 539 |
-| `cpp` | 3,668 | 0 | 539 |
+| `modernized` | 3,667 | 1 (`wip`) | 539 |
+| `cpp` | 3,667 | 1 (`wip`) | 539 |
 | `verified` | 1,000 | 0 | 3,207 |
 
 | §8.2 promotion step | Verified records |
@@ -53,11 +53,11 @@ generator-managed output.
 | `source_cpp` | 3668 |
 | `vs_namespace` | 3668 |
 | `typed_interface` | 3668 |
-| `no_bridge` | 3668 |
+| `no_bridge` | 3667 |
 | `strict_clean` | 3668 |
 | `behavior_evidence` | 3668 |
 
-Promotion records: 3668; derived `cpp=x`: 3668, `cpp=wip`: 0. Verification records: 569; `verified=x` markers: 1000.
+Promotion records: 3668; derived `cpp=x`: 3667, `cpp=wip`: 1. Verification records: 569; `verified=x` markers: 1000.
 
 <!-- gates:end -->
 
