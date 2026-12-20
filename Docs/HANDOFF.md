@@ -2,7 +2,7 @@
 
 ## Code checkpoint
 
-`435f3a408` on `main` contains the in-progress #646 migration of mutable
+`89f96834a` on `main` contains the in-progress #646 migration of mutable
 action unlocks and learning progress to semantic identities, plus the
 ownership/promotion corrections needed to keep the legacy compatibility
 projection tracked as migration debt. It separates mutable unlock state from
@@ -19,7 +19,10 @@ native tests, and the Player unit suite:
 - `test-native.cmd Debug "[action-unlock],[action-unlock-codec],[learning-catalog],[native-snapshot],[save-memory-card],[event-script]"`:
   116 cases, 14,023 assertions passed.
 - The same focused selection in Release: 116 cases, 14,023 assertions passed.
+- `[action-outcomes][F01851]` in Debug and Release: 2 cases, 1,045 assertions
+  passed in each configuration.
 - `python -m unittest discover -s Native\Player\tests -v`: 216 tests passed.
+- `python tools\test\regression.py static`: 0 regressions.
 
 ## Current blocker and limits
 
@@ -38,7 +41,9 @@ Release replay fingerprint comparison; authored native-only action learning,
 use, native save/reload and clean memory-card refusal through controller
 gameplay; exact-revision CI. CI first found stale G02095 ownership and an
 inaccurate F01851 no-bridge claim, then found F01851 still marked `done` while
-its promotion was `wip`. The ledgers now map G02095 to catalog-backed
+its promotion was `wip`. The latest run also found a missing baseline test
+name; a focused identity-to-legacy projection regression now retains that
+behavior and clears stale flags. The ledgers map G02095 to catalog-backed
 new-game defaults and track F01851 as in progress with its legacy projection
 still explicit; local ledger checks pass. Do not close #646 before all gates
 pass.
