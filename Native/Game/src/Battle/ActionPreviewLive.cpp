@@ -11,6 +11,8 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "Actors/SkeletonLive.hpp"
@@ -214,11 +216,12 @@ class LiveWorld final : public ActionPreviewWorld {
       return PointOf(
           skeleton->BoneEndpointPosition(0, Actors::BoneEndpoint::kBase));
     }
-    Callback callback(*this);
-    SVECTOR position{};
-    return Actors::LiveActorBonePosition(slot, 0, &position, 0) >= 0
-               ? std::optional{std::bit_cast<ActionPoint>(position)}
-               : std::nullopt;
+    return CallLive([&] {
+      SVECTOR position{};
+      return Actors::LiveActorBonePosition(slot, 0, &position, 0) >= 0
+                 ? std::optional{std::bit_cast<ActionPoint>(position)}
+                 : std::nullopt;
+    });
   }
   std::optional<ActionPoint> TargetPosition(int slot, int limb) override {
     const auto actor = Actor(slot);
@@ -227,10 +230,11 @@ class LiveWorld final : public ActionPreviewWorld {
       return std::nullopt;
     }
     if (frame_ != nullptr) return FrameTargetPosition(slot, limb);
-    Callback callback(*this);
-    SVECTOR position{};
-    LiveActionTargetLimbPosition(slot, limb, &position);
-    return std::bit_cast<ActionPoint>(position);
+    return CallLive([&] {
+      SVECTOR position{};
+      LiveActionTargetLimbPosition(slot, limb, &position);
+      return std::bit_cast<ActionPoint>(position);
+    });
   }
   std::optional<ActionPoint> LimbPosition(int slot, int limb) override {
     if (frame_ != nullptr) {
@@ -244,13 +248,14 @@ class LiveWorld final : public ActionPreviewWorld {
                                        limb, Actors::BoneEndpoint::kMiddle))
                                  : std::nullopt;
     }
-    Callback callback(*this);
-    SVECTOR position{};
-    const int bone = Actors::FindLiveActorTargetPartBone(slot, limb);
-    return bone >= 0 &&
-                   Actors::LiveActorBonePosition(slot, bone, &position, 2) >= 0
-               ? std::optional{std::bit_cast<ActionPoint>(position)}
-               : std::nullopt;
+    return CallLive([&] {
+      SVECTOR position{};
+      const int bone = Actors::FindLiveActorTargetPartBone(slot, limb);
+      return bone >= 0 && Actors::LiveActorBonePosition(slot, bone, &position,
+                                                        2) >= 0
+                 ? std::optional{std::bit_cast<ActionPoint>(position)}
+                 : std::nullopt;
+    });
   }
   std::optional<ActionPoint> PreviewPosition(bool target) override {
     const auto* position = target ? target_position : source_position;
@@ -258,11 +263,13 @@ class LiveWorld final : public ActionPreviewWorld {
                     : std::nullopt;
   }
   bool Contains(const PreviewVolume& volume, ActionPoint point) override {
-    Callback callback(*this);
-    auto live_volume = std::bit_cast<TargetVolume>(volume);
-    auto components =
-        std::bit_cast<std::array<std::uint16_t, kActionPointComponents>>(point);
-    return IsLivePointInTargetVolume(&live_volume, components) != 0;
+    return CallLive([&] {
+      auto live_volume = std::bit_cast<TargetVolume>(volume);
+      auto components =
+          std::bit_cast<std::array<std::uint16_t, kActionPointComponents>>(
+              point);
+      return IsLivePointInTargetVolume(&live_volume, components) != 0;
+    });
   }
   std::optional<ActionPoint> Trace(ActionPoint origin, ActionPoint target,
                                    int source) override {
@@ -273,13 +280,15 @@ class LiveWorld final : public ActionPreviewWorld {
       return hit ? std::optional{ActionPointFromSegmentHit(*hit)}
                  : std::nullopt;
     }
-    Callback callback(*this);
-    const auto from = std::bit_cast<SVECTOR>(origin);
-    const auto to = std::bit_cast<SVECTOR>(target);
-    SVECTOR impact{};
-    return Field::TraceLiveActorAndTerrainCollision(&from, &to, &impact, source)
-               ? std::optional{std::bit_cast<ActionPoint>(impact)}
-               : std::nullopt;
+    return CallLive([&] {
+      const auto from = std::bit_cast<SVECTOR>(origin);
+      const auto to = std::bit_cast<SVECTOR>(target);
+      SVECTOR impact{};
+      return Field::TraceLiveActorAndTerrainCollision(&from, &to, &impact,
+                                                      source)
+                 ? std::optional{std::bit_cast<ActionPoint>(impact)}
+                 : std::nullopt;
+    });
   }
   void ResetHitState() override {
     resolution_.prerequisite = 0;
@@ -299,45 +308,50 @@ class LiveWorld final : public ActionPreviewWorld {
   }
   std::uint32_t Check(ResolutionDefinition& definition, ActionHit& target,
                       int hit) override {
-    Callback callback(*this);
-    auto& owner = static_cast<LiveDefinition&>(definition);
-    return static_cast<std::uint32_t>(LiveCheckActionHitPrerequisite(
-        &owner.definition, reinterpret_cast<unsigned char*>(LiveHit(target)),
-        hit, resolution_));
+    return CallLive([&] {
+      auto& owner = static_cast<LiveDefinition&>(definition);
+      return static_cast<std::uint32_t>(LiveCheckActionHitPrerequisite(
+          &owner.definition, reinterpret_cast<unsigned char*>(LiveHit(target)),
+          hit, resolution_));
+    });
   }
   std::uint32_t Roll(ResolutionDefinition& definition, ActionHit& source,
                      ActionHit& target, int hit, int execute) override {
-    Callback callback(*this);
-    auto& owner = static_cast<LiveDefinition&>(definition);
-    return static_cast<std::uint32_t>(
-        LiveRollActionHit(&owner.definition, LiveHit(source), LiveHit(target),
-                          hit, execute, resolution_));
+    return CallLive([&] {
+      auto& owner = static_cast<LiveDefinition&>(definition);
+      return static_cast<std::uint32_t>(
+          LiveRollActionHit(&owner.definition, LiveHit(source), LiveHit(target),
+                            hit, execute, resolution_));
+    });
   }
   void Effect(ResolutionDefinition& definition, ActionHit& source,
               ActionHit& target, int execute, int hit) override {
-    Callback callback(*this);
-    auto& owner = static_cast<LiveDefinition&>(definition);
-    ApplyLiveActionHitEffect(&owner.definition, LiveHit(source),
-                             LiveHit(target), execute, hit, resolution_);
+    CallLive([&] {
+      auto& owner = static_cast<LiveDefinition&>(definition);
+      ApplyLiveActionHitEffect(&owner.definition, LiveHit(source),
+                               LiveHit(target), execute, hit, resolution_);
+    });
   }
   void Injuries(ActionHit& target) override {
-    Callback callback(*this);
-    DeriveLiveLimbInjuryStatuses(LiveHit(target), resolution_);
+    CallLive(
+        [&] { DeriveLiveLimbInjuryStatuses(LiveHit(target), resolution_); });
   }
   bool Recovery(std::uint32_t action, ResolutionActor& actor) override {
-    Callback callback(*this);
-    auto& owner = static_cast<LiveActor&>(actor);
-    LiveAddActionRecoveryDelay(action, &owner.stats, 1);
+    CallLive([&] {
+      auto& owner = static_cast<LiveActor&>(actor);
+      LiveAddActionRecoveryDelay(action, &owner.stats, 1);
+    });
     return true;
   }
   std::optional<std::uint32_t> Cost(std::uint32_t action,
                                     ResolutionActor* actor,
                                     int update) override {
-    Callback callback(*this);
-    auto* owner = static_cast<LiveActor*>(actor);
-    auto* stats = owner ? &owner->stats : nullptr;
-    return CapturedActionCostAndAvailability(action, stats, update,
-                                             resolution_.action_queue);
+    return CallLive([&] {
+      auto* owner = static_cast<LiveActor*>(actor);
+      auto* stats = owner ? &owner->stats : nullptr;
+      return CapturedActionCostAndAvailability(action, stats, update,
+                                               resolution_.action_queue);
+    });
   }
   bool Resolve(std::uint32_t action, ActionRequest& result,
                ActionRequest& source, int execute) override {
@@ -411,14 +425,21 @@ class LiveWorld final : public ActionPreviewWorld {
   // Legacy callbacks can touch either request through globals. Publish all
   // native writes before entry, then reload the complete native-capacity
   // records, retaining only the explicitly cached definition/stats owners.
-  class Callback {
-   public:
-    explicit Callback(LiveWorld& world) : world_(world) { world_.Publish(); }
-    ~Callback() { world_.Reload(); }
-
-   private:
-    LiveWorld& world_;
-  };
+  // Reload can allocate. Run it after normal returns, not in destructor
+  // cleanup; a failed callback unwinds these temporary native views.
+  template <class Callback>
+  std::invoke_result_t<Callback> CallLive(Callback&& callback) {
+    Publish();
+    if constexpr (std::is_void_v<std::invoke_result_t<Callback>>) {
+      std::forward<Callback>(callback)();
+      Reload();
+    } else {
+      std::invoke_result_t<Callback> result =
+          std::forward<Callback>(callback)();
+      Reload();
+      return result;
+    }
+  }
   void Reload() {
     if (live_result_ == nullptr) return;
     ReadLiveActionRequest(*live_result_, *result_);
@@ -479,12 +500,14 @@ void WriteLiveActionHit(const ActionHit& value, HitResult& hit) {
                 .impact_kind = value.impact,
                 .hp = value.hp,
                 .mp = value.mp};
-  hit.risk_change = value.stat_changes[0];
-  hit.strength_change = value.stat_changes[1];
-  hit.intelligence_change = value.stat_changes[2];
-  hit.agility_change = value.stat_changes[3];
-  hit.max_hp_change = value.stat_changes[4];
-  hit.max_mp_change = value.stat_changes[5];
+  const auto& [risk, strength, intelligence, agility, max_hp, max_mp] =
+      value.stat_changes;
+  hit.risk_change = risk;
+  hit.strength_change = strength;
+  hit.intelligence_change = intelligence;
+  hit.agility_change = agility;
+  hit.max_hp_change = max_hp;
+  hit.max_mp_change = max_mp;
   hit.remove_statuses = std::bit_cast<std::int32_t>(value.remove_statuses);
   hit.inflict_statuses = std::bit_cast<std::int32_t>(value.inflict_statuses);
   auto modes = value.effects;
@@ -513,10 +536,12 @@ void WriteLiveActionHit(const ActionHit& value, HitResult& hit) {
     hit.limbs[index].effects = {value.limbs[index].hp,
                                 value.limbs[index].armor_dp};
   }
-  hit.weapon_dp_change = value.equipment_changes[0];
-  hit.weapon_pp_change = value.equipment_changes[1];
-  hit.armor_dp_change = value.equipment_changes[2];
-  hit.shield_pp_change = value.equipment_changes[3];
+  const auto& [weapon_dp, weapon_pp, armor_dp, shield_pp] =
+      value.equipment_changes;
+  hit.weapon_dp_change = weapon_dp;
+  hit.weapon_pp_change = weapon_pp;
+  hit.armor_dp_change = armor_dp;
+  hit.shield_pp_change = shield_pp;
   hit.targets_position = value.position_kind;
 }
 
