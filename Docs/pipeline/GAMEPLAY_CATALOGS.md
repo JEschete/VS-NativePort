@@ -43,7 +43,7 @@ catalog (§5.2). The layered SQLite compiler owns validation and immutable runti
   `bestiary --force` reimports only this family, not save prompts or neighboring tables. Missing definitions, bad
   references, invalid ranges or layouts refuse entry rather than falling back to a legacy read.
 
-Open work: #499, #500 (model preview, actor assets, progress storage and the GPU page/packet backend are tracked dependencies).
+Open work: #500 (model preview, actor assets, progress storage and the GPU page/packet backend are tracked dependencies).
 
 ### 4.4 Native learning requirements (#499)
 
@@ -67,7 +67,7 @@ and both menu readers use them directly, with no reconstructed halfword table, m
   four bare-hands arts. Action references, category/tier and identities must agree.
 - **Refusals:** unsupported identities, missing definitions, duplicate keys/orders, bad values and mismatched
   references refuse publication with file/row/column diagnostics. General mod-defined action/category/progress
-  identities await #499/#542; no extra compatible action slots are invented.
+  identities await #646/#647; no extra compatible action slots are invented.
 - **Thresholds:** nonnegative signed 32-bit native quantities, including values above 65535. No monotonic rule:
   production checks the next tier, so a lower later threshold can become eligible immediately. Both next-points
   displays use safe decimal arithmetic and `max(0, requirement-progress)`; more than five remaining digits use one
@@ -200,7 +200,7 @@ Rules beyond the schemas:
 
 **Bridge (EC-04):** `Content::LoadModuleData` calls `LoadCatalogBackedGlobals`, which fills the
 `Battle::actionDefinitions` array from the catalog through `Battle::BuildActionTable`. This is a **temporary
-bridge**: remaining consumers still read the 52-byte bitfield record, and the table retires with those readers under #499.
+bridge**: remaining consumers still read the 52-byte bitfield record, and the table retires with those readers under #647.
 A missing catalog logs and leaves the table unchanged; it never yields an all-zero rule. The module data entry for
 G01904 is removed.
 
@@ -209,5 +209,6 @@ Live targeting volumes/reach, cancelled target selection and hit-reaction catego
 fall back to the rebuilt record. Other cost, hit-dispatch, AI, presentation and mutable-unlock consumers remain,
 as do the fixed identity/category domains.
 
-Open work: #499 (identically behaving hit prerequisites and effects keep separate names; Learning's `action`
-column names break arts by slug rather than action identity). Inventory acceptance is complete under #542.
+Open work: #647 (remaining readers, named effects and hit mediators; identically behaving hit prerequisites and
+effects keep separate names) and #646 (mutable unlocks by action identity; Learning's `action` column names break
+arts by slug rather than action identity). Inventory acceptance is complete under #542.

@@ -519,10 +519,11 @@ The class/affinity/DP definitions do not replace the workshop's ingredient
 fusion/averaged-DP rules. See [material definitions](pipeline/OUTPUT_AND_TABLES.md)
 and [native recipe rules](pipeline/WORKSHOP_RECIPES.md).
 
-**Current scope:** the nine workshop recipe tables and material definitions.
-The remaining gameplay and zone tables, asset-path overrides and shared
-item-definition authoring are still tracked in #499, #199 and #520; live inventory
-migration is complete (#542). A CSV under a layer's `catalogs`
+**Current scope:** every published catalog family (workshop recipes, materials,
+items, bestiary, learning, status, action categories, actions, ending results,
+credits font, field locations, puzzle challenges and enemies). Native-only
+actions and items keep the gameplay limits tracked in #646, #647 and #648.
+Asset-path overrides are not layered (#520). A CSV under a layer's `catalogs`
 directory that is not registered in this scope is rejected, not silently ignored.
 
 ### 5.2 Native audio assets

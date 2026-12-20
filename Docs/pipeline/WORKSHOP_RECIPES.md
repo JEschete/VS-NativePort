@@ -34,7 +34,7 @@ start when a SYD has no tables or its source hash is stale. The workshop builds 
 tables (`Menu::Setup::BuildRecipeBook`) as semantic lookups and never reads the SYD or reconstructs matrices.
 
 Native material and directed combination adoption is complete under #542.
-Shared item-definition authoring remains #499.
+Native-only workshop items and a single shared item definition remain #648.
 
 #### Native lookup and material eligibility (#542)
 
@@ -105,7 +105,7 @@ Generated material-rule captions name the categories (`Bronze + Iron -> Hagane (
 the old `(categories N + M)` captions it generated but keeps edited ones.
 
 `model` is the blade or shield WEP number (`OBJ/<hex>.WEP`, converted to `models/weapons/<hex>.gltf`); armor
-results keep 0. It stays a number until item definitions reference model assets (#204, #499). Enum numeric aliases
+results keep 0. It stays a number until item definitions reference model assets (#204, #648). Enum numeric aliases
 remain explicitly accepted for legacy imports; the authoring pass emits canonical names. Material aliases require
 the versioned identity upgrade; duplicate resolved keys are refused.
 
@@ -118,7 +118,7 @@ The shield/armor overlap is not byte-identical: some shield records have gem slo
 import byte is zero. Original and native `combineArmor` do not read the imported model or gem-slot bytes, whereas
 `combineShields` does. Those context-specific values remain exact. Shared IDs must agree on the category and stats
 both paths consume; import aliases remain local to each source. Divergent authored variants require distinct IDs.
-A single shared item definition with all import-only fields separated is still part of #499.
+A single shared item definition with all import-only fields separated is still part of #648.
 
 #### Layered compiled workshop catalogs (#499)
 
@@ -156,4 +156,5 @@ validation or changed inputs leave the old cache intact; missing/corrupt/stale c
 does not make a read-only asset tree unusable. Base files and import provenance are never changed by loading layers,
 and a SQLite cache does not complete shared recipe/item authoring. See
 [BUILDING.md section 5.1](../BUILDING.md#51-recipe-patch-and-mod-layers) for the configuration and patch syntax.
-Other catalog families and asset-path overrides are not adopted; these bounded slices do not complete #499 or #520.
+The same layers and compiler serve every registered catalog family
+([BUILDING.md section 5.1](../BUILDING.md#51-recipe-patch-and-mod-layers)); asset-path overrides are not layered (#520).

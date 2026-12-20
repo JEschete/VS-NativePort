@@ -2,55 +2,52 @@
 
 ## Code checkpoint
 
-`be7a8c8a9` moves live action targeting geometry, cancelled target selection and
-hit-reaction category decisions onto immutable layered `ActionRule` definitions
-under [#499](https://github.com/JEschete/VS-NativePort/issues/499).
-Missing native rules refuse rather than falling back to rebuilt records.
+`dbb513114` is the final slice of
+[#499](https://github.com/JEschete/VS-NativePort/issues/499) (gameplay CSV
+catalogs). Equipment parts carry their semantic item definition and kind;
+original item numbers are import mappings only. Authored enemy loadouts can name
+native-only blades and grips, and saves validate definition, kind and mappings.
+[Item contract](pipeline/ITEM_DEFINITIONS.md).
 
-This follows the optional item import-identity foundation and native item-name
-data. Names are shared text references; the version-3 item converter preserves
-authored tables, foreign text contributors and original import bytes.
-[Item contract](pipeline/ITEM_DEFINITIONS.md);
-[remaining action bridge](pipeline/GAMEPLAY_CATALOGS.md#47-native-actions-499).
+#499 is closed with a criterion-by-criterion disposition on the issue. Every
+gameplay table is a CSV catalog with a schema, round trip, diagnostics and layer
+support. Its unmet gates moved, unweakened, into three focused issues:
 
-## Current state
+- [#646](https://github.com/JEschete/VS-NativePort/issues/646): action unlocks
+  and learning progress keyed by semantic action identity (prerequisite for #647).
+- [#647](https://github.com/JEschete/VS-NativePort/issues/647): retire
+  EC-04-T-ACTION; battle reads native action rules directly. Carries the action
+  damage controller check, an edited status rule in combat and the action
+  narrow-field classification.
+- [#648](https://github.com/JEschete/VS-NativePort/issues/648): present, use and
+  equip native-only items by semantic identity. Carries item names/help, the
+  remaining numeric item bindings, appearance (EC-04-T-WEP), one shared item
+  definition and the item hazard rows.
 
-The current Debug/Release hosts and focused checks pass. The complete gameplay
-gate passes with unchanged test floors and replay baselines. Its initial coupled
-AI fixture failures were corrected at their data producers, not by changing
-expected behavior. Evidence and exact-revision CI status belong on #499.
-
-[#590](https://github.com/JEschete/VS-NativePort/issues/590) is repaired in
-`2d8259dc9`: normal regression checks use the requested configuration for
-non-corpus tests and replays, and Release for corpus preservation. Both builds
-are required for a Debug gate. Timeouts, test coverage and failure retention are
-unchanged; do not repeat the unchanged Debug corpus timeout.
-
-**#499 remains open.** Cost, hit-dispatch, AI, presentation and mutable-unlock
-consumers still use the action-table bridge. Action/category domains, native
-item presentation and remaining equipment/item-use bindings still need migration.
+[#645](https://github.com/JEschete/VS-NativePort/issues/645) (callback cleanup)
+and [#590](https://github.com/JEschete/VS-NativePort/issues/590) (regression
+runner configuration) are fixed and closed.
 
 ## Next step
 
-Continue #499, preserving the already completed inventory/material/recipe work
-from [#542](https://github.com/JEschete/VS-NativePort/issues/542).
-Native-only items are owned and saved, but loadout construction still explicitly
-requires an import alias. EquipmentPart carries native material identity, not
-item identity; its presence/kind readers still use the numeric item field.
-Migrate that identity through construction, consumers and boundaries together;
-do not just remove the refusal or invent a zero alias.
+Start #646. Mutable action unlocks span abilities/rewards, menus, diagnostics,
+encounter setup, ending scores, script unlocks, title-menu defaults and
+native/card saves. Separate them from immutable rules with capture, apply,
+rollback and persisted identities intact. The 256-entry learned-action limit
+and byte/halfword action numbers are the boundary to replace; card saves keep
+their fixed layout through an explicit codec that refuses unrepresentable
+actions. Then #647 retires the action-table bridge
+([remaining readers](pipeline/GAMEPLAY_CATALOGS.md#47-native-actions-499)).
 
-Native item names/help must use the native text/catalog infrastructure. Menu
-rows draw at overlay bucket 2; the existing queued text helper is topmost and
-still uses compatibility packets. Preserve ordering, animation, palette,
-scrolling, cancellation, repeat entry and teardown at the NativeRenderer
-destination rather than extending PageSpace as the destination.
+#648 is independent of #646/#647. Native item names/help must use the native
+text/catalog infrastructure: menu rows draw at overlay bucket 2, and the queued
+text helper is topmost and still uses compatibility packets. Preserve ordering,
+animation, palette, scrolling, cancellation, repeat entry and teardown at the
+NativeRenderer destination (coordinate with #636) rather than extending
+PageSpace.
 
-Mutable action unlocks also span abilities/rewards, menus, diagnostics, encounter
-setup, ending scores and native/card saves. Separate them from immutable rules
-with their capture/apply/rollback and persisted identities intact before
-retiring the remaining bridge. No complete authored-item/action playability or
-issue-wide authoring acceptance is claimed yet.
+After these, follow the approved order: #500, #501, #502, #498, applying #520
+throughout.
 
 ## Recurrence watch and open limits
 
@@ -59,8 +56,11 @@ not causally fixed. Inspect retained failure command/status/XML/console before
 retrying; reopen it on an actual heap recurrence. The retained sanitizer image
 predates these catalog changes and is not current-source verification.
 
+Do not repeat the unchanged Debug corpus timeout: normal regression checks use
+the requested configuration for non-corpus tests and replays and Release for
+corpus preservation, so a Debug gate needs both builds.
+
 Renderer retirement remains #635/#638/#636/#556/#639/#637 after #604.
-Physical input is unchanged; the camera uses the physical left stick. Follow the
-approved completion order after #499; apply #520 throughout. Phase 2 follows
-base-game acceptance and live toggles. Widescreen #90/#92 remains hidden
+Physical input is unchanged; the camera uses the physical left stick. Phase 2
+follows base-game acceptance and live toggles. Widescreen #90/#92 remains hidden
 preparation pending a separate exposure decision.

@@ -55,7 +55,7 @@ Current name sources:
 | Work | Name requirement still to apply/refine |
 |---|---|
 | #199 relational species, variants, loadouts and loot | Early names on definitions and useful join rows; keep distinct variants and encoded/string-ID authority. |
-| #499 items, actions, status, bestiary and other tables | Early labels from source names/string IDs; recipes keep their ingredient/result descriptions. |
+| #647 actions | Named effect and hit-mediator references instead of package numbers and code indices. |
 | #500 text | Readable string labels alongside stable IDs and lossless markup/provenance, not a competing authoritative text field. Event scripts have stable ids, named operations, labels and line ids ([§6.10](EVENTS.md), #202). |
 | #209 GIM, #210 FAR, #211 DIS, #498 embedded/UI art | Label artwork, layers/layouts and challenge/result rows by source purpose and verified associations. |
 | #212 HF0 | Done: pages are `ui.help.<topic>` with their topic's menu title as display name, lines are `text.ui.help.<topic>.line-NNN`, and illustrations name their atlas sprite and palette by ID. The HF1 atlases carry the same topic slugs (#213). |

@@ -99,8 +99,8 @@
 | help graphics | 10 | 10 | 10 | 0 | 0 | #213 |
 | help page | 14 | 14 | 14 | 0 | 0 | #212 |
 | layered artwork | 49 | 49 | 49 | 0 | 0 | #209 |
-| main executable data | 1 | 0 | 0 | 0 | 1 | #499, #500, #502 |
-| menu image, text or table | 11 | 2 | 2 | 0 | 9 | #498, #499, #500 |
+| main executable data | 1 | 0 | 0 | 0 | 1 | #500, #502 |
+| menu image, text or table | 11 | 2 | 2 | 0 | 9 | #498, #500, #648 |
 | movie | 1 | 1 | 1 | 0 | 0 | #504 |
 | music sequence | 169 | 0 | 0 | 0 | 169 | #501 |
 | placeholder | 672 | 0 | 0 | 672 | 0 | - |

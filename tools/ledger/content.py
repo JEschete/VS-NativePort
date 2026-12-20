@@ -176,7 +176,7 @@ PROGRAM = Kind("program overlay data", "#500, #502")
 SAMPLE_BANK = Kind("sample bank", "#504")
 # (directory, extension) -> kind, from the section 6.1 format map. A disc file no rule covers fails --sync.
 RULES: dict[tuple[str, str], Kind] = {
-    ("", "40"): Kind("main executable data", "#499, #500, #502"),
+    ("", "40"): Kind("main executable data", "#500, #502"),
     ("", "CNF"): Kind("boot configuration"),
     ("", "TIM"): TIM,
     ("BATTLE", "DAT"): Kind("system images and font", "#498"),
@@ -197,7 +197,7 @@ RULES: dict[tuple[str, str], Kind] = {
     ("MAP", "MPD"): Kind("room", "#198"),
     ("MAP", "ZND"): Kind("zone", "#199"),
     ("MAP", "ZUD"): Kind("actor archetype", "#200"),
-    ("MENU", "BIN"): Kind("menu image, text or table", "#498, #499, #500"),
+    ("MENU", "BIN"): Kind("menu image, text or table", "#498, #500, #648"),
     ("MENU", "PRG"): PROGRAM,
     ("MENU", "SYD"): Kind("combination recipes", "#499"),
     ("MOV", "STR"): Kind("movie", "#504"),

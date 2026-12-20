@@ -98,7 +98,7 @@ Flat, row-shaped tables (items, actions, spells, status, recipes, enemies, loot,
 **Target: schema-driven generated decoders, not hand-written authoring layouts.**
 `tools\port\gen_table_decoders.py` is a proposed tool, **not an implemented command**. The current SYD/ZND
 and model codecs are hand-written preservation/import implementations; their byte-exactness does not
-satisfy this authoring contract. #499 and the per-format issues must establish shared, enforceable
+satisfy this authoring contract. The per-format issues must establish shared, enforceable
 schema/domain rules rather than copying the opaque dump layouts.
 
 1. The planned generator reads the decomp struct definitions (libclang, PS1 layout: 32-bit pointers, 4-byte alignment, GCC bitfield order) and reviewed semantic schemas. For each catalog table it must emit:
@@ -234,4 +234,4 @@ unconverted in the file-level content ledger; the note records this partial exte
   Legacy export separately refuses values it cannot encode. The original class/affinity fusion clamp at -100..100
   is unchanged.
 
-Native material/recipe integration is complete (#542). Shared item definitions remain #499.
+Native material/recipe integration is complete (#542). Native-only item bindings remain #648.

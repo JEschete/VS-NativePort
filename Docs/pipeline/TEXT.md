@@ -107,7 +107,7 @@ string-table and character-map conversion remains open under [#500](https://gith
 Item names also contribute to the shared catalog through
 [the native item definition contract](ITEM_DEFINITIONS.md#412-native-item-identities-499)
 (#499). Their data import and reference validation do not retire the remaining
-numeric-only item presentation paths.
+numeric-only item presentation paths (#648).
 
 `TextContribution` is the single offline producer of `text\strings.en.json`. Manifest output `text.catalog.en`
 (`text-catalog-json`) is its sole file owner; source-specific outputs do not also claim that file. The import-only

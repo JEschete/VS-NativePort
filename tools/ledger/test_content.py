@@ -112,7 +112,7 @@ class ContentLedgerTests(unittest.TestCase):
         self.assertEqual((row["status"], row["round_trip"], row["converter"], row["output"]),
                          ("unconverted", "pending", "", ""))
         self.assertIn("partial catalog.items.materials (material-csv; G01905 at 0x3F5DC, 240 bytes)", row["notes"])
-        self.assertIn("converts under #499, #500, #502", row["notes"])
+        self.assertIn("converts under #500, #502", row["notes"])
         self.assertEqual(self.fixture.rules(), [])
 
     def test_learning_section_preserves_other_executable_owners_and_pending_status(self) -> None:
