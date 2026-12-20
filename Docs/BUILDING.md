@@ -209,6 +209,8 @@ C++ targets, ClangCL, Windows SDK and bundled vcpkg components from section 1.
 3. Set **VS.Desktop** as the startup project (it is the default).
 4. Press F5. The first build restores the vcpkg packages automatically.
 
+`VS.Desktop` Debug keeps Debug symbols, detailed logs, frame tracing and GPU validation but links optimized Release Engine/Content/Game and vcpkg libraries, keeping per-open catalog checks fast. Other Debug targets, including `VS.Tests`, stay Debug. Catalog validation remains enabled on every open ([#592](https://github.com/JEschete/VS-NativePort/issues/592)).
+
 ### 4.3 Output
 
 Everything goes to `build\<Config>\` (git-ignored):
@@ -710,16 +712,12 @@ up to four Catch2 arguments follow the configuration. Inspect available cases
 with `build\Debug\VS.Tests.exe --list-tests` after a successful build. Skipped
 disc-dependent cases are not release acceptance evidence.
 
-Run time (Debug, one developer machine, with the disc data extracted): the
-whole suite takes about 19 minutes, of which about 13 are the 38 `[extract]`
-corpus cases that decode and rebuild every converted disc file; those take about
-a minute in Release. For Debug iteration run `test-native.cmd Debug "~[extract]"`
-(about 7 minutes) and run `test-native.cmd Release "[extract]"` when a converter,
-loader or the converted data changed. Tests that read the extracted `Native\data`
-without modifying it open it through `Content::DataStore::OpenShared`, which
-keeps one store per process; opening it with `DataStore::Open` costs about two
-seconds in Debug each time. Tests that build a scratch root, or that rely on a
-fresh store generation, keep using `Open`.
+On this machine, the Debug suite takes about 19 minutes; the 38 `[extract]`
+corpus cases account for about 13 minutes and take about one minute in Release.
+For iteration, run `test-native.cmd Debug "~[extract]"` (about 7 minutes); run
+Release `[extract]` after converter or data changes. Read-only tests use
+`Content::DataStore::OpenShared`; scratch-root and fresh-generation tests use
+`Open`.
 
 Audio tests include actual SDL postmix, stream/XA lifecycle and native music-state
 regressions. The `[audio][xa-playback][disc]` case also exercises the installed

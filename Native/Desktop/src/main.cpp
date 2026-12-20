@@ -60,12 +60,14 @@ namespace {
 #ifdef VS_RELEASE_BUILD
 constexpr bool kEnableDetailedGameLogging = false;
 constexpr std::string_view kBuildConfiguration = "Release";
+constexpr bool kGpuValidationDefault = false;
 // The player package admits no development enhancement switches or fixtures
 // (#605).
 constexpr bool kDevelopmentEnhancements = false;
 #else
 constexpr bool kEnableDetailedGameLogging = true;
 constexpr std::string_view kBuildConfiguration = "Debug";
+constexpr bool kGpuValidationDefault = true;
 constexpr bool kDevelopmentEnhancements = true;
 #endif
 
@@ -526,7 +528,8 @@ struct RunSettings {
 RunSettings ParseRunSettings(int argc, char** argv) {
   RunSettings settings;
   settings.arguments.assign(argv, argv + argc);
-  settings.gpu_validation = Render::ChooseGpuValidation(argc, argv);
+  settings.gpu_validation =
+      Render::ChooseGpuValidation(argc, argv, kGpuValidationDefault);
   settings.input_config = Platform::ExecutableDir() / "config" / "input.json";
   if (auto s = Option(argc, argv, "--speed")) {
     std::from_chars(s->data(), s->data() + s->size(), settings.speed);
@@ -1067,7 +1070,8 @@ int main(int argc, char** argv) try {
          {"detailed_logging", true},
          {"verification_log", trace_options.verification_log},
          {"frame_logging", trace->FramesEnabled()},
-         {"gpu_validation_requested", Render::ChooseGpuValidation(argc, argv)},
+         {"gpu_validation_requested",
+          Render::ChooseGpuValidation(argc, argv, kGpuValidationDefault)},
          {"build", __DATE__ " " __TIME__},
          {"revision", source.at("revision")},
          {"worktree", source.at("worktree")},

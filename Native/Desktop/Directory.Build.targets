@@ -1,0 +1,20 @@
+<Project>
+  <!-- Keep the interactive host optimized while retaining Debug symbols and logging. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <Optimization>MaxSpeed</Optimization>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup Condition="'$(Configuration)'=='Debug'">
+    <ProjectReference Update="..\Engine\VS.Engine.vcxproj">
+      <SetConfiguration>Configuration=Release</SetConfiguration>
+    </ProjectReference>
+    <ProjectReference Update="..\Content\VS.Content.vcxproj">
+      <SetConfiguration>Configuration=Release</SetConfiguration>
+    </ProjectReference>
+    <ProjectReference Update="..\Game\VS.Game.vcxproj">
+      <SetConfiguration>Configuration=Release</SetConfiguration>
+    </ProjectReference>
+  </ItemGroup>
+</Project>

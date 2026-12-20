@@ -80,7 +80,12 @@ class SdlGpuReportCapture {
 bool GpuValidationByDefault() { return kGpuValidationByDefault; }
 
 bool ChooseGpuValidation(int argc, const char* const* argv) {
-  bool validation = kGpuValidationByDefault;
+  return ChooseGpuValidation(argc, argv, kGpuValidationByDefault);
+}
+
+bool ChooseGpuValidation(int argc, const char* const* argv,
+                         bool default_enabled) {
+  bool validation = default_enabled;
   if (argv == nullptr || argc <= 0) return validation;
   for (const char* argument : std::span(argv, static_cast<std::size_t>(argc))) {
     const std::string_view text = argument == nullptr ? "" : argument;

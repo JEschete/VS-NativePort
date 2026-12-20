@@ -9,6 +9,9 @@
     <VcpkgManifestRoot>$(VSRepositoryRoot)</VcpkgManifestRoot>
     <VcpkgInstalledDir>$(VSRepositoryRoot)vcpkg_installed\</VcpkgInstalledDir>
     <VcpkgTriplet>x64-windows</VcpkgTriplet>
+    <!-- The Debug Desktop host links optimized Release libraries; keep its vcpkg ABI selection matched. -->
+    <VcpkgConfiguration
+      Condition="'$(MSBuildProjectName)'=='VS.Desktop' and '$(Configuration)'=='Debug'">Release</VcpkgConfiguration>
     <!-- Sources that include headers across projects and the Legacy SDK layer see the src\ and include\ of Engine and
          Content (VSLegacyIncludes) and, only where they still cross into Game, Game's as well (VSCopiedCIncludes):
          tools\scaffold\gen_solution.py picks one per source from Docs\ledgers\BOUNDARY_LEDGER.csv (#43).

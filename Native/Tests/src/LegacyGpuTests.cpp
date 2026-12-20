@@ -794,12 +794,17 @@ TEST_CASE("GPU validation follows the build unless the command line overrides",
   CHECK(ChooseGpuValidation(static_cast<int>(none.size()), none.data()) ==
         GpuValidationByDefault());
   CHECK(ChooseGpuValidation(0, nullptr) == GpuValidationByDefault());
+  CHECK(ChooseGpuValidation(0, nullptr, true));
+  CHECK_FALSE(ChooseGpuValidation(0, nullptr, false));
   const std::array<const char*, 3> on{
       {"vs-native", "--no-gpu-validation", "--gpu-validation"}};
   CHECK(ChooseGpuValidation(static_cast<int>(on.size()), on.data()));
+  CHECK(ChooseGpuValidation(static_cast<int>(on.size()), on.data(), false));
   const std::array<const char*, 4> off{
       {"vs-native", "--gpu-validation", "--frames", "--no-gpu-validation"}};
   CHECK_FALSE(ChooseGpuValidation(static_cast<int>(off.size()), off.data()));
+  CHECK_FALSE(
+      ChooseGpuValidation(static_cast<int>(off.size()), off.data(), true));
 }
 
 TEST_CASE("GPU validation state comes from what SDL reported",

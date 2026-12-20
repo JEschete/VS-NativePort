@@ -39,10 +39,13 @@ enum class GpuValidation : std::uint8_t {
   kUnreported,   // requested; SDL did not report the result
 };
 
-// Debug builds request validation by default and Release builds do not; the
-// last of --gpu-validation / --no-gpu-validation in argv overrides that.
+// The library build default is Debug-on and Release-off. A host can supply its
+// own default; the last of --gpu-validation / --no-gpu-validation overrides it.
 bool GpuValidationByDefault();
 bool ChooseGpuValidation(int argc, const char* const* argv);
+// Preserve the host's default when the device library uses another build.
+bool ChooseGpuValidation(int argc, const char* const* argv,
+                         bool default_enabled);
 GpuValidation ClassifyGpuValidation(bool requested,
                                     std::span<const std::string> sdl_reports);
 std::string_view GpuValidationName(GpuValidation validation);
