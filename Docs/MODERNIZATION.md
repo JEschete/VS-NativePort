@@ -24,7 +24,7 @@ architecture changes rather than per-function work, so this ledger is what track
 | 14: #55 Actor identity and teardown | 0 | 0 | 0 | 231 | 0 | 0 |
 | 15: #58 Item definitions and instances | 0 | 0 | 0 | 83 | 0 | 0 |
 | 23: #57 AI, navigation and collision contexts | 0 | 0 | 0 | 236 | 0 | 0 |
-| 24: #56 Combat intents and results | 0 | 0 | 0 | 350 | 0 | 0 |
+| 24: #56 Combat intents and results | 1 | 0 | 16 | 350 | 0 | 0 |
 | 25: #54 Text IDs, layout and rendering | 0 | 0 | 0 | 13 | 0 | 0 |
 | 26: #59 Event VM results and execution | 0 | 0 | 0 | 236 | 0 | 0 |
 | 30A: #253 Typed voices and owned audio playback | 0 | 0 | 0 | 373 | 0 | 0 |
@@ -32,21 +32,22 @@ architecture changes rather than per-function work, so this ledger is what track
 | 33: #53 Movie sessions and A/V clocks | 0 | 0 | 0 | 4 | 0 | 0 |
 | 34: #60 Menu screens and workspaces | 0 | 0 | 0 | 642 | 0 | 0 |
 | 39: #62 Title and ending progression | 0 | 0 | 0 | 73 | 0 | 0 |
-| **Total** | 0 | 0 | 0 | 3668 | 0 | 0 |
+| **Total** | 1 | 0 | 16 | 3668 | 0 | 0 |
 
 | Status | Functions |
 | --- | ---: |
-| done | 3,668 |
+| done | 3,667 |
+| in-progress | 1 |
 
 | Measured blocker, open functions | Owned | Generated |
 | --- | ---: | ---: |
 | Called from generated code | 0 | 0 |
-| Referenced by the original-address module table | 0 | 0 |
+| Referenced by the original-address module table | 1 | 0 |
 | Calls an SDK shim | 0 | 0 |
 | Signature uses SDK integer types or `void*` | 0 | 0 |
 | Compiled with relaxed settings | 0 | 0 |
 
-Function bodies: 3,668 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 0 open owned functions have generated callers.
+Function bodies: 3,668 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 1 open owned functions have generated callers.
 
 SDK shim sites still recording `VS::Core::RecordUnported`: 18.
 
