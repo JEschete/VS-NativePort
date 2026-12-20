@@ -2,30 +2,14 @@
 
 ## Code checkpoint
 
-`fe8393454` on `main`:
+`ab45ceb3ad89319fd6003bcff5e5ab02830b71a3` on `main`.
 
-- **#646 (open):** `b7b6d4529` migrates action unlocks to semantic identities.
-  - Mutable unlocks are separate from immutable rules and are persisted in native snapshots.
-  - Legacy memory-card records use an explicit codec that refuses native-only actions.
-  - The old action projection remains tracked migration debt (#647).
-  - The regression runner maps learned-action identities back to original action numbers, so the stock replay baselines stay unchanged.
-  - The seeded cold read is [LEARNING_COLD_READ.md](pipeline/LEARNING_COLD_READ.md).
-- **#649 (closed):** fixed a save refusal that the #646 playtest exposed. A save right after jumping in place was refused because of the leftover vertical landing step.
-
-Run evidence is recorded once on each issue.
+- **#592 (closed):** Debug Desktop now uses optimized Release Engine/Content/Game and vcpkg libraries while retaining Debug symbols, detailed/frame logging and GPU validation. Per-open enemy-graph validation remains enabled. Fix and exact-revision CI evidence: [#592](https://github.com/JEschete/VS-NativePort/issues/592#issuecomment-7893000683).
+- **#646 (open):** Part A (stock unlock persistence, reload and Continue) is complete; evidence is [on #646](https://github.com/JEschete/VS-NativePort/issues/646#issuecomment-7892996721). Part B remains: learn and use the authored action, save/reload it, then confirm legacy-card export refuses the native-only action.
+- **#649 (closed):** fixed the save refusal caused by a leftover vertical landing step after jumping in place.
 
 ## Next step
 
-The remaining #646 criteria need real controller gameplay, which the owner is
-playing. Use the Debug build at `fe8393454` or later.
+The owner completes #646 Part B through normal controller gameplay. Use the existing authored layer `build\player\authored-action-data` and save directory `build\Debug\replay-saves\action646-playtest`. Record the run ID; then inspect its manifest, logs and saved slot and post the evidence on #646. Do not edit progression, flags, HP, inventory, loadout or outcomes.
 
-- **Stock unlock:** the unlock is already earned (run `1797787040010294-0` in `build\Debug\game-logs`). Its native save, reload and Continue still need to be checked. The saves are in `build\Debug\replay-saves\action646-stock`.
-- **Authored action:** learning, use, native save/reload and card refusal of a native-only action. The authored layer is `build\player\authored-action-data` (git-ignored), and the saves are in `build\Debug\replay-saves\action646-playtest`.
-
-After each run:
-
-1. Find it in `build\Debug\game-logs` by the arguments in its `manifest.json`.
-2. Check the saved slot, then post the evidence on #646.
-3. Close #646 only after every criterion and the exact-revision CI pass.
-
-Do not edit progress, flags, HP, inventory, loadout or outcomes.
+`Native\Player\README.md` documents a separate external combat player that controls the game through keyboard messages; it is not in-game AI and does not establish Part B's learning, save or card-refusal criteria.
