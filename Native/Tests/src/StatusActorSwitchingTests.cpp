@@ -331,9 +331,9 @@ TEST_CASE("Limb and equipment row counts retain internal unnamed parts",
   CHECK(st::LimbCount(std::span(with_gap).first(4)) == 3);
   CHECK(st::LimbCount(all) == 8);
   CHECK(st::LimbCount(std::span<const st::LimbName>{}) == 0);
-  CHECK(st::EquipmentRowCount(with_gap, 0) == 8);
-  CHECK(st::EquipmentRowCount(with_gap, 0x8001) == 9);
-  CHECK(st::EquipmentRowCount(all, 1) == 11);
+  CHECK(st::EquipmentRowCount(with_gap, false) == 8);
+  CHECK(st::EquipmentRowCount(with_gap, true) == 9);
+  CHECK(st::EquipmentRowCount(all, true) == 11);
 }
 
 namespace {

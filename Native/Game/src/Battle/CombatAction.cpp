@@ -461,9 +461,11 @@ class DamageQueue final : public DamageRecoveryQueue {
     rules_.last_value = static_cast<std::uint32_t>(amount);
   }
   bool HasWeapon() override {
-    return TargetOwner().damage.weapon.blade.id != 0;
+    return Items::HasEquipment(TargetOwner().damage.weapon.blade);
   }
-  bool HasShield() override { return TargetOwner().damage.shield.base.id != 0; }
+  bool HasShield() override {
+    return Items::HasEquipment(TargetOwner().damage.shield.base);
+  }
   std::uint16_t WeaponPp() override {
     return TargetOwner().damage.weapon.current_pp;
   }
@@ -725,7 +727,9 @@ class ResolutionAccess final : public ResolutionActor {
   std::uint32_t DefaultLimb() override { return actor_.default_limb; }
   std::size_t LimbCount() const override { return actor_.limbs.size(); }
   bool Cancels() override { return actor_.cancels_results; }
-  bool HasBlade() override { return actor_.damage.weapon.blade.id != 0; }
+  bool HasBlade() override {
+    return Items::HasEquipment(actor_.damage.weapon.blade);
+  }
   std::uint8_t DamageType() override {
     return actor_.damage.weapon.damage_type;
   }

@@ -40,6 +40,7 @@
 #include "Battle/Targeting.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -160,11 +161,11 @@ struct FakeTarget final : battle::PrerequisiteTarget {
   }
   [[nodiscard]] std::uint32_t Statuses() const override { return statuses; }
   [[nodiscard]] int EnemyClass() const override { return enemy_class; }
-  [[nodiscard]] int LimbArmorId(int limb) const override {
-    return armor.at(static_cast<std::size_t>(limb));
+  [[nodiscard]] bool HasLimbArmor(int limb) const override {
+    return armor.at(static_cast<std::size_t>(limb)) != 0;
   }
-  [[nodiscard]] int ShieldId() const override { return shield; }
-  [[nodiscard]] int BladeId() const override { return blade; }
+  [[nodiscard]] bool HasShield() const override { return shield != 0; }
+  [[nodiscard]] bool HasBlade() const override { return blade != 0; }
 };
 
 struct StatusRuleCase {
@@ -458,6 +459,30 @@ TEST_CASE("Attack prerequisite slots refuse an absent target actor",
   CHECK(VS::Battle::CanApplyCurseSlot(nullptr, bytes.data()) == 0);
   CHECK(log.Saw("attack prerequisite for absent target actor=42"));
   CHECK(VS::Battle::AcceptAttackPrerequisiteSlot(nullptr, bytes.data()) == 1);
+}
+
+TEST_CASE("Attack prerequisites recognize alias-free equipment",
+          "[battle][battle-targeting][native-equipment-identity]") {
+  VS::test_support::StatusRoot catalog;
+  LiveActor live;
+  const ScopedOverride<VS::Battle::Actor*> slot(VS::Battle::actors[5],
+                                                live.actor.get());
+  std::array<std::uint8_t, 4> bytes{5, 0, 0, 0};
+  CHECK(VS::Battle::CanApplyEquipmentUpSlot(nullptr, bytes.data()) == 0);
+  live.stats->weapon.blade = {.definition = "blade.native",
+                              .kind = VS::Content::ItemKind::kBlade};
+  CHECK(VS::Battle::CanApplyAirAttackUpSlot(nullptr, bytes.data()) == 1);
+  CHECK(VS::Battle::CanApplyEquipmentUpSlot(nullptr, bytes.data()) == 1);
+  CHECK(VS::Battle::CanApplyAirDefenseUpSlot(nullptr, bytes.data()) == 0);
+  live.stats->shield.base = {.definition = "shield.native",
+                             .kind = VS::Content::ItemKind::kShield};
+  CHECK(VS::Battle::CanApplyAirDefenseUpSlot(nullptr, bytes.data()) == 1);
+  live.stats->shield.base = {};
+  live.stats->limbs[2].armor.armor = {.definition = "helm.native",
+                                      .kind = VS::Content::ItemKind::kHelm};
+  CHECK(VS::Battle::CanApplyAirDefenseUpSlot(nullptr, bytes.data()) == 1);
+  live.stats->limbs[2].armor.armor = {};
+  CHECK(VS::Battle::CanApplyAirDefenseUpSlot(nullptr, bytes.data()) == 0);
 }
 
 TEST_CASE("Live hit prerequisite reads the action hit and impact byte",

@@ -234,7 +234,7 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
       return std::nullopt;
     }
     const auto& blade = actor->stats->weapon.blade;
-    return HeldBlade{.id = blade.id,
+    return HeldBlade{.present = Items::HasEquipment(blade),
                      .category = static_cast<std::uint8_t>(blade.category)};
   }
   bool IsTwoHanded(std::uint8_t category) override {

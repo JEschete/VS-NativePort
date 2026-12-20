@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ItemCatalog.hpp"
 #include "Menu/Status/EquipmentStats.hpp"
 
 namespace {
@@ -95,6 +96,40 @@ TEST_CASE("empty weapon resets stats but keeps its range panel enabled",
   CHECK(display.current_dp == 0);
   CHECK(state.primary[3] == 1);
   CHECK(state.range_risk[3] == 1);
+}
+
+TEST_CASE("Alias-free equipment status shows present loadout values",
+          "[equipment-stat-details][native-equipment-identity]") {
+  framework::EquipmentDetailsState state{};
+  framework::EquipmentDetailsDisplay display{};
+  items::WeaponLoadout weapon;
+  weapon.blade = {.definition = "blade.native",
+                  .kind = VS::Content::ItemKind::kBlade};
+  weapon.attributes.current_strength = 70000;
+  weapon.current_dp = 100;
+  static_cast<void>(status::PopulateWeaponStats(state, display, weapon, true));
+  CHECK(state.primary[0] == 70000);
+  CHECK(display.current_dp == 1);
+  items::ShieldLoadout shield;
+  shield.base = {.definition = "shield.native",
+                 .kind = VS::Content::ItemKind::kShield};
+  shield.attributes.current_strength = 50;
+  static_cast<void>(status::PopulateShieldStats(state, display, shield, true));
+  CHECK(state.primary[0] == 50);
+  items::ArmorLoadout armor;
+  armor.armor = {.definition = "helm.native",
+                 .kind = VS::Content::ItemKind::kHelm};
+  armor.attributes.current_strength = 75;
+  static_cast<void>(status::PopulateArmorStats(state, display, armor, true));
+  CHECK(state.primary[0] == 75);
+  items::AccessorySpawnLoadout accessory;
+  accessory.accessory = {.definition = "accessory.native",
+                         .kind = VS::Content::ItemKind::kAccessory};
+  accessory.current_strength = 90;
+  static_cast<void>(status::PopulateAccessoryStats(state, display, accessory));
+  CHECK(state.primary[0] == 90);
+  static_cast<void>(status::PopulateAccessoryStats(state, display, {}));
+  CHECK(state.primary[0] == 0);
 }
 
 TEST_CASE("shield details preserve byte type values and equipped status",

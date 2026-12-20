@@ -27,6 +27,8 @@
 #include "Content/DataStore.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
+#include "Content/EquipmentTemplateCatalog.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/ZndFile.hpp"
@@ -131,6 +133,25 @@ actors::CharacterTemplate Expected(
     }
   }
   return expected;
+}
+
+void ResolveExpectedEquipment(actors::TemplateEquipment& equipment,
+                              const content::ItemCatalog& items) {
+  const auto own = [&items](VS::Items::EquipmentPart& part) {
+    if (part.id == 0) return;
+    const auto ref = items.FindLegacy(part.id);
+    const auto* definition = ref ? items.Get(*ref) : nullptr;
+    if (definition == nullptr) FAIL("Missing expected equipment identity");
+    part.definition = definition->id;
+    part.kind = definition->kind;
+  };
+  own(equipment.weapon.blade);
+  own(equipment.weapon.grip);
+  for (auto& gem : equipment.weapon.gems) own(gem);
+  own(equipment.shield.base);
+  for (auto& gem : equipment.shield.gems) own(gem);
+  own(equipment.accessory.equipment);
+  for (auto& armor : equipment.armor) own(armor.equipment);
 }
 
 void CheckAiWord(const VS::Extract::SourceFile& battle, std::uint32_t built,
@@ -264,6 +285,10 @@ std::size_t CheckImports(const actors::EnemyTemplateSources& sources,
     // read from that ZUD's template is the template's own model.
     CHECK(init.zud_index == static_cast<std::int32_t>(import.template_index));
     auto expected = Expected(init, enemy, sources.special_slots, body);
+    if (!expected.equipment) FAIL("Missing expected equipment");
+    ResolveExpectedEquipment(
+        *expected.equipment,
+        sources.enemies.Dependencies().equipment.Components().Items());
     const auto built = actors::BuildEnemyTemplate(sources, *ref);
     if (!built) FAIL(built.error());
     auto live = actors::BuildLiveEnemyTemplate(enemy.id);

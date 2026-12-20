@@ -926,7 +926,7 @@ TEST_CASE("Shield menu keeps a one-handed weapon when equipping",
   FakeHost host;
   host.selected_choice = 1;
   host.AfterInput(kShields, 2);
-  host.held = inv::HeldBlade{.id = 5, .category = 2};
+  host.held = inv::HeldBlade{.present = true, .category = 2};
   host.SetShieldModel(1, {.model_id = 9, .material = 4});
   inv::ShieldMenuState state{.step = 1};
   CHECK(inv::UpdateShieldMenu(state, host, 0) == 0);
@@ -945,7 +945,7 @@ TEST_CASE("Shield menu frees the hand a two-handed weapon holds",
   FakeHost host;
   host.selected_choice = 1;
   host.AfterInput(kShields, 1);
-  host.held = inv::HeldBlade{.id = 5, .category = 6};
+  host.held = inv::HeldBlade{.present = true, .category = 6};
   host.two_handed[6] = true;
   inv::ShieldMenuState state{.step = 1};
   CHECK(inv::UpdateShieldMenu(state, host, 0) == 0);
@@ -959,7 +959,7 @@ TEST_CASE("Shield menu skips the hand check for an empty hand",
   FakeHost host;
   host.selected_choice = 1;
   host.AfterInput(kShields, 1);
-  host.held = inv::HeldBlade{.id = 0, .category = 0};
+  host.held = inv::HeldBlade{.present = false, .category = 0};
   inv::ShieldMenuState state{.step = 1};
   CHECK(inv::UpdateShieldMenu(state, host, 0) == 0);
   CHECK_FALSE(Called(host, "hands 0"));
@@ -986,8 +986,8 @@ TEST_CASE("Shield menu refuses a shield without Ashley's battle stats",
           "[equipment-menus]") {
   for (const std::optional<inv::HeldBlade> held :
        {std::optional<inv::HeldBlade>{},
-        std::optional{inv::HeldBlade{.id = 3, .category = 11}},
-        std::optional{inv::HeldBlade{.id = 3, .category = 0}}}) {
+        std::optional{inv::HeldBlade{.present = true, .category = 11}},
+        std::optional{inv::HeldBlade{.present = true, .category = 0}}}) {
     FakeHost host;
     host.selected_choice = 1;
     host.AfterInput(kShields, 1);

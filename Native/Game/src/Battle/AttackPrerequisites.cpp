@@ -50,17 +50,17 @@ bool CanApply(Effect effect, const PrerequisiteTarget& target) {
 bool HasArmor(const PrerequisiteTarget& target) {
   for (int limb = 0; static_cast<std::size_t>(limb) < target.LimbCount();
        ++limb) {
-    if (target.LimbArmorId(limb) != 0) return true;
+    if (target.HasLimbArmor(limb)) return true;
   }
   return false;
 }
 
 bool HasDefensiveGear(const PrerequisiteTarget& target) {
-  return HasArmor(target) || target.ShieldId() != 0;
+  return HasArmor(target) || target.HasShield();
 }
 
 bool HasAnyEquipment(const PrerequisiteTarget& target) {
-  return HasDefensiveGear(target) || target.BladeId() != 0;
+  return HasDefensiveGear(target) || target.HasBlade();
 }
 
 bool IsUndead(const PrerequisiteTarget& target) {
@@ -262,28 +262,28 @@ bool CanApplyCurse(const PrerequisiteTarget& target) {
 // (src/BATTLE/BATTLE.PRG/146C.c:10299; was
 // _hitPrerequisiteCanApplyAirAttackUp): needs a blade.
 bool CanApplyAirAttackUp(const PrerequisiteTarget& target) {
-  return CanApply(Effect::kAirAttackUp, target) && target.BladeId() != 0;
+  return CanApply(Effect::kAirAttackUp, target) && target.HasBlade();
 }
 
 // decomp: BATTLE.PRG hitPrerequisiteCanApplyFireAttackUp
 // (src/BATTLE/BATTLE.PRG/146C.c:10308; was
 // _hitPrerequisiteCanApplyFireAttackUp): needs a blade.
 bool CanApplyFireAttackUp(const PrerequisiteTarget& target) {
-  return CanApply(Effect::kFireAttackUp, target) && target.BladeId() != 0;
+  return CanApply(Effect::kFireAttackUp, target) && target.HasBlade();
 }
 
 // decomp: BATTLE.PRG hitPrerequisiteCanApplyEarthAttackUp
 // (src/BATTLE/BATTLE.PRG/146C.c:10317; was
 // _hitPrerequisiteCanApplyEarthAttackUp): needs a blade.
 bool CanApplyEarthAttackUp(const PrerequisiteTarget& target) {
-  return CanApply(Effect::kEarthAttackUp, target) && target.BladeId() != 0;
+  return CanApply(Effect::kEarthAttackUp, target) && target.HasBlade();
 }
 
 // decomp: BATTLE.PRG hitPrerequisiteCanApplyWaterAttackUp
 // (src/BATTLE/BATTLE.PRG/146C.c:10326; was
 // _hitPrerequisiteCanApplyWaterAttackUp): needs a blade.
 bool CanApplyWaterAttackUp(const PrerequisiteTarget& target) {
-  return CanApply(Effect::kWaterAttackUp, target) && target.BladeId() != 0;
+  return CanApply(Effect::kWaterAttackUp, target) && target.HasBlade();
 }
 
 // decomp: BATTLE.PRG hitPrerequisiteCanApplyAirDefenseUp

@@ -57,7 +57,7 @@ TEST_CASE("F02675 equipment cycling skips empty rows and favors R1",
   World world;
   world.detail.phase = 2;
   world.detail.selected_element = 9;
-  world.actors[0].equipment_ids[1] = 0;
+  world.actors[0].equipment_present[1] = false;
   world.frame.repeat = 12;
   world.row_flags[2] = 0x74050000;
   REQUIRE(st::UpdateEquipmentDetails(world.detail, world, 0) == 0);
@@ -103,7 +103,7 @@ TEST_CASE("F02676 list style and temporary cursor memory preserve owners",
   world.frame.cursor_memory = 0xA7;
   world.frame.animation_step = 128;
   world.actors[1].analyzed = false;
-  world.actors[1].equipment_ids[0] = 0;
+  world.actors[1].equipment_present[0] = false;
   REQUIRE(st::UpdateEquipmentList(world.list, world.detail, world, 0) == 0);
   CHECK(world.frame.cursor_memory == 0xA7);
   CHECK(world.list.phase == 1);

@@ -92,13 +92,13 @@ class World final : public status::EquipmentTerminalHost,
     frame.stick_x = frame.stick_y = 128;
     for (auto& actor : actors) {
       actor.limb_names.resize(body_parts);
-      actor.equipment_ids.resize(body_parts + 2);
+      actor.equipment_present.resize(body_parts + 2);
       for (std::size_t part = 0; part < body_parts; ++part) {
         actor.limb_names[part].legacy_index =
             static_cast<std::uint8_t>(part % status::kStatusLimbSlots + 1);
       }
-      std::ranges::fill(actor.equipment_ids, 1);
-      actor.accessory_id = 1;
+      std::ranges::fill(actor.equipment_present, true);
+      actor.has_accessory = true;
       actor.analyzed = true;
       actor.weapon_gem_slots = actor.shield_gem_slots = 3;
     }

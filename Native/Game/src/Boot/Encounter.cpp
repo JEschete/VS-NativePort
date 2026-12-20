@@ -268,6 +268,12 @@ EncounterActorState InspectActor(
   snapshot.weapon_category = actor.equipped_weapon_category;
   snapshot.weapon_blade = stats.weapon.blade.id;
   snapshot.weapon_grip = stats.weapon.grip.id;
+  if (stats.weapon.blade.id == 0) {
+    snapshot.weapon_blade_definition = stats.weapon.blade.definition;
+  }
+  if (stats.weapon.grip.id == 0) {
+    snapshot.weapon_grip_definition = stats.weapon.grip.definition;
+  }
   snapshot.weapon_model =
       static_cast<unsigned char>(stats.weapon.weapon_model_id);
   snapshot.shield_model =

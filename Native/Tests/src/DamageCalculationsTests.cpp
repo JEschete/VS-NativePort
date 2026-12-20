@@ -20,6 +20,7 @@
 #include "Battle/DamageCalculationsLive.hpp"
 #include "Battle/Hit.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -480,6 +481,23 @@ TEST_CASE(
   CHECK(w.Run(b::PhysicalDamageWithoutDebuffs, 0, 1) == 111);
   CHECK(w.owners.at(1).growth == std::vector<int>{1, 3, 0});
 }
+TEST_CASE("Physical auto affinity uses an alias-free blade as equipped",
+          "[damage-calculations][native-equipment-identity]") {
+  World world;
+  world.drawn.at(40) = 1;
+  world.hits.at(0).affinity = 0;
+  auto& weapon = world.owners.at(0).state.weapon;
+  weapon.blade = {.definition = "blade.native",
+                  .kind = VS::Content::ItemKind::kBlade};
+  weapon.class_affinity.affinities.at(0).at(2) = 40;
+  CHECK(world.Run(b::PhysicalDamageWithoutDebuffs, 0, 1) == 111);
+  CHECK(world.owners.at(1).growth == std::vector<int>{1, 3, 0});
+  weapon.blade = {};
+  world.owners.at(1).growth.clear();
+  CHECK(world.Run(b::PhysicalDamageWithoutDebuffs, 0, 1) == 101);
+  CHECK(world.owners.at(1).growth == std::vector<int>{1, 1, 0});
+}
+
 TEST_CASE("Physical PP wraps before signed division rather than after it",
           "[damage-calculations][F00409]") {
   World w;

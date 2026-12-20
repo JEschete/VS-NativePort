@@ -250,7 +250,7 @@ std::optional<TerminalActor> ActorView(int slot) {
     return std::nullopt;
   }
   TerminalActor result{
-      .accessory_id = stats->accessory.accessory.id,
+      .has_accessory = Items::HasEquipment(stats->accessory.accessory),
       .weapon_gem_slots =
           static_cast<std::uint8_t>(stats->weapon.grip.gem_slots),
       .shield_gem_slots =
@@ -258,15 +258,16 @@ std::optional<TerminalActor> ActorView(int slot) {
       .analyzed = stats->is_analyzed != 0,
       .statuses =
           static_cast<std::uint32_t>(Battle::LiveStatusIconFlags(stats))};
-  result.equipment_ids[0] = stats->weapon.blade.id;
-  result.equipment_ids[1] = stats->shield.base.id;
+  result.equipment_present[0] = Items::HasEquipment(stats->weapon.blade);
+  result.equipment_present[1] = Items::HasEquipment(stats->shield.base);
   result.limb_names.resize(stats->limbs.size());
-  result.equipment_ids.resize(stats->limbs.size() + 2);
+  result.equipment_present.resize(stats->limbs.size() + 2);
   for (std::size_t limb = 0; limb < stats->limbs.size(); ++limb) {
     result.limb_names[limb] = {stats->limbs[limb].name_index,
                                stats->limbs[limb].display_name,
                                stats->limbs[limb].compact_name};
-    result.equipment_ids[limb + 2] = stats->limbs[limb].armor.armor.id;
+    result.equipment_present[limb + 2] =
+        Items::HasEquipment(stats->limbs[limb].armor.armor);
   }
   return result;
 }

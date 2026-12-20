@@ -255,7 +255,7 @@ struct StrikeCandidates {
 };
 
 bool HasStrikableArmor(const DefenderLimb& limb) {
-  return limb.max_hp != 0 && limb.armor.armor.id != 0;
+  return limb.max_hp != 0 && HasEquipment(limb.armor.armor);
 }
 
 ItemsStatus CollectStrikeCandidates(StrikeReach reach,
@@ -264,7 +264,7 @@ ItemsStatus CollectStrikeCandidates(StrikeReach reach,
                                     StrikeCandidates& candidates) {
   if (reach != StrikeReach::kHitLimb) {
     if (!defender.weapon_drawn) return ItemsStatus::kActorOutOfRange;
-    if (*defender.weapon_drawn && defender.shield.base.id != 0) {
+    if (*defender.weapon_drawn && HasEquipment(defender.shield.base)) {
       candidates.Add(kShieldCandidate);
     }
   }
@@ -287,7 +287,7 @@ ItemsStatus GrowStruckPart(const ItemAction& action, EquipmentPart& part,
                            HitRatings attacker, GrowthNotices notices,
                            EquipmentGrowthHost& host) {
   auto status = ItemsStatus::kOk;
-  if (part.id == 0) return status;
+  if (!HasEquipment(part)) return status;
   if (attacker.class_id != 0) {
     KeepFirstRefusal(
         status,
@@ -345,7 +345,7 @@ ItemsStatus GrowAttackerWeaponRatings(const ItemAction& action,
   if (action.IsSpell()) return ItemsStatus::kOk;
   auto status = ItemsStatus::kOk;
   auto& blade = weapon.blade;
-  if (blade.id != 0) {
+  if (HasEquipment(blade)) {
     const GrowthNotices notices{kWeaponNoticeLabel, shows_notices};
     if (defender.class_id != 0) {
       KeepFirstRefusal(status,

@@ -375,8 +375,8 @@ std::int32_t LimbCount(std::span<const LimbName> names) {
 // decomp: MENU4.PRG getEquipmentListRowCount (src/MENU/MENU4.PRG/120.c:1135;
 // was _getEquipmentListRowCount).
 std::int32_t EquipmentRowCount(std::span<const LimbName> names,
-                               std::uint16_t accessory_id) {
+                               bool has_accessory) {
   constexpr std::int32_t kWeaponAndShieldRows = 2;
-  return LimbCount(names) + kWeaponAndShieldRows + (accessory_id != 0 ? 1 : 0);
+  return LimbCount(names) + kWeaponAndShieldRows + has_accessory;
 }
 }  // namespace VS::Menu::Status

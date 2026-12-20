@@ -163,10 +163,10 @@ class LiveQueue final : public DamageRecoveryQueue {
     resolution_.last_value = static_cast<std::uint32_t>(amount);
   }
   bool HasWeapon() override {
-    return StatsOf(target_stats_).weapon.blade.id != 0;
+    return Items::HasEquipment(StatsOf(target_stats_).weapon.blade);
   }
   bool HasShield() override {
-    return StatsOf(target_stats_).shield.base.id != 0;
+    return Items::HasEquipment(StatsOf(target_stats_).shield.base);
   }
   std::uint16_t WeaponPp() override {
     return StatsOf(target_stats_).weapon.current_pp;

@@ -108,7 +108,7 @@ bool ValidComponentRow(Framework::ItemRowsHost& host, int row) {
 
 std::optional<Framework::ItemRowText> GemText(Framework::ItemRowsHost& host,
                                               const Items::EquipmentPart& gem) {
-  if (gem.id != 0) {
+  if (Items::HasEquipment(gem)) {
     const auto* inventory = host.Inventory();
     if (inventory == nullptr) {
       host.Refuse("status transition: item definitions are unavailable");

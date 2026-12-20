@@ -124,7 +124,7 @@ struct LiveActor final : ResolutionActor {
   std::uint32_t DefaultLimb() override { return stats.default_target_limb; }
   std::size_t LimbCount() const override { return stats.limbs.size(); }
   bool Cancels() override { return stats.cancels_hit_results != 0; }
-  bool HasBlade() override { return stats.weapon.blade.id != 0; }
+  bool HasBlade() override { return Items::HasEquipment(stats.weapon.blade); }
   std::uint8_t DamageType() override {
     return static_cast<std::uint8_t>(stats.weapon.damage_type);
   }

@@ -102,10 +102,14 @@ void RestoreMovement(StatusLifecycleState& state, std::uint32_t requested,
 
 template <typename Operation>
 void EquippedAttributes(StatusLifecycleState& state, Operation operation) {
-  if (state.weapon.blade.id != 0) operation(state.weapon.attributes);
-  if (state.shield.base.id != 0) operation(state.shield.attributes);
+  if (Items::HasEquipment(state.weapon.blade)) {
+    operation(state.weapon.attributes);
+  }
+  if (Items::HasEquipment(state.shield.base)) {
+    operation(state.shield.attributes);
+  }
   for (auto& limb : state.limbs) {
-    if (limb.armor.armor.id != 0) operation(limb.armor.attributes);
+    if (Items::HasEquipment(limb.armor.armor)) operation(limb.armor.attributes);
   }
 }
 
@@ -113,7 +117,7 @@ template <typename Label>
 void GrowElement(StatusLifecycleState& state, Items::EquipmentPart& part,
                  Label label, const ElementEnchantment& pair,
                  StatusLifecycleWorld& world) {
-  if (part.id == 0) return;
+  if (!Items::HasEquipment(part)) return;
   const auto increase = static_cast<std::size_t>(pair.increased_affinity);
   const auto decrease = static_cast<std::size_t>(pair.decreased_affinity);
   if (part.affinities.at(increase) < kGrowthLimit &&

@@ -40,6 +40,7 @@
 #include "Content/WeaponComponentCatalog.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Items/EquipmentStats.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Actors {
@@ -89,19 +90,6 @@ std::optional<std::uint32_t> WeaponModelNumber(
     return std::nullopt;
   }
   return number;
-}
-
-// The legacy number a part's sub id counts from: its own kind's for blades,
-// grips and gems, the shield range's for everything worn.
-std::int64_t SubIdBase(Content::ItemKind kind) {
-  const auto counted = kind == Content::ItemKind::kBlade ||
-                               kind == Content::ItemKind::kGrip ||
-                               kind == Content::ItemKind::kGem
-                           ? kind
-                           : Content::ItemKind::kShield;
-  const auto range = std::ranges::find(Content::kItemKindRanges, counted,
-                                       &Content::ItemKindRange::kind);
-  return static_cast<std::int64_t>(range->first) - 1;
 }
 
 class TemplateBuilder {
@@ -232,20 +220,15 @@ class TemplateBuilder {
   }
 
   void Identify(const Content::ItemCatalog& items, Content::ItemRef ref,
-                Items::EquipmentPart& part) {
+                Content::ItemKind family, Items::EquipmentPart& part) {
     const auto* item = items.Get(ref);
     if (item == nullptr) {
       Refuse("equipment names an item its catalog did not issue");
       return;
     }
-    if (!item->legacy_id) {
-      Refuse("equipment definition has no supported presentation mapping");
-      return;
-    }
-    part.id = Fit<std::uint16_t>("item number", *item->legacy_id);
-    part.sub_id = Fit<std::int8_t>(
-        "item sub id",
-        static_cast<std::int64_t>(*item->legacy_id) - SubIdBase(item->kind));
+    const auto bound =
+        Items::ReadEquipmentIdentity(part, item->id, family, items);
+    if (!bound) Refuse(bound.error());
   }
 
   void Attributes(const Content::EquipmentAttributes& from,
@@ -434,7 +417,7 @@ class TemplateBuilder {
         return;
       }
       auto& part = parts[at];
-      Identify(components.Items(), gem->item, part);
+      Identify(components.Items(), gem->item, Content::ItemKind::kGem, part);
       Attributes(gem->attributes, part);
       part.gem_effects = Fit<std::uint8_t>("gem effect", gem->effect);
       Ratings("class", gem->classes, part.classes);
@@ -445,7 +428,8 @@ class TemplateBuilder {
   void Blade(const Content::BladeTemplateDefinition& blade,
              Items::WeaponSpawnLoadout& weapon) {
     auto& part = weapon.blade;
-    Identify(Equipment().Components().Items(), blade.item, part);
+    Identify(Equipment().Components().Items(), blade.item,
+             Content::ItemKind::kBlade, part);
     part.weapon_model_id = ModelNumber(blade.model);
     part.category = Fit<std::uint8_t>("category", blade.category);
     Attributes(blade.attributes, part);
@@ -470,7 +454,8 @@ class TemplateBuilder {
 
   std::uint32_t Grip(const Content::GripTemplateDefinition& grip,
                      Items::EquipmentPart& part) {
-    Identify(Equipment().Components().Items(), grip.item, part);
+    Identify(Equipment().Components().Items(), grip.item,
+             Content::ItemKind::kGrip, part);
     part.category = Fit<std::uint8_t>("category", grip.category);
     Attributes(grip.attributes, part);
     part.gem_slots = Within<std::uint8_t>("gem capacity", grip.gem_capacity, 0,
@@ -522,7 +507,8 @@ class TemplateBuilder {
   // A shield, accessory or armour part; returns its material code.
   std::uint8_t Worn(const Content::ArmorTemplateDefinition& worn,
                     Items::EquipmentPart& part) {
-    Identify(Equipment().ArmorTemplates().Items(), worn.item, part);
+    Identify(Equipment().ArmorTemplates().Items(), worn.item,
+             Content::ItemKind::kShield, part);
     part.category = Fit<std::uint8_t>("category", worn.category);
     Attributes(worn.attributes, part);
     Durability(worn.durability, part);

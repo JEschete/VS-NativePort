@@ -230,6 +230,8 @@ struct EncounterActorState {
   int weapon_category = 0;
   int weapon_blade = 0;
   int weapon_grip = 0;
+  std::string weapon_blade_definition{};
+  std::string weapon_grip_definition{};
   int weapon_model = 0;
   int shield_model = 0;
   std::uint32_t actor_flags = 0;

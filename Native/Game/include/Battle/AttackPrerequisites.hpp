@@ -40,10 +40,9 @@ class PrerequisiteTarget {
   [[nodiscard]] virtual std::size_t LimbCount() const {
     return kArmorLimbCount;
   }
-  // The armour id on a limb, 0 when the limb is bare.
-  [[nodiscard]] virtual int LimbArmorId(int limb) const = 0;
-  [[nodiscard]] virtual int ShieldId() const = 0;
-  [[nodiscard]] virtual int BladeId() const = 0;
+  [[nodiscard]] virtual bool HasLimbArmor(int limb) const = 0;
+  [[nodiscard]] virtual bool HasShield() const = 0;
+  [[nodiscard]] virtual bool HasBlade() const = 0;
 };
 
 // What decides one hit's prerequisite: the hit within the action, its rule

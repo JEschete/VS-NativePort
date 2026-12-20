@@ -56,7 +56,7 @@ void ApplyEnchantment(Items::ClassAffinityCurrent& affinity,
 // decomp: func_80086EA4 (src/BATTLE/BATTLE.PRG/146C.c:13666).
 bool ApplyWeaponElementEnchantment(Items::WeaponLoadout& weapon,
                                    const ElementEnchantment& change) {
-  if (weapon.blade.id == 0) return true;
+  if (!Items::HasEquipment(weapon.blade)) return true;
   if (!ValidAffinities(change)) return false;
   ApplyEnchantment(weapon.class_affinity, weapon.affinity_modifiers, change);
   return true;
@@ -66,17 +66,18 @@ bool ApplyWeaponElementEnchantment(Items::WeaponLoadout& weapon,
 bool ApplyArmorElementEnchantment(Items::ShieldLoadout& shield,
                                   std::span<Items::ArmorLoadout> armor,
                                   const ElementEnchantment& change) {
-  if (shield.base.id == 0 && std::ranges::none_of(armor, [](const auto& limb) {
-        return limb.armor.id != 0;
+  if (!Items::HasEquipment(shield.base) &&
+      std::ranges::none_of(armor, [](const auto& limb) {
+        return Items::HasEquipment(limb.armor);
       })) {
     return true;
   }
   if (!ValidAffinities(change)) return false;
-  if (shield.base.id != 0) {
+  if (Items::HasEquipment(shield.base)) {
     ApplyEnchantment(shield.class_affinity, shield.affinity_modifiers, change);
   }
   for (auto& limb : armor) {
-    if (limb.armor.id != 0) {
+    if (Items::HasEquipment(limb.armor)) {
       ApplyEnchantment(limb.class_affinity, limb.affinity_modifiers, change);
     }
   }

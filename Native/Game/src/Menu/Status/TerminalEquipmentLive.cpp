@@ -373,7 +373,8 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
  private:
   VS::Battle::ActorStats* Selected() { return Stats(frame.selected_actor - 1); }
   static bool ValidRow(const VS::Battle::ActorStats& actor, int row) {
-    const int count = LimbRows(actor) + 2 + (actor.accessory.accessory.id != 0);
+    const int count =
+        LimbRows(actor) + 2 + Items::HasEquipment(actor.accessory.accessory);
     return row >= 0 && row < count;
   }
   static Framework::ItemRowText Format(const VS::Battle::ActorStats& actor,

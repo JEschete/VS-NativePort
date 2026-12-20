@@ -787,6 +787,59 @@ TEST_CASE("Native part rows refuse an unbound catalog",
         std::vector<std::string>{"item text: no inventory model is bound"});
 }
 
+TEST_CASE("Alias-free equipment refuses numeric-only row text explicitly",
+          "[menu][menu-rows-details][native-equipment-identity]") {
+  using VS::Content::ItemKind;
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      Required(VS::Content::ItemCatalog::Create(
+          {{.id = "blade.native", .kind = ItemKind::kBlade},
+           {.id = "grip.native", .kind = ItemKind::kGrip},
+           {.id = "shield.native", .kind = ItemKind::kShield},
+           {.id = "helm.native", .kind = ItemKind::kHelm},
+           {.id = "gem.native", .kind = ItemKind::kGem}})));
+  FakeRows fake;
+  fake.inventory =
+      Required(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  fw::ItemRowText row;
+  SECTION("blade") {
+    auto blade = Blade();
+    blade.definition = "blade.native";
+    row = fw::FormatBladeRow(fake, blade, fake.buffer);
+  }
+  SECTION("grip") {
+    auto grip = Grip();
+    grip.definition = "grip.native";
+    row = fw::FormatGripRow(fake, grip, fake.buffer);
+  }
+  SECTION("gem") {
+    row = fw::FormatGemRow(fake, {.definition = "gem.native"}, fake.buffer);
+  }
+  SECTION("armor") {
+    auto armor = Armor();
+    armor.definition = "helm.native";
+    row = fw::FormatInventoryArmorRow(fake, armor, fake.buffer);
+  }
+  SECTION("weapon") {
+    auto weapon = Weapon();
+    weapon.blade.definition = "blade.native";
+    weapon.grip.definition = "grip.native";
+    weapon.gems.clear();
+    const auto handle = Required(fake.inventory.Deliver(weapon));
+    row = fw::FormatInventoryWeaponRow(fake, handle, fake.buffer);
+  }
+  SECTION("shield") {
+    auto shield = Shield();
+    shield.base.definition = "shield.native";
+    shield.gems.clear();
+    const auto handle = Required(fake.inventory.Deliver(shield));
+    row = fw::FormatInventoryShieldRow(fake, handle, fake.buffer);
+  }
+  CHECK(row.description == kEmptyText);
+  CHECK((!row.name || row.name->source != TextSource::kNames));
+  REQUIRE(fake.refusals.size() == 1);
+  CHECK(fake.refusals.front().contains("no legacy text mapping"));
+}
+
 // ---------------------------------------------------------------- detail rows
 
 items::ItemHandle AddSampleWeapon(FakeRows& fake) {
@@ -804,6 +857,30 @@ TEST_CASE("Weapon component rows place the blade and grip",
                                  "Deactivate(12)", "Place(12,162,50,158,0)"});
   CHECK(fake.row_texts == std::vector<TextRef>{NameRow(5), NameRow(100)});
   CHECK(fake.refusals.empty());
+}
+
+TEST_CASE(
+    "Alias-free components refuse insertion instead of drawing empty rows",
+    "[menu][menu-rows-details][native-equipment-identity]") {
+  FakeRows fake;
+  const auto original = fake.inventory.Items().Definitions();
+  std::vector<VS::Content::ItemDefinition> definitions(original.begin(),
+                                                       original.end());
+  definitions.push_back(
+      {.id = "gem.native", .kind = VS::Content::ItemKind::kGem});
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      Required(VS::Content::ItemCatalog::Create(std::move(definitions))));
+  fake.inventory =
+      Required(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  auto weapon = Weapon();
+  weapon.gems = {items::GemItem{.definition = "gem.native"}};
+  const auto handle = Required(fake.inventory.Deliver(weapon));
+  CHECK(fw::CreateWeaponComponentRow(fake, 3, handle, false) == nullptr);
+  CHECK(fake.placements.empty());
+  CHECK(fake.row_texts.empty());
+  CHECK(std::ranges::any_of(fake.refusals, [](const auto& refusal) {
+    return refusal.contains("no legacy text mapping");
+  }));
 }
 
 TEST_CASE("Weapon component rows style the blade row",

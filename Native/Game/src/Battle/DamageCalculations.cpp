@@ -111,7 +111,7 @@ std::optional<Calculation> Prepare(const DamageTarget* source,
   }
   c.source_affinity =
       c.hit.affinity == 0
-          ? (c.source_drawn && c.from.weapon.blade.id != 0
+          ? (c.source_drawn && Items::HasEquipment(c.from.weapon.blade)
                  ? BestAffinity(c.from.weapon.class_affinity.affinities.at(0))
                  : 0)
           : static_cast<std::uint8_t>(c.hit.affinity - 1);

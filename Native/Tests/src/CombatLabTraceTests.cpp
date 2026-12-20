@@ -621,6 +621,25 @@ TEST_CASE("Combat Lab traces retain native item identities without aliases",
   CHECK(state.items.back().definition == "consumable.practice");
 }
 
+TEST_CASE(
+    "Combat Lab actor traces distinguish native equipment from empty parts",
+    "[combat][encounter][trace][native-equipment-identity]") {
+  TraceScope scope;
+  auto state = SampleState();
+  auto native = state.actors.front();
+  native.slot = 3;
+  native.weapon_blade_definition = "blade.practice-knife";
+  native.weapon_grip_definition = "grip.practice-hilt";
+  state.actors.push_back(native);
+  const auto frame = FlushedFrame(scope, state);
+  const auto& actors = frame.at("data").at("actors");
+  CHECK_FALSE(actors.at(0).contains("weapon_blade_definition"));
+  CHECK_FALSE(actors.at(0).contains("weapon_grip_definition"));
+  CHECK(actors.at(1).at("weapon_blade_definition") == "blade.practice-knife");
+  CHECK(actors.at(1).at("weapon_grip_definition") == "grip.practice-hilt");
+  CHECK(state.actors.back().weapon_blade_definition == "blade.practice-knife");
+}
+
 TEST_CASE("Combat Lab trace preserves read-only game-over and render state",
           "[combat][encounter][trace]") {
   TraceScope scope;

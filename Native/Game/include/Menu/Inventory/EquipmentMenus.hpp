@@ -125,7 +125,7 @@ struct ShieldModel {
 };
 // The blade Ashley holds (vs_battle_characterState->stats).
 struct HeldBlade {
-  std::uint16_t id = 0;
+  bool present = false;
   std::uint8_t category = 0;
 };
 

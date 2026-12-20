@@ -171,7 +171,7 @@ EquipmentStatsEffects PopulateWeaponStats(
   Reset(state, display);
   SetRangeRisk(state, {0, 0, 0, kRangeRiskShown});
 
-  if (weapon.blade.id != 0) {
+  if (Items::HasEquipment(weapon.blade)) {
     CopyCurrentClassAffinity(state, weapon.class_affinity);
     CopyBaselineClassAffinity(state, weapon.baseline);
     state.stats[kEquippedStat] = static_cast<std::int16_t>(equipped);
@@ -197,7 +197,7 @@ EquipmentStatsEffects PopulateShieldStats(
   state.subtype = framework::equipment_subtype::kShield;
   Reset(state, display);
 
-  if (shield.base.id != 0) {
+  if (Items::HasEquipment(shield.base)) {
     CopyCurrentClassAffinity(state, shield.class_affinity);
     CopyBaselineClassAffinity(state, shield.baseline);
     state.stats[kEquippedStat] = static_cast<std::int16_t>(equipped);
@@ -220,7 +220,7 @@ EquipmentStatsEffects PopulateArmorStats(
   state.subtype = framework::equipment_subtype::kArmor;
   Reset(state, display);
 
-  if (armor.armor.id != 0) {
+  if (Items::HasEquipment(armor.armor)) {
     CopyCurrentClassAffinity(state, armor.class_affinity);
     CopyBaselineClassAffinity(state, armor.baseline);
     state.stats[kEquippedStat] = static_cast<std::int16_t>(equipped);
@@ -242,7 +242,7 @@ EquipmentStatsEffects PopulateAccessoryStats(
   state.subtype = framework::equipment_subtype::kAccessory;
   Reset(state, display);
 
-  if (accessory.accessory.id != 0) {
+  if (Items::HasEquipment(accessory.accessory)) {
     for (std::size_t i = 0; i < kEquipmentClassStats; ++i) {
       const std::size_t source = i % kClassesPerPart;
       state.stats[kClassStats + i] = SignedWord(accessory.classes[source]);

@@ -739,10 +739,10 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     if (stats == nullptr) {
       return std::nullopt;
     }
-    return EquippedModels{.has_blade = stats->weapon.blade.id != 0,
+    return EquippedModels{.has_blade = Items::HasEquipment(stats->weapon.blade),
                           .weapon_model = stats->weapon.weapon_model_id,
                           .blade_material = stats->weapon.blade.material,
-                          .has_shield = stats->shield.base.id != 0,
+                          .has_shield = Items::HasEquipment(stats->shield.base),
                           .shield_model = stats->shield.weapon_model_id,
                           .shield_material = stats->shield.base.material};
   }

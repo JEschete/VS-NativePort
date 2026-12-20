@@ -37,7 +37,7 @@ bool CopyPresentGems(std::vector<std::optional<GemItem>>& looted,
                      const Content::ItemCatalog& catalog) {
   looted.resize(base.size());
   for (std::size_t i = 0; i < kWeaponGemCount; ++i) {
-    if (base[i].id == 0) continue;
+    if (!HasEquipment(base[i])) continue;
     GemItem gem;
     if (!Copied(WriteInventoryGemStats(gem, base[i], catalog))) return false;
     looted[i] = std::move(gem);
@@ -214,7 +214,7 @@ void QueueEnemyLoot(const EnemyDrops& enemy, LootList& list, ItemRandom& random,
                                catalog);
   for (std::size_t limb = 0; limb < enemy.limb_armor.size(); ++limb) {
     const auto& armor = enemy.limb_armor[limb];
-    if (armor.armor.id != 0) {
+    if (HasEquipment(armor.armor)) {
       dropped |= RollArmorDrop(loot.armor, armor,
                                enemy.equipment_drop_chances.armor[limb], random,
                                catalog);

@@ -103,7 +103,7 @@ void ApplyLiveWeaponElementEnchantment(VS::Battle::ActorStats* pointer,
                                        int increased, int decreased,
                                        int amount) {
   auto& stats = StatsOf(pointer);
-  if (stats.weapon.blade.id == 0) return;
+  if (!Items::HasEquipment(stats.weapon.blade)) return;
   auto weapon = stats.weapon;
   Require(ApplyWeaponElementEnchantment(weapon, {increased, decreased, amount}),
           "Weapon enchantment refused its affinity indices");
@@ -116,23 +116,23 @@ void ApplyLiveArmorElementEnchantment(VS::Battle::ActorStats* pointer,
                                       int amount) {
   auto& stats = StatsOf(pointer);
   Items::ShieldLoadout shield{};
-  if (stats.shield.base.id != 0) {
+  if (Items::HasEquipment(stats.shield.base)) {
     shield = stats.shield;
   }
   std::vector<Items::ArmorLoadout> armor(stats.limbs.size());
   for (std::size_t index = 0; index < armor.size(); ++index) {
-    if (stats.limbs[index].armor.armor.id != 0) {
+    if (Items::HasEquipment(stats.limbs[index].armor.armor)) {
       armor.at(index) = stats.limbs[index].armor;
     }
   }
   Require(ApplyArmorElementEnchantment(shield, armor,
                                        {increased, decreased, amount}),
           "Armor enchantment refused its affinity indices");
-  if (stats.shield.base.id != 0) {
+  if (Items::HasEquipment(stats.shield.base)) {
     stats.shield = shield;
   }
   for (std::size_t index = 0; index < armor.size(); ++index) {
-    if (stats.limbs[index].armor.armor.id != 0) {
+    if (Items::HasEquipment(stats.limbs[index].armor.armor)) {
       stats.limbs[index].armor = armor.at(index);
     }
   }

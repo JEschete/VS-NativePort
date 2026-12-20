@@ -59,7 +59,17 @@ number before writing records. Room/event import-number maps include only
 definitions with an original number; this does not invent an event encoding for
 native-only items.
 
-Numeric-only presentation, item-use, equipment and enemy bindings still require
-their explicit mapping and refuse unsupported definitions. Their native adoption, name/help rendering, remaining action
-consumers and real gameplay acceptance remain #499 work. These data slices do
-not establish complete authored-item playability or retire those bridges.
+Equipment carries the same identity. `Items::EquipmentPart` holds its item
+`definition` and `kind`; its numeric `id`/`sub_id` are import mappings only, and
+zero means no mapping, not absent equipment. `Items::HasEquipment` and
+`Items::EquipmentKind` decide presence and kind for spawning, affinity, loot,
+damage, preview, status, recovery and menu readers. Enemy blade and grip
+loadouts can name native-only items, and native save validation compares the
+equipment's definition, kind and mappings.
+
+Item names/help, item use, workshop setup, loot, rename and sorting still
+require an import number and refuse native-only definitions, and equipment
+appearance still selects a numeric WEP model.
+Their native adoption and authored-item gameplay acceptance are
+[#648](https://github.com/JEschete/VS-NativePort/issues/648); the action-table
+bridge is [#647](https://github.com/JEschete/VS-NativePort/issues/647).

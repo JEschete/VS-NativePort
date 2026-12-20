@@ -80,18 +80,18 @@ class LivePrerequisiteTarget final : public battle::PrerequisiteTarget {
   [[nodiscard]] std::size_t LimbCount() const override {
     return stats_ != nullptr ? stats_->limbs.size() : 0;
   }
-  [[nodiscard]] int LimbArmorId(int limb) const override {
+  [[nodiscard]] bool HasLimbArmor(int limb) const override {
     if (stats_ == nullptr || limb < 0 ||
         static_cast<std::size_t>(limb) >= stats_->limbs.size()) {
-      return 0;
+      return false;
     }
-    return stats_->limbs[limb].armor.armor.id;
+    return VS::Items::HasEquipment(stats_->limbs[limb].armor.armor);
   }
-  [[nodiscard]] int ShieldId() const override {
-    return stats_ != nullptr ? stats_->shield.base.id : 0;
+  [[nodiscard]] bool HasShield() const override {
+    return stats_ != nullptr && VS::Items::HasEquipment(stats_->shield.base);
   }
-  [[nodiscard]] int BladeId() const override {
-    return stats_ != nullptr ? stats_->weapon.blade.id : 0;
+  [[nodiscard]] bool HasBlade() const override {
+    return stats_ != nullptr && VS::Items::HasEquipment(stats_->weapon.blade);
   }
 
  private:

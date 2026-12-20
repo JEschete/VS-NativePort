@@ -168,7 +168,7 @@ ComponentDescription Highlight(ComponentContext& context, int row,
 
 ComponentDescription SelectGem(ComponentContext& context,
                                const Items::EquipmentPart& gem) {
-  if (gem.id == 0) {
+  if (!Items::HasEquipment(gem)) {
     const auto description = NoGems(context.text);
     if (description) {
       context.display.HideComponentBars();
@@ -190,6 +190,9 @@ ComponentDescription SelectGem(ComponentContext& context,
 ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
                                             const Items::EquipmentPart& blade,
                                             std::span<std::uint8_t> buffer) {
+  if (Items::HasEquipment(blade) && blade.id == 0) {
+    return Refuse(host, "status component: blade has no legacy text mapping");
+  }
   const auto hands = host.WeaponHands();
   if (blade.category == 0 || blade.category > hands.size()) {
     return Refuse(host, "status component: blade category outside hand table");
@@ -213,6 +216,9 @@ ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
 ComponentDescription FormatGripDescription(Framework::ItemTextHost& host,
                                            const Items::EquipmentPart& grip,
                                            std::span<std::uint8_t> buffer) {
+  if (Items::HasEquipment(grip) && grip.id == 0) {
+    return Refuse(host, "status component: grip has no legacy text mapping");
+  }
   DescriptionBuilder description(host);
   description.Argument(kGripArgument,
                        Help(host, grip.category + text::kShortGrip - 1));
@@ -225,6 +231,9 @@ ComponentDescription FormatGripDescription(Framework::ItemTextHost& host,
 ComponentDescription CopyGemDescription(Framework::ItemTextHost& host,
                                         const Items::EquipmentPart& gem,
                                         std::span<std::uint8_t> buffer) {
+  if (Items::HasEquipment(gem) && gem.id == 0) {
+    return Refuse(host, "status component: gem has no legacy text mapping");
+  }
   const auto source = Help(host, gem.id - kGemDescriptionBias);
   constexpr auto kCopyBytes = Framework::kRowDescriptionBufferBytes;
   if (source.size() < kCopyBytes || buffer.size() < kCopyBytes) {
@@ -302,7 +311,7 @@ ComponentDescription AccessoryDescription(
     Framework::ItemTextHost& host,
     const Items::AccessorySpawnLoadout& accessory,
     std::span<std::uint8_t> buffer) {
-  if (accessory.accessory.id == 0) {
+  if (!Items::HasEquipment(accessory.accessory)) {
     return Refuse(host, "status component: absent accessory (#418)");
   }
   Items::ArmorLoadout loadout{};

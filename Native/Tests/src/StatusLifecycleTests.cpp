@@ -19,6 +19,7 @@
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusLifecycle.hpp"
 #include "Battle/StatusLifecycleLive.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "Extract/StatusConversion.hpp"
 #include "Items/EquipmentAffinity.hpp"
@@ -238,6 +239,30 @@ TEST_CASE("Used mobility indices refuse before removal or timer writes",
   CHECK(world.events.empty());
   REQUIRE(battle::RemoveActorStatuses(state, 0x60, world));
   CHECK(state.strength.current == 101);
+}
+
+TEST_CASE("Alias-free equipment participates in status restoration and growth",
+          "[status-lifecycle][native-equipment-identity]") {
+  auto state = Actor();
+  state.weapon.blade = {.definition = "blade.native",
+                        .kind = VS::Content::ItemKind::kBlade};
+  state.weapon.attributes = {1, 70, 2, 80, 3, 90};
+  state.shield.base = {.definition = "shield.native",
+                       .kind = VS::Content::ItemKind::kShield};
+  state.shield.attributes = {1, 15, 2, 25, 3, 35};
+  state.limbs[2].armor.armor = {.definition = "helm.native",
+                                .kind = VS::Content::ItemKind::kHelm};
+  state.limbs[2].armor.attributes = {1, 10, 2, 20, 3, 30};
+  state.limbs[3].armor.attributes = {1, 10, 2, 20, 3, 30};
+  World world;
+  REQUIRE(battle::RemoveActorStatuses(state, 0x100000 | 0x200000, world));
+  CHECK(state.weapon.attributes.current_strength == 70);
+  CHECK(state.shield.attributes.current_intelligence == 25);
+  CHECK(state.limbs[2].armor.attributes.current_strength == 10);
+  CHECK(state.limbs[3].armor.attributes.current_strength == 1);
+  CHECK(state.weapon.blade.affinities[1] == 1);
+  CHECK(state.weapon.blade.affinities[3] == -1);
+  CHECK(state.weapon.blade.definition == "blade.native");
 }
 
 TEST_CASE(

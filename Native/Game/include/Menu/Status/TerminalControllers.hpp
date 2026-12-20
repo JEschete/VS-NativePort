@@ -31,9 +31,8 @@ enum class TerminalSound : std::uint8_t { kChange, kLeave, kSelect, kInvalid };
 
 struct TerminalActor {
   std::vector<LimbName> limb_names = std::vector<LimbName>(kStatusLimbSlots);
-  std::vector<std::uint16_t> equipment_ids =
-      std::vector<std::uint16_t>(kStatusLimbSlots + 2);
-  std::uint16_t accessory_id = 0;
+  std::vector<bool> equipment_present = std::vector<bool>(kStatusLimbSlots + 2);
+  bool has_accessory = false;
   std::uint8_t weapon_gem_slots = 0;
   std::uint8_t shield_gem_slots = 0;
   bool analyzed = false;

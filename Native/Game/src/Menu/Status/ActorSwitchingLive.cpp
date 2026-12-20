@@ -328,6 +328,7 @@ int LiveEquipmentRowCount() {
     Refuse("EquipmentRowCount", "no stats record for the selected actor");
     return 0;
   }
-  return EquipmentRowCount(LimbNamesOf(*stats), stats->accessory.accessory.id);
+  return EquipmentRowCount(LimbNamesOf(*stats),
+                           Items::HasEquipment(stats->accessory.accessory));
 }
 }  // namespace VS::Menu::Status

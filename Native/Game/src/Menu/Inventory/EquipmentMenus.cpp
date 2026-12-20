@@ -507,7 +507,7 @@ std::optional<std::int32_t> UpdateShieldMenu(ShieldMenuState& state,
       std::optional<HeldBlade> held;
       if (choice->item) {
         held = host.HeldWeapon();
-        if (!held || (held->id != 0 && !IsWeaponCategory(held->category))) {
+        if (!held || (held->present && !IsWeaponCategory(held->category))) {
           return std::nullopt;
         }
       }
@@ -531,7 +531,7 @@ std::optional<std::int32_t> UpdateShieldMenu(ShieldMenuState& state,
         state.model_id = model.model_id;
         state.material = model.material;
         // A shield frees the hand a two-handed weapon holds.
-        if (held->id != 0 && host.IsTwoHanded(held->category)) {
+        if (held->present && host.IsTwoHanded(held->category)) {
           host.UnequipWeapon();
         }
         host.EquipShield(*choice->item);

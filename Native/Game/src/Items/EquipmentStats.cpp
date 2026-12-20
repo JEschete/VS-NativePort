@@ -229,44 +229,83 @@ void BuildArmorStatsFromPart(ArmorLoadout& target, const ArmorInit& source) {
 namespace {
 using Result = std::expected<void, std::string>;
 
-Result ReadIdentity(EquipmentPart& target, std::string_view id,
-                    Content::ItemKind family,
-                    const Content::ItemCatalog& catalog) {
+bool KindFits(Content::ItemKind kind, Content::ItemKind family) {
+  return kind == family || (family == Content::ItemKind::kShield &&
+                            kind >= Content::ItemKind::kShield &&
+                            kind <= Content::ItemKind::kAccessory);
+}
+
+std::int8_t ImportSubId(const Content::ItemDefinition& definition) {
+  if (!definition.legacy_id) return 0;
+  const auto family = definition.kind >= Content::ItemKind::kShield &&
+                              definition.kind <= Content::ItemKind::kAccessory
+                          ? Content::ItemKind::kShield
+                          : definition.kind;
+  const auto range = std::ranges::find(Content::kItemKindRanges, family,
+                                       &Content::ItemKindRange::kind);
+  return static_cast<std::int8_t>(*definition.legacy_id - (range->first - 1));
+}
+}  // namespace
+
+std::optional<Content::ItemKind> EquipmentKind(const EquipmentPart& part) {
+  return part.definition.empty() && !part.kind
+             ? Content::LegacyItemKind(part.id)
+             : part.kind;
+}
+
+Result ReadEquipmentIdentity(EquipmentPart& target, std::string_view id,
+                             Content::ItemKind family,
+                             const Content::ItemCatalog& catalog) {
   const auto reference = catalog.Find(id);
   const auto* definition = reference ? catalog.Get(*reference) : nullptr;
   if (definition == nullptr) {
     return std::unexpected(
         std::format("unknown equipment definition '{}'", id));
   }
-  const bool armor = family == Content::ItemKind::kShield &&
-                     definition->kind >= Content::ItemKind::kShield &&
-                     definition->kind <= Content::ItemKind::kAccessory;
-  if (definition->kind != family && !armor) {
+  if (definition->kind > Content::ItemKind::kGem ||
+      !KindFits(definition->kind, family)) {
     return std::unexpected(
         std::format("equipment '{}' has the wrong kind", id));
   }
-  const auto range = std::ranges::find(Content::kItemKindRanges, family,
-                                       &Content::ItemKindRange::kind);
-  if (range == Content::kItemKindRanges.end()) {
-    return std::unexpected("unknown equipment family");
-  }
-  if (!definition->legacy_id) {
-    return std::unexpected(std::format(
-        "equipment '{}' has no supported presentation mapping", id));
-  }
-  const auto sub =
-      static_cast<std::int64_t>(*definition->legacy_id) - (range->first - 1);
-  if (!std::in_range<std::uint16_t>(*definition->legacy_id) ||
-      !std::in_range<std::int8_t>(sub)) {
-    return std::unexpected(std::format(
-        "equipment '{}' has no supported presentation mapping", id));
-  }
-  target.id = static_cast<std::uint16_t>(*definition->legacy_id);
-  target.sub_id = static_cast<std::int8_t>(sub);
+  target.definition = definition->id;
+  target.kind = definition->kind;
+  target.id = static_cast<std::uint16_t>(definition->legacy_id.value_or(0));
+  target.sub_id = ImportSubId(*definition);
   target.inventory_item.reset();
   return {};
 }
 
+std::expected<std::string, std::string> EquipmentDefinition(
+    const EquipmentPart& source, const Content::ItemCatalog& catalog,
+    Content::ItemKind family) {
+  const auto reference = source.definition.empty()
+                             ? catalog.FindLegacy(source.id)
+                             : catalog.Find(source.definition);
+  const auto* definition = reference ? catalog.Get(*reference) : nullptr;
+  if (definition == nullptr) {
+    return std::unexpected(
+        std::format("equipment '{}' (import {}) has no definition",
+                    source.definition, source.id));
+  }
+  if (definition->kind > Content::ItemKind::kGem ||
+      !KindFits(definition->kind, family)) {
+    return std::unexpected("equipment definition has the wrong kind");
+  }
+  if (!source.definition.empty() || source.kind) {
+    if (source.definition != definition->id ||
+        source.kind != definition->kind) {
+      return std::unexpected("equipment kind disagrees with its definition");
+    }
+    if (source.id != definition->legacy_id.value_or(0) ||
+        source.sub_id != ImportSubId(*definition)) {
+      return std::unexpected(
+          "equipment import mapping disagrees with its definition");
+    }
+  }
+  return definition->id;
+}
+
+namespace {
 std::expected<std::uint8_t, std::string> MaterialNumber(
     std::string_view id, const Content::ItemCatalog& catalog) {
   const auto* material = catalog.Material(id);
@@ -282,6 +321,9 @@ std::expected<std::uint8_t, std::string> MaterialNumber(
 std::expected<std::string, std::string> MaterialIdentity(
     const EquipmentPart& source, const Content::ItemCatalog& catalog) {
   if (source.material_id.empty()) {
+    if (!source.definition.empty()) {
+      return std::unexpected("native equipment material identity is missing");
+    }
     if (source.material >= Content::kMaterialIds.size()) {
       return std::unexpected("equipment material has no definition");
     }
@@ -294,24 +336,6 @@ std::expected<std::string, std::string> MaterialIdentity(
         "equipment material appearance disagrees with its definition");
   }
   return source.material_id;
-}
-
-std::expected<std::string, std::string> PartDefinition(
-    const EquipmentPart& source, const Content::ItemCatalog& catalog,
-    Content::ItemKind family) {
-  const auto reference = catalog.FindLegacy(source.id);
-  const auto* definition = reference ? catalog.Get(*reference) : nullptr;
-  if (definition == nullptr) {
-    return std::unexpected(
-        std::format("equipment item {} has no definition", source.id));
-  }
-  const bool armor = family == Content::ItemKind::kShield &&
-                     definition->kind >= Content::ItemKind::kShield &&
-                     definition->kind <= Content::ItemKind::kAccessory;
-  if (definition->kind != family && !armor) {
-    return std::unexpected("equipment definition has the wrong kind");
-  }
-  return definition->id;
 }
 
 // The durability, points and attributes every part record carries.
@@ -368,8 +392,8 @@ std::expected<void, std::string> ReadInventoryBladeStats(
     EquipmentPart& target, const BladeItem& source,
     const Content::ItemCatalog& catalog) {
   auto part = target;
-  const auto identity =
-      ReadIdentity(part, source.definition, Content::ItemKind::kBlade, catalog);
+  const auto identity = ReadEquipmentIdentity(
+      part, source.definition, Content::ItemKind::kBlade, catalog);
   if (!identity) return identity;
   const auto material = MaterialNumber(source.material, catalog);
   if (!material) return std::unexpected(material.error());
@@ -395,8 +419,8 @@ std::expected<void, std::string> ReadInventoryGripStats(
     EquipmentPart& target, const GripItem& source,
     const Content::ItemCatalog& catalog) {
   auto part = target;
-  const auto identity =
-      ReadIdentity(part, source.definition, Content::ItemKind::kGrip, catalog);
+  const auto identity = ReadEquipmentIdentity(
+      part, source.definition, Content::ItemKind::kGrip, catalog);
   if (!identity) return identity;
   part.category = source.category;
   part.gem_slots = source.gem_capacity;
@@ -412,8 +436,8 @@ std::expected<void, std::string> ReadInventoryArmorStats(
     EquipmentPart& target, const ArmorItem& source,
     const Content::ItemCatalog& catalog) {
   auto part = target;
-  const auto identity = ReadIdentity(part, source.definition,
-                                     Content::ItemKind::kShield, catalog);
+  const auto identity = ReadEquipmentIdentity(
+      part, source.definition, Content::ItemKind::kShield, catalog);
   if (!identity) return identity;
   const auto material = MaterialNumber(source.material, catalog);
   if (!material) return std::unexpected(material.error());
@@ -436,8 +460,8 @@ std::expected<void, std::string> ReadInventoryGemStats(
     EquipmentPart& target, const GemItem& source,
     const Content::ItemCatalog& catalog) {
   auto part = target;
-  const auto identity =
-      ReadIdentity(part, source.definition, Content::ItemKind::kGem, catalog);
+  const auto identity = ReadEquipmentIdentity(part, source.definition,
+                                              Content::ItemKind::kGem, catalog);
   if (!identity) return identity;
   part.gem_effects = source.effects;
   ReadAttributes(part, source);
@@ -573,6 +597,9 @@ std::expected<void, std::string> LoadInventoryAccessoryStats(
         ReadOwnedPart(part.equipment, inventory, source,
                       inventory.Armor(*source), ReadInventoryArmorStats);
     if (!read) return read;
+    if (EquipmentKind(part.equipment) != Content::ItemKind::kAccessory) {
+      return std::unexpected("expected an inventory accessory");
+    }
     part.inventory_item = source;
   }
   auto loadout = target;
@@ -705,6 +732,10 @@ std::expected<void, std::string> EquipAshleyArmor(
   }
   auto equipped = limb_armor[static_cast<std::size_t>(body_part)];
   auto loaded = LoadInventoryArmorStats(equipped, armor, inventory);
+  if (loaded &&
+      EquipmentKind(equipped.armor) == Content::ItemKind::kAccessory) {
+    return std::unexpected("an accessory cannot be equipped as limb armor");
+  }
   if (loaded) {
     loaded =
         SelectWorn(inventory, static_cast<std::uint8_t>(body_part + 1), armor);
@@ -737,7 +768,7 @@ std::expected<void, std::string> WriteInventoryBladeStats(
     BladeItem& target, const EquipmentPart& source,
     const Content::ItemCatalog& catalog) {
   const auto definition =
-      PartDefinition(source, catalog, Content::ItemKind::kBlade);
+      EquipmentDefinition(source, catalog, Content::ItemKind::kBlade);
   if (!definition) return std::unexpected(definition.error());
   const auto material = MaterialIdentity(source, catalog);
   if (!material) return std::unexpected(material.error());
@@ -764,7 +795,7 @@ std::expected<void, std::string> WriteInventoryGripStats(
     GripItem& target, const EquipmentPart& source,
     const Content::ItemCatalog& catalog) {
   const auto definition =
-      PartDefinition(source, catalog, Content::ItemKind::kGrip);
+      EquipmentDefinition(source, catalog, Content::ItemKind::kGrip);
   if (!definition) return std::unexpected(definition.error());
   auto item = target;
   item.definition = *definition;
@@ -782,7 +813,7 @@ std::expected<void, std::string> WriteInventoryGemStats(
     GemItem& target, const EquipmentPart& source,
     const Content::ItemCatalog& catalog) {
   const auto definition =
-      PartDefinition(source, catalog, Content::ItemKind::kGem);
+      EquipmentDefinition(source, catalog, Content::ItemKind::kGem);
   if (!definition) return std::unexpected(definition.error());
   auto item = target;
   item.definition = *definition;
@@ -799,7 +830,7 @@ std::expected<void, std::string> WriteInventoryArmorStats(
     ArmorItem& target, const EquipmentPart& source,
     const Content::ItemCatalog& catalog) {
   const auto definition =
-      PartDefinition(source, catalog, Content::ItemKind::kShield);
+      EquipmentDefinition(source, catalog, Content::ItemKind::kShield);
   if (!definition) return std::unexpected(definition.error());
   const auto material = MaterialIdentity(source, catalog);
   if (!material) return std::unexpected(material.error());
@@ -833,6 +864,10 @@ Result AppendPartUpdate(std::vector<ItemUpdate>& updates,
   auto item = *before;
   const auto copied = write(item, source, inventory.Items());
   if (!copied) return copied;
+  if (item.definition != before->definition) {
+    return std::unexpected(
+        "loadout definition belongs to a different inventory instance");
+  }
   updates.push_back({*handle, std::move(item)});
   return {};
 }
@@ -843,7 +878,7 @@ Result AppendGemUpdates(
     const std::array<EquipmentPart, kWeaponGemCount>& gems) {
   for (std::size_t socket = 0; socket < sockets.size(); ++socket) {
     const auto& slot = sockets[socket];
-    if (gems[socket].id == 0) {
+    if (!HasEquipment(gems[socket])) {
       if (slot || gems[socket].inventory_item) {
         return std::unexpected("inventory socket has no matching loadout gem");
       }
@@ -927,6 +962,10 @@ Result AppendArmorUpdates(std::vector<ItemUpdate>& updates, ItemHandle target,
   auto worn = source.armor;
   worn.current_dp = source.current_dp;
   auto stored = WriteInventoryArmorStats(value, worn, inventory.Items());
+  if (stored && value.definition != armor->definition) {
+    return std::unexpected(
+        "armor definition belongs to a different inventory instance");
+  }
   if (stored) updates.push_back({target, std::move(value)});
   return stored;
 }
@@ -949,6 +988,10 @@ Result AppendAccessoryUpdates(std::vector<ItemUpdate>& updates,
   auto value = *accessory;
   auto stored =
       WriteInventoryArmorStats(value, source.accessory, inventory.Items());
+  if (stored && value.definition != accessory->definition) {
+    return std::unexpected(
+        "accessory definition belongs to a different inventory instance");
+  }
   if (stored) updates.push_back({target, std::move(value)});
   return stored;
 }
@@ -1011,27 +1054,26 @@ std::expected<void, std::string> StoreEquippedStats(EquippedLoadouts& ashley,
                                                     InventoryModel& inventory) {
   std::vector<ItemUpdate> updates;
   const auto append = [&](const auto& source, auto collect,
-                          std::uint16_t id) -> Result {
+                          const EquipmentPart& part) -> Result {
     if (!source.inventory_item) {
-      if (id != 0) {
+      if (HasEquipment(part)) {
         return std::unexpected("equipped loadout has no inventory instance");
       }
       return {};
     }
     return collect(updates, *source.inventory_item, source, inventory);
   };
-  auto stored =
-      append(ashley.weapon, AppendWeaponUpdates, ashley.weapon.blade.id);
+  auto stored = append(ashley.weapon, AppendWeaponUpdates, ashley.weapon.blade);
   if (stored) {
-    stored = append(ashley.shield, AppendShieldUpdates, ashley.shield.base.id);
+    stored = append(ashley.shield, AppendShieldUpdates, ashley.shield.base);
   }
   for (const auto& limb : ashley.limb_armor) {
     if (!stored) return stored;
-    stored = append(limb, AppendArmorUpdates, limb.armor.id);
+    stored = append(limb, AppendArmorUpdates, limb.armor);
   }
   if (stored) {
     stored = append(ashley.accessory, AppendAccessoryUpdates,
-                    ashley.accessory.accessory.id);
+                    ashley.accessory.accessory);
   }
   if (stored) stored = inventory.Update(updates);
   if (!stored) return stored;

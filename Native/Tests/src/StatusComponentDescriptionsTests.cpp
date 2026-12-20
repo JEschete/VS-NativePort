@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ItemCatalog.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/ComponentDescriptions.hpp"
@@ -154,6 +155,22 @@ TEST_CASE("F02650 weapon parts format before stats and highlight the right row",
     CHECK(world.refusals.empty());
     CheckNativeComponent(world, weapon, row);
   }
+}
+
+TEST_CASE("Alias-free gems refuse numeric descriptions instead of showing none",
+          "[status-components][native-equipment-identity]") {
+  World world;
+  auto weapon = fixture::Weapon();
+  weapon.gems[0] = {.definition = "gem.native",
+                    .kind = VS::Content::ItemKind::kGem};
+  auto context = world.Context();
+  const auto before = world.buffer;
+  const auto result = status::SelectWeaponComponent(context, 3, weapon);
+  CHECK_FALSE(result);
+  CHECK(world.buffer == before);
+  CHECK(world.events.empty());
+  REQUIRE(world.refusals.size() == 1);
+  CHECK(world.refusals.front().contains("no legacy text mapping"));
 }
 
 TEST_CASE("F02650 empty socket hides bars before clearing stats",

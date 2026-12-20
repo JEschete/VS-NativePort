@@ -357,12 +357,23 @@ std::expected<Items::EquipmentPart, std::string> ReadRowPart(
   if (!result) {
     return std::unexpected(result.error());
   }
+  if (part.id == 0) {
+    return std::unexpected(
+        "item text: equipment definition has no legacy text mapping");
+  }
   return part;
 }
 
 // The row SetMenuItem places at the right edge; slides in from the edge.
 MenuRow* PlaceComponentRow(ItemRowsHost& host, int row, int width,
                            const ItemRowText& text, bool slide_in) {
+  if (width != 0 &&
+      (!text.name || text.name->source == TextSource::kEmpty ||
+       text.name->source == TextSource::kNone ||
+       (text.description && text.description->source == TextSource::kEmpty))) {
+    host.Refuse("item text: component formatting unavailable");
+    return nullptr;
+  }
   const int menu_row = row + kComponentRowBase;
   host.DeactivateRow(menu_row);
   if (width == 0) {
@@ -457,6 +468,11 @@ ItemRowText FormatWeaponRow(ItemTextHost& host,
                             const Items::WeaponLoadout& weapon,
                             std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& blade = weapon.blade;
+  if (Items::HasEquipment(blade) && blade.id == 0) {
+    return RefusedRow(host, buffer,
+                      "item text: weapon definition has no legacy text mapping",
+                      kEmptyText);
+  }
   RowFormatter text(host, buffer);
   SetTitleStrings(text, EquipmentTitleRanks(weapon.class_affinity),
                   item_text::kWeaponPrestige, [&] {
@@ -544,6 +560,11 @@ ItemRowText FormatShieldRow(ItemTextHost& host,
                             const Items::ShieldLoadout& shield,
                             std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& base = shield.base;
+  if (Items::HasEquipment(base) && base.id == 0) {
+    return RefusedRow(host, buffer,
+                      "item text: shield definition has no legacy text mapping",
+                      kEmptyText);
+  }
   RowFormatter text(host, buffer);
   SetTitleStrings(text, EquipmentTitleRanks(shield.class_affinity),
                   item_text::kArmorPrestige, [&] {
@@ -583,6 +604,11 @@ ItemRowText FormatInventoryShieldRow(ItemTextHost& host,
 ItemRowText FormatArmorRow(ItemTextHost& host, const Items::ArmorLoadout& armor,
                            std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& base = armor.armor;
+  if (Items::HasEquipment(base) && base.id == 0) {
+    return RefusedRow(host, buffer,
+                      "item text: armor definition has no legacy text mapping",
+                      kEmptyText);
+  }
   RowFormatter text(host, buffer);
   ItemRowText row{
       .name = text.Name(base.id),

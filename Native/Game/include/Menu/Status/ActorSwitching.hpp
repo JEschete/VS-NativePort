@@ -243,5 +243,5 @@ bool AnimateActorSwitch(ActorSwitchState& state, std::int32_t request,
 // was _getEquipmentListRowCount). The weapon and shield rows, one per limb and
 // one for an accessory.
 [[nodiscard]] std::int32_t EquipmentRowCount(std::span<const LimbName> names,
-                                             std::uint16_t accessory_id);
+                                             bool has_accessory);
 }  // namespace VS::Menu::Status

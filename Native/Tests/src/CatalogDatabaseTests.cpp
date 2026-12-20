@@ -4469,9 +4469,10 @@ content::EquipmentTemplateCatalog ReadImportedEquipment(
 }
 
 content::EquipmentTemplateCatalog ReadImportedEquipment(
-    const VS::Extract::ImportedEnemyEquipment& imported) {
+    const VS::Extract::ImportedEnemyEquipment& imported,
+    const content::ItemCatalog& items = EquipmentImportItems()) {
   return ReadImportedEquipment(
-      imported, EquipmentImportItems(), ArmorMaterials(),
+      imported, items, ArmorMaterials(),
       [](std::string_view model,
          std::string_view material) -> std::expected<void, std::string> {
         if (model == "model.obj.02.wep") {
@@ -5307,14 +5308,15 @@ content::EnemyCatalog ReadFixtureDefinition(
     const std::string& legacy_kind = {},
     const std::function<void(VS::Extract::ImportedEnemyEquipment&)>&
         author_equipment = {},
-    const content::BodyPlanDefinition& body = EquipmentImportBody()) {
+    const content::BodyPlanDefinition& body = EquipmentImportBody(),
+    const content::ItemCatalog& items = EquipmentImportItems()) {
   auto equipment = VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
       fixture.Fields(source), EquipmentImportBinding(), EquipmentImportBody(),
       EquipmentImportItems()));
   if (author_equipment) author_equipment(equipment);
   return ReadImportedDefinition(
       imported, equipment,
-      DefinitionDependencies(equipment, ReadImportedEquipment(equipment),
+      DefinitionDependencies(equipment, ReadImportedEquipment(equipment, items),
                              content::EnemyClass::kHuman, fixture.Resources(),
                              body, legacy_kind),
       [](std::string_view) -> std::expected<std::size_t, std::string> {
@@ -5765,6 +5767,7 @@ struct TemplateFixture {
   content::ConversionManifest models = EquipmentImportModels();
   std::string legacy_kind = "172";
   content::BodyPlanDefinition body = EquipmentImportBody();
+  content::ItemCatalog items = EquipmentImportItems();
 
   // Every original template numbers its actions by slot and marks each limb
   // with armour material; the catalog keeps neither separately.
@@ -5815,8 +5818,9 @@ struct TemplateFixture {
         VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
             resources.Fields(source), EquipmentImportBinding(),
             EquipmentImportBody(), EquipmentImportItems()));
-    const auto catalog = ReadFixtureDefinition(
-        resources, source, imported, legacy_kind, author_equipment, body);
+    const auto catalog =
+        ReadFixtureDefinition(resources, source, imported, legacy_kind,
+                              author_equipment, body, items);
     const auto names = DefinitionNames(imported, equipment);
     const auto ref = catalog.Find(binding.enemy);
     if (!ref) FAIL("Missing fixture enemy");
@@ -5824,6 +5828,31 @@ struct TemplateFixture {
         {catalog, names, models, tables, with_slots ? Slots() : nullptr}, *ref);
   }
 };
+
+auto& RequiredEquipment(auto& character) {
+  auto& equipment = character.equipment;
+  if (!equipment) FAIL("Missing expected equipment");
+  return *equipment;
+}
+
+void ResolveExpectedEquipment(VS::Actors::TemplateEquipment& equipment,
+                              const content::ItemCatalog& items) {
+  const auto own = [&items](VS::Items::EquipmentPart& part) {
+    if (part.id == 0) return;
+    const auto ref = items.FindLegacy(part.id);
+    const auto* definition = ref ? items.Get(*ref) : nullptr;
+    if (definition == nullptr) FAIL("Missing expected equipment identity");
+    part.definition = definition->id;
+    part.kind = definition->kind;
+  };
+  own(equipment.weapon.blade);
+  own(equipment.weapon.grip);
+  for (auto& gem : equipment.weapon.gems) own(gem);
+  own(equipment.shield.base);
+  for (auto& gem : equipment.shield.gems) own(gem);
+  own(equipment.accessory.equipment);
+  for (auto& armor : equipment.armor) own(armor.equipment);
+}
 }  // namespace
 
 TEST_CASE("Enemy templates rebuild the source template from the catalog",
@@ -5851,10 +5880,37 @@ TEST_CASE("Enemy templates rebuild the source template from the catalog",
   expected.limbs[2].actions[3].effect_model = 0;
   // The spawn loads the ZUD of the archetype the catalog names.
   expected.archetype = fixture.resources.archetype.id;
+  ResolveExpectedEquipment(RequiredEquipment(expected), fixture.items);
   CHECK(built->name == expected.name);
   CHECK(built->limbs == expected.limbs);
   CHECK(built->equipment == expected.equipment);
   CHECK(*built == expected);
+}
+
+TEST_CASE("Enemy templates own equipment without original item numbers",
+          "[enemy-templates][native-equipment-identity]") {
+  TemplateFixture fixture;
+  const auto original = fixture.items.Definitions();
+  std::vector<content::ItemDefinition> definitions(original.begin(),
+                                                   original.end());
+  for (auto& definition : definitions) definition.legacy_id.reset();
+  fixture.items = VS::test_support::Required(
+      content::ItemCatalog::Create(std::move(definitions)));
+  const auto built = VS::test_support::Required(fixture.Build());
+  const auto& gear = RequiredEquipment(built);
+  CHECK(gear.weapon.blade.definition == "blade.training");
+  CHECK(gear.weapon.grip.definition == "grip.training");
+  CHECK(gear.weapon.gems[1].definition == "gem.training");
+  CHECK(gear.shield.base.definition == "shield.round");
+  CHECK(gear.accessory.equipment.definition == "accessory.charm");
+  CHECK(gear.armor[2].equipment.definition == "armor.helm");
+  CHECK((gear.weapon.blade.id == 0 && gear.shield.base.id == 0 &&
+         gear.weapon.gems[1].id == 0));
+  CHECK(
+      (built.blade_model == std::bit_cast<std::uint8_t>(
+                                fixture.source.weapon.blade.weapon_model_id) &&
+       built.blade_category == fixture.source.weapon.blade.category &&
+       built.weapon_material == fixture.source.weapon.material));
 }
 
 TEST_CASE("Enemy templates refuse what the live template cannot hold",

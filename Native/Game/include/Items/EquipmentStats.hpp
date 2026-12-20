@@ -5,6 +5,7 @@
 #include <expected>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
@@ -14,6 +15,16 @@
 // inventory handles, and equipping Ashley. EquipStatusHost applies the
 // status effects that a successful equipment change clears.
 namespace VS::Items {
+// Bind a native identity and its optional import mapping, leaving the part
+// unchanged on refusal. The shield family also accepts worn armour/accessories.
+[[nodiscard]] std::expected<void, std::string> ReadEquipmentIdentity(
+    EquipmentPart& target, std::string_view id, Content::ItemKind family,
+    const Content::ItemCatalog& catalog);
+// Validate owned identity/kind/import mappings, or resolve an imported part.
+[[nodiscard]] std::expected<std::string, std::string> EquipmentDefinition(
+    const EquipmentPart& source, const Content::ItemCatalog& catalog,
+    Content::ItemKind family);
+
 // Builds a weapon loadout from its blade, grip and gems. A blade damage type
 // past the grip's type, class and affinity tables leaves damage_type_value 0
 // and returns kDamageTypeOutOfRange.

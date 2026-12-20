@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -459,6 +460,8 @@ items::EquipmentPart ReadArmorPart(std::uint8_t id) {
   items::EquipmentPart part{};
   part.id = id;
   part.sub_id = static_cast<std::int8_t>(id - 126);
+  part.definition = VS::test_support::ItemDefinition(id);
+  part.kind = VS::Content::LegacyItemKind(id);
   part.weapon_model_id = -125;
   part.category = VS::test_support::InventoryArmor(id).category;
   part.max_dp = 500;
@@ -519,6 +522,54 @@ Loadout BuiltFromNothing() {
     items::BuildShieldStatsFromParts(loadout, {});
   }
   return loadout;
+}
+
+items::InventoryModel::Catalog NativeEquipmentCatalog() {
+  using VS::Content::ItemKind;
+  const auto original = InventoryCatalog()->Definitions();
+  std::vector<VS::Content::ItemDefinition> definitions(original.begin(),
+                                                       original.end());
+  for (const auto& [id, kind] : {std::pair{"blade.native", ItemKind::kBlade},
+                                 {"grip.native", ItemKind::kGrip},
+                                 {"shield.native", ItemKind::kShield},
+                                 {"helm.native", ItemKind::kHelm},
+                                 {"accessory.native", ItemKind::kAccessory},
+                                 {"gem.native", ItemKind::kGem},
+                                 {"gem.other", ItemKind::kGem}}) {
+    definitions.push_back({.id = id, .kind = kind});
+  }
+  auto materials = VS::Content::OriginalMaterialDefinitions();
+  materials.push_back({.id = "material.mithril",
+                       .legacy_id = std::nullopt,
+                       .name = "Mithril",
+                       .appearance = "material.silver"});
+  return std::make_shared<const VS::Content::ItemCatalog>(
+      InventoryValue(VS::Content::ItemCatalog::Create(std::move(definitions),
+                                                      std::move(materials))));
+}
+
+items::WeaponDelivery NativeWeapon() {
+  auto weapon = VS::test_support::InventoryWeapon();
+  weapon.blade.definition = "blade.native";
+  weapon.blade.material = "material.mithril";
+  weapon.blade.model = 0xA3;
+  weapon.blade.category = 6;
+  weapon.blade.attributes.strength = 70000;
+  weapon.grip.definition = "grip.native";
+  weapon.grip.attributes.strength = 4;
+  weapon.gems = {
+      items::GemItem{.definition = "gem.native", .attributes = {.strength = 9}},
+      std::nullopt, items::GemItem{.definition = "gem.other"}};
+  return weapon;
+}
+
+items::ArmorItem NativeArmor(std::string definition, std::uint32_t original) {
+  auto armor = VS::test_support::InventoryArmor(original);
+  armor.definition = std::move(definition);
+  armor.material = "material.mithril";
+  armor.model = 0x82;
+  armor.attributes = {20, 30, -4};
+  return armor;
 }
 }  // namespace
 
@@ -630,6 +681,220 @@ TEST_CASE("An armour loadout copies its part's ratings",
 // ---------------------------------------------------------------------------
 // Reading and writing inventory records.
 
+TEST_CASE("Alias-free weapon parts equip with their own model and statistics",
+          "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto weapon = InventoryValue(inventory.Deliver(NativeWeapon()));
+  items::AshleyWeaponState ashley;
+  FakeStatusHost host(0);
+  InventoryOk(items::EquipAshleyWeapon(ashley, weapon, inventory, host));
+  const auto& loadout = ashley.weapon;
+  const std::array definitions{
+      loadout.blade.definition, loadout.grip.definition,
+      loadout.gems[0].definition, loadout.gems[2].definition};
+  const std::array<std::string, 4> expected{"blade.native", "grip.native",
+                                            "gem.native", "gem.other"};
+  CHECK(definitions == expected);
+  CHECK((items::HasEquipment(loadout.blade) &&
+         items::HasEquipment(loadout.grip) &&
+         items::HasEquipment(loadout.gems[0])));
+  CHECK_FALSE(items::HasEquipment(loadout.gems[1]));
+  CHECK((loadout.blade.id == 0 && loadout.grip.id == 0 &&
+         loadout.gems[0].id == 0 && loadout.blade.sub_id == 0));
+  CHECK((loadout.weapon_model_id == 0xA3 &&
+         ashley.equipped_weapon_category == 6 && loadout.blade.material == 6));
+  CHECK(loadout.blade.material_id == "material.mithril");
+  CHECK(loadout.attributes.current_strength == 70013);
+  CHECK(items::EquipmentKind(loadout.blade) == VS::Content::ItemKind::kBlade);
+}
+
+TEST_CASE(
+    "Alias-free equipment write-back preserves identities and sparse gems",
+    "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto weapon = InventoryValue(inventory.Deliver(NativeWeapon()));
+  items::WeaponLoadout loadout;
+  InventoryOk(items::LoadInventoryWeaponStats(loadout, weapon, inventory));
+  loadout.current_dp = 17;
+  loadout.gems[2].strength = 1234;
+  InventoryOk(items::StoreInventoryWeaponStats(weapon, loadout, inventory));
+  CHECK((inventory.State().blades.front().item.definition == "blade.native" &&
+         inventory.State().grips.front().item.definition == "grip.native" &&
+         inventory.State().gems.back().item.definition == "gem.other"));
+  CHECK(inventory.State().gems.back().item.attributes.strength == 1234);
+  CHECK(inventory.State().blades.front().item.durability.dp == 17);
+  CHECK(loadout.blade.current_dp == 17);
+  CHECK(inventory.State().blades.front().item.material == "material.mithril");
+  const auto exported = inventory.ToInventoryRecords();
+  if (exported) FAIL("Native-only equipment was exported as an original item");
+  CHECK(exported.error().contains(
+      "item 'blade.native' has no legacy save representation"));
+}
+
+TEST_CASE("Alias-free shield loadouts retain native values and socket identity",
+          "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto shield = InventoryValue(inventory.Deliver(items::ShieldDelivery{
+      .base = NativeArmor("shield.native", 127),
+      .gems = {items::GemItem{.definition = "gem.native"}}}));
+  items::ShieldLoadout loadout;
+  InventoryOk(items::LoadInventoryShieldStats(loadout, shield, inventory));
+  CHECK(items::HasEquipment(loadout.base));
+  CHECK((loadout.weapon_model_id == 0x82 && loadout.base.material == 6));
+  CHECK(loadout.attributes.current_intelligence == 30);
+  loadout.current_dp = 23;
+  loadout.gems[0].agility = -7;
+  InventoryOk(items::StoreInventoryShieldStats(shield, loadout, inventory));
+  CHECK(inventory.State().shields.front().item.base.definition ==
+        "shield.native");
+  CHECK(inventory.State().gems.front().item.definition == "gem.native");
+  CHECK(inventory.State().gems.front().item.attributes.agility == -7);
+  CHECK(inventory.State().shields.front().item.base.durability.dp == 23);
+}
+
+TEST_CASE("Alias-free limb armor retains its identity model and statistics",
+          "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto armor =
+      InventoryValue(inventory.Add(NativeArmor("helm.native", 143)));
+  items::ArmorLoadout loadout;
+  InventoryOk(items::LoadInventoryArmorStats(loadout, armor, inventory));
+  CHECK(items::HasEquipment(loadout.armor));
+  CHECK(items::EquipmentKind(loadout.armor) == VS::Content::ItemKind::kHelm);
+  CHECK(loadout.attributes.current_strength == 20);
+  loadout.current_dp = 19;
+  InventoryOk(items::StoreInventoryArmorStats(armor, loadout, inventory));
+  CHECK(inventory.State().armor.front().item.definition == "helm.native");
+  CHECK(inventory.State().armor.front().item.durability.dp == 19);
+  CHECK(inventory.State().armor.front().item.model == 0x82);
+}
+
+TEST_CASE("Alias-free accessories retain native identity and attributes",
+          "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto accessory =
+      InventoryValue(inventory.Add(NativeArmor("accessory.native", 207)));
+  items::AccessorySpawnLoadout loadout;
+  InventoryOk(
+      items::LoadInventoryAccessoryStats(loadout, accessory, inventory));
+  CHECK(items::HasEquipment(loadout.accessory));
+  CHECK(items::EquipmentKind(loadout.accessory) ==
+        VS::Content::ItemKind::kAccessory);
+  CHECK(loadout.current_agility == -4);
+  loadout.accessory.strength = 70001;
+  InventoryOk(
+      items::StoreInventoryAccessoryStats(accessory, loadout, inventory));
+  CHECK(inventory.State().armor.front().item.definition == "accessory.native");
+  CHECK(inventory.State().armor.front().item.attributes.strength == 70001);
+}
+
+TEST_CASE(
+    "Native equipment identity inconsistencies refuse write-back atomically",
+    "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto weapon = InventoryValue(inventory.Deliver(NativeWeapon()));
+  items::WeaponLoadout loadout;
+  InventoryOk(items::LoadInventoryWeaponStats(loadout, weapon, inventory));
+  loadout.current_dp = 1;
+  SECTION("unknown definition") { loadout.blade.definition = "blade.missing"; }
+  SECTION("wrong definition kind") { loadout.blade.definition = "grip.native"; }
+  SECTION("missing owned definition") { loadout.blade.definition.clear(); }
+  SECTION("missing owned kind") { loadout.blade.kind.reset(); }
+  SECTION("mismatched kind") {
+    loadout.blade.kind = VS::Content::ItemKind::kGem;
+  }
+  SECTION("invented import alias") { loadout.blade.id = 1; }
+  SECTION("invented relative alias") { loadout.blade.sub_id = 1; }
+  SECTION("missing native material") { loadout.blade.material_id.clear(); }
+  SECTION("another valid gem definition") {
+    loadout.gems[0].definition = "gem.other";
+  }
+  const auto before = inventory.State();
+  const auto before_loadout = loadout;
+  CHECK_FALSE(items::StoreInventoryWeaponStats(weapon, loadout, inventory));
+  CHECK(inventory.State() == before);
+  CHECK(loadout == before_loadout);
+}
+
+TEST_CASE("Native item binding rejects unknown definitions and wrong kinds",
+          "[items-slice][items][native-equipment-identity]") {
+  const auto catalog = NativeEquipmentCatalog();
+  auto part = MakePart(1, 7);
+  const auto before = part;
+  auto blade = NativeWeapon().blade;
+  SECTION("missing definition") { blade.definition = "blade.missing"; }
+  SECTION("non-blade definition") { blade.definition = "gem.native"; }
+  CHECK_FALSE(items::ReadInventoryBladeStats(part, blade, *catalog));
+  CHECK(part == before);
+}
+
+TEST_CASE("Native equipment changes clear aliases and unequip owned identity",
+          "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto imported =
+      InventoryValue(inventory.Deliver(VS::test_support::InventoryWeapon()));
+  const auto native = InventoryValue(inventory.Deliver(NativeWeapon()));
+  items::AshleyWeaponState ashley;
+  FakeStatusHost host(0);
+  InventoryOk(items::EquipAshleyWeapon(ashley, imported, inventory, host));
+  CHECK(ashley.weapon.blade.id == 1);
+  InventoryOk(items::EquipAshleyWeapon(ashley, native, inventory, host));
+  CHECK(ashley.weapon.blade.id == 0);
+  CHECK(ashley.weapon.blade.definition == "blade.native");
+  InventoryOk(inv::UnequipWeapon(ashley, inventory, host));
+  CHECK(ashley.weapon.blade == items::EquipmentPart{});
+  CHECK(ashley.weapon.grip == items::EquipmentPart{});
+  CHECK(ashley.weapon.gems ==
+        std::array<items::EquipmentPart, items::kWeaponGemCount>{});
+  CHECK(ashley.equipped_weapon_category == items::kUnarmedWeaponCategory);
+  CHECK(std::ranges::none_of(inventory.State().weapons, [](const auto& item) {
+    return item.item.equipped;
+  }));
+}
+
+TEST_CASE("Unowned alias-free equipment cannot silently disappear on store",
+          "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto weapon = InventoryValue(inventory.Deliver(NativeWeapon()));
+  inv::EquippedLoadouts ashley;
+  InventoryOk(
+      items::LoadInventoryWeaponStats(ashley.weapon, weapon, inventory));
+  ashley.weapon.inventory_item.reset();
+  const auto before = inventory.State();
+  CHECK_FALSE(inv::StoreEquippedStats(ashley, inventory));
+  CHECK(inventory.State() == before);
+}
+
+TEST_CASE(
+    "Native kind checks refuse wrong equipment placements before mutation",
+    "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto helm =
+      InventoryValue(inventory.Add(NativeArmor("helm.native", 143)));
+  const auto accessory =
+      InventoryValue(inventory.Add(NativeArmor("accessory.native", 207)));
+  std::array<items::ArmorLoadout, items::kLimbCount> armor{};
+  items::AccessorySpawnLoadout equipped;
+  FakeStatusHost host(items::kEquipmentBoostStatus);
+  const auto before = inventory.State();
+  CHECK_FALSE(items::EquipAshleyArmor(armor, 2, accessory, inventory, host));
+  CHECK_FALSE(items::EquipAshleyAccessory(equipped, helm, inventory, host));
+  CHECK(inventory.State() == before);
+  CHECK(armor[2] == items::ArmorLoadout{});
+  CHECK(equipped == items::AccessorySpawnLoadout{});
+  CHECK(host.labels.empty());
+  CHECK(host.reads == 0);
+}
+
 TEST_CASE("Native equipment retains a material identity beyond the import map",
           "[items-slice][items][native-materials]") {
   const auto catalog = VS::test_support::InventoryCatalogWithMaterial(
@@ -711,6 +976,8 @@ TEST_CASE("Inventory blades and grips read into part records",
   expected.affinities = {-1, -2, -3, -4, -5, -6, -7, 0};
   expected.material = 7;
   expected.material_id = "material.damascus";
+  expected.definition = VS::test_support::ItemDefinition(0x42);
+  expected.kind = VS::Content::ItemKind::kBlade;
   expected.types = {9, 9, 9, 9};
   expected.gem_slots = 7;
   CHECK(blade == expected);
@@ -727,6 +994,8 @@ TEST_CASE("Inventory blades and grips read into part records",
   items::EquipmentPart expected_grip{};
   expected_grip.id = 96;
   expected_grip.sub_id = 1;
+  expected_grip.definition = VS::test_support::ItemDefinition(96);
+  expected_grip.kind = VS::Content::ItemKind::kGrip;
   expected_grip.category = 1;
   expected_grip.gem_slots = 3;
   expected_grip.strength = -2;
@@ -750,6 +1019,8 @@ TEST_CASE("Inventory armour and gems read into part records",
   items::EquipmentPart expected{};
   expected.id = 307;
   expected.sub_id = 47;
+  expected.definition = VS::test_support::ItemDefinition(307);
+  expected.kind = VS::Content::ItemKind::kGem;
   expected.gem_effects = 9;
   expected.strength = 1;
   expected.intelligence = 2;
@@ -2148,6 +2419,34 @@ TEST_CASE("Unequipping a shield clears it and every equipped shield mark",
 
 // ---------------------------------------------------------------------------
 // Loot.
+
+TEST_CASE("Alias-free loot keeps weapon parts and present limb armor",
+          "[items-slice][items][native-equipment-identity]") {
+  auto inventory = InventoryValue(items::InventoryModel::Create(
+      NativeEquipmentCatalog(), items::kCarriedPolicy));
+  const auto weapon = InventoryValue(inventory.Deliver(NativeWeapon()));
+  const auto armor =
+      InventoryValue(inventory.Add(NativeArmor("helm.native", 143)));
+  items::EnemyDrops enemy;
+  InventoryOk(items::LoadInventoryWeaponStats(enemy.weapon, weapon, inventory));
+  InventoryOk(
+      items::LoadInventoryArmorStats(enemy.limb_armor[2], armor, inventory));
+  enemy.equipment_drop_chances.weapon = {1, 1};
+  enemy.equipment_drop_chances.armor[2] = {1, 1};
+  ScriptedHost random({0, 0, 0, 0});
+  FakeLootFlow loot;
+  items::QueueEnemyLoot(enemy, loot, random, inventory.Items());
+  REQUIRE(loot.pushed.size() == 1);
+  const auto& dropped = loot.pushed.front();
+  CHECK(dropped.weapon.blade.definition == "blade.native");
+  CHECK(dropped.weapon.grip.definition == "grip.native");
+  const auto& gem = dropped.weapon.gems[2];
+  if (!gem) FAIL("Native loot lost its third socket");
+  CHECK(gem->definition == "gem.other");
+  CHECK_FALSE(dropped.weapon.gems[1]);
+  CHECK(dropped.armor[0].armor.definition == "helm.native");
+  CHECK(dropped.armor[0].armor.material == "material.mithril");
+}
 
 namespace {
 items::WeaponLoadout DroppingWeapon(std::uint8_t drop_rate) {

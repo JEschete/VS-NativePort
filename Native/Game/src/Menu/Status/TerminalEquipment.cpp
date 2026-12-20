@@ -68,12 +68,12 @@ constexpr std::uint8_t kDetails = 5;
   return std::unexpected(TerminalError::kUnavailableService);
 }
 [[nodiscard]] int Count(const TerminalActor& actor) {
-  return EquipmentRowCount(actor.limb_names, actor.accessory_id);
+  return EquipmentRowCount(actor.limb_names, actor.has_accessory);
 }
 [[nodiscard]] bool Equipped(const TerminalActor& actor, int row) {
   const int limbs = LimbCount(actor.limb_names);
   return row >= limbs + 2 ||
-         actor.equipment_ids[static_cast<std::size_t>(row)] != 0;
+         actor.equipment_present[static_cast<std::size_t>(row)];
 }
 [[nodiscard]] int Bars(int row, int limbs, bool stationary) {
   const int kind = row < 2 ? 3 : (row - 2 < limbs ? 1 : 0);

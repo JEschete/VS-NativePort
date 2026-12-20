@@ -12,6 +12,10 @@
 
 #include "Items/ItemHandle.hpp"
 
+namespace VS::Content {
+enum class ItemKind : std::uint8_t;
+}
+
 // Native equipment values and combat loadouts, plus explicit legacy inventory
 // import/export layouts. Loadouts own native identities and do not share the
 // saved records' byte-layout or trivial-copy contract.
@@ -187,6 +191,7 @@ using ItemName = std::array<char, kNameBytes>;
 // decomp: vs_battle_uiEquipment (src/BATTLE/BATTLE.PRG/146C.h:326): one blade,
 // grip, gem, shield, armour or accessory as a loadout holds it.
 struct EquipmentPart {
+  // Original import mappings only. Zero means no mapping, not no equipment.
   std::uint16_t id{};
   std::int8_t sub_id{};
   std::int8_t weapon_model_id{};
@@ -213,8 +218,20 @@ struct EquipmentPart {
   // Native identity is independent of the palette appearance in material.
   // Empty is reserved for values decoded from the original equipment layout.
   std::string material_id{};
+  // Native parts bind both fields through their catalog; imported parts leave
+  // them empty until resolved at a native boundary.
+  std::string definition{};
+  std::optional<Content::ItemKind> kind{};
   friend bool operator==(const EquipmentPart&, const EquipmentPart&) = default;
 };
+
+[[nodiscard]] constexpr bool HasEquipment(const EquipmentPart& part) {
+  return !part.definition.empty() || part.kind.has_value() || part.id != 0;
+}
+
+// Imported parts have no semantic identity until they cross a catalog boundary.
+[[nodiscard]] std::optional<Content::ItemKind> EquipmentKind(
+    const EquipmentPart& part);
 
 using ClassTotals = std::array<std::int16_t, kPartClassSlots>;
 using AffinityTotals = std::array<std::int16_t, kPartAffinitySlots>;

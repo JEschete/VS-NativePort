@@ -983,6 +983,39 @@ void CheckWideEquipment(const Save::Snapshot& state) {
 }
 }  // namespace
 
+namespace {
+void UseNativeEquipment(RuntimeFixture& fixture) {
+  constexpr std::array kDefinitions{
+      std::pair{"blade.practice-knife", Content::ItemKind::kBlade},
+      std::pair{"grip.practice-hilt", Content::ItemKind::kGrip},
+      std::pair{"shield.practice-buckler", Content::ItemKind::kShield},
+      std::pair{"gem.practice-charm", Content::ItemKind::kGem},
+      std::pair{"helm.practice-cap", Content::ItemKind::kHelm},
+      std::pair{"accessory.practice-pendant", Content::ItemKind::kAccessory},
+  };
+  auto rows = VS::test_support::AllItemRows();
+  for (const auto& [id, kind] : kDefinitions) {
+    rows.push_back(
+        {.definition = {.id = id, .kind = kind}, .display_name = id});
+  }
+  VS::test_support::WriteTestFile(fixture.content.root, Content::kItemTablePath,
+                                  Content::FormatItems(rows));
+  REQUIRE(Content::DataStore::Open(fixture.content.root));
+  auto state = Items::LiveInventory().State();
+  At(state.blades, 0).definition = kDefinitions[0].first;
+  At(state.grips, 0).definition = kDefinitions[1].first;
+  At(state.shields, 0).base.definition = kDefinitions[2].first;
+  for (auto& gem : state.gems) gem.item.definition = kDefinitions[3].first;
+  At(state.armor, 0).definition = kDefinitions[4].first;
+  At(state.armor, 1).definition = kDefinitions[5].first;
+  Items::ReplaceLiveInventory(
+      MakeInventory(Items::kCarriedPolicy, std::move(state)));
+  fixture.storage =
+      MakeInventory(Items::kStoragePolicy, fixture.storage.State());
+  fixture.LoadEquipment();
+}
+}  // namespace
+
 TEST_CASE("Runtime capture reads canonical gameplay without modifying it",
           "[save][runtime-snapshot]") {
   RuntimeFixture fixture;
@@ -1048,6 +1081,27 @@ TEST_CASE("Refused equipment overlays leave the live inventory untouched",
   CHECK(LiveFingerprint(fixture) == before);
 }
 
+TEST_CASE("Runtime capture refuses unowned native equipment without an alias",
+          "[save][runtime-snapshot][inventory-live-save][native-equipment-"
+          "identity]") {
+  RuntimeFixture fixture;
+  UseNativeEquipment(fixture);
+  auto& inventory = Items::LiveInventory();
+  REQUIRE(inventory.SetEquipped(
+      RequireHandle(inventory, Items::InventoryTable::kWeapon, 0), false));
+  fixture.LoadEquipment();
+  auto& orphan = fixture.player_stats.weapon.blade;
+  orphan.definition = "blade.practice-knife";
+  orphan.kind = Content::ItemKind::kBlade;
+  const auto before = LiveFingerprint(fixture);
+
+  const auto captured = Save::Capture(fixture.storage);
+
+  REQUIRE_FALSE(captured);
+  CHECK_THAT(captured.error(), ContainsSubstring("identities"));
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
 TEST_CASE("Runtime capture and native storage retain wide item attributes",
           "[save][runtime-snapshot][inventory-live-save]") {
   RuntimeFixture fixture;
@@ -1068,8 +1122,10 @@ TEST_CASE("Runtime capture and native storage retain wide item attributes",
 }
 
 TEST_CASE("Native inventory resume creates fresh handles and supports reentry",
-          "[save][runtime-snapshot][inventory-live-save]") {
+          "[save][runtime-snapshot][inventory-live-save][native-equipment-"
+          "identity]") {
   RuntimeFixture fixture;
+  if (GENERATE(false, true)) UseNativeEquipment(fixture);
   SetWideEquipment(fixture);
   const auto state = fixture.Capture();
   for (int repeat = 0; repeat < 2; ++repeat) {
@@ -1089,8 +1145,10 @@ TEST_CASE("Native inventory resume creates fresh handles and supports reentry",
 }
 
 TEST_CASE("Failed resume cancellation restores the exact optional owner",
-          "[save][runtime-snapshot][inventory-live-save]") {
+          "[save][runtime-snapshot][inventory-live-save][native-equipment-"
+          "identity]") {
   RuntimeFixture fixture;
+  if (GENERATE(false, true)) UseNativeEquipment(fixture);
   const auto state = fixture.Capture();
   const auto previous =
       RequireHandle(Items::LiveInventory(), Items::InventoryTable::kBlade, 0);
