@@ -771,9 +771,13 @@ Result ValidateCaptureBoundary(const VS::Actors::ActorRecord& actor) {
   const bool menu_paused =
       VS::Field::isInteractionPaused != 0 &&
       (VS::Field::controlMode == 5 || VS::Field::controlMode == 6);
-  const bool horizontal_motion =
+  // A landing applies its last vertical step at once and leaves it in
+  // root_motion.y. Without a tween, transition, jump or fall (all refused
+  // below) it moves nothing, so a paused menu drops it with the walk intent.
+  const bool residual_motion =
       model.turn_frames != 0 || model.root_motion.vx != 0 ||
-      model.root_motion.vz != 0 || actor.momentum_distance != 0;
+      model.root_motion.vy != 0 || model.root_motion.vz != 0 ||
+      actor.momentum_distance != 0;
   // supportLayer/placementLayer are platform bindings, not collision floor1.
   // VS::Actors::PlaceActorInRoom (3A1A0.c:274) uses ids>=2 for moving
   // supports.
@@ -781,11 +785,10 @@ Result ValidateCaptureBoundary(const VS::Actors::ActorRecord& actor) {
       model.placement_layer != 0 || model.is_attached ||
       model.movement_pending || model.movement_mode != 0 ||
       model.locomotion_state != 0 || model.motion_locked || model.is_jumping ||
-      model.jump_countdown != 0 || (!menu_paused && horizontal_motion) ||
-      model.move_frames != 0 || model.root_motion.vy != 0 ||
-      actor.support_gimmick != 0 || actor.route_phase != 0 ||
-      actor.destination_mode != 0 || actor.jump_frames != 0 ||
-      actor.transition_frames != 0) {
+      model.jump_countdown != 0 || (!menu_paused && residual_motion) ||
+      model.move_frames != 0 || actor.support_gimmick != 0 ||
+      actor.route_phase != 0 || actor.destination_mode != 0 ||
+      actor.jump_frames != 0 || actor.transition_frames != 0) {
     return std::unexpected(std::format(
         "schema3 requires a static floor and quiescent unattached actor: "
         "tileLayer={} supportLayer={} placementLayer={} attached={} "

@@ -1751,14 +1751,26 @@ TEST_CASE("Runtime capture accepts horizontal motion frozen by a field menu",
   CHECK(Save::ValidateContent(decoded->state).has_value());
 }
 
+TEST_CASE("Menu-paused capture accepts the vertical step a landing leaves",
+          "[save][runtime-snapshot]") {
+  RuntimeFixture fixture;
+  VS::Field::controlMode = GENERATE(5, 6);
+  VS::Field::isInteractionPaused = 1;
+  fixture.player_model.instance.root_motion.vy = 27;
+  const auto before = LiveFingerprint(fixture);
+  const auto state = fixture.Capture();
+  CHECK(LiveFingerprint(fixture) == before);
+  CheckCapturedLocation(state);
+}
+
 TEST_CASE("Menu-paused capture still rejects airborne and supported motion",
           "[save][runtime-snapshot]") {
   RuntimeFixture fixture;
   VS::Field::controlMode = GENERATE(5, 6);
   VS::Field::isInteractionPaused = 1;
-  const auto defect = GENERATE(6, 7, 11, 12, 13, 14, 16, 18, 20, 21, 31, 32);
+  const auto defect = GENERATE(6, 7, 11, 12, 13, 14, 16, 18, 20, 21, 31);
   InvalidateLiveFixture(fixture, defect);
-  if (defect == 32) fixture.player_model.instance.root_motion.vy = 1;
+  fixture.player_model.instance.root_motion.vy = 27;
   const auto before = LiveFingerprint(fixture);
   CHECK_FALSE(Save::Capture(fixture.storage).has_value());
   CHECK(LiveFingerprint(fixture) == before);
@@ -1770,7 +1782,12 @@ TEST_CASE("Only an actually paused field menu permits residual walking",
   const auto defect = GENERATE(0, 1, 2, 3);
   VS::Field::controlMode = defect == 0 ? 1 : (defect == 1 ? 3 : 5);
   VS::Field::isInteractionPaused = defect == 3 ? 0 : 1;
-  fixture.player_model.instance.root_motion.vx = 18;
+  const bool vertical = GENERATE(false, true);
+  if (vertical) {
+    fixture.player_model.instance.root_motion.vy = 27;
+  } else {
+    fixture.player_model.instance.root_motion.vx = 18;
+  }
   if (defect == 2) fixture.player_model.support_gimmick = 1;
   const auto before = LiveFingerprint(fixture);
   CHECK_FALSE(Save::Capture(fixture.storage).has_value());
