@@ -2,12 +2,14 @@
 
 ## Code checkpoint
 
-`a644a53e5` on `main` contains the in-progress #646 migration of mutable
-action unlocks and learning progress to semantic identities. It separates
-mutable unlock state from immutable action rules, updates producers and
-consumers, persists identities in native snapshots, maps legacy memory-card
-records through an explicit codec, and adds authored-action support to the
-Player. #646 remains open; this checkpoint is not gameplay acceptance.
+`ed3dfa06e` on `main` contains the in-progress #646 migration of mutable
+action unlocks and learning progress to semantic identities, plus the
+ownership/promotion corrections needed to keep the legacy compatibility
+projection tracked as migration debt. It separates mutable unlock state from
+immutable action rules, updates producers and consumers, persists identities
+in native snapshots, maps legacy memory-card records through an explicit
+codec, and adds authored-action support to the Player. #646 remains open; this
+checkpoint is not gameplay acceptance.
 
 The implementation passed scoped source quality, focused Debug and Release
 native tests, and the Player unit suite:
@@ -34,7 +36,10 @@ ordinary controller gameplay.
 Still required for #646: stock unlock through controller input; Debug and
 Release replay fingerprint comparison; authored native-only action learning,
 use, native save/reload and clean memory-card refusal through controller
-gameplay; exact-revision CI. Do not close #646 before these gates pass.
+gameplay; exact-revision CI. The previous checkpoint's CI found stale G02095
+ownership and an inaccurate F01851 no-bridge claim. Those ledgers now match
+the catalog-backed new-game defaults and the still-present legacy projection;
+local ledger gates pass. Do not close #646 before all gates pass.
 
 ## Next step
 
