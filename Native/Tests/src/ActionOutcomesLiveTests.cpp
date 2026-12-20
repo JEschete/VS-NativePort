@@ -166,6 +166,32 @@ TEST_CASE("F00156 live refresh and living path require no unused action state",
   CHECK(actor.command_state == 0);
   CHECK(VS::Battle::actionState == nullptr);
 }
+TEST_CASE("F01851 applies MSB-first flags by index and clears stale unlocks",
+          "[action-outcomes][F01851]") {
+  const LiveReset reset;
+  VS::test_support::ActionRoot root;
+  const auto* actions = VS::Content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  VS::State::ClearActionUnlocks();
+  std::ranges::fill(VS::State::learnedActionFlags, 0xFF);
+
+  for (const int index : std::array<int, 3>{0, 7, 8}) {
+    const auto* rule = actions->Rule(index);
+    REQUIRE(rule != nullptr);
+    VS::State::SetActionUnlocked(rule->id, true);
+  }
+  b::ApplyLearnedActionUnlocks();
+
+  std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes> expected{};
+  expected[0] = 0x81;
+  expected[1] = 0x80;
+  CHECK(std::to_array(VS::State::learnedActionFlags) == expected);
+
+  VS::State::ClearActionUnlocks();
+  b::ApplyLearnedActionUnlocks();
+  CHECK(std::to_array(VS::State::learnedActionFlags) ==
+        std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes>{});
+}
 TEST_CASE("F01851 live changes only the unlock bit of every raw definition",
           "[action-outcomes][F01851]") {
   const auto pattern = GENERATE(0, 1, 2);
