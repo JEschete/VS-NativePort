@@ -54,6 +54,8 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
   ValueRestore<std::uint8_t> saved_timed{menu::sceneNotificationTimed};
   ValueRestore<ActionDefinition> saved_action{
       VS::Battle::actionDefinitions[kAction]};
+  ValueRestore<std::vector<ActionDefinition>> saved_native{
+      VS::Battle::nativeActionDefinitions};
   ArrayRestore<std::uint16_t, std::size(VS::Battle::doorStrings)> saved_door{
       VS::Battle::doorStrings};
   ArrayRestore<std::uint16_t, std::size(VS::Menu::menuStrings)> saved_menu{
@@ -81,6 +83,7 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
     action.name[0] = 5;
     action.name[1] = 6;
     action.name[2] = kEnd;
+    VS::Battle::nativeActionDefinitions.clear();
     menu::kNotificationItemNames[0][0] = 7;
     menu::kNotificationItemNames[0][1] = 8;
     menu::kNotificationItemNames[0][2] = kEnd;
@@ -124,6 +127,26 @@ TEST_CASE("Live action and mastered notices format into a bounded heap owner",
   CHECK(box.flags.frame_shape == (kind == 11 ? 0 : 3));
   CHECK(menu::sceneNotificationTimer == 120);
   CHECK(menu::sceneNotificationTimed == 1);
+  CHECK(menu::RefusedLiveSceneNotificationCount() == refusals);
+}
+
+TEST_CASE("Live action notices name native-only actions past the legacy table",
+          "[scene-notifications-live][F01379]") {
+  NotificationFixture fixture;
+  const int kind = GENERATE(11, 12);
+  ActionDefinition native{};
+  native.type = kActionType;
+  native.name[0] = 9;
+  native.name[1] = 10;
+  native.name[2] = kEnd;
+  VS::Battle::nativeActionDefinitions.push_back(native);
+  const auto native_index =
+      static_cast<std::int32_t>(std::size(VS::Battle::actionDefinitions));
+  const auto refusals = menu::RefusedLiveSceneNotificationCount();
+  menu::ShowLiveSceneNotification(kind, native_index, 1);
+  const auto bytes = fixture.Buffer();
+  const std::array<std::uint8_t, 7> expected{0xF8, 0, 0xFB, 4, 9, 10, 0xE7};
+  CHECK(std::ranges::equal(bytes.first(expected.size()), expected));
   CHECK(menu::RefusedLiveSceneNotificationCount() == refusals);
 }
 

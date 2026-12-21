@@ -95,13 +95,12 @@ class LiveHost final : public SceneNotificationHost {
   explicit LiveHost(SceneNotificationState& state) : state_(state) {}
   std::optional<SceneNotificationAction> Action(
       std::int32_t index) const override {
-    if (index < 0 || static_cast<std::size_t>(index) >=
-                         std::size(VS::Battle::actionDefinitions)) {
-      return std::nullopt;
-    }
-    const auto& action = VS::Battle::actionDefinitions[index];
-    return SceneNotificationAction{Bytes(action.name),
-                                   static_cast<std::uint8_t>(action.type)};
+    if (index < 0) return std::nullopt;
+    const auto* action =
+        VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(index));
+    if (action == nullptr) return std::nullopt;
+    return SceneNotificationAction{Bytes(action->name),
+                                   static_cast<std::uint8_t>(action->type)};
   }
   std::optional<SceneNotificationText> ItemName(
       std::int32_t subject) const override {
