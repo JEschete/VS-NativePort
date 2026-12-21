@@ -524,7 +524,7 @@ and [native recipe rules](pipeline/WORKSHOP_RECIPES.md).
 **Current scope:** every published catalog family (workshop recipes, materials,
 items, bestiary, learning, status, action categories, actions, ending results,
 credits font, field locations, puzzle challenges and enemies). Native-only
-actions and items keep the gameplay limits tracked in #646, #647 and #648.
+actions and items keep the gameplay limits tracked in #647 and #648.
 Asset-path overrides are not layered (#520). A CSV under a layer's `catalogs`
 directory that is not registered in this scope is rejected, not silently ignored.
 

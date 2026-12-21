@@ -2,14 +2,17 @@
 
 ## Code checkpoint
 
-`7b86ab856bede4c652712876dfe1837a1312fdbb` on `main`.
+`592f8da03` on `main` (scene-notification fix for native-only actions, #650), followed by the #646 closing documentation commit.
 
-- **#592 (closed):** The optimized Debug Desktop CRT assertion is fixed by isolating its runtime DLLs. Verification and exact-revision CI are recorded [on the issue](https://github.com/JEschete/VS-NativePort/issues/592#issuecomment-7896351709).
-- **#646 (open):** Part A (stock unlock persistence, reload and Continue) is complete; evidence is [on #646](https://github.com/JEschete/VS-NativePort/issues/646#issuecomment-7892996721). Part B remains: learn and use the authored action, save/reload it, then confirm legacy-card export refuses the native-only action. Use `build\Debug\Desktop\VS.Desktop.exe`, authored layer `build\player\authored-action-data`, and save directory `build\Debug\replay-saves\action646-playtest`.
-- **#649 (closed):** fixed the save refusal caused by a leftover vertical landing step after jumping in place.
+- **#646 (closed):** Action unlocks use semantic identities. The owner verified stock (Part A) and authored native-only (Part B) unlocks through controller play: learned, used, saved and reloaded. Legacy-card export of the owner's authored save refuses before writing. Evidence is on the issue.
+- **#650 (open, owner check):** Native-only action banners and learned notices were refused at runtime index 256 or above. The fix is in `592f8da03`, with Debug/Release unit coverage. Remaining: an owner controller check that using Authored Gale shows its name banner. Run `build\Debug\Desktop\VS.Desktop.exe --data build\player\authored-action-data --save-dir build\Debug\replay-saves\action646-playtest --trace-frames`, continue from slot 3 and use Authored Gale in battle with Information on. `session.log` must show no `Scene notification refused` line.
+- **Legacy card writer:** `Menu::Files` `UpdateSaveCard`/`UpdateSaveFiles` have no live caller. Native saves are the only in-game save path, so card export is reachable only from tests and internal calls.
 
 ## Next step
 
-The owner completes #646 Part B through normal controller gameplay. Record the run ID; then inspect its manifest, logs and saved slot and post the evidence on #646. Do not edit progression, flags, HP, inventory, loadout or outcomes.
+#217 step 15 (#58): #647 retires the remaining `BuildActionTable`/`ActionDefinition` consumers (cost, hit dispatch, AI, presentation) and the 256-action and four-bit category limits. #648 holds the matching item limits.
 
-`Native\Player\README.md` documents a separate external combat player that controls the game through keyboard messages; it is not in-game AI and does not establish Part B's learning, save or card-refusal criteria.
+## Open limits
+
+- #647: native-only actions still pass through the rebuilt compatibility table for cost, hit dispatch, AI and presentation.
+- `Native\Player\README.md` describes an external keyboard-message combat player. It is not in-game AI and cannot provide learning, save or card evidence.
