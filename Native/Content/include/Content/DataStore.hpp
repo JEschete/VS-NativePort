@@ -192,6 +192,18 @@ class DataStore {
   [[nodiscard]] const ActionCatalog* Actions() const {
     return m_actions_ ? &*m_actions_ : nullptr;
   }
+  // An action's game-text name (EncodeActionName) by runtime index: original
+  // actions, then native ones. Derived from Actions() at load and kept for the
+  // store's lifetime, so presentation can borrow it; null outside the catalog.
+  [[nodiscard]] const ActionNameBytes* ActionName(int runtime_index) const {
+    return runtime_index >= 0 && static_cast<std::size_t>(runtime_index) <
+                                     m_action_names_.size()
+               ? &m_action_names_[static_cast<std::size_t>(runtime_index)]
+               : nullptr;
+  }
+  [[nodiscard]] std::span<const ActionNameBytes> ActionNames() const {
+    return m_action_names_;
+  }
   // The clear results screen's tables (catalogs\ending\), or null when
   // manifest.json lists none.
   [[nodiscard]] const EndingResultsCatalog* EndingResults() const {
@@ -240,6 +252,7 @@ class DataStore {
   std::optional<StatusCatalog> m_status_;
   std::optional<ActionCategoryCatalog> m_action_categories_;
   std::optional<ActionCatalog> m_actions_;
+  std::vector<ActionNameBytes> m_action_names_;
   std::optional<EndingResultsCatalog> m_ending_results_;
   std::optional<CreditsFont> m_credits_font_;
   std::optional<CreditsTimeline> m_credits_timeline_;

@@ -14,8 +14,8 @@
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
@@ -72,7 +72,9 @@ class LiveHost final : public Host {
 
   std::optional<std::uint8_t> ActionCost(int action_id) override {
     if (ValidAction(action_id)) {
-      return VS::Battle::actionDefinitions[action_id].cost;
+      if (const auto* rule = VS::Battle::LiveActionRule(action_id)) {
+        return rule->cost;
+      }
     }
     return std::nullopt;
   }

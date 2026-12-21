@@ -18,6 +18,11 @@ const Content::ActionRule* LiveActionRule(int runtime_index) {
                             : nullptr;
 }
 
+const Content::ActionNameBytes* LiveActionName(int runtime_index) {
+  const auto* store = Content::DataStore::Get();
+  return store != nullptr ? store->ActionName(runtime_index) : nullptr;
+}
+
 std::optional<int> LiveActionRuntimeIndex(std::string_view identity) {
   const auto* store = Content::DataStore::Get();
   const auto* catalog = store != nullptr ? store->Actions() : nullptr;

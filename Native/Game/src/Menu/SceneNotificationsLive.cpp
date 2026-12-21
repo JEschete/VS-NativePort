@@ -9,7 +9,7 @@
 #include <optional>
 #include <span>
 
-#include "Battle/ActionTable.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
@@ -95,12 +95,12 @@ class LiveHost final : public SceneNotificationHost {
   explicit LiveHost(SceneNotificationState& state) : state_(state) {}
   std::optional<SceneNotificationAction> Action(
       std::int32_t index) const override {
-    if (index < 0) return std::nullopt;
-    const auto* action =
-        VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(index));
-    if (action == nullptr) return std::nullopt;
-    return SceneNotificationAction{Bytes(action->name),
-                                   static_cast<std::uint8_t>(action->type)};
+    const auto* rule = VS::Battle::LiveActionRule(index);
+    const auto* name = VS::Battle::LiveActionName(index);
+    if (rule == nullptr || name == nullptr) return std::nullopt;
+    return SceneNotificationAction{
+        {reinterpret_cast<const std::uint8_t*>(name->data()), name->size()},
+        rule->kind};
   }
   std::optional<SceneNotificationText> ItemName(
       std::int32_t subject) const override {

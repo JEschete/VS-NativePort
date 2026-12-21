@@ -8,6 +8,7 @@
 #include "Extract/ConversionManifestWriter.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/LearningRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
@@ -23,11 +24,13 @@ inline Content::StatusCatalog DefaultStatusCatalog() {
 inline void PublishBattleCatalogs(
     const std::filesystem::path& root, const Content::StatusCatalog& status,
     const Content::ActionCategoryCatalog& categories,
-    const Content::ActionCatalog* actions = nullptr) {
+    const Content::ActionCatalog* actions = nullptr,
+    const Content::LearningCatalog* learning = nullptr) {
   Content::ConversionManifest manifest;
   AddStatusCatalog(root, status, manifest);
   AddActionCategoryCatalog(root, categories, manifest);
   if (actions != nullptr) AddActionCatalog(root, *actions, manifest);
+  if (learning != nullptr) AddLearningCatalog(root, *learning, manifest);
   const auto written = Extract::WriteConversionManifest(root, manifest);
   if (!written) FAIL(written.error());
 }
@@ -46,10 +49,13 @@ class BattleCatalogRoot : public ScratchDataRoot {
   Content::StatusCatalog status;
   Content::ActionCategoryCatalog categories;
   std::optional<Content::ActionCatalog> actions;
+  // Requires `actions` to hold the actions its Break Arts name.
+  std::optional<Content::LearningCatalog> learning;
   void Publish() const {
     Write(Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
     PublishBattleCatalogs(Root(), status, categories,
-                          actions ? &*actions : nullptr);
+                          actions ? &*actions : nullptr,
+                          learning ? &*learning : nullptr);
     Open();
   }
 };

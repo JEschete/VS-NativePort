@@ -25,7 +25,6 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -237,13 +236,18 @@ void InspectActionOptions(PlayerObservationState& state) {
       const int ranks = family == "warlock" ? WarlockSpellRankCount(id) : 1;
       for (int rank = 0; rank < ranks; ++rank) {
         const int action = id + rank;
-        const auto& definition = VS::Battle::actionDefinitions[action];
+        const auto& rule = VS::Battle::RequireLiveActionRule(action);
+        const auto* name = VS::Battle::LiveActionName(action);
+        if (name == nullptr) {
+          throw std::runtime_error("observed action has no catalog name");
+        }
         state.action_options.push_back(
-            {action, InspectGameText(std::as_bytes(std::span(definition.name))),
-             std::string(family), menu_order, static_cast<int>(definition.type),
-             static_cast<int>(definition.cost),
+            {action, InspectGameText(*name), std::string(family), menu_order,
+             static_cast<int>(rule.kind), static_cast<int>(rule.cost),
              VS::Battle::LiveActorActionRestrictionFlags(0, action),
-             std::bit_cast<std::uint16_t>(definition.ai_flags), rank, ranks});
+             static_cast<std::uint16_t>(rule.behavior &
+                                        Content::kBehaviorAiMask),
+             rank, ranks});
       }
       ++menu_order;
     }
@@ -320,19 +324,18 @@ void InspectItemOptions(PlayerObservationState& state) {
         if (VS::Battle::LiveActionUnlocked(static_cast<int>(action))) ++action;
       }
     }
-    if (action >= std::size(VS::Battle::actionDefinitions)) {
+    const auto* rule = VS::Battle::LiveActionRule(static_cast<int>(action));
+    const auto* name = VS::Battle::LiveActionName(static_cast<int>(action));
+    if (rule == nullptr || name == nullptr) {
       throw std::runtime_error(
-          "observed item action exceeds native definitions");
+          "observed item action exceeds the action catalog");
     }
-    const auto& definition = VS::Battle::actionDefinitions[action];
-    const auto& hit = definition.hits[0];
+    const Content::ActionHit hit = rule->hits[0].value_or(Content::ActionHit{});
     state.item_options.push_back(
-        {item.id, static_cast<int>(action), item.count,
-         InspectGameText(std::as_bytes(std::span(definition.name))),
+        {item.id, static_cast<int>(action), item.count, InspectGameText(*name),
          VS::Battle::LiveActorActionRestrictionFlags(0,
                                                      static_cast<int>(action)),
-         static_cast<int>(hit.effect_id),
-         static_cast<int>(hit.stat_calculator_id),
+         static_cast<int>(hit.effect), static_cast<int>(hit.stat_calculator),
          static_cast<int>(hit.stat_factor)});
   }
 }
@@ -456,10 +459,9 @@ void InspectIncomingEffect(const ActionState& action,
                            EncounterReactionTimingState& snapshot) {
   constexpr unsigned kHpDamage = 1, kCombinedDamage = 3;
   const auto incoming_id = action.selection.action_id;
-  if (incoming_id >= 0 &&
-      std::cmp_less(incoming_id, std::size(VS::Battle::actionDefinitions))) {
-    snapshot.incoming_type = VS::Battle::actionDefinitions[incoming_id].type;
-    snapshot.incoming_cost = VS::Battle::actionDefinitions[incoming_id].cost;
+  if (const auto* rule = VS::Battle::LiveActionRule(incoming_id)) {
+    snapshot.incoming_type = rule->kind;
+    snapshot.incoming_cost = rule->cost;
     snapshot.incoming_affinity =
         static_cast<unsigned char>(action.selection.affinity);
   }
@@ -500,8 +502,7 @@ void InspectReactionEligibility(EncounterReactionTimingState& snapshot) {
                                                   : snapshot.defense_actions;
   for (std::size_t slot = 0; slot < mapped.size(); ++slot) {
     if (mapped[slot] == 0) continue;
-    if (static_cast<std::size_t>(mapped[slot]) >=
-        std::size(VS::Battle::actionDefinitions)) {
+    if (VS::Battle::LiveActionRule(mapped[slot]) == nullptr) {
       snapshot.eligibility_status = "invalid_equipped_action";
       snapshot.eligible.fill(false);
       return;

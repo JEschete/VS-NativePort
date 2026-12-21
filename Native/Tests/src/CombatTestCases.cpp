@@ -215,6 +215,13 @@ struct AbilityFixture {
     VS::Battle::actionDefinitions[99].type = kActionTypeSpell;
     VS::Battle::actionDefinitions[141].type = kActionTypeBreakArt;
     catalogs.actions = VS::test_support::SyntheticActions().definitions;
+    for (const auto& [id, cost] : kAbilityCosts) {
+      AuthorRule(id, {kActionTypeAbility, cost});
+    }
+    AuthorRule(1, {kActionTypeBaseAttack, 0});
+    AuthorRule(54, {kActionTypeSpell, 0});
+    AuthorRule(99, {kActionTypeSpell, 0});
+    AuthorRule(141, {kActionTypeBreakArt, 0});
     catalogs.Publish();
     VS::State::ClearActionUnlocks();
     for (std::size_t index = 0; index < VS::Battle::actionDefinitions.size();
@@ -274,10 +281,32 @@ struct AbilityFixture {
     catalogs.Publish();
   }
 
+  struct RuleCost {
+    int kind = 0;
+    int cost = 0;
+  };
+
+  VS::Content::ActionCatalog& Actions() {
+    if (!catalogs.actions.has_value()) {
+      throw std::bad_optional_access();
+    }
+    return catalogs.actions.value();
+  }
+
+  void AuthorRule(int action_id, RuleCost rule_cost) {
+    auto& rule = Actions().actions[static_cast<std::size_t>(action_id)];
+    rule.kind = static_cast<std::uint8_t>(rule_cost.kind);
+    rule.cost = static_cast<std::uint8_t>(rule_cost.cost);
+  }
+
+  void SetRule(int action_id, RuleCost rule_cost) {
+    AuthorRule(action_id, rule_cost);
+    catalogs.Publish();
+  }
+
   void SetSemanticUnlock(int action_id, bool unlocked) {
     VS::State::SetActionUnlocked(
-        catalogs.actions->actions[static_cast<std::size_t>(action_id)].id,
-        unlocked);
+        Actions().actions[static_cast<std::size_t>(action_id)].id, unlocked);
   }
 
   void PrepareLimbResults(int limb_count, unsigned queue_index,
@@ -357,6 +386,7 @@ struct AbilityEffectFixture : AbilityFixture {
     VS::Battle::actionDefinitions[99].type = kActionTypeSpell;
     VS::Battle::actionDefinitions[99].cost = 25;
     VS::Battle::actionDefinitions[99].unlocked = 1;
+    AuthorRule(99, {kActionTypeSpell, 25});
     VS::Battle::InitializeLiveActionHit(&source);
     VS::Battle::InitializeLiveActionHit(&target);
     target.target.target_actor = 1;
@@ -2485,6 +2515,7 @@ TEST_CASE("All forty Break Arts require surviving their original HP cost",
   auto& definition = VS::Battle::actionDefinitions[action_id];
   definition.type = kActionTypeBreakArt;
   definition.cost = cost;
+  fixture.SetRule(action_id, {kActionTypeBreakArt, cost});
   auto& actor = fixture.stats[0];
   actor.current_hp = static_cast<decltype(actor.current_hp)>(hp);
   actor.risk = 7;
@@ -2515,6 +2546,7 @@ TEST_CASE(
   definition.type = kActionTypeBreakArt;
   definition.cost = cost;
   definition.unlocked = gate != 1;
+  fixture.SetRule(action_id, {kActionTypeBreakArt, cost});
   fixture.SetSemanticUnlock(action_id, definition.unlocked != 0);
   fixture.actors[0].weapon_drawn = gate != 2;
   auto& actor = fixture.stats[0];

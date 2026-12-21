@@ -17,7 +17,6 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/LearningLive.hpp"
 #include "Content/StringTables.hpp"
@@ -67,8 +66,7 @@ struct ResolvedText {
 };
 
 bool ValidAction(int action_id) {
-  return action_id >= 0 && VS::Battle::ActionDefinitionAt(
-                               static_cast<std::size_t>(action_id)) != nullptr;
+  return VS::Battle::LiveActionRule(action_id) != nullptr;
 }
 
 template <class Table>
@@ -103,12 +101,9 @@ std::optional<ResolvedText> Resolve(TextRef text) {
                     table.size());
     }
     case TextKind::kActionName: {
-      if (text.value < 0) return std::nullopt;
-      const auto* definition =
-          VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(text.value));
-      if (definition == nullptr) return std::nullopt;
-      return Within(TableBytes(definition->name), definition->name.data(),
-                    kActionNameBytes);
+      const auto* name = VS::Battle::LiveActionName(text.value);
+      if (name == nullptr) return std::nullopt;
+      return Within(TableBytes(*name), name->data(), kActionNameBytes);
     }
     case TextKind::kBattleMenuIndex: {
       const auto size = std::size(VS::Menu::menuStrings);
@@ -159,11 +154,8 @@ class FrameworkHost final : public Host {
   }
 
   std::optional<std::uint8_t> ActionCost(int action_id) override {
-    const auto* definition = ValidAction(action_id)
-                                 ? VS::Battle::ActionDefinitionAt(action_id)
-                                 : nullptr;
-    return definition != nullptr ? std::optional{definition->cost}
-                                 : std::nullopt;
+    const auto* rule = VS::Battle::LiveActionRule(action_id);
+    return rule != nullptr ? std::optional{rule->cost} : std::nullopt;
   }
   std::optional<std::uint32_t> ActionRestrictionFlags(int action_id) override {
     if (!ValidAction(action_id) || VS::Battle::characterState == nullptr) {
@@ -173,19 +165,14 @@ class FrameworkHost final : public Host {
         VS::Battle::LiveActorActionRestrictionFlags(0, action_id));
   }
   std::optional<bool> ActionUnlocked(int action_id) override {
-    const auto* definition = ValidAction(action_id)
-                                 ? VS::Battle::ActionDefinitionAt(action_id)
-                                 : nullptr;
-    return definition != nullptr
+    return ValidAction(action_id)
                ? std::optional{VS::Battle::LiveActionUnlocked(action_id)}
                : std::nullopt;
   }
   bool ActionNameAvailable(int action_id) override {
-    const auto* definition = ValidAction(action_id)
-                                 ? VS::Battle::ActionDefinitionAt(action_id)
-                                 : nullptr;
-    return definition != nullptr && std::memchr(definition->name.data(), '\0',
-                                                kActionNameBytes) != nullptr;
+    const auto* name = VS::Battle::LiveActionName(action_id);
+    return name != nullptr &&
+           std::ranges::find(*name, std::byte{0}) != name->end();
   }
   std::optional<int> EquippedWeaponMenuType() override {
     if (VS::Battle::characterState == nullptr) {

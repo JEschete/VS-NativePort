@@ -1059,6 +1059,11 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     store->m_action_categories_ =
         std::move((**tables).records.action_categories);
     store->m_actions_ = std::move((**tables).records.actions);
+    if (store->m_actions_) {
+      auto names = EncodeActionNames(*store->m_actions_);
+      if (!names) return std::unexpected(names.error());
+      store->m_action_names_ = std::move(*names);
+    }
     store->m_ending_results_ = std::move((**tables).records.ending_results);
     store->m_credits_font_ = std::move((**tables).records.credits_font);
     store->m_field_locations_ = std::move((**tables).records.field_locations);

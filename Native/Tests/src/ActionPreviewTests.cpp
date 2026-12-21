@@ -594,6 +594,7 @@ struct PreviewFixture {
       stats.at(i).max_mp = stats.at(i).current_mp = 100;
       for (auto& limb : stats.at(i).limbs) limb.hp = 100;
     }
+    PublishRules();
   }
   ~PreviewFixture() {
     std::copy(saved_actors.begin(), saved_actors.end(),
@@ -635,6 +636,22 @@ struct PreviewFixture {
              battle);
     Relocate(reinterpret_cast<void**>(VS::Battle::actionEffectMediators.data()),
              battle);
+    PublishRules();
+  }
+  // Mirrors the legacy table's cost fields into the published action catalog,
+  // which the migrated cost readers consume.
+  void PublishRules() {
+    auto actions = VS::test_support::SyntheticActions().definitions;
+    for (std::size_t i = 0; i < actions.actions.size(); ++i) {
+      const auto& definition = VS::Battle::actionDefinitions.at(i);
+      auto& rule = actions.actions.at(i);
+      rule.kind = definition.type;
+      rule.category = definition.category;
+      rule.cost = definition.cost;
+      rule.recovery_delay = definition.recovery_delay;
+    }
+    catalogs.actions = std::move(actions);
+    catalogs.Publish();
   }
   void SelfRoute(int action) {
     stats[0].limbs[0].chain_evasion = 51;
@@ -670,6 +687,7 @@ TEST_CASE("Nested compatibility previews preserve active resolution scratch",
   PreviewFixture f;
   f.OriginalDefinitions();
   f.SelfRoute(23);
+  f.PublishRules();
   resolution.last_value = 0xFFFF8000U;
   resolution.prerequisite = 31;
   resolution.previous = 91;
@@ -710,6 +728,7 @@ TEST_CASE("Preview calculators and cost share owned aliased stats",
   definition.hits[0].stat_calculator_id = 26;
   definition.hits[0].stat_factor = 3;
   definition.hits[1] = {};
+  f.PublishRules();
   const auto before = f.stats;
   b::statCalculators[26] =
       +[](ActionDefinition* action, b::HitResult* source, b::HitResult* target,
@@ -765,6 +784,7 @@ TEST_CASE(
   b::WriteLiveActionRequest(SeedRequest(static_cast<std::uint8_t>(poison)),
                             output);
   f.SelfRoute(action);
+  f.PublishRules();
   const auto affordable =
       actor ? b::PreviewLiveActionAgainstActor(action, 0, 1, 4, nullptr,
                                                nullptr, &output)
@@ -810,6 +830,7 @@ TEST_CASE(
   definition.hits[0].hit_function_id = 7;
   definition.hits[0].effect_id = 1;
   VS::Battle::hitFunctions[7] = &b::LiveChainHitChance;
+  f.PublishRules();
   VS::Battle::actionEffectMediators[1] =
       +[](ActionDefinition*, VS::Battle::HitResult*,
           VS::Battle::HitResult* target, int, int,
@@ -841,6 +862,7 @@ TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
           "[action-preview][F00515][F00516]") {
   PreviewFixture f;
   VS::Battle::actionDefinitions[0] = {};
+  f.PublishRules();
   f.actors[0].stats = nullptr;
   ActionRequestRecord result{};
   CHECK(b::PreviewLiveActionAgainstLimb(0, 0, 1, 0, &result) == 0x01000000);
@@ -853,6 +875,7 @@ TEST_CASE("Framed action previews resolve captured battle actors",
           "[action-preview][issue-57]") {
   PreviewFixture f;
   VS::Battle::actionDefinitions[0] = {};
+  f.PublishRules();
   f.actors[0].id = 0;
   f.actors[1].id = 1;
   VS::Battle::Ai::FrameContext frame;
@@ -891,6 +914,7 @@ TEST_CASE("Framed hit calculators retain captured queue and selected action",
   f.state.selection.targets[0].target.mp = 20;
   b::actionDefinitions[99].type = 1;
   b::actionDefinitions[99].cost = 25;
+  f.PublishRules();
   b::Ai::FrameContext frame;
   CapturePlanningFrame(frame, f);
   ActionRequestRecord before{}, after{};
@@ -903,6 +927,7 @@ TEST_CASE("Framed hit calculators retain captured queue and selected action",
   f.state.selection.targets[0].target.hp = 1000;
   b::actionDefinitions[99].type = 7;
   b::actionDefinitions[99].cost = 99;
+  f.PublishRules();
   if (GENERATE(false, true)) b::actionState = nullptr;
   REQUIRE(b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &after) ==
           0x01000000);
@@ -1063,6 +1088,16 @@ struct PhysicalFixture {
         static_cast<std::uint8_t>(hit.stat_factor),
         static_cast<std::uint8_t>(hit.damage_type),
         static_cast<std::uint8_t>(hit.affinity)};
+    auto actions = VS::test_support::SyntheticActions().definitions;
+    auto& published = actions.actions[1];
+    published.kind = rule.kind;
+    published.category = rule.category;
+    published.cost = rule.cost;
+    published.recovery_delay = rule.recovery_delay;
+    published.behavior = rule.behavior;
+    published.hits = rule.hits;
+    legacy.catalogs.actions = std::move(actions);
+    legacy.catalogs.Publish();
     for (std::size_t i = 0; i < actors.size(); ++i) InitializeActor(i);
     Select(0);
   }

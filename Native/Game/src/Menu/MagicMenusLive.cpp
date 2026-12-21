@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -14,7 +15,6 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
@@ -162,8 +162,8 @@ class LiveHost final : public MenuHost {
   }
   bool SpellCost(int action) override {
     const auto id = action < 0 ? -static_cast<std::int64_t>(action) : action;
-    if (id >= static_cast<std::int64_t>(
-                  std::size(VS::Battle::actionDefinitions)) ||
+    if (id > std::numeric_limits<int>::max() ||
+        VS::Battle::LiveActionRule(static_cast<int>(id)) == nullptr ||
         VS::Battle::characterState == nullptr ||
         VS::Battle::characterState->stats == nullptr) {
       Refuse("Magic MP cost action or player is unavailable");
@@ -310,8 +310,7 @@ class LiveHost final : public MenuHost {
   }
 
   static bool ValidAction(int action) {
-    return action >= 0 && static_cast<std::size_t>(action) <
-                              std::size(VS::Battle::actionDefinitions);
+    return VS::Battle::LiveActionRule(action) != nullptr;
   }
   std::optional<std::span<const std::uint8_t>> Resolve(TextRef text) {
     switch (text.table) {
@@ -320,9 +319,8 @@ class LiveHost final : public MenuHost {
       case TextTable::kTeleport:
         return TableText(teleportationStrings, text.index);
       case TextTable::kActionName:
-        if (ValidAction(text.index)) {
-          return Terminated(
-              Bytes(VS::Battle::actionDefinitions[text.index].name));
+        if (const auto* name = VS::Battle::LiveActionName(text.index)) {
+          return Terminated(Bytes(*name));
         }
         break;
     }

@@ -27,7 +27,6 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/Sphere.hpp"
@@ -743,9 +742,8 @@ class LiveHost final : public Host {
   }
 
   bool IsActionUnlocked(int action) override {
-    if (action < 0 || static_cast<std::size_t>(action) >=
-                          std::size(VS::Battle::actionDefinitions)) {
-      Refuse("action outside the action table");
+    if (VS::Battle::LiveActionRule(action) == nullptr) {
+      Refuse("action outside the action catalog");
       return false;
     }
     return VS::Battle::LiveActionUnlocked(action);

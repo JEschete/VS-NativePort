@@ -33,6 +33,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -109,8 +110,12 @@ struct ActionTraceFixture : SegmentFixture {
   VS::Render::ModelScratchpad workspace = *VS::Render::ModelWorkspace();
   ActionState* action_state = VS::Battle::actionState;
   std::unique_ptr<ActionState> owned_state = std::make_unique<ActionState>();
+  VS::test_support::ActionRoot actions;
 
   ActionTraceFixture() {
+    auto& rule = actions.definitions.actions[kAction];
+    rule.kind = rule.cost = rule.recovery_delay = 0;
+    actions.Publish();
     VS::Battle::actionState = owned_state.get();
     VS::Battle::actionDefinitions[kAction] = {};
     VS::Battle::actionDefinitions[kAction].hits_first_obstruction = 1;

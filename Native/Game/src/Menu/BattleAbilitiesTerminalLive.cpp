@@ -9,7 +9,6 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/LearningLive.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
@@ -243,8 +242,13 @@ class LiveListHost final : public AbilityListHost {
         Refuse("learned ability description offset outside its owner");
         return;
       }
+      const auto* name = VS::Battle::LiveActionName(rows[row].action);
+      if (name == nullptr) {
+        Refuse("learned ability action has no catalog name");
+        return;
+      }
       text[row * kPointersPerRow] = reinterpret_cast<std::uint16_t*>(
-          VS::Battle::actionDefinitions[rows[row].action].name.data());
+          const_cast<std::byte*>(name->data()));
       text[row * kPointersPerRow + 1] = battleAbilityStrings + offset;
     }
     const int created = CreateLiveAbilityRows(

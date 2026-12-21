@@ -5,12 +5,12 @@
 #include <iterator>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Battle/ActionTable.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/TextBoxes.hpp"
 #include "Boot/SessionLive.hpp"
@@ -28,8 +28,7 @@
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "State/Timers.hpp"
-
-using VS::Battle::ActionDefinition;
+#include "TestSupport/ActionRoot.hpp"
 
 namespace {
 namespace menu = VS::Menu;
@@ -47,15 +46,12 @@ constexpr char kEnd = static_cast<char>(VS::Render::kTextTerminator);
 constexpr std::size_t kFirstBox = 7;
 
 struct NotificationFixture : equipment_detail_tests::LiveFixture {
+  VS::test_support::ActionRoot actions;
   std::vector<std::byte> arena = std::vector<std::byte>(0x20000);
   memory::ScopedLiveGameHeap heap{arena};
   ValueRestore<int*> saved_buffer{menu::sceneNotificationBuffer};
   ValueRestore<std::uint8_t> saved_timer{menu::sceneNotificationTimer};
   ValueRestore<std::uint8_t> saved_timed{menu::sceneNotificationTimed};
-  ValueRestore<ActionDefinition> saved_action{
-      VS::Battle::actionDefinitions[kAction]};
-  ValueRestore<std::vector<ActionDefinition>> saved_native{
-      VS::Battle::nativeActionDefinitions};
   ArrayRestore<std::uint16_t, std::size(VS::Battle::doorStrings)> saved_door{
       VS::Battle::doorStrings};
   ArrayRestore<std::uint16_t, std::size(VS::Menu::menuStrings)> saved_menu{
@@ -77,13 +73,8 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::menuStrings[kActionTextIndex] = kActionText;
     SetTemplate(VS::Menu::menuStrings, kActionText);
     SetTemplate(VS::Menu::menuStrings, kSpellText);
-    auto& action = VS::Battle::actionDefinitions[kAction];
-    action = {};
-    action.type = kActionType;
-    action.name[0] = 5;
-    action.name[1] = 6;
-    action.name[2] = kEnd;
-    VS::Battle::nativeActionDefinitions.clear();
+    actions.definitions.actions[kAction].kind = kActionType;
+    actions.Publish();
     menu::kNotificationItemNames[0][0] = 7;
     menu::kNotificationItemNames[0][1] = 8;
     menu::kNotificationItemNames[0][2] = kEnd;
@@ -94,6 +85,18 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
     VS::Effects::screenEffectDefaults = {};
   }
   ~NotificationFixture() { menu::ReleaseLiveSceneNotification(); }
+  // The notice's opening bytes: the template's prefix, then the name through
+  // its terminator.
+  static std::vector<std::uint8_t> Expected(const std::string& name) {
+    std::vector<std::uint8_t> bytes{0xF8, 0, 0xFB, 4};
+    const auto encoded = VS::Content::EncodeActionName(name);
+    if (!encoded) throw std::runtime_error(encoded.error());
+    for (const auto byte : *encoded) {
+      bytes.push_back(static_cast<std::uint8_t>(byte));
+      if (byte == std::byte{0xE7}) break;
+    }
+    return bytes;
+  }
   static void SetTemplate(std::span<std::uint16_t> table, std::size_t offset) {
     table[offset] = 0x00FF;
     table[offset + 1] = 0x00E7;
@@ -118,7 +121,8 @@ TEST_CASE("Live action and mastered notices format into a bounded heap owner",
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
   menu::ShowLiveSceneNotification(kind, kAction, 0x101);
   const auto bytes = fixture.Buffer();
-  const std::array<std::uint8_t, 7> expected{0xF8, 0, 0xFB, 4, 5, 6, 0xE7};
+  const auto expected = NotificationFixture::Expected(
+      fixture.actions.definitions.actions[kAction].name);
   CHECK(std::ranges::equal(bytes.first(expected.size()), expected));
   const auto box = menu::ReadLiveTextBox(kFirstBox);
   CHECK(box.text == reinterpret_cast<const char*>(bytes.data()));
@@ -134,18 +138,17 @@ TEST_CASE("Live action notices name native-only actions past the legacy table",
           "[scene-notifications-live][F01379]") {
   NotificationFixture fixture;
   const int kind = GENERATE(11, 12);
-  ActionDefinition native{};
-  native.type = kActionType;
-  native.name[0] = 9;
-  native.name[1] = 10;
-  native.name[2] = kEnd;
-  VS::Battle::nativeActionDefinitions.push_back(native);
+  auto native = fixture.actions.definitions.actions[kAction];
+  native.id = "action.authored-notice";
+  native.name = "Authored Notice";
+  fixture.actions.definitions.native_actions.push_back(native);
+  fixture.actions.Publish();
   const auto native_index =
-      static_cast<std::int32_t>(std::size(VS::Battle::actionDefinitions));
+      static_cast<std::int32_t>(VS::Content::kActionCount);
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
   menu::ShowLiveSceneNotification(kind, native_index, 1);
   const auto bytes = fixture.Buffer();
-  const std::array<std::uint8_t, 7> expected{0xF8, 0, 0xFB, 4, 9, 10, 0xE7};
+  const auto expected = NotificationFixture::Expected(native.name);
   CHECK(std::ranges::equal(bytes.first(expected.size()), expected));
   CHECK(menu::RefusedLiveSceneNotificationCount() == refusals);
 }

@@ -105,6 +105,10 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
   VS::Battle::Actor actor{};
 
   LiveFoundationFixture() {
+    // Names whose single glyphs are the bytes 1 and 2.
+    learning.actions.actions[kAction].name = "1";
+    learning.actions.actions[kAction].cost = 255;
+    learning.actions.actions[kDefenseAction].name = "2";
     learning.Publish();
     const auto actions = VS::test_support::SyntheticActions();
     const auto* store = VS::Content::DataStore::Get();

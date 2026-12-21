@@ -131,6 +131,7 @@ struct World final : battle::ActionCostWorld {
   }
 };
 struct LiveFixture {
+  VS::test_support::ActionRoot actions;
   decltype(VS::Battle::actors) saved = VS::Battle::actors;
   decltype(VS::Battle::actionDefinitions) definitions =
       VS::Battle::actionDefinitions;
@@ -151,6 +152,16 @@ struct LiveFixture {
     VS::Battle::actionDefinitions[22] = {};
     VS::Battle::actionDefinitions[22].type = 6;
     VS::Battle::actionDefinitions[22].unlocked = 1;
+    Author(22);
+  }
+  // Publishes the legacy entry's cost fields as the action's catalog rule.
+  void Author(int action) {
+    const auto& definition = VS::Battle::actionDefinitions.at(action);
+    auto& rule = actions.definitions.actions.at(action);
+    rule.kind = definition.type;
+    rule.cost = definition.cost;
+    rule.recovery_delay = definition.recovery_delay;
+    actions.Publish();
   }
   ~LiveFixture() {
     std::copy(saved.begin(), saved.end(), std::begin(VS::Battle::actors));
@@ -394,6 +405,7 @@ TEST_CASE("Preview forwards absent unused stats to the real cost policy",
   LiveFixture fixture;
   fixture.actor.stats = nullptr;
   VS::Battle::actionDefinitions[22].type = 5;
+  fixture.Author(22);
   battle::LivePreviewActorActionCost(22, 0);
 }
 TEST_CASE("Recovery rejection does not resolve unused data",
@@ -563,6 +575,7 @@ TEST_CASE("Live recovery and restrictions preserve their exact interfaces",
   LiveFixture fixture;
   VS::Battle::actionDefinitions[54] = {};
   VS::Battle::actionDefinitions[54].recovery_delay = 255;
+  fixture.Author(54);
   fixture.stats.weapon.recovery_delay = 255;
   fixture.stats.recovery_delay_bonus = 63;
   fixture.stats.action_recovery_timer = 65535;
@@ -615,6 +628,7 @@ TEST_CASE(
   REQUIRE(action == 1);
   VS::Battle::actionDefinitions[action] = ReadRecord<ActionDefinition>(
       main, 0x3C1DC + action * sizeof(ActionDefinition));
+  fixture.Author(action);
   const auto equipment = VS::Items::records::Decode(natural.weapon);
   VS::Items::BuildLiveWeaponStatsFromParts(&fixture.stats.weapon, &equipment);
   fixture.stats.current_hp = natural.hp;
@@ -632,6 +646,7 @@ TEST_CASE(
     "[action-costs][F00510][items]") {
   LiveFixture fixture;
   const auto armed = ZoneNineActor(9);
+  fixture.actions.Publish();
   const auto equipment = VS::Items::records::Decode(armed.weapon);
   VS::Items::BuildLiveWeaponStatsFromParts(&fixture.stats.weapon, &equipment);
   CHECK(battle::LiveActionCostAndAvailability(22, &fixture.stats, 1) ==

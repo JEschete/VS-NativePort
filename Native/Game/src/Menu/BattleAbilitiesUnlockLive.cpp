@@ -8,10 +8,10 @@
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/LearningLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Menu/BattleAbilities.hpp"
@@ -66,24 +66,19 @@ std::span<const std::uint8_t> MenuTextBytes(std::size_t offset) {
       std::span<const std::uint16_t>(battleAbilityMenuStrings).subspan(offset));
 }
 
-// A legacy name extends through its table record; native names use their
-// bounded definition field.
+// The action's catalog name, bounded by its kActionNameBytes record.
 std::span<const std::uint8_t> ActionNameBytes(int action) {
-  if (action < 0) return {};
-  auto* definition =
-      VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(action));
-  if (definition == nullptr) return {};
-  if (static_cast<std::size_t>(action) >=
-      std::size(VS::Battle::actionDefinitions)) {
-    return {reinterpret_cast<const std::uint8_t*>(definition->name.data()),
-            definition->name.size()};
-  }
-  const auto table = std::as_bytes(std::span(VS::Battle::actionDefinitions));
-  const auto* name =
-      reinterpret_cast<const std::byte*>(definition->name.data());
-  const auto rest =
-      table.subspan(static_cast<std::size_t>(name - table.data()));
-  return {reinterpret_cast<const std::uint8_t*>(rest.data()), rest.size()};
+  const auto* name = VS::Battle::LiveActionName(action);
+  if (name == nullptr) return {};
+  return {reinterpret_cast<const std::uint8_t*>(name->data()), name->size()};
+}
+
+// The string context only reads its strings; it borrows the store's name.
+char* ActionNameArgument(int action) {
+  const auto* name = VS::Battle::LiveActionName(action);
+  return name != nullptr
+             ? reinterpret_cast<char*>(const_cast<std::byte*>(name->data()))
+             : nullptr;
 }
 
 std::span<const std::uint16_t> AbilityDescription(int ability) {
@@ -158,15 +153,12 @@ class LiveBreakArtHost final : public BreakArtUnlockHost {
   void SetBreakArtMessage(int weapon, int action) override {
     VS::Battle::stringContext.strings[0] =
         MenuText(battleAbilityMenuStrings[weapon]);
-    auto* definition =
-        action >= 0
-            ? VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(action))
-            : nullptr;
-    if (definition == nullptr) {
+    auto* name = ActionNameArgument(action);
+    if (name == nullptr) {
       Refuse("Break Art action definition is unavailable");
       return;
     }
-    VS::Battle::stringContext.strings[1] = definition->name.data();
+    VS::Battle::stringContext.strings[1] = name;
     Framework::SetInformationMessage(
         ctx_,
         MenuTextBytes(menu2_battle_abilities_menu::offset::kBreakArtUnlock));
@@ -279,15 +271,12 @@ class LiveAbilityHost final : public AbilityUnlockHost {
   }
   void SetAbilityMessage(bool all_unlocked, int action) override {
     if (!all_unlocked) {
-      auto* definition =
-          action >= 0
-              ? VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(action))
-              : nullptr;
-      if (definition == nullptr) {
+      auto* name = ActionNameArgument(action);
+      if (name == nullptr) {
         Refuse("ability action definition is unavailable");
         return;
       }
-      VS::Battle::stringContext.strings[1] = definition->name.data();
+      VS::Battle::stringContext.strings[1] = name;
     }
     Framework::SetInformationMessage(
         ctx_,
@@ -400,20 +389,30 @@ class LiveRowsHost final : public AbilityRowsHost {
 
 bool CopyOwnedWords(const std::uint16_t* source,
                     std::span<std::uint16_t> destination) {
+  const auto* store = Content::DataStore::Get();
+  const auto names = store != nullptr ? std::as_bytes(store->ActionNames())
+                                      : std::span<const std::byte>{};
   const std::array<std::span<const std::byte>, 3> owners{
-      std::as_bytes(std::span(VS::Battle::actionDefinitions)),
-      std::as_bytes(std::span(battleAbilityStrings)),
+      names, std::as_bytes(std::span(battleAbilityStrings)),
       std::as_bytes(std::span(battleAbilityMenuStrings))};
   const auto address = reinterpret_cast<std::uintptr_t>(source);
   for (const auto owner : owners) {
     const auto base = reinterpret_cast<std::uintptr_t>(owner.data());
-    if (address < base || address - base > owner.size()) continue;
+    if (owner.empty() || address < base || address - base > owner.size()) {
+      continue;
+    }
     const auto offset = static_cast<std::size_t>(address - base);
-    if (destination.size_bytes() <= owner.size() - offset) {
-      // The original 14-word name read includes four bytes after name[24].
-      // Copy through the checked enclosing action array, not a uint16_t alias.
+    const auto available = owner.size() - offset;
+    if (destination.size_bytes() <= available) {
       std::memcpy(destination.data(), owner.data() + offset,
                   destination.size_bytes());
+      return true;
+    }
+    // The original 14-word name read runs four bytes past name[24]; the
+    // terminated name ends inside its record, so the tail reads as zeros.
+    if (owner.data() == names.data()) {
+      std::ranges::fill(destination, std::uint16_t{0});
+      std::memcpy(destination.data(), owner.data() + offset, available);
       return true;
     }
   }
@@ -474,13 +473,14 @@ int RunLiveUnlockNotifications(
 
 // decomp: setRiskCost (src/MENU/MENU2.PRG/64.c:22; was _setRiskCost).
 void SetLiveRiskCost(Framework::Context& ctx, int action) {
-  if (!InRange(VS::Battle::actionDefinitions, action)) {
+  const auto* rule = VS::Battle::LiveActionRule(action);
+  if (rule == nullptr) {
     Refuse("Risk action outside action table");
     return;
   }
   RiskCostState state{};
   LiveRiskHost host(ctx);
-  SetRiskCost(state, VS::Battle::actionDefinitions[action].cost, host);
+  SetRiskCost(state, rule->cost, host);
 }
 
 // decomp: initAbilityMenu (src/MENU/MENU2.PRG/64.c:73; was _initAbilityMenu).

@@ -833,8 +833,9 @@ void CheckWeaponReentry(const VS::Items::InventoryModel& original,
 TEST_CASE(
     "All nine Lab weapon families use original compatible inventory parts",
     "[combat][profile][weapon][disc]") {
-  OpenWeaponSourceData();
   ProfileFixture fixture;
+  // After the fixture, whose synthetic actions would replace the disc data.
+  OpenWeaponSourceData();
   WeaponHeap heap;
   VS::Items::InventoryContents imported{};
   std::memcpy(&imported, VS::Title::kNewGameInventoryTemplate, sizeof imported);
@@ -877,8 +878,9 @@ TEST_CASE(
 
 TEST_CASE("Weapon setup refuses gems or no equipped item without mutation",
           "[combat][profile][weapon][disc]") {
-  OpenWeaponSourceData();
   ProfileFixture fixture;
+  // After the fixture, whose synthetic actions would replace the disc data.
+  OpenWeaponSourceData();
   auto& inventory = VS::Items::LiveInventory();
   const auto weapon = VS::test_support::InventoryHandle(
       inventory, VS::Items::InventoryTable::kWeapon);

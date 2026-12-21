@@ -12,12 +12,11 @@
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCosts.hpp"
 #include "Battle/ActionFlow.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/ActionCatalog.hpp"
+#include "Content/DataStore.hpp"
 #include "Core/Diagnostics.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace VS::Battle {
 namespace {
@@ -81,18 +80,18 @@ class LiveCostActor final : public ActionCostActor {
 };
 class LiveCostDefinition final : public ActionCostDefinition {
  public:
-  LiveCostDefinition(std::uint32_t action, const ActionDefinition& definition)
-      : action_(action), definition_(definition) {}
-  std::uint8_t Type() override { return definition_.type; }
-  std::uint8_t Cost() override { return definition_.cost; }
-  std::uint8_t RecoveryDelay() override { return definition_.recovery_delay; }
+  LiveCostDefinition(std::uint32_t action, const Content::ActionRule& rule)
+      : action_(action), rule_(rule) {}
+  std::uint8_t Type() override { return rule_.kind; }
+  std::uint8_t Cost() override { return rule_.cost; }
+  std::uint8_t RecoveryDelay() override { return rule_.recovery_delay; }
   bool Unlocked() override {
     return VS::Battle::LiveActionUnlocked(static_cast<int>(action_));
   }
 
  private:
   std::uint32_t action_;
-  const ActionDefinition& definition_;
+  const Content::ActionRule& rule_;
 };
 VS::Battle::Actor* ActorAt(int slot) {
   if (slot < 0 ||
@@ -111,9 +110,9 @@ class LiveCostWorld final : public ActionCostWorld {
     if (action >= definitions_.size()) return nullptr;
     auto& entry = definitions_.at(action);
     if (!entry) {
-      const auto* definition = VS::Battle::ActionDefinitionAt(action);
-      if (definition == nullptr) return nullptr;
-      entry.emplace(action, *definition);
+      const auto* rule = LiveActionRule(static_cast<int>(action));
+      if (rule == nullptr) return nullptr;
+      entry.emplace(action, *rule);
     }
     return &entry.value();
   }
@@ -140,8 +139,11 @@ class LiveCostWorld final : public ActionCostWorld {
 
  private:
   static std::size_t DefinitionCount() {
-    return std::size(VS::Battle::actionDefinitions) +
-           VS::Battle::nativeActionDefinitions.size();
+    const auto* store = Content::DataStore::Get();
+    const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+    return catalog != nullptr
+               ? catalog->actions.size() + catalog->native_actions.size()
+               : 0;
   }
   std::vector<std::optional<LiveCostDefinition>> definitions_;
   std::optional<LiveCostActor> actor_;

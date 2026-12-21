@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -24,7 +25,6 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -78,6 +78,14 @@ using VS::Battle::kActionTypeSpell;
 
 namespace {
 namespace event = VS::Event;
+
+template <class T>
+T& Present(std::optional<T>& value) {
+  if (!value.has_value()) {
+    throw std::bad_optional_access();
+  }
+  return value.value();
+}
 
 struct TraceScope {
   std::filesystem::path parent =
@@ -1420,8 +1428,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
       VS::State::unlockedActionIds;
   decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
       std::to_array(VS::State::learnedActionFlags);
-  decltype(VS::Battle::actionDefinitions) saved_definitions =
-      VS::Battle::actionDefinitions;
   std::unique_ptr<ActionState> action = std::make_unique<ActionState>();
   VS::Battle::Actor player{};
   VS::Battle::Actor enemy{};
@@ -1436,11 +1442,14 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     for (std::size_t slot = 0;
          slot < VS::Game::EncounterReactionTimingState::kSlots; ++slot) {
       for (const auto id : {22 + slot, 40 + slot}) {
-        auto& rule = catalogs.actions->actions[id];
+        auto& rule = Present(catalogs.actions).actions[id];
         rule.kind = static_cast<std::uint8_t>(kActionTypeAbility);
         rule.cost = 5;
       }
     }
+    catalogs.learning = VS::test_support::DefaultLearningCatalog();
+    VS::test_support::AddBreakArtActions(Present(catalogs.learning),
+                                         Present(catalogs.actions));
     catalogs.Publish();
     VS::State::ClearActionUnlocks();
     VS::Battle::SyncLiveActionUnlockCompatibility();
@@ -1459,6 +1468,7 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     player_stats.current_attack_shape = 1;
     enemy_stats.current_hp = enemy_stats.max_hp = 73;
     VS::Battle::actors[0] = VS::Battle::characterState = &player;
+    player.equipped_weapon_category = VS::Actors::kUnarmedWeaponCategory;
     player_model.model_id = 0;
     VS::Actors::actorRecords[0] = &player_model;
     InstallEnemyAi();
@@ -1487,8 +1497,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     VS::State::unlockedActionIds = std::move(saved_action_unlocks);
     std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
               VS::State::learnedActionFlags);
-    std::copy(saved_definitions.begin(), saved_definitions.end(),
-              VS::Battle::actionDefinitions.data());
     std::copy(saved_shaman.begin(), saved_shaman.end(),
               VS::Menu::Magic::shamanSpellIds);
   }
@@ -1619,14 +1627,14 @@ TEST_CASE("Player observations retain an extra part's fifth action",
   actions.back().resize(5);
   actions.back().front() = {.action_id = 97, .index = 0};
   actions.back().back() = {.action_id = 256, .index = 4};
-  fixture.catalogs.actions->actions[97].kind =
+  Present(fixture.catalogs.actions).actions[97].kind =
       static_cast<std::uint8_t>(kActionTypeSpell);
-  auto native_spell = fixture.catalogs.actions->actions[97];
+  auto native_spell = Present(fixture.catalogs.actions).actions[97];
   native_spell.id = "action.native-test-spell";
   native_spell.name = "Native Test Spell";
-  fixture.catalogs.actions->native_actions.push_back(native_spell);
+  auto& natives = Present(fixture.catalogs.actions).native_actions;
+  natives.insert(natives.begin(), native_spell);
   fixture.catalogs.Publish();
-  VS::Battle::actionDefinitions[97].type = kActionTypeSpell;
   REQUIRE(VS::Actors::SetLiveActorLimbActions(
       VS::Actors::LiveActorIdentity(&fixture.enemy), actions));
   const auto observed =
@@ -1835,20 +1843,11 @@ TEST_CASE("Player reads actual learned spell data without granting an action",
   std::ranges::fill(VS::Menu::Magic::shamanSpellIds, std::uint8_t{0});
   VS::Menu::Magic::shamanSpellIds[0] = kHeal;
   REQUIRE(fixture.catalogs.actions.has_value());
-  auto& heal = fixture.catalogs.actions->actions[kHeal];
+  auto& heal = Present(fixture.catalogs.actions).actions[kHeal];
   heal.kind = static_cast<std::uint8_t>(kActionTypeSpell);
   heal.cost = 5;
   heal.name = "Heal";
   fixture.catalogs.Publish();
-  auto& legacy_heal = VS::Battle::actionDefinitions[kHeal];
-  legacy_heal.type = kActionTypeSpell;
-  legacy_heal.cost = 5;
-  const auto encoded_heal = VS::Content::EncodeActionName(heal.name);
-  REQUIRE(encoded_heal.has_value());
-  for (std::size_t index = 0; index < encoded_heal->size(); ++index) {
-    legacy_heal.name[index] = static_cast<char>(
-        std::to_integer<unsigned char>((*encoded_heal)[index]));
-  }
   VS::Battle::SetLiveActionUnlocked(kHeal, false);
   const auto absent =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
@@ -1872,10 +1871,9 @@ TEST_CASE("Incoming effect observations distinguish damage and recovery",
   ReactionInspectionFixture fixture;
   auto& incoming = fixture.action->queue[0];
   fixture.action->selection.action_id = 1;
-  fixture.catalogs.actions->actions[1].kind =
+  Present(fixture.catalogs.actions).actions[1].kind =
       static_cast<std::uint8_t>(kActionTypeBaseAttack);
   fixture.catalogs.Publish();
-  VS::Battle::actionDefinitions[1].type = kActionTypeBaseAttack;
   incoming.primary_target.target.target_actor = 2;
   incoming.target_count = 2;
   incoming.targets[0].target.target_actor = 0;
@@ -2048,15 +2046,18 @@ struct ItemInspectionFixture : ReactionInspectionFixture {
       VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
 
   ItemInspectionFixture() {
+    auto& rule = Present(catalogs.actions).actions[224];
+    rule.kind = static_cast<std::uint8_t>(kActionTypeItem);
+    rule.cost = 0;
+    rule.behavior &= ~VS::Content::kBehaviorStartsUnlocked;
+    auto hit = rule.hits[0].value_or(VS::Content::ActionHit{});
+    hit.effect = 62;
+    hit.stat_calculator = 15;
+    hit.stat_factor = 10;
+    rule.hits[0] = hit;
+    catalogs.Publish();
     VS::test_support::InventoryValue(VS::Items::LiveInventory().Add(
         VS::Items::MiscItem{VS::test_support::ItemDefinition(323), 2}));
-    auto& definition = VS::Battle::actionDefinitions[224];
-    definition.type = kActionTypeItem;
-    definition.cost = 0;
-    definition.unlocked = 0;
-    definition.hits[0].effect_id = 62;
-    definition.hits[0].stat_calculator_id = 15;
-    definition.hits[0].stat_factor = 10;
   }
   ~ItemInspectionFixture() {
     VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
@@ -2088,7 +2089,7 @@ TEST_CASE("Consumable observations do not consume stock or grant a spell",
   REQUIRE(state.item_options.size() == 1);
   CheckRecoveryItemOption(state.item_options.front());
   CHECK(VS::Items::LiveInventory().State().misc.front().item.count == 2);
-  CHECK(VS::Battle::actionDefinitions[224].unlocked == 0);
+  CHECK_FALSE(VS::Battle::LiveActionUnlocked(224));
   CHECK(VS::Core::BiosRand().State() == random);
   CheckResourcesUnchanged(fixture);
 }

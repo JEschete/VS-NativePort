@@ -126,6 +126,11 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
+    for (auto& rule : action_catalog.definitions.actions) {
+      rule.kind = 0;
+      rule.cost = 0;
+      rule.recovery_delay = 0;
+    }
     InitializeStrings();
     InitializeSpells();
   }
@@ -160,7 +165,10 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
       VS::Battle::SetLiveActionUnlocked(kActions[school], true);
       action.name[0] = 2;
       action.name[1] = static_cast<char>(0xE7);
+      // The glyph whose byte is 2.
+      action_catalog.definitions.actions.at(kActions[school]).name = "2";
     }
+    action_catalog.Publish();
   }
   void CloseList() {
     if (VS::Menu::Framework::SessionItemRows().items != nullptr) {

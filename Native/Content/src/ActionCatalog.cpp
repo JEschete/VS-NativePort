@@ -814,6 +814,33 @@ std::expected<ActionNameBytes, std::string> EncodeActionName(
   return bytes;
 }
 
+std::expected<std::vector<ActionNameBytes>, std::string> EncodeActionNames(
+    const ActionCatalog& catalog) {
+  std::vector<ActionNameBytes> names;
+  names.reserve(catalog.actions.size() + catalog.native_actions.size());
+  const auto add =
+      [&names](const ActionRule& rule) -> std::expected<void, std::string> {
+    auto encoded = EncodeActionName(rule.name);
+    if (!encoded) {
+      return std::unexpected(
+          std::format("action '{}': {}", rule.id, encoded.error()));
+    }
+    names.push_back(*encoded);
+    return {};
+  };
+  for (const auto& rule : catalog.actions) {
+    if (auto added = add(rule); !added) {
+      return std::unexpected(added.error());
+    }
+  }
+  for (const auto& rule : catalog.native_actions) {
+    if (auto added = add(rule); !added) {
+      return std::unexpected(added.error());
+    }
+  }
+  return names;
+}
+
 std::string ActionSlug(std::string_view name) {
   std::string slug;
   bool separate = false;

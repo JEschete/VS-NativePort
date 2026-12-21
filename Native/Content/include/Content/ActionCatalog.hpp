@@ -113,6 +113,10 @@ using ActionNameBytes = std::array<std::byte, kActionNameBytes>;
 // fit rather than truncating it.
 [[nodiscard]] std::expected<ActionNameBytes, std::string> EncodeActionName(
     std::string_view name);
+// Every action's encoded name by runtime index: original actions, then native
+// ones. Refuses the catalog when any name does not fit.
+[[nodiscard]] std::expected<std::vector<ActionNameBytes>, std::string>
+EncodeActionNames(const ActionCatalog& catalog);
 // `action.<slug>`: lowercase letters and digits, apostrophes dropped, other
 // runs joined by '-', {markup} ignored.
 [[nodiscard]] std::string ActionSlug(std::string_view name);
