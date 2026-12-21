@@ -18,4 +18,16 @@
       <SetConfiguration>Configuration=Release</SetConfiguration>
     </ProjectReference>
   </ItemGroup>
+  <!-- Solution builds replace SetConfiguration with the solution mapping; restore the Release libraries (#652). -->
+  <Target Name="VSDesktopUseReleaseLibraries" AfterTargets="AssignProjectConfiguration"
+    Condition="'$(Configuration)'=='Debug'">
+    <ItemGroup>
+      <ProjectReferenceWithConfiguration>
+        <SetConfiguration>Configuration=Release</SetConfiguration>
+      </ProjectReferenceWithConfiguration>
+      <_ProjectReferenceWithConfiguration>
+        <SetConfiguration>Configuration=Release</SetConfiguration>
+      </_ProjectReferenceWithConfiguration>
+    </ItemGroup>
+  </Target>
 </Project>
