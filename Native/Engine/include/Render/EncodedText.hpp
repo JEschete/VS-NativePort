@@ -96,5 +96,5 @@ std::optional<std::size_t> FormatEncodedText(
 // width table adds nothing.
 [[nodiscard]] int MeasureEncodedTextLine(
     std::span<const std::uint8_t> text,
-    std::span<const std::uint8_t> glyph_widths) noexcept;
+    std::span<const std::uint16_t> glyph_widths) noexcept;
 }  // namespace VS::Render

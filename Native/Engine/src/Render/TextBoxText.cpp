@@ -60,6 +60,7 @@ constexpr std::size_t kDigitBufferBytes = 16;
 static_assert(kMaxEncodedIntegerBytes < kDigitBufferBytes);
 
 using Text = std::span<const std::uint8_t>;
+using Advances = std::span<const std::uint16_t>;
 
 [[nodiscard]] std::int32_t Wrap(std::int64_t value) noexcept {
   return static_cast<std::int32_t>(static_cast<std::uint32_t>(value));
@@ -113,7 +114,7 @@ FontCommand ApplyFontControl(FontStyle& style, std::uint8_t parameter,
 // Half-units left on the line from `rest` (the original's
 // charsPerLine * 2 - vs_battle_getTextLineLength).
 [[nodiscard]] int JustifyUnits(const TextBoxText& box, Text rest,
-                               Text glyph_widths) noexcept {
+                               Advances glyph_widths) noexcept {
   return (box.chars_per_line * 2) - MeasureEncodedTextLine(rest, glyph_widths);
 }
 
@@ -196,7 +197,7 @@ class ProgressiveTextDrawer {
  public:
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the public entry's.
   ProgressiveTextDrawer(TextBoxText& box, const TextBoxInput& input,
-                        FontStyle& style, Text glyph_widths,
+                        FontStyle& style, Advances glyph_widths,
                         const EncodedTextArguments& arguments,
                         PacketQueue& glyphs) noexcept
       : box_(box),
@@ -373,7 +374,7 @@ class ProgressiveTextDrawer {
   TextBoxText& box_;
   const TextBoxInput& input_;
   FontStyle& style_;
-  Text widths_;
+  Advances widths_;
   PacketQueue& glyphs_;
   TextCursor cursor_;
   ProgressiveTextResult result_;
@@ -399,7 +400,7 @@ class ProgressiveTextDrawer {
 class ScaledTextDrawer {
  public:
   ScaledTextDrawer(const TextBoxText& box, int scale, FontStyle& style,
-                   Text glyph_widths, ScaledGlyphTarget& target) noexcept
+                   Advances glyph_widths, ScaledGlyphTarget& target) noexcept
       : box_(box),
         style_(style),
         widths_(glyph_widths),
@@ -437,7 +438,7 @@ class ScaledTextDrawer {
   }
 
   [[nodiscard]] ScaledFontStyle GlyphStyle() const noexcept {
-    return {.glyph_widths = std::as_bytes(widths_),
+    return {.glyph_widths = widths_,
             .table_select = style_.table_select,
             .palette_offset = style_.palette_offset,
             .color = style_.color};
@@ -481,7 +482,7 @@ class ScaledTextDrawer {
 
   const TextBoxText& box_;
   FontStyle& style_;
-  Text widths_;
+  Advances widths_;
   ScaledGlyphTarget& target_;
   int scale_;
   std::int32_t cell_;
@@ -653,7 +654,7 @@ class FramebufferTextBlender {
 
 ProgressiveTextResult DrawProgressiveTextBoxText(
     TextBoxText& box, const TextBoxInput& input, FontStyle& style,
-    std::span<const std::uint8_t> glyph_widths,
+    std::span<const std::uint16_t> glyph_widths,
     const EncodedTextArguments& arguments, PacketQueue& glyphs) {
   if (box.speed == 0) {
     return {};
@@ -664,7 +665,7 @@ ProgressiveTextResult DrawProgressiveTextBoxText(
 }
 
 void DrawScaledTextBoxText(const TextBoxText& box, int scale, FontStyle& style,
-                           std::span<const std::uint8_t> glyph_widths,
+                           std::span<const std::uint16_t> glyph_widths,
                            ScaledGlyphTarget& target) {
   if (box.speed == 0) {
     return;

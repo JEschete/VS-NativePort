@@ -8,15 +8,12 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeTextJson.hpp"
 #include "Content/SystemImages.hpp"
 
 namespace VS::Content {
 namespace {
-constexpr std::string_view kHudId = "image.system.hud";
-constexpr std::string_view kPaletteId = "image.system.primary-font";
 constexpr int kLineHeight = 10;
 
 std::expected<void, std::string> ReadTrims(CompactFont& font,
@@ -67,8 +64,8 @@ std::expected<CompactFont, std::string> ParseCompactFont(
   const auto pairs = fields.Get("kerning");
   const auto palette = fields.String("palette_image");
   const auto row = fields.Unsigned("palette_row", kCompactFontPaletteRow);
-  if (!document || !pairs || !palette || *palette != kPaletteId || !row ||
-      *row != kCompactFontPaletteRow) {
+  if (!document || !pairs || !palette || *palette != kPrimaryFontImage ||
+      !row || *row != kCompactFontPaletteRow) {
     return std::unexpected(
         "compact font: missing metrics, kerning or primary font palette");
   }
@@ -77,7 +74,7 @@ std::expected<CompactFont, std::string> ParseCompactFont(
     return std::unexpected(
         std::format("{}: {}", kCompactFontId, parsed.error()));
   }
-  if (parsed->id != kCompactFontId || parsed->image != kHudId ||
+  if (parsed->id != kCompactFontId || parsed->image != kCompactFontSpec.image ||
       parsed->line_height != kLineHeight || parsed->glyphs.empty()) {
     return std::unexpected(
         "compact font: invalid font ID, HUD atlas or line height");
@@ -99,8 +96,8 @@ std::expected<CompactFont, std::string> ParseCompactFont(
 
 std::expected<NativeImage, std::string> LoadCompactFontAtlas(
     const std::filesystem::path& root, const ConversionManifest& manifest) {
-  const auto* hud = manifest.Find(kHudId);
-  const auto* font = manifest.Find(kPaletteId);
+  const auto* hud = manifest.Find(kCompactFontSpec.image);
+  const auto* font = manifest.Find(kPrimaryFontImage);
   if (!hud || !font || hud->source_sha256 != font->source_sha256) {
     return std::unexpected(
         "compact font: missing or inconsistent HUD and primary font; run "
@@ -124,26 +121,10 @@ std::expected<NativeImage, std::string> LoadCompactFontAtlas(
 
 std::expected<CompactFontAsset, std::string> LoadCompactFont(
     const std::filesystem::path& root, const ConversionManifest& manifest) {
-  const auto* output = manifest.Find(kCompactFontId);
-  const auto* hud = manifest.Find(kHudId);
-  const auto version = manifest.converters.find(kCompactFontConverter.name);
-  if (!output || !hud || version == manifest.converters.end() ||
-      version->second != kCompactFontConverter.version ||
-      output->converter != kCompactFontConverter.name ||
-      output->source != kCompactFontSource || output->files.size() != 1 ||
-      output->files.front() != kCompactFontPath || output->unreferenced ||
-      !output->alias_of.empty() || output->dependencies.size() != 1 ||
-      output->dependencies.front().source != kSystemArtSource ||
-      output->dependencies.front().source_sha256 != hud->source_sha256) {
-    return std::unexpected(
-        "invalid compact font registration; run VS.Extract compact-font <dir>");
-  }
+  const auto bytes = ReadFontMetrics(root, manifest, kCompactFontSpec);
+  if (!bytes) return std::unexpected(bytes.error());
   auto image = LoadCompactFontAtlas(root, manifest);
   if (!image) return std::unexpected(image.error());
-  const auto bytes = DirectoryFileReader(root)(output->files.front());
-  if (!bytes) {
-    return std::unexpected("cannot read compact font " + output->files.front());
-  }
   auto font = ParseCompactFont(*bytes, *image);
   if (!font) return std::unexpected(font.error());
   return CompactFontAsset{std::move(*image), std::move(*font)};

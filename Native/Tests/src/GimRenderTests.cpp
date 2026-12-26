@@ -41,7 +41,6 @@
 #include "Render/Render.hpp"
 #include "Render/ScaledFont.hpp"
 #include "Render/ScaledFontLive.hpp"
-#include "Render/Text/VariableFont.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
@@ -147,9 +146,8 @@ int Tests_ScaledDialogueGlyphs(void) {
   const VS::Menu::TextBoxOrdering saved_ordering =
       VS::Menu::SessionTextBoxOrdering();
   const VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
-  const std::uint8_t saved_width = VS::Render::variableFontGlyphWidths[5];
-  const std::uint8_t saved_space_width =
-      VS::Render::variableFontGlyphWidths[0x8F];
+  VS::Content::VariableFontAdvances widths{};
+  const VS::Render::ScopedLiveVariableFont binding(widths);
   const VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[2];
   std::uint8_t* saved_shape = VS::Event::textBoxFrameStyles[0];
   VS::Menu::SessionTextBoxOrdering().Begin(0);
@@ -159,16 +157,14 @@ int Tests_ScaledDialogueGlyphs(void) {
   VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
   VS::Render::LiveFontStyle() = {
       .table_select = 0, .palette_offset = 0, .color = 0x2C808080};
-  VS::Render::variableFontGlyphWidths[5] = 7;
-  VS::Render::variableFontGlyphWidths[0x8F] = 6;
+  widths.at(5) = 7;
+  widths.at(0x8F) = 6;
   // Box 2's glyphs go in front of the last of its four layers.
   VS::Render::LiveScaledGlyphTarget target(&ordering[11]);
-  const VS::Render::ScaledFontStyle style{
-      .glyph_widths =
-          std::as_bytes(std::span(VS::Render::variableFontGlyphWidths)),
-      .table_select = 0,
-      .palette_offset = 0,
-      .color = 0x2C808080};
+  const VS::Render::ScaledFontStyle style{.glyph_widths = widths,
+                                          .table_select = 0,
+                                          .palette_offset = 0,
+                                          .color = 0x2C808080};
   int next_x = VS::Render::DrawScaledFontChar(5, 10 << 16, 20 << 16, 12 << 16,
                                               12 << 16, 1 << 16, style, target);
   POLY_FT4* glyph = reinterpret_cast<POLY_FT4*>((memory + 8));
@@ -229,8 +225,6 @@ int Tests_ScaledDialogueGlyphs(void) {
   VS::Render::frameBuf = saved_frame_index;
   VS::Menu::SessionTextBoxOrdering() = saved_ordering;
   VS::Render::LiveFontStyle() = saved_style;
-  VS::Render::variableFontGlyphWidths[5] = saved_width;
-  VS::Render::variableFontGlyphWidths[0x8F] = saved_space_width;
   free(memory);
   return passed;
 }
@@ -338,7 +332,8 @@ int CheckMenuRowNativeLinks(int scrolling) {
   void* const saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* const saved_table = VS::Render::legacyOrderingTables[0];
   const VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
-  const std::uint8_t saved_width = VS::Render::variableFontGlyphWidths[5];
+  VS::Content::VariableFontAdvances widths{};
+  const VS::Render::ScopedLiveVariableFont binding(widths);
   const auto saved_items = VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuRow rows[40] = {};
   // The Live menu links only into the current frame's ordering table, which
@@ -368,7 +363,7 @@ int CheckMenuRowNativeLinks(int scrolling) {
   VS::Render::frameBuf = 0;
   VS::Render::legacyPrimitiveBuffers[0] = storage + 1;
   VS::Render::legacyOrderingTables[0] = frame_table;
-  VS::Render::variableFontGlyphWidths[5] = 7;
+  widths.at(5) = 7;
   VS::Menu::Framework::SessionWorkspace().rows = rows;
 
   if (scrolling) {
@@ -407,7 +402,6 @@ int CheckMenuRowNativeLinks(int scrolling) {
   VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
   VS::Render::legacyOrderingTables[0] = saved_table;
   VS::Render::LiveFontStyle() = saved_style;
-  VS::Render::variableFontGlyphWidths[5] = saved_width;
   VS::Menu::Framework::SessionWorkspace().rows = saved_items;
   return passed;
 }
@@ -601,6 +595,7 @@ int CheckStatusPacketLinks(int background_first) {
 }
 
 int CheckMenuPromptPanelLinks(void) {
+  VS::test_support::CompactFontFixture font;
   enum { kOrderingWords = 0x822, kPacketWords = 256, kAnimationFrames = 8 };
   const std::uint32_t guard = 0xDEADBEEF;
   const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();

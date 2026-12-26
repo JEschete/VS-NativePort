@@ -20,7 +20,7 @@ inline constexpr std::uint16_t kScaledFontTexturePage = 13;
 
 // The font state a glyph is drawn with.
 struct ScaledFontStyle {
-  std::span<const std::byte> glyph_widths;
+  std::span<const std::uint16_t> glyph_widths;
   std::uint8_t table_select = 0;
   std::uint8_t palette_offset = 0;
   // Packed RGB and primitive code, copied unchanged into the quad.

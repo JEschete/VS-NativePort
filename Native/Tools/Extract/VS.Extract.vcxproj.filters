@@ -111,6 +111,9 @@
     <ClCompile Include="src\FieldLocationsConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FontMetricsConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\GimConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -181,6 +184,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\TitleImageConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\VariableFontConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\WepModelConversion.cpp">
@@ -364,6 +370,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\TitleImageConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\VariableFontConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\WepModelConversion.hpp">

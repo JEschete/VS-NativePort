@@ -26,6 +26,7 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/VariableFont.hpp"
 #include "Core/FrameClock.hpp"
 #include "Core/FrameTiming.hpp"
 #include "Core/Log.hpp"
@@ -1453,6 +1454,9 @@ int Run(int argc, char** argv) {
     if (options.devices) {
       LoadInputBindings(input, options.input_config, trace);
     }
+    const auto advances = Content::LoadLiveVariableFont();
+    if (!advances) throw std::runtime_error(advances.error());
+    const Render::ScopedLiveVariableFont variable_font(*advances);
     Canvas canvas;
     if (!ShowLoading(app, gpu, canvas, input, trace,
                      "READING ENCOUNTER CATALOG", true)) {

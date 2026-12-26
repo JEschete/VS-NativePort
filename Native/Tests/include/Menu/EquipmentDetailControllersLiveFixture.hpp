@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 #include <iterator>
 #include <span>
 #include <stdexcept>
@@ -15,7 +14,6 @@
 #include <vector>
 
 #include "Battle/TargetingState.hpp"
-#include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -41,7 +39,6 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
-#include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/Inventory.hpp"
@@ -164,8 +161,8 @@ struct LiveFixture {
   ValueRestore<VS::Render::FontStyle> saved_font{VS::Render::LiveFontStyle()};
   VS::Render::ScopedLiveCompactFont compact{
       VS::test_support::StockCompactFont()};
-  ArrayRestore<std::uint8_t, sizeof VS::Render::variableFontGlyphWidths>
-      saved_variable_widths{VS::Render::variableFontGlyphWidths};
+  VS::Render::ScopedLiveVariableFont variable{
+      VS::test_support::StockFonts().advances};
 
   std::array<fw::MenuRow, fw::kRowCount> rows{};
   std::array<char, fw::kStringBufferBytes> description{};
@@ -182,29 +179,8 @@ struct LiveFixture {
     fw::EndProgramState(fw::MenuProgram::kMainMenu);
     BindInventory();
     BuildText();
-    LoadFonts();
-    ResetFrame();
-  }
-  void LoadFonts() {
-    std::ifstream stream(R"(Native\data\disc\BATTLE\BATTLE.PRG)",
-                         std::ios::binary);
-    if (!stream) {
-      throw std::runtime_error(
-          "equipment integration requires the extracted original BATTLE.PRG");
-    }
-    const std::vector<unsigned char> image{
-        std::istreambuf_iterator<char>(stream), {}};
-    const auto entries = VS::Content::ModuleDataEntries();
-    const auto entry = std::ranges::find(
-        entries, static_cast<void*>(VS::Render::variableFontGlyphWidths),
-        &VS::Content::ModuleDataEntry::target);
-    if (entry == entries.end() ||
-        std::string_view(entry->module) != "BATTLE/BATTLE.PRG" ||
-        !VS::Content::CopyModuleDataEntry(*entry, image)) {
-      throw std::runtime_error(
-          "equipment integration could not load the variable font table");
-    }
     VS::Render::SetLiveMenuFontStyle(0);
+    ResetFrame();
   }
   ~LiveFixture() {
     inventory::ResetLiveEquipmentDetailControllers();

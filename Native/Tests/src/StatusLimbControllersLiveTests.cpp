@@ -15,6 +15,7 @@
 #include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/ModuleData.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/OverlayLoadFixture.hpp"

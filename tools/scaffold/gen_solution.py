@@ -84,6 +84,8 @@ PROJECTS = [
                 r"Tools\Extract\src\AudioBankConversion.cpp",
                 r"Tools\Extract\src\AudioStreamAuthoring.cpp",
                 r"Tools\Extract\src\CompactFontConversion.cpp",
+                r"Tools\Extract\src\FontMetricsConversion.cpp",
+                r"Tools\Extract\src\VariableFontConversion.cpp",
                 r"Tools\Extract\src\ConversionManifestWriter.cpp",
                 r"Tools\Extract\src\ConverterBatch.cpp",
                 r"Tools\Extract\src\DisConversion.cpp",

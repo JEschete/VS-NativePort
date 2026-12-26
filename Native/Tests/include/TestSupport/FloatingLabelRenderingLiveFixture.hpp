@@ -21,7 +21,6 @@
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/Text/VariableFont.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
@@ -100,9 +99,7 @@ class ProductionTables {
         ExpectedOwner{VS::Battle::lockedLabelHalfHeights.data(),
                       sizeof(VS::Battle::lockedLabelHalfHeights)},
         ExpectedOwner{VS::Battle::lockedLabelPieces.data(),
-                      sizeof(VS::Battle::lockedLabelPieces)},
-        ExpectedOwner{VS::Render::variableFontGlyphWidths,
-                      sizeof(VS::Render::variableFontGlyphWidths)}};
+                      sizeof(VS::Battle::lockedLabelPieces)}};
     for (const auto& owner : expected) {
       const auto entries = VS::Content::ModuleDataEntries();
       const auto found = std::ranges::find(

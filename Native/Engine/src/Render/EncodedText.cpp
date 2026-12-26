@@ -196,7 +196,7 @@ std::optional<std::size_t> FormatEncodedText(
 
 int MeasureEncodedTextLine(
     std::span<const std::uint8_t> text,
-    std::span<const std::uint8_t> glyph_widths) noexcept {
+    std::span<const std::uint16_t> glyph_widths) noexcept {
   int length = 0;
   std::size_t at = 0;
   while (at < text.size()) {

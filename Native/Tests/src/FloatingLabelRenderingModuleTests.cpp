@@ -118,7 +118,7 @@ TEST_CASE("F00741 module callback remains a no-argument void leaf",
 TEST_CASE(
     "Ordinary BATTLE reload uses current font owners without resetting BSS",
     "[floating-label-rendering-module][F00727][F00728]") {
-  constexpr std::size_t kRemainingModuleOwners = 4;
+  constexpr std::size_t kRemainingModuleOwners = 3;
   constexpr std::size_t kCapitalC = 'C' - ' ';
   constexpr std::uint8_t kSuccess = 2;
   f::ProductionTables tables;

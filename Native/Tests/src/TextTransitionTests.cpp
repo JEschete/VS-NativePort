@@ -31,8 +31,8 @@ struct TextTransitionFixture {
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 1024> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-  decltype(std::to_array(VS::Render::variableFontGlyphWidths)) widths =
-      std::to_array(VS::Render::variableFontGlyphWidths);
+  VS::Content::VariableFontAdvances widths{};
+  VS::Render::ScopedLiveVariableFont variable{widths};
   decltype(std::to_array(VS::Render::kGlyphPixelExpansion)) expansion =
       std::to_array(VS::Render::kGlyphPixelExpansion);
   VS::Render::FontStyle font_style = VS::Render::LiveFontStyle();
@@ -50,8 +50,7 @@ struct TextTransitionFixture {
   TextTransitionFixture() {
     StoreImage(&target, reinterpret_cast<std::uint32_t*>(saved_target.data()));
     StoreImage(&atlas, reinterpret_cast<std::uint32_t*>(saved_atlas.data()));
-    std::fill(std::begin(VS::Render::variableFontGlyphWidths),
-              std::end(VS::Render::variableFontGlyphWidths), 6);
+    widths.fill(6);
     VS::Render::kGlyphPixelExpansion[1] = 0x7FFF;
     VS::Render::kGlyphPixelExpansion[2] = 0x001F;
     VS::Render::kGlyphPixelExpansion[3] = 0x03E0;
@@ -75,8 +74,6 @@ struct TextTransitionFixture {
   ~TextTransitionFixture() {
     LoadImage(&target, reinterpret_cast<std::uint32_t*>(saved_target.data()));
     LoadImage(&atlas, reinterpret_cast<std::uint32_t*>(saved_atlas.data()));
-    std::copy(widths.begin(), widths.end(),
-              std::begin(VS::Render::variableFontGlyphWidths));
     std::copy(expansion.begin(), expansion.end(),
               std::begin(VS::Render::kGlyphPixelExpansion));
     VS::Render::LiveFontStyle() = font_style;

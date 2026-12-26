@@ -120,7 +120,7 @@ void SetMenuFontStyle(FontStyle& style, std::uint8_t palette_offset) noexcept {
 }
 
 int VariableWidthGlyphAdvance(const FontStyle& style,
-                              std::span<const std::uint8_t> glyph_widths,
+                              std::span<const std::uint16_t> glyph_widths,
                               std::uint32_t glyph) noexcept {
   if (glyph == kTextSpaceGlyph) return kVariableFontSpaceAdvance;
   const auto id = VariableGlyphIndex(style, glyph);
@@ -128,7 +128,7 @@ int VariableWidthGlyphAdvance(const FontStyle& style,
 }
 
 int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
-                           std::span<const std::uint8_t> glyph_widths,
+                           std::span<const std::uint16_t> glyph_widths,
                            std::uint32_t glyph, int x, int y) {
   if (glyph == kTextSpaceGlyph) {
     return x + kVariableFontSpaceAdvance;

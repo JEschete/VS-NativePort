@@ -195,6 +195,9 @@
     <ClCompile Include="src\FieldLocationCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FontMetrics.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\GameTextCodec.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -400,6 +403,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\TitleImages.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\VariableFont.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\WeaponComponentCatalog.cpp">
@@ -621,6 +627,9 @@
     <ClInclude Include="include\Content\FieldLocationCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\FontMetrics.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\GameplayDomains.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
@@ -781,6 +790,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\TitleImages.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\VariableFont.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\WeaponComponentCatalog.hpp">

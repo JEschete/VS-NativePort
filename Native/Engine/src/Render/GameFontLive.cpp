@@ -43,6 +43,8 @@ constexpr int kFramebufferWidth = 320;
 
 FontStyle fontStyle;
 const Content::CompactFont* compactFont = nullptr;
+const Content::VariableFontAdvances* variableFont = nullptr;
+static_assert(Content::kVariableFontBankSize == kVariableFontGlyphsPerTable);
 std::uint64_t refusedText = 0;
 
 void RefuseText(const char* problem) {
@@ -108,6 +110,19 @@ ScopedLiveCompactFont::ScopedLiveCompactFont(
 ScopedLiveCompactFont::~ScopedLiveCompactFont() { compactFont = previous_; }
 
 const Content::CompactFont* LiveCompactFont() noexcept { return compactFont; }
+
+ScopedLiveVariableFont::ScopedLiveVariableFont(
+    const Content::VariableFontAdvances& font) noexcept
+    : previous_(variableFont) {
+  variableFont = &font;
+}
+
+ScopedLiveVariableFont::~ScopedLiveVariableFont() { variableFont = previous_; }
+
+std::span<const std::uint16_t> LiveVariableFontGlyphWidths() noexcept {
+  if (!variableFont) return {};
+  return *variableFont;
+}
 
 FontStyle& LiveFontStyle() noexcept { return fontStyle; }
 

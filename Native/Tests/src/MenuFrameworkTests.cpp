@@ -490,7 +490,7 @@ TEST_CASE("Menu background uploads the native palette and full index plane",
 TEST_CASE("Feathered rows reject missing glyphs before emitting scanlines",
           "[menu-framework][font-bounds]") {
   Fixture f;
-  const std::array<std::uint8_t, 1> widths{6};
+  const std::array<std::uint16_t, 1> widths{6};
   f.tables.glyph_widths = widths;
   CHECK(fw::DrawFeatheredRowCharacter(f.ctx, 1, 12, {}, {}) == 12);
   CHECK(f.host.refusals.size() == 1);
@@ -918,7 +918,7 @@ TEST_CASE("Native menu names survive state copies and clear on reuse and exit",
 TEST_CASE("Long actor headers reveal their final glyph within the row",
           "[menu-framework][menu][names]") {
   Fixture f;
-  std::array<std::uint8_t, VS::Render::kVariableFontGlyphCount> widths{};
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
   std::ranges::fill(widths, 7);
   f.tables.glyph_widths = widths;
   std::vector<std::uint8_t> name(40, kGlyphA);

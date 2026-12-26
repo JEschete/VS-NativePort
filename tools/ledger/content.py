@@ -57,6 +57,10 @@ SECTION_CONVERTERS = {
         "BATTLE/BATTLE.PRG", "font.ui.compact",
         "G00149-G00151 at 0x82F08-0x8300F; ordered capital-pair trims and compact glyph advances and cells",
     ),
+    "variable-font-json": (
+        "BATTLE/BATTLE.PRG", "font.ui.variable",
+        "G00152 at 0x83010-0x8318B; two 189-cell advance banks and two padding bytes; excludes G00153",
+    ),
     "action-category-csv": (
         "BATTLE/BATTLE.PRG", "catalog.battle.action-categories",
         "G00019-G00023 at 0x7F984, 96 source bytes; 16 categories from five per-category tables; "
@@ -241,6 +245,7 @@ DECODERS = {
     "action-csv": "Extract::DecodeActions",
     "ending-results-csv": "Extract::DecodeEndingResults",
     "compact-font-json": "Extract::DecodeCompactMetrics",
+    "variable-font-json": "Extract::DecodeVariableMetrics",
     "credits-font-csv": "Extract::DecodeCreditsFont",
     "credits-timeline-json": "Extract::DecodeCreditsTimeline",
     "save-screen": "Extract::DecodeSaveScreen",
@@ -282,6 +287,10 @@ EVIDENCE = {
     "compact-font-json": (
         "Compact font reproduces every packed width cell and capital pair",
         "Five seeded compact glyph edits survive reimport without repacking",
+    ),
+    "variable-font-json": (
+        "Variable font retains both original advance banks without expansion words",
+        "Five seeded variable advances survive import and scoped live binding",
     ),
     "action-category-csv": (
         "Action category configured disc and persisted provenance reload all 16 categories exactly",

@@ -9,17 +9,17 @@
 #include <string>
 #include <string_view>
 
-#include "Content/ConversionManifest.hpp"
+#include "Content/FontMetrics.hpp"
 #include "Content/NativeText.hpp"
 
 namespace VS::Content {
 inline constexpr std::string_view kCompactFontId = "font.ui.compact";
 inline constexpr char kCompactFontPath[] = "text/fonts/compact.font.json";
-inline constexpr ConverterVersion kCompactFontConverter{
-    .name = "compact-font-json",
-    .version = 1,
+inline constexpr FontMetricsSpec kCompactFontSpec{
+    kCompactFontId,     kCompactFontPath,
+    "image.system.hud", {.name = "compact-font-json", .version = 1},
+    "compact-font",
 };
-inline constexpr std::string_view kCompactFontSource = "BATTLE/BATTLE.PRG";
 inline constexpr std::string_view kCompactFontSchema = "vs.compact-font";
 inline constexpr std::uint32_t kCompactFontSchemaVersion = 1;
 inline constexpr std::size_t kCompactGlyphCount = 'Z' - ' ' + 1;

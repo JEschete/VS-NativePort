@@ -36,6 +36,7 @@
 #include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ModuleData.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Core/Math/Projection.hpp"

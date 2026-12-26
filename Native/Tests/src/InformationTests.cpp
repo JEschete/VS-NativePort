@@ -31,6 +31,8 @@ using VS::Legacy::nextPrim;
 
 namespace {
 struct InformationFixture {
+  VS::Content::VariableFontAdvances widths{};
+  VS::Render::ScopedLiveVariableFont variable{widths};
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   int saved_framebuffer = VS::Render::frameBuf;
@@ -51,6 +53,7 @@ struct InformationFixture {
   std::array<int, VS::Menu::Framework::kRowTypeCount> row_types{};
 
   InformationFixture() {
+    widths.fill(6);
     memory.fill(0xA5);
     message.fill(static_cast<char>(VS::Core::TextCode::kTerminator));
     message[0] = 5;

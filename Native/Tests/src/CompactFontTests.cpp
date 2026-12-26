@@ -15,6 +15,9 @@
 #include "Extract/CompactFontConversion.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/SystemImageConversion.hpp"
+#include "Extract/VariableFontConversion.hpp"
+#include "Render/EncodedTextLive.hpp"
+#include "Render/GameFontLive.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
@@ -38,10 +41,10 @@ content::CompactFontAsset Reload(const fs::path& root) {
 
 std::string Publish(const ScratchDataRoot& data) {
   const auto disc = fs::path("Native") / "data" / "disc";
-  if (!fs::exists(disc / content::kCompactFontSource)) {
+  if (!fs::exists(disc / content::kFontMetricsSource)) {
     SKIP("No extracted compact font");
   }
-  const auto battle = ReadTestFile(disc / content::kCompactFontSource);
+  const auto battle = ReadTestFile(disc / content::kFontMetricsSource);
   const auto art = ReadTestFile(disc / content::kSystemArtSource);
   const auto loading = ReadTestFile(disc / content::kLoadingArtSource);
   data.Write("disc/BATTLE/BATTLE.PRG", battle);
@@ -58,7 +61,118 @@ std::string Publish(const ScratchDataRoot& data) {
   if (!converted) FAIL(converted.error());
   return battle;
 }
+
+std::string PublishFonts(const ScratchDataRoot& data) {
+  const auto battle = Publish(data);
+  const auto saved = extract::ConvertVariableFont(data.Root(), false);
+  if (!saved) FAIL(saved.error());
+  return battle;
+}
+
+content::JsonDocument VariableDocument(const fs::path& root) {
+  const auto text = ReadTestFile(root / content::kVariableFontPath);
+  return Checked(content::ParseJsonText(std::as_bytes(std::span(text)),
+                                        content::kVariableFontPath));
+}
 }  // namespace
+
+TEST_CASE(
+    "Variable font retains both original advance banks without expansion words",
+    "[variable-font][extract]") {
+  const ScratchDataRoot data("test-variable-font");
+  const auto original = PublishFonts(data);
+  data.Open();
+  const auto widths = Checked(content::LoadLiveVariableFont());
+  const auto bytes = Checked(extract::EncodeVariableMetrics(widths));
+  CHECK(std::ranges::equal(bytes,
+                           std::as_bytes(std::span(original))
+                               .subspan(extract::kVariableMetricsOffset, 380)));
+  CHECK(widths.back() == 0);
+  const auto& root = data.Root();
+  const auto manifest = ReadTestFile(root / content::kConversionManifestName);
+  const auto file = ReadTestFile(root / content::kVariableFontPath);
+  REQUIRE(extract::ConvertVariableFont(root, false));
+  CHECK(ReadTestFile(root / content::kVariableFontPath) == file);
+  CHECK(ReadTestFile(root / content::kConversionManifestName) == manifest);
+}
+
+namespace {
+void EditVariableAdvances(const ScratchDataRoot& data) {
+  auto doc = VariableDocument(data.Root());
+  // random.Random("498:variable-font:1").sample(sorted(glyphs), 5).
+  auto& glyphs = doc["glyphs"];
+  glyphs["#"]["base"] = 9;
+  glyphs["1"]["alternate"] = 300;
+  glyphs["\xC3\x94"]["base"] = 8;
+  glyphs["q"]["alternate"] = 11;
+  glyphs["\""]["base"] = 7;
+  data.Write(content::kVariableFontPath, content::FormatJsonText(doc));
+  REQUIRE(extract::ConvertVariableFont(data.Root(), false));
+}
+}  // namespace
+
+TEST_CASE(
+    "Five seeded variable advances survive import and scoped live binding",
+    "[variable-font][extract]") {
+  const ScratchDataRoot data("test-variable-font");
+  PublishFonts(data);
+  data.Open();
+  const auto stock = Checked(content::LoadLiveVariableFont());
+  const VS::Render::ScopedLiveVariableFont outer(stock);
+  EditVariableAdvances(data);
+  data.Open();
+  const auto edited = Checked(content::LoadLiveVariableFont());
+  {
+    const VS::Render::ScopedLiveVariableFont inner(edited);
+    const auto advances = VS::Render::LiveVariableFontGlyphWidths();
+    const auto read = [&](std::uint32_t glyph, std::uint8_t bank) {
+      return VS::Render::VariableWidthGlyphAdvance({.table_select = bank},
+                                                   advances, glyph);
+    };
+    CHECK(read(146, 0) == 9);
+    CHECK(read(1, 1) == 300);
+    CHECK(read(78, 0) == 8);
+    CHECK(read(52, 1) == 11);
+    CHECK(read(145, 0) == 7);
+    CHECK_FALSE(extract::EncodeVariableMetrics(edited));
+  }
+  CHECK(std::ranges::equal(VS::Render::LiveVariableFontGlyphWidths(), stock));
+}
+
+TEST_CASE(
+    "Variable font refuses malformed metrics without touching either owner",
+    "[variable-font][extract]") {
+  const ScratchDataRoot data("test-variable-font");
+  PublishFonts(data);
+  const auto& root = data.Root();
+  const auto compact = ReadTestFile(root / content::kCompactFontPath);
+  const auto manifest = ReadTestFile(root / content::kConversionManifestName);
+  auto json = VariableDocument(root);
+  SECTION("missing glyph") { json["glyphs"].erase("A"); }
+  SECTION("invalid advance") { json["glyphs"]["A"]["alternate"] = -2; }
+  SECTION("space is a fixed step") { json["glyphs"][" "]["base"] = 9; }
+  SECTION("missing continuation frame") { json["continuation"].erase("early"); }
+  SECTION("foreign atlas") { json["image"] = "image.system.secondary-font"; }
+  const auto edited = content::FormatJsonText(json);
+  data.Write(content::kVariableFontPath, edited);
+  CHECK_FALSE(extract::ConvertVariableFont(root, false));
+  CHECK(ReadTestFile(root / content::kVariableFontPath) == edited);
+  CHECK(ReadTestFile(root / content::kCompactFontPath) == compact);
+  CHECK(ReadTestFile(root / content::kConversionManifestName) == manifest);
+}
+
+TEST_CASE("Variable import rejects unexpected blank widths and trailing bytes",
+          "[variable-font]") {
+  extract::VariableMetricsBytes bytes;
+  bytes.fill(std::byte{6});
+  std::fill_n(bytes.begin() + 189 + 107, 27, std::byte{12});
+  bytes.at(378) = bytes.at(379) = std::byte{};
+  REQUIRE(extract::DecodeVariableMetrics(bytes));
+  CHECK_FALSE(extract::DecodeVariableMetrics(std::span(bytes).first(379)));
+  SECTION("reserved blank") { bytes.at(108) = std::byte{8}; }
+  SECTION("padding") { bytes.back() = std::byte{1}; }
+  CHECK_FALSE(extract::DecodeVariableMetrics(bytes));
+}
 
 TEST_CASE("Compact font reproduces every packed width cell and capital pair",
           "[compact-font][extract]") {

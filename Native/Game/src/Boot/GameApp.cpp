@@ -7,6 +7,7 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/CompactFont.hpp"
 #include "Content/DataAccess.hpp"
+#include "Content/VariableFont.hpp"
 #include "Core/Log.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
@@ -22,12 +23,20 @@ Content::CompactFont ReadCompactFont() {
   if (!font) throw std::runtime_error(font.error());
   return font->metrics;
 }
+
+Content::VariableFontAdvances ReadVariableFont() {
+  const auto font = Content::LoadLiveVariableFont();
+  if (!font) throw std::runtime_error(font.error());
+  return *font;
+}
 }  // namespace
 
 // The session from boot (vs_main_exec), run on the game fiber.
 struct GameApp::Runner {
   const Content::CompactFont metrics = ReadCompactFont();
   Render::ScopedLiveCompactFont font{metrics};
+  const Content::VariableFontAdvances advances = ReadVariableFont();
+  Render::ScopedLiveVariableFont variable_font{advances};
   Platform::GameFiber fiber{&VS::Boot::RunLiveGame};
 };
 

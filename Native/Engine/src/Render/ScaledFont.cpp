@@ -27,8 +27,8 @@ int DrawScaledFontChar(int char_id, int x, int y, int width, int height,
   const unsigned glyph = static_cast<unsigned>(char_id) +
                          style.table_select * kScaledFontGlyphsPerTable;
   if (glyph >= style.glyph_widths.size() || !target.CanDraw()) return x;
-  const int next_x =
-      x + std::to_integer<int>(style.glyph_widths[glyph]) * scale;
+  const auto next_x = static_cast<std::int32_t>(
+      std::int64_t{x} + std::int64_t{style.glyph_widths[glyph]} * scale);
   const unsigned column =
       glyph % kScaledFontGlyphsPerRow * kScaledFontGlyphCellSize;
   const unsigned row =

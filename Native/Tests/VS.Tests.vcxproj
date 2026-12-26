@@ -561,6 +561,8 @@
     <ClCompile Include="..\Tools\Extract\src\AudioBankConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\CompactFontConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\FontMetricsConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\VariableFontConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ConversionManifestWriter.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ConverterBatch.cpp" />
     <ClCompile Include="..\Tools\Extract\src\DisConversion.cpp" />

@@ -60,6 +60,7 @@
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/StatusConversion.hpp"
 #include "Extract/SystemImageConversion.hpp"
+#include "Extract/VariableFontConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
@@ -101,6 +102,7 @@ int Usage() {
       "  VS.Extract menu-images <datadir> [--force]\n"
       "  VS.Extract system-images <datadir> [--force]\n"
       "  VS.Extract compact-font <datadir> [--force]\n"
+      "  VS.Extract variable-font <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract items    <datadir> [--force]\n"
@@ -1023,6 +1025,10 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
     VS::Core::LogError("extract", "{}", compact.error());
     return 1;
   }
+  if (auto variable = Extract::ConvertVariableFont(out, false); !variable) {
+    VS::Core::LogError("extract", "{}", variable.error());
+    return 1;
+  }
   if (ConvertBackgrounds(out, false) != 0) return 1;
   if (ConvertModels(out, false) != 0) return 1;
   if (ConvertTables(out, false) != 0) return 1;
@@ -1238,11 +1244,12 @@ int Run(int argc, char** argv) {
   if (const auto table = RunTableCommand(cmd, argc, argv)) {
     return *table;
   }
-  if (cmd == "save-screen" || cmd == "compact-font") {
+  if (cmd == "save-screen" || cmd == "compact-font" || cmd == "variable-font") {
     const auto force = ForceArgument(argc, argv);
     if (!force) return Usage();
-    const auto convert = cmd == "save-screen" ? Extract::ConvertSaveScreen
-                                              : Extract::ConvertCompactFont;
+    const auto convert = cmd == "save-screen"    ? Extract::ConvertSaveScreen
+                         : cmd == "compact-font" ? Extract::ConvertCompactFont
+                                                 : Extract::ConvertVariableFont;
     const auto result = convert(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;

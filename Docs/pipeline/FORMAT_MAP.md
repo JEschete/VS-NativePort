@@ -35,6 +35,7 @@ The disc has 27 kinds of files. The "Source" column below names the files on the
 | `MOV\TITLE.STR` (1, 26 MB) | `disc\MOV\TITLE.STR.mkv` | converter `str-mkv` (§6.7) | ffmpeg `psxstr`, jpsxdec |
 | `BATTLE\SYSTEM.DAT` | `textures\system\*.png` + `.image.json` | HUD, menu, grids, effects, palettes and three font pages. `system-images` also imports the loading strip from `SLUS_010.40` to `textures\ui\loading.png` | `SystemImages.hpp`, `Canvas.cpp` |
 | `BATTLE\BATTLE.PRG` compact font | `text\fonts\compact.font.json` | [Compact HUD font](#compact-hud-font) | `CompactFont.hpp`, `compact-font.schema.json` |
+| `BATTLE\BATTLE.PRG` variable font | `text\fonts\variable.font.json` | [Menu and dialogue advances](TEXT.md#menu-and-dialogue-advances-498) | `VariableFont.hpp`, `variable-font.schema.json` |
 | `SLUS_010.40`, `*.PRG`, `GIM\SCREFF2.PRG` | Tier 1 tables only (code is already in `Native\`) | §4 | |
 | `license_data.dat`, `SYSTEM.CNF`, `ENDING\NULL.DAT`, 192 zero-byte and 65 one-byte zero placeholders | nothing (`drop`) | recorded in the manifest as `skipped: reason`. `DBGFNT.TIM` (a debug font no code reads) is converted and marked `unreferenced` (§1.1) | |
 

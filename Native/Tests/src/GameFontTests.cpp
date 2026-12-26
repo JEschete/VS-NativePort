@@ -99,8 +99,8 @@ Bytes Digits(std::uint8_t code, std::uint8_t parameter, std::int32_t value) {
 }
 
 // A width table with every glyph six pixels wide.
-std::array<std::uint8_t, Render::kVariableFontGlyphCount> SixPixelWidths() {
-  std::array<std::uint8_t, Render::kVariableFontGlyphCount> widths{};
+std::array<std::uint16_t, Render::kVariableFontGlyphCount> SixPixelWidths() {
+  std::array<std::uint16_t, Render::kVariableFontGlyphCount> widths{};
   widths.fill(6);
   return widths;
 }
@@ -200,7 +200,7 @@ TEST_CASE("Encoded text formatting stops self-references at the nesting limit",
 }
 
 TEST_CASE("Encoded line measurement stops at the line's end", "[render-font]") {
-  std::array<std::uint8_t, 4> widths{0, 6, 12, 0};
+  std::array<std::uint16_t, 4> widths{0, 6, 12, 0};
   const Bytes text{1,
                    2,
                    Render::kTextSpacing,
@@ -356,7 +356,7 @@ TEST_CASE("Compact alignment uses authored advances independent of visible ink",
 
 namespace {
 struct ProgressiveFixture {
-  std::array<std::uint8_t, Render::kVariableFontGlyphCount> widths =
+  std::array<std::uint16_t, Render::kVariableFontGlyphCount> widths =
       SixPixelWidths();
   Render::EncodedTextArguments args;
   Render::FontStyle style;
@@ -597,7 +597,7 @@ class FakeVram final : public Render::VramPixelTarget {
 // a glyph cell and 0x1234 for the framebuffer. The tables and the box view
 // the fixture's members, so a fixture is never copied.
 struct BlendFixture {
-  std::array<std::uint8_t, Render::kVariableFontGlyphCount> widths =
+  std::array<std::uint16_t, Render::kVariableFontGlyphCount> widths =
       SixPixelWidths();
   std::array<std::uint16_t, Render::kGlyphPixelExpansionCount> expansion{};
   Render::VariableFontTables font{widths, expansion};

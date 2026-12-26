@@ -461,10 +461,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x823AA, sizeof VS::Battle::targetSelectionStep,
      &VS::Battle::targetSelectionStep,
      sizeof VS::Battle::targetSelectionStep},  // G00147 D_800EABAA
-    {"BATTLE/BATTLE.PRG", 0x83010, sizeof VS::Render::variableFontGlyphWidths,
-     &VS::Render::variableFontGlyphWidths,
-     sizeof VS::Render::variableFontGlyphWidths},  // G00152
-                                                   // vs_battle_characterWidths
     {"BATTLE/BATTLE.PRG", 0x8318C, sizeof VS::Render::kGlyphPixelExpansion,
      &VS::Render::kGlyphPixelExpansion,
      sizeof VS::Render::kGlyphPixelExpansion},  // G00153 D_800EB98C

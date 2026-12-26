@@ -9,6 +9,7 @@
 
 #include "Battle/Hud.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ScreenEffectState.hpp"

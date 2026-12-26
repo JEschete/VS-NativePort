@@ -27,7 +27,7 @@ class RecordingTarget final : public VS::Render::ScaledGlyphTarget {
 };
 
 struct Font {
-  std::array<std::byte, kWidthCount> widths{};
+  std::array<std::uint16_t, kWidthCount> widths{};
   VS::Render::ScaledFontStyle style;
 
   Font() { style.glyph_widths = widths; }
@@ -44,7 +44,7 @@ struct SecondTableGlyph {
     font.style.table_select = 1;
     font.style.palette_offset = 0x10;
     font.style.color = 0x2C808080;
-    font.widths[5 + VS::Render::kScaledFontGlyphsPerTable] = std::byte{9};
+    font.widths[5 + VS::Render::kScaledFontGlyphsPerTable] = 9;
     next =
         VS::Render::DrawScaledFontChar(5, 10 * kOne, 20 * kOne, 12 * kOne,
                                        12 * kOne, 2 * kOne, font.style, target);
@@ -99,7 +99,7 @@ TEST_CASE("Scaled font spaces advance and unknown glyphs stay put",
   CHECK(VS::Render::DrawScaledFontChar(5, 3 * kOne, 0, 0, 0, kOne, font.style,
                                        target) == 3 * kOne);
   font.style.table_select = 0;
-  font.widths.back() = std::byte{4};
+  font.widths.back() = 4;
   CHECK(VS::Render::DrawScaledFontChar(static_cast<int>(kWidthCount - 1), 0, 0,
                                        0, 0, kOne, font.style,
                                        target) == 4 * kOne);
@@ -124,7 +124,7 @@ TEST_CASE("Scaled text checks the source index before applying a bank offset",
 TEST_CASE("An unavailable scaled glyph target neither draws nor advances",
           "[render][scaled-font]") {
   Font font;
-  font.widths[5] = std::byte{7};
+  font.widths[5] = 7;
   RecordingTarget target;
   target.available = false;
   CHECK(VS::Render::DrawScaledFontChar(5, 2 * kOne, 0, 0, 0, kOne, font.style,

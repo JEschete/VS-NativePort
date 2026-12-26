@@ -19,7 +19,6 @@
 #include "Menu/Score/GazetteStatistics.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
-#include "Render/Text/VariableFont.hpp"
 #include "Render/UiPackets.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 
@@ -87,29 +86,9 @@ struct DrawCall {
   fw::MenuRow row;
 };
 
-// Pin the only global font input consumed by these actual renderer checks.
-struct FontGlobals {
-  decltype(std::to_array(VS::Render::variableFontGlyphWidths)) saved =
-      std::to_array(VS::Render::variableFontGlyphWidths);
-  FontGlobals() {
-    std::ranges::fill(VS::Render::variableFontGlyphWidths, char{6});
-  }
-  ~FontGlobals() {
-    std::ranges::copy(saved, VS::Render::variableFontGlyphWidths);
-  }
-  FontGlobals(const FontGlobals&) = delete;
-  FontGlobals& operator=(const FontGlobals&) = delete;
-};
-
-score::GazetteText FontWidths() {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return {reinterpret_cast<const std::uint8_t*>(
-              VS::Render::variableFontGlyphWidths),
-          sizeof VS::Render::variableFontGlyphWidths};
-}
-
 class ScrollRaster final : public score::ScrollableRowHost {
  public:
+  std::array<std::uint16_t, render::kVariableFontGlyphCount> widths{};
   PacketQueue queue;
   const fw::MenuRow* row = nullptr;
   std::size_t arrows = 0;
@@ -126,7 +105,7 @@ class ScrollRaster final : public score::ScrollableRowHost {
     if (row == nullptr) return x;
     render::FontStyle style;
     render::SetMenuFontStyle(style, row->font_color);
-    return render::DrawVariableWidthGlyph(queue, style, FontWidths(),
+    return render::DrawVariableWidthGlyph(queue, style, widths,
                                           character & 0x7FFFFFFFU, x, row->y);
   }
   std::uint32_t GradientStopColor(std::uint32_t, std::uint32_t,
@@ -147,7 +126,6 @@ class RecordHost final : public score::GazetteRecordHost {
   std::vector<Bytes> information;
   std::vector<std::array<int, 3>> cursors;
   std::vector<std::array<int, 4>> numbers;
-  std::array<std::uint8_t, render::kVariableFontGlyphCount> widths{};
   std::int32_t cursor_reply = 257;
   int gets = 0;
   int refusals = 0;
@@ -155,7 +133,7 @@ class RecordHost final : public score::GazetteRecordHost {
   ScrollRaster raster;
   score::ScrollableRowAnimation scroll_animation;
   NumberTarget digit_target;
-  RecordHost() { widths.fill(6); }
+  RecordHost() { raster.widths.fill(6); }
 
   fw::MenuRow& CreateRow(const fw::RowPlacement& placement,
                          score::GazetteText text) override {
@@ -199,8 +177,7 @@ class RecordHost final : public score::GazetteRecordHost {
     }
   }
   std::int32_t MeasureText(score::GazetteText text) override {
-    return render::MeasureEncodedTextLine(
-        text, rasterize ? FontWidths() : score::GazetteText(widths));
+    return render::MeasureEncodedTextLine(text, raster.widths);
   }
   void Refuse(std::string_view) override { ++refusals; }
 };
@@ -655,7 +632,6 @@ TEST_CASE("F02825 byte selection can leave all statistics unselected",
 
 TEST_CASE("F02815 title output reaches existing scrolling and glyph renderers",
           "[gazette-statistics][F02815][renderer]") {
-  FontGlobals fonts;
   RecordFixture fixture;
   REQUIRE(score::CreateTitleRows(fixture.rows, 0xFFFFFFFFU, fixture.titles));
   fixture.host.rasterize = true;
@@ -670,9 +646,8 @@ TEST_CASE("F02815 title output reaches existing scrolling and glyph renderers",
 
 TEST_CASE("F02825 alignment uses actual pinned font widths and scroll renderer",
           "[gazette-statistics][F02825][renderer]") {
-  FontGlobals fonts;
-  VS::Render::variableFontGlyphWidths[3] = 12;
   RecordFixture fixture;
+  fixture.host.raster.widths.at(3) = 12;
   REQUIRE(score::CreateStatisticRows(fixture.rows, fixture.statistics));
   fixture.host.rasterize = true;
   REQUIRE(fixture.Statistics());

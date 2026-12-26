@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Battle/Actor.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"

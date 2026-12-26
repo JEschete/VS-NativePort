@@ -15,6 +15,7 @@
 #include "Battle/TextBoxes.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Event/ScriptVmLiveState.hpp"

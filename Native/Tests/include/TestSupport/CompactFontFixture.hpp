@@ -9,17 +9,28 @@
 #include "Render/GameFontLive.hpp"
 
 namespace VS::test_support {
-inline const Content::CompactFont& StockCompactFont() {
-  static const auto font = [] {
+struct StockFontSet {
+  Content::CompactFont compact;
+  Content::VariableFontAdvances advances;
+};
+
+inline const StockFontSet& StockFonts() {
+  static const auto fonts = [] {
     const auto root = std::filesystem::path("Native") / "data";
     const auto manifest = Content::LoadConversionManifest(root);
     if (!manifest) throw std::runtime_error(manifest.error());
-    if (!*manifest) throw std::runtime_error("missing compact font manifest");
+    if (!*manifest) throw std::runtime_error("missing font manifest");
     const auto asset = Content::LoadCompactFont(root, **manifest);
     if (!asset) throw std::runtime_error(asset.error());
-    return asset->metrics;
+    const auto advances = Content::LoadVariableFont(root, **manifest);
+    if (!advances) throw std::runtime_error(advances.error());
+    return StockFontSet{asset->metrics, *advances};
   }();
-  return font;
+  return fonts;
+}
+
+inline const Content::CompactFont& StockCompactFont() {
+  return StockFonts().compact;
 }
 
 inline Content::CompactFont FixedCompactFont(int advance = 6) {

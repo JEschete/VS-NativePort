@@ -20,7 +20,7 @@ E6 waits for controller confirmation; it is not a fixed-duration `{wait:30}`. Th
 | `{glyph-cost:N}` | F8: cost subtracted from the progressive reveal budget for each glyph (0 disables chunking), not a literal frame duration. |
 | `{sound-selector:N}` | F9: selector in the text sound bank, played when the rendered chunk count changes; 0 is silent. |
 | `{speaker-pause:N}` | FC: negate the speaker pause counter only when it was positive; the drawer subsequently advances it. This is not a whole-dialogue wait. |
-| `{font:base}`, `{font:alternate}` | FB 6/5: select glyph bank 0/1. These describe bank identity, not an invented typeface/style. Font-asset identities remain a #500/#54 dependency. |
+| `{font:base}`, `{font:alternate}` | FB 6/5: select the base or alternate bank of `font.ui.variable`. These describe bank identity, not an invented typeface/style. |
 | `{justify:toggle}` | FB 4: toggle line centering. |
 | `{down:N}` | FB high five bits: move down by N nominal font units. Its ignored low three bits live in `DecodedGameText::ignored_font_bits`, not authoring text. |
 | `{palette:slot=N,bank=current}` | FB 0..3: select a slot while retaining the current palette bank. |
@@ -62,8 +62,8 @@ Unchanged sources keep authored files; `--force` replaces only this contributor'
   **13,824 bytes at 0x46B68**, plus eight 16-word palette rows starting at **0x54A68**. Save prompts continue
   using the first row. The importer preserves all eight rows, while the current native text drawer exposes slots
   0-3. The manual's initial-bank mapping to rows 4-7 is not yet wired to its help page text.
-  The [system images](IMAGES.md) own the battle interface's independent pages. Compact glyph
-  metrics and remaining module art are separate from image conversion (#498).
+  The [system images](IMAGES.md) own the battle interface's independent pages. The HUD has
+  [its own compact font](FORMAT_MAP.md#compact-hud-font).
 
 Schemas are [strings.schema.json](../../Native/Content/schemas/strings.schema.json) and
 [font.schema.json](../../Native/Content/schemas/font.schema.json). Runtime `NativeText` parses Unicode and typed
@@ -75,6 +75,24 @@ byte-sized import slots. String arguments are never parsed as markup; external C
 Explicit spacing is an unsigned 32-bit advance in unscaled pixels, independent of font space-glyph metrics.
 It contributes to measured width, separates words and scales with the text; layout refuses overflow.
 This preserves trailing spacing in imported unarmed-equipment labels without inventing glyphs or items.
+
+#### Menu and dialogue advances (#498)
+
+`VS.Extract variable-font <datadir>` after `system-images` imports `font.ui.variable` at
+`text\fonts\variable.font.json` ([schema](../../Native/Content/schemas/variable-font.schema.json)).
+Full extraction runs both. An ordinary rerun validates and keeps edits. Back up authored files
+before forcing a new import. Edit `glyphs` by literal character or symbol, for example
+`glyphs["1"].alternate`. Each value is the pen advance in pixels (1-4096), not the width
+of the ink. Both banks use 12x12 cells in `image.system.primary-font`; space advances
+six pixels without drawing. `continuation` lists the three wait indicator frames in animation
+order. A zero alternate advance is valid for a blank indicator cell.
+
+The two grids have 189 cells each. Blank slots 107-133 within each bank keep their original
+six- and twelve-pixel steps for raw event codes. They have no English character identities.
+The last alternate indicator has zero advance; the next two bytes are padding. The framebuffer
+blend ramp is not a third bank. The game and Combat Lab own immutable advances for the session;
+the original byte projection is an offline check only. The separate title and file-picker
+tables are not the source of this definition.
 
 The `catalog-layers.json` ordered roots can supply partial `text\strings.en.json` overlays (same font, explicit
 scale and string map). The data store validates into owned typed content before publication. Each native

@@ -77,9 +77,11 @@ class StatisticsFixture : public shared::Fixture {
   SavedAdditionalInputs saved_;
 
  public:
+  VS::Content::VariableFontAdvances widths{};
+  VS::Render::ScopedLiveVariableFont variable{widths};
   StatisticsFixture() {
     ReloadAdditionalTables();
-    std::ranges::fill(VS::Render::variableFontGlyphWidths, char{6});
+    widths.fill(6);
   }
   ~StatisticsFixture() = default;
   StatisticsFixture(const StatisticsFixture&) = delete;

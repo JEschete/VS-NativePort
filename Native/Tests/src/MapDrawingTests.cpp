@@ -873,9 +873,8 @@ struct ChainedPacket {
 };
 
 // A frame buffer, ordering table, GTE view and the map globals the drawing
-// reads, restored after. The compact font tables are emptied so the legend's
-// captions queue only their draw-mode packets, whatever BATTLE.PRG image an
-// earlier test left loaded.
+// reads, restored after. An empty font keeps legend captions to draw-mode
+// packets regardless of earlier font bindings.
 class LiveMap {
  public:
   std::vector<std::uint32_t> ordering =

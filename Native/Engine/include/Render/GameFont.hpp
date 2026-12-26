@@ -45,7 +45,7 @@ inline constexpr std::uint32_t kMenuFontColor = 384;
 void SetMenuFontStyle(FontStyle& style, std::uint8_t palette_offset) noexcept;
 
 [[nodiscard]] int VariableWidthGlyphAdvance(
-    const FontStyle& style, std::span<const std::uint8_t> glyph_widths,
+    const FontStyle& style, std::span<const std::uint16_t> glyph_widths,
     std::uint32_t glyph) noexcept;
 
 // BATTLE.PRG vs_battle_printVariableWidthFontChar (5BF94.c:1678): queues the
@@ -53,7 +53,7 @@ void SetMenuFontStyle(FontStyle& style, std::uint8_t palette_offset) noexcept;
 // pixels without drawing. A glyph whose table entry is past the width table
 // is neither drawn nor advanced (the original read past it).
 int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
-                           std::span<const std::uint8_t> glyph_widths,
+                           std::span<const std::uint16_t> glyph_widths,
                            std::uint32_t glyph, int x, int y);
 
 inline constexpr std::uint32_t kCompactTextGray = 0x808080;

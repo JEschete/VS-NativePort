@@ -103,6 +103,7 @@
     <ClCompile Include="src\EventScriptJson.cpp" />
     <ClCompile Include="src\EventScriptLoading.cpp" />
     <ClCompile Include="src\FieldLocationCatalog.cpp" />
+    <ClCompile Include="src\FontMetrics.cpp" />
     <ClCompile Include="src\GameTextCodec.cpp" />
     <ClCompile Include="src\GimComposition.cpp" />
     <ClCompile Include="src\HelpArt.cpp" />
@@ -174,6 +175,7 @@
     <ClCompile Include="src\TextFile.cpp" />
     <ClCompile Include="src\TimFile.cpp" />
     <ClCompile Include="src\TitleImages.cpp" />
+    <ClCompile Include="src\VariableFont.cpp" />
     <ClCompile Include="src\WeaponComponentCatalog.cpp" />
     <ClCompile Include="src\WepFile.cpp" />
     <ClCompile Include="src\WepModelFiles.cpp" />
@@ -253,6 +255,7 @@
     <ClInclude Include="include\Content\EventScript.hpp" />
     <ClInclude Include="include\Content\EventScriptLoading.hpp" />
     <ClInclude Include="include\Content\FieldLocationCatalog.hpp" />
+    <ClInclude Include="include\Content\FontMetrics.hpp" />
     <ClInclude Include="include\Content\GameplayDomains.hpp" />
     <ClInclude Include="include\Content\GameTextCodec.hpp" />
     <ClInclude Include="include\Content\GimComposition.hpp" />
@@ -307,6 +310,7 @@
     <ClInclude Include="include\Content\TextFile.hpp" />
     <ClInclude Include="include\Content\TimFile.hpp" />
     <ClInclude Include="include\Content\TitleImages.hpp" />
+    <ClInclude Include="include\Content\VariableFont.hpp" />
     <ClInclude Include="include\Content\WeaponComponentCatalog.hpp" />
     <ClInclude Include="include\Content\WepFile.hpp" />
     <ClInclude Include="include\Content\WepModelFiles.hpp" />

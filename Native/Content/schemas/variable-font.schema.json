@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vs.variable-font",
+  "title": "Menu and dialogue glyph advances in pixels",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "id", "image", "glyphs", "continuation"],
+  "properties": {
+    "schema": {"const": "vs.variable-font"},
+    "schema_version": {"const": 1},
+    "id": {"const": "font.ui.variable"},
+    "display_name": {"type": "string"},
+    "image": {"const": "image.system.primary-font"},
+    "glyphs": {
+      "description": "Each character's advance in the base and alternate fixed-cell grids. Space has a fixed six-pixel step.",
+      "type": "object",
+      "minProperties": 159,
+      "maxProperties": 159,
+      "required": [" "],
+      "propertyNames": {"pattern": "^(?:.|\\{(?:btn:(?:square|circle|triangle|cross)|arrow:(?:left|right|up|down)|level|star|music|block)\\})$"},
+      "properties": {" ": {"const": {"base": 6, "alternate": 6}}},
+      "additionalProperties": {"$ref": "#/$defs/glyph"}
+    },
+    "continuation": {
+      "description": "Three frames of the wait-for-confirm indicator in playback order.",
+      "type": "object",
+      "required": ["early", "middle", "late"],
+      "propertyNames": {"enum": ["early", "middle", "late"]},
+      "additionalProperties": {"$ref": "#/$defs/frame"}
+    }
+  },
+  "$defs": {
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base", "alternate"],
+      "properties": {
+        "base": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "alternate": {"type": "integer", "minimum": 0, "maximum": 4096}
+      }
+    },
+    "glyph": {
+      "$ref": "#/$defs/frame",
+      "properties": {"alternate": {"minimum": 1}}
+    }
+  }
+}

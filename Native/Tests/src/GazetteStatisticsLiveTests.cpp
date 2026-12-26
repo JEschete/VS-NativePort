@@ -396,7 +396,7 @@ TEST_CASE(
       VS::test_support::CountedFieldLocations(361)));
   Progress();
   score::CreateLiveStatisticRows();
-  VS::Render::variableFontGlyphWidths[3] = 12;
+  fixture.widths.at(3) = 12;
   VS::Battle::menu9CursorMemory.record_time_page = 0;
   VS::Battle::menu9CursorMemory.record_time_row = 0;
   const auto refused = score::LiveGazetteStatisticsRefusals();

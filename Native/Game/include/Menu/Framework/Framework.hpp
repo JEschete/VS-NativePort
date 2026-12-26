@@ -386,7 +386,7 @@ struct Tables {
   std::span<const std::uint8_t> cursor_brightness;
   // VS::Menu::menuStrings as bytes: halfword offsets, then the strings.
   std::span<const std::uint8_t> menu_strings;
-  std::span<const std::uint8_t> glyph_widths;
+  std::span<const std::uint16_t> glyph_widths;
   std::span<const std::uint8_t> main_menu_help_text;
 };
 

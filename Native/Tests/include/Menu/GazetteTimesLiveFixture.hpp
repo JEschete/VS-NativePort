@@ -34,7 +34,6 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
-#include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
@@ -65,7 +64,6 @@ inline auto TableOwners() {
   return std::array{BytesOf(score::timeAttacks),
                     BytesOf(score::timeAttackDescriptions),
                     BytesOf(score::miscInfo),
-                    BytesOf(VS::Render::variableFontGlyphWidths),
                     BytesOf(VS::Menu::Framework::gradientTopColors),
                     BytesOf(VS::Menu::Framework::gradientBottomColors),
                     BytesOf(VS::Menu::Framework::rowAnimationSteps),
@@ -250,6 +248,8 @@ class Fixture {
   SavedInputs saved_;
   VS::Render::ScopedLiveCompactFont compact_{
       VS::test_support::StockCompactFont()};
+  VS::Render::ScopedLiveVariableFont variable_{
+      VS::test_support::StockFonts().advances};
   alignas(std::max_align_t)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 256> arena_{};
   VS::Core::Memory::ScopedLiveGameHeap heap_{arena_};

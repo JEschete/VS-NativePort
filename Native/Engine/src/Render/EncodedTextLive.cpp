@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the encoded-text formatter (EncodedText.cpp): the refusal
-// report and the variable-width font's widths (module data).
+// report and the session's variable-width font.
 #include "Render/EncodedTextLive.hpp"
 
 #include <bit>
@@ -13,7 +13,6 @@
 
 #include "Core/Diagnostics.hpp"
 #include "Render/EncodedText.hpp"
-#include "Render/Text/VariableFont.hpp"
 
 namespace VS::Render {
 namespace {
@@ -46,11 +45,6 @@ char* encoded_text_live::Finish(std::uint8_t* destination,
   }
   *destination = kTextTerminator;
   return reinterpret_cast<char*>(destination);
-}
-
-std::span<const std::uint8_t> LiveVariableFontGlyphWidths() noexcept {
-  return {reinterpret_cast<const std::uint8_t*>(variableFontGlyphWidths),
-          sizeof variableFontGlyphWidths};
 }
 
 int encoded_text_live::MeasureLine(std::span<const std::uint8_t> text) {

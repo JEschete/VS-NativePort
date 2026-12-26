@@ -24,6 +24,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/ModuleData.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Records.hpp"
@@ -60,6 +61,7 @@
 #include "Save/MenuAssetsLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
@@ -94,6 +96,7 @@ struct RestorePages {
 };
 
 struct LiveWorld {
+  VS::test_support::CompactFontFixture compact;
   ValueRestore<map::AreaMapState> saved_area_map{map::AreaMap()};
   ArrayRestore<std::uint16_t, 282> saved_map_names{map::mapNames};
   ValueRestore<VS::Render::FrameScratch> saved_frame{

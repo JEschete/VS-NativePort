@@ -51,6 +51,7 @@
 #include "Content/SystemImages.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Content/TitleImages.hpp"
+#include "Content/VariableFont.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZndFile.hpp"
@@ -1328,13 +1329,15 @@ std::expected<void, std::string> DataStore::RequireConversions(
       return required;
     }
   }
-  if (Find(kCompactFontSource) && Find(kSystemArtSource)) {
-    if (auto required =
-            RequireConversionOutput(*this, *m_conversion_manifest_, hashes,
-                                    {kCompactFontId, kCompactFontConverter});
-        !required) {
-      return std::unexpected(required.error() +
-                             "; run VS.Extract compact-font <dir>");
+  if (Find(kFontMetricsSource) && Find(kSystemArtSource)) {
+    for (const auto& font : {kCompactFontSpec, kVariableFontSpec}) {
+      if (auto required =
+              RequireConversionOutput(*this, *m_conversion_manifest_, hashes,
+                                      {font.id, font.converter});
+          !required) {
+        return std::unexpected(std::format("{}; run VS.Extract {} <dir>",
+                                           required.error(), font.command));
+      }
     }
   }
   // The save-screen converter's outputs each name one of its three sources

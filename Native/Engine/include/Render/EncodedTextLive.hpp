@@ -13,7 +13,7 @@
 
 // Live binding for EncodedText.hpp: the caller supplies the arguments (Game
 // binds the battle string context, Battle/StringContextLive.hpp) and the
-// widths are the variable-width font's (VS::Render::variableFontGlyphWidths).
+// widths are the active session's menu and dialogue advances.
 // An array argument is bounded by its declared extent; a pointer destination is
 // trusted for the bytes the request writes, and a pointer source or argument
 // string is read up to kTrustedEncodedTextBytes looking for its terminator. A
@@ -80,8 +80,7 @@ char* Finish(std::uint8_t* destination, std::optional<std::size_t> end,
 [[nodiscard]] int MeasureLine(std::span<const std::uint8_t> text);
 }  // namespace encoded_text_live
 
-// The variable-width font's glyph widths (module data).
-[[nodiscard]] std::span<const std::uint8_t>
+[[nodiscard]] std::span<const std::uint16_t>
 LiveVariableFontGlyphWidths() noexcept;
 
 // Formatting requests refused since start-up.

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Content/VariableFont.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/TextBoxText.hpp"
@@ -28,6 +29,20 @@ class ScopedLiveCompactFont {
 };
 
 [[nodiscard]] const Content::CompactFont* LiveCompactFont() noexcept;
+
+class ScopedLiveVariableFont {
+ public:
+  explicit ScopedLiveVariableFont(
+      const Content::VariableFontAdvances& font) noexcept;
+  explicit ScopedLiveVariableFont(const Content::VariableFontAdvances&&) =
+      delete;
+  ~ScopedLiveVariableFont();
+  ScopedLiveVariableFont(const ScopedLiveVariableFont&) = delete;
+  ScopedLiveVariableFont& operator=(const ScopedLiveVariableFont&) = delete;
+
+ private:
+  const Content::VariableFontAdvances* previous_;
+};
 
 // BATTLE.PRG _fontTable, D_800F4CB8 and _fontBrightness: the style later
 // glyphs draw with.

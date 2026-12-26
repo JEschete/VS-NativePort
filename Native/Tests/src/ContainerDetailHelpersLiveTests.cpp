@@ -183,7 +183,7 @@ void CheckTabGlyphs(std::span<const DrawnSprite> sprites) {
     expected.push_back({samples::kVariableColor, fw::PackXy(x, samples::kTabY),
                         texture, samples::kVariableSize,
                         samples::kVariableDrawMode, false});
-    x += static_cast<std::uint8_t>(VS::Render::variableFontGlyphWidths[glyph]);
+    x += VS::test_support::StockFonts().advances.at(glyph);
   }
   std::reverse(expected.begin(), expected.end());
   CHECK(actual == expected);

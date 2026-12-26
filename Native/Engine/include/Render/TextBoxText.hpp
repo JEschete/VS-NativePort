@@ -91,13 +91,13 @@ struct ProgressiveTextResult {
 // returns to that text, whose end then ends the box.
 ProgressiveTextResult DrawProgressiveTextBoxText(
     TextBoxText& box, const TextBoxInput& input, FontStyle& style,
-    std::span<const std::uint8_t> glyph_widths,
+    std::span<const std::uint16_t> glyph_widths,
     const EncodedTextArguments& arguments, PacketQueue& glyphs);
 
 // BATTLE.PRG _printFixedWidthFont (5BF94.c:2096): the whole text, scaled by
 // the 16.16 `scale` about the box's frame, through DrawScaledFontChar.
 void DrawScaledTextBoxText(const TextBoxText& box, int scale, FontStyle& style,
-                           std::span<const std::uint8_t> glyph_widths,
+                           std::span<const std::uint16_t> glyph_widths,
                            ScaledGlyphTarget& target);
 
 inline constexpr std::size_t kGlyphPixelExpansionCount = 16;
@@ -138,7 +138,7 @@ struct FramebufferTextBlend {
 
 // The variable-width font sheet's widths and pixel colours.
 struct VariableFontTables {
-  std::span<const std::uint8_t> glyph_widths;
+  std::span<const std::uint16_t> glyph_widths;
   std::span<const std::uint16_t> pixel_expansion;
 };
 

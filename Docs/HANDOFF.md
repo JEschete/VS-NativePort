@@ -2,7 +2,7 @@
 
 ## Current work
 
-`main` from `6e57dbf11`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `9a85c3ac5`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
@@ -11,16 +11,16 @@ now resolve semantic identities without an original header projection.
 The main menu, area map, Game Over, [battle UI and loading strip](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8102737085)
 use native artwork. [Save-screen v2](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8103386113)
 stores indexed thumbnails and independent checkpoint icons. Upgrade with `VS.Extract save-screen <datadir>`
-without `--force`. The game and Combat Lab bind [compact glyph metrics](pipeline/FORMAT_MAP.md#compact-hud-font)
-from `VS.Extract compact-font <datadir>` after `system-images`, not from BATTLE module globals.
+without `--force`. The game and Combat Lab bind [compact glyphs](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8103691826)
+and [variable advances](pipeline/TEXT.md#menu-and-dialogue-advances-498) for the session. Run
+`VS.Extract compact-font <datadir>` and `VS.Extract variable-font <datadir>` after `system-images`.
 
 ## Next step
 
-Fix [variable font bounds](https://github.com/JEschete/VS-NativePort/issues/659) before moving
-the remaining advances to native metrics. Preserve raw event tokens and valid absolute indices;
-the [selected bank matters](https://github.com/JEschete/VS-NativePort/issues/659#issuecomment-8103532557).
-Use the
-[authored chest reproduction](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100202038)
+Keep [file-screen metrics](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8103891138)
+distinct from the battle and dialogue advances. Preserve raw event tokens and
+[valid bank-relative indices](https://github.com/JEschete/VS-NativePort/issues/659#issuecomment-8103776149).
+Use the [authored chest reproduction](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100202038)
 to verify item names and help in the live loot list. Follow the same bindings through inventory,
 container, workshop, status and rename. Use focused checks, not a full Debug suite.
 
@@ -32,7 +32,8 @@ container, workshop, status and rename. Use focused checks, not a full Debug sui
 - UI image conversion does not retire the renderer. The map still captures the prior display and
   the menu still uploads through compatibility APIs. Preserve the [gameplay clock update](https://github.com/JEschete/VS-NativePort/issues/658).
 - [Three original module reads](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8102973788)
-  are battle strings. Account for their typed aliases before retiring the tables.
+  are battle strings. Account for their typed aliases before retiring the tables. The framebuffer
+  transition ramp G00153 is separate from the advances.
 - The legacy card writer has no live menu caller. Native saves are the in-game path. Keep card
   refusal verification separate from successful save and reload.
 - Both-configuration replay parity remains a package-boundary gate.

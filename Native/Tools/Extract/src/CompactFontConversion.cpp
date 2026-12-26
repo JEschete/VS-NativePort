@@ -1,7 +1,5 @@
 #include "Extract/CompactFontConversion.hpp"
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -9,9 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "Content/ConversionManifest.hpp"
 #include "Content/SystemImages.hpp"
-#include "Extract/ConverterBatch.hpp"
 
 namespace VS::Extract {
 namespace {
@@ -36,27 +32,6 @@ std::string PairName(std::size_t index) {
           static_cast<char>('A' + index % kLetters)};
 }
 
-std::expected<std::string, std::string> ImportedFont(
-    const SourceFile& battle, const Content::NativeImage& hud) {
-  if (battle.bytes.size() < kCompactMetricsOffset + kCompactMetricsBytes) {
-    return std::unexpected("BATTLE.PRG: truncated compact font");
-  }
-  const auto bytes = std::span(battle.bytes)
-                         .subspan(kCompactMetricsOffset, kCompactMetricsBytes);
-  const auto json = DecodeCompactMetrics(bytes);
-  if (!json) return std::unexpected(json.error());
-  const auto text = Content::FormatJsonText(*json) + "\n";
-  const auto parsed =
-      Content::ParseCompactFont(std::as_bytes(std::span(text)), hud);
-  if (!parsed) return std::unexpected(parsed.error());
-  const auto round_trip = EncodeCompactMetrics(*parsed);
-  if (!round_trip) return std::unexpected(round_trip.error());
-  if (!std::ranges::equal(*round_trip, bytes)) {
-    return std::unexpected(
-        "BATTLE.PRG: compact metrics do not reproduce the source");
-  }
-  return text;
-}
 }  // namespace
 
 std::expected<Content::JsonDocument, std::string> DecodeCompactMetrics(
@@ -138,55 +113,4 @@ std::expected<CompactMetricsBytes, std::string> EncodeCompactMetrics(
   return bytes;
 }
 
-std::expected<void, std::string> ConvertCompactFont(
-    const std::filesystem::path& root, bool force) {
-  auto start = StartRun(root);
-  if (!start) return std::unexpected(start.error());
-  const auto* hud = start->previous.Find("image.system.hud");
-  if (!hud) {
-    return std::unexpected(
-        "compact font requires VS.Extract system-images first");
-  }
-  const auto system = ReadSource(root, Content::kSystemArtSource);
-  if (!system) return std::unexpected(system.error());
-  if (HashOf(*system) != hud->source_sha256) {
-    return std::unexpected(
-        "compact font: stale HUD; run VS.Extract system-images <dir>");
-  }
-  const auto source = ReadSource(root, Content::kCompactFontSource);
-  if (!source) return std::unexpected(source.error());
-  const auto converter = Content::kCompactFontConverter;
-  auto batch =
-      StartBatch(start->previous, converter.name, converter.version, force);
-  Content::ConversionOutput output;
-  output.id = Content::kCompactFontId;
-  output.converter = converter.name;
-  output.source = source->path;
-  output.source_sha256 = HashOf(*source);
-  output.dependencies.push_back({hud->source, hud->source_sha256});
-  output.files.emplace_back(Content::kCompactFontPath);
-  if (const auto* previous = start->previous.Find(output.id);
-      previous && !force) {
-    if (!batch.reuse || *previous != output) {
-      return std::unexpected(
-          "compact font inputs changed; preserve edits before --force");
-    }
-    auto kept = Content::LoadCompactFont(root, start->previous);
-    if (!kept) return std::unexpected(kept.error());
-    return {};
-  }
-  auto owned = CheckAuthoringOwnership(start->previous, root, output, force);
-  if (!owned) return std::unexpected(owned.error());
-  const auto image = Content::LoadCompactFontAtlas(root, start->previous);
-  if (!image) return std::unexpected(image.error());
-  const auto text = ImportedFont(*source, *image);
-  if (!text) return std::unexpected(text.error());
-  batch.outputs.push_back(std::move(output));
-  const std::array files{
-      OutputBytes{Content::kCompactFontPath, std::as_bytes(std::span(*text))}};
-  auto saved = PublishPreparedBatches(root, start->previous,
-                                      std::span(&batch, 1), files);
-  if (!saved) return std::unexpected(saved.error());
-  return {};
-}
 }  // namespace VS::Extract
