@@ -436,9 +436,7 @@ class LiveScreen final : public MapScreenHost {
     return true;
   }
   std::int32_t LoadBackground(bool begin) override {
-    return context_ != nullptr
-               ? LiveLoadBackgroundContext(*context_, screen_, begin ? 1 : 0)
-               : LiveLoadBackground(begin ? 1 : 0);
+    return LiveLoadBackgroundContext(context_, screen_, begin ? 1 : 0);
   }
   std::int32_t LoadScene() override {
     return LiveLoadSceneMapOwned(context_, screen_);
@@ -626,10 +624,7 @@ void ResetInstance(MapScreenInstance& instance) {
 
 bool ReleaseMapScreenInstanceImpl(MapScreenInstance& instance,
                                   Framework::Context* context) {
-  if (!DrainMapScreenLoadingLive(instance)) {
-    Refuse("ReleaseScreen", "pending background read");
-    return false;
-  }
+  instance.background_load = {};
   ReleaseScene(instance.pending_scene);
   ReleaseScene(instance.scene);
   if (!RestoreAndReleaseScreenResources(instance, context)) {
@@ -741,7 +736,7 @@ std::span<const std::uint8_t> LiveMapPalingText() {
   return std::span(caption).subspan(captionStart);
 }
 
-bool DrainMapTerminalLive() { return DrainMapLoadingLive(); }
+void DrainMapTerminalLive() { DrainMapLoadingLive(); }
 
 bool ReleaseMapScreenInstance(MapScreenInstance& instance) {
   return ReleaseMapScreenInstanceImpl(instance, nullptr);
@@ -753,22 +748,11 @@ bool ReleaseMapScreenInstance(MapScreenInstance& instance,
 }
 
 bool DrainMapTerminalLive(MapScreenInstance& instance) {
-  if (!DrainMapLoadingLive() || !DrainMapScreenLoadingLive(instance)) {
-    Refuse("Drain", "cancel writes before releasing their destination");
-    return false;
-  }
-  ReleaseScene(instance.pending_scene);
-  ReleaseScene(instance.scene);
-  if (!RestoreAndReleaseScreenResources(instance, nullptr)) {
-    Refuse("Drain", "background is not owned");
-    return false;
-  }
-  ResetInstance(instance);
-  return true;
+  DrainMapLoadingLive();
+  return ReleaseMapScreenInstance(instance);
 }
 
 bool ResetMapTerminalColdState() {
-  if (!DrainMapLoadingLive()) return false;
   ResetMapDrawingLive();
   Framework::EndProgramState(Framework::MenuProgram::kMenu5);
   ClearLiveMapTextBorrow(std::as_bytes(std::span(caption)));

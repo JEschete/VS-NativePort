@@ -1,21 +1,22 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <expected>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Battle/Hud.hpp"
-#include "Content/DiscQueue.hpp"
-#include "Core/Memory/HeapLive.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/NativeImage.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/AreaScene.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapLoading.hpp"
 #include "Menu/MapLoadingLive.hpp"
+#include "Menu/MapTerminalLive.hpp"
 #include "State/Progress.hpp"
 
 namespace {
@@ -244,75 +245,85 @@ TEST_CASE("The menu-ready wrapper polls once", "[map-loading]") {
 
 class FakeBackground final : public map::BackgroundLoadHost {
  public:
-  void AllocateBackgroundRead(map::DiscFileRange file) override {
-    events.push_back("read " + std::to_string(file.sector) + " " +
-                     std::to_string(file.bytes));
+  std::expected<VS::Content::NativeImage, std::string> LoadImage() override {
+    if (missing) return std::unexpected("missing image");
+    VS::Content::NativeImage image;
+    image.width = 320;
+    image.height = 240;
+    image.indices.resize(image.width * image.height, 5);
+    image.palettes.emplace_back(256, 0x8123);
+    if (truncated) image.indices.pop_back();
+    return image;
   }
-  void AllocateBackgroundImage(std::int32_t bytes) override {
-    events.push_back("image " + std::to_string(bytes));
+  void RefuseImage(std::string_view reason) override {
+    refusals.emplace_back(reason);
   }
-  void EnqueueBackgroundRead() override { events.emplace_back("enqueue"); }
-  std::int32_t BackgroundReadState() override { return state; }
-  void ReleaseBackgroundRead() override { events.emplace_back("release"); }
-  void LoadBackgroundClut(std::int32_t row, std::int32_t first,
-                          std::int32_t count) override {
-    events.push_back("clut " + std::to_string(row) + " " +
-                     std::to_string(first) + " " + std::to_string(count));
-  }
-  void UploadBackground(std::int32_t x, std::int32_t y, std::int32_t offset,
-                        std::int32_t width, std::int32_t height) override {
-    events.push_back("upload " + std::to_string(x) + " " + std::to_string(y) +
-                     " " + std::to_string(offset) + " " +
-                     std::to_string(width) + " " + std::to_string(height));
+  void UploadBackground(const VS::Content::NativeImage& image) override {
+    CHECK(image.indices.back() == 5);
+    CHECK(image.palettes.front().at(5) == 0x8123);
+    events.emplace_back("upload");
   }
   void SetBackgroundPriority(std::int32_t order_offset,
                              std::int32_t brightness) override {
     events.push_back("priority " + std::to_string(order_offset) + " " +
                      std::to_string(brightness));
   }
-  void FreeBackgroundImage() override { events.emplace_back("free"); }
-
-  std::int32_t state = 0;
+  bool missing = false;
+  bool truncated = false;
+  std::vector<std::string> refusals;
   std::vector<std::string> events;
 };
 
 TEST_CASE("The background read starts and waits", "[map-loading]") {
   FakeBackground host;
-  std::int32_t step = 9;
-  CHECK(map::LoadBackground(host, step, 1) == 0);
-  CHECK(step == 0);
-  CHECK(host.events ==
-        std::vector<std::string>{"read 85088 77824", "image 77824", "enqueue"});
-  host.events.clear();
-  host.state = 3;
-  CHECK(map::LoadBackground(host, step, 0) == 0);
+  map::MapBackgroundLoad load;
+  REQUIRE(map::LoadBackground(host, load, true) == 0);
+  CHECK_FALSE(load.image);
+  REQUIRE(map::LoadBackground(host, load, false) == 0);
+  CHECK(load.image.has_value());
+  REQUIRE(map::LoadBackground(host, load, true) == 0);
+  CHECK_FALSE(load.image);
   CHECK(host.events.empty());
-  CHECK(step == 0);
 }
 
-TEST_CASE("The loaded background is shown then freed", "[map-loading]") {
+TEST_CASE("The loaded background is shown then freed",
+          "[map-loading][menu-images]") {
   FakeBackground host;
-  std::int32_t step = 0;
-  host.state = map::kDiscReadLoaded;
-  CHECK(map::LoadBackground(host, step, 0) == 0);
-  CHECK(step == 1);
-  CHECK(host.events == std::vector<std::string>{"release", "clut 3 0 256",
-                                                "upload 640 256 256 160 240",
-                                                "priority -4 128"});
-  host.events.clear();
-  CHECK(map::LoadBackground(host, step, 0) == 1);
-  CHECK(host.events == std::vector<std::string>{"free"});
+  map::MapBackgroundLoad load;
+  REQUIRE(map::LoadBackground(host, load, true) == 0);
+  REQUIRE(map::LoadBackground(host, load, false) == 0);
+  REQUIRE(map::LoadBackground(host, load, false) == 0);
+  CHECK(load.image.has_value());
+  CHECK(map::LoadBackground(host, load, false) == 1);
+  CHECK_FALSE(load.image);
+  CHECK(map::LoadBackground(host, load, false) == 1);
+  CHECK(host.events == std::vector<std::string>{"upload", "priority -4 128"});
 }
 
 TEST_CASE("A background step outside both does nothing", "[map-loading]") {
   FakeBackground host;
-  std::int32_t step = 2;
-  host.state = map::kDiscReadLoaded;
-  CHECK(map::LoadBackground(host, step, 0) == 0);
-  step = -1;
-  CHECK(map::LoadBackground(host, step, 0) == 0);
+  map::MapBackgroundLoad load;
+  CHECK(map::LoadBackground(host, load, false) == -1);
+  CHECK(host.refusals.size() == 1);
   CHECK(host.events.empty());
-  CHECK(step == -1);
+  CHECK_FALSE(load.image);
+}
+
+TEST_CASE("Missing or truncated map art refuses before changing the display",
+          "[map-loading][menu-images]") {
+  FakeBackground host;
+  map::MapBackgroundLoad load;
+  REQUIRE(map::LoadBackground(host, load, true) == 0);
+  SECTION("missing") { host.missing = true; }
+  SECTION("short plane") {
+    host.truncated = true;
+    REQUIRE(map::LoadBackground(host, load, false) == 0);
+  }
+  CHECK(map::LoadBackground(host, load, false) == -1);
+  CHECK(host.refusals.size() == 1);
+  CHECK(host.events.empty());
+  CHECK_FALSE(load.image);
+  CHECK(map::LoadBackground(host, load, true) == 0);
 }
 
 class FakeSceneMap final : public map::SceneMapHost {
@@ -488,71 +499,19 @@ TEST_CASE("The live area refuses a scene outside the area maps",
   CHECK_FALSE(map::OpenLiveAreaScene(-1).has_value());
   CHECK_FALSE(map::OpenLiveAreaScene(map::kSceneCount).has_value());
 }
-struct LiveBackgroundState {
-  LiveBackgroundState()
-      : counts(VS::Content::discRequestCounts),
-        lower_screen(VS::Battle::lowerScreenUiState) {
-    std::memcpy(slots.data(), VS::Content::discRequestSlots.data(),
-                sizeof VS::Content::discRequestSlots);
-    std::memset(VS::Content::discRequestSlots.data(), 0,
-                sizeof VS::Content::discRequestSlots);
-    VS::Content::discRequestCounts = VS::Content::DiscRequestCounts{};
-  }
-  LiveBackgroundState(const LiveBackgroundState&) = delete;
-  LiveBackgroundState& operator=(const LiveBackgroundState&) = delete;
-  LiveBackgroundState(LiveBackgroundState&&) = delete;
-  LiveBackgroundState& operator=(LiveBackgroundState&&) = delete;
-  ~LiveBackgroundState() {
-    std::memcpy(VS::Content::discRequestSlots.data(), slots.data(),
-                sizeof VS::Content::discRequestSlots);
-    VS::Content::discRequestCounts = counts;
-    VS::Battle::lowerScreenUiState = lower_screen;
-  }
 
-  std::array<VS::Content::DiscQueueSlot, 32> slots{};
-  VS::Content::DiscRequestCounts counts;
-  char lower_screen;
-  std::vector<std::byte> arena =
-      std::vector<std::byte>(std::size_t{128} * 1024);
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-};
-
-[[nodiscard]] VS::Content::DiscQueueSlot* RequestInUse() {
-  for (VS::Content::DiscQueueSlot& slot : VS::Content::discRequestSlots) {
-    if (slot.state != VS::Content::DiscRequestState::kFree) return &slot;
-  }
-  return nullptr;
-}
-
-// Begins the background read and polls it until shown; returns its image.
-[[nodiscard]] void* ShowLiveBackground() {
-  if (map::LiveLoadBackground(1) != 0) return nullptr;
-  VS::Content::DiscQueueSlot* const request = RequestInUse();
-  if (request == nullptr) return nullptr;
-  void* const image = request->destination;
-  CHECK(map::LiveLoadBackground(0) == 0);
-  request->state = VS::Content::DiscRequestState::kLoaded;
-  CHECK(map::LiveLoadBackground(0) == 0);
-  CHECK(map::LiveLoadBackground(0) == 1);
-  return image;
-}
-
-// The Live background keeps the original's statics, and this is the only test
-// that drives them (Catch2 orders test cases randomly). #402: the original's
-// shown step frees its image on every further poll (4D8.c:233-235); its only
-// poller stops at the first 1 (4D8.c:271-277).
 TEST_CASE("The live background waits for its read and frees its image once",
-          "[map-loading-live]") {
-  CHECK(map::LiveLoadBackground(0) == 0);
-  const LiveBackgroundState saved;
-  void* const image = ShowLiveBackground();
-  REQUIRE(image != nullptr);
-  if (image == nullptr) return;
-  void* const reused = VS::Core::Memory::AllocateLiveFromHighEnd(
-      static_cast<std::size_t>(map::kMapBackgroundFile.bytes));
-  CHECK(reused == image);
-  CHECK(map::LiveLoadBackground(0) == 1);
-  CHECK(VS::Core::Memory::LivePayloadCapacity(reused).has_value());
-  VS::Core::Memory::FreeLiveFromHighEnd(reused);
+          "[map-loading-live][menu-images]") {
+  const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+  if (!opened) FAIL(opened.error());
+  map::MapScreenInstance screen;
+  REQUIRE(map::LiveLoadBackgroundContext(nullptr, screen, 1) == 0);
+  REQUIRE(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 0);
+  REQUIRE(screen.background_load.image);
+  REQUIRE(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 0);
+  CHECK(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 1);
+  CHECK_FALSE(screen.background_load.image);
+  CHECK(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 1);
+  CHECK_FALSE(screen.background_load.image);
 }
 }  // namespace

@@ -3,8 +3,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 
+#include "Content/NativeImage.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/MapNavigation.hpp"
@@ -165,30 +170,18 @@ class MenuReadyHost {
 // _menuReady: polls whether the menu rows are idle and drops the answer.
 void PollMenuReady(MenuReadyHost& host);
 
-// A disc file: its first sector and byte size (vs_main_CdFile).
-struct DiscFileRange {
-  std::int32_t sector = 0;
-  std::int32_t bytes = 0;
-
-  friend bool operator==(const DiscFileRange&, const DiscFileRange&) = default;
+struct MapBackgroundLoad {
+  enum class Step { kIdle, kRequested, kDecoded, kShown, kDone };
+  Step step = Step::kIdle;
+  std::optional<Content::NativeImage> image;
 };
 
-// MAPBG.BIN (sector 85088, 77824 bytes): a 256-colour CLUT then a 160x240
-// image of 16-bit texels.
-inline constexpr DiscFileRange kMapBackgroundFile{85088, 77824};
 inline constexpr std::int32_t kBackgroundClutRow = 3;
-inline constexpr std::int32_t kBackgroundClutColors = 256;
-// The image's texels follow the CLUT's colours (in halfwords).
-inline constexpr std::int32_t kBackgroundImageOffset = 256;
 inline constexpr std::int32_t kBackgroundX = 640;
 inline constexpr std::int32_t kBackgroundY = 256;
-inline constexpr std::int32_t kBackgroundWidth = 160;
-inline constexpr std::int32_t kBackgroundHeight = 240;
 inline constexpr std::int32_t kBackgroundOrderOffset = -4;
 inline constexpr std::int32_t kBackgroundBrightness = 128;
 
-// The background's read and image are the host's; it holds at most one of
-// each, from BeginBackgroundRead until released and freed.
 class BackgroundLoadHost {
  public:
   BackgroundLoadHost() = default;
@@ -198,40 +191,18 @@ class BackgroundLoadHost {
   BackgroundLoadHost& operator=(BackgroundLoadHost&&) = delete;
   virtual ~BackgroundLoadHost() = default;
 
-  // vs_main_allocateCdQueueSlot.
-  virtual void AllocateBackgroundRead(DiscFileRange file) = 0;
-  // vs_main_allocHeapR.
-  virtual void AllocateBackgroundImage(std::int32_t bytes) = 0;
-  // vs_main_cdEnqueue of the read into the image.
-  virtual void EnqueueBackgroundRead() = 0;
-  // The read's state word.
-  [[nodiscard]] virtual std::int32_t BackgroundReadState() = 0;
-  // vs_main_freeCdQueueSlot.
-  virtual void ReleaseBackgroundRead() = 0;
-  // vs_main_loadClut from the image's start.
-  virtual void LoadBackgroundClut(std::int32_t row, std::int32_t first,
-                                  std::int32_t count) = 0;
-  // vs_battle_renderImage from `offset` halfwords into the image.
-  virtual void UploadBackground(std::int32_t x, std::int32_t y,
-                                std::int32_t offset, std::int32_t width,
-                                std::int32_t height) = 0;
-  // vs_mainMenu_setBackgroundRenderPriority.
+  [[nodiscard]] virtual std::expected<Content::NativeImage, std::string>
+  LoadImage() = 0;
+  virtual void RefuseImage(std::string_view reason) = 0;
+  virtual void UploadBackground(const Content::NativeImage& image) = 0;
   virtual void SetBackgroundPriority(std::int32_t order_offset,
                                      std::int32_t brightness) = 0;
-  // vs_main_freeHeapR.
-  virtual void FreeBackgroundImage() = 0;
 };
 
-// _loadMapBackground's step.
-enum class BackgroundStep : std::int32_t { kReading = 0, kShown = 1 };
-
-// _loadMapBackground: `begin` starts the read (0); later calls show the
-// image once the read has loaded (0), then free it (1). The original leaves
-// the step at kShown, so each later call frees the image again; the caller
-// stops at 1. A step outside both returns 0.
+// Keep the request, decode, upload and release on separate screen updates.
+// Refused (-1), in progress (0), or complete (1).
 [[nodiscard]] std::int32_t LoadBackground(BackgroundLoadHost& host,
-                                          std::int32_t& step,
-                                          std::int32_t begin);
+                                          MapBackgroundLoad& load, bool begin);
 
 // SVECTOR's halves.
 struct MapAngles {

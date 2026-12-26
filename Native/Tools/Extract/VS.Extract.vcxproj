@@ -88,6 +88,7 @@
     <ClCompile Include="src\LearningConversion.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\MaterialConversion.cpp" />
+    <ClCompile Include="src\MenuImageConversion.cpp" />
     <ClCompile Include="src\ModelAuthoring.cpp" />
     <ClCompile Include="src\ModelNaming.cpp" />
     <ClCompile Include="src\NamedSources.cpp" />
@@ -148,6 +149,7 @@
     <ClInclude Include="include\Extract\ItemConversion.hpp" />
     <ClInclude Include="include\Extract\LearningConversion.hpp" />
     <ClInclude Include="include\Extract\MaterialConversion.hpp" />
+    <ClInclude Include="include\Extract\MenuImageConversion.hpp" />
     <ClInclude Include="include\Extract\ModelAuthoring.hpp" />
     <ClInclude Include="include\Extract\ModelNaming.hpp" />
     <ClInclude Include="include\Extract\NamedSources.hpp" />

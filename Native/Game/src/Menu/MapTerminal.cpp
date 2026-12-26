@@ -472,13 +472,23 @@ std::optional<std::int32_t> UpdateScreen(MapScreenHost& host,
       static_cast<void>(host.LoadBackground(true));
       step = kLoadBackground;
       break;
-    case kLoadBackground:
-      if (host.LoadBackground(false) == 0) break;
+    case kLoadBackground: {
+      const auto loaded = host.LoadBackground(false);
+      if (loaded < 0) {
+        if (!host.RestoreBackground() || !host.ReleaseBackground()) {
+          return std::nullopt;
+        }
+        host.ShowMenu();
+        step = 0;
+        return 1;
+      }
+      if (loaded == 0) break;
       step = kLoadScene;
       host.FadeBackground(true);
       state.load_delay = kOpenDelay;
       state.scene_loaded = 0;
       [[fallthrough]];
+    }
     case kLoadScene:
       if (state.scene_loaded == 0) state.scene_loaded = host.LoadScene();
       if (state.load_delay != 0) {

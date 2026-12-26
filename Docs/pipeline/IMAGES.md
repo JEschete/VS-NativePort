@@ -25,16 +25,24 @@ the other DIS files (#211) and the ending program's staff-roll art (§6.4.2, #62
 `MENU\*.BIN`, `SYSTEM.DAT` and `TITLE.PRG` hold no raw TIMs. `ENDING\ILLUST06-16.BIN` are compressed TIMs that
 `ending-illust-png` decodes (§6.4.2).
 
-**Main menu background ([#498](https://github.com/JEschete/VS-NativePort/issues/498)):**
-`VS.Extract menu-images <datadir>` imports `MENU\MENUBG.BIN` as `image.ui.menu-background`
-(`menu-background-png` version 1). `images` and full extraction include the same conversion.
-Edit `textures\ui\menu-background.png` at 192 by 240 pixels, indexed 8-bit with one 256-color
-palette. The two 64-pixel screen margins are cleared separately. Keep the sidecar's STP and
-additive material settings. Only the importer reads the 512-byte palette followed by counts of
-zero and literal four-pixel words. The menu loads the native image by ID, not from the end of
-`MAINMENU.PRG`. The upload and screen fade still use the existing renderer pending #636.
-An unchanged import validates and preserves authored PNGs. Back up edits before using
-`menu-images <datadir> --force` to replace a damaged pair or import changed source data.
+**Menu images ([#498](https://github.com/JEschete/VS-NativePort/issues/498)):**
+`VS.Extract menu-images <datadir>`, `images` and full extraction publish these `image.ui.*`
+assets under `textures\ui`. Keep each sidecar's STP information and material settings.
+
+- `menu-background-png` version 1: `menu-background.png` (192x240, from `MENU\MENUBG.BIN`)
+  and `area-map-background.png` (320x240, from `MENU\MAPBG.BIN`). Both are indexed 8-bit
+  with one 256-color palette and additive blending. Only the first uses zero/literal word
+  runs on import and clears two 64-pixel margins on display.
+- `game-over-png` version 1: `game-over-choices.png` (96x128, indexed 4-bit, from
+  `MENU\GAMEOVER.BIN`). Its four 96x32 panels are Continue, Title and their two highlights.
+  Edit `game-over-choices.palettes.png` as four 16-color rows: Continue, Title, shared
+  highlight and the glow endpoint. The first two rows are independent even when identical.
+  Highlights use average blending. `MENU\MENU7.PRG` supplies the original palettes at
+  byte offset `0x8130` and is a hashed import dependency.
+
+Screens load by ID without reading adjacent program data. Upload and fade still use the
+existing renderer pending #636. Unchanged imports validate and keep authored edits. Back up
+all three images before using `menu-images <datadir> --force` to replace damaged or stale data.
 
 **GIM atlases and compositions (#209):** `VS.Extract images` converts each
 `GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`

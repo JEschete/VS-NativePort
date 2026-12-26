@@ -4,12 +4,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
 
+#include "Content/NativeImage.hpp"
 #include "Input/Settings.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -37,8 +39,6 @@ inline constexpr std::size_t kGlyphCount = 377;
 inline constexpr std::size_t kClutColors = 16;
 // _gameOverClutBuf: one 256-colour CLUT row.
 inline constexpr std::size_t kClutRowColors = 256;
-// GAMEOVER.BIN: a 24x128 16-bit image.
-inline constexpr std::size_t kGameOverImageHalfwords = std::size_t{24} * 128;
 // _containerStrings (MENU7.PRG container string table) in halfwords.
 inline constexpr std::size_t kContainerStringHalfwords = 895;
 
@@ -215,8 +215,13 @@ struct GameOverChoices {
 };
 
 struct GameOverScreen {
+  enum class ImageStep { kIdle, kRequested, kDecoded, kShown, kDone };
   std::uint8_t step = 0;
-  std::int32_t load_step = 0;
+  ImageStep load_step = ImageStep::kIdle;
+  std::optional<Content::NativeImage> pending_image{};
+  std::array<std::uint16_t, kClutColors> continue_palette{};
+  std::array<std::uint16_t, kClutColors> title_palette{};
+  std::array<std::uint16_t, kClutColors> glow_palette{};
   GameOverChoices choices{};
   std::array<std::uint16_t, kClutRowColors> clut{};
   VS::Input::Settings settings{};
@@ -424,13 +429,8 @@ class Host : public Render::ImmediatePacketTarget, public CardHost {
   virtual int LoadIntroSnapshotStep(int action) = 0;
   virtual void SetCurrentMenu(int menu) = 0;
 
-  // GAMEOVER.BIN: the read is queued; whether it has landed (none when no
-  // request was made); the image once it has (the request is released);
-  // the buffer freed.
-  virtual void BeginGameOverLoad() = 0;
-  [[nodiscard]] virtual std::optional<bool> GameOverLoaded() = 0;
-  [[nodiscard]] virtual std::span<const std::uint16_t> FinishGameOverLoad() = 0;
-  virtual void FreeGameOverImage() = 0;
+  [[nodiscard]] virtual std::expected<Content::NativeImage, std::string>
+  LoadGameOverImage() = 0;
 };
 
 // The title screen's copies (TITLE.PRG 22C.c).

@@ -30,7 +30,6 @@
 #include "Content/AudioStream.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
-#include "Content/ConvertedImages.hpp"
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/EffectPackage.hpp"
@@ -41,6 +40,7 @@
 #include "Content/EtmFile.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/GimComposition.hpp"
+#include "Content/MenuImages.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Content/PuzzleChallengeCatalog.hpp"
 #include "Content/ResultImages.hpp"
@@ -174,7 +174,9 @@ constexpr std::array kConvertedTypes{
                   kRawForm, true},
     ConvertedType{kTitleImageSource, "", kTitleImageConverterName, kRawForm,
                   true, &TitleImageCount},
-    ConvertedType{kMenuBackgroundSource, "", kMenuBackgroundConverter.name,
+    ConvertedType{kMainMenuImage.source, "", kMenuBackgroundConverter.name,
+                  kRawForm, true, nullptr, kAreaMapImage.source},
+    ConvertedType{kGameOverImage.source, "", kGameOverImageConverter.name,
                   kRawForm, true},
     ConvertedType{kEndingArtSource, "", kEndingArtConverterName, kRawForm, true,
                   &EndingArtCount},
@@ -221,7 +223,8 @@ constexpr std::array kConvertedTypes{
 constexpr std::string_view kRerun = " (run VS.Extract extract <disc> <dir>)";
 
 std::string_view RerunFor(std::string_view converter) {
-  if (converter == kMenuBackgroundConverter.name) {
+  if (converter == kMenuBackgroundConverter.name ||
+      converter == kGameOverImageConverter.name) {
     return " (run VS.Extract menu-images <dir>)";
   }
   if (converter == kBestiaryConverter) {

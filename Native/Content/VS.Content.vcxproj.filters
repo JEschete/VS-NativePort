@@ -222,6 +222,9 @@
     <ClCompile Include="src\MaterialCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\MenuImages.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ModelSoundSource.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -640,6 +643,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\MaterialCatalog.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\MenuImages.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ModelSoundSource.hpp">

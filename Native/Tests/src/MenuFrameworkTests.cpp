@@ -15,9 +15,9 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/CdDriveLive.hpp"
-#include "Content/ConvertedImages.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/MenuImages.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
@@ -460,7 +460,8 @@ TEST_CASE("Menu background uploads the native palette and full index plane",
   const auto manifest = content::LoadConversionManifest("Native\\data");
   if (!manifest) FAIL(manifest.error());
   if (!*manifest) FAIL("No native images");
-  auto image = content::LoadMenuBackground("Native\\data", **manifest);
+  auto image = content::LoadMenuImage("Native\\data", **manifest,
+                                      content::kMainMenuImage);
   if (!image) FAIL(image.error());
   Fixture f;
   f.host.background = *image;

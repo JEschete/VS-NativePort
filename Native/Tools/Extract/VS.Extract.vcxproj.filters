@@ -135,6 +135,9 @@
     <ClCompile Include="src\MaterialConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\MenuImageConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ModelAuthoring.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -307,6 +310,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\MaterialConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\MenuImageConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ModelAuthoring.hpp">

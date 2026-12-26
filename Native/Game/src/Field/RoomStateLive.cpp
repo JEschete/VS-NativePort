@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <span>
 
 #include "Battle/Feedback.hpp"
@@ -253,11 +252,7 @@ void LiveHidePrimaryRoomGeometry() {
 
 void LiveInitializeRoomRuntimeState() {
   Menu::Framework::DrainLiveMapScreen();
-  if (!Menu::map::DrainMapTerminalLive()) {
-    VS::Core::LogError(kChannel,
-                       "map cleanup refused before room runtime reset");
-    std::abort();
-  }
+  Menu::map::DrainMapTerminalLive();
   LiveRoomRuntimeHost host;
   InitializeRoomRuntimeState(host);
 }

@@ -321,14 +321,8 @@ void StartFrameworkMapScreen() {
   CHECK(map::AreaMap().current_map_row == 23);
   CHECK(std::ranges::all_of(map::AreaMap().scene_row_id_map,
                             [](std::int32_t scene) { return scene == -7; }));
-  CHECK(VS::Content::discRequestCounts.waiting != 0);
-  CHECK(
-      std::ranges::any_of(VS::Content::discRequestSlots, [](const auto& slot) {
-        return slot.file.lba == Locate("MENU/MAPBG.BIN").lba &&
-               slot.file.size == Locate("MENU/MAPBG.BIN").size &&
-               slot.destination != nullptr &&
-               memory::LivePayloadCapacity(slot.destination).has_value();
-      }));
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  CHECK_FALSE(HasPendingRead(Locate("MENU/MAPBG.BIN")));
   CHECK(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
         VS::Save::MemoryCard::MenuAssetPhase::kIdle);
 }
@@ -548,13 +542,9 @@ void CheckPreservedData(
                     sizeof(camera)) == 0);
 }
 
-VS::Content::DiscQueueSlot* RecycleRequest(VS::Content::DiscQueueSlot* request,
-                                           void* destination) {
+VS::Content::DiscQueueSlot* RecycleRequest(
+    VS::Content::DiscQueueSlot* request) {
   const auto generation = content::LiveDiscRequestGeneration(request);
-  const auto capacity = memory::LivePayloadCapacity(destination);
-  REQUIRE(capacity.has_value());
-  REQUIRE(content::CancelLiveDiscWrites(
-      {static_cast<std::byte*>(destination), *capacity}));
   content::ReleaseLiveDiscRequest(request);
   const VS::Content::DiscFile other_file{86100, 2048};
   auto* replacement = content::AllocateLiveDiscRequest(&other_file);
@@ -625,31 +615,17 @@ void ShowPalingCaption(LiveWorld& world, map::MapScreenInstance& screen) {
   UpdateOwnedMenuFrame(world, screen);
 }
 
-// The legacy map background read, which MENU5.PRG's program state owns.
-struct BackgroundRead {
-  void* buffer = nullptr;
-  VS::Content::DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
+// Stop after decode, before the next call can upload the MENU5-owned image.
+void BeginBackground() {
+  REQUIRE(map::LiveLoadBackground(1) == 0);
+  REQUIRE(map::LiveLoadBackground(0) == 0);
+  CHECK_FALSE(HasPendingRead(Locate("MENU/MAPBG.BIN")));
+}
 
-  static BackgroundRead Begin() {
-    REQUIRE(map::LiveLoadBackground(1) == 0);
-    const auto file = Locate("MENU/MAPBG.BIN");
-    for (auto& slot : VS::Content::discRequestSlots) {
-      if (slot.file.lba == file.lba && slot.file.size == file.size &&
-          slot.destination != nullptr) {
-        return {.buffer = slot.destination,
-                .request = &slot,
-                .generation = content::LiveDiscRequestGeneration(&slot)};
-      }
-    }
-    throw std::runtime_error("the map background read is not queued");
-  }
-  void CheckReleased() const {
-    CHECK_FALSE(memory::LivePayloadCapacity(buffer));
-    CHECK(content::LiveDiscRequestGeneration(request) != generation);
-    CHECK_FALSE(HasPendingRead(Locate("MENU/MAPBG.BIN")));
-  }
-};
+void CheckBackgroundReleased() {
+  CHECK(map::LiveLoadBackground(0) == -1);
+  CHECK_FALSE(HasPendingRead(Locate("MENU/MAPBG.BIN")));
+}
 }  // namespace
 
 TEST_CASE("F02699 Live packets preserve untouched RGB and native chain heads",
@@ -892,7 +868,7 @@ TEST_CASE(
     "external state",
     "[map-terminal][map-terminal-live][F04149][F04151]") {
   LiveWorld world(true);
-  const auto owner = BackgroundRead::Begin();
+  BeginBackground();
   const auto names = std::to_array(map::mapNames);
   map::AreaMap().chosen_map = 27;
   map::AreaMap().camera_distance = 512;
@@ -903,7 +879,7 @@ TEST_CASE(
   const auto field_camera = VS::Render::FrameScratchpad().camera;
   framework::EndProgramState(framework::MenuProgram::kMenu5);
   CheckResetExports();
-  owner.CheckReleased();
+  CheckBackgroundReleased();
   CheckPreservedData(names, field_camera);
   framework::EndProgramState(framework::MenuProgram::kMenu5);
   CHECK(memory::GameHeap().Empty());
@@ -912,14 +888,16 @@ TEST_CASE(
 TEST_CASE("Map background drainage cannot release a recycled queue slot",
           "[map-terminal][map-terminal-live][F04149]") {
   LiveWorld world(true);
-  REQUIRE(map::LiveLoadBackground(1) == 0);
-  auto* request = &VS::Content::discRequestSlots[0];
-  REQUIRE(request->destination != nullptr);
-  auto* destination = request->destination;
-  auto* replacement = RecycleRequest(request, destination);
-  REQUIRE(map::DrainMapTerminalLive());
+  const auto file = LocateAs<VS::Content::DiscFile>("MENU/MENU4.PRG");
+  auto* request = content::AllocateLiveDiscRequest(&file);
+  REQUIRE(request != nullptr);
+  BeginBackground();
+  auto* replacement = RecycleRequest(request);
+  const auto generation = content::LiveDiscRequestGeneration(replacement);
+  map::DrainMapTerminalLive();
+  CheckBackgroundReleased();
   CHECK(replacement->state == VS::Content::DiscRequestState::kAllocated);
-  CHECK_FALSE(memory::LivePayloadCapacity(destination));
+  CHECK(content::LiveDiscRequestGeneration(replacement) == generation);
   content::ReleaseLiveDiscRequest(replacement);
 }
 
@@ -1177,15 +1155,22 @@ TEST_CASE("Releasing a loaded owned Map closes its area and room name",
   CHECK(memory::GameHeap().Empty());
 }
 
-TEST_CASE("Draining the owned Map cancels its pending background request",
-          "[map-terminal-integration][map-terminal-framework][F04149]") {
+TEST_CASE(
+    "Draining the owned Map cancels its pending background request",
+    "[map-terminal-integration][map-terminal-framework][F04149][menu-images]") {
   LiveWorld world(true);
   const menu_session_tests::SavedMenuState saved_menu;
   StartFrameworkMapScreen();
   const auto background_file = Locate("MENU/MAPBG.BIN");
-  REQUIRE(HasPendingRead(background_file));
+  world.ResetFrame();
+  framework::UpdateLiveMainMenu(kMapScreen);
+  REQUIRE_FALSE(HasPendingRead(background_file));
+  REQUIRE_FALSE(memory::GameHeap().Empty());
   CheckFrameworkMapScreenDrained();
   CHECK_FALSE(HasPendingRead(background_file));
+  StartFrameworkMapScreen();
+  REQUIRE(AdvanceFrameworkMapToInput(world));
+  CheckFrameworkMapScreenDrained();
 }
 
 TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
@@ -1211,7 +1196,7 @@ TEST_CASE(
     "[F04149][F04151]") {
   LiveWorld world(true);
   const bool map_reload = GENERATE(false, true);
-  const auto owner = BackgroundRead::Begin();
+  BeginBackground();
   map::AreaMap().chosen_map = 27;
   map::AreaMap().camera_distance = 512;
   const auto names = std::to_array(map::mapNames);
@@ -1223,17 +1208,16 @@ TEST_CASE(
                  : LocateAs<VS::Content::DiscFile>("MENU/MENU4.PRG");
   menu_overlay_tests::Load overlay(kMapScreen, file);
   CHECK(overlay.Poll() == 0);
-  CHECK(memory::LivePayloadCapacity(owner.buffer).has_value());
+  CHECK_FALSE(HasPendingRead(Locate("MENU/MAPBG.BIN")));
   CHECK(map::AreaMap().chosen_map == 27);
   CHECK(overlay.Complete() != 0);
   if (!map_reload) {
-    CHECK(memory::LivePayloadCapacity(owner.buffer).has_value());
-    CHECK(content::LiveDiscRequestGeneration(owner.request) ==
-          owner.generation);
+    REQUIRE(map::LiveLoadBackground(0) == 0);
+    CHECK(map::LiveLoadBackground(0) == 1);
     CHECK(map::AreaMap().chosen_map == 27);
     return;
   }
-  owner.CheckReleased();
+  CheckBackgroundReleased();
   CheckResetExports();
   CheckPreservedData(names, camera);
 }
@@ -1246,11 +1230,11 @@ TEST_CASE("Cold session drains the map before disc and UI invalidation",
                                             VS::Event::isTextBoxAwaitingClose>
       saved_ui;
   LiveWorld world(true);
-  const auto owner = BackgroundRead::Begin();
+  BeginBackground();
   auto* foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
   CHECK(VS::Boot::RunLiveSessionLoop([] { return 7; }, [] { return 9; }) == 7);
-  owner.CheckReleased();
+  CheckBackgroundReleased();
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
   memory::FreeLiveFromLowEnd(foreign);
 }
@@ -1259,22 +1243,25 @@ TEST_CASE("Stopped-frame heap reset drains map ownership and permits reentry",
           "[map-terminal-integration][map-terminal-heap][F04149][F04151]") {
   const game_clear_live_tests::SavedModuleData saved_module;
   LiveWorld world(true);
-  const auto owner = BackgroundRead::Begin();
+  BeginBackground();
   VS::Boot::ResetLiveSessionHeap();
-  owner.CheckReleased();
+  CheckBackgroundReleased();
   CHECK(memory::GameHeap().Empty());
-  const auto next = BackgroundRead::Begin();
-  CHECK(memory::LivePayloadCapacity(next.buffer).has_value());
-  CHECK(content::LiveDiscRequestGeneration(next.request) != 0);
+  BeginBackground();
+  REQUIRE(map::LiveLoadBackground(0) == 0);
+  CHECK(map::LiveLoadBackground(0) == 1);
+  CHECK(memory::GameHeap().Empty());
 }
 
-TEST_CASE("Full production queue does not stop map area swaps",
-          "[map-terminal-integration][map-terminal-queue][F04151]") {
+TEST_CASE(
+    "Full production queue does not stop map area swaps",
+    "[map-terminal-integration][map-terminal-queue][F04151][menu-images]") {
   LiveWorld world(true);
   map::MapScreenInstance screen;
-  REQUIRE(StartOwnedScreen(world, screen));
   {
     const FullDiscQueue busy;
+    REQUIRE(StartOwnedScreen(world, screen));
+    busy.CheckPreserved();
     for (const std::uint32_t destination : {11U, 1U}) {
       REQUIRE(world.ChooseOtherScene(screen));
       REQUIRE(world.FinishSwap(screen));
@@ -1292,9 +1279,9 @@ TEST_CASE(
   LiveWorld world(true);
   const RestoreRoomRuntime saved_room;
   REQUIRE(VS::Field::pendingGimmickAnimationCount == 0);
-  const auto owner = BackgroundRead::Begin();
+  BeginBackground();
   VS::Field::LiveInitializeRoomRuntimeState();
-  owner.CheckReleased();
+  CheckBackgroundReleased();
   CHECK(VS::Field::CurrentRoomInstance() == nullptr);
   CHECK(VS::Field::roomPalettes != nullptr);
   CHECK(VS::Battle::floatingLabels != nullptr);

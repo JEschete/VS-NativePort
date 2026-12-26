@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <format>
 #include <optional>
 #include <span>
@@ -17,12 +18,9 @@
 #include "Audio/SfxLive.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Boot/SessionLive.hpp"
-#include "Content/CdDriveLive.hpp"
-#include "Content/DiscLayout.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/MenuImages.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -58,8 +56,6 @@
 #include "State/StateFlags.hpp"
 #include "Title/SaveFiles.hpp"
 
-using VS::Content::disc::Locate;
-
 using VS::Legacy::ClearImage;
 using VS::Legacy::DISPENV;
 using VS::Legacy::DRAWENV;
@@ -91,8 +87,6 @@ namespace VS::Menu::Files {
 namespace {
 static_assert(sizeof(containerStrings) ==
               kContainerStringHalfwords * sizeof(std::uint16_t));
-static_assert(Locate("MENU/GAMEOVER.BIN").size >=
-              kGameOverImageHalfwords * sizeof(std::uint16_t));
 
 // The save screens' encoded text table (Content/SaveScreenAssets.hpp) in
 // halfwords and bytes, and its message entries.
@@ -535,11 +529,9 @@ class LiveCardHost : public LiveGpuHost {
 class LiveHost : public LiveCardHost {
  public:
   explicit LiveHost(
-      GameOverLiveResources* game_over_resources = nullptr,
       VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr,
       State* owned_state = nullptr, Framework::Context* framework = nullptr)
       : LiveCardHost(file_menu_resources, owned_state),
-        game_over_resources_(game_over_resources),
         file_menu_resources_(file_menu_resources),
         framework_(framework) {}
 
@@ -749,64 +741,12 @@ class LiveHost : public LiveCardHost {
         static_cast<std::uint8_t>(menu);
   }
 
-  void BeginGameOverLoad() override {
-    if (game_over_resources_ == nullptr) {
-      Refuse("GAMEOVER.BIN load without owned screen resources");
-      return;
-    }
-    if (game_over_resources_->request != nullptr ||
-        game_over_resources_->image != nullptr) {
-      Refuse("GAMEOVER.BIN load started with existing screen resources");
-      return;
-    }
-    VS::Content::DiscFile file{.lba = Locate("MENU/GAMEOVER.BIN").lba,
-                               .size = Locate("MENU/GAMEOVER.BIN").size};
-    game_over_resources_->image =
-        static_cast<std::uint16_t*>(Core::Memory::AllocateLiveFromHighEnd(
-            Locate("MENU/GAMEOVER.BIN").size));
-    if (game_over_resources_->image == nullptr) {
-      Refuse("GAMEOVER.BIN buffer allocation failed");
-      return;
-    }
-    game_over_resources_->request = Content::AllocateLiveDiscRequest(&file);
-    if (game_over_resources_->request != nullptr) {
-      Content::EnqueueLiveDiscRequest(game_over_resources_->request,
-                                      game_over_resources_->image);
-    } else {
-      game_over_resources_->request = Content::CompleteLiveRefusedDiscRequest(
-          &file, game_over_resources_->image);
-    }
-  }
-  std::optional<bool> GameOverLoaded() override {
-    if (game_over_resources_ == nullptr ||
-        game_over_resources_->request == nullptr) {
-      return std::nullopt;
-    }
-    return game_over_resources_->request->state ==
-           VS::Content::DiscRequestState::kLoaded;
-  }
-  std::span<const std::uint16_t> FinishGameOverLoad() override {
-    if (game_over_resources_ == nullptr) {
-      Refuse("GAMEOVER.BIN read finished without owned screen resources");
-      return {};
-    }
-    Content::ReleaseLiveDiscRequest(game_over_resources_->request);
-    game_over_resources_->request = nullptr;
-    if (game_over_resources_->image == nullptr) {
-      return {};
-    }
-    return {game_over_resources_->image, kGameOverImageHalfwords};
-  }
-  void FreeGameOverImage() override {
-    if (game_over_resources_ != nullptr &&
-        game_over_resources_->image != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(game_over_resources_->image);
-      game_over_resources_->image = nullptr;
-    }
+  std::expected<Content::NativeImage, std::string> LoadGameOverImage()
+      override {
+    return Content::LoadLiveMenuImage(Content::kGameOverImage);
   }
 
  private:
-  GameOverLiveResources* game_over_resources_ = nullptr;
   VS::Game::Save::FileMenuLiveResources* file_menu_resources_ = nullptr;
   Framework::Context* framework_ = nullptr;
 };
@@ -1062,53 +1002,18 @@ int UpdateLiveDataMenu(Framework::Context& framework, DataMenuScreen& screen,
                        State& state,
                        VS::Game::Save::FileMenuLiveResources& resources) {
   resources.files_state = &state;
-  LiveHost host(nullptr, &resources, nullptr, &framework);
+  LiveHost host(&resources, nullptr, &framework);
   Context context{.state = state, .host = host};
   return UpdateDataMenu(context, screen);
 }
 
 int UpdateLiveGameOver(
     Framework::Context& framework, GameOverScreen& screen, State& state,
-    VS::Game::Save::FileMenuLiveResources& file_menu_resources,
-    GameOverLiveResources& resources) {
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
   file_menu_resources.files_state = &state;
-  LiveHost host(&resources, &file_menu_resources, &state, &framework);
+  LiveHost host(&file_menu_resources, &state, &framework);
   Context context{.state = state, .host = host};
   return UpdateGameOver(context, screen);
-}
-
-bool CleanupLiveGameOverResources(GameOverLiveResources& resources) {
-  std::size_t image_bytes = 0;
-  if (resources.image != nullptr) {
-    const auto capacity = Core::Memory::LivePayloadCapacity(resources.image);
-    if (!capacity || *capacity == 0) {
-      VS::Core::LogError("menu.files",
-                         "Game Over cleanup found an invalid image buffer");
-      return false;
-    }
-    image_bytes = *capacity;
-  }
-  if (resources.request != nullptr) {
-    if (resources.image == nullptr || image_bytes == 0 ||
-        Content::LiveDiscRequestGeneration(resources.request) == 0) {
-      VS::Core::LogError("menu.files",
-                         "Game Over cleanup found an invalid disc request");
-      return false;
-    }
-    if (!Content::CancelLiveDiscWrites(
-            {reinterpret_cast<std::byte*>(resources.image), image_bytes})) {
-      VS::Core::LogError("menu.files",
-                         "Game Over cleanup could not cancel its disc read");
-      return false;
-    }
-    Content::ReleaseLiveDiscRequest(resources.request);
-    resources.request = nullptr;
-  }
-  if (resources.image != nullptr) {
-    Core::Memory::FreeLiveFromHighEnd(resources.image);
-    resources.image = nullptr;
-  }
-  return true;
 }
 
 int UpdateLiveContainerConfirmation(int init) {
@@ -1118,7 +1023,7 @@ int UpdateLiveContainerConfirmation(int init) {
 }
 
 int UpdateLiveContainerConfirmation(Framework::Context& framework, int init) {
-  LiveHost host(nullptr, nullptr, nullptr, &framework);
+  LiveHost host(nullptr, nullptr, &framework);
   Context context{.state = filesState, .host = host};
   return UpdateContainerConfirmation(context, init);
 }
@@ -1128,7 +1033,7 @@ void ResetLiveElements() {
 }
 
 void ResetLiveElements(State& state) {
-  LiveHost host(nullptr, nullptr, &state);
+  LiveHost host(nullptr, &state);
   Context context{.state = state, .host = host};
   ResetElements(context);
 }
@@ -1141,7 +1046,7 @@ void DrawLiveFrame(int frame_buffer) {
 void DrawLiveFrame(int frame_buffer, State& state,
                    VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
   file_menu_resources.files_state = &state;
-  LiveHost host(nullptr, &file_menu_resources, &state);
+  LiveHost host(&file_menu_resources, &state);
   Context context{.state = state, .host = host};
   DrawFrame(context, frame_buffer);
 }

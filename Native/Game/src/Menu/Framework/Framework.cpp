@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "Content/ConvertedImages.hpp"
+#include "Content/MenuImages.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/EncodedText.hpp"
@@ -3119,12 +3119,7 @@ void SetBackgroundPriority(Context& ctx, int ot_offset, int brightness) {
 void LoadBackgroundTexture(Context& ctx) {
   const auto* image = ctx.host.AcquireBackground();
   if (!image) return;
-  if (image->depth != Content::ImageDepth::kIndexed8 ||
-      image->width != Content::kMenuBackgroundWidth ||
-      image->height != Content::kMenuBackgroundHeight ||
-      image->palettes.size() != 1 ||
-      image->PaletteEntries() != Content::PaletteCapacity(image->depth) ||
-      image->indices.size() != image->width * image->height) {
+  if (!Content::IsMenuImage(*image, Content::kMainMenuImage)) {
     ctx.host.ForgetBackgroundBuffer();
     ctx.host.Refuse("invalid menu background image");
     return;

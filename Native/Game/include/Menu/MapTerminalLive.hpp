@@ -7,13 +7,9 @@
 #include <optional>
 #include <span>
 
-#include "Content/DiscQueue.hpp"
 #include "Menu/AreaScene.hpp"
+#include "Menu/MapLoading.hpp"
 #include "Menu/MapTerminal.hpp"
-
-namespace VS::Content {
-struct DiscQueueSlot;
-}
 
 namespace VS::Menu::Framework {
 struct Context;
@@ -22,14 +18,6 @@ class OwnedScreen;
 }  // namespace VS::Menu::Framework
 
 namespace VS::Menu::map {
-struct MapBackgroundLoad {
-  VS::Content::DiscFile file{};
-  VS::Content::DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
-  void* image = nullptr;
-  std::int32_t step = 0;
-};
-
 struct MapScreenResources {
   void* background = nullptr;
   bool field_hidden = false;
@@ -39,7 +27,7 @@ struct MapScreenResources {
 
 struct MapScreenInstance {
   MapScreenInstance() = default;
-  // Copying would duplicate live heap and queue ownership.
+  // Copying would duplicate the captured display's heap ownership.
   MapScreenInstance(const MapScreenInstance&) = delete;
   MapScreenInstance& operator=(const MapScreenInstance&) = delete;
   MapScreenInstance(MapScreenInstance&&) = delete;
@@ -71,9 +59,8 @@ int RunLiveScreen(Framework::Context& context,
 [[nodiscard]] bool ReleaseMapScreenInstance(MapScreenInstance& instance);
 [[nodiscard]] bool ReleaseMapScreenInstance(MapScreenInstance& instance,
                                             Framework::Context& context);
-// Drain before replacing the game heap or abandoning a map. Failed
-// cancellation retains the destination and must block the caller's teardown.
-[[nodiscard]] bool DrainMapTerminalLive();
+// Restore the captured display before replacing the game heap.
+void DrainMapTerminalLive();
 [[nodiscard]] bool DrainMapTerminalLive(MapScreenInstance& instance);
 // Cold session: drain the legacy background, end MENU5.PRG's program state
 // (as its reload does) and invalidate the cached caption bytes.

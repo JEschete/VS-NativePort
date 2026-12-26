@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
@@ -14,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/NativeImage.hpp"
 #include "Input/Settings.hpp"
 #include "Items/ContainerTestModels.hpp"
 #include "Items/ItemRecords.hpp"
@@ -111,8 +113,13 @@ class FakeHost final : public FakeCard<files::Host> {
   std::uint16_t transfer_target = 0;
 
   VS::Render::PacketQueue& OverlayQueue() override { return queue; }
-  void UploadImage(std::int32_t, std::span<const std::uint16_t>,
-                   std::int32_t) override {}
+  std::vector<std::vector<std::uint16_t>> uploads;
+  std::optional<VS::Content::NativeImage> game_over;
+  bool reset_to_title = false;
+  void UploadImage(std::int32_t, std::span<const std::uint16_t> words,
+                   std::int32_t) override {
+    uploads.emplace_back(words.begin(), words.end());
+  }
   void ReadImage(std::int32_t, std::span<std::uint16_t>,
                  std::int32_t) override {}
   void StoreImage(std::int32_t, std::span<std::uint16_t>,
@@ -198,17 +205,18 @@ class FakeHost final : public FakeCard<files::Host> {
   int StepMenuResources(int) override { return 0; }
   void ReleaseMenuResources() override {}
   void EnterBattle() override {}
-  void ResetToTitle() override {}
+  void ResetToTitle() override { reset_to_title = true; }
   void SetFieldRendering(bool) override {}
   void FreeMusicSlot(int) override {}
   void FadeMusicSlotVolume(int, int, int) override {}
   void SetSoundOutput(VS::Input::SoundOutput) override {}
   int LoadIntroSnapshotStep(int) override { return 0; }
   void SetCurrentMenu(int) override {}
-  void BeginGameOverLoad() override {}
-  std::optional<bool> GameOverLoaded() override { return std::nullopt; }
-  std::span<const std::uint16_t> FinishGameOverLoad() override { return {}; }
-  void FreeGameOverImage() override {}
+  std::expected<VS::Content::NativeImage, std::string> LoadGameOverImage()
+      override {
+    if (!game_over) return std::unexpected("missing choice image");
+    return *game_over;
+  }
 };
 
 class FakeTitleHost final : public FakeCard<files::TitleHost> {
@@ -262,6 +270,20 @@ struct FilesFixture {
   files::Context ctx{.state = state, .host = host};
 };
 
+VS::Content::NativeImage ChoiceImage() {
+  VS::Content::NativeImage image;
+  image.depth = VS::Content::ImageDepth::kIndexed4;
+  image.width = 96;
+  image.height = 128;
+  image.indices.resize(image.width * image.height, 1);
+  image.indices[1] = 2;
+  for (const std::uint16_t color :
+       std::array<std::uint16_t, 4>{0x8001, 0x8020, 0x8400, 0xFFFF}) {
+    image.palettes.emplace_back(files::kClutColors, color).front() = 0;
+  }
+  return image;
+}
+
 struct TitleFixture {
   files::State state{};
   FakeTitleHost host;
@@ -291,6 +313,72 @@ struct TitleFixture {
   }
 };
 }  // namespace
+
+TEST_CASE("Game Over uploads the native indices and three distinct palettes",
+          "[game-over][menu-images]") {
+  FilesFixture fixture;
+  files::GameOverScreen screen;
+  fixture.host.game_over = ChoiceImage();
+  REQUIRE(files::LoadGameOverAssetsStep(fixture.ctx, screen, true) == 0);
+  REQUIRE(files::LoadGameOverAssetsStep(fixture.ctx, screen, false) == 0);
+  CHECK(screen.pending_image.has_value());
+  CHECK(fixture.host.uploads.empty());
+  REQUIRE(files::LoadGameOverAssetsStep(fixture.ctx, screen, false) == 0);
+  const auto& uploads = fixture.host.uploads;
+  REQUIRE(uploads.size() == 2);
+  CHECK(uploads.front().size() == 3072);
+  CHECK(uploads.front().at(0) == 0x1121);
+  auto expected = VS::Content::PaletteWords(ChoiceImage());
+  expected.resize(48);
+  CHECK(uploads.back() == expected);
+}
+
+TEST_CASE("Game Over glow survives image release and follows the selected row",
+          "[game-over][menu-images]") {
+  FilesFixture fixture;
+  files::GameOverScreen screen;
+  fixture.host.game_over = ChoiceImage();
+  for (int tick = 0; tick < 4; ++tick) {
+    files::UpdateGameOver(fixture.ctx, screen);
+  }
+  CHECK_FALSE(screen.pending_image);
+  fixture.host.game_over.reset();
+  const auto& clut = screen.choices.clut;
+  CHECK(clut.at(0).at(1) == 0x8001);
+  CHECK(clut.at(1).at(1) == 0x8020);
+  for (int tick = 0; tick < 20; ++tick) {
+    files::UpdateGameOver(fixture.ctx, screen);
+  }
+  CHECK(clut.at(0).at(1) == 0xFFFF);
+  CHECK(clut.at(1).at(1) == 0x8020);
+  fixture.host.buttons.pressed = kDown;
+  files::UpdateGameOver(fixture.ctx, screen);
+  fixture.host.buttons.pressed = 0;
+  for (int tick = 0; tick < 16; ++tick) {
+    files::UpdateGameOver(fixture.ctx, screen);
+  }
+  CHECK(clut.at(0).at(1) == 0x8001);
+  CHECK(clut.at(1).at(1) == 0xFFFF);
+  CHECK(fixture.host.refusals.empty());
+}
+
+TEST_CASE("Invalid Game Over art returns to title before any upload",
+          "[game-over][menu-images]") {
+  FilesFixture fixture;
+  files::GameOverScreen screen;
+  SECTION("missing") {}
+  SECTION("short glow palette") {
+    fixture.host.game_over = ChoiceImage();
+    fixture.host.game_over->palettes.back().pop_back();
+  }
+  for (int tick = 0; tick < 4 && !fixture.host.reset_to_title; ++tick) {
+    files::UpdateGameOver(fixture.ctx, screen);
+  }
+  CHECK(fixture.host.reset_to_title);
+  CHECK(fixture.host.refusals.size() == 1);
+  CHECK(fixture.host.uploads.empty());
+  CHECK_FALSE(screen.pending_image);
+}
 
 TEST_CASE("Files digit counts follow the original", "[menu-files][menu]") {
   CHECK(files::DecimalDigitCount(0) == 1);

@@ -373,6 +373,7 @@
     <ClCompile Include="src\MenuAssetsTests.cpp" />
     <ClCompile Include="src\MenuEquipmentStatsTests.cpp" />
     <ClCompile Include="src\MenuFrameworkTests.cpp" />
+    <ClCompile Include="src\MenuImageTests.cpp" />
     <ClCompile Include="src\MenuRowsDetailsTests.cpp" />
     <ClCompile Include="src\MenuSetupTests.cpp" />
     <ClCompile Include="src\MenuSoundTests.cpp" />
@@ -580,6 +581,7 @@
     <ClCompile Include="..\Tools\Extract\src\FarConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ImageFilesWriter.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ImageConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\MenuImageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ModelAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ModelNaming.cpp" />
     <ClCompile Include="..\Tools\Extract\src\NamedSources.cpp" />

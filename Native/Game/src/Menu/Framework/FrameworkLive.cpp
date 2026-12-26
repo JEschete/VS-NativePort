@@ -36,11 +36,10 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
-#include "Content/ConvertedImages.hpp"
-#include "Content/DataStore.hpp"
 #include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/MenuImages.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
@@ -260,7 +259,6 @@ struct DataMenuScreenInstance {
 struct GameOverScreenInstance {
   VS::Menu::Files::GameOverScreen screen{};
   VS::Menu::Files::State state{};
-  VS::Menu::Files::GameOverLiveResources resources{};
   VS::Game::Save::FileMenuLiveResources picker{};
 };
 struct ContainerSaveScreenInstance {
@@ -297,9 +295,6 @@ void ReleaseDataMenuScreen(DataMenuScreenInstance& screen) {
 }
 
 void ReleaseGameOverScreen(GameOverScreenInstance& screen) {
-  if (!VS::Menu::Files::CleanupLiveGameOverResources(screen.resources)) {
-    RefuseScreenRelease("Game Over resource cleanup refused during teardown");
-  }
   VS::Game::Save::ResetFileMenuSession(screen.picker);
 }
 
@@ -872,13 +867,7 @@ class LiveHost final : public Host {
 
   const Content::NativeImage* AcquireBackground() override {
     ForgetBackgroundBuffer();
-    const auto* store = Content::DataStore::Get();
-    if (!store || !store->Conversions()) {
-      Refuse("menu background requires a loaded conversion manifest");
-      return nullptr;
-    }
-    auto image =
-        Content::LoadMenuBackground(store->Root(), *store->Conversions());
+    auto image = Content::LoadLiveMenuImage(Content::kMainMenuImage);
     if (!image) {
       Refuse(image.error());
       return nullptr;
@@ -980,8 +969,7 @@ class LiveHost final : public Host {
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
     const int result = VS::Menu::Files::UpdateLiveGameOver(
-        context, current->screen, current->state, current->picker,
-        current->resources);
+        context, current->screen, current->state, current->picker);
     SetSubmenuStep(state_index, current->screen.step);
     return result;
   }

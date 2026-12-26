@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
+#include "Content/MenuImages.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Menu::map {
@@ -127,34 +129,48 @@ void PollMenuReady(MenuReadyHost& host) {
 
 // decomp: MENU5.PRG loadMapBackground (src/MENU/MENU5.PRG/4D8.c:216; was
 // _loadMapBackground).
-std::int32_t LoadBackground(BackgroundLoadHost& host, std::int32_t& step,
-                            std::int32_t begin) {
-  if (begin != 0) {
-    host.AllocateBackgroundRead(kMapBackgroundFile);
-    host.AllocateBackgroundImage(kMapBackgroundFile.bytes);
-    host.EnqueueBackgroundRead();
-    step = static_cast<std::int32_t>(BackgroundStep::kReading);
+std::int32_t LoadBackground(BackgroundLoadHost& host, MapBackgroundLoad& load,
+                            bool begin) {
+  using Step = MapBackgroundLoad::Step;
+  if (begin) {
+    load = {};
+    load.step = Step::kRequested;
     return 0;
   }
-  switch (static_cast<BackgroundStep>(step)) {
-    case BackgroundStep::kReading:
-      if (host.BackgroundReadState() == kDiscReadLoaded) {
-        host.ReleaseBackgroundRead();
-        host.LoadBackgroundClut(kBackgroundClutRow, 0, kBackgroundClutColors);
-        host.UploadBackground(kBackgroundX, kBackgroundY,
-                              kBackgroundImageOffset, kBackgroundWidth,
-                              kBackgroundHeight);
-        host.SetBackgroundPriority(kBackgroundOrderOffset,
-                                   kBackgroundBrightness);
-        step = static_cast<std::int32_t>(BackgroundStep::kShown);
+  switch (load.step) {
+    case Step::kRequested: {
+      auto image = host.LoadImage();
+      if (!image) {
+        host.RefuseImage(image.error());
+        load = {};
+        return -1;
       }
+      load.image = std::move(*image);
+      load.step = Step::kDecoded;
       return 0;
-    case BackgroundStep::kShown:
-      host.FreeBackgroundImage();
+    }
+    case Step::kDecoded:
+      if (!load.image ||
+          !Content::IsMenuImage(*load.image, Content::kAreaMapImage)) {
+        host.RefuseImage("invalid area map background or palette");
+        load = {};
+        return -1;
+      }
+      host.UploadBackground(*load.image);
+      host.SetBackgroundPriority(kBackgroundOrderOffset, kBackgroundBrightness);
+      load.step = Step::kShown;
+      return 0;
+    case Step::kShown:
+      load.image.reset();
+      load.step = Step::kDone;
+      [[fallthrough]];
+    case Step::kDone:
       return 1;
-    default:
-      return 0;
+    case Step::kIdle:
+      break;
   }
+  host.RefuseImage("area map background polled without a request");
+  return -1;
 }
 
 // decomp: MENU5.PRG loadArmFile (src/MENU/MENU5.PRG/4D8.c:458; was

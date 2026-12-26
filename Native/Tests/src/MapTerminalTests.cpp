@@ -657,6 +657,20 @@ TEST_CASE(
                                                "hud2097152", "rows-idle"});
 }
 
+TEST_CASE("F04149 refused map image restores the menu without opening a scene",
+          "[map-terminal][F04149][menu-images]") {
+  ScreenHost host;
+  map::MapScreenState state;
+  std::uint8_t step = 3;
+  REQUIRE(map::UpdateScreen(host, state, step, 0) == 0);
+  host.background = -1;
+  host.calls.clear();
+  CHECK(map::UpdateScreen(host, state, step, 0) == 1);
+  CHECK(step == 0);
+  CHECK(host.calls == std::vector<std::string>{"poll-background", "restore",
+                                               "release", "show-menu"});
+}
+
 TEST_CASE("F04149 pending scene keeps HUD and field unchanged at zero delay",
           "[map-terminal][F04149]") {
   ScreenHost host;

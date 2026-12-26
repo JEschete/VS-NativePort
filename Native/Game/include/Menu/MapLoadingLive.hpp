@@ -3,13 +3,13 @@
 // Binds MapLoading.hpp to the generated map menu: the area chooser over
 // VS::State::roomVisitProgress.area_flags, the area map's scene rows and
 // current row (Menu/Map.hpp), mapNames and the framework's menu rows; the
-// background over its own disc request and image; and the area map over the
+// background over its own native image; and the area map over the
 // content catalog (AreaScene.hpp) and MapNavigationLive.hpp's room rules.
 // Owned screens hold the loader view and the open area; legacy entry points
 // keep their background and chooser in MENU5.PRG program state, which a
 // reload drains and restarts. Each entry keeps the original call shape.
 // Missing menu text or names, a name offset or scene outside its table, a
-// missing disc request and a missing menu row are refused and logged, where the
+// missing image and a missing menu row are refused and logged, where the
 // original reads or writes unchecked.
 
 #include <cstdint>
@@ -36,10 +36,9 @@ void LiveShowAreaName(char* map_name, char font_color);
 void LiveShowAreaNameContext(Framework::Context& context, int scene,
                              char font_color);
 void LivePollMenuReady();
-// The background's image is freed once; later calls in the shown step log
-// the repeated free the original made and still return 1.
+// A completed load stays complete until a new request or reset.
 int LiveLoadBackground(int begin_background_load);
-int LiveLoadBackgroundContext(Framework::Context& context,
+int LiveLoadBackgroundContext(Framework::Context* context,
                               MapScreenInstance& screen,
                               int begin_background_load);
 // Area `scene` from the loaded data's catalog; refused and logged when the
@@ -52,8 +51,5 @@ int LiveUpdateAreaSelection(int initialize);
 // `context` or, without one, the legacy menu rows.
 int LiveUpdateOwnedAreaSelection(Framework::Context* context,
                                  MapScreenInstance& screen, int initialize);
-// Cancel writes before freeing their buffers; false retains ownership.
-// Call before a MENU5 reload or heap replacement, not after heap reset.
-[[nodiscard]] bool DrainMapLoadingLive();
-[[nodiscard]] bool DrainMapScreenLoadingLive(MapScreenInstance& screen);
+void DrainMapLoadingLive();
 }  // namespace VS::Menu::map

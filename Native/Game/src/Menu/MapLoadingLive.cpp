@@ -6,21 +6,20 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
+#include <expected>
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "Content/AreaMapLoading.hpp"
-#include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/MenuImages.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Records.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/AreaScene.hpp"
@@ -51,7 +50,6 @@ constexpr std::size_t kMapNameHalfwords = std::size(mapNames);
 // A chooser row's two menu text entries: the name and no description.
 constexpr std::size_t kMenuTextPerRow = 2;
 
-static_assert(sizeof(VS::Content::DiscFile) == sizeof(DiscFileRange));
 static_assert(sizeof(VS::State::stateFlags.map_paling) == kSceneCount);
 
 std::uint64_t refusedCalls = 0;
@@ -94,10 +92,6 @@ void Refuse(std::string_view call, std::string_view reason) {
   constexpr std::uint32_t kHalfMask = 0xFFFFU;
   return static_cast<int>((static_cast<std::uint32_t>(high) << kHalfBits) |
                           (static_cast<std::uint32_t>(low) & kHalfMask));
-}
-
-[[nodiscard]] VS::Content::DiscFile DiscFileOf(DiscFileRange file) {
-  return {.lba = file.sector, .size = file.bytes};
 }
 
 class PlayerSettingsAreaMenu : public AreaMenuHost {
@@ -217,8 +211,6 @@ struct LegacyLoads {
       Framework::MenuProgram::kMenu5};
   MapBackgroundLoad background;
   AreaSelection area_selection;
-
-  void Release();
 };
 
 [[nodiscard]] LegacyLoads& Legacy() {
@@ -227,53 +219,23 @@ struct LegacyLoads {
 
 class LiveBackground final : public BackgroundLoadHost {
  public:
-  explicit LiveBackground(MapBackgroundLoad& state,
-                          Framework::Context* context = nullptr)
-      : state_(state), context_(context) {}
+  explicit LiveBackground(Framework::Context* context) : context_(context) {}
 
-  void AllocateBackgroundRead(DiscFileRange file) override {
-    state_.file = DiscFileOf(file);
-    state_.request = Content::AllocateLiveDiscRequest(&state_.file);
-    state_.generation = Content::LiveDiscRequestGeneration(state_.request);
+  std::expected<Content::NativeImage, std::string> LoadImage() override {
+    return Content::LoadLiveMenuImage(Content::kAreaMapImage);
   }
-  void AllocateBackgroundImage(std::int32_t bytes) override {
-    state_.image =
-        Core::Memory::AllocateLiveFromHighEnd(static_cast<std::size_t>(bytes));
+  void RefuseImage(std::string_view reason) override {
+    Refuse("LoadBackground", reason);
   }
-  void EnqueueBackgroundRead() override {
-    if (state_.request != nullptr) {
-      Content::EnqueueLiveDiscRequest(state_.request, state_.image);
-    } else {
-      state_.request =
-          Content::CompleteLiveRefusedDiscRequest(&state_.file, state_.image);
-    }
-    state_.generation = Content::LiveDiscRequestGeneration(state_.request);
-  }
-  std::int32_t BackgroundReadState() override {
-    if (state_.request == nullptr || state_.generation == 0 ||
-        Content::LiveDiscRequestGeneration(state_.request) !=
-            state_.generation) {
-      Refuse("LoadBackground", "missing or reused background read");
-      return std::to_underlying(VS::Content::DiscRequestState::kFree);
-    }
-    return std::to_underlying(state_.request->state);
-  }
-  void ReleaseBackgroundRead() override {
-    Content::ReleaseLiveDiscRequest(state_.request);
-    state_.request = nullptr;
-    state_.generation = 0;
-  }
-  void LoadBackgroundClut(std::int32_t row, std::int32_t first,
-                          std::int32_t count) override {
-    Render::LoadLiveClutColors(Image(), static_cast<std::uint32_t>(row),
-                               static_cast<std::uint32_t>(first),
-                               static_cast<std::uint32_t>(count));
-  }
-  void UploadBackground(std::int32_t x, std::int32_t y, std::int32_t offset,
-                        std::int32_t width, std::int32_t height) override {
-    Render::UploadLiveImageRectangle(PackedPair(x, y),
-                                     std::next(Image(), offset),
-                                     PackedPair(width, height));
+  void UploadBackground(const Content::NativeImage& image) override {
+    const auto words = Content::PackedWords(image);
+    const auto width = image.width / Content::PixelsPerHalfword(image.depth);
+    Render::LoadLiveClutColors(
+        image.palettes.front().data(), kBackgroundClutRow, 0,
+        static_cast<std::uint32_t>(image.PaletteEntries()));
+    Render::UploadLiveImageRectangle(
+        PackedPair(kBackgroundX, kBackgroundY), words.data(),
+        PackedPair(static_cast<int>(width), static_cast<int>(image.height)));
   }
   void SetBackgroundPriority(std::int32_t order_offset,
                              std::int32_t brightness) override {
@@ -283,22 +245,9 @@ class LiveBackground final : public BackgroundLoadHost {
       Framework::SetLiveBackgroundPriority(order_offset, brightness);
     }
   }
-  void FreeBackgroundImage() override {
-    if (state_.image == nullptr) {
-      Refuse("LoadBackground", "background image already freed");
-      return;
-    }
-    Core::Memory::FreeLiveFromHighEnd(state_.image);
-    state_.image = nullptr;
-  }
 
  private:
-  MapBackgroundLoad& state_;
   Framework::Context* context_;
-
-  [[nodiscard]] const std::uint16_t* Image() const {
-    return static_cast<const std::uint16_t*>(state_.image);
-  }
 };
 
 class LiveSceneMap final : public SceneMapHost {
@@ -562,17 +511,16 @@ void LivePollMenuReady() {
 // decomp: MENU5.PRG loadMapBackground (src/MENU/MENU5.PRG/4D8.c:216; was
 // _loadMapBackground).
 int LiveLoadBackground(int begin_background_load) {
-  MapBackgroundLoad& background = Legacy().background;
-  LiveBackground host(background);
-  return LoadBackground(host, background.step, begin_background_load);
+  LiveBackground host(nullptr);
+  return LoadBackground(host, Legacy().background, begin_background_load != 0);
 }
 
-int LiveLoadBackgroundContext(Framework::Context& context,
+int LiveLoadBackgroundContext(Framework::Context* context,
                               MapScreenInstance& screen,
                               int begin_background_load) {
-  LiveBackground host(screen.background_load, &context);
-  return LoadBackground(host, screen.background_load.step,
-                        begin_background_load);
+  LiveBackground host(context);
+  return LoadBackground(host, screen.background_load,
+                        begin_background_load != 0);
 }
 
 std::optional<AreaScene> OpenLiveAreaScene(std::int32_t scene) {
@@ -614,39 +562,5 @@ int LiveUpdateOwnedAreaSelection(Framework::Context* context,
   return UpdateAreaSelectionLive(context, &screen, initialize);
 }
 
-namespace {
-bool DrainBackgroundLoad(MapBackgroundLoad& state) {
-  if (state.image != nullptr) {
-    const auto capacity = Core::Memory::LivePayloadCapacity(state.image);
-    if (!capacity || !Content::CancelLiveDiscWrites(
-                         {static_cast<std::byte*>(state.image), *capacity})) {
-      Refuse("Drain", "background destination is not safe to release");
-      return false;
-    }
-  }
-  if (state.request != nullptr && state.generation != 0 &&
-      Content::LiveDiscRequestGeneration(state.request) == state.generation) {
-    Content::ReleaseLiveDiscRequest(state.request);
-  }
-  if (state.image != nullptr) {
-    Core::Memory::FreeLiveFromHighEnd(state.image);
-  }
-  state = {};
-  return true;
-}
-
-void LegacyLoads::Release() {
-  if (!DrainBackgroundLoad(background)) {
-    VS::Core::LogError("menu.map",
-                       "map load cleanup refused before MENU5 reload");
-    std::abort();
-  }
-}
-}  // namespace
-
-bool DrainMapScreenLoadingLive(MapScreenInstance& screen) {
-  return DrainBackgroundLoad(screen.background_load);
-}
-
-bool DrainMapLoadingLive() { return DrainBackgroundLoad(Legacy().background); }
+void DrainMapLoadingLive() { Legacy().background = {}; }
 }  // namespace VS::Menu::map

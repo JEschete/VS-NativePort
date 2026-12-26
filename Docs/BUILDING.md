@@ -349,8 +349,8 @@ rem Import only encyclopedia definitions and their shared native text.
 build\Debug\VS.Extract.exe bestiary Native\data
 ```
 
-- `menu-images <datadir>` converts only the menu background.
-- `images <datadir>` includes it and upgrades GIM identities without replacing valid edits.
+- `menu-images <datadir>` converts menu/map backgrounds and Game Over choices.
+- `images <datadir>` includes these and upgrades GIM IDs, keeping edits.
   Run `events <datadir>` to migrate references. Invalid or stale GIMs require
   `images <datadir> --force`. See [image authoring](pipeline/IMAGES.md).
 - `backgrounds <datadir> [--force]` converts the four supported `BG\*.FAR`

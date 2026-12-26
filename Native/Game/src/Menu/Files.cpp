@@ -11,7 +11,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "Content/MenuImages.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/Sprites.hpp"
 
@@ -1041,11 +1043,6 @@ enum GameOverStep : std::uint8_t {
   kGameOverToTitle,
 };
 
-enum GameOverAssetStep : std::uint8_t {
-  kAssetsLoading,
-  kAssetsLoaded,
-};
-
 // vs_menu7_dataMenu's steps: 0 is closed and the menu opens at 3.
 enum DataMenuStep : std::uint8_t {
   kDataClosed = 0,
@@ -1148,96 +1145,12 @@ constexpr int kSemiTransparentBrightness = 256;
 constexpr std::uint32_t kFirstChoicePosition = PackXy(112, 128);
 constexpr std::uint32_t kSecondChoicePosition = PackXy(112, 160);
 constexpr std::uint32_t kChoiceSize = PackXy(96, 32);
-constexpr std::uint32_t kRetryTexture = PackUvClut(0, 0, 832, 384);
+constexpr std::uint32_t kContinueTexture = PackUvClut(0, 0, 832, 384);
 constexpr std::uint32_t kTitleTexture = PackUvClut(0, 32, 848, 384);
-constexpr std::uint32_t kRetryGlowTexture = PackUvClut(0, 64, 864, 384);
+constexpr std::uint32_t kContinueGlowTexture = PackUvClut(0, 64, 864, 384);
 constexpr std::uint32_t kTitleGlowTexture = PackUvClut(0, 96, 864, 384);
 
-// _menuItemTextClut: four 16-colour rows, the plain text first and the
-// glow last.
-constexpr int kGreenShift = 5;
-constexpr int kBlueShift = 10;
-constexpr int kAlphaShift = 15;
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-[[nodiscard]] constexpr std::uint16_t Rgb5551(int red, int green,
-                                              int blue) noexcept {
-  return static_cast<std::uint16_t>(red | (green << kGreenShift) |
-                                    (blue << kBlueShift) | (1 << kAlphaShift));
-}
-constexpr std::size_t kTextClutRows = 4;
 constexpr std::size_t kGlowTextRow = 3;
-using TextClut = std::array<std::uint16_t, kTextClutRows * kClutColors>;
-constexpr TextClut kMenuItemTextClut{
-    0,
-    Rgb5551(1, 1, 1),
-    Rgb5551(1, 1, 3),
-    Rgb5551(3, 1, 0),
-    Rgb5551(1, 0, 6),
-    Rgb5551(6, 1, 1),
-    Rgb5551(11, 2, 0),
-    Rgb5551(16, 5, 0),
-    Rgb5551(19, 8, 0),
-    Rgb5551(23, 10, 0),
-    Rgb5551(24, 10, 0),
-    Rgb5551(24, 11, 0),
-    Rgb5551(26, 11, 0),
-    Rgb5551(25, 11, 3),
-    Rgb5551(27, 14, 0),
-    Rgb5551(27, 13, 2),
-    0,
-    Rgb5551(1, 1, 1),
-    Rgb5551(1, 1, 3),
-    Rgb5551(3, 1, 0),
-    Rgb5551(1, 0, 6),
-    Rgb5551(6, 1, 1),
-    Rgb5551(11, 2, 0),
-    Rgb5551(16, 5, 0),
-    Rgb5551(19, 8, 0),
-    Rgb5551(23, 10, 0),
-    Rgb5551(24, 10, 0),
-    Rgb5551(24, 11, 0),
-    Rgb5551(26, 11, 0),
-    Rgb5551(25, 11, 3),
-    Rgb5551(27, 14, 0),
-    Rgb5551(27, 13, 2),
-    0,
-    Rgb5551(0, 0, 2),
-    Rgb5551(0, 0, 4),
-    Rgb5551(0, 0, 6),
-    Rgb5551(0, 0, 8),
-    Rgb5551(0, 0, 10),
-    Rgb5551(0, 0, 12),
-    Rgb5551(0, 0, 14),
-    Rgb5551(0, 0, 15),
-    Rgb5551(0, 0, 17),
-    Rgb5551(0, 0, 20),
-    Rgb5551(0, 0, 22),
-    Rgb5551(0, 0, 24),
-    Rgb5551(0, 0, 23),
-    Rgb5551(0, 0, 29),
-    Rgb5551(0, 0, 31),
-    0,
-    Rgb5551(1, 1, 3),
-    Rgb5551(2, 2, 7),
-    Rgb5551(4, 3, 2),
-    Rgb5551(5, 4, 7),
-    Rgb5551(8, 6, 6),
-    Rgb5551(13, 10, 9),
-    Rgb5551(19, 14, 10),
-    Rgb5551(23, 18, 12),
-    Rgb5551(27, 21, 14),
-    Rgb5551(29, 22, 15),
-    Rgb5551(31, 23, 13),
-    Rgb5551(31, 24, 16),
-    Rgb5551(29, 25, 21),
-    Rgb5551(31, 26, 18),
-    Rgb5551(31, 27, 22),
-};
-constexpr std::span<const std::uint16_t, kClutColors> kPlainText =
-    std::span(kMenuItemTextClut).subspan<0, kClutColors>();
-constexpr std::span<const std::uint16_t, kClutColors> kGlowText =
-    std::span(kMenuItemTextClut)
-        .subspan<kGlowTextRow * kClutColors, kClutColors>();
 
 // _setMenuItemClut's channels, blended in 1/16 steps.
 constexpr int kRedMask = 0x1F;
@@ -1716,20 +1629,26 @@ void ScanCard(Context& ctx, CardPicker& picker, const CardScan& scan) {
   }
 }
 
-// GAMEOVER.BIN and the first three text CLUT rows go to VRAM; an image
-// shorter than the 24x128 rectangle is refused.
-void UploadGameOverAssets(Host& host) {
-  const std::span<const std::uint16_t> image = host.FinishGameOverLoad();
-  if (image.size() < kGameOverImageHalfwords) {
-    host.Refuse(std::format("GAMEOVER.BIN holds {} halfwords, not {}",
-                            image.size(), kGameOverImageHalfwords));
-  } else {
-    host.UploadImage(kGameOverImagePosition,
-                     image.first(kGameOverImageHalfwords), kGameOverImageSize);
+bool UploadGameOverAssets(Host& host, GameOverScreen& screen) {
+  if (!screen.pending_image) {
+    host.Refuse("Game Over upload without its image");
+    return false;
   }
+  const auto& image = *screen.pending_image;
+  if (!Content::IsMenuImage(image, Content::kGameOverImage)) {
+    host.Refuse("invalid Game Over choice image or palette");
+    return false;
+  }
+  std::ranges::copy(image.palettes[0], screen.continue_palette.begin());
+  std::ranges::copy(image.palettes[1], screen.title_palette.begin());
+  std::ranges::copy(image.palettes[kGlowTextRow], screen.glow_palette.begin());
+  const auto palette = Content::PaletteWords(image);
+  host.UploadImage(kGameOverImagePosition, Content::PackedWords(image),
+                   kGameOverImageSize);
   host.UploadImage(kChoiceClutPosition,
-                   std::span(kMenuItemTextClut).first(kTextClutUploadColors),
+                   std::span(palette).first(kTextClutUploadColors),
                    kTextClutSize);
+  return true;
 }
 
 // The picked option: the screen darkens under a subtracted tile until it is
@@ -1809,11 +1728,11 @@ void QueueChoiceSprite(Render::PacketQueue& queue, const ChoiceSprite& sprite) {
 // Both options, then their glows blended over them.
 void DrawChoices(Render::PacketQueue& queue, const GameOverChoices& choices) {
   QueueChoiceSprite(queue,
-                    {choices.color1, kFirstChoicePosition, kRetryTexture});
+                    {choices.color1, kFirstChoicePosition, kContinueTexture});
   QueueChoiceSprite(queue,
                     {choices.color1, kSecondChoicePosition, kTitleTexture});
   QueueChoiceSprite(queue, {choices.color2 | kSemiTransparentBrightness,
-                            kFirstChoicePosition, kRetryGlowTexture});
+                            kFirstChoicePosition, kContinueGlowTexture});
   QueueChoiceSprite(queue, {choices.color3 | kSemiTransparentBrightness,
                             kSecondChoicePosition, kTitleGlowTexture});
 }
@@ -2787,29 +2706,42 @@ int UpdateLoadCard(Context& context, int init_port) {
 // buffer.
 int LoadGameOverAssetsStep(Context& context, GameOverScreen& screen,
                            bool begin) {
+  using Step = GameOverScreen::ImageStep;
   Host& host = context.host;
   if (begin) {
-    host.BeginGameOverLoad();
-    screen.load_step = kAssetsLoading;
+    screen.pending_image.reset();
+    screen.load_step = Step::kRequested;
     return 0;
   }
   switch (screen.load_step) {
-    case kAssetsLoading: {
-      const std::optional<bool> loaded = host.GameOverLoaded();
-      if (!loaded) {
-        host.Refuse("GAMEOVER.BIN was polled before its read was queued");
-        screen.load_step = kAssetsLoaded;
-      } else if (*loaded) {
-        UploadGameOverAssets(host);
-        screen.load_step = kAssetsLoaded;
+    case Step::kRequested: {
+      auto image = host.LoadGameOverImage();
+      if (!image) {
+        host.Refuse(image.error());
+        screen.load_step = Step::kIdle;
+        return -1;
       }
+      screen.pending_image = std::move(*image);
+      screen.load_step = Step::kDecoded;
       return 0;
     }
-    case kAssetsLoaded:
-      host.FreeGameOverImage();
+    case Step::kDecoded:
+      if (!UploadGameOverAssets(host, screen)) {
+        screen.pending_image.reset();
+        screen.load_step = Step::kIdle;
+        return -1;
+      }
+      screen.load_step = Step::kShown;
+      return 0;
+    case Step::kShown:
+      screen.pending_image.reset();
+      screen.load_step = Step::kDone;
+      [[fallthrough]];
+    case Step::kDone:
       return 1;
     default:
-      return 0;
+      host.Refuse("Game Over choices polled without starting a load");
+      return -1;
   }
 }
 
@@ -2857,8 +2789,10 @@ int UpdateGameOverChoices(Context& context, GameOverScreen& screen, bool init) {
   } else if (GameOverInput(host, choices)) {
     return 0;
   }
-  BlendGameOverTextClut(choices.clut[0], choices.blend1, kPlainText, kGlowText);
-  BlendGameOverTextClut(choices.clut[1], choices.blend2, kPlainText, kGlowText);
+  BlendGameOverTextClut(choices.clut[0], choices.blend1,
+                        screen.continue_palette, screen.glow_palette);
+  BlendGameOverTextClut(choices.clut[1], choices.blend2, screen.title_palette,
+                        screen.glow_palette);
   const auto cluts =
       std::bit_cast<std::array<std::uint16_t, kClutColors * 2>>(choices.clut);
   host.UploadImage(kChoiceClutPosition, cluts, kChoiceClutSize);
@@ -2878,13 +2812,18 @@ int UpdateGameOver(Context& context, GameOverScreen& screen) {
       LoadGameOverAssetsStep(context, screen, true);
       screen.step = kGameOverLoadAssets;
       break;
-    case kGameOverLoadAssets:
-      if (LoadGameOverAssetsStep(context, screen, false) == 0) {
+    case kGameOverLoadAssets: {
+      const int loaded = LoadGameOverAssetsStep(context, screen, false);
+      if (loaded < 0) {
+        screen.step = kGameOverToTitle;
+        screen.delay = 0;
         break;
       }
+      if (loaded == 0) break;
       screen.step = kGameOverChoices;
       UpdateGameOverChoices(context, screen, true);
       [[fallthrough]];
+    }
     case kGameOverChoices:
       GameOverChosen(context, screen);
       break;

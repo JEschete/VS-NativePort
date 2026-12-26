@@ -35,6 +35,7 @@
 #include "Content/HelpIllustrations.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/MenuImages.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/TimFile.hpp"
@@ -2885,7 +2886,7 @@ TEST_CASE("Menu image import rejects malformed zero and literal runs",
   SECTION("decoded underflow") { Put16At(bytes, 520, 11517); }
   SECTION("trailing empty run") { Put32(bytes, 0); }
   auto converted = Extract::ConvertMenuBackground(
-      {.path = std::string(Content::kMenuBackgroundSource),
+      {.path = std::string(Content::kMainMenuImage.source),
        .bytes = std::move(bytes)});
   REQUIRE_FALSE(converted);
   CHECK(converted.error().contains("MENU/MENUBG.BIN"));
@@ -2895,12 +2896,12 @@ TEST_CASE("Menu image reimport preserves palette bits and native pixel edits",
           "[menu-background][image-conversion]") {
   TemporaryData data;
   const auto bytes = MenuBackgroundBytes();
-  data.WriteManifest({{std::string(Content::kMenuBackgroundSource), bytes}});
+  data.WriteManifest({{std::string(Content::kMainMenuImage.source), bytes}});
   auto report = Extract::ConvertDiscImages(data.Root(), false);
   if (!report) FAIL(report.error());
   const auto manifest = RequiredManifest(data.Root());
   auto document =
-      RequiredImage(data.Root(), manifest, Content::kMenuBackgroundId);
+      RequiredImage(data.Root(), manifest, Content::kMainMenuImage.id);
   const auto& image = document.image;
   CHECK(image.palettes.front() ==
         WordsOf(Bytes(bytes.begin(), bytes.begin() + 512)));
@@ -2917,7 +2918,8 @@ TEST_CASE("Menu image reimport preserves palette bits and native pixel edits",
   if (!report) FAIL(report.error());
   CHECK(report->unchanged == 1);
   CHECK(RequiredManifest(data.Root()) == manifest);
-  const auto loaded = Content::LoadMenuBackground(data.Root(), manifest);
+  const auto loaded =
+      Content::LoadMenuImage(data.Root(), manifest, Content::kMainMenuImage);
   if (!loaded) FAIL(loaded.error());
   CHECK(*loaded == document.image);
 }
@@ -2928,7 +2930,7 @@ TEST_CASE(
     "[menu-background][image-conversion]") {
   TemporaryData data;
   auto bytes = MenuBackgroundBytes();
-  data.WriteManifest({{std::string(Content::kMenuBackgroundSource), bytes}});
+  data.WriteManifest({{std::string(Content::kMainMenuImage.source), bytes}});
   REQUIRE(Extract::ConvertDiscMenuImages(data.Root(), false));
   const auto dir = data.Root() / "textures" / "ui";
   const auto png = dir / "menu-background.png";
@@ -2937,7 +2939,7 @@ TEST_CASE(
   SECTION("bad authored PNG") { std::ofstream(png) << "edited"; }
   SECTION("changed original palette") {
     bytes.front() = std::byte{7};
-    data.Write(Content::kMenuBackgroundSource, bytes);
+    data.Write(Content::kMainMenuImage.source, bytes);
   }
   const auto original = RequiredManifest(data.Root());
   const auto pixels = ReadBytes(png);
@@ -2952,7 +2954,7 @@ TEST_CASE("Menu image import never overwrites a foreign PNG",
           "[menu-background][image-conversion]") {
   TemporaryData data;
   data.WriteManifest(
-      {{std::string(Content::kMenuBackgroundSource), MenuBackgroundBytes()}});
+      {{std::string(Content::kMainMenuImage.source), MenuBackgroundBytes()}});
   const auto directory = data.Root() / "textures" / "ui";
   fs::create_directories(directory);
   const auto png = directory / "menu-background.png";
@@ -2968,13 +2970,14 @@ TEST_CASE("Menu image import never overwrites a foreign PNG",
 TEST_CASE("Extracted menu background converts to the exact indexed image",
           "[menu-background][image-conversion][extract]") {
   const fs::path root = fs::path("Native") / "data";
-  const auto source = root / "disc" / Content::kMenuBackgroundSource;
+  const auto source = root / "disc" / Content::kMainMenuImage.source;
   if (!fs::exists(source)) SKIP("No extracted menu image");
   const auto bytes = ReadBytes(source);
   const auto converted = Extract::ConvertMenuBackground(
-      {.path = std::string(Content::kMenuBackgroundSource), .bytes = bytes});
+      {.path = std::string(Content::kMainMenuImage.source), .bytes = bytes});
   if (!converted) FAIL(converted.error());
-  const auto image = Content::LoadMenuBackground(root, RequiredManifest(root));
+  const auto image = Content::LoadMenuImage(root, RequiredManifest(root),
+                                            Content::kMainMenuImage);
   if (!image) FAIL(image.error());
   CHECK(image->palettes.front() ==
         WordsOf(Bytes(bytes.begin(), bytes.begin() + 512)));
