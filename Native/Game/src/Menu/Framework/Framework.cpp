@@ -321,9 +321,17 @@ void FillItems(std::span<ItemText> items, std::span<const RowText> texts,
 
 void ShowItemDescription(Context& ctx, ItemList list, int index) {
   const ItemText* item = ListItem(ctx, list, index);
-  if (item != nullptr) {
-    SetInformationMessage(ctx, item->description);
+  if (!item) return;
+  const auto& labels = ctx.state.main_menu.list_text;
+  if (list == ItemList::kRows &&
+      static_cast<std::size_t>(index) < labels.size()) {
+    const auto& ids = labels[static_cast<std::size_t>(index)];
+    if (ids.help) {
+      ctx.host.ShowItemHelp(*ids.help);
+      return;
+    }
   }
+  SetInformationMessage(ctx, item->description);
 }
 
 void AppendRowText(MenuRow& row, RowTextState& owned, std::size_t slot,
@@ -1488,6 +1496,7 @@ constexpr int kChestLocationBase = 0x40;
 void PrepareWorkspace(Context& ctx) {
   ctx.state.loaded_sub_menu = -1;
   ctx.state.row_text = {};
+  ctx.state.main_menu.list_text.clear();
   if (!ctx.host.AllocateWorkspace()) {
     ctx.host.Refuse("menu workspace allocation failed");
     return;
@@ -1527,6 +1536,7 @@ void InitGameInterface(Context& ctx) {
   ctx.state.unused_interface_flag = 0;
   ctx.host.ForgetWorkspace();
   ctx.state.row_text = {};
+  ctx.state.main_menu.list_text.clear();
   ctx.host.ForgetBackgroundBuffer();
   ctx.state.control = MenuControl{};
   ctx.host.ForgetOverlayLoad();
@@ -1668,6 +1678,7 @@ void ReleaseMenuRows(Context& ctx) {
     ctx.host.ReleaseWorkspace();
   }
   ctx.state.row_text = {};
+  ctx.state.main_menu.list_text.clear();
 }
 
 // decomp: BATTLE.PRG func_800CB158 (src/BATTLE/BATTLE.PRG/5BF94.c:3289)
@@ -1860,6 +1871,19 @@ void FillList(Context& ctx, ItemList list, int count,
   const std::span<ItemText> items = ctx.host.AllocateItems(list, count);
   const std::size_t filled = std::min(items.size(), needed);
   FillItems(items.first(filled), texts.first(filled), row_types.first(filled));
+  if (list == ItemList::kRows) {
+    const auto rows = texts.first(filled);
+    if (std::ranges::any_of(rows, [](const RowText& row) {
+          return !row.name_id.empty() || row.help_id.has_value();
+        })) {
+      auto& labels = ctx.state.main_menu.list_text;
+      labels.reserve(filled);
+      for (const auto& row : rows) {
+        labels.push_back({std::string(row.name_id),
+                          std::optional<std::string>(row.help_id)});
+      }
+    }
+  }
 }
 
 void CloseActions(Context& ctx, int result) {
@@ -2085,6 +2109,7 @@ constexpr int kListCursorY = 10;
 void CloseRows(Context& ctx, int result) {
   MainMenuStatics& menu = ctx.state.main_menu;
   ctx.host.FreeItems(ItemList::kRows);
+  menu.list_text.clear();
   RememberCursor(ctx, menu.sub_menu_id,
                  {.row = menu.selected_row, .page = menu.sub_menu_page});
   menu.selected_row = result;
@@ -2187,14 +2212,16 @@ void CreateMenuRows(Context& ctx, int row_count, int row_info,
   menu.sub_menu_row_count = row_count;
   menu.sub_menu_row_info = static_cast<std::uint8_t>(info);
   menu.items_list_row = 0;
+  menu.list_text.clear();
   FillList(ctx, ItemList::kRows, row_count, texts, row_types);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_storeCursor
 // (src/MENU/MAINMENU.PRG/58EC.c:903)
 int CloseRowsAndRememberCursor(Context& ctx) {
-  const MainMenuStatics& menu = ctx.state.main_menu;
+  MainMenuStatics& menu = ctx.state.main_menu;
   ctx.host.FreeItems(ItemList::kRows);
+  menu.list_text.clear();
   RememberCursor(ctx, menu.sub_menu_id,
                  {.row = menu.selected_row, .page = menu.sub_menu_page});
   return (menu.selected_row + menu.sub_menu_page) |
@@ -2215,18 +2242,41 @@ int GetSelectedRow(Context& ctx) {
                                             : ctx.state.main_menu.selected_row;
 }
 
+namespace {
+MenuRow& PlaceListItem(Context& ctx, const RowPlacement& placement, int index) {
+  const auto& labels = ctx.state.main_menu.list_text;
+  if (static_cast<std::size_t>(index) < labels.size()) {
+    const auto& id = labels[static_cast<std::size_t>(index)].name;
+    if (!id.empty()) {
+      const auto* catalog = ctx.host.TextCatalog();
+      if (catalog) {
+        if (auto* row = SetMenuItemLabel(ctx, placement, *catalog, id)) {
+          return *row;
+        }
+      } else {
+        ctx.host.Refuse("named menu item without its text catalog");
+      }
+      ctx.state.discard_row = {};
+      return ctx.state.discard_row;
+    }
+  }
+  return SetMenuItem(ctx, placement, ItemName(ctx, ItemList::kRows, index));
+}
+}  // namespace
+
 // decomp: MAINMENU.PRG initItemRow (src/MENU/MAINMENU.PRG/58EC.c:921; was
 // _initItemRow)
 MenuRow& CreateListRow(Context& ctx, int row, int x) {
   const MainMenuStatics& menu = ctx.state.main_menu;
   const int info = menu.sub_menu_row_info;
   const int item = menu.sub_menu_page + row;
-  MenuRow& entry = SetMenuItem(ctx,
-                               {.row = row + (info * kListRows),
-                                .x = x,
-                                .y = ((row + info) * kRowSpacing) + kFirstRowY,
-                                .w = menu.menu_row_y_offset + kMainMenuWidth},
-                               ItemName(ctx, ItemList::kRows, item));
+  MenuRow& entry =
+      PlaceListItem(ctx,
+                    {.row = row + (info * kListRows),
+                     .x = x,
+                     .y = ((row + info) * kRowSpacing) + kFirstRowY,
+                     .w = menu.menu_row_y_offset + kMainMenuWidth},
+                    item);
   const std::int32_t flags = ItemFlags(ctx, ItemList::kRows, item);
   entry.unselectable = static_cast<std::uint8_t>(flags & 1);
   if ((flags & kWideRowFlag) != 0) {
@@ -2261,6 +2311,7 @@ MenuRow& CreateListRow(Context& ctx, int row, int x) {
 void UpdateRowSelection(Context& ctx) {
   MainMenuStatics& menu = ctx.state.main_menu;
   if (menu.sub_menu_row_count == 0) {
+    menu.list_text.clear();
     if (ctx.host.HasItems(ItemList::kRows)) {
       ctx.host.FreeItems(ItemList::kRows);
     }

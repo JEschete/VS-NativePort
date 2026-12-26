@@ -35,6 +35,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
@@ -242,8 +243,9 @@ void WriteRuntime(const TerminalRuntime& runtime,
   use.selection_kind = runtime.use.kind;
   VS::Menu::Framework::SetExecuteAbility(use, runtime.use.action,
                                          runtime.use.item);
-  if (runtime.use.item)
+  if (runtime.use.item) {
     VS::Items::LiveInvokedMiscSlot() = runtime.use.item->slot;
+  }
   VS::Input::LiveSettings().cursor_memory =
       static_cast<char>(runtime.cursor_memory_enabled);
   VS::Menu::Inventory::FreezeTabArrows() = runtime.freeze_tabs;
@@ -712,6 +714,28 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     const auto item =
         Items::Inventory::ItemOccupancyId(category, slot, inventory);
     if (!item) Refuse("row formatting references a missing instance");
+    const auto direct = [&](std::string_view id, std::uint32_t flags) {
+      const auto ref = inventory.Items().Find(id);
+      const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+      if (!definition) Refuse("item list has an unknown definition");
+      if (definition->name.empty()) return false;
+      active_rows_->text[row] = {.name = {},
+                                 .description = {},
+                                 .name_id = definition->name,
+                                 .help_id = definition->help};
+      active_rows_->flags[row] = static_cast<std::int32_t>(flags);
+      return true;
+    };
+    if (category == Category::kMisc) {
+      const auto& stack = *inventory.Misc(*item);
+      if (direct(stack.definition, Framework::StackRowType(stack.count))) {
+        return;
+      }
+    } else if (category == Category::kGem &&
+               direct(inventory.Gem(*item)->definition,
+                      Framework::kGemRowType)) {
+      return;
+    }
     Framework::LiveItemRowsHost texts(nullptr, &inventory);
     auto& buffer = storage_->description[row];
     Framework::ItemRowText formatted;
@@ -772,39 +796,11 @@ class LiveTerminalHost final : public InventoryTerminalHost,
         rows.size() != flags.size()) {
       Refuse("list text/type extent mismatch");
     }
-    std::vector<std::array<std::uint8_t, Framework::kRowNameCopyBytes>> names(
-        rows.size());
-    std::vector<std::array<std::uint8_t, Framework::kRowDescriptionCopyBytes>>
-        descriptions(rows.size());
-    std::vector<char*> text(rows.size() * 2);
-    std::vector<Framework::RowText> row_text(rows.size());
-    std::vector<int> types(rows.size());
-    for (std::size_t row = 0; row < rows.size(); ++row) {
-      names[row].fill(Render::kTextTerminator);
-      descriptions[row].fill(Render::kTextTerminator);
-      std::ranges::copy(rows[row].name.first(
-                            std::min(rows[row].name.size(), names[row].size())),
-                        names[row].begin());
-      std::ranges::copy(
-          rows[row].description.first(
-              std::min(rows[row].description.size(), descriptions[row].size())),
-          descriptions[row].begin());
-      text[row * 2] = reinterpret_cast<char*>(names[row].data());
-      text[row * 2 + 1] = reinterpret_cast<char*>(descriptions[row].data());
-      row_text[row] = {.name = names[row], .description = descriptions[row]};
-      types[row] = flags[row];
-    }
-    Route(
-        [&](Framework::Context& ctx) {
-          Framework::CreateMenuRows(
-              ctx, static_cast<int>(rows.size()), menu,
-              std::span<const Framework::RowText>(row_text).first(rows.size()),
-              std::span<const std::int32_t>(types).first(rows.size()));
-        },
-        [&] {
-          Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), menu,
-                                        text.data(), types.data());
-        });
+    const auto create = [&](Framework::Context& ctx) {
+      Framework::CreateMenuRows(ctx, static_cast<int>(rows.size()), menu, rows,
+                                flags);
+    };
+    Route(create, [&] { Framework::WithLiveContext(create); });
   }
   void RestoreRows(Category category) override {
     RequireRows();

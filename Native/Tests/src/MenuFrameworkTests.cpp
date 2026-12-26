@@ -344,14 +344,20 @@ class FakeHost final : public fw::Host {
   }
   void ReleaseWorkspace() override { workspace = false; }
   void ForgetWorkspace() override { workspace = false; }
-  std::span<fw::ItemText> Items(fw::ItemList /*list*/) override { return {}; }
-  bool HasItems(fw::ItemList /*list*/) override { return false; }
-  std::span<fw::ItemText> AllocateItems(fw::ItemList /*list*/,
-                                        int /*count*/) override {
-    return {};
+  std::span<fw::ItemText> Items(fw::ItemList list) override {
+    return items.at(static_cast<std::size_t>(list));
   }
-  void FreeItems(fw::ItemList /*list*/) override {}
-  fw::Buttons Input() override { return {}; }
+  bool HasItems(fw::ItemList list) override { return !Items(list).empty(); }
+  std::span<fw::ItemText> AllocateItems(fw::ItemList list, int count) override {
+    items.at(static_cast<std::size_t>(list))
+        .assign(static_cast<std::size_t>(count), {});
+    return Items(list);
+  }
+  void FreeItems(fw::ItemList list) override {
+    items.at(static_cast<std::size_t>(list)).clear();
+  }
+  fw::Buttons Input() override { return buttons; }
+  fw::Buttons buttons;
   fw::Settings MenuSettings() override { return settings; }
   void SetMenuFlags(std::uint32_t /*flags*/) override {}
   void PlaySound(fw::MenuSound sound) override { sounds.push_back(sound); }
@@ -361,6 +367,10 @@ class FakeHost final : public fw::Host {
   void ShowInformationMessage(std::span<const std::uint8_t> text) override {
     shown.assign(text.begin(), text.end());
   }
+  const content::NativeTextCatalog* TextCatalog() const override {
+    return &catalog;
+  }
+  void ShowItemHelp(std::string_view id) override { shown_id = id; }
   void DismissInformationBox() override {}
   void SetStringArgument(std::span<const std::uint8_t> /*text*/) override {}
   int CurrentSceneId() override { return 0; }
@@ -445,6 +455,9 @@ class FakeHost final : public fw::Host {
   std::vector<std::string> refusals;
   std::vector<fw::MenuSound> sounds;
   std::vector<std::uint8_t> shown;
+  std::array<std::vector<fw::ItemText>, 2> items;
+  content::NativeTextCatalog catalog;
+  std::string shown_id;
   std::vector<CompactTextDraw> compact_draws;
   std::vector<fw::Submenu> submenus_run;
   int submenu_result = 0;
@@ -589,6 +602,45 @@ TEST_CASE("Menu framework can force cursor memory for a screen",
 
   fw::CreateMenuRows(fixture.ctx, 2, kMenuId, texts, row_types);
   CHECK(fixture.state.main_menu.selected_row == 0);
+}
+
+void OpenTeaList(Fixture& f) {
+  const std::string name = "text.item.tea.name";
+  const std::string help = "text.item.tea.help";
+  const auto tokens = content::ParseNativeText("Practice{spacing:6}Tea", name);
+  if (!tokens) FAIL(tokens.error());
+  f.host.catalog.strings[name] = *tokens;
+  const std::array rows{fw::RowText{
+      .name = {}, .description = {}, .name_id = name, .help_id = help}};
+  constexpr std::array<std::int32_t, 1> kFlags{5 << 9};
+  fw::CreateMenuRows(f.ctx, 1, 3, rows, kFlags);
+}
+
+TEST_CASE("Inventory lists retain named labels and help until cancellation",
+          "[menu-framework][named-inventory-rows]") {
+  Fixture f;
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  f.tables.glyph_widths = widths;
+  OpenTeaList(f);
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(f.host.rows.front().count == 5);
+  CHECK(f.state.row_text.front().label);
+  IdleRows(f);
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(f.host.shown_id == "text.item.tea.help");
+  f.host.buttons.pressed = 0x40;
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(fw::GetSelectedRow(f.ctx) == -2);
+  CHECK(f.state.main_menu.list_text.empty());
+  f.host.buttons = {};
+  const std::array rows{
+      fw::RowText{.name = kSampleText, .description = kSampleText}};
+  fw::CreateMenuRows(f.ctx, 1, 3, rows, std::array<std::int32_t, 1>{});
+  fw::UpdateRowSelection(f.ctx);
+  CHECK_FALSE(f.state.row_text.front().label);
+  CHECK(f.host.rows.front().text.front() == kGlyphA);
+  CHECK(f.host.refusals.empty());
 }
 
 TEST_CASE("Equipment cursor memory retains pages beyond a byte",

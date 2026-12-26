@@ -36,6 +36,11 @@ inline constexpr std::size_t kItemNameRowBytes = 24;
 // The bytes a row description is formatted into: vs_battle_stringBuf and the
 // callers' description buffers.
 inline constexpr std::size_t kRowDescriptionBufferBytes = 96;
+inline constexpr std::uint32_t kGemRowType = 0x58000000;
+[[nodiscard]] constexpr std::uint32_t StackRowType(std::uint8_t count) {
+  constexpr int kRowCountShift = 9;
+  return static_cast<std::uint32_t>(count) << kRowCountShift;
+}
 
 // ITEMHELP.BIN's halfword offset table entries (VS::Content::text::
 // itemhelp_bin::index) and the halfword offsets of its fixed texts

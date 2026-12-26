@@ -36,11 +36,13 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -91,6 +93,7 @@
 #include "Menu/Status/TerminalControllersLive.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/Display.hpp"
@@ -707,6 +710,17 @@ class LiveHost final : public Host {
     }
     textBoxes[kInformationBox].flags.speaker_texture = kInformationPortrait;
     VS::Menu::SetLiveTextBoxText(kInformationBox, Mutable(text));
+  }
+
+  const Content::NativeTextCatalog* TextCatalog() const override {
+    const auto* store = Content::DataStore::Get();
+    return store && store->SaveText() ? &store->SaveText()->catalog : nullptr;
+  }
+
+  void ShowItemHelp(std::string_view id) override {
+    if (auto result = ShowLiveInformationHelp(id); !result) {
+      Refuse(result.error());
+    }
   }
 
   void DismissInformationBox() override {

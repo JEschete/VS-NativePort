@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -292,6 +293,11 @@ inline constexpr std::int16_t kInitialBackgroundOtOffset = -4;
 inline constexpr std::uint8_t kActionCostPanelHidden = 8;
 inline constexpr std::uint8_t kTabArrowAnimationStart = 11;
 
+struct ListTextIds {
+  std::string name;
+  std::optional<std::string> help;
+};
+
 struct MainMenuStatics {
   std::uint8_t actions_sub_menu_id = 0;
   std::int16_t background_brightness = kInitialBackgroundBrightness;
@@ -307,6 +313,7 @@ struct MainMenuStatics {
   std::uint8_t sub_menu_id = 0;
   std::int32_t sub_menu_page = 0;
   std::int32_t sub_menu_row_count = 0;
+  std::vector<ListTextIds> list_text{};
   std::uint8_t sub_menu_row_info = 0;
   std::uint8_t action_menu_state = 0;
   std::int32_t background_fade_step = 0;
@@ -520,6 +527,9 @@ class Host {
   virtual void SetInformationText(std::span<const std::uint8_t> text) = 0;
   // The text with the information portrait (speaker texture 32).
   virtual void ShowInformationMessage(std::span<const std::uint8_t> text) = 0;
+  [[nodiscard]] virtual const Content::NativeTextCatalog* TextCatalog()
+      const = 0;
+  virtual void ShowItemHelp(std::string_view id) = 0;
   virtual void DismissInformationBox() = 0;
   virtual void SetStringArgument(std::span<const std::uint8_t> text) = 0;
 
@@ -605,6 +615,9 @@ struct RowPlacement {
 struct RowText {
   std::span<const std::uint8_t> name;
   std::span<const std::uint8_t> description;
+  // Borrowed until CreateMenuRows takes its own copy.
+  std::string_view name_id{};
+  std::optional<std::string_view> help_id{};
 };
 
 // A signed number in the compact font.

@@ -44,6 +44,7 @@ std::uint64_t textBoxProblems = 0;
 
 struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu3,
       Framework::MenuProgram::kMenuB};
   std::vector<Render::InlineTextGlyph> glyphs;
   std::string help_id;

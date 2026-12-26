@@ -50,8 +50,6 @@ constexpr int kHalfwordHighShift = 8;
 constexpr int kRowIconShift = 26;
 constexpr int kRowMaterialShift = 16;
 constexpr std::uint32_t kRowMaterialMask = 7;
-constexpr int kRowCountShift = 9;
-constexpr std::uint32_t kGemRowType = 0x58000000;
 constexpr std::uint32_t kShieldRowType = 0x3C000000;
 constexpr std::uint32_t kGripIconBase = 10;
 constexpr std::uint32_t kArmorIconBase = 14;
@@ -688,10 +686,9 @@ ItemRowText FormatMiscItemRow(ItemTextHost& host, const Items::MiscItem& misc,
   const int id = static_cast<int>(*definition->legacy_id);
   RowFormatter text(host, buffer);
   text.Copy(text.HelpEntry(id - kFirstMiscId + item_text::kCureRootDesc));
-  return text.Finish(
-      {.name = text.Name(id),
-       .description = kBufferText,
-       .row_type = static_cast<std::uint32_t>(misc.count) << kRowCountShift});
+  return text.Finish({.name = text.Name(id),
+                      .description = kBufferText,
+                      .row_type = StackRowType(misc.count)});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_initWeaponDetailsRow

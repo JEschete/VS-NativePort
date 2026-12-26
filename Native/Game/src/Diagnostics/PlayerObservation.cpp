@@ -36,6 +36,8 @@
 #include "Battle/StatusCatalogLive.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Text/TextCode.hpp"
@@ -313,8 +315,9 @@ void InspectItemOptions(PlayerObservationState& state) {
                          ? inventory.Items().FindLegacy(item.id)
                          : inventory.Items().Find(item.definition);
     const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
-    if (definition == nullptr)
+    if (definition == nullptr) {
       throw std::runtime_error("observed item definition is missing");
+    }
     if (definition->use_action.empty()) continue;
     const auto base = Battle::LiveActionRuntimeIndex(definition->use_action);
     if (!base) throw std::runtime_error("observed item use action is missing");
@@ -357,6 +360,28 @@ void InspectItemMenuRow(EncounterMenuRowState& row) {
   row.item_id = definition->legacy_id.value_or(0);
   row.item_definition = definition->legacy_id ? std::string{} : definition->id;
   row.item_count = item->count;
+}
+
+std::string InspectListLabel(std::size_t index,
+                             const VS::Menu::Framework::ItemText& row) {
+  const auto& labels = VS::Menu::Framework::SessionState().main_menu.list_text;
+  if (index >= labels.size() || labels[index].name.empty()) {
+    return InspectGameText(std::as_bytes(std::span(row.name)));
+  }
+  const auto* store = Content::DataStore::Get();
+  if (!store || !store->SaveText()) {
+    throw std::runtime_error("menu inspection needs the native text catalog");
+  }
+  const auto text = store->SaveText()->catalog.Find(labels[index].name);
+  if (!text) throw std::runtime_error(text.error());
+  std::string result;
+  for (const auto& token : *text) {
+    if (token.kind == Content::TextTokenKind::kGlyph) result += token.identity;
+    if (token.kind == Content::TextTokenKind::kSpacing && token.advance != 0) {
+      result += ' ';
+    }
+  }
+  return result;
 }
 
 EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
@@ -435,7 +460,7 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
     for (int index = 0; index < count; ++index) {
       result.rows.push_back(
           {static_cast<int>(index),
-           InspectGameText(std::as_bytes(std::span(text[index].name))),
+           InspectListLabel(static_cast<std::size_t>(index), text[index]),
            (text[index].flags & VS::Menu::Framework::kRowDisabled) != 0,
            static_cast<int>(index) == result.selected_row});
       constexpr int kInventoryMenu = 4, kItemShortcut = 5, kInputReady = 17;
