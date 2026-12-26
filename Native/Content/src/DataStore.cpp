@@ -1332,6 +1332,12 @@ std::expected<void, std::string> DataStore::RequireConversions(
   if (Find(kSaveScreenImageSource) != nullptr &&
       Find(kSaveScreenDataSource) != nullptr &&
       Find(kSaveScreenTextSource) != nullptr) {
+    if (auto required = CheckRequiredConverters(*m_conversion_manifest_,
+                                                kSaveScreenConverters);
+        !required) {
+      return std::unexpected(required.error() +
+                             "; run VS.Extract save-screen <dir>");
+    }
     for (const auto id : {kSaveScreenImageId, kSaveLocationPalettesId,
                           kSaveFileIconsId, kSaveScreenTextId}) {
       const auto* output = m_conversion_manifest_->Find(id);

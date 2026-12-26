@@ -11,6 +11,7 @@
 
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/NativeImage.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Menu/FilesLiveState.hpp"
@@ -24,13 +25,12 @@ namespace {
 constexpr unsigned kSaveTexturePages = 3;
 constexpr unsigned kSaveTexturePage = 0x1D;
 constexpr int kSaveTextureOwner = 6;
-// The save-screen image uploads as one 224x256 16-bit rectangle at
-// (800, 256).
+// Each transfer word contains two eight-bit location or placeholder indices.
 constexpr int kImageX = 800;
 constexpr int kImageY = 256;
 constexpr std::uint32_t kImageWidth = 224;
 constexpr std::uint32_t kImageHeight = 256;
-static_assert(Content::kSaveScreenImageWidth == kImageWidth &&
+static_assert(Content::kSaveScreenImageWidth == kImageWidth * 2 &&
               Content::kSaveScreenImageHeight == kImageHeight);
 
 // GPU rectangles pack x/width in the low halfword and y/height in the high.
@@ -129,10 +129,10 @@ class LiveMenuAssets final : public MenuAssetHost {
   void ReleaseRequest() override { liveRequestPending = false; }
   void UploadImage() override {
     if (!liveAssets) return;
-    VS::Render::UploadLiveImageRectangle(
-        PackedPair(kImageX, kImageY), liveAssets->image.texels.data(),
-        PackedPair(static_cast<int>(liveAssets->image.width),
-                   static_cast<int>(liveAssets->image.height)));
+    const auto words = Content::PackedWords(liveAssets->image);
+    VS::Render::UploadLiveImageRectangle(PackedPair(kImageX, kImageY),
+                                         words.data(),
+                                         PackedPair(kImageWidth, kImageHeight));
   }
   void SetSoftResetEnabled(bool enabled) override {
     VS::Boot::SetSoftResetEnabledLive(enabled ? 1 : 0);

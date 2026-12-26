@@ -56,6 +56,22 @@ std::expected<NativeImage, std::string> Image(
   }
   auto document = LoadConvertedImageById(root, manifest, id);
   if (!document) return std::unexpected(document.error());
+  if (id == kSaveScreenImageId) {
+    const auto* owner = manifest.Find(kSaveLocationPalettesId);
+    const auto* output = manifest.Find(id);
+    const auto& provenance = document->provenance;
+    const PreviewPalette preview{std::string(kSaveLocationPalettesId), 0, 0};
+    if (!owner || !output || output->dependencies.size() != 1 ||
+        output->dependencies.front().source != kSaveScreenDataSource ||
+        output->dependencies.front().source_sha256 != owner->source_sha256 ||
+        provenance.preview_palette != preview ||
+        provenance.dependencies.size() != 1 ||
+        provenance.dependencies.front().source != kSaveScreenDataSource ||
+        provenance.dependencies.front().source_sha256 != owner->source_sha256) {
+      return std::unexpected(
+          "save-screen artwork requires the registered location palettes");
+    }
+  }
   return std::move(document->image);
 }
 }  // namespace
@@ -218,18 +234,33 @@ std::expected<void, std::string> ReadSaveScreenIcons(const NativeImage& icons,
 
 std::expected<SaveScreenAssets, std::string> LoadSaveScreenAssets(
     const std::filesystem::path& root, const ConversionManifest& manifest) {
+  if (auto current = CheckRequiredConverters(manifest, kSaveScreenConverters);
+      !current) {
+    return std::unexpected(current.error() +
+                           "; run VS.Extract save-screen <datadir>");
+  }
   SaveScreenAssets assets;
   auto image =
       Image(root, manifest, kSaveScreenImageId, kSaveScreenImageSource);
   if (!image) return std::unexpected(image.error());
-  if (image->depth != ImageDepth::kDirect16 ||
+  if (image->depth != ImageDepth::kIndexed8 ||
       image->width != kSaveScreenImageWidth ||
-      image->height != kSaveScreenImageHeight) {
-    return std::unexpected(
-        std::format("{}: expected a 16-bit {}x{} image", kSaveScreenImageId,
-                    kSaveScreenImageWidth, kSaveScreenImageHeight));
+      image->height != kSaveScreenImageHeight || image->palettes.size() != 1 ||
+      image->PaletteEntries() != kSaveLocationPaletteColors) {
+    return std::unexpected(std::format(
+        "{}: expected an 8-bit {}x{} image with one preview palette",
+        kSaveScreenImageId, kSaveScreenImageWidth, kSaveScreenImageHeight));
   }
   assets.image = std::move(*image);
+  if (auto loaded = LoadSaveScreenCompanions(root, manifest, assets); !loaded) {
+    return std::unexpected(loaded.error());
+  }
+  return assets;
+}
+
+std::expected<void, std::string> LoadSaveScreenCompanions(
+    const std::filesystem::path& root, const ConversionManifest& manifest,
+    SaveScreenAssets& assets) {
   auto palettes =
       Image(root, manifest, kSaveLocationPalettesId, kSaveScreenDataSource);
   if (!palettes) return std::unexpected(palettes.error());
@@ -253,7 +284,7 @@ std::expected<SaveScreenAssets, std::string> LoadSaveScreenAssets(
   auto table = BuildSaveScreenTextTable(*messages, &assets.text_halfwords);
   if (!table) return std::unexpected(table.error());
   assets.text = *table;
-  return assets;
+  return {};
 }
 
 }  // namespace VS::Content

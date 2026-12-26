@@ -17,8 +17,8 @@
 // Continue screen and the in-game Data menu load them by id from the open
 // data store instead of reading MENU\SPMCIMG.BIN, MCDATA.BIN and MCMAN.BIN
 // into a memory-card resource block. The save-screen converter writes:
-//   image.ui.save-screen             SPMCIMG.BIN, the 224x256 16-bit
-//                                    rectangle uploaded at VRAM (800, 256)
+//   image.ui.save-screen             SPMCIMG.BIN, 448x256 indexed 8-bit
+//                                    thumbnails and slot placeholders
 //   image.ui.save-location-palettes  MCDATA.BIN's two 256-colour palettes of
 //                                    the location artwork, one row each
 //   image.ui.save-file-icons         MCDATA.BIN's seven 16x16 4-bit card file
@@ -55,7 +55,7 @@ inline constexpr std::string_view kSaveScreenImportPath{
 };
 inline constexpr std::string_view kSaveScreenStringsSchema = "vs.game-strings";
 
-inline constexpr std::uint32_t kSaveScreenImageWidth = 224;
+inline constexpr std::uint32_t kSaveScreenImageWidth = 448;
 inline constexpr std::uint32_t kSaveScreenImageHeight = 256;
 inline constexpr std::size_t kSaveLocationPaletteCount = 2;
 inline constexpr std::size_t kSaveLocationPaletteColors = 256;
@@ -128,7 +128,7 @@ inline constexpr std::string_view kSaveScreenMessagePrefix{
 using SaveScreenTextTable = std::array<std::uint16_t, kSaveScreenTextHalfwords>;
 
 struct SaveScreenAssets {
-  NativeImage image;  // direct 16-bit, kSaveScreenImageWidth x Height
+  NativeImage image;  // Eight-bit indices; location_palettes owns live colors.
   std::array<std::array<std::uint16_t, kSaveLocationPaletteColors>,
              kSaveLocationPaletteCount>
       location_palettes{};
@@ -157,6 +157,11 @@ BuildSaveScreenTextTable(std::span<const std::string> messages,
     const NativeImage& palettes, SaveScreenAssets& assets);
 [[nodiscard]] std::expected<void, std::string> ReadSaveScreenIcons(
     const NativeImage& icons, SaveScreenAssets& assets);
+
+// The palettes, icons and messages are shared by both atlas versions.
+[[nodiscard]] std::expected<void, std::string> LoadSaveScreenCompanions(
+    const std::filesystem::path& root, const ConversionManifest& manifest,
+    SaveScreenAssets& assets);
 
 // Every save-screen asset the manifest registers under `root`, checked
 // against the save-screen converter's outputs.

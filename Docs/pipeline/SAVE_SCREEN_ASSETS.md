@@ -5,14 +5,32 @@
 ### 5.1.1 Save-screen assets without card-shaped resources (#62)
 
 `VS.Extract save-screen <datadir>` converts the three files the title Continue screen and the in-game Data menu
-loaded into a memory-card resource block; `extract` runs it too. Converter `save-screen` writes:
+loaded into a memory-card resource block; `extract` runs it too. Converter `save-screen` version 2 writes:
 
 | Id | Files | Source and contents |
 |---|---|---|
-| `image.ui.save-screen` | `textures\ui\save-screen.png` + `.image.json` | `MENU\SPMCIMG.BIN`, all 114,688 bytes: the 224 × 256 direct 16-bit rectangle uploaded at VRAM (800, 256). It holds the 8-bit location artwork pages and the 4-bit frame, cursor, caution and placeholder images as the words the upload writes. |
+| `image.ui.save-screen` | `textures\ui\save-screen.png` + `.image.json` | `MENU\SPMCIMG.BIN`, 448 × 256 **indexed 8-bit** pixels. The PNG previews row 0 from `image.ui.save-location-palettes`; edit that palette owner to change live colors. |
 | `image.ui.save-location-palettes` | `textures\ui\save-location-palettes.png` + `.image.json` | `MENU\MCDATA.BIN` 0x000-0x3FF: the two 256-color location-artwork palettes, one per row. Row 0 draws artwork 0-31, row 1 the others. |
 | `image.ui.save-file-icons` | `textures\ui\save-file-icons.png` + `.image.json` | `MENU\MCDATA.BIN` 0x400-0x85F: the seven 16 × 16 4-bit memory-card file icons, stacked, icon *i* with palette *i*. Only the PS1 card adapter writes them. |
+| `image.ui.courtyard-card-icon` and `image.ui.dtok-card-icon` | `textures\ui\{courtyard,dtok}-card-icon.png` + `.image.json` | The optional `MENU\OPMCIMG1.BIN` and `OPMCIMG2.BIN` checkpoint files each contain one 16 × 16 indexed 4-bit icon. Only the 16 palette words at `0x60` and the bitmap at `0x80` are artwork. |
 | `text.ui.save-screen` | `text\save-screen.en.json` | `MENU\MCMAN.BIN` entries 0-40: the screen messages as game-text markup (GameTextCodec), schema `vs.game-strings`, key `strings`, IDs `text.save.screen.<name>` (Content/SaveScreenAssets.hpp `kSaveScreenMessages`). |
+
+**Editing the atlas ([#498](https://github.com/JEschete/VS-NativePort/issues/498)).**
+The first 64 pixels of each row hold the slot placeholders, each 64 × 32 pixels: new, in use,
+unreadable, temporary and empty, from top to bottom. They use location palette 1. The next
+three 128-pixel banks hold the 48 location thumbnails. Each bank has eight rows in its left
+column, then eight in its right column. `NativeFilePresentation.cpp` and `Files.cpp` both
+sample 8-bit indices. The 224-word width at upload is not the authored width. The file-menu
+frame samples the adjacent background; its cursor and caution glyphs use the interface atlas.
+
+Run `VS.Extract save-screen <datadir>` **without force** on a version 1 tree. The upgrade
+decodes the authored 16-bit image, including its STP mask, and splits each word into its low
+and high index bytes. It keeps custom labels, messages, icons and palettes. Only the obsolete
+atlas mask is removed after publication. Back up edits before using `--force`.
+
+The two checkpoint icons initially match the first file icon. They have separate source
+registrations and are marked `unreferenced`: the intro restores a save, not a displayed
+card icon. Editing them does not modify the save payload, the seven-icon sheet or gameplay.
 
 `text\save-screen.import.json` (schema `vs.save-screen-import`) keeps, offline only, every source byte no output
 authors: each source's size and SHA-256, MCDATA's seven reserved 0x80-byte records at 0x860, and each of MCMAN's 137

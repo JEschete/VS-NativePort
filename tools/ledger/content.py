@@ -137,8 +137,14 @@ TEXT_SECTIONS = {
     "font.ui.save": ("TITLE/TITLE.PRG", "G02022 base English glyph metrics"),
     "image.ui.save-font": ("TITLE/TITLE.PRG", "G02022 13824 pixel bytes at 0x46B68 and 32 palette bytes at 0x54A68"),
 }
-# The save-screen converter's MCMAN.BIN output authors the screen messages only.
+# Screen messages and checkpoint icons own only part of their original files.
 SAVE_SCREEN_SECTIONS = {
+    "image.ui.courtyard-card-icon": (
+        "MENU/OPMCIMG1.BIN", "card palette and icon at 0x60-0xFF; courtyard save payload remains separate",
+    ),
+    "image.ui.dtok-card-icon": (
+        "MENU/OPMCIMG2.BIN", "card palette and icon at 0x60-0xFF; D'tok save payload remains separate",
+    ),
     "text.ui.save-screen": (
         "MENU/MCMAN.BIN", "MCMAN entries 0-40, the screen messages; the location names (entries 41-136) and "
         "padding preserved offline only",
@@ -285,6 +291,8 @@ EVIDENCE = {
     "save-screen": (
         "Save-screen sources decode and rebuild byte for byte",
         "Live save image upload matches SPMCIMG.BIN byte for byte",
+        "Version one save artwork upgrades both index bytes and keeps authored assets",
+        "Intro checkpoints retain independent card art without changing the save payload",
     ),
     "field-locations-csv": (
         "Field locations configured disc and persisted provenance reload the original tables exactly",

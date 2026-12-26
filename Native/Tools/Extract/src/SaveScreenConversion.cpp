@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ConvertedImages.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Extract/ImageFilesWriter.hpp"
@@ -20,9 +21,9 @@ namespace {
 namespace screen = Content;
 constexpr std::string_view kImportSchema = "vs.save-screen-import";
 constexpr std::size_t kImageBytes{
-    std::size_t{screen::kSaveScreenImageWidth} *
-        screen::kSaveScreenImageHeight * 2,
+    std::size_t{screen::kSaveScreenImageWidth} * screen::kSaveScreenImageHeight,
 };
+constexpr std::string_view kScreenName = "Save locations and slot placeholders";
 // MCDATA.BIN: the location palettes, the icon palettes, the icon bitmaps,
 // then seven reserved 0x80-byte records.
 constexpr std::size_t kPalettesOffset = 0;
@@ -31,6 +32,22 @@ constexpr std::size_t kIconBitmapsOffset = 0x4E0;
 constexpr std::size_t kReservedOffset = 0x860;
 constexpr std::size_t kReservedBytes = std::size_t{7} * 0x80;
 constexpr std::size_t kDataBytes = 0xBE0;
+constexpr std::size_t kSnapshotBytes = 8192;
+constexpr std::size_t kCardPalette = 0x60;
+constexpr std::size_t kCardBitmap = 0x80;
+constexpr unsigned kSingleIcon = 0x11;
+struct SnapshotArt {
+  std::string_view source;
+  std::string_view id;
+  std::string_view stem;
+  std::string_view label;
+};
+constexpr std::array kSnapshots{
+    SnapshotArt{"MENU/OPMCIMG1.BIN", "image.ui.courtyard-card-icon",
+                "courtyard-card-icon", "Courtyard checkpoint card icon"},
+    SnapshotArt{"MENU/OPMCIMG2.BIN", "image.ui.dtok-card-icon",
+                "dtok-card-icon", "D'tok checkpoint card icon"},
+};
 static_assert(kIconPalettesOffset ==
                   kPalettesOffset + (screen::kSaveLocationPaletteCount *
                                      screen::kSaveLocationPaletteColors * 2) &&
@@ -61,26 +78,35 @@ void Provenance(Content::ImageDocument& image, const SourceFile& source,
 }
 
 std::expected<Content::ImageDocument, std::string> ScreenImage(
-    const SourceFile& source) {
+    const SourceFile& source, const Content::ImageDocument& palettes) {
   if (source.bytes.size() != kImageBytes) {
     return std::unexpected(std::format("{}: {} bytes, expected {}", source.path,
                                        source.bytes.size(), kImageBytes));
   }
   Content::ImageDocument image;
   image.id = screen::kSaveScreenImageId;
-  image.image.depth = Content::ImageDepth::kDirect16;
+  image.image.depth = Content::ImageDepth::kIndexed8;
   image.image.width = screen::kSaveScreenImageWidth;
   image.image.height = screen::kSaveScreenImageHeight;
-  for (std::size_t at = 0; at < source.bytes.size(); at += 2) {
-    image.image.texels.push_back(WordAt(source.bytes, at));
+  image.image.indices.reserve(kImageBytes);
+  for (const auto index : source.bytes) {
+    image.image.indices.push_back(std::to_integer<std::uint8_t>(index));
   }
+  const auto row = std::span(palettes.image.texels)
+                       .first(screen::kSaveLocationPaletteColors);
+  image.image.palettes.emplace_back(row.begin(), row.end());
   image.material = Content::ImageMaterial{Content::ZeroWord::kTransparent,
                                           Content::SemiTransparency::kOff};
   Provenance(image, source, 0,
-             "The save screens' 224x256 halfword rectangle, uploaded at VRAM "
-             "(800, 256): 8-bit artwork pages from x 832 and the 4-bit frame, "
-             "cursor, caution and placeholder images, kept as the words the "
-             "upload writes.");
+             "64-pixel slot placeholder strip, then three 128-pixel banks of "
+             "64x32 location thumbnails. The PNG previews location palette 0.");
+  image.provenance.preview_palette = Content::PreviewPalette{palettes.id, 0, 0};
+  image.provenance.dependencies.push_back({
+      .source = palettes.provenance.source,
+      .source_sha256 = palettes.provenance.source_sha256,
+      .role = "Location palettes: row 0 for locations 0-31, row 1 for 32-47 "
+              "and placeholders.",
+  });
   return image;
 }
 
@@ -88,6 +114,26 @@ struct DataImages {
   Content::ImageDocument palettes;
   Content::ImageDocument icons;
 };
+
+void ReadIcons(Content::NativeImage& image, std::span<const std::byte> bytes,
+               std::size_t palettes, std::size_t bitmaps, std::size_t count) {
+  image.depth = Content::ImageDepth::kIndexed4;
+  image.width = screen::kSaveFileIconSize;
+  image.height = static_cast<std::uint32_t>(screen::kSaveFileIconSize * count);
+  for (std::size_t icon = 0; icon < count; ++icon) {
+    auto& palette = image.palettes.emplace_back();
+    const auto at = palettes + icon * screen::kSaveFileIconColors * 2;
+    for (std::size_t color = 0; color < screen::kSaveFileIconColors; ++color) {
+      palette.push_back(WordAt(bytes, at + color * 2));
+    }
+  }
+  for (auto pair :
+       bytes.subspan(bitmaps, count * screen::kSaveFileIconBitmapBytes)) {
+    const auto byte = std::to_integer<std::uint8_t>(pair);
+    image.indices.push_back(byte & kNibbleMask);
+    image.indices.push_back(byte >> kNibbleBits);
+  }
+}
 
 std::expected<DataImages, std::string> DataImagesOf(const SourceFile& source) {
   if (source.bytes.size() != kDataBytes) {
@@ -108,22 +154,8 @@ std::expected<DataImages, std::string> DataImagesOf(const SourceFile& source) {
              "row 0 for artwork 0-31, row 1 for the others.");
   auto& icons = images.icons;
   icons.id = screen::kSaveFileIconsId;
-  icons.image.depth = Content::ImageDepth::kIndexed4;
-  icons.image.width = screen::kSaveFileIconSize;
-  icons.image.height = screen::kSaveFileIconSize * screen::kSaveFileIconCount;
-  for (std::size_t icon = 0; icon < screen::kSaveFileIconCount; ++icon) {
-    auto& palette = icons.image.palettes.emplace_back();
-    const std::size_t at =
-        kIconPalettesOffset + (icon * screen::kSaveFileIconColors * 2);
-    for (std::size_t color = 0; color < screen::kSaveFileIconColors; ++color) {
-      palette.push_back(WordAt(source.bytes, at + (color * 2)));
-    }
-  }
-  for (std::size_t at = kIconBitmapsOffset; at < kReservedOffset; ++at) {
-    const auto byte = std::to_integer<std::uint8_t>(source.bytes[at]);
-    icons.image.indices.push_back(byte & kNibbleMask);
-    icons.image.indices.push_back(byte >> kNibbleBits);
-  }
+  ReadIcons(icons.image, source.bytes, kIconPalettesOffset, kIconBitmapsOffset,
+            screen::kSaveFileIconCount);
   icons.material = Content::ImageMaterial{Content::ZeroWord::kTransparent,
                                           Content::SemiTransparency::kOff};
   Provenance(icons, source, kIconPalettesOffset,
@@ -218,12 +250,14 @@ struct ScreenOutputs {
   const Content::ConversionManifest& previous;
   ConverterBatch& batch;
   bool force = false;
+  bool upgrade = false;
 
   // Whether `files` must be written; the output is recorded either way.
-  std::expected<bool, std::string> Add(std::string_view id,
-                                       const SourceFile& source,
-                                       std::vector<std::string> files,
-                                       std::string note) const {
+  std::expected<bool, std::string> Add(
+      std::string_view id, const SourceFile& source,
+      std::vector<std::string> files, std::string note,
+      std::span<const Content::ImageDependency> dependencies = {},
+      bool unreferenced = false) const {
     Content::ConversionOutput output{
         .id = std::string(id),
         .source = source.path,
@@ -231,27 +265,188 @@ struct ScreenOutputs {
         .converter = std::string(screen::kSaveScreenConverter.name),
         .files = std::move(files),
         .dependencies = {},
-        .unreferenced = false,
+        .unreferenced = unreferenced,
         .note = std::move(note),
         .alias_of = {}};
+    for (const auto& input : dependencies) {
+      output.dependencies.push_back({input.source, input.source_sha256});
+    }
+    const auto* old = previous.Find(id);
+    if (!force && (old || (upgrade && !unreferenced))) {
+      if (!old || old->converter != output.converter ||
+          old->source != source.path ||
+          old->source_sha256 != output.source_sha256 ||
+          old->unreferenced != unreferenced || !old->alias_of.empty() ||
+          !PresentOutput(root, old)) {
+        return std::unexpected(
+            std::format("{}: missing or changed save-screen input; preserve "
+                        "authored edits before reimport",
+                        id));
+      }
+      if (!upgrade || id != screen::kSaveScreenImageId) {
+        if (old->dependencies != output.dependencies ||
+            old->files != output.files) {
+          return std::unexpected(std::format(
+              "{}: changed save-screen dependencies or file list", id));
+        }
+        batch.outputs.push_back(*old);
+        return false;
+      }
+      // v1 stored direct words and had no preview dependency.
+      if (!old->dependencies.empty()) {
+        return std::unexpected("unexpected v1 save-screen dependency");
+      }
+      auto original = output;
+      original.dependencies.clear();
+      if (auto owned = CheckAuthoringOwnership(previous, root, original, false);
+          !owned) {
+        return std::unexpected(owned.error());
+      }
+      batch.outputs.push_back(std::move(output));
+      return true;
+    }
     return RecordAuthoringOutput(previous, root, batch, std::move(output),
                                  force);
   }
 };
+
+std::expected<std::string, std::string> UpgradeScreenImage(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& manifest,
+    Content::ImageDocument& atlas) {
+  const auto old = Content::LoadConvertedImageById(root, manifest,
+                                                   screen::kSaveScreenImageId);
+  if (!old) return std::unexpected(old.error());
+  if (old->image.depth != Content::ImageDepth::kDirect16 ||
+      old->image.width * 2 != screen::kSaveScreenImageWidth ||
+      old->image.height != screen::kSaveScreenImageHeight ||
+      old->material != atlas.material) {
+    return std::unexpected(
+        "invalid version 1 save-screen rectangle or material");
+  }
+  Content::SaveScreenAssets saved;
+  if (auto read = Content::LoadSaveScreenCompanions(root, manifest, saved);
+      !read) {
+    return std::unexpected(read.error());
+  }
+  const auto& row = saved.location_palettes.front();
+  atlas.image.palettes.front().assign(row.begin(), row.end());
+  atlas.image.indices.clear();
+  for (auto word : old->image.texels) {
+    atlas.image.indices.push_back(static_cast<std::uint8_t>(word));
+    atlas.image.indices.push_back(static_cast<std::uint8_t>(word >> 8));
+  }
+  constexpr std::string_view kSidecar = "textures/ui/save-screen.image.json";
+  const auto bytes = ReadFileBytes(root / kSidecar);
+  if (!bytes) return std::unexpected(bytes.error());
+  const auto json = Content::ParseJsonText(*bytes, kSidecar);
+  if (!json) return std::unexpected(json.error());
+  const auto label = json->find(Content::kDisplayName);
+  if (label == json->end() ||
+      *label == "Asset MENU/SPMCIMG.BIN - texture image.ui.save-screen") {
+    return std::string(kScreenName);
+  }
+  if (!label->is_string())
+    return std::unexpected("invalid save-screen display name");
+  return label->get<std::string>();
+}
 
 constexpr std::array<std::string_view, 3> kImageStems{
     "save-screen",
     "save-location-palettes",
     "save-file-icons",
 };
+
+std::expected<void, std::string> RecordImage(
+    const ScreenOutputs& outputs, const Content::ImageDocument& image,
+    const SourceFile& source, std::string_view stem, std::string_view label,
+    std::vector<Content::ImageFile>& files) {
+  auto encoded = EncodeImageFiles(image, stem);
+  if (!encoded) return std::unexpected(encoded.error());
+  if (!label.empty()) {
+    if (auto named = NameImageSidecar(*encoded, label); !named) {
+      return std::unexpected(named.error());
+    }
+  }
+  auto decoded =
+      Content::DecodeImageFiles(stem, Content::FileListReader(*encoded));
+  if (!decoded || *decoded != image) {
+    return std::unexpected(image.id + ": image round trip failed");
+  }
+  std::vector<std::string> paths;
+  for (auto& file : *encoded) {
+    file.name =
+        std::string(screen::kSaveScreenImageDirectory) + "/" + file.name;
+    paths.push_back(file.name);
+  }
+  auto write =
+      outputs.Add(image.id, source, std::move(paths), image.provenance.note,
+                  image.provenance.dependencies, image.unreferenced);
+  if (!write) return std::unexpected(write.error());
+  if (*write) {
+    for (auto& file : *encoded) files.push_back(std::move(file));
+  } else if (image.unreferenced) {
+    const auto stored = Content::LoadConvertedImageById(
+        outputs.root, outputs.previous, image.id);
+    if (!stored) return std::unexpected(stored.error());
+    if (stored->image.width != image.image.width ||
+        stored->image.height != image.image.height ||
+        stored->image.depth != image.image.depth ||
+        stored->image.palettes.size() != image.image.palettes.size() ||
+        stored->image.PaletteEntries() != image.image.PaletteEntries()) {
+      return std::unexpected(image.id + ": invalid checkpoint icon");
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> RecordSnapshotIcons(
+    const RunStart& start, const ScreenOutputs& outputs,
+    std::vector<Content::ImageFile>& files) {
+  for (const auto& art : kSnapshots) {
+    const auto entry = std::ranges::find(start.entries, art.source,
+                                         &Content::DataStore::Entry::path);
+    if (entry == start.entries.end()) {
+      if (start.previous.Find(art.id)) {
+        return std::unexpected(
+            std::format("{}: missing checkpoint source", art.source));
+      }
+      continue;
+    }
+    auto source = ReadSource(outputs.root, art.source);
+    if (!source) return std::unexpected(source.error());
+    const auto& bytes = source->bytes;
+    if (entry->form != "raw" || bytes.size() != kSnapshotBytes ||
+        std::to_integer<char>(bytes[0]) != 'S' ||
+        std::to_integer<char>(bytes[1]) != 'C' ||
+        std::to_integer<unsigned>(bytes[2]) != kSingleIcon) {
+      return std::unexpected(source->path +
+                             ": expected a single-icon checkpoint");
+    }
+    Content::ImageDocument icon;
+    icon.id = art.id;
+    icon.unreferenced = true;
+    ReadIcons(icon.image, bytes, kCardPalette, kCardBitmap, 1);
+    icon.material = Content::ImageMaterial{};
+    Provenance(icon, *source, kCardPalette,
+               "Card icon only: 16 colors at 0x60 and 16x16 indices at 0x80. "
+               "Restoring the checkpoint does not display this icon.");
+    if (auto saved =
+            RecordImage(outputs, icon, *source, art.stem, art.label, files);
+        !saved) {
+      return saved;
+    }
+  }
+  return {};
+}
 }  // namespace
 
 std::expected<SaveScreenImport, std::string> DecodeSaveScreen(
     const SourceFile& image, const SourceFile& data, const SourceFile& text) {
-  auto screen_image = ScreenImage(image);
-  if (!screen_image) return std::unexpected(screen_image.error());
   auto data_images = DataImagesOf(data);
   if (!data_images) return std::unexpected(data_images.error());
+  auto screen_image = ScreenImage(image, data_images->palettes);
+  if (!screen_image) return std::unexpected(screen_image.error());
   auto text_import = TextOf(text);
   if (!text_import) return std::unexpected(text_import.error());
   SaveScreenImport import;
@@ -367,35 +562,39 @@ std::expected<void, std::string> ConvertSaveScreen(
   auto import = DecodeSaveScreen(*image, *data, *text);
   if (!import) return std::unexpected(import.error());
 
+  const auto& versions = start->previous.converters;
+  const auto version = versions.find(screen::kSaveScreenConverter.name);
+  if (version != versions.end() && version->second != 1 &&
+      version->second != screen::kSaveScreenConverter.version) {
+    return std::unexpected("unsupported save-screen converter version");
+  }
+  const bool upgrade =
+      !force && version != versions.end() && version->second == 1;
+  std::string label(kScreenName);
+  if (upgrade) {
+    auto upgraded = UpgradeScreenImage(root, start->previous, import->image);
+    if (!upgraded) return std::unexpected(upgraded.error());
+    label = std::move(*upgraded);
+  } else if (!force && version != versions.end()) {
+    auto retained = Content::LoadSaveScreenAssets(root, start->previous);
+    if (!retained) return std::unexpected(retained.error());
+  }
   const std::array<const Content::ImageDocument*, 3> documents{
       &import->image, &import->palettes, &import->icons};
   const std::array<const SourceFile*, 3> sources{&*image, &*data, &*data};
   auto batch = StartBatch(start->previous, screen::kSaveScreenConverter.name,
                           screen::kSaveScreenConverter.version, force);
-  const ScreenOutputs outputs{root, start->previous, batch, force};
+  const ScreenOutputs outputs{root, start->previous, batch, force, upgrade};
   std::vector<Content::ImageFile> files;
   for (std::size_t at = 0; at < documents.size(); ++at) {
-    auto encoded = EncodeImageFiles(*documents.at(at), kImageStems.at(at));
-    if (!encoded) return std::unexpected(encoded.error());
-    auto decoded = Content::DecodeImageFiles(kImageStems.at(at),
-                                             Content::FileListReader(*encoded));
-    if (!decoded || *decoded != *documents.at(at)) {
-      return std::unexpected(documents.at(at)->id +
-                             ": image round trip failed");
-    }
-    std::vector<std::string> paths;
-    for (auto& file : *encoded) {
-      file.name =
-          std::string(screen::kSaveScreenImageDirectory) + "/" + file.name;
-      paths.push_back(file.name);
-    }
-    auto write = outputs.Add(documents.at(at)->id, *sources.at(at), paths,
-                             documents.at(at)->provenance.note);
-    if (!write) return std::unexpected(write.error());
-    if (*write) {
-      for (auto& file : *encoded) files.push_back(std::move(file));
-    }
+    const auto& doc = *documents.at(at);
+    auto saved =
+        RecordImage(outputs, doc, *sources.at(at), kImageStems.at(at),
+                    doc.id == screen::kSaveScreenImageId ? label : "", files);
+    if (!saved) return saved;
   }
+  if (auto icons = RecordSnapshotIcons(*start, outputs, files); !icons)
+    return icons;
   auto write_text = outputs.Add(
       screen::kSaveScreenTextId, *text,
       {std::string(screen::kSaveScreenTextPath),
@@ -413,13 +612,9 @@ std::expected<void, std::string> ConvertSaveScreen(
   }
   std::vector<OutputBytes> written;
   for (const auto& file : files) written.push_back({file.name, file.bytes});
-  if (!written.empty()) {
-    if (auto wrote = WriteOutputFiles(root, written); !wrote) {
-      return wrote;
-    }
-  }
   const std::array batches{batch};
-  auto published = PublishBatches(root, start->previous, batches);
+  auto published =
+      PublishPreparedBatches(root, start->previous, batches, written);
   if (!published) return std::unexpected(published.error());
   return {};
 }

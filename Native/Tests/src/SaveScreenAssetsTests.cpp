@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -19,10 +20,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/NativeImage.hpp"
 #include "Content/SaveScreenAssets.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/ImageFilesWriter.hpp"
 #include "Extract/SaveScreenConversion.hpp"
 
 namespace {
@@ -189,6 +194,37 @@ std::string AuthorStrings(const fs::path& root) {
   WriteBytes(strings, std::as_bytes(std::span(edited)));
   return edited;
 }
+
+void WriteLegacyScreen(const fs::path& root, const Sources& sources) {
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  auto manifest = ManifestOf(root);
+  auto output = std::ranges::find(manifest.outputs, Content::kSaveScreenImageId,
+                                  &Content::ConversionOutput::id);
+  if (output == manifest.outputs.end())
+    FAIL("missing save-screen registration");
+  Content::ImageDocument old;
+  old.id = output->id;
+  old.provenance.source = output->source;
+  old.provenance.source_sha256 = output->source_sha256;
+  old.material = Content::ImageMaterial{};
+  old.image.depth = Content::ImageDepth::kDirect16;
+  old.image.width = 224;
+  old.image.height = 256;
+  for (std::size_t at = 0; at < sources.image.bytes.size(); at += 2) {
+    old.image.texels.push_back(Word(sources.image.bytes, at));
+  }
+  old.image.texels.at(3) = 0x8123;
+  auto files = Extract::EncodeImageFiles(old, "save-screen");
+  if (!files) FAIL(files.error());
+  REQUIRE(Extract::NameImageSidecar(*files, "My slot thumbnails"));
+  REQUIRE(Extract::WriteImageFiles(root / "textures" / "ui", *files));
+  manifest.converters.at("save-screen") = 1;
+  output->files.clear();
+  output->dependencies.clear();
+  for (const auto& file : *files)
+    output->files.push_back("textures/ui/" + file.name);
+  REQUIRE(Extract::WriteConversionManifest(root, manifest));
+}
 }  // namespace
 
 TEST_CASE("Save-screen sources decode and rebuild byte for byte",
@@ -198,10 +234,16 @@ TEST_CASE("Save-screen sources decode and rebuild byte for byte",
   auto import = Decode(*sources);
   REQUIRE(import.has_value());
 
-  REQUIRE(import->image.image.texels.size() * 2 == sources->image.bytes.size());
-  for (std::size_t word = 0; word < import->image.image.texels.size(); ++word) {
-    REQUIRE(import->image.image.texels[word] ==
-            Word(sources->image.bytes, word * 2));
+  const auto& atlas = import->image.image;
+  CHECK(atlas.depth == Content::ImageDepth::kIndexed8);
+  CHECK(atlas.width == 448);
+  CHECK(atlas.height == 256);
+  CHECK(std::ranges::equal(std::as_bytes(std::span(atlas.indices)),
+                           sources->image.bytes));
+  const auto words = Content::PackedWords(atlas);
+  REQUIRE(words.size() * 2 == sources->image.bytes.size());
+  for (std::size_t word = 0; word < words.size(); ++word) {
+    REQUIRE(words[word] == Word(sources->image.bytes, word * 2));
   }
   auto data = Extract::RebuildSaveScreenData(*import);
   REQUIRE(data.has_value());
@@ -309,6 +351,54 @@ TEST_CASE("Save-screen text tables refuse text past their capacity",
   CHECK_FALSE(Content::BuildSaveScreenTextTable(messages).has_value());
 }
 
+TEST_CASE(
+    "Intro checkpoints retain independent card art without changing the save "
+    "payload",
+    "[save-screen][save-screen-upgrade][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("No extracted save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const auto& root = temporary.Root();
+  constexpr std::array paths{"MENU/OPMCIMG1.BIN", "MENU/OPMCIMG2.BIN"};
+  constexpr std::array ids{"image.ui.courtyard-card-icon",
+                           "image.ui.dtok-card-icon"};
+  {
+    std::ofstream entries(root / Content::DataStore::ManifestName,
+                          std::ios::app);
+    for (std::size_t index = 0; index < paths.size(); ++index) {
+      const auto bytes = ReadBytes(RealData() / "disc" / paths.at(index));
+      REQUIRE(bytes.size() == 8192);
+      WriteBytes(root / "disc" / paths.at(index), bytes);
+      entries << 4096 + 4 * index << "\t8192\traw\t" << paths.at(index) << '\n';
+    }
+    REQUIRE(entries.good());
+  }
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  const auto manifest = ManifestOf(root);
+  for (std::size_t index = 0; index < paths.size(); ++index) {
+    const auto bytes = ReadBytes(RealData() / "disc" / paths.at(index));
+    const auto loaded =
+        Content::LoadConvertedImageById(root, manifest, ids.at(index));
+    if (!loaded) FAIL(loaded.error());
+    CHECK(loaded->unreferenced);
+    CHECK(loaded->provenance.source == paths.at(index));
+    CHECK(ReadBytes(root / "disc" / paths.at(index)) == bytes);
+    const auto palette = Content::PaletteWords(loaded->image);
+    const auto pixels = Content::PackedWords(loaded->image);
+    CHECK(std::ranges::equal(std::as_bytes(std::span(palette)),
+                             std::span(bytes).subspan(0x60, 32)));
+    CHECK(std::ranges::equal(std::as_bytes(std::span(pixels)),
+                             std::span(bytes).subspan(0x80, 128)));
+  }
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  CHECK(ManifestOf(root) == manifest);
+  auto broken = ReadBytes(root / "disc" / paths.back());
+  broken[2] = std::byte{0x13};
+  WriteBytes(root / "disc" / paths.back(), broken);
+  CHECK_FALSE(Extract::ConvertSaveScreen(root, true));
+  CHECK(ManifestOf(root) == manifest);
+}
+
 TEST_CASE("Save-screen conversion rerun leaves its outputs unchanged",
           "[save-screen][extract]") {
   const auto sources = RealSources();
@@ -339,7 +429,7 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
   const fs::path strings = root / fs::path(Content::kSaveScreenTextPath);
   auto loaded = Content::LoadSaveScreenAssets(root, ManifestOf(root));
   REQUIRE(loaded.has_value());
-  CHECK(loaded->image.texels.size() == sources->image.bytes.size() / 2);
+  CHECK(loaded->image.indices.size() == sources->image.bytes.size());
   const auto load_entry = TableEntry(loaded->text, 2);
   const Bytes load_bytes(load_entry.begin(), load_entry.end());
 
@@ -353,6 +443,80 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
   REQUIRE(authored.has_value());
   const auto save_entry = TableEntry(authored->text, 0);
   CHECK(Bytes(save_entry.begin(), save_entry.end()) == load_bytes);
+}
+
+TEST_CASE(
+    "Version one save artwork upgrades both index bytes and keeps authored "
+    "assets",
+    "[save-screen][save-screen-upgrade][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("No extracted save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const auto& root = temporary.Root();
+  WriteLegacyScreen(root, *sources);
+  const auto text = AuthorStrings(root);
+  CHECK_FALSE(Content::LoadSaveScreenAssets(root, ManifestOf(root)));
+  const auto converted = Extract::ConvertSaveScreen(root, false);
+  if (!converted) FAIL(converted.error());
+  const auto loaded = Content::LoadSaveScreenAssets(root, ManifestOf(root));
+  if (!loaded) FAIL(loaded.error());
+  CHECK(loaded->image.indices.at(6) == 0x23);
+  CHECK(loaded->image.indices.at(7) == 0x81);
+  const auto ui = root / "textures" / "ui";
+  CHECK_FALSE(fs::exists(ui / "save-screen.stp.png"));
+  const auto sidecar = ReadBytes(ui / "save-screen.image.json");
+  const auto json = Content::ParseJsonText(sidecar, "save-screen");
+  if (!json) FAIL(json.error());
+  CHECK(json->at("display_name") == "My slot thumbnails");
+  CHECK(std::ranges::equal(ReadBytes(root / Content::kSaveScreenTextPath),
+                           std::as_bytes(std::span(text))));
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  CHECK(ReadBytes(ui / "save-screen.image.json") == sidecar);
+}
+
+TEST_CASE("Save artwork validates retained assets before publishing an upgrade",
+          "[save-screen][save-screen-upgrade][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("No extracted save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const auto& root = temporary.Root();
+  WriteLegacyScreen(root, *sources);
+  const auto manifest = ManifestOf(root);
+  const auto ui = root / "textures" / "ui";
+  const auto image = ReadBytes(ui / "save-screen.png");
+  constexpr std::string_view kInvalid = "{}";
+  SECTION("messages") {
+    WriteBytes(root / Content::kSaveScreenTextPath,
+               std::as_bytes(std::span(kInvalid)));
+  }
+  SECTION("icons") {
+    WriteBytes(ui / "save-file-icons.image.json",
+               std::as_bytes(std::span(kInvalid)));
+  }
+  CHECK_FALSE(Extract::ConvertSaveScreen(root, false));
+  CHECK(ManifestOf(root) == manifest);
+  CHECK(ReadBytes(ui / "save-screen.png") == image);
+  CHECK(fs::exists(ui / "save-screen.stp.png"));
+}
+
+TEST_CASE(
+    "Save artwork refuses stale palette input before replacing a version one "
+    "atlas",
+    "[save-screen][save-screen-upgrade][extract]") {
+  auto sources = RealSources();
+  if (!sources) SKIP("No extracted save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const auto& root = temporary.Root();
+  WriteLegacyScreen(root, *sources);
+  const auto manifest = ManifestOf(root);
+  const auto path = root / "textures" / "ui" / "save-screen.png";
+  const auto image = ReadBytes(path);
+  sources->data.bytes.at(3) ^= std::byte{1};
+  WriteBytes(root / "disc" / sources->data.path, sources->data.bytes);
+  CHECK_FALSE(Extract::ConvertSaveScreen(root, false));
+  CHECK(ManifestOf(root) == manifest);
+  CHECK(ReadBytes(path) == image);
+  CHECK(fs::exists(root / "textures" / "ui" / "save-screen.stp.png"));
 }
 
 TEST_CASE(

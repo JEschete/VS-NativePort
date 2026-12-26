@@ -95,7 +95,7 @@ inline constexpr std::array kCreditsTimelineConverters{
 // The save screens' images and messages (SaveScreenAssets.hpp), required
 // once the disc holds their sources.
 inline constexpr std::array kSaveScreenConverters{
-    ConverterVersion{.name = "save-screen", .version = 1},
+    ConverterVersion{.name = "save-screen", .version = 2},
 };
 inline constexpr std::array kFieldLocationsCatalogConverters{
     // Version 2: rooms by semantic id (RoomNaming.hpp); version 3: zones too.
