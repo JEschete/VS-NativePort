@@ -19,11 +19,9 @@ Item ReadItem(const Item* item, Items::ContainerWorld& records) {
 }
 
 Framework::ItemRowText FormatRow(Items::ItemHandle item, std::size_t row,
+                                 const Items::InventoryModel& inventory,
                                  Items::ContainerWorld& records,
                                  ContainerItemRowsWorld& world) {
-  const auto& inventory = records.Inventory();
-  const auto valid = inventory.Check(item);
-  if (!valid) records.Refuse(valid.error());
   auto& host = world.TextHost(inventory);
   if (host.Inventory() != &inventory) {
     world.Refuse("container row text has a different inventory owner");
@@ -79,8 +77,17 @@ std::uint32_t RowFlags(Items::ItemHandle item, ItemRowStorage storage,
 
 void BuildRow(Items::ItemHandle item, std::size_t row, ItemRowStorage storage,
               Items::ContainerWorld& records, ContainerItemRowsWorld& world) {
-  const auto text = FormatRow(item, row, records, world);
-  world.StoreRow({row, item, storage, text});
+  const auto& inventory = records.Inventory();
+  const auto label = Framework::StandaloneRow(inventory, item);
+  if (!label) records.Refuse(label.error());
+  ContainerRowOutput output{
+      .row = row, .item = item, .storage = storage, .label = *label};
+  if (output.label) {
+    output.text.row_type = output.label->row_type;
+  } else {
+    output.text = FormatRow(item, row, inventory, records, world);
+  }
+  world.StoreRow(output);
   world.AddRowFlags(row, RowFlags(item, storage, records));
 }
 }  // namespace

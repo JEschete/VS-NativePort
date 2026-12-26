@@ -110,6 +110,17 @@ struct ItemRowText {
   std::uint32_t row_type = 0;
 };
 
+struct StandaloneItemRow {
+  std::string_view name;
+  std::string_view help;
+  std::uint32_t row_type = 0;
+};
+
+// Views into the inventory's catalog. Equipment with composed descriptions
+// and identity-only import records continue through the part formatters.
+[[nodiscard]] std::expected<std::optional<StandaloneItemRow>, std::string>
+StandaloneRow(const Items::InventoryModel& inventory, Items::ItemHandle item);
+
 // The text tables, the battle string context and the native inventory whose
 // catalog and checked instances the rows use.
 class ItemTextHost {

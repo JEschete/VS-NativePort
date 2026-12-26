@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <vector>
 
 #include "Items/ContainerIndexing.hpp"
@@ -18,11 +19,16 @@ struct ItemRowsWorkspace {
       : names(count),
         descriptions(count * Framework::kRowDescriptionBufferBytes),
         types(count),
-        texts(count * 2) {}
-  std::vector<std::array<char, Framework::kItemNameBytes>> names;
-  std::vector<char> descriptions;
+        labels(count),
+        texts(count) {}
+  // The text views point into this workspace until CreateMenuRows copies them.
+  ItemRowsWorkspace(const ItemRowsWorkspace&) = delete;
+  ItemRowsWorkspace& operator=(const ItemRowsWorkspace&) = delete;
+  std::vector<std::array<std::uint8_t, Framework::kItemNameBytes>> names;
+  std::vector<std::uint8_t> descriptions;
   std::vector<int> types;
-  std::vector<char*> texts;
+  std::vector<Framework::ListTextIds> labels;
+  std::vector<Framework::RowText> texts;
 };
 
 [[nodiscard]] int FindLivePendingTransfer(Items::ItemHandle item);

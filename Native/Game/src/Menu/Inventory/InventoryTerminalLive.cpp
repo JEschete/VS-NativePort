@@ -714,26 +714,14 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     const auto item =
         Items::Inventory::ItemOccupancyId(category, slot, inventory);
     if (!item) Refuse("row formatting references a missing instance");
-    const auto direct = [&](std::string_view id, std::uint32_t flags) {
-      const auto ref = inventory.Items().Find(id);
-      const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
-      if (!definition) Refuse("item list has an unknown definition");
-      if (definition->name.empty()) return false;
+    const auto direct = Framework::StandaloneRow(inventory, *item);
+    if (!direct) Refuse(direct.error());
+    if (*direct) {
       active_rows_->text[row] = {.name = {},
                                  .description = {},
-                                 .name_id = definition->name,
-                                 .help_id = definition->help};
-      active_rows_->flags[row] = static_cast<std::int32_t>(flags);
-      return true;
-    };
-    if (category == Category::kMisc) {
-      const auto& stack = *inventory.Misc(*item);
-      if (direct(stack.definition, Framework::StackRowType(stack.count))) {
-        return;
-      }
-    } else if (category == Category::kGem &&
-               direct(inventory.Gem(*item)->definition,
-                      Framework::kGemRowType)) {
+                                 .name_id = (*direct)->name,
+                                 .help_id = (*direct)->help};
+      active_rows_->flags[row] = static_cast<std::int32_t>((*direct)->row_type);
       return;
     }
     Framework::LiveItemRowsHost texts(nullptr, &inventory);

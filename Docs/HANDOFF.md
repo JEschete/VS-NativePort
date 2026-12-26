@@ -2,7 +2,7 @@
 
 ## Current work
 
-`main` from `734cfd5ab`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `d44beea14`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
@@ -22,14 +22,15 @@ have independent editable pages. Live notifications still read the
 [bounded original subjects](https://github.com/JEschete/VS-NativePort/issues/660#issuecomment-8104601631).
 
 [Loot protection and organization](https://github.com/JEschete/VS-NativePort/issues/662#issuecomment-8105613927)
-use definition kind. The live loot list now binds loose item labels and standalone descriptions
-from the shared text catalog. Names scroll in place, not above the cursor.
+use definition kind. [Loose loot labels](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8106152780)
+scroll in place. [Inventory and shortcuts](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8106572745)
+and active and staged container lists retain standalone name and help bindings across row copies.
 
 ## Next step
 
-Carry the same names and help through the inventory and shortcut list lifetime, including the
-copied row workspace, list rebuild, selection, cancellation, inspection and release. Follow
-through container, workshop, status and rename. Keep the [authored chest route](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
+Remove the original item-number dependency from the blank weapon name fallback and composed
+equipment rows, including workshop setup, details and status. Preserve player-assigned names.
+Keep the [authored chest route](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and the post-combat save independent of stock controls. Use focused checks, not a full Debug suite.
 
 ## Open limits

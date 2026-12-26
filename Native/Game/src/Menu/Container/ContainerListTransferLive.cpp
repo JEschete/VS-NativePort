@@ -396,20 +396,17 @@ class LiveTransferWorld final : public TransferWorld {
   }
   void CreateItemMenuRows(std::int32_t count, std::int32_t row_info) override {
     auto& rows = Workspace();
-    if (count < 0 || static_cast<std::size_t>(count) > rows.types.size()) {
+    if (count < 0 || static_cast<std::size_t>(count) > rows.types.size() ||
+        static_cast<std::size_t>(count) > rows.texts.size()) {
       Refuse("item row count outside row workspace");
     }
-    Route(
-        [&](Framework::Context& ctx) {
-          const auto rows_shown = static_cast<std::size_t>(count);
-          Framework::CreateMenuRows(
-              ctx, count, row_info, RowTexts(rows.texts.data(), rows_shown),
-              std::span<const std::int32_t>(rows.types).first(rows_shown));
-        },
-        [&] {
-          Framework::CreateLiveMenuRows(count, row_info, rows.texts.data(),
-                                        rows.types.data());
-        });
+    const auto create = [&](Framework::Context& ctx) {
+      const auto shown = static_cast<std::size_t>(count);
+      Framework::CreateMenuRows(ctx, count, row_info,
+                                std::span(rows.texts).first(shown),
+                                std::span(rows.types).first(shown));
+    };
+    Route(create, [&] { Framework::WithLiveContext(create); });
   }
   void ReleaseItemRows() override { workspace_.reset(); }
   void RestoreItemRows(Category category) override {

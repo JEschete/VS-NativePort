@@ -422,6 +422,41 @@ std::optional<ItemRowText> GemSlotRow(ItemRowsHost& host,
 }
 }  // namespace
 
+std::expected<std::optional<StandaloneItemRow>, std::string> StandaloneRow(
+    const Items::InventoryModel& inventory, Items::ItemHandle item) {
+  if (const auto valid = inventory.Check(item); !valid) {
+    return std::unexpected(valid.error());
+  }
+  std::string_view id;
+  std::uint32_t flags = 0;
+  if (const auto* stack = inventory.Misc(item)) {
+    id = stack->definition;
+    flags = StackRowType(stack->count);
+  } else if (const auto* gem = inventory.Gem(item)) {
+    id = gem->definition;
+    flags = kGemRowType;
+  } else if (const auto* armor = inventory.Armor(item);
+             armor && armor->category == kAccessoryCategory) {
+    id = armor->definition;
+    Items::EquipmentPart part;
+    if (auto read =
+            Items::ReadInventoryArmorStats(part, *armor, inventory.Items());
+        !read) {
+      return std::unexpected(read.error());
+    }
+    flags = PartRowType(part.category + kArmorIconBase, part.material);
+  } else {
+    return std::nullopt;
+  }
+  const auto ref = inventory.Items().Find(id);
+  const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+  if (!definition) {
+    return std::unexpected("item list has an unknown definition");
+  }
+  if (definition->name.empty()) return std::nullopt;
+  return StandaloneItemRow{definition->name, definition->help, flags};
+}
+
 // decomp: MAINMENU.PRG vs_mainMenu_getEquipmentMaxStats
 // (src/MENU/MAINMENU.PRG/C48.c:94)
 int EquipmentTitleRanks(const Items::ClassAffinityCurrent& totals) {

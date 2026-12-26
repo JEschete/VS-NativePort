@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -26,6 +27,7 @@ struct ContainerRowOutput {
   Items::ItemHandle item{};
   ItemRowStorage storage{};
   Framework::ItemRowText text{};
+  std::optional<Framework::StandaloneItemRow> label{};
 };
 
 // Captured rows keep complete handles. Rebinding an active owner refuses old

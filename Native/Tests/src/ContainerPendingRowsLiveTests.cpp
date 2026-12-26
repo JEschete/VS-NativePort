@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -117,9 +118,12 @@ TEST_CASE(
   rows::RebuildLivePendingTransfers();
   REQUIRE(fixture.Build(kPendingCategory) == 1);
   REQUIRE(replacement.items_to_transfer[0] == item);
+  REQUIRE(fixture.workspace.texts[0].name.size() == framework::kItemNameBytes);
   REQUIRE(std::ranges::equal(
-      std::span(fixture.workspace.names[0]).first(framework::kItemNameRowBytes),
-      std::span(VS::Menu::Framework::ItemNames()[data::kMiscId + 1])));
+      std::as_bytes(
+          fixture.workspace.texts[0].name.first(framework::kItemNameRowBytes)),
+      std::as_bytes(
+          std::span(VS::Menu::Framework::ItemNames()[data::kMiscId + 1]))));
   REQUIRE(fixture.containers.storage->items_to_transfer.empty());
 }
 
@@ -137,15 +141,19 @@ TEST_CASE(
   const auto weapon = model::Handle(owner.items, Table::kWeapon);
   model::Accept(owner.items.SetEquipped(weapon, true));
   REQUIRE(fixture.Build(0) == 1);
-  REQUIRE(fixture.workspace.texts[0] == fixture.workspace.names[0].data());
+  REQUIRE(fixture.workspace.texts[0].name.data() ==
+          fixture.workspace.names[0].data());
   const auto& name = owner.items.Weapon(weapon)->name;
+  REQUIRE(fixture.workspace.texts[0].name.size() >= name.size());
   REQUIRE(std::ranges::equal(
-      std::span(fixture.workspace.names[0]).first(name.size()), name));
-  REQUIRE(static_cast<std::uint8_t>(fixture.workspace.names[0][name.size()]) ==
+      std::as_bytes(fixture.workspace.texts[0].name.first(name.size())),
+      std::as_bytes(std::span(name))));
+  REQUIRE(fixture.workspace.names[0][name.size()] ==
           VS::Render::kTextTerminator);
   REQUIRE((fixture.workspace.types[0] & data::kRestrictionMask) ==
           data::kEquipped);
-  REQUIRE(fixture.workspace.texts[1] == fixture.workspace.descriptions.data());
+  REQUIRE(fixture.workspace.texts[0].description.data() ==
+          fixture.workspace.descriptions.data());
 }
 
 TEST_CASE(
@@ -173,15 +181,83 @@ TEST_CASE(
   }
   owner.RebuildOrders();
   REQUIRE(fixture.Build(kMiscCategory) == data::kRowCount);
-  REQUIRE(fixture.workspace.texts[fixture.workspace.texts.size() - 2] ==
+  REQUIRE(fixture.workspace.texts.back().name.data() ==
           fixture.workspace.names.back().data());
+  REQUIRE(fixture.workspace.texts.back().name.size() ==
+          framework::kItemNameBytes);
   REQUIRE(std::ranges::equal(
-      std::span(fixture.workspace.names.back())
-          .first(framework::kItemNameRowBytes),
-      std::span(VS::Menu::Framework::ItemNames()[data::kMiscId])));
-  REQUIRE(fixture.workspace.texts.back() ==
+      std::as_bytes(fixture.workspace.texts.back().name.first(
+          framework::kItemNameRowBytes)),
+      std::as_bytes(
+          std::span(VS::Menu::Framework::ItemNames()[data::kMiscId]))));
+  REQUIRE(fixture.workspace.texts.back().description.data() ==
           fixture.workspace.descriptions.data() +
               (data::kRowCount - 1) * framework::kRowDescriptionBufferBytes);
+}
+
+namespace {
+auto NamedRowCatalog() {
+  return std::make_shared<const VS::Content::ItemCatalog>(
+      model::Take(VS::Content::ItemCatalog::Create({
+          {.id = "consumable.tea",
+           .kind = VS::Content::ItemKind::kConsumable,
+           .name = "text.tea",
+           .help = "text.tea.help"},
+          {.id = "gem.amber",
+           .kind = VS::Content::ItemKind::kGem,
+           .name = "text.amber",
+           .help = "text.amber.help"},
+          {.id = "accessory.charm",
+           .kind = VS::Content::ItemKind::kAccessory,
+           .name = "text.charm",
+           .help = "text.charm.help"},
+      })));
+}
+void PopulateNamedRows(LiveFixture& fixture) {
+  auto& storage = *fixture.containers.storage;
+  const auto catalog = NamedRowCatalog();
+  auto& owner = storage.container;
+  owner.items = model::Take(
+      VS::Items::InventoryModel::Create(catalog, VS::Items::kStoragePolicy));
+  model::Take(owner.items.Add(VS::Items::MiscItem{"consumable.tea", 4}));
+  owner.RebuildOrders();
+  storage.staged_transfer = model::Take(
+      VS::Items::InventoryModel::Create(catalog, VS::Items::kStoragePolicy));
+  storage.items_to_transfer = {model::Take(storage.staged_transfer.Add(
+      VS::Items::GemItem{.definition = "gem.amber"}))};
+}
+}  // namespace
+
+TEST_CASE("Active and pending container labels keep their native owners",
+          "[container-pending-rows-live][named-container-rows][F02982]") {
+  LiveFixture fixture;
+  PopulateNamedRows(fixture);
+  REQUIRE(fixture.Build(kMiscCategory) == 1);
+  const auto& text = fixture.workspace.texts.front();
+  CHECK(text.name_id == "text.tea");
+  CHECK(text.help_id == "text.tea.help");
+  CHECK(fixture.workspace.types.front() == 4 << 9);
+  REQUIRE(fixture.Build(kPendingCategory) == 1);
+  CHECK(text.name_id == "text.amber");
+  CHECK(text.help_id == "text.amber.help");
+  CHECK((text.name.empty() && text.description.empty()));
+}
+
+TEST_CASE("Unnumbered accessory rows resolve the icon and reject stale handles",
+          "[named-container-rows][inventory-rows]") {
+  auto inventory = model::Take(VS::Items::InventoryModel::Create(
+      NamedRowCatalog(), VS::Items::kStoragePolicy));
+  const auto charm = model::Take(
+      inventory.Add(VS::Items::ArmorItem{.definition = "accessory.charm",
+                                         .category = 7,
+                                         .material = "material.none"}));
+  const auto label = model::Take(framework::StandaloneRow(inventory, charm));
+  if (!label) FAIL("accessory has no native row");
+  CHECK(label->name == "text.charm");
+  CHECK(label->help == "text.charm.help");
+  CHECK(label->row_type >> 26 == 21);
+  model::Accept(inventory.Remove(charm));
+  CHECK_FALSE(framework::StandaloneRow(inventory, charm));
 }
 
 TEST_CASE("F02985 controller allocates the full native row workspace",

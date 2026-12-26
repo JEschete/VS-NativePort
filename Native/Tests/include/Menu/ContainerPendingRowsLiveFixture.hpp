@@ -100,9 +100,10 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
     return rows::BuildLiveItemRows(category, workspace);
   }
   void Show(int category, int count) {
-    framework::CreateLiveMenuRows(count, (category + kListMenu) | kListInfo,
-                                  workspace.texts.data(),
-                                  workspace.types.data());
+    framework::WithLiveContext([&](framework::Context& ctx) {
+      framework::CreateMenuRows(ctx, count, (category + kListMenu) | kListInfo,
+                                workspace.texts, workspace.types);
+    });
   }
   int Frame(std::uint32_t buttons = 0) {
     ResetFrame();

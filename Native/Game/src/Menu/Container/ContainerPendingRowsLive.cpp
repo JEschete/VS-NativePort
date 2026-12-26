@@ -56,8 +56,7 @@ class LiveWorld final : public ContainerItemRowsWorld {
   }
   std::span<std::uint8_t> Description(std::size_t row) override {
     auto& rows = Rows(row);
-    return std::span(reinterpret_cast<std::uint8_t*>(rows.descriptions.data()),
-                     rows.descriptions.size())
+    return std::span(rows.descriptions)
         .subspan(row * Framework::kRowDescriptionBufferBytes,
                  Framework::kRowDescriptionBufferBytes);
   }
@@ -69,40 +68,41 @@ class LiveWorld final : public ContainerItemRowsWorld {
     if (owner == nullptr || !owner->Check(output.item)) {
       Refuse("container row has a stale or foreign inventory owner");
     }
-    auto* const buffer = Description(output.row).data();
-    auto* const target = rows.texts.data() + output.row * 2;
-    if (output.text.name) {
-      if (output.text.name->source == Framework::TextSource::kNone) {
-        target[0] = nullptr;
-      } else {
-        const auto source =
-            ResolveText(*output.text.name, *owner, Description(output.row));
-        // List rows copy 26 bytes, even from a shorter native name.
-        auto& name = rows.names[output.row];
-        name.fill(static_cast<char>(Render::kTextTerminator));
-        std::copy_n(source.begin(),
-                    std::min(source.size(), Framework::kRowNameCopyBytes),
-                    name.begin());
-        target[0] = name.data();
-      }
-    }
-    if (output.text.description) {
-      if (output.text.description->source == Framework::TextSource::kNone) {
-        target[1] = nullptr;
-      } else {
-        const auto source = ResolveText(*output.text.description, *owner,
-                                        Description(output.row));
-        std::array<char, Framework::kRowDescriptionBufferBytes> description;
-        description.fill(static_cast<char>(Render::kTextTerminator));
-        std::copy_n(
-            source.begin(),
-            std::min(source.size(), Framework::kRowDescriptionCopyBytes),
-            description.begin());
-        std::ranges::copy(description, reinterpret_cast<char*>(buffer));
-        target[1] = reinterpret_cast<char*>(buffer);
-      }
-    }
+    auto& target = rows.texts[output.row];
+    auto& label = rows.labels[output.row];
+    target = {};
+    label = {};
     rows.types[output.row] = static_cast<int>(output.text.row_type);
+    if (output.label) {
+      label.name = output.label->name;
+      target.name_id = label.name;
+      target.help_id = label.help.emplace(output.label->help);
+      return;
+    }
+    if (output.text.name &&
+        output.text.name->source != Framework::TextSource::kNone) {
+      const auto source =
+          ResolveText(*output.text.name, *owner, Description(output.row));
+      auto& name = rows.names[output.row];
+      name.fill(Render::kTextTerminator);
+      std::copy_n(source.begin(),
+                  std::min(source.size(), Framework::kRowNameCopyBytes),
+                  name.begin());
+      target.name = name;
+    }
+    if (output.text.description &&
+        output.text.description->source != Framework::TextSource::kNone) {
+      auto buffer = Description(output.row);
+      const auto source = ResolveText(*output.text.description, *owner, buffer);
+      std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes>
+          description;
+      description.fill(Render::kTextTerminator);
+      std::copy_n(source.begin(),
+                  std::min(source.size(), Framework::kRowDescriptionCopyBytes),
+                  description.begin());
+      std::ranges::copy(description, buffer.begin());
+      target.description = buffer;
+    }
   }
   void AddRowFlags(std::size_t row, std::uint32_t flags) override {
     auto& type = Rows(row).types[row];
@@ -116,9 +116,9 @@ class LiveWorld final : public ContainerItemRowsWorld {
   }
 
  private:
-  std::span<const char> ResolveText(Framework::TextRef text,
-                                    const Items::InventoryModel& owner,
-                                    std::span<const std::uint8_t> buffer) {
+  std::span<const std::uint8_t> ResolveText(
+      Framework::TextRef text, const Items::InventoryModel& owner,
+      std::span<const std::uint8_t> buffer) {
     if (!host_) Refuse("missing native container text host");
     std::span<const std::uint8_t> source;
     switch (text.source) {
@@ -150,12 +150,13 @@ class LiveWorld final : public ContainerItemRowsWorld {
       source =
           source.first(std::min(source.size(), Framework::kItemNameRowBytes));
     }
-    return {reinterpret_cast<const char*>(source.data()), source.size()};
+    return source;
   }
 
   ItemRowsWorkspace& Rows(std::size_t row) {
     if (rows_ == nullptr || row >= rows_->types.size() ||
-        row >= rows_->names.size() || rows_->texts.size() / 2 <= row ||
+        row >= rows_->names.size() || row >= rows_->texts.size() ||
+        row >= rows_->labels.size() ||
         rows_->descriptions.size() / Framework::kRowDescriptionBufferBytes <=
             row) {
       Refuse("container row outside its native workspace");
