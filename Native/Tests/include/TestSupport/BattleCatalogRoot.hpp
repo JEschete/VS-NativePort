@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <tuple>
+#include <utility>
 
 #include "Content/ActionCategoryCatalog.hpp"
 #include "Content/StatusCatalog.hpp"
@@ -52,11 +55,14 @@ class BattleCatalogRoot : public ScratchDataRoot {
   // Requires `actions` to hold the actions its Break Arts name.
   std::optional<Content::LearningCatalog> learning;
   void Publish() const {
-    Write(Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
-    PublishBattleCatalogs(Root(), status, categories,
-                          actions ? &*actions : nullptr,
-                          learning ? &*learning : nullptr);
-    Open();
+    PublishCached(std::tie(status, categories, actions, learning),
+                  [this](const std::filesystem::path& root) {
+                    WriteTestFile(root, Content::DataStore::ManifestName,
+                                  "lba\tsize\tform\tpath\n");
+                    PublishBattleCatalogs(root, status, categories,
+                                          actions ? &*actions : nullptr,
+                                          learning ? &*learning : nullptr);
+                  });
   }
 };
 }  // namespace VS::test_support

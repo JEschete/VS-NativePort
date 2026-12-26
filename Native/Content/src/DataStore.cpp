@@ -83,8 +83,13 @@ struct SharedStore {
   std::shared_ptr<DataStore> store;
 };
 
-SharedStore& SharedInstance() {
-  static SharedStore shared;
+struct SharedStores {
+  SharedStore assets;
+  std::vector<SharedStore> fixtures;
+};
+
+SharedStores& SharedInstance() {
+  static SharedStores shared;
   return shared;
 }
 
@@ -1108,17 +1113,36 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
 }
 
 std::expected<void, std::string> DataStore::OpenShared(const fs::path& root) {
-  SharedStore& shared = SharedInstance();
+  auto& [assets, fixtures] = SharedInstance();
   const auto key = SharedRootOf(root);
   const auto stamps = StampsOf(root);
-  if (shared.store && shared.root == key && shared.stamps == stamps) {
-    Instance() = shared.store;
-    return {};
+  if (assets.store && assets.root == key) {
+    if (assets.stamps == stamps) {
+      Instance() = assets.store;
+      return {};
+    }
+    assets = {};
+  }
+  const auto cached = std::ranges::find(fixtures, key, &SharedStore::root);
+  if (cached != fixtures.end()) {
+    if (cached->stamps == stamps) {
+      std::rotate(fixtures.begin(), cached, cached + 1);
+      Instance() = fixtures.front().store;
+      return {};
+    }
+    fixtures.erase(cached);
   }
   if (auto opened = Open(root); !opened) {
     return opened;
   }
-  shared = {.root = key, .stamps = stamps, .store = Instance()};
+  SharedStore entry{.root = key, .stamps = stamps, .store = Instance()};
+  if (entry.store->Catalog() != nullptr) {
+    assets = std::move(entry);
+  } else {
+    constexpr std::size_t kSharedFixtures = 16;
+    if (fixtures.size() == kSharedFixtures) fixtures.pop_back();
+    fixtures.insert(fixtures.begin(), std::move(entry));
+  }
   return {};
 }
 

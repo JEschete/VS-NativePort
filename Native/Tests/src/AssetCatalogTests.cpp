@@ -816,6 +816,29 @@ TEST_CASE("OpenShared shares one store across spellings of its root",
   CHECK(Content::DataStore::Get() == shared);
 }
 
+TEST_CASE("OpenShared preserves the asset generation across scratch churn",
+          "[content][asset-catalog]") {
+  const Content::DataStore::ScopedOverride restore;
+  const DataRoot root;
+  root.WriteManifest(RawEntries());
+  root.WriteCatalogs(AssetsJson(), AudioJson());
+  const auto* shared = OpenSharedAt(root);
+  REQUIRE(shared != nullptr);
+  REQUIRE(shared->Catalog() != nullptr);
+  const auto generation = shared->Catalog()->Generation();
+  for (int i = 0; i < 20; ++i) {
+    const auto scratch = root.Path() / std::to_string(i);
+    fs::create_directory(scratch);
+    fs::copy_file(root.Path() / Content::DataStore::ManifestName,
+                  scratch / Content::DataStore::ManifestName);
+    REQUIRE(Content::DataStore::OpenShared(scratch));
+  }
+  const auto* reopened = OpenSharedAt(root);
+  REQUIRE(reopened != nullptr);
+  REQUIRE(reopened->Catalog() != nullptr);
+  CHECK(reopened->Catalog()->Generation() == generation);
+}
+
 TEST_CASE("OpenShared survives a plain Open that issues a new generation",
           "[content][asset-catalog]") {
   const Content::DataStore::ScopedOverride restore;

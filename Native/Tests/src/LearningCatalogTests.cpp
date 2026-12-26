@@ -138,6 +138,29 @@ TEST_CASE(
       extract::DecodeLearning(std::span(bytes).first(bytes.size() - 1)));
 }
 
+TEST_CASE("Shared learning publications isolate private layers and edits",
+          "[learning-catalog]") {
+  LearningRoot base;
+  base.Publish();
+  const auto* original = content::DataStore::Get();
+  REQUIRE(original != nullptr);
+  LearningRoot other;
+  other.Publish();
+  CHECK(content::DataStore::Get() == original);
+  other.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  other.Write("mod/catalogs/battle/break-art-learning.csv",
+              "id,required_weapon_kills\nlearning.whistle-sting,70501\n");
+  other.Open();
+  CHECK(battle::LiveBreakArtRequirement(1, 0) == 70501);
+  other.Publish();
+  CHECK(battle::LiveBreakArtRequirement(1, 0) == 70501);
+  base.Publish();
+  CHECK(content::DataStore::Get() == original);
+  CHECK(battle::LiveBreakArtRequirement(1, 0) == 100);
+}
+
 TEST_CASE(
     "Learning native definitions validate semantic action category and choice "
     "references",

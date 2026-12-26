@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "Content/ActionCatalog.hpp"
@@ -78,16 +79,20 @@ class LearningRoot : public ScratchDataRoot {
   Content::LearningCatalog definitions;
   Content::ActionCatalog actions = SyntheticActions().definitions;
   void Publish() const {
-    Write(Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
-    Content::ConversionManifest manifest;
-    auto published = actions;
-    AddBreakArtActions(definitions, published);
-    AddActionCategoryCatalog(Root(), OriginalActionCategories(), manifest);
-    AddActionCatalog(Root(), published, manifest);
-    AddLearningCatalog(Root(), definitions, manifest);
-    auto written = Extract::WriteConversionManifest(Root(), manifest);
-    if (!written) FAIL(written.error());
-    Open();
+    PublishCached(
+        std::tie(definitions, actions),
+        [this](const std::filesystem::path& root) {
+          WriteTestFile(root, Content::DataStore::ManifestName,
+                        "lba\tsize\tform\tpath\n");
+          Content::ConversionManifest manifest;
+          auto published = actions;
+          AddBreakArtActions(definitions, published);
+          AddActionCategoryCatalog(root, OriginalActionCategories(), manifest);
+          AddActionCatalog(root, published, manifest);
+          AddLearningCatalog(root, definitions, manifest);
+          auto written = Extract::WriteConversionManifest(root, manifest);
+          if (!written) FAIL(written.error());
+        });
   }
 };
 }  // namespace VS::test_support

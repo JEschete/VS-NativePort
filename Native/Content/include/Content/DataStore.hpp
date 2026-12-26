@@ -112,11 +112,11 @@ class DataStore {
   // Open for read-only callers that repeatedly need the same extracted data
   // (the Debug test suite's real-data fixtures): the first call opens `root`;
   // later calls publish that same store again, with the same asset handle
-  // generation, until files.tsv or manifest.json changes or another root is
-  // asked for; relative, absolute and dotted spellings of one directory are
-  // the same root. The store is immutable once open. Use Open when a caller
-  // needs a fresh generation or reads a store it will edit. Not concurrent
-  // with Open or other overrides.
+  // generation, until files.tsv or manifest.json changes or the store is
+  // evicted. The latest asset catalog stays shared independently of a bounded
+  // cache of lightweight stores without assets. Relative, absolute and dotted
+  // spellings of one directory are the same root. Use Open for a fresh
+  // generation or a store to edit. Not concurrent with Open or overrides.
   static std::expected<void, std::string> OpenShared(
       const std::filesystem::path& root);
   static const DataStore* Get();

@@ -112,7 +112,7 @@ inline void FillOriginal(std::size_t index, const std::string& name,
 // A valid 256-action table whose every field varies with the action's index,
 // with the offline bits the catalog does not keep. Names are letters only so
 // they are distinct; action 0 is the untitled placeholder.
-inline Extract::ImportedActions SyntheticActions() {
+inline Extract::ImportedActions BuildSyntheticActions() {
   Extract::ImportedActions imported;
   const auto names = synthetic_actions::Names();
   const auto identities = Content::ActionIdentities(names);
@@ -136,6 +136,12 @@ inline Extract::ImportedActions SyntheticActions() {
                                     imported.originals[index]);
   }
   return imported;
+}
+
+// A copy of the synthetic table, built once per process.
+inline Extract::ImportedActions SyntheticActions() {
+  static const auto built = BuildSyntheticActions();
+  return built;
 }
 
 // The SLUS_010.40 stand-in that holds a synthetic action section.
