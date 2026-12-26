@@ -109,6 +109,13 @@ class SecondaryEffectSink {
   SecondaryEffectSink& operator=(SecondaryEffectSink&&) = default;
 };
 
+// Secondary scripts are separate from primary effect packages. A native
+// action's runtime index is not a script number.
+struct ActionImpactBinding {
+  std::uint16_t script;
+  std::uint8_t prerequisite;
+};
+
 // The queued action, its targets and the skeleton and sound services the
 // action hit effects use.
 class ActionImpactWorld : public SecondaryEffectSink {
@@ -118,8 +125,7 @@ class ActionImpactWorld : public SecondaryEffectSink {
   // The queued action's target `index`; nullopt past the action's targets.
   [[nodiscard]] virtual std::optional<ImpactTarget> QueuedTarget(
       std::size_t index) = 0;
-  // A missing rule is distinct from a published hit with prerequisite zero.
-  [[nodiscard]] virtual std::optional<std::uint8_t> HitPrerequisite(
+  [[nodiscard]] virtual std::optional<ActionImpactBinding> ImpactBinding(
       std::int32_t action) = 0;
   // func_800A152C: the bone tag of `actor`'s `limb` of `kind`.
   [[nodiscard]] virtual std::int32_t BoneTag(std::uint8_t actor,
@@ -131,7 +137,7 @@ class ActionImpactWorld : public SecondaryEffectSink {
 
 // The bone tag kind a hit effect's actor endpoint uses.
 inline constexpr std::int32_t kHitEffectBoneTagKind = 2;
-// Actions below this have a definition whose prerequisite chooses the effect.
+// Scripts below this use the first hit's prerequisite to choose the effect.
 inline constexpr std::int32_t kImpactDefinedActions = 0x28;
 // Actions below this use the default hit effect for plain impacts.
 inline constexpr std::int32_t kDefaultHitActions = 0x16;

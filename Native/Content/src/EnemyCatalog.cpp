@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -374,10 +375,14 @@ bool NoActionField(const TableRow& row, std::size_t column) {
 std::expected<void, std::string> CheckActionReferences(
     const OrderedSets& sets, const ActionCatalog& catalog) {
   std::set<std::string_view> ids;
-  for (const auto& rule : catalog.actions) {
-    if (!rule.id.empty() && !ids.insert(rule.id).second) {
-      return std::unexpected("enemies: duplicate action identity '" + rule.id +
-                             "'");
+  for (const auto rules :
+       {std::span<const ActionRule>(catalog.actions),
+        std::span<const ActionRule>(catalog.native_actions)}) {
+    for (const auto& rule : rules) {
+      if (!rule.id.empty() && !ids.insert(rule.id).second) {
+        return std::unexpected("enemies: duplicate action identity '" +
+                               rule.id + "'");
+      }
     }
   }
   for (const auto& entry : sets) {

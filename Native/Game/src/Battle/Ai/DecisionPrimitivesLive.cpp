@@ -64,16 +64,6 @@ const VS::Content::ActionRule& RequireActionRule(std::size_t runtime_index) {
   return *rule;
 }
 
-ActionCandidate CandidateOf(
-    const VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  Require(candidate != nullptr, "AI decision gate requires a candidate");
-  ActionCandidate result(std::bit_cast<ActionCandidate::Words>(*candidate));
-  if (const auto index = VS::Actors::LiveActorCandidateActionSlot(candidate)) {
-    result.SetSelection(*index);
-  }
-  return result;
-}
-
 ActionCooldown CooldownOf(const VS::Battle::Ai::ActorAiState& state) {
   return {.uses_room_action_delay = state.temporary_ashley_alliance != 0,
           .action_delay = state.action_delay,
@@ -259,7 +249,7 @@ class LiveCandidateRandom final : public CandidateRandom {
 bool DoesLiveActionRequireCooldown(
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  const ActionCandidate typed = CandidateOf(candidate);
+  const ActionCandidate typed = ReadLiveActionCandidate(candidate);
   return DoesActionRequireCooldown(CooldownOf(StateOf(state)), typed,
                                    HasGimmick(typed.TargetId()));
 }
@@ -267,7 +257,7 @@ bool DoesLiveActionRequireCooldown(
 bool IsLiveActionCooldownReady(
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  const ActionCandidate typed = CandidateOf(candidate);
+  const ActionCandidate typed = ReadLiveActionCandidate(candidate);
   return IsActionCooldownReady(CooldownOf(StateOf(state)), typed,
                                HasGimmick(typed.TargetId()));
 }
@@ -289,7 +279,7 @@ bool CanExecuteLiveActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
   const LiveExecutionHost host(frame, StateOf(state));
   const std::optional<bool> executable =
-      CanExecuteActionCandidate(host, CandidateOf(candidate));
+      CanExecuteActionCandidate(host, ReadLiveActionCandidate(candidate));
   Require(executable.has_value(),
           "AI execution check requires Ashley's and each hostile's model");
   return *executable;
@@ -343,7 +333,7 @@ void CacheLiveFallbackActionCandidate(
     std::size_t limb_count) {
   Require(action != nullptr, "AI fallback cache requires an action");
   LiveFallbackCache cache(workspace, limb_count);
-  auto value = CandidateOf(candidate);
+  auto value = ReadLiveActionCandidate(candidate);
   if (selection) value.SetSelection(*selection);
   Require(CacheFallbackActionCandidate(
               cache, value,
@@ -386,7 +376,7 @@ bool CanApproachLiveEngagedTarget(
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
   const VS::Battle::Ai::ActorAiState& actor = StateOf(state);
-  const ActionCandidate typed = CandidateOf(candidate);
+  const ActionCandidate typed = ReadLiveActionCandidate(candidate);
   std::optional<EngagementRoster> roster;
   if (frame.room) roster = frame.room->engagement;
   const std::optional<bool> approach = CanApproachEngagedTarget(

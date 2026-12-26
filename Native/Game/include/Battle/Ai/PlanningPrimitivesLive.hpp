@@ -33,6 +33,8 @@ struct PlanningWorkspace;
 // captured FrameContext. Invalid input is diagnosed: required legacy contracts
 // abort; fallible planning operations report failure.
 namespace VS::Battle::Ai {
+[[nodiscard]] ActionCandidate ReadLiveActionCandidate(
+    const ActionCandidateRecord* candidate);
 std::optional<bool> RefreshLiveActionCandidateReadiness(
     VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state);
 bool ApplyLiveSimulatedActionResults(

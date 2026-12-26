@@ -82,19 +82,16 @@ struct Actor {
   VS::Actors::ActorRecord* second_body;
 };
 
-// One limb action slot: the action and its effect model.
+// The action is a native runtime index, not the imported halfword.
 // decomp: Actor_unk8C0 (src/BATTLE/BATTLE.PRG/actor.h:12-17; formerly
 // vs_battle_actor_unk8C0)
 struct ActionSlot {
-  std::uint16_t action_id;
+  std::int32_t action_id;
   std::int8_t index : 4;
   std::int8_t effect_model_id : 4;
   std::int8_t opaque3;
   friend bool operator==(const ActionSlot&, const ActionSlot&) = default;
 };
-inline constexpr std::size_t kActionSlotBytes = 0x4;
-static_assert(sizeof(ActionSlot) == kActionSlotBytes,
-              "ActionSlot must keep its PS1 layout");
 
 inline constexpr std::size_t kLimbTypeCount = 4;
 inline constexpr std::size_t kLimbAffinityCount = 8;

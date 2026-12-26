@@ -1961,12 +1961,14 @@ TEST_CASE("Enemy actions require actual dependencies not just SQL identities",
   const auto cached = EnemyDatabase(root);
   CHECK(cached.CacheHit());
   auto dependencies = EnemyDependencies();
-  const bool duplicate = GENERATE(false, true);
-  if (duplicate) {
+  SECTION("duplicate original") {
     dependencies.actions.actions[2] = dependencies.actions.actions[1];
-  } else {
-    dependencies.actions.actions[1].id = "action.other";
   }
+  SECTION("native action aliases an original") {
+    dependencies.actions.native_actions.push_back(
+        dependencies.actions.actions[1]);
+  }
+  SECTION("missing") { dependencies.actions.actions[1].id = "action.other"; }
   const auto refused = content::EnemyCatalog::Load(
       cached, std::move(dependencies), SpeciesNames(), SpeciesBody);
   if (refused) FAIL("Invalid action snapshot was accepted");
@@ -5939,6 +5941,25 @@ TEST_CASE("Enemy templates refuse what the live template cannot hold",
   CAPTURE(built.error());
   CHECK(built.error().starts_with(fixture.binding.enemy));
   CHECK(built.error().contains(refusal));
+}
+
+TEST_CASE("Enemy templates bind a native-only action by identity",
+          "[enemy-templates][enemy-actions]") {
+  TemplateFixture fixture;
+  auto native = fixture.resources.actions.actions.at(1);
+  native.id = "action.native-strike";
+  fixture.resources.actions.native_actions.push_back(native);
+  fixture.author = [](auto& imported) {
+    auto& rows = ImportedRows(imported, "enemy-actions");
+    const auto& spec = content::EnemyActionTableSpec();
+    for (auto& row : rows) {
+      if (TemplateCell(spec, row, "action") == "action.fixture-1") {
+        SetTemplateCell(spec, row, "action", "action.native-strike");
+      }
+    }
+  };
+  const auto built = VS::test_support::Required(fixture.Build());
+  CHECK(built.limbs.at(2).actions.at(3).action_id == 256);
 }
 
 TEST_CASE("Enemy templates retain more than four actions per part",

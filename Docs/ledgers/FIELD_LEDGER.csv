@@ -3125,7 +3125,7 @@ T00349.016,T00349,_zudData_t,16,battleSeqLen,0,int,,,,battle_sequence.bytes,Name
 T00350.000,T00350,actionCandidateEntry,0,score,0,int,,,,score,"Candidate score; candidates are sorted by it, highest first",med,native-refs:read;source:native:Native\Game\src\Battle\Ai\ActionRecords.hpp:15;reader:VS::Battle::Ai::LiveCandidateRanking::LiveCandidateRanking Native/Game/src/Battle/Ai/PlanningPrimitivesLive.cpp:1339;uses:Native/Game/src/Battle/Ai/PlanningPrimitives.cpp:954;src/BATTLE/BATTLE.PRG/7399C.s:167 func_800DC3CC;src/BATTLE/BATTLE.PRG/74088.c:505 func_800DD918;declaration-only;source:6FC00.c:494
 T00350.001,T00350,actionCandidateEntry,1,row,0,unsigned int,3,,,row,Named in the fork; see cited use,med,source:6FC00.c:526
 T00350.002,T00350,actionCandidateEntry,2,column,0,unsigned int,2,,,column,Named in the fork; see cited use,med,source:6FC00.c:526
-T00350.003,T00350,actionCandidateEntry,3,action,0,unsigned int,8,,,action,Named in the fork; see cited use,med,source:74088.c:1382
+T00350.003,T00350,actionCandidateEntry,3,action,0,unsigned int,8,,,action,Compatibility action byte; ranking reads the full actor-owned selection when present (#647),med,source:74088.c:1382
 T00350.004,T00350,actionCandidateEntry,4,threshold,0,unsigned int,16,,,threshold,Named in the fork; see cited use,med,source:6FC00.c:524
 T00350.005,T00350,actionCandidateEntry,5,pad29,1,unsigned int,3,,,reserved7_bit5,Not used by native code; kept for the original layout,med,native-refs:none;source:native:Native\Game\src\Battle\Ai\ActionRecords.hpp:20;declaration-only;source:6FC00.c:495
 T00350.006,T00350,actionCandidateEntry,6,distanceSquared,0,unsigned int,,,,distance_squared,Named in the fork; see cited use,med,source:71618.c:530
@@ -4528,7 +4528,7 @@ T00516.010,T00516,func_800DC888_t,10,unk16,1,short,,,maxShieldDp,shield_max_dp,S
 T00517.000,T00517,func_800DCAA0_t,0,unk0,1,int,,,,opaque0,Not used by native code; kept for the original layout,med,native-refs:none;source:native:Native\Game\src\Battle\Ai\AiState.hpp:82;source:74088.c:633
 T00517.001,T00517,func_800DCAA0_t,1,unk4_0,1,u_int,3,,,row,Named in the fork; see cited use (same bits as T00350 row),med,source:74088.c:921
 T00517.002,T00517,func_800DCAA0_t,2,unk4_3,1,u_int,2,,,column,Named in the fork; see cited use (same bits as T00350 column),med,source:74088.c:920
-T00517.003,T00517,func_800DCAA0_t,3,unk4_5,1,u_int,8,,,action,Named in the fork; see cited use (same bits as T00350 action),med,source:71618.c:1109
+T00517.003,T00517,func_800DCAA0_t,3,unk4_5,1,u_int,8,,,action,Compatibility action byte; wider IDs travel with ActorActionSlotSelection (#647),med,source:71618.c:1109
 T00517.004,T00517,func_800DCAA0_t,4,unk4_13,1,u_int,16,,,threshold,Named in the fork; see cited use (same bits as T00350 threshold),med,source:71618.c:632
 T00517.005,T00517,func_800DCAA0_t,5,unk4_29,1,u_int,3,,,reserved7_bit5,Not used by native code; kept for the original layout,med,native-refs:none;source:native:Native\Game\src\Battle\Ai\AiState.hpp:87;declaration-only;source:6F014.c:104
 T00517.006,T00517,func_800DCAA0_t,6,unk8,1,int,,,,distance_squared,Named in the fork; see cited use (same bits as T00350 distanceSquared),med,source:71618.c:663
@@ -5782,7 +5782,7 @@ T00635.002,T00635,vs_battle_actor_dat2,2,unk6C,1,MATRIX[8],,,,reserved_6c,Retire
 T00635.003,T00635,vs_battle_actor_dat2,3,unk16C,1,int,,,,object_info,Object header; bits 0-2 select object ID 2 or 4 for an AI special slot,high,native:Field::GimmickInstance::object_info;reader:VS::Battle::Ai::LiveCreationHost::ModelObjectWord; allocation-relative offset read retired (#55);source:146C.h:612
 T00635.004,T00635,vs_battle_actor_dat2,4,unk170,1,int,,,,reserved_170,Retired allocation padding; typed gimmick owns its object header,high,native-refs:none;retired-by:ActorCore::gimmick (#55);source:146C.h:613
 T00635.005,T00635,vs_battle_actor_dat2,5,unk174,1,int,,,,reserved_174,Retired allocation padding; typed gimmick owns its object header,high,native-refs:none;retired-by:ActorCore::gimmick (#55);source:146C.h:614
-T00636.000,T00636,vs_battle_actor_unk8C0,0,id,0,u_short,,,,action_id,Action in the slot,high,native:Actor.hpp ActionSlot::action_id (#441);source:146C.c:6260
+T00636.000,T00636,vs_battle_actor_unk8C0,0,id,0,u_short,,,,action_id,Action in the slot,high,native:Actor.hpp ActionSlot::action_id is a 32-bit runtime index (#647);source:146C.c:6260
 T00636.001,T00636,vs_battle_actor_unk8C0,1,index,0,char,4,,,index,Template index; written but never read by native code; kept for the original layout,med,native-refs:write-only;source:native:Native\Game\src\Actors\ActorSpawningLive.cpp:188;native:Actor.hpp ActionSlot::index (#441);source:146C.c:6261
 T00636.002,T00636,vs_battle_actor_unk8C0,2,unk2_4,1,char,4,,,effect_model_id,Effect model shown when the action is presented,med,native:Actor.hpp ActionSlot::effect_model_id (#441);source:146C.c:6262
 T00636.003,T00636,vs_battle_actor_unk8C0,3,unk3,1,char,,,,opaque3,Set to 1 when the slot is filled; not read; written but never read by native code; kept for the original layout,med,native-refs:write-only;source:native:Native\Game\src\Actors\ActorSpawningLive.cpp:190;native:Actor.hpp ActionSlot::opaque3 (#441);source:146C.c:6263

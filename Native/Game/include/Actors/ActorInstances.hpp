@@ -68,6 +68,8 @@ struct ActorActionSlotSelection {
   std::size_t limb = 0;
   std::size_t index = 0;
   std::size_t target_limb = 0;
+  // Retained with the owning actor when the candidate word cannot hold it.
+  std::optional<unsigned> extended_action{};
 
   friend constexpr bool operator==(const ActorActionSlotSelection&,
                                    const ActorActionSlotSelection&) = default;

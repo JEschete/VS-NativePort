@@ -226,7 +226,7 @@ void CheckFallbackList(const VS::Battle::Ai::PlanningWorkspace& workspace,
                        unsigned excluded) {
   CHECK(workspace.fallback_candidate_count == count);
   CHECK(workspace.fallback_slot_mask == slot_mask);
-  CHECK(workspace.exclusions[1][42] == excluded);
+  CHECK(workspace.exclusions[1].contains(42) == (excluded != 0));
 }
 
 // Target 3's refreshed AI flags beside its captured conditions.
@@ -290,7 +290,7 @@ void AppendScoredCandidates(PlanningFixture& fixture,
         static_cast<std::uint16_t>(candidate.action);
     VS::Battle::Ai::AppendLiveActionCandidate(&fixture.state, &candidate,
                                               fixture.planning);
-    CHECK(fixture.planning.exclusions[3][candidate.action] == 1);
+    CHECK(fixture.planning.exclusions[3].contains(candidate.action));
   }
 }
 
@@ -500,12 +500,23 @@ struct EnumerationFixture : ReadinessFixture {
 
 struct DynamicEnumerationFixture : EnumerationFixture {
   explicit DynamicEnumerationFixture(std::size_t action_index = 4,
-                                     std::size_t limb_index = 2) {
+                                     std::size_t limb_index = 2,
+                                     int action_id = 51) {
     const auto identity = Action(51).id;
     const auto name = Action(51).name;
     Action(51) = Action(42);
     Action(51).id = identity;
     Action(51).name = name;
+    if (action_id == 256) {
+      auto native = Action(42);
+      native.id = "action.native-candidate";
+      native.name = "Native candidate";
+      if (!catalogs.actions) {
+        FAIL("missing action fixture");
+        return;
+      }
+      catalogs.actions->native_actions.push_back(std::move(native));
+    }
     catalogs.Publish();
     const auto limb_count = std::max<std::size_t>(6, limb_index + 1);
     stats.ResizeBodyParts(limb_count);
@@ -520,7 +531,7 @@ struct DynamicEnumerationFixture : EnumerationFixture {
     std::vector<std::vector<VS::Actors::ActorLimbAction>> actions(limb_count);
     actions[limb_index].resize(action_index + 1);
     actions[limb_index][action_index] = {
-        .action_id = 51, .index = action_index, .effect_model = 3};
+        .action_id = action_id, .index = action_index, .effect_model = 3};
     REQUIRE(VS::Actors::SetLiveActorLimbActions(
         VS::Actors::LiveActorIdentity(&battle_actor), actions));
     REQUIRE(VS::Actors::SetLiveActorLimbActionMetadata(
@@ -545,7 +556,7 @@ struct ActorPlanFixture : EnumerationFixture {
   VS::Battle::Ai::SceneStateStore scene;
   ActorPlanFixture() {
     state.action_slots[2][1].usable = 0;
-    std::memset(planning.exclusions, 1, sizeof(planning.exclusions));
+    for (auto& target : planning.exclusions) target = {0, 42, 43};
     // The inputs the planning room captures before building a plan.
     VS::Battle::Ai::CaptureLiveFrameActorBindings(
         frame, VS::Battle::Ai::LiveActorStateStore());
@@ -1420,6 +1431,51 @@ TEST_CASE("Live enumeration retains an action beyond the legacy slot columns",
         VS::Actors::ActorActionSlotSelection{2, 4});
 }
 
+TEST_CASE("Live AI retains native action 256 through ranking and command issue",
+          "[ai][planning][dynamic-actions-live]") {
+  namespace ai = VS::Battle::Ai;
+  DynamicEnumerationFixture fixture(4, 2, 256);
+  fixture.planning.exclusions[1].insert(0);
+  fixture.Enumerate();
+  auto& state = fixture.state;
+  const auto* selected = state.candidate_order[0];
+  REQUIRE(selected != nullptr);
+  CHECK(ai::ReadLiveActionCandidate(selected).Action() == 256);
+  ai::LiveCandidateRanking ranking(
+      reinterpret_cast<ai::ActionPlanView*>(&state), state.candidate_count);
+  CHECK(ranking.Ranking().front().action == 256);
+  CHECK(fixture.planning.exclusions[1].contains(256));
+  CHECK(fixture.planning.fallback_selections[0].extended_action == 256);
+  ai::CopyLiveActionCandidate(&state.current_choice, selected);
+  state.current_candidate = &state.current_choice;
+  state.actor = reinterpret_cast<ai::EngagementData*>(&fixture.battle_actor);
+  ai::CaptureLiveFrameActorBindings(fixture.frame, ai::LiveActorStateStore());
+  REQUIRE(ai::RefreshLiveAiActionUsability(&state, 2, 4));
+  ai::IssueLiveActorCommand(fixture.frame, &state,
+                            static_cast<int>(ai::CommandIntent::kAttack));
+  const auto action = VS::Actors::LiveActorCommandAction(&fixture.battle_actor);
+  REQUIRE(action);
+  if (action) CHECK(action->action_id == 256);
+  const ai::ActionCandidateRecord empty{};
+  ai::CopyLiveActionCandidate(&state.current_choice, &empty);
+  CHECK(ai::ReadLiveActionCandidate(&state.current_choice).Action() == 0);
+}
+
+TEST_CASE("AI roster snapshots preserve full action IDs in both slot sets",
+          "[ai][planning][dynamic-actions-live]") {
+  DynamicEnumerationFixture fixture(4, 2, 70000);
+  fixture.target_stats.limb_actions[2][1].action_id = 65536;
+  fixture.CaptureRoster();
+  REQUIRE(fixture.frame.roster);
+  if (!fixture.frame.roster) return;
+  const auto& captured =
+      fixture.frame.roster->inputs.target_action_usability[1];
+  REQUIRE(captured);
+  if (!captured) return;
+  CHECK(captured->slot_actions.at(2).at(1) == 65536);
+  CHECK(captured->dynamic_slot_actions.at(2).at(4) == 70000);
+}
+
 TEST_CASE("AI roster capture refuses mismatched body and action rows",
           "[ai][planning][dynamic-body-plans]") {
   DynamicEnumerationFixture fixture(0, 8);
@@ -1514,7 +1570,7 @@ TEST_CASE("Native enumeration caches and ranks without its old scratch records",
   REQUIRE(fixture.planning.fallback_candidate_count == 1);
   const auto& selected = fixture.state.candidates[0];
   CHECK(fixture.state.candidate_order[0] == &selected);
-  CHECK(fixture.planning.exclusions[1][42] == 1);
+  CHECK(fixture.planning.exclusions[1].contains(42));
   CHECK(fixture.planning.fallback_slot_mask == (1 << 9));
   CHECK(std::memcmp(&fixture.planning.fallback[0], &selected,
                     sizeof(selected)) == 0);
@@ -1541,7 +1597,7 @@ TEST_CASE("Live enumeration retains captured target inputs",
 
   REQUIRE(fixture.state.candidate_count == 1);
   CHECK(fixture.state.candidates[0].target_id == 1);
-  CHECK(workspace.exclusions[1][42] == 1);
+  CHECK(workspace.exclusions[1].contains(42));
   CHECK(workspace.fallback_candidate_count == 1);
   CHECK(workspace.fallback_slot_mask == (1 << 9));
 }
@@ -1724,7 +1780,7 @@ TEST_CASE(
     "[ai][planning][actor-plan-live]") {
   ActorPlanFixture fixture;
   VS::Battle::Ai::PlanningWorkspace workspace;
-  std::memset(workspace.exclusions, 1, sizeof(workspace.exclusions));
+  for (auto& target : workspace.exclusions) target = {0, 42, 43, 298};
   workspace.fallback_candidate_count = 7;
   workspace.fallback_slot_mask = -1;
   fixture.state.actor_id = 0;
@@ -1734,9 +1790,12 @@ TEST_CASE(
   CHECK(fixture.state.candidate_count == 0);
   CHECK((workspace.fallback_candidate_count == 0 &&
          workspace.fallback_slot_mask == 0));
-  CHECK((workspace.exclusions[1][0] == 0 && workspace.exclusions[1][42] == 0 &&
-         workspace.exclusions[1][43] == 1 && workspace.exclusions[3][42] == 1));
-  CHECK(fixture.planning.exclusions[1][42] == 1);
+  CHECK_FALSE(workspace.exclusions[1].contains(0));
+  CHECK_FALSE(workspace.exclusions[1].contains(42));
+  CHECK(workspace.exclusions[1].contains(43));
+  CHECK(workspace.exclusions[1].contains(298));
+  CHECK(workspace.exclusions[3].contains(42));
+  CHECK(fixture.planning.exclusions[1].contains(42));
   CHECK(fixture.room.readiness_level == 100);
 }
 
@@ -1854,7 +1913,7 @@ TEST_CASE(
   CHECK(fixture.state.candidate_order[0] == &fixture.state.candidates[0]);
   CHECK(fixture.state.candidates[0].action == 42);
   CHECK(fixture.state.candidates[0].threshold == jitter);
-  CHECK(fixture.planning.exclusions[1][42] == 1);
+  CHECK(fixture.planning.exclusions[1].contains(42));
   CHECK(VS::Core::BiosRand().State() == expected_random);
   const auto saved = std::bit_cast<VS::Battle::Ai::ActionCandidate::Words>(
       fixture.planning.candidates[0][0]);
@@ -2711,13 +2770,13 @@ TEST_CASE(
     CHECK(std::memcmp(&fixture.state.candidates[index], &candidate,
                       sizeof(candidate)) == 0);
   }
-  CHECK(fixture.planning.exclusions[15][255] == 1);
+  CHECK(fixture.planning.exclusions[15].contains(255));
   candidate.target_id = 9;
   candidate.action = 81;
   VS::Battle::Ai::AppendLiveActionCandidate(&fixture.state, &candidate,
                                             fixture.planning);
   CHECK(fixture.state.candidate_count == 16);
-  CHECK(fixture.planning.exclusions[9][81] == 0);
+  CHECK_FALSE(fixture.planning.exclusions[9].contains(81));
 }
 
 TEST_CASE("AI rejects zero-weight candidates without side effects",
@@ -2729,7 +2788,7 @@ TEST_CASE("AI rejects zero-weight candidates without side effects",
   VS::Battle::Ai::AppendLiveActionCandidate(&fixture.state, &candidate,
                                             fixture.planning);
   CHECK(fixture.state.candidate_count == 0);
-  CHECK(fixture.planning.exclusions[3][42] == 0);
+  CHECK_FALSE(fixture.planning.exclusions[3].contains(42));
 }
 
 TEST_CASE(
@@ -2782,7 +2841,7 @@ TEST_CASE(
     state.actor_id = 1;
     CHECK(state.candidate_count == 0);
     for (std::size_t index = 0; index < scores.size(); ++index) {
-      CHECK(fixture.planning.exclusions[3][40 + index] == 0);
+      CHECK_FALSE(fixture.planning.exclusions[3].contains(40 + index));
     }
   }
   VS::Battle::actors[0] = saved_actor;
@@ -2798,7 +2857,7 @@ TEST_CASE("AI ranking producer refuses zero weights and a full candidate list",
   VS::Battle::Ai::AppendLiveActionCandidate(&state, &candidate,
                                             fixture.planning);
   CHECK(state.candidate_count == 0);
-  CHECK(fixture.planning.exclusions[3][42] == 0);
+  CHECK_FALSE(fixture.planning.exclusions[3].contains(42));
 
   candidate.weight = 1;
   for (int index = 0; index < 16; ++index) {

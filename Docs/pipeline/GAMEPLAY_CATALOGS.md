@@ -209,11 +209,9 @@ Rules beyond the schemas:
   Offline reconstruction rejects extra native actions, fields that would be truncated and explicit hits that
   would encode as the absent-hit word. It never silently drops an authored row.
 
-**Runtime:** battle code reads the immutable `ActionRule` from the active layered catalog through
-`Battle/ActionCatalogLive.hpp` (`LiveActionRule`, `RequireLiveActionRule`): cost, hit dispatch, prerequisites, stat
-factors, damage and recovery, status, AI planning, presentation, targeting and diagnostics. A missing rule refuses
-the operation; there is no rebuilt 52-byte record (the action table and `BuildActionTable` were deleted under
-#647). `DataStore` validates named effect references on open. The presentation request resolves the published
+**Runtime:** battle code reads immutable `ActionRule` rows through `LiveActionRule` and `RequireLiveActionRule`.
+A missing rule refuses the operation; no 52-byte table is rebuilt. `DataStore` validates effect references on
+open. The presentation request resolves the published
 package by ID, including packages above 255. Only `none` yields zero; legacy export refuses packages above 255.
 `LoadCatalogBackedGlobals` refuses a store without a published action catalog. Mutable unlocks and
 learning references use semantic action identities; the original unlock bits exist only in the memory-card codec.
@@ -221,6 +219,7 @@ learning references use semantic action identities; the original unlock bits exi
 Spell cost text, physical damage and presentation use the full runtime action index. Native spells use the
 cast sequence; native player Break Arts select the weapon model by their equipped family's learning tier.
 Native-only actions do not inherit critical rolls or shield-gem bonuses by wrapping to a stock action number.
-#647 still owns AI and impact
-limits, category policies, field widths, effect packages and hit mediators. Identically behaving hit
-prerequisites and effects keep separate names.
+AI planning keeps full indices in actor selections and target/action exclusions. Physical base attacks use
+the normal hit scripts by impact kind, not the action's runtime index or primary package. Other original
+attacks keep their secondary script mapping. #647 still owns category policies, field widths and hit mediators.
+Equivalent effects and prerequisites retain distinct names.

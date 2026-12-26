@@ -645,15 +645,12 @@ class TemplateBuilder {
 
   int ActionIndex(const std::optional<std::string>& id) {
     if (!id) return 0;
-    const auto& actions = Dependencies().actions.actions;
-    const auto found =
-        std::ranges::find(actions, *id, &Content::ActionRule::id);
-    if (found == actions.end() || found == actions.begin() ||
-        std::ranges::count(actions, *id, &Content::ActionRule::id) != 1) {
+    const auto index = Dependencies().actions.RuntimeIndex(*id);
+    if (!index || *index == 0) {
       Refuse("action " + *id + " has no live action index");
       return 0;
     }
-    return static_cast<int>(std::distance(actions.begin(), found));
+    return *index;
   }
 
   const std::expected<EnemySpecialSlot, std::string>& Slot(std::size_t slot) {

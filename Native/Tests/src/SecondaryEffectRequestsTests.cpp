@@ -23,6 +23,7 @@ class FakeWorld final : public fx::ActionImpactWorld {
   std::optional<fx::QueuedEffectAction> action;
   std::vector<fx::ImpactTarget> targets;
   std::optional<std::uint8_t> prerequisite = 0;
+  std::optional<std::uint16_t> native_script;
   std::int32_t bone_tag = 0;
   std::uint32_t busy = 0;
   std::vector<std::pair<fx::SingleTargetEffectRequest, std::int32_t>> begun;
@@ -43,9 +44,15 @@ class FakeWorld final : public fx::ActionImpactWorld {
     if (index >= targets.size()) return std::nullopt;
     return targets[index];
   }
-  std::optional<std::uint8_t> HitPrerequisite(
-      std::int32_t /*action*/) override {
-    return prerequisite;
+  std::optional<fx::ActionImpactBinding> ImpactBinding(
+      std::int32_t id) override {
+    if (!prerequisite) return std::nullopt;
+    if (std::in_range<std::uint8_t>(id)) {
+      return fx::ActionImpactBinding{static_cast<std::uint16_t>(id),
+                                     *prerequisite};
+    }
+    if (!native_script) return std::nullopt;
+    return fx::ActionImpactBinding{*native_script, *prerequisite};
   }
   std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
                        std::int32_t kind) override {
@@ -190,6 +197,14 @@ TEST_CASE("Native action impacts do not narrow to legacy effect numbers",
           "[effects][secondary-requests]") {
   FakeWorld world;
   CHECK_FALSE(fx::ChooseImpactEffect(70000, ActorTarget(0), world));
+  world.native_script = fx::kDefaultHitEffect;
+  world.action = Action(70000, 3);
+  world.targets = {ActorTarget(0), ActorTarget(1), ActorTarget(3)};
+  fx::QueueActionImpactEffects(4, world);
+  using Hit = std::pair<std::uint16_t, std::uint8_t>;
+  CHECK(Effects(world) == std::vector<Hit>{{fx::kDefaultHitEffect, 0},
+                                           {fx::kImpactKindOneEffect, 1},
+                                           {fx::kPositionHitEffect, 3}});
 }
 
 TEST_CASE("Impact effects of later defined actions keep the action effect",

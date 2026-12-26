@@ -684,6 +684,9 @@ void ActionCandidate::SetSelection(Actors::ActorActionSlotSelection selection) {
 }
 
 unsigned ActionCandidate::Action() const {
+  if (selection_ && selection_->extended_action) {
+    return *selection_->extended_action;
+  }
   return Field(words_[kSlotWord], kActionShift, kActionBits);
 }
 
@@ -742,6 +745,10 @@ void ActionCandidate::SetActionIndex(std::size_t index) {
 void ActionCandidate::SetAction(unsigned action) {
   words_[kSlotWord] =
       WithField(words_[kSlotWord], kActionShift, kActionBits, action);
+  auto selection = Selection();
+  selection.extended_action =
+      action >= (1U << kActionBits) ? std::optional{action} : std::nullopt;
+  SetSelection(selection);
 }
 
 void ActionCandidate::SetThreshold(unsigned threshold) {
@@ -808,7 +815,7 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
         return false;
       }
       if (slot->action == 0 || !slot->usable) continue;
-      if (slot->action >= kActionDefinitionCount) {
+      if (!host.HasAction(slot->action)) {
         VS::Core::Debugf("ai", "AI enumeration action is outside its table");
         return false;
       }
@@ -909,7 +916,7 @@ bool SelectFallbackAction(ActionCandidate& choice, FallbackActionHost& host) {
         return false;
       }
       if (!slot->eligible || slot->range_squared <= best) continue;
-      if (slot->action >= kActionDefinitionCount) {
+      if (!host.HasAction(slot->action)) {
         Refuse("AI fallback action is outside the definition table");
         return false;
       }
@@ -1113,7 +1120,7 @@ std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
     return Refuse("AI action usability slot is outside the table");
   }
   const unsigned action_id = host.SlotActionAt(row, column);
-  if (action_id >= kActionDefinitionCount) {
+  if (!host.HasAction(action_id)) {
     return Refuse("AI action usability action ID is outside the table");
   }
   const ActionCost action = host.Action(action_id);
@@ -1154,7 +1161,7 @@ bool BuildAiActionMetadata(ActionMetadataHost& host) {
     const auto slot_count = host.SlotCount(row);
     for (std::size_t column = 0; column < slot_count; ++column) {
       const unsigned action_id = host.SlotActionAt(row, column);
-      if (action_id >= kActionDefinitionCount) {
+      if (!host.HasAction(action_id)) {
         Refuse("AI action metadata action ID is outside the table");
         return false;
       }

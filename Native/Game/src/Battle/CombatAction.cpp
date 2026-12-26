@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Battle/Action.hpp"
 #include "Battle/ActionCosts.hpp"
 #include "Battle/ActionEffectDispatch.hpp"
 #include "Battle/DamagePolicies.hpp"
@@ -875,7 +876,7 @@ CombatHitResult ResultTarget(const ActionHit& hit, Rules& rules) {
 
 void RecordPhysicalAttack(Rules& rules) {
   auto& result = rules.result;
-  if (result.intent.action != 1 ||
+  if (rules.inputs.definition.kind != kActionTypeBaseAttack ||
       rules.Actor(result.intent.source).slot != 0) {
     return;
   }

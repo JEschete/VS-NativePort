@@ -95,8 +95,8 @@ The part map's `actions` field follows the same scalar inheritance as its stats:
 action/animation or `none`; blank row fields are errors, not inherited slots. Empty slots, repeated
 actions and their order remain intact. The catalog does not impose the original four-slot limit.
 Missing sets, orphan rows, duplicate/gapped orders and unresolved actions are errors.
-Live enemy action storage, AI selection and command execution retain the complete ordered array,
-including entries beyond the first four ([#593](https://github.com/JEschete/VS-NativePort/issues/593)).
+Live enemy slots, AI selection and commands retain the complete array and resolve native-only actions
+by identity ([#593](https://github.com/JEschete/VS-NativePort/issues/593), [#647](https://github.com/JEschete/VS-NativePort/issues/647)).
 
 `refuse_animation` is explicitly `enabled` or `disabled`. Enabled requires
 `animation=none` and represents a failed request which leaves the current bank

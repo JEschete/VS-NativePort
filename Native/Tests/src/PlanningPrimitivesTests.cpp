@@ -275,6 +275,8 @@ class FakeTargeting final : public ai::ActionTargetingHost {
 
 class FakeUsability final : public ai::ActionUsabilityHost {
  public:
+  bool HasAction(unsigned id) const override { return id < action_count; }
+  unsigned action_count = 256;
   [[nodiscard]] unsigned SlotAction(int /*row*/,
                                     int /*column*/) const override {
     return action_id;
@@ -328,6 +330,7 @@ struct EnumerationEvaluationInput {
 
 class FakeCandidateEnumeration final : public ai::CandidateEnumerationHost {
  public:
+  bool HasAction(unsigned id) const override { return id < 256; }
   FakeCandidateEnumeration() {
     slots[0] = {.action = 42, .usable = true};
     maximums.fill(1);
@@ -516,6 +519,8 @@ class FakePlanningSimulation final : public ai::PlanningSimulationHost {
 
 class FakeFallbackSelection final : public ai::FallbackActionHost {
  public:
+  bool HasAction(unsigned id) const override { return id < action_count; }
+  unsigned action_count = 256;
   std::size_t SlotCount(int row) const override {
     return ai::kLimbActionColumns +
            extra_slots.at(static_cast<std::size_t>(row)).size();
@@ -1774,7 +1779,8 @@ TEST_CASE(
   candidate.SetRange(0x10000);
   CHECK(candidate.Row() == 0);
   CHECK(candidate.Column() == 0);
-  CHECK(candidate.Action() == 0xFF);
+  CHECK(candidate.Action() == 0x1FF);
+  CHECK(ai::ActionCandidate(candidate.RawWords()).Action() == 0xFF);
   CHECK(candidate.Threshold() == 0);
   CHECK(candidate.TargetId() == 0);
   CHECK(candidate.Weight() == 0);
@@ -2075,7 +2081,7 @@ TEST_CASE(
                                       std::pair{0, -1}, std::pair{0, 4});
   FakeUsability host;
   CHECK_FALSE(ai::RefreshAiActionUsability(host, row, column).has_value());
-  host.action_id = ai::kActionDefinitionCount;
+  host.action_id = host.action_count;
   CHECK_FALSE(ai::RefreshAiActionUsability(host, 2, 1).has_value());
   CHECK(host.actions.empty());
   CHECK(host.updates.empty());
@@ -2197,6 +2203,7 @@ constexpr unsigned kMetadataBreakArt = 3;
 
 class FakeActionMetadata final : public ai::ActionMetadataHost {
  public:
+  bool HasAction(unsigned id) const override { return id < actions.size(); }
   FakeActionMetadata() {
     for (auto& row : slot_actions) row.fill(7);
   }
@@ -2281,7 +2288,7 @@ class FakeActionMetadata final : public ai::ActionMetadataHost {
   unsigned actor_id = 4;
   std::array<std::array<unsigned, 4>, 6> slot_actions{};
   std::array<std::vector<unsigned>, 6> dynamic_actions{};
-  std::array<ai::MetadataAction, ai::kActionDefinitionCount> actions{};
+  std::array<ai::MetadataAction, 256> actions{};
   std::uint32_t range_squared = 0;
   std::int32_t area_reach = 0;
   bool room_allows_non_spell_actions = false;
@@ -2448,6 +2455,25 @@ TEST_CASE(
   CHECK(host.slots[1][1].range_squared == 400);
   CHECK(host.slots[1][2].range_squared == 0);
   CHECK(host.threshold == 8);
+}
+
+TEST_CASE("AI usability and fallback retain published indices above a halfword",
+          "[ai][planning][dynamic-actions]") {
+  FakeUsability usability;
+  usability.action_count = 70001;
+  usability.action_id = 70000;
+  CHECK(ai::RefreshAiActionUsability(usability, 2, 1) == true);
+  CHECK(usability.actions == std::vector<unsigned>{70000});
+
+  FakeFallbackSelection host;
+  host.action_count = usability.action_count;
+  host.slots[0] = {.action = 70000, .range_squared = 1, .eligible = true};
+  ai::ActionCandidate choice;
+  REQUIRE(ai::SelectFallbackAction(choice, host));
+  CHECK(choice.Action() == 70000);
+  host.slots[0].eligible = false;
+  REQUIRE(ai::SelectFallbackAction(choice, host));
+  CHECK(choice.Action() == 0);
 }
 
 TEST_CASE("Action enumeration retains dynamic action slot identity",

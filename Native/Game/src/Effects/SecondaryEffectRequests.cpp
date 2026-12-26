@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <optional>
 
-#include "Content/ActionCatalog.hpp"
-
 namespace VS::Effects {
 namespace {
 constexpr unsigned kByteBits = 8;
@@ -105,24 +103,19 @@ std::optional<ImpactEffectChoice> ChooseImpactEffect(std::int32_t action,
   if (action < 0) return std::nullopt;
   if (target.at_position) return ImpactEffectChoice{kPositionHitEffect, 0};
   const std::uint8_t impact = target.impact;
-  if (action >= kImpactDefinedActions) {
-    if (action >= static_cast<std::int32_t>(Content::kActionCount)) {
-      return std::nullopt;
-    }
-    return ImpactEffectChoice{static_cast<std::uint16_t>(action), impact};
-  }
-  const auto prerequisite = world.HitPrerequisite(action);
-  if (!prerequisite) return std::nullopt;
-  if (*prerequisite == kOwnEffectPrerequisite) {
-    return ImpactEffectChoice{static_cast<std::uint16_t>(action), impact};
+  const auto binding = world.ImpactBinding(action);
+  if (!binding) return std::nullopt;
+  if (binding->script >= kImpactDefinedActions ||
+      binding->prerequisite == kOwnEffectPrerequisite) {
+    return ImpactEffectChoice{binding->script, impact};
   }
   // The original's jump table (0x80068840) over actor impact kinds 0-6.
   if (impact >= kImpactKindEffects.size()) return std::nullopt;
   switch (kImpactKindEffects[impact]) {
     case ImpactKindEffect::kDefaultHit:
-      return ImpactEffectChoice{action < kDefaultHitActions
+      return ImpactEffectChoice{binding->script < kDefaultHitActions
                                     ? kDefaultHitEffect
-                                    : static_cast<std::uint16_t>(action),
+                                    : binding->script,
                                 impact};
     case ImpactKindEffect::kKindOne:
       return ImpactEffectChoice{kImpactKindOneEffect, impact};

@@ -27,7 +27,6 @@ inline constexpr int kCandidateTargetSlots = 16;
 // Default extents of the compatibility mirrors; native hosts supply counts.
 inline constexpr int kLimbActionRows = 6;
 inline constexpr int kLimbActionColumns = 4;
-inline constexpr unsigned kActionDefinitionCount = 256;
 inline constexpr std::uint16_t kTargetMemoryFrames = 900;
 // The previous-tile word of a forgotten target (AI state 0x38). It is negative,
 // so readers take no remembered target ID from its high byte.
@@ -74,7 +73,8 @@ class ActionCandidate {
   [[nodiscard]] bool Option(CandidateOption option) const;
   [[nodiscard]] unsigned Range() const;
 
-  // Each setter keeps only the field's width, as the record's bit-fields do.
+  // RawWords preserves the packed layout. Selection also carries native
+  // indices that do not fit the corresponding fields.
   void SetScore(std::int32_t score);
   void SetSlot(unsigned row, unsigned column);
   void SetActionIndex(std::size_t index);
@@ -328,7 +328,7 @@ class ActionUsabilityHost {
                ? SlotAction(row, static_cast<int>(column))
                : 0;
   }
-  // Called only with an ID below kActionDefinitionCount.
+  [[nodiscard]] virtual bool HasAction(unsigned action_id) const = 0;
   [[nodiscard]] virtual ActionCost Action(unsigned action_id) const = 0;
   [[nodiscard]] virtual std::int32_t LimbHp(int row) const = 0;
   [[nodiscard]] virtual ActorResources Resources() const = 0;
@@ -349,6 +349,7 @@ struct FallbackActionSlot {
 class FallbackActionHost {
  public:
   virtual ~FallbackActionHost() = default;
+  [[nodiscard]] virtual bool HasAction(unsigned action_id) const = 0;
   [[nodiscard]] virtual std::size_t LimbCount() const {
     return kLimbActionRows;
   }
@@ -450,6 +451,7 @@ struct EnumerationTarget {
 class CandidateEnumerationHost {
  public:
   virtual ~CandidateEnumerationHost() = default;
+  [[nodiscard]] virtual bool HasAction(unsigned action_id) const = 0;
   [[nodiscard]] virtual std::size_t LimbCount() const {
     return kLimbActionRows;
   }
@@ -507,8 +509,8 @@ bool EnumerateActionCandidates(std::uint16_t readiness_threshold,
                                CandidateEnumerationHost& host);
 
 // The deciding actor's relations, its peers' restrictions and the action
-// table the target eligibility check reads. IDs are below
-// kCandidateTargetSlots; actions are below kActionDefinitionCount.
+// catalog the target eligibility check reads. Actor IDs are below
+// kCandidateTargetSlots; actions are published runtime indices.
 class ActionTargetingHost {
  public:
   virtual ~ActionTargetingHost() = default;
@@ -677,7 +679,7 @@ class ActionMetadataHost {
                ? SlotAction(row, static_cast<int>(column))
                : 0;
   }
-  // Called only with an ID below kActionDefinitionCount.
+  [[nodiscard]] virtual bool HasAction(unsigned action_id) const = 0;
   [[nodiscard]] virtual MetadataAction Action(unsigned action_id) const = 0;
   // The actor's squared reach for the action (func_800E5698).
   [[nodiscard]] virtual std::uint32_t RangeSquared(unsigned action_id) = 0;

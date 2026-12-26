@@ -406,17 +406,16 @@ std::expected<std::optional<std::uint32_t>, std::string>
 TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
                             ActionRequestRecord& source, bool execute,
                             const std::optional<ActionQueueInputs>& queue) {
-  if (action != 1) return std::nullopt;
   try {
-    const auto& store = Store();
-    const auto* definition = store.Actions()->RuleByRuntimeIndex(action);
-    Require(definition != nullptr, "Normal combat action is missing");
-    ActionRequest input{};
-    if (&result != &source) ReadLiveActionRequest(source, input);
-    if (input.primary.position_kind != 0 ||
+    const auto* definition = LiveActionRule(action);
+    Require(definition != nullptr, "Combat action is outside the catalog");
+    if (definition->kind != kActionTypeBaseAttack ||
         !IsPhysicalCombatRule(*definition)) {
       return std::nullopt;
     }
+    ActionRequest input{};
+    if (&result != &source) ReadLiveActionRequest(source, input);
+    if (input.primary.position_kind != 0) return std::nullopt;
     if (!queue) throw InputRefusal("Combat request has no action state");
     const ActionQueueInputs inputs = *queue;
     const auto intent = Prepare(input, action, *definition, execute);

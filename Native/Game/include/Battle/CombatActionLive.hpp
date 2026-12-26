@@ -26,7 +26,8 @@ struct LiveCombatResolution {
 ResolveLiveCombatAction(const CombatActionIntent& intent,
                         std::uint32_t chain_step, bool execute);
 
-// The compatibility ingress only selects the adopted normal physical attack.
+// The compatibility ingress selects single-hit physical base attacks by rule,
+// including those with no legacy action number.
 // An empty optional means a different, not-yet-migrated action, not a refusal.
 [[nodiscard]] std::expected<std::optional<std::uint32_t>, std::string>
 TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,

@@ -559,7 +559,8 @@ TEST_CASE("AI planning result clearing preserves every adjacent native buffer",
   workspace.result.targets.back().limbs.resize(9);
   workspace.result.targets.back().limbs.back().effects.hp_change = 1234;
   std::memset(workspace.candidates, 0xA5, sizeof workspace.candidates);
-  std::memset(workspace.exclusions, 0xA5, sizeof workspace.exclusions);
+  for (auto& target : workspace.exclusions) target = {0, 165, 256, 70000};
+  const auto exclusions = workspace.exclusions;
   std::memset(workspace.fallback, 0xA5, sizeof workspace.fallback);
   VS::Battle::ClearLiveActionRequest(&workspace.result);
   CHECK(workspace.result == ActionRequestRecord{});
@@ -569,7 +570,7 @@ TEST_CASE("AI planning result clearing preserves every adjacent native buffer",
                        [](unsigned char value) { return value == 0xA5; });
   };
   CHECK(untouched(workspace.candidates));
-  CHECK(untouched(workspace.exclusions));
+  CHECK(workspace.exclusions == exclusions);
   CHECK(untouched(workspace.fallback));
 }
 

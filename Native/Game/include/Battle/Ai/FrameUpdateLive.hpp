@@ -172,11 +172,11 @@ struct FrameRosterInputs {
   std::array<std::optional<ActorCondition>, kFrameActorSlots>
       target_conditions{};
   struct ActionUsability {
-    std::vector<std::array<std::uint16_t, kLimbActionColumns>> slot_actions =
-        std::vector<std::array<std::uint16_t, kLimbActionColumns>>(
+    std::vector<std::array<std::int32_t, kLimbActionColumns>> slot_actions =
+        std::vector<std::array<std::int32_t, kLimbActionColumns>>(
             kLimbActionRows);
-    std::vector<std::vector<std::uint16_t>> dynamic_slot_actions =
-        std::vector<std::vector<std::uint16_t>>(kLimbActionRows);
+    std::vector<std::vector<std::int32_t>> dynamic_slot_actions =
+        std::vector<std::vector<std::int32_t>>(kLimbActionRows);
     bool has_dynamic_slots = false;
     std::vector<std::int32_t> limb_hp =
         std::vector<std::int32_t>(kLimbActionRows);

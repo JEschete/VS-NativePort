@@ -17,6 +17,7 @@
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Hit.hpp"
+#include "Content/DataStore.hpp"
 #include "Core/Log.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
@@ -136,14 +137,25 @@ class LiveWorld final : public ActionImpactWorld {
     }
     return LiveImpactTarget(queued->targets[index]);
   }
-  std::optional<std::uint8_t> HitPrerequisite(std::int32_t action) override {
-    if (native_) return native_->hit_prerequisites.front();
+  std::optional<ActionImpactBinding> ImpactBinding(
+      std::int32_t action) override {
+    if (native_) {
+      return ActionImpactBinding{kDefaultHitEffect,
+                                 native_->hit_prerequisites.front()};
+    }
     const auto* rule = VS::Battle::LiveActionRule(action);
     if (rule == nullptr) {
       Refuse("missing action rule for hit effect");
       return std::nullopt;
     }
-    return VS::Content::HitAt(*rule, 0).prerequisite;
+    const auto prerequisite = Content::HitAt(*rule, 0).prerequisite;
+    if (rule->kind == Battle::kActionTypeBaseAttack) {
+      return ActionImpactBinding{kDefaultHitEffect, prerequisite};
+    }
+    const auto original =
+        Content::DataStore::Get()->Actions()->LegacyId(rule->id);
+    if (!original) return std::nullopt;
+    return ActionImpactBinding{*original, prerequisite};
   }
   std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
                        std::int32_t kind) override {

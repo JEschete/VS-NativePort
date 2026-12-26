@@ -28,6 +28,7 @@
 #include "Battle/Ai/GroundNavigationLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
+#include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/RadialMovementLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
@@ -171,8 +172,7 @@ class LiveCandidateMovementWorld final
   [[nodiscard]] std::optional<ActionCandidate> Candidate(
       std::size_t handle) const override {
     if (handle >= candidates_.size()) return std::nullopt;
-    return ActionCandidate(
-        std::bit_cast<ActionCandidate::Words>(*candidates_.at(handle)));
+    return ReadLiveActionCandidate(candidates_.at(handle));
   }
   [[nodiscard]] bool HasFrameActor(int target) const override {
     return ValidTarget(target) &&

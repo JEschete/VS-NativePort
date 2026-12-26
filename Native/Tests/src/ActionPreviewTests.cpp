@@ -1538,6 +1538,15 @@ TEST_CASE("Live physical preview accepts only published native actions",
   if (!preview) FAIL(preview.error());
   CHECK(preview->result.intent.action == 256);
   CHECK(preview->result.hits.size() == 1);
+  ActionRequestRecord request{}, result{};
+  request.primary_target.target.target_actor = 1;
+  request.target_count = 1;
+  request.targets.front().target.target_actor = 0;
+  const auto resolved =
+      b::TryResolveLiveCombatRequest(256, result, request, false);
+  if (!resolved) FAIL(resolved.error());
+  REQUIRE(resolved->has_value());
+  CHECK(result.action_id == 256);
   CHECK(f.base.legacy.stats.front().risk == 0);
   f.base.intent.action = 257;
   const auto missing = b::ResolveLiveCombatAction(f.base.intent, 1, false);

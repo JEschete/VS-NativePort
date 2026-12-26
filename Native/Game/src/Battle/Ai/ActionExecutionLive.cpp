@@ -25,6 +25,7 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/FrameTiming.hpp"
@@ -64,8 +65,7 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
   }
   std::optional<ActionCandidate> Candidate(std::size_t handle) const override {
     if (handle >= candidates_.size()) return std::nullopt;
-    return ActionCandidate(
-        std::bit_cast<ActionCandidate::Words>(CandidateRecord(handle)));
+    return ReadLiveActionCandidate(&CandidateRecord(handle));
   }
   void StoreCandidate(std::size_t handle,
                       const ActionCandidate& candidate) override {

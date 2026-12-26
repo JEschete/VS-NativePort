@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <unordered_set>
 
 #include "Battle/Action.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
@@ -20,13 +21,13 @@ struct PlanningWorkspace {
   static constexpr int kPasses = 3;
   static constexpr int kCandidates = 16;
   static constexpr int kActors = 16;
-  static constexpr int kActions = 256;
+  using Exclusions = std::array<std::unordered_set<unsigned>, kActors>;
 
   VS::Battle::ActionRequestRecord result{};
   VS::Battle::Ai::CandidateEntryView candidates[kPasses][kCandidates]{};
   std::array<std::array<Actors::ActorActionSlotSelection, kCandidates>, kPasses>
       candidate_selections{};
-  unsigned char exclusions[kActors][kActions]{};
+  Exclusions exclusions;
   VS::Battle::Ai::CandidateEntryView fallback[kCandidates]{};
   std::array<Actors::ActorActionSlotSelection, kCandidates>
       fallback_selections{};
