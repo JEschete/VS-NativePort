@@ -134,18 +134,22 @@ TEST_CASE("Live menu image cleanup retires its pending read",
   });
 }
 
+void LoadMainMenuImage(fw::Context& ctx) {
+  auto* main = BeginMenuImage(ctx, 0);
+  REQUIRE(main->destination != nullptr);
+  REQUIRE(main->file.size == content::disc::Locate("MENU/MAINMENU.PRG").size);
+  std::fill_n(static_cast<std::uint8_t*>(main->destination), main->file.size,
+              std::uint8_t{0x11});
+  CompleteMenuImage(ctx, *main);
+}
+
 TEST_CASE("Live submenu writes preserve the main menu background image",
           "[menu-overlay-images]") {
   const LiveMenuImageFixture fixture;
   const VS::test_support::ScratchDataRoot data("test-menu-background");
   WriteMenuBackground(data);
   fw::WithLiveContext([](fw::Context& ctx) {
-    auto* main = BeginMenuImage(ctx, 0);
-    REQUIRE(main->destination != nullptr);
-    REQUIRE(main->file.size == content::disc::Locate("MENU/MAINMENU.PRG").size);
-    std::fill_n(static_cast<std::uint8_t*>(main->destination), main->file.size,
-                std::uint8_t{0x11});
-    CompleteMenuImage(ctx, *main);
+    LoadMainMenuImage(ctx);
     const auto* image = ctx.host.AcquireBackground();
     if (!image) FAIL("missing menu background");
     CHECK(image->indices.front() == 0);
@@ -457,19 +461,25 @@ struct Fixture {
   fw::Context ctx{.state = state, .host = host, .tables = tables};
 };
 
-TEST_CASE("Menu background uploads the native palette and full index plane",
-          "[menu-framework][menu-background][extract]") {
-  const bool game_over = GENERATE(false, true);
-  if (!std::filesystem::exists("Native\\data\\files.tsv"))
+content::NativeImage ExtractedBackground() {
+  if (!std::filesystem::exists("Native\\data\\files.tsv")) {
     SKIP("No extracted data");
+  }
   const auto manifest = content::LoadConversionManifest("Native\\data");
   if (!manifest) FAIL(manifest.error());
   if (!*manifest) FAIL("No native images");
   auto image = content::LoadMenuImage("Native\\data", **manifest,
                                       content::kMainMenuImage);
   if (!image) FAIL(image.error());
+  return std::move(*image);
+}
+
+TEST_CASE("Menu background uploads the native palette and full index plane",
+          "[menu-framework][menu-background][extract]") {
+  const bool game_over = GENERATE(false, true);
+  const auto image = ExtractedBackground();
   Fixture f;
-  f.host.background = *image;
+  f.host.background = image;
   if (game_over) {
     f.state.control.current_menu = 7;
     f.state.action_restrictions = 0x200;
@@ -480,15 +490,14 @@ TEST_CASE("Menu background uploads the native palette and full index plane",
   REQUIRE(f.host.uploads.size() == (game_over ? 2 : 1));
   CHECK(f.host.uploads.back().first == (672U | (256U << 16)));
   CHECK(std::ranges::equal(f.host.uploads.back().second,
-                           std::as_bytes(std::span(image->indices))));
+                           std::as_bytes(std::span(image.indices))));
   if (game_over) {
     CHECK(f.host.palette.empty());
     CHECK(f.host.uploads.front().first == (640U | (511U << 16)));
-    CHECK(
-        std::ranges::equal(f.host.uploads.front().second,
-                           std::as_bytes(std::span(image->palettes.front()))));
+    CHECK(std::ranges::equal(f.host.uploads.front().second,
+                             std::as_bytes(std::span(image.palettes.front()))));
   } else {
-    CHECK(f.host.palette == image->palettes.front());
+    CHECK(f.host.palette == image.palettes.front());
   }
 }
 
