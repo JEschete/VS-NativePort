@@ -91,6 +91,13 @@ Inventory and container category sorts for miscellaneous items use definition or
 in the merged catalog, not `legacy_id`. Equal definitions retain their previous
 relative order. Sorting by quantity uses the current stack count.
 
+Loot uses `key` and `sigil` to block discard and stack consolidation (#662).
+An unopened single-entry chest can still be left intact. Only claiming a mapped
+key or sigil updates an original script flag. The leave, organize and shield
+disassembly prompts resolve the item's `name` as native glyphs, spacing and
+palette choices, independent of the item-number table. The existing information
+box still owns presentation and confirmation.
+
 The player model, preview and native save validator resolve the item model and the
 instance material's `appearance` together. Model numbers retained on imported
 instances are not hand selectors for a named model. A blade's combat category

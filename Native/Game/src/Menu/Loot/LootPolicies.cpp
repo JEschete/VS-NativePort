@@ -94,13 +94,10 @@ constexpr int kYShift = 16;
   return kCapacityDimColor << (shift & kShiftMask);
 }
 
-std::optional<std::uint16_t> NameId(const Items::InventoryModel& inventory,
-                                    std::string_view definition) {
+const Content::ItemDefinition* Definition(
+    const Items::InventoryModel& inventory, std::string_view definition) {
   const auto reference = inventory.Items().Find(definition);
-  const auto* item = reference ? inventory.Items().Get(*reference) : nullptr;
-  return item == nullptr || !item->legacy_id
-             ? std::nullopt
-             : std::optional(static_cast<std::uint16_t>(*item->legacy_id));
+  return reference ? inventory.Items().Get(*reference) : nullptr;
 }
 
 bool SetMaterialIcon(MenuRow& row, std::string_view id,
@@ -210,9 +207,10 @@ bool FillItemRow(const LootRow& loot, const RowPlacement& placement,
   const auto category = static_cast<ItemCategory>(loot.category);
   if (CheckLootRow(loot, inventory) != ItemsStatus::kOk) return false;
   const auto named = [&](std::string_view definition) {
-    const auto id = NameId(inventory, definition);
-    if (!id) return false;
-    row = &host.SetRow(placement, host.ItemName(*id));
+    const auto* item = Definition(inventory, definition);
+    if (!item || !item->legacy_id) return false;
+    row = &host.SetRow(
+        placement, host.ItemName(static_cast<std::uint16_t>(*item->legacy_id)));
     return true;
   };
   switch (category) {
@@ -263,8 +261,8 @@ bool FillItemRow(const LootRow& loot, const RowPlacement& placement,
       const auto* misc = inventory.Misc(loot.item);
       if (misc == nullptr || !named(misc->definition)) return false;
       row->count = misc->count;
-      const auto id = NameId(inventory, misc->definition);
-      row->font_color = id && *id >= kFirstKeyItemId ? 1 : 0;
+      const auto* item = Definition(inventory, misc->definition);
+      row->font_color = item && IsProtectedLoot(item->kind) ? 1 : 0;
       return true;
     }
     case ItemCategory::kManage:
@@ -380,7 +378,7 @@ std::optional<std::int32_t> ChooseOrganize(OrganizeMenu& menu,
     menu.selected_row =
         static_cast<std::uint8_t>(kOrganizeInventoryRow - menu.selected_row);
   }
-  host.ShowInformation(OrganizeInformation(menu));
+  host.ShowInformation(OrganizeInformation(menu), {});
   menu.cursor_step =
       host.DrawCursor(menu.cursor_step, kPromptCursorBase + menu.selected_row);
   return 0;
@@ -491,9 +489,13 @@ ItemsStatus InitLeaveConfirmation(LeaveConfirmation& prompt,
       status = ItemsStatus::kSlotOutOfRange;
       continue;
     }
-    const auto id = NameId(inventory, item->definition);
-    if (id && *id >= kFirstKeyItemId) {
-      prompt.kept_item = *id;
+    const auto* definition = Definition(inventory, item->definition);
+    if (definition == nullptr) {
+      status = ItemsStatus::kSlotOutOfRange;
+      continue;
+    }
+    if (IsProtectedLoot(definition->kind)) {
+      prompt.kept_item = definition->id;
       prompt.state = kLeaveKeyItemState;
     }
   }
@@ -517,7 +519,8 @@ std::optional<std::int32_t> UpdateLeaveConfirmation(LeaveConfirmation& prompt,
                      PromptText::kOptionNo);
       host.InitInformationTextBox();
       host.ShowInformation(claimed ? PromptText::kItemsRemaining
-                                   : PromptText::kDiscardAllConfirm);
+                                   : PromptText::kDiscardAllConfirm,
+                           {});
       prompt.state = 2;
       break;
     case 2:
@@ -529,9 +532,8 @@ std::optional<std::int32_t> UpdateLeaveConfirmation(LeaveConfirmation& prompt,
     case kLeaveSingleEntryState:
       return prompt.state - kLeaveResultBase;
     case kLeaveKeyItemState:
-      host.SetStringItem(prompt.kept_item);
       host.InitInformationTextBox();
-      host.ShowInformation(PromptText::kInvalidDiscard);
+      host.ShowInformation(PromptText::kInvalidDiscard, prompt.kept_item);
       prompt.state = kLeaveKeyItemState + 1;
       [[fallthrough]];
     case kLeaveKeyItemState + 1:
@@ -556,7 +558,9 @@ ItemsStatus InitOrganizeMenu(OrganizeMenu& menu, const LootRow& row,
   const auto status = CheckLootRow(row, inventory);
   if (status != ItemsStatus::kOk) return status;
   const auto* item = misc ? inventory.Misc(row.item) : nullptr;
-  const auto id = item ? NameId(inventory, item->definition) : std::nullopt;
+  const auto* definition =
+      item ? Definition(inventory, item->definition) : nullptr;
+  if (misc && !definition) return ItemsStatus::kSlotOutOfRange;
   host.InitInformationBox();
   menu.category = row.category;
   menu.state = 0;
@@ -565,7 +569,7 @@ ItemsStatus InitOrganizeMenu(OrganizeMenu& menu, const LootRow& row,
   if (row.category == static_cast<std::uint8_t>(ItemCategory::kWeapon) ||
       row.category == static_cast<std::uint8_t>(ItemCategory::kShield)) {
     menu.action = kDisassembleAction;
-  } else if (id && *id < kFirstKeyItemId) {
+  } else if (definition && !IsProtectedLoot(definition->kind)) {
     menu.action = kOrganizeStackAction;
   } else {
     menu.selected_row = kOrganizeInventoryRow;

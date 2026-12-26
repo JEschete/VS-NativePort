@@ -49,6 +49,7 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
@@ -196,6 +197,7 @@ void WriteRuntime(const LootTerminalRuntime& runtime,
   }
 }
 void InvalidateWorkspace() {
+  ClearLiveInformationItem();
   if (workspaceViews) {
     const auto clear_name = [](const Items::InventoryModel& inventory) {
       for (const auto& weapon : inventory.State().weapons) {
@@ -408,14 +410,6 @@ class LiveTerminalHost final : public LootTerminalHost {
     Publish();
     VS::Battle::stringContext.strings[0] = workspace.prompt_weapon_name.data();
   }
-  void SetItemName(std::uint16_t id) override {
-    constexpr auto kItemNameCount =
-        Framework::kItemNamesBytes / Framework::kItemNameRowBytes;
-    if (VS::Menu::Framework::ItemNames() == nullptr || id >= kItemNameCount) {
-      Refuse("loot item name outside its loaded table");
-    }
-    VS::Battle::stringContext.strings[0] = VS::Menu::Framework::ItemNames()[id];
-  }
   void InitializeInformation(bool caution) override {
     if (caution) {
       Call([] {
@@ -429,12 +423,21 @@ class LiveTerminalHost final : public LootTerminalHost {
         },
         [] { Framework::InitializeLiveInformationBox(); });
   }
-  void SetInformation(std::span<const std::uint8_t> text) override {
+  bool SetInformation(std::span<const std::uint8_t> text,
+                      std::string_view definition) override {
     Route(
         [&](Framework::Context& ctx) {
           Framework::SetInformationMessage(ctx, text);
         },
         [&] { Framework::SetLiveInformationMessageText(text); });
+    if (!definition.empty()) {
+      if (auto bound = BindLiveInformationItem(text, definition); !bound) {
+        VS::Core::Warnf("menu.loot", "Item prompt refused: %s",
+                        bound.error().c_str());
+        return false;
+      }
+    }
+    return true;
   }
   void DismissInformation() override {
     Route(

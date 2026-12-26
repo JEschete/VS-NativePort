@@ -12,6 +12,7 @@
 #include <span>
 #include <vector>
 
+#include "Content/ItemCatalog.hpp"
 #include "Items/LootRecords.hpp"
 
 namespace VS::Menu::Loot {  // NOLINT(readability-identifier-naming)
@@ -35,6 +36,10 @@ inline constexpr std::int32_t kVisibleLootRows = 8;
 inline constexpr std::int32_t kFirstKeyItemId = 458;
 // The script flag of key item `id` is id + kKeyItemFlagBase.
 inline constexpr std::int32_t kKeyItemFlagBase = 438;
+
+[[nodiscard]] constexpr bool IsProtectedLoot(Content::ItemKind kind) {
+  return kind == Content::ItemKind::kKey || kind == Content::ItemKind::kSigil;
+}
 
 // decomp: LootListItem (src/MENU/MENUB.PRG/260.c:27-32; was _lootListItem)
 struct LootRow {

@@ -1,9 +1,17 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
+#include <span>
+#include <string>
+#include <string_view>
 
 namespace VS::Menu {
 struct TextBoxState;
+
+[[nodiscard]] std::expected<void, std::string> BindLiveInformationItem(
+    std::span<const std::uint8_t> message, std::string_view definition);
+void ClearLiveInformationItem();
 
 // The dialogue text boxes' text drawers (TextBoxTextLive.cpp): each binds a
 // box of textBoxes, its four layers of the active text box ordering table,

@@ -144,12 +144,6 @@ const Content::ItemDefinition& LootDefinition(
   if (item == nullptr) host.Refuse("loot item definition is missing");
   return *item;
 }
-std::uint16_t NameId(const Items::InventoryModel& inventory,
-                     std::string_view definition, LootTerminalHost& host) {
-  const auto& item = LootDefinition(inventory, definition, host);
-  if (!item.legacy_id) host.Refuse("loot item has no legacy text mapping");
-  return static_cast<std::uint16_t>(*item.legacy_id);
-}
 std::size_t SelectedRow(LootTerminalHost& host) {
   const auto& cursor = host.Runtime().cursor;
   RequireCount(cursor.count, host);
@@ -179,6 +173,22 @@ void ShowPromptRow(LootTerminalHost& host, bool yes) {
   row.state = Framework::RowState::kSlideX;
   row.target0 = kPromptX;
 }
+void HidePrompt(LootTerminalHost& host) {
+  host.FlyOutRight(kYesRow);
+  host.FlyOutRight(kNoRow);
+  host.Runtime().show_loot = 0;
+}
+
+PromptStep OpenConfirmation(LootTerminalHost& host, LootTerminalText prompt,
+                            std::string_view definition) {
+  host.InitializeInformation(true);
+  if (host.SetInformation(host.Text(prompt), definition)) return kWaitRows;
+  HidePrompt(host);
+  host.DismissInformation();
+  host.PlaySound(LootTerminalSound::kInvalid);
+  return kRestore;
+}
+
 void PollPrompt(std::uint8_t& step, std::uint8_t& choice,
                 std::uint8_t& animation, LootTerminalHost& host,
                 LootTerminalSound apply_sound) {
@@ -187,9 +197,7 @@ void PollPrompt(std::uint8_t& step, std::uint8_t& choice,
   host.Row(kNoRow - choice).selected = 0;
   const auto buttons = host.Buttons();
   if ((buttons.pressed & (kConfirm | kCancel)) != 0) {
-    host.FlyOutRight(kYesRow);
-    host.FlyOutRight(kNoRow);
-    host.Runtime().show_loot = 0;
+    HidePrompt(host);
     const bool cancel = choice != 0 || (buttons.pressed & kCancel) != 0;
     host.PlaySound(cancel ? LootTerminalSound::kLeave : apply_sound);
     step = cancel ? kRestore : kApply;
@@ -420,15 +428,15 @@ void BeginConsolidation(StackConsolidationState& state, LootTerminalHost& host,
   }
   const auto* item = workspace.inventory.Misc(target.item);
   if (item == nullptr) host.Refuse("consolidation item disappeared");
-  const auto id = NameId(workspace.inventory, item->definition, host);
-  if (id == 0 || id >= kFirstKeyItemId) {
+  const auto& definition =
+      LootDefinition(workspace.inventory, item->definition, host);
+  if (item->count == 0 || IsProtectedLoot(definition.kind)) {
     host.Refuse("consolidation requires an ordinary nonempty misc item");
   }
   workspace.working_rows = workspace.rows;
   state = {};
   runtime.show_loot = 0;
   state.saved_count = runtime.cursor.count;
-  state.item_id = id;
   state.definition = item->definition;
   runtime.cursor.selected = 0;
   runtime.cursor.offset = 0;
@@ -567,9 +575,7 @@ bool ClaimRow(const LootRow& row, LootTerminalHost& host) {
   std::optional<std::uint16_t> key;
   if (item != nullptr) {
     const auto& definition = LootDefinition(inventory, item->definition, host);
-    if ((definition.kind == Content::ItemKind::kKey ||
-         definition.kind == Content::ItemKind::kSigil) &&
-        definition.legacy_id) {
+    if (IsProtectedLoot(definition.kind) && definition.legacy_id) {
       key = static_cast<std::uint16_t>(*definition.legacy_id);
     }
   }
@@ -751,7 +757,9 @@ void LoadScreenText(std::uint8_t& step, LootTerminalHost& host) {
   host.Runtime().show_loot = 1;
   if (host.Runtime().cursor.count == 0) {
     host.InitializeInformation(true);
-    host.SetInformation(host.Text(LootTerminalText::kEmptyChest));
+    if (!host.SetInformation(host.Text(LootTerminalText::kEmptyChest), {})) {
+      host.Refuse("missing empty chest message");
+    }
     step = kScreenEmpty;
   } else {
     host.InitializeInformation(false);
@@ -859,17 +867,16 @@ std::int32_t UpdateDisassembly(DisassemblyState& state, LootTerminalHost& host,
     case kShowNo: {
       const auto item = DisassemblyItem(state, host);
       ShowPromptRow(host, false);
+      std::string_view definition;
       if (state.category == LootCategory::kWeapon) {
         host.SetWeaponName(item);
       } else {
         const auto* shield = workspace.inventory.Shield(item);
         if (shield == nullptr) host.Refuse("disassembly shield disappeared");
-        host.SetItemName(
-            NameId(workspace.inventory, shield->base.definition, host));
+        definition = shield->base.definition;
       }
-      host.InitializeInformation(true);
-      host.SetInformation(host.Text(LootTerminalText::kDisassembleConfirm));
-      state.step = kWaitRows;
+      state.step = OpenConfirmation(host, LootTerminalText::kDisassembleConfirm,
+                                    definition);
       break;
     }
     case kWaitRows:
@@ -922,10 +929,8 @@ std::int32_t UpdateStackConsolidation(StackConsolidationState& state,
       break;
     case kShowNo:
       ShowPromptRow(host, false);
-      host.SetItemName(state.item_id);
-      host.InitializeInformation(true);
-      host.SetInformation(host.Text(LootTerminalText::kOrganizeConfirm));
-      state.step = kWaitRows;
+      state.step = OpenConfirmation(host, LootTerminalText::kOrganizeConfirm,
+                                    state.definition);
       break;
     case kWaitRows:
       if (host.RowsReady()) state.step = kChoose;

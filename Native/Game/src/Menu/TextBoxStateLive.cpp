@@ -15,6 +15,7 @@
 #include "Input/ControllerLive.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "State/StateFlags.hpp"
 
 namespace VS::Menu {
@@ -149,6 +150,8 @@ void WriteLiveTextBoxSelector(const TextBoxSelector& selector) {
 int SetLiveTextBoxText(int box_id, char* text) {
   const auto index = LiveIndex(box_id, "SetTextBoxText");
   if (!index.has_value()) return 0;
+  if (text != nullptr && *index == kInformationTextBox)
+    ClearLiveInformationItem();
   LiveTextBoxHost host;
   TextBox box = ReadLiveTextBox(*index);
   const int result = SetTextBoxText(box, host, text);
@@ -187,6 +190,7 @@ int SelectLiveTextBoxChoice(std::uint8_t box_mask) {
 // decomp: F01343 vs_battle_initInformationTextBox
 // (src/BATTLE/BATTLE.PRG/5BF94.c:2204).
 void InitLiveInformationTextBox(InformationHeader header) {
+  ClearLiveInformationItem();
   TextBox box = ReadLiveTextBox(kInformationTextBox);
   InitTextBox(box, InformationTextBoxLayout(static_cast<std::int32_t>(header)));
   WriteLiveTextBox(kInformationTextBox, box);
@@ -195,6 +199,7 @@ void InitLiveInformationTextBox(InformationHeader header) {
 // decomp: F01378 dismissAllTextBoxes (src/BATTLE/BATTLE.PRG/5BF94.c:3323; was
 // _dismissAllTextBoxes).
 int DismissAllLiveTextBoxes() {
+  ClearLiveInformationItem();
   LiveTextBoxHost host;
   LiveTextBoxes boxes = ReadLiveTextBoxes();
   const bool all_closed = DismissAllTextBoxes(boxes, host);
@@ -231,6 +236,7 @@ void InitLiveTextBox(int id, int flags, int x, int y, int chars_per_line,
                      int line_count, int center_x, int center_y) {
   const auto index = LiveIndex(id, "InitTextBox");
   if (!index.has_value()) return;
+  if (*index == kInformationTextBox) ClearLiveInformationItem();
   TextBox box = ReadLiveTextBox(*index);
   InitTextBox(box, {.flags = flags,
                     .x = x,
@@ -246,6 +252,7 @@ void InitLiveTextBox(int id, int flags, int x, int y, int chars_per_line,
 int DismissLiveTextBox(int id) {
   const auto index = LiveIndex(id, "DismissTextBox");
   if (!index.has_value()) return 0;
+  if (*index == kInformationTextBox) ClearLiveInformationItem();
   LiveTextBoxHost host;
   TextBox box = ReadLiveTextBox(*index);
   const bool visible = DismissTextBox(box, host);

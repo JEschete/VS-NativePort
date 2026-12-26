@@ -250,6 +250,81 @@ TEST_CASE("Small consolidated loot is limited by supply, not free bag room",
   CHECK(world.ashley.State() == before);
 }
 
+namespace {
+Items::ItemHandle NativeStackLoot(World& world) {
+  const auto catalog = std::make_shared<const Content::ItemCatalog>(
+      Take(Content::ItemCatalog::Create({
+          {.id = "consumable.practice", .kind = Content::ItemKind::kConsumable},
+          {.id = "sigil.practice", .kind = Content::ItemKind::kSigil},
+      })));
+  auto& source = world.workspace.inventory;
+  source = Take(Items::InventoryModel::Create(catalog, Items::kCarriedPolicy));
+  world.ashley =
+      Take(Items::InventoryModel::Create(catalog, Items::kCarriedPolicy));
+  const Items::MiscItem stack{"consumable.practice", 3};
+  const auto original = Take(source.Add(stack));
+  world.workspace.rows[0] = Row(Category::kMisc, original);
+  world.workspace.rows[1] = Row(Category::kMisc, Take(source.Add(stack)));
+  world.workspace.rows[2] = Row(
+      Category::kMisc, Take(source.Add(Items::MiscItem{"sigil.practice", 1})));
+  world.runtime.cursor = {3, 0, 0};
+  return original;
+}
+}  // namespace
+
+TEST_CASE("A missing item prompt rolls back the preview before input",
+          "[loot-native][menu-loot-terminal][native-loot-policy][F02845]") {
+  World world;
+  const auto original = NativeStackLoot(world);
+  const auto rows = world.workspace.rows;
+  world.prompt_available = false;
+  loot::StackConsolidationState state;
+  Preview(state, world);
+  REQUIRE(loot::UpdateStackConsolidation(state, world) == 0);
+  REQUIRE(loot::UpdateStackConsolidation(state, world) == 0);
+  CHECK(world.runtime.show_loot == 0);
+  world.runtime.loot_step = 6;
+  REQUIRE(loot::UpdateStackConsolidation(state, world) == 0);
+  CHECK(world.workspace.rows == rows);
+  CHECK(world.workspace.inventory.Check(original));
+  CHECK_FALSE(world.workspace.inventory_backup);
+}
+
+namespace {
+void ChooseNativeStackPreview(loot::StackConsolidationState& state,
+                              World& world, std::uint32_t button) {
+  Preview(state, world);
+  for (int frame = 0; frame < 3; ++frame) {
+    REQUIRE(loot::UpdateStackConsolidation(state, world) == 0);
+  }
+  CHECK(world.prompt_item == "consumable.practice");
+  world.input.pressed = button;
+  REQUIRE(loot::UpdateStackConsolidation(state, world) == 0);
+  world.runtime.loot_step = 6;
+  REQUIRE(loot::UpdateStackConsolidation(state, world) == 0);
+  CHECK_FALSE(world.workspace.inventory_backup);
+}
+}  // namespace
+
+TEST_CASE("Unnumbered stack previews bind the selected name and can reopen",
+          "[loot-native][menu-loot-terminal][native-loot-policy][F02845]") {
+  World world;
+  const auto original = NativeStackLoot(world);
+  auto& source = world.workspace.inventory;
+  loot::StackConsolidationState state;
+  CHECK_THROWS_AS(loot::UpdateStackConsolidation(state, world, 2),
+                  std::runtime_error);
+  ChooseNativeStackPreview(state, world, 0x40);
+  CHECK(source.Check(original));
+  ChooseNativeStackPreview(state, world, 0x20);
+  CHECK_FALSE(source.Check(original));
+  CHECK(world.runtime.cursor.count == 2);
+  CHECK(source.State().misc.size() == 2);
+  const auto* combined = source.Misc(world.workspace.rows[1].item);
+  if (!combined) FAIL("consolidated native stack missing");
+  CHECK(*combined == Items::MiscItem{"consumable.practice", 6});
+}
+
 TEST_CASE("Consolidation partitions matching room and full stacks",
           "[loot-native][F02845][menu-loot-terminal]") {
   World world;

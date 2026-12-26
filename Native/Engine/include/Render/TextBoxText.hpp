@@ -31,6 +31,12 @@ struct TextPosition {
   std::size_t offset = 0;
 };
 
+struct InlineTextGlyph {
+  std::optional<std::uint32_t> cell{};
+  std::uint32_t spacing = 0;
+  std::uint8_t palette = 0;
+};
+
 // The fields of a dialogue text box (vs_battle_textBox, 5BF94.h:121) the
 // drawers read and update.
 struct TextBoxText {
@@ -55,6 +61,8 @@ struct TextBoxText {
   // The speaker's mouth animation counter (opaque2C): positive while the
   // speaker talks, negative for a pause.
   std::int16_t speaker_pause = 0;
+  // Instant information prompts can bind a name without an encoded string slot.
+  std::span<const InlineTextGlyph> item_name{};
 };
 
 // What the progressive drawer reads from the frame.

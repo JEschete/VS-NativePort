@@ -65,7 +65,6 @@ struct DisassemblyState {
 struct StackConsolidationState {
   std::size_t remaining = 0;
   std::size_t stack_room = 0;
-  std::uint16_t item_id = 0;
   std::string definition;
   std::uint8_t step = 0;
   std::uint8_t choice = 0;
@@ -128,9 +127,9 @@ class LootTerminalHost {
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) = 0;
   virtual void SetWeaponName(Items::ItemHandle item) = 0;
-  virtual void SetItemName(std::uint16_t id) = 0;
   virtual void InitializeInformation(bool caution) = 0;
-  virtual void SetInformation(std::span<const std::uint8_t> text) = 0;
+  [[nodiscard]] virtual bool SetInformation(std::span<const std::uint8_t> text,
+                                            std::string_view definition) = 0;
   virtual void DismissInformation() = 0;
   virtual void FlyOutRight(std::int32_t row) = 0;
   virtual void PlaySound(LootTerminalSound sound) = 0;

@@ -2,10 +2,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -195,7 +197,9 @@ class PromptHost final : public loot::PromptHost {
   MenuRow& Row(int row) override { return rows.at(row); }
   void InitInformationTextBox() override { calls.emplace_back("textbox"); }
   void InitInformationBox() override { calls.emplace_back("infobox"); }
-  void ShowInformation(loot::PromptText text) override {
+  void ShowInformation(loot::PromptText text,
+                       std::string_view definition) override {
+    if (!definition.empty()) string_items.emplace_back(definition);
     shown.push_back(text);
   }
   bool RowsIdle() override { return idle; }
@@ -209,7 +213,6 @@ class PromptHost final : public loot::PromptHost {
     cursor_positions.push_back(position);
     return static_cast<std::uint8_t>(step + 1);
   }
-  void SetStringItem(std::uint16_t id) override { string_items.push_back(id); }
   bool idle = true;
   std::array<MenuRow, 40> rows{};
   std::vector<int> set_rows;
@@ -217,7 +220,7 @@ class PromptHost final : public loot::PromptHost {
   std::vector<loot::PromptText> shown;
   std::vector<int> flown;
   std::vector<int> cursor_positions;
-  std::vector<std::uint16_t> string_items;
+  std::vector<std::string> string_items;
   std::vector<std::string> calls;
 };
 
@@ -546,7 +549,58 @@ TEST_CASE("Native key loot selects the leave-blocking prompt",
               prompt, {.rows = rows, .count = 3, .claimed = true}, model) ==
           Status::kOk);
   CHECK(prompt.state == 6);
-  CHECK(prompt.kept_item == 470);
+  CHECK(prompt.kept_item == support::Misc(1, 470).definition);
+}
+
+TEST_CASE(
+    "Keys and sigils without import numbers cannot be discarded from loot",
+    "[loot-native][loot-policies][native-loot-policy][F02862]") {
+  namespace content = VS::Content;
+  const bool sigil = GENERATE(false, true);
+  const auto catalog = std::make_shared<const content::ItemCatalog>(
+      Take(content::ItemCatalog::Create({
+          {.id = "key.practice", .kind = content::ItemKind::kKey},
+          {.id = "sigil.practice", .kind = content::ItemKind::kSigil},
+      })));
+  auto model =
+      Take(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  const items::MiscItem item{sigil ? "sigil.practice" : "key.practice", 1};
+  const std::array rows{Row(Category::kMisc, Take(model.Add(item)))};
+  PromptHost host;
+  loot::LeaveConfirmation prompt;
+  REQUIRE(loot::InitLeaveConfirmation(
+              prompt, {.rows = rows, .count = 1, .claimed = true}, model) ==
+          Status::kOk);
+  for (int frame = 0; frame < 3; ++frame) {
+    REQUIRE(loot::UpdateLeaveConfirmation(prompt, true, {}, host) == 0);
+  }
+  CHECK(host.shown == std::vector{loot::PromptText::kInvalidDiscard});
+  CHECK(host.string_items == std::vector{item.definition});
+  CHECK(host.set_rows.empty());
+  CHECK(loot::UpdateLeaveConfirmation(prompt, true, {.repeat = 0x1000}, host) ==
+        0);
+  CHECK(loot::UpdateLeaveConfirmation(prompt, true, {.pressed = 0x20}, host) ==
+        -1);
+  CHECK(host.calls.back() == "leave");
+}
+
+TEST_CASE(
+    "Loot organization accepts an ordinary stack without an import number",
+    "[loot-native][loot-policies][native-loot-policy]") {
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      Take(VS::Content::ItemCatalog::Create({
+          {.id = "consumable.practice",
+           .kind = VS::Content::ItemKind::kConsumable},
+      })));
+  auto model =
+      Take(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  const auto row =
+      Row(Category::kMisc,
+          Take(model.Add(items::MiscItem{"consumable.practice", 3})));
+  PromptHost host;
+  auto menu = OpenOrganize(host, row, model);
+  CHECK(host.set_rows == std::vector{30, 31});
+  CHECK(loot::UpdateOrganizeMenu(menu, {.pressed = 0x20}, host) == 3);
 }
 
 TEST_CASE("Leave confirmation distinguishes yes, no and cancellation",
@@ -588,14 +642,15 @@ TEST_CASE("Loot leave prompts reject invalid rows",
   const auto item = Take(model.Add(support::Misc()));
   const std::array rows{Row(Category::kMisc, item)};
   if (stale) support::Ok(model.Remove(item));
-  loot::LeaveConfirmation prompt{.state = 9, .choice = 0, .kept_item = 3};
+  loot::LeaveConfirmation prompt{
+      .state = 9, .choice = 0, .kept_item = "key.previous"};
   const loot::LeaveContext context{
       .rows = rows, .count = stale ? 1U : 2U, .claimed = true};
   CHECK(loot::InitLeaveConfirmation(prompt, context, model) ==
         Status::kSlotOutOfRange);
   CHECK(prompt.state == 0);
   CHECK(prompt.choice == 1);
-  CHECK(prompt.kept_item == 3);
+  CHECK(prompt.kept_item == "key.previous");
 }
 
 TEST_CASE("Loot prompts cancel without accepting actions",
@@ -621,9 +676,10 @@ TEST_CASE("Loot prompts cancel without accepting actions",
 TEST_CASE("A kept key requires acknowledgment and never accepts discard",
           "[loot-native][loot-policies][F02862]") {
   PromptHost host;
-  loot::LeaveConfirmation prompt{.state = 6, .kept_item = 470};
+  const auto sigil = support::Misc(1, 470);
+  loot::LeaveConfirmation prompt{.state = 6, .kept_item = sigil.definition};
   CHECK(loot::UpdateLeaveConfirmation(prompt, false, {}, host) == 0);
-  CHECK(host.string_items == std::vector<std::uint16_t>{470});
+  CHECK(host.string_items == std::vector{sigil.definition});
   CHECK(host.shown == std::vector{loot::PromptText::kInvalidDiscard});
   CHECK(loot::UpdateLeaveConfirmation(prompt, false, {.pressed = 0x100},
                                       host) == 0);

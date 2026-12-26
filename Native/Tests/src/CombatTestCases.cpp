@@ -1498,7 +1498,6 @@ class PagingTerminalHost final : public loot_menu::LootTerminalHost {
     return VS::Menu::Framework::SetLiveMenuItemText(placement, text);
   }
   void SetWeaponName(ItemHandle) override { Unsupported(); }
-  void SetItemName(std::uint16_t) override { Unsupported(); }
   void InitializeInformation(bool caution) override {
     if (caution) {
       VS::Menu::InitLiveInformationTextBox(
@@ -1507,8 +1506,11 @@ class PagingTerminalHost final : public loot_menu::LootTerminalHost {
       VS::Menu::Framework::InitializeLiveInformationBox();
     }
   }
-  void SetInformation(std::span<const std::uint8_t> text) override {
+  bool SetInformation(std::span<const std::uint8_t> text,
+                      std::string_view definition) override {
+    if (!definition.empty()) Unsupported();
     VS::Menu::Framework::SetLiveInformationMessageText(text);
+    return true;
   }
   void DismissInformation() override {
     VS::Menu::Framework::DismissLiveInformationBox();

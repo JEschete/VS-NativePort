@@ -487,6 +487,50 @@ TEST_CASE("Progressive text follows integer and string references",
   CHECK(result.sound == 5);
 }
 
+TEST_CASE("Instant item prompts draw typed names without reading the old slot",
+          "[render-font][native-loot-policy]") {
+  ProgressiveFixture fixture;
+  fixture.box.kind = 4;
+  fixture.box.speed = 1;
+  fixture.box.chars_per_line = 24;
+  const Bytes stale{8, Render::kTextTerminator};
+  fixture.args.strings[0] = stale;
+  const std::array name{Render::InlineTextGlyph{.cell = 2},
+                        Render::InlineTextGlyph{.spacing = 17},
+                        Render::InlineTextGlyph{.cell = 3, .palette = 2}};
+  fixture.box.item_name = name;
+  const auto result =
+      fixture.Draw({Render::kTextChunkSize, 0, 1, Render::kTextPrintString, 0,
+                    4, Render::kTextTerminator});
+  CHECK(result.missing_strings == 0);
+  CHECK(fixture.box.done);
+  CHECK(fixture.Glyphs() == std::vector<std::uint32_t>{1, 2, 3, 4});
+  CHECK(XOf(fixture.queue.packets.at(2)) == 69);
+  CHECK(XOf(fixture.queue.packets.at(3)) == 75);
+  CHECK(fixture.style.palette_offset == 4);
+}
+
+TEST_CASE("Item prompts wrap wide native names and refuse oversized spacing",
+          "[render-font][native-loot-policy]") {
+  ProgressiveFixture fixture;
+  fixture.box.kind = 4;
+  fixture.box.speed = 1;
+  fixture.box.chars_per_line = 24;
+  std::array<Render::InlineTextGlyph, 50> name{};
+  name.fill({.cell = 3});
+  fixture.box.item_name = name;
+  const Bytes prompt{Render::kTextChunkSize, 0, Render::kTextPrintString, 0,
+                     Render::kTextTerminator};
+  CHECK_FALSE(fixture.Draw(prompt).overran);
+  CHECK(fixture.Glyphs().size() == name.size());
+  CHECK(fixture.queue.packets.at(47).at(Render::kSpritePositionWord) ==
+        Position(40, 63));
+  name.front() = {.spacing = std::numeric_limits<std::uint32_t>::max()};
+  fixture.queue.packets.clear();
+  CHECK(fixture.Draw(prompt).overran);
+  CHECK(fixture.queue.packets.empty());
+}
+
 TEST_CASE("Progressive text prints unset and out-of-range strings empty",
           "[render-font]") {
   ProgressiveFixture missing;

@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Prompts.hpp"
@@ -189,7 +191,8 @@ class PromptHost {
   // vs_mainMenu_initInformationTextBox(1).
   virtual void InitInformationTextBox() = 0;
   virtual void InitInformationBox() = 0;
-  virtual void ShowInformation(PromptText text) = 0;
+  virtual void ShowInformation(PromptText text,
+                               std::string_view definition) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void FlyOutRight(int row) = 0;
   virtual void DismissInformationBox() = 0;
@@ -200,8 +203,6 @@ class PromptHost {
   virtual void PlayDiscardSound() = 0;
   [[nodiscard]] virtual std::uint8_t DrawCursor(std::uint8_t step,
                                                 int position) = 0;
-  // vs_battle_stringContext.strings[0] = vs_mainMenu_itemNames[item_id].
-  virtual void SetStringItem(std::uint16_t item_id) = 0;
 };
 
 // _discardItems' statics.
@@ -210,7 +211,7 @@ struct LeaveConfirmation {
   // 0 for "yes", 1 for "no".
   std::uint8_t choice{};
   // The key item that cannot be left behind; kept across openings.
-  std::uint16_t kept_item{};
+  std::string kept_item{};
   std::uint8_t cursor_step{};
   friend bool operator==(const LeaveConfirmation&,
                          const LeaveConfirmation&) = default;

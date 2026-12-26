@@ -75,7 +75,6 @@ class World final : public loot::LootTerminalHost {
  public:
   static constexpr std::size_t kTextStride = 16;
   static constexpr std::size_t kTextKinds = 7;
-  static constexpr std::int32_t kItemNameToken = 10000;
   static constexpr std::int32_t kWeaponNameToken = 20000;
   loot::LootTerminalRuntime runtime;
   loot::LootTerminalWorkspace workspace{loot_support::Model()};
@@ -91,6 +90,7 @@ class World final : public loot::LootTerminalHost {
   std::vector<std::int64_t> calls;
   std::size_t ready_position = 0;
   std::int32_t name_token = 0;
+  std::string prompt_item;
   std::uint8_t cursor_result = 0;
   std::int32_t inventory_result = 0;
   std::int32_t leave_result = 0;
@@ -102,6 +102,7 @@ class World final : public loot::LootTerminalHost {
   std::uint8_t staged_count = 1;
   std::uint8_t selection_preview = 0;
   bool information_done = true;
+  bool prompt_available = true;
   bool text_loaded = true;
   bool text_unloaded = true;
   bool dismiss_pending = false;
@@ -180,14 +181,14 @@ class World final : public loot::LootTerminalHost {
   void SetWeaponName(Items::ItemHandle item) override {
     name_token = kWeaponNameToken + item.slot;
   }
-  void SetItemName(std::uint16_t id) override {
-    name_token = kItemNameToken + id;
-  }
   void InitializeInformation(bool caution) override {
     Record(Call::kInitInfo, caution);
   }
-  void SetInformation(std::span<const std::uint8_t> text) override {
+  bool SetInformation(std::span<const std::uint8_t> text,
+                      std::string_view definition) override {
+    prompt_item = definition;
     Record(Call::kInformation, TextToken(text));
+    return prompt_available;
   }
   void DismissInformation() override { Record(Call::kDismissInfo); }
   void FlyOutRight(std::int32_t row) override { Record(Call::kFlyOut, row); }

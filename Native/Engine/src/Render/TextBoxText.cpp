@@ -304,6 +304,40 @@ class ProgressiveTextDrawer {
     stopped_ = true;
   }
 
+  void DrawItemName() {
+    const int right = box_.x_indent + box_.chars_per_line * kGlyphSize;
+    auto style = style_;
+    for (const auto& glyph : box_.item_name) {
+      if (glyph.spacing > kScreenWidth) {
+        result_.overran = true;
+        stopped_ = true;
+        return;
+      }
+      const auto width =
+          glyph.cell ? std::max(kGlyphSize, VariableWidthGlyphAdvance(
+                                                style, widths_, *glyph.cell))
+                     : static_cast<int>(glyph.spacing);
+      if (x_ > right - width) {
+        x_ = box_.x_indent;
+        y_ += kLineHeight;
+      }
+      if (x_ > right - width || y_ > kScreenHeight - kGlyphSize) {
+        result_.overran = true;
+        stopped_ = true;
+        return;
+      }
+      if (glyph.cell) {
+        style.palette_offset =
+            (style_.palette_offset & kPaletteBankBit) | glyph.palette;
+        x_ = DrawVariableWidthGlyph(glyphs_, style, widths_, *glyph.cell, x_,
+                                    y_);
+        ++chunks_;
+      } else {
+        x_ += width;
+      }
+    }
+  }
+
   void Parameterized(std::uint8_t code, std::uint8_t parameter) {
     switch (code) {
       case kTextChunkSize:
@@ -328,7 +362,11 @@ class ProgressiveTextDrawer {
         cursor_.EnterInteger(code, parameter);
         break;
       case kTextPrintString:
-        cursor_.EnterString(parameter);
+        if (parameter == 0 && !box_.item_name.empty() && speed_ == 0) {
+          DrawItemName();
+        } else {
+          cursor_.EnterString(parameter);
+        }
         break;
       default:
         break;

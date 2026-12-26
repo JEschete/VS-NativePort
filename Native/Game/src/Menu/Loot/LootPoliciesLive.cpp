@@ -15,7 +15,6 @@
 #include <vector>
 
 #include "Audio/SfxLive.hpp"
-#include "Battle/TargetingState.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
@@ -40,6 +39,7 @@
 #include "Menu/Loot/Paging.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 
@@ -361,8 +361,14 @@ class LivePromptHost final : public PromptHost {
     }
     Framework::InitializeLiveInformationBox();
   }
-  void ShowInformation(PromptText text) override {
-    Inform(framework_, PromptTextBytes(text));
+  void ShowInformation(PromptText text, std::string_view definition) override {
+    const auto message = PromptTextBytes(text);
+    Inform(framework_, message);
+    if (!definition.empty()) {
+      if (auto bound = BindLiveInformationItem(message, definition); !bound) {
+        Refuse(bound.error());
+      }
+    }
   }
   bool RowsIdle() override {
     return framework_ != nullptr ? Framework::AreMenuRowsIdle(*framework_)
@@ -393,13 +399,6 @@ class LivePromptHost final : public PromptHost {
         framework_ != nullptr
             ? Framework::DrawMainMenuCursor(*framework_, step, position)
             : Framework::DrawLiveMainMenuCursor(step, position));
-  }
-  void SetStringItem(std::uint16_t item_id) override {
-    if (Framework::ItemNames() == nullptr || item_id >= kItemNameCount) {
-      Refuse("a kept item outside vs_mainMenu_itemNames");
-      return;
-    }
-    VS::Battle::stringContext.strings[0] = Framework::ItemNames()[item_id];
   }
 
  private:
