@@ -107,6 +107,7 @@ PROJECTS = [
                 r"Tools\Extract\src\ImageFilesWriter.cpp",
                 r"Tools\Extract\src\ImageConversion.cpp",
                 r"Tools\Extract\src\MenuImageConversion.cpp",
+                r"Tools\Extract\src\SystemImageConversion.cpp",
                 r"Tools\Extract\src\ModelAuthoring.cpp",
                 r"Tools\Extract\src\ModelNaming.cpp",
                 r"Tools\Extract\src\NamedSources.cpp",
@@ -261,7 +262,6 @@ def needs_c_headers(project: str, path: str) -> bool:
                 r"src\DiscReaderLive.cpp",
                 r"src\CdDriveLive.cpp",
                 r"src\OverlayWorkspaceLive.cpp",
-                r"src\SystemResourcesLive.cpp",
             )
             or project == "VS.Tests"
             or project == "VS.CombatLab"

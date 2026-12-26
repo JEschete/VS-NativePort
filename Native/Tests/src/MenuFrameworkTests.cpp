@@ -1379,7 +1379,7 @@ TEST_CASE("Menu framework destroys owned screens with the interface",
           "[menu-framework][menu][menu-screen]") {
   Fixture f;
   f.state.submenu_states[1] = 9;
-  fw::InitGameInterface(f.ctx, {});
+  fw::InitGameInterface(f.ctx);
   CHECK(f.host.screens_destroyed == 1);
   CHECK(f.state.submenu_states[1] == 0);
 }

@@ -1354,25 +1354,6 @@ void SetMenuVisible(Context& ctx, int display) {
   ctx.state.main_menu.hide_menu = 1;
 }
 namespace {
-// InitGameInterface's three images: position, source offset and size.
-struct InterfaceImage {
-  std::uint32_t position = 0;
-  std::size_t offset = 0;
-  std::uint32_t size = 0;
-};
-
-constexpr std::array<InterfaceImage, 3> kInterfaceImages{{
-    {.position = PackXy(832, 0), .offset = 0, .size = PackXy(64, 224)},
-    {.position = PackXy(896, 0), .offset = 0x7000, .size = PackXy(64, 224)},
-    {.position = PackXy(960, 66), .offset = 0xE000, .size = PackXy(64, 158)},
-}};
-constexpr std::size_t kBytesPerPixel = 2;
-
-[[nodiscard]] constexpr std::size_t ImageBytes(std::uint32_t size) {
-  return static_cast<std::size_t>(size & kHalfwordMask) *
-         (size >> kHalfwordShift) * kBytesPerPixel;
-}
-
 // VS::Actors::LiveActorStateFlags(0) and Ashley's statuses
 // (the status flags of src/BATTLE/BATTLE.PRG/146C.h:486).
 constexpr std::uint32_t kStateLocked = 0x80000;
@@ -1439,8 +1420,7 @@ void PrepareWorkspace(Context& ctx) {
 
 // decomp: BATTLE.PRG vs_battle_initUi (src/BATTLE/BATTLE.PRG/5BF94.c:3050; was
 // func_800CA9C0)
-void InitGameInterface(Context& ctx,
-                       std::span<const std::byte> interface_texture) {
+void InitGameInterface(Context& ctx) {
   ctx.host.ResetBattleInterface();
   ctx.state.loaded_sub_menu = 0;
   ctx.state.unused_interface_flag = 0;
@@ -1454,16 +1434,6 @@ void InitGameInterface(Context& ctx,
   ctx.state.submenu_states = {};
   ctx.host.DestroyScreens();
   std::ranges::fill(ctx.host.MenuMemory(), std::uint8_t{0});
-  if (interface_texture.size() < kInterfaceTextureBytes) {
-    ctx.host.Refuse("interface texture shorter than its three images");
-    return;
-  }
-  for (const InterfaceImage& image : kInterfaceImages) {
-    ctx.host.UploadImage(
-        image.position,
-        interface_texture.subspan(image.offset, ImageBytes(image.size)),
-        image.size);
-  }
 }
 
 void ResetBattleProgramState(State& state) noexcept {

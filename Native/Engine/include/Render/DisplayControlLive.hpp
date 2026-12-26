@@ -6,7 +6,7 @@
 
 // Live binding for the display policies (DisplayControl.cpp): the libgpu
 // display and draw environments, the frame-buffer index, the viewport globals
-// and the module-loaded loading image.
+// and the loading image supplied by the boot session.
 namespace VS::Render {
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): original call shape.
 void ConfigureLiveFieldDisplay(int frame_width, int frame_height,
@@ -17,5 +17,5 @@ void EnableLiveDisplay();
 void DisableLiveDisplay();
 void ShowLiveDisplay();
 void HideLiveDisplay();
-void ShowLiveLoadingScreen();
+[[nodiscard]] bool ShowLiveLoadingScreen(const LoadingImage& image);
 }  // namespace VS::Render

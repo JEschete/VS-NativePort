@@ -107,9 +107,9 @@ These are not reasons to discard the new models. They are reasons to judge compl
 
 ### 8. Library boundaries and rendering abstractions remain transitional
 
-The repository's source-boundary scanner found **23 prohibited-by-target-matrix include crossings in 11 files**. These are existing controlled exceptions, not newly introduced violations.
+The [source-boundary ledger](plan/LAYOUT.md) tracks the remaining controlled exceptions to the target include matrix.
 
-For example, [content loading initializes the game menu](../Native/Content/src/SystemResourcesLive.cpp#L73), while [engine input depends on game boot/session state](../Native/Engine/src/Input/ControllerLive.cpp#L19). That leaves lower-level libraries coupled to application orchestration.
+For example, [engine input depends on game boot/session state](../Native/Engine/src/Input/ControllerLive.cpp#L19). Battle image loading now returns decoded assets to the [gameplay overlay](../Native/Game/src/Boot/GameplayOverlayLive.cpp), which owns menu initialization and presentation.
 
 Rendering shows the same transitional shape. [FrameDrawList](../Native/Engine/include/Render/DrawList.hpp#L24) accepts typed polygons, but their ordering still depends on legacy ordering-table links and shared draw state. It is a useful bridge, not yet an independent scene-rendering contract.
 

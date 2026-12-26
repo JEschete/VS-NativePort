@@ -31,6 +31,7 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/SystemImages.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -91,6 +92,18 @@ constexpr int kSecondPadPortId = 0x10;
 // The whole of VRAM, cleared at boot.
 constexpr std::int16_t kVramWidth = 1024;
 constexpr std::int16_t kVramHeight = 512;
+
+void ShowLoadingArt() {
+  const auto image =
+      Content::LoadLiveSystemImage(Content::SystemImage::kLoading);
+  if (!image) throw std::runtime_error(image.error());
+  if (!Render::ShowLiveLoadingScreen(
+          {.width = static_cast<std::int32_t>(image->width),
+           .height = static_cast<std::int32_t>(image->height),
+           .pixels = image->texels})) {
+    throw std::runtime_error("invalid Now Loading image");
+  }
+}
 
 void CleanupMenuOwners() {
   Menu::Framework::DrainLiveMapScreen();
@@ -247,7 +260,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
   void ClearMusicBankIds() override {
     VS::Audio::Samples::LiveClearMusicBankIds();
   }
-  void ShowLoadingScreen() override { VS::Render::ShowLiveLoadingScreen(); }
+  void ShowLoadingScreen() override { ShowLoadingArt(); }
   void SetGameEntryMode(int mode) override { liveState.game_entry_mode = mode; }
   void SetGameplayActive(bool active) override {
     liveState.gameplay_active = active;
@@ -354,7 +367,7 @@ class LiveTitleSessionHost final : public TitleSessionHost {
     return VS::Title::RunLive(clear_save);
   }
   void SetGameEntryMode(int mode) override { liveState.game_entry_mode = mode; }
-  void ShowLoadingScreen() override { Render::ShowLiveLoadingScreen(); }
+  void ShowLoadingScreen() override { ShowLoadingArt(); }
   void LoadBattleOverlays() override { LoadBattleOverlaysLive(); }
 };
 

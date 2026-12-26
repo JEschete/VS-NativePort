@@ -47,6 +47,7 @@
 #include "Content/RoomDefinition.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Content/SourceStampCache.hpp"
+#include "Content/SystemImages.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Content/TitleImages.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -178,6 +179,8 @@ constexpr std::array kConvertedTypes{
                   kRawForm, true, nullptr, kAreaMapImage.source},
     ConvertedType{kGameOverImage.source, "", kGameOverImageConverter.name,
                   kRawForm, true},
+    ConvertedType{kSystemArtSource, "", kSystemImageConverter.name, kRawForm,
+                  true, &SystemImageCount, kLoadingArtSource},
     ConvertedType{kEndingArtSource, "", kEndingArtConverterName, kRawForm, true,
                   &EndingArtCount},
     ConvertedType{kEndingIllustrationPrefix, kEndingIllustrationExtension,
@@ -223,6 +226,9 @@ constexpr std::array kConvertedTypes{
 constexpr std::string_view kRerun = " (run VS.Extract extract <disc> <dir>)";
 
 std::string_view RerunFor(std::string_view converter) {
+  if (converter == kSystemImageConverter.name) {
+    return " (run VS.Extract system-images <dir>)";
+  }
   if (converter == kMenuBackgroundConverter.name ||
       converter == kGameOverImageConverter.name) {
     return " (run VS.Extract menu-images <dir>)";

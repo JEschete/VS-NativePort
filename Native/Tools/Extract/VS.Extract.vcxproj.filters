@@ -168,6 +168,9 @@
     <ClCompile Include="src\StatusConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SystemImageConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\TextContribution.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -343,6 +346,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\StatusConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\SystemImageConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\TextContribution.hpp">

@@ -6,6 +6,10 @@
 #include <string_view>
 #include <vector>
 
+namespace VS::Content {
+struct NativeImage;
+}
+
 namespace VS::combat_lab {
 
 struct CanvasImageRect {
@@ -21,7 +25,7 @@ class Canvas {
   static constexpr int kHeight = 480;
   static constexpr std::uint32_t kTextColor = 0xFFE8E0CE;
   Canvas();
-  explicit Canvas(std::span<const std::uint8_t> system_data);
+  explicit Canvas(Content::NativeImage font);
   void Clear();
   void Rectangle(int x, int y, int width, int height, std::uint32_t color);
   void Text(int x, int y, std::string_view text,
@@ -33,7 +37,7 @@ class Canvas {
  private:
   static constexpr int kFontPaletteColors = 16;
   std::vector<std::uint32_t> pixels_;
-  std::vector<std::uint16_t> font_;
+  std::vector<std::uint8_t> font_;
   std::array<std::uint16_t, kFontPaletteColors> font_palette_{};
   int font_width_ = 0;
   int font_height_ = 0;

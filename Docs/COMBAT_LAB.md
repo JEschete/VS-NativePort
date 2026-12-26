@@ -92,7 +92,7 @@ Button names for `--press` are `Up Down Left Right Cross Circle Square Triangle 
 
 ## Encounter editor
 
-The editor uses the extracted SYSTEM.DAT font. Up/Down selects a row, Left/Right changes it, and Enter or Circle
+The editor uses the [HUD font](pipeline/IMAGES.md). Up/Down selects a row, Left/Right changes it, and Enter or Circle
 activates it (on value rows it also steps the value). Main rows:
 
 | Row | Use |

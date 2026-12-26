@@ -1,6 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
+#include <cstdint>
 #include <cstdlib>
 #include <iterator>
+#include <stdexcept>
 
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/AppearanceLive.hpp"
@@ -14,7 +16,9 @@
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/NativeImage.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
+#include "Content/SystemImages.hpp"
 #include "Content/SystemResourcesLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -35,6 +39,8 @@
 #include "Input/ControllerLive.hpp"
 #include "Items/LootLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/DisplayControlLive.hpp"
@@ -43,6 +49,8 @@
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Render/TexturePagesLive.hpp"
+#include "Render/UiPacketsLive.hpp"
+#include "State/GameClockLive.hpp"
 #include "State/Location.hpp"
 #include "State/SceneTimerLive.hpp"
 #include "State/Timers.hpp"
@@ -54,6 +62,25 @@ using VS::Legacy::SetDrawStp;
 
 namespace VS::Boot {
 namespace {
+constexpr std::uint32_t kInterfacePaletteRow = 15;
+
+void UploadSystemImage(const Content::NativeImage& image,
+                       std::uint32_t position) {
+  auto pixels = Content::PackedWords(image);
+  const auto width = image.width / Content::PixelsPerHalfword(image.depth);
+  if (width == 0) throw std::runtime_error("empty battle image row");
+  // Only the font pages own trailing palette rows. The other indexed PNGs
+  // carry preview colors, not a second live copy of their palette owner.
+  if (image.palettes.size() > 1) {
+    const auto colors = Content::PaletteWords(image);
+    pixels.insert(pixels.end(), colors.begin(), colors.end());
+  }
+  const auto size = Menu::Framework::PackXy(
+      static_cast<int>(width), static_cast<int>(pixels.size() / width));
+  Render::UploadLiveImageRectangle(static_cast<int>(position), pixels.data(),
+                                   static_cast<int>(size));
+}
+
 class LiveGameplayOverlayHost final : public GameplayOverlayHost {
  public:
   void ResetAudioSlots() override { VS::Audio::LiveResetSoundSlots(); }
@@ -111,7 +138,26 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     VS::Content::overlayWorkspaceOwner = 0;
   }
   void LoadSystemResources() override {
-    VS::Content::LoadLiveSystemResources();
+    using enum Content::SystemImage;
+    using Menu::Framework::PackXy;
+    const auto images = Content::LoadLiveSystemResources();
+    if (!images) throw std::runtime_error(images.error());
+    // The old blocking load completed on one game clock update, before upload.
+    State::UpdateLivePlayTimeAndLoading();
+    UploadSystemImage(images->Get(kHud), PackXy(768, 0));
+    UploadSystemImage(images->Get(kMenu), PackXy(448, 256));
+    if (!Render::LoadLiveClutRow(kInterfacePaletteRow, 0,
+                                 images->Get(kInterfacePalette).texels)) {
+      throw std::runtime_error("battle interface palette upload refused");
+    }
+    UploadSystemImage(images->Get(kLeftGrid), PackXy(32, 256));
+    UploadSystemImage(images->Get(kRightGrid), PackXy(160, 256));
+    UploadSystemImage(images->Get(kEffects), PackXy(512, 256));
+    UploadSystemImage(images->Get(kEffectPalette), PackXy(768, 240));
+    Menu::Framework::InitLiveGameInterface();
+    UploadSystemImage(images->Get(kPrimaryFont), PackXy(832, 0));
+    UploadSystemImage(images->Get(kSecondaryFont), PackXy(896, 0));
+    UploadSystemImage(images->Get(kDebugFont), PackXy(960, 66));
   }
   void InitializeActorAiHook() override {
     VS::Battle::Ai::InitializeLiveActorAiExtensionHook();

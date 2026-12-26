@@ -1571,14 +1571,9 @@ void UpdateLiveMenuOverlay() {
   UpdateMenuOverlay(call.Ctx());
 }
 
-void InitLiveGameInterface(void* interface_texture) {
-  std::span<const std::byte> texture;
-  if (interface_texture != nullptr) {
-    texture = {static_cast<const std::byte*>(interface_texture),
-               kInterfaceTextureBytes};
-  }
+void InitLiveGameInterface() {
   LiveCall call;
-  InitGameInterface(call.Ctx(), texture);
+  InitGameInterface(call.Ctx());
 }
 
 void ResetLiveBattleProgramState() { ResetBattleProgramState(frameworkState); }

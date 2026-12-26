@@ -53,8 +53,6 @@ inline constexpr std::size_t kRowDescriptionCopyBytes = 92;
 // The information message: chunk code, 96 copied bytes, the end and a NUL.
 inline constexpr std::size_t kInformationMessageBytes = 101;
 inline constexpr std::size_t kInformationMessageCopyBytes = 96;
-// The interface texture InitGameInterface uploads (three images).
-inline constexpr std::size_t kInterfaceTextureBytes = 0x12F00;
 // vs_mainMenu_menuItemIds_none (MAINMENU.PRG C48.h:6): no row is kept.
 inline constexpr int kNoRow = 40;
 // vs_mainMenu_rowTypeFlags' rowTypeDisabled (MAINMENU.PRG 58EC.h:170): the
@@ -698,8 +696,7 @@ void SetMenuVisible(Context& ctx, int display);
 int DrawMainMenuCursor(Context& ctx, int step, int position);
 
 // Opening and closing the game menu.
-void InitGameInterface(Context& ctx,
-                       std::span<const std::byte> interface_texture);
+void InitGameInterface(Context& ctx);
 // Returns the BATTLE.PRG globals InitGameInterface leaves alone to their
 // module-image value (zero), as each read of the program does (#616).
 void ResetBattleProgramState(State& state) noexcept;

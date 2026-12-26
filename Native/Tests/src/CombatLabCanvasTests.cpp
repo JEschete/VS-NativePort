@@ -1,48 +1,33 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "CombatLab/Canvas.hpp"
-#include "Content/SystemResources.hpp"
-#include "Legacy/Psx.hpp"
+#include "Content/NativeImage.hpp"
 #include "Render/Text/CompactFont.hpp"
-
-using VS::Legacy::RECT;
 
 namespace {
 using VS::combat_lab::Canvas;
-constexpr std::size_t kImageOffset = sizeof(VS::Content::SystemDatHeader);
-constexpr auto kImageBytes = std::size_t{64} * 96 * sizeof(std::uint16_t);
-constexpr auto kUiOffset = kImageOffset + sizeof(RECT) + kImageBytes;
-constexpr auto kPaletteOffset = kUiOffset + (std::size_t{223} * 64 + 32) * 2;
 constexpr int kGlyphIndex = 'A' - ' ';
 
-template <typename T>
-void Store(std::vector<std::uint8_t>& bytes, std::size_t offset,
-           const T& value) {
-  std::memcpy(bytes.data() + offset, &value, sizeof(value));
-}
-
-std::vector<std::uint8_t> FontData() {
-  std::vector<std::uint8_t> bytes(kPaletteOffset + 16 * sizeof(std::uint16_t));
-  VS::Content::SystemDatHeader header{};
-  header.image0_offset = static_cast<std::uint32_t>(kImageOffset);
-  header.interface_data_offset = static_cast<std::uint32_t>(kUiOffset);
-  Store(bytes, 0, header);
-  const RECT rect{768, 0, 64, 96};
-  Store(bytes, kImageOffset, rect);
+VS::Content::NativeImage FontData() {
+  VS::Content::NativeImage image;
+  image.depth = VS::Content::ImageDepth::kIndexed4;
+  image.width = 256;
+  image.height = 96;
+  image.indices.resize(image.width * image.height);
   for (std::size_t row = 76; row < 86; ++row) {
-    const std::uint16_t packed = 0x3210;
-    Store(bytes, kImageOffset + sizeof(RECT) + row * 64 * 2, packed);
+    for (std::uint8_t column = 0; column < 4; ++column) {
+      image.indices.at(row * image.width + column) = column;
+    }
   }
-  const std::array<std::uint16_t, 16> palette{0, 0x8000, 0x4210, 0x7FFF};
-  Store(bytes, kPaletteOffset, palette);
-  return bytes;
+  image.palettes = {{0, 0x8000, 0x4210, 0x7FFF}};
+  image.palettes.front().resize(16);
+  return image;
 }
 
 struct GlyphScope {
@@ -80,13 +65,10 @@ TEST_CASE("Combat Lab font retains transparent, black and shaded texels",
 TEST_CASE("Combat Lab font tests transparency after palette lookup",
           "[combat-lab][render][font]") {
   GlyphScope glyph;
-  auto bytes = FontData();
-  const std::uint16_t opaque_zero_index = 0x7FFF;
-  const std::uint16_t transparent_nonzero_index = 0;
-  Store(bytes, kPaletteOffset, opaque_zero_index);
-  Store(bytes, kPaletteOffset + 3 * sizeof(std::uint16_t),
-        transparent_nonzero_index);
-  Canvas canvas(bytes);
+  auto image = FontData();
+  image.palettes.front().front() = 0x7FFF;
+  image.palettes.front().at(3) = 0;
+  Canvas canvas(image);
   canvas.Clear();
   const auto background = canvas.Pixels()[20 * Canvas::kWidth + 20];
   canvas.Text(20, 20, "A", 0xFF804020);
@@ -115,29 +97,17 @@ TEST_CASE("Combat Lab glyphs clip without wrapping across canvas edges",
 
 TEST_CASE("Combat Lab rejects truncated or invalid font assets",
           "[combat-lab][render][font]") {
-  auto bytes = FontData();
-  SECTION("header") { bytes.resize(sizeof(VS::Content::SystemDatHeader) - 1); }
-  SECTION("image") { bytes.resize(kUiOffset - 1); }
-  SECTION("palette") { bytes.resize(kPaletteOffset + 31); }
-  SECTION("palette offset overflow") {
-    const std::uint32_t invalid = UINT32_MAX;
-    Store(bytes, offsetof(VS::Content::SystemDatHeader, interface_data_offset),
-          invalid);
-  }
-  SECTION("image offset overflow") {
-    const std::uint32_t invalid = UINT32_MAX;
-    Store(bytes, offsetof(VS::Content::SystemDatHeader, image0_offset),
-          invalid);
-  }
-  SECTION("wrong texture page") {
-    const RECT invalid{832, 0, 64, 96};
-    Store(bytes, kImageOffset, invalid);
-  }
+  auto image = FontData();
+  SECTION("image") { image.indices.pop_back(); }
+  SECTION("palette") { image.palettes.front().pop_back(); }
+  SECTION("unbound index") { image.indices.back() = 16; }
+  SECTION("absent palette") { image.palettes.clear(); }
+  SECTION("wrong depth") { image.depth = VS::Content::ImageDepth::kIndexed8; }
   SECTION("undersized font page") {
-    const RECT invalid{768, 0, 63, 96};
-    Store(bytes, kImageOffset, invalid);
+    --image.height;
+    image.indices.resize(image.width * image.height);
   }
-  CHECK_THROWS_AS(Canvas{bytes}, std::runtime_error);
+  CHECK_THROWS_AS(Canvas{image}, std::runtime_error);
 }
 
 TEST_CASE("Combat Lab inspection images scale and clip at canvas boundaries",

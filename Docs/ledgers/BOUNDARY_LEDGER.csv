@@ -30,9 +30,9 @@ B0028,Native/Content/src/DiscReaderLive.cpp,Content,Native/Engine/Legacy/Psx.hpp
 B0029,Native/Content/src/DiscReaderLive.cpp,Content,Native/Engine/include/Audio/XaPlayback.hpp,Engine.Audio,remaining,
 B0030,Native/Content/src/PFileLive.cpp,Content,Native/Game/src/Effects/Package.hpp,Game,resolved,#49: PFileLive.cpp deleted; LiveLoadEffectTimeline reads the typed Content::EffectTimeline definitions BindLiveEffectPackage binds (#216)
 B0031,Native/Content/src/PFileLive.cpp,Content,Native/Game/src/Effects/Runtime.hpp,Game,resolved,#49: PFileLive.cpp deleted; LiveLoadEffectTimeline reads the typed Content::EffectTimeline definitions BindLiveEffectPackage binds (#216)
-B0032,Native/Content/src/SystemResourcesLive.cpp,Content,Native/Engine/Legacy/Psx.hpp,Engine.Legacy,remaining,
-B0033,Native/Content/src/SystemResourcesLive.cpp,Content,Native/Engine/include/Render/PaletteAnimationLive.hpp,Engine.Render,remaining,
-B0034,Native/Content/src/SystemResourcesLive.cpp,Content,Native/Game/include/Menu/Framework/FrameworkLive.hpp,Game,remaining,
+B0032,Native/Content/src/SystemResourcesLive.cpp,Content,Native/Engine/Legacy/Psx.hpp,Engine.Legacy,resolved,
+B0033,Native/Content/src/SystemResourcesLive.cpp,Content,Native/Engine/include/Render/PaletteAnimationLive.hpp,Engine.Render,resolved,
+B0034,Native/Content/src/SystemResourcesLive.cpp,Content,Native/Game/include/Menu/Framework/FrameworkLive.hpp,Game,resolved,
 B0035,Native/Engine/Legacy/Core/LibEtc.cpp,Engine.Core,Native/Engine/include/Platform/GameFiber.hpp,Engine.Platform,resolved,
 B0036,Native/Engine/src/Audio/ActorSoundLive.cpp,Engine.Audio,Native/Game/include/Actors/SkeletonLive.hpp,Game,resolved,
 B0037,Native/Engine/src/Audio/ActorSoundLive.cpp,Engine.Audio,Native/Game/include/Effects/WeatherPoolLive.hpp,Game,resolved,

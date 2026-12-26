@@ -148,7 +148,7 @@ int LiveGradientStopColor(std::uint32_t gradient, std::uint32_t color_index,
 void DrawLiveMenuItem(MenuRow* row);
 int UpdateLiveMainMenuSelection(int mode);
 void UpdateLiveMenuOverlay();
-void InitLiveGameInterface(void* interface_texture);
+void InitLiveGameInterface();
 // ResetBattleProgramState on the session State.
 void ResetLiveBattleProgramState();
 void ResumeLiveAfterActionSelection();

@@ -49,6 +49,10 @@ inline constexpr ConverterVersion kGameOverImageConverter{
     .name = "game-over-png",
     .version = 1,
 };
+inline constexpr ConverterVersion kSystemImageConverter{
+    .name = "system-images-png",
+    .version = 1,
+};
 inline constexpr ConverterVersion kHelpAtlasConverter{
     .name = "help-atlas-png",
     .version = 3,
@@ -113,6 +117,7 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "title-png", .version = 1},
     kMenuBackgroundConverter,
     kGameOverImageConverter,
+    kSystemImageConverter,
     ConverterVersion{.name = "ending-art-png", .version = 1},
     ConverterVersion{.name = "ending-illust-png", .version = 1},
     ConverterVersion{.name = "syd-recipe-csv", .version = 1},

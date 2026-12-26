@@ -1440,6 +1440,9 @@
     <ClCompile Include="src\StreamControlTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SystemImageTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\TargetingDrawSliceTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1966,6 +1969,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\MenuImageConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\SystemImageConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ModelAuthoring.cpp">

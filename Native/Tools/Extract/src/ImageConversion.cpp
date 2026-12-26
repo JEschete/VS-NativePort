@@ -30,6 +30,7 @@
 #include "Extract/GimConversion.hpp"
 #include "Extract/HelpAtlasConversion.hpp"
 #include "Extract/MenuImageConversion.hpp"
+#include "Extract/SystemImageConversion.hpp"
 #include "Extract/TitleImageConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -735,9 +736,8 @@ std::expected<std::array<ConverterBatch, 2>, std::string> MenuImages(
   return std::array{std::move(*backgrounds), std::move(*choices)};
 }
 
-// Writes the converted images, then records the batches (PublishBatches), and
-// returns how many stale files it removed.
-std::expected<std::size_t, std::string> Publish(
+// Write all images before publishing their registrations.
+std::expected<ImageConversionReport, std::string> Publish(
     const fs::path& root, const ConversionManifest& previous,
     const ConversionRun& run, std::span<const ConverterBatch> batches) {
   for (const ConvertedImage& image : run.converted) {
@@ -747,7 +747,12 @@ std::expected<std::size_t, std::string> Publish(
       return std::unexpected(written.error());
     }
   }
-  return PublishBatches(root, previous, batches);
+  auto removed = PublishBatches(root, previous, batches);
+  if (!removed) return std::unexpected(removed.error());
+  auto report = run.report;
+  report.converted = run.converted.size();
+  report.removed = *removed;
+  return report;
 }
 
 }  // namespace
@@ -1041,11 +1046,18 @@ std::expected<ImageConversionReport, std::string> ConvertDiscMenuImages(
   ConversionRun run;
   auto batch = MenuImages(root, *start, force, run);
   if (!batch) return std::unexpected(batch.error());
-  auto removed = Publish(root, start->previous, run, *batch);
-  if (!removed) return std::unexpected(removed.error());
-  run.report.converted = run.converted.size();
-  run.report.removed = *removed;
-  return run.report;
+  return Publish(root, start->previous, run, *batch);
+}
+
+std::expected<ImageConversionReport, std::string> ConvertDiscSystemImages(
+    const fs::path& root, bool force) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  ConversionRun run;
+  auto batch =
+      PrepareSystemImages(root, *start, force, run.converted, run.report);
+  if (!batch) return std::unexpected(batch.error());
+  return Publish(root, start->previous, run, std::span(&*batch, 1));
 }
 
 std::expected<ImageConversionReport, std::string> ConvertDiscImages(
@@ -1075,6 +1087,9 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!title) return std::unexpected(title.error());
   auto menu = MenuImages(root, *start, force, run);
   if (!menu) return std::unexpected(menu.error());
+  auto system =
+      PrepareSystemImages(root, *start, force, run.converted, run.report);
+  if (!system) return std::unexpected(system.error());
   auto art = ConvertEndingArt(root, previous, entries, force, false, run);
   if (!art) return std::unexpected(art.error());
   auto illustrations =
@@ -1085,12 +1100,8 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
                            std::move(*results),       std::move(*help),
                            std::move(*title),         std::move(*art),
                            std::move(*illustrations), std::move(menu->front()),
-                           std::move(menu->back())};
-  auto removed = Publish(root, previous, run, batches);
-  if (!removed) return std::unexpected(removed.error());
-  run.report.converted = run.converted.size();
-  run.report.removed = *removed;
-  return run.report;
+                           std::move(menu->back()),   std::move(*system)};
+  return Publish(root, previous, run, batches);
 }
 
 }  // namespace VS::Extract

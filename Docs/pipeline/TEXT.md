@@ -61,8 +61,9 @@ Unchanged sources keep authored files; `--force` replaces only this contributor'
 - `textures\ui\save-font.png` plus `.image.json` preserve the 4-bit first English bank of TITLE's G02022 font:
   **13,824 bytes at 0x46B68**, plus eight 16-word palette rows starting at **0x54A68**. Save prompts continue
   using the first row. The importer preserves all eight rows, while the current native text drawer exposes slots
-  0-3. The manual's initial-bank mapping to rows 4-7 is not yet wired to its help page text. The rest of
-  G02022, other TITLE/module images, SYSTEM.DAT and the wider #498 image corpus remain unconverted.
+  0-3. The manual's initial-bank mapping to rows 4-7 is not yet wired to its help page text.
+  The [system images](IMAGES.md) own the battle interface's independent pages. Compact glyph
+  metrics and remaining module art are separate from image conversion (#498).
 
 Schemas are [strings.schema.json](../../Native/Content/schemas/strings.schema.json) and
 [font.schema.json](../../Native/Content/schemas/font.schema.json). Runtime `NativeText` parses Unicode and typed

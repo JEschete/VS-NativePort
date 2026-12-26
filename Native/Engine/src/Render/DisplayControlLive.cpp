@@ -2,21 +2,16 @@
 // Live binding for the display policies (DisplayControl.cpp).
 #include "Render/DisplayControlLive.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <iterator>
 #include <span>
 
-#include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/FrameProjection.hpp"
-#include "Render/Loading.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "State/GameClockLive.hpp"
@@ -40,11 +35,6 @@ using VS::Legacy::setRGB0;
 namespace VS::Render {
 namespace {
 constexpr int kSecondPortShift = 16;
-constexpr unsigned kByteBits = 8;
-// The loading picture's 16-bit pixels, stored as words.
-using LoadingPixels = decltype(VS::Render::loadingScreenPixels);
-constexpr std::size_t kPixelBytes = sizeof(std::uint16_t);
-constexpr std::size_t kLoadingPixelCount = sizeof(LoadingPixels) / kPixelBytes;
 
 RECT ToRect(const ScreenRect& area) {
   RECT rect{};
@@ -167,12 +157,6 @@ class LiveFieldFrame final : public FieldFrameHost {
   std::uint32_t* ordering_table_;
 };
 
-std::int32_t HeaderSize(std::uint8_t low, std::uint8_t high) {
-  // Read unsigned; the original's signed chars agree for the shipped
-  // 126x20 image.
-  return static_cast<std::int32_t>(static_cast<unsigned>(low) |
-                                   (static_cast<unsigned>(high) << kByteBits));
-}
 }  // namespace
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): original call shape.
@@ -215,21 +199,8 @@ void HideLiveDisplay() {
   HideDisplay(device);
 }
 
-void ShowLiveLoadingScreen() {
-  static_assert(sizeof(loadingScreenPixels) % sizeof(std::uint16_t) == 0);
-  std::array<std::uint16_t, kLoadingPixelCount> pixels{};
-  std::memcpy(pixels.data(), loadingScreenPixels, sizeof(loadingScreenPixels));
-  const LegacyImageSize& header = legacyLoadingImageHeader;
-  const LoadingImage image{
-      .width = HeaderSize(header.width_low, header.width_high),
-      .height = HeaderSize(header.height_low, header.height_high),
-      .pixels = pixels,
-  };
+bool ShowLiveLoadingScreen(const LoadingImage& image) {
   LiveDisplayDevice device;
-  if (!ShowLoadingScreen(device, image)) {
-    VS::Core::Errorf("render",
-                     "loading image %dx%d exceeds its %zu pixels; not uploaded",
-                     image.width, image.height, pixels.size());
-  }
+  return ShowLoadingScreen(device, image);
 }
 }  // namespace VS::Render

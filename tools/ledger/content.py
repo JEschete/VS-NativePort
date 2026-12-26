@@ -119,6 +119,9 @@ SECTION_CONVERTERS = {
 # Converters that import several images while another native import is needed
 # for the same source: (source, converter) -> (id prefix, count, extent).
 SECTION_IMAGE_CONVERTERS = {
+    ("SLUS_010.40", "system-images-png"): (
+        "image.ui.loading", 1, "G02006 at 0x39950 and G02005 at 0x39954; 126x20 direct pixels",
+    ),
     ("SMALL/IQ.DIS", "dis-png"): (
         "image.cube-puzzle.", 2,
         "IQ.DIS's two TIMs before the 64-record challenge payload at byte 0x10440; the records still need a native table",
@@ -244,6 +247,7 @@ DECODERS = {
     "title-png": "Content::TitleImageFromModule",
     "menu-background-png": "Extract::ConvertMenuBackground",
     "game-over-png": "Extract::ConvertGameOverImage",
+    "system-images-png": "Extract::PrepareSystemImages",
     "ending-art-png": "Extract::ConvertEndingArtFile",
     "ending-illust-png": "Content::DecodeEndingIllustration",
     "shp-gltf": "Content::DecodeShp",
@@ -323,6 +327,9 @@ EVIDENCE = {
     "game-over-png": ("Extracted Game Over art retains every four-bit pixel and MENU7 palette",
                       "Game Over uploads the native indices and three distinct palettes",
                       "Game Over glow survives image release and follows the selected row"),
+    "system-images-png": ("Extracted system art retains every original upload and palette word",
+                          "Extracted Now Loading pixels match the original display strip",
+                          "System reimport keeps authored pixels without changing adjacent images"),
     "ending-art-png": ("extracted staff-roll art corpus converts to the named images",
                        "UploadTexture uploads the extracted staff-roll images unchanged"),
     "ending-illust-png": ("extracted staff-roll art corpus converts to the named images",

@@ -121,7 +121,6 @@
 #include "Menu/TextBox.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/Images.hpp"
-#include "Render/Loading.hpp"
 #include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -1334,12 +1333,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"SLUS_010.40", 0x31214, sizeof VS::Core::Math::kArcTangentTable,
      &VS::Core::Math::kArcTangentTable,
      sizeof VS::Core::Math::kArcTangentTable},  // G01903 D_80040A14
-    {"SLUS_010.40", 0x39950, sizeof VS::Render::legacyLoadingImageHeader,
-     &VS::Render::legacyLoadingImageHeader,
-     sizeof VS::Render::legacyLoadingImageHeader},  // G02006 _nowLoading_header
-    {"SLUS_010.40", 0x39954, sizeof VS::Render::loadingScreenPixels,
-     &VS::Render::loadingScreenPixels,
-     sizeof VS::Render::loadingScreenPixels},  // G02005 _nowLoading_data
     {"SLUS_010.40", 0x404CC, sizeof VS::Field::zoneMusicIds,
      &VS::Field::zoneMusicIds,
      sizeof VS::Field::zoneMusicIds},  // G01914 vs_main_zndMusicMap

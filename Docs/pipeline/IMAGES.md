@@ -44,6 +44,26 @@ Screens load by ID without reading adjacent program data. Upload and fade still 
 existing renderer pending #636. Unchanged imports validate and keep authored edits. Back up
 all three images before using `menu-images <datadir> --force` to replace damaged or stale data.
 
+**Battle interface and loading strip (#498):** `VS.Extract system-images <datadir>`
+imports `BATTLE\SYSTEM.DAT` and the Now Loading section of `SLUS_010.40`
+(`system-images-png` version 1). `images` and full extraction include the same batch.
+Back up edits before forcing reimport. A missing or malformed image stops the load.
+
+- `image.ui.loading` is `textures\ui\loading.png`, a 126x20 direct image displayed
+  against black in both buffers. Its size header stays in the original executable.
+- `image.system.*` files live in `textures\system`. Edit `hud` (256x224) and `menu`
+  (256x240) independently of the title UI. The HUD includes the compact glyphs.
+  Their colors come from `primary-font.palettes.png` row 14 (zero-based), including
+  in Combat Lab. The menu previews `secondary-font` row 12. The two interface fonts
+  are 256x220 and `debug-font` is 256x154, each with sixteen 16-color palettes.
+- `left-grid` and `right-grid` are separate 128x128 placements. `effects` (256x256)
+  holds the resident effect atlas. All these planes and the fonts are indexed
+  4-bit. Palette previews are not additional live palette owners.
+- `interface-palette` (128x1) and `effect-palette` (256x1) are direct color words.
+  The interface loader historically reads 128 entries even though only 16 precede
+  the next section. Import retains the overlapping 112 words; editing the grid
+  does not rewrite them. The effect palette supplies the first resident row.
+
 **GIM atlases and compositions (#209):** `VS.Extract images` converts each
 `GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`
 sidecars and palette rows, plus a `vs.gim-composition` version 2 JSON document.
