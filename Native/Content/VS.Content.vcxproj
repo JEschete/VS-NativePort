@@ -59,6 +59,7 @@
     <ClCompile Include="src\AudioStreamJson.cpp" />
     <ClCompile Include="src\BackgroundAssets.cpp" />
     <ClCompile Include="src\BackgroundLayout.cpp" />
+    <ClCompile Include="src\BattleNotices.cpp" />
     <ClCompile Include="src\BestiaryCatalog.cpp" />
     <ClCompile Include="src\BodyPlanCatalog.cpp" />
     <ClCompile Include="src\CatalogDatabase.cpp" />
@@ -211,6 +212,7 @@
     <ClInclude Include="include\Content\AudioStreamJson.hpp" />
     <ClInclude Include="include\Content\BackgroundAssets.hpp" />
     <ClInclude Include="include\Content\BackgroundLayout.hpp" />
+    <ClInclude Include="include\Content\BattleNotices.hpp" />
     <ClInclude Include="include\Content\BestiaryCatalog.hpp" />
     <ClInclude Include="include\Content\BodyPlanCatalog.hpp" />
     <ClInclude Include="include\Content\CatalogDatabase.hpp" />

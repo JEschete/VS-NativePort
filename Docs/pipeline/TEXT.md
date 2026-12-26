@@ -128,6 +128,22 @@ Item names also contribute to the shared catalog through
 (#499). Their data import and reference validation do not retire the remaining
 numeric-only item presentation paths (#648).
 
+#### Battle notices (#500)
+
+Run `VS.Extract battle-notices <datadir>` after `text`. The `battle-notices` contributor owns
+`text.battle.notice.*` in the shared catalog. The [role definitions](../../Native/Content/include/Content/BattleNotices.hpp)
+follow the targeting, chest and locked-room branches. Equal wording does not alias chest and door
+or key and sigil messages. Each page is instant and centered. `no-targets` starts seven pixels lower.
+`door.sigil-unlocked` waits for confirmation before `door.sigil-consumed`.
+
+Move `{value:item}` anywhere on a page that takes a name, exactly once. The typed binder inserts
+the original name tokens, including spacing, without parsing their text as markup. The
+`text.battle.notices` output owns only `text\battle-notices.import.json`: original offsets and
+post-terminator trailers for offline reconstruction. It does not own a second item-name table.
+The live box and targeting display still use G00209; catalog publication is not renderer adoption.
+
+#### Shared publication
+
 `TextContribution` is the single offline producer of `text\strings.en.json`. Manifest output `text.catalog.en`
 (`text-catalog-json`) is its sole file owner; source-specific outputs do not also claim that file. The import-only
 `text\strings.import.json` records contributor source hashes and owned IDs; it is not a second primary string

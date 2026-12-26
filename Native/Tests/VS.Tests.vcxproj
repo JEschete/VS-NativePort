@@ -560,6 +560,7 @@
     <ClCompile Include="..\Tools\Extract\src\BackgroundAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioBankConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\BattleNoticeConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\CompactFontConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\FileFontConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\FontMetricsConversion.cpp" />

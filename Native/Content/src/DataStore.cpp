@@ -28,6 +28,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/AudioBank.hpp"
 #include "Content/AudioStream.hpp"
+#include "Content/BattleNotices.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/CompactFont.hpp"
 #include "Content/ConversionManifest.hpp"
@@ -1101,6 +1102,21 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     if (!text) return std::unexpected(text.error());
     store->m_save_text_ = std::move(*text);
   }
+  if (store->m_conversion_manifest_ &&
+      store->m_conversion_manifest_->Find(kNoticeImportId)) {
+    if (auto registered =
+            CheckBattleNoticeRegistration(*store->m_conversion_manifest_);
+        !registered) {
+      return std::unexpected(registered.error());
+    }
+    if (!store->m_save_text_) {
+      return std::unexpected("battle notices: missing native text catalog");
+    }
+    if (auto valid = ValidateBattleNotices(store->m_save_text_->catalog);
+        !valid) {
+      return std::unexpected(valid.error());
+    }
+  }
   auto tables = LoadListedCatalogs(*store);
   if (!tables) return std::unexpected(tables.error());
   if (*tables) {
@@ -1328,6 +1344,15 @@ std::expected<void, std::string> DataStore::RequireConversions(
             RequireConvertedType(*this, *m_conversion_manifest_, hashes, type);
         !required) {
       return required;
+    }
+  }
+  if (m_conversion_manifest_->Find(kNoticeImportId)) {
+    if (auto valid =
+            RequireConversionOutput(*this, *m_conversion_manifest_, hashes,
+                                    {kNoticeImportId, kNoticeConverter});
+        !valid) {
+      return std::unexpected(valid.error() +
+                             "; run VS.Extract battle-notices <dir>");
     }
   }
   if (Find(kFontMetricsSource) && Find(kSystemArtSource)) {

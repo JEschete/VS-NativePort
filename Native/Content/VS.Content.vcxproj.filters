@@ -78,6 +78,9 @@
     <ClCompile Include="src\BackgroundLayout.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\BattleNotices.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\BestiaryCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -493,6 +496,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\BackgroundLayout.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\BattleNotices.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\BestiaryCatalog.hpp">

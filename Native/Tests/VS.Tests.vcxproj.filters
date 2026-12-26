@@ -1905,6 +1905,9 @@
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\BattleNoticeConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\CompactFontConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

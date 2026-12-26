@@ -34,6 +34,7 @@
 #include "Extract/AudioBankConversion.hpp"
 #include "Extract/AudioStreamAuthoring.hpp"
 #include "Extract/BackgroundAuthoring.hpp"
+#include "Extract/BattleNoticeConversion.hpp"
 #include "Extract/BestiaryConversion.hpp"
 #include "Extract/CompactFontConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -105,6 +106,7 @@ int Usage() {
       "  VS.Extract compact-font <datadir> [--force]\n"
       "  VS.Extract variable-font <datadir> [--force]\n"
       "  VS.Extract file-fonts <datadir> [--force]\n"
+      "  VS.Extract battle-notices <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract items    <datadir> [--force]\n"
@@ -1045,6 +1047,10 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
     VS::Core::LogError("extract", "{}", text.error());
     return 1;
   }
+  if (auto notices = Extract::ConvertBattleNotices(out, false); !notices) {
+    VS::Core::LogError("extract", "{}", notices.error());
+    return 1;
+  }
   if (auto screen = Extract::ConvertSaveScreen(out, false); !screen) {
     VS::Core::LogError("extract", "{}", screen.error());
     return 1;
@@ -1255,6 +1261,7 @@ int Run(int argc, char** argv) {
       std::pair{"compact-font", &Extract::ConvertCompactFont},
       std::pair{"variable-font", &Extract::ConvertVariableFont},
       std::pair{"file-fonts", &Extract::ConvertFileFonts},
+      std::pair{"battle-notices", &Extract::ConvertBattleNotices},
   };
   for (const auto& [command, convert] : screen_commands) {
     if (cmd != command) continue;

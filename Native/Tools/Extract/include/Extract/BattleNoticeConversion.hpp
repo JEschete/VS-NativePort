@@ -1,0 +1,28 @@
+#pragma once
+
+#include <cstddef>
+#include <expected>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "Content/BattleNotices.hpp"
+#include "Content/JsonText.hpp"
+
+namespace VS::Extract {
+inline constexpr std::size_t kNoticeOffset = 0x835DC;
+inline constexpr std::size_t kNoticeBytes = 0x83758 - kNoticeOffset;
+
+struct BattleNoticeImport {
+  Content::JsonDocument strings = Content::JsonDocument::object();
+  Content::JsonDocument entries = Content::JsonDocument::array();
+};
+
+[[nodiscard]] std::expected<BattleNoticeImport, std::string>
+DecodeBattleNotices(std::span<const std::byte> table);
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+RebuildBattleNotices(const BattleNoticeImport& imported);
+[[nodiscard]] std::expected<void, std::string> ConvertBattleNotices(
+    const std::filesystem::path& root, bool force);
+}  // namespace VS::Extract

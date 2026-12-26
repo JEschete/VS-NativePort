@@ -56,6 +56,7 @@
     <ClCompile Include="src\AudioBankConversion.cpp" />
     <ClCompile Include="src\AudioStreamAuthoring.cpp" />
     <ClCompile Include="src\BackgroundAuthoring.cpp" />
+    <ClCompile Include="src\BattleNoticeConversion.cpp" />
     <ClCompile Include="src\BestiaryConversion.cpp" />
     <ClCompile Include="src\CompactFontConversion.cpp" />
     <ClCompile Include="src\ConversionManifestWriter.cpp" />
@@ -124,6 +125,7 @@
     <ClInclude Include="include\Extract\AudioBankConversion.hpp" />
     <ClInclude Include="include\Extract\AudioStreamAuthoring.hpp" />
     <ClInclude Include="include\Extract\BackgroundAuthoring.hpp" />
+    <ClInclude Include="include\Extract\BattleNoticeConversion.hpp" />
     <ClInclude Include="include\Extract\BestiaryConversion.hpp" />
     <ClInclude Include="include\Extract\CompactFontConversion.hpp" />
     <ClInclude Include="include\Extract\ConversionManifestWriter.hpp" />

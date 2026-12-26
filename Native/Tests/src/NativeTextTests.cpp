@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -31,6 +32,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
+#include "Extract/BattleNoticeConversion.hpp"
 #include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EnemyIdentityPolicy.hpp"
 #include "Extract/ImageFilesWriter.hpp"
@@ -43,6 +45,7 @@
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/ZoneTemplates.hpp"
 
 namespace {
@@ -456,6 +459,232 @@ TEST_CASE("Native text backend checks complete draws before emitting packets",
       {text::GlyphMetric{15, 0, 12, 12, 6, true}, 0, 0, 15, 15});
   CHECK_FALSE(render::DrawNativeText(target, draws, atlas));
   CHECK(target.count == 1);
+}
+
+namespace {
+using VS::Content::BattleNotice;
+using VS::test_support::Required;
+namespace notices = VS::Extract;
+
+std::string OriginalNotices(const ImportedTextFixture& fixture) {
+  const auto path =
+      std::filesystem::path("Native") / "data" / "disc" / text::kNoticeSource;
+  if (!std::filesystem::exists(path)) SKIP("No extracted battle notices");
+  const auto battle = VS::test_support::ReadTestFile(path);
+  fixture.Write("disc/BATTLE/BATTLE.PRG", Bytes(battle));
+  fixture.Write(
+      "files.tsv",
+      Bytes(fixture.Read("files.tsv") +
+            std::format("500\t{}\traw\tBATTLE/BATTLE.PRG\n", battle.size())));
+  return battle.substr(notices::kNoticeOffset, notices::kNoticeBytes);
+}
+
+void PublishNotices(const ImportedTextFixture& fixture, bool force = false) {
+  const auto result = notices::ConvertBattleNotices(fixture.root, force);
+  if (!result) FAIL(result.error());
+}
+
+const text::NativeTextCatalog& OpenNotices(const ImportedTextFixture& fixture) {
+  const auto opened = text::DataStore::Open(fixture.root);
+  if (!opened) FAIL(opened.error());
+  const auto* store = text::DataStore::Get();
+  if (!store || !store->SaveText()) FAIL("notice store not loaded");
+  return store->SaveText()->catalog;
+}
+}  // namespace
+
+TEST_CASE("Battle notice catalog and provenance reproduce every original slot",
+          "[battle-notices][extract]") {
+  ImportedTextFixture fixture;
+  const auto original = OriginalNotices(fixture);
+  PublishNotices(fixture);
+  const auto catalog =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto source =
+      text::JsonDocument::parse(fixture.Read(text::kNoticeImportPath));
+  notices::BattleNoticeImport imported{catalog.at("strings"),
+                                       source.at("entries")};
+  CHECK(std::ranges::equal(Required(notices::RebuildBattleNotices(imported)),
+                           Bytes(original)));
+  imported.entries.at(1)["halfword_offset"] = 11;
+  CHECK_FALSE(notices::RebuildBattleNotices(imported));
+  const auto& live = OpenNotices(fixture);
+  const auto item =
+      Required(text::ParseNativeText("Gate{spacing:6}Key", "text.test"));
+  for (const auto& notice : text::kBattleNotices) {
+    CAPTURE(notice.text);
+    auto pages = Required(text::BindBattleNotice(live, notice.role, item));
+    CHECK(std::ranges::search(pages.first, item).empty() != notice.uses_item);
+    CHECK(pages.after_confirm.empty() == notice.after_confirm.empty());
+  }
+  CHECK_FALSE(text::BindBattleNotice(live, BattleNotice::kDoorKeyRequired));
+}
+
+namespace {
+void EditBattleNotices(const ImportedTextFixture& fixture) {
+  auto catalog = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = catalog["strings"];
+  // Seed 500, sampled from the sorted page IDs.
+  strings["text.battle.notice.door.sigil-consumed"] = "Use {value:item}";
+  strings["text.battle.notice.door.sigil-required"] = "{value:item} needed";
+  strings["text.battle.notice.door.sigil-unlocked"] = "Open with {value:item}";
+  strings["text.battle.notice.no-targets"] = std::string(160, 'A');
+  strings["text.battle.notice.door.bound"] = "Sealed door";
+  const auto edited = text::FormatJsonText(catalog);
+  fixture.Write(text::kSaveTextPath, Bytes(edited));
+  const auto manifest = fixture.Read("manifest.json");
+  PublishNotices(fixture);
+  CHECK(fixture.Read(text::kSaveTextPath) == edited);
+  CHECK(fixture.Read("manifest.json") == manifest);
+}
+}  // namespace
+
+TEST_CASE("Five seeded battle notice edits bind independently across reloads",
+          "[battle-notices][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  PublishNotices(fixture);
+  EditBattleNotices(fixture);
+  const auto& live = OpenNotices(fixture);
+  const auto item =
+      Required(text::ParseNativeText("Blue{spacing:6}Seal", "text.test"));
+  const auto unlocked = Required(
+      text::BindBattleNotice(live, BattleNotice::kDoorSigilUnlocked, item));
+  CHECK(Required(text::FormatNativeText(unlocked.first, "text.test")) ==
+        "Open with Blue{spacing:6}Seal");
+  CHECK(Required(text::FormatNativeText(unlocked.after_confirm, "text.test")) ==
+        "Use Blue{spacing:6}Seal");
+  const auto locked = Required(
+      text::BindBattleNotice(live, BattleNotice::kDoorSigilRequired, item));
+  CHECK(Required(text::FormatNativeText(locked.first, "text.test")) ==
+        "Blue{spacing:6}Seal needed");
+  const auto targets =
+      Required(text::BindBattleNotice(live, BattleNotice::kNoTargets));
+  CHECK(targets.first.size() == 160);
+  CHECK(targets.down == 7);
+  const auto door =
+      Required(text::BindBattleNotice(live, BattleNotice::kDoorBound));
+  CHECK(Required(text::FormatNativeText(door.first, "text.test")) ==
+        "Sealed door");
+  CHECK(
+      Required(text::BindBattleNotice(live, BattleNotice::kChestBound)).first !=
+      door.first);
+}
+
+TEST_CASE("Battle notice layers validate both pages before replacing the store",
+          "[battle-notices][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  PublishNotices(fixture);
+  fixture.Write(
+      "catalog-layers.json",
+      Bytes(
+          R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})"));
+  text::JsonDocument layer{
+      {"schema", "vs.strings"},
+      {"schema_version", 1},
+      {"font", text::kSaveFontId},
+      {"scale", 1},
+      {"strings",
+       {{"text.battle.notice.door.sigil-consumed", "Spent {value:item}"}}}};
+  fixture.Write("mod/text/strings.en.json", Bytes(text::FormatJsonText(layer)));
+  const auto& live = OpenNotices(fixture);
+  const auto item = Required(text::ParseNativeText("Seal", "text.test"));
+  const auto bound = Required(
+      text::BindBattleNotice(live, BattleNotice::kDoorSigilUnlocked, item));
+  CHECK(Required(text::FormatNativeText(bound.after_confirm, "text.test")) ==
+        "Spent Seal");
+  const auto* previous = text::DataStore::Get();
+  for (auto bad : {"Spent", "{value:name}", "{value:item}{value:item}"}) {
+    layer["strings"]["text.battle.notice.door.sigil-consumed"] = bad;
+    fixture.Write("mod/text/strings.en.json",
+                  Bytes(text::FormatJsonText(layer)));
+    CHECK_FALSE(text::DataStore::Open(fixture.root));
+    CHECK(text::DataStore::Get() == previous);
+    CHECK_FALSE(notices::ConvertBattleNotices(fixture.root, true));
+  }
+}
+
+namespace {
+void CheckNoticeRefusal(const ImportedTextFixture& fixture) {
+  const auto before = fixture.Read(text::kSaveTextPath);
+  const auto manifest = fixture.Read("manifest.json");
+  CHECK_FALSE(notices::ConvertBattleNotices(fixture.root, false));
+  CHECK(fixture.Read(text::kSaveTextPath) == before);
+  CHECK(fixture.Read("manifest.json") == manifest);
+}
+}  // namespace
+
+TEST_CASE("Battle notice import checks source slots before publication",
+          "[battle-notices][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  SECTION("overlapping slots") {
+    auto battle = fixture.Read("disc/BATTLE/BATTLE.PRG");
+    battle.at(notices::kNoticeOffset + 2) = battle.at(notices::kNoticeOffset);
+    fixture.Write("disc/BATTLE/BATTLE.PRG", Bytes(battle));
+  }
+  SECTION("missing original substitution") {
+    auto battle = fixture.Read("disc/BATTLE/BATTLE.PRG");
+    const auto at =
+        battle.find(static_cast<char>(0xFF), notices::kNoticeOffset);
+    REQUIRE(at < notices::kNoticeOffset + notices::kNoticeBytes);
+    battle.at(at) = static_cast<char>(0xFA);
+    battle.at(at + 1) = 6;
+    fixture.Write("disc/BATTLE/BATTLE.PRG", Bytes(battle));
+  }
+  SECTION("changed source outside the table") {
+    PublishNotices(fixture);
+    auto battle = fixture.Read("disc/BATTLE/BATTLE.PRG");
+    battle.at(0) ^= 1;
+    fixture.Write("disc/BATTLE/BATTLE.PRG", Bytes(battle));
+  }
+  CheckNoticeRefusal(fixture);
+}
+
+TEST_CASE("Battle notice registration must agree with the shared catalog",
+          "[battle-notices][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  PublishNotices(fixture);
+  auto manifest = text::JsonDocument::parse(fixture.Read("manifest.json"));
+  for (auto& output : manifest["outputs"]) {
+    if (output.at("id").get<std::string>() != notices::kTextCatalogId) continue;
+    for (auto& source : output["dependencies"]) {
+      if (source.at("source").get<std::string>() == text::kNoticeSource) {
+        source["source_sha256"] = std::string(64, '1');
+      }
+    }
+  }
+  fixture.Write("manifest.json", Bytes(text::FormatJsonText(manifest)));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+  CheckNoticeRefusal(fixture);
+}
+
+TEST_CASE(
+    "Battle notice import refuses foreign or damaged owners before publication",
+    "[battle-notices][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  SECTION("unregistered provenance") {
+    fixture.Write(text::kNoticeImportPath, Bytes("other"));
+  }
+  SECTION("unregistered text") {
+    auto catalog = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+    catalog["strings"]["text.battle.notice.no-targets"] = "Already owned";
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(catalog)));
+  }
+  SECTION("missing page") {
+    PublishNotices(fixture);
+    auto catalog = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+    catalog["strings"].erase("text.battle.notice.door.sigil-consumed");
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(catalog)));
+  }
+  SECTION("retained provenance") {
+    PublishNotices(fixture);
+    fixture.Write(text::kNoticeImportPath, Bytes("{}"));
+  }
+  CheckNoticeRefusal(fixture);
 }
 
 TEST_CASE("Save font conversion preserves all eight CLUT rows",

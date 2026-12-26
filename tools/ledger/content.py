@@ -53,6 +53,10 @@ RUNTIME_CONVERTER = re.compile(
 )
 # A table output is not evidence that its entire containing executable migrated.
 SECTION_CONVERTERS = {
+    "battle-notices-json": (
+        "BATTLE/BATTLE.PRG", "text.battle.notices",
+        "G00209 at 0x835DC-0x83757; eleven notice roles and twelve pages; excludes item names",
+    ),
     "compact-font-json": (
         "BATTLE/BATTLE.PRG", "font.ui.compact",
         "G00149-G00151 at 0x82F08-0x8300F; ordered capital-pair trims and compact glyph advances and cells",
@@ -244,6 +248,7 @@ DROPPED = {
 }
 # The code that reads each converter's source format.
 DECODERS = {
+    "battle-notices-json": "Extract::DecodeBattleNotices",
     "action-category-csv": "Extract::DecodeActionCategories",
     "status-csv": "Extract::DecodeStatus",
     "action-csv": "Extract::DecodeActions",
@@ -289,6 +294,10 @@ DECODERS = {
 }
 # The disc-corpus tests that prove each converter preserves its sources (ASSET_PIPELINE section 7).
 EVIDENCE = {
+    "battle-notices-json": (
+        "Battle notice catalog and provenance reproduce every original slot",
+        "Five seeded battle notice edits bind independently across reloads",
+    ),
     "compact-font-json": (
         "Compact font reproduces every packed width cell and capital pair",
         "Five seeded compact glyph edits survive reimport without repacking",
