@@ -1543,6 +1543,7 @@ struct RecordedTarget {
   return current;
 }
 
+using Category = VS::Content::ActionCategoryPolicy;
 struct FakeActionHost final : battle::ActionTargetingHost {
   std::map<int, battle::TargetingActionView> actions;
   std::map<int, battle::TargetCategoryRules> categories;
@@ -1578,8 +1579,9 @@ struct FakeActionHost final : battle::ActionTargetingHost {
     return ValueOr(actions, id, battle::TargetingActionView{});
   }
   [[nodiscard]] battle::TargetCategoryRules CategoryRules(
-      int category) const override {
-    return ValueOr(categories, category, battle::TargetCategoryRules{});
+      const VS::Content::ActionCategoryRef& category) const override {
+    return ValueOr(categories, static_cast<int>(category.policy),
+                   battle::TargetCategoryRules{});
   }
   [[nodiscard]] int SelectionActionId() const override { return action_id; }
   void SetSelectionActionId(int id) override {
@@ -1778,7 +1780,8 @@ struct FakeActionHost final : battle::ActionTargetingHost {
 
 // Action 5 (category 4, effect 0x3A) previewed against actor 3.
 void SetUpPreviewAction(FakeActionHost& host) {
-  host.actions[5] = battle::TargetingActionView{.category = 4, .effect = 0x3A};
+  host.actions[5] = battle::TargetingActionView{
+      .category = {Category::kGroundArea}, .effect = 0x3A};
   host.actors[3] = battle::TargetingActor{.enemy_class = 6};
 }
 
@@ -1903,7 +1906,7 @@ void SetUpAreaFilter(FakeActionHost& host) {
   host.action_id = 7;
   host.primary = 1;
   host.player = true;
-  host.actions[7].category = 2;
+  host.actions[7].category.policy = Category::kGroundAreaIncludingUser;
   host.area_center = TargetPoint{.x = 10, .z = 20};
   host.volumes[kAreaSlot] = battle::TargetingVolume{.shape = 3, .kind = 1};
   host.actors[2] = battle::TargetingActor{.default_limb = 5, .enemy_class = 1};
@@ -1951,7 +1954,7 @@ TEST_CASE("Area filter keeps body-part records inside the area",
           "[battle][battle-targeting]") {
   FakeActionHost host;
   host.action_id = 7;
-  host.actions[7].category = 2;
+  host.actions[7].category.policy = Category::kGroundAreaIncludingUser;
   host.categories[2].targets_body_parts = true;
   host.previews[0] = TargetPreview{
       .position = {.x = 100}, .kind = 7, .actor_id = 2, .limb = 3};
@@ -2149,7 +2152,8 @@ void SetUpSourceArea(FakeActionHost& host) {
   host.action_id = 9;
   host.player = true;
   host.actions[9] = battle::TargetingActionView{
-      .category = 1, .range = {.x = 2, .y = 3, .z = 4, .shape = 5}};
+      .category = {Category::kDirectActorIncludingUser},
+      .range = {.x = 2, .y = 3, .z = 4, .shape = 5}};
   host.categories[1] =
       battle::TargetCategoryRules{.area_target = true, .actor_mask = 1};
   host.actors[0] = battle::TargetingActor{.kind = 1};
@@ -2222,8 +2226,9 @@ TEST_CASE("Source area actions face the commanded point",
 void SetUpDirectTargets(FakeActionHost& host) {
   host.action_id = 11;
   host.player = true;
-  host.actions[11] = battle::TargetingActionView{
-      .category = 3, .range = {.x = 0xFF, .shape = 2, .angle = 9}};
+  host.actions[11] =
+      battle::TargetingActionView{.category = {Category::kDirectActor},
+                                  .range = {.x = 0xFF, .shape = 2, .angle = 9}};
   host.categories[3] =
       battle::TargetCategoryRules{.needs_target_selection = true,
                                   .includes_acting_actor = true,
@@ -2330,8 +2335,8 @@ TEST_CASE("Direct targets select the commanded actor",
   CHECK(host.source_id == -1);
   host.placements[4] = TargetPoint{};
   host.action_id = 11;
-  host.actions[11] =
-      battle::TargetingActionView{.category = 3, .range = {.x = 1}};
+  host.actions[11] = battle::TargetingActionView{
+      .category = {Category::kDirectActor}, .range = {.x = 1}};
   host.categories[3] = battle::TargetCategoryRules{
       .needs_target_selection = true, .actor_mask = 1};
   for (const int slot : {1, 2, 6}) {
@@ -2355,8 +2360,8 @@ TEST_CASE("Direct body-part targets list each exposed limb in range",
   FakeActionHost host;
   host.primary = 3;
   host.action_id = 11;
-  host.actions[11] =
-      battle::TargetingActionView{.category = 3, .range = {.x = 1}};
+  host.actions[11] = battle::TargetingActionView{
+      .category = {Category::kDirectActor}, .range = {.x = 1}};
   host.categories[3] =
       battle::TargetCategoryRules{.needs_target_selection = true,
                                   .targets_body_parts = true,
@@ -2400,7 +2405,7 @@ TEST_CASE("Direct targeting includes the ninth native body part",
           "[battle][battle-targeting][dynamic-body-plans]") {
   FakeActionHost host;
   host.action_id = 11;
-  host.actions[11].category = 3;
+  host.actions[11].category.policy = Category::kDirectActor;
   host.categories[3] = {.needs_target_selection = true,
                         .targets_body_parts = true,
                         .actor_mask = 1};
@@ -2422,7 +2427,7 @@ TEST_CASE("Ground area actions place targets without a volume test",
   host.player = true;
   host.action_id = 13;
   host.actions[13] = battle::TargetingActionView{
-      .category = 5,
+      .category = {Category::kDirectLimbIncludingUser},
       .range = {.x = 0xFF, .y = 2, .z = 3, .shape = 1, .angle = 2},
       .area = {.x = 5, .y = 6, .z = 7, .shape = 4, .angle = 1}};
   host.categories[5] = battle::TargetCategoryRules{
@@ -2471,7 +2476,8 @@ TEST_CASE("Ground area body parts and an absent source",
   FakeActionHost host;
   host.primary = 1;
   host.action_id = 13;
-  host.actions[13] = battle::TargetingActionView{.category = 5};
+  host.actions[13] = battle::TargetingActionView{
+      .category = {Category::kDirectLimbIncludingUser}};
   host.categories[5] =
       battle::TargetCategoryRules{.needs_target_selection = true,
                                   .area_target = true,
@@ -2560,7 +2566,7 @@ TEST_CASE("Action targeting dispatches on the target category",
     FakeActionHost host;
     host.actors[0] = battle::TargetingActor{};
     host.placements[0] = TargetPoint{};
-    host.actions[20].category = 1;
+    host.actions[20].category.policy = Category::kDirectActorIncludingUser;
     host.categories[1] = entry.rules;
     battle::InitializeActionTargeting(host, 20);
     CHECK(host.source_id == entry.source_id);

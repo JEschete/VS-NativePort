@@ -13,8 +13,9 @@
 #include "Items/ItemHandle.hpp"
 
 namespace VS::Content {
+enum class ActionCategoryPolicy : std::uint8_t;
 enum class ItemKind : std::uint8_t;
-}
+}  // namespace VS::Content
 
 // Native equipment values and combat loadouts, plus explicit legacy inventory
 // import/export layouts. Loadouts own native identities and do not share the
@@ -633,14 +634,12 @@ inline constexpr std::size_t kRandomDropSlot = 2;
 
 // What item rules read of a battle action (decomp: vs_action_t).
 inline constexpr std::uint8_t kSpellActionType = 1;
-inline constexpr std::size_t kActionHitCount = 2;
 
 struct ItemAction {
   std::uint8_t type{};
-  std::uint8_t category{};
+  Content::ActionCategoryPolicy category{};
   // The first hit's affinity, 1-based (physical .. dark); 0 for none.
   std::uint8_t first_hit_affinity{};
-  std::array<std::uint8_t, kActionHitCount> hit_stat_factors{};
   [[nodiscard]] constexpr bool IsSpell() const {
     return type == kSpellActionType;
   }

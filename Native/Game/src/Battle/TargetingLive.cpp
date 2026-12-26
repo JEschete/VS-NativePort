@@ -425,12 +425,12 @@ class LiveActionTargetingHost final : public battle::ActionTargetingHost {
   }
 
   [[nodiscard]] battle::TargetCategoryRules CategoryRules(
-      int category) const override {
+      const VS::Content::ActionCategoryRef& category) const override {
     const auto* rule =
         VS::Battle::RequireLiveActionCategoryCatalog().Rule(category);
     if (rule == nullptr) {
       VS::Core::LogError("battle.targeting", "target category {} is unknown",
-                         category);
+                         category.Identity());
       return {};
     }
     return {.needs_target_selection = rule->needs_target_selection,

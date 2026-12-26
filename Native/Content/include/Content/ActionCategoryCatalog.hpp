@@ -3,6 +3,9 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +31,38 @@ inline constexpr std::string_view kActionCategoriesPath{
 };
 inline constexpr std::size_t kActionCategoryCount = 16;
 
+// These are targeting policies, not category IDs. The order is used only by
+// the original record codec and its status-line labels.
+enum class ActionCategoryPolicy : std::uint8_t {
+  kEnvironment,
+  kDirectActorIncludingUser,
+  kGroundAreaIncludingUser,
+  kDirectActor,
+  kGroundArea,
+  kDirectLimbIncludingUser,
+  kGroundAreaLimbIncludingUser,
+  kDirectLimb,
+  kGroundAreaLimb,
+  kCloudstone,
+  kTreasureChest,
+  kSourceAreaLimbIncludingUser,
+  kSourceAreaLimb,
+  kTrap,
+  kDirectLimbOrObject,
+  kUnused
+};
+
+struct ActionCategoryRef {
+  ActionCategoryPolicy policy{};
+  // Empty for the original identities, whose names follow the policy.
+  std::string native_id{};
+  [[nodiscard]] std::string Identity() const;
+  bool operator==(const ActionCategoryRef&) const = default;
+};
+
+enum class ActionPartTarget { kNone, kActor, kDirectLimb, kAreaLimbs };
+[[nodiscard]] ActionPartTarget PartTargetOf(ActionCategoryPolicy policy);
+
 // Actor kinds an action category may target. The first five are the actor
 // kind bits (Actors::kLeaderActorKind and friends); cloudstone and chest are
 // the category-only members the original text labels "Cloudstone" and
@@ -48,11 +83,15 @@ struct ActionCategoryRule {
 };
 
 struct ActionCategoryCatalog {
-  // The action record keeps its four-bit category, so the catalog covers
-  // exactly the sixteen compatibility indexes it can name.
+  // Only the import source has a fixed set of slots.
   std::array<ActionCategoryRule, kActionCategoryCount> rules{};
+  std::map<std::string, ActionCategoryRule, std::less<>> native_rules;
 
   [[nodiscard]] const ActionCategoryRule* Rule(int legacy_category) const;
+  [[nodiscard]] const ActionCategoryRule* Rule(
+      const ActionCategoryRef& category) const;
+  [[nodiscard]] std::optional<ActionCategoryRef> Resolve(
+      std::string_view id) const;
   bool operator==(const ActionCategoryCatalog&) const = default;
 };
 

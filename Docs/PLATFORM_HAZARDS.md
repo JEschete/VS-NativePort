@@ -65,10 +65,10 @@ there would have hidden the defect and left the wrong behavior in place.
 | `UNPROTOTYPED-CALL` | Call through a pointer with an unchecked signature | 0 | 0 | 0 | 0 | 0 | 0 |
 | `OUT-OF-BOUNDS` | Index or pointer outside its array | 0 | 0 | 0 | 0 | 0 | 0 |
 | `UNSIZED-ARRAY` | Module data array given a placeholder size and no contents | 3 | 0 | 0 | 3 | 0 | 3 |
-| `CAPACITY` | Fixed storage capacity | 72 | 0 | 0 | 72 | 0 | 11 |
+| `CAPACITY` | Fixed storage capacity | 71 | 0 | 0 | 71 | 0 | 10 |
 | `CAPACITY-LITERAL` | Capacity repeated as a literal in code | 0 | 0 | 0 | 0 | 0 | 0 |
 | `NARROW-ID` | Identity or index stored in one byte | 36 | 0 | 0 | 36 | 0 | 5 |
-| **Total** | | 261 | 5 | 5 | 240 | 16 | 120 |
+| **Total** | | 260 | 5 | 5 | 239 | 16 | 119 |
 
 | Class | On PS1 | Here | Modern C++ replacement |
 | --- | --- | --- | --- |
@@ -92,7 +92,7 @@ there would have hidden the defect and left the wrong behavior in place.
 
 | Roadmap issue | Sites |
 | --- | ---: |
-| #58 | 100 |
+| #58 | 99 |
 | #47 | 29 |
 | #55 | 20 |
 | #56 | 18 |

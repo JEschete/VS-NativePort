@@ -108,10 +108,8 @@ struct Rules {
     return *found;
   }
   Items::ItemAction ItemAction() const {
-    return {inputs.definition.kind,
-            inputs.definition.category,
-            hit.affinity,
-            {hit.stat_factor, 0}};
+    return {inputs.definition.kind, inputs.definition.category.policy,
+            hit.affinity};
   }
 };
 
@@ -411,7 +409,7 @@ class DamageQueue final : public DamageRecoveryQueue {
       vitals.at(i) = actor.limbs.at(i).hp;
       limbs.at(i) = result.limbs.at(i).hp;
     }
-    const auto category = rules_.inputs.definition.category;
+    const auto category = rules_.inputs.definition.category.policy;
     std::span<const std::uint8_t> splash;
     if (DamageDistribution(category) == LimbDistribution::kSplash) {
       Require(target_.limb >= 0 && static_cast<std::size_t>(target_.limb) <
@@ -662,7 +660,9 @@ class RuleDefinition final : public ResolutionDefinition,
             value.affinity};
   }
   bool Redirects() override { return false; }
-  std::uint8_t Category() override { return rules_.inputs.definition.category; }
+  Content::ActionCategoryPolicy Category() override {
+    return rules_.inputs.definition.category.policy;
+  }
   PreviewVolume Range() override {
     throw RuleRefusal("combat targets must be collected before resolution");
   }

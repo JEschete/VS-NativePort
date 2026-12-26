@@ -36,7 +36,8 @@ std::string ReadText(const std::filesystem::path& file) {
 }
 
 const content::ActionCategoryRule& LiveRule(std::size_t category) {
-  return battle::RequireLiveActionCategory(static_cast<int>(category));
+  return battle::RequireLiveActionCategory(
+      {static_cast<content::ActionCategoryPolicy>(category)});
 }
 
 extract::ActionCategorySourceRecords Original() {
@@ -172,6 +173,29 @@ TEST_CASE(
       text.substr(0, text.rfind("action-category.unused"))));
 }
 
+TEST_CASE("Native categories require a unique identity and supported selection",
+          "[action-category-catalog]") {
+  const auto text = content::FormatActionCategories(
+      VS::test_support::OriginalActionCategories());
+  const std::string extra =
+      "action-category.sweep,sweep,automatic,area,yes,limb,hostile\n";
+  const auto parsed = content::ParseActionCategoryCatalog(text + extra);
+  REQUIRE(parsed);
+  if (!parsed) return;
+  const auto sweep = parsed->Resolve("action-category.sweep");
+  REQUIRE(sweep);
+  if (sweep) {
+    CHECK(sweep->policy ==
+          content::ActionCategoryPolicy::kSourceAreaLimbIncludingUser);
+  }
+  CHECK_FALSE(content::ParseActionCategoryCatalog(text + extra + extra));
+  CHECK_FALSE(content::ParseActionCategoryCatalog(
+      text +
+      "action-category.invalid,invalid,automatic,single,no,limb,hostile\n"));
+  CHECK_FALSE(content::ParseActionCategoryCatalog(
+      text + "other.sweep,sweep,chosen,single,no,limb,hostile\n"));
+}
+
 TEST_CASE("Action category layer reaches live consumers and a missing catalog",
           "[action-category-catalog][live]") {
   VS::test_support::ActionCategoryRoot root;
@@ -190,6 +214,12 @@ TEST_CASE("Action category layer reaches live consumers and a missing catalog",
   const auto& changed = LiveRule(kDirectActor);
   CHECK(changed.area_target);
   CHECK(changed.target_kinds == 0x05);
+  const auto original = battle::RequireLiveActionCategoryCatalog().Resolve(
+      "action-category.direct-actor");
+  REQUIRE(original);
+  if (original) {
+    CHECK(original->policy == content::ActionCategoryPolicy::kDirectActor);
+  }
   CHECK(LiveRule(kTreasureChest).target_kinds == 0x80);
   CHECK(battle::LiveActionCategoryCatalog()->Rule(16) == nullptr);
   content::DataStore::ScopedOverride absent;

@@ -29,6 +29,7 @@ using VS::Battle::ActionState;
 
 namespace {
 namespace b = VS::Battle;
+using Category = VS::Content::ActionCategoryPolicy;
 using Vitals = std::array<b::StatFactorVital, 6>;
 using Amounts = std::array<b::StatValue, 6>;
 using Loss = std::array<std::int16_t, 8>;
@@ -164,8 +165,8 @@ TEST_CASE("F00396 all categories and active signed maximum masks",
       ++active;
     }
   }
-  REQUIRE(
-      b::DistributeHitLimbDamage(category, 3, -101, vitals, splash, hp, dp));
+  REQUIRE(b::DistributeHitLimbDamage(static_cast<Category>(category), 3, -101,
+                                     vitals, splash, hp, dp));
   for (int i = 0; i < 6; ++i) {
     int share = 0;
     if (category <= 4 && vitals.at(i).maximum != 0) share = -101 / active;
@@ -193,11 +194,13 @@ TEST_CASE("F00396 splash unsigned percentages saturate the selected limb DP",
   Amounts hp{};
   hp.fill(32767);
   Loss dp{};
-  REQUIRE(b::DistributeHitLimbDamage(5, limb, amount, {}, splash, hp, dp));
+  REQUIRE(b::DistributeHitLimbDamage(Category::kDirectLimbIncludingUser, limb,
+                                     amount, {}, splash, hp, dp));
   const auto share = amount * percent / 100;
   CHECK(dp.at(limb) == b::ClampHalfword(share));
   CHECK(hp.at(limb) == 32767 + share);
-  REQUIRE(b::DistributeHitLimbDamage(6, limb, amount, {}, {}, hp, dp));
+  REQUIRE(b::DistributeHitLimbDamage(Category::kGroundAreaLimbIncludingUser,
+                                     limb, amount, {}, {}, hp, dp));
   CHECK(dp.at(limb) == b::ClampHalfword(amount));
 }
 TEST_CASE("F00396 only used indices and stats are required",
@@ -206,18 +209,24 @@ TEST_CASE("F00396 only used indices and stats are required",
   Loss dp{};
   Vitals vitals{};
   const auto limb = GENERATE(-128, -1, 6, 127);
-  CHECK(b::DistributeHitLimbDamage(0, limb, 100, vitals, {}, hp, dp));
-  CHECK(b::DistributeHitLimbDamage(15, limb, 100, {}, {}, hp, dp));
-  CHECK_FALSE(b::DistributeHitLimbDamage(0, 0, 100, {}, {}, hp, dp));
-  CHECK_FALSE(b::DistributeHitLimbDamage(5, limb, 100, {}, {}, hp, dp));
-  CHECK_FALSE(b::DistributeHitLimbDamage(6, limb, 100, {}, {}, hp, dp));
-  CHECK_FALSE(b::DistributeHitLimbDamage(5, 0, 100, {}, {}, hp, dp));
+  CHECK(b::DistributeHitLimbDamage(Category::kEnvironment, limb, 100, vitals,
+                                   {}, hp, dp));
+  CHECK(
+      b::DistributeHitLimbDamage(Category::kUnused, limb, 100, {}, {}, hp, dp));
+  CHECK_FALSE(b::DistributeHitLimbDamage(Category::kEnvironment, 0, 100, {}, {},
+                                         hp, dp));
+  CHECK_FALSE(b::DistributeHitLimbDamage(Category::kDirectLimbIncludingUser,
+                                         limb, 100, {}, {}, hp, dp));
+  CHECK_FALSE(b::DistributeHitLimbDamage(Category::kGroundAreaLimbIncludingUser,
+                                         limb, 100, {}, {}, hp, dp));
+  CHECK_FALSE(b::DistributeHitLimbDamage(Category::kDirectLimbIncludingUser, 0,
+                                         100, {}, {}, hp, dp));
 }
 TEST_CASE("F00396 live unused stats stay null and neighboring DP stays intact",
           "[damage-policies][F00396]") {
   Fixture f;
   const auto category = GENERATE(6, 8, 9, 10, 11, 12, 13, 15);
-  f.action.category = category;
+  f.action.category.policy = static_cast<Category>(category);
   f.actor.stats = nullptr;
   const bool selected =
       category == 6 || category == 8 || category == 11 || category == 12;
@@ -238,7 +247,7 @@ TEST_CASE("F00396 live splash selects each unsigned row ignoring position",
           "[damage-policies][F00396]") {
   Fixture f;
   const auto limb = GENERATE(0, 1, 2, 3, 4, 5);
-  f.action.category = 14;
+  f.action.category.policy = Category::kDirectLimbOrObject;
   f.hit.target.target_limb = limb;
   f.stats.dp_splash[limb][2] = static_cast<char>(255);
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767, f.resolution);
@@ -250,7 +259,7 @@ TEST_CASE("F00396 live splash selects each unsigned row ignoring position",
 TEST_CASE("F00396 live even shares count signed maxima and ignore limb",
           "[damage-policies][F00396]") {
   Fixture f;
-  f.action.category = 4;
+  f.action.category.policy = Category::kGroundArea;
   f.hit.target.target_limb = -128;
   f.stats.limbs[0].max_hp = -100;
   f.stats.limbs[4].max_hp = 100;
@@ -335,7 +344,7 @@ TEST_CASE("F00396 equipment wear consumes only the current first six DP losses",
   f.stats.weapon.current_dp = 1000;
   f.stats.shield.current_dp = 500;
   for (auto& limb : f.stats.limbs) limb.armor.current_dp = 500;
-  f.action.category = 6;
+  f.action.category.policy = Category::kGroundAreaLimbIncludingUser;
   f.hit.target.target_limb = 2;
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
   VS::Items::ConsumeLiveHitEquipmentDp(&f.action, &f.stats, &f.stats, 100,
@@ -353,7 +362,7 @@ TEST_CASE(
   f.stats.actor_id = 40;
   f.actor.weapon_drawn = 1;
   for (auto& limb : f.stats.limbs) limb.armor.current_dp = 500;
-  f.action.category = 6;
+  f.action.category.policy = Category::kGroundAreaLimbIncludingUser;
   f.hit.target.target_limb = 2;
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 100, f.resolution);
   f.stats.limbs[0].max_hp = 100;
@@ -374,7 +383,7 @@ TEST_CASE("Native damage and equipment wear reach additional body parts",
   f.stats.actor_id = 40;
   f.actor.weapon_drawn = 1;
   f.stats.limbs.back().armor.current_dp = 500;
-  f.action.category = 6;
+  f.action.category.policy = Category::kGroundAreaLimbIncludingUser;
   f.hit.target.target_limb = static_cast<std::int32_t>(count - 1);
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 90, f.resolution);
   REQUIRE(f.hit.limbs.size() == count);
@@ -390,7 +399,7 @@ TEST_CASE("Native splash and recovery retain all body-plan shares",
           "[damage-policies][dynamic-body-plans]") {
   Fixture f;
   f.stats.ResizeBodyParts(9);
-  f.action.category = 5;
+  f.action.category.policy = Category::kDirectLimbIncludingUser;
   f.hit.target.target_limb = 8;
   f.stats.dp_splash[8][6] = 25;
   f.stats.dp_splash[8][8] = 75;
@@ -410,11 +419,14 @@ TEST_CASE("Body-plan distribution refuses mismatched damage rows",
   std::vector<b::StatFactorVital> vitals(9, {100, 100});
   std::vector<b::StatValue> hp(9);
   std::vector<std::int16_t> loss(9);
-  REQUIRE(b::DistributeHitLimbDamage(0, 8, 90, vitals, {}, hp, loss));
+  REQUIRE(b::DistributeHitLimbDamage(Category::kEnvironment, 8, 90, vitals, {},
+                                     hp, loss));
   CHECK(hp == std::vector<b::StatValue>(9, 10));
-  CHECK_FALSE(b::DistributeHitLimbDamage(5, 8, 90, {}, {}, hp, loss));
+  CHECK_FALSE(b::DistributeHitLimbDamage(Category::kDirectLimbIncludingUser, 8,
+                                         90, {}, {}, hp, loss));
   loss.resize(6);
-  CHECK_FALSE(b::DistributeHitLimbDamage(6, 8, 90, {}, {}, hp, loss));
+  CHECK_FALSE(b::DistributeHitLimbDamage(Category::kGroundAreaLimbIncludingUser,
+                                         8, 90, {}, {}, hp, loss));
   CHECK_FALSE(b::DistributeLimbRecovery(90, vitals, hp, loss));
 }
 

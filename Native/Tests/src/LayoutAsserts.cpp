@@ -440,7 +440,9 @@ int Tests_ActionDefinitionsLoaded(void) {
   const VS::Content::ActionHit& hit = *basic->hits[0];
   return basic->id == "action.normal" &&
          VS::Battle::RequireLiveActionEffect(1) == 1 &&
-         basic->kind == kActionTypeBaseAttack && basic->category == 14 &&
+         basic->kind == kActionTypeBaseAttack &&
+         basic->category.policy ==
+             VS::Content::ActionCategoryPolicy::kDirectLimbOrObject &&
          basic->cost == 255 &&
          basic->range.extent ==
              std::array<std::uint8_t, VS::Content::kActionVolumeAxes>{255, 255,

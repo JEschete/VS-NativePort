@@ -35,14 +35,17 @@ constexpr std::array<std::string_view, kActionCategoryCount> kNames{
     "direct-limb-or-object",
     "unused",
 };
+constexpr std::uint32_t kObjectTarget = 0x10;
+constexpr std::uint32_t kCloudstoneTarget = 0x20;
+constexpr std::uint32_t kChestTarget = 0x80;
 constexpr std::array<EnumValue, 7> kTargetKinds{{
     {0x01, "leader"},
     {0x02, "neutral"},
     {0x04, "hostile"},
     {0x08, "peaceful"},
-    {0x10, "object"},
-    {0x20, "cloudstone"},
-    {0x80, "chest"},
+    {kObjectTarget, "object"},
+    {kCloudstoneTarget, "cloudstone"},
+    {kChestTarget, "chest"},
 }};
 constexpr std::array<EnumValue, 2> kSelection{{
     {0, "automatic"},
@@ -121,21 +124,54 @@ constexpr TableSpec kSpec = {
     .key = kKey,
 };
 
+constexpr std::string_view kPrefix = "action-category.";
+
+std::optional<ActionCategoryPolicy> OriginalPolicy(std::string_view id) {
+  if (!id.starts_with(kPrefix)) return std::nullopt;
+  const auto found = std::ranges::find(kNames, id.substr(kPrefix.size()));
+  if (found == kNames.end()) return std::nullopt;
+  return static_cast<ActionCategoryPolicy>(found - kNames.begin());
+}
+
+// New identities share a known collector policy but keep their own targeting
+// flags and kind mask. Stock identities keep their policy even after an edit.
+std::optional<ActionCategoryPolicy> NativePolicy(
+    const ActionCategoryRule& rule) {
+  using enum ActionCategoryPolicy;
+  const bool user = rule.includes_acting_actor;
+  if (!rule.needs_target_selection) {
+    if (rule.area_target && rule.targets_body_parts) {
+      return user ? kSourceAreaLimbIncludingUser : kSourceAreaLimb;
+    }
+    if (rule.area_target || rule.targets_body_parts || user) {
+      return std::nullopt;
+    }
+    if (rule.target_kinds == 0) return kEnvironment;
+    if (rule.target_kinds == kCloudstoneTarget) return kCloudstone;
+    return std::nullopt;
+  }
+  if (rule.area_target) {
+    if (rule.targets_body_parts) {
+      return user ? kGroundAreaLimbIncludingUser : kGroundAreaLimb;
+    }
+    return user ? kGroundAreaIncludingUser : kGroundArea;
+  }
+  if (rule.targets_body_parts) {
+    if (user) return kDirectLimbIncludingUser;
+    return (rule.target_kinds & kObjectTarget) != 0 ? kDirectLimbOrObject
+                                                    : kDirectLimb;
+  }
+  if (rule.target_kinds == kChestTarget) return kTreasureChest;
+  return user ? kDirectActorIncludingUser : kDirectActor;
+}
+
 std::expected<ActionCategoryCatalog, std::string> FromRows(
     std::span<const TableRow> rows) {
   ActionCategoryCatalog catalog;
-  std::set<std::size_t> seen;
+  std::set<ActionCategoryPolicy> seen;
   for (const auto& row : rows) {
-    std::size_t index = 0;
-    while (index < kNames.size() &&
-           ActionCategoryIdentity(index) != row.cells.front()) {
-      ++index;
-    }
-    if (index == kNames.size() || !seen.insert(index).second) {
-      return std::unexpected(CellError(row.source, row.line, "id",
-                                       "unknown or duplicate action category"));
-    }
-    catalog.rules[index] = {
+    const auto& id = row.cells.front();
+    const ActionCategoryRule rule{
         .needs_target_selection = row.values[kSelectionColumn] != 0,
         .area_target = row.values[kExtentColumn] != 0,
         .includes_acting_actor = row.values[kIncludesUserColumn] != 0,
@@ -143,6 +179,25 @@ std::expected<ActionCategoryCatalog, std::string> FromRows(
         .target_kinds =
             static_cast<std::uint32_t>(row.values[kTargetKindsColumn]),
     };
+    if (const auto policy = OriginalPolicy(id)) {
+      if (!seen.insert(*policy).second) {
+        return std::unexpected(
+            CellError(row.source, row.line, "id", "duplicate action category"));
+      }
+      catalog.rules.at(static_cast<std::size_t>(*policy)) = rule;
+    } else {
+      if (!id.starts_with(kPrefix) || id.size() == kPrefix.size() ||
+          !catalog.native_rules.emplace(id, rule).second) {
+        return std::unexpected(
+            CellError(row.source, row.line, "id",
+                      "invalid or duplicate action category"));
+      }
+      if (!NativePolicy(rule)) {
+        return std::unexpected(
+            CellError(row.source, row.line, "selection",
+                      "unsupported automatic target policy"));
+      }
+    }
   }
   if (seen.size() != kNames.size()) {
     return std::unexpected(CellError(kActionCategoriesPath, 1, "id",
@@ -157,8 +212,52 @@ std::string_view Name(std::span<const EnumValue> values, bool set) {
 }  // namespace
 
 std::span<const EnumValue> ActionTargetKinds() { return kTargetKinds; }
+ActionPartTarget PartTargetOf(ActionCategoryPolicy policy) {
+  using enum ActionCategoryPolicy;
+  switch (policy) {
+    case kDirectActorIncludingUser:
+    case kGroundAreaIncludingUser:
+    case kDirectActor:
+    case kGroundArea:
+      return ActionPartTarget::kActor;
+    case kDirectLimbIncludingUser:
+    case kDirectLimb:
+    case kDirectLimbOrObject:
+      return ActionPartTarget::kDirectLimb;
+    case kGroundAreaLimbIncludingUser:
+    case kGroundAreaLimb:
+    case kSourceAreaLimbIncludingUser:
+    case kSourceAreaLimb:
+      return ActionPartTarget::kAreaLimbs;
+    default:
+      return ActionPartTarget::kNone;
+  }
+}
 std::string ActionCategoryIdentity(std::size_t legacy_category) {
   return "action-category." + std::string(kNames.at(legacy_category));
+}
+std::string ActionCategoryRef::Identity() const {
+  return native_id.empty()
+             ? ActionCategoryIdentity(static_cast<std::size_t>(policy))
+             : native_id;
+}
+std::optional<ActionCategoryRef> ActionCategoryCatalog::Resolve(
+    std::string_view id) const {
+  if (const auto original = OriginalPolicy(id)) {
+    return ActionCategoryRef{*original, {}};
+  }
+  const auto found = native_rules.find(id);
+  if (found == native_rules.end()) return std::nullopt;
+  const auto policy = NativePolicy(found->second);
+  if (!policy) return std::nullopt;
+  return ActionCategoryRef{*policy, found->first};
+}
+const ActionCategoryRule* ActionCategoryCatalog::Rule(
+    const ActionCategoryRef& category) const {
+  if (category.native_id.empty())
+    return Rule(static_cast<int>(category.policy));
+  const auto found = native_rules.find(category.native_id);
+  return found == native_rules.end() ? nullptr : &found->second;
 }
 const ActionCategoryRule* ActionCategoryCatalog::Rule(
     int legacy_category) const {
@@ -175,18 +274,21 @@ std::string FormatActionCategories(const ActionCategoryCatalog& catalog) {
   std::vector<std::vector<std::string>> rows{{"id", "display_name", "selection",
                                               "extent", "includes_user", "aim",
                                               "target_kinds"}};
-  for (std::size_t index = 0; index < catalog.rules.size(); ++index) {
-    const auto& rule = catalog.rules[index];
-    std::string label(kNames[index]);
+  const auto append = [&rows](const std::string& id,
+                              const ActionCategoryRule& rule) {
+    std::string label = id.substr(kPrefix.size());
     std::ranges::replace(label, '-', ' ');
     rows.push_back(
-        {ActionCategoryIdentity(index), label,
-         std::string(Name(kSelection, rule.needs_target_selection)),
+        {id, label, std::string(Name(kSelection, rule.needs_target_selection)),
          std::string(Name(kExtent, rule.area_target)),
          std::string(Name(kIncludesUser, rule.includes_acting_actor)),
          std::string(Name(kAim, rule.targets_body_parts)),
          FormatFlags(kTargetKinds, rule.target_kinds)});
+  };
+  for (std::size_t index = 0; index < catalog.rules.size(); ++index) {
+    append(ActionCategoryIdentity(index), catalog.rules[index]);
   }
+  for (const auto& [id, rule] : catalog.native_rules) append(id, rule);
   return FormatCsv(rows);
 }
 std::expected<ActionCategoryCatalog, std::string> ParseActionCategoryCatalog(

@@ -1187,7 +1187,7 @@ class LiveActionMetadata final : public ActionMetadataHost {
         VS::Battle::RequireLiveActionRule(static_cast<int>(action_id));
     return {
         .type = action.kind,
-        .category = action.category,
+        .category = action.category.policy,
         .cost = action.cost,
         .radial_area = VS::Battle::ActionAiFlagsOf(action).radial_area != 0};
   }

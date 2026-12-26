@@ -188,7 +188,7 @@ class LiveSelectionWorld final : public ActionSelectionWorld {
   void Commit(int mode) override { CommitLiveSelectedAction(mode); }
   void FilterArea() override { LiveFilterAreaActionTargets(); }
   std::optional<bool> NeedsTargeting(int action) override {
-    const auto category = RequireLiveActionRule(action).category;
+    const auto& category = RequireLiveActionRule(action).category;
     return RequireLiveActionCategory(category).needs_target_selection;
   }
   void InitializeTargeting(int action) override {

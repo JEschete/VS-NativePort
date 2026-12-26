@@ -119,7 +119,9 @@ struct Definition final : b::ResolutionDefinition {
     return hits.at(static_cast<std::size_t>(index));
   }
   bool Redirects() override { return redirects; }
-  std::uint8_t Category() override { return category; }
+  VS::Content::ActionCategoryPolicy Category() override {
+    return static_cast<VS::Content::ActionCategoryPolicy>(category);
+  }
   b::PreviewVolume Range() override { return range; }
   b::PreviewVolume Area() override { return area; }
 };
@@ -973,7 +975,8 @@ constexpr int kVolumeAction = 200;
 
 void DefineVolumeAction(PreviewFixture& f) {
   auto& definition = f.catalogs.ClearAction(kVolumeAction);
-  definition.category = 6;
+  definition.category.policy =
+      VS::Content::ActionCategoryPolicy::kGroundAreaLimbIncludingUser;
   definition.area.shape = 1;
   definition.area.extent = {10, 10, 10};
   f.PublishRules();
@@ -995,6 +998,27 @@ std::optional<int> PreviewVolumeLimb(
   return static_cast<int>(output.targets[0].target.target_limb);
 }
 }  // namespace
+
+TEST_CASE("A native ground-area category previews the limbs inside its volume",
+          "[action-preview][action-category-catalog]") {
+  PreviewFixture f;
+  PosedPreviewTarget target;
+  DefineVolumeAction(f);
+  auto& action = f.Rule(kVolumeAction);
+  action.category.native_id = "action-category.scoped-area";
+  f.catalogs.categories.native_rules.emplace(
+      action.category.native_id,
+      VS::Content::ActionCategoryRule{.needs_target_selection = true,
+                                      .area_target = true,
+                                      .targets_body_parts = true,
+                                      .target_kinds = 4});
+  f.PublishRules();
+  f.actors[0].id = 0;
+  f.actors[1].id = 1;
+  CHECK(PreviewVolumeLimb(nullptr) == 0);
+  target.Pose(PosedPreviewTarget::kFar, 0);
+  CHECK(PreviewVolumeLimb(nullptr) == 1);
+}
 
 TEST_CASE("Framed volume previews aim at the limbs the frame captured",
           "[action-preview][issue-57]") {

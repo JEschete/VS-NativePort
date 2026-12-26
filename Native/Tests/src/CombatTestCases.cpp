@@ -258,7 +258,7 @@ struct AbilityFixture {
 
   void PublishTargetRules() {
     catalogs.actions = VS::test_support::SyntheticActions().definitions;
-    catalogs.actions->actions[1].category = 0;
+    catalogs.actions->actions[1].category = {};
     catalogs.Publish();
   }
 
@@ -426,7 +426,9 @@ struct AbilityEffectFixture : AbilityFixture {
 
   void Queue(int id, int hit, const AbilityHit& contract) {
     auto& rule = Actions().actions.at(static_cast<std::size_t>(id));
-    rule.category = id <= 31 ? 14 : 0;
+    rule.category.policy =
+        id <= 31 ? VS::Content::ActionCategoryPolicy::kDirectLimbOrObject
+                 : VS::Content::ActionCategoryPolicy::kEnvironment;
     auto& authored = rule.hits.at(static_cast<std::size_t>(hit));
     if (!authored) authored.emplace();
     authored->stat_calculator = static_cast<std::uint8_t>(contract.calculator);

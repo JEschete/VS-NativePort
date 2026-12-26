@@ -6,6 +6,8 @@
 #include <optional>
 #include <vector>
 
+#include "Content/ActionCategoryCatalog.hpp"
+
 namespace VS::Battle {
 inline constexpr std::size_t kActionStatChangeCount = 6;
 inline constexpr std::size_t kActionLimbCount = 6;
@@ -66,7 +68,7 @@ class ResolutionDefinition {
   virtual ~ResolutionDefinition() = default;
   virtual ResolutionDescriptor Hit(int hit) = 0;
   virtual bool Redirects() = 0;
-  virtual std::uint8_t Category() = 0;
+  virtual Content::ActionCategoryPolicy Category() = 0;
   virtual PreviewVolume Range() = 0;
   virtual PreviewVolume Area() = 0;
 };

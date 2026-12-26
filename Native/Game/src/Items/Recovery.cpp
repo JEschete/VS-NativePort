@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Content/ActionCatalog.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Items {
@@ -18,16 +19,15 @@ constexpr std::uint32_t kVariationCentre = 5;
 // decomp: BATTLE.PRG itemRecovery (src/BATTLE/BATTLE.PRG/146C.c:12032; was
 // _itemRecovery) The original indexed the hits with any index and took two hit
 // results it never read.
-std::optional<std::int16_t> CalculateItemRecovery(const ItemAction& action,
-                                                  std::int32_t hit_index,
-                                                  bool add_random_variation,
-                                                  ItemRandom& random) {
+std::optional<std::int16_t> CalculateItemRecovery(
+    const Content::ActionRule& action, std::int32_t hit_index,
+    bool add_random_variation, ItemRandom& random) {
   if (hit_index < 0 ||
-      static_cast<std::size_t>(hit_index) >= action.hit_stat_factors.size()) {
+      static_cast<std::size_t>(hit_index) >= action.hits.size()) {
     return std::nullopt;
   }
   const std::uint32_t base =
-      action.hit_stat_factors[static_cast<std::size_t>(hit_index)] *
+      Content::HitAt(action, static_cast<std::size_t>(hit_index)).stat_factor *
       kRecoveryPerStatFactor;
   const std::uint32_t variation =
       add_random_variation ? static_cast<std::uint32_t>(

@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/ActionPreview.hpp"
 
-#include <algorithm>
+#include <array>
 #include <bit>
 
 #include "Core/Math/ScalarMath.hpp"
@@ -29,15 +29,7 @@ constexpr std::uint8_t kShapeMask = 7;
 constexpr std::uint8_t kPitchMask = 0xF8;
 constexpr int kPitchDivisor = 16;
 constexpr int kPitchBias = 64;
-constexpr std::array kDirectionalCategories{11, 12};
-constexpr std::array kAreaCategories{2, 4, 6, 8};
-constexpr std::array kVolumeCategories{6, 8, 11, 12};
-constexpr std::array kExplicitLimbCategories{5, 7};
-constexpr std::array kDefaultLimbCategories{1, 2, 3, 4};
-template <std::size_t N>
-bool IsCategory(int category, const std::array<int, N>& categories) {
-  return std::ranges::find(categories, category) != categories.end();
-}
+using Category = Content::ActionCategoryPolicy;
 }  // namespace
 ActionPoint ActionHit::Position() const {
   const std::array<std::uint16_t, kActionPointComponents> words{
@@ -286,7 +278,8 @@ std::optional<std::uint32_t> FinishPreview(std::uint32_t action, int source,
 std::optional<PreviewVolume> BuildVolume(ResolutionDefinition& definition,
                                          ActionPreviewWorld& world) {
   const auto category = definition.Category();
-  if (IsCategory(category, kDirectionalCategories)) {
+  if (category == Category::kSourceAreaLimbIncludingUser ||
+      category == Category::kSourceAreaLimb) {
     auto volume = definition.Range();
     const auto source = world.PreviewPosition(false);
     const auto target = world.PreviewPosition(true);
@@ -305,7 +298,10 @@ std::optional<PreviewVolume> BuildVolume(ResolutionDefinition& definition,
     volume.origin = source.value();
     return volume;
   }
-  if (IsCategory(category, kAreaCategories)) {
+  if (category == Category::kGroundAreaIncludingUser ||
+      category == Category::kGroundArea ||
+      category == Category::kGroundAreaLimbIncludingUser ||
+      category == Category::kGroundAreaLimb) {
     auto volume = definition.Area();
     const auto target = world.PreviewPosition(true);
     if (!target) return std::nullopt;
@@ -393,7 +389,8 @@ std::optional<std::uint32_t> PreviewActionAgainstActor(
   const auto volume = BuildVolume(*definition, world);
   if (!volume) return std::nullopt;
   const auto category = definition->Category();
-  if (IsCategory(category, kVolumeCategories)) {
+  const auto parts = Content::PartTargetOf(category);
+  if (parts == Content::ActionPartTarget::kAreaLimbs) {
     const auto actor = world.Actor(target);
     if (!actor || actor.value() == nullptr) return std::nullopt;
     const auto count = actor.value()->LimbCount();
@@ -404,9 +401,10 @@ std::optional<std::uint32_t> PreviewActionAgainstActor(
         AddPreviewTarget(request, target, i);
       }
     }
-  } else if (IsCategory(category, kExplicitLimbCategories)) {
+  } else if (category == Category::kDirectLimbIncludingUser ||
+             category == Category::kDirectLimb) {
     AddPreviewTarget(request, target, limb);
-  } else if (IsCategory(category, kDefaultLimbCategories)) {
+  } else if (parts == Content::ActionPartTarget::kActor) {
     const auto actor = world.Actor(target);
     if (!actor || actor.value() == nullptr) return std::nullopt;
     AddPreviewTarget(request, target, actor.value()->DefaultLimb());

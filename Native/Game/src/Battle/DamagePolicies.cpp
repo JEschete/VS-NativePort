@@ -2,10 +2,10 @@
 #include "Battle/DamagePolicies.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <limits>
 
+#include "Content/ActionCategoryCatalog.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Battle {
@@ -50,13 +50,20 @@ StatValue ApplyDamageGemMultiplier(std::uint8_t action_type, StatValue damage,
   return SaturateStat(std::int64_t{damage} * percent / kPercent);
 }
 
-LimbDistribution DamageDistribution(std::uint8_t category) {
-  using enum LimbDistribution;
-  constexpr std::array kDistribution{kEven,     kEven,   kEven,     kEven,
-                                     kEven,     kSplash, kSelected, kSplash,
-                                     kSelected, kNone,   kNone,     kSelected,
-                                     kSelected, kNone,   kSplash,   kNone};
-  return category < kDistribution.size() ? kDistribution[category] : kNone;
+LimbDistribution DamageDistribution(Content::ActionCategoryPolicy category) {
+  if (category == Content::ActionCategoryPolicy::kEnvironment) {
+    return LimbDistribution::kEven;
+  }
+  switch (Content::PartTargetOf(category)) {
+    case Content::ActionPartTarget::kActor:
+      return LimbDistribution::kEven;
+    case Content::ActionPartTarget::kDirectLimb:
+      return LimbDistribution::kSplash;
+    case Content::ActionPartTarget::kAreaLimbs:
+      return LimbDistribution::kSelected;
+    default:
+      return LimbDistribution::kNone;
+  }
 }
 void ClearHitLimbArmorLoss(ArmorLossAmounts armor_loss) {
   std::ranges::fill(armor_loss, 0);
@@ -64,8 +71,8 @@ void ClearHitLimbArmorLoss(ArmorLossAmounts armor_loss) {
 
 // decomp: func_80080000 (src/BATTLE/BATTLE.PRG/146C.c:10547).
 // Original [0x80080000,0x800801E0), SLUS jump table at 0x80068A90.
-bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
-                             StatValue amount,
+bool DistributeHitLimbDamage(Content::ActionCategoryPolicy category,
+                             int selected_limb, StatValue amount,
                              std::span<const StatFactorVital> vitals,
                              std::span<const std::uint8_t> splash,
                              HitLimbAmounts hit, ArmorLossAmounts armor_loss) {

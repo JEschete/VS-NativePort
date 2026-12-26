@@ -35,11 +35,8 @@ void WarnNullRecord(const char* operation) {
 ItemAction ToItemAction(const VS::Content::ActionRule& action) {
   ItemAction typed{};
   typed.type = action.kind;
-  typed.category = action.category;
+  typed.category = action.category.policy;
   typed.first_hit_affinity = VS::Content::HitAt(action, 0).affinity;
-  for (std::size_t i = 0; i < kActionHitCount; ++i) {
-    typed.hit_stat_factors[i] = VS::Content::HitAt(action, i).stat_factor;
-  }
   return typed;
 }
 

@@ -568,8 +568,14 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
   std::optional<std::string> error;
   ReadFamily(database, families.action_categories, records.action_categories,
              &LoadActionCategoryCatalog, error);
-  ReadFamily(database, families.actions, records.actions, &LoadActionCatalog,
-             error);
+  if (!error && families.actions) {
+    if (!records.action_categories) {
+      return std::unexpected("actions require published action categories");
+    }
+    auto actions = LoadActionCatalog(database, *records.action_categories);
+    if (!actions) return std::unexpected(actions.error());
+    records.actions = std::move(*actions);
+  }
   ReadFamily(database, families.status, records.status, &LoadStatusCatalog,
              error);
   ReadFamily(database, families.ending_results, records.ending_results,

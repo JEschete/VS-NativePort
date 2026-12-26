@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Battle/TargetingDraw.hpp"
+#include "Content/ActionCategoryCatalog.hpp"
 
 // Typed action targeting (#276 row 31): choosing what an action can hit. An
 // action's target category decides whether the player picks an actor, a body
@@ -128,7 +129,7 @@ struct RangeShape {
 
 // The targeting fields of an action definition.
 struct TargetingActionView {
-  int category = 0;
+  Content::ActionCategoryRef category{};
   // The effect of the action's first hit.
   int effect = 0;
   bool returns_to_menu_on_cancel = false;
@@ -210,7 +211,7 @@ class ActionTargetingHost {
   // Action definitions and target categories.
   [[nodiscard]] virtual TargetingActionView Action(int action_id) const = 0;
   [[nodiscard]] virtual TargetCategoryRules CategoryRules(
-      int category) const = 0;
+      const Content::ActionCategoryRef& category) const = 0;
 
   // The selection request.
   [[nodiscard]] virtual int SelectionActionId() const = 0;

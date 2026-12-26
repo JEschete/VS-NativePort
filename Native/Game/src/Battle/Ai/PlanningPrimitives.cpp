@@ -90,14 +90,38 @@ constexpr std::uint32_t kRegenerationStatus = 0x20000;
 constexpr std::int32_t kEnumerationBaselineDistance = 256;
 constexpr unsigned kFallbackLimbLowMask = 3;
 constexpr unsigned kFallbackLimbHighBit = 3;
-// Action category bit sets (1 << category) the slot metadata classifies.
-constexpr std::uint32_t kSelfExcludingCategories = 0x4198;
-constexpr std::uint32_t kObstructionIgnoringCategories = 0x154;
-constexpr std::uint32_t kDirectCategories = 0xA;
-constexpr std::uint32_t kLimbCategories = 0x40A0;
-constexpr std::uint32_t kAimedCategories = 0x1954;
-constexpr std::uint32_t kFallbackCategories = 0x4000;
-constexpr unsigned kActionCategoryMask = 15;
+void ApplyCategoryPolicy(Content::ActionCategoryPolicy category,
+                         ActionSlotMetadata& slot) {
+  using enum Content::ActionCategoryPolicy;
+  switch (category) {
+    case kDirectActor:
+    case kDirectActorIncludingUser:
+      slot.kind = CandidateEnumerationKind::kDirect;
+      break;
+    case kDirectLimb:
+    case kDirectLimbIncludingUser:
+    case kDirectLimbOrObject:
+      slot.kind = CandidateEnumerationKind::kLimb;
+      break;
+    case kGroundArea:
+    case kGroundAreaIncludingUser:
+    case kGroundAreaLimb:
+    case kGroundAreaLimbIncludingUser:
+      slot.ignores_obstruction = true;
+      [[fallthrough]];
+    case kSourceAreaLimb:
+    case kSourceAreaLimbIncludingUser:
+      slot.kind = CandidateEnumerationKind::kAimed;
+      break;
+    default:
+      break;
+  }
+  if (category == kDirectActor || category == kGroundArea ||
+      category == kDirectLimb || category == kGroundAreaLimb ||
+      category == kDirectLimbOrObject) {
+    slot.excludes_self = true;
+  }
+}
 constexpr std::uint32_t kLongRangeSquared = 0x51000;
 constexpr std::uint8_t kPlayerActionCostThreshold = 1;
 
@@ -1166,8 +1190,6 @@ bool BuildAiActionMetadata(ActionMetadataHost& host) {
         return false;
       }
       const MetadataAction action = host.Action(action_id);
-      const std::uint32_t category = std::uint32_t{1}
-                                     << (action.category & kActionCategoryMask);
       ActionSlotMetadata slot = host.SlotAt(row, column);
       slot.range_squared = host.RangeSquared(action_id);
       const std::int32_t maximum_reach = Core::Math::SquareRootInteger(
@@ -1176,23 +1198,11 @@ bool BuildAiActionMetadata(ActionMetadataHost& host) {
           action_id, std::bit_cast<std::uint32_t>(maximum_reach)));
       slot.long_range =
           slot.range_squared > kLongRangeSquared && !action.radial_area;
-      if ((category & kSelfExcludingCategories) != 0) {
-        slot.excludes_self = true;
-      }
-      if ((category & kObstructionIgnoringCategories) != 0) {
-        slot.ignores_obstruction = true;
-      }
-      if ((category & kDirectCategories) != 0) {
-        slot.kind = CandidateEnumerationKind::kDirect;
-      } else if ((category & kLimbCategories) != 0) {
-        slot.kind = CandidateEnumerationKind::kLimb;
-      } else if ((category & kAimedCategories) != 0) {
-        slot.kind = CandidateEnumerationKind::kAimed;
-      }
-      slot.fallback_eligible = host.RoomAllowsNonSpellActions() &&
-                               action.type != kSpellAction &&
-                               action.type != kBreakArtAction &&
-                               (category & kFallbackCategories) != 0;
+      ApplyCategoryPolicy(action.category, slot);
+      slot.fallback_eligible =
+          host.RoomAllowsNonSpellActions() && action.type != kSpellAction &&
+          action.type != kBreakArtAction &&
+          action.category == Content::ActionCategoryPolicy::kDirectLimbOrObject;
       host.SetSlotAt(row, column, slot);
       if (action.type == kSpellAction &&
           host.ActionCostThreshold() < action.cost) {

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/ActionCategoryCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
 #include "Content/ConversionManifest.hpp"
 
@@ -75,7 +76,7 @@ struct ActionRule {
   // glyph. It encodes to at most kActionNameBytes including the terminator.
   std::string name;
   std::uint8_t kind = 0;
-  std::uint8_t category = 0;
+  ActionCategoryRef category;
   std::uint8_t cost = 0;
   std::uint8_t recovery_delay = 0;
   std::uint8_t camera_zoom = 0;
@@ -138,9 +139,12 @@ EncodeActionNames(const ActionCatalog& catalog);
 [[nodiscard]] std::string FormatActions(const ActionCatalog& catalog);
 [[nodiscard]] std::string FormatActionHits(const ActionCatalog& catalog);
 [[nodiscard]] std::expected<ActionCatalog, std::string> ParseActionCatalog(
-    std::string_view actions, std::string_view hits);
+    std::string_view actions, std::string_view hits,
+    const ActionCategoryCatalog& categories = {});
 [[nodiscard]] std::expected<ActionCatalog, std::string> LoadActionCatalog(
     const CatalogDatabase& database);
+[[nodiscard]] std::expected<ActionCatalog, std::string> LoadActionCatalog(
+    const CatalogDatabase& database, const ActionCategoryCatalog& categories);
 
 // Each action's id by its original index; empty where no row has the index.
 using ActionIds = std::array<std::string, kActionCount>;

@@ -150,7 +150,9 @@ struct LiveDefinition final : ResolutionDefinition {
     return (definition.behavior & VS::Content::kBehaviorHitsFirstObstruction) !=
            0;
   }
-  std::uint8_t Category() override { return definition.category; }
+  VS::Content::ActionCategoryPolicy Category() override {
+    return definition.category.policy;
+  }
   PreviewVolume Range() override {
     return {definition.range.shape, 1, 0, definition.range.extent, 0, {}};
   }

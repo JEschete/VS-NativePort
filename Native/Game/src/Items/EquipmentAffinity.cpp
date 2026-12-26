@@ -8,6 +8,7 @@
 #include <span>
 #include <vector>
 
+#include "Content/ActionCategoryCatalog.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Items {
@@ -230,17 +231,18 @@ enum class StrikeReach : std::uint8_t {
 };
 
 // decomp: func_80080C9C's switch on the 4-bit action category.
-constexpr std::size_t kActionCategoryCount = 16;
-constexpr std::array<StrikeReach, kActionCategoryCount> kStrikeReach{
-    StrikeReach::kNothing,         StrikeReach::kShieldOrAnyLimb,
-    StrikeReach::kShieldOrAnyLimb, StrikeReach::kShieldOrAnyLimb,
-    StrikeReach::kShieldOrAnyLimb, StrikeReach::kShieldOrHitLimb,
-    StrikeReach::kHitLimb,         StrikeReach::kShieldOrHitLimb,
-    StrikeReach::kHitLimb,         StrikeReach::kNothing,
-    StrikeReach::kNothing,         StrikeReach::kHitLimb,
-    StrikeReach::kHitLimb,         StrikeReach::kNothing,
-    StrikeReach::kShieldOrHitLimb, StrikeReach::kNothing,
-};
+StrikeReach StrikeReachFor(Content::ActionCategoryPolicy category) {
+  switch (Content::PartTargetOf(category)) {
+    case Content::ActionPartTarget::kActor:
+      return StrikeReach::kShieldOrAnyLimb;
+    case Content::ActionPartTarget::kDirectLimb:
+      return StrikeReach::kShieldOrHitLimb;
+    case Content::ActionPartTarget::kAreaLimbs:
+      return StrikeReach::kHitLimb;
+    default:
+      return StrikeReach::kNothing;
+  }
+}
 
 // The shield's entry among the limb candidates.
 constexpr auto kShieldCandidate = std::numeric_limits<std::size_t>::max();
@@ -308,9 +310,7 @@ ItemsStatus GrowDefenderEquipmentRatings(const ItemAction& action,
                                          HitRatings attacker,
                                          std::int32_t hit_limb_index,
                                          EquipmentGrowthHost& host) {
-  const auto reach = action.category < kActionCategoryCount
-                         ? kStrikeReach[action.category]
-                         : StrikeReach::kNothing;
+  const auto reach = StrikeReachFor(action.category);
   if (reach == StrikeReach::kNothing) return ItemsStatus::kOk;
   StrikeCandidates candidates;
   const auto collected =

@@ -19,10 +19,12 @@ const Content::ActionCategoryCatalog& RequireLiveActionCategoryCatalog() {
   }
   return *catalog;
 }
-const Content::ActionCategoryRule& RequireLiveActionCategory(int category) {
+const Content::ActionCategoryRule& RequireLiveActionCategory(
+    const Content::ActionCategoryRef& category) {
   const auto* rule = RequireLiveActionCategoryCatalog().Rule(category);
   if (rule == nullptr) {
-    Core::Errorf("battle", "Action category %d is not supported", category);
+    Core::Errorf("battle", "Action category %s is not supported",
+                 category.Identity().c_str());
     std::abort();
   }
   return *rule;

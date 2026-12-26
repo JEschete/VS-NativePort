@@ -634,7 +634,7 @@ void PopulateActionTargetPreview(const ActionTargetingHost& host,
   preview.effect = static_cast<std::uint8_t>(action.effect);
   preview.hit_chance = Halfword(result.hit_threshold);
   preview.removed_statuses = result.remove_statuses & kRemovableStatusMask;
-  preview.action_kind = static_cast<std::uint8_t>(action.category);
+  preview.action_kind = static_cast<std::uint8_t>(action.category.policy);
   preview.damage_type = static_cast<std::uint8_t>(result.damage_type);
   preview.affinity = static_cast<std::uint8_t>(result.affinity);
   const std::optional<TargetingActor> target =

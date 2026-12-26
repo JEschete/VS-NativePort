@@ -2346,7 +2346,8 @@ TEST_CASE("Action metadata classifies each category's flags and kind",
   const auto initial_kind = GENERATE(ai::CandidateEnumerationKind::kNone,
                                      ai::CandidateEnumerationKind::kAimed);
   FakeActionMetadata host;
-  host.actions[7].category = category;
+  host.actions[7].category =
+      static_cast<VS::Content::ActionCategoryPolicy>(category);
   for (auto& row : host.slots) {
     for (auto& slot : row) slot.kind = initial_kind;
   }
@@ -2369,7 +2370,7 @@ TEST_CASE("Action metadata classifies each category's flags and kind",
 TEST_CASE("Action metadata only sets the self and obstruction flags",
           "[ai][planning][action-metadata]") {
   FakeActionMetadata host;
-  host.actions[7].category = 0;
+  host.actions[7].category = VS::Content::ActionCategoryPolicy::kEnvironment;
   host.slots[0][0].excludes_self = true;
   host.slots[0][0].ignores_obstruction = true;
   host.slots[0][0].long_range = true;
@@ -2416,7 +2417,9 @@ TEST_CASE(
   const bool room = GENERATE(false, true);
   const unsigned category = GENERATE(13u, 14u);
   FakeActionMetadata host;
-  host.actions[7] = {.type = type, .category = category};
+  host.actions[7] = {
+      .type = type,
+      .category = static_cast<VS::Content::ActionCategoryPolicy>(category)};
   host.room_allows_non_spell_actions = room;
   CHECK(ai::BuildAiActionMetadata(host));
   CHECK(host.First().fallback_eligible ==

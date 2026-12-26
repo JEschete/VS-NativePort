@@ -643,7 +643,7 @@ std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
 // The action definition fields the slot metadata reads.
 struct MetadataAction {
   unsigned type = 0;
-  unsigned category = 0;
+  Content::ActionCategoryPolicy category{};
   std::uint8_t cost = 0;
   bool radial_area = false;
 };

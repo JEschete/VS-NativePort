@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCategoryCatalog.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
@@ -121,13 +122,18 @@ std::expected<Result, std::string> WithEnemyInputs(
   auto names = ReadLimbDisplayNames(*battle);
   if (!names) return std::unexpected(names.error());
   auto item_csv = read(Content::kItemTablePath);
+  auto category_csv = read(Content::kActionCategoriesPath);
   auto action_csv = read(Content::kActionsPath);
   auto hits_csv = read(Content::kActionHitsPath);
   if (!item_csv) return std::unexpected(item_csv.error());
+  if (!category_csv) return std::unexpected(category_csv.error());
   if (!action_csv) return std::unexpected(action_csv.error());
   if (!hits_csv) return std::unexpected(hits_csv.error());
   auto items = Content::ParseItems(*item_csv);
-  auto actions = Content::ParseActionCatalog(*action_csv, *hits_csv);
+  const auto categories = Content::ParseActionCategoryCatalog(*category_csv);
+  if (!categories) return std::unexpected(categories.error());
+  auto actions =
+      Content::ParseActionCatalog(*action_csv, *hits_csv, *categories);
   if (!items) return std::unexpected(items.error());
   if (!actions) return std::unexpected(actions.error());
   const Content::ConversionManifest* const manifest = store.Conversions();

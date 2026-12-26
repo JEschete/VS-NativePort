@@ -85,7 +85,7 @@ void LiveDistributeHitLimbDamage(const VS::Content::ActionRule* action,
   if (armor_loss.size() < hit->limbs.size()) {
     armor_loss.resize(hit->limbs.size());
   }
-  const auto category = action->category;
+  const auto category = action->category.policy;
   const auto kind = DamageDistribution(category);
   std::vector<StatFactorVital> vitals;
   std::vector<std::uint8_t> splash;

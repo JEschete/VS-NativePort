@@ -7,5 +7,5 @@ namespace VS::Battle {
 [[nodiscard]] const Content::ActionCategoryCatalog&
 RequireLiveActionCategoryCatalog();
 [[nodiscard]] const Content::ActionCategoryRule& RequireLiveActionCategory(
-    int category);
+    const Content::ActionCategoryRef& category);
 }  // namespace VS::Battle

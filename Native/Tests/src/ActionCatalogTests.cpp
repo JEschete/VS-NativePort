@@ -17,6 +17,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/ActionCatalogLive.hpp"
+#include "Battle/ActionCategoryCatalogLive.hpp"
+#include "Battle/DamagePolicies.hpp"
 #include "Content/ActionCatalog.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/DataStore.hpp"
@@ -213,7 +215,8 @@ TEST_CASE("Action source fields decode from their original bytes",
   if (!decoded) return;
   const auto& rule = decoded->definitions.actions[kHandBuilt];
   CHECK(rule.kind == 3);
-  CHECK(rule.category == 14);
+  CHECK(rule.category.policy ==
+        content::ActionCategoryPolicy::kDirectLimbOrObject);
   CHECK(rule.camera_zoom == 2);
   CHECK(rule.behavior == (0x8120 | content::kBehaviorMenuAction |
                           content::kBehaviorHitsFirstObstruction));
@@ -290,7 +293,12 @@ TEST_CASE("Action export refuses lossy packed fields and absent-hit aliases",
   auto& rule = imported.definitions.actions[kFirstWithHit];
   REQUIRE(rule.hits[0]);
   if (!rule.hits[0]) return;
-  SECTION("four-bit category") { rule.category = 16; }
+  SECTION("four-bit category") {
+    rule.category.policy = static_cast<content::ActionCategoryPolicy>(16);
+  }
+  SECTION("native category") {
+    rule.category.native_id = "action-category.extra";
+  }
   SECTION("range angle") { rule.range.angle = 32; }
   SECTION("area shape") { rule.area.shape = 8; }
   SECTION("unknown behavior") { rule.behavior |= 1U << 20; }
@@ -527,6 +535,41 @@ TEST_CASE("Action schema refuses unfit names and inconsistent tables",
   CHECK_FALSE(Parses(actions, content::FormatActionHits(empty)));
 }
 
+TEST_CASE(
+    "Layered categories retain their identity beyond the original and byte "
+    "domains",
+    "[action-category-catalog][action-catalog][live]") {
+  support::ActionRoot root;
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  std::string categories =
+      "id,selection,extent,includes_user,aim,target_kinds\n";
+  for (int i = 0; i < 260; ++i) {
+    categories += std::format(
+        "action-category.extra-{},chosen,single,no,limb,hostile\n", i);
+  }
+  root.Write("mod/catalogs/battle/action-categories.csv", categories);
+  root.Write("mod/catalogs/battle/actions.csv",
+             "id,category\naction.move-ab,action-category.extra-259\n");
+  root.Open();
+  const auto* rule = battle::LiveActionRule(kFirstWithHit);
+  REQUIRE(rule != nullptr);
+  CHECK(rule->category.Identity() == "action-category.extra-259");
+  CHECK(battle::RequireLiveActionCategory(rule->category).target_kinds == 4);
+  CHECK(battle::DamageDistribution(rule->category.policy) ==
+        battle::LimbDistribution::kSplash);
+  const auto& published = battle::RequireLiveActionCategoryCatalog();
+  CHECK(content::ParseActionCategoryCatalog(
+            content::FormatActionCategories(published)) == published);
+  const auto* actions = content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  const auto csv = content::FormatActions(*actions);
+  const auto hits = content::FormatActionHits(*actions);
+  CHECK(content::ParseActionCatalog(csv, hits, published) == *actions);
+  CHECK_FALSE(content::ParseActionCatalog(csv, hits));
+}
+
 TEST_CASE("Action layer reaches the live table and a missing catalog",
           "[action-catalog][live]") {
   support::ActionRoot root;
@@ -688,6 +731,36 @@ TEST_CASE(
   if (absent) CHECK(absent->written == 0);
   root.Write(content::kActionsPath, ActionTables{}.actions);
   CHECK_FALSE(extract::UpgradeActionAuthoring(root.Root()));
+}
+
+TEST_CASE("Native categories survive authoring but cannot alias an import slot",
+          "[action-catalog][action-category-catalog]") {
+  auto imported = support::SyntheticActions();
+  auto categories = support::OriginalActionCategories();
+  auto& category = imported.definitions.actions[kFirstWithHit].category;
+  category = {content::ActionCategoryPolicy::kDirectLimb,
+              "action-category.strike"};
+  categories.native_rules.emplace(
+      category.native_id,
+      content::ActionCategoryRule{.needs_target_selection = true,
+                                  .targets_body_parts = true,
+                                  .target_kinds = 4});
+  const auto packed = extract::ReconstructActionSource(imported);
+  REQUIRE_FALSE(packed);
+  CHECK(packed.error().contains(category.native_id));
+  support::ScratchDataRoot root("test-action");
+  const auto actions = content::FormatActions(imported.definitions);
+  root.Write(content::kActionsPath, actions);
+  root.Write(content::kActionHitsPath,
+             content::FormatActionHits(imported.definitions));
+  CHECK_FALSE(extract::UpgradeActionAuthoring(root.Root()));
+  root.Write(content::kActionCategoriesPath,
+             content::FormatActionCategories(categories));
+  REQUIRE(extract::UpgradeActionAuthoring(root.Root()));
+  CHECK(AuthoredActionFiles(root.Root()).front() == actions);
+  const auto repeat = extract::UpgradeActionAuthoring(root.Root());
+  REQUIRE(repeat);
+  if (repeat) CHECK(repeat->written == 0);
 }
 
 TEST_CASE("Action authoring names numeric effects and refreshes schemas once",

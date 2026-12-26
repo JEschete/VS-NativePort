@@ -2653,7 +2653,8 @@ void DefineMetadataAction(unsigned type, VS::Content::ActionRule& native) {
   cleared.name = native.name;
   native = std::move(cleared);
   native.kind = static_cast<std::uint8_t>(type);
-  native.category = 14;
+  native.category.policy =
+      VS::Content::ActionCategoryPolicy::kDirectLimbOrObject;
   native.cost = 30;
   native.range = {{1, 0, 4}, 1, 0};
   native.area.extent[1] = 3;
@@ -2691,6 +2692,29 @@ TEST_CASE("AI action metadata writes the typed slot fields and keeps the rest",
   CHECK(slot.ignores_obstruction == ((fill >> 2) & 1u));
   CHECK(slot.usable == ((fill >> 7) & 1u));
   CHECK(slot.reserved3_bit0 == static_cast<unsigned>(fill));
+}
+
+TEST_CASE("AI metadata uses a native action category's targeting policy",
+          "[ai][planning][action-metadata-live][action-category-catalog]") {
+  PlanningAdvanceFixture fixture;
+  fixture.room.allows_non_spell_actions = 1;
+  auto& action = fixture.Action(42);
+  DefineMetadataAction(0, action);
+  action.category.native_id = "action-category.reach-hostiles";
+  fixture.catalogs.categories.native_rules.emplace(
+      action.category.native_id,
+      VS::Content::ActionCategoryRule{.needs_target_selection = true,
+                                      .area_target = true,
+                                      .targets_body_parts = true,
+                                      .target_kinds = 4});
+  fixture.catalogs.Publish();
+  VS::Battle::Ai::BuildLiveAiActionMetadata(&fixture.state);
+  const auto& slot = fixture.state.action_slots[2][1];
+  CHECK(slot.excludes_self == 1);
+  CHECK(slot.ignores_obstruction == 1);
+  CHECK(slot.kind == static_cast<unsigned>(
+                         VS::Battle::Ai::CandidateEnumerationKind::kAimed));
+  CHECK(slot.special == 0);
 }
 
 TEST_CASE("AI action metadata reads weapon ranges from the actor's stats",

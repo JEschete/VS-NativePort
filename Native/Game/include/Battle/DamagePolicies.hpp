@@ -17,12 +17,12 @@ using DamageGems = std::span<const DamageGem, Items::kWeaponGemCount>;
 StatValue ApplyDamageGemMultiplier(std::uint8_t action_type, StatValue damage,
                                    DamageGems weapon, DamageGems shield);
 enum class LimbDistribution { kEven, kSplash, kSelected, kNone };
-LimbDistribution DamageDistribution(std::uint8_t category);
+LimbDistribution DamageDistribution(Content::ActionCategoryPolicy category);
 void ClearHitLimbArmorLoss(ArmorLossAmounts armor_loss);
 // Only even distribution uses vitals; only splash uses its selected row.
 // Missing/invalid used inputs refuse after clearing this body's DP entries.
-bool DistributeHitLimbDamage(std::uint8_t category, int selected_limb,
-                             StatValue amount,
+bool DistributeHitLimbDamage(Content::ActionCategoryPolicy category,
+                             int selected_limb, StatValue amount,
                              std::span<const StatFactorVital> vitals,
                              std::span<const std::uint8_t> splash,
                              HitLimbAmounts hit, ArmorLossAmounts armor_loss);

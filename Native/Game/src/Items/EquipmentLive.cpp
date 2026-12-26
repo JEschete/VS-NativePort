@@ -494,9 +494,8 @@ VS::Battle::StatValue CalculateLiveItemRecovery(
     return 0;
   }
   Live::LiveItemRandom random;
-  const auto recovery =
-      CalculateItemRecovery(Live::ToItemAction(*action), hit_index,
-                            add_random_variation != 0, random);
+  const auto recovery = CalculateItemRecovery(
+      *action, hit_index, add_random_variation != 0, random);
   if (!recovery.has_value()) {
     WarnRefusal("CalculateItemRecovery", ItemsStatus::kHitIndexOutOfRange);
     return 0;

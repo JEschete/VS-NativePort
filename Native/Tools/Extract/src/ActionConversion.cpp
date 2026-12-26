@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCategoryCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
@@ -186,7 +187,13 @@ std::expected<void, std::string> CheckRecordFields(
   const auto fits_volume = [](const Content::ActionVolume& volume) {
     return volume.shape <= Mask(kShape) && volume.angle <= Mask(kAngle);
   };
-  if (rule.kind > Mask(kKind) || rule.category > Mask(kCategory) ||
+  if (!rule.category.native_id.empty()) {
+    return std::unexpected(
+        std::format("action '{}': category '{}' has no original index", rule.id,
+                    rule.category.native_id));
+  }
+  if (rule.kind > Mask(kKind) ||
+      static_cast<unsigned>(rule.category.policy) > Mask(kCategory) ||
       rule.camera_zoom > Mask(kCameraZoom) || (rule.behavior & ~kBehavior) ||
       !fits_volume(rule.range) || !fits_volume(rule.area)) {
     return std::unexpected(std::format(
@@ -434,7 +441,8 @@ std::expected<ImportedActions, std::string> DecodeActions(
     auto& rule = imported.definitions.actions[index];
     rule.name = std::move(name->name);
     rule.kind = static_cast<std::uint8_t>(Get(packed, kKind));
-    rule.category = static_cast<std::uint8_t>(Get(packed, kCategory));
+    rule.category.policy =
+        static_cast<Content::ActionCategoryPolicy>(Get(packed, kCategory));
     rule.cost = static_cast<std::uint8_t>(Read(record, kCostOffset, 1));
     rule.recovery_delay =
         static_cast<std::uint8_t>(Read(record, kRecoveryOffset, 1));
@@ -518,7 +526,8 @@ std::expected<std::vector<std::byte>, std::string> ReconstructActionSource(
     Append(bytes,
            Place((rule.behavior & Content::kBehaviorMenuAction) != 0 ? 1 : 0,
                  kMenuAction) |
-               Place(rule.kind, kKind) | Place(rule.category, kCategory),
+               Place(rule.kind, kKind) |
+               Place(static_cast<unsigned>(rule.category.policy), kCategory),
            1);
     Append(bytes, rule.cost, 1);
     AppendVolume(bytes, rule.range);
@@ -730,12 +739,22 @@ std::expected<ActionAuthoringReport, std::string> UpgradeActionAuthoring(
     auto expected = Content::FormatTableSchema(*table.spec);
     if (*schema != expected) pending.emplace_back(table.schema, expected);
   }
-  auto before = Content::ParseActionCatalog(*texts[0], *texts[1]);
+  auto category_file = ReadOptionalText(
+      root / Platform::Utf8Path(Content::kActionCategoriesPath));
+  if (!category_file) return std::unexpected(category_file.error());
+  Content::ActionCategoryCatalog categories;
+  if (*category_file) {
+    auto parsed = Content::ParseActionCategoryCatalog(**category_file);
+    if (!parsed) return std::unexpected(parsed.error());
+    categories = std::move(*parsed);
+  }
+  auto before = Content::ParseActionCatalog(*texts[0], *texts[1], categories);
   if (!before) return std::unexpected(before.error());
   if (auto named = NameLegacyEffects(*before, effects); !named) {
     return std::unexpected(named.error());
   }
-  const auto after = Content::ParseActionCatalog(normalized[0], normalized[1]);
+  const auto after =
+      Content::ParseActionCatalog(normalized[0], normalized[1], categories);
   if (!after) return std::unexpected(after.error());
   if (*after != *before) {
     return std::unexpected("action authoring migration changed action rules");

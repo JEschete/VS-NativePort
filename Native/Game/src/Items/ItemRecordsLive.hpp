@@ -29,9 +29,6 @@
 #include "Legacy/Psx.hpp"
 
 namespace VS::Items::Live {
-// The battle actor records the bindings read and write by name.
-static_assert(std::tuple_size_v<decltype(VS::Content::ActionRule::hits)> ==
-              kActionHitCount);
 // The battle actor table's length (decomp: vs_battle_actors).
 inline constexpr std::size_t kBattleActorSlots = 42;
 static_assert(std::tuple_size_v<decltype(VS::Battle::actors)> ==

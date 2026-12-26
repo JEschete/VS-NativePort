@@ -1223,7 +1223,8 @@ struct DamageFixture : RecoveryFixture {
     VS::Battle::actors[40] = &replacement;
     stats.actor_id = 41;
     replacement_stats.actor_id = 40;
-    input.category = 1;
+    input.category.policy =
+        VS::Content::ActionCategoryPolicy::kDirectActorIncludingUser;
     stats.current_mp = 71;
     stats.weapon.current_dp = 100;
     stats.weapon.current_pp = 10;

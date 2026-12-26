@@ -622,7 +622,8 @@ std::string Label(std::span<const EnumValue> domain, std::int64_t code) {
 }
 
 std::expected<ActionCatalog, std::string> FromRows(
-    std::span<const TableRow> actions, std::span<const TableRow> hits) {
+    std::span<const TableRow> actions, std::span<const TableRow> hits,
+    const ActionCategoryCatalog& categories) {
   ActionCatalog catalog;
   std::array<bool, kActionCount> seen{};
   catalog.native_actions.reserve(actions.size());
@@ -638,12 +639,8 @@ std::expected<ActionCatalog, std::string> FromRows(
       }
       seen[legacy] = true;
     }
-    std::size_t category = 0;
-    while (category < kActionCategoryCount &&
-           ActionCategoryIdentity(category) != row.cells[kCategoryColumn]) {
-      ++category;
-    }
-    if (category == kActionCategoryCount) {
+    const auto category = categories.Resolve(row.cells[kCategoryColumn]);
+    if (!category) {
       return std::unexpected(CellError(row.source, row.line, "category",
                                        "unknown action category"));
     }
@@ -659,7 +656,7 @@ std::expected<ActionCatalog, std::string> FromRows(
         .id = row.cells[kIdColumn],
         .name = row.cells[kNameColumn],
         .kind = byte(kKindColumn),
-        .category = static_cast<std::uint8_t>(category),
+        .category = *category,
         .cost = byte(kCostColumn),
         .recovery_delay = byte(kRecoveryDelayColumn),
         .camera_zoom = byte(kCameraZoomColumn),
@@ -904,7 +901,7 @@ std::string FormatActions(const ActionCatalog& catalog) {
         rule.name,
         legacy_id ? std::to_string(*legacy_id) : std::string(),
         Label(kKinds, rule.kind),
-        ActionCategoryIdentity(rule.category),
+        rule.category.Identity(),
         number(rule.cost),
         number(rule.recovery_delay),
         Label(kZooms, rule.camera_zoom),
@@ -960,21 +957,29 @@ std::string FormatActionHits(const ActionCatalog& catalog) {
 }
 
 std::expected<ActionCatalog, std::string> ParseActionCatalog(
-    std::string_view actions, std::string_view hits) {
+    std::string_view actions, std::string_view hits,
+    const ActionCategoryCatalog& categories) {
   auto action_rows = ReadTable(kActionsSpec, actions, kActionsPath);
   auto hit_rows = ReadTable(kActionHitsSpec, hits, kActionHitsPath);
   if (!action_rows) return std::unexpected(action_rows.error());
   if (!hit_rows) return std::unexpected(hit_rows.error());
-  return FromRows(*action_rows, *hit_rows);
+  return FromRows(*action_rows, *hit_rows, categories);
 }
 
 std::expected<ActionCatalog, std::string> LoadActionCatalog(
     const CatalogDatabase& database) {
+  const auto categories = LoadActionCategoryCatalog(database);
+  if (!categories) return std::unexpected(categories.error());
+  return LoadActionCatalog(database, *categories);
+}
+
+std::expected<ActionCatalog, std::string> LoadActionCatalog(
+    const CatalogDatabase& database, const ActionCategoryCatalog& categories) {
   auto actions = database.Read(kActionsSpec);
   auto hits = database.Read(kActionHitsSpec);
   if (!actions) return std::unexpected(actions.error());
   if (!hits) return std::unexpected(hits.error());
-  return FromRows(*actions, *hits);
+  return FromRows(*actions, *hits, categories);
 }
 
 std::expected<ActionIds, std::string> ReadActionIds(std::string_view actions) {

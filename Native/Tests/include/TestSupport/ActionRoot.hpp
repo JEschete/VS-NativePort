@@ -71,7 +71,8 @@ inline void FillRule(std::size_t index, Content::ActionRule& rule) {
     return static_cast<std::uint8_t>(index * step);
   };
   rule.kind = static_cast<std::uint8_t>(index % kKinds);
-  rule.category = static_cast<std::uint8_t>(index % kCategories);
+  rule.category.policy =
+      static_cast<Content::ActionCategoryPolicy>(index % kCategories);
   rule.cost = byte(1);
   rule.recovery_delay = byte(3);
   rule.camera_zoom = static_cast<std::uint8_t>(index % kZooms);

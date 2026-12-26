@@ -1610,7 +1610,7 @@ void CheckStrikeReach(const std::vector<ReachCase>& cases) {
     INFO("category " << int{category});
     auto defender = MakeDefender();
     items::ItemAction action{};
-    action.category = category;
+    action.category = static_cast<VS::Content::ActionCategoryPolicy>(category);
     ScriptedHost host;
     CHECK(items::GrowDefenderEquipmentRatings(action, defender, {}, 2, host) ==
           ItemsStatus::kOk);
@@ -1620,7 +1620,7 @@ void CheckStrikeReach(const std::vector<ReachCase>& cases) {
 
 items::ItemAction ActionOfCategory(std::uint8_t category) {
   items::ItemAction action{};
-  action.category = category;
+  action.category = static_cast<VS::Content::ActionCategoryPolicy>(category);
   return action;
 }
 
@@ -1946,7 +1946,9 @@ TEST_CASE("A negative PP gain wraps and a spell or lowered shield adds none",
 
 TEST_CASE("An item's recovery is five points per stat factor",
           "[items-slice][items]") {
-  const items::ItemAction action{0, 0, 0, {3, 31}};
+  VS::Content::ActionRule action;
+  VS::test_support::AuthorHit(action, 0).stat_factor = 3;
+  VS::test_support::AuthorHit(action, 1).stat_factor = 31;
   ScriptedHost fixed;
   CHECK(items::CalculateItemRecovery(action, 0, false, fixed) ==
         std::int16_t{15});

@@ -163,18 +163,19 @@ chests.
 `catalogs\battle\import\action-categories.json` holds the five original bytes of every record. The importer refuses
 a source whose padding bytes are not zero or whose mask uses the unnamed `0x40` bit, and authoring cannot spell either.
 
-Live targeting, camera selection and action-result code read the checked catalog through
-`RequireLiveActionCategory`. A missing catalog logs and aborts like the status catalog; it never yields an all-zero
-rule. Module globals G00019..G00023 and their address bindings are removed.
+Targeting, camera and results use `RequireLiveActionCategory`, which logs and aborts on missing data.
+G00019..G00023 and their bindings are removed.
 
-Actions name their category by identity (§4.7). The category catalog still has sixteen entries. AI category
-sets, action preview lists and damage distribution still select by category number (#647).
+Keep the sixteen imported IDs. Edits change their targeting rules, not their AI, preview, damage or equipment
+policies. Add `action-category.<slug>` rows for new categories and reference them by ID (§4.7). Chosen targets
+use the corresponding actor, limb or ground-area policy; `single,no,limb` with `object` also permits objects.
+Automatic targets support area limbs or `single,no,actor` with `none` or `cloudstone`. New IDs retain their
+own masks and cannot be exported as original slots (#647).
 
 ### 4.7 Native actions (#499)
 
-`VS.Extract actions <datadir>` imports the 256 fifty-two-byte action records of G01904 at SLUS offset `0x3C1DC`.
-Bundle `action-csv` (`catalog.battle.actions`) needs the action categories published too: opening a root with
-actions but no action categories fails and says so. Columns, enums and flags are in
+`VS.Extract actions <datadir>` imports G01904 (256 x 52 bytes at SLUS offset `0x3C1DC`).
+Bundle `action-csv` (`catalog.battle.actions`) requires published action categories. See
 [actions.schema.json](../../Native/Content/schemas/catalogs/battle/actions.schema.json) and
 [action-hits.schema.json](../../Native/Content/schemas/catalogs/battle/action-hits.schema.json); the committed copies
 must equal the generated ones. Numeric spellings of an enum are accepted as legacy aliases and read back as the name.
@@ -221,5 +222,5 @@ cast sequence; native player Break Arts select the weapon model by their equippe
 Native-only actions do not inherit critical rolls or shield-gem bonuses by wrapping to a stock action number.
 AI planning keeps full indices in actor selections and target/action exclusions. Physical base attacks use
 the normal hit scripts by impact kind, not the action's runtime index or primary package. Other original
-attacks keep their secondary script mapping. #647 still owns category policies, field widths and hit mediators.
+attacks keep their secondary script mapping. #647 still owns field widths and hit mediators.
 Equivalent effects and prerequisites retain distinct names.
