@@ -186,23 +186,31 @@ Result<ArchetypeHeaderDocument> HeaderOf(const JsonMembers& members) {
                                  .movement_class = *movement_class};
 }
 
-// The header byte of item `id` of `kind`, whose legacy id minus `offset` it
-// is; 0 for none.
+Result<const ItemDefinition*> HeaderItem(std::string_view id, ItemKind kind,
+                                         const ItemCatalog* items,
+                                         std::string_view key) {
+  const std::string_view name = ItemKindName(kind);
+  if (items == nullptr) {
+    return std::unexpected(std::format(
+        "header.{} names {}, but there is no item catalog", key, id));
+  }
+  const auto found = items->Find(id);
+  const ItemDefinition* const item = found ? items->Get(*found) : nullptr;
+  if (item == nullptr || item->kind != kind) {
+    return std::unexpected(std::format(
+        "header.{} \"{}\" is no {} of the item catalog", key, id, name));
+  }
+  return item;
+}
+
+// Only original ZUD reconstruction needs the number and shield offset.
 Result<std::uint8_t> ItemByte(const std::optional<std::string>& id,
                               ItemKind kind, std::uint32_t offset,
                               const ItemCatalog* items, std::string_view key) {
   if (!id) return std::uint8_t{0};
-  const std::string_view name = ItemKindName(kind);
-  if (items == nullptr) {
-    return std::unexpected(std::format(
-        "header.{} names {}, but there is no item catalog", key, *id));
-  }
-  const auto found = items->Find(*id);
-  const ItemDefinition* const item = found ? items->Get(*found) : nullptr;
-  if (item == nullptr || item->kind != kind) {
-    return std::unexpected(std::format(
-        "header.{} \"{}\" is no {} of the item catalog", key, *id, name));
-  }
+  const auto resolved = HeaderItem(*id, kind, items, key);
+  if (!resolved) return std::unexpected(resolved.error());
+  const auto* item = *resolved;
   if (!item->legacy_id) {
     return std::unexpected(std::format(
         "header.{} \"{}\" has no legacy item representation", key, *id));
@@ -338,6 +346,21 @@ std::array<std::uint8_t, kZudIdentityBytes> ZudIdentityOf(
 
 JsonDocument ArchetypeHeaderJson(const ArchetypeHeaderDocument& header) {
   return HeaderJson(header);
+}
+
+std::expected<void, std::string> CheckArchetypeItems(
+    const ArchetypeHeaderDocument& header, const ItemCatalog* items) {
+  if (header.blade) {
+    const auto blade =
+        HeaderItem(*header.blade, ItemKind::kBlade, items, "blade");
+    if (!blade) return std::unexpected(blade.error());
+  }
+  if (header.shield) {
+    const auto shield =
+        HeaderItem(*header.shield, ItemKind::kShield, items, "shield");
+    if (!shield) return std::unexpected(shield.error());
+  }
+  return {};
 }
 
 std::expected<ArchetypeHeader, std::string> ResolveArchetypeHeader(

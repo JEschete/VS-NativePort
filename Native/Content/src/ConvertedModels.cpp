@@ -907,15 +907,14 @@ ActorModelResourceScope::ResolveArchetypeAt(
   }
   auto body = LoadArchetypeBody(store_, source, *this, authored, json);
   if (!body) return std::unexpected(body.error());
-  auto header = ResolveArchetypeHeader(authored.header, items_);
-  if (!header) {
-    return std::unexpected(std::format("{}: {}", json, header.error()));
+  if (auto valid = CheckArchetypeItems(authored.header, items_); !valid) {
+    return std::unexpected(std::format("{}: {}", json, valid.error()));
   }
   auto definition = std::make_shared<ActorArchetypeDefinition>();
   definition->id = id;
   definition->source = source.conversion->source;
   definition->source_sha256 = source.conversion->source_sha256;
-  definition->header = *header;
+  definition->header = authored.header;
   definition->body = std::move(*body);
   if (const auto* reference = std::get_if<ArchetypeReference>(&authored.body)) {
     definition->body_model_id = reference->id;

@@ -69,8 +69,7 @@ inline constexpr auto kArchetypeWeaponCategories = [] {
 
 class ItemCatalog;
 
-// The identity bytes (ZudData, MENU9.PRG); the file's eighth byte is zero.
-// The encyclopedia preview passes each to vs_battle_populateDataSlot.
+// Original ZUD import/export identity bytes; the file's eighth byte is zero.
 struct ArchetypeHeader {
   // The SHP's model id: its sharing key and, for a converted body, the
   // OBJ/<hex>.SHP number.
@@ -112,8 +111,10 @@ struct ArchetypeHeaderDocument {
   bool operator==(const ArchetypeHeaderDocument&) const = default;
 };
 
-// The identity bytes `header` names: each item must be in `items` and of the
-// kind its member holds. `items` may be null when the header names no item.
+// A live header needs item identities of the right kind, not legacy numbers.
+[[nodiscard]] std::expected<void, std::string> CheckArchetypeItems(
+    const ArchetypeHeaderDocument& header, const ItemCatalog* items);
+// Only an original-format export requires each item to have a header byte.
 [[nodiscard]] std::expected<ArchetypeHeader, std::string>
 ResolveArchetypeHeader(const ArchetypeHeaderDocument& header,
                        const ItemCatalog* items);
@@ -167,7 +168,7 @@ struct ActorArchetypeDefinition {
   std::string id;
   std::string source;
   std::string source_sha256;
-  ArchetypeHeader header;
+  ArchetypeHeaderDocument header;
   std::shared_ptr<const ShpModelDocument> body;
   std::shared_ptr<const WepModelDocument> weapon;
   std::shared_ptr<const WepModelDocument> shield;

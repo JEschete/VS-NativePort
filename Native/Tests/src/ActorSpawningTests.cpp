@@ -1922,12 +1922,22 @@ TEST_CASE("Room equipment queues named models without leaking them into banks",
       content::EquipmentAppearance{"model.weapon.practice", "material.iron"};
   gear.shield.base.appearance =
       content::EquipmentAppearance{"model.weapon.buckler", "material.silver"};
+  SECTION("archetype with original equipment") {}
+  SECTION("the loadout supplies both models to an unarmed archetype") {
+    if (!character.native_assets) FAIL("missing fixture assets");
+    auto body = std::make_shared<content::ActorArchetypeDefinition>(
+        *TemplateArchetype(character));
+    body->weapon.reset();
+    body->shield.reset();
+    character.native_assets->archetype = std::move(body);
+  }
   REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) !=
           SpawnedActor::kNone);
   REQUIRE(host.requests.size() >= 4);
   CHECK(host.requests[1].appearance == gear.weapon.blade.appearance);
   CHECK(host.requests[2].appearance == gear.shield.base.appearance);
   CHECK_FALSE(host.requests[3].appearance);
+  CHECK_FALSE(host.requests[3].native_weapon);
 }
 
 TEST_CASE("A room enemy is discarded when an owned model part fails",

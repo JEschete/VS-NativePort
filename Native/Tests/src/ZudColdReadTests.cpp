@@ -102,10 +102,13 @@ void CheckSameDefinition(const content::ActorArchetypeDefinition& left,
 
 // The identity bytes that differ between the two definitions.
 std::vector<std::size_t> IdentityChanges(
+    const content::DataStore& store,
     const content::ActorArchetypeDefinition& before,
     const content::ActorArchetypeDefinition& after) {
-  const auto left = content::ZudIdentityOf(before.header);
-  const auto right = content::ZudIdentityOf(after.header);
+  const auto left = content::ZudIdentityOf(
+      Required(content::ResolveArchetypeHeader(before.header, store.Items())));
+  const auto right = content::ZudIdentityOf(
+      Required(content::ResolveArchetypeHeader(after.header, store.Items())));
   std::vector<std::size_t> changed;
   for (std::size_t index = 0; index < left.size(); ++index) {
     if (left.at(index) != right.at(index)) changed.push_back(index);
@@ -342,7 +345,7 @@ void CheckColdReadEdit(const content::DataStore& store,
   INFO(ErrorOf(after));
   REQUIRE(after.has_value());
 
-  CHECK(IdentityChanges(*before, **after) ==
+  CHECK(IdentityChanges(store, *before, **after) ==
         record.at("identity").get<std::vector<std::size_t>>());
   CHECK(PreviewChanges(before, *after) ==
         record.at("preview").get<std::vector<std::string>>());

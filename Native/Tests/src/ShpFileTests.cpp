@@ -38,6 +38,7 @@
 #include "Content/EtmFile.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/NativeImage.hpp"
@@ -3967,7 +3968,9 @@ void CheckTypedArchetypeBanks(
 void CheckTypedArchetypeBody(
     const content::ActorArchetypeDefinition& definition,
     const content::ZudFile& original) {
-  CHECK(definition.header == content::ArchetypeHeaderOf(original.identity));
+  CHECK(VS::test_support::Required(
+            content::ResolveArchetypeHeader(definition.header, nullptr)) ==
+        content::ArchetypeHeaderOf(original.identity));
   if (!definition.body) FAIL("missing sample body");
   VS::test_support::CheckTypedShpDocument(
       *definition.body,
@@ -4376,6 +4379,39 @@ struct ArchetypeTemplateFixture {
   const ModelRoot root;
   std::unique_ptr<content::DataStore> store;
 };
+
+TEST_CASE(
+    "Archetype loads keep native item identities without original header bytes",
+    "[content-models][archetype-definitions][native-item-appearance]") {
+  const ArchetypeTemplateFixture fixture;
+  const auto items = VS::test_support::Required(content::ItemCatalog::Create({
+      {.id = "blade.practice", .kind = content::ItemKind::kBlade},
+      {.id = "shield.practice", .kind = content::ItemKind::kShield},
+  }));
+  const bool blade = GENERATE(false, true);
+  EditArchetype(fixture.root, [blade](content::JsonDocument& json) {
+    if (blade) {
+      json["header"]["blade"] = "blade.practice";
+      json["header"]["weapon_category"] = "dagger";
+    } else {
+      json["header"]["shield"] = "shield.practice";
+    }
+  });
+  content::ActorModelResourceScope scope(*fixture.store, &items);
+  const auto definition =
+      VS::test_support::Required(scope.Archetype("archetype.untitled-z001u00"));
+  const auto& header = definition->header;
+  CHECK(header.blade.has_value() == blade);
+  CHECK(header.shield.has_value() != blade);
+  CHECK((blade ? header.blade : header.shield) ==
+        (blade ? "blade.practice" : "shield.practice"));
+  const auto exported = content::ResolveArchetypeHeader(header, &items);
+  CHECK(ErrorOf(exported).contains("no legacy item representation"));
+  auto wrong = header;
+  wrong.blade = "shield.practice";
+  CHECK_FALSE(content::CheckArchetypeItems(wrong, &items));
+  CHECK_FALSE(content::CheckArchetypeItems(header, nullptr));
+}
 
 TEST_CASE("Typed archetype failures leave earlier snapshots intact",
           "[content-models][archetype-definitions]") {

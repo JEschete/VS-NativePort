@@ -531,7 +531,9 @@ void CheckTypedArchetype(const content::DataStore& store,
   const auto bytes = VS::test_support::Required(store.ReadAll(*entry));
   const auto original = VS::test_support::Required(
       content::DecodeZudFile(std::as_bytes(std::span(bytes))));
-  CHECK(definition->header == content::ArchetypeHeaderOf(original.identity));
+  CHECK(VS::test_support::Required(content::ResolveArchetypeHeader(
+            definition->header, store.Items())) ==
+        content::ArchetypeHeaderOf(original.identity));
   const auto& body = original.sections.at(
       static_cast<std::size_t>(content::ZudSection::kBody));
   const auto texture =

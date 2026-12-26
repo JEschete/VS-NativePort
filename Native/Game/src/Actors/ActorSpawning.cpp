@@ -902,14 +902,12 @@ struct RoomEnemyParts {
   bool common_animation = false;
 };
 
-bool HasBladeModel(const CharacterTemplate& character) {
-  return character.blade_model != 0 ||
-         (character.equipment && character.equipment->weapon.blade.appearance);
+bool HasBladeAppearance(const CharacterTemplate& character) {
+  return character.equipment && character.equipment->weapon.blade.appearance;
 }
 
-bool HasShieldModel(const CharacterTemplate& character) {
-  return character.shield_model != 0 ||
-         (character.equipment && character.equipment->shield.base.appearance);
+bool HasShieldAppearance(const CharacterTemplate& character) {
+  return character.equipment && character.equipment->shield.base.appearance;
 }
 
 // Native (#200): a room enemy loads only from its native archetype; the ZUD
@@ -919,8 +917,10 @@ bool HasShieldModel(const CharacterTemplate& character) {
   const auto& native = character.native_assets;
   if (!native || !native->archetype || !native->archetype->body ||
       (character.model_id != kBareModel && !native->secondary_body &&
-       ((HasBladeModel(character) && !native->archetype->weapon) ||
-        (HasShieldModel(character) && !native->archetype->shield)))) {
+       ((character.blade_model != 0 && !HasBladeAppearance(character) &&
+         !native->archetype->weapon) ||
+        (character.shield_model != 0 && !HasShieldAppearance(character) &&
+         !native->archetype->shield)))) {
     host.Refuse(SpawnRefusal::kNativeAssets);
     return nullptr;
   }
@@ -1097,8 +1097,12 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
       native->archetype->battle_animation != nullptr;
   parts.common_animation =
       !parts.bare && native->archetype->common_animation != nullptr;
-  parts.weapon = !parts.bare && !parts.second_body && HasBladeModel(character);
-  parts.shield = !parts.bare && !parts.second_body && HasShieldModel(character);
+  const bool has_blade =
+      HasBladeAppearance(character) || character.blade_model != 0;
+  const bool has_shield =
+      HasShieldAppearance(character) || character.shield_model != 0;
+  parts.weapon = !parts.bare && !parts.second_body && has_blade;
+  parts.shield = !parts.bare && !parts.second_body && has_shield;
 
   const SpawnedActor actor = host.AllocateRoomEnemy(
       {.shape = parts.second_body ? ActorShape::kSecondaryBody
@@ -1109,9 +1113,8 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
     host.Refuse(SpawnRefusal::kAllocation);
     return SpawnedActor::kNone;
   }
-  const std::uint8_t category = HasBladeModel(character)
-                                    ? character.blade_category
-                                    : kUnarmedWeaponCategory;
+  const std::uint8_t category =
+      has_blade ? character.blade_category : kUnarmedWeaponCategory;
   host.SetEquippedWeaponCategory(actor, category);
   const std::optional<RememberedSpawn> remembered =
       host.Remembered(spawn.index);

@@ -33,21 +33,24 @@ constexpr auto EnemyPreviewAddress(std::uintptr_t value) {
 inline constexpr auto kPreviewEquippedBuffer = EnemyPreviewAddress(0x40000);
 inline constexpr auto kPreviewCompanionBuffer = EnemyPreviewAddress(0x50000);
 
-// An enemy with a blade, a shield, both sequences and a companion: the
-// identity bytes of _zudData_t under their meanings.
+// An enemy with a blade, a shield, both sequences and a companion.
 [[nodiscard]] inline std::shared_ptr<Menu::Score::EnemyPreviewAssets>
 NativePreviewAssets() {
   auto archetype = std::make_shared<Content::ActorArchetypeDefinition>();
   archetype->header = {.model_id = 13,
-                       .blade_item_id = 17,
+                       .blade = "blade.practice",
                        .weapon_category = 9,
                        .weapon_material = 4,
-                       .shield = 27,
+                       .shield = "shield.practice",
                        .shield_material = 5,
                        .movement_class = 6};
   archetype->body = std::make_shared<Content::ShpModelDocument>();
-  archetype->weapon = std::make_shared<Content::WepModelDocument>();
-  archetype->shield = std::make_shared<Content::WepModelDocument>();
+  auto weapon = std::make_shared<Content::WepModelDocument>();
+  weapon->id = "model.weapon.practice";
+  archetype->weapon = weapon;
+  auto shield = std::make_shared<Content::WepModelDocument>();
+  shield->id = "model.weapon.buckler";
+  archetype->shield = shield;
   archetype->battle_animation = std::make_shared<Content::SeqFile>();
   archetype->common_animation = std::make_shared<Content::SeqFile>();
   auto assets = std::make_shared<Menu::Score::EnemyPreviewAssets>();

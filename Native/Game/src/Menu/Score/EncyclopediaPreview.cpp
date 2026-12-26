@@ -5,9 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssets.hpp"
+#include "Content/ItemCatalog.hpp"
+#include "Content/MaterialCatalog.hpp"
+#include "Content/WepModelFiles.hpp"
 
 namespace VS::Menu::Score {
 namespace {
@@ -84,24 +88,30 @@ bool QueueNativeAttachments(PartQueue& queue,
   if (queue.state.variant == 0) {
     request.kind = Kind(ActorAssetKind::kWeaponModelParse);
     request.sub_kind = kAttachmentSubKind;
-    if (header.blade_item_id != 0) {
+    request.model_id = 0;
+    if (header.blade) {
       request.target_slot = kEnemyPreviewWeaponSlot;
-      request.model_id = header.blade_item_id;
       request.texture_slot = kWeaponTextureSlot;
       request.material = header.weapon_material;
       request.native_weapon = archetype.weapon;
+      request.appearance = Content::EquipmentAppearance{
+          archetype.weapon->id,
+          std::string(Content::kMaterialIds.at(header.weapon_material))};
       if (!Submit(queue)) return false;
     }
-    if (header.shield != 0) {
+    if (header.shield) {
       request.target_slot = kEnemyPreviewShieldSlot;
-      request.model_id = header.shield;
       request.texture_slot = kShieldTextureSlot;
       request.material = header.shield_material;
       request.native_weapon = archetype.shield;
+      request.appearance = Content::EquipmentAppearance{
+          archetype.shield->id,
+          std::string(Content::kMaterialIds.at(header.shield_material))};
       if (!Submit(queue)) return false;
     }
   }
   request.native_weapon.reset();
+  request.appearance.reset();
   return true;
 }
 
@@ -124,8 +134,13 @@ bool QueueNativeEnemyParts(EnemyPreviewHost& host, EnemyPreviewState& state) {
     host.Refuse("native preview has no companion definition");
     return false;
   }
-  if (state.variant == 0 && ((header.blade_item_id != 0 && !archetype.weapon) ||
-                             (header.shield != 0 && !archetype.shield))) {
+  if (state.variant == 0 &&
+      ((header.blade &&
+        (!archetype.weapon || archetype.weapon->id.empty() ||
+         header.weapon_material >= Content::kMaterialIds.size())) ||
+       (header.shield &&
+        (!archetype.shield || archetype.shield->id.empty() ||
+         header.shield_material >= Content::kMaterialIds.size())))) {
     host.Refuse("native preview has no equipped appearance definition");
     return false;
   }

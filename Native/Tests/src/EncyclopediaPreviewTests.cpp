@@ -25,6 +25,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/EnemyPreviews.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -222,22 +223,28 @@ TEST_CASE("Equipped enemy parts carry fields over in the original order",
                           .sub_kind = 0xFF,
                           .material = 6,
                           .variant = 1});
-  CHECK(host.queued[1] == ActorAssetRequest{.kind = 4,
-                                            .target_slot = 2,
-                                            .model_id = 17,
-                                            .native_weapon = archetype.weapon,
-                                            .sub_kind = 1,
-                                            .texture_slot = 0xF0,
-                                            .material = 4,
-                                            .variant = 1});
-  CHECK(host.queued[2] == ActorAssetRequest{.kind = 4,
-                                            .target_slot = 3,
-                                            .model_id = 27,
-                                            .native_weapon = archetype.shield,
-                                            .sub_kind = 1,
-                                            .texture_slot = 0xF1,
-                                            .material = 5,
-                                            .variant = 1});
+  CHECK(host.queued[1] ==
+        ActorAssetRequest{.kind = 4,
+                          .target_slot = 2,
+                          .native_weapon = archetype.weapon,
+                          .appearance =
+                              VS::Content::EquipmentAppearance{
+                                  "model.weapon.practice", "material.iron"},
+                          .sub_kind = 1,
+                          .texture_slot = 0xF0,
+                          .material = 4,
+                          .variant = 1});
+  CHECK(host.queued[2] ==
+        ActorAssetRequest{.kind = 4,
+                          .target_slot = 3,
+                          .native_weapon = archetype.shield,
+                          .appearance =
+                              VS::Content::EquipmentAppearance{
+                                  "model.weapon.buckler", "material.hagane"},
+                          .sub_kind = 1,
+                          .texture_slot = 0xF1,
+                          .material = 5,
+                          .variant = 1});
   CHECK(host.queued[3] ==
         ActorAssetRequest{.kind = 8,
                           .target_slot = 1,
@@ -591,7 +598,7 @@ TEST_CASE("Native preview submission failure retains uncancellable resources",
 
 TEST_CASE("Native preview sources refuse incomplete parts without publishing",
           "[encyclopedia-preview][native-encyclopedia]") {
-  const int missing = GENERATE(0, 1, 2, 3);
+  const int missing = GENERATE(0, 1, 2, 3, 4, 5);
   FakeHost host;
   auto assets = NativePreviewAssets();
   if (missing == 3) {
@@ -602,6 +609,8 @@ TEST_CASE("Native preview sources refuse incomplete parts without publishing",
     if (missing == 0) archetype->body.reset();
     if (missing == 1) archetype->weapon.reset();
     if (missing == 2) archetype->shield.reset();
+    if (missing == 4) archetype->header.weapon_material = 255;
+    if (missing == 5) archetype->header.shield_material = 255;
     assets->archetype = archetype;
   }
   host.file.native_assets = assets;
