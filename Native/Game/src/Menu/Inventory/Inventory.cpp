@@ -39,7 +39,7 @@ std::uint8_t itemCategoryIconsEnabled;
 std::uint8_t statusCommandState;
 
 // decomp: miscActions (src/MENU/MENU3.PRG/16C.c:24)
-std::vector<std::uint8_t> miscActions;
+std::vector<std::int32_t> miscActions;
 // decomp: itemsText (src/MENU/MENU3.PRG/16C.c:28)
 Framework::ItemText* itemsText;
 // decomp: selectedItemRow (src/MENU/MENU3.PRG/16C.c:29)

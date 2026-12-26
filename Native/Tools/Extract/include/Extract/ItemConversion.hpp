@@ -5,6 +5,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +18,9 @@
 namespace VS::Extract {
 
 inline constexpr std::size_t kItemNameBytes = 24;
+
+[[nodiscard]] std::optional<std::uint8_t> ImportedItemAction(
+    std::uint32_t legacy_item);
 
 // ITEMNAME.BIN rows that become no definition: the unused "untitled" rows and
 // the material names, which name no item.

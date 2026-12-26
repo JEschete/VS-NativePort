@@ -62,7 +62,7 @@ e76d598b2a18,CAPACITY,medium,pattern,,ContainerData,Native/Game/include/Items/It
 a68801f38d4a,CAPACITY,medium,pattern,,EnemyDrops,Native/Game/include/Items/Loot.hpp,38,EnemyDrops.guaranteed_items[kGuaranteedDropCount],58,15,open,#542: ToEnemyDrops copies the two guaranteed spawn fields; independent of carried and storage capacities. This retained drop-definition limit is not retired by the inventory migration.
 c33dc5caae90,CAPACITY,medium,pattern,,BattleLoot,Native/Game/include/Items/LootRecords.hpp,73,BattleLoot.armor[kLootArmorSlots],58,15,accepted,"#542: unchanged per-drop policy (two armor results and three misc rolls); values are native items, staged into an owned model with policy-sized tables and handles."
 7da32a7612e0,CAPACITY,medium,pattern,,BattleLoot,Native/Game/include/Items/LootRecords.hpp,76,BattleLoot.misc[kLootItemSlots],58,15,accepted,"#542: unchanged per-drop policy (two armor results and three misc rolls); values are native items, staged into an owned model with policy-sized tables and handles."
-ea6cd897af4c,CAPACITY,medium,pattern,,LootInventoryText,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,27,LootInventoryText.bytes[kLootInventoryTextBytes],60,34,open,
+ea6cd897af4c,CAPACITY,medium,pattern,,LootInventoryText,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,28,LootInventoryText.bytes[kLootInventoryTextBytes],60,34,open,
 12d96aa54bff,CAPACITY,medium,pattern,,InventoryNavigationState,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,138,InventoryNavigationState.actions[kInventoryActionSlots],60,34,open,
 36891f9ba8fc,CAPACITY,medium,pattern,,InventoryTerminalContextState,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,150,InventoryTerminalContextState.active[kInventoryTerminalControllerCount],60,34,open,
 4d160a2f65a6,CAPACITY,medium,pattern,,actorRecords,Native/Game/src/Actors/ActorRecord.hpp,222,actorRecords[kActorTableSlots],55,14,open,
@@ -88,8 +88,8 @@ ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/Catalo
 91dcdfd863d7,DIV-ZERO,medium,pattern,,ReadRoomJson,Native/Content/src/ConvertedRooms.cpp,240,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,242,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,110,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
-d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1243,Platform,47,6,open,
-7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1260,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
+d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1252,Platform,47,6,open,
+7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1269,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
 dcfa1cca0973,DIV-ZERO,medium,pattern,,CellJson,Native/Content/src/GimComposition.cpp,54,columns,47,6,guarded,WriteGimComposition calls ValidateGimComposition before LayerJson; validation rejects columns == 0 so both CellJson divisions receive nonzero columns
 e2d1dd0561e8,DIV-ZERO,medium,pattern,,CellJson,Native/Content/src/GimComposition.cpp,54,columns,47,6,guarded,WriteGimComposition calls ValidateGimComposition before LayerJson; validation rejects columns == 0 so both CellJson divisions receive nonzero columns
 4926e679acbe,DIV-ZERO,medium,pattern,,ReadCell,Native/Content/src/GimComposition.cpp,154,columns,47,6,guarded,ReadCells calls ReadCell only for indices below columns * rows; so columns is nonzero there
@@ -168,8 +168,8 @@ dccc46474def,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRender
 7b99a6c8629a,DIV-ZERO,medium,pattern,,AdvanceTargetPage,Native/Game/src/Battle/TargetPagesLive.cpp,133,book.pages.size(),56,24,open,
 e5934119e4ad,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1087,length,56,24,open,
 f1001b5e0eea,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1087,length,56,24,open,
-0dbef81e71ab,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,722,result.spacing,none,,open,
-f5ccef9ecb90,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,722,result.spacing,none,,open,
+0dbef81e71ab,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,717,result.spacing,none,,open,
+f5ccef9ecb90,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,717,result.spacing,none,,open,
 d2f84bfba13e,DIV-ZERO,medium,pattern,F01473,SampleEffectCurve,Native/Game/src/Effects/Curves.cpp,88,static_cast,61,31,open,
 77d320b4f104,DIV-ZERO,medium,pattern,F01474,SampleSegmentedEffectCurve,Native/Game/src/Effects/Curves.cpp,147,curve.steps[step].frames,61,31,guarded,"WalkedSteps ends the curve at its first zero-frame step, so every walked step has a nonzero frame count; EffectResourcesTransformsTests ""Segmented effect curves end at a step of no frames"" covers the end (#216)"
 12bc3e7f9768,DIV-ZERO,medium,pattern,,PrepareShape,Native/Game/src/Effects/ParticleEmitter.cpp,305,scratch_.ring_segments,61,31,open,

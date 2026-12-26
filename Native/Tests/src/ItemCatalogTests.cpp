@@ -29,6 +29,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ItemConversion.hpp"
 #include "Extract/TextContribution.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -229,11 +230,12 @@ void MarkLegacyVersion(const fs::path& root, std::uint32_t version) {
   auto spec = content::ItemTableSpec();
   std::vector<content::ColumnSpec> columns(spec.columns.begin(),
                                            spec.columns.end());
-  columns.resize(3);
+  columns.resize(version == 3 ? 4 : 3);
   columns.at(1).optional = version != 1;
   spec.columns = columns;
   VS::test_support::WriteTestFile(root, content::kItemSchemaPath,
                                   content::FormatTableSchema(spec));
+  if (version == 3) return;
   auto provenance = RequireValue(content::ParseJsonText(
       RequireValue(extract::ReadFileBytes(root / content::kItemImportPath)),
       content::kItemImportPath));
@@ -351,6 +353,16 @@ std::vector<std::byte> ImportOriginalItems(const support::ScratchDataRoot& root,
   for (const auto& file : original_output->files) {
     root.Write(file, Read(data / file));
   }
+  const auto ids =
+      RequireValue(content::ReadActionIds(Read(data / content::kActionsPath)));
+  auto actions = support::SyntheticActions().definitions;
+  for (std::size_t index = 0; index < ids.size(); ++index) {
+    actions.actions[index].id = ids[index];
+    actions.actions[index].effect.clear();
+  }
+  support::AddActionCategoryCatalog(
+      root.Root(), support::OriginalActionCategories(), manifest);
+  support::AddActionCatalog(root.Root(), actions, manifest);
   REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   root.Open();
@@ -415,9 +427,9 @@ TEST_CASE("Native item identities need no numeric import alias",
 TEST_CASE("Native item CSV leaves the import alias empty",
           "[item-catalog][native-item-identity][content-tables]") {
   const auto catalog = RequireValue(content::ParseItems(
-      "id,legacy_id,kind,name,display_name\n"
-      "blade.practice-knife,,blade,,Practice Knife\n"
-      "shield.practice-buckler,,shield,,Practice Buckler\n"));
+      "id,legacy_id,kind,name,use_action,display_name\n"
+      "blade.practice-knife,,blade,,,Practice Knife\n"
+      "shield.practice-buckler,,shield,,,Practice Buckler\n"));
   CHECK(catalog.Find("blade.practice-knife"));
   CHECK(catalog.Find("shield.practice-buckler"));
   CHECK_FALSE(catalog.FindLegacy(0));
@@ -426,7 +438,7 @@ TEST_CASE("Native item CSV leaves the import alias empty",
     rows.push_back({.definition = definition, .display_name = "Authored"});
   }
   const auto text = content::FormatItems(rows);
-  CHECK(text.find("blade.practice-knife,,blade,,Authored") !=
+  CHECK(text.find("blade.practice-knife,,blade,,,Authored") !=
         std::string::npos);
   const auto roundtrip = RequireValue(content::ParseItems(text));
   CHECK(std::ranges::equal(roundtrip.Definitions(), catalog.Definitions()));
@@ -438,6 +450,10 @@ TEST_CASE("Item catalog refuses malformed definitions", "[item-catalog]") {
       Definitions{{.id = "Blade Knife", .legacy_id = 1}},
       Definitions{{.id = "", .legacy_id = 1}},
       Definitions{{.id = "blade.a", .name = "not a text ID"}},
+      Definitions{{.id = "blade.a", .use_action = "action.heal"}},
+      Definitions{{.id = "consumable.a",
+                   .kind = ItemKind::kConsumable,
+                   .use_action = "bad action"}},
       Definitions{{.id = "blade.a", .legacy_id = 0}},
       Definitions{{.id = "blade.a",
                    .kind = std::bit_cast<ItemKind>(std::uint8_t{255})}},
@@ -555,12 +571,12 @@ TEST_CASE(
   CHECK(RequireValue(extract::ConvertDiscItems(root.Root(), false)).converted ==
         1);
   CHECK(Read(root.Root() / content::kItemTablePath) ==
-        "kind,display_name,legacy_id,id,name\n"
-        "shield,Authored Shield,127,shield.renamed,text.item.shield.b.name\n"
+        "kind,display_name,legacy_id,id,name,use_action\n"
+        "shield,Authored Shield,127,shield.renamed,text.item.shield.b.name,\n"
         "blade,\"Authored Knife, "
-        "kept\",001,blade.training-knife,text.item.blade.a.name\n"
-        "blade,Native label,,blade.practice-knife,\n"
-        "blade,Unmapped original alias,2,blade.unmapped,\n");
+        "kept\",001,blade.training-knife,text.item.blade.a.name,\n"
+        "blade,Native label,,blade.practice-knife,,\n"
+        "blade,Unmapped original alias,2,blade.unmapped,,\n");
   const auto preserved = RequireValue(extract::ParseItemProvenance(RequireValue(
       extract::ReadFileBytes(root.Root() / content::kItemImportPath))));
   CHECK(preserved.provenance.at("note") == provenance.at("note"));
@@ -569,6 +585,102 @@ TEST_CASE(
   CHECK(RequireValue(extract::ReconstructItemNames(preserved)) ==
         NameFile(kNamed));
   CheckItemConversionStable(root.Root());
+}
+
+TEST_CASE(
+    "Item conversion imports named use actions and respects version three "
+    "edits",
+    "[item-catalog][native-item-use]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 1> kNamed{
+      {{323, 0x0A}}};
+  const support::ScratchDataRoot root("test-item-action");
+  WriteItemSources(root, NameFile(kNamed));
+  auto actions = support::SyntheticActions().definitions;
+  actions.actions.at(224).id = "action.fixture-heal";
+  root.Write(content::kActionsPath, content::FormatActions(actions));
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  const auto path = root.Root() / content::kItemTablePath;
+  const auto catalog = RequireValue(content::ParseItems(Read(path)));
+  REQUIRE(catalog.Definitions().size() == 1);
+  CHECK(catalog.Definitions().front().use_action == "action.fixture-heal");
+  MarkLegacyVersion(root.Root(), 3);
+  root.Write(content::kItemTablePath,
+             "id,kind,legacy_id,name,display_name\n"
+             "consumable.renamed,consumable,323,,Authored\n"
+             "consumable.new,consumable,,,New\n");
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  CHECK(Read(path) ==
+        "id,kind,legacy_id,name,display_name,use_action\n"
+        "consumable.renamed,consumable,323,,Authored,action.fixture-heal\n"
+        "consumable.new,consumable,,,New,\n");
+  CheckItemConversionStable(root.Root());
+}
+
+TEST_CASE("Item conversion checks authored base actions before publication",
+          "[item-catalog][native-item-use]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 1> kNamed{
+      {{323, 0x0A}}};
+  const support::ScratchDataRoot root("test-item-action");
+  WriteItemSources(root, NameFile(kNamed));
+  auto actions = support::SyntheticActions().definitions;
+  auto& tonic = actions.native_actions.emplace_back();
+  tonic.id = "action.tonic";
+  tonic.name = "Tonic";
+  root.Write(content::kActionsPath, content::FormatActions(actions));
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  root.Write(content::kItemTablePath,
+             "id,kind,legacy_id,name,use_action\n"
+             "consumable.tonic,consumable,,,action.tonic\n");
+  CheckItemConversionStable(root.Root());
+  root.Write(content::kActionsPath, support::SyntheticActionsText());
+  const auto before = OutputHashes(root.Root());
+  const auto refused = extract::ConvertDiscItems(root.Root(), false);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("action.tonic"));
+  CHECK(OutputHashes(root.Root()) == before);
+}
+
+TEST_CASE(
+    "A native consumable resolves its layered action and refuses dangling "
+    "bindings",
+    "[item-catalog][native-item-use][catalog-layers]") {
+  const support::ScratchDataRoot root("test-item-action");
+  auto actions = support::SyntheticActions().definitions;
+  for (auto& original : actions.actions) original.effect.clear();
+  auto& rule = actions.native_actions.emplace_back();
+  rule.id = "action.tonic";
+  rule.name = "Tonic";
+  content::ConversionManifest manifest;
+  support::AddActionCategoryCatalog(
+      root.Root(), support::OriginalActionCategories(), manifest);
+  support::AddActionCatalog(root.Root(), actions, manifest);
+  support::AddItemCatalog(root.Root(), {}, manifest);
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  const auto write = [&](std::string_view action) {
+    root.Write(
+        "mod/catalogs/items/items.csv",
+        std::format(
+            "id,kind,use_action,_op\nconsumable.tonic,consumable,{},add\n",
+            action));
+  };
+  auto sources = content::ActionCatalogSources();
+  sources.push_back(content::ActionCategoryCatalogSources().front());
+  sources.push_back(content::ItemCatalogSource());
+  write("action.tonic");
+  const auto database =
+      RequireValue(content::CatalogDatabase::Load(root.Root(), sources));
+  const auto items = RequireValue(content::LoadItems(database));
+  REQUIRE(items.Definitions().size() == 1);
+  const auto& tonic = items.Definitions().front();
+  CHECK_FALSE(tonic.legacy_id);
+  CHECK(RequireValue(content::LoadActionCatalog(database))
+            .RuntimeIndex(tonic.use_action) == 256);
+  write("action.missing");
+  const auto refused = content::CatalogDatabase::Load(root.Root(), sources);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("action.missing"));
 }
 
 TEST_CASE("Item schema upgrades refuse foreign ownership before writing",
@@ -744,8 +856,8 @@ TEST_CASE(
   EditText(root, "text.bestiary.fixture.name", "Authored foreign name");
   MarkLegacyVersion(root.Root(), GENERATE(1U, 2U));
   const std::string csv =
-      "display_name,name,id,kind,legacy_id\n"
-      "Not runtime text,text.bestiary.fixture.name,blade.renamed,blade,1\n";
+      "display_name,name,id,kind,legacy_id,use_action\n"
+      "Not runtime text,text.bestiary.fixture.name,blade.renamed,blade,1,\n";
   root.Write(content::kItemTablePath, csv);
   const auto text_before = Read(root.Root() / content::kSaveTextPath);
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
@@ -795,8 +907,8 @@ TEST_CASE("Unknown authored item names refuse conversion before publication",
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   root.Write(
       content::kItemTablePath,
-      "id,legacy_id,kind,name,display_name\n"
-      "blade.a,1,blade,text.item.missing.name,Label is not a fallback\n");
+      "id,legacy_id,kind,name,use_action,display_name\n"
+      "blade.a,1,blade,text.item.missing.name,,Label is not a fallback\n");
   const auto before = OutputHashes(root.Root());
   const auto refused = extract::ConvertDiscItems(root.Root(), false);
   REQUIRE_FALSE(refused);
@@ -858,8 +970,8 @@ TEST_CASE("Current item authoring may explicitly retain an empty native name",
   WriteItemSources(root, NameFile(kNamed));
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   const std::string table =
-      "id,legacy_id,kind,name,display_name\n"
-      "blade.a,1,blade,,Not a runtime name\n";
+      "id,legacy_id,kind,name,use_action,display_name\n"
+      "blade.a,1,blade,,,Not a runtime name\n";
   root.Write(content::kItemTablePath, table);
   CheckItemConversionStable(root.Root());
   root.Open();

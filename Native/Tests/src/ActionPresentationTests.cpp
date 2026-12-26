@@ -115,6 +115,31 @@ void ChangeCommitObservations(World& world, std::uint32_t address) {
     world.Current().selection.data.primary.actor = 2;
   }
 }
+TEST_CASE("Cancel clears the item selection without consuming the stack",
+          "[action-presentation][native-item-use]") {
+  auto world = std::make_unique<World>();
+  world->Current().selection.data.action = 224;
+  world->Current().preview = 255;
+  world->presentation.at(224) = true;
+  world->selection_kind = 8;
+  REQUIRE(b::CommitSelectedAction(1, *world));
+  CHECK(world->selection_kind == 0);
+  CHECK(std::ranges::find(world->events, 0x800CCB9C) == world->events.end());
+}
+
+TEST_CASE("A stale item selection returns to the menu without resolving a hit",
+          "[action-presentation][native-item-use]") {
+  auto world = std::make_unique<World>();
+  world->Current().selection.data.action = 224;
+  world->presentation.at(224) = true;
+  world->selection_kind = 8;
+  world->item_available = false;
+  REQUIRE(b::CommitSelectedAction(0, *world));
+  CHECK(world->selection_kind == 0);
+  CHECK(world->Current().selection.Id() == 0);
+  CHECK(std::ranges::find(world->events, 0x800704D8) != world->events.end());
+  CHECK(std::ranges::find(world->events, 0x80085B10) == world->events.end());
+}
 TEST_CASE(
     "F00108 consumes the selected item and keeps postresolution camera and "
     "score reads fresh",

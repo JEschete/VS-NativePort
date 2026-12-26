@@ -255,13 +255,24 @@ class LiveWorld final : public ActionPresentationWorld {
   std::int16_t SelectionKind() override {
     return MenuSelection().selection_kind;
   }
-  std::uint16_t SelectedItem() override {
-    return Menu::Framework::ExecuteAbilityItem(MenuSelection(), true);
+  bool ConsumeSelectedItem() override {
+    const auto stack = MenuSelection().item;
+    auto& owner = Items::LiveInventoryOwner();
+    if (!stack || !owner) {
+      Core::Warnf("battle",
+                  "Item use refused: missing selected stack or inventory");
+      return false;
+    }
+    const auto consumed = owner->Consume(*stack);
+    if (!consumed) {
+      Core::Warnf("battle", "Item use refused: %s", consumed.error().c_str());
+      return false;
+    }
+    return true;
   }
-  void ConsumeItem(std::uint16_t item) override {
-    Items::ConsumeLiveMiscItem(item);
+  void ClearSelectionKind() override {
+    if (actionSelection != nullptr) actionSelection->ClearChoice();
   }
-  void ClearSelectionKind() override { MenuSelection().selection_kind = 0; }
   void Disengage(int actor) override { Ai::DisengageLiveActorById(actor); }
   void CollectEnvironment() override { LiveCollectEnvironmentActionTargets(); }
   void CollectAll() override { LiveSetAllActionTargets(); }

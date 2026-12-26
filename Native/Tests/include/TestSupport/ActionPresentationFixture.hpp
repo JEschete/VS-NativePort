@@ -45,6 +45,7 @@ struct World final : b::ActionPresentationWorld {
   std::array<bool, 16> eligible{};
   std::array<std::uint16_t, 10> attacks{};
   std::uint16_t heals{}, item{};
+  bool item_available = true;
   std::uint8_t category{}, weapon_kill_streak = 1;
   std::int16_t selection_kind{};
   std::uint32_t statuses{}, frame{}, phase{}, speed{};
@@ -126,8 +127,10 @@ struct World final : b::ActionPresentationWorld {
   void Recover() override { Event(0x8006FBCC, 0); }
   void ReturnToMenu() override { Event(0x800704D8); }
   std::int16_t SelectionKind() override { return selection_kind; }
-  std::uint16_t SelectedItem() override { return item; }
-  void ConsumeItem(std::uint16_t value) override { Event(0x800CCB9C, value); }
+  bool ConsumeSelectedItem() override {
+    Event(0x800CCB9C, item);
+    return item_available;
+  }
   void ClearSelectionKind() override { selection_kind = 0; }
   void Disengage(int actor) override { Event(0x800D82A8, actor); }
   void CollectEnvironment() override { Event(0x80070CAC); }

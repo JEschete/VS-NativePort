@@ -98,6 +98,7 @@ int Usage() {
       "  VS.Extract images   <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
+      "  VS.Extract items    <datadir> [--force]\n"
       "  VS.Extract enemies  <datadir> <bindings.csv> [--force]\n"
       "  VS.Extract enemy-bindings <datadir> <bindings.csv> [--force]\n"
       "  VS.Extract rooms    <datadir> [--force]\n"
@@ -1125,6 +1126,7 @@ constexpr std::array kTableCommands{
     TableCommand{
         "action-categories", &Extract::ConvertDiscActionCategories, {}},
     TableCommand{"actions", &Extract::ConvertDiscActions, {}},
+    TableCommand{"items", &Extract::ConvertDiscItems, "items"},
     TableCommand{"status", &Extract::ConvertDiscStatus, {}},
     TableCommand{"ending-results", &Extract::ConvertDiscEndingResults, {}},
     TableCommand{"credits-font", &Extract::ConvertDiscCreditsFont, {}},

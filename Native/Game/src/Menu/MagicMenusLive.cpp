@@ -361,7 +361,8 @@ int RunLiveScreen(Framework::Context& context,
   }
   if (*outcome == Framework::ScreenOutcome::kClose &&
       current->selection_kind == kTeleportSelectionKind) {
-    context.state.action_selection.execute_ability = current->action;
+    Framework::SetExecuteAbility(context.state.action_selection,
+                                 current->action);
     context.state.action_selection.selection_kind = current->selection_kind;
   }
   const Framework::ScreenExit exit{

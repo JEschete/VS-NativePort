@@ -305,36 +305,31 @@ void InspectActionOptions(PlayerObservationState& state) {
 void InspectItemOptions(PlayerObservationState& state) {
   const auto* player = VS::Battle::actors[0];
   if (player == nullptr || player->stats == nullptr) return;
-  constexpr int kFirstItem = 323;
-  constexpr unsigned kFirstRankedSpell = 106, kRankedSpellCount = 28;
-  constexpr unsigned kRanks = 3;
-  const auto& action_map = VS::Menu::Inventory::kMiscItemToActionMap;
-  // MENU/Inventory.c item shortcut uses this map without granting a spell.
-  // Ids past the map (upstream's bronzeKey guard admits 457) get no option,
-  // like the native shortcut and item-list refusals (#467).
+  if (state.items.empty()) return;
+  const auto& inventory = Items::LiveInventory();
   for (const auto& item : state.items) {
-    if (item.id < kFirstItem || item.count <= 0 ||
-        static_cast<std::size_t>(item.id - kFirstItem) >= action_map.size()) {
-      continue;
-    }
-    unsigned action =
-        action_map[static_cast<std::size_t>(item.id - kFirstItem)];
-    if (action - kFirstRankedSpell < kRankedSpellCount) {
-      for (unsigned rank = 0; rank < kRanks; ++rank) {
-        if (VS::Battle::LiveActionUnlocked(static_cast<int>(action))) ++action;
-      }
-    }
-    const auto* rule = VS::Battle::LiveActionRule(static_cast<int>(action));
-    const auto* name = VS::Battle::LiveActionName(static_cast<int>(action));
+    if (item.count <= 0) continue;
+    const auto ref = item.definition.empty()
+                         ? inventory.Items().FindLegacy(item.id)
+                         : inventory.Items().Find(item.definition);
+    const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
+    if (definition == nullptr)
+      throw std::runtime_error("observed item definition is missing");
+    if (definition->use_action.empty()) continue;
+    const auto base = Battle::LiveActionRuntimeIndex(definition->use_action);
+    if (!base) throw std::runtime_error("observed item use action is missing");
+    const int action =
+        Menu::Inventory::RankedItemAction(*base, Battle::LiveActionUnlocked);
+    const auto* rule = VS::Battle::LiveActionRule(action);
+    const auto* name = VS::Battle::LiveActionName(action);
     if (rule == nullptr || name == nullptr) {
       throw std::runtime_error(
           "observed item action exceeds the action catalog");
     }
     const Content::ActionHit hit = Content::HitAt(*rule, 0);
     state.item_options.push_back(
-        {item.id, static_cast<int>(action), item.count, InspectGameText(*name),
-         VS::Battle::LiveActorActionRestrictionFlags(0,
-                                                     static_cast<int>(action)),
+        {item.id, action, item.count, InspectGameText(*name),
+         VS::Battle::LiveActorActionRestrictionFlags(0, action),
          static_cast<int>(hit.effect), static_cast<int>(hit.stat_calculator),
          static_cast<int>(hit.stat_factor)});
   }

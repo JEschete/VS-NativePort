@@ -36,7 +36,7 @@ extern std::uint8_t itemCategoryIconsEnabled;
 extern std::uint8_t statusCommandState;
 
 // decomp: miscActions (src/MENU/MENU3.PRG/16C.c:24): each misc row's action.
-extern std::vector<std::uint8_t> miscActions;
+extern std::vector<std::int32_t> miscActions;
 // decomp: itemsText (src/MENU/MENU3.PRG/16C.c:28): the equipment list's row
 // text, a game heap block of menuRowCount records; null while no list is held.
 extern Framework::ItemText* itemsText;

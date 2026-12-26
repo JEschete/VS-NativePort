@@ -1280,7 +1280,7 @@ int ApplyScreenExit(Context& ctx, int state_index, const ScreenExit& exit) {
       control.current_menu = menu;
       break;
     case ScreenOutcome::kExecuteAction:
-      SetExecuteAbility(ctx.state.action_selection, exit.action, 0);
+      SetExecuteAbility(ctx.state.action_selection, exit.action);
       ctx.state.action_selection.selection_kind = exit.selection_kind;
       control.execute_ability_type = exit.resume_step;
       control.return_state = control.current_menu;
@@ -1480,7 +1480,7 @@ void ResetBattleProgramState(State& state) noexcept {
 
 // decomp: BATTLE.PRG func_800CAB40 (src/BATTLE/BATTLE.PRG/5BF94.c:3084)
 void ResumeAfterActionSelection(Context& ctx) {
-  ctx.state.action_selection.selection_kind = 0;
+  ctx.state.action_selection.ClearChoice();
   ctx.state.action_selection.menu_status = kMenuOpen;
   if (ctx.state.shortcut_invoked == kItemShortcut) {
     ctx.state.control.current_menu = kItemsMenu;
@@ -1547,7 +1547,7 @@ int OpenGameMenu(Context& ctx, int menu_state, int mode) {
   ctx.state.shortcut_invoked = 0;
   ctx.state.opened_without_main_menu = 0;
   ctx.state.action_restrictions = ActionRestrictionFlags(ctx, mode);
-  ctx.state.action_selection.selection_kind = 0;
+  ctx.state.action_selection.ClearChoice();
   ctx.state.control.current_menu = static_cast<std::uint8_t>(menu_state);
   ctx.state.action_selection.menu_status = kMenuOpen;
   if (mode == 0) {
@@ -1580,7 +1580,7 @@ int OpenShortcutMenu(Context& ctx, int shortcut) {
   }
   if (none_unlocked) {
     ctx.host.PlaySound(MenuSound::kInvalid);
-    ctx.state.action_selection.selection_kind = 0;
+    ctx.state.action_selection.ClearChoice();
     ctx.state.action_selection.menu_status = kMenuDone;
     return 0;
   }

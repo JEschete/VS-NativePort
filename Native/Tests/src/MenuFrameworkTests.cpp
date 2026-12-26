@@ -19,6 +19,8 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
+#include "Field/GameModeLive.hpp"
+#include "Items/ItemHandle.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -1251,7 +1253,7 @@ TEST_CASE("Menu framework runs a screen's action and resumes the screen",
   CHECK(f.Apply(fw::ScreenOutcome::kExecuteAction) == 1);
   CHECK(f.Byte() == 0);
   CHECK(fw::ExecuteAbilityAction(f.state.action_selection) == kArt);
-  CHECK(fw::ExecuteAbilityItem(f.state.action_selection) == 0);
+  CHECK_FALSE(f.state.action_selection.item);
   CHECK(f.state.action_selection.selection_kind == kArtSelection);
   CHECK(f.state.control.execute_ability_type == kArtResumeStep);
   CHECK(f.state.control.return_state == kMenuReturning);
@@ -1269,15 +1271,21 @@ TEST_CASE("Menu framework retains action identities beyond the halfword range",
                              .resume_step = kArtResumeStep,
                              .selection_kind = kArtSelection}) == 1);
   CHECK(fw::ExecuteAbilityAction(f.state.action_selection) == kNativeAction);
-  CHECK(fw::ExecuteAbilityItem(f.state.action_selection) == 0);
+  CHECK_FALSE(f.state.action_selection.item);
 }
 
 TEST_CASE("Menu framework preserves the packed item selection boundary",
           "[menu-framework][menu][menu-screen]") {
   fw::ActionSelection selection{};
-  fw::SetExecuteAbility(selection, 0x1234, 0x5678);
-  CHECK(fw::ExecuteAbilityAction(selection, true) == 0x1234);
-  CHECK(fw::ExecuteAbilityItem(selection, true) == 0x5678);
+  const VS::Items::ItemHandle item{VS::Items::InventoryTable::kMisc, 280, 7,
+                                   99};
+  selection.selection_kind =
+      static_cast<std::int16_t>(VS::Field::ActionMenuChoice::kItem);
+  fw::SetExecuteAbility(selection, 70000, item);
+  CHECK(VS::Field::ActionMenuResultOf(selection).action_id == 70000);
+  CHECK(selection.item == item);
+  fw::SetExecuteAbility(selection, 42);
+  CHECK_FALSE(selection.item);
 }
 
 TEST_CASE("Menu framework refuses a screen exit outside the state bytes",

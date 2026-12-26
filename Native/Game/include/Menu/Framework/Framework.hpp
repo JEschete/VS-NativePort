@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Prompts.hpp"
 #include "Menu/Framework/Screen.hpp"
 #include "Menu/TextBoxState.hpp"
@@ -42,9 +43,6 @@ inline constexpr std::size_t kTextHeaderBytes = 24;
 inline constexpr std::size_t kItemNameBytes = 28;
 inline constexpr std::size_t kItemDescriptionBytes = 96;
 inline constexpr std::size_t kItemTextRecordBytes = 0x80;
-inline constexpr std::size_t kActionSelectionBytes = 8;
-// The item's halfword in ActionSelection::execute_ability.
-inline constexpr unsigned kExecuteAbilityItemShift = 16U;
 // The fixed copies the row builders take from caller text.
 inline constexpr std::size_t kRowNameCopyBytes = 26;
 inline constexpr std::size_t kRowDescriptionCopyBytes = 92;
@@ -163,40 +161,28 @@ struct TextHeader {
   std::uint8_t x = 0;
 };
 
-// D_800F18EC_t (BATTLE.PRG 5BF94.h:160). execute_ability holds the chosen
-// action in its low halfword and the item in its high halfword, or a teleport
-// destination (Magic::PackTeleportDestination).
+// The selected action or teleport destination and the exact stack to consume.
 struct ActionSelection {
   std::int16_t menu_status = 0;
   std::int16_t selection_kind = 0;
   std::int32_t execute_ability = 0;
-};
-static_assert(sizeof(ActionSelection) == kActionSelectionBytes,
-              "ActionSelection keeps the record's layout");
+  std::optional<Items::ItemHandle> item;
 
-// execute_ability's halfwords (D_800F18EC_t's u16[2]).
+  void ClearChoice() {
+    selection_kind = 0;
+    item.reset();
+  }
+};
+
 [[nodiscard]] constexpr std::int32_t ExecuteAbilityAction(
-    const ActionSelection& selection, bool packed_item = false) noexcept {
-  return packed_item ? static_cast<std::uint16_t>(static_cast<std::uint32_t>(
-                           selection.execute_ability))
-                     : selection.execute_ability;
+    const ActionSelection& selection) noexcept {
+  return selection.execute_ability;
 }
-[[nodiscard]] constexpr std::uint16_t ExecuteAbilityItem(
-    const ActionSelection& selection, bool packed_item = false) noexcept {
-  return packed_item
-             ? static_cast<std::uint16_t>(
-                   static_cast<std::uint32_t>(selection.execute_ability) >>
-                   kExecuteAbilityItemShift)
-             : 0;
-}
-constexpr void SetExecuteAbility(ActionSelection& selection,
-                                 std::int32_t action,
-                                 std::uint16_t item) noexcept {
-  selection.execute_ability =
-      item == 0 ? action
-                : static_cast<std::int32_t>(static_cast<std::uint16_t>(action) |
-                                            (static_cast<std::uint32_t>(item)
-                                             << kExecuteAbilityItemShift));
+constexpr void SetExecuteAbility(
+    ActionSelection& selection, std::int32_t action,
+    std::optional<Items::ItemHandle> item = std::nullopt) noexcept {
+  selection.execute_ability = action;
+  selection.item = item;
 }
 
 // decomp: ashleyRenderMode (src/MENU/renderAshley.h:14)

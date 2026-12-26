@@ -50,7 +50,7 @@ std::string_view Describe(ItemRowsRefusal refusal) {
     case ItemRowsRefusal::kSlot:
       return "item list entry outside its inventory table";
     case ItemRowsRefusal::kMiscItem:
-      return "misc item outside the action map";
+      return "missing misc definition or unresolved use action";
     case ItemRowsRefusal::kParentWeapon:
       return "item list part names a weapon outside the inventory";
     case ItemRowsRefusal::kParentShield:
@@ -147,8 +147,8 @@ class LiveItemRowsWorld final : public ItemRowsWorld {
     type = static_cast<int>(static_cast<std::uint32_t>(type) | flags);
   }
 
-  void StoreMiscAction(std::size_t row, std::uint8_t action) override {
-    const std::span<std::uint8_t> actions(VS::Menu::Inventory::miscActions);
+  void StoreMiscAction(std::size_t row, std::int32_t action) override {
+    const std::span<std::int32_t> actions(VS::Menu::Inventory::miscActions);
     actions[row] = action;
   }
 
@@ -199,7 +199,7 @@ int BuildLiveRows(ItemRowsContext context, int item_category, char* menu_text[],
       .context = context,
       .order = order,
       .capacity = order.size(),
-      .misc_action_map = VS::Menu::Inventory::kMiscItemToActionMap,
+      .actions = Battle::LiveActionCatalog(),
       .misc_action_capacity = miscActions.size(),
       .row_capacity = RowCapacity(menu_text, row_types, text_buf),
   };

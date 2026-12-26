@@ -68,11 +68,13 @@ bool CancelSelection(ActionPresentationWorld& world) {
   if (world.Selection().Primary().actor != 0) {
     world.ReleaseMenu();
     world.ResetReaction(world.Selection().Primary().actor);
-  } else if (world.HasPresentation(world.Selection().Id())) {
-    world.Selection().ClearId();
-    world.ReturnToMenu();
-    return true;
   } else {
+    world.ClearSelectionKind();
+    if (world.HasPresentation(world.Selection().Id())) {
+      world.Selection().ClearId();
+      world.ReturnToMenu();
+      return true;
+    }
     world.ReleaseMenu();
   }
   world.Selection().ClearId();
@@ -220,11 +222,12 @@ bool CommitSelectedAction(int target_selection_mode,
   if (target_selection_mode != 0 && preview == kRootTag) {
     return CancelSelection(world);
   }
+  if (world.Selection().Primary().actor == 0 &&
+      world.SelectionKind() == kMiscSelection && !world.ConsumeSelectedItem()) {
+    return CancelSelection(world);
+  }
   world.BeginCommit();
   if (world.Selection().Primary().actor == 0) {
-    if (world.SelectionKind() == kMiscSelection) {
-      world.ConsumeItem(world.SelectedItem());
-    }
     world.ClearSelectionKind();
   } else {
     world.Disengage(world.Selection().Primary().actor);

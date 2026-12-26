@@ -19,7 +19,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kItemConverterName = "item-csv";
-inline constexpr std::uint32_t kItemConverterVersion = 3;
+inline constexpr std::uint32_t kItemConverterVersion = 4;
 inline constexpr std::string_view kItemSource = "MENU/ITEMNAME.BIN";
 inline constexpr std::string_view kItemOutputId = "catalog.items.definitions";
 inline constexpr std::string_view kItemTablePath{"catalogs/items/items.csv"};
@@ -82,6 +82,7 @@ struct ItemDefinition {
   std::optional<std::uint32_t> legacy_id{};
   ItemKind kind = ItemKind::kBlade;
   std::string name{};  // Native text ID; empty for an identity-only definition.
+  std::string use_action{};
 
   bool operator==(const ItemDefinition&) const = default;
 };

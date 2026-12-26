@@ -187,7 +187,14 @@ inline void AddEffectIds(const Content::EffectIds& effects,
 inline void AddActionCatalog(const std::filesystem::path& root,
                              const Content::ActionCatalog& definitions,
                              Content::ConversionManifest& manifest) {
-  AddEffectIds(SyntheticActions().effects, manifest);
+  if (std::ranges::any_of(
+          definitions.actions,
+          [](const auto& action) { return !action.effect.empty(); }) ||
+      std::ranges::any_of(definitions.native_actions, [](const auto& action) {
+        return !action.effect.empty();
+      })) {
+    AddEffectIds(SyntheticActions().effects, manifest);
+  }
   WriteTestFile(root, Content::kActionsPath,
                 Content::FormatActions(definitions));
   WriteTestFile(root, Content::kActionHitsPath,

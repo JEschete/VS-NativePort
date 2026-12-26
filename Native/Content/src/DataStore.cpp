@@ -621,6 +621,15 @@ std::expected<CatalogRecords, std::string> ReadCatalogGraph(
     auto references = ValidateItemTextReferences(
         database, text == nullptr ? nullptr : &text->catalog);
     if (!references) return std::unexpected(references.error());
+    for (const auto& item : records->items->Definitions()) {
+      if (!item.use_action.empty() &&
+          (!records->actions ||
+           !records->actions->RuntimeIndex(item.use_action))) {
+        return std::unexpected(
+            std::format("item '{}': use_action '{}' has no published action",
+                        item.id, item.use_action));
+      }
+    }
   }
   if (!families.enemies) return records;
   if (!records->items || !records->materials || !records->actions ||

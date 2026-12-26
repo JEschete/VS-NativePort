@@ -5,11 +5,14 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Extract/ItemConversion.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 
 namespace VS::test_support {
@@ -24,7 +27,20 @@ inline void InventoryOk(const std::expected<void, std::string>& value) {
 }
 
 inline const Items::InventoryModel::Catalog& InventoryCatalog() {
-  static const auto catalog = AllItemCatalog();
+  static const auto catalog = [] {
+    const auto actions = SyntheticActions();
+    std::vector<Content::ItemDefinition> definitions;
+    for (auto& row : AllItemRows()) {
+      auto& item = row.definition;
+      if (const auto code =
+              Extract::ImportedItemAction(item.legacy_id.value_or(0))) {
+        item.use_action = actions.definitions.actions.at(*code).id;
+      }
+      definitions.push_back(std::move(item));
+    }
+    return std::make_shared<const Content::ItemCatalog>(
+        InventoryValue(Content::ItemCatalog::Create(std::move(definitions))));
+  }();
   return catalog;
 }
 

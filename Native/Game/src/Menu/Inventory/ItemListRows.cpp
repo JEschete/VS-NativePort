@@ -24,7 +24,7 @@ constexpr auto Category(ItemCategory category) {
 struct PlannedRow {
   std::size_t slot = 0;
   std::uint32_t flags = 0;
-  std::uint8_t action = 0;
+  std::int32_t action = kNoItemAction;
 };
 
 std::uint32_t OwnFlags(Items::ItemHandle item,
@@ -68,14 +68,16 @@ std::expected<PlannedRow, ItemRowsRefusal> PlanRow(
     const auto ref =
         misc ? inventory.Items().Find(misc->definition) : std::nullopt;
     const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
-    if (definition == nullptr || !definition->legacy_id ||
-        *definition->legacy_id < kFirstMiscActionItem ||
-        *definition->legacy_id - kFirstMiscActionItem >=
-            input.misc_action_map.size()) {
+    if (definition == nullptr)
       return std::unexpected(ItemRowsRefusal::kMiscItem);
+    if (!definition->use_action.empty()) {
+      const auto action =
+          input.actions != nullptr
+              ? input.actions->RuntimeIndex(definition->use_action)
+              : std::nullopt;
+      if (!action) return std::unexpected(ItemRowsRefusal::kMiscItem);
+      row.action = *action;
     }
-    row.action =
-        input.misc_action_map[*definition->legacy_id - kFirstMiscActionItem];
   }
   const auto parent = inventory.Parent(*handle);
   if (!parent) return std::unexpected(ItemRowsRefusal::kSlot);
@@ -91,13 +93,10 @@ void ApplyRow(const ItemRowsInput& input, const PlannedRow& row, std::size_t i,
               bool records_actions, ItemRowsWorld& world) {
   world.FormatRow(input.category, row.slot, i);
   if (records_actions) {
-    auto action = static_cast<std::uint32_t>(row.action);
-    if (action - kFirstUpgradableAction < kUpgradableActionCount) {
-      for (std::int32_t step = 0; step < kActionUpgradeSteps; ++step) {
-        if (world.ActionUnlocked(action)) ++action;
-      }
-    }
-    world.StoreMiscAction(i, static_cast<std::uint8_t>(action));
+    const auto action = RankedItemAction(row.action, [&world](int id) {
+      return world.ActionUnlocked(static_cast<std::uint32_t>(id));
+    });
+    world.StoreMiscAction(i, action);
   }
   world.AddRowFlags(i, row.flags);
 }

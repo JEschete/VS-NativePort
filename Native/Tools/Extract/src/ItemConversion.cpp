@@ -8,16 +8,19 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
 #include "Core/Sha256.hpp"
+#include "Extract/ActionConversion.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/SaveTextConversion.hpp"
@@ -28,6 +31,23 @@
 namespace VS::Extract {
 namespace {
 using Content::ItemKind;
+constexpr std::uint32_t kFirstMiscActionItem = 323;
+// decomp: vs_mainMenu_miscItemToActionMap (src/MENU/MAINMENU.PRG/2D10.c:1571):
+// the action each misc item uses, 0 for none.
+constexpr std::array<std::uint8_t, 134> kMiscItemToActionMap{
+    0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xF3, 0xF4, 0xF5, 0xF6,
+    0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEF, 0xEE, 0xF0, 0xF2, 0xF7, 0xF8,
+    0xF9, 0xFA, 0xFB, 0xFC, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xF1, 0x00, 0xFE,
+    0xFD, 0xFB, 0xF4, 0xFE, 0xFB, 0xF6, 0xF3, 0xF3, 0xFC, 0xFD, 0xFF, 0xFB,
+    0xF5, 0xFE, 0xFD, 0xFF, 0xFD, 0xFD, 0xFF, 0xFD, 0xFE, 0xFE, 0xFF, 0xFE,
+    0xFC, 0xFF, 0xFD, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6A, 0x00, 0x00, 0x00, 0x6E, 0x00, 0x00, 0x00, 0x72, 0x00, 0x00, 0x00,
+    0x76, 0x00, 0x00, 0x00, 0x7A, 0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00,
+    0x82, 0x00, 0x00, 0x00, 0x5E, 0x5F, 0x60, 0x57, 0x58, 0x5A, 0x5B, 0x4D,
+    0x3C, 0x36, 0x3D, 0x37, 0x3E, 0x38, 0x3F, 0x39, 0x4B, 0x4C, 0x52, 0x53,
+    0x55, 0x4F, 0x50, 0x5C, 0x5D, 0x3A, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
+    0x48, 0x49,
+};
 constexpr std::string_view kSchema = "vs.item-import";
 constexpr std::string_view kUntitled = "untitled";
 constexpr std::string_view kOriginalNote{
@@ -120,8 +140,82 @@ std::expected<std::string, std::string> ReadText(
                      bytes->size());
 }
 
+std::expected<Content::ActionIds, std::string> ImportedActionIds(
+    const std::filesystem::path& root) {
+  if (std::filesystem::exists(root / Content::kActionsPath)) {
+    const auto text = ReadText(root, Content::kActionsPath);
+    if (!text) return std::unexpected(text.error());
+    return Content::ReadActionIds(*text);
+  }
+  // A first extraction builds the item catalog for models before tables.
+  const auto executable = ReadSource(root, Content::kActionSource);
+  if (!executable) return std::unexpected(executable.error());
+  const auto actions = DecodeDiscActions(*executable);
+  if (!actions) return std::unexpected(actions.error());
+  Content::ActionIds ids;
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    ids[i] = actions->definitions.actions[i].id;
+  }
+  return ids;
+}
+
+std::expected<void, std::string> BindImportedActions(
+    const std::filesystem::path& root, ImportedItems& imported) {
+  std::optional<Content::ActionIds> ids;
+  for (auto& row : imported.rows) {
+    auto& item = row.definition;
+    if (!item.legacy_id) continue;
+    const auto code = ImportedItemAction(*item.legacy_id);
+    if (!code) continue;
+    if (!ids) {
+      auto read = ImportedActionIds(root);
+      if (!read) return std::unexpected(read.error());
+      ids = std::move(*read);
+    }
+    item.use_action = ids->at(*code);
+    if (item.use_action.empty()) {
+      return std::unexpected(
+          std::format("item '{}': no action identity for import number {}",
+                      item.id, *code));
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> ValidateBaseActions(
+    const std::filesystem::path& root, const Content::ItemCatalog& items) {
+  const auto definitions = items.Definitions();
+  if (std::ranges::none_of(definitions, [](const auto& item) {
+        return !item.use_action.empty();
+      })) {
+    return {};
+  }
+  std::set<std::string> ids;
+  if (std::filesystem::exists(root / Content::kActionsPath)) {
+    const auto text = ReadText(root, Content::kActionsPath);
+    if (!text) return std::unexpected(text.error());
+    auto rows = Content::ReadTable(Content::ActionsSpec(), *text,
+                                   Content::kActionsPath);
+    if (!rows) return std::unexpected(rows.error());
+    for (auto& row : *rows) ids.insert(std::move(row.cells.front()));
+  } else {
+    const auto original = ImportedActionIds(root);
+    if (!original) return std::unexpected(original.error());
+    ids.insert(original->begin(), original->end());
+  }
+  for (const auto& item : definitions) {
+    if (!item.use_action.empty() && !ids.contains(item.use_action)) {
+      return std::unexpected(
+          std::format("{}: item '{}': use_action '{}' names no base action",
+                      Content::kItemTablePath, item.id, item.use_action));
+    }
+  }
+  return {};
+}
+
 std::expected<std::string, std::string> MigrateTable(
-    std::string text, const ImportedItems& imported, bool upgrade) {
+    const std::filesystem::path& root, std::string text,
+    const ImportedItems& imported, bool upgrade, bool upgrade_names) {
   auto csv = Content::ParseCsv(text, Content::kItemTablePath);
   if (!csv) return std::unexpected(csv.error());
   if (csv->empty()) {
@@ -131,10 +225,18 @@ std::expected<std::string, std::string> MigrateTable(
   auto& header = csv->front().fields;
   const auto name = std::ranges::find(header, "name");
   const auto name_at = static_cast<std::size_t>(name - header.begin());
-  bool changed = name == header.end() && upgrade;
+  bool changed = name == header.end() && upgrade_names;
   if (changed) {
     for (auto& record : *csv) record.fields.emplace_back();
     header.back() = "name";
+  }
+  const auto action_at = header.size();
+  const bool add_actions =
+      upgrade && std::ranges::find(header, "use_action") == header.end();
+  if (add_actions) {
+    for (auto& record : *csv) record.fields.emplace_back();
+    header.back() = "use_action";
+    changed = true;
   }
   std::vector<std::vector<std::string>> records;
   for (auto& record : *csv) records.push_back(std::move(record.fields));
@@ -142,25 +244,30 @@ std::expected<std::string, std::string> MigrateTable(
   auto rows = Content::ReadTable(Content::ItemTableSpec(), text,
                                  Content::kItemTablePath);
   if (!rows) return std::unexpected(rows.error());
-  if (upgrade) {
+  if (upgrade_names || add_actions) {
     for (std::size_t index = 0; index < rows->size(); ++index) {
-      auto& cell = records[index + 1].at(name_at);
+      auto& cells = records[index + 1];
       const auto& row = (*rows)[index];
-      if (!cell.empty() || row.cells[1].empty()) continue;
+      if (row.cells[1].empty()) continue;
       const auto legacy = static_cast<std::uint32_t>(row.values[1]);
       const auto original = std::ranges::find_if(
           imported.rows, [legacy](const Content::ItemRow& item) {
             return item.definition.legacy_id == legacy;
           });
       if (original != imported.rows.end()) {
-        cell = original->definition.name;
-        changed = true;
+        if (upgrade_names && cells.at(name_at).empty()) {
+          cells.at(name_at) = original->definition.name;
+          changed = true;
+        }
+        if (add_actions) cells.at(action_at) = original->definition.use_action;
       }
     }
   }
   if (changed) text = Content::FormatCsv(records);
-  if (auto checked = Content::ParseItems(text); !checked) {
-    return std::unexpected(checked.error());
+  const auto checked = Content::ParseItems(text);
+  if (!checked) return std::unexpected(checked.error());
+  if (auto valid = ValidateBaseActions(root, *checked); !valid) {
+    return std::unexpected(valid.error());
   }
   return text;
 }
@@ -235,12 +342,13 @@ struct PreparedItems {
 
 std::expected<PreparedItems, std::string> PrepareItems(
     const std::filesystem::path& root, const ImportedItems& imported,
-    bool force, bool upgrade) {
+    bool force, bool upgrade, bool upgrade_names) {
   PreparedItems prepared{Content::FormatItems(imported.rows), {}};
   if (!force && std::filesystem::exists(root / Content::kItemTablePath)) {
     auto existing = ReadText(root, Content::kItemTablePath);
     if (!existing) return std::unexpected(existing.error());
-    auto table = MigrateTable(std::move(*existing), imported, upgrade);
+    auto table = MigrateTable(root, std::move(*existing), imported, upgrade,
+                              upgrade_names);
     if (!table) return std::unexpected(table.error());
     prepared.table = std::move(*table);
   }
@@ -282,6 +390,14 @@ std::expected<void, std::string> ValidatePreparedNames(
   return Content::ValidateItemTextReferences(*rows, &assets->catalog);
 }
 }  // namespace
+
+std::optional<std::uint8_t> ImportedItemAction(std::uint32_t legacy_item) {
+  if (legacy_item < kFirstMiscActionItem) return std::nullopt;
+  const auto index = legacy_item - kFirstMiscActionItem;
+  if (index >= kMiscItemToActionMap.size()) return std::nullopt;
+  const auto code = kMiscItemToActionMap.at(index);
+  return code == 0 ? std::nullopt : std::optional{code};
+}
 
 std::expected<ImportedItems, std::string> ImportItemNames(
     std::span<const std::string> names) {
@@ -439,7 +555,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
   const auto version =
       start->previous.converters.find(Content::kItemConverterName);
   if (version != start->previous.converters.end() && version->second != 1 &&
-      version->second != 2 &&
+      version->second != 2 && version->second != 3 &&
       version->second != Content::kItemConverterVersion) {
     return std::unexpected("unsupported item table version for migration");
   }
@@ -477,7 +593,13 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
       !owned) {
     return std::unexpected(owned.error());
   }
-  auto items = PrepareItems(root, *imported, force, upgrade);
+  if (force || upgrade ||
+      !std::filesystem::exists(root / Content::kItemTablePath)) {
+    auto bound = BindImportedActions(root, *imported);
+    if (!bound) return std::unexpected(bound.error());
+  }
+  auto items = PrepareItems(root, *imported, force, upgrade,
+                            upgrade && version->second < 3);
   if (!items) return std::unexpected(items.error());
   // Force applies only to items, never to the shared font/save contributor.
   if (auto save = ConvertSaveText(root, false); !save) {

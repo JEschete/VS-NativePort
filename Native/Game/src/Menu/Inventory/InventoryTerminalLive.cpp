@@ -206,10 +206,7 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
   runtime.control.execute_ability_type = control.execute_ability_type;
   const auto& use = state.action_selection;
   runtime.use = {use.menu_status, use.selection_kind,
-                 static_cast<std::uint16_t>(
-                     VS::Menu::Framework::ExecuteAbilityAction(use, true)),
-                 VS::Menu::Framework::ExecuteAbilityItem(use, true),
-                 VS::Items::LiveInvokedMiscSlot()};
+                 Framework::ExecuteAbilityAction(use), use.item};
   runtime.cursor_memory_enabled =
       static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   runtime.freeze_tabs = VS::Menu::Inventory::FreezeTabArrows();
@@ -245,7 +242,8 @@ void WriteRuntime(const TerminalRuntime& runtime,
   use.selection_kind = runtime.use.kind;
   VS::Menu::Framework::SetExecuteAbility(use, runtime.use.action,
                                          runtime.use.item);
-  VS::Items::LiveInvokedMiscSlot() = runtime.use.slot;
+  if (runtime.use.item)
+    VS::Items::LiveInvokedMiscSlot() = runtime.use.item->slot;
   VS::Input::LiveSettings().cursor_memory =
       static_cast<char>(runtime.cursor_memory_enabled);
   VS::Menu::Inventory::FreezeTabArrows() = runtime.freeze_tabs;
@@ -630,13 +628,13 @@ class LiveTerminalHost final : public InventoryTerminalHost,
           static_cast<int>(category), slot);
     });
   }
-  std::uint8_t MiscAction(std::size_t row) override {
+  std::int32_t MiscAction(std::size_t row) override {
     const auto actions = std::span(VS::Menu::Inventory::miscActions);
     if (row >= actions.size()) Refuse("misc action row outside its table");
     return actions[row];
   }
-  std::span<const std::uint8_t> MiscActionMap() override {
-    return VS::Menu::Inventory::kMiscItemToActionMap;
+  const Content::ActionCatalog* Actions() override {
+    return Battle::LiveActionCatalog();
   }
   bool ActionUnlocked(std::uint32_t action) override {
     if (action > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
@@ -644,7 +642,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     }
     return VS::Battle::LiveActionUnlocked(static_cast<int>(action));
   }
-  std::int32_t ActionFlags(std::uint8_t action) override {
+  std::int32_t ActionFlags(std::int32_t action) override {
     if (VS::Battle::characterState == nullptr ||
         VS::Battle::characterState->stats == nullptr) {
       Refuse("action flags without Ashley or a valid action");
@@ -684,7 +682,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
                        .context = context,
                        .order = order,
                        .capacity = Capacity(category),
-                       .misc_action_map = MiscActionMap(),
+                       .actions = Actions(),
                        .misc_action_capacity = miscActions.size(),
                        .row_capacity = rows.text.size()},
                       *storage_->inventory, *this);
@@ -761,7 +759,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     active_rows_->flags[row] = static_cast<std::int32_t>(
         static_cast<std::uint32_t>(active_rows_->flags[row]) | flags);
   }
-  void StoreMiscAction(std::size_t row, std::uint8_t action) override {
+  void StoreMiscAction(std::size_t row, std::int32_t action) override {
     auto actions = std::span(VS::Menu::Inventory::miscActions);
     if (row >= actions.size()) Refuse("misc action write outside row table");
     actions[row] = action;

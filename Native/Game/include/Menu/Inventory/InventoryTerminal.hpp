@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Input/Pad.hpp"
+#include "Items/ItemHandle.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Inventory/ItemListRows.hpp"
@@ -89,9 +90,8 @@ struct TerminalPresentation {
 struct PendingItemUse {
   std::int16_t command = 0;
   std::int16_t kind = 0;
-  std::uint16_t action = 0;
-  std::uint16_t item = 0;
-  std::uint16_t slot = 0;
+  std::int32_t action = 0;
+  std::optional<Items::ItemHandle> item;
 };
 struct TerminalRuntime {
   InventoryCursorMemory cursor;
@@ -150,7 +150,7 @@ struct InventoryTerminalContextState {
   std::array<bool, kInventoryTerminalControllerCount> active{};
 };
 struct MiscShortcutState {
-  std::vector<std::uint8_t> actions = std::vector<std::uint8_t>(kTerminalRows);
+  std::vector<std::int32_t> actions = std::vector<std::int32_t>(kTerminalRows);
   std::int32_t selected_row = 0;
   std::uint8_t step = 0;
   std::uint8_t no_items = 0;
@@ -225,10 +225,10 @@ class InventoryTerminalHost {
                                                   std::int32_t slot) = 0;
   [[nodiscard]] virtual std::int32_t FindItem(TerminalCategory category,
                                               std::int32_t slot) = 0;
-  [[nodiscard]] virtual std::uint8_t MiscAction(std::size_t row) = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> MiscActionMap() = 0;
+  [[nodiscard]] virtual std::int32_t MiscAction(std::size_t row) = 0;
+  [[nodiscard]] virtual const Content::ActionCatalog* Actions() = 0;
   [[nodiscard]] virtual bool ActionUnlocked(std::uint32_t action) = 0;
-  [[nodiscard]] virtual std::int32_t ActionFlags(std::uint8_t action) = 0;
+  [[nodiscard]] virtual std::int32_t ActionFlags(std::int32_t action) = 0;
   [[nodiscard]] virtual std::uint8_t IntroState() = 0;
   [[nodiscard]] virtual bool EquipmentTarnished() = 0;
 

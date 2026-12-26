@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -10,6 +11,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Items/Inventory.hpp"
@@ -29,6 +31,7 @@
 #include "Menu/Inventory/ItemListRowsLive.hpp"
 #include "Menu/InventorySortingLiveFixture.hpp"
 #include "Render/EncodedText.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 
 namespace {
@@ -57,7 +60,7 @@ constexpr std::uint8_t kLowAction = 105;
 constexpr std::uint8_t kUpgradable = 106;
 constexpr std::uint8_t kLastUpgradable = 133;
 constexpr std::uint8_t kAboveUpgradable = 134;
-constexpr std::uint16_t kFirstMisc = inventory::kFirstMiscActionItem;
+constexpr std::uint16_t kFirstMisc = 323;
 constexpr std::uint16_t kLastMisc = kFirstMisc + 133;
 constexpr std::int32_t kRememberedRow = 3;
 constexpr std::int32_t kSlidingRow = 22;
@@ -80,7 +83,7 @@ class FakeRowsWorld final : public inventory::ItemRowsWorld {
 
   std::vector<FormatCall> formats;
   std::vector<std::uint32_t> types;
-  std::vector<std::pair<std::size_t, std::uint8_t>> actions;
+  std::vector<std::pair<std::size_t, std::int32_t>> actions;
   std::vector<std::uint32_t> unlocked;
   std::size_t writes = 0;
   std::size_t action_queries = 0;
@@ -99,27 +102,21 @@ class FakeRowsWorld final : public inventory::ItemRowsWorld {
     types.at(row) |= flags;
     ++writes;
   }
-  void StoreMiscAction(std::size_t row, std::uint8_t action) override {
+  void StoreMiscAction(std::size_t row, std::int32_t action) override {
     actions.emplace_back(row, action);
     ++writes;
   }
 };
 
-std::array<std::uint8_t, inventory::kMiscActionMapEntries> MiscMap() {
-  std::array<std::uint8_t, inventory::kMiscActionMapEntries> map{};
-  map.fill(kMiscAction);
-  return map;
-}
-
 inventory::ItemRowsInput Input(
     ItemCategory category, std::span<const std::uint16_t> order,
-    std::span<const std::uint8_t> map = {},
+    const VS::Content::ActionCatalog* actions = nullptr,
     ItemRowsContext context = ItemRowsContext::kItemMenu) {
   return {.category = category,
           .context = context,
           .order = order,
           .capacity = order.size(),
-          .misc_action_map = map,
+          .actions = actions,
           .row_capacity = 256};
 }
 
@@ -405,11 +402,11 @@ TEST_CASE(
 TEST_CASE("Inventory BuildItemRows steps item menu misc actions when unlocked",
           "[inventory-rows][F02595]") {
   auto source = support::EmptyInventory();
-  auto map = MiscMap();
-  map[0] = kLowAction;
-  map[1] = kUpgradable;
-  map[2] = kLastUpgradable;
-  map[3] = kAboveUpgradable;
+  auto actions = support::SyntheticActions().definitions;
+  std::swap(actions.actions[224], actions.actions[kLowAction]);
+  std::swap(actions.actions[225], actions.actions[kUpgradable]);
+  std::swap(actions.actions[226], actions.actions[kLastUpgradable]);
+  std::swap(actions.actions[227], actions.actions[kAboveUpgradable]);
   for (std::size_t slot = 0; slot < 4; ++slot) {
     InventoryValue(
         source.Add(Misc(static_cast<std::uint32_t>(kFirstMisc + slot))));
@@ -420,21 +417,43 @@ TEST_CASE("Inventory BuildItemRows steps item menu misc actions when unlocked",
   world.unlocked = {kLowAction,      kUpgradable,          kUpgradable + 1U,
                     kLastUpgradable, kLastUpgradable + 1U, kLastUpgradable + 2U,
                     kAboveUpgradable};
-  REQUIRE(inventory::BuildItemRows(Input(ItemCategory::kMisc, order, map),
+  REQUIRE(inventory::BuildItemRows(Input(ItemCategory::kMisc, order, &actions),
                                    source, world) == 5);
-  using Action = std::pair<std::size_t, std::uint8_t>;
+  using Action = std::pair<std::size_t, std::int32_t>;
   CHECK(world.actions == std::vector<Action>{{0, kLowAction},
                                              {1, kUpgradable + 2},
                                              {2, kLastUpgradable + 3},
                                              {3, kAboveUpgradable},
-                                             {4, kMiscAction}});
+                                             {4, 73}});
   CHECK(world.types[0] == kFormattedType);
+}
+
+TEST_CASE(
+    "Item rows resolve a native-only consumable and action without byte "
+    "aliases",
+    "[inventory-rows][native-item-use]") {
+  auto catalog = InventoryValue(VS::Content::ItemCatalog::Create(
+      {{.id = "consumable.tonic",
+        .kind = VS::Content::ItemKind::kConsumable,
+        .use_action = "action.tonic"}}));
+  auto source = InventoryValue(items::InventoryModel::Create(
+      std::make_shared<const VS::Content::ItemCatalog>(std::move(catalog)),
+      items::kCarriedPolicy));
+  InventoryValue(source.Add(items::MiscItem{"consumable.tonic", 1}));
+  auto actions = support::SyntheticActions().definitions;
+  actions.native_actions.emplace_back().id = "action.tonic";
+  FakeRowsWorld world;
+  const std::array<std::uint16_t, 1> order{1};
+  REQUIRE(inventory::BuildItemRows(Input(ItemCategory::kMisc, order, &actions),
+                                   source, world) == 1);
+  REQUIRE(world.actions.size() == 1);
+  CHECK(world.actions.front().second == 256);
 }
 
 TEST_CASE("Inventory BuildItemRows loot lists skip the misc action map",
           "[inventory-rows][F02595]") {
   auto source = support::EmptyInventory();
-  InventoryValue(source.Add(Misc(kFirstMisc - 1)));
+  InventoryValue(source.Add(Misc(kFirstMisc)));
   const std::array<std::uint16_t, 2> order{1, 0};
   FakeRowsWorld world;
   auto input = Input(ItemCategory::kMisc, order, {}, ItemRowsContext::kLoot);
@@ -510,19 +529,20 @@ TEST_CASE(
 TEST_CASE("Inventory BuildItemRows refuses invalid misc lists before writing",
           "[inventory-rows][F02595]") {
   const std::array<std::uint16_t, 1> one{1};
-  const auto map = MiscMap();
-  for (const auto id : {kFirstMisc - 1U, kLastMisc + 1U}) {
+  auto actions = support::SyntheticActions().definitions;
+  for (const auto id : {kFirstMisc, kLastMisc}) {
     auto source = support::EmptyInventory();
     InventoryValue(source.Add(Misc(id)));
-    CHECK(Refusal(Input(ItemCategory::kMisc, one, map), source) ==
+    CHECK(Refusal(Input(ItemCategory::kMisc, one), source) ==
           ItemRowsRefusal::kMiscItem);
   }
   auto source = support::EmptyInventory();
   InventoryValue(source.Add(Misc()));
   InventoryValue(source.Add(Misc(kFirstMisc + 1)));
   const std::array<std::uint16_t, 2> two{1, 2};
-  CHECK(Refusal(Input(ItemCategory::kMisc, two, std::span(map).first(1)),
-                source) == ItemRowsRefusal::kMiscItem);
+  actions.actions.at(225).id.clear();
+  CHECK(Refusal(Input(ItemCategory::kMisc, two, &actions), source) ==
+        ItemRowsRefusal::kMiscItem);
 }
 
 TEST_CASE(
@@ -538,8 +558,8 @@ TEST_CASE(
   const auto source = FromState(std::move(state), policy);
   const auto order =
       items::Inventory::DisplayOrder(source, ItemCategory::kMisc);
-  const auto map = MiscMap();
-  auto input = Input(ItemCategory::kMisc, order, map);
+  const auto actions = support::SyntheticActions().definitions;
+  auto input = Input(ItemCategory::kMisc, order, &actions);
   input.row_capacity = 300;
   input.misc_action_capacity = 299;
   CHECK(Refusal(input, source) == ItemRowsRefusal::kMiscRows);
@@ -552,7 +572,7 @@ TEST_CASE(
   CHECK(world.formats.back() == FormatCall{ItemCategory::kMisc, 299, 299});
   CHECK(world.actions.size() == 300);
   CHECK(world.actions.back() ==
-        std::pair<std::size_t, std::uint8_t>{299, kMiscAction});
+        std::pair<std::size_t, std::int32_t>{299, kMiscAction});
 }
 
 TEST_CASE("Inventory BuildItemRows rebuilds identical rows on reentry",
@@ -676,9 +696,10 @@ constexpr std::size_t kHelpEntries = 768;
 constexpr std::uint16_t kDescriptionHalfword = 1024;
 
 struct RowsLiveFixture : inventory::sorting_test::LiveFixture {
+  support::ActionRoot actions;
   std::vector<std::byte> arena = std::vector<std::byte>(kHeapBytes);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
-  std::vector<std::uint8_t> saved_actions = inventory::miscActions;
+  std::vector<std::int32_t> saved_actions = inventory::miscActions;
   framework::ShownItems saved_shown = framework::SessionShownItems();
   framework::ItemNameRows saved_names = framework::ItemNames();
   std::uint16_t* saved_help = framework::itemHelp;
@@ -829,8 +850,8 @@ TEST_CASE("Inventory live rows fill the caller heap block and misc actions",
         static_cast<const void*>(fixture.Name(kFirstMisc + 1)));
   CHECK(static_cast<const void*>(fixture.Texts()[2]) ==
         static_cast<const void*>(fixture.Name(kFirstMisc)));
-  CHECK(inventory::miscActions[0] == inventory::kMiscItemToActionMap[1]);
-  CHECK(inventory::miscActions[1] == inventory::kMiscItemToActionMap[0]);
+  CHECK(inventory::miscActions[0] == 225);
+  CHECK(inventory::miscActions[1] == 224);
   CHECK(inventory::miscActions.size() ==
         source.Policy().Capacity(Table::kMisc));
 }
@@ -839,7 +860,7 @@ TEST_CASE("Inventory live loot rows leave the misc actions alone",
           "[inventory-rows-live][F02595]") {
   RowsLiveFixture fixture;
   auto& source = items::LiveInventory();
-  const auto item = InventoryValue(source.Add(Misc(kFirstMisc - 1)));
+  const auto item = InventoryValue(source.Add(Misc(kFirstMisc)));
   InventoryOk(source.SetOrder(Table::kMisc, std::array{item}));
   inventory::miscActions.assign(source.Policy().Capacity(Table::kMisc), 0x55);
   const auto before = inventory::ItemListRowsLiveRefusalCount();
@@ -847,10 +868,11 @@ TEST_CASE("Inventory live loot rows leave the misc actions alone",
   CHECK(std::ranges::all_of(inventory::miscActions,
                             [](auto value) { return value == 0x55; }));
   CHECK(static_cast<const void*>(fixture.Texts()[0]) ==
-        static_cast<const void*>(fixture.Name(kFirstMisc - 1)));
+        static_cast<const void*>(fixture.Name(kFirstMisc)));
   CHECK(inventory::ItemListRowsLiveRefusalCount() == before);
   const std::vector<std::byte> written(fixture.Payload().begin(),
                                        fixture.Payload().end());
+  VS::Content::DataStore::ScopedOverride absent;
   REQUIRE(fixture.Build(kMisc) == 0);
   CHECK(std::ranges::equal(fixture.Payload(), written));
   CHECK(std::ranges::all_of(inventory::miscActions,
@@ -902,7 +924,7 @@ TEST_CASE(
   const auto refusals = inventory::ItemListRowsLiveRefusalCount();
   REQUIRE(fixture.Build(kMisc) == 300);
   REQUIRE(inventory::miscActions.size() == 300);
-  CHECK(inventory::miscActions.back() == inventory::kMiscItemToActionMap[0]);
+  CHECK(inventory::miscActions.back() == kMiscAction);
   CHECK(fixture.Types()[299] == FormattedMiscType(Misc(kFirstMisc, 2)));
   CHECK(static_cast<const void*>(fixture.Texts()[599]) ==
         static_cast<const void*>(fixture.Buffer() +
@@ -933,7 +955,7 @@ TEST_CASE(
   REQUIRE(fixture.Build(kMisc) == 1);
   CHECK(inventory::miscActions.size() ==
         items::kCarriedPolicy.Capacity(Table::kMisc));
-  CHECK(inventory::miscActions[0] == inventory::kMiscItemToActionMap[1]);
+  CHECK(inventory::miscActions[0] == 225);
   CHECK(fixture.Types()[0] == FormattedMiscType(misc));
   CHECK_FALSE(items::LiveInventory().Check(previous));
 }

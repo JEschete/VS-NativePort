@@ -83,8 +83,7 @@ class ActionPresentationWorld {
   virtual void Recover() = 0;
   virtual void ReturnToMenu() = 0;
   virtual std::int16_t SelectionKind() = 0;
-  virtual std::uint16_t SelectedItem() = 0;
-  virtual void ConsumeItem(std::uint16_t item) = 0;
+  virtual bool ConsumeSelectedItem() = 0;
   virtual void ClearSelectionKind() = 0;
   virtual void Disengage(int actor) = 0;
   virtual void CollectEnvironment() = 0;

@@ -98,10 +98,10 @@ class World final : public Inventory::InventoryTerminalHost {
   Input::PadState input;
   Items::InventoryModel inventory;
   std::array<std::vector<std::uint16_t>, 7> order{};
-  std::vector<std::uint8_t> misc_actions;
-  std::array<std::uint8_t, Inventory::kMiscActionMapEntries> action_map{};
+  std::vector<std::int32_t> misc_actions;
+  Content::ActionCatalog actions = test_support::SyntheticActions().definitions;
   std::array<std::uint8_t, 256> unlocked{};
-  std::array<std::int32_t, 256> action_flags{};
+  std::vector<std::int32_t> action_flags = std::vector<std::int32_t>(256);
   std::array<Framework::MenuRow, Framework::kRowCount> rows{};
   std::vector<std::int32_t> formatted_flags;
   std::array<std::uint8_t, kTextStride * kTextKinds> text_bank{};
@@ -153,8 +153,8 @@ class World final : public Inventory::InventoryTerminalHost {
     formatted_flags.resize(rows_count);
     formatted_text.resize(rows_count * 2);
     for (std::size_t index = 0; index < count; ++index) {
-      test_support::InventoryValue(inventory.Add(Items::MiscItem{
-          test_support::ItemDefinition(Inventory::kFirstMiscActionItem), 10}));
+      test_support::InventoryValue(inventory.Add(
+          Items::MiscItem{test_support::ItemDefinition(323), 10}));
     }
     test_support::InventoryValue(
         inventory.Deliver(test_support::InventoryWeapon()));
@@ -322,16 +322,16 @@ class World final : public Inventory::InventoryTerminalHost {
     Record(Call::kFind, category, slot);
     return find_result;
   }
-  std::uint8_t MiscAction(std::size_t row) override {
+  std::int32_t MiscAction(std::size_t row) override {
     return misc_actions.at(row);
   }
-  std::span<const std::uint8_t> MiscActionMap() override { return action_map; }
+  const Content::ActionCatalog* Actions() override { return &actions; }
   bool ActionUnlocked(std::uint32_t action) override {
     return unlocked.at(action) != 0;
   }
-  std::int32_t ActionFlags(std::uint8_t action) override {
+  std::int32_t ActionFlags(std::int32_t action) override {
     Record(Call::kActionFlags, action);
-    return action_flags[action];
+    return action_flags.at(static_cast<std::size_t>(action));
   }
   std::uint8_t IntroState() override { return intro; }
   bool EquipmentTarnished() override { return tarnished; }

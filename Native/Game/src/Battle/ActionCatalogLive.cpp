@@ -10,9 +10,12 @@
 
 namespace VS::Battle {
 
-const Content::ActionRule* LiveActionRule(int runtime_index) {
+const Content::ActionCatalog* LiveActionCatalog() {
   const auto* store = Content::DataStore::Get();
-  const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+  return store != nullptr ? store->Actions() : nullptr;
+}
+const Content::ActionRule* LiveActionRule(int runtime_index) {
+  const auto* catalog = LiveActionCatalog();
   return catalog != nullptr ? catalog->RuleByRuntimeIndex(runtime_index)
                             : nullptr;
 }
@@ -34,8 +37,7 @@ std::uint16_t RequireLiveActionEffect(int runtime_index) {
 }
 
 std::optional<int> LiveActionRuntimeIndex(std::string_view identity) {
-  const auto* store = Content::DataStore::Get();
-  const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+  const auto* catalog = LiveActionCatalog();
   return catalog != nullptr ? catalog->RuntimeIndex(identity) : std::nullopt;
 }
 

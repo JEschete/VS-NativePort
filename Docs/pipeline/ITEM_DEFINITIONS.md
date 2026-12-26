@@ -4,10 +4,9 @@
 
 ### 4.12 Native item identities (#499)
 
-`VS.Extract tables <datadir>` imports `MENU\ITEMNAME.BIN` into
+`VS.Extract items <datadir>` (also part of `tables`) imports `MENU\ITEMNAME.BIN` into
 `catalogs\items\items.csv`, its schema and `catalogs\items\import\items.json`.
-The item converter's version 3 retains optional import numbers and publishes
-authoritative name references through the shared native text catalog.
+Version 4 keeps optional import numbers and binds consumables and grimoires to named actions.
 
 | Column | Contract |
 |---|---|
@@ -15,6 +14,7 @@ authoritative name references through the shared native text catalog.
 | `legacy_id` | Optional original ITEMNAME/inventory number. Leave the cell empty for a native-only definition. A supplied value must be unique, nonzero, within the original domain and consistent with `kind`. |
 | `kind` | Named item kind, independent of whether an import number exists. Unknown kinds are refused. |
 | `name` | Native text ID in `text.catalog.en`. Nonempty references must resolve after text layers are merged; an empty value explicitly retains an identity-only definition. |
+| `use_action` | An `actions.csv` ID for a consumable or grimoire. Leave empty for no action. In a layer, `none` clears an existing binding. Other kinds cannot bind use actions. |
 | `display_name` | Informational label only. It is not a runtime name or an implicit presentation alias. |
 
 Multiple native definitions may have no import number. They do not share a
@@ -38,10 +38,13 @@ renaming an authored definition does not silently rename its imported text.
 Names preserve native spacing markup rather than the informational label's
 normalization. Native text and catalog references have no 24-byte record limit.
 
-Unforced conversion upgrades registered version-1/2 tables, preserving existing
-cells, row/column order, labels and authored name references. Missing names are
-initialized only through a known original import alias; unmapped identities
-remain explicit. The v2 import document retains original name bytes, consumed
+Unforced conversion upgrades registered versions 1-3, preserving existing
+cells, row/column order, labels and authored references. The importer fills a missing `use_action`
+column from original aliases and the action catalog, never from row order. Version 3 empty names stay
+empty. Only older tables initialize names through a known import alias.
+Base use actions must resolve in the base action table before publication. Bind
+an action introduced by a layer in that layer or a later one, not in the base CSV.
+The v2 import document retains original name bytes, consumed
 text extents and earlier provenance metadata. Exact original reconstruction is
 offline-only.
 
@@ -67,9 +70,12 @@ damage, preview, status, recovery and menu readers. Enemy blade and grip
 loadouts can name native-only items, and native save validation compares the
 equipment's definition, kind and mappings.
 
-Item names/help, item use, workshop setup, loot, rename and sorting still
-require an import number and refuse native-only definitions, and equipment
-appearance still selects a numeric WEP model.
-Their native adoption and authored-item gameplay acceptance are
-[#648](https://github.com/JEschete/VS-NativePort/issues/648); the action-table
-bridge is [#647](https://github.com/JEschete/VS-NativePort/issues/647).
+For example, a layer can set `id,use_action` to `consumable.cure-root,action.tonic` if its
+action table supplies `action.tonic`. The item list, shortcut and inspection use the resolved action.
+Original ranked spells advance through unlocked ranks; a native action never aliases those ranks by
+its low byte. A stack with no binding is not usable.
+
+Item selections retain the full action index and the inventory's checked stack handle separately.
+Commit consumes that instance only. A cancelled or stale selection cannot spend a replacement stack.
+Names/help, workshop setup, loot, rename, sorting and numeric WEP appearance still
+need native adoption and gameplay acceptance in [#648](https://github.com/JEschete/VS-NativePort/issues/648).

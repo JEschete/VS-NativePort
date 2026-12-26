@@ -37,7 +37,7 @@ using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 using Aliases = std::map<std::string, std::map<std::string, std::string>>;
 using InputFiles = std::map<fs::path, std::string>;
 // Bump when compiler behavior changes independently of the serialized schemas.
-constexpr int kCatalogCompilerVersion = 5;
+constexpr int kCatalogCompilerVersion = 6;
 constexpr int kConflictsParameter = 3;
 constexpr std::array kIdentityColumns{
     ColumnSpec{
@@ -794,7 +794,8 @@ bool NullableCell(const ColumnSpec& column) {
                              column.type == ColumnType::kReference);
 }
 
-std::string CreateTableSql(const TableSpec& spec) {
+std::string CreateTableSql(const TableSpec& spec,
+                           std::span<const SourceTable> tables) {
   std::string sql = "CREATE TABLE " + Quoted(spec.name) + '(';
   for (const auto& column : spec.columns) {
     sql += Quoted(column.name);
@@ -817,6 +818,14 @@ std::string CreateTableSql(const TableSpec& spec) {
   for (const auto& column : spec.columns) {
     if (column.type == ColumnType::kReference &&
         column.references != kNativeTextCatalogId) {
+      // SQLite still opens the parent table when every child key is NULL.
+      if (column.optional &&
+          std::ranges::none_of(tables, [&](const auto& table) {
+            return table.source.spec.name == column.references;
+          })) {
+        sql += ",CHECK(" + Quoted(column.name) + " IS NULL)";
+        continue;
+      }
       sql += ",FOREIGN KEY(" + Quoted(column.name) + ") REFERENCES " +
              Quoted(column.references) +
              "(\"id\") DEFERRABLE INITIALLY DEFERRED";
@@ -1155,7 +1164,7 @@ std::expected<CatalogDatabase, std::string> CatalogDatabase::Compile(
     return std::unexpected(begin.error());
   }
   for (const auto& table : *tables) {
-    if (auto created = Execute(raw, CreateTableSql(table.source.spec));
+    if (auto created = Execute(raw, CreateTableSql(table.source.spec, *tables));
         !created) {
       return std::unexpected(created.error());
     }

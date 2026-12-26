@@ -37,7 +37,6 @@ constexpr std::size_t kActionRows = 24;
 constexpr std::int32_t kTitleRow = 3;
 constexpr std::int32_t kTitleX = 180;
 constexpr std::int32_t kTitleSlide = 24;
-constexpr std::uint16_t kFirstKey = 458;
 constexpr std::uint8_t kStackLimit = 100;
 constexpr std::int32_t kSortMenuBase = 45;
 constexpr std::int32_t kDiscardMenuId = 4;
@@ -229,15 +228,17 @@ const Items::MiscItem& MiscAt(InventoryTerminalHost& host, std::size_t slot) {
   if (misc == nullptr) host.Refuse("misc selection is missing");
   return *misc;
 }
-std::uint16_t MiscId(InventoryTerminalHost& host, std::size_t slot) {
+const Content::ItemDefinition& MiscDefinition(InventoryTerminalHost& host,
+                                              std::size_t slot) {
   const auto& inventory = host.Inventory();
   const auto ref = inventory.Items().Find(MiscAt(host, slot).definition);
   const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
   if (definition == nullptr) host.Refuse("misc definition is missing");
-  if (!definition->legacy_id) {
-    host.Refuse("misc item has no legacy action mapping");
-  }
-  return static_cast<std::uint16_t>(*definition->legacy_id);
+  return *definition;
+}
+bool IsKeyItem(const Content::ItemDefinition& item) {
+  return item.kind == Content::ItemKind::kKey ||
+         item.kind == Content::ItemKind::kSigil;
 }
 std::uint16_t ListedSlot(InventoryTerminalHost& host, Category category,
                          std::int32_t row) {
@@ -634,9 +635,10 @@ std::int32_t DiscardRestriction(InventoryTerminalHost& host, Category category,
       break;
     }
     case Category::kMisc:
-      restriction = MiscId(host, static_cast<std::size_t>(slot)) >= kFirstKey
-                        ? kDiscardKeyRestriction
-                        : 0;
+      restriction =
+          IsKeyItem(MiscDefinition(host, static_cast<std::size_t>(slot)))
+              ? kDiscardKeyRestriction
+              : 0;
       break;
     default:
       break;
@@ -674,7 +676,8 @@ void PopulateActions(InventoryNavigationState& state,
     if (context == ItemRowsContext::kLoot) {
       description = TerminalText::kUseProhibited;
       disabled = true;
-    } else if (MiscId(host, static_cast<std::size_t>(slot)) >= kFirstKey) {
+    } else if (MiscDefinition(host, static_cast<std::size_t>(slot))
+                   .use_action.empty()) {
       description = TerminalText::kCannotUse;
       disabled = true;
     } else if ((host.ActionFlags(host.MiscAction(
@@ -701,7 +704,7 @@ void PopulateActions(InventoryNavigationState& state,
       restriction != 0, restriction);
   if (category == Category::kMisc) {
     const bool disabled =
-        MiscId(host, static_cast<std::size_t>(slot)) >= kFirstKey;
+        IsKeyItem(MiscDefinition(host, static_cast<std::size_t>(slot)));
     add(InventoryAction::kDiscardAll, TerminalText::kDiscardAll,
         disabled ? TerminalText::kCannotDiscard
                  : TerminalText::kDiscardAllDescription,
@@ -713,12 +716,27 @@ void PopulateActions(InventoryNavigationState& state,
                      std::span(flags).first(count));
   state.step = kListActions;
 }
+std::int32_t ItemUseAction(InventoryTerminalHost& host,
+                           const Content::ItemDefinition& item) {
+  const auto* actions = host.Actions();
+  const auto action = actions && !item.use_action.empty()
+                          ? actions->RuntimeIndex(item.use_action)
+                          : std::nullopt;
+  if (!action) host.Refuse("selected item has no published use action");
+  return RankedItemAction(*action, [&host](int id) {
+    return host.ActionUnlocked(static_cast<std::uint32_t>(id));
+  });
+}
 void QueueItemUse(InventoryTerminalHost& host, std::uint16_t slot,
-                  std::uint8_t action) {
-  RequireSlot(host, Category::kMisc, slot);
-  host.Runtime().use.slot = static_cast<std::uint16_t>(slot - 1U);
-  host.Runtime().use.action = action;
-  host.Runtime().use.item = MiscId(host, slot - 1U);
+                  std::int32_t action) {
+  const auto item = RequireSlot(host, Category::kMisc, slot);
+  if (action != ItemUseAction(host, MiscDefinition(host, slot - 1U)) ||
+      (host.ActionFlags(action) & 2) != 0) {
+    host.Refuse("selected item action changed or is unavailable");
+  }
+  auto& use = host.Runtime().use;
+  use.action = action;
+  use.item = item;
 }
 std::int32_t RunAction(InventoryNavigationState& state,
                        InventoryTerminalHost& host, ItemRowsContext context,
@@ -811,18 +829,6 @@ void SearchParent(InventoryNavigationState& state, InventoryTerminalHost& host,
                                 kCursorPageShift);
   state.step = 1;
 }
-std::uint8_t ShortcutAction(InventoryTerminalHost& host, std::uint16_t item) {
-  const auto map = host.MiscActionMap();
-  const auto index = static_cast<std::uint32_t>(item - kFirstMiscActionItem);
-  if (index >= map.size()) host.Refuse("shortcut item outside its action map");
-  std::uint32_t action = map[index];
-  if (action - kFirstUpgradableAction < kUpgradableActionCount) {
-    for (int step = 0; step < kActionUpgradeSteps; ++step) {
-      if (host.ActionUnlocked(action)) ++action;
-    }
-  }
-  return static_cast<std::uint8_t>(action);
-}
 void PopulateShortcut(MiscShortcutState& state, InventoryTerminalHost& host) {
   const RowLease lease(host);
   TerminalRows rows(host.Capacity(Category::kMisc));
@@ -836,10 +842,10 @@ void PopulateShortcut(MiscShortcutState& state, InventoryTerminalHost& host) {
     RequireSlot(host, Category::kMisc, order[count]);
     const auto slot = order[count] - 1U;
     host.FormatMisc(slot, count, rows);
-    const auto item = MiscId(host, slot);
-    if (item < kFirstKey) state.actions[count] = ShortcutAction(host, item);
-    if ((host.Runtime().restrictions & kRestrictionMask) != 0 ||
-        item >= kFirstKey ||
+    const auto& item = MiscDefinition(host, slot);
+    const bool usable = !item.use_action.empty();
+    if (usable) state.actions[count] = ItemUseAction(host, item);
+    if ((host.Runtime().restrictions & kRestrictionMask) != 0 || !usable ||
         (host.ActionFlags(state.actions[count]) & 2) != 0) {
       rows.flags[count] |= 1;
     }
@@ -882,6 +888,9 @@ void ShortcutInput(MiscShortcutState& state, InventoryTerminalHost& host) {
     host.ClearExcept(Framework::kNoRow);
     host.DismissInformation();
     if (state.selected_row > 0) {
+      if ((host.Runtime().restrictions & kRestrictionMask) != 0) {
+        host.Refuse("item shortcut is restricted");
+      }
       QueueItemUse(
           host, ListedSlot(host, Category::kMisc, state.selected_row),
           state.actions[static_cast<std::size_t>(state.selected_row - 1)]);

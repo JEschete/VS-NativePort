@@ -188,13 +188,55 @@ TEST_CASE("F02553 refuses an unmapped misc action and releases its row storage",
   World world;
   Inventory::MiscShortcutState state{.step = 2};
   world.order[6][1] = 0;
-  world.ReplaceMisc(457);
+  world.ReplaceMisc(324);
+  world.actions.actions.at(225).id.clear();
   REQUIRE_THROWS(Inventory::UpdateMiscItemShortcut(state, world));
   REQUIRE_FALSE(world.rows_active);
   world.ReplaceMisc(323);
   Inventory::UpdateMiscItemShortcut(state, world);
   REQUIRE(state.step == 3);
   REQUIRE_FALSE(world.rows_active);
+}
+
+TEST_CASE("The shortcut keeps the chosen stack and action through unloading",
+          "[menu-inventory-terminal][native-item-use]") {
+  World world;
+  Inventory::MiscShortcutState state{.step = 2};
+  world.order[6][1] = 0;
+  auto& original = world.actions.actions.at(224);
+  world.actions.native_actions.push_back(original);
+  original.id = "action.other";
+  world.action_flags.push_back(0);
+  Inventory::UpdateMiscItemShortcut(state, world);
+  world.selected_result = 0;
+  const auto chosen = world.Item(Category::kMisc);
+  Inventory::UpdateMiscItemShortcut(state, world);
+  REQUIRE(state.step == 4);
+  CHECK(world.runtime.use.item == chosen);
+  CHECK(world.runtime.use.action == 256);
+  world.ReplaceMisc(324);
+  world.text_unloaded = true;
+  Inventory::UpdateMiscItemShortcut(state, world);
+  REQUIRE(world.runtime.use.item);
+  if (!world.runtime.use.item) return;
+  CHECK_FALSE(world.inventory.Consume(*world.runtime.use.item));
+  CHECK(world.Misc().count == 10);
+}
+
+TEST_CASE("A disabled or changed shortcut cannot dispatch a stale action",
+          "[menu-inventory-terminal][native-item-use]") {
+  World world;
+  Inventory::MiscShortcutState state{.step = 2};
+  world.order[6][1] = 0;
+  Inventory::UpdateMiscItemShortcut(state, world);
+  SECTION("key item") { world.ReplaceMisc(458); }
+  SECTION("other binding") { world.ReplaceMisc(324); }
+  SECTION("insufficient MP") { world.action_flags.at(224) = 2; }
+  SECTION("restricted") { world.runtime.restrictions = 1; }
+  world.selected_result = 0;
+  REQUIRE_THROWS(Inventory::UpdateMiscItemShortcut(state, world));
+  CHECK_FALSE(world.runtime.use.item);
+  CHECK(world.Misc().count == 10);
 }
 
 TEST_CASE("F02553 misc shortcut waits for unloading before queuing an item",

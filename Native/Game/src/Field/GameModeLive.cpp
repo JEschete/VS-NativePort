@@ -154,9 +154,7 @@ ActionMenuResult ActionMenuResultOf(
       Menu::Magic::UnpackTeleportDestination(selection.execute_ability);
   return ActionMenuResult{
       .kind = selection.selection_kind,
-      .action_id = Menu::Framework::ExecuteAbilityAction(
-          selection, selection.selection_kind ==
-                         static_cast<std::int16_t>(ActionMenuChoice::kItem)),
+      .action_id = Menu::Framework::ExecuteAbilityAction(selection),
       .location_id = teleport.location,
       .tile_x = teleport.tile_x,
       .tile_z = teleport.tile_z,

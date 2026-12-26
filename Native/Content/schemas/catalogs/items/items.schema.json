@@ -50,6 +50,14 @@
       "references": "text.catalog.en",
       "optional": true,
       "description": "Native text name ID; empty only for an identity-only definition. The display_name label is not runtime text."
+    },
+    {
+      "name": "use_action",
+      "type": "reference",
+      "references": "actions",
+      "optional": true,
+      "allow_none": true,
+      "description": "Action ID invoked by a consumable or grimoire. Empty means no use action; none clears an inherited binding."
     }
   ]
 }

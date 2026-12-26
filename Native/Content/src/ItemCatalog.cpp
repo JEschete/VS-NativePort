@@ -59,11 +59,20 @@ constexpr std::array kColumns{
                    "Native text name ID; empty only for an identity-only "
                    "definition. The display_name label is not runtime text.",
                .optional = true},
+    ColumnSpec{.name = "use_action",
+               .type = ColumnType::kReference,
+               .references = "actions",
+               .description =
+                   "Action ID invoked by a consumable or grimoire. Empty "
+                   "means no use action; none clears an inherited binding.",
+               .optional = true,
+               .allow_none = true},
 };
 constexpr std::array<std::string_view, 1> kKey{"id"};
 constexpr std::size_t kLegacyAt = 1;
 constexpr std::size_t kKindAt = 2;
 constexpr std::size_t kNameAt = 3;
+constexpr std::size_t kUseActionAt = 4;
 constexpr TableSpec kSpec = {
     .name = "items",
     .description =
@@ -91,7 +100,10 @@ std::expected<ItemCatalog, std::string> FromRows(
                           : std::optional(static_cast<std::uint32_t>(
                                 row.values.at(kLegacyAt))),
          .kind = static_cast<ItemKind>(row.values.at(kKindAt)),
-         .name = row.cells.at(kNameAt)});
+         .name = row.cells.at(kNameAt),
+         .use_action = row.cells.at(kUseActionAt) == kNoneReference
+                           ? std::string{}
+                           : row.cells.at(kUseActionAt)});
   }
   auto catalog = ItemCatalog::Create(std::move(definitions));
   if (!catalog) {
@@ -136,6 +148,15 @@ std::expected<ItemCatalog, std::string> ItemCatalog::Create(
     if (!definition.name.empty() && !IsContentId(definition.name)) {
       return std::unexpected(std::format("item {}: name '{}' is not a text id",
                                          definition.id, definition.name));
+    }
+    if (!definition.use_action.empty() &&
+        ((!IsContentId(definition.use_action) ||
+          definition.use_action == kNoneReference) ||
+         (definition.kind != ItemKind::kConsumable &&
+          definition.kind != ItemKind::kGrimoire))) {
+      return std::unexpected(
+          std::format("item {}: invalid use_action '{}' for {}", definition.id,
+                      definition.use_action, ItemKindName(definition.kind)));
     }
     if (std::ranges::find(kItemKindRanges, definition.kind,
                           &ItemKindRange::kind) == kItemKindRanges.end()) {
@@ -283,12 +304,12 @@ std::string FormatItems(std::span<const ItemRow> rows) {
   }
   records.front().emplace_back("display_name");
   for (const auto& row : rows) {
-    records.push_back({row.definition.id,
-                       row.definition.legacy_id
-                           ? std::to_string(*row.definition.legacy_id)
-                           : std::string{},
-                       std::string(ItemKindName(row.definition.kind)),
-                       row.definition.name, row.display_name});
+    records.push_back(
+        {row.definition.id,
+         row.definition.legacy_id ? std::to_string(*row.definition.legacy_id)
+                                  : std::string{},
+         std::string(ItemKindName(row.definition.kind)), row.definition.name,
+         row.definition.use_action, row.display_name});
   }
   return FormatCsv(records);
 }
