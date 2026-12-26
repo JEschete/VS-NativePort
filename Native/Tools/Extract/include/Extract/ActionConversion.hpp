@@ -60,6 +60,7 @@ struct ImportedActions {
 // DecodeActions of the action table inside SLUS_010.40.
 [[nodiscard]] std::expected<ImportedActions, std::string> DecodeDiscActions(
     const SourceFile& executable);
+// Refuses extra actions and values the original record would truncate.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 ReconstructActionSource(const ImportedActions& imported);
 [[nodiscard]] std::string FormatActionProvenance(

@@ -204,6 +204,8 @@ Rules beyond the schemas:
 - `catalogs\battle\import\actions.json` holds the bits the catalog does not keep: the four unread AI bits, the
   reserved flag nibble, the reserved word and the bytes after each name's terminator. The importer refuses a source
   whose hit codes have no name (effects 70-127, prerequisite codes 40-63, stat calculators 27-63).
+  Offline reconstruction rejects extra native actions, fields that would be truncated and explicit hits that
+  would encode as the absent-hit word. It never silently drops an authored row.
 
 **Runtime:** battle code reads the immutable `ActionRule` from the active layered catalog through
 `Battle/ActionCatalogLive.hpp` (`LiveActionRule`, `RequireLiveActionRule`): cost, hit dispatch, prerequisites, stat

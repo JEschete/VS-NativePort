@@ -178,6 +178,30 @@ std::uint32_t PackedShape(const Content::ActionVolume& volume) {
   return Place(volume.shape, kShape) | Place(volume.angle, kAngle);
 }
 
+std::expected<void, std::string> CheckRecordFields(
+    const Content::ActionRule& rule, const ActionSourceRecord& original) {
+  constexpr auto kBehavior =
+      Content::kBehaviorAiMask | Content::kBehaviorMenuAction |
+      Content::kBehaviorHitsFirstObstruction | Content::kBehaviorStartsUnlocked;
+  const auto fits_volume = [](const Content::ActionVolume& volume) {
+    return volume.shape <= Mask(kShape) && volume.angle <= Mask(kAngle);
+  };
+  if (rule.kind > Mask(kKind) || rule.category > Mask(kCategory) ||
+      rule.camera_zoom > Mask(kCameraZoom) || (rule.behavior & ~kBehavior) ||
+      !fits_volume(rule.range) || !fits_volume(rule.area)) {
+    return std::unexpected(std::format(
+        "action '{}': kind, category, zoom, behavior or volume exceeds the "
+        "original record",
+        rule.id));
+  }
+  if (original.unused_ai_bits > kUnusedAiMask ||
+      original.reserved_d_bit0 > Mask(kReservedD)) {
+    return std::unexpected(std::format(
+        "action '{}': invalid reserved bits in import provenance", rule.id));
+  }
+  return {};
+}
+
 std::expected<void, std::string> Write(const std::filesystem::path& root,
                                        const ImportedActions& imported,
                                        std::string_view hash, bool preserve) {
@@ -464,11 +488,19 @@ std::expected<ImportedActions, std::string> DecodeActions(
 
 std::expected<std::vector<std::byte>, std::string> ReconstructActionSource(
     const ImportedActions& imported) {
+  if (!imported.definitions.native_actions.empty()) {
+    return std::unexpected(
+        std::format("action '{}': native-only action has no original record",
+                    imported.definitions.native_actions.front().id));
+  }
   std::vector<std::byte> bytes;
   bytes.reserve(kActionSourceBytes);
   for (std::size_t index = 0; index < Content::kActionCount; ++index) {
     const auto& rule = imported.definitions.actions[index];
     const auto& original = imported.originals[index];
+    if (auto valid = CheckRecordFields(rule, original); !valid) {
+      return std::unexpected(valid.error());
+    }
     const auto name = Content::EncodeActionName(rule.name);
     if (!name) return std::unexpected(name.error());
     const auto end = std::ranges::find(*name, kTerminator);
@@ -511,8 +543,17 @@ std::expected<std::vector<std::byte>, std::string> ReconstructActionSource(
            kHalfBytes);
     Append(bytes, std::bit_cast<std::uint32_t>(original.reserved10),
            kWordBytes);
-    for (const auto& hit : rule.hits) {
-      Append(bytes, hit ? HitWord(*hit) : 0, kWordBytes);
+    for (std::size_t slot = 0; slot < rule.hits.size(); ++slot) {
+      const auto& hit = rule.hits[slot];
+      const auto word = hit ? HitWord(*hit) : 0;
+      // A zero word means no hit, not a present hit with zero fields.
+      if (HitOf(word) != hit) {
+        return std::unexpected(
+            std::format("action '{}': hit {} cannot be represented by the "
+                        "original hit word",
+                        rule.id, slot + 1));
+      }
+      Append(bytes, word, kWordBytes);
     }
     bytes.insert(bytes.end(), name->begin(),
                  name->begin() + static_cast<std::ptrdiff_t>(text));

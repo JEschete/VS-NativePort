@@ -275,6 +275,35 @@ TEST_CASE("Action source refuses malformed and unrebuildable bytes",
   CHECK_FALSE(extract::ReconstructActionSource(*lost_tail));
 }
 
+TEST_CASE("Action export refuses native-only records instead of dropping them",
+          "[action-catalog]") {
+  auto imported = support::SyntheticActions();
+  imported.definitions.native_actions.emplace_back().id = "action.extra";
+  const auto result = extract::ReconstructActionSource(imported);
+  REQUIRE_FALSE(result);
+  CHECK(result.error().contains("action.extra"));
+}
+
+TEST_CASE("Action export refuses lossy packed fields and absent-hit aliases",
+          "[action-catalog]") {
+  auto imported = support::SyntheticActions();
+  auto& rule = imported.definitions.actions[kFirstWithHit];
+  REQUIRE(rule.hits[0]);
+  if (!rule.hits[0]) return;
+  SECTION("four-bit category") { rule.category = 16; }
+  SECTION("range angle") { rule.range.angle = 32; }
+  SECTION("area shape") { rule.area.shape = 8; }
+  SECTION("unknown behavior") { rule.behavior |= 1U << 20; }
+  SECTION("AI provenance") {
+    imported.originals[kFirstWithHit].unused_ai_bits = 16;
+  }
+  SECTION("five-bit factor") { rule.hits[0]->stat_factor = 32; }
+  SECTION("empty second hit") { rule.hits[1] = content::ActionHit{}; }
+  const auto result = extract::ReconstructActionSource(imported);
+  REQUIRE_FALSE(result);
+  CHECK(result.error().contains(rule.id));
+}
+
 TEST_CASE("Action source refuses codes the schema cannot name",
           "[action-catalog]") {
   constexpr std::uint8_t kUnnamed = 63;
