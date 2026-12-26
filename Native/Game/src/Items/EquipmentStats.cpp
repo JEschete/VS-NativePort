@@ -2,7 +2,6 @@
 #include "Items/EquipmentStats.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -126,8 +125,6 @@ ItemsStatus BuildWeaponStatsFromParts(WeaponLoadout& target,
   target.blade = source.blade;
   target.grip = source.grip;
   target.gems = source.gems;
-  target.weapon_model_id =
-      static_cast<std::uint8_t>(source.blade.weapon_model_id);
   target.drop_rate = source.drop_rate;
   target.inventory_item = source.inventory_item;
   target.blade.material = source.material;
@@ -161,8 +158,6 @@ void BuildShieldStatsFromParts(ShieldLoadout& target,
                                const ShieldSpawnLoadout& source) {
   target.base = source.base;
   target.gems = source.gems;
-  target.weapon_model_id =
-      static_cast<std::uint8_t>(source.base.weapon_model_id);
   target.drop_rate = source.drop_rate;
   target.inventory_item = source.inventory_item;
   target.base.material = source.material;
@@ -259,6 +254,7 @@ Result ReadEquipmentIdentity(EquipmentPart& target, std::string_view id,
   }
   target.definition = definition->id;
   target.kind = definition->kind;
+  target.appearance.reset();
   target.id = static_cast<std::uint16_t>(definition->legacy_id.value_or(0));
   target.inventory_item.reset();
   return {};
@@ -294,6 +290,19 @@ std::expected<std::string, std::string> EquipmentDefinition(
 }
 
 namespace {
+Result BindAppearance(EquipmentPart& part, const Content::ItemCatalog& catalog,
+                      std::string_view material, std::uint8_t import_model) {
+  const auto ref = catalog.Find(part.definition);
+  if (!ref) return std::unexpected("missing equipment appearance definition");
+  part.import_model = import_model;
+  if (!catalog.Get(*ref)->model.empty()) {
+    auto binding = catalog.Appearance(*ref, material);
+    if (!binding) return std::unexpected(binding.error());
+    part.appearance = std::move(*binding);
+  }
+  return {};
+}
+
 std::expected<std::uint8_t, std::string> MaterialNumber(
     std::string_view id, const Content::ItemCatalog& catalog) {
   const auto* material = catalog.Material(id);
@@ -385,7 +394,9 @@ std::expected<void, std::string> ReadInventoryBladeStats(
   if (!identity) return identity;
   const auto material = MaterialNumber(source.material, catalog);
   if (!material) return std::unexpected(material.error());
-  part.weapon_model_id = std::bit_cast<std::int8_t>(source.model);
+  if (auto bound = BindAppearance(part, catalog, source.material, source.model);
+      !bound)
+    return bound;
   part.category = source.category;
   ReadWornStats(part, source);
   ReadAttributes(part, source);
@@ -429,7 +440,9 @@ std::expected<void, std::string> ReadInventoryArmorStats(
   if (!identity) return identity;
   const auto material = MaterialNumber(source.material, catalog);
   if (!material) return std::unexpected(material.error());
-  part.weapon_model_id = std::bit_cast<std::int8_t>(source.model);
+  if (auto bound = BindAppearance(part, catalog, source.material, source.model);
+      !bound)
+    return bound;
   part.category = source.category;
   ReadWornStats(part, source);
   part.gem_slots = source.gem_capacity;
@@ -762,7 +775,7 @@ std::expected<void, std::string> WriteInventoryBladeStats(
   if (!material) return std::unexpected(material.error());
   auto item = target;
   item.definition = *definition;
-  item.model = std::bit_cast<std::uint8_t>(source.weapon_model_id);
+  item.model = source.import_model;
   item.category = source.category;
   WriteWornStats(item, source);
   WriteAttributes(item, source);
@@ -824,7 +837,7 @@ std::expected<void, std::string> WriteInventoryArmorStats(
   if (!material) return std::unexpected(material.error());
   auto item = target;
   item.definition = *definition;
-  item.model = std::bit_cast<std::uint8_t>(source.weapon_model_id);
+  item.model = source.import_model;
   item.category = source.category;
   WriteWornStats(item, source);
   item.gem_capacity = source.gem_slots;

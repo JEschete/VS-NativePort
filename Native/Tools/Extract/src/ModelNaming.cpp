@@ -207,9 +207,11 @@ std::string WeaponPath(std::uint8_t model) {
                      Content::kWepExtension);
 }
 
+}  // namespace
+
 // The workshop's blades, then its shields, with the WEP model each shows;
 // nothing unless ITEMNAME.BIN and both SYD files are extracted.
-Result<std::vector<WorkshopModelName>> ReadWorkshop(
+Result<std::vector<WorkshopModelName>> ReadWorkshopModels(
     const fs::path& root, std::span<const DataStore::Entry> entries) {
   using Content::WorkshopKind;
   constexpr std::array kKinds{WorkshopKind::kBlade, WorkshopKind::kShield};
@@ -227,21 +229,27 @@ Result<std::vector<WorkshopModelName>> ReadWorkshop(
     auto source = ReadSource(root, Content::LayoutOf(kind).source);
     if (!source) return std::unexpected(source.error());
     auto table = DecodeSydRecipes(kind, source->bytes);
-    if (!table) continue;
+    if (!table) return std::unexpected(table.error());
     for (const Content::BladeResult& blade : table->blades) {
-      if (blade.legacy_id == 0) continue;
-      names.push_back(
-          {.name = item(blade.legacy_id), .weapon = WeaponPath(blade.model)});
+      if (blade.legacy_id == 0 ||
+          (blade.model == 0 && item(blade.legacy_id) == kUntitledName)) {
+        continue;
+      }
+      names.push_back({.name = item(blade.legacy_id),
+                       .weapon = WeaponPath(blade.model),
+                       .item = blade.legacy_id});
     }
     for (const Content::PieceResult& piece : table->pieces) {
       if (piece.legacy_id == 0) continue;
       names.push_back({.name = item(piece.legacy_id + kEquipmentItemBase),
-                       .weapon = WeaponPath(piece.model)});
+                       .weapon = WeaponPath(piece.model),
+                       .item = piece.legacy_id + kEquipmentItemBase});
     }
   }
   return names;
 }
 
+namespace {
 // --- Upgrading a manifest's ids.
 
 // The converter versions that wrote the ids the disc files suggest, and the
@@ -782,7 +790,7 @@ Result<ModelIdentities> ReadModelIdentities(
     if (!read) return std::unexpected(read.error());
     templates = *std::move(read);
   }
-  auto workshop = ReadWorkshop(root, entries);
+  auto workshop = ReadWorkshopModels(root, entries);
   if (!workshop) return std::unexpected(workshop.error());
   return NameModels(characters, weapons, templates, *workshop);
 }

@@ -84,7 +84,7 @@ static_assert(std::is_trivially_copyable_v<Weapon>);
 
 [[nodiscard]] constexpr EquipmentPart Decode(const Part& source) {
   return {.id = source.id,
-          .weapon_model_id = source.weapon_model_id,
+          .import_model = static_cast<std::uint8_t>(source.weapon_model_id),
           .category = source.category,
           .strength = source.strength,
           .intelligence = source.intelligence,

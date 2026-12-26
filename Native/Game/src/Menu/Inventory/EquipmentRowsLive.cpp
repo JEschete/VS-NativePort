@@ -386,11 +386,15 @@ void SetLiveAccessoryPreviewStats(int accessory_id) {
 }
 
 int ReloadLiveEquipmentModels(int category, int wep_id, int material) {
+  return ReloadLiveEquipmentChoice({category, wep_id, material});
+}
+
+int ReloadLiveEquipmentChoice(const EquipmentModelChoice& choice) {
   auto step = VS::Content::objectDataLoadStep;
   static EquipmentModelReloadState reload_state;
   LiveModelHost host;
-  const ModelReload result = ReloadEquipmentModels(
-      step, reload_state, host, {category, wep_id, material});
+  const ModelReload result =
+      ReloadEquipmentModels(step, reload_state, host, choice);
   VS::Content::objectDataLoadStep = step;
   if (result == ModelReload::kRefused) {
     Refuse(

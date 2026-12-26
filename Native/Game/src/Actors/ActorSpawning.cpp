@@ -22,6 +22,7 @@ namespace VS::Actors {
 namespace {
 using Content::ActorAssetKind;
 using Content::ActorAssetRequest;
+using Appearance = std::optional<Content::EquipmentAppearance>;
 
 constexpr int kSpawnFlagKindMask = 0x3;
 constexpr int kSpawnFlagDrawn = 1;
@@ -331,15 +332,15 @@ bool ApplyTemplate(ActorSpawnHost& host, std::size_t slot,
       ModelLoadRequest(index, model_id, placement, flags), actor);
 }
 
-[[nodiscard]] ActorAssetRequest EquipmentLoadRequest(std::size_t slot,
-                                                     int model_id,
-                                                     EquipmentHand hand,
-                                                     int material) {
+[[nodiscard]] ActorAssetRequest EquipmentLoadRequest(
+    std::size_t slot, int model_id, EquipmentHand hand, int material,
+    const Appearance& appearance) {
   const ActorRecordPart part = hand == EquipmentHand::kWeapon
                                    ? ActorRecordPart::kWeapon
                                    : ActorRecordPart::kShield;
   ActorAssetRequest request{};
   request.kind = static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelLoad);
+  request.appearance = appearance;
   request.target_slot =
       static_cast<std::int8_t>(ActorPartRecordSlot(slot, part));
   request.model_id = static_cast<std::int16_t>(model_id);
@@ -351,8 +352,9 @@ bool ApplyTemplate(ActorSpawnHost& host, std::size_t slot,
 }
 
 void QueueEquipment(ActorSpawnHost& host, SpawnedActor actor, int actor_id,
-                    int model_id, EquipmentHand hand, int material) {
-  if (model_id == kUnchangedEquipment) {
+                    int model_id, EquipmentHand hand, int material,
+                    const Appearance& appearance = {}) {
+  if (!appearance && model_id == kUnchangedEquipment) {
     return;
   }
   const std::int64_t slot = (static_cast<std::int64_t>(actor_id) * 2) +
@@ -362,11 +364,11 @@ void QueueEquipment(ActorSpawnHost& host, SpawnedActor actor, int actor_id,
     return;
   }
   host.ReleaseWeaponModel(actor, static_cast<int>(slot));
-  if (model_id == 0) {
+  if (!appearance && model_id == 0) {
     return;
   }
   const ActorAssetRequest request = EquipmentLoadRequest(
-      static_cast<std::size_t>(actor_id), model_id, hand, material);
+      static_cast<std::size_t>(actor_id), model_id, hand, material, appearance);
   // Native (#48): scripts load equipment for published actors, so the actor
   // owns the load and removal cancels it before the equipment memory goes.
   // The actor provides that memory when the record binds.
@@ -377,8 +379,9 @@ void QueueEquipment(ActorSpawnHost& host, SpawnedActor actor, int actor_id,
                                            ActorSpawnHost& host,
                                            SpawnedActor actor, std::size_t slot,
                                            int model_id, EquipmentHand hand,
-                                           int material) {
-  if (model_id == kUnchangedEquipment) {
+                                           int material,
+                                           const Appearance& appearance) {
+  if (!appearance && model_id == kUnchangedEquipment) {
     return true;
   }
   const ActorRecordPart part = hand == EquipmentHand::kWeapon
@@ -390,11 +393,11 @@ void QueueEquipment(ActorSpawnHost& host, SpawnedActor actor, int actor_id,
     return false;
   }
   host.ReleaseWeaponModel(actor, static_cast<int>(record));
-  if (model_id == 0) {
+  if (!appearance && model_id == 0) {
     return true;
   }
   ActorAssetRequest request =
-      EquipmentLoadRequest(slot, model_id, hand, material);
+      EquipmentLoadRequest(slot, model_id, hand, material, appearance);
   return assets.Submit(part, request);
 }
 
@@ -411,7 +414,7 @@ void ReleaseEquippedAssets(ActorSpawnHost& host, SpawnedActor actor,
 [[nodiscard]] SpawnedActor AllocateEquipped(
     ActorSpawnHost& host, std::size_t slot, int model_id, int blade_model,
     int blade_material, int shield_model, int shield_material,
-    SpawnPlacement placement, int flags) {
+    SpawnPlacement placement, int flags, const AshleyEquipment* inventory) {
   const SpawnedActor actor =
       host.Allocate({.shape = ActorShape::kEquipped,
                      .model_id = static_cast<std::uint16_t>(model_id)},
@@ -421,7 +424,9 @@ void ReleaseEquippedAssets(ActorSpawnHost& host, SpawnedActor actor,
     return SpawnedActor::kNone;
   }
   const std::uint8_t category =
-      EquippedWeaponCategory(blade_model, host.WeaponCategoryBounds());
+      inventory && inventory->blade_appearance
+          ? inventory->blade_category
+          : EquippedWeaponCategory(blade_model, host.WeaponCategoryBounds());
   host.SetEquippedWeaponCategory(actor, category);
   OwnedSpawnAssets assets(host, actor, slot);
   ActorAssetRequest model =
@@ -429,12 +434,14 @@ void ReleaseEquippedAssets(ActorSpawnHost& host, SpawnedActor actor,
   bool submitted = assets.Submit(ActorRecordPart::kBody, model);
   if (submitted && model_id != kBareModel) {
     host.QueueBaseSequence(actor, slot);
-    submitted = SubmitEquippedEquipment(assets, host, actor, slot, blade_model,
-                                        EquipmentHand::kWeapon, blade_material);
+    submitted = SubmitEquippedEquipment(
+        assets, host, actor, slot, blade_model, EquipmentHand::kWeapon,
+        blade_material, inventory ? inventory->blade_appearance : std::nullopt);
     if (submitted) {
-      submitted =
-          SubmitEquippedEquipment(assets, host, actor, slot, shield_model,
-                                  EquipmentHand::kShield, shield_material);
+      submitted = SubmitEquippedEquipment(
+          assets, host, actor, slot, shield_model, EquipmentHand::kShield,
+          shield_material,
+          inventory ? inventory->shield_appearance : std::nullopt);
     }
     if (submitted) {
       host.QueueWeaponSequence(actor, slot, category, flags);
@@ -644,8 +651,10 @@ std::optional<AshleyEquipment> ChooseAshleyEquipment(
         !Items::WithActorReach(weapon.range, reach)) {
       return std::nullopt;
     }
-    equipment.blade_model =
-        static_cast<std::uint8_t>(weapon.blade.weapon_model_id);
+    equipment.blade_model = weapon.blade.import_model;
+    equipment.blade_appearance = weapon.blade.appearance;
+    if (equipment.blade_appearance)
+      equipment.blade_category = weapon.blade.category;
     equipment.blade_material = weapon.blade.material;
   }
   for (const auto& entry : inventory.State().shields) {
@@ -657,8 +666,8 @@ std::optional<AshleyEquipment> ChooseAshleyEquipment(
         !Items::LoadInventoryShieldStats(shield, equipment.shield, inventory)) {
       return std::nullopt;
     }
-    equipment.shield_model =
-        static_cast<std::uint8_t>(shield.base.weapon_model_id);
+    equipment.shield_model = shield.base.import_model;
+    equipment.shield_appearance = shield.base.appearance;
     equipment.shield_material = shield.base.material;
   }
   return equipment;
@@ -822,14 +831,16 @@ SpawnedActor AllocateActorWithEquipment(ActorSpawnHost& host, int actor_id,
                                         int model_id, int blade_model,
                                         int blade_material, int shield_model,
                                         int shield_material,
-                                        SpawnPlacement placement, int flags) {
+                                        SpawnPlacement placement, int flags,
+                                        const AshleyEquipment* inventory) {
   const std::optional<std::size_t> slot = CheckedSlot(host, actor_id);
   if (!slot || host.ActorAt(*slot) != SpawnedActor::kNone ||
       *slot >= kEquippedActorSlots) {
     return SpawnedActor::kNone;
   }
   return AllocateEquipped(host, *slot, model_id, blade_model, blade_material,
-                          shield_model, shield_material, placement, flags);
+                          shield_model, shield_material, placement, flags,
+                          inventory);
 }
 
 // decomp: BATTLE.PRG func_800773BC (src/BATTLE/BATTLE.PRG/146C.c:6352)
@@ -858,7 +869,8 @@ SpawnedActor CreateActorWithEquipment(ActorSpawnHost& host, int actor_id,
                                       int model_id, int blade_model,
                                       int blade_material, int shield_model,
                                       int shield_material,
-                                      SpawnPlacement placement, int flags) {
+                                      SpawnPlacement placement, int flags,
+                                      const AshleyEquipment* inventory) {
   const std::optional<std::size_t> slot = CheckedSlot(host, actor_id);
   if (!slot || host.ActorAt(*slot) != SpawnedActor::kNone ||
       *slot >= kEquippedActorSlots) {
@@ -869,7 +881,7 @@ SpawnedActor CreateActorWithEquipment(ActorSpawnHost& host, int actor_id,
   }
   const SpawnedActor actor = AllocateActorWithEquipment(
       host, actor_id, model_id, blade_model, blade_material, shield_model,
-      shield_material, placement, flags);
+      shield_material, placement, flags, inventory);
   if (actor == SpawnedActor::kNone) {
     return SpawnedActor::kNone;
   }
@@ -890,6 +902,16 @@ struct RoomEnemyParts {
   bool common_animation = false;
 };
 
+bool HasBladeModel(const CharacterTemplate& character) {
+  return character.blade_model != 0 ||
+         (character.equipment && character.equipment->weapon.blade.appearance);
+}
+
+bool HasShieldModel(const CharacterTemplate& character) {
+  return character.shield_model != 0 ||
+         (character.equipment && character.equipment->shield.base.appearance);
+}
+
 // Native (#200): a room enemy loads only from its native archetype; the ZUD
 // file read and section parse are retired.
 [[nodiscard]] const NativeRoomEnemyAssets* RoomEnemySource(
@@ -897,8 +919,8 @@ struct RoomEnemyParts {
   const auto& native = character.native_assets;
   if (!native || !native->archetype || !native->archetype->body ||
       (character.model_id != kBareModel && !native->secondary_body &&
-       ((character.blade_model != 0 && !native->archetype->weapon) ||
-        (character.shield_model != 0 && !native->archetype->shield)))) {
+       ((HasBladeModel(character) && !native->archetype->weapon) ||
+        (HasShieldModel(character) && !native->archetype->shield)))) {
     host.Refuse(SpawnRefusal::kNativeAssets);
     return nullptr;
   }
@@ -932,6 +954,9 @@ struct RoomEnemyParts {
           static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
       request.data = Content::AssetAddress::kNone;
       request.native_weapon = native.archetype->weapon;
+      request.appearance = character.equipment
+                               ? character.equipment->weapon.blade.appearance
+                               : std::nullopt;
       request.model_id = character.blade_model;
       request.sub_kind = slot_byte;
       request.texture_slot = kWeaponTextureSlot;
@@ -943,6 +968,9 @@ struct RoomEnemyParts {
           static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelParse);
       request.data = Content::AssetAddress::kNone;
       request.native_weapon = native.archetype->shield;
+      request.appearance = character.equipment
+                               ? character.equipment->shield.base.appearance
+                               : std::nullopt;
       request.model_id = character.shield_model;
       request.sub_kind = slot_byte;
       request.texture_slot = kShieldTextureSlot;
@@ -951,6 +979,7 @@ struct RoomEnemyParts {
     }
   }
   request.native_weapon.reset();
+  request.appearance.reset();
   if (parts.battle_animation) {
     request.kind = static_cast<std::uint8_t>(ActorAssetKind::kSequenceParse);
     request.data = Content::AssetAddress::kNone;
@@ -1068,10 +1097,8 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
       native->archetype->battle_animation != nullptr;
   parts.common_animation =
       !parts.bare && native->archetype->common_animation != nullptr;
-  parts.weapon =
-      !parts.bare && !parts.second_body && character.blade_model != 0;
-  parts.shield =
-      !parts.bare && !parts.second_body && character.shield_model != 0;
+  parts.weapon = !parts.bare && !parts.second_body && HasBladeModel(character);
+  parts.shield = !parts.bare && !parts.second_body && HasShieldModel(character);
 
   const SpawnedActor actor = host.AllocateRoomEnemy(
       {.shape = parts.second_body ? ActorShape::kSecondaryBody
@@ -1082,7 +1109,7 @@ SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
     host.Refuse(SpawnRefusal::kAllocation);
     return SpawnedActor::kNone;
   }
-  const std::uint8_t category = character.blade_model != 0
+  const std::uint8_t category = HasBladeModel(character)
                                     ? character.blade_category
                                     : kUnarmedWeaponCategory;
   host.SetEquippedWeaponCategory(actor, category);
@@ -1311,13 +1338,15 @@ void RefreshActorEquipmentModels(ActorSpawnHost& host, int actor_id) {
   }
   if (models->has_blade) {
     QueueEquipment(host, actor, actor_id, models->weapon_model,
-                   EquipmentHand::kWeapon, models->blade_material);
+                   EquipmentHand::kWeapon, models->blade_material,
+                   models->blade_appearance);
   } else {
     QueueEquipment(host, actor, actor_id, 0, EquipmentHand::kWeapon, 0);
   }
   if (models->has_shield) {
     QueueEquipment(host, actor, actor_id, models->shield_model,
-                   EquipmentHand::kShield, models->shield_material);
+                   EquipmentHand::kShield, models->shield_material,
+                   models->shield_appearance);
   } else {
     // The original's blade form (#302): the weapon slot is released again.
     QueueEquipment(host, actor, actor_id, 0, EquipmentHand::kWeapon, 0);
@@ -1355,7 +1384,8 @@ void SpawnAshleyWithEquipment(ActorSpawnHost& host) {
   }
   const SpawnedActor actor = CreateActorWithEquipment(
       host, kAshleySlot, 0, equipment->blade_model, equipment->blade_material,
-      equipment->shield_model, equipment->shield_material, kAshleyPlacement, 0);
+      equipment->shield_model, equipment->shield_material, kAshleyPlacement, 0,
+      &*equipment);
   if (actor == SpawnedActor::kNone) {
     host.Refuse(SpawnRefusal::kAshleyActor);
     return;

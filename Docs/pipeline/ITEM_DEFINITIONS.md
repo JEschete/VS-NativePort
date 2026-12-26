@@ -7,7 +7,7 @@
 `VS.Extract items <datadir>` (also part of `tables`) imports `MENU\ITEMNAME.BIN` and
 the item-specific descriptions from `MENU\ITEMHELP.BIN` into
 `catalogs\items\items.csv`, its schema and `catalogs\items\import\items.json`.
-Version 5 adds help references alongside names and consumable actions.
+Version 6 adds blade and shield model references alongside text and consumable actions.
 
 | Column | Contract |
 |---|---|
@@ -17,6 +17,7 @@ Version 5 adds help references alongside names and consumable actions.
 | `name` | Native text ID in `text.catalog.en`. Nonempty references must resolve after text layers are merged; an empty value explicitly retains an identity-only definition. |
 | `use_action` | An `actions.csv` ID for a consumable or grimoire. Leave empty for no action. In a layer, `none` clears an existing binding. Other kinds cannot bind use actions. |
 | `help` | Native text ID for the item-specific description. Empty means no item-specific help; `none` clears a layered binding. Shared stat and category templates are separate. |
+| `model` | Registered `weapon-models` ID for a blade or shield. Its material selects the named palette variant. Other kinds cannot specify a model. |
 | `display_name` | Informational label only. It is not a runtime name or an implicit presentation alias. |
 
 Multiple native definitions may have no import number. They do not share a
@@ -29,9 +30,9 @@ the resulting catalog before publishing its SQLite cache. A layer can add, for
 example:
 
 ```csv
-id,kind,name,help,_op
-blade.practice-knife,blade,text.item.blade.practice-knife.name,text.item.blade.practice-knife.help,add
-shield.practice-buckler,shield,text.item.shield.practice-buckler.name,,add
+id,kind,name,help,model,_op
+blade.practice-knife,blade,text.item.blade.practice-knife.name,text.item.blade.practice-knife.help,model.weapon.battle-knife,add
+shield.practice-buckler,shield,text.item.shield.practice-buckler.name,,model.weapon.buckler,add
 ```
 
 The layer must also supply these IDs in its `text\strings.en.json` overlay.
@@ -40,12 +41,16 @@ renaming an authored definition does not silently rename its imported text.
 Names preserve native spacing markup rather than the informational label's
 normalization. Native text and catalog references have no 24-byte record limit.
 
-Unforced conversion upgrades registered versions 1-4, preserving existing
+Unforced conversion upgrades registered versions 1-5, preserving existing
 cells, row/column order, labels and authored references. The importer fills a missing `use_action`
 column from original aliases and the action catalog, never from row order. Version 3 empty names stay
 empty. Only older tables initialize names through a known import alias.
 Base use actions must resolve in the base action table before publication. Bind
 an action introduced by a layer in that layer or a later one, not in the base CSV.
+The importer binds models from the original workshop records and registered model
+outputs, never by guessing a slug from the current item name. Run the model conversion
+before importing original blade and shield bindings. An explicit model is resolved
+by ID and never replaced by an instance's import number on a failed load.
 The v2 import document retains original name bytes, consumed text extents and earlier
 provenance metadata. When the source is present, its `help` section records the original
 table including padding, the source hash and the consumed extents of the bound entries.
@@ -80,6 +85,12 @@ Inventory and container category sorts for miscellaneous items use definition or
 in the merged catalog, not `legacy_id`. Equal definitions retain their previous
 relative order. Sorting by quantity uses the current stack count.
 
+The player model, preview and native save validator resolve the item model and the
+instance material's `appearance` together. Model numbers retained on imported
+instances are not hand selectors for a named model. A blade's combat category
+selects the stance regardless of the model shown. Model-less import fixtures and
+script requests still have an explicit numbered path.
+
 For example, a layer can set `id,use_action` to `consumable.cure-root,action.tonic` if its
 action table supplies `action.tonic`. The item list, shortcut and inspection use the resolved action.
 Original ranked spells advance through unlocked ranks; a native action never aliases those ranks by
@@ -87,5 +98,5 @@ its low byte. A stack with no binding is not usable.
 
 Item selections retain the full action index and the inventory's checked stack handle separately.
 Commit consumes that instance only. A cancelled or stale selection cannot spend a replacement stack.
-Names/help, workshop setup, loot, rename and numeric WEP appearance still
+Names/help, workshop setup, loot, rename and remaining numbered model readers still
 need native adoption and gameplay acceptance in [#648](https://github.com/JEschete/VS-NativePort/issues/648).

@@ -15,6 +15,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/TextCatalogRegistration.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -74,6 +75,14 @@ constexpr std::array kColumns{
                               "no item-specific help; none clears a binding.",
                .optional = true,
                .allow_none = true},
+    ColumnSpec{.name = "model",
+               .type = ColumnType::kReference,
+               .references = "weapon-models",
+               .description =
+                   "Registered blade or shield model ID. Its "
+                   "material variant comes from the equipped instance.",
+               .optional = true,
+               .allow_none = true},
 };
 constexpr std::array<std::string_view, 1> kKey{"id"};
 constexpr std::size_t kLegacyAt = 1;
@@ -81,6 +90,7 @@ constexpr std::size_t kKindAt = 2;
 constexpr std::size_t kNameAt = 3;
 constexpr std::size_t kUseActionAt = 4;
 constexpr std::size_t kHelpAt = 5;
+constexpr std::size_t kModelAt = 6;
 constexpr TableSpec kSpec = {
     .name = "items",
     .description =
@@ -114,7 +124,10 @@ std::expected<ItemCatalog, std::string> FromRows(
                            : row.cells.at(kUseActionAt),
          .help = row.cells.at(kHelpAt) == kNoneReference
                      ? std::string{}
-                     : row.cells.at(kHelpAt)});
+                     : row.cells.at(kHelpAt),
+         .model = row.cells.at(kModelAt) == kNoneReference
+                      ? std::string{}
+                      : row.cells.at(kModelAt)});
   }
   auto catalog = ItemCatalog::Create(std::move(definitions));
   if (!catalog) {
@@ -164,6 +177,14 @@ std::expected<ItemCatalog, std::string> ItemCatalog::Create(
         (!IsContentId(definition.help) || definition.help == kNoneReference)) {
       return std::unexpected(std::format("item {}: help '{}' is not a text id",
                                          definition.id, definition.help));
+    }
+    if (!definition.model.empty() &&
+        (!IsContentId(definition.model) || definition.model == kNoneReference ||
+         (definition.kind != ItemKind::kBlade &&
+          definition.kind != ItemKind::kShield))) {
+      return std::unexpected(std::format("item {}: invalid model '{}' for {}",
+                                         definition.id, definition.model,
+                                         ItemKindName(definition.kind)));
     }
     if (!definition.use_action.empty() &&
         ((!IsContentId(definition.use_action) ||
@@ -307,6 +328,38 @@ const ItemDefinition* ItemCatalog::Get(ItemRef ref) const {
   return &m_definitions_[ref.index];
 }
 
+std::expected<EquipmentAppearance, std::string> ItemCatalog::Appearance(
+    ItemRef item, std::string_view material) const {
+  const auto* part = Get(item);
+  if (!part) return std::unexpected("missing or foreign appearance item");
+  if (part->model.empty()) {
+    return std::unexpected(std::format("item '{}' has no model", part->id));
+  }
+  const auto* variant = Material(material);
+  if (!variant) {
+    return std::unexpected(
+        std::format("item '{}': unknown material '{}'", part->id, material));
+  }
+  return EquipmentAppearance{part->model, variant->appearance};
+}
+
+std::expected<void, std::string> ValidateItemModels(
+    const ItemCatalog& items, const ConversionManifest& manifest) {
+  const auto version = manifest.converters.find(kWepModelConverterName);
+  for (const auto& item : items.Definitions()) {
+    if (item.model.empty()) continue;
+    const auto* model = manifest.Find(item.model);
+    if (!model || model->converter != kWepModelConverterName ||
+        version == manifest.converters.end() ||
+        version->second != kWepModelConverterVersion) {
+      return std::unexpected(
+          std::format("item '{}': model '{}' is not a registered weapon model",
+                      item.id, item.model));
+    }
+  }
+  return {};
+}
+
 const TableSpec& ItemTableSpec() { return kSpec; }
 
 CatalogTableSource ItemCatalogSource() {
@@ -325,7 +378,8 @@ std::string FormatItems(std::span<const ItemRow> rows) {
          row.definition.legacy_id ? std::to_string(*row.definition.legacy_id)
                                   : std::string{},
          std::string(ItemKindName(row.definition.kind)), row.definition.name,
-         row.definition.use_action, row.definition.help, row.display_name});
+         row.definition.use_action, row.definition.help, row.definition.model,
+         row.display_name});
   }
   return FormatCsv(records);
 }

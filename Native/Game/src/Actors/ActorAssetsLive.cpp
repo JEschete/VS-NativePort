@@ -926,10 +926,19 @@ int RunLoader(ActorAssetHost& host, ActorAssetLoadState& state,
 
 bool ResolveNativeWeaponRequest(ActorAssetRequest& request) {
   constexpr std::int16_t kFirstInvalidWeaponModel = 0x80;
-  if (request.kind !=
-          static_cast<std::uint8_t>(ActorAssetKind::kWeaponModelLoad) ||
-      request.native_weapon || request.shared_weapon || request.model_id == 0 ||
-      request.model_id >= kFirstInvalidWeaponModel) {
+  const auto kind = static_cast<ActorAssetKind>(request.kind);
+  if (kind != ActorAssetKind::kWeaponModelLoad &&
+      !(kind == ActorAssetKind::kWeaponModelParse && request.appearance)) {
+    return true;
+  }
+  if (request.native_weapon &&
+      (!request.appearance ||
+       request.appearance->model == request.native_weapon->id)) {
+    return true;
+  }
+  if (!request.appearance && request.shared_weapon) return true;
+  if (!request.appearance &&
+      (request.model_id == 0 || request.model_id >= kFirstInvalidWeaponModel)) {
     return true;
   }
   const auto* store = DataStore::Get();
@@ -938,6 +947,17 @@ bool ResolveNativeWeaponRequest(ActorAssetRequest& request) {
     CountRefusal("native weapon request without conversion manifest",
                  request.model_id);
     return false;
+  }
+  if (request.appearance) {
+    const auto& id = request.appearance->model;
+    auto definition = LoadWeaponModelDefinition(*store, id);
+    if (!definition) {
+      Core::LogError("content", "weapon {}: {}", id, definition.error());
+      return false;
+    }
+    request.native_weapon = *std::move(definition);
+    request.appearance->model = request.native_weapon->id;
+    return true;
   }
   const auto source = std::format("OBJ/{:02X}.WEP", request.model_id);
   const ConversionOutput* found = nullptr;

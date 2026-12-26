@@ -154,6 +154,7 @@ struct EquipmentModelChoice {
   std::int32_t category = 0;
   std::int32_t model_id = 0;
   std::int32_t material = 0;
+  std::optional<Content::EquipmentAppearance> appearance{};
 };
 
 enum class ModelReload : std::uint8_t { kDone, kLoading, kRefused };

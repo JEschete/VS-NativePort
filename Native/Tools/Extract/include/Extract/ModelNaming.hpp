@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Content/DataStore.hpp"
 #include "Extract/RoomNaming.hpp"
@@ -89,7 +90,12 @@ struct TemplateModels {
 struct WorkshopModelName {
   std::string name;
   std::string weapon;  // OBJ/01.WEP
+  std::uint32_t item{};
 };
+
+[[nodiscard]] std::expected<std::vector<WorkshopModelName>, std::string>
+ReadWorkshopModels(const std::filesystem::path& root,
+                   std::span<const Content::DataStore::Entry> entries);
 
 // Names every model in `characters` and `weapons` (disc paths) from the
 // templates (in zone and template order) and the workshop results (blades,

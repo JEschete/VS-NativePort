@@ -473,19 +473,24 @@ void AddReloadTicket(EquipmentModelReloadState& state,
   state.request_refused = true;
 }
 
-std::optional<ActorAssetRequest> EquipmentModelRequest(EquipmentModelHost& host,
-                                                       std::int32_t model_id,
-                                                       std::int32_t material) {
-  if (model_id == 0) return std::nullopt;
-  const int index = ModelIndex(model_id);
+int PreviewIndex(const EquipmentModelChoice& choice) {
+  if (choice.appearance) return choice.category == 0 ? 1 : 0;
+  return ModelIndex(choice.model_id);
+}
+
+std::optional<ActorAssetRequest> EquipmentModelRequest(
+    EquipmentModelHost& host, const EquipmentModelChoice& choice) {
+  if (!choice.appearance && choice.model_id == 0) return std::nullopt;
+  const int index = PreviewIndex(choice);
   if (!host.HasEquipmentModelSlot(index)) return std::nullopt;
   ActorAssetRequest request{};
   request.kind = kEquipmentModelKind;
   request.target_slot = static_cast<std::int8_t>(index);
-  request.model_id = static_cast<std::int16_t>(model_id);
+  request.model_id = static_cast<std::int16_t>(choice.model_id);
+  request.appearance = choice.appearance;
   request.sub_kind = 0;
   request.texture_slot = index == 0 ? kWeaponTextureSlot : kShieldTextureSlot;
-  request.material = static_cast<std::uint8_t>(material);
+  request.material = static_cast<std::uint8_t>(choice.material);
   return request;
 }
 
@@ -504,14 +509,13 @@ ModelReload QueueReloadAssets(std::uint8_t& step,
       return ModelReload::kRefused;
     }
   }
-  if (choice.model_id != 0 &&
-      !host.HasEquipmentModelSlot(ModelIndex(choice.model_id))) {
+  const bool present = choice.appearance || choice.model_id != 0;
+  if (present && !host.HasEquipmentModelSlot(PreviewIndex(choice))) {
     return ModelReload::kRefused;
   }
   if (choice.category == 0) {
     host.ReleaseWeaponModel(kShieldModel);
-    if (choice.model_id != 0 &&
-        IsTwoHandedWeapon(host.PreviewSequenceModel())) {
+    if (present && IsTwoHandedWeapon(host.PreviewSequenceModel())) {
       host.ReleaseWeaponModel(kWeaponModel);
       AddReloadTicket(state, host.QueueWeaponAnimations(kShieldStance));
     }
@@ -525,10 +529,9 @@ ModelReload QueueReloadAssets(std::uint8_t& step,
       host.ReleaseWeaponModel(kShieldModel);
     }
   }
-  if (const auto request =
-          EquipmentModelRequest(host, choice.model_id, choice.material)) {
+  if (const auto request = EquipmentModelRequest(host, choice)) {
     AddReloadTicket(state, host.SubmitAsset(*request));
-  } else if (choice.model_id != 0) {
+  } else if (present) {
     state.request_refused = true;
   }
   host.SetWeaponDrawn(false);
@@ -628,7 +631,7 @@ bool QueueEquipmentModel(EquipmentModelHost& host, std::int32_t model_id,
   if (model_id == 0) {
     return true;
   }
-  const auto request = EquipmentModelRequest(host, model_id, material);
+  const auto request = EquipmentModelRequest(host, {0, model_id, material});
   return request && host.QueueAsset(*request);
 }
 }  // namespace VS::Menu::Inventory

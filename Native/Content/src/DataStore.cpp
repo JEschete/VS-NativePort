@@ -48,6 +48,7 @@
 #include "Content/SourceStampCache.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Content/TitleImages.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -621,6 +622,10 @@ std::expected<CatalogRecords, std::string> ReadCatalogGraph(
     auto references = ValidateItemTextReferences(
         database, text == nullptr ? nullptr : &text->catalog);
     if (!references) return std::unexpected(references.error());
+    const auto* manifest = store.Conversions();
+    if (!manifest) return std::unexpected("item catalog without a manifest");
+    auto models = ValidateItemModels(*records->items, *manifest);
+    if (!models) return std::unexpected(models.error());
     for (const auto& item : records->items->Definitions()) {
       if (!item.use_action.empty() &&
           (!records->actions ||
@@ -869,6 +874,14 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
   }
   if (families.actions && !families.enemies) {
     identities.push_back(EffectCatalogIdentity(*manifest));
+  }
+  if (families.items && !families.enemies) {
+    CatalogIdentitySource models{.table = "weapon-models", .ids = {}};
+    for (const auto& output : manifest->outputs) {
+      if (output.converter == kWepModelConverterName)
+        models.ids.push_back(output.id);
+    }
+    if (!models.ids.empty()) identities.push_back(std::move(models));
   }
   if (families.recipes && !families.materials) {
     identities.push_back(OriginalWorkshopMaterialIdentities());

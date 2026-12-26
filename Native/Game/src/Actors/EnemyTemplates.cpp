@@ -246,13 +246,26 @@ class TemplateBuilder {
     to.max_pp = Fit<std::uint16_t>("max pp", from.max_pp);
   }
 
-  std::int8_t ModelNumber(std::string_view model) {
-    const auto number = WeaponModelNumber(sources_.models, model);
-    if (!number) {
-      Refuse(std::format("model {} is not an equipment WEP model", model));
-      return 0;
+  void BindModel(Items::EquipmentPart& part, const Content::ItemCatalog& items,
+                 Content::ItemRef ref, std::string_view original) {
+    const auto* item = items.Get(ref);
+    const auto* variant = items.Material(part.material_id);
+    if (!item || !variant) {
+      Refuse("equipment model has no item or material");
+      return;
     }
-    return std::bit_cast<std::int8_t>(Fit<std::uint8_t>("model", *number));
+    const std::string_view selected =
+        item->model.empty() ? original : item->model;
+    const auto* model = sources_.models.Find(selected);
+    if (!model || model->converter != Content::kWepModelConverterName) {
+      Refuse(std::format("model {} is not an equipment WEP model", selected));
+      return;
+    }
+    part.appearance =
+        Content::EquipmentAppearance{model->id, variant->appearance};
+    // Only the original export/diagnostic projection has a model number.
+    const auto number = WeaponModelNumber(sources_.models, original);
+    part.import_model = number ? Fit<std::uint8_t>("model", *number) : 0;
   }
 
   std::optional<Content::EquipmentTemplateRef> FindTemplate(
@@ -429,7 +442,6 @@ class TemplateBuilder {
     auto& part = weapon.blade;
     Identify(Equipment().Components().Items(), blade.item,
              Content::ItemKind::kBlade, part);
-    part.weapon_model_id = ModelNumber(blade.model);
     part.category = Fit<std::uint8_t>("category", blade.category);
     Attributes(blade.attributes, part);
     Durability(blade.durability, part);
@@ -448,6 +460,7 @@ class TemplateBuilder {
     Ratings("class", blade.classes, part.classes);
     Ratings("affinity", blade.affinities, part.affinities);
     part.material_id = blade.material;
+    BindModel(part, Equipment().Components().Items(), blade.item, blade.model);
     weapon.material = Material(blade.material);
   }
 
@@ -495,7 +508,7 @@ class TemplateBuilder {
       }
       Gems(definition->gems, capacity, weapon.gems);
       name = definition->name;
-      if (weapon.blade.weapon_model_id != 0) {
+      if (weapon.blade.appearance) {
         weapon_category_ = weapon.blade.category;
       }
     }
@@ -551,7 +564,8 @@ class TemplateBuilder {
       Refuse("a shield base without a model");
       return;
     }
-    loadout.base.weapon_model_id = ModelNumber(*base->model);
+    BindModel(loadout.base, Equipment().ArmorTemplates().Items(), base->item,
+              *base->model);
     Gems(shield->gems, base->gem_capacity, loadout.gems);
     scope_.clear();
   }
@@ -796,12 +810,10 @@ class TemplateBuilder {
   }
 
   void Finalize() {
-    result_.blade_model =
-        std::bit_cast<std::uint8_t>(equipment_.weapon.blade.weapon_model_id);
+    result_.blade_model = equipment_.weapon.blade.import_model;
     result_.blade_category = equipment_.weapon.blade.category;
     result_.weapon_material = equipment_.weapon.material;
-    result_.shield_model =
-        std::bit_cast<std::uint8_t>(equipment_.shield.base.weapon_model_id);
+    result_.shield_model = equipment_.shield.base.import_model;
     result_.shield_material = equipment_.shield.material;
     result_.archetype = enemy_.archetype;
     result_.equipment = equipment_;

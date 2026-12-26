@@ -25,6 +25,7 @@
 #include "Content/MaterialCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/TextCatalogRegistration.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -360,6 +361,19 @@ std::vector<std::byte> ImportOriginalItems(const support::ScratchDataRoot& root,
   for (const auto& file : original_output->files) {
     root.Write(file, Read(data / file));
   }
+  manifest.converters.emplace(content::kWepModelConverterName,
+                              content::kWepModelConverterVersion);
+  for (const auto& model : old->outputs) {
+    if (model.converter != content::kWepModelConverterName ||
+        !model.alias_of.empty())
+      continue;
+    manifest.outputs.push_back(model);
+    for (const auto& file : model.files) {
+      const auto path = root.Root() / file;
+      fs::create_directories(path.parent_path());
+      fs::copy_file(data / file, path);
+    }
+  }
   const auto ids =
       RequireValue(content::ReadActionIds(Read(data / content::kActionsPath)));
   auto actions = support::SyntheticActions().definitions;
@@ -434,9 +448,9 @@ TEST_CASE("Native item identities need no numeric import alias",
 TEST_CASE("Native item CSV leaves the import alias empty",
           "[item-catalog][native-item-identity][content-tables]") {
   const auto catalog = RequireValue(content::ParseItems(
-      "id,legacy_id,kind,name,use_action,help,display_name\n"
-      "blade.practice-knife,,blade,,,,Practice Knife\n"
-      "shield.practice-buckler,,shield,,,,Practice Buckler\n"));
+      "id,legacy_id,kind,name,use_action,help,model,display_name\n"
+      "blade.practice-knife,,blade,,,,model.weapon.training,Practice Knife\n"
+      "shield.practice-buckler,,shield,,,,,Practice Buckler\n"));
   CHECK(catalog.Find("blade.practice-knife"));
   CHECK(catalog.Find("shield.practice-buckler"));
   CHECK_FALSE(catalog.FindLegacy(0));
@@ -445,7 +459,8 @@ TEST_CASE("Native item CSV leaves the import alias empty",
     rows.push_back({.definition = definition, .display_name = "Authored"});
   }
   const auto text = content::FormatItems(rows);
-  CHECK(text.find("blade.practice-knife,,blade,,,,Authored") !=
+  CHECK(text.find(
+            "blade.practice-knife,,blade,,,,model.weapon.training,Authored") !=
         std::string::npos);
   const auto roundtrip = RequireValue(content::ParseItems(text));
   CHECK(std::ranges::equal(roundtrip.Definitions(), catalog.Definitions()));
@@ -508,6 +523,34 @@ TEST_CASE("Item import refuses names that collide without an override",
   const auto collided = extract::ImportItemNames(names);
   REQUIRE_FALSE(collided.has_value());
   CHECK(collided.error().find("blade.battle-knife") != std::string::npos);
+}
+
+TEST_CASE("An alias-free item owns the model and selects its material variant",
+          "[item-catalog][native-item-appearance]") {
+  auto materials = content::OriginalMaterialDefinitions();
+  materials.push_back({.id = "material.practice",
+                       .legacy_id = std::nullopt,
+                       .name = "Practice",
+                       .appearance = "material.silver"});
+  const auto catalog = RequireValue(content::ItemCatalog::Create(
+      {{.id = "blade.practice",
+        .kind = ItemKind::kBlade,
+        .model = "model.weapon.practice"},
+       {.id = "shield.plain", .kind = ItemKind::kShield}},
+      std::move(materials)));
+  const auto blade = catalog.Find("blade.practice");
+  const auto shield = catalog.Find("shield.plain");
+  if (!blade || !shield) FAIL("missing appearance fixture");
+  CHECK(
+      RequireValue(catalog.Appearance(*blade, "material.practice")) ==
+      content::EquipmentAppearance{"model.weapon.practice", "material.silver"});
+  CHECK_FALSE(catalog.Appearance(*blade, "material.unknown"));
+  CHECK_FALSE(catalog.Appearance(*shield, "material.iron"));
+  CHECK_FALSE(Sample().Appearance(*blade, "material.iron"));
+  CHECK_FALSE(
+      content::ItemCatalog::Create({{.id = "gem.practice",
+                                     .kind = ItemKind::kGem,
+                                     .model = "model.weapon.practice"}}));
 }
 
 TEST_CASE("Item table rows parse back to the same catalog",
@@ -578,12 +621,12 @@ TEST_CASE(
   CHECK(RequireValue(extract::ConvertDiscItems(root.Root(), false)).converted ==
         1);
   CHECK(Read(root.Root() / content::kItemTablePath) ==
-        "kind,display_name,legacy_id,id,name,use_action,help\n"
-        "shield,Authored Shield,127,shield.renamed,text.item.shield.b.name,,\n"
+        "kind,display_name,legacy_id,id,name,use_action,help,model\n"
+        "shield,Authored Shield,127,shield.renamed,text.item.shield.b.name,,,\n"
         "blade,\"Authored Knife, "
-        "kept\",001,blade.training-knife,text.item.blade.a.name,,\n"
-        "blade,Native label,,blade.practice-knife,,,\n"
-        "blade,Unmapped original alias,2,blade.unmapped,,,\n");
+        "kept\",001,blade.training-knife,text.item.blade.a.name,,,\n"
+        "blade,Native label,,blade.practice-knife,,,,\n"
+        "blade,Unmapped original alias,2,blade.unmapped,,,,\n");
   const auto preserved = RequireValue(extract::ParseItemProvenance(RequireValue(
       extract::ReadFileBytes(root.Root() / content::kItemImportPath))));
   CHECK(preserved.provenance.at("note") == provenance.at("note"));
@@ -617,9 +660,9 @@ TEST_CASE(
              "consumable.new,consumable,,,New\n");
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   CHECK(Read(path) ==
-        "id,kind,legacy_id,name,display_name,use_action,help\n"
-        "consumable.renamed,consumable,323,,Authored,action.fixture-heal,\n"
-        "consumable.new,consumable,,,New,,\n");
+        "id,kind,legacy_id,name,display_name,use_action,help,model\n"
+        "consumable.renamed,consumable,323,,Authored,action.fixture-heal,,\n"
+        "consumable.new,consumable,,,New,,,\n");
   CheckItemConversionStable(root.Root());
 }
 
@@ -636,8 +679,8 @@ TEST_CASE("Item conversion checks authored base actions before publication",
   root.Write(content::kActionsPath, content::FormatActions(actions));
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   root.Write(content::kItemTablePath,
-             "id,kind,legacy_id,name,use_action,help\n"
-             "consumable.tonic,consumable,,,action.tonic,\n");
+             "id,kind,legacy_id,name,use_action,help,model\n"
+             "consumable.tonic,consumable,,,action.tonic,,\n");
   CheckItemConversionStable(root.Root());
   root.Write(content::kActionsPath, support::SyntheticActionsText());
   const auto before = OutputHashes(root.Root());
@@ -863,8 +906,8 @@ TEST_CASE(
   EditText(root, "text.bestiary.fixture.name", "Authored foreign name");
   MarkLegacyVersion(root.Root(), GENERATE(1U, 2U));
   const std::string csv =
-      "display_name,name,id,kind,legacy_id,use_action,help\n"
-      "Not runtime text,text.bestiary.fixture.name,blade.renamed,blade,1,,\n";
+      "display_name,name,id,kind,legacy_id,use_action,help,model\n"
+      "Not runtime text,text.bestiary.fixture.name,blade.renamed,blade,1,,,\n";
   root.Write(content::kItemTablePath, csv);
   const auto text_before = Read(root.Root() / content::kSaveTextPath);
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
@@ -914,8 +957,8 @@ TEST_CASE("Unknown authored item names refuse conversion before publication",
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   root.Write(
       content::kItemTablePath,
-      "id,legacy_id,kind,name,use_action,help,display_name\n"
-      "blade.a,1,blade,text.item.missing.name,,,Label is not a fallback\n");
+      "id,legacy_id,kind,name,use_action,help,model,display_name\n"
+      "blade.a,1,blade,text.item.missing.name,,,,Label is not a fallback\n");
   const auto before = OutputHashes(root.Root());
   const auto refused = extract::ConvertDiscItems(root.Root(), false);
   REQUIRE_FALSE(refused);
@@ -977,8 +1020,8 @@ TEST_CASE("Current item authoring may explicitly retain an empty native name",
   WriteItemSources(root, NameFile(kNamed));
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   const std::string table =
-      "id,legacy_id,kind,name,use_action,help,display_name\n"
-      "blade.a,1,blade,,,,Not a runtime name\n";
+      "id,legacy_id,kind,name,use_action,help,model,display_name\n"
+      "blade.a,1,blade,,,,,Not a runtime name\n";
   root.Write(content::kItemTablePath, table);
   CheckItemConversionStable(root.Root());
   root.Open();
@@ -1034,8 +1077,8 @@ TEST_CASE("Malformed help and missing text refuse before publication",
   }
   SECTION("dangling help reference") {
     root.Write(content::kItemTablePath,
-               "id,kind,legacy_id,name,use_action,help\n"
-               "blade.a,blade,1,,,text.item.missing.help\n");
+               "id,kind,legacy_id,name,use_action,help,model\n"
+               "blade.a,blade,1,,,text.item.missing.help,\n");
     expected = "text.item.missing.help";
   }
   SECTION("version four missing action column") {
@@ -1043,6 +1086,12 @@ TEST_CASE("Malformed help and missing text refuse before publication",
     root.Write(content::kItemTablePath,
                "id,kind,legacy_id,name\nblade.a,blade,1,\n");
     expected = "use_action";
+  }
+  SECTION("unknown appearance") {
+    root.Write(content::kItemTablePath,
+               "id,kind,legacy_id,name,use_action,help,model\n"
+               "blade.a,blade,1,,,,model.weapon.unknown\n");
+    expected = "model.weapon.unknown";
   }
   const auto before = OutputHashes(root.Root());
   const auto refused = extract::ConvertDiscItems(root.Root(), false);
@@ -1208,6 +1257,8 @@ TEST_CASE("Extracted item definitions keep the workshop result ids",
   constexpr std::array kResults{Results{"combination-blade-results.csv", 0},
                                 Results{"combination-armor-results.csv", 126},
                                 Results{"combination-shield-results.csv", 126}};
+  const auto* manifest = Store().Conversions();
+  if (!manifest) FAIL("missing equipment model registrations");
   std::size_t checked = 0;
   for (const auto& results : kResults) {
     const auto rows = RequireValue(content::ParseCsv(
@@ -1219,7 +1270,20 @@ TEST_CASE("Extracted item definitions keep the workshop result ids",
       INFO(results.path << " " << fields.at(0));
       const auto ref = items->FindLegacy(legacy + results.offset);
       REQUIRE(ref.has_value());
-      if (ref) CHECK(items->Get(*ref)->id == fields.at(0));
+      if (!ref) return;
+      const auto* definition = items->Get(*ref);
+      if (!definition) FAIL("missing workshop definition");
+      CHECK(definition->id == fields.at(0));
+      if (definition->kind == ItemKind::kBlade ||
+          definition->kind == ItemKind::kShield) {
+        const auto* model = manifest->Find(definition->model);
+        if (!model) FAIL("missing registered model " << definition->model);
+        CHECK(model->alias_of.empty());
+        CHECK(model->source ==
+              std::format("OBJ/{:02X}.WEP", std::stoul(fields.at(3))));
+      } else {
+        CHECK(definition->model.empty());
+      }
       ++checked;
     }
   }

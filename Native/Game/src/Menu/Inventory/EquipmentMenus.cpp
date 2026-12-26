@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/Inventory/EquipmentRows.hpp"
 
 namespace VS::Menu::Inventory {
 namespace {
@@ -452,11 +453,13 @@ std::optional<std::int32_t> UpdateWeaponMenu(WeaponMenuState& state,
         state.category = kUnarmedCategory;
         state.model_id = 0;
         state.material = 0;
+        state.appearance.reset();
       } else {
         if (!choice->item) return std::nullopt;
         state.category = model->category;
         state.model_id = model->model_id;
         state.material = model->material;
+        state.appearance = model->appearance;
         // A two-handed weapon takes the shield's hand.
         if (host.IsTwoHanded(state.category)) {
           host.UnequipShield();
@@ -467,7 +470,8 @@ std::optional<std::int32_t> UpdateWeaponMenu(WeaponMenuState& state,
       return 0;
     }
     case EquipmentSlotStep::kLoadObject:
-      if (host.ReloadModels(state.category, state.model_id, state.material)) {
+      if (host.ReloadModels({state.category, state.model_id, state.material,
+                             state.appearance})) {
         return 0;
       }
       state.step = static_cast<std::uint8_t>(EquipmentSlotStep::kWaitMenuReady);
@@ -525,11 +529,13 @@ std::optional<std::int32_t> UpdateShieldMenu(ShieldMenuState& state,
         host.UnequipShield();
         state.model_id = 0;
         state.material = 0;
+        state.appearance.reset();
       } else {
         if (!choice->item) return std::nullopt;
         const ShieldModel model = host.Shield(choice->item->slot);
         state.model_id = model.model_id;
         state.material = model.material;
+        state.appearance = model.appearance;
         // A shield frees the hand a two-handed weapon holds.
         if (held->present && host.IsTwoHanded(held->category)) {
           host.UnequipWeapon();
@@ -540,8 +546,8 @@ std::optional<std::int32_t> UpdateShieldMenu(ShieldMenuState& state,
       return 0;
     }
     case EquipmentSlotStep::kLoadObject:
-      if (host.ReloadModels(kShieldModelCategory, state.model_id,
-                            state.material)) {
+      if (host.ReloadModels({kShieldModelCategory, state.model_id,
+                             state.material, state.appearance})) {
         return 0;
       }
       state.step = static_cast<std::uint8_t>(EquipmentSlotStep::kWaitMenuReady);

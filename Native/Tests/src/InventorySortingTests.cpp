@@ -440,7 +440,7 @@ TEST_CASE(
   sorting::CopyEquipmentStats(target, kBladeCategory, slot, world);
   CHECK(target.id == 1);
   CHECK(target.definition == blade.definition);
-  CHECK(target.weapon_model_id == -91);
+  CHECK(target.import_model == kOpaque);
   CHECK(target.strength == kLowest);
   CHECK(target.material == 7);
   CHECK(target.types == before.types);

@@ -66,6 +66,14 @@
       "optional": true,
       "allow_none": true,
       "description": "Native item description text ID. Empty means no item-specific help; none clears a binding."
+    },
+    {
+      "name": "model",
+      "type": "reference",
+      "references": "weapon-models",
+      "optional": true,
+      "allow_none": true,
+      "description": "Registered blade or shield model ID. Its material variant comes from the equipped instance."
     }
   ]
 }

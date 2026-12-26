@@ -38,6 +38,7 @@
 #include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -313,11 +314,33 @@ void RestoreCamera(const Snapshot& state) {
 }
 
 Result ValidateModels(const Snapshot& state, const Content::DataStore& store) {
+  const auto* catalog = store.Items();
+  if (!catalog) return std::unexpected("equipment item catalog is unavailable");
+  Content::EnemyCatalogResourceScope resources(store);
   std::set<unsigned> models;
+  const auto check = [&](const auto& part) -> Result {
+    const auto ref = catalog->Find(part.definition);
+    if (!ref) {
+      return std::unexpected("unknown equipment item: " + part.definition);
+    }
+    if (catalog->Get(*ref)->model.empty()) {
+      models.insert(part.model);
+      return {};
+    }
+    const auto appearance = catalog->Appearance(*ref, part.material);
+    if (!appearance) return std::unexpected(appearance.error());
+    return resources.ValidateAppearance(appearance->model, appearance->palette);
+  };
   for (const auto* items : {&state.inventory, &state.storage}) {
-    for (const auto& blade : items->blades) models.insert(blade.item.model);
+    for (const auto& blade : items->blades) {
+      if (auto valid = check(blade.item); !valid) {
+        return valid;
+      }
+    }
     for (const auto& shield : items->shields) {
-      models.insert(shield.item.base.model);
+      if (auto valid = check(shield.item.base); !valid) {
+        return valid;
+      }
     }
   }
   for (const auto model : models) {

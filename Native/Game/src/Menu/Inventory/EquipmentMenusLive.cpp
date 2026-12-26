@@ -209,7 +209,8 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     }
     return {.category = blade->category,
             .model_id = blade->model,
-            .material = part.material};
+            .material = part.material,
+            .appearance = part.appearance};
   }
   ShieldModel Shield(std::int32_t slot) override {
     const auto item = ItemAt(EquipmentTable::kShields, slot);
@@ -226,7 +227,9 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
       Refuse(read.error());
       return {};
     }
-    return {.model_id = shield->base.model, .material = part.material};
+    return {.model_id = shield->base.model,
+            .material = part.material,
+            .appearance = part.appearance};
   }
   std::optional<HeldBlade> HeldWeapon() override {
     const VS::Battle::Actor* actor = VS::Battle::characterState;
@@ -384,9 +387,8 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
   void EquipAccessory(std::optional<Items::ItemHandle> item) override {
     Items::EquipLiveAshleyAccessory(item);
   }
-  bool ReloadModels(std::int32_t category, std::int32_t model_id,
-                    std::int32_t material) override {
-    return ReloadLiveEquipmentModels(category, model_id, material) != 0;
+  bool ReloadModels(const EquipmentModelChoice& choice) override {
+    return ReloadLiveEquipmentChoice(choice) != 0;
   }
 
   MenuRow& SetMenuItem(const RowPlacement& placement,

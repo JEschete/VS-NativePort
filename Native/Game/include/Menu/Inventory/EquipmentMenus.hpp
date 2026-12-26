@@ -15,6 +15,7 @@
 // list a category's items and equip the chosen one, the handler table that
 // picks the slot menu for a top-menu row, and the top menu itself.
 namespace VS::Menu::Inventory {
+struct EquipmentModelChoice;
 // _dispatchEquipMenu's handler table, in its order (16C.c:1030).
 enum class EquipmentMenu : std::uint8_t {
   kArmor,
@@ -95,12 +96,14 @@ struct WeaponMenuState {
   std::uint8_t category = 0;
   std::uint8_t model_id = 0;
   std::uint8_t material = 0;
+  std::optional<Content::EquipmentAppearance> appearance{};
 };
 struct ShieldMenuState {
   std::int32_t selected = 0;
   std::uint8_t step = 0;
   std::uint8_t model_id = 0;
   std::uint8_t material = 0;
+  std::optional<Content::EquipmentAppearance> appearance{};
 };
 struct ArmorMenuState {
   std::int32_t selected = 0;
@@ -117,11 +120,13 @@ struct BladeModel {
   std::uint8_t category = 0;
   std::uint8_t model_id = 0;
   std::uint8_t material = 0;
+  std::optional<Content::EquipmentAppearance> appearance{};
 };
 // A shield's preview model (base.wepId, base.material's low byte).
 struct ShieldModel {
   std::uint8_t model_id = 0;
   std::uint8_t material = 0;
+  std::optional<Content::EquipmentAppearance> appearance{};
 };
 // The blade Ashley holds (vs_battle_characterState->stats).
 struct HeldBlade {
@@ -204,9 +209,8 @@ class EquipmentMenusHost {
                           std::optional<Items::ItemHandle> item) = 0;
   virtual void EquipAccessory(std::optional<Items::ItemHandle> item) = 0;
   // _loadObjectData; true while the preview reload continues.
-  [[nodiscard]] virtual bool ReloadModels(std::int32_t category,
-                                          std::int32_t model_id,
-                                          std::int32_t material) = 0;
+  [[nodiscard]] virtual bool ReloadModels(
+      const EquipmentModelChoice& choice) = 0;
 
   // vs_battle_setMenuItem with _menuText at a halfword offset.
   [[nodiscard]] virtual Framework::MenuRow& SetMenuItem(

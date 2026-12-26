@@ -273,10 +273,8 @@ EncounterActorState InspectActor(
   if (stats.weapon.grip.id == 0) {
     snapshot.weapon_grip_definition = stats.weapon.grip.definition;
   }
-  snapshot.weapon_model =
-      static_cast<unsigned char>(stats.weapon.weapon_model_id);
-  snapshot.shield_model =
-      static_cast<unsigned char>(stats.shield.weapon_model_id);
+  snapshot.weapon_model = stats.weapon.blade.import_model;
+  snapshot.shield_model = stats.shield.base.import_model;
   snapshot.actor_flags = VS::Actors::LiveActorStateFlags(slot);
   snapshot.recovery = stats.action_recovery_timer;
   VS::Actors::ActorLocationQuery location{};

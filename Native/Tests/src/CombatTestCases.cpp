@@ -879,7 +879,7 @@ struct EnemyLootFixture : LootInventoryFixture {
 VS::Items::EquipmentPart EquipmentDropPart(std::uint16_t id) {
   VS::Items::EquipmentPart part{};
   part.id = id;
-  part.weapon_model_id = 44;
+  part.import_model = 44;
   part.category = id >= 127 && id <= 253
                       ? test_items::InventoryArmor(id).category
                   : id >= 96 && id <= 126 ? 1
@@ -922,7 +922,7 @@ void CheckDropIdentity(const Item& item, const VS::Items::EquipmentPart& part) {
 template <typename Item>
 void CheckDropDurability(const Item& item,
                          const VS::Items::EquipmentPart& part) {
-  CHECK(item.model == static_cast<std::uint8_t>(part.weapon_model_id));
+  CHECK(item.model == part.import_model);
   CHECK(item.category == part.category);
   CHECK(item.durability.dp == part.current_dp);
   CHECK(item.durability.max_dp == part.max_dp);

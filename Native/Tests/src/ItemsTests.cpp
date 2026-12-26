@@ -224,7 +224,7 @@ struct LiveItemsState {
 items::EquipmentPart MakePart(std::uint16_t id, std::int8_t rating) {
   items::EquipmentPart part{};
   part.id = id;
-  part.weapon_model_id = -7;
+  part.import_model = 249;
   part.category = 3;
   part.strength = static_cast<std::int16_t>(rating);
   part.intelligence = static_cast<std::int16_t>(2 * rating);
@@ -416,7 +416,6 @@ items::WeaponLoadout ExpectedWeapon(const items::WeaponSpawnLoadout& spawn) {
   weapon.blade.material = 6;
   weapon.grip = spawn.grip;
   weapon.gems = spawn.gems;
-  weapon.weapon_model_id = 249;
   weapon.damage_type_value = 6;
   weapon.risk = 12;
   weapon.recovery_delay = 9;
@@ -459,7 +458,7 @@ items::EquipmentPart ReadArmorPart(std::uint8_t id) {
   part.id = id;
   part.definition = VS::test_support::ItemDefinition(id);
   part.kind = VS::Content::LegacyItemKind(id);
-  part.weapon_model_id = -125;
+  part.import_model = 131;
   part.category = VS::test_support::InventoryArmor(id).category;
   part.max_dp = 500;
   part.max_pp = 60;
@@ -534,6 +533,11 @@ items::InventoryModel::Catalog NativeEquipmentCatalog() {
                                  {"gem.native", ItemKind::kGem},
                                  {"gem.other", ItemKind::kGem}}) {
     definitions.push_back({.id = id, .kind = kind});
+    if (kind == ItemKind::kBlade || kind == ItemKind::kShield) {
+      definitions.back().model = kind == ItemKind::kBlade
+                                     ? "model.weapon.practice"
+                                     : "model.weapon.training-shield";
+    }
   }
   auto materials = VS::Content::OriginalMaterialDefinitions();
   materials.push_back({.id = "material.mithril",
@@ -610,7 +614,6 @@ TEST_CASE("A shield loadout totals its base and gems", "[items-slice][items]") {
   expected.base = spawn.base;
   expected.base.material = 3;
   expected.gems = spawn.gems;
-  expected.weapon_model_id = 249;
   expected.drop_rate = 12;
   expected.inventory_item = spawn.inventory_item;
   expected.current_pp = 50;
@@ -699,8 +702,11 @@ TEST_CASE("Alias-free weapon parts equip with their own model and statistics",
   CHECK_FALSE(items::HasEquipment(loadout.gems[1]));
   CHECK((loadout.blade.id == 0 && loadout.grip.id == 0 &&
          loadout.gems[0].id == 0));
-  CHECK((loadout.weapon_model_id == 0xA3 &&
+  CHECK((loadout.blade.import_model == 0xA3 &&
          ashley.equipped_weapon_category == 6 && loadout.blade.material == 6));
+  CHECK(loadout.blade.appearance ==
+        VS::Content::EquipmentAppearance{"model.weapon.practice",
+                                         "material.silver"});
   CHECK(loadout.blade.material_id == "material.mithril");
   CHECK(loadout.attributes.current_strength == 70013);
   CHECK(items::EquipmentKind(loadout.blade) == VS::Content::ItemKind::kBlade);
@@ -740,7 +746,10 @@ TEST_CASE("Alias-free shield loadouts retain native values and socket identity",
   items::ShieldLoadout loadout;
   InventoryOk(items::LoadInventoryShieldStats(loadout, shield, inventory));
   CHECK(items::HasEquipment(loadout.base));
-  CHECK((loadout.weapon_model_id == 0x82 && loadout.base.material == 6));
+  CHECK((loadout.base.import_model == 0x82 && loadout.base.material == 6));
+  CHECK(loadout.base.appearance ==
+        VS::Content::EquipmentAppearance{"model.weapon.training-shield",
+                                         "material.silver"});
   CHECK(loadout.attributes.current_intelligence == 30);
   loadout.current_dp = 23;
   loadout.gems[0].agility = -7;
@@ -953,7 +962,7 @@ TEST_CASE("Inventory blades and grips read into part records",
                                              *InventoryCatalog()));
   items::EquipmentPart expected{};
   expected.id = 0x42;
-  expected.weapon_model_id = -7;
+  expected.import_model = 249;
   expected.category = 2;
   expected.max_dp = 410;
   expected.max_pp = 91;

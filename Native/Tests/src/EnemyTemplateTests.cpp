@@ -144,6 +144,12 @@ void ResolveExpectedEquipment(actors::TemplateEquipment& equipment,
     if (definition == nullptr) FAIL("Missing expected equipment identity");
     part.definition = definition->id;
     part.kind = definition->kind;
+    if (!definition->model.empty()) {
+      const auto* material = items.Material(part.material_id);
+      if (!material) FAIL("missing imported material");
+      part.appearance =
+          content::EquipmentAppearance{definition->model, material->appearance};
+    }
   };
   own(equipment.weapon.blade);
   own(equipment.weapon.grip);

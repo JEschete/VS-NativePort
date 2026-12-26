@@ -9,6 +9,7 @@
 #include <span>
 
 #include "Content/CdDrive.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/SystemResources.hpp"
 
 // The battle asset queue and the SHP, WEP, SEQ and ETM loaders (BATTLE.PRG
@@ -113,6 +114,7 @@ struct ActorAssetRequest {
   std::shared_ptr<const ShpModelDocument> native_texture{};
   WeaponModelResourceRef shared_weapon{};
   std::shared_ptr<const WepModelDocument> native_weapon{};
+  std::optional<EquipmentAppearance> appearance{};
   std::shared_ptr<const SeqFile> native_sequence{};
   std::shared_ptr<const AnimationSetDocument> native_animation_set{};
   std::shared_ptr<const AnimationSetTextures> native_shared_textures{};
@@ -664,7 +666,9 @@ int UpdateWeaponModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
                           ActorAssetRequest& request);
 int ParseWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
                      ActorAssetRequest& request);
-bool LoadWeaponMaterialPalette(ActorAssetHost& host, int slot, int material);
+bool LoadWeaponMaterialPalette(
+    ActorAssetHost& host, int slot, int material,
+    std::optional<std::size_t> native_row = std::nullopt);
 int ReleaseWeaponModel(ActorAssetHost& host, int slot);
 // Also releases a partially initialized record with no bones.
 void DiscardWeaponRecord(ActorAssetHost& host, int slot);

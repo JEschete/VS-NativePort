@@ -808,6 +808,25 @@ TEST_CASE("ReloadEquipmentModels swaps a shield and queues its model",
   CHECK(host.requests[0].target_slot == 1);
 }
 
+TEST_CASE("Named equipment preview uses the selected hand, not a model number",
+          "[equipment-rows][native-item-appearance]") {
+  for (const bool shield : {false, true}) {
+    RecordingModelHost host;
+    inv::EquipmentModelReloadState state;
+    std::uint8_t step = 0;
+    const inv::EquipmentModelChoice choice{
+        .category = shield ? 0 : 3,
+        .model_id = shield ? 1 : 0,
+        .appearance = Content::EquipmentAppearance{"model.weapon.practice",
+                                                   "material.silver"}};
+    REQUIRE(inv::ReloadEquipmentModels(step, state, host, choice) ==
+            inv::ModelReload::kLoading);
+    REQUIRE(host.requests.size() == 1);
+    CHECK(host.requests.front().target_slot == (shield ? 1 : 0));
+    CHECK(host.requests.front().appearance == choice.appearance);
+  }
+}
+
 TEST_CASE("ReloadEquipmentModels waits for the assets and the idle preview",
           "[equipment-rows]") {
   RecordingModelHost host;

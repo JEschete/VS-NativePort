@@ -274,8 +274,7 @@ class FakeHost final : public inv::EquipmentMenusHost {
     item::EquipmentPart part{};
     test::InventoryOk(
         item::ReadInventoryBladeStats(part, *blade, inventory.Items()));
-    return {part.category, static_cast<std::uint8_t>(part.weapon_model_id),
-            part.material};
+    return {part.category, part.import_model, part.material, part.appearance};
   }
   inv::ShieldModel Shield(std::int32_t slot) override {
     const auto* shield = inventory.Shield(Item(EquipmentTable::kShields, slot));
@@ -283,7 +282,7 @@ class FakeHost final : public inv::EquipmentMenusHost {
     item::EquipmentPart part{};
     test::InventoryOk(
         item::ReadInventoryArmorStats(part, shield->base, inventory.Items()));
-    return {static_cast<std::uint8_t>(part.weapon_model_id), part.material};
+    return {part.import_model, part.material, part.appearance};
   }
   std::optional<inv::HeldBlade> HeldWeapon() override {
     Log("held", {});
@@ -363,9 +362,8 @@ class FakeHost final : public inv::EquipmentMenusHost {
     Log("equip accessory", {handle ? handle->slot : -1});
     SetWorn(handle, inv::kAccessoryLimb);
   }
-  bool ReloadModels(std::int32_t category, std::int32_t model_id,
-                    std::int32_t material) override {
-    Log("reload", {category, model_id, material});
+  bool ReloadModels(const inv::EquipmentModelChoice& choice) override {
+    Log("reload", {choice.category, choice.model_id, choice.material});
     if (reload_frames > 0) {
       --reload_frames;
       return true;

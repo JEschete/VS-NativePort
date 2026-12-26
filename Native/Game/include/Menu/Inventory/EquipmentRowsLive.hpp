@@ -20,6 +20,8 @@ struct Context;
 // refused with a throttled warning.
 namespace VS::Menu::Inventory {
 struct EquipmentRowSource;
+struct EquipmentModelChoice;
+int ReloadLiveEquipmentChoice(const EquipmentModelChoice& choice);
 // decomp: MENU3.PRG populateMenuRows (src/MENU/MENU3.PRG/16C.c:38; was
 // _populateMenuRows). menu_text holds a name and a description string (or NULL)
 // per row.

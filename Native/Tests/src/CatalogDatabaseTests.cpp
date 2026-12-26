@@ -5848,9 +5848,14 @@ void ResolveExpectedEquipment(VS::Actors::TemplateEquipment& equipment,
     part.kind = definition->kind;
   };
   own(equipment.weapon.blade);
+  const auto binding = EquipmentImportBinding();
+  equipment.weapon.blade.appearance = content::EquipmentAppearance{
+      binding.weapon_model, equipment.weapon.blade.material_id};
   own(equipment.weapon.grip);
   for (auto& gem : equipment.weapon.gems) own(gem);
   own(equipment.shield.base);
+  equipment.shield.base.appearance = content::EquipmentAppearance{
+      binding.shield_model, equipment.shield.base.material_id};
   for (auto& gem : equipment.shield.gems) own(gem);
   own(equipment.accessory.equipment);
   for (auto& armor : equipment.armor) own(armor.equipment);
@@ -5887,6 +5892,20 @@ TEST_CASE("Enemy templates rebuild the source template from the catalog",
   CHECK(built->limbs == expected.limbs);
   CHECK(built->equipment == expected.equipment);
   CHECK(*built == expected);
+}
+
+TEST_CASE("An enemy model without a numbered disc path retains its appearance",
+          "[enemy-templates][native-item-appearance]") {
+  TemplateFixture fixture;
+  auto& source = fixture.models.outputs.at(0);
+  source.source = "models/training.WEP";
+  const auto built = VS::test_support::Required(fixture.Build());
+  const auto& blade = RequiredEquipment(built).weapon.blade;
+  REQUIRE(blade.appearance);
+  if (!blade.appearance) return;
+  CHECK(blade.appearance->model == source.id);
+  CHECK(blade.import_model == 0);
+  CHECK(built.blade_category == fixture.source.weapon.blade.category);
 }
 
 TEST_CASE("Enemy templates own equipment without original item numbers",

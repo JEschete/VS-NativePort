@@ -1138,6 +1138,41 @@ TEST_CASE("Failed weapon attachment lookups never become bone indices",
             std::to_string(host.bone_tag)});
 }
 
+TEST_CASE("A named shared model selects its palette without an import index",
+          "[actor-assets][native-item-appearance]") {
+  auto host = std::make_unique<FakeAssetHost>();
+  ActorAssetLoadState state;
+  auto request = WeaponRequest(*host);
+  request.model_id = 0;
+  host->material_palettes.clear();
+  auto document = std::make_shared<Content::WepModelDocument>();
+  document->id = "model.weapon.practice";
+  auto& texture = document->wep.texture;
+  texture.handle.resize(texture.HandleWords());
+  texture.materials[3].resize(texture.MaterialWords());
+  WeaponAssetRecord source;
+  source.palettes[3].fill(0x2345);
+  source.texture_slot = Content::kNoAssetTextureSlot;
+  request.shared_weapon =
+      std::make_shared<const Content::WeaponModelResource>(source, document);
+  request.appearance =
+      Content::EquipmentAppearance{document->id, "material.silver"};
+  SECTION("native material") {
+    REQUIRE(Content::UpdateWeaponModelLoad(*host, state, request) ==
+            kAssetDone);
+    const auto& model = Required(host->weapons[4]);
+    CHECK(model.working_palette.at(texture.HandleWords()) == 0x2345);
+    CHECK(host->cluts.size() == 1);
+  }
+  SECTION("missing palette refuses instead of using an imported colour") {
+    request.appearance->palette = "material.unknown";
+    CHECK(Content::UpdateWeaponModelLoad(*host, state, request) ==
+          kAssetRefused);
+    CHECK(host->cluts.empty());
+    CHECK_FALSE(host->weapons[4]);
+  }
+}
+
 TEST_CASE("Weapon material palettes copy the palette and upload the CLUT",
           "[content-slice][content][actor-assets]") {
   const auto owner = std::make_unique<FakeAssetHost>();

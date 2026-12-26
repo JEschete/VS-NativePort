@@ -519,8 +519,23 @@ bool ValidWeaponSlot(ActorAssetHost& host, int slot) {
 int FinishWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
                       const ActorAssetRequest& request) {
   const int target = TargetSlot(request);
+  std::optional<std::size_t> row;
+  if (request.appearance) {
+    if (!request.native_weapon ||
+        request.appearance->model != request.native_weapon->id) {
+      host.Refuse("equipment appearance does not match its model", target);
+      return kAssetRefused;
+    }
+    const auto palette = ResolveWeaponMaterialPalette(
+        *request.native_weapon, request.appearance->palette);
+    if (!palette) {
+      host.Refuse(palette.error().c_str(), target);
+      return kAssetRefused;
+    }
+    row = *palette;
+  }
   const bool palette_loaded =
-      LoadWeaponMaterialPalette(host, target, request.material);
+      LoadWeaponMaterialPalette(host, target, request.material, row);
   if (!palette_loaded) return kAssetRefused;
   WeaponAssetRecord model = host.LoadWeapon(target);
   model.reserved11 = kWeaponReserved11;
@@ -597,11 +612,13 @@ int ParseNativeWeapon(ActorAssetHost& host, ActorAssetLoadState& state,
     host.Refuse(valid.error().c_str(), target);
     return kAssetRefused;
   }
-  const auto palette_indices = host.WeaponMaterialPalettes();
-  if (request.material >= palette_indices.size() ||
-      palette_indices[request.material] >= kWeaponPalettes) {
-    host.Refuse("native weapon material", request.material);
-    return kAssetRefused;
+  if (!request.appearance) {
+    const auto palette_indices = host.WeaponMaterialPalettes();
+    if (request.material >= palette_indices.size() ||
+        palette_indices[request.material] >= kWeaponPalettes) {
+      host.Refuse("native weapon material", request.material);
+      return kAssetRefused;
+    }
   }
   const std::array counts{wep.bones.size(), wep.groups.size(),
                           wep.parts[0].size(), wep.parts[1].size(),
@@ -669,8 +686,9 @@ int UpdateWeaponModelLoad(ActorAssetHost& host, ActorAssetLoadState& state,
   if (state.model_phase == kPhaseStart) {
     const int shared = FindSharedWeaponModel(host, request);
     if (!request.native_weapon) {
-      if (request.model_id == 0 ||
-          request.model_id >= kFirstInvalidWeaponModel) {
+      if (!request.appearance &&
+          (request.model_id == 0 ||
+           request.model_id >= kFirstInvalidWeaponModel)) {
         return kAssetDone;
       }
       host.Refuse("weapon model needs a native definition", request.model_id);
@@ -726,21 +744,26 @@ int ParseWeaponModel(ActorAssetHost& host, ActorAssetLoadState& state,
 
 // decomp: BATTLE.PRG loadMaterialPalette (src/BATTLE/BATTLE.PRG/30DB0.c:843;
 // was _loadMaterialPalette)
-bool LoadWeaponMaterialPalette(ActorAssetHost& host, int slot, int material) {
+bool LoadWeaponMaterialPalette(ActorAssetHost& host, int slot, int material,
+                               std::optional<std::size_t> native_row) {
   if (!ValidWeaponSlot(host, slot) || !host.WeaponSummary(slot).present) {
     host.Refuse("weapon palette record", slot);
     return false;
   }
   WeaponAssetRecord model = host.LoadWeapon(slot);
   model.material = static_cast<std::uint8_t>(material) & kMaterialMask;
-  const std::span<const std::uint8_t> palettes = host.WeaponMaterialPalettes();
-  if (material < 0 || static_cast<std::size_t>(material) >= palettes.size() ||
-      palettes[static_cast<std::size_t>(material)] >= kWeaponPalettes) {
+  if (!native_row) {
+    const auto palettes = host.WeaponMaterialPalettes();
+    if (material >= 0 && static_cast<std::size_t>(material) < palettes.size()) {
+      native_row = palettes[static_cast<std::size_t>(material)];
+    }
+  }
+  if (!native_row || *native_row >= kWeaponPalettes) {
     host.StoreWeapon(slot, model);
     host.Refuse("weapon material palette", material);
     return false;
   }
-  const std::size_t palette = palettes[static_cast<std::size_t>(material)];
+  const std::size_t palette = *native_row;
   const std::size_t offset =
       model.double_clut ? kDoubleClutWorkingColors : kSingleClutWorkingColors;
   const std::size_t count =

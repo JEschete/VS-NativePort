@@ -1344,6 +1344,47 @@ TEST_CASE("Ashley selects native equipment beyond byte-sized slots",
   CHECK(actors::ChooseAshleyEquipment(unarmed) == actors::AshleyEquipment{});
 }
 
+TEST_CASE("Ashley selects named parts without any equipment model number",
+          "[actors][actors-spawning][native-item-appearance]") {
+  namespace support = VS::test_support;
+  namespace items = VS::Items;
+  const auto catalog = std::make_shared<const content::ItemCatalog>(
+      support::InventoryValue(content::ItemCatalog::Create({
+          {.id = "blade.practice",
+           .kind = content::ItemKind::kBlade,
+           .model = "model.weapon.practice"},
+          {.id = "grip.practice", .kind = content::ItemKind::kGrip},
+          {.id = "shield.practice",
+           .kind = content::ItemKind::kShield,
+           .model = "model.weapon.buckler"},
+      })));
+  auto blade = support::InventoryBlade();
+  blade.definition = "blade.practice";
+  blade.model = 0;
+  blade.category = 3;
+  auto grip = support::InventoryGrip();
+  grip.definition = "grip.practice";
+  auto shield = support::InventoryArmor(127);
+  shield.definition = "shield.practice";
+  shield.model = 0;
+  items::InventoryState state;
+  state.blades.push_back({0, blade});
+  state.grips.push_back({0, grip});
+  state.weapons.push_back({0, {.blade = 0, .grip = 0, .equipped = true}});
+  state.shields.push_back({0, {.base = shield, .equipped = true}});
+  const auto inventory =
+      support::InventoryValue(items::InventoryModel::FromState(
+          catalog, items::kCarriedPolicy, std::move(state)));
+  const auto chosen = actors::ChooseAshleyEquipment(inventory);
+  if (!chosen) FAIL("could not select the named weapon");
+  CHECK(chosen->blade_category == 3);
+  CHECK(
+      chosen->blade_appearance ==
+      content::EquipmentAppearance{"model.weapon.practice", "material.bronze"});
+  CHECK(chosen->shield_appearance ==
+        content::EquipmentAppearance{"model.weapon.buckler", "material.iron"});
+}
+
 TEST_CASE("A gimmick actor takes the first free slot and queues its model",
           "[actors][actors-spawning]") {
   FakeSpawnHost host;
@@ -1867,6 +1908,26 @@ TEST_CASE("A room enemy's equipment parts follow its archetype's bindings",
   REQUIRE(host.requests.size() == expected.size());
   CHECK(host.requests == expected);
   CheckSwappedEquipment(host.requests, *original, *swapped);
+}
+
+TEST_CASE("Room equipment queues named models without leaking them into banks",
+          "[actors][actors-spawning][native-item-appearance]") {
+  FakeSpawnHost host;
+  PrepareRoom(host);
+  auto character = EnemyTemplate();
+  character.blade_model = 0;
+  character.shield_model = 0;
+  auto& gear = character.equipment.emplace();
+  gear.weapon.blade.appearance =
+      content::EquipmentAppearance{"model.weapon.practice", "material.iron"};
+  gear.shield.base.appearance =
+      content::EquipmentAppearance{"model.weapon.buckler", "material.silver"};
+  REQUIRE(actors::SpawnRoomEnemy(host, 3, EnemySpawn(), character, 1) !=
+          SpawnedActor::kNone);
+  REQUIRE(host.requests.size() >= 4);
+  CHECK(host.requests[1].appearance == gear.weapon.blade.appearance);
+  CHECK(host.requests[2].appearance == gear.shield.base.appearance);
+  CHECK_FALSE(host.requests[3].appearance);
 }
 
 TEST_CASE("A room enemy is discarded when an owned model part fails",
@@ -2542,6 +2603,25 @@ TEST_CASE("Equipment refreshes keep the original's blade form without a shield",
   host.log.clear();
   actors::LoadActorEquipmentModels(host, 3, actors::kUnchangedEquipment, 0);
   CHECK(host.log == std::vector<std::string>{"Release 7"});
+}
+
+TEST_CASE("Equipment refresh queues named hands with zero original aliases",
+          "[actors][actors-spawning][native-item-appearance]") {
+  FakeSpawnHost host;
+  host.table.at(3) = Handle(0x30);
+  host.equipped = actors::EquippedModels{
+      .has_blade = true,
+      .has_shield = true,
+      .blade_appearance =
+          content::EquipmentAppearance{"model.weapon.axe", "material.iron"},
+      .shield_appearance =
+          content::EquipmentAppearance{"model.weapon.guard", "material.wood"}};
+  actors::RefreshActorEquipmentModels(host, 3);
+  REQUIRE(host.requests.size() == 2);
+  CHECK(host.requests[0].target_slot == 6);
+  CHECK(host.requests[1].target_slot == 7);
+  CHECK(host.requests[0].appearance == host.equipped->blade_appearance);
+  CHECK(host.requests[1].appearance == host.equipped->shield_appearance);
 }
 
 TEST_CASE("Ashley's runtime state is restored only onto her actor",

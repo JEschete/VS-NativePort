@@ -67,8 +67,8 @@ there would have hidden the defect and left the wrong behavior in place.
 | `UNSIZED-ARRAY` | Module data array given a placeholder size and no contents | 3 | 0 | 0 | 3 | 0 | 3 |
 | `CAPACITY` | Fixed storage capacity | 69 | 0 | 0 | 69 | 0 | 9 |
 | `CAPACITY-LITERAL` | Capacity repeated as a literal in code | 0 | 0 | 0 | 0 | 0 | 0 |
-| `NARROW-ID` | Identity or index stored in one byte | 34 | 0 | 0 | 34 | 0 | 3 |
-| **Total** | | 256 | 5 | 5 | 235 | 16 | 116 |
+| `NARROW-ID` | Identity or index stored in one byte | 31 | 0 | 0 | 31 | 0 | 0 |
+| **Total** | | 253 | 5 | 5 | 232 | 16 | 113 |
 
 | Class | On PS1 | Here | Modern C++ replacement |
 | --- | --- | --- | --- |
@@ -92,7 +92,7 @@ there would have hidden the defect and left the wrong behavior in place.
 
 | Roadmap issue | Sites |
 | --- | ---: |
-| #58 | 95 |
+| #58 | 92 |
 | #47 | 29 |
 | #55 | 20 |
 | #56 | 18 |

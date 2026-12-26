@@ -10,11 +10,11 @@
 #include <type_traits>
 #include <vector>
 
+#include "Content/ItemCatalog.hpp"
 #include "Items/ItemHandle.hpp"
 
 namespace VS::Content {
 enum class ActionCategoryPolicy : std::uint8_t;
-enum class ItemKind : std::uint8_t;
 }  // namespace VS::Content
 
 // Native equipment values and combat loadouts, plus explicit legacy inventory
@@ -207,7 +207,7 @@ using ItemName = std::array<char, kNameBytes>;
 struct EquipmentPart {
   // Original import mapping only. Zero means no mapping, not no equipment.
   std::uint16_t id{};
-  std::int8_t weapon_model_id{};
+  std::uint8_t import_model{};
   std::uint8_t category{};
   std::int32_t strength{};
   std::int32_t intelligence{};
@@ -235,6 +235,7 @@ struct EquipmentPart {
   // them empty until resolved at a native boundary.
   std::string definition{};
   std::optional<Content::ItemKind> kind{};
+  std::optional<Content::EquipmentAppearance> appearance{};
   friend bool operator==(const EquipmentPart&, const EquipmentPart&) = default;
 };
 
@@ -282,7 +283,6 @@ struct WeaponLoadout {
   EquipmentPart blade{};
   EquipmentPart grip{};
   std::array<EquipmentPart, kWeaponGemCount> gems{};
-  std::uint8_t weapon_model_id{};
   std::uint8_t damage_type_value{};
   std::uint8_t risk{};
   std::uint16_t recovery_delay{};
@@ -309,7 +309,6 @@ struct ShieldLoadout {
   std::array<std::int32_t, kShieldHeaderWords> reserved0{};
   EquipmentPart base{};
   std::array<EquipmentPart, kWeaponGemCount> gems{};
-  std::uint8_t weapon_model_id{};
   std::uint8_t drop_rate{};
   std::optional<ItemHandle> inventory_item{};
   std::uint8_t reserved_db{};

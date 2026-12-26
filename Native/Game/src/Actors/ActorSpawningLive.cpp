@@ -87,10 +87,9 @@ constexpr int kNibbleRange = 0x10;
 static_assert(std::size(VS::Battle::actors) == kBattleActorSlots);
 static_assert(sizeof VS::Battle::ActorStats{}.name == kActorNameBytes);
 static_assert(sizeof VS::Actors::CharacterInit{}.name == kActorNameBytes);
-static_assert(std::size(VS::Battle::ActorStats{}.limbs) == kActorLimbs);
+static_assert(VS::Battle::kActorLimbCount == kActorLimbs);
 static_assert(std::size(VS::Actors::CharacterInit{}.limbs) == kActorLimbs);
-static_assert(std::size(VS::Battle::ActorStats{}.status_timers) ==
-              kStatusTimers);
+static_assert(VS::Battle::kActorStatusTimerCount == kStatusTimers);
 static_assert(std::size(VS::Items::weaponCategoryUpperIds) >=
               kWeaponCategoryBounds);
 static_assert(std::size(VS::State::ashleySnapshot.stats.limbs) == kActorLimbs);
@@ -738,11 +737,13 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
       return std::nullopt;
     }
     return EquippedModels{.has_blade = Items::HasEquipment(stats->weapon.blade),
-                          .weapon_model = stats->weapon.weapon_model_id,
+                          .weapon_model = stats->weapon.blade.import_model,
                           .blade_material = stats->weapon.blade.material,
                           .has_shield = Items::HasEquipment(stats->shield.base),
-                          .shield_model = stats->shield.weapon_model_id,
-                          .shield_material = stats->shield.base.material};
+                          .shield_model = stats->shield.base.import_model,
+                          .shield_material = stats->shield.base.material,
+                          .blade_appearance = stats->weapon.blade.appearance,
+                          .shield_appearance = stats->shield.base.appearance};
   }
 
   // --- Animation, display, AI and combat

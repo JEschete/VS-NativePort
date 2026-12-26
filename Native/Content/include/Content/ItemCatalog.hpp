@@ -19,7 +19,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kItemConverterName = "item-csv";
-inline constexpr std::uint32_t kItemConverterVersion = 5;
+inline constexpr std::uint32_t kItemConverterVersion = 6;
 inline constexpr std::string_view kItemSource = "MENU/ITEMNAME.BIN";
 inline constexpr std::string_view kItemHelpSource = "MENU/ITEMHELP.BIN";
 inline constexpr std::string_view kItemOutputId = "catalog.items.definitions";
@@ -85,6 +85,7 @@ struct ItemDefinition {
   std::string name{};  // Native text ID; empty for an identity-only definition.
   std::string use_action{};
   std::string help{};
+  std::string model{};
 
   bool operator==(const ItemDefinition&) const = default;
 };
@@ -96,6 +97,12 @@ struct ItemRef {
   std::uint64_t catalog = 0;
 
   bool operator==(const ItemRef&) const = default;
+};
+
+struct EquipmentAppearance {
+  std::string model;
+  std::string palette;
+  bool operator==(const EquipmentAppearance&) const = default;
 };
 
 class ItemCatalog {
@@ -116,6 +123,8 @@ class ItemCatalog {
   [[nodiscard]] const ItemDefinition* Get(ItemRef ref) const;
   [[nodiscard]] std::uint64_t Token() const { return m_token_; }
   [[nodiscard]] const MaterialDefinition* Material(std::string_view id) const;
+  [[nodiscard]] std::expected<EquipmentAppearance, std::string> Appearance(
+      ItemRef item, std::string_view material) const;
   // Empty only for an imported name retained by the existing text catalog.
   [[nodiscard]] std::expected<std::span<const std::uint8_t>, std::string>
   MaterialName(std::string_view id) const;
@@ -151,6 +160,9 @@ struct ItemRow {
     const CatalogDatabase& database);
 
 struct NativeTextCatalog;
+struct ConversionManifest;
+[[nodiscard]] std::expected<void, std::string> ValidateItemModels(
+    const ItemCatalog& items, const ConversionManifest& manifest);
 // Empty text fields need no catalog. Every nonempty reference is resolved with
 // its CSV source/row/column, including rows restored from the compiled cache.
 // The row overload accepts rows read with ItemTableSpec.

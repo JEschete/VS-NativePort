@@ -578,6 +578,9 @@ struct AshleyEquipment {
   std::optional<Items::ItemHandle> shield;
   std::uint8_t shield_model = 0;
   std::uint16_t shield_material = 0;
+  std::optional<Content::EquipmentAppearance> blade_appearance{};
+  std::optional<Content::EquipmentAppearance> shield_appearance{};
+  std::uint8_t blade_category = 0;
 
   friend bool operator==(const AshleyEquipment&,
                          const AshleyEquipment&) = default;
@@ -602,6 +605,8 @@ struct EquippedModels {
   bool has_shield = false;
   std::uint8_t shield_model = 0;
   std::uint8_t shield_material = 0;
+  std::optional<Content::EquipmentAppearance> blade_appearance{};
+  std::optional<Content::EquipmentAppearance> shield_appearance{};
 
   friend bool operator==(const EquippedModels&,
                          const EquippedModels&) = default;
@@ -857,21 +862,21 @@ void QueueEquipmentModelLoad(ActorSpawnHost& host, SpawnedActor actor,
                              int material);
 // func_80077240 (146C.c:6493): an equipped actor whose models are queued,
 // not yet in its slot.
-SpawnedActor AllocateActorWithEquipment(ActorSpawnHost& host, int actor_id,
-                                        int model_id, int blade_model,
-                                        int blade_material, int shield_model,
-                                        int shield_material,
-                                        SpawnPlacement placement, int flags);
+SpawnedActor AllocateActorWithEquipment(
+    ActorSpawnHost& host, int actor_id, int model_id, int blade_model,
+    int blade_material, int shield_model, int shield_material,
+    SpawnPlacement placement, int flags,
+    const AshleyEquipment* inventory = nullptr);
 // func_800773BC (146C.c:6536).
 void RegisterLoadedActor(ActorSpawnHost& host, SpawnedActor actor,
                          std::size_t slot, int model_id, int blade_id,
                          int shield_id, int flags);
 // func_800774FC (146C.c:6562).
-SpawnedActor CreateActorWithEquipment(ActorSpawnHost& host, int actor_id,
-                                      int model_id, int blade_model,
-                                      int blade_material, int shield_model,
-                                      int shield_material,
-                                      SpawnPlacement placement, int flags);
+SpawnedActor CreateActorWithEquipment(
+    ActorSpawnHost& host, int actor_id, int model_id, int blade_model,
+    int blade_material, int shield_model, int shield_material,
+    SpawnPlacement placement, int flags,
+    const AshleyEquipment* inventory = nullptr);
 // func_800775C0 (146C.c:6578).
 SpawnedActor SpawnRoomEnemy(ActorSpawnHost& host, int actor_id,
                             const RoomSpawn& spawn,

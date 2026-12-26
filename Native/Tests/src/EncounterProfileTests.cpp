@@ -761,7 +761,7 @@ void CheckWeaponStats(const VS::Items::WeaponLoadout& actual,
                       VS::Items::WeaponSpawnLoadout source) {
   VS::Items::WeaponLoadout expected{};
   VS::Items::BuildLiveWeaponStatsFromParts(&expected, &source);
-  CHECK(std::tie(actual.weapon_model_id, actual.blade.id, actual.grip.id,
+  CHECK(std::tie(actual.blade.import_model, actual.blade.id, actual.grip.id,
                  actual.blade.material, actual.current_dp, actual.max_dp,
                  actual.current_pp, actual.max_pp,
                  actual.attributes.current_strength,
@@ -769,9 +769,9 @@ void CheckWeaponStats(const VS::Items::WeaponLoadout& actual,
                  actual.attributes.current_agility, actual.damage_type,
                  actual.damage_type_value, actual.risk,
                  actual.recovery_delay) ==
-        std::tie(expected.weapon_model_id, expected.blade.id, expected.grip.id,
-                 expected.blade.material, expected.current_dp, expected.max_dp,
-                 expected.current_pp, expected.max_pp,
+        std::tie(expected.blade.import_model, expected.blade.id,
+                 expected.grip.id, expected.blade.material, expected.current_dp,
+                 expected.max_dp, expected.current_pp, expected.max_pp,
                  expected.attributes.current_strength,
                  expected.attributes.current_intelligence,
                  expected.attributes.current_agility, expected.damage_type,
