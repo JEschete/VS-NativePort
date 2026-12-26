@@ -645,7 +645,7 @@ struct SortStats {
 
 // The misc item fields _getMiscStatValue reads.
 struct MiscSortStats {
-  std::int32_t id = 0;
+  std::int32_t definition_order = 0;
   std::int32_t count = 0;
 };
 

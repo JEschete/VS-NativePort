@@ -235,16 +235,6 @@ bool KindFits(Content::ItemKind kind, Content::ItemKind family) {
                             kind <= Content::ItemKind::kAccessory);
 }
 
-std::int8_t ImportSubId(const Content::ItemDefinition& definition) {
-  if (!definition.legacy_id) return 0;
-  const auto family = definition.kind >= Content::ItemKind::kShield &&
-                              definition.kind <= Content::ItemKind::kAccessory
-                          ? Content::ItemKind::kShield
-                          : definition.kind;
-  const auto range = std::ranges::find(Content::kItemKindRanges, family,
-                                       &Content::ItemKindRange::kind);
-  return static_cast<std::int8_t>(*definition.legacy_id - (range->first - 1));
-}
 }  // namespace
 
 std::optional<Content::ItemKind> EquipmentKind(const EquipmentPart& part) {
@@ -270,7 +260,6 @@ Result ReadEquipmentIdentity(EquipmentPart& target, std::string_view id,
   target.definition = definition->id;
   target.kind = definition->kind;
   target.id = static_cast<std::uint16_t>(definition->legacy_id.value_or(0));
-  target.sub_id = ImportSubId(*definition);
   target.inventory_item.reset();
   return {};
 }
@@ -296,8 +285,7 @@ std::expected<std::string, std::string> EquipmentDefinition(
         source.kind != definition->kind) {
       return std::unexpected("equipment kind disagrees with its definition");
     }
-    if (source.id != definition->legacy_id.value_or(0) ||
-        source.sub_id != ImportSubId(*definition)) {
+    if (source.id != definition->legacy_id.value_or(0)) {
       return std::unexpected(
           "equipment import mapping disagrees with its definition");
     }

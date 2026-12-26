@@ -39,7 +39,7 @@ class KeyedWorld : public Base {
     }
   }
   void SetMiscKey(Framework::MiscSortStats item, std::int32_t value) {
-    misc_keys[{item.id, item.count}] = value;
+    misc_keys[{item.definition_order, item.count}] = value;
   }
 
   std::int32_t WeaponValue(std::int32_t stat,
@@ -59,7 +59,7 @@ class KeyedWorld : public Base {
   std::int32_t MiscValue(std::int32_t stat,
                          const Framework::MiscSortStats& item) override {
     misc_reads.push_back(item);
-    const auto found = misc_keys.find({item.id, item.count});
+    const auto found = misc_keys.find({item.definition_order, item.count});
     const auto value = found == misc_keys.end()
                            ? Framework::MiscSortValue(stat, item)
                            : found->second;

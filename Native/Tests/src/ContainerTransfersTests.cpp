@@ -424,6 +424,40 @@ TEST_CASE("Gadget bag commit preserves the staged owner and native row order",
         std::vector<std::uint16_t>{second.slot, first.slot});
 }
 
+TEST_CASE("Native-only loot survives storage withdrawal and bag commit",
+          "[container-transfers][native-item-identity]") {
+  using Kind = VS::Content::ItemKind;
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      sample::Take(VS::Content::ItemCatalog::Create({
+          {.id = "blade.practice", .kind = Kind::kBlade},
+          {.id = "consumable.tonic", .kind = Kind::kConsumable},
+      })));
+  container_transfers_tests::BagWorld world;
+  world.inventory = sample::Take(
+      items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  items::SnapshotGadgetBag(world);
+  auto storage = sample::Take(
+      items::InventoryModel::Create(catalog, items::kStoragePolicy));
+  auto blade = sample::Blade();
+  blade.definition = "blade.practice";
+  const items::MiscItem tonic{"consumable.tonic", 4};
+  const auto part = sample::Take(storage.Add(blade));
+  const auto stack = sample::Take(storage.Add(tonic));
+  CHECK_FALSE(storage.ToContainerRecords());
+  const auto moved = sample::Take(
+      items::TransferContainerItem(world.storage.items, part, storage));
+  const auto withdrawn = sample::Take(
+      items::TransferContainerItem(world.storage.items, stack, storage));
+  items::CommitGadgetBag(world);
+  REQUIRE(world.inventory.Blade(moved) != nullptr);
+  REQUIRE(world.inventory.Misc(withdrawn) != nullptr);
+  CHECK(*world.inventory.Blade(moved) == blade);
+  CHECK(*world.inventory.Misc(withdrawn) == tonic);
+  CHECK(storage.State().blades.empty());
+  CHECK(storage.State().misc.empty());
+  CHECK_FALSE(world.inventory.ToInventoryRecords());
+}
+
 TEST_CASE("Container parent lookup returns native owner handles for parts",
           "[container-transfers][F02940][F02941]") {
   auto storage = sample::Storage();

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -36,6 +37,12 @@ constexpr std::size_t kRefusedCall = 5;
 
 items::MiscItem Misc(std::uint8_t count) {
   return {.definition = support::ItemDefinition(kMiscId), .count = count};
+}
+
+std::int32_t MiscOrder() {
+  const auto ref = support::InventoryCatalog()->Find(Misc(1).definition);
+  if (!ref) FAIL("missing misc sort fixture");
+  return static_cast<std::int32_t>(ref->index);
 }
 
 items::InventoryModel FromState(
@@ -230,8 +237,8 @@ TEST_CASE(
     }
     state.misc.back().item.count = 255;
     fixture::World world(FromState(std::move(state), policy));
-    world.SetMiscKey({.id = kMiscId, .count = 1}, kLowest);
-    world.SetMiscKey({.id = kMiscId, .count = 255}, kHighest);
+    world.SetMiscKey({.definition_order = MiscOrder(), .count = 1}, kLowest);
+    world.SetMiscKey({.definition_order = MiscOrder(), .count = 255}, kHighest);
     auto expected = world.inventory.State();
     auto& order = expected.order.misc;
     std::rotate(order.begin(), order.end() - 1, order.end());
@@ -242,6 +249,31 @@ TEST_CASE(
     CHECK(display.front() == capacity);
     CHECK(display.back() == capacity - 1);
   }
+}
+
+TEST_CASE("Misc category sorting uses authored order without import aliases",
+          "[inventory-sorting][F02587][native-item-identity]") {
+  using Kind = VS::Content::ItemKind;
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      InventoryValue(VS::Content::ItemCatalog::Create({
+          {.id = "consumable.z", .legacy_id = 324, .kind = Kind::kConsumable},
+          {.id = "consumable.new", .kind = Kind::kConsumable},
+          {.id = "consumable.a", .legacy_id = 323, .kind = Kind::kConsumable},
+      })));
+  items::InventoryState state;
+  state.misc = {{0, {"consumable.a", 7}},
+                {1, {"consumable.new", 4}},
+                {2, {"consumable.z", 1}},
+                {3, {"consumable.new", 9}}};
+  state.order.misc = {0, 3, 1, 2};
+  fixture::World world(InventoryValue(
+      items::InventoryModel::FromState(catalog, items::kCarriedPolicy, state)));
+  sorting::SortMisc(world, 0);
+  state.order.misc = {2, 3, 1, 0};
+  CHECK(world.inventory.State() == state);
+  sorting::SortMisc(world, kMaterial);
+  state.order.misc = {3, 0, 1, 2};
+  CHECK(world.inventory.State() == state);
 }
 
 TEST_CASE("F02587 a later refused key never partially commits sorted rows",
@@ -272,8 +304,8 @@ TEST_CASE("F02587 both misc scans project the current definition and count",
   fixture::World world;
   const auto item = InventoryValue(world.inventory.Add(Misc(1)));
   InventoryOk(world.inventory.SetOrder(Table::kMisc, std::array{item}));
-  world.SetMiscKey({.id = kMiscId, .count = 1}, kHighest);
-  world.SetMiscKey({.id = kMiscId, .count = 2}, kHighest);
+  world.SetMiscKey({.definition_order = MiscOrder(), .count = 1}, kHighest);
+  world.SetMiscKey({.definition_order = MiscOrder(), .count = 2}, kHighest);
   world.hook = [&](auto& current, auto operation) {
     if (operation == fixture::Operation::kMisc &&
         current.misc_reads.size() == 1) {
@@ -282,9 +314,9 @@ TEST_CASE("F02587 both misc scans project the current definition and count",
   };
   sorting::SortMisc(world, kMaterial);
   REQUIRE(world.misc_reads.size() == 2);
-  CHECK(world.misc_reads[0].id == kMiscId);
+  CHECK(world.misc_reads[0].definition_order == MiscOrder());
   CHECK(world.misc_reads[0].count == 1);
-  CHECK(world.misc_reads[1].id == kMiscId);
+  CHECK(world.misc_reads[1].definition_order == MiscOrder());
   CHECK(world.misc_reads[1].count == 2);
   CHECK(world.reads == 2);
   CHECK(world.inventory.State().order.misc ==
@@ -407,7 +439,7 @@ TEST_CASE(
   const auto before = target;
   sorting::CopyEquipmentStats(target, kBladeCategory, slot, world);
   CHECK(target.id == 1);
-  CHECK(target.sub_id == 1);
+  CHECK(target.definition == blade.definition);
   CHECK(target.weapon_model_id == -91);
   CHECK(target.strength == kLowest);
   CHECK(target.material == 7);

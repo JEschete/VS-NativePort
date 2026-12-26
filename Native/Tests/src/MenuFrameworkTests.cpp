@@ -996,7 +996,8 @@ TEST_CASE("Menu framework information message keeps 96 bytes",
 
 TEST_CASE("Menu framework misc sort key reads the id or the count",
           "[menu-framework][menu]") {
-  constexpr fw::MiscSortStats kMisc{.id = kSortId, .count = kSortCount};
+  constexpr fw::MiscSortStats kMisc{.definition_order = kSortId,
+                                    .count = kSortCount};
   CHECK(fw::MiscSortValue(kStatCategory, kMisc) == -kSortId);
   CHECK(fw::MiscSortValue(kStatStrength, kMisc) == kSortCount);
 }

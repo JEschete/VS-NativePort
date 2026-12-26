@@ -63,12 +63,17 @@ definitions with an original number; this does not invent an event encoding for
 native-only items.
 
 Equipment carries the same identity. `Items::EquipmentPart` holds its item
-`definition` and `kind`; its numeric `id`/`sub_id` are import mappings only, and
+`definition` and `kind`; its numeric `id` is an import mapping only, and
 zero means no mapping, not absent equipment. `Items::HasEquipment` and
 `Items::EquipmentKind` decide presence and kind for spawning, affinity, loot,
 damage, preview, status, recovery and menu readers. Enemy blade and grip
 loadouts can name native-only items, and native save validation compares the
-equipment's definition, kind and mappings.
+equipment's definition, kind and mapping. Relative `sub_id` values exist only in
+import/export records, not native loadouts.
+
+Inventory and container category sorts for miscellaneous items use definition order
+in the merged catalog, not `legacy_id`. Equal definitions retain their previous
+relative order. Sorting by quantity uses the current stack count.
 
 For example, a layer can set `id,use_action` to `consumable.cure-root,action.tonic` if its
 action table supplies `action.tonic`. The item list, shortcut and inspection use the resolved action.
@@ -77,5 +82,5 @@ its low byte. A stack with no binding is not usable.
 
 Item selections retain the full action index and the inventory's checked stack handle separately.
 Commit consumes that instance only. A cancelled or stale selection cannot spend a replacement stack.
-Names/help, workshop setup, loot, rename, sorting and numeric WEP appearance still
+Names/help, workshop setup, loot, rename and numeric WEP appearance still
 need native adoption and gameplay acceptance in [#648](https://github.com/JEschete/VS-NativePort/issues/648).

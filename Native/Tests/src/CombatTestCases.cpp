@@ -886,7 +886,6 @@ struct EnemyLootFixture : LootInventoryFixture {
 VS::Items::EquipmentPart EquipmentDropPart(std::uint16_t id) {
   VS::Items::EquipmentPart part{};
   part.id = id;
-  part.sub_id = 7;
   part.weapon_model_id = 44;
   part.category = id >= 127 && id <= 253
                       ? test_items::InventoryArmor(id).category

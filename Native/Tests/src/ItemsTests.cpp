@@ -224,7 +224,6 @@ struct LiveItemsState {
 items::EquipmentPart MakePart(std::uint16_t id, std::int8_t rating) {
   items::EquipmentPart part{};
   part.id = id;
-  part.sub_id = -2;
   part.weapon_model_id = -7;
   part.category = 3;
   part.strength = static_cast<std::int16_t>(rating);
@@ -458,7 +457,6 @@ void CheckDamageTypeValues(std::span<const DamageTypeCase> cases) {
 items::EquipmentPart ReadArmorPart(std::uint8_t id) {
   items::EquipmentPart part{};
   part.id = id;
-  part.sub_id = static_cast<std::int8_t>(id - 126);
   part.definition = VS::test_support::ItemDefinition(id);
   part.kind = VS::Content::LegacyItemKind(id);
   part.weapon_model_id = -125;
@@ -700,7 +698,7 @@ TEST_CASE("Alias-free weapon parts equip with their own model and statistics",
          items::HasEquipment(loadout.gems[0])));
   CHECK_FALSE(items::HasEquipment(loadout.gems[1]));
   CHECK((loadout.blade.id == 0 && loadout.grip.id == 0 &&
-         loadout.gems[0].id == 0 && loadout.blade.sub_id == 0));
+         loadout.gems[0].id == 0));
   CHECK((loadout.weapon_model_id == 0xA3 &&
          ashley.equipped_weapon_category == 6 && loadout.blade.material == 6));
   CHECK(loadout.blade.material_id == "material.mithril");
@@ -809,7 +807,6 @@ TEST_CASE(
     loadout.blade.kind = VS::Content::ItemKind::kGem;
   }
   SECTION("invented import alias") { loadout.blade.id = 1; }
-  SECTION("invented relative alias") { loadout.blade.sub_id = 1; }
   SECTION("missing native material") { loadout.blade.material_id.clear(); }
   SECTION("another valid gem definition") {
     loadout.gems[0].definition = "gem.other";
@@ -956,7 +953,6 @@ TEST_CASE("Inventory blades and grips read into part records",
                                              *InventoryCatalog()));
   items::EquipmentPart expected{};
   expected.id = 0x42;
-  expected.sub_id = 0x42;
   expected.weapon_model_id = -7;
   expected.category = 2;
   expected.max_dp = 410;
@@ -992,7 +988,6 @@ TEST_CASE("Inventory blades and grips read into part records",
       *InventoryCatalog()));
   items::EquipmentPart expected_grip{};
   expected_grip.id = 96;
-  expected_grip.sub_id = 1;
   expected_grip.definition = VS::test_support::ItemDefinition(96);
   expected_grip.kind = VS::Content::ItemKind::kGrip;
   expected_grip.category = 1;
@@ -1017,7 +1012,6 @@ TEST_CASE("Inventory armour and gems read into part records",
                                            *InventoryCatalog()));
   items::EquipmentPart expected{};
   expected.id = 307;
-  expected.sub_id = 47;
   expected.definition = VS::test_support::ItemDefinition(307);
   expected.kind = VS::Content::ItemKind::kGem;
   expected.gem_effects = 9;

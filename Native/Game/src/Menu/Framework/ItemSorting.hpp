@@ -128,13 +128,12 @@ std::int32_t ItemValue(World& world, Items::ItemHandle item,
     const auto* misc = inventory.Misc(item);
     if (misc == nullptr) world.Refuse("sort misc instance is missing");
     const auto ref = inventory.Items().Find(misc->definition);
-    const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
-    if (definition == nullptr) world.Refuse("sort misc definition is missing");
-    if (!definition->legacy_id) {
-      world.Refuse("sort misc definition has no legacy mapping");
+    if (!ref) world.Refuse("sort misc definition is missing");
+    if (ref->index > std::numeric_limits<std::int32_t>::max()) {
+      world.Refuse("misc definition order exceeds the sort key range");
     }
     return world.MiscValue(
-        stat, {.id = static_cast<std::int32_t>(*definition->legacy_id),
+        stat, {.definition_order = static_cast<std::int32_t>(ref->index),
                .count = misc->count});
   }
   Items::EquipmentPart part;

@@ -470,8 +470,7 @@ bool SamePartIdentity(const VS::Items::EquipmentPart& actual,
                       const VS::Items::EquipmentPart& expected) {
   return actual.inventory_item == expected.inventory_item &&
          actual.definition == expected.definition &&
-         actual.kind == expected.kind && actual.id == expected.id &&
-         actual.sub_id == expected.sub_id;
+         actual.kind == expected.kind && actual.id == expected.id;
 }
 
 Result ValidateHandEquipment(const VS::Items::InventoryModel& inventory,

@@ -3518,7 +3518,7 @@ std::int32_t ShieldSortValue(Context& ctx, int stat, const SortStats& shield) {
 // decomp: MENU getMiscStatValue (src/MENU/items1.h:893; was _getMiscStatValue)
 std::int32_t MiscSortValue(int stat, const MiscSortStats& misc) {
   if (stat == kSortCategory) {
-    return -misc.id;
+    return -misc.definition_order;
   }
   return misc.count;
 }

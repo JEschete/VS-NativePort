@@ -205,9 +205,8 @@ using ItemName = std::array<char, kNameBytes>;
 // decomp: vs_battle_uiEquipment (src/BATTLE/BATTLE.PRG/146C.h:326): one blade,
 // grip, gem, shield, armour or accessory as a loadout holds it.
 struct EquipmentPart {
-  // Original import mappings only. Zero means no mapping, not no equipment.
+  // Original import mapping only. Zero means no mapping, not no equipment.
   std::uint16_t id{};
-  std::int8_t sub_id{};
   std::int8_t weapon_model_id{};
   std::uint8_t category{};
   std::int32_t strength{};
