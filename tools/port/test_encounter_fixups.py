@@ -3787,8 +3787,8 @@ int func_800F9800(void) {
         # F02418 left it for the owned Ending cores (#276 row 54); #62 then replaced the ending's disc reads
         # with converted images and catalogs, so EndingLive reads nothing from the disc. F01342 left it for the
         # owned Framework.cpp LoadMenuOverlay (#276 row 45), whose FrameworkLive.cpp BeginOverlayLoad keeps the
-        # guard below. F02769 left it for the owned Files.cpp LoadGameOverAssetsStep (#276 row 51), whose
-        # FilesLive.cpp BeginGameOverLoad keeps the guard below. F01612 left it for the owned EffectResources.cpp
+        # guard below. F02769 now loads registered Game Over art without a disc request (#498).
+        # F01612 left it for the owned EffectResources.cpp
         # PollEffectResourceRead (#276 row 38); #216 retired it, as effect packages bind converted textures and
         # name native behaviors, so no effect resource read remains. F00176 left it for the owned ActorSpawning.cpp
         # SpawnRoomEnemy (#276 row 19c), whose ActorSpawningLive.cpp BeginZudRead keeps the guard below. F02503
@@ -3802,9 +3802,8 @@ int func_800F9800(void) {
         # no zone or room disc read remains. F01425 left it for the owned EffectRuntime.cpp UpdatePrimaryEffects (#276 row 37), which keeps
         # a refused menu reload request from the queue. F01388 left it for the owned ScreenOverlayLifetime.cpp
         # LoadScreenOverlay (#276 row 39), which completes a refused read through the loader's
-        # CompleteRefusedOverlayRead (ScreenOverlaysLive.cpp). F04148 and F04150 left it for the owned
-        # MapLoading.cpp LoadBackground and LoadSceneMap (#276 row 52), whose MapLoadingLive.cpp
-        # EnqueueBackgroundRead and EnqueueSceneRead keep the guard below. F02839 left it for the owned
+        # CompleteRefusedOverlayRead (ScreenOverlaysLive.cpp). F04148 and F04150 now load the registered
+        # background (#498) and area catalog (#201) without the queue. F02839 left it for the owned
         # EncyclopediaPreview.cpp QueueEnemyModelRead (#276 row 50), which completes a refused read through the
         # host's ReadRefused (EncyclopediaPreviewLive.cpp). F04163 (two reads) left it for the owned
         # ManualScreen.cpp UpdateHelpPages (#276 row 52); #213 and #212 now load its converted help atlases and
@@ -3906,10 +3905,12 @@ int func_800F9800(void) {
         map_loading_live = "".join(
             (root / r"Native\Game\src\Menu\MapLoadingLive.cpp").read_text(encoding="utf-8").split()
         )
-        self.assertIn(
-            "state_.request=Content::CompleteLiveRefusedDiscRequest(&state_.file,state_.image);",
-            map_loading_live,
-        )
+        files = "".join((root / r"Native\Game\src\Menu\FilesLive.cpp").read_text(encoding="utf-8").split())
+        for source, image in ((map_loading_live, "kAreaMapImage"), (files, "kGameOverImage")):
+            self.assertIn(f"returnContent::LoadLiveMenuImage(Content::{image});", source)
+            for retired in ("AllocateLiveDiscRequest(", "EnqueueLiveDiscRequest(", "CompleteLiveRefusedDiscRequest(",
+                            "ReadLiveDiscFileBlocking(", "AllocateLiveFromHighEnd("):
+                self.assertNotIn(retired, source)
         # #201 opens areas from the typed catalog, so no ARM scene read waits for the queue.
         self.assertIn("constautocatalog=Content::LoadAreaMaps(*store);", map_loading_live)
         self.assertIn("if(!catalog){Refuse(\"OpenAreaScene\",catalog.error());returnstd::nullopt;}",
@@ -4018,8 +4019,8 @@ int func_800F9800(void) {
         # guarded SessionLive.cpp load, and SoundBanks.cpp's two bank loads became SoundBanksCore.cpp StartLoad.
         # The audio-music-streams row moved Music.cpp's music load into MusicCore.cpp LoadMusicSlot. Row 54 moved
         # ClearResults.cpp's two results reads and StaffRoll.cpp's illustration read into EndingLive.cpp LiveDiscRead,
-        # and row 45 moved the menu overlay load into FrameworkLive.cpp BeginOverlayLoad. Row 51 moved Files.cpp's
-        # game-over artwork load into FilesLive.cpp BeginGameOverLoad. Row 38 moved EffectResources.cpp's resource
+        # and row 45 moved the menu overlay load into FrameworkLive.cpp BeginOverlayLoad.
+        # Row 38 moved EffectResources.cpp's resource
         # read into the owned PollEffectResourceRead, which #216 retired. Row 19c moved ActorLoading.cpp's ZUD read into
         # ActorSpawningLive.cpp BeginZudRead, and row 46 moved ItemRows.cpp's item text load into
         # ItemRowsLive.cpp StartItemTextLoad. Row 24 moved Background.cpp's reads into owned code; #210 retired
@@ -4029,8 +4030,7 @@ int func_800F9800(void) {
         # RoomLoading.cpp's ZND and MPD reads into RoomLoadingLive.cpp BeginRead. Row 37 moved Runtime.cpp's menu
         # reload request into the owned EffectRuntime.cpp UpdatePrimaryEffects. Row 39 moved ScreenEffects.cpp's
         # overlay load into the owned ScreenOverlayLifetime.cpp LoadScreenOverlay, whose ScreenOverlaysLive.cpp
-        # EnqueueOverlayRead runs only for an allocated read. Row 52 moved Map.cpp's background and scene ARM
-        # reads into MapLoadingLive.cpp EnqueueBackgroundRead and EnqueueSceneRead. Row 50 moved Encyclopedia.cpp's
+        # EnqueueOverlayRead runs only for an allocated read. Row 50 moved Encyclopedia.cpp's
         # ZUD read into the owned EncyclopediaPreview.cpp QueueEnemyModelRead, and row 52 moved Manual.cpp's help
         # asset and text reads into ManualScreenLive.cpp, which #213 and #212 replaced with converted atlases and
         # pages, and row 50 moved CubePuzzle.cpp's IQ.DIS
@@ -4054,9 +4054,7 @@ int func_800F9800(void) {
                       "if(overlayRequest!=nullptr){if(!next->Enqueue(overlayRequest)){", menu)
         self.assertIn("}else{overlayRequest=next->CompleteRefused();}", menu)
         self.assertIn("images.failed=overlayRequest==nullptr;", menu)
-        files = "".join((root / r"Native\Game\src\Menu\FilesLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("if(game_over_resources_->request!=nullptr){Content::EnqueueLiveDiscRequest(game_over_resources_->request,", files)
-        self.assertIn("}else{game_over_resources_->request=Content::CompleteLiveRefusedDiscRequest(&file,", files)
+        self.assertNotIn("game_over_resources_", files)
         self.assertNotIn("gameOverRequest", files)
         framework = "".join((root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn(
@@ -4069,8 +4067,8 @@ int func_800F9800(void) {
             framework,
         )
         self.assertIn(
-            "UpdateLiveGameOver(context,current->screen,current->state,current->picker,"
-            "current->resources);SetSubmenuStep(state_index,current->screen.step);",
+            "UpdateLiveGameOver(context,current->screen,current->state,current->picker);"
+            "SetSubmenuStep(state_index,current->screen.step);",
             framework,
         )
         self.assertIn(
@@ -4129,10 +4127,13 @@ int func_800F9800(void) {
             "if(result!=0){containerSaveScreen.Destroy();}",
             framework,
         )
-        # Every end of the game-over screen, a reload or a teardown, runs its release contract.
+        # The image dies with its screen. Reload and teardown still reset its file picker.
+        self.assertNotIn("GameOverLiveResources", framework)
+        files_header = "".join((root / r"Native\Game\include\Menu\Files.hpp").read_text(encoding="utf-8").split())
+        self.assertIn("std::optional<Content::NativeImage>pending_image", files_header)
         self.assertIn(
             "voidReleaseGameOverScreen(GameOverScreenInstance&screen){"
-            "if(!VS::Menu::Files::CleanupLiveGameOverResources(screen.resources)){",
+            "VS::Game::Save::ResetFileMenuSession(screen.picker);}",
             framework,
         )
         self.assertIn("unlockNotificationScreen,setupScreen,containerScreen,lootScreen,scoreScreen,"
