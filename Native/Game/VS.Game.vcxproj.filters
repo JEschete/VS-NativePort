@@ -4878,6 +4878,9 @@
     <ClInclude Include="include\Menu\TextBoxUpdateLive.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
+    <ClInclude Include="include\Menu\VariableText.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
     <ClInclude Include="include\Save\FileMenu.hpp">
       <Filter>include\Save</Filter>
     </ClInclude>

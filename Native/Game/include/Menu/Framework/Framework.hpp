@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -19,7 +20,8 @@
 
 namespace VS::Content {
 struct NativeImage;
-}
+struct NativeTextCatalog;
+}  // namespace VS::Content
 
 // The menu framework of BATTLE.PRG (5BF94.c) and MAINMENU.PRG (58EC.c,
 // C48.c) with the copies MENU5, MENU9, MENUD, MENUE, MENU3 and MENUF carry:
@@ -333,8 +335,10 @@ struct AshleyPreviewStatics {
 enum class LootListId : std::uintptr_t {};
 enum class LootEntryId : std::uintptr_t {};
 
+struct NativeRowLabel;
 struct RowTextState {
   std::vector<std::uint8_t> overflow;
+  std::shared_ptr<const NativeRowLabel> label{};
   std::size_t scroll_start = 0;
   std::uint16_t scroll_frames = 0;
 };
@@ -652,6 +656,9 @@ struct MiscSortStats {
                                                         const MenuRow& row);
 MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
                      std::span<const std::uint8_t> text);
+[[nodiscard]] MenuRow* SetMenuItemLabel(
+    Context& ctx, const RowPlacement& placement,
+    const Content::NativeTextCatalog& catalog, std::string_view id);
 [[nodiscard]] std::uint32_t GradientStopColor(Context& ctx,
                                               std::uint32_t gradient,
                                               std::uint32_t color_index,

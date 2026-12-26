@@ -1532,6 +1532,13 @@ MenuRow& SetLiveMenuItemText(const RowPlacement& placement,
   return SetMenuItemText(call.Ctx(), placement, text);
 }
 
+MenuRow* SetLiveMenuItemLabel(const RowPlacement& placement,
+                              const Content::NativeTextCatalog& catalog,
+                              std::string_view id) {
+  LiveCall call;
+  return SetMenuItemLabel(call.Ctx(), placement, catalog, id);
+}
+
 MenuRow& LiveMenuRow(int row) {
   LiveCall call;
   return MenuItem(call.Ctx(), row);

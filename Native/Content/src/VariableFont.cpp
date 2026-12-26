@@ -4,8 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Content/DataStore.hpp"
 #include "Content/FileFonts.hpp"
@@ -46,6 +49,21 @@ std::expected<void, std::string> ReadAdvances(const JsonDocument& map,
   return {};
 }
 }  // namespace
+
+std::optional<std::uint32_t> VariableFontCell(std::string_view identity) {
+  static const auto cells = [] {
+    std::map<std::string, std::uint32_t, std::less<>> result;
+    for (std::uint32_t cell = 0; cell < kVariableFontFirstArrow; ++cell) {
+      if (auto key = GameGlyphIdentity(cell)) {
+        result.emplace(std::move(*key), cell);
+      }
+    }
+    return result;
+  }();
+  const auto found = cells.find(identity);
+  if (found == cells.end()) return std::nullopt;
+  return found->second;
+}
 
 std::expected<VariableFontAdvances, std::string> ParseVariableFont(
     std::span<const std::byte> bytes, const FontMetricsSpec& spec) {

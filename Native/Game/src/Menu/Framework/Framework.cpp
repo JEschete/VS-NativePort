@@ -9,21 +9,32 @@
 #include <cstdlib>
 #include <format>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "Content/MenuImages.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Menu/VariableText.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace VS::Menu::Framework {
+struct NativeRowLabel {
+  std::string id;
+  Content::NativeText tokens;
+  Content::NativeFont font;
+};
+
 namespace {
 // VS::Core::TextCode and the row text's end.
 constexpr std::uint8_t kTextNonPrinting = 0xE5;
@@ -33,6 +44,8 @@ constexpr std::uint8_t kTextSpacing = 0xFA;
 constexpr std::uint8_t kRowTextEnd = 0xFF;
 constexpr int kRowTextScrollPause = 30;
 constexpr int kRowTextScrollStep = 6;
+constexpr int kCountIndent = 16;
+constexpr std::uint32_t kDecimalRadix = 10;
 // A text chunk opens with its code and a zero byte.
 constexpr std::size_t kChunkHeaderBytes = 2;
 constexpr auto kMessageEnd = kChunkHeaderBytes + kInformationMessageCopyBytes;
@@ -349,21 +362,67 @@ void CopyRowText(Context& ctx, MenuRow& row, std::size_t slot,
   AppendRowText(row, owned, slot, output, kRowTextEnd);
 }
 
-void AdvanceRowTextScroll(RowTextState& state,
-                          std::span<const std::uint8_t> text, bool ended) {
+void AdvanceRowTextScroll(RowTextState& state, std::size_t next) {
+  const bool ended = next == 0;
   if (ended && state.scroll_start == 0) return;
   const int delay = ended || state.scroll_start == 0 ? kRowTextScrollPause
                                                      : kRowTextScrollStep;
   if (++state.scroll_frames < delay) return;
   state.scroll_frames = 0;
-  state.scroll_start =
-      ended ? 0
-            : state.scroll_start +
-                  (text[state.scroll_start] == kTextSpacing ? 2 : 1);
+  state.scroll_start = next;
+}
+
+bool DrawRowLabel(Context& ctx, const MenuRow& row, int pen,
+                  std::optional<std::uint32_t> feather = {}) {
+  if (!row.native_text_slot ||
+      row.native_text_slot > ctx.state.row_text.size()) {
+    return false;
+  }
+  auto& state = ctx.state.row_text[row.native_text_slot - 1];
+  if (!state.label) return false;
+  const auto& label = *state.label;
+  int width = row.x + row.w - pen;
+  if (row.count != 0) {
+    width -= kCountIndent;
+    constexpr int kCountDigitStep = 5;
+    for (std::uint32_t count = row.count; count >= kDecimalRadix;
+         count /= kDecimalRadix) {
+      width -= kCountDigitStep;
+    }
+  }
+  const auto palette = row.font_color != 0
+                           ? row.font_color
+                           : row.unselectable * kUnselectablePalette;
+  const auto window = Render::LayoutNativeTextRow(
+      label.tokens, label.font, width, state.scroll_start,
+      static_cast<std::uint8_t>(palette));
+  if (!window) {
+    ctx.host.Refuse(label.id + ": " + window.error());
+    return true;
+  }
+  for (const auto& glyph : window->layout.glyphs) {
+    const auto cell = Render::VariableLayoutCell(glyph);
+    const auto x = pen + static_cast<int>(glyph.x);
+    if (feather) {
+      auto painted = row;
+      painted.font_color = glyph.palette;
+      painted.unselectable = 0;
+      DrawFeatheredRowCharacter(ctx, cell | *feather, x, painted, kRowLayer);
+    } else {
+      auto style = ctx.host.FontStyle();
+      style.palette_offset =
+          static_cast<std::uint8_t>(kRowFontPaletteBase + glyph.palette);
+      Render::DrawVariableWidthGlyph(ctx.host.Queue(kRowLayer), style,
+                                     ctx.tables.glyph_widths, cell, x, row.y);
+    }
+  }
+  AdvanceRowTextScroll(state, window->next_token);
+  return true;
 }
 
 // The glyphs of a row's text up to its end; 0xFA moves the pen.
 void DrawRowGlyphs(Context& ctx, const MenuRow& row, int pen) {
+  if (DrawRowLabel(ctx, row, pen)) return;
   const auto text = MenuRowText(ctx.state, row);
   RowTextState* scrolling = nullptr;
   if (row.scroll_text) {
@@ -418,7 +477,11 @@ void DrawRowGlyphs(Context& ctx, const MenuRow& row, int pen) {
           ctx.tables.glyph_widths, c, pen, row.y);
     }
   }
-  if (scrolling != nullptr) AdvanceRowTextScroll(*scrolling, text, ended);
+  if (scrolling != nullptr) {
+    const auto start = scrolling->scroll_start;
+    AdvanceRowTextScroll(
+        *scrolling, ended ? 0 : start + (text[start] == kTextSpacing ? 2 : 1));
+  }
 }
 
 // The row loops refuse a missing table once rather than per row.
@@ -456,17 +519,14 @@ MenuRow& MenuItem(Context& ctx, int row) {
   return rows[static_cast<std::size_t>(row)];
 }
 
-// decomp: BATTLE.PRG vs_battle_setMenuItem (src/BATTLE/BATTLE.PRG/5BF94.c:2211)
-MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
-                     std::span<const std::uint8_t> text) {
+namespace {
+MenuRow& PrepareRow(Context& ctx, const RowPlacement& placement) {
   MenuRow& row = MenuItem(ctx, placement.row);
   if (&row == &ctx.state.discard_row) return row;
   if (static_cast<std::size_t>(placement.row) >= ctx.state.row_text.size()) {
     ctx.host.Refuse("menu row has no native text slot");
-    return row;
+    return ctx.state.discard_row;
   }
-  const auto slot = static_cast<std::size_t>(placement.row);
-  ctx.state.row_text[slot] = {};
   const MenuRow cleared;
   row.state = RowState::kIdle;
   row.w = static_cast<std::uint8_t>(placement.w);
@@ -493,9 +553,50 @@ MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
   row.scroll_text = false;
   row.x = static_cast<std::int16_t>(placement.x);
   row.y = static_cast<std::int16_t>(placement.y);
+  return row;
+}
+}  // namespace
 
+// decomp: BATTLE.PRG vs_battle_setMenuItem (src/BATTLE/BATTLE.PRG/5BF94.c:2211)
+MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
+                     std::span<const std::uint8_t> text) {
+  auto& row = PrepareRow(ctx, placement);
+  if (&row == &ctx.state.discard_row) return row;
+  const auto slot = static_cast<std::size_t>(placement.row);
+  ctx.state.row_text[slot] = {};
   CopyRowText(ctx, row, slot, text);
   return row;
+}
+
+MenuRow* SetMenuItemLabel(Context& ctx, const RowPlacement& placement,
+                          const Content::NativeTextCatalog& catalog,
+                          std::string_view id) {
+  const auto tokens = catalog.Find(id);
+  if (!tokens) {
+    ctx.host.Refuse(tokens.error());
+    return nullptr;
+  }
+  auto& row = PrepareRow(ctx, placement);
+  if (&row == &ctx.state.discard_row) return nullptr;
+  const auto slot = static_cast<std::size_t>(placement.row);
+  auto& state = ctx.state.row_text[slot];
+  // Loot reconstructs its visible rows every frame, including during slides.
+  if (!state.label || state.label->id != id ||
+      !std::ranges::equal(state.label->tokens, *tokens)) {
+    state = {};
+    auto font = VariableTextFont(id, *tokens, ctx.tables.glyph_widths, false);
+    if (!font) {
+      row.state = RowState::kInactive;
+      ctx.host.Refuse(font.error());
+      return nullptr;
+    }
+    state.label = std::make_shared<const NativeRowLabel>(
+        std::string(id), Content::NativeText(tokens->begin(), tokens->end()),
+        std::move(*font));
+  }
+  row.text.front() = kRowTextEnd;
+  row.native_text_slot = static_cast<std::uint32_t>(slot + 1);
+  return &row;
 }
 
 // decomp: BATTLE.PRG vs_battle_uiGradientStop
@@ -2222,7 +2323,6 @@ constexpr std::uint32_t kDisabledShiftMask = 31;
 // "#" right-aligns each compact glyph on the numeric pen.
 constexpr char kDigitPrefix = '#';
 constexpr int kDigitAdvance = 8;
-constexpr std::uint32_t kDecimalRadix = 10;
 constexpr std::uint32_t kGreaterColor = 0x804020;
 constexpr std::uint32_t kLesserColor = 0x204080;
 
@@ -2360,9 +2460,10 @@ void DrawScrollArrow(Context& ctx, const MenuRow& row, int scroll, int bob) {
 }
 
 void DrawScrollableGlyphs(Context& ctx, const MenuRow& row, int scroll) {
-  const auto text = MenuRowText(ctx.state, row);
   int pen = row.x + (row.row_icon != 0 ? kIconRowTextIndent : kRowTextIndent);
   const std::uint32_t reversed = Word(scroll) << kReversedShift;
+  if (DrawRowLabel(ctx, row, pen, reversed)) return;
+  const auto text = MenuRowText(ctx.state, row);
   std::size_t i = 0;
   while (true) {
     if (i >= text.size()) {
@@ -2885,7 +2986,6 @@ constexpr int kCounterBase = 96;
 constexpr std::uint32_t kCounterSeparator = 30;
 constexpr std::uint32_t kPageNumberOffset = 32;
 constexpr int kPagedRowMaxX = 96;
-constexpr int kCountIndent = 16;
 constexpr int kCountDrop = 3;
 constexpr int kOutsetIconIndent = 24;
 constexpr int kIconRaise = 3;

@@ -2344,6 +2344,7 @@
     <ClInclude Include="include\Menu\TextBoxTextLive.hpp" />
     <ClInclude Include="include\Menu\TextBoxUpdate.hpp" />
     <ClInclude Include="include\Menu\TextBoxUpdateLive.hpp" />
+    <ClInclude Include="include\Menu\VariableText.hpp" />
     <ClInclude Include="include\Save\FileMenu.hpp" />
     <ClInclude Include="include\Save\FileMenuLive.hpp" />
     <ClInclude Include="include\Save\MemoryCard\ActionUnlockCodec.hpp" />

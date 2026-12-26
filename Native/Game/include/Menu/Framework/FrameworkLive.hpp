@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "Menu/Framework/Prompts.hpp"
 
 namespace VS::Content {
+struct NativeTextCatalog;
 struct DiscFileExtent;
 struct DiscQueueSlot;
 }  // namespace VS::Content
@@ -137,6 +139,9 @@ MenuRow* SetLiveMenuItem(int row, int x, int y, int w, int background_width,
 // kTrustedEncodedTextBytes, so it reads a terminator-padded copy of `text`.
 MenuRow& SetLiveMenuItemText(const RowPlacement& placement,
                              std::span<const std::uint8_t> text);
+[[nodiscard]] MenuRow* SetLiveMenuItemLabel(
+    const RowPlacement& placement, const Content::NativeTextCatalog& catalog,
+    std::string_view id);
 // SetLiveMenuItemText on a screen's framework context.
 MenuRow& SetMenuItemText(Context& ctx, const RowPlacement& placement,
                          std::span<const std::uint8_t> text);

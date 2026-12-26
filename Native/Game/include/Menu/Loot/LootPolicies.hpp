@@ -120,8 +120,9 @@ class LootRowsHost {
   virtual Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                                      std::span<const std::uint8_t> text) = 0;
   // decomp: vs_mainMenu_itemNames[id].
-  [[nodiscard]] virtual std::span<const std::uint8_t> ItemName(
-      std::uint16_t id) = 0;
+  [[nodiscard]] virtual Framework::MenuRow* SetItemRow(
+      const Framework::RowPlacement& placement,
+      const Content::ItemDefinition& item) = 0;
 };
 
 // Lays out the visible loot rows. A row naming a slot outside its table (or a
@@ -144,6 +145,7 @@ class DescriptionHost {
   [[nodiscard]] virtual std::span<const std::uint8_t> FormatDescription(
       Items::ItemHandle item, const Items::InventoryModel& inventory) = 0;
   virtual void ShowInformation(std::span<const std::uint8_t> message) = 0;
+  virtual void ShowItemHelp(std::string_view id) = 0;
 };
 
 // Shows the description of a loot row; refuses (and does nothing) for a row

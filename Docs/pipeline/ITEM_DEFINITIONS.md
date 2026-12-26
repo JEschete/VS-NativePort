@@ -98,6 +98,12 @@ disassembly prompts resolve the item's `name` as native glyphs, spacing and
 palette choices, independent of the item-number table. The existing information
 box still owns presentation and confirmation.
 
+The live loot list uses `name` for loose parts, equipment and stacks. Assembled
+weapons keep their instance name. Long labels scroll inside the available width
+after the icon and stack count. Gems, accessories and miscellaneous stacks use
+`help` directly; omitting it clears the prior description. Both use the menu's
+variable font, not the save prompt advances. Equipment stat templates are separate.
+
 The player model, preview and native save validator resolve the item model and the
 instance material's `appearance` together. Model numbers retained on imported
 instances are not hand selectors for a named model. A blade's combat category
@@ -113,5 +119,5 @@ its low byte. A stack with no binding is not usable.
 
 Item selections retain the full action index and the inventory's checked stack handle separately.
 Commit consumes that instance only. A cancelled or stale selection cannot spend a replacement stack.
-Names/help, workshop setup, loot, rename and remaining numbered model readers still
+Inventory and container text, composed descriptions, workshop setup, rename and remaining numbered model readers still
 need native adoption and gameplay acceptance in [#648](https://github.com/JEschete/VS-NativePort/issues/648).

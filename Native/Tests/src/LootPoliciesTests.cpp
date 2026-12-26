@@ -140,14 +140,15 @@ class RowsHost final : public loot::LootRowsHost {
     row.x = static_cast<std::int16_t>(placement.x);
     return row;
   }
-  std::span<const std::uint8_t> ItemName(std::uint16_t id) override {
-    names.push_back(id);
-    return {};
+  MenuRow* SetItemRow(const RowPlacement& placement,
+                      const VS::Content::ItemDefinition& item) override {
+    names.push_back(item.id);
+    return &SetRow(placement, {});
   }
   std::array<MenuRow, 40> rows{};
   std::vector<RowPlacement> placements;
   std::vector<std::vector<std::uint8_t>> texts;
-  std::vector<std::uint16_t> names;
+  std::vector<std::string> names;
 };
 
 void CheckDecoratedLootRows(const RowsHost& host) {
@@ -179,6 +180,11 @@ class DescriptionHost final : public loot::DescriptionHost {
   void ShowInformation(std::span<const std::uint8_t> message) override {
     shown.assign(message.begin(), message.end());
   }
+  void ShowItemHelp(std::string_view id) override {
+    if (observe) observe();
+    help = id;
+  }
+  std::string help;
   const items::InventoryModel* seen_model = nullptr;
   std::optional<items::ItemHandle> seen_item;
   std::array<std::uint8_t, 3> text{1, 2, 3};
@@ -392,7 +398,41 @@ TEST_CASE("Loot rows resolve native definitions, materials and owned names",
   CHECK(host.placements.at(1).y == 66);
   CHECK(host.texts.at(0).at(0) == 'A');
   CheckDecoratedLootRows(host);
-  CHECK(host.names == std::vector<std::uint16_t>{96, 458});
+  CHECK(host.names ==
+        std::vector{grip.definition, support::Misc(5, 458).definition});
+}
+
+TEST_CASE("Loose loot binds unnumbered names without losing count or key color",
+          "[loot-native][loot-policies][native-loot-labels][F02860]") {
+  namespace content = VS::Content;
+  const auto catalog = std::make_shared<const content::ItemCatalog>(
+      Take(content::ItemCatalog::Create({
+          {.id = "consumable.tea",
+           .kind = content::ItemKind::kConsumable,
+           .name = "text.tea",
+           .help = "text.tea.help"},
+          {.id = "sigil.gate",
+           .kind = content::ItemKind::kSigil,
+           .name = "text.seal"},
+      })));
+  auto model =
+      Take(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  std::array rows{
+      Row(Category::kMisc,
+          Take(model.Add(items::MiscItem{"consumable.tea", 12}))),
+      Row(Category::kMisc, Take(model.Add(items::MiscItem{"sigil.gate", 1})))};
+  loot::LootRowsView view{.rows = rows, .cursor = {.count = 2}};
+  RowsHost host;
+  REQUIRE(loot::RenderLootRows(0, view, model, host) == Status::kOk);
+  CHECK(host.names == std::vector<std::string>{"consumable.tea", "sigil.gate"});
+  CHECK(host.rows[32].count == 12);
+  CHECK(host.rows[32].font_color == 0);
+  CHECK(host.rows[33].font_color == 1);
+  DescriptionHost info;
+  CHECK(loot::ShowLootDescription(rows[0], model, info) == Status::kOk);
+  CHECK(info.help == "text.tea.help");
+  CHECK(loot::ShowLootDescription(rows[1], model, info) == Status::kOk);
+  CHECK(info.help.empty());
 }
 
 TEST_CASE("Loot row scrolling keeps gradients and selection beyond a byte",

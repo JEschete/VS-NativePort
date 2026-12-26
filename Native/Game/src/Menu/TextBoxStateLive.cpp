@@ -6,9 +6,12 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "Actors/TextureAnimationLive.hpp"
 #include "Core/Diagnostics.hpp"
@@ -157,6 +160,22 @@ int SetLiveTextBoxText(int box_id, char* text) {
   const int result = SetTextBoxText(box, host, text);
   WriteLiveTextBox(*index, box);
   return result;
+}
+
+std::expected<void, std::string> ShowLiveInformationHelp(std::string_view id) {
+  auto bound = BindLiveInformationHelp(id);
+  auto box = ReadLiveTextBox(kInformationTextBox);
+  if (bound && !id.empty()) {
+    LiveTextBoxHost host;
+    box.flags.speaker_texture = kNoTextBoxSpeaker;
+    StartTextBoxText(box, host, nullptr);
+  } else {
+    box.text = nullptr;
+    box.speed = 0;
+    box.flags.done = true;
+  }
+  WriteLiveTextBox(kInformationTextBox, box);
+  return bound;
 }
 
 // decomp: F01330 selectTextBox (src/BATTLE/BATTLE.PRG/5BF94.c:1105; was

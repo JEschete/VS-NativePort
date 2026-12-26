@@ -208,9 +208,10 @@ bool FillItemRow(const LootRow& loot, const RowPlacement& placement,
   if (CheckLootRow(loot, inventory) != ItemsStatus::kOk) return false;
   const auto named = [&](std::string_view definition) {
     const auto* item = Definition(inventory, definition);
-    if (!item || !item->legacy_id) return false;
-    row = &host.SetRow(
-        placement, host.ItemName(static_cast<std::uint16_t>(*item->legacy_id)));
+    if (!item) return false;
+    auto* label = host.SetItemRow(placement, *item);
+    if (!label) return false;
+    row = label;
     return true;
   };
   switch (category) {
@@ -457,6 +458,21 @@ ItemsStatus ShowLootDescription(const LootRow& row,
                                 DescriptionHost& host) {
   const auto status = CheckLootRow(row, inventory);
   if (status != ItemsStatus::kOk) return status;
+  const auto direct = [&](std::string_view id) {
+    const auto* item = Definition(inventory, id);
+    if (!item) return ItemsStatus::kSlotOutOfRange;
+    host.ShowItemHelp(item->help);
+    return ItemsStatus::kOk;
+  };
+  if (const auto* misc = inventory.Misc(row.item))
+    return direct(misc->definition);
+  if (const auto* gem = inventory.Gem(row.item)) return direct(gem->definition);
+  if (const auto* armor = inventory.Armor(row.item)) {
+    const auto* item = Definition(inventory, armor->definition);
+    if (item && item->kind == Content::ItemKind::kAccessory) {
+      return direct(armor->definition);
+    }
+  }
   host.ShowInformation(host.FormatDescription(row.item, inventory));
   return ItemsStatus::kOk;
 }

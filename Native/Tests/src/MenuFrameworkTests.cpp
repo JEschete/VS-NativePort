@@ -18,6 +18,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/MenuImages.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
@@ -402,7 +403,11 @@ class FakeHost final : public fw::Host {
   }
   void ResetBattleInterface() override {}
   void SetBackgroundRaised(bool /*raised*/) override {}
-  VS::Render::PacketQueue& Queue(fw::Layer /*layer*/) override { return queue; }
+  VS::Render::PacketQueue& Queue(fw::Layer layer) override {
+    if (queue.packets.empty()) first_layer = layer;
+    return queue;
+  }
+  fw::Layer first_layer{};
   VS::Render::FontStyle& FontStyle() override { return font; }
   void DrawCompactText(fw::Layer /*layer*/, std::string_view text,
                        std::uint32_t position, std::uint32_t color) override {
@@ -913,6 +918,77 @@ TEST_CASE("Native menu names survive state copies and clear on reuse and exit",
   fw::ReleaseMenuRows(f.ctx);
   CHECK(f.state.row_text[kSampleRow].overflow.empty());
   CHECK(f.host.refusals.empty());
+}
+
+namespace {
+void CheckLabelScroll(Fixture& f, const fw::RowPlacement& at) {
+  content::NativeTextCatalog catalog;
+  const std::string id = "text.item.tea.name";
+  const auto name = content::ParseNativeText(std::string(40, 'A') + "Z", id);
+  if (!name) FAIL(name.error());
+  catalog.strings[id] = *name;
+  std::vector<int> tail_frames;
+  bool clipped = true;
+  for (int frame = 0; frame < 187; ++frame) {
+    auto* row = fw::SetMenuItemLabel(f.ctx, at, catalog, id);
+    if (!row) FAIL("label refused");
+    row->count = 100;
+    f.host.queue.packets.clear();
+    fw::DrawMenuItem(f.ctx, *row);
+    for (const auto& packet : f.host.queue.packets) {
+      if (packet.size() != VS::Render::kSpritePacketWords ||
+          packet[VS::Render::kSpriteDrawModeWord] != 0xE100002D) {
+        continue;
+      }
+      const int x =
+          static_cast<std::int16_t>(packet[VS::Render::kSpritePositionWord]);
+      clipped = clipped && x >= 30 && x + 12 <= 150;
+      const auto texture = packet[VS::Render::kSpriteTextureWord] & 0xFFFFU;
+      if (texture !=
+          (f.host.queue.packets.front()[VS::Render::kSpriteTextureWord] &
+           0xFFFFU)) {
+        tail_frames.push_back(frame);
+      }
+    }
+  }
+  CHECK(clipped);
+  // Nineteen cells fit alongside a three-digit count. The 22nd step
+  // presents the final Z after the initial pause and 21 six-frame advances.
+  REQUIRE(tail_frames.size() == 30);
+  CHECK(tail_frames.front() == 156);
+  CHECK(tail_frames.back() == 185);
+}
+}  // namespace
+
+TEST_CASE(
+    "Native row labels retain scroll on repeated placement and reset on "
+    "replacement",
+    "[menu-framework][native-loot-labels]") {
+  Fixture f;
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  f.tables.glyph_widths = widths;
+  const fw::RowPlacement at{.row = kSampleRow, .x = 24, .y = 50, .w = 152};
+  CheckLabelScroll(f, at);
+  CHECK(f.host.first_layer.base == fw::LayerBase::kOverlay);
+  CHECK(f.host.first_layer.slot == 2);
+  CHECK(f.host.refusals.empty());
+  const auto& replacement = fw::SetMenuItem(f.ctx, at, kSampleText);
+  CHECK(replacement.native_text_slot == 0);
+  CHECK_FALSE(f.state.row_text.at(kSampleRow).label);
+}
+
+TEST_CASE("Native row labels reject unknown strings and unbound values",
+          "[menu-framework][native-loot-labels]") {
+  Fixture f;
+  content::NativeTextCatalog catalog;
+  const fw::RowPlacement at{.row = kSampleRow, .w = 152};
+  const std::string id = "text.item.test.name";
+  CHECK_FALSE(fw::SetMenuItemLabel(f.ctx, at, catalog, id));
+  catalog.strings[id] = {{content::TextTokenKind::kArgument, "name"}};
+  CHECK_FALSE(fw::SetMenuItemLabel(f.ctx, at, catalog, id));
+  CHECK(f.host.refusals.size() == 2);
+  CHECK(f.host.queue.packets.empty());
 }
 
 TEST_CASE("Long actor headers reveal their final glyph within the row",

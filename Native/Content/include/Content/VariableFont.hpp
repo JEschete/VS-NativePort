@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,6 +32,8 @@ inline constexpr std::array kContinuationKeys{"late", "middle", "early"};
 // The fixed-cell renderer indexes the two grids consecutively. The three
 // continuation cells animate in reverse atlas order.
 using VariableFontAdvances = std::array<std::uint16_t, kVariableFontSlots>;
+[[nodiscard]] std::optional<std::uint32_t> VariableFontCell(
+    std::string_view identity);
 [[nodiscard]] std::expected<VariableFontAdvances, std::string>
 ParseVariableFont(std::span<const std::byte> bytes,
                   const FontMetricsSpec& spec = kVariableFontSpec);

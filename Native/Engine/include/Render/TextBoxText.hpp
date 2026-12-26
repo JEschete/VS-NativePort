@@ -20,6 +20,7 @@
 // and change the shared FontStyle as the text's font codes do, so they reach
 // no global state (GameFontLive.hpp binds them).
 namespace VS::Render {
+struct TextLayout;
 // The text a drawer reads: the box's own string, an argument string or the
 // digits of a printed integer.
 inline constexpr int kTextBoxString = -1;
@@ -63,6 +64,7 @@ struct TextBoxText {
   std::int16_t speaker_pause = 0;
   // Instant information prompts can bind a name without an encoded string slot.
   std::span<const InlineTextGlyph> item_name{};
+  const TextLayout* instant_text = nullptr;
 };
 
 // What the progressive drawer reads from the frame.

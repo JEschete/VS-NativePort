@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "Audio/SfxLive.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
@@ -49,14 +51,11 @@ namespace VS::Menu::Loot::Live {
 namespace {
 namespace items = VS::Items;
 namespace item_live = VS::Items::Live;
-using Framework::kItemNameRowBytes;
 using Framework::MenuRow;
 using Framework::RowPlacement;
 
 constexpr std::uint32_t kRefusalLogLimit = 16;
 constexpr std::uint32_t kRefusalLogInterval = 1024;
-constexpr std::size_t kNameTableBytes = Framework::kItemNamesBytes;
-constexpr std::size_t kItemNameCount = kNameTableBytes / kItemNameRowBytes;
 // decomp: _menuText[(availableAction + 4) * 2] names the action's row text.
 constexpr std::size_t kActionTextBase = 4;
 constexpr int kDiscardSoundGroup = 0x7E;
@@ -105,17 +104,6 @@ void StoreRows(std::span<const LootRow> rows) {
   return {.count = lootListCount,
           .offset = lootListOffset,
           .selected = selectedLoot};
-}
-
-[[nodiscard]] std::span<const std::uint8_t> ItemNameText(std::uint16_t id) {
-  if (Framework::ItemNames() == nullptr || id >= kItemNameCount) {
-    Refuse("an item name outside vs_mainMenu_itemNames");
-    return {};
-  }
-  const auto* names =
-      reinterpret_cast<const std::uint8_t*>(Framework::ItemNames());
-  const std::size_t first = std::size_t{id} * kItemNameRowBytes;
-  return std::span(names, Framework::kItemNamesBytes).subspan(first);
 }
 
 [[nodiscard]] std::span<const std::uint8_t> MenuText(std::size_t offset) {
@@ -282,8 +270,18 @@ class LiveLootRowsHost final : public LootRowsHost {
                   std::span<const std::uint8_t> text) override {
     return SetRowText(framework_, placement, text);
   }
-  std::span<const std::uint8_t> ItemName(std::uint16_t id) override {
-    return ItemNameText(id);
+  MenuRow* SetItemRow(const RowPlacement& placement,
+                      const Content::ItemDefinition& item) override {
+    const auto* store = Content::DataStore::Get();
+    if (!store || !store->SaveText() || item.name.empty()) {
+      Refuse("loot row needs a named item and native text catalog");
+      return nullptr;
+    }
+    const auto& catalog = store->SaveText()->catalog;
+    return framework_
+               ? Framework::SetMenuItemLabel(*framework_, placement, catalog,
+                                             item.name)
+               : Framework::SetLiveMenuItemLabel(placement, catalog, item.name);
   }
 
  private:
@@ -322,14 +320,8 @@ class LiveDescriptionHost final : public DescriptionHost {
         }
         break;
       case items::InventoryTable::kGem:
-        if (const auto* part = inventory.Gem(item)) {
-          text = Framework::FormatGemRow(host, *part, buffer);
-        }
-        break;
       case items::InventoryTable::kMisc:
-        if (const auto* part = inventory.Misc(item)) {
-          text = Framework::FormatMiscItemRow(host, *part, buffer);
-        }
+        Refuse("standalone item help routed to equipment formatting");
         break;
     }
     return text.description ? host.TextBytes(*text.description)
@@ -337,6 +329,11 @@ class LiveDescriptionHost final : public DescriptionHost {
   }
   void ShowInformation(std::span<const std::uint8_t> message) override {
     Inform(framework_, message);
+  }
+  void ShowItemHelp(std::string_view id) override {
+    if (auto shown = ShowLiveInformationHelp(id); !shown) {
+      Refuse(shown.error());
+    }
   }
 
  private:

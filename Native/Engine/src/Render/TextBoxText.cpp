@@ -15,6 +15,7 @@
 #include "Render/DisplayControl.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/ScaledFont.hpp"
 #include "Render/UiPackets.hpp"
 
@@ -213,6 +214,12 @@ class ProgressiveTextDrawer {
   ProgressiveTextResult Draw() {
     ApplyBoxStyle(box_, style_);
     box_.done = false;
+    if (box_.instant_text) {
+      DrawInstantText(*box_.instant_text);
+      Terminate();
+      Finish();
+      return result_;
+    }
     for (int step = 0; remaining_ > 0 && !stopped_; ++step) {
       if (step >= kMaxProgressiveTextSteps) {
         result_.overran = true;
@@ -236,6 +243,18 @@ class ProgressiveTextDrawer {
   }
 
  private:
+  void DrawInstantText(const TextLayout& layout) {
+    auto style = style_;
+    for (const auto& glyph : layout.glyphs) {
+      style.palette_offset =
+          (style_.palette_offset & kPaletteBankBit) | glyph.palette;
+      DrawVariableWidthGlyph(glyphs_, style, widths_, VariableLayoutCell(glyph),
+                             x_ + static_cast<int>(glyph.x),
+                             y_ + static_cast<int>(glyph.y));
+      ++chunks_;
+    }
+  }
+
   void DrawGlyph(std::uint8_t glyph) {
     x_ = DrawVariableWidthGlyph(glyphs_, style_, widths_, glyph, x_, y_);
     remaining_ -= speed_;

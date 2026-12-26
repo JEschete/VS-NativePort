@@ -5,8 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <functional>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,7 +17,6 @@
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/VariableFont.hpp"
@@ -31,9 +28,11 @@
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxState.hpp"
+#include "Menu/VariableText.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/TextBoxText.hpp"
 #include "State/Timers.hpp"
 
@@ -47,21 +46,9 @@ struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMenuB};
   std::vector<Render::InlineTextGlyph> glyphs;
+  std::string help_id;
+  std::optional<Render::TextLayout> help;
 };
-
-const auto& VariableCells() {
-  static const auto cells = [] {
-    std::map<std::string, std::uint32_t, std::less<>> result;
-    for (std::uint32_t cell = 0; cell < Content::kVariableFontFirstArrow;
-         ++cell) {
-      if (auto key = Content::GameGlyphIdentity(cell)) {
-        result.emplace(std::move(*key), cell);
-      }
-    }
-    return result;
-  }();
-  return cells;
-}
 
 void ReportTextBox(const TextBoxState* box, const char* problem) {
   ++textBoxProblems;
@@ -137,7 +124,31 @@ char* PageStart(const TextBoxState& box, const Render::TextPosition& page) {
 std::uint64_t RefusedLiveTextBoxCount() noexcept { return textBoxProblems; }
 
 void ClearLiveInformationItem() {
-  Framework::ProgramState<InformationItem>().glyphs.clear();
+  Framework::ProgramState<InformationItem>() = {};
+}
+
+std::expected<void, std::string> BindLiveInformationHelp(std::string_view id) {
+  auto& current = Framework::ProgramState<InformationItem>();
+  if (current.help && current.help_id == id) return {};
+  ClearLiveInformationItem();
+  if (id.empty()) return {};
+  const auto* store = Content::DataStore::Get();
+  if (!store || !store->SaveText()) {
+    return std::unexpected("item help needs a native text catalog");
+  }
+  const auto tokens = store->SaveText()->catalog.Find(id);
+  if (!tokens) return std::unexpected(tokens.error());
+  const auto font = VariableTextFont(
+      id, *tokens, Render::LiveVariableFontGlyphWidths(), true);
+  if (!font) return std::unexpected(font.error());
+  constexpr Render::TextBox kHelpBox{304, 26, 1};
+  auto layout = Render::LayoutNativeText(*tokens, *font, kHelpBox);
+  if (!layout) {
+    return std::unexpected(std::format("{}: {}", id, layout.error()));
+  }
+  current.help_id = id;
+  current.help = std::move(*layout);
+  return {};
 }
 
 std::expected<void, std::string> BindLiveInformationItem(
@@ -158,7 +169,6 @@ std::expected<void, std::string> BindLiveInformationItem(
   }
   const auto name = store->SaveText()->catalog.Find(item->name);
   if (!name) return std::unexpected(name.error());
-  const auto& cells = VariableCells();
   std::vector<Render::InlineTextGlyph> glyphs;
   std::uint8_t palette = 0;
   for (const auto& token : *name) {
@@ -167,12 +177,12 @@ std::expected<void, std::string> BindLiveInformationItem(
     } else if (token.kind == Content::TextTokenKind::kSpacing) {
       glyphs.push_back({.spacing = token.advance});
     } else {
-      const auto cell = cells.find(token.identity);
-      if (token.kind != Content::TextTokenKind::kGlyph || cell == cells.end()) {
+      const auto cell = Content::VariableFontCell(token.identity);
+      if (token.kind != Content::TextTokenKind::kGlyph || !cell) {
         return std::unexpected(item->name +
                                ": expected a single-line item name");
       }
-      glyphs.push_back({.cell = cell->second, .palette = palette});
+      glyphs.push_back({.cell = *cell, .palette = palette});
     }
   }
   if (glyphs.empty()) return std::unexpected(item->name + ": empty item name");
@@ -191,7 +201,9 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
   }
   Render::TextBoxText view = ViewOf(*box);
   if (box == &std::span(textBoxes)[kInformationTextBox]) {
-    view.item_name = Framework::ProgramState<InformationItem>().glyphs;
+    const auto& current = Framework::ProgramState<InformationItem>();
+    view.item_name = current.glyphs;
+    if (current.help) view.instant_text = &*current.help;
   }
   const Render::TextBoxInput input{
       .confirm_pressed =

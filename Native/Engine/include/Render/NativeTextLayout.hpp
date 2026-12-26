@@ -28,6 +28,8 @@ struct TextLayout {
   double width = 0;
   double height = 0;
 };
+// Base-bank cell of a glyph laid out against font.ui.variable.
+[[nodiscard]] std::uint32_t VariableLayoutCell(const PlacedTextGlyph& glyph);
 // Instant Latin/symbol text: break at spaces/newlines, emergency-wrap long
 // words at scalar boundaries. Missing glyphs, unbound roles or overflow fail;
 // never truncate a caution or silently reduce its requested scale.

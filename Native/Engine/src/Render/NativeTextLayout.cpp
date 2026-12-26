@@ -5,7 +5,16 @@
 #include <cstddef>
 #include <string>
 
+#include "Render/GameFont.hpp"
+
 namespace VS::Render {
+std::uint32_t VariableLayoutCell(const PlacedTextGlyph& glyph) {
+  const auto column = glyph.source.x / kVariableFontCellSize;
+  const auto row = glyph.source.y / kVariableFontCellSize;
+  return static_cast<std::uint32_t>(row) * kVariableFontGlyphsPerRow +
+         static_cast<std::uint32_t>(column);
+}
+
 namespace {
 using Content::TextTokenKind;
 constexpr double kMaximumLayoutExtent = 65536;

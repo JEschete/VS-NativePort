@@ -11,9 +11,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/CompactFont.hpp"
+#include "Content/NativeText.hpp"
+#include "Menu/VariableText.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/ScaledFont.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/TextBoxText.hpp"
@@ -529,6 +532,40 @@ TEST_CASE("Item prompts wrap wide native names and refuse oversized spacing",
   fixture.queue.packets.clear();
   CHECK(fixture.Draw(prompt).overran);
   CHECK(fixture.queue.packets.empty());
+}
+
+namespace {
+Render::TextLayout ItemHelpLayout(const ProgressiveFixture& fixture) {
+  const auto help =
+      VS::Content::ParseNativeText("A{spacing:8}B\nA", "text.help");
+  if (!help) FAIL(help.error());
+  const auto font =
+      VS::Menu::VariableTextFont("text.help", *help, fixture.widths, true);
+  if (!font) FAIL(font.error());
+  const auto layout = Render::LayoutNativeText(*help, *font, {304, 26, 1});
+  if (!layout) FAIL(layout.error());
+  return *layout;
+}
+}  // namespace
+
+TEST_CASE("Native item help draws both lines and retires on text replacement",
+          "[native-loot-labels][render-font]") {
+  ProgressiveFixture fixture;
+  fixture.box.kind = 4;
+  fixture.box.speed = 1;
+  const auto layout = ItemHelpLayout(fixture);
+  fixture.box.instant_text = &layout;
+  CHECK_FALSE(fixture.Draw({}).overran);
+  REQUIRE(fixture.queue.packets.size() == 3);
+  CHECK(fixture.box.done);
+  CHECK(fixture.queue.packets.at(1).at(Render::kSpritePositionWord) ==
+        Position(54, 50));
+  CHECK(fixture.queue.packets.at(2).at(Render::kSpritePositionWord) ==
+        Position(40, 63));
+  fixture.queue.packets.clear();
+  fixture.box.instant_text = nullptr;
+  fixture.Draw({3, Render::kTextTerminator});
+  CHECK(fixture.Glyphs() == std::vector<std::uint32_t>{3});
 }
 
 TEST_CASE("Progressive text prints unset and out-of-range strings empty",

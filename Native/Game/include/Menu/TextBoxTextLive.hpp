@@ -12,6 +12,10 @@ struct TextBoxState;
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationItem(
     std::span<const std::uint8_t> message, std::string_view definition);
 void ClearLiveInformationItem();
+[[nodiscard]] std::expected<void, std::string> BindLiveInformationHelp(
+    std::string_view id);
+[[nodiscard]] std::expected<void, std::string> ShowLiveInformationHelp(
+    std::string_view id);
 
 // The dialogue text boxes' text drawers (TextBoxTextLive.cpp): each binds a
 // box of textBoxes, its four layers of the active text box ordering table,
