@@ -7,10 +7,9 @@
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Battle {
-// Each limb's HP share is 32-bit (#593); armor DP losses stay 16-bit.
 using HitLimbAmounts = std::span<StatValue>;
 inline constexpr std::size_t kArmorLossSlots = 8;
-using ArmorLossAmounts = std::span<std::int16_t>;
+using ArmorLossAmounts = std::span<StatValue>;
 using DamageGem = Items::EquipmentPart;
 using DamageGems = std::span<const DamageGem, Items::kWeaponGemCount>;
 

@@ -2,15 +2,14 @@
 
 ## Current work
 
-`main` after `5c89d9106`: [#647](https://github.com/JEschete/VS-NativePort/issues/647) removed the rebuilt
-action table. AI and physical impacts support native-only actions. [Category identities](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8095928097)
-select named policies and [hit effects](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8096157654)
-select native handlers. The import pair is no longer the resolution limit.
+`main` after `3e8c92491`: [#647](https://github.com/JEschete/VS-NativePort/issues/647) removed G01904 and
+G00032. Categories, hit handlers and primary effects are named, and [hit sequences](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8096451980)
+can extend beyond the import pair. Pending equipment changes now use native stat widths.
 
 ## Next step
 
-Continue #647 before [#648](https://github.com/JEschete/VS-NativePort/issues/648). Address signed equipment
-deltas, then classify range, delay and cost widths.
+Continue #647 before [#648](https://github.com/JEschete/VS-NativePort/issues/648). Finish action costs,
+range and recovery delays.
 Keep the historical test names and the regression baseline intact. Use focused Catch2 selections and run
 data-dependent checks in Release, not a full Debug suite.
 

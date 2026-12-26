@@ -12,17 +12,17 @@ namespace VS::Battle::Ai {
 inline constexpr int kBattleActorSlotCount = 16;
 
 // An actor's health, magic, status bits and equipment durability. HP and MP
-// are 32-bit (#593); equipment DP keeps its 16-bit store.
+// are 32-bit (#593); equipment DP uses the item's unsigned range.
 struct ActorCondition {
   std::int32_t hp = 0;
   std::int32_t max_hp = 0;
   std::int32_t mp = 0;
   std::int32_t max_mp = 0;
   std::uint32_t statuses = 0;
-  std::int16_t weapon_dp = 0;
-  std::int16_t weapon_max_dp = 0;
-  std::int16_t shield_dp = 0;
-  std::int16_t shield_max_dp = 0;
+  std::uint16_t weapon_dp = 0;
+  std::uint16_t weapon_max_dp = 0;
+  std::uint16_t shield_dp = 0;
+  std::uint16_t shield_max_dp = 0;
 
   friend bool operator==(const ActorCondition&,
                          const ActorCondition&) = default;

@@ -107,7 +107,7 @@ class LiveQueue final : public DamageRecoveryQueue {
         break;
       case ActionResultField::kWeaponDp:
         hit.weapon_dp_effect = change.mode;
-        hit.weapon_dp_change = ClampHalfword(change.amount);
+        hit.weapon_dp_change = change.amount;
         break;
       case ActionResultField::kRisk:
         hit.risk_effect = change.mode;
@@ -115,11 +115,11 @@ class LiveQueue final : public DamageRecoveryQueue {
         break;
       case ActionResultField::kWeaponPp:
         hit.weapon_pp_effect = change.mode;
-        hit.weapon_pp_change = ClampHalfword(change.amount);
+        hit.weapon_pp_change = change.amount;
         break;
       case ActionResultField::kShieldPp:
         hit.shield_pp_effect = change.mode;
-        hit.shield_pp_change = ClampHalfword(change.amount);
+        hit.shield_pp_change = change.amount;
         break;
       default:
         Require(false);

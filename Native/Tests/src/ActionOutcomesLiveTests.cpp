@@ -126,7 +126,7 @@ TEST_CASE("F00061 live applies real result equipment changes to its queued hit",
   stats.current_hp = -7;
   stats.action_recovery_timer = 65535;
   b::ApplyLiveActionSourceEffects(15, nullptr);
-  CHECK(stats.weapon.current_dp == 1);
+  CHECK(stats.weapon.current_dp == 100);
   CHECK(stats.current_hp == -7);
   CHECK(stats.action_recovery_timer == 65535);
   CHECK(state->queue[0].primary_target.weapon_dp_effect == 0);

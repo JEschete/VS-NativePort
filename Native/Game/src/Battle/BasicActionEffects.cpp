@@ -37,12 +37,11 @@ void QueueRandomStat(RandomStatQueue& queue, ActionResultField field,
   queue.WriteChange(field, change);
 }
 
-// Armor DP stays 16-bit, so the doubled HP change saturates there.
-std::int16_t DoubledHp(const ActorActionResult& target) {
+StatValue DoubledHp(const ActorActionResult& target) {
   const auto hp =
       target.changes.at(static_cast<std::size_t>(ActionResultField::kHp))
           .amount;
-  return ClampHalfword(std::int64_t{hp} * 2);
+  return SaturateStat(std::int64_t{hp} * 2);
 }
 }  // namespace
 
@@ -183,7 +182,7 @@ bool QueueDamageBasedArmorWear(ActorActionResult& target) {
       target.changes.at(static_cast<std::size_t>(ActionResultField::kArmorDp));
   armor.amount = DoubledHp(target);
   target.limbs.at(static_cast<std::size_t>(target.limb)).armor_dp =
-      DoubledHp(target);
+      armor.amount;
   armor.mode = 1;
   return true;
 }

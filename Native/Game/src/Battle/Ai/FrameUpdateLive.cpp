@@ -308,10 +308,10 @@ void CaptureFrameRosterActorConditions(FrameRosterInputs& roster,
                      stats.current_mp,
                      stats.max_mp,
                      static_cast<std::uint32_t>(stats.statuses),
-                     static_cast<std::int16_t>(stats.weapon.current_dp),
-                     static_cast<std::int16_t>(stats.weapon.max_dp),
-                     static_cast<std::int16_t>(stats.shield.current_dp),
-                     static_cast<std::int16_t>(stats.shield.max_dp)};
+                     stats.weapon.current_dp,
+                     stats.weapon.max_dp,
+                     stats.shield.current_dp,
+                     stats.shield.max_dp};
   std::vector<std::int32_t> limb_max_hp(stats.limbs.size());
   for (std::size_t limb = 0; limb < limb_max_hp.size(); ++limb) {
     limb_max_hp[limb] = stats.limbs[limb].max_hp;

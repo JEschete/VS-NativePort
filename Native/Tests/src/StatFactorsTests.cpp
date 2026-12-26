@@ -764,8 +764,7 @@ TEST_CASE("F00431 shield PP preserves signed return and reads nothing else",
   const auto pp = GENERATE(0, 32767, 32768, 65535);
   world.shield_pp = static_cast<std::uint16_t>(pp);
   world.queue.reset();
-  CHECK(battle::SourceShieldPp(world) ==
-        std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(pp)));
+  CHECK(battle::SourceShieldPp(world) == pp);
   CHECK(world.reads == std::vector<int>{10});
   world.shield_pp.reset();
   CHECK_FALSE(battle::SourceShieldPp(world));
@@ -780,8 +779,7 @@ TEST_CASE("F00431 live shield PP ignores equipment and position flags",
   fixture.stats.shield.current_pp = static_cast<std::uint16_t>(pp);
   fixture.stats.weapon.current_pp = 123;
   CHECK(battle::LiveSourceShieldPp(nullptr, &fixture.source, nullptr, -1, -1,
-                                   resolution) ==
-        std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(pp)));
+                                   resolution) == pp);
 }
 TEST_CASE("Original SHORT table relocates and dispatches all B8 factors",
           "[stat-factors][stat-factors-b8][battle][action][typed]") {
@@ -801,7 +799,7 @@ TEST_CASE("Original SHORT table relocates and dispatches all B8 factors",
   const int expected = selector == 16   ? -101
                        : selector == 17 ? -102
                        : selector == 21 ? 790
-                       : selector == 23 ? -1
+                       : selector == 23 ? 65535
                                         : -158;
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveCalculateActionStatChange(&fixture.action, &fixture.source,

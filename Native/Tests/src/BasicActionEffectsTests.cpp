@@ -236,12 +236,13 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
   }
 }
 
-// Armor DP stays a halfword, so the doubled HP saturates there (#593); the
-// original wrapped it.
+// Historical case name; the queued change now saturates at the native stat
+// width.
 TEST_CASE("Armor wear doubles signed HP saturating the halfword wear",
           "[basic-action-effects][F00471]") {
   for (std::int32_t limb = 0; limb < 6; ++limb) {
-    for (const auto hp : {-32768, -16385, -7, 0, 16384, 32767, 40000}) {
+    for (const auto hp :
+         {-32768, -16385, -7, 0, 16384, 32767, 40000, INT32_MAX}) {
       battle::ActorActionResult hit{};
       hit.target = 255;
       hit.limb = limb;
@@ -249,7 +250,7 @@ TEST_CASE("Armor wear doubles signed HP saturating the halfword wear",
       std::ranges::fill(hit.limbs, battle::ActionResultLimb{11, 23});
       hit.changes.at(kHp).amount = hp;
       auto expected = hit;
-      const auto doubled = battle::ClampHalfword(std::int64_t{hp} * 2);
+      const auto doubled = Sum(hp, hp);
       expected.changes.at(kArmor) = {doubled, 1};
       expected.limbs.at(static_cast<std::size_t>(limb)).armor_dp = doubled;
       CHECK(battle::QueueDamageBasedArmorWear(hit));
@@ -284,7 +285,7 @@ TEST_CASE("Live armor wear changes only selected DP and its two effect bits",
       fixture.hit.target.target_limb = limb;
       fixture.hit.target.hp = hp;
       auto expected = fixture.hit;
-      const auto doubled = battle::ClampHalfword(std::int64_t{hp} * 2);
+      const auto doubled = hp * 2;
       expected.armor_dp_change = doubled;
       expected.limbs[limb].effects.armor_dp_change = doubled;
       expected.armor_dp_effect = 1;
@@ -986,7 +987,7 @@ void CheckLiveRecoverySample(RecoveryFixture& fixture, Handler handler,
   expected.limbs[5].effects.hp_change =
       Sum(expected.limbs[5].effects.hp_change, std::int64_t{amount} * 2);
   auto expected_armor = resolution.limb_armor_dp_loss;
-  expected_armor.at(5) = battle::ClampHalfword(amount);
+  expected_armor.at(5) = amount;
   const auto source = Typed(fixture.source);
   handler(&fixture.input, fixture.expected_source, &fixture.hit, fixture.index,
           fixture.execute, resolution);
@@ -1360,8 +1361,7 @@ TEST_CASE(
   fixture.stats.weapon.blade.id = 65535;
   fixture.stats.weapon.current_pp = 65535;
   auto expected = fixture.hit;
-  expected.weapon_pp_change =
-      battle::ClampHalfword(expected.weapon_pp_change - 1);
+  expected.weapon_pp_change += 65535;
   expected.weapon_pp_effect = 1;
   handler(nullptr, nullptr, &fixture.hit, -99, -1, resolution);
   CHECK(Typed(fixture.hit) == Typed(expected));
@@ -1388,8 +1388,7 @@ TEST_CASE(
   fixture.stats.shield.base.id = 1;
   fixture.stats.shield.current_pp = 65535;
   auto expected = fixture.hit;
-  expected.shield_pp_change =
-      battle::ClampHalfword(expected.shield_pp_change - 1);
+  expected.shield_pp_change += 65535;
   expected.shield_pp_effect = 1;
   handler(nullptr, nullptr, &fixture.hit, -99, 0, resolution);
   CHECK(Typed(fixture.hit) == Typed(expected));
@@ -1429,13 +1428,11 @@ void CheckResourceRecoverySample(RecoveryFixture& fixture, Handler handler,
   battle::ResolutionContext resolution{};
   constexpr std::size_t kUnusedSelection = 8;
   fixture.Prepare(kUnusedSelection, amount, pending);
-  fixture.changed.weapon_pp_change = Half(pending);
-  fixture.changed.weapon_dp_change = Half(pending);
+  fixture.changed.weapon_pp_change = pending;
+  fixture.changed.weapon_dp_change = pending;
   fixture.changed.risk_change = pending;
   auto expected = fixture.changed;
-  // Equipment PP and DP stay halfwords; risk is 32-bit.
-  const auto value =
-      battle::ClampHalfword(std::int64_t{Half(pending)} + amount);
+  const auto value = Sum(pending, amount);
   if (resource == 0) {
     expected.weapon_pp_change = value;
     expected.weapon_pp_effect = 2;
@@ -1463,7 +1460,7 @@ void CheckResourceRecovery(unsigned resource) {
                                                     0x80084F94};
   const auto handler =
       Relocated(kAddresses.at(resource), kHandlers.at(resource));
-  for (const auto amount : {-32768, -1, 0, 1, 32767}) {
+  for (const auto amount : {-32768, -1, 0, 1, 32767, 65535}) {
     for (const auto pending : PendingAmounts()) {
       for (const int execute : {0, -1, 1}) {
         fixture.index = 1;

@@ -3141,9 +3141,11 @@ TEST_CASE("AI resource comparisons retain signed MP/PP and positive 32-bit HP",
   fixture.stats.statuses = 0;
   action.kind = 4;
   fixture.catalogs.Publish();
-  fixture.stats.weapon.current_pp = 0xFFFF;
+  fixture.stats.weapon.current_pp = 9;
   CHECK_FALSE(
       VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
+  fixture.stats.weapon.current_pp = 0xFFFF;
+  CHECK(VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
   action.kind = 3;
   fixture.catalogs.Publish();
   fixture.stats.current_hp = 65535;

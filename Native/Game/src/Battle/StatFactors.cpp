@@ -1,8 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/StatFactors.hpp"
 
-#include "Core/Math/ScalarMath.hpp"
-
 namespace VS::Battle {
 namespace {
 constexpr int kTenths = 10;
@@ -134,6 +132,6 @@ std::optional<StatValue> ScaleIncomingSpellCost(int hit,
 std::optional<StatValue> SourceShieldPp(StatFactorWorld& world) {
   const auto pp = world.ShieldPp();
   if (!pp) return std::nullopt;
-  return Core::Math::WrapSigned16(pp.value());
+  return pp.value();
 }
 }  // namespace VS::Battle

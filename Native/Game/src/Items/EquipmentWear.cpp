@@ -27,14 +27,6 @@ constexpr std::int32_t WrappingSum(std::int32_t lhs, std::int32_t rhs) {
                                    static_cast<std::uint32_t>(rhs));
 }
 
-// DP after a signed loss; it stops at 0.
-constexpr std::uint16_t LessDp(std::uint16_t dp, std::int32_t loss) {
-  return dp < loss
-             ? std::uint16_t{0}
-             : static_cast<std::uint16_t>(static_cast<std::uint32_t>(dp) -
-                                          static_cast<std::uint32_t>(loss));
-}
-
 // Damage amounts are 32-bit (#593), so the gain's product runs in 64 bits
 // where the original wrapped at 32; a 16-bit amount never reached the wrap.
 constexpr std::int32_t PpGain(std::int32_t dp_amount, std::int32_t percent) {
@@ -51,6 +43,13 @@ constexpr std::uint16_t RaisedPp(std::uint16_t pp, std::uint16_t max_pp,
 }
 }  // namespace
 
+std::uint16_t AdjustedEquipmentPoints(std::uint16_t current, std::int64_t delta,
+                                      std::uint16_t maximum) {
+  if (delta >= maximum) return maximum;
+  return static_cast<std::uint16_t>(
+      std::clamp<std::int64_t>(current + delta, 0, maximum));
+}
+
 // decomp: BATTLE.PRG func_8007FF8C (src/BATTLE/BATTLE.PRG/146C.c:10529)
 // The original scanned the gems through the actor record (byte 0xCA); it took
 // an argument it never read. No code calls it.
@@ -66,22 +65,25 @@ std::int16_t ApplyPpGemMultiplier(std::int16_t base_pp_amount,
 ItemsStatus ConsumeHitEquipmentDp(const ItemAction& action,
                                   WeaponLoadout& attacker_weapon,
                                   DefenderEquipment& defender,
-                                  std::span<const std::int16_t> limb_dp_loss,
+                                  std::span<const std::int32_t> limb_dp_loss,
                                   std::int32_t amount) {
   if (!defender.weapon_drawn) return ItemsStatus::kActorOutOfRange;
   if (limb_dp_loss.size() != defender.limbs.size()) {
     return ItemsStatus::kHitLimbOutOfRange;
   }
   if (!action.IsSpell()) {
-    attacker_weapon.current_dp = LessDp(attacker_weapon.current_dp, amount);
+    attacker_weapon.current_dp = AdjustedEquipmentPoints(
+        attacker_weapon.current_dp, -std::int64_t{amount});
   }
   if (*defender.weapon_drawn) {
-    defender.shield.current_dp = LessDp(defender.shield.current_dp, amount);
+    defender.shield.current_dp = AdjustedEquipmentPoints(
+        defender.shield.current_dp, -std::int64_t{amount});
   }
   for (std::size_t i = 0; i < defender.limbs.size(); ++i) {
     if (limb_dp_loss[i] == 0) continue;
     auto& armor = defender.limbs[i].armor;
-    armor.current_dp = LessDp(armor.current_dp, limb_dp_loss[i]);
+    armor.current_dp = AdjustedEquipmentPoints(armor.current_dp,
+                                               -std::int64_t{limb_dp_loss[i]});
   }
   return ItemsStatus::kOk;
 }

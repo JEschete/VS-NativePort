@@ -443,7 +443,7 @@ void QueueLiveDamageBasedArmorWear(const VS::Content::ActionRule*,
           "Armor wear requires a limb in the target body plan");
   const auto& armor =
       queued.changes.at(static_cast<std::size_t>(ActionResultField::kArmorDp));
-  hit.armor_dp_change = ClampHalfword(armor.amount);
+  hit.armor_dp_change = armor.amount;
   hit.limbs[queued.limb].effects.armor_dp_change =
       queued.limbs.at(static_cast<std::size_t>(queued.limb)).armor_dp;
   hit.armor_dp_effect = armor.mode;

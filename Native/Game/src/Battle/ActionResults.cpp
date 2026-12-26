@@ -3,15 +3,12 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
-#include <type_traits>
 
 #include "Battle/ActionPreview.hpp"
 #include "Battle/StatValues.hpp"
-#include "Core/Math/ScalarMath.hpp"
+#include "Items/EquipmentWear.hpp"
 
 namespace VS::Battle {
 namespace {
@@ -23,9 +20,6 @@ unsigned EffectShift(std::size_t field) {
                                (field >= kEquipmentResultStart ? 2 : 0));
 }
 
-std::int16_t EquipmentChange(std::int32_t amount) {
-  return ClampHalfword(amount);
-}
 }  // namespace
 
 ActorActionResult ReadActionHitResult(const ActionHit& hit) {
@@ -72,8 +66,8 @@ void WriteActionHitResult(const ActorActionResult& result, ActionHit& hit) {
   hit.mp = amounts.at(1);
   std::copy_n(amounts.begin() + 2, hit.stat_changes.size(),
               hit.stat_changes.begin());
-  std::transform(amounts.begin() + kEquipmentResultStart, amounts.end(),
-                 hit.equipment_changes.begin(), EquipmentChange);
+  std::copy(amounts.begin() + kEquipmentResultStart, amounts.end(),
+            hit.equipment_changes.begin());
   hit.limbs.resize(result.limbs.size());
   for (std::size_t i = 0; i < hit.limbs.size(); ++i) {
     const auto& limb = result.limbs.at(i);
@@ -122,37 +116,17 @@ ActionResultChange Change(const ActorActionResult& hit, Field field) {
   return hit.changes.at(static_cast<std::size_t>(field));
 }
 
-// HP, MP and attributes are 32-bit and saturate (#593); the 16-bit
-// equipment and risk fields keep the original halfword wrap.
-template <typename Value>
-Value AddClamped(Value value, std::int32_t amount, Value maximum) {
-  if constexpr (sizeof(Value) > sizeof(std::uint16_t)) {
-    return std::min(SaturateStat(std::int64_t{value} + amount), maximum);
-  } else {
-    const auto sum = static_cast<std::uint16_t>(
-        static_cast<std::uint32_t>(value) + static_cast<std::uint32_t>(amount));
-    if constexpr (std::is_signed_v<Value>) {
-      return std::min(Core::Math::WrapSigned16(sum), maximum);
-    } else {
-      return std::min(sum, maximum);
-    }
-  }
+StatValue AddClamped(StatValue value, StatValue amount, StatValue maximum) {
+  return std::min(SaturateStat(std::int64_t{value} + amount), maximum);
 }
 
-template <typename Value>
-Value SubtractFloored(Value value, std::int32_t amount) {
+StatValue SubtractFloored(StatValue value, StatValue amount) {
   if (value <= amount) return 0;
-  if constexpr (sizeof(Value) > sizeof(std::uint16_t)) {
-    return SaturateStat(std::int64_t{value} - amount);
-  } else {
-    const auto difference = static_cast<std::uint16_t>(
-        static_cast<std::uint32_t>(value) - static_cast<std::uint32_t>(amount));
-    if constexpr (std::is_signed_v<Value>) {
-      return Core::Math::WrapSigned16(difference);
-    } else {
-      return difference;
-    }
-  }
+  return SaturateStat(std::int64_t{value} - amount);
+}
+
+std::uint16_t ConsumePoints(std::uint16_t current, StatValue amount) {
+  return Items::AdjustedEquipmentPoints(current, -std::int64_t{amount});
 }
 
 // Growth stops at the original 999, but never lowers a value authored above
@@ -194,7 +168,7 @@ void ApplyHp(ActorVitalsState& state, const ActorActionResult& hit,
     } else {
       limb.hp = SubtractFloored(limb.hp, delta.hp);
       limb.armor.current_dp =
-          SubtractFloored(limb.armor.current_dp, delta.armor_dp);
+          ConsumePoints(limb.armor.current_dp, delta.armor_dp);
     }
   }
 }
@@ -212,7 +186,9 @@ void ApplyValue(ActorVitalsState& state, const ActorActionResult& hit,
                            : SubtractFloored(state.mp, change.amount);
       break;
     case Field::kRisk:
-      state.risk = SubtractFloored(state.risk, change.amount);
+      // Only risk retains the original halfword wrap after the zero floor.
+      state.risk = static_cast<std::uint16_t>(
+          std::max<std::int64_t>(0, std::int64_t{state.risk} - change.amount));
       break;
     case Field::kStrength:
       ApplyAttribute(state.status.strength, change);
@@ -248,13 +224,15 @@ bool ApplyEquipment(ActorVitalsState& state, const ActorActionResult& hit) {
   auto& shield = state.status.shield;
   const auto dp = Change(hit, Field::kWeaponDp);
   if (dp.mode == 2) {
-    weapon.current_dp = AddClamped(weapon.current_dp, dp.amount, weapon.max_dp);
+    weapon.current_dp = Items::AdjustedEquipmentPoints(
+        weapon.current_dp, dp.amount, weapon.max_dp);
   }
   const auto pp = Change(hit, Field::kWeaponPp);
   if (pp.mode == 2) {
-    weapon.current_pp = AddClamped(weapon.current_pp, pp.amount, weapon.max_pp);
+    weapon.current_pp = Items::AdjustedEquipmentPoints(
+        weapon.current_pp, pp.amount, weapon.max_pp);
   } else if (pp.mode == 1) {
-    weapon.current_pp = SubtractFloored(weapon.current_pp, pp.amount);
+    weapon.current_pp = ConsumePoints(weapon.current_pp, pp.amount);
   }
   const auto armor = Change(hit, Field::kArmorDp);
   if (armor.mode == 1) {
@@ -262,14 +240,13 @@ bool ApplyEquipment(ActorVitalsState& state, const ActorActionResult& hit) {
         static_cast<std::size_t>(hit.limb) >= state.status.limbs.size()) {
       return false;
     }
-    shield.current_dp = SubtractFloored(shield.current_dp, armor.amount);
+    shield.current_dp = ConsumePoints(shield.current_dp, armor.amount);
     auto& limb = state.status.limbs.at(static_cast<std::size_t>(hit.limb));
-    limb.armor.current_dp =
-        SubtractFloored(limb.armor.current_dp, armor.amount);
+    limb.armor.current_dp = ConsumePoints(limb.armor.current_dp, armor.amount);
   }
   const auto shield_pp = Change(hit, Field::kShieldPp);
   if (shield_pp.mode == 1) {
-    shield.current_pp = SubtractFloored(shield.current_pp, shield_pp.amount);
+    shield.current_pp = ConsumePoints(shield.current_pp, shield_pp.amount);
   }
   return true;
 }

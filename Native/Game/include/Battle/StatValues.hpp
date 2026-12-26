@@ -37,7 +37,7 @@ inline constexpr StatValue kOriginalStatCap = 999;
   return SaturateStat(dividend / divisor);
 }
 
-// Equipment DP and PP changes stay 16-bit: a wider amount saturates there.
+// A bounded projection for records that still store signed halfwords.
 [[nodiscard]] constexpr std::int16_t ClampHalfword(
     std::int64_t value) noexcept {
   return static_cast<std::int16_t>(

@@ -71,6 +71,8 @@ TEST_CASE("The planner-row binding writes only listed actors' rows",
   stats.current_hp = 7;
   stats.max_hp = 9;
   stats.statuses = 1 << 3;
+  stats.weapon.current_dp = 40000;
+  stats.weapon.max_dp = 65535;
   stats.shield.max_dp = 50;
   std::array<VS::Battle::Ai::ActionTiming,
              VS::Battle::Ai::kBattleActorSlotCount>
@@ -86,6 +88,8 @@ TEST_CASE("The planner-row binding writes only listed actors' rows",
   CHECK(row.hp == 7);
   CHECK(row.max_hp == 9);
   CHECK(row.statuses == 8u);
+  CHECK(row.weapon_dp == 40000);
+  CHECK(row.weapon_max_dp == 65535);
   CHECK(row.shield_max_dp == 50);
   CHECK(rows[0].statuses == 0xA5A5A5A5u);
 }

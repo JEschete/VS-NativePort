@@ -52,8 +52,8 @@ struct ResolutionContext {
   // (src/BATTLE/BATTLE.PRG/146C.c:342)
   // decomp: _armorDpAdjustmentAmounts
   // (_armorDpAdjustmentAmounts@BATTLE/BATTLE.PRG)
-  std::vector<std::int16_t> limb_armor_dp_loss =
-      std::vector<std::int16_t>(Items::kLimbCount);
+  std::vector<std::int32_t> limb_armor_dp_loss =
+      std::vector<std::int32_t>(Items::kLimbCount);
   std::optional<ActionQueueInputs> action_queue{};
   const Ai::FrameContext* frame{};
   bool preview{};

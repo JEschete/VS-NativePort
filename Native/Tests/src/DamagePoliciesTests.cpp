@@ -32,7 +32,7 @@ namespace b = VS::Battle;
 using Category = VS::Content::ActionCategoryPolicy;
 using Vitals = std::array<b::StatFactorVital, 6>;
 using Amounts = std::array<b::StatValue, 6>;
-using Loss = std::array<std::int16_t, 8>;
+using Loss = std::array<b::StatValue, 8>;
 using Gems = std::array<VS::Items::EquipmentPart, 3>;
 constexpr b::StatValue kStaleHp = 32767;
 constexpr std::int16_t kStaleDp = -13570;
@@ -60,7 +60,7 @@ struct Fixture {
     VS::Battle::actionState = nullptr;
     resolution.limb_armor_dp_loss.resize(8);
     for (int i = 0; i < 8; ++i) {
-      resolution.limb_armor_dp_loss[i] = static_cast<std::int16_t>(200 + i);
+      resolution.limb_armor_dp_loss[i] = static_cast<b::StatValue>(200 + i);
     }
     for (auto& limb : hit.limbs) limb.effects = {kStaleHp, kStaleDp};
   }
@@ -183,7 +183,6 @@ TEST_CASE("F00396 all categories and active signed maximum masks",
   CHECK(dp.at(6) == -123);
   CHECK(dp.at(7) == -123);
 }
-// Armor DP stays 16-bit and saturates; limb HP is 32-bit (#593).
 TEST_CASE("F00396 splash unsigned percentages saturate the selected limb DP",
           "[damage-policies][F00396]") {
   const auto limb = GENERATE(0, 1, 2, 3, 4, 5);
@@ -197,11 +196,11 @@ TEST_CASE("F00396 splash unsigned percentages saturate the selected limb DP",
   REQUIRE(b::DistributeHitLimbDamage(Category::kDirectLimbIncludingUser, limb,
                                      amount, {}, splash, hp, dp));
   const auto share = amount * percent / 100;
-  CHECK(dp.at(limb) == b::ClampHalfword(share));
+  CHECK(dp.at(limb) == share);
   CHECK(hp.at(limb) == 32767 + share);
   REQUIRE(b::DistributeHitLimbDamage(Category::kGroundAreaLimbIncludingUser,
                                      limb, amount, {}, {}, hp, dp));
-  CHECK(dp.at(limb) == b::ClampHalfword(amount));
+  CHECK(dp.at(limb) == amount);
 }
 TEST_CASE("F00396 only used indices and stats are required",
           "[damage-policies][F00396]") {
@@ -251,7 +250,7 @@ TEST_CASE("F00396 live splash selects each unsigned row ignoring position",
   f.hit.target.target_limb = limb;
   f.stats.dp_splash[limb][2] = static_cast<char>(255);
   b::LiveDistributeHitLimbDamage(&f.action, &f.hit, 32767, f.resolution);
-  CHECK(f.resolution.limb_armor_dp_loss[2] == 32767);
+  CHECK(f.resolution.limb_armor_dp_loss[2] == 32767 * 255 / 100);
   CHECK(f.hit.limbs[2].effects.hp_change == kStaleHp + 32767 * 255 / 100);
   CHECK(f.hit.limbs[2].effects.armor_dp_change == kStaleDp);
   CHECK(f.resolution.limb_armor_dp_loss[7] == 207);
@@ -302,8 +301,6 @@ TEST_CASE("F00397 negative totals include nonzero negative maxima",
   CHECK(dp == Loss{-100, 20, 30, 40, 50, 0, 70, 80});
   CHECK(hp == Amounts{32567, 2, 3, 4, 5, -32768});
 }
-// The original wrapped the quotient at 16 bits; DP saturates there and the
-// doubled HP share saturates at 32 bits (#593).
 TEST_CASE("F00397 saturates large signed quotients and doubled HP shares",
           "[damage-policies][F00397]") {
   Vitals vitals{};
@@ -315,8 +312,8 @@ TEST_CASE("F00397 saturates large signed quotients and doubled HP shares",
   b::DistributeLimbRecovery(amount, vitals, hp, dp);
   const auto first = std::int64_t{amount} * 65535;
   const auto second = std::int64_t{amount} * -65534;
-  CHECK(dp.at(0) == b::ClampHalfword(first));
-  CHECK(dp.at(1) == b::ClampHalfword(second));
+  CHECK(dp.at(0) == b::SaturateStat(first));
+  CHECK(dp.at(1) == b::SaturateStat(second));
   CHECK(hp.at(0) == b::SaturateStat(first * 2));
   CHECK(hp.at(1) == b::SaturateStat(second * 2));
 }
@@ -418,7 +415,7 @@ TEST_CASE("Body-plan distribution refuses mismatched damage rows",
           "[damage-policies][dynamic-body-plans]") {
   std::vector<b::StatFactorVital> vitals(9, {100, 100});
   std::vector<b::StatValue> hp(9);
-  std::vector<std::int16_t> loss(9);
+  std::vector<b::StatValue> loss(9);
   REQUIRE(b::DistributeHitLimbDamage(Category::kEnvironment, 8, 90, vitals, {},
                                      hp, loss));
   CHECK(hp == std::vector<b::StatValue>(9, 10));

@@ -223,4 +223,5 @@ Native-only actions do not inherit critical rolls or shield-gem bonuses by wrapp
 AI planning keeps full indices in actor selections and target/action exclusions. Physical base attacks use
 the normal hit scripts by impact kind, not the action's runtime index or primary package. Other original
 attacks keep their secondary script mapping. `MediatorFor` binds hit effects without G00032 or module
-relocation. Equivalent effects and prerequisites retain distinct names. Field widths remain open (#647).
+relocation. Equivalent effects and prerequisites retain distinct names. Pending equipment changes use signed
+32-bit stat values; drain reads unsigned PP, and recovery caps before storing the item's 16-bit value (#647).

@@ -1,14 +1,12 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/DamageRecoveryEffects.hpp"
 
-#include <bit>
 #include <cstdint>
 
 namespace VS::Battle {
 namespace {
 constexpr std::uint8_t kCriticalHpDamage = 3;
-// Pending changes saturate in 32 bits (#593) where the original wrapped its
-// halfwords; the writers clamp the equipment fields to their halfwords.
+// Keep the entire pending change until applying the equipment's own limits.
 ActionResultChange AddedChange(ActionResultChange change, StatValue amount,
                                std::uint8_t mode) {
   change.amount = SaturateStat(std::int64_t{change.amount} + amount);
@@ -55,8 +53,7 @@ void QueueMpDrain(DamageRecoveryQueue& queue) {
 void QueueWeaponPpDrain(DamageRecoveryQueue& queue) {
   queue.CaptureTargetOwner();
   if (queue.HasWeapon()) {
-    AddChange(queue, ActionResultField::kWeaponPp,
-              std::bit_cast<std::int16_t>(queue.WeaponPp()), 1);
+    AddChange(queue, ActionResultField::kWeaponPp, queue.WeaponPp(), 1);
   }
 }
 
@@ -65,8 +62,7 @@ void QueueShieldPpDrain(DamageRecoveryQueue& queue) {
   queue.CaptureTargetOwner();
   const auto mode = queue.SelectedPrimaryHpMode();
   if ((mode == 1 || mode == kCriticalHpDamage) && queue.HasShield()) {
-    AddChange(queue, ActionResultField::kShieldPp,
-              std::bit_cast<std::int16_t>(queue.ShieldPp()), 1);
+    AddChange(queue, ActionResultField::kShieldPp, queue.ShieldPp(), 1);
   }
 }
 

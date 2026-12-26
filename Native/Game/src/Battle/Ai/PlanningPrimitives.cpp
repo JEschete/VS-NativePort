@@ -480,8 +480,7 @@ bool IsActionUsable(const ActionCost& action, const ActorResources& resources) {
       return std::int64_t{resources.hp} >=
              std::int64_t{action.cost} + (resources.max_hp / 2);
     case kWeaponPpAction:
-      return std::bit_cast<std::int16_t>(resources.weapon_pp) >=
-             static_cast<int>(action.cost);
+      return resources.weapon_pp >= action.cost;
     default:
       return true;
   }

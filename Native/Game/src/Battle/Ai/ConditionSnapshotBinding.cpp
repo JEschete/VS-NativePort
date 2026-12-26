@@ -57,10 +57,10 @@ std::optional<ActorCondition> ReadCondition(
       stats->current_mp,
       stats->max_mp,
       static_cast<std::uint32_t>(stats->statuses),
-      static_cast<std::int16_t>(stats->weapon.current_dp),
-      static_cast<std::int16_t>(stats->weapon.max_dp),
-      static_cast<std::int16_t>(stats->shield.current_dp),
-      static_cast<std::int16_t>(stats->shield.max_dp),
+      stats->weapon.current_dp,
+      stats->weapon.max_dp,
+      stats->shield.current_dp,
+      stats->shield.max_dp,
   };
 }
 }  // namespace

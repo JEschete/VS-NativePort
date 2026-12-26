@@ -140,11 +140,11 @@ struct TargetSphereLabelView {
   std::array<char, kTargetSphereTextBufferBytes> text_buffer;
 };
 
-// A limb's pair of effect values inside a hit result. HP is 32-bit (#593).
+// A limb's pending HP and armor changes.
 // decomp: LimbEffects (src/BATTLE/BATTLE.PRG/hitEntity.h:14-17)
 struct LimbEffects {
   std::int32_t hp_change;
-  std::int16_t armor_dp_change;
+  std::int32_t armor_dp_change;
   friend bool operator==(const LimbEffects&, const LimbEffects&) = default;
 };
 

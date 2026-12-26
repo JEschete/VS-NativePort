@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <limits>
 
 #include "Content/ActionCategoryCatalog.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -21,15 +20,9 @@ bool HasGem(DamageGems gems, std::uint8_t effect) {
 std::int16_t Narrow(std::uint32_t value) {
   return Core::Math::WrapSigned16(value);
 }
-// Armor DP stays 16-bit: a wider share saturates there.
-std::int16_t ArmorLoss(std::int64_t share) {
-  return static_cast<std::int16_t>(
-      std::clamp<std::int64_t>(share, std::numeric_limits<std::int16_t>::min(),
-                               std::numeric_limits<std::int16_t>::max()));
-}
 void AddShare(HitLimbAmounts hit, ArmorLossAmounts armor_loss, std::size_t limb,
               std::int64_t share, int hp_multiplier = 1) {
-  armor_loss[limb] = ArmorLoss(share);
+  armor_loss[limb] = SaturateStat(share);
   hit[limb] = SaturateStat(hit[limb] + share * hp_multiplier);
 }
 }  // namespace

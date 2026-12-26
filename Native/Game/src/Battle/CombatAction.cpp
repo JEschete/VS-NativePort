@@ -85,8 +85,7 @@ struct Rules {
   CombatActionResult result;
   std::uint32_t prerequisite{}, previous{}, last_value{};
   bool critical{};
-  std::vector<std::int16_t> armor_loss =
-      std::vector<std::int16_t>(kArmorLossSlots);
+  std::vector<StatValue> armor_loss = std::vector<StatValue>(kArmorLossSlots);
 
   Rules(const CombatActionIntent& intent, const CombatRuleInputs& input,
         const Content::ActionHit& first_hit)

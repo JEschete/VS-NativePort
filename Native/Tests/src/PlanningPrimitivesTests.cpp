@@ -2050,7 +2050,7 @@ TEST_CASE("Action usability reads widened MP, signed PP and positive HP",
   CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{true});
   host.cost.type = 4;
   host.resources.weapon_pp = 0xFFFF;
-  CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{false});
+  CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{true});
   host.cost.type = 3;
   host.resources.hp = 0xFFFF;
   CHECK(ai::RefreshAiActionUsability(host, 2, 1) == std::optional<bool>{true});

@@ -51,10 +51,10 @@ struct ActionTiming {
   std::int32_t mp;
   std::int32_t max_mp;
   std::uint32_t statuses;
-  std::int16_t weapon_dp;
-  std::int16_t weapon_max_dp;
-  std::int16_t shield_dp;
-  std::int16_t shield_max_dp;
+  std::uint16_t weapon_dp;
+  std::uint16_t weapon_max_dp;
+  std::uint16_t shield_dp;
+  std::uint16_t shield_max_dp;
 };
 
 // decomp: func_800E5568_t (src/BATTLE/BATTLE.PRG/7CD68.c:48)

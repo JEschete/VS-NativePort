@@ -13,6 +13,11 @@ namespace VS::Items {
 // Gem effect that raises the PP a weapon gains (and lowers a shield's).
 inline constexpr std::uint8_t kPpGemEffect = 9;
 
+// Apply a pending action delta before narrowing to the equipment record.
+[[nodiscard]] std::uint16_t AdjustedEquipmentPoints(
+    std::uint16_t current, std::int64_t delta,
+    std::uint16_t maximum = UINT16_MAX);
+
 // `base_pp_amount` scaled by 105% when one of the weapon's gems has the PP
 // effect (100% otherwise), truncated toward zero.
 [[nodiscard]] std::int16_t ApplyPpGemMultiplier(std::int16_t base_pp_amount,
@@ -24,7 +29,7 @@ inline constexpr std::uint8_t kPpGemEffect = 9;
 // weapon-drawn state changes nothing and returns kActorOutOfRange.
 [[nodiscard]] ItemsStatus ConsumeHitEquipmentDp(
     const ItemAction& action, WeaponLoadout& attacker_weapon,
-    DefenderEquipment& defender, std::span<const std::int16_t> limb_dp_loss,
+    DefenderEquipment& defender, std::span<const std::int32_t> limb_dp_loss,
     std::int32_t amount);
 
 // Add a tenth of `dp_amount` as PP to the attacker's weapon (unless the action

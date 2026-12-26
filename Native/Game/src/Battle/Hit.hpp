@@ -51,10 +51,10 @@ struct HitResult {
   std::uint32_t source_result : 2;
   std::uint32_t reserved_bits28 : 4;
   std::vector<HitLimbResult> limbs = std::vector<HitLimbResult>(kHitLimbCount);
-  std::int16_t weapon_dp_change;
-  std::int16_t weapon_pp_change;
-  std::int16_t armor_dp_change;
-  std::int16_t shield_pp_change;
+  std::int32_t weapon_dp_change;
+  std::int32_t weapon_pp_change;
+  std::int32_t armor_dp_change;
+  std::int32_t shield_pp_change;
   std::int32_t targets_position;
   friend bool operator==(const HitResult&, const HitResult&) = default;
 };

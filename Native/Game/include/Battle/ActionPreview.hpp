@@ -21,7 +21,7 @@ struct ActionPoint {
 };
 struct ActionHitLimb {
   std::int32_t hp{};
-  std::int16_t armor_dp{};
+  std::int32_t armor_dp{};
   friend bool operator==(const ActionHitLimb&, const ActionHitLimb&) = default;
 };
 // HP, MP and the attribute changes are 32-bit (#593). A position hit keeps
@@ -35,7 +35,7 @@ struct ActionHit {
   std::uint32_t remove_statuses{}, inflict_statuses{}, effects{};
   std::vector<ActionHitLimb> limbs =
       std::vector<ActionHitLimb>(kActionLimbCount);
-  std::array<std::int16_t, kActionEquipmentChangeCount> equipment_changes{};
+  std::array<std::int32_t, kActionEquipmentChangeCount> equipment_changes{};
   std::int32_t position_kind{};
 
   ActionPoint Position() const;

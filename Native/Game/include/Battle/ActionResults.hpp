@@ -78,7 +78,7 @@ struct ActionResultChange {
 };
 struct ActionResultLimb {
   std::int32_t hp{};
-  std::int16_t armor_dp{};
+  std::int32_t armor_dp{};
   friend bool operator==(const ActionResultLimb&,
                          const ActionResultLimb&) = default;
 };

@@ -1838,7 +1838,7 @@ TEST_CASE("A PP gem raises a weapon's PP by 5%, truncating",
 }
 
 namespace {
-constexpr std::array<std::int16_t, items::kLimbCount> kLimbDpLoss{
+constexpr std::array<std::int32_t, items::kLimbCount> kLimbDpLoss{
     0, 5, -3, 301, 0, 0,
 };
 
@@ -1870,6 +1870,21 @@ TEST_CASE("A hit takes DP off the weapon, raised shield and struck armour",
   CHECK(defender.shield.current_dp == 85);
   CHECK(LimbDp(defender) == std::array<std::uint16_t, items::kLimbCount>{
                                 300, 295, 303, 0, 300, 300});
+}
+
+TEST_CASE("Durable equipment consumes the whole native damage share",
+          "[items-slice][equipment-deltas]") {
+  items::WeaponLoadout weapon{};
+  auto defender = WornDefender();
+  weapon.current_dp = defender.shield.current_dp = 65535;
+  defender.limbs[1].armor.current_dp = 65535;
+  auto losses = kLimbDpLoss;
+  losses[1] = 50000;
+  REQUIRE(items::ConsumeHitEquipmentDp({}, weapon, defender, losses, 40000) ==
+          ItemsStatus::kOk);
+  CHECK(weapon.current_dp == 25535);
+  CHECK(defender.shield.current_dp == 25535);
+  CHECK(defender.limbs[1].armor.current_dp == 15535);
 }
 
 TEST_CASE("A spell spares the weapon and a lowered shield keeps its DP",

@@ -84,7 +84,7 @@ struct World final : battle::ActorActionResultWorld {
     owner.Write(state);
     if (on_status) on_status(false);
   }
-  void Change(Field field, std::int16_t amount, std::uint8_t mode) {
+  void Change(Field field, std::int32_t amount, std::uint8_t mode) {
     hit.changes.at(static_cast<std::size_t>(field)) = {amount, mode};
   }
 };
@@ -292,6 +292,34 @@ TEST_CASE("Action result conversion preserves signed limbs and effect lanes",
   CHECK(hit == battle::ReadLiveActionHit(original));
 }
 
+TEST_CASE("Equipment changes retain full amounts through preview and commit",
+          "[action-result-commit][equipment-deltas]") {
+  World world;
+  auto& state = world.stats.state.status;
+  state.weapon.current_dp = 50000;
+  state.weapon.max_dp = 65000;
+  state.weapon.current_pp = 65535;
+  state.shield.current_pp = 65535;
+  state.shield.current_dp = 60000;
+  state.limbs[0].armor.current_dp = 60000;
+  world.hit.limb = 0;
+  world.Change(Field::kWeaponDp, 40000, 2);
+  world.Change(Field::kWeaponPp, 65535, 1);
+  world.Change(Field::kShieldPp, 40000, 1);
+  world.Change(Field::kArmorDp, 50000, 1);
+  battle::ActionHit preview{};
+  battle::WriteActionHitResult(world.hit, preview);
+  battle::HitResult live{};
+  battle::WriteLiveActionHit(preview, live);
+  world.hit = battle::ReadActionHitResult(battle::ReadLiveActionHit(live));
+  REQUIRE(battle::ApplyActorActionResult(world));
+  CHECK(state.weapon.current_dp == 65000);
+  CHECK(state.weapon.current_pp == 0);
+  CHECK(state.shield.current_pp == 25535);
+  CHECK(state.shield.current_dp == 10000);
+  CHECK(state.limbs[0].armor.current_dp == 10000);
+}
+
 TEST_CASE("Result commit precedes reads then retains target and stats owner",
           "[actor-vitals][action-result-commit][F00522]") {
   World world;
@@ -434,7 +462,7 @@ TEST_CASE("Equipment ignores equipped ids and applies each mode asymmetrically",
     world.Change(field, 3, static_cast<std::uint8_t>(mode));
   }
   REQUIRE(battle::ApplyActorActionResult(world));
-  CHECK(state.weapon.current_dp == (mode == 2 ? 2 : 65535));
+  CHECK(state.weapon.current_dp == (mode == 2 ? 100 : 65535));
   CHECK(state.weapon.current_pp == (mode == 1 ? 0 : mode == 2 ? 2 : 1));
   CHECK(state.shield.current_dp == (mode == 1 ? 0 : 1));
   CHECK(state.shield.current_pp == (mode == 1 ? 0 : 1));
@@ -548,7 +576,7 @@ TEST_CASE(
   hit.remove_statuses = std::bit_cast<int>(0x80000000U);
   apply(&hit);
   VS::Battle::actors[41] = saved;
-  CHECK(stats.weapon.current_dp == 1);
+  CHECK(stats.weapon.current_dp == 100);
   CHECK(stats.current_mp == -123);
   CHECK(stats.action_recovery_timer == 65535);
   CHECK(stats.is_analyzed == 1);

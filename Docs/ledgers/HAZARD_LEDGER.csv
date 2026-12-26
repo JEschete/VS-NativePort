@@ -159,7 +159,7 @@ fe461f81515b,DIV-ZERO,medium,pattern,,Roam,Native/Game/src/Battle/Ai/Wander.cpp,
 9d5af25e3107,DIV-ZERO,medium,pattern,,Progress,Native/Game/src/Battle/CombatActionLive.cpp,149,Items,56,24,false-positive,Divisor is Items::kUnarmedWeaponCategory (constant 10 in Items/EquipmentStats.hpp); the pattern matched only the namespace token.
 8a2386d43d62,DIV-ZERO,medium,pattern,,CommitCalculation,Native/Game/src/Battle/CombatActionLive.cpp,187,Items,56,24,false-positive,Divisor is Items::kUnarmedWeaponCategory (constant 10 in Items/EquipmentStats.hpp); the pattern matched only the namespace token.
 f55183295dcf,DIV-ZERO,low,pattern,,Defense,Native/Game/src/Battle/DamageCalculations.cpp,221,((c.to.risk >> 1) + kPercent),56,24,false-positive,c.to.risk is std::uint16_t so the divisor is at least kPercent (100)
-ff7c2bc2c19e,DIV-ZERO,medium,pattern,F00396,DistributeHitLimbDamage,Native/Game/src/Battle/DamagePolicies.cpp,91,static_cast,56,24,open,
+ff7c2bc2c19e,DIV-ZERO,medium,pattern,F00396,DistributeHitLimbDamage,Native/Game/src/Battle/DamagePolicies.cpp,84,static_cast,56,24,open,
 51b6152f82c1,DIV-ZERO,medium,pattern,,Primitive,Native/Game/src/Battle/FloatingLabelRenderingLive.cpp,103,alignof(std::uint32_t),56,24,open,
 917ce3fafef9,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRendering.cpp,61,maximum,56,24,guarded,DrawHudStatGauge returns when maximum == 0 before calling GaugeFill; HudRenderingTests covers the absent-maximum path
 dccc46474def,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRendering.cpp,65,gauge.maximum,56,24,open,
