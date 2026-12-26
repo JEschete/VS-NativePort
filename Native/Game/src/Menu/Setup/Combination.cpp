@@ -285,7 +285,7 @@ CombinationResult<RecipeResult> LookUpRecipe(
 }
 
 // _combineShields' and _combineArmor's shared part: the material, ids,
-// stats, DP and values; the shield also takes the model and gem slots.
+// stats, DP and values; the shield also takes the gem slots.
 std::expected<Items::ArmorItem, std::string> BuildCombinedArmorPiece(
     const Items::ArmorItem& first, const Items::ArmorItem& second,
     const RecipeBook& recipes, const RecipeResult& recipe) {
@@ -1301,7 +1301,7 @@ CombinationResult<Items::BladeItem> BuildCombinedBlade(
   Items::BladeItem result = first;
   result.material = found.material;
   result.definition = found.definition;
-  result.model = record.model;
+  result.model = catalog.OriginalModel(found.definition).value_or(0);
   result.category = record.category;
   result.cost = record.cost;
   result.damage_type = record.damage_type;
@@ -1340,7 +1340,7 @@ CombinationResult<Items::ArmorItem> BuildCombinedShield(
   auto result = BuildCombinedArmorPiece(first, second, recipes, **recipe);
   if (!result) return std::unexpected(result.error());
   const ArmorRecipe& info = recipes.armor.at((**recipe).definition);
-  result->model = info.model;
+  result->model = catalog.OriginalModel(result->definition).value_or(0);
   result->gem_capacity = info.gem_slots;
   result->durability.max_pp =
       HalfSum(first.durability.max_pp, second.durability.max_pp);
@@ -1395,8 +1395,7 @@ std::expected<RecipeBook, std::string> BuildRecipeBook(
   for (const Content::BladeResult& blade : normalized->blades) {
     book.blades.emplace(
         blade.id,
-        BladeRecipe{.model = blade.model,
-                    .category = blade.category,
+        BladeRecipe{.category = blade.category,
                     .damage_type = blade.damage_type,
                     .cost_type = blade.cost_type,
                     .cost = blade.cost,
@@ -1413,8 +1412,7 @@ std::expected<RecipeBook, std::string> BuildRecipeBook(
   }
   for (const Content::PieceResult& piece : normalized->pieces) {
     book.armor.emplace(piece.id,
-                       ArmorRecipe{.model = piece.model,
-                                   .category = piece.category,
+                       ArmorRecipe{.category = piece.category,
                                    .gem_slots = piece.gem_slots,
                                    .strength = piece.stats.strength,
                                    .intelligence = piece.stats.intelligence,

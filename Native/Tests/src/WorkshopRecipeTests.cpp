@@ -86,7 +86,6 @@ content::WorkshopRecipeTable SampleTable(WorkshopKind kind) {
       .strength = -128, .intelligence = 127, .agility = -1};
   if (kind == WorkshopKind::kBlade) {
     content::BladeResult& blade = table.blades.at(1);
-    blade.model = 35;
     blade.category = 9;
     blade.damage_type = 3;
     blade.cost_type = 4;
@@ -100,9 +99,8 @@ content::WorkshopRecipeTable SampleTable(WorkshopKind kind) {
     blade.attack_angle = 18;
   } else {
     content::PieceResult& piece = table.pieces.at(1);
-    piece.model = 9;
     piece.category = kind == WorkshopKind::kShield ? 1 : 5;
-    piece.gem_slots = 3;
+    if (kind == WorkshopKind::kShield) piece.gem_slots = 3;
     piece.stats = stats;
   }
   return table;
@@ -205,14 +203,14 @@ struct TableEdit {
 constexpr std::array kTableEdits{
     TableEdit{.kind = WorkshopKind::kShield,
               .part = WorkshopTablePart::kResults,
-              .from = "shield-002,2,0",
-              .to = "shield-002,2,x",
+              .from = "shield-002,2,0,0",
+              .to = "shield-002,2,0,x",
               .error = "catalogs/menu/combination-shield-results.csv:4: column "
-                       "'model': 'x' is not a decimal integer"},
+                       "'strength': 'x' is not a decimal integer"},
     TableEdit{.kind = WorkshopKind::kShield,
               .part = WorkshopTablePart::kResults,
-              .from = "shield-002,2,0,0,0",
-              .to = "shield-002,2,0,0,4",
+              .from = "shield-002,2,0,0,0,0,0",
+              .to = "shield-002,2,0,0,0,0,4",
               .error = "catalogs/menu/combination-shield-results.csv:4: column "
                        "'gem_slots': 4 is outside 0..3"},
     TableEdit{.kind = WorkshopKind::kShield,
@@ -302,7 +300,7 @@ constexpr std::array kTableEdits{
 };
 
 // The shield results table of a converted data root, as generated and as
-// edited (result 2's model set to 42).
+// edited (result 2's strength set to 42).
 struct EditedResults {
   fs::path path;
   std::string generated;
@@ -386,7 +384,7 @@ EditedResults ConvertAndEditShieldResults(WorkshopRecipeRoot& root) {
                         .edited = {}};
   results.generated = ReadText(results.path);
   results.edited =
-      Replaced(results.generated, "shield-002,2,0,", "shield-002,2,42,");
+      Replaced(results.generated, "shield-002,2,0,0,", "shield-002,2,0,42,");
   WriteText(results.path, results.edited);
   return results;
 }
@@ -402,7 +400,7 @@ void CheckPublishedSchemas(const fs::path& root) {
 }
 
 // Checks a store opened over `root` loads the shield tables with result 2's
-// model edited to 42.
+// strength edited to 42.
 void CheckStoreReadsEdit(const fs::path& root) {
   content::DataStore::ScopedOverride restore;
   const auto opened = content::DataStore::Open(root);
@@ -413,7 +411,7 @@ void CheckStoreReadsEdit(const fs::path& root) {
   CHECK(store->RequireConversions().has_value());
   const content::WorkshopRecipeCatalog* recipes = store->WorkshopRecipes();
   REQUIRE(recipes != nullptr);
-  CHECK(recipes->Of(WorkshopKind::kShield).pieces.at(2).model == 42);
+  CHECK(recipes->Of(WorkshopKind::kShield).pieces.at(2).stats.strength == 42);
   CHECK(recipes->Of(WorkshopKind::kShield).pairs ==
         SampleTable(WorkshopKind::kShield).pairs);
 }
@@ -473,10 +471,10 @@ TEST_CASE("Workshop recipe tables read rows and columns in any order",
   // line ends and a blank line.
   std::string& results = texts[0];
   results = Replaced(results,
-                     "shield-015,15,0,0,0,0,0,0\n"
-                     "shield-016,16,0,0,0,0,0,0\n",
-                     "shield-016,16,0,0,0,0,0,0\n"
-                     "shield-015,15,0,0,0,0,0,0\n");
+                     "shield-015,15,0,0,0,0,0\n"
+                     "shield-016,16,0,0,0,0,0\n",
+                     "shield-016,16,0,0,0,0,0\n"
+                     "shield-015,15,0,0,0,0,0\n");
   texts[1] =
       "\xEF\xBB\xBF"
       "result,first,second\r\n"
@@ -624,8 +622,9 @@ TEST_CASE("A native result cannot acquire an implicit original model or number",
   CHECK(parsed->blades == table.blades);
   CHECK_FALSE(extract::EncodeSydBladeRecord(parsed->blades.front()));
   CHECK_FALSE(content::DenseWorkshopTables(*parsed));
-  table.blades.front().model = 1;
-  const auto invalid = content::CheckWorkshopRecipeTable(table);
+  auto texts = content::FormatWorkshopTables(table);
+  texts.front() = Replaced(texts.front(), "id,legacy_id", "id,legacy_id,model");
+  const auto invalid = content::ParseWorkshopTables(table.kind, texts);
   REQUIRE_FALSE(invalid);
   CHECK(invalid.error().contains("model"));
 }
@@ -908,14 +907,15 @@ TEST_CASE("A bad workshop table edit stops the data store opening",
           "[content-tables][workshop]") {
   WorkshopRecipeRoot root;
   const EditedResults results = ConvertAndEditShieldResults(root);
-  WriteText(results.path,
-            Replaced(results.edited, "shield-002,2,42,", "shield-002,2,x,"));
+  WriteText(results.path, Replaced(results.edited, "shield-002,2,0,42,",
+                                   "shield-002,2,0,x,"));
   content::DataStore::ScopedOverride restore;
   const auto opened = content::DataStore::Open(root.Root());
   REQUIRE_FALSE(opened.has_value());
-  CHECK(opened.error().find("catalogs/menu/combination-shield-results.csv:4: "
-                            "column 'model': 'x' is not a decimal integer") !=
-        std::string::npos);
+  CHECK(
+      opened.error().find("catalogs/menu/combination-shield-results.csv:4: "
+                          "column 'strength': 'x' is not a decimal integer") !=
+      std::string::npos);
   CHECK(opened.error().find("re-run VS.Extract tables") != std::string::npos);
 }
 
@@ -931,7 +931,7 @@ TEST_CASE("A changed recipe file is stale until its tables convert again",
           "[content-tables][workshop]") {
   WorkshopRecipeRoot root;
   const EditedResults results = ConvertAndEditShieldResults(root);
-  root.Table(WorkshopKind::kShield).pieces.at(3).model = 77;
+  root.Table(WorkshopKind::kShield).pieces.at(3).stats.strength = 77;
   root.WriteSources();
   CHECK(ConversionRefusal(root.Root())
             .find("stale syd-recipe-csv source hash for MENU/SHIELD.SYD") !=
@@ -940,7 +940,7 @@ TEST_CASE("A changed recipe file is stale until its tables convert again",
   CHECK(changed.converted == 1);
   CHECK(changed.unchanged == 2);
   CHECK(ReadText(results.path) ==
-        Replaced(results.generated, "shield-003,3,0,", "shield-003,3,77,"));
+        Replaced(results.generated, "shield-003,3,0,0,", "shield-003,3,0,77,"));
 }
 
 TEST_CASE("Committed workshop table schemas match the converter's",
@@ -995,7 +995,9 @@ TEST_CASE("Extracted workshop recipe files convert to tables exactly",
         {.path = std::string(layout.source), .bytes = *std::move(bytes)});
     INFO((converted ? std::string{} : converted.error()));
     REQUIRE(converted.has_value());
-    CHECK(converted->files.size() == 2 * content::kWorkshopTablePartCount);
+    REQUIRE(converted->files.size() ==
+            2 * content::kWorkshopTablePartCount + 1);
+    CHECK(IsImportFile(kind, converted->files.back()));
   }
 }
 

@@ -1007,6 +1007,13 @@ Result<void> CheckRecordRepresentation(const InventoryState& state,
               std::format("item '{}' has no legacy save representation", *id));
           return;
         }
+        if (!definition->model.empty() && !catalog.OriginalModel(*id)) {
+          valid = SlotError(
+              policy.scope, table, entry.slot,
+              std::format("model '{}' has no legacy save representation",
+                          definition->model));
+          return;
+        }
       }
       if (const auto* material = MaterialOf(entry.item);
           material != nullptr &&
@@ -1053,7 +1060,8 @@ InventoryArmor ArmorRecord(const ArmorItem& item,
   return InventoryArmor{
       .id = static_cast<std::uint8_t>(id),
       .sub_id = static_cast<std::uint8_t>(id - SubIdBase(ItemKind::kShield)),
-      .weapon_model_id = item.model,
+      .weapon_model_id =
+          catalog.OriginalModel(item.definition).value_or(item.model),
       .category = item.category,
       .max_dp = item.durability.max_dp,
       .max_pp = item.durability.max_pp,
@@ -1083,7 +1091,8 @@ InventoryBlade BladeRecord(const BladeItem& blade,
   InventoryBlade record{
       .id = static_cast<std::uint8_t>(id),
       .sub_id = static_cast<std::uint8_t>(id - SubIdBase(ItemKind::kBlade)),
-      .weapon_model_id = blade.model,
+      .weapon_model_id =
+          catalog.OriginalModel(blade.definition).value_or(blade.model),
       .category = blade.category,
       .max_dp = blade.durability.max_dp,
       .max_pp = blade.durability.max_pp,

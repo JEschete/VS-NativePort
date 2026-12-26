@@ -624,8 +624,9 @@ std::expected<CatalogRecords, std::string> ReadCatalogGraph(
     if (!references) return std::unexpected(references.error());
     const auto* manifest = store.Conversions();
     if (!manifest) return std::unexpected("item catalog without a manifest");
-    auto models = ValidateItemModels(*records->items, *manifest);
+    auto models = records->items->WithModels(*manifest);
     if (!models) return std::unexpected(models.error());
+    records->items = std::move(*models);
     if (records->recipes) {
       auto workshop = CheckWorkshopItems(*records->recipes, *records->items);
       if (!workshop) return std::unexpected(workshop.error());

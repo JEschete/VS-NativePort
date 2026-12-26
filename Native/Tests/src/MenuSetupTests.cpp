@@ -276,7 +276,6 @@ VS::Content::WorkshopRecipeTable ShieldTable() {
   constexpr auto kShield = VS::Content::WorkshopKind::kShield;
   auto table = workshop_tests::RecipeTable(kShield);
   VS::Content::PieceResult& record = table.pieces.at(1);
-  record.model = kRecordModel;
   record.category = kRecordCategory;
   record.gem_slots = kRecordGemSlots;
   table.pairs.push_back({.first = workshop_tests::Definition(127),
@@ -383,10 +382,11 @@ TEST_CASE(
 TEST_CASE("Workshop shield combination builds the looked-up recipe record",
           "[menu][menu-setup]") {
   const setup::RecipeBook shield = ShieldBook();
-  const auto first = workshop_tests::Armor(127, 1, 3);
+  auto first = workshop_tests::Armor(127, 1, 3);
+  first.model = 12;
   const auto second = workshop_tests::Armor(128, 1, 4);
   const auto built = Combined(setup::BuildCombinedShield(
-      first, second, shield, TestBonuses(), *workshop_tests::Catalog()));
+      first, second, shield, TestBonuses(), workshop_tests::RecipeCatalog()));
   CHECK(built.definition == workshop_tests::Definition(1 + kArmorIdOffset));
   CHECK(built.material == Content::kMaterialIds[kCombinedMaterial]);
   CHECK(built.model == kRecordModel);
@@ -1428,7 +1428,7 @@ void CheckLiveShieldBook(const LiveRecipes& live) {
   CHECK(book->materials.at({"material.bronze", 0, "material.iron", 0}) ==
         "material.bronze");
   REQUIRE(book->armor.size() == kShieldPairSide);
-  CHECK(book->armor.at("shield-001").model == kRecordModel);
+  CHECK(book->armor.at("shield-001").gem_slots == kRecordGemSlots);
 }
 
 // Converts ShieldTable's recipe files under `root` and opens a data store

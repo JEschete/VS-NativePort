@@ -674,9 +674,8 @@ struct WorkshopRecipeFixture {
          .second_category = static_cast<std::uint8_t>(shield ? 0 : 4),
          .material = "material.hagane"});
     VS::Content::PieceResult& record = table.pieces.at(shield ? 12 : 60);
-    record.model = 9;
     record.category = 4;
-    record.gem_slots = 3;
+    if (shield) record.gem_slots = 3;
     record.stats = {.strength = 10, .intelligence = -5, .agility = 2};
     return Build(table);
   }
@@ -697,7 +696,6 @@ struct WorkshopRecipeFixture {
          .second_category = 4,
          .material = "material.hagane"});
     VS::Content::BladeResult& record = table.blades.at(31);
-    record.model = 35;
     record.category = 4;
     record.damage_type = 2;
     record.cost_type = 2;
@@ -930,8 +928,8 @@ TEST_CASE("Workshop armor recipes retain original ownership and result rules",
   const auto build =
       shield ? setup::BuildCombinedShield : setup::BuildCombinedArmor;
   const auto book = WorkshopRecipeFixture::ArmorBook(shield, second_material);
-  const auto result = WorkshopRecipeFixture::Combined(
-      build(first, second, book, fixture.bonuses, *workshop_tests::Catalog()));
+  const auto result = WorkshopRecipeFixture::Combined(build(
+      first, second, book, fixture.bonuses, workshop_tests::RecipeCatalog()));
   fixture.CheckArmor(result, shield);
   CHECK(first == original);
 }
@@ -973,7 +971,7 @@ TEST_CASE("Workshop blade recipes use ordered IDs materials and native stats",
   const auto original = first;
   const auto result = WorkshopRecipeFixture::Combined(setup::BuildCombinedBlade(
       first, second, WorkshopRecipeFixture::BladeBook(second_material),
-      fixture.bonuses, *workshop_tests::Catalog()));
+      fixture.bonuses, workshop_tests::RecipeCatalog()));
   fixture.CheckBlade(result);
   CHECK(first == original);
 }

@@ -783,8 +783,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
       return std::unexpected(valid.error());
     }
   }
-  if (auto valid = Content::ValidateItemModels(*checked, start->previous);
-      !valid) {
+  if (auto valid = checked->WithModels(start->previous); !valid) {
     return std::unexpected(valid.error());
   }
   // Force applies only to items, never to the shared font/save contributor.

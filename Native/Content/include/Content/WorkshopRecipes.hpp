@@ -23,7 +23,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kSydRecipeConverterName = "syd-recipe-csv";
-inline constexpr std::uint32_t kSydRecipeConverterVersion = 3;
+inline constexpr std::uint32_t kSydRecipeConverterVersion = 4;
 inline constexpr std::string_view kWorkshopTableDirectory = "catalogs/menu";
 
 enum class WorkshopKind : std::uint8_t { kBlade, kShield, kArmor };
@@ -84,7 +84,6 @@ struct WorkshopStats {
 struct BladeResult {
   std::string id;
   std::optional<std::uint32_t> legacy_id{};
-  std::uint8_t model = 0;
   std::uint8_t category = 0;
   std::uint8_t damage_type = 0;
   std::uint8_t cost_type = 0;
@@ -105,7 +104,6 @@ struct BladeResult {
 struct PieceResult {
   std::string id;
   std::optional<std::uint32_t> legacy_id{};
-  std::uint8_t model = 0;
   std::uint8_t category = 0;
   std::uint8_t gem_slots = 0;
   WorkshopStats stats;

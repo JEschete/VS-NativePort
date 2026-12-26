@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/JEschete/VS-NativePort/blob/main/Native/Content/schemas/workshop-import.schema.json",
   "title": "vs.workshop-import",
-  "description": "Import-only recipe provenance, not item definitions or gameplay inputs. Unreferenced stock untitled tail records and the non-zero record bytes no reader uses (blade bytes 7 and 11, shield and armor byte 7) remain available for lossless offline reconstruction. The game does not read them. Version 1 had no reserved_bytes.",
+  "description": "Import-only recipe provenance. Original model numbers, unused armor gem slots, reserved bytes and unused tail records remain available for offline reconstruction. Version 1 had no reserved_bytes; version 2 held only offsets 7 and 11.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "schema_version", "source", "record_bytes", "unused_results"],
   "properties": {
     "schema": { "const": "vs.workshop-import" },
-    "schema_version": { "enum": [1, 2] },
+    "schema_version": { "enum": [1, 2, 3] },
     "source": { "enum": ["MENU/BLADE.SYD", "MENU/SHIELD.SYD", "MENU/ARMOR.SYD"] },
     "record_bytes": { "enum": [8, 16] },
     "unused_results": {
@@ -36,10 +36,29 @@
         "required": ["legacy_id", "byte", "value"],
         "properties": {
           "legacy_id": { "type": "integer", "minimum": 0, "maximum": 255 },
-          "byte": { "enum": [7, 11] },
+          "byte": { "enum": [1, 3, 7, 11] },
           "value": { "type": "integer", "minimum": 1, "maximum": 255 }
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "schema_version": { "const": 1 } } },
+      "then": { "not": { "required": ["reserved_bytes"] } }
+    },
+    {
+      "if": { "properties": { "schema_version": { "const": 2 } } },
+      "then": { "properties": { "reserved_bytes": { "items": { "properties": { "byte": { "enum": [7, 11] } } } } } }
+    },
+    {
+      "if": { "properties": { "source": { "const": "MENU/BLADE.SYD" } } },
+      "then": { "properties": { "reserved_bytes": { "items": { "properties": { "byte": { "enum": [1, 7, 11] } } } } } },
+      "else": { "properties": { "reserved_bytes": { "items": { "properties": { "byte": { "enum": [1, 3, 7] } } } } } }
+    },
+    {
+      "if": { "properties": { "source": { "const": "MENU/SHIELD.SYD" } } },
+      "then": { "properties": { "reserved_bytes": { "items": { "properties": { "byte": { "enum": [1, 7] } } } } } }
+    }
+  ]
 }

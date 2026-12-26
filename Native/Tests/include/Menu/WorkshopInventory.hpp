@@ -13,6 +13,7 @@
 
 #include "Content/ItemCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
@@ -52,6 +53,32 @@ inline items::InventoryModel::Catalog Catalog() {
     return std::make_shared<const content::ItemCatalog>(std::move(*built));
   }();
   return catalog;
+}
+
+inline content::ItemCatalog RecipeCatalog() {
+  const auto source = Catalog()->Definitions();
+  std::vector<content::ItemDefinition> definitions(source.begin(),
+                                                   source.end());
+  content::ConversionManifest manifest;
+  const std::string converter(content::kWepModelConverterName);
+  manifest.converters.emplace(converter, content::kWepModelConverterVersion);
+  for (auto& item : definitions) {
+    if (item.legacy_id == 31) item.model = "model.weapon.blade";
+    if (item.legacy_id == 127) item.model = "model.weapon.buckler";
+    if (item.legacy_id == 138) item.model = "model.weapon.shield";
+    if (item.model.empty()) continue;
+    auto& output = manifest.outputs.emplace_back();
+    output.id = item.model;
+    output.source = item.legacy_id == 31    ? "OBJ/23.WEP"
+                    : item.legacy_id == 127 ? "OBJ/07.WEP"
+                                            : "OBJ/09.WEP";
+    output.converter = converter;
+  }
+  auto catalog = content::ItemCatalog::Create(std::move(definitions));
+  if (!catalog) FAIL(catalog.error());
+  auto bound = catalog->WithModels(manifest);
+  if (!bound) FAIL(bound.error());
+  return std::move(*bound);
 }
 
 inline items::InventoryModel Inventory(

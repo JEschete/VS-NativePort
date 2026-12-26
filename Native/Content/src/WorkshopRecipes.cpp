@@ -144,10 +144,6 @@ constexpr std::string_view kLegacyIdText{
     "Original record alias. Leave empty for a native-only result. "
     "Offline SYD export requires contiguous byte-sized ids.",
 };
-constexpr std::string_view kImportModelText{
-    "Original model byte for SYD export. Leave empty for a native-only "
-    "result; the item definition selects the model.",
-};
 constexpr std::string_view kStrengthText{
     "Base strength, before the material's bonus.",
 };
@@ -160,7 +156,6 @@ constexpr std::string_view kAgilityText{
 enum BladeColumn : std::uint8_t {
   kBladeId,
   kBladeLegacyId,
-  kBladeModel,
   kBladeCategory,
   kBladeDamageType,
   kBladeCostType,
@@ -183,7 +178,6 @@ enum BladeColumn : std::uint8_t {
 constexpr std::array kBladeResultColumns{
     Id("id", kIdText),
     Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText, true),
-    Integer("model", 0, kByteMax, kImportModelText, true),
     Enumeration("category", 0, kBladeCategoryMax, kBladeCategories,
                 "The blade category; material rules use the same domain."),
     Enumeration("damage_type", 0, kDamageTypeMax, kDamageTypes,
@@ -218,31 +212,27 @@ static_assert(kBladeResultColumns.size() == kBladeAttackAngle + 1);
 enum PieceColumn : std::uint8_t {
   kPieceId,
   kPieceLegacyId,
-  kPieceModel,
   kPieceCategory,
-  kPieceGemSlots,
   kPieceStrength,
   kPieceIntelligence,
   kPieceAgility,
+  kPieceGemSlots,
 };
 
 constexpr std::array kPieceResultColumns{
     Id("id", kIdText),
     Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText, true),
-    Integer("model", 0, kByteMax, kImportModelText, true),
     Enumeration("category", 0, kPieceCategoryMax, kArmorCategories,
                 "The item category: shield results use shield, armor results "
                 "the armor pieces (the armor material rules match helm to "
                 "glove); none is the empty result."),
-    Integer("gem_slots", 0, kGemSlotsMax,
-            "How many gems a combined shield holds. Armor pieces hold none; "
-            "the armor book's copies of the shield records (legacy ids "
-            "1-16) also keep 0, as no armor pair makes them."),
     Integer("strength", kStatMin, kStatMax, kStrengthText),
     Integer("intelligence", kStatMin, kStatMax, kIntelligenceText),
     Integer("agility", kStatMin, kStatMax, kAgilityText),
+    Integer("gem_slots", 0, kGemSlotsMax,
+            "How many gems a combined shield holds."),
 };
-static_assert(kPieceResultColumns.size() == kPieceAgility + 1);
+static_assert(kPieceResultColumns.size() == kPieceGemSlots + 1);
 
 enum PairColumn : std::uint8_t {
   kPairFirst,
@@ -377,7 +367,7 @@ constexpr std::array<KindSpecs, kWorkshopKindCount> kSpecs{{
     {{
         {.name = kArmorResults,
          .description = kResultsText,
-         .columns = kPieceResultColumns,
+         .columns = std::span(kPieceResultColumns).first<kPieceGemSlots>(),
          .key = kResultKey,
          .legacy_alias_prefix = kLayouts[2].name},
         {.name = "combination-armor-pairs",
@@ -406,7 +396,6 @@ std::string Text(Value value) {
 std::vector<std::string> RowOf(const BladeResult& blade) {
   return {blade.id,
           blade.legacy_id ? std::to_string(*blade.legacy_id) : "",
-          blade.legacy_id || blade.model != 0 ? Text(blade.model) : "",
           Text(blade.category),
           Text(blade.damage_type),
           Text(blade.cost_type),
@@ -422,15 +411,16 @@ std::vector<std::string> RowOf(const BladeResult& blade) {
           Text(blade.attack_angle)};
 }
 
-std::vector<std::string> RowOf(const PieceResult& piece) {
-  return {piece.id,
-          piece.legacy_id ? std::to_string(*piece.legacy_id) : "",
-          piece.legacy_id || piece.model != 0 ? Text(piece.model) : "",
-          Text(piece.category),
-          Text(piece.gem_slots),
-          Text(piece.stats.strength),
-          Text(piece.stats.intelligence),
-          Text(piece.stats.agility)};
+std::vector<std::string> RowOf(const PieceResult& piece, WorkshopKind kind) {
+  std::vector<std::string> row{
+      piece.id,
+      piece.legacy_id ? std::to_string(*piece.legacy_id) : "",
+      Text(piece.category),
+      Text(piece.stats.strength),
+      Text(piece.stats.intelligence),
+      Text(piece.stats.agility)};
+  if (kind == WorkshopKind::kShield) row.push_back(Text(piece.gem_slots));
+  return row;
 }
 
 std::vector<std::string> RowOf(const MaterialRule& rule, bool by_category) {
@@ -458,7 +448,6 @@ std::optional<std::uint32_t> ImportAlias(const TableRow& row,
 BladeResult BladeOf(const TableRow& row) {
   return {.id = row.cells[kBladeId],
           .legacy_id = ImportAlias(row, kBladeLegacyId),
-          .model = Byte(row, kBladeModel),
           .category = Byte(row, kBladeCategory),
           .damage_type = Byte(row, kBladeDamageType),
           .cost_type = Byte(row, kBladeCostType),
@@ -475,12 +464,12 @@ BladeResult BladeOf(const TableRow& row) {
           .attack_angle = Byte(row, kBladeAttackAngle)};
 }
 
-PieceResult PieceOf(const TableRow& row) {
+PieceResult PieceOf(const TableRow& row, WorkshopKind kind) {
   return {.id = row.cells[kPieceId],
           .legacy_id = ImportAlias(row, kPieceLegacyId),
-          .model = Byte(row, kPieceModel),
           .category = Byte(row, kPieceCategory),
-          .gem_slots = Byte(row, kPieceGemSlots),
+          .gem_slots = kind == WorkshopKind::kShield ? Byte(row, kPieceGemSlots)
+                                                     : std::uint8_t{0},
           .stats = {.strength = Signed(row, kPieceStrength),
                     .intelligence = Signed(row, kPieceIntelligence),
                     .agility = Signed(row, kPieceAgility)}};
@@ -798,7 +787,9 @@ WorkshopTexts FormatWorkshopTables(const WorkshopRecipeTable& table) {
   const WorkshopLayout& layout = LayoutOf(table.kind);
   std::vector<std::vector<std::string>> results;
   for (const BladeResult& blade : table.blades) results.push_back(RowOf(blade));
-  for (const PieceResult& piece : table.pieces) results.push_back(RowOf(piece));
+  for (const PieceResult& piece : table.pieces) {
+    results.push_back(RowOf(piece, table.kind));
+  }
   std::vector<std::vector<std::string>> pairs;
   pairs.reserve(table.pairs.size());
   for (const WorkshopPair& pair : table.pairs) {
@@ -827,9 +818,6 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopRows(
   const std::size_t legacy_column = kind == WorkshopKind::kBlade
                                         ? std::size_t{kBladeLegacyId}
                                         : std::size_t{kPieceLegacyId};
-  const std::size_t model_column = kind == WorkshopKind::kBlade
-                                       ? std::size_t{kBladeModel}
-                                       : std::size_t{kPieceModel};
   std::ranges::stable_sort(results, {}, [legacy_column](const TableRow& row) {
     return std::pair{row.cells[legacy_column].empty(),
                      row.values[legacy_column]};
@@ -840,11 +828,6 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopRows(
   WorkshopRecipeTable table{};
   table.kind = kind;
   for (const TableRow& row : results) {
-    if (row.cells[legacy_column].empty() != row.cells[model_column].empty()) {
-      return std::unexpected(CellError(row.source, row.line, "model",
-                                       "supply both legacy_id and model for "
-                                       "imports, neither for native results"));
-    }
     if (kind == WorkshopKind::kBlade) {
       auto blade = BladeOf(row);
       if (blade.cost_type == 0 && blade.cost != 0) {
@@ -853,7 +836,7 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopRows(
       }
       table.blades.push_back(std::move(blade));
     } else {
-      table.pieces.push_back(PieceOf(row));
+      table.pieces.push_back(PieceOf(row, kind));
     }
   }
   auto pairs = PairsOf(WorkshopTableSpec(kind, WorkshopTablePart::kPairs),
@@ -894,6 +877,12 @@ std::expected<WorkshopRecipeTable, std::string> CheckWorkshopRecipeTable(
   if ((blades && !table.pieces.empty()) || (!blades && !table.blades.empty())) {
     return std::unexpected(std::format("{} tables hold another kind's results",
                                        LayoutOf(table.kind).name));
+  }
+  if (table.kind == WorkshopKind::kArmor &&
+      std::ranges::any_of(table.pieces, [](const PieceResult& piece) {
+        return piece.gem_slots != 0;
+      })) {
+    return std::unexpected("only shield recipes have gem slots");
   }
   if (table.kind == WorkshopKind::kShield &&
       std::ranges::any_of(table.materials, [](const MaterialRule& rule) {

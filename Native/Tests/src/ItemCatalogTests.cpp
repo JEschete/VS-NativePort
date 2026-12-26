@@ -31,6 +31,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ItemConversion.hpp"
 #include "Extract/TextContribution.hpp"
+#include "Extract/WorkshopAuthoring.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
@@ -1253,14 +1254,20 @@ TEST_CASE("Extracted item definitions keep the workshop result ids",
   struct Results {
     const char* path;
     std::uint32_t offset;
+    content::WorkshopKind kind;
   };
-  constexpr std::array kResults{Results{"combination-blade-results.csv", 0},
-                                Results{"combination-armor-results.csv", 126},
-                                Results{"combination-shield-results.csv", 126}};
+  constexpr std::array kResults{Results{"combination-blade-results.csv", 0,
+                                        content::WorkshopKind::kBlade},
+                                Results{"combination-armor-results.csv", 126,
+                                        content::WorkshopKind::kArmor},
+                                Results{"combination-shield-results.csv", 126,
+                                        content::WorkshopKind::kShield}};
   const auto* manifest = Store().Conversions();
   if (!manifest) FAIL("missing equipment model registrations");
   std::size_t checked = 0;
   for (const auto& results : kResults) {
+    const auto imported =
+        RequireValue(extract::ReadWorkshopImport(data, results.kind));
     const auto rows = RequireValue(content::ParseCsv(
         Read(data / "catalogs" / "menu" / results.path), results.path));
     for (std::size_t line = 1; line < rows.size(); ++line) {
@@ -1279,8 +1286,15 @@ TEST_CASE("Extracted item definitions keep the workshop result ids",
         const auto* model = manifest->Find(definition->model);
         if (!model) FAIL("missing registered model " << definition->model);
         CHECK(model->alias_of.empty());
-        CHECK(model->source ==
-              std::format("OBJ/{:02X}.WEP", std::stoul(fields.at(3))));
+        const auto mapping = std::ranges::find_if(
+            imported.reserved_bytes, [legacy](const auto& entry) {
+              return entry.legacy_id == legacy &&
+                     entry.offset == extract::kSydModelByte;
+            });
+        if (mapping == imported.reserved_bytes.end())
+          FAIL("missing original model mapping");
+        CHECK(model->source == std::format("OBJ/{:02X}.WEP", mapping->value));
+        CHECK(items->OriginalModel(definition->id) == mapping->value);
       } else {
         CHECK(definition->model.empty());
       }

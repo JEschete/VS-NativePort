@@ -27,6 +27,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/HelpAtlas.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/ResultImages.hpp"
@@ -39,6 +40,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
+#include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/EncodedText.hpp"
@@ -334,28 +336,79 @@ void IndexParts(const Table& table, LabelIndex& names) {
   }
 }
 
-void IndexResults(std::span<const Table> tables, LabelIndex& names) {
+std::expected<bool, std::string> IndexItemLabels(const fs::path& root,
+                                                 LabelIndex& names) {
+  auto present = Present(root / Platform::Utf8Path(Content::kItemTablePath));
+  if (!present) return std::unexpected(present.error());
+  if (!*present) return false;
+  auto text = ReadText(root, Content::kItemTablePath);
+  if (!text) return std::unexpected(text.error());
+  const auto items = ParseTable(std::string(Content::kItemTablePath),
+                                Content::ItemTableSpec(), *text);
+  if (!items) return std::unexpected(items.error());
+  const auto& header = items->records.front().fields;
+  const auto caption = std::ranges::find(header, Content::kDisplayName);
+  for (std::size_t row = 0; row < items->rows.size(); ++row) {
+    const auto& id = items->Cell(row, "id");
+    const auto& model = items->Cell(row, "model");
+    std::string label;
+    if (caption != header.end()) {
+      label = items->records.at(row + 1).fields.at(
+          static_cast<std::size_t>(caption - header.begin()));
+    }
+    if (label.empty()) {
+      label = items->Cell(row, "legacy_id").empty()
+                  ? id
+                  : names.Item(items->Number(row, "legacy_id"));
+    }
+    names.results.emplace(id, label);
+    if (!model.empty() && model != Content::kNoneReference) {
+      names.ids[model].insert(label);
+    }
+  }
+  return true;
+}
+
+Check IndexResults(const fs::path& root, std::span<const Table> tables,
+                   LabelIndex& names) {
   constexpr std::int64_t kEquipmentItemBase = 126;
+  const auto indexed = IndexItemLabels(root, names);
+  if (!indexed) return std::unexpected(indexed.error());
   for (const Table& table : tables) {
     if (!table.spec->name.ends_with("-results")) continue;
     const bool blade = table.spec->name == "combination-blade-results";
     const bool shown =
         blade || table.spec->name == "combination-shield-results";
+    std::map<std::int64_t, std::uint8_t> imported;
+    if (shown && !*indexed) {
+      auto provenance =
+          ReadWorkshopImport(root, blade ? Content::WorkshopKind::kBlade
+                                         : Content::WorkshopKind::kShield);
+      if (!provenance) return std::unexpected(provenance.error());
+      for (const auto& entry : provenance->reserved_bytes) {
+        if (entry.offset == kSydModelByte)
+          imported.emplace(entry.legacy_id, entry.value);
+      }
+    }
     for (std::size_t row = 0; row < table.rows.size(); ++row) {
-      if (table.Cell(row, "legacy_id").empty()) continue;
-      const auto legacy = table.Number(row, "legacy_id");
-      const std::string name =
-          legacy == 0 ? "Empty result"
-                      : names.Item(legacy + (blade ? 0 : kEquipmentItemBase));
-      names.results[table.Cell(row, "id")] = name;
-      if (shown && legacy != 0) {
-        names
-            .equipment[std::format("OBJ/{:02X}{}", table.Number(row, "model"),
-                                   Content::kWepExtension)]
-            .insert(name);
+      const auto& id = table.Cell(row, "id");
+      if (!names.results.contains(id) &&
+          !table.Cell(row, "legacy_id").empty()) {
+        const auto legacy = table.Number(row, "legacy_id");
+        names.results[id] =
+            legacy == 0 ? "Empty result"
+                        : names.Item(legacy + (blade ? 0 : kEquipmentItemBase));
+        const auto source = imported.find(legacy);
+        if (source != imported.end() && legacy != 0) {
+          names
+              .equipment[std::format("OBJ/{:02X}{}", source->second,
+                                     Content::kWepExtension)]
+              .insert(names.results[id]);
+        }
       }
     }
   }
+  return {};
 }
 
 std::string StringMember(const Json& object, std::string_view key) {
@@ -920,7 +973,9 @@ std::expected<AssetLabelReport, std::string> LabelNativeAssets(
     }
     IndexParts((*templates)->parts, names);
   }
-  IndexResults(*tables, names);
+  if (auto results = IndexResults(root, *tables, names); !results) {
+    return std::unexpected(results.error());
+  }
   if (auto archetypes = IndexArchetypes(root, run.previous, names);
       !archetypes) {
     return std::unexpected(archetypes.error());

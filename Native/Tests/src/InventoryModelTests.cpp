@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/DataStore.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Items/InventoryModel.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "Title/NewGame.hpp"
@@ -945,6 +946,72 @@ TEST_CASE("Native item identities remain native at legacy inventory export",
   RequireRefusal(storage.ToContainerRecords(), "no legacy save representation");
   CHECK(storage.State().blades.front().item.definition ==
         "blade.practice-knife");
+}
+
+TEST_CASE("Original records refuse an unmapped appearance on a numbered item",
+          "[inventory-model][native-item-appearance]") {
+  const auto definitions = Catalog()->Definitions();
+  std::vector<VS::Content::ItemDefinition> edited(definitions.begin(),
+                                                  definitions.end());
+  edited.front().model = "model.weapon.authored";
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      RequireValue(VS::Content::ItemCatalog::Create(std::move(edited))));
+  for (const auto& policy : {items::kCarriedPolicy, items::kStoragePolicy}) {
+    auto model = RequireValue(InventoryModel::Create(catalog, policy));
+    const auto blade = RequireValue(model.Add(Blade()));
+    const auto before = model.State();
+    if (policy == items::kCarriedPolicy) {
+      RequireRefusal(model.ToInventoryRecords(), "model.weapon.authored");
+    } else {
+      RequireRefusal(model.ToContainerRecords(), "model.weapon.authored");
+    }
+    CHECK(model.Check(blade));
+    CHECK(model.State() == before);
+  }
+}
+
+TEST_CASE("Legacy inventory records project the bound model, not stale bytes",
+          "[inventory-model][native-item-appearance]") {
+  namespace content = VS::Content;
+  const auto definitions = Catalog()->Definitions();
+  std::vector<content::ItemDefinition> edited(definitions.begin(),
+                                              definitions.end());
+  for (auto& item : edited) {
+    if (item.id == "blade.item-1") item.model = "model.weapon.axe";
+    if (item.id == "shield.item-128") item.model = "model.weapon.buckler";
+  }
+  content::ConversionManifest manifest;
+  const std::string converter(content::kWepModelConverterName);
+  manifest.converters.emplace(converter, content::kWepModelConverterVersion);
+  for (const auto& [id, source] :
+       {std::pair{"model.weapon.axe", "OBJ/0A.WEP"},
+        std::pair{"model.weapon.buckler", "OBJ/60.WEP"}}) {
+    auto& output = manifest.outputs.emplace_back();
+    output.id = id;
+    output.source = source;
+    output.converter = converter;
+  }
+  const auto base =
+      RequireValue(content::ItemCatalog::Create(std::move(edited)));
+  const auto catalog = std::make_shared<const content::ItemCatalog>(
+      RequireValue(base.WithModels(manifest)));
+  auto model =
+      RequireValue(InventoryModel::Create(catalog, items::kCarriedPolicy));
+  RequireValue(model.Add(Blade()));
+  RequireValue(
+      model.Deliver(items::ShieldDelivery{.base = Armor("shield.item-128")}));
+  const auto before = model.State();
+  const auto records = RequireValue(model.ToInventoryRecords());
+  CHECK(records.items.blades[0].weapon_model_id == 10);
+  CHECK(records.items.shields[0].base.weapon_model_id == 96);
+  CHECK(model.State() == before);
+  auto state = before;
+  state.order = {};
+  const auto stored = RequireValue(InventoryModel::FromState(
+      catalog, items::kStoragePolicy, std::move(state)));
+  const auto storage = RequireValue(stored.ToContainerRecords());
+  CHECK(storage.blades[0].weapon_model_id == 10);
+  CHECK(storage.shields[0].base.weapon_model_id == 96);
 }
 
 TEST_CASE("Inventory record import refuses inconsistent records",

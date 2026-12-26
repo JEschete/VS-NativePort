@@ -33,10 +33,11 @@ namespace VS::Extract {
 [[nodiscard]] std::expected<Content::WorkshopRecipeTable, std::string>
 DecodeSydRecipes(Content::WorkshopKind kind, std::span<const std::byte> file);
 
-// A record byte the recipe tables do not hold because the game never reads
-// it: blade bytes 7 and 11 (_combineBlades skips them) and shield and armor
-// byte 7 (_armorInfo). Non-zero values stay import provenance
-// (catalogs/menu/import), not editable columns.
+inline constexpr std::uint8_t kSydModelByte = 1;
+inline constexpr std::uint8_t kSydArmorGemByte = 3;
+
+// Non-zero bytes not owned by the recipe, including original model mappings
+// and unused armor gem slots, stay in catalogs/menu/import.
 struct ReservedRecordByte {
   std::uint32_t legacy_id = 0;
   std::uint8_t offset = 0;

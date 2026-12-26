@@ -29,14 +29,6 @@
       "description": "Original record alias. Leave empty for a native-only result. Offline SYD export requires contiguous byte-sized ids."
     },
     {
-      "name": "model",
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 255,
-      "optional": true,
-      "description": "Original model byte for SYD export. Leave empty for a native-only result; the item definition selects the model."
-    },
-    {
       "name": "category",
       "type": "enum",
       "enum": {

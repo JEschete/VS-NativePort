@@ -41,8 +41,8 @@ constexpr std::uint32_t kEquipmentItemBase = 126;
 constexpr std::uint8_t kShieldCategory = 1;
 constexpr unsigned char kLastAscii = 0x7F;
 constexpr std::string_view kImportSchema = "vs.workshop-import";
-// Version 1 had no reserved_bytes.
-constexpr std::uint64_t kImportVersion = 2;
+constexpr std::uint64_t kReservedVersion = 2;
+constexpr std::uint64_t kImportVersion = 3;
 constexpr unsigned kHexRadix = 16;
 constexpr std::size_t kHexDigits = 2;
 constexpr std::string_view kRawColumnPrefix = "raw.byte";
@@ -137,7 +137,8 @@ bool SameByte(const ReservedRecordByte& left, const ReservedRecordByte& right) {
 }
 
 Check ReadReservedBytes(const Content::JsonDocument& rows, WorkshopKind kind,
-                        const std::string& relative, WorkshopImport& imported) {
+                        std::uint64_t version, const std::string& relative,
+                        WorkshopImport& imported) {
   if (!rows.is_array()) {
     return std::unexpected(relative + ": reserved_bytes must be an array");
   }
@@ -153,7 +154,9 @@ Check ReadReservedBytes(const Content::JsonDocument& rows, WorkshopKind kind,
     if (!offset) return std::unexpected(offset.error());
     auto value = item.Unsigned("value", UINT8_MAX);
     if (!value) return std::unexpected(value.error());
-    if (*value == 0 || std::ranges::find(offsets, *offset) == offsets.end()) {
+    if (*value == 0 || std::ranges::find(offsets, *offset) == offsets.end() ||
+        (version < kImportVersion &&
+         (*offset == kSydModelByte || *offset == kSydArmorGemByte))) {
       return std::unexpected(
           std::format("{}: byte {} of record {} is not a non-zero reserved "
                       "record byte",
@@ -207,11 +210,12 @@ std::expected<StoredImport, std::string> ReadImport(const fs::path& root,
     return std::unexpected(unused.error());
   }
   if (const Content::JsonDocument* reserved = members.Find("reserved_bytes")) {
-    if (*version < kImportVersion) {
+    if (*version < kReservedVersion) {
       return std::unexpected(relative +
                              ": reserved_bytes needs schema_version 2");
     }
-    if (auto read = ReadReservedBytes(*reserved, kind, relative, stored.rows);
+    if (auto read =
+            ReadReservedBytes(*reserved, kind, *version, relative, stored.rows);
         !read) {
       return std::unexpected(read.error());
     }
@@ -452,6 +456,12 @@ std::expected<std::set<std::string>, std::string> QuarantineUnused(
         captions->contains(last.id)) {
       break;
     }
+    if (std::ranges::any_of(imported.reserved_bytes, [&last](const auto& byte) {
+          return byte.legacy_id == last.legacy_id &&
+                 byte.offset == kSydModelByte;
+        })) {
+      break;
+    }
     auto name = names.Item(*last.legacy_id);
     if (!name) return std::unexpected(name.error());
     if (*name != "untitled") break;
@@ -618,7 +628,7 @@ std::expected<bool, std::string> RecordImports(
     if (output.converter != Content::kSydRecipeConverterName) continue;
     auto& version =
         manifest.converters[std::string(Content::kSydRecipeConverterName)];
-    if (version == 1 || version == 2) {
+    if (version >= 1 && version < Content::kSydRecipeConverterVersion) {
       version = Content::kSydRecipeConverterVersion;
       changed = true;
     }
@@ -658,11 +668,15 @@ std::optional<std::uint32_t> WholeNumber(std::string_view text,
   return value;
 }
 
-// The reserved record byte a former raw.byte<N> results column held.
+// Original record bytes retired from the authored result tables.
 std::optional<std::uint8_t> RawColumnOffset(WorkshopKind kind,
                                             std::string_view column) {
+  if (column == "model") return kSydModelByte;
+  if (kind == WorkshopKind::kArmor && column == "gem_slots")
+    return kSydArmorGemByte;
   if (!column.starts_with(kRawColumnPrefix)) return std::nullopt;
   for (const std::uint8_t offset : ReservedRecordOffsets(kind)) {
+    if (offset == kSydModelByte || offset == kSydArmorGemByte) continue;
     if (column.substr(kRawColumnPrefix.size()) == std::to_string(offset)) {
       return offset;
     }
@@ -676,19 +690,24 @@ std::expected<std::size_t, std::string> MoveRawCells(
     const Content::CsvRecord& record, const std::vector<std::string>& header,
     std::size_t legacy_index, const RawColumns& raw, std::string_view path,
     WorkshopImport& imported) {
-  const auto legacy = WholeNumber(record.fields.at(legacy_index), UINT8_MAX);
-  if (!legacy) {
-    return std::unexpected(Content::CellError(
-        path, record.line, header.at(legacy_index), "must be a record number"));
-  }
+  const auto& alias = record.fields.at(legacy_index);
   std::size_t moved = 0;
   for (const auto& [index, offset] : raw) {
+    if (offset == kSydModelByte && alias.empty() &&
+        record.fields.at(index).empty())
+      continue;
     const auto value = WholeNumber(record.fields.at(index), UINT8_MAX);
     if (!value) {
       return std::unexpected(Content::CellError(
           path, record.line, header.at(index), "must be a byte value 0-255"));
     }
     if (*value == 0) continue;
+    const auto legacy = WholeNumber(alias, UINT8_MAX);
+    if (!legacy) {
+      return std::unexpected(Content::CellError(
+          path, record.line, header.at(legacy_index),
+          "must be a record number for nonzero import bytes"));
+    }
     const ReservedRecordByte entry{.legacy_id = *legacy,
                                    .offset = offset,
                                    .value = static_cast<std::uint8_t>(*value)};
@@ -708,8 +727,7 @@ std::expected<std::size_t, std::string> MoveRawCells(
   return moved;
 }
 
-// Moves the non-zero values of former raw.byte<N> results columns (record
-// bytes no reader uses) to the import's reserved bytes and drops the columns.
+// Archive nonzero bytes before removing their columns.
 std::expected<std::size_t, std::string> MoveRawColumns(
     WorkshopKind kind, std::string& results, WorkshopImport& imported) {
   const std::string path =
@@ -900,6 +918,36 @@ struct LayerRewrite {
   PendingFiles files;
 };
 
+Check CheckLayerResultColumns(const fs::path& root, WorkshopKind kind) {
+  const auto path = root / Platform::Utf8Path(Content::WorkshopTablePath(
+                               kind, WorkshopTablePart::kResults));
+  std::error_code error;
+  if (!fs::is_regular_file(path, error)) {
+    if (error && error != std::errc::no_such_file_or_directory) {
+      return std::unexpected(Platform::PathText(path) + ": " + error.message());
+    }
+    return {};
+  }
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  const auto file = Platform::PathText(path);
+  const auto records = Content::ParseCsv(
+      std::string_view(reinterpret_cast<const char*>(bytes->data()),
+                       bytes->size()),
+      file);
+  if (!records) return std::unexpected(records.error());
+  if (records->empty()) return std::unexpected(file + ": missing layer header");
+  for (const auto& column : records->front().fields) {
+    if (RawColumnOffset(kind, column)) {
+      return std::unexpected(Content::CellError(
+          file, records->front().line, column,
+          "import-only workshop column; move appearance edits to items.csv and "
+          "remove this column before upgrading"));
+    }
+  }
+  return {};
+}
+
 std::expected<std::vector<LayerRewrite>, std::string> UpgradeLayerMaterials(
     const fs::path& root) {
   auto layers = Content::LoadCatalogLayerRoots(root);
@@ -908,6 +956,9 @@ std::expected<std::vector<LayerRewrite>, std::string> UpgradeLayerMaterials(
   for (const auto& layer : *layers) {
     LayerRewrite rewrite{.root = layer, .files = {}};
     for (const auto kind : Content::kWorkshopKinds) {
+      if (auto checked = CheckLayerResultColumns(layer, kind); !checked) {
+        return std::unexpected(checked.error());
+      }
       const auto file =
           Content::WorkshopTablePath(kind, WorkshopTablePart::kMaterials);
       std::error_code error;
@@ -995,11 +1046,18 @@ std::string WorkshopImportPath(WorkshopKind kind) {
                      Content::LayoutOf(kind).name);
 }
 
+std::expected<WorkshopImport, std::string> ReadWorkshopImport(
+    const fs::path& root, WorkshopKind kind) {
+  auto imported = ReadImport(root, kind);
+  if (!imported) return std::unexpected(imported.error());
+  return std::move(imported->rows);
+}
+
 std::expected<std::vector<std::byte>, std::string> EncodeWorkshopAuthoring(
     const fs::path& root, const Content::WorkshopRecipeTable& table) {
-  auto imported = ReadImport(root, table.kind);
+  auto imported = ReadWorkshopImport(root, table.kind);
   if (!imported) return std::unexpected(imported.error());
-  return WithImport(table, imported->rows);
+  return WithImport(table, *imported);
 }
 
 std::string FormatWorkshopImport(WorkshopKind kind,
@@ -1032,9 +1090,9 @@ Check CheckWorkshopImports(const fs::path& root,
                            const Content::ConversionManifest& manifest) {
   const auto version =
       manifest.converters.find(Content::kSydRecipeConverterName);
-  if (version != manifest.converters.end() && version->second != 1 &&
-      version->second != 2 &&
-      version->second != Content::kSydRecipeConverterVersion) {
+  if (version != manifest.converters.end() &&
+      (version->second == 0 ||
+       version->second > Content::kSydRecipeConverterVersion)) {
     return std::unexpected(
         "unsupported workshop recipe version; restore its matching converter "
         "or explicitly reconvert with --force");
@@ -1044,6 +1102,13 @@ Check CheckWorkshopImports(const fs::path& root,
     const auto kind = WorkshopKindForDiscPath(output.source);
     if (!kind) continue;
     const auto path = WorkshopImportPath(*kind);
+    for (const auto& owner : manifest.outputs) {
+      if (owner.id != output.id &&
+          std::ranges::find(owner.files, path) != owner.files.end()) {
+        return std::unexpected(
+            std::format("{}: import provenance belongs to {}", path, owner.id));
+      }
+    }
     if (std::ranges::find(output.files, path) == output.files.end()) continue;
     std::error_code error;
     if (!fs::is_regular_file(root / Platform::Utf8Path(path), error)) {

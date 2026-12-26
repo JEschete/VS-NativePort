@@ -29,14 +29,6 @@
       "description": "Original record alias. Leave empty for a native-only result. Offline SYD export requires contiguous byte-sized ids."
     },
     {
-      "name": "model",
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 255,
-      "optional": true,
-      "description": "Original model byte for SYD export. Leave empty for a native-only result; the item definition selects the model."
-    },
-    {
       "name": "category",
       "type": "enum",
       "enum": {
@@ -49,13 +41,6 @@
       },
       "legacy_numeric_aliases": true,
       "description": "The item category: shield results use shield, armor results the armor pieces (the armor material rules match helm to glove); none is the empty result."
-    },
-    {
-      "name": "gem_slots",
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 3,
-      "description": "How many gems a combined shield holds. Armor pieces hold none; the armor book's copies of the shield records (legacy ids 1-16) also keep 0, as no armor pair makes them."
     },
     {
       "name": "strength",
@@ -77,6 +62,13 @@
       "minimum": -2147483648,
       "maximum": 2147483647,
       "description": "Base agility, before the material's bonus."
+    },
+    {
+      "name": "gem_slots",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3,
+      "description": "How many gems a combined shield holds."
     }
   ]
 }

@@ -45,12 +45,11 @@ inline constexpr std::array<std::int16_t, 2> kSameMaterialTypeFactors{6, 8};
 inline constexpr int kCombinedValueLimit = 100;
 
 // A combined blade's recipe record (Content::BladeResult, BLADE.SYD's
-// _combineBlades info): the combined blade's model, category, damage and cost
+// _combineBlades info): the combined blade's category, damage and cost
 // types, cost, recovery delay (the decomp's unk6, copied to the blade's unk12
 // at MENUC.PRG src/MENU/MENUC.PRG/168.c:4973), base strength, intelligence
 // and agility and its ranges and shape.
 struct BladeRecipe {
-  std::uint8_t model = 0;
   std::uint8_t category = 0;
   std::uint8_t damage_type = 0;
   std::uint8_t cost_type = 0;
@@ -62,10 +61,9 @@ struct BladeRecipe {
   Items::WeaponRange range;
 };
 // A combined shield's or armor piece's recipe record (Content::PieceResult,
-// SHIELD.SYD's and ARMOR.SYD's _armorInfo): the model, the category, the gem
+// SHIELD.SYD's and ARMOR.SYD's _armorInfo): the category, the gem
 // slots and the base strength, intelligence and agility.
 struct ArmorRecipe {
-  std::uint8_t model = 0;
   std::uint8_t category = 0;
   std::uint8_t gem_slots = 0;
   std::int32_t strength = 0;

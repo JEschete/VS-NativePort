@@ -71,8 +71,10 @@ conversion preserves unchanged outputs.
 
 **Current scope:** identity, native name data, layered compilation and native
 inventory/save representation. DataStore validates name and help references, including
-cached rows. Legacy inventory/card export refuses a used item without an import
-number before writing records. [Room loot and placement drops](ROOMS.md) resolve
+cached rows. Legacy inventory and storage export refuses a used item without an import
+number before writing records. A named appearance must also have a registered `OBJ/<NN>.WEP`
+source. The exporter projects that number, not a stale instance byte. A model without
+such a mapping remains valid for native play and saves. [Room loot and placement drops](ROOMS.md) resolve
 native-only definitions separately from the original-number maps; event operands
 and locks that require import numbers still reject such definitions.
 

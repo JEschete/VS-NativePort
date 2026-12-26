@@ -4,7 +4,6 @@
 #include <array>
 #include <bit>
 #include <cctype>
-#include <charconv>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +14,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include "Actors/ActorRoster.hpp"
@@ -63,34 +61,6 @@ static_assert(Content::kBareHandsWeaponCategory == kUnarmedWeaponCategory);
 constexpr int kFirstSpecialAnimationAction = 141;
 constexpr int kFirstItemAction = 224;
 constexpr std::uint32_t kWanderRestartMask = 31;
-constexpr std::string_view kWeaponSourcePrefix = "OBJ/";
-constexpr int kHexBase = 16;
-// The equipment model number of WEP model `model`: the <NN> of the disc file
-// OBJ/<NN>.WEP its output in `manifest` was converted from.
-std::optional<std::uint32_t> WeaponModelNumber(
-    const Content::ConversionManifest& manifest, std::string_view model) {
-  const Content::ConversionOutput* output = manifest.Find(model);
-  if (output == nullptr ||
-      output->converter != Content::kWepModelConverterName) {
-    return std::nullopt;
-  }
-  const std::string_view source = output->source;
-  if (!source.starts_with(kWeaponSourcePrefix) ||
-      !source.ends_with(Content::kWepExtension)) {
-    return std::nullopt;
-  }
-  const auto digits = source.substr(kWeaponSourcePrefix.size(),
-                                    source.size() - kWeaponSourcePrefix.size() -
-                                        Content::kWepExtension.size());
-  std::uint32_t number = 0;
-  const auto parsed = std::from_chars(
-      digits.data(), digits.data() + digits.size(), number, kHexBase);
-  if (parsed.ec != std::errc() || parsed.ptr != digits.data() + digits.size() ||
-      digits.size() != 2) {
-    return std::nullopt;
-  }
-  return number;
-}
 
 class TemplateBuilder {
  public:
@@ -264,8 +234,9 @@ class TemplateBuilder {
     part.appearance =
         Content::EquipmentAppearance{model->id, variant->appearance};
     // Only the original export/diagnostic projection has a model number.
-    const auto number = WeaponModelNumber(sources_.models, original);
-    part.import_model = number ? Fit<std::uint8_t>("model", *number) : 0;
+    const auto* source = sources_.models.Find(original);
+    part.import_model =
+        source ? Content::OriginalWeaponModelNumber(*source).value_or(0) : 0;
   }
 
   std::optional<Content::EquipmentTemplateRef> FindTemplate(

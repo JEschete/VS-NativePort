@@ -861,20 +861,38 @@ TEST_CASE("Native recipe captions never borrow the empty record's name",
   CHECK(ReadRecipe(root.Root(), kind) == table);
 }
 
+TEST_CASE(
+    "Authored workshop labels use the shared item's caption without an alias",
+    "[asset-labels][workshop-authoring]") {
+  ModelRoot root({RecipeNames()});
+  content::WorkshopRecipeTable table;
+  table.blades = {{.id = "blade.practice", .category = 1, .stats = {}}};
+  table.pairs = {{"blade.practice", "blade.practice", "blade.practice"}};
+  WriteWorkshop(root.Root(), table);
+  Write(root.Root(), "catalogs/items/items.csv",
+        "id,legacy_id,kind,display_name,name,use_action,help,model\n"
+        "blade.practice,,blade,Practice Knife,,,,\n");
+  REQUIRE(extract::LabelNativeAssets(root.Root()));
+  const auto pairs =
+      Read(root.Root(), content::WorkshopTablePath(
+                            table.kind, content::WorkshopTablePart::kPairs));
+  CHECK(pairs.contains("Practice Knife + Practice Knife -> Practice Knife"));
+  CHECK(Required(extract::LabelNativeAssets(root.Root())).written == 0);
+}
+
 TEST_CASE("Workshop result names label the weapon models they show",
           "[asset-labels]") {
   const auto kind =
       GENERATE(content::WorkshopKind::kBlade, content::WorkshopKind::kShield);
-  constexpr std::uint8_t kModel = 0x59;
   constexpr std::string_view kWeaponPath = "models/weapons/siege-bow.gltf";
   ModelRoot root({RecipeNames()});
   auto table = VS::test_support::FullWorkshopTable(kind);
-  if (kind == content::WorkshopKind::kBlade) {
-    table.blades.at(1).model = kModel;
-  } else {
-    table.pieces.at(1).model = kModel;
-  }
   WriteWorkshop(root.Root(), table);
+  AddRawColumn(
+      root.Root(),
+      content::WorkshopTablePath(kind, content::WorkshopTablePart::kResults),
+      "model", 2, "89");
+  REQUIRE(extract::UpgradeWorkshopRecipeSchema(root.Root()));
   const std::string hash(64, 'a');
   const Json model{
       {"asset",
@@ -1295,19 +1313,39 @@ TEST_CASE("Former raw record-byte columns move to import provenance",
   CHECK(Required(extract::UpgradeWorkshopAuthoring(root.Root())).written == 0);
 }
 
-TEST_CASE("Moved raw record bytes are version 2 import entries",
+TEST_CASE("Moved raw record bytes are version 3 import entries",
           "[workshop-authoring]") {
   ModelRoot root({RecipeNames()});
   const auto table = WriteRawColumns(root.Root());
   REQUIRE(extract::UpgradeWorkshopAuthoring(root.Root()));
   const auto imported =
       ReadJson(root.Root(), extract::WorkshopImportPath(table.kind));
-  CHECK(imported.at("schema_version") == 2);
+  CHECK(imported.at("schema_version") == 3);
   REQUIRE(imported.at("reserved_bytes").size() == 1);
   const auto& entry = imported.at("reserved_bytes").at(0);
   CHECK(entry.at("legacy_id") == 1);
   CHECK(entry.at("byte") == 7);
   CHECK(entry.at("value") == 171);
+}
+
+TEST_CASE(
+    "Existing workshop provenance cannot be replaced by a conflicting model",
+    "[workshop-authoring]") {
+  ModelRoot root({RecipeNames()});
+  const auto kind = content::WorkshopKind::kBlade;
+  WriteWorkshop(root.Root(), SmallRecipe(kind));
+  const auto file =
+      content::WorkshopTablePath(kind, content::WorkshopTablePart::kResults);
+  AddRawColumn(root.Root(), file, "model", 2, "10");
+  REQUIRE(extract::UpgradeWorkshopRecipeSchema(root.Root()));
+  const auto original = Read(root.Root(), extract::WorkshopImportPath(kind));
+  AddRawColumn(root.Root(), file, "model", 2, "11");
+  const auto edit = Read(root.Root(), file);
+  const auto refused = extract::UpgradeWorkshopAuthoring(root.Root());
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("differs from the import file"));
+  CHECK(Read(root.Root(), file) == edit);
+  CHECK(Read(root.Root(), extract::WorkshopImportPath(kind)) == original);
 }
 
 TEST_CASE("Version 1 recipe imports upgrade without losing records",
@@ -1329,7 +1367,7 @@ TEST_CASE("Version 1 recipe imports upgrade without losing records",
   Write(root.Root(), path, content::FormatJsonText(version1) + "\n");
   CHECK(Required(extract::UpgradeWorkshopAuthoring(root.Root())).written == 1);
   const auto upgraded = ReadJson(root.Root(), path);
-  CHECK(upgraded.at("schema_version") == 2);
+  CHECK(upgraded.at("schema_version") == 3);
   CHECK(upgraded.at("unused_results") == version1.at("unused_results"));
   CHECK(Required(extract::EncodeWorkshopAuthoring(
             root.Root(), ReadRecipe(root.Root(), table.kind))) ==
@@ -1388,17 +1426,28 @@ TEST_CASE("Shield-only recipe fields stay exact when armor shares the identity",
   auto shield = SmallRecipe(content::WorkshopKind::kShield);
   const auto armor = SmallRecipe(content::WorkshopKind::kArmor);
   shield.pieces.at(1).gem_slots = 3;
-  shield.pieces.at(1).model = 7;
   WriteWorkshop(root.Root(), shield);
   WriteWorkshop(root.Root(), armor);
+  constexpr auto kResults = content::WorkshopTablePart::kResults;
+  AddRawColumn(root.Root(), content::WorkshopTablePath(shield.kind, kResults),
+               "model", 2, "7");
+  AddRawColumn(root.Root(), content::WorkshopTablePath(armor.kind, kResults),
+               "model", 2, "18");
+  AddRawColumn(root.Root(), content::WorkshopTablePath(armor.kind, kResults),
+               "gem_slots", 2, "2");
   REQUIRE(extract::UpgradeWorkshopAuthoring(root.Root()));
   const auto named_shield = ReadRecipe(root.Root(), shield.kind);
   const auto named_armor = ReadRecipe(root.Root(), armor.kind);
   CHECK(named_shield.pieces.at(1).id == named_armor.pieces.at(1).id);
-  CHECK(Required(extract::EncodeSydRecipes(named_shield)) ==
-        Required(extract::EncodeSydRecipes(shield)));
-  CHECK(Required(extract::EncodeSydRecipes(named_armor)) ==
-        Required(extract::EncodeSydRecipes(armor)));
+  const std::array shield_bytes{extract::ReservedRecordByte{1, 1, 7}};
+  const std::array armor_bytes{extract::ReservedRecordByte{1, 1, 18},
+                               extract::ReservedRecordByte{1, 3, 2}};
+  CHECK(named_shield.pieces.at(1).gem_slots == 3);
+  CHECK(Required(extract::EncodeWorkshopAuthoring(root.Root(), named_shield)) ==
+        Required(extract::EncodeSydRecipes(shield, shield_bytes)));
+  CHECK(Required(extract::EncodeWorkshopAuthoring(root.Root(), named_armor)) ==
+        Required(extract::EncodeSydRecipes(armor, armor_bytes)));
+  CHECK(Required(extract::UpgradeWorkshopAuthoring(root.Root())).written == 0);
 }
 
 TEST_CASE("Incremental recipe conversion keeps authored IDs and import records",

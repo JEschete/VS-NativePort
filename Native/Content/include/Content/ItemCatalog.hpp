@@ -105,6 +105,11 @@ struct EquipmentAppearance {
   bool operator==(const EquipmentAppearance&) const = default;
 };
 
+struct ConversionManifest;
+struct ConversionOutput;
+[[nodiscard]] std::optional<std::uint8_t> OriginalWeaponModelNumber(
+    const ConversionOutput& model);
+
 class ItemCatalog {
  public:
   // Refuses malformed/duplicate ids, unknown kinds, duplicate import numbers
@@ -125,6 +130,11 @@ class ItemCatalog {
   [[nodiscard]] const MaterialDefinition* Material(std::string_view id) const;
   [[nodiscard]] std::expected<EquipmentAppearance, std::string> Appearance(
       ItemRef item, std::string_view material) const;
+  [[nodiscard]] std::expected<ItemCatalog, std::string> WithModels(
+      const ConversionManifest& manifest) const;
+  // Only an explicit original-layout export needs the model's source number.
+  [[nodiscard]] std::optional<std::uint8_t> OriginalModel(
+      std::string_view id) const;
   // Empty only for an imported name retained by the existing text catalog.
   [[nodiscard]] std::expected<std::span<const std::uint8_t>, std::string>
   MaterialName(std::string_view id) const;
@@ -138,6 +148,7 @@ class ItemCatalog {
   [[nodiscard]] std::expected<void, std::string> BindMaterials(
       MaterialCatalog materials);
   std::vector<ItemDefinition> m_definitions_;
+  std::vector<std::optional<std::uint8_t>> m_original_models_;
   std::vector<std::uint32_t> m_by_id_;  // definition indices sorted by id
   std::array<std::uint32_t, kLegacyItemEnd> m_by_legacy_{};  // index + 1
   std::uint64_t m_token_ = 0;
@@ -160,9 +171,6 @@ struct ItemRow {
     const CatalogDatabase& database);
 
 struct NativeTextCatalog;
-struct ConversionManifest;
-[[nodiscard]] std::expected<void, std::string> ValidateItemModels(
-    const ItemCatalog& items, const ConversionManifest& manifest);
 // Empty text fields need no catalog. Every nonempty reference is resolved with
 // its CSV source/row/column, including rows restored from the compiled cache.
 // The row overload accepts rows read with ItemTableSpec.

@@ -22,7 +22,7 @@ converts each file to three CSV tables under `catalogs\menu\` (`Extract/Workshop
 
 Empty matrix entries have no row. Each table's schema is written beside it and must equal the committed copy (a
 test checks this). The manifest lists each kind as one output (`catalog.menu.combination-<kind>`, converter
-`syd-recipe-csv`, version 3) holding its six files and the source hash.
+`syd-recipe-csv`, version 4) holding its six files, any import provenance and the source hash.
 
 Conversion keeps edits. A rerun leaves the tables of an unchanged SYD alone, reconverts those whose SYD changed and
 with `--force` rewrites them all. The converter only writes tables that parse back to the decoded recipes and
@@ -45,7 +45,7 @@ overflowing attribute addition is refused before inventory ownership changes. Th
 physical-type formulas, clamps and DP/PP averaging are unchanged.
 
 For a new item, add its definition to `items.csv` and the same `id` to the appropriate results table. Leave
-both `legacy_id` and `model` empty in the results table; in a layer they can be omitted entirely. Name the
+`legacy_id` empty in the results table; a layer can omit that column entirely. Name the
 result in the directed pair. Unnumbered rows retain authored order after imported records and do not receive
 aliases. With both catalogs present the merged graph, including a cached reload, must bind every nonempty
 result to the correct item kind. The armor book can retain shared shield metadata, but neither its ingredients
@@ -86,18 +86,19 @@ provenance**, not another item catalog. The game does not read these records; th
 custom caption is not discarded: it needs an explicit authoring identity. Explicitly authoring a former unused slot
 takes precedence over its archived original.
 
-Result records also have reserved bytes: blade bytes 7 and 11 and shield/armor byte 7. `combineBlades`,
-`combineShields` and `combineArmor` (`MENUC.PRG/168.c`) never read them, and they are zero on the US disc, so they
-are not table columns. A non-zero value is kept in the same import file's `reserved_bytes` list (schema version 2) by `legacy_id`
-and offset. Only the offline export writes it back. `authoring` moves the former `raw.byte7`/`raw.byte11` columns
-there, dropping zeros, and upgrades version 1 import files. A tree that still has those columns refuses to load
-until `authoring` runs.
+Each book's `catalogs/menu/import/combination-<kind>.json` stores nonzero original bytes in
+`reserved_bytes` by record and offset (import schema version 3). Byte 1 is the original model number.
+Armor byte 3 is unused; only shields have an authored `gem_slots` column. Blade bytes 7 and 11 and
+shield/armor byte 7 are unused. The offline exporter restores these values and writes zero at omitted
+offsets. The game does not load this file. Unforced migration archives the old base columns, including
+edited values, and refuses conflicts with previously archived data. If a selected layer changes a retired
+column, move its intended appearance changes to `items.csv` and remove that column before upgrading.
 
 Result schemas describe their old-ID alias pattern. Readers resolve aliases through `legacy_id`, normalize pairs to
 current IDs and reject ambiguous aliases or duplicate resolved directed pairs. Old numeric identifiers do not remain
 the primary authoring keys, and renaming a display label does not rename an ID.
 
-Recipe converter version 3 upgrades versions 1 and 2 in place, retaining identities, labels, values, source hashes and
+Recipe converter version 4 upgrades versions 1-3 in place, retaining identities, labels, values, source hashes and
 import provenance. The three material columns now reference `materials`, e.g. `material.bronze`; `authoring` also
 performs this upgrade. Old enum names (`bronze`) and numeric aliases (`3`) in base tables and selected recipe
 layers are explicitly rewritten to those IDs without reconverting unchanged SYD files. Custom IDs are retained,
@@ -111,8 +112,8 @@ volumes that actions' `range_shape` also uses) and armor categories (`shield`, `
 Generated material-rule captions name the categories (`Bronze + Iron -> Hagane (helm + glove)`); `labels` replaces
 the old `(categories N + M)` captions it generated but keeps edited ones.
 
-The imported result's `model` is the original WEP mapping for reconstruction, not the item's named model.
-The item definition selects the model and the instance material selects its palette. Enum numeric aliases
+The item definition selects the model and the instance material selects its palette. A workshop result
+never inherits the first ingredient's blade or shield model. Enum numeric aliases
 remain explicitly accepted for legacy imports; the authoring pass emits canonical names. Material aliases require
 the versioned identity upgrade; duplicate resolved keys are refused.
 
@@ -122,10 +123,8 @@ remain byte-preservable by the legacy codec but are refused as native authoring 
 numeric. Other enum/flag families still require their own verified mappings.
 
 The shield/armor overlap is not byte-identical: some shield records have gem slots where the corresponding armor
-import byte is zero. Original and native `combineArmor` do not read the imported model or gem-slot bytes, whereas
-`combineShields` does. Those context-specific values remain exact. Shared IDs must agree on the category and stats
-both paths consume; import aliases remain local to each source. Divergent authored variants require distinct IDs.
-Separating the remaining original model and unused armor fields from the authoring tables is tracked in #648.
+import byte is zero. Shared IDs must agree on category and stats; original mappings remain local to each source.
+Divergent authored variants require distinct IDs.
 
 #### Layered compiled workshop catalogs (#499)
 

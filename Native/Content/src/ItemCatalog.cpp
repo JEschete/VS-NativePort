@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstddef>
 #include <format>
 #include <functional>
 #include <limits>
 #include <set>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -343,10 +345,39 @@ std::expected<EquipmentAppearance, std::string> ItemCatalog::Appearance(
   return EquipmentAppearance{part->model, variant->appearance};
 }
 
-std::expected<void, std::string> ValidateItemModels(
-    const ItemCatalog& items, const ConversionManifest& manifest) {
+std::optional<std::uint8_t> OriginalWeaponModelNumber(
+    const ConversionOutput& model) {
+  constexpr std::string_view kPrefix = "OBJ/";
+  constexpr std::size_t kDigits = 2;
+  constexpr int kHex = 16;
+  const std::string_view source = model.source;
+  if (model.converter != kWepModelConverterName ||
+      source.size() != kPrefix.size() + kDigits + kWepExtension.size() ||
+      !source.starts_with(kPrefix) || !source.ends_with(kWepExtension)) {
+    return std::nullopt;
+  }
+  const auto digits = source.substr(kPrefix.size(), kDigits);
+  std::uint8_t number = 0;
+  const auto* end = digits.data() + digits.size();
+  const auto parsed = std::from_chars(digits.data(), end, number, kHex);
+  if (parsed.ec != std::errc() || parsed.ptr != end) return std::nullopt;
+  return number;
+}
+
+std::optional<std::uint8_t> ItemCatalog::OriginalModel(
+    std::string_view id) const {
+  const auto ref = Find(id);
+  if (!ref || ref->index >= m_original_models_.size()) return std::nullopt;
+  return m_original_models_[ref->index];
+}
+
+std::expected<ItemCatalog, std::string> ItemCatalog::WithModels(
+    const ConversionManifest& manifest) const {
+  auto bound = *this;
+  bound.m_original_models_.assign(m_definitions_.size(), std::nullopt);
   const auto version = manifest.converters.find(kWepModelConverterName);
-  for (const auto& item : items.Definitions()) {
+  for (std::size_t i = 0; i < m_definitions_.size(); ++i) {
+    const auto& item = m_definitions_[i];
     if (item.model.empty()) continue;
     const auto* model = manifest.Find(item.model);
     if (!model || model->converter != kWepModelConverterName ||
@@ -356,8 +387,9 @@ std::expected<void, std::string> ValidateItemModels(
           std::format("item '{}': model '{}' is not a registered weapon model",
                       item.id, item.model));
     }
+    bound.m_original_models_[i] = OriginalWeaponModelNumber(*model);
   }
-  return {};
+  return bound;
 }
 
 const TableSpec& ItemTableSpec() { return kSpec; }

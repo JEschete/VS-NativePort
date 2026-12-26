@@ -82,6 +82,9 @@ enum PieceByte : std::uint8_t {
   kPieceAgilityByte,
   kPieceReserved7Byte,
 };
+static_assert(kBladeModelByte == kSydModelByte &&
+              kPieceModelByte == kSydModelByte);
+static_assert(kPieceGemSlotsByte == kSydArmorGemByte);
 // The shape byte: the shape in bits 0-2, the angle in bits 3-7.
 constexpr unsigned kAngleShift = 3;
 constexpr std::uint8_t kShapeMask = 0x7;
@@ -154,7 +157,6 @@ BladeResult BladeAt(const WorkshopLayout& layout,
   const std::uint8_t shape = ByteAt(record, kBladeShapeByte);
   return {.id = Content::LegacyWorkshopResultId(layout, legacy),
           .legacy_id = static_cast<std::uint32_t>(legacy),
-          .model = ByteAt(record, kBladeModelByte),
           .category = ByteAt(record, kBladeCategoryByte),
           .damage_type = ByteAt(record, kBladeDamageTypeByte),
           .cost_type = ByteAt(record, kBladeCostTypeByte),
@@ -170,13 +172,14 @@ BladeResult BladeAt(const WorkshopLayout& layout,
           .attack_angle = static_cast<std::uint8_t>(shape >> kAngleShift)};
 }
 
-PieceResult PieceAt(const WorkshopLayout& layout,
-                    std::span<const std::byte> record, std::size_t legacy) {
-  return {.id = Content::LegacyWorkshopResultId(layout, legacy),
+PieceResult PieceAt(WorkshopKind kind, std::span<const std::byte> record,
+                    std::size_t legacy) {
+  return {.id = Content::LegacyWorkshopResultId(LayoutOf(kind), legacy),
           .legacy_id = static_cast<std::uint32_t>(legacy),
-          .model = ByteAt(record, kPieceModelByte),
           .category = ByteAt(record, kPieceCategoryByte),
-          .gem_slots = ByteAt(record, kPieceGemSlotsByte),
+          .gem_slots = kind == WorkshopKind::kShield
+                           ? ByteAt(record, kPieceGemSlotsByte)
+                           : std::uint8_t{0},
           .stats = {.strength = SignedAt(record, kPieceStrengthByte),
                     .intelligence = SignedAt(record, kPieceIntelligenceByte),
                     .agility = SignedAt(record, kPieceAgilityByte)}};
@@ -197,7 +200,7 @@ std::expected<void, std::string> DecodeRecords(const WorkshopLayout& layout,
     if (table.kind == WorkshopKind::kBlade) {
       table.blades.push_back(BladeAt(layout, record, legacy));
     } else {
-      table.pieces.push_back(PieceAt(layout, record, legacy));
+      table.pieces.push_back(PieceAt(table.kind, record, legacy));
     }
   }
   return {};
@@ -329,6 +332,7 @@ std::expected<void, std::string> CheckLegacyRecords(
   }
   for (const auto& piece : table.pieces) {
     if (!piece.legacy_id || *piece.legacy_id > UINT8_MAX ||
+        (table.kind == WorkshopKind::kArmor && piece.gem_slots != 0) ||
         !LegacyStats(piece.stats)) {
       return std::unexpected(std::format(
           "result '{}' exceeds a legacy SYD record field", piece.id));
@@ -340,7 +344,6 @@ std::expected<void, std::string> CheckLegacyRecords(
 void PutBlade(std::span<std::byte> record, const BladeResult& blade,
               std::uint32_t legacy) {
   PutByte(record, kBladeIdByte, legacy);
-  PutByte(record, kBladeModelByte, blade.model);
   PutByte(record, kBladeCategoryByte, blade.category);
   PutByte(record, kBladeDamageTypeByte, blade.damage_type);
   PutByte(record, kBladeCostTypeByte, blade.cost_type);
@@ -359,7 +362,6 @@ void PutBlade(std::span<std::byte> record, const BladeResult& blade,
 void PutPiece(std::span<std::byte> record, const PieceResult& piece,
               std::uint32_t legacy) {
   PutByte(record, kPieceIdByte, legacy);
-  PutByte(record, kPieceModelByte, piece.model);
   PutByte(record, kPieceCategoryByte, piece.category);
   PutByte(record, kPieceGemSlotsByte, piece.gem_slots);
   PutByte(record, kPieceStrengthByte, piece.stats.strength);
@@ -481,12 +483,15 @@ std::expected<WorkshopRecipeTable, std::string> DecodeSydRecipes(
 }
 
 std::span<const std::uint8_t> ReservedRecordOffsets(WorkshopKind kind) {
-  // Record bytes no reader uses (ReservedRecordByte).
-  static constexpr std::array<std::uint8_t, 2> kBlade{kBladeReserved7Byte,
-                                                      kBladeReserved11Byte};
-  static constexpr std::array<std::uint8_t, 1> kPiece{kPieceReserved7Byte};
+  static constexpr std::array<std::uint8_t, 3> kBlade{
+      kBladeModelByte, kBladeReserved7Byte, kBladeReserved11Byte};
+  static constexpr std::array<std::uint8_t, 2> kShield{kPieceModelByte,
+                                                       kPieceReserved7Byte};
+  static constexpr std::array<std::uint8_t, 3> kArmor{
+      kPieceModelByte, kPieceGemSlotsByte, kPieceReserved7Byte};
   if (kind == WorkshopKind::kBlade) return kBlade;
-  return kPiece;
+  if (kind == WorkshopKind::kShield) return kShield;
+  return kArmor;
 }
 
 std::expected<std::vector<ReservedRecordByte>, std::string>

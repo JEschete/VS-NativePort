@@ -7119,11 +7119,16 @@ TEST_CASE("SQLite catalogs preserve base records and directed recipes",
   const auto database = Load(root);
   CHECK(Recipes(database).tables == base->tables);
   CHECK(database.Conflicts().empty());
-  const auto rows = database.Read(content::WorkshopTableSpec(
-      WorkshopKind::kBlade, WorkshopTablePart::kResults));
+  const auto& spec = content::WorkshopTableSpec(WorkshopKind::kBlade,
+                                                WorkshopTablePart::kResults);
+  const auto rows = database.Read(spec);
   if (!rows) FAIL(rows.error());
+  const auto strength =
+      std::ranges::find(spec.columns, "strength", &content::ColumnSpec::name);
+  if (strength == spec.columns.end()) FAIL("missing workshop strength column");
+  const auto column = static_cast<std::size_t>(strength - spec.columns.begin());
   CHECK(rows->at(1).cells.at(0) == "blade.battle-knife");
-  CHECK(rows->at(1).values.at(8) == 10);
+  CHECK(rows->at(1).values.at(column) == 10);
 }
 
 TEST_CASE(
@@ -7187,10 +7192,11 @@ TEST_CASE("Catalog cache invalidates on external and compiled schema changes",
                                                   WorkshopTablePart::kResults);
     const auto stamp = fs::last_write_time(schema);
     auto text = Read(schema);
-    const auto at = text.find("Semantic result id");
+    const auto description = columns.front().description;
+    REQUIRE_FALSE(description.empty());
+    const auto at = text.find(description);
     REQUIRE(at != std::string::npos);
-    text.replace(at, std::string_view("Semantic result id").size(),
-                 "Semantic result ID");
+    text.at(at) = text.at(at) == 'X' ? 'Y' : 'X';
     Write(schema, text);
     fs::last_write_time(schema, stamp);
   }
@@ -7453,6 +7459,27 @@ TEST_CASE("Invalid layered definitions report the exact patch location",
   REQUIRE_FALSE(database.has_value());
   CHECK(database.error().find("combination-blade-results.csv:") !=
         std::string::npos);
+}
+
+TEST_CASE("Recipe upgrades refuse legacy model edits in a selected layer",
+          "[catalog-layers][workshop][workshop-authoring]") {
+  WorkshopRecipeRoot root;
+  Prepare(root);
+  Layers(root);
+  const auto path =
+      root.TableFile(WorkshopKind::kBlade, WorkshopTablePart::kResults);
+  const auto original = Read(path);
+  const auto manifest = Read(root.Root() / "manifest.json");
+  const std::string patch = "id,model\nblade.battle-knife,42\n";
+  Patch(root, "mod", WorkshopTablePart::kResults, patch);
+  const auto upgraded = VS::Extract::UpgradeWorkshopRecipeSchema(root.Root());
+  REQUIRE_FALSE(upgraded);
+  CHECK(upgraded.error().contains("items.csv"));
+  CHECK(Read(path) == original);
+  CHECK(Read(root.Root() / "manifest.json") == manifest);
+  CHECK(Read(root.Root() / "mod" /
+             content::WorkshopTablePath(WorkshopKind::kBlade,
+                                        WorkshopTablePart::kResults)) == patch);
 }
 
 TEST_CASE("Material alias upgrades retain ordered layer operations",

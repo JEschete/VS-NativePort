@@ -230,24 +230,22 @@ Result<std::vector<WorkshopModelName>> ReadWorkshopModels(
     if (!source) return std::unexpected(source.error());
     auto table = DecodeSydRecipes(kind, source->bytes);
     if (!table) return std::unexpected(table.error());
-    for (const Content::BladeResult& blade : table->blades) {
-      if (!blade.legacy_id)
-        return std::unexpected("imported blade has no original number");
-      if (*blade.legacy_id == 0 ||
-          (blade.model == 0 && item(*blade.legacy_id) == kUntitledName)) {
-        continue;
-      }
-      names.push_back({.name = item(*blade.legacy_id),
-                       .weapon = WeaponPath(blade.model),
-                       .item = *blade.legacy_id});
+    auto reserved = DecodeSydReservedBytes(kind, source->bytes);
+    if (!reserved) return std::unexpected(reserved.error());
+    std::vector<std::uint8_t> models(table->blades.size() +
+                                     table->pieces.size());
+    for (const auto& entry : *reserved) {
+      if (entry.offset == kSydModelByte)
+        models.at(entry.legacy_id) = entry.value;
     }
-    for (const Content::PieceResult& piece : table->pieces) {
-      if (!piece.legacy_id)
-        return std::unexpected("imported shield has no original number");
-      if (*piece.legacy_id == 0) continue;
-      names.push_back({.name = item(*piece.legacy_id + kEquipmentItemBase),
-                       .weapon = WeaponPath(piece.model),
-                       .item = *piece.legacy_id + kEquipmentItemBase});
+    const auto base = kind == WorkshopKind::kBlade ? 0U : kEquipmentItemBase;
+    for (std::uint32_t legacy = 1; legacy < models.size(); ++legacy) {
+      const auto id = legacy + base;
+      if (kind == WorkshopKind::kBlade && models[legacy] == 0 &&
+          item(id) == kUntitledName)
+        continue;
+      names.push_back(
+          {.name = item(id), .weapon = WeaponPath(models[legacy]), .item = id});
     }
   }
   return names;
