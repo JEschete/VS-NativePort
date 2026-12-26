@@ -14,17 +14,19 @@
 #include "Menu/TextBoxUpdate.hpp"
 
 namespace VS::Menu {
-// The item names scene notifications can show, 12 bytes each.
-inline constexpr std::size_t kNotificationItemNameRows = 65;
-inline constexpr std::size_t kNotificationItemNameBytes = 12;
-using NotificationItemName = char[kNotificationItemNameBytes];
+// Each original subject occupies two 12-byte half-rows. The next word
+// after item 489 belongs to the puzzle timer.
+inline constexpr std::size_t kNoticeItemCount = 32;
+inline constexpr std::size_t kNotificationItemNameBytes = 24;
+using ItemNoticeName = std::array<char, kNotificationItemNameBytes>;
+using NotificationItemNames = std::array<ItemNoticeName, kNoticeItemCount>;
 
 // decomp: D_800EB9D8 (src/BATTLE/BATTLE.PRG/5BF94.c:364): the scene
 // notification's heap text, null while none is shown.
 extern std::int32_t* sceneNotificationBuffer;
 // decomp: D_800EBF58 (src/BATTLE/BATTLE.PRG/5BF94.c:391): every second row
 // names an item from 0x1CA.
-extern NotificationItemName kNotificationItemNames[kNotificationItemNameRows];
+extern NotificationItemNames kNotificationItemNames;
 // decomp: D_800EC2D8 (src/BATTLE/BATTLE.PRG/5BF94.c:396): each information
 // header sprite's texture word.
 extern std::uint32_t kInformationHeaderSpriteWords[kInformationHeaderCount];

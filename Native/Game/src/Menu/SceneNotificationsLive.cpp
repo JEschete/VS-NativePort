@@ -105,12 +105,15 @@ class LiveHost final : public SceneNotificationHost {
   std::optional<SceneNotificationText> ItemName(
       std::int32_t subject) const override {
     const auto row =
-        (static_cast<std::int64_t>(subject) - kFirstNotificationItem) * 2;
+        static_cast<std::int64_t>(subject) - kFirstNotificationItem;
     if (row < 0 ||
         row >= static_cast<std::int64_t>(std::size(kNotificationItemNames))) {
       return std::nullopt;
     }
-    return Bytes(kNotificationItemNames[static_cast<std::size_t>(row)]);
+    const auto name =
+        Bytes(kNotificationItemNames.at(static_cast<std::size_t>(row)));
+    if (!Render::EncodedTextBytes(name, {})) return std::nullopt;
+    return name;
   }
   std::optional<SceneNotificationText> NotificationText(
       std::int32_t kind) const override {

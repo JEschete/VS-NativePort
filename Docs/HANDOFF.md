@@ -2,7 +2,7 @@
 
 ## Current work
 
-`main` from `9a85c3ac5`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `fb98d2056`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
@@ -14,12 +14,16 @@ stores indexed thumbnails and independent checkpoint icons. Upgrade with `VS.Ext
 without `--force`. The game and Combat Lab bind [compact glyphs](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8103691826)
 and [variable advances](pipeline/TEXT.md#menu-and-dialogue-advances-498) for the session. Run
 `VS.Extract compact-font <datadir>` and `VS.Extract variable-font <datadir>` after `system-images`.
+[Title and Data](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8104421681)
+have independent file-list advances (`VS.Extract file-fonts <datadir>`).
+[Key and sigil notices](https://github.com/JEschete/VS-NativePort/issues/660) now read one complete
+bounded subject without borrowing from the following slot.
 
 ## Next step
 
-Keep [file-screen metrics](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8103891138)
-distinct from the battle and dialogue advances. Preserve raw event tokens and
-[valid bank-relative indices](https://github.com/JEschete/VS-NativePort/issues/659#issuecomment-8103776149).
+Import the [battle notices](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8104470084)
+as distinct shared catalog entries. Preserve the two-page sigil confirmation and bind item tokens
+without inventing another item-name owner.
 Use the [authored chest reproduction](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100202038)
 to verify item names and help in the live loot list. Follow the same bindings through inventory,
 container, workshop, status and rename. Use focused checks, not a full Debug suite.

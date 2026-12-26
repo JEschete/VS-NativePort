@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <iterator>
 #include <span>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 #include "Battle/TextBoxes.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
@@ -30,6 +32,7 @@
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace menu = VS::Menu;
@@ -57,8 +60,7 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
       VS::Battle::doorStrings};
   ArrayRestore<std::uint16_t, std::size(VS::Menu::menuStrings)> saved_menu{
       VS::Menu::menuStrings};
-  ArrayRestore<char, std::size(menu::kNotificationItemNames[0])> saved_item{
-      menu::kNotificationItemNames[0]};
+  game_clear_live_tests::SavedGlobals<menu::kNotificationItemNames> saved_items;
   text_box_tests::LiveUpdateRestore saved_update;
 
   NotificationFixture() {
@@ -154,6 +156,92 @@ TEST_CASE("Live action notices name native-only actions past the legacy table",
   CHECK(menu::RefusedLiveSceneNotificationCount() == refusals);
 }
 
+namespace {
+void LoadNoticeTables() {
+  const auto program =
+      VS::test_support::ReadTestFile(std::filesystem::path("Native") / "data" /
+                                     "disc" / "BATTLE" / "BATTLE.PRG");
+  const std::vector<unsigned char> bytes(program.begin(), program.end());
+  const auto entries = VS::Content::ModuleDataEntries();
+  for (auto* target : {static_cast<void*>(&VS::Battle::doorStrings),
+                       static_cast<void*>(&menu::kNotificationItemNames)}) {
+    const auto owner = std::ranges::find(entries, target,
+                                         &VS::Content::ModuleDataEntry::target);
+    if (owner == entries.end() ||
+        !VS::Content::CopyModuleDataEntry(*owner, bytes)) {
+      FAIL("missing bounded scene notification table");
+    }
+  }
+}
+
+void CheckItemNotice(NotificationFixture& fixture, int kind, int item,
+                     std::span<const std::byte> name) {
+  INFO("item " << item << " kind " << kind);
+  const auto before = menu::RefusedLiveSceneNotificationCount();
+  menu::ShowLiveSceneNotification(kind, item, 1);
+  REQUIRE(menu::sceneNotificationBuffer != nullptr);
+  CHECK(menu::RefusedLiveSceneNotificationCount() == before);
+  const auto buffer = std::as_bytes(fixture.Buffer());
+  const auto end = std::ranges::find(buffer, std::byte{0xE7});
+  REQUIRE(end != buffer.end());
+  const auto first =
+      std::ranges::search(buffer.begin(), end, name.begin(), name.end());
+  REQUIRE(!first.empty());
+  if (kind == 9) {
+    const auto second =
+        std::ranges::search(first.end(), end, name.begin(), name.end());
+    CHECK_FALSE(second.empty());
+  }
+  CHECK(menu::sceneNotificationTimer == 120);
+  menu::ReleaseLiveSceneNotification();
+  CHECK(menu::sceneNotificationBuffer == nullptr);
+  CHECK(menu::ReadLiveTextBox(kFirstBox).text == nullptr);
+}
+}  // namespace
+
+TEST_CASE("Live key and sigil notices retain all 32 complete original subjects",
+          "[scene-notifications-live][notification-items][extract]") {
+  NotificationFixture fixture;
+  LoadNoticeTables();
+  const auto book =
+      VS::test_support::ReadTestFile(std::filesystem::path("Native") / "data" /
+                                     "disc" / "MENU" / "ITEMNAME.BIN");
+  constexpr std::size_t kSlotBytes = 24;
+  for (int item = kFirstItem; item < kFirstItem + 32; ++item) {
+    const auto slot =
+        std::as_bytes(std::span(book))
+            .subspan(static_cast<std::size_t>(item) * kSlotBytes, kSlotBytes);
+    const auto decoded =
+        VS::Content::DecodeGameText(slot, "notification subject");
+    if (!decoded || decoded->consumed < 2) FAIL("invalid original item name");
+    const auto name = slot.first(decoded->consumed - 1);
+    const bool sigil = item >= 466;
+    CheckItemNotice(fixture, sigil ? 8 : 6, item, name);
+    CheckItemNotice(fixture, sigil ? 9 : 7, item, name);
+  }
+}
+
+TEST_CASE("Live item notices refuse adjacent data and unterminated subjects",
+          "[scene-notifications-live][notification-items]") {
+  NotificationFixture fixture;
+  auto item = kFirstItem;
+  SECTION("first address after the final subject") {
+    item += 32;
+    VS::Battle::doorStrings[kNotificationText] = 0xE701;
+  }
+  SECTION("no terminator before the next subject") {
+    std::ranges::fill(menu::kNotificationItemNames[0], char{1});
+    menu::kNotificationItemNames[1][0] = kEnd;
+  }
+  const auto previous = menu::ReadLiveTextBox(kFirstBox);
+  const auto refusals = menu::RefusedLiveSceneNotificationCount();
+  menu::ShowLiveSceneNotification(1, item, 1);
+  CHECK(menu::RefusedLiveSceneNotificationCount() == refusals + 1);
+  CHECK(menu::sceneNotificationBuffer == nullptr);
+  CHECK(menu::ReadLiveTextBox(kFirstBox) == previous);
+  CHECK(menu::sceneNotificationTimer == 77);
+}
+
 TEST_CASE("Live item notices do not index the smaller action table",
           "[scene-notifications-live][F01379]") {
   NotificationFixture fixture;
@@ -162,7 +250,7 @@ TEST_CASE("Live item notices do not index the smaller action table",
   const std::array<std::uint8_t, 4> expected{7, 8, 0xE7, 4};
   CHECK(std::ranges::equal(bytes.first(expected.size()), expected));
   CHECK(VS::Battle::stringContext.strings[0] ==
-        menu::kNotificationItemNames[0]);
+        menu::kNotificationItemNames[0].data());
   CHECK(menu::sceneNotificationTimed == 0);
   CHECK(menu::sceneNotificationTimer == 77);
 }
