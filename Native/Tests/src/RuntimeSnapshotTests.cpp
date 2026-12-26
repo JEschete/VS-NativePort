@@ -91,6 +91,7 @@
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
+#include "TestSupport/WeaponFixture.hpp"
 #include "Title/NewGame.hpp"
 
 using Catch::Matchers::ContainsSubstring;
@@ -164,6 +165,35 @@ std::string FixtureLocations(const std::filesystem::path& root) {
   return Content::FormatFieldLocations(catalog);
 }
 
+const auto& FixtureWeapon() {
+  static const auto bytes = VS::test_support::Required(
+      Content::EncodeWep(VS::test_support::weapon::SampleWep()));
+  return bytes;
+}
+
+void AddWeaponModels(const std::filesystem::path& root,
+                     Content::ConversionManifest& conversions) {
+  static const auto models = [] {
+    std::vector<VS::Extract::ConvertedModel> result;
+    for (const auto& [path, id] :
+         {std::pair{"OBJ/01.WEP", "model.weapon.fixture-blade"},
+          std::pair{"OBJ/02.WEP", "model.weapon.fixture-shield"},
+          std::pair{"OBJ/10.WEP", "model.weapon.fixture-start"}}) {
+      result.push_back(VS::test_support::Required(
+          VS::Extract::ConvertWepModel({path, FixtureWeapon()}, id)));
+    }
+    return result;
+  }();
+  conversions.converters.emplace(Content::kWepModelConverterName,
+                                 Content::kWepModelConverterVersion);
+  for (const auto& model : models) {
+    conversions.outputs.push_back(model.output);
+    for (const auto& file : model.files) {
+      Write(root / Content::kWepModelDirectory / file.name, file.bytes);
+    }
+  }
+}
+
 // Zones 1 and 9-12 each hold their own room, converted from `room`, in room
 // slot 0 (zone 9's is MAP009); their slot 1 is empty.
 struct ContentFixture {
@@ -173,6 +203,7 @@ struct ContentFixture {
   explicit ContentFixture(const Content::RoomDefinition& room = FixtureRoom()) {
     BuildIndex(room);
     Content::ConversionManifest conversions;
+    AddWeaponModels(root, conversions);
     VS::test_support::AddStatusCatalog(
         root, VS::test_support::DefaultStatusCatalog(), conversions);
     VS::test_support::AddActionCategoryCatalog(
@@ -221,14 +252,12 @@ struct ContentFixture {
       manifest << kRoomLba + index << '\t' << mpd.size() << "\traw\t"
                << room_path << '\n';
     }
-    const std::array<std::byte, 4> model{std::byte{1}, std::byte{2},
-                                         std::byte{3}, std::byte{4}};
-    Write(root / "disc" / "OBJ" / "01.WEP", model);
-    Write(root / "disc" / "OBJ" / "02.WEP", model);
-    Write(root / "disc" / "OBJ" / "10.WEP", model);
-    manifest << "20000\t4\traw\tOBJ/01.WEP\n";
-    manifest << "20001\t4\traw\tOBJ/02.WEP\n";
-    manifest << "20002\t4\traw\tOBJ/10.WEP\n";
+    const auto& model = FixtureWeapon();
+    unsigned lba = 20000;
+    for (const auto* path : {"OBJ/01.WEP", "OBJ/02.WEP", "OBJ/10.WEP"}) {
+      Write(root / "disc" / path, model);
+      manifest << lba++ << '\t' << model.size() << "\traw\t" << path << '\n';
+    }
     manifest.close();
   }
 
@@ -1025,8 +1054,13 @@ void UseNativeEquipment(RuntimeFixture& fixture) {
   };
   auto rows = VS::test_support::AllItemRows();
   for (const auto& [id, kind] : kDefinitions) {
-    rows.push_back(
-        {.definition = {.id = id, .kind = kind}, .display_name = id});
+    Content::ItemDefinition definition{.id = id, .kind = kind};
+    if (kind == Content::ItemKind::kBlade) {
+      definition.model = "model.weapon.fixture-blade";
+    } else if (kind == Content::ItemKind::kShield) {
+      definition.model = "model.weapon.fixture-shield";
+    }
+    rows.push_back({.definition = std::move(definition), .display_name = id});
   }
   VS::test_support::WriteTestFile(fixture.content.root, Content::kItemTablePath,
                                   Content::FormatItems(rows));
@@ -1589,6 +1623,42 @@ TEST_CASE(
   const auto valid = Save::ValidateContent(state);
   REQUIRE_FALSE(valid.has_value());
   CHECK_THAT(valid.error(), ContainsSubstring(error));
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
+TEST_CASE(
+    "Imported equipment preflight rejects broken native models despite "
+    "readable sources",
+    "[save][runtime-snapshot][imported-models]") {
+  RuntimeFixture fixture;
+  const auto state = fixture.Capture();
+  const auto before = LiveFingerprint(fixture);
+  const auto directory = fixture.content.root / Content::kWepModelDirectory;
+  SECTION("missing shield geometry") {
+    REQUIRE(std::filesystem::remove(directory / "fixture-shield.bin"));
+  }
+  SECTION("corrupt blade definition") {
+    VS::test_support::WriteTestFile(directory, "fixture-blade.gltf", "{}");
+  }
+  CHECK_FALSE(Save::ValidateContent(state));
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
+TEST_CASE("Named equipment preflight ignores stale import selectors",
+          "[save][runtime-snapshot][imported-models]") {
+  RuntimeFixture fixture;
+  UseNativeEquipment(fixture);
+  auto state = fixture.Capture();
+  At(state.inventory.blades, 0).model = 127;
+  At(state.inventory.shields, 0).base.model = 0;
+  const auto before = LiveFingerprint(fixture);
+  const auto valid = Save::ValidateContent(state);
+  INFO((valid ? "" : valid.error()));
+  REQUIRE(valid);
+  REQUIRE(std::filesystem::remove(fixture.content.root /
+                                  Content::kWepModelDirectory /
+                                  "fixture-shield.gltf"));
+  CHECK_FALSE(Save::ValidateContent(state));
   CHECK(LiveFingerprint(fixture) == before);
 }
 

@@ -77,6 +77,11 @@ LoadActorTextureDefinition(const DataStore& store, std::string_view id);
 std::expected<std::shared_ptr<const WepModelDocument>, std::string>
 LoadWeaponModelDefinition(const DataStore& store, std::string_view id);
 
+// Only for original script selectors and imported records without a named
+// appearance. Aliases must all point at the same file owner.
+[[nodiscard]] std::expected<std::string, std::string> ImportedWeaponModelId(
+    const ConversionManifest& manifest, int number);
+
 // Resolve and validate all components before publishing the owned archetype.
 [[nodiscard]]
 std::expected<std::shared_ptr<const ActorArchetypeDefinition>, std::string>

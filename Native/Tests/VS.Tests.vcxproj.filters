@@ -1878,6 +1878,9 @@
     <ClInclude Include="include\TestSupport\TitleArtFixture.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\WeaponFixture.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\WorkshopRecipeRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

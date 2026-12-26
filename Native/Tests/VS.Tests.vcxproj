@@ -735,6 +735,7 @@
     <ClInclude Include="include\TestSupport\StatusRoot.hpp" />
     <ClInclude Include="include\TestSupport\TimeAttackDrawRecorder.hpp" />
     <ClInclude Include="include\TestSupport\TitleArtFixture.hpp" />
+    <ClInclude Include="include\TestSupport\WeaponFixture.hpp" />
     <ClInclude Include="include\TestSupport\WorkshopRecipeRoot.hpp" />
     <ClInclude Include="include\TestSupport\ZoneTemplates.hpp" />
   </ItemGroup>

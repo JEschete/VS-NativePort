@@ -29,6 +29,7 @@
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/SeqFile.hpp"
@@ -674,6 +675,29 @@ std::expected<std::vector<std::byte>, std::string> AnimationBytes(
 }
 
 }  // namespace
+
+std::expected<std::string, std::string> ImportedWeaponModelId(
+    const ConversionManifest& manifest, int number) {
+  constexpr int kFirstInvalidWeaponModel = 0x80;
+  if (number <= 0 || number >= kFirstInvalidWeaponModel) {
+    return std::unexpected("invalid imported weapon model number");
+  }
+  const ConversionOutput* owner = nullptr;
+  for (const auto& output : manifest.outputs) {
+    if (OriginalWeaponModelNumber(output) != number) continue;
+    const auto* files = manifest.FilesOf(output);
+    if (!files || files->converter != kWepModelConverterName ||
+        !files->alias_of.empty()) {
+      return std::unexpected("invalid native weapon conversion alias");
+    }
+    if (owner != nullptr && owner != files) {
+      return std::unexpected("ambiguous native weapon conversion");
+    }
+    owner = files;
+  }
+  if (!owner) return std::unexpected("missing native weapon conversion");
+  return owner->id;
+}
 
 std::expected<std::shared_ptr<const WepModelDocument>, std::string>
 LoadWeaponModelDefinition(const DataStore& store, std::string_view id) {

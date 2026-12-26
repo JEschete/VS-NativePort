@@ -56,6 +56,7 @@
 #include "Render/Textures.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/WeaponFixture.hpp"
 
 namespace {
 
@@ -72,10 +73,13 @@ using VS::test_support::ParseGltf;
 using VS::test_support::Polygon;
 using VS::test_support::ReadModel;
 
-constexpr std::uint8_t kRootParent = 0x2F;
-constexpr std::uint8_t kSampleWidthByte = 4;  // 8 pixels wide
-constexpr std::int16_t kQuarterTurn = 1024;   // 4096ths of a turn
-constexpr std::int16_t kReserved6 = 7;
+using VS::test_support::weapon::Bone;
+using VS::test_support::weapon::kQuarterTurn;
+using VS::test_support::weapon::kRootParent;
+using VS::test_support::weapon::kSampleWidthByte;
+using VS::test_support::weapon::SampleTexture;
+using VS::test_support::weapon::SampleWep;
+
 constexpr std::size_t kModelSizeAt = 0x0C;
 constexpr std::size_t kModelAt = 0x10;
 constexpr std::size_t kBoneCountAt = 4;
@@ -108,63 +112,6 @@ void WriteI32(Bytes& bytes, std::size_t at, std::int32_t value) {
 // Where the texture's size field is: after the model section.
 std::size_t TextureAt(std::span<const std::byte> bytes) {
   return kModelAt + static_cast<std::size_t>(ReadI32(bytes, kModelSizeAt));
-}
-
-content::ShpBone Bone(std::int32_t length, std::uint8_t parent) {
-  content::ShpBone bone;
-  bone.length = length;
-  bone.parent = parent;
-  return bone;
-}
-
-content::WepTexture SampleTexture() {
-  content::WepTexture texture;
-  texture.width_byte = kSampleWidthByte;
-  texture.palette_words = content::kWepSinglePaletteWords;
-  for (std::size_t word = 0; word < texture.HandleWords(); ++word) {
-    texture.handle.push_back(static_cast<std::uint16_t>(0x8000U | word));
-  }
-  for (std::size_t material = 0; material < content::kWepMaterialCount;
-       ++material) {
-    for (std::size_t word = 0; word < texture.MaterialWords(); ++word) {
-      texture.materials.at(material).push_back(
-          static_cast<std::uint16_t>(0x4000U | (material << 8U) | word));
-    }
-  }
-  const std::size_t pixels =
-      std::size_t{texture.Width()} * content::kWepTextureRows;
-  for (std::size_t pixel = 0; pixel < pixels; ++pixel) {
-    texture.pixels.push_back(
-        static_cast<std::uint8_t>(pixel % texture.palette_words));
-  }
-  return texture;
-}
-
-// A weapon of three bones, two turned, with fields set to values the
-// encoder must keep.
-content::WepFile SampleWep() {
-  content::WepFile wep;
-  wep.limb_ranges.front() = 1;  // body part 0 holds the triangle
-  wep.bones = {Bone(0, kRootParent), Bone(-100, 0), Bone(-50, 1)};
-  wep.bones.at(1).tag = 2;
-  wep.bones.at(2).reserved13 = {7, 8, 9};
-  wep.groups = {{.bone = 1, .end = 3}, {.bone = 2, .end = 6}};
-  wep.vertices = {{.x = 1, .y = -2, .z = 3},   {.x = -4, .y = 5, .z = -6},
-                  {.x = 7, .y = 8, .z = 9},    {.x = -10, .y = 11, .z = 12},
-                  {.x = 13, .y = 14, .z = 15}, {.x = 16, .y = 17, .z = -18}};
-  constexpr std::uint8_t kFlags = 0x75;
-  wep.parts.at(0) = {
-      Polygon({.corners = 3, .flags = kFlags, .extra = 9, .first = 0})};
-  wep.parts.at(1) = {
-      Polygon({.corners = 4, .flags = 1, .extra = 2, .first = 1})};
-  wep.parts.at(2) = {
-      Polygon({.corners = 3, .flags = 0, .extra = 3, .first = 3})};
-  wep.texture = SampleTexture();
-  wep.rotations = {
-      {.x = 0, .y = 0, .z = 0, .reserved6 = kReserved6},
-      {.x = 0, .y = 0, .z = kQuarterTurn, .reserved6 = kReserved6},
-      {.x = kQuarterTurn, .y = 0, .z = kQuarterTurn, .reserved6 = kReserved6}};
-  return wep;
 }
 
 Bytes Encoded(const content::WepFile& wep) {
@@ -710,6 +657,27 @@ TEST_CASE("Weapon editor metadata survives reruns, upgrades, labels and loads",
   CHECK(ParseGltf(ReadModel(path)) == annotated);
   CheckLoads(root, original);
   CheckJointEdits(root, original);
+}
+
+TEST_CASE("Imported weapon numbers resolve a single registered model owner",
+          "[content-models][wep][imported-models]") {
+  const ModelRoot root({{.path = "OBJ/01.WEP", .bytes = Encoded(SampleWep())}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  if (!manifest) FAIL("missing weapon manifest");
+  CHECK(VS::test_support::Required(
+            content::ImportedWeaponModelId(*manifest, 1)) == kDiscId);
+  CHECK_FALSE(content::ImportedWeaponModelId(*manifest, 2));
+  CHECK_FALSE(content::ImportedWeaponModelId(*manifest, 257));
+  const auto* owner = manifest->Find(kDiscId);
+  if (!owner) FAIL("missing named weapon output");
+  auto other = *owner;
+  other.id = "model.weapon.unrelated";
+  manifest->outputs.push_back(std::move(other));
+  const auto ambiguous = content::ImportedWeaponModelId(*manifest, 1);
+  REQUIRE_FALSE(ambiguous);
+  CHECK(ambiguous.error().find("ambiguous") != std::string::npos);
 }
 
 TEST_CASE("Typed weapon definitions retain snapshots across edits and teardown",
@@ -1396,6 +1364,13 @@ TEST_CASE(
     ++count;
   }
   CHECK(count == kExtractedWeaponCount);
+  for (int number = 1; number <= static_cast<int>(kExtractedWeaponCount);
+       ++number) {
+    const auto* owner = conversions->FindSource(
+        content::kWepModelConverterName, std::format("OBJ/{:02X}.WEP", number));
+    if (!owner) FAIL("missing original weapon " << number);
+    CHECK(content::ImportedWeaponModelId(*conversions, number) == owner->id);
+  }
 }
 
 }  // namespace

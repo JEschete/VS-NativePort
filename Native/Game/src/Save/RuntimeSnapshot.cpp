@@ -1,7 +1,6 @@
 #include "Save/RuntimeSnapshot.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +34,7 @@
 #include "Battle/Damage.hpp"
 #include "Battle/StatValues.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/ConvertedModels.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
@@ -317,19 +317,31 @@ Result ValidateModels(const Snapshot& state, const Content::DataStore& store) {
   const auto* catalog = store.Items();
   if (!catalog) return std::unexpected("equipment item catalog is unavailable");
   Content::EnemyCatalogResourceScope resources(store);
-  std::set<unsigned> models;
   const auto check = [&](const auto& part) -> Result {
     const auto ref = catalog->Find(part.definition);
     if (!ref) {
       return std::unexpected("unknown equipment item: " + part.definition);
     }
-    if (catalog->Get(*ref)->model.empty()) {
-      models.insert(part.model);
-      return {};
+    if (!catalog->Get(*ref)->model.empty()) {
+      const auto appearance = catalog->Appearance(*ref, part.material);
+      if (!appearance) return std::unexpected(appearance.error());
+      return resources.ValidateAppearance(appearance->model,
+                                          appearance->palette);
     }
-    const auto appearance = catalog->Appearance(*ref, part.material);
-    if (!appearance) return std::unexpected(appearance.error());
-    return resources.ValidateAppearance(appearance->model, appearance->palette);
+    const auto* manifest = store.Conversions();
+    const auto* material = catalog->Material(part.material);
+    if (!manifest || !material) {
+      return std::unexpected("missing equipment model manifest or material: " +
+                             part.definition);
+    }
+    const auto model = Content::ImportedWeaponModelId(*manifest, part.model);
+    if (!model) return std::unexpected(part.definition + ": " + model.error());
+    if (auto valid = resources.ValidateAppearance(*model, material->appearance);
+        !valid) {
+      return std::unexpected("required equipment model is unavailable: " +
+                             *model + ": " + valid.error());
+    }
+    return {};
   };
   for (const auto* items : {&state.inventory, &state.storage}) {
     for (const auto& blade : items->blades) {
@@ -341,16 +353,6 @@ Result ValidateModels(const Snapshot& state, const Content::DataStore& store) {
       if (auto valid = check(shield.item.base); !valid) {
         return valid;
       }
-    }
-  }
-  for (const auto model : models) {
-    const auto path = std::format("OBJ/{:02X}.WEP", model);
-    const auto* entry = store.Find(path);
-    std::array<std::uint8_t, 1> byte{};
-    if (model == 0 || entry == nullptr || entry->size == 0 ||
-        !store.Read(*entry, 0, byte)) {
-      return std::unexpected("required equipment model is unavailable: " +
-                             path);
     }
   }
   return {};

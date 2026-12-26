@@ -94,8 +94,10 @@ relative order. Sorting by quantity uses the current stack count.
 The player model, preview and native save validator resolve the item model and the
 instance material's `appearance` together. Model numbers retained on imported
 instances are not hand selectors for a named model. A blade's combat category
-selects the stance regardless of the model shown. Model-less import fixtures and
-script requests still have an explicit numbered path.
+selects the stance regardless of the model shown. For model-less imports and
+numbered script requests, `ImportedWeaponModelId` resolves one registered owner
+across the original number's aliases. Save preflight checks the native model and
+material palette, not just whether the original file can be opened (#661).
 
 For example, a layer can set `id,use_action` to `consumable.cure-root,action.tonic` if its
 action table supplies `action.tonic`. The item list, shortcut and inspection use the resolved action.

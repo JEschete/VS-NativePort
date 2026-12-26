@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
-#include <format>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -959,26 +958,14 @@ bool ResolveNativeWeaponRequest(ActorAssetRequest& request) {
     request.appearance->model = request.native_weapon->id;
     return true;
   }
-  const auto source = std::format("OBJ/{:02X}.WEP", request.model_id);
-  const ConversionOutput* found = nullptr;
-  for (const auto& output : manifest->outputs) {
-    if (output.source != source || output.converter != kWepModelConverterName) {
-      continue;
-    }
-    if (found != nullptr &&
-        manifest->FilesOf(*found) != manifest->FilesOf(output)) {
-      CountRefusal("ambiguous native weapon conversion", request.model_id);
-      return false;
-    }
-    if (found == nullptr || output.alias_of.empty()) found = &output;
-  }
-  if (found == nullptr) {
-    CountRefusal("missing native weapon conversion", request.model_id);
+  const auto id = ImportedWeaponModelId(*manifest, request.model_id);
+  if (!id) {
+    CountRefusal(id.error().c_str(), request.model_id);
     return false;
   }
-  auto definition = LoadWeaponModelDefinition(*store, found->id);
+  auto definition = LoadWeaponModelDefinition(*store, *id);
   if (!definition) {
-    Core::LogError("content", "weapon {}: {}", found->id, definition.error());
+    Core::LogError("content", "weapon {}: {}", *id, definition.error());
     return false;
   }
   request.native_weapon = *std::move(definition);
