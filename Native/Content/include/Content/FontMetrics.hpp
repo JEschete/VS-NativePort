@@ -19,6 +19,7 @@ struct FontMetricsSpec {
   std::string_view image;
   ConverterVersion converter;
   std::string_view command;
+  std::string_view source = kFontMetricsSource;
 };
 
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>

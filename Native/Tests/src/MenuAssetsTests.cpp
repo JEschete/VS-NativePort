@@ -14,6 +14,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Files.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -351,6 +352,8 @@ void LoadLive(int (*step)(int)) {
   REQUIRE(step(0) == 1);
   REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kReady);
   REQUIRE(LiveSaveScreenAssets() != nullptr);
+  REQUIRE(VS::Save::MemoryCard::LiveFileGlyphAdvances().size() ==
+          VS::Menu::Files::kGlyphCount);
   REQUIRE(VS::Save::MemoryCard::LiveCardSummary(0) != nullptr);
 }
 
@@ -369,6 +372,7 @@ struct AssetViews {
 void CheckViewsCleared() {
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
   CHECK(LiveSaveScreenAssets() == nullptr);
+  CHECK(VS::Save::MemoryCard::LiveFileGlyphAdvances().empty());
   CHECK(VS::Menu::Files::textTable == nullptr);
   CHECK(VS::Title::saveMenuText == nullptr);
   CHECK(VS::Save::MemoryCard::LiveCardSummary(0) == nullptr);

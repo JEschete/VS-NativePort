@@ -91,8 +91,8 @@ The two grids have 189 cells each. Blank slots 107-133 within each bank keep the
 six- and twelve-pixel steps for raw event codes. They have no English character identities.
 The last alternate indicator has zero advance; the next two bytes are padding. The framebuffer
 blend ramp is not a third bank. The game and Combat Lab own immutable advances for the session;
-the original byte projection is an offline check only. The separate title and file-picker
-tables are not the source of this definition.
+the original byte projection is an offline check only. The [title and Data file lists](SAVE_SCREEN_ASSETS.md)
+use independent definitions, not these battle advances.
 
 The `catalog-layers.json` ordered roots can supply partial `text\strings.en.json` overlays (same font, explicit
 scale and string map). The data store validates into owned typed content before publication. Each native

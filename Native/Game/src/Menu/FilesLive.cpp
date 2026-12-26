@@ -136,8 +136,17 @@ void SubmitLive(std::span<const std::uint32_t> packet) {
   DrawPrim(words.data());
 }
 
-class LiveImmediateTarget final : public Render::ImmediatePacketTarget {
+std::span<const std::uint16_t> FileAdvances() {
+  const auto widths = VS::Save::MemoryCard::LiveFileGlyphAdvances();
+  if (widths.empty()) Warn("file text has no active font");
+  return widths;
+}
+
+class LiveImmediateTarget final : public TextTarget {
  public:
+  std::span<const std::uint16_t> GlyphAdvances() const override {
+    return FileAdvances();
+  }
   void Submit(std::span<const std::uint32_t> packet) override {
     SubmitLive(packet);
   }
@@ -240,6 +249,9 @@ VS::Save::CardFileInfoRecord* SummaryRecord(int slot) {
 // The ordering table and GPU half of the data and game-over screens.
 class LiveGpuHost : public Host {
  public:
+  std::span<const std::uint16_t> GlyphAdvances() const override {
+    return FileAdvances();
+  }
   explicit LiveGpuHost(
       VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
       : file_menu_resources_(file_menu_resources) {}

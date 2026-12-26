@@ -121,6 +121,8 @@ std::expected<void, std::string> ConvertCompactFont(
 std::expected<void, std::string> ConvertVariableFont(
     const std::filesystem::path& root, bool force) {
   return ConvertFont(root, force, Content::kVariableFontSpec, ImportVariable,
-                     Content::LoadVariableFont);
+                     [](const auto& directory, const auto& previous) {
+                       return Content::LoadVariableFont(directory, previous);
+                     });
 }
 }  // namespace VS::Extract

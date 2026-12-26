@@ -145,6 +145,10 @@ TEXT_SECTIONS = {
     "font.ui.save": ("TITLE/TITLE.PRG", "G02022 base English glyph metrics"),
     "image.ui.save-font": ("TITLE/TITLE.PRG", "G02022 13824 pixel bytes at 0x46B68 and 32 palette bytes at 0x54A68"),
 }
+FILE_FONT_SECTIONS = {
+    "font.ui.title-files": ("TITLE/TITLE.PRG", "G02120 at 0xA114-0xA6F7; 377 title file-list glyph advances"),
+    "font.ui.data-files": ("MENU/MENU7.PRG", "G01332 at 0x7B38-0x811B; 377 Data file-list glyph advances"),
+}
 # Screen messages and checkpoint icons own only part of their original files.
 SAVE_SCREEN_SECTIONS = {
     "image.ui.courtyard-card-icon": (
@@ -246,6 +250,7 @@ DECODERS = {
     "ending-results-csv": "Extract::DecodeEndingResults",
     "compact-font-json": "Extract::DecodeCompactMetrics",
     "variable-font-json": "Extract::DecodeVariableMetrics",
+    "file-font-json": "Extract::DecodeFileMetrics",
     "credits-font-csv": "Extract::DecodeCreditsFont",
     "credits-timeline-json": "Extract::DecodeCreditsTimeline",
     "save-screen": "Extract::DecodeSaveScreen",
@@ -291,6 +296,10 @@ EVIDENCE = {
     "variable-font-json": (
         "Variable font retains both original advance banks without expansion words",
         "Five seeded variable advances survive import and scoped live binding",
+    ),
+    "file-font-json": (
+        "Title and Data file fonts reproduce both original word tables",
+        "Five seeded file glyph edits affect only the selected screen",
     ),
     "action-category-csv": (
         "Action category configured disc and persisted provenance reload all 16 categories exactly",
@@ -547,8 +556,9 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
                     dependents.setdefault(dependency["source"], []).append(output["id"])
                 continue
         section = SECTION_CONVERTERS.get(output["converter"])
-        if output["converter"] == "save-text-json":
-            text_section = TEXT_SECTIONS.get(output["id"])
+        if output["converter"] in ("save-text-json", "file-font-json"):
+            table = TEXT_SECTIONS if output["converter"] == "save-text-json" else FILE_FONT_SECTIONS
+            text_section = table.get(output["id"])
             if text_section is None:
                 raise SystemExit(f"{output['id']}: invalid section-only conversion registration")
             section = (text_section[0], output["id"], text_section[1])

@@ -111,6 +111,9 @@
     <ClCompile Include="src\FieldLocationsConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FileFontConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\FontMetricsConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -301,6 +304,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\FieldLocationsConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\FileFontConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\GimConversion.hpp">

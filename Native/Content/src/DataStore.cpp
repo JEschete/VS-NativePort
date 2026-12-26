@@ -40,6 +40,7 @@
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/EventScript.hpp"
+#include "Content/FileFonts.hpp"
 #include "Content/GimComposition.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/MovieEncoder.hpp"
@@ -1345,6 +1346,17 @@ std::expected<void, std::string> DataStore::RequireConversions(
   if (Find(kSaveScreenImageSource) != nullptr &&
       Find(kSaveScreenDataSource) != nullptr &&
       Find(kSaveScreenTextSource) != nullptr) {
+    if (Find(kTitleFileFont.source) && Find(kDataFileFont.source)) {
+      for (const auto& font : {kTitleFileFont, kDataFileFont}) {
+        if (auto required =
+                RequireConversionOutput(*this, *m_conversion_manifest_, hashes,
+                                        {font.id, font.converter});
+            !required) {
+          return std::unexpected(required.error() +
+                                 "; run VS.Extract file-fonts <dir>");
+        }
+      }
+    }
     if (auto required = CheckRequiredConverters(*m_conversion_manifest_,
                                                 kSaveScreenConverters);
         !required) {

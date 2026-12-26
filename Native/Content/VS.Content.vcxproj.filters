@@ -627,6 +627,9 @@
     <ClInclude Include="include\Content\FieldLocationCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\FileFonts.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\FontMetrics.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

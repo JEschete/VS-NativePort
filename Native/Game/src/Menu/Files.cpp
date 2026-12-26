@@ -167,29 +167,6 @@ constexpr int kGlyphClutX = 896;
 constexpr int kGlyphClutY = 222;
 constexpr int kGlyphClutStride = 16;
 constexpr std::size_t kGlyphPacketWords = 6;
-constexpr auto kGlyphWidths = std::to_array<std::uint8_t>({
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  12, 6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  12, 6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
-    6,  6,  6,  12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 8,
-    5,  7,  8,  7,  7,  7,  6,  6,  6,  7,  7,  7,  9,  7,  7,  7,  7,  6,  7,
-    7,  6,  8,  7,  8,  8,  9,  8,  8,  4,  7,  5,  7,  7,  6,  8,  7,  7,  7,
-    6,  8,  6,  8,  8,  7,  6,  7,  6,  8,  8,  7,  7,  8,  7,  5,  6,  7,  6,
-    7,  7,  7,  8,  12, 7,  7,  7,  7,  7,  7,  7,  7,  7,  6,  6,  6,  6,  7,
-    7,  7,  7,  7,  7,  7,  7,  7,  12, 7,  7,  7,  7,  7,  8,  8,  8,  8,  7,
-    7,  7,  7,  7,  7,  7,  7,  7,  7,  7,  7,  12, 12, 12, 12, 12, 12, 12, 12,
-    12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
-    6,  12, 12, 12, 12, 12, 12, 8,  12, 6,  5,  4,  12, 12, 12, 12, 4,  6,  6,
-    12, 12, 6,  6,  3,  3,  3,  4,  6,  12, 6,  6,  6,  12, 5,  6,  12, 12, 12,
-    12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
-});
-static_assert(kGlyphWidths.size() == kGlyphCount);
 
 // _printString's arrow: four frames of three ticks.
 constexpr int kArrowTicks = 12;
@@ -559,7 +536,7 @@ void DrawElementBox(ImmediatePacketTarget& target, const Element& element,
 
 // The box's text; the original read a 33rd byte for a spacing code in the
 // last one.
-void DrawElementText(ImmediatePacketTarget& target, const Element& element) {
+void DrawElementText(TextTarget& target, const Element& element) {
   int x = element.x + kTextIndent;
   std::size_t i = 0;
   while (i < kElementTextBytes) {
@@ -2166,12 +2143,12 @@ bool AreAnimationsComplete(const State& state) {
 // decomp: MENU7.PRG printCharacter (src/MENU/memcard.h:1426; was
 // _printCharacter) A glyph past the width table draws nothing and keeps x; the
 // original read past the table.
-int DrawGlyph(ImmediatePacketTarget& target, std::uint32_t glyph, int x, int y,
-              int clut) {
+int DrawGlyph(TextTarget& target, std::uint32_t glyph, int x, int y, int clut) {
   if ((glyph >> kByteShift) == kSpacingGlyphPage) {
     return x + static_cast<int>(glyph & kByteMask);
   }
-  if (glyph >= kGlyphCount) {
+  const auto widths = target.GlyphAdvances();
+  if (glyph >= kGlyphCount || glyph >= widths.size()) {
     return x;
   }
   if (glyph != kGlyphSpace) {
@@ -2186,7 +2163,7 @@ int DrawGlyph(ImmediatePacketTarget& target, std::uint32_t glyph, int x, int y,
         PackXy(kGlyphCell, kGlyphCell)};
     Submit(target, packet);
   }
-  return x + kGlyphWidths[glyph];
+  return x + widths[glyph];
 }
 
 // decomp: MENU7.PRG findCurrentSave (src/MENU/memcard.h:1474; was
@@ -2233,7 +2210,7 @@ int CheckCardStep(Context& context, int port_mask) {
 // decomp: MENU7.PRG printString (src/MENU/memcard.h:1577; was _printString)
 // decomp: TITLE.PRG printString (src/MENU/memcard.h:1577; was _printString)
 // The span's end ends the text.
-void DrawText(ImmediatePacketTarget& target, std::uint8_t& arrow,
+void DrawText(TextTarget& target, std::uint8_t& arrow,
               std::span<const std::uint8_t> text, int x, int y, int clut) {
   const int start_x = x;
   int next_x = x;

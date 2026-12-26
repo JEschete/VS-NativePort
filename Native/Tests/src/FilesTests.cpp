@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <deque>
 #include <expected>
+#include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -13,9 +15,15 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Content/FileFonts.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/SystemImages.hpp"
+#include "Extract/FileFontConversion.hpp"
+#include "Extract/ImageConversion.hpp"
 #include "Input/Settings.hpp"
 #include "Items/ContainerTestModels.hpp"
 #include "Items/ItemRecords.hpp"
@@ -23,6 +31,7 @@
 #include "Menu/FilesLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace files = VS::Menu::Files;
@@ -43,8 +52,38 @@ class FakeQueue final : public VS::Render::PacketQueue {
   bool Emit(std::span<const std::uint32_t> /*packet*/) override { return true; }
 };
 
-class FakeTarget final : public VS::Render::ImmediatePacketTarget {
+// The former file-screen constant is a test oracle only. Live screens load
+// independent tables even when the two imports have identical advances.
+constexpr auto kOriginalGlyphWidths = std::to_array<std::uint16_t>({
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  12, 6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  12, 6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,  6,
+    6,  6,  6,  12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 8,
+    5,  7,  8,  7,  7,  7,  6,  6,  6,  7,  7,  7,  9,  7,  7,  7,  7,  6,  7,
+    7,  6,  8,  7,  8,  8,  9,  8,  8,  4,  7,  5,  7,  7,  6,  8,  7,  7,  7,
+    6,  8,  6,  8,  8,  7,  6,  7,  6,  8,  8,  7,  7,  8,  7,  5,  6,  7,  6,
+    7,  7,  7,  8,  12, 7,  7,  7,  7,  7,  7,  7,  7,  7,  6,  6,  6,  6,  7,
+    7,  7,  7,  7,  7,  7,  7,  7,  12, 7,  7,  7,  7,  7,  8,  8,  8,  8,  7,
+    7,  7,  7,  7,  7,  7,  7,  7,  7,  7,  7,  12, 12, 12, 12, 12, 12, 12, 12,
+    12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+    6,  12, 12, 12, 12, 12, 12, 8,  12, 6,  5,  4,  12, 12, 12, 12, 4,  6,  6,
+    12, 12, 6,  6,  3,  3,  3,  4,  6,  12, 6,  6,  6,  12, 5,  6,  12, 12, 12,
+    12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+});
+static_assert(kOriginalGlyphWidths.size() == files::kGlyphCount);
+
+class FakeTarget final : public files::TextTarget {
  public:
+  std::span<const std::uint16_t> widths{kOriginalGlyphWidths};
+  std::span<const std::uint16_t> GlyphAdvances() const override {
+    return widths;
+  }
   std::vector<std::vector<std::uint32_t>> packets;
   void Submit(std::span<const std::uint32_t> packet) override {
     packets.emplace_back(packet.begin(), packet.end());
@@ -104,6 +143,9 @@ class FakeCard : public Base {
 
 class FakeHost final : public FakeCard<files::Host> {
  public:
+  std::span<const std::uint16_t> GlyphAdvances() const override {
+    return kOriginalGlyphWidths;
+  }
   FakeQueue queue;
   std::array<framework::MenuRow, framework::kNoRow> rows{};
   VS::Input::Settings settings{};
@@ -268,6 +310,12 @@ struct FilesFixture {
   files::State state{};
   FakeHost host;
   files::Context ctx{.state = state, .host = host};
+
+  void AdvanceGameOver(files::GameOverScreen& screen, int ticks) {
+    for (int tick = 0; tick < ticks; ++tick) {
+      files::UpdateGameOver(ctx, screen);
+    }
+  }
 };
 
 VS::Content::NativeImage ChoiceImage() {
@@ -275,7 +323,7 @@ VS::Content::NativeImage ChoiceImage() {
   image.depth = VS::Content::ImageDepth::kIndexed4;
   image.width = 96;
   image.height = 128;
-  image.indices.resize(image.width * image.height, 1);
+  image.indices.resize(std::size_t{image.width} * image.height, 1);
   image.indices[1] = 2;
   for (const std::uint16_t color :
        std::array<std::uint16_t, 4>{0x8001, 0x8020, 0x8400, 0xFFFF}) {
@@ -338,25 +386,19 @@ TEST_CASE("Game Over glow survives image release and follows the selected row",
   FilesFixture fixture;
   files::GameOverScreen screen;
   fixture.host.game_over = ChoiceImage();
-  for (int tick = 0; tick < 4; ++tick) {
-    files::UpdateGameOver(fixture.ctx, screen);
-  }
+  fixture.AdvanceGameOver(screen, 4);
   CHECK_FALSE(screen.pending_image);
   fixture.host.game_over.reset();
   const auto& clut = screen.choices.clut;
   CHECK(clut.at(0).at(1) == 0x8001);
   CHECK(clut.at(1).at(1) == 0x8020);
-  for (int tick = 0; tick < 20; ++tick) {
-    files::UpdateGameOver(fixture.ctx, screen);
-  }
+  fixture.AdvanceGameOver(screen, 20);
   CHECK(clut.at(0).at(1) == 0xFFFF);
   CHECK(clut.at(1).at(1) == 0x8020);
   fixture.host.buttons.pressed = kDown;
   files::UpdateGameOver(fixture.ctx, screen);
   fixture.host.buttons.pressed = 0;
-  for (int tick = 0; tick < 16; ++tick) {
-    files::UpdateGameOver(fixture.ctx, screen);
-  }
+  fixture.AdvanceGameOver(screen, 16);
   CHECK(clut.at(0).at(1) == 0x8001);
   CHECK(clut.at(1).at(1) == 0xFFFF);
   CHECK(fixture.host.refusals.empty());
@@ -466,6 +508,140 @@ TEST_CASE("Files glyph widths cover the whole original sheet",
   CHECK(files::DrawGlyph(target, 174, 0, 0, 0) == 12);
   CHECK(files::DrawGlyph(target, 189, 0, 0, 0) == 8);
   CHECK(files::DrawGlyph(target, 376, 0, 0, 0) == 12);
+}
+
+TEST_CASE("File glyphs use the current screen advance before drawing",
+          "[menu-files][file-fonts]") {
+  FakeTarget target;
+  const std::array<std::uint16_t, 2> widths{6, 300};
+  target.widths = widths;
+  CHECK(files::DrawGlyph(target, 1, 10, 20, 0) == 310);
+  REQUIRE(target.packets.size() == 1);
+  target.widths = {};
+  CHECK(files::DrawGlyph(target, 1, 10, 20, 0) == 10);
+  CHECK(target.packets.size() == 1);
+}
+
+namespace {
+using VS::test_support::ReadTestFile;
+using VS::test_support::ScratchDataRoot;
+namespace content = VS::Content;
+namespace extract = VS::Extract;
+
+void FileFontInputs(const ScratchDataRoot& data) {
+  const auto disc = std::filesystem::path("Native") / "data" / "disc";
+  if (!std::filesystem::exists(disc / content::kTitleImageSource)) {
+    SKIP("No extracted file fonts");
+  }
+  std::string entries = "lba\tsize\tform\tpath\n";
+  std::size_t sector = 100;
+  for (const auto path :
+       {content::kTitleFileFont.source, content::kDataFileFont.source,
+        content::kSystemArtSource, content::kLoadingArtSource}) {
+    const auto bytes = ReadTestFile(disc / path);
+    data.Write(std::format("disc/{}", path), bytes);
+    entries += std::format("{}\t{}\traw\t{}\n", sector, bytes.size(), path);
+    sector += (bytes.size() + 2047) / 2048;
+  }
+  data.Write(content::DataStore::ManifestName, entries);
+  const auto images = extract::ConvertDiscImages(data.Root(), false);
+  if (!images) FAIL(images.error());
+}
+
+content::VariableFontAdvances ReadFileFont(
+    const ScratchDataRoot& data, const content::FontMetricsSpec& spec) {
+  const auto manifest = content::LoadConversionManifest(data.Root());
+  if (!manifest || !*manifest) FAIL("missing file-font manifest");
+  auto font = content::LoadVariableFont(data.Root(), **manifest, spec);
+  if (!font) FAIL(font.error());
+  return *font;
+}
+
+void CheckFileWords(const ScratchDataRoot& data,
+                    const content::FontMetricsSpec& spec, std::size_t offset) {
+  const auto font = ReadFileFont(data, spec);
+  CHECK(std::ranges::equal(std::span(font).first(content::kFileFontSlots),
+                           kOriginalGlyphWidths));
+  const auto words = extract::EncodeFileMetrics(font);
+  if (!words) FAIL(words.error());
+  const auto source = ReadTestFile(data.Root() / "disc" / spec.source);
+  CHECK(
+      std::ranges::equal(*words, std::as_bytes(std::span(source))
+                                     .subspan(offset, files::kGlyphCount * 4)));
+}
+
+void EditFileAdvances(const ScratchDataRoot& data,
+                      const content::FontMetricsSpec& spec) {
+  const auto file = ReadTestFile(data.Root() / spec.path);
+  auto doc = content::ParseJsonText(std::as_bytes(std::span(file)), spec.path);
+  if (!doc) FAIL(doc.error());
+  // random.Random("498:file-fonts:1").sample(sorted(glyphs), 5).
+  auto& glyphs = doc->at("glyphs");
+  glyphs.at("\xE2\x80\xBC")["base"] = 9;
+  glyphs.at("U")["base"] = 17;
+  glyphs.at("{star}")["base"] = 16;
+  glyphs.at("A")["base"] = 270;
+  glyphs.at("\xC3\x9F")["alternate"] = 10;
+  data.Write(spec.path, content::FormatJsonText(*doc));
+}
+}  // namespace
+
+TEST_CASE("Title and Data file fonts reproduce both original word tables",
+          "[file-fonts][extract]") {
+  const ScratchDataRoot data("test-file-fonts");
+  FileFontInputs(data);
+  const auto saved = extract::ConvertFileFonts(data.Root(), false);
+  if (!saved) FAIL(saved.error());
+  CheckFileWords(data, content::kTitleFileFont,
+                 extract::kTitleFileMetricsOffset);
+  CheckFileWords(data, content::kDataFileFont, extract::kDataFileMetricsOffset);
+  const auto path = data.Root() / content::kConversionManifestName;
+  const auto before = ReadTestFile(path);
+  REQUIRE(extract::ConvertFileFonts(data.Root(), false));
+  CHECK(ReadTestFile(path) == before);
+}
+
+TEST_CASE("Five seeded file glyph edits affect only the selected screen",
+          "[file-fonts][extract]") {
+  const ScratchDataRoot data("test-file-fonts");
+  FileFontInputs(data);
+  REQUIRE(extract::ConvertFileFonts(data.Root(), false));
+  const bool title = GENERATE(false, true);
+  const auto& owner = title ? content::kTitleFileFont : content::kDataFileFont;
+  const auto& other = title ? content::kDataFileFont : content::kTitleFileFont;
+  const auto initial = ReadTestFile(data.Root() / other.path);
+  EditFileAdvances(data, owner);
+  REQUIRE(extract::ConvertFileFonts(data.Root(), false));
+  const auto edited = ReadFileFont(data, owner);
+  FakeTarget target;
+  target.widths = std::span(edited).first(files::kGlyphCount);
+  CHECK(files::DrawGlyph(target, 135, 0, 0, 0) == 9);
+  CHECK(files::DrawGlyph(target, 30, 0, 0, 0) == 17);
+  CHECK(files::DrawGlyph(target, 183, 0, 0, 0) == 16);
+  CHECK(files::DrawGlyph(target, 10, 0, 0, 0) == 270);
+  CHECK(files::DrawGlyph(target, 189 + 84, 0, 0, 0) == 10);
+  CHECK(ReadTestFile(data.Root() / other.path) == initial);
+}
+
+TEST_CASE("Invalid second file font prevents publication of either list",
+          "[file-fonts][extract]") {
+  const ScratchDataRoot data("test-file-fonts");
+  FileFontInputs(data);
+  const auto& root = data.Root();
+  const auto before = ReadTestFile(root / content::kConversionManifestName);
+  SECTION("truncation") { data.Write("disc/MENU/MENU7.PRG", "short"); }
+  SECTION("unowned definition") {
+    data.Write(content::kDataFileFont.path, "foreign");
+  }
+  SECTION("out of range advance") {
+    const auto path = "disc/MENU/MENU7.PRG";
+    auto program = ReadTestFile(root / path);
+    program.at(extract::kDataFileMetricsOffset + 3) = 1;
+    data.Write(path, program);
+  }
+  CHECK_FALSE(extract::ConvertFileFonts(root, true));
+  CHECK_FALSE(std::filesystem::exists(root / content::kTitleFileFont.path));
+  CHECK(ReadTestFile(root / content::kConversionManifestName) == before);
 }
 
 TEST_CASE("Files text handles spacing, new lines, the arrow and its end",

@@ -80,6 +80,7 @@
     <ClCompile Include="src\EventScriptConversion.cpp" />
     <ClCompile Include="src\FarConversion.cpp" />
     <ClCompile Include="src\FieldLocationsConversion.cpp" />
+    <ClCompile Include="src\FileFontConversion.cpp" />
     <ClCompile Include="src\FontMetricsConversion.cpp" />
     <ClCompile Include="src\GimConversion.cpp" />
     <ClCompile Include="src\HelpAtlasConversion.cpp" />
@@ -146,6 +147,7 @@
     <ClInclude Include="include\Extract\EventScriptConversion.hpp" />
     <ClInclude Include="include\Extract\FarConversion.hpp" />
     <ClInclude Include="include\Extract\FieldLocationsConversion.hpp" />
+    <ClInclude Include="include\Extract\FileFontConversion.hpp" />
     <ClInclude Include="include\Extract\GimConversion.hpp" />
     <ClInclude Include="include\Extract\HelpAtlasConversion.hpp" />
     <ClInclude Include="include\Extract\HelpPageConversion.hpp" />

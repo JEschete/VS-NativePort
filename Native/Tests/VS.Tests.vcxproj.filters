@@ -1908,6 +1908,9 @@
     <ClCompile Include="..\Tools\Extract\src\CompactFontConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\FileFontConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\FontMetricsConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

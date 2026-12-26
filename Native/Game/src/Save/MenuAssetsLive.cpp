@@ -11,6 +11,7 @@
 
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/FileFonts.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Core/Diagnostics.hpp"
@@ -44,11 +45,16 @@ MenuAssetLoad liveLoad;
 // The open screen's assets, and whether its image or text "request" is
 // pending: the assets are loaded whole when the screen allocates them, so a
 // request is complete as soon as it is made.
-std::optional<Content::SaveScreenAssets> liveAssets;
+struct FileAssets {
+  Content::SaveScreenAssets screen;
+  Content::VariableFontAdvances advances;
+};
+std::optional<FileAssets> liveAssets;
 bool liveRequestPending = false;
 // The store (or no store) whose assets last failed to load; its refusal is
 // logged once.
-std::optional<const Content::DataStore*> liveRefusedStore;
+using AssetSource = std::pair<const Content::DataStore*, MenuAssetOwner>;
+std::optional<AssetSource> liveRefusedSource;
 
 const char* MisuseName(MenuAssetMisuse misuse) {
   switch (misuse) {
@@ -67,27 +73,35 @@ const char* MisuseName(MenuAssetMisuse misuse) {
 }
 
 // The save-screen assets of the open data store, or none (logged once per
-// store) when it has none or they are invalid.
-std::optional<Content::SaveScreenAssets> LoadAssets() {
+// store and screen) when it has none or they are invalid.
+std::optional<FileAssets> LoadAssets(MenuAssetOwner owner) {
   const Content::DataStore* const store = Content::DataStore::Get();
+  const AssetSource source{store, owner};
+  if (source == liveRefusedSource) return std::nullopt;
   if (store == nullptr || store->Conversions() == nullptr) {
-    if (liveRefusedStore != store) {
-      VS::Core::Errorf("save.assets",
-                       "Save-screen assets: no open converted data store");
-      liveRefusedStore = store;
-    }
+    VS::Core::Errorf("save.assets",
+                     "Save-screen assets: no open converted data store");
+    liveRefusedSource = source;
     return std::nullopt;
   }
-  if (store == liveRefusedStore) return std::nullopt;
   auto assets =
       Content::LoadSaveScreenAssets(store->Root(), *store->Conversions());
   if (!assets) {
     VS::Core::Errorf("save.assets", "Save-screen assets: %s",
                      assets.error().c_str());
-    liveRefusedStore = store;
+    liveRefusedSource = source;
     return std::nullopt;
   }
-  return std::move(*assets);
+  const auto& font = owner == MenuAssetOwner::kTitle ? Content::kTitleFileFont
+                                                     : Content::kDataFileFont;
+  const auto advances =
+      Content::LoadVariableFont(store->Root(), *store->Conversions(), font);
+  if (!advances) {
+    VS::Core::Errorf("save.assets", "File font: %s", advances.error().c_str());
+    liveRefusedSource = source;
+    return std::nullopt;
+  }
+  return FileAssets{std::move(*assets), *advances};
 }
 
 class LiveMenuAssets final : public MenuAssetHost {
@@ -101,15 +115,15 @@ class LiveMenuAssets final : public MenuAssetHost {
                                            kSaveTextureOwner);
   }
   bool AllocateAssets(MenuAssetOwner owner) override {
-    auto assets = LoadAssets();
+    auto assets = LoadAssets(owner);
     // #301: refused assets derive no views.
     if (!assets) return false;
-    liveRefusedStore.reset();
+    liveRefusedSource.reset();
     liveAssets = std::move(*assets);
     if (owner == MenuAssetOwner::kDataMenu) {
-      VS::Menu::Files::textTable = liveAssets->text.data();
+      VS::Menu::Files::textTable = liveAssets->screen.text.data();
     } else {
-      VS::Title::saveMenuText = liveAssets->text.data();
+      VS::Title::saveMenuText = liveAssets->screen.text.data();
     }
     // The PS1 card adapter's workspace starts empty with each screen.
     ResetLiveCardWorkspace();
@@ -129,7 +143,7 @@ class LiveMenuAssets final : public MenuAssetHost {
   void ReleaseRequest() override { liveRequestPending = false; }
   void UploadImage() override {
     if (!liveAssets) return;
-    const auto words = Content::PackedWords(liveAssets->image);
+    const auto words = Content::PackedWords(liveAssets->screen.image);
     VS::Render::UploadLiveImageRectangle(PackedPair(kImageX, kImageY),
                                          words.data(),
                                          PackedPair(kImageWidth, kImageHeight));
@@ -167,6 +181,11 @@ void ReleaseLiveTitleResources() {
 MenuAssetPhase LiveMenuAssetPhase() { return liveLoad.phase; }
 
 const Content::SaveScreenAssets* LiveSaveScreenAssets() {
-  return liveAssets ? &*liveAssets : nullptr;
+  return liveAssets ? &liveAssets->screen : nullptr;
+}
+
+std::span<const std::uint16_t> LiveFileGlyphAdvances() {
+  if (!liveAssets) return {};
+  return std::span(liveAssets->advances).first(Content::kFileFontSlots);
 }
 }  // namespace VS::Save::MemoryCard

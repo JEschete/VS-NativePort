@@ -8,9 +8,9 @@
   "properties": {
     "schema": {"const": "vs.variable-font"},
     "schema_version": {"const": 1},
-    "id": {"const": "font.ui.variable"},
+    "id": {"enum": ["font.ui.variable", "font.ui.data-files", "font.ui.title-files"]},
     "display_name": {"type": "string"},
-    "image": {"const": "image.system.primary-font"},
+    "image": {"enum": ["image.system.primary-font", "image.title.save-menu-font-0"]},
     "glyphs": {
       "description": "Each character's advance in the base and alternate fixed-cell grids. Space has a fixed six-pixel step.",
       "type": "object",
@@ -29,6 +29,17 @@
       "additionalProperties": {"$ref": "#/$defs/frame"}
     }
   },
+  "allOf": [
+    {
+      "if": {"properties": {"id": {"const": "font.ui.title-files"}}},
+      "then": {"properties": {"image": {"const": "image.title.save-menu-font-0"}}},
+      "else": {"properties": {"image": {"const": "image.system.primary-font"}}}
+    },
+    {
+      "if": {"properties": {"id": {"enum": ["font.ui.data-files", "font.ui.title-files"]}}},
+      "then": {"properties": {"continuation": {"properties": {"early": {"properties": {"alternate": {"const": 0}}}}}}}
+    }
+  ],
   "$defs": {
     "frame": {
       "type": "object",

@@ -255,6 +255,7 @@
     <ClInclude Include="include\Content\EventScript.hpp" />
     <ClInclude Include="include\Content\EventScriptLoading.hpp" />
     <ClInclude Include="include\Content\FieldLocationCatalog.hpp" />
+    <ClInclude Include="include\Content\FileFonts.hpp" />
     <ClInclude Include="include\Content\FontMetrics.hpp" />
     <ClInclude Include="include\Content\GameplayDomains.hpp" />
     <ClInclude Include="include\Content\GameTextCodec.hpp" />

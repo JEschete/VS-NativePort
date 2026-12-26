@@ -32,9 +32,11 @@ inline constexpr std::array kContinuationKeys{"late", "middle", "early"};
 // continuation cells animate in reverse atlas order.
 using VariableFontAdvances = std::array<std::uint16_t, kVariableFontSlots>;
 [[nodiscard]] std::expected<VariableFontAdvances, std::string>
-ParseVariableFont(std::span<const std::byte> bytes);
+ParseVariableFont(std::span<const std::byte> bytes,
+                  const FontMetricsSpec& spec = kVariableFontSpec);
 [[nodiscard]] std::expected<VariableFontAdvances, std::string> LoadVariableFont(
-    const std::filesystem::path& root, const ConversionManifest& manifest);
+    const std::filesystem::path& root, const ConversionManifest& manifest,
+    const FontMetricsSpec& spec = kVariableFontSpec);
 [[nodiscard]] std::expected<VariableFontAdvances, std::string>
 LoadLiveVariableFont();
 }  // namespace VS::Content

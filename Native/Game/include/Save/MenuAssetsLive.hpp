@@ -1,4 +1,7 @@
 #pragma once
+
+#include <cstdint>
+#include <span>
 // Hand-maintained (tools/port/owned.csv).
 
 #include "Content/SaveScreenAssets.hpp"
@@ -17,4 +20,5 @@ void ReleaseLiveTitleResources();
 [[nodiscard]] MenuAssetPhase LiveMenuAssetPhase();
 // The open screen's save-screen assets, or null while none are loaded.
 [[nodiscard]] const Content::SaveScreenAssets* LiveSaveScreenAssets();
+[[nodiscard]] std::span<const std::uint16_t> LiveFileGlyphAdvances();
 }  // namespace VS::Save::MemoryCard

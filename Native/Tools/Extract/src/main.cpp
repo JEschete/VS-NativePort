@@ -47,6 +47,7 @@
 #include "Extract/EventScriptConversion.hpp"
 #include "Extract/FarConversion.hpp"
 #include "Extract/FieldLocationsConversion.hpp"
+#include "Extract/FileFontConversion.hpp"
 #include "Extract/HelpPageConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ItemConversion.hpp"
@@ -103,6 +104,7 @@ int Usage() {
       "  VS.Extract system-images <datadir> [--force]\n"
       "  VS.Extract compact-font <datadir> [--force]\n"
       "  VS.Extract variable-font <datadir> [--force]\n"
+      "  VS.Extract file-fonts <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract items    <datadir> [--force]\n"
@@ -1029,6 +1031,10 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
     VS::Core::LogError("extract", "{}", variable.error());
     return 1;
   }
+  if (auto files = Extract::ConvertFileFonts(out, false); !files) {
+    VS::Core::LogError("extract", "{}", files.error());
+    return 1;
+  }
   if (ConvertBackgrounds(out, false) != 0) return 1;
   if (ConvertModels(out, false) != 0) return 1;
   if (ConvertTables(out, false) != 0) return 1;
@@ -1244,12 +1250,16 @@ int Run(int argc, char** argv) {
   if (const auto table = RunTableCommand(cmd, argc, argv)) {
     return *table;
   }
-  if (cmd == "save-screen" || cmd == "compact-font" || cmd == "variable-font") {
+  static constexpr std::array screen_commands{
+      std::pair{"save-screen", &Extract::ConvertSaveScreen},
+      std::pair{"compact-font", &Extract::ConvertCompactFont},
+      std::pair{"variable-font", &Extract::ConvertVariableFont},
+      std::pair{"file-fonts", &Extract::ConvertFileFonts},
+  };
+  for (const auto& [command, convert] : screen_commands) {
+    if (cmd != command) continue;
     const auto force = ForceArgument(argc, argv);
     if (!force) return Usage();
-    const auto convert = cmd == "save-screen"    ? Extract::ConvertSaveScreen
-                         : cmd == "compact-font" ? Extract::ConvertCompactFont
-                                                 : Extract::ConvertVariableFont;
     const auto result = convert(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;

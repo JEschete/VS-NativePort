@@ -57,6 +57,23 @@ it when they are freed; the title Continue presentation does not call it. The gl
 `saveFileSummaries`, `cardDirectoryEntryBuffer`, `cardDirectoryEntries`, `cardEventDescriptors`,
 `saveTransferErrorOffset` and `uiResources` are removed, with `Title/SaveCard` and `CardResources.hpp`.
 
+#### File-list glyph advances
+
+After `VS.Extract images <datadir>`, run `VS.Extract file-fonts <datadir>` without force.
+Full extraction includes both. The title and Data programs have separate 377-word tables.
+Their original advances match, but editing one file never changes the other:
+
+| Owner | File | Pixel source |
+| --- | --- | --- |
+| `font.ui.title-files` | `text\fonts\title-files.font.json` | `image.title.save-menu-font-0` |
+| `font.ui.data-files` | `text\fonts\data-files.font.json` | `image.system.primary-font` |
+
+Both use the [variable font schema](../../Native/Content/schemas/variable-font.schema.json).
+Edit `glyphs` by character or named symbol. Advances are in pixels, not atlas coordinates.
+The absent `continuation.early.alternate` cell is represented by zero and is never drawn.
+The screen loads its metrics with its artwork and releases them together. These definitions
+do not change native prompt text (`font.ui.save`) or battle and dialogue (`font.ui.variable`).
+
 ### 5.1.2 Seeded save-screen cold read
 
 Python `random.Random("62:save-screen:1").sample(range(41), 5)` selected these messages of `text\save-screen.en.json`

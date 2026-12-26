@@ -305,7 +305,13 @@ class CardHost {
   [[nodiscard]] virtual Framework::Buttons Input() = 0;
 };
 
-class Host : public Render::ImmediatePacketTarget, public CardHost {
+class TextTarget : public Render::ImmediatePacketTarget {
+ public:
+  [[nodiscard]] virtual std::span<const std::uint16_t> GlyphAdvances()
+      const = 0;
+};
+
+class Host : public TextTarget, public CardHost {
  public:
   // The frame's overlay ordering table.
   [[nodiscard]] virtual Render::PacketQueue& OverlayQueue() = 0;
@@ -495,15 +501,14 @@ void ClearElement(Context& context, int id);
 // MENU7.PRG _fileMenuElementsActive (260.c:1512).
 [[nodiscard]] bool AreAnimationsComplete(const State& state);
 // MENU7.PRG _printCharacter (260.c:1524): the next x.
-int DrawGlyph(Render::ImmediatePacketTarget& target, std::uint32_t glyph, int x,
-              int y, int clut);
+int DrawGlyph(TextTarget& target, std::uint32_t glyph, int x, int y, int clut);
 // MENU7.PRG _findCurrentSave (260.c:1572).
 int FindCurrentDataSaveStep(Context& context, bool init);
 // MENU7.PRG maskedHandler (260.c:1640): the port and event mask to start,
 // or 0 to poll.
 int CheckCardStep(Context& context, int port_mask);
 // MENU7.PRG _printString (260.c:1675) and its TITLE.PRG copy.
-void DrawText(Render::ImmediatePacketTarget& target, std::uint8_t& arrow,
+void DrawText(TextTarget& target, std::uint8_t& arrow,
               std::span<const std::uint8_t> text, int x, int y, int clut);
 // MENU7.PRG _intepolateMenuItemBgColour (260.c:1738) and its TITLE.PRG
 // copy; none for an inner factor past the original's colour tables.

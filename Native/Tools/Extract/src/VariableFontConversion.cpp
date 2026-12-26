@@ -21,10 +21,9 @@ constexpr auto kPixelExpansionOffset = 0x8318C;
 static_assert(kVariableMetricsOffset + kVariableMetricsBytes ==
               kPixelExpansionOffset);
 
-Content::JsonDocument Pair(std::span<const std::byte> source,
+Content::JsonDocument Pair(const Content::VariableFontAdvances& source,
                            std::size_t slot) {
-  return {{"base", std::to_integer<unsigned>(source[slot])},
-          {"alternate", std::to_integer<unsigned>(source[slot + kBank])}};
+  return {{"base", source.at(slot)}, {"alternate", source.at(slot + kBank)}};
 }
 }  // namespace
 
@@ -41,12 +40,9 @@ std::expected<VariableMetricsBytes, std::string> EncodeVariableMetrics(
   return bytes;
 }
 
-std::expected<std::string, std::string> DecodeVariableMetrics(
-    std::span<const std::byte> source) {
-  if (source.size() != kVariableMetricsBytes) {
-    return std::unexpected(
-        "variable font: expected two advance banks and two padding bytes");
-  }
+std::expected<std::string, std::string> FormatVariableMetrics(
+    const Content::VariableFontAdvances& source,
+    const Content::FontMetricsSpec& spec, std::string_view label) {
   auto glyphs = Content::JsonDocument::object();
   for (std::size_t i = 0; i < kFirstArrow; ++i) {
     if (i >= Content::kVariableFontFirstBlank &&
@@ -65,14 +61,29 @@ std::expected<std::string, std::string> DecodeVariableMetrics(
   const Content::JsonDocument json{
       {"schema", Content::kVariableFontSchema},
       {"schema_version", Content::kVariableFontSchemaVersion},
-      {"id", Content::kVariableFontId},
-      {"display_name", "Menu and dialogue advances"},
-      {"image", Content::kPrimaryFontImage},
+      {"id", spec.id},
+      {"display_name", label},
+      {"image", spec.image},
       {"glyphs", std::move(glyphs)},
       {"continuation", std::move(arrows)}};
-  const auto text = Content::FormatJsonText(json) + "\n";
+  return Content::FormatJsonText(json) + "\n";
+}
+
+std::expected<std::string, std::string> DecodeVariableMetrics(
+    std::span<const std::byte> source) {
+  if (source.size() != kVariableMetricsBytes) {
+    return std::unexpected(
+        "variable font: expected two advance banks and two padding bytes");
+  }
+  Content::VariableFontAdvances input{};
+  std::ranges::transform(
+      source.first(input.size()), input.begin(),
+      [](std::byte byte) { return std::to_integer<std::uint16_t>(byte); });
+  const auto text = FormatVariableMetrics(input, Content::kVariableFontSpec,
+                                          "Menu and dialogue advances");
+  if (!text) return std::unexpected(text.error());
   const auto widths =
-      Content::ParseVariableFont(std::as_bytes(std::span(text)));
+      Content::ParseVariableFont(std::as_bytes(std::span(*text)));
   if (!widths) return std::unexpected(widths.error());
   const auto exact = EncodeVariableMetrics(*widths);
   if (!exact || !std::ranges::equal(source, *exact)) {

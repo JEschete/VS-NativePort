@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "Content/DataStore.hpp"
+#include "Content/FileFonts.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/NativeTextJson.hpp"
 
@@ -47,18 +48,17 @@ std::expected<void, std::string> ReadAdvances(const JsonDocument& map,
 }  // namespace
 
 std::expected<VariableFontAdvances, std::string> ParseVariableFont(
-    std::span<const std::byte> bytes) {
-  const auto json = text_json::ParseDocument(bytes, kVariableFontPath);
+    std::span<const std::byte> bytes, const FontMetricsSpec& spec) {
+  const auto json = text_json::ParseDocument(bytes, spec.path);
   if (!json) return std::unexpected(json.error());
-  const JsonMembers fields(*json, std::string(kVariableFontPath));
+  const JsonMembers fields(*json, std::string(spec.path));
   if (auto only = fields.Only({"schema", "schema_version", "id", "image",
                                "glyphs", "continuation"});
       !only) {
     return std::unexpected(only.error());
   }
-  if (auto valid =
-          CheckJsonSchema(fields, kVariableFontPath, kVariableFontSchema,
-                          kVariableFontSchemaVersion);
+  if (auto valid = CheckJsonSchema(fields, spec.path, kVariableFontSchema,
+                                   kVariableFontSchemaVersion);
       !valid) {
     return std::unexpected(valid.error());
   }
@@ -68,8 +68,8 @@ std::expected<VariableFontAdvances, std::string> ParseVariableFont(
   const auto arrows = fields.Get("continuation");
   constexpr auto kReserved =
       kVariableFontLastBlank - kVariableFontFirstBlank + 1;
-  if (!id || *id != kVariableFontId || !image || *image != kPrimaryFontImage ||
-      !glyphs || !(**glyphs).is_object() ||
+  if (!id || *id != spec.id || !image || *image != spec.image || !glyphs ||
+      !(**glyphs).is_object() ||
       (**glyphs).size() != kVariableFontFirstArrow - kReserved || !arrows ||
       !(**arrows).is_object() ||
       (**arrows).size() != kContinuationKeys.size()) {
@@ -96,14 +96,18 @@ std::expected<VariableFontAdvances, std::string> ParseVariableFont(
       return std::unexpected(read.error());
     }
   }
+  if (spec.converter.name == kFileFontConverter.name && widths.back() != 0) {
+    return std::unexpected("file font: no early alternate continuation cell");
+  }
   return widths;
 }
 
 std::expected<VariableFontAdvances, std::string> LoadVariableFont(
-    const std::filesystem::path& root, const ConversionManifest& manifest) {
-  const auto bytes = ReadFontMetrics(root, manifest, kVariableFontSpec);
+    const std::filesystem::path& root, const ConversionManifest& manifest,
+    const FontMetricsSpec& spec) {
+  const auto bytes = ReadFontMetrics(root, manifest, spec);
   if (!bytes) return std::unexpected(bytes.error());
-  return ParseVariableFont(*bytes);
+  return ParseVariableFont(*bytes, spec);
 }
 
 std::expected<VariableFontAdvances, std::string> LoadLiveVariableFont() {
