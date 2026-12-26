@@ -3,6 +3,7 @@
 
 #include <array>
 #include <bit>
+#include <utility>
 
 #include "Core/Math/ScalarMath.hpp"
 
@@ -233,7 +234,9 @@ bool ResolveHits(ResolutionDefinition& definition, ActionRequest& result,
                  int execute, std::optional<ActionPoint> origin,
                  ActionPreviewWorld& world) {
   world.ResetHitState();
-  for (int hit = 0; hit < 2; ++hit) {
+  const auto count = definition.HitCount();
+  if (!std::in_range<int>(count)) return false;
+  for (int hit = 0; hit < static_cast<int>(count); ++hit) {
     const auto prerequisite = definition.Hit(hit).prerequisite;
     if (prerequisite == 0) continue;
     if (prerequisite >= kFirstDirectPrerequisite &&

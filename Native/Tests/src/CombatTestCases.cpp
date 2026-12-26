@@ -2095,9 +2095,8 @@ struct BreakArtKillFixture : AbilityUnlockFixture {
     for (const auto& [id, kind] : kKinds) {
       auto& rule = learning.actions.actions.at(id);
       rule.kind = static_cast<std::uint8_t>(kind);
-      rule.hits = {};
-      rule.hits[0] = VS::Content::ActionHit{
-          .effect = VS::Content::HitEffect::kMarkSuccess0};
+      rule.hits = {VS::Content::ActionHit{
+          .effect = VS::Content::HitEffect::kMarkSuccess0}};
     }
     learning.Publish();
   }

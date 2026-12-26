@@ -3084,6 +3084,9 @@ TEST_CASE("The live item recovery reads the action's hit stat factor",
                                          resolution) == 155);
   CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 2, 0,
                                          resolution) == 0);
+  action.hits.emplace_back(VS::Content::ActionHit{.stat_factor = 37});
+  CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 2, 0,
+                                         resolution) == 185);
   CHECK(items::CalculateLiveItemRecovery(nullptr, nullptr, nullptr, 0, 0,
                                          resolution) == 0);
   CHECK(warnings.messages ==

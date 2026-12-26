@@ -26,7 +26,7 @@ inline constexpr std::string_view kActionHitsPath{
     "catalogs/battle/action-hits.csv",
 };
 inline constexpr std::size_t kActionCount = 256;
-inline constexpr std::size_t kActionHitSlots = 2;
+inline constexpr std::size_t kImportedActionHitSlots = 2;
 // The original record keeps a name in 24 bytes, including its terminator.
 inline constexpr std::size_t kActionNameBytes = 24;
 inline constexpr std::size_t kActionVolumeAxes = 3;
@@ -124,7 +124,7 @@ enum class HitEffect : std::uint8_t {
   kUnused3
 };
 
-// One hit of an action; an action has at most two.
+// One hit of an action.
 struct ActionHit {
   HitEffect effect{};
   std::uint8_t prerequisite = 0;
@@ -159,7 +159,9 @@ struct ActionRule {
   std::uint32_t behavior = 0;
   ActionVolume range;
   ActionVolume area;
-  std::array<std::optional<ActionHit>, kActionHitSlots> hits;
+  // Preserve either missing import slot, then append native follow-ups.
+  std::vector<std::optional<ActionHit>> hits =
+      std::vector<std::optional<ActionHit>>(kImportedActionHitSlots);
   bool operator==(const ActionRule&) const = default;
 };
 

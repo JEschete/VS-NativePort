@@ -194,10 +194,10 @@ Rules beyond the schemas:
   (`effect.rend` is `effects\rend.json`, [§6.11](EFFECTS.md)) or `none`; an id the effect packages do not publish is
   refused, naming it. Effects are shared freely, and a trap panel plays the package numbered like its action whatever
   the column says.
-- `catalogs\battle\action-hits.csv`: one row per hit, keyed by `action` and `slot` (`first`/`second`). Every column
-  but the factor is a name. `stat_factor` is a multiplier, not an index: the native hit and its calculators
+- `catalogs\battle\action-hits.csv`: one row per hit, keyed by `action` and zero-based `slot` (`first`, `second`,
+  2, 3, ...). `stat_factor` is a multiplier, not an index: the native hit and its calculators
   accept 0-255. Only the packed import word restricts it to five bits (0-31); larger values cannot be exported
-  to that layout. An action with no second hit has no second row; an all-zero row is refused. `effect`
+  to that layout. Export also refuses extra hits. An all-zero row is refused. `effect`
   names a native `HitEffect`: `apply-*` and `cure-*` add or remove that status,
   `recover-hp-on-*` heal only when the answered hit matches, the `mark-success-N` slots behave alike, and the
   `unused-N` slots, empty in the original, are refused at run time. What every value does, with the formulas, is in

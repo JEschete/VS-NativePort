@@ -66,6 +66,7 @@ struct ResolutionDescriptor {
 class ResolutionDefinition {
  public:
   virtual ~ResolutionDefinition() = default;
+  virtual std::size_t HitCount() const = 0;
   virtual ResolutionDescriptor Hit(int hit) = 0;
   virtual bool Redirects() = 0;
   virtual Content::ActionCategoryPolicy Category() = 0;

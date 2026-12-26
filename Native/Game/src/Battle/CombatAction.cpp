@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstddef>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -653,6 +654,7 @@ class RuleDefinition final : public ResolutionDefinition,
                              public ActionCostDefinition {
  public:
   explicit RuleDefinition(Rules& rules) : rules_(rules) {}
+  std::size_t HitCount() const override { return 1; }
   ResolutionDescriptor Hit(int hit) override {
     if (hit != 0) return {};
     const auto& value = rules_.hit;
@@ -927,7 +929,7 @@ CombatActionResult Resolve(const CombatActionIntent& intent,
   rules.result.affinity = result.affinity;
   rules.result.damage_type = result.damage_type;
   rules.result.category = inputs.definition.category;
-  rules.result.hit_prerequisites = {first_hit.prerequisite, 0};
+  rules.result.hit_prerequisites = {first_hit.prerequisite};
   rules.result.source = ResultTarget(result.primary, rules);
   rules.result.hits.reserve(result.count);
   for (std::size_t i = 0; i < result.count; ++i) {
@@ -939,8 +941,13 @@ CombatActionResult Resolve(const CombatActionIntent& intent,
 }  // namespace
 
 bool IsPhysicalCombatRule(const Content::ActionRule& rule) {
+  if (rule.hits.empty() ||
+      std::ranges::any_of(std::span(rule.hits).subspan(1),
+                          [](const auto& hit) { return hit.has_value(); })) {
+    return false;
+  }
   const auto& hit = rule.hits.front();
-  if (!hit || rule.hits.back()) return false;
+  if (!hit) return false;
   return Named(hit->prerequisite, Content::HitPrerequisites(), "always-1") &&
          hit->effect == Content::HitEffect::kDamage &&
          Named(hit->hit_function, Content::HitFunctions(),
@@ -954,12 +961,13 @@ bool IsPhysicalCombatRule(const Content::ActionRule& rule) {
 std::expected<CombatActionResult, std::string> ResolvePhysicalAction(
     const CombatActionIntent& intent, const CombatRuleInputs& inputs,
     bool execute) {
-  const auto& hit = inputs.definition.hits.front();
-  if (!hit || !IsPhysicalCombatRule(inputs.definition)) {
+  const auto& hits = inputs.definition.hits;
+  if (hits.empty() || !hits.front() ||
+      !IsPhysicalCombatRule(inputs.definition)) {
     return std::unexpected("definition is not a single-hit physical action");
   }
   try {
-    return Resolve(intent, inputs, *hit, execute);
+    return Resolve(intent, inputs, *hits.front(), execute);
   } catch (const RuleRefusal& refusal) {
     return std::unexpected(refusal.what());
   }

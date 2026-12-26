@@ -394,9 +394,11 @@ class LiveAppliedAction {
     }
     action_.action = request.action_id;
     if (const auto* rule = VS::Battle::LiveActionRule(request.action_id)) {
-      action_.hit_prerequisites = std::array<std::uint8_t, 2>{
-          VS::Content::HitAt(*rule, 0).prerequisite,
-          VS::Content::HitAt(*rule, 1).prerequisite};
+      auto& prerequisites = action_.hit_prerequisites.emplace();
+      prerequisites.reserve(rule->hits.size());
+      for (const auto& hit : rule->hits) {
+        if (hit) prerequisites.push_back(hit->prerequisite);
+      }
     }
     action_.acting = ReadHit(request.primary_target);
     action_.targets = std::span(hits_).first(request.target_count);

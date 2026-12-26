@@ -252,7 +252,8 @@ std::expected<std::int64_t, std::string> ReadCell(
   if (column.type == ColumnType::kFlags) {
     return ReadFlags(column, cell, file, line);
   }
-  if (column.type == ColumnType::kEnum) {
+  if (column.type == ColumnType::kEnum ||
+      (column.type == ColumnType::kInteger && !domain.empty())) {
     for (const auto& value : domain) {
       if (value.name == cell && !EnumName(column, domain, value.code).empty()) {
         return value.code;
@@ -559,9 +560,16 @@ std::expected<TableRow, std::string> ReadTableRow(
     }
     auto value = ReadCell(spec_column, domain, cells[column], file, line);
     if (!value) return std::unexpected(value.error());
-    row.cells.emplace_back(!absent && spec_column.type == ColumnType::kEnum
-                               ? EnumName(spec_column, domain, *value)
-                               : std::string_view(cells[column]));
+    if (!absent && spec_column.type == ColumnType::kInteger &&
+        !domain.empty()) {
+      const auto name = EnumName(spec_column, domain, *value);
+      row.cells.push_back(name.empty() ? std::to_string(*value)
+                                       : std::string(name));
+    } else {
+      row.cells.emplace_back(!absent && spec_column.type == ColumnType::kEnum
+                                 ? EnumName(spec_column, domain, *value)
+                                 : std::string_view(cells[column]));
+    }
     if (!absent && spec_column.type == ColumnType::kFlags) {
       row.cells.back() = FormatFlags(spec_column.enumeration,
                                      static_cast<std::uint32_t>(*value));
@@ -669,7 +677,10 @@ std::expected<NormalizedTable, std::string> NormalizeTableText(
       header[index] = spec.columns[column].name;
       ++normalized.renamed_columns;
     }
-    if (spec.columns[column].type != ColumnType::kEnum) continue;
+    const auto& field = spec.columns[column];
+    if (field.type != ColumnType::kEnum &&
+        !(field.type == ColumnType::kInteger && !field.enumeration.empty()))
+      continue;
     for (std::size_t row = 0; row < checked->size(); ++row) {
       auto& cell = records->at(row + 1).fields[index];
       const auto& canonical = checked->at(row).cells[column];
@@ -699,6 +710,9 @@ JsonDocument ColumnSchema(const ColumnSpec& column) {
   if (column.type == ColumnType::kInteger) {
     entry["minimum"] = column.minimum;
     entry["maximum"] = column.maximum;
+    for (const auto& value : column.enumeration) {
+      entry["named_values"][std::to_string(value.code)] = value.name;
+    }
   }
   if (column.type == ColumnType::kReference) {
     entry["references"] = std::string(column.references);

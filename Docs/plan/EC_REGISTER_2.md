@@ -94,7 +94,7 @@ Partial typed adoptions that do **not** retire any row above:
   banking are unchanged. Stock replays keep their fingerprints, and stock and authored native-only unlocks were
   learned, used, saved and reloaded through controller play (#646); category adapters remain #647 (§4.4).
 - **G01904 actions (#499/#647):** catalogs own names, categories, behavior and hit rules. Presentation resolves
-  named effects beyond package 255. Hit count and field widths keep EC-04-T-ACTION open.
+  named effects beyond package 255. Actions can add hits beyond the imported pair; field widths remain open.
 
 For every row, retirement requires:
 1. Trace and migrate producers, consumers, callbacks, persistence and cleanup to

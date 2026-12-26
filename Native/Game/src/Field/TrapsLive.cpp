@@ -30,8 +30,6 @@ namespace {
 using VS::Field::TrapPanelHit;
 using VS::Field::TrapPanelTarget;
 
-constexpr std::size_t kActionHitCount = 2;
-
 // Cross-slice calls: retarget when those rows are promoted.
 VS::Battle::ActorStats* PlayerStats() {
   return VS::Battle::characterState != nullptr
@@ -113,7 +111,8 @@ std::optional<PanelInputs> ReadPanelInputs(
     WarnRefusal(rule, "null record");
     return std::nullopt;
   }
-  if (hit_index < 0 || static_cast<std::size_t>(hit_index) >= kActionHitCount) {
+  if (hit_index < 0 ||
+      static_cast<std::size_t>(hit_index) >= action->hits.size()) {
     WarnRefusal(rule, "hit index outside the action's hits");
     return std::nullopt;
   }

@@ -476,9 +476,16 @@ constexpr std::array kHitColumns{
         .references = "actions",
         .description = "The action the hit belongs to.",
     },
-    EnumColumn("slot", kSlots,
-               "Which of the action's two hits. An absent hit is an all-zero "
-               "word, so only hits that do something have a row."),
+    ColumnSpec{.name = "slot",
+               .type = ColumnType::kInteger,
+               .minimum = 0,
+               .maximum = std::numeric_limits<int>::max() - 1,
+               .references = {},
+               .description =
+                   "Zero-based hit order: first (0), second (1), then 2, 3 "
+                   "and so on. Either original slot may be absent. "
+                   "Additional slots start at 2 and cannot skip numbers.",
+               .enumeration = kSlots},
     EnumColumn(
         "effect", kEffects,
         "What the hit does to each target it lands on, using the stat "
@@ -608,7 +615,7 @@ constexpr TableSpec kActionsSpec = {
 };
 constexpr TableSpec kActionHitsSpec = {
     .name = "action-hits",
-    .description = "Each action's hits; an action has at most two.",
+    .description = "Each action's hits, resolved in slot order.",
     .columns = kHitColumns,
     .key = kHitKey,
 };
@@ -673,7 +680,6 @@ std::expected<ActionCatalog, std::string> FromRows(
         .area = {{byte(kAreaXColumn), byte(kAreaYColumn), byte(kAreaZColumn)},
                  byte(kAreaShapeColumn),
                  byte(kAreaAngleColumn)},
-        .hits = {},
     };
     ActionRule* stored = nullptr;
     if (has_legacy_id) {
@@ -696,7 +702,15 @@ std::expected<ActionCatalog, std::string> FromRows(
     return std::unexpected(CellError(kActionsPath, 1, "legacy_id",
                                      "missing required action index"));
   }
-  for (const auto& row : hits) {
+  // Grow from actual rows, never from the largest authored slot number.
+  std::vector<const TableRow*> ordered;
+  ordered.reserve(hits.size());
+  for (const auto& row : hits) ordered.push_back(&row);
+  std::ranges::sort(ordered, {}, [](const TableRow* row) {
+    return row->values[kHitSlotColumn];
+  });
+  for (const auto* entry : ordered) {
+    const auto& row = *entry;
     const auto owner = by_id.find(row.cells[kHitActionColumn]);
     if (owner == by_id.end()) {
       return std::unexpected(CellError(row.source, row.line, "action",
@@ -719,8 +733,22 @@ std::expected<ActionCatalog, std::string> FromRows(
           CellError(row.source, row.line, "effect",
                     "an all-zero hit is no hit; remove the row instead"));
     }
-    owner->second->hits[static_cast<std::size_t>(row.values[kHitSlotColumn])] =
-        hit;
+    auto& sequence = owner->second->hits;
+    const auto slot = static_cast<std::size_t>(row.values[kHitSlotColumn]);
+    if (slot > sequence.size()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "slot",
+                    std::format("action '{}' is missing hit slot {}",
+                                owner->first, sequence.size())));
+    }
+    if (slot == sequence.size()) {
+      sequence.push_back(hit);
+    } else if (sequence[slot]) {
+      return std::unexpected(
+          CellError(row.source, row.line, "slot", "duplicate hit slot"));
+    } else {
+      sequence[slot] = hit;
+    }
   }
   return catalog;
 }

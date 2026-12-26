@@ -459,7 +459,8 @@ std::expected<ImportedActions, std::string> DecodeActions(
                                           : 0);
     rule.range = VolumeOf(record, kRangeOffset, kRangeShapeOffset);
     rule.area = VolumeOf(record, kAreaOffset, kAreaShapeOffset);
-    for (std::size_t slot = 0; slot < Content::kActionHitSlots; ++slot) {
+    for (std::size_t slot = 0; slot < Content::kImportedActionHitSlots;
+         ++slot) {
       rule.hits[slot] =
           HitOf(Read(record, kHitOffset + slot * kWordBytes, kWordBytes));
     }
@@ -553,8 +554,14 @@ std::expected<std::vector<std::byte>, std::string> ReconstructActionSource(
            kHalfBytes);
     Append(bytes, std::bit_cast<std::uint32_t>(original.reserved10),
            kWordBytes);
-    for (std::size_t slot = 0; slot < rule.hits.size(); ++slot) {
-      const auto& hit = rule.hits[slot];
+    if (rule.hits.size() > Content::kImportedActionHitSlots) {
+      return std::unexpected(
+          std::format("action '{}': {} hits exceed the original record",
+                      rule.id, rule.hits.size()));
+    }
+    for (std::size_t slot = 0; slot < Content::kImportedActionHitSlots;
+         ++slot) {
+      const auto hit = slot < rule.hits.size() ? rule.hits[slot] : std::nullopt;
       const auto word = hit ? HitWord(*hit) : 0;
       // A zero word means no hit, not a present hit with zero fields.
       if (HitOf(word) != hit) {

@@ -110,11 +110,13 @@ struct Actor final : b::ResolutionActor {
   std::array<std::int16_t, 7> Affinities() override { return affinities; }
 };
 struct Definition final : b::ResolutionDefinition {
-  std::array<b::ResolutionDescriptor, 2> hits{};
+  std::vector<b::ResolutionDescriptor> hits =
+      std::vector<b::ResolutionDescriptor>(2);
   std::uint8_t category{};
   bool redirects{};
   b::PreviewVolume range{7, 0, 0, {255, 128, 64}, 0, {}};
   b::PreviewVolume area{255, 0, 0, {7, 8, 9}, 255, {}};
+  std::size_t HitCount() const override { return hits.size(); }
   b::ResolutionDescriptor Hit(int index) override {
     return hits.at(static_cast<std::size_t>(index));
   }
@@ -345,6 +347,18 @@ TEST_CASE("Resolution caches source owner but refreshes counts and descriptors",
   CHECK(w.paid == &w.actors[0]);
   CHECK(w.source == w.result);
   CHECK(w.events == std::vector<int>{1, 40, 50, 60, 70, 51, 61, 70, 80, 91});
+}
+TEST_CASE("Resolution dispatches later hit slots once in authored order",
+          "[action-preview][action-hits]") {
+  World w;
+  w.definition.hits.resize(4);
+  for (auto& hit : w.definition.hits) hit.prerequisite = 6;
+  REQUIRE(w.Run(1));
+  std::vector<int> effects;
+  for (const auto event : w.events) {
+    if (event >= 60 && event < 70) effects.push_back(event);
+  }
+  CHECK(effects == std::vector<int>{60, 61, 62, 63});
 }
 TEST_CASE("Cancellation reads cached stats and fresh target identity",
           "[action-preview][F00514]") {
@@ -1435,6 +1449,20 @@ TEST_CASE("Physical action resolution retains the ninth target part",
   CHECK(hit.limb == 8);
   CHECK(hit.limbs.back().hp > 0);
   CHECK(result.actors.at(1).limbs.back().damage.armor.current_dp < 300);
+}
+
+TEST_CASE(
+    "A physical action with an extra hit cannot use the single-hit ticket",
+    "[combat-rules][action-hits]") {
+  PhysicalFixture f;
+  REQUIRE(b::IsPhysicalCombatRule(f.rule));
+  const auto original = f.rule.hits.front();
+  f.rule.hits.push_back(original);
+  f.rule.hits.push_back(std::nullopt);
+  CHECK_FALSE(b::IsPhysicalCombatRule(f.rule));
+  CombatRandom random;
+  CHECK_FALSE(b::ResolvePhysicalAction(f.intent, f.Inputs(random), true));
+  CHECK(random.draws.empty());
 }
 
 TEST_CASE("Physical rules refuse stale identities before consuming random",

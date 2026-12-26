@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 // How battle AI actors classify each other, and an actor's temporary alliance
 // with Ashley. The battle runtime owns the actor AI table; these policies only
@@ -198,9 +199,8 @@ struct ReactionHit {
 // An applied action (actionStatApplication, 74088.c:467).
 struct AppliedAction {
   int action = 0;
-  // Each hit definition's prerequisite function (effect bits 7-12); nothing
-  // for an action outside the action table.
-  std::optional<std::array<std::uint8_t, 2>> hit_prerequisites;
+  // Absent only when the referenced action could not be resolved.
+  std::optional<std::vector<std::uint8_t>> hit_prerequisites;
   // The acting actor's own entry.
   ReactionHit acting;
   std::span<const ReactionHit> targets;

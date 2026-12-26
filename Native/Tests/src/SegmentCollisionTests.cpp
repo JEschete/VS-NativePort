@@ -113,8 +113,7 @@ struct ActionTraceFixture : SegmentFixture {
     auto& rule = actions.definitions.actions[kAction];
     rule.kind = rule.cost = rule.recovery_delay = 0;
     rule.behavior = VS::Content::kBehaviorHitsFirstObstruction;
-    rule.hits = {};
-    rule.hits[0].emplace().prerequisite = 1;
+    rule.hits = {VS::Content::ActionHit{.prerequisite = 1}};
     actions.Publish();
     VS::Battle::actionState = owned_state.get();
     VS::Actors::boneMatrixScratch = {};

@@ -572,6 +572,56 @@ TEST_CASE(
   CHECK_FALSE(content::ParseActionCatalog(csv, hits));
 }
 
+TEST_CASE(
+    "Action hit slots extend in order and refuse sparse or duplicate aliases",
+    "[action-catalog][action-hits]") {
+  const ActionTables tables;
+  const auto extra = [](std::string_view slot) {
+    return std::format(
+        "action.move-ab,{},apply-strength-up,always-1,gem-modifier,none,0,none,"
+        "light\n",
+        slot);
+  };
+  const auto parsed = content::ParseActionCatalog(
+      tables.actions, tables.hits + extra("3") + extra("2"));
+  REQUIRE(parsed);
+  if (!parsed) return;
+  const auto& rule = parsed->actions[kFirstWithHit];
+  REQUIRE(rule.hits.size() == 4);
+  CHECK(content::HitAt(rule, 3).effect == content::HitEffect::kApplyStrengthUp);
+  CHECK(content::ParseActionCatalog(
+            tables.actions, content::FormatActionHits(*parsed)) == *parsed);
+  auto imported = support::SyntheticActions();
+  imported.definitions = *parsed;
+  CHECK_FALSE(extract::ReconstructActionSource(imported));
+  CHECK_FALSE(
+      content::ParseActionCatalog(tables.actions, tables.hits + extra("0")));
+  CHECK_FALSE(
+      content::ParseActionCatalog(tables.actions, tables.hits + extra("3")));
+  CHECK_FALSE(content::ParseActionCatalog(tables.actions,
+                                          tables.hits + extra("2147483646")));
+}
+
+TEST_CASE("An action layer adds a third hit without replacing the first two",
+          "[action-catalog][action-hits][live]") {
+  support::ActionRoot root;
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  root.Write("mod/catalogs/battle/action-hits.csv",
+             "action,slot,effect,prerequisite,hit_function,stat_calculator,"
+             "stat_factor,damage_type,affinity\n"
+             "action.move-ab,2,recover-hp,always-1,gem-modifier,item-recovery,"
+             "37,none,light\n");
+  root.Open();
+  const auto* rule = battle::LiveActionRule(kFirstWithHit);
+  REQUIRE(rule != nullptr);
+  REQUIRE(rule->hits.size() == 3);
+  CHECK(rule->hits[0] == root.definitions.actions[kFirstWithHit].hits[0]);
+  CHECK(rule->hits[1] == root.definitions.actions[kFirstWithHit].hits[1]);
+  CHECK(content::HitAt(*rule, 2).stat_factor == 37);
+}
+
 TEST_CASE("Action layer reaches the live table and a missing catalog",
           "[action-catalog][live]") {
   support::ActionRoot root;

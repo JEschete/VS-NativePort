@@ -107,7 +107,7 @@ struct CombatActionResult {
   CombatActionIntent intent;
   std::uint8_t affinity{}, damage_type{};
   Content::ActionCategoryRef category{};
-  std::array<std::uint8_t, 2> hit_prerequisites{};
+  std::vector<std::uint8_t> hit_prerequisites;
   std::uint32_t availability{};
   CombatHitResult source;
   std::vector<CombatHitResult> hits;

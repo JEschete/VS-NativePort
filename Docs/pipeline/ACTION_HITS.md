@@ -12,7 +12,8 @@ schema descriptions give the short form. The formulas come from the native battl
 rounds toward zero. "User" is the actor performing the action. "Target" is the actor or limb a hit is resolved
 against.
 
-**Order.** Each hit (first, then second) is resolved in turn. The `prerequisite` chooses one of these paths:
+**Order.** Resolve by `slot`: optional `first` (0) and `second` (1), then consecutive slots 2, 3, ...
+Extra hits cannot be exported. `prerequisite` selects the path:
 
 - `never-0`: the hit is skipped.
 - `never-1`, `never-2`, `never-3` (direct): the effect is applied once to the first target. There is no check and
@@ -26,7 +27,7 @@ against.
 
 | Value | Accepts |
 |---|---|
-| `always-0`, `always-1`, `unused-0` to `-2` | Every target. Exception: `always-0` on the second hit skips a target whose first hit was cancelled. |
+| `always-0`, `always-1`, `unused-0` to `-2` | Every target. Exception: `always-0` on any follow-up skips a cancelled target. |
 | `undead`, `not-undead` | Only targets of that enemy class. |
 | `can-apply-X` | Targets that can receive status X: the status rule exists, the target is not immune to it, and none of the rule's blocking statuses is active. |
 | `can-apply-equipment-up`/`-down` | As `can-apply-X`, and the target also has armor, a shield or a blade. |

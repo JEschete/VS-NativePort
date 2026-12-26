@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "table": "action-hits",
-  "description": "Each action's hits; an action has at most two.",
+  "description": "Each action's hits, resolved in slot order.",
   "key": ["action", "slot"],
   "columns": [
     {
@@ -18,13 +18,14 @@
     },
     {
       "name": "slot",
-      "type": "enum",
-      "enum": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483646,
+      "named_values": {
         "0": "first",
         "1": "second"
       },
-      "legacy_numeric_aliases": true,
-      "description": "Which of the action's two hits. An absent hit is an all-zero word, so only hits that do something have a row."
+      "description": "Zero-based hit order: first (0), second (1), then 2, 3 and so on. Either original slot may be absent. Additional slots start at 2 and cannot skip numbers."
     },
     {
       "name": "effect",

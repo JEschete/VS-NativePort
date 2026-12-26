@@ -140,6 +140,7 @@ struct LiveDefinition final : ResolutionDefinition {
   explicit LiveDefinition(const VS::Content::ActionRule& value)
       : definition(value) {}
   const VS::Content::ActionRule& definition;
+  std::size_t HitCount() const override { return definition.hits.size(); }
   ResolutionDescriptor Hit(int hit) override {
     const auto value =
         VS::Content::HitAt(definition, static_cast<std::size_t>(hit));

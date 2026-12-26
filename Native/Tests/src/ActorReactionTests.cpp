@@ -122,7 +122,8 @@ class FakeReactionHost final : public ai::ActorReactionHost {
 
 // An action by `source` hitting each of `targets`.
 ai::AppliedAction Action(int source, const Hits& targets,
-                         std::array<std::uint8_t, 2> prerequisites = {0, 0}) {
+                         const std::vector<std::uint8_t>& prerequisites = {0,
+                                                                           0}) {
   return {.action = 42,
           .hit_prerequisites = prerequisites,
           .acting = {.actor = source},
@@ -144,7 +145,7 @@ TEST_CASE(
     "Action reaction ignores a skipped acting entry, Ashley and prerequisite "
     "3 actions",
     "[ai][relations][reaction]") {
-  const int ignored = GENERATE(0, 1, 2, 3);
+  const int ignored = GENERATE(0, 1, 2, 3, 4);
   FakeReactionHost host;
   host.mode = 1;
   host.beneficial = host.harmful = true;
@@ -154,10 +155,13 @@ TEST_CASE(
   if (ignored == 0) applied.acting.skipped = true;
   if (ignored == 1) host.id = 0;
   if (ignored == 2) {
-    applied.hit_prerequisites = std::array<std::uint8_t, 2>{3, 0};
+    applied.hit_prerequisites = std::vector<std::uint8_t>{3, 0};
   }
   if (ignored == 3) {
-    applied.hit_prerequisites = std::array<std::uint8_t, 2>{0, 3};
+    applied.hit_prerequisites = std::vector<std::uint8_t>{0, 3};
+  }
+  if (ignored == 4) {
+    applied.hit_prerequisites = std::vector<std::uint8_t>{1, 2, 3};
   }
   CHECK(ai::ApplyActorActionReaction(host, applied));
   CHECK(host.mode == 1);

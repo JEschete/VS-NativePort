@@ -330,7 +330,7 @@ void InspectItemOptions(PlayerObservationState& state) {
       throw std::runtime_error(
           "observed item action exceeds the action catalog");
     }
-    const Content::ActionHit hit = rule->hits[0].value_or(Content::ActionHit{});
+    const Content::ActionHit hit = Content::HitAt(*rule, 0);
     state.item_options.push_back(
         {item.id, static_cast<int>(action), item.count, InspectGameText(*name),
          VS::Battle::LiveActorActionRestrictionFlags(0,

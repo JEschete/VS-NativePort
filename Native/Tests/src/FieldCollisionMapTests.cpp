@@ -862,13 +862,19 @@ TEST_CASE("The live trap binding reads the struck actor's limb",
             &trap.action, nullptr, &trap.struck, 1, 0, resolution) == 119);
   CHECK(VS::Field::CalculateLiveHealingPanelRecovery(
             &trap.action, nullptr, &trap.struck, 1, 0, resolution) == 120);
+  const auto follow_up = trap.action.hits[1];
+  trap.action.hits.push_back(follow_up);
+  CHECK(VS::Field::CalculateLiveTrapPanelDamage(
+            &trap.action, nullptr, &trap.struck, 2, 0, resolution) == 119);
+  CHECK(VS::Field::CalculateLiveHealingPanelRecovery(
+            &trap.action, nullptr, &trap.struck, 2, 0, resolution) == 120);
 }
 
 TEST_CASE("The live trap binding refuses actions, hits, limbs and actors",
           "[field-collision-map][field]") {
   VS::Battle::ResolutionContext resolution{};
   LiveTrap trap;
-  // Defined refusals: no action, a third hit, a limb past six, an empty slot.
+  // Defined refusals: no action, a missing hit, a limb past six, an empty slot.
   CHECK(VS::Field::CalculateLiveTrapPanelDamage(nullptr, nullptr, &trap.struck,
                                                 1, 0, resolution) == 0);
   CHECK(VS::Field::CalculateLiveTrapPanelDamage(

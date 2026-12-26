@@ -363,7 +363,7 @@ bool ApplyActorActionReaction(ActorReactionHost& host,
   if (!applied.hit_prerequisites.has_value()) {
     return Refuse("AI action reaction action is outside the action table");
   }
-  const std::array<std::uint8_t, 2> prerequisites = *applied.hit_prerequisites;
+  const auto& prerequisites = *applied.hit_prerequisites;
   if (std::ranges::find(prerequisites, kNoReactionPrerequisite) !=
       prerequisites.end()) {
     return true;

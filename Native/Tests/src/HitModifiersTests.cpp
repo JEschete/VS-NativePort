@@ -399,6 +399,10 @@ TEST_CASE(
   f.stats.at(1).shield.gems[0].gem_effects = 5;
   CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1,
                                        resolution) == 40);
+  f.action.hits.emplace_back(
+      VS::Content::ActionHit{.effect = Effect::kApplyNumbness});
+  CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 2,
+                                       resolution) == 40);
   f.actors.at(2).weapon_drawn = 0;
   CHECK(battle::DefenseLiveGemHitBonus(nullptr, &f.stats.at(1), -1,
                                        resolution) == 0);

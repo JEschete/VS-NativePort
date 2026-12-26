@@ -314,11 +314,10 @@ std::optional<battle::TargetingActionView> ActionView(int action_id) {
                        "action {} has no published native rule", action_id);
     return std::nullopt;
   }
-  const auto& first_hit = action->hits.front();
+  const auto first_hit = VS::Content::HitAt(*action, 0);
   return battle::TargetingActionView{
       .category = action->category,
-      .effect =
-          first_hit ? first_hit->effect : VS::Content::HitEffect::kUnused0,
+      .effect = first_hit.effect,
       .returns_to_menu_on_cancel =
           (action->behavior & VS::Content::kBehaviorMenuAction) != 0,
       .range = {action->range.extent[0], action->range.extent[1],

@@ -52,6 +52,7 @@ struct ColumnSpec {
   std::int64_t maximum = 0;     // kBytes: the byte count
   std::string_view references;  // kReference only
   std::string_view description;
+  // For integers these are optional names, not a closed domain.
   std::span<const EnumValue> enumeration{};
   std::string_view legacy_name{};
   // An empty value is absent, distinct from numeric zero or named "none".
