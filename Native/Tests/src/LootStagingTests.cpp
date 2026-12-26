@@ -1,7 +1,9 @@
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -138,6 +140,18 @@ void Fill(items::InventoryModel& model, Table table) {
         FAIL("unsupported full-table fixture");
     }
   }
+}
+
+items::InventoryModel::Catalog NativeDropCatalog() {
+  const auto source = support::Catalog()->Definitions();
+  std::vector<VS::Content::ItemDefinition> definitions(source.begin(),
+                                                       source.end());
+  definitions.push_back(
+      {.id = "blade.practice", .kind = VS::Content::ItemKind::kBlade});
+  definitions.push_back(
+      {.id = "consumable.tonic", .kind = VS::Content::ItemKind::kConsumable});
+  return std::make_shared<const VS::Content::ItemCatalog>(
+      Take(VS::Content::ItemCatalog::Create(std::move(definitions))));
 }
 
 VS::Content::RoomLoot AuthoredLoot() {
@@ -533,6 +547,54 @@ TEST_CASE("Chest conversion preserves part identity and empty authored rows",
   CHECK(native.gem.gem.definition == "gem.item-261");
   CHECK(native.misc[0].item.definition.empty());
   CHECK(native.misc[1].item == support::Misc(5));
+}
+
+TEST_CASE("Native-only chest parts and stacks survive staging and claiming",
+          "[loot-native][loot-chest][native-item-drops]") {
+  const auto catalog = NativeDropCatalog();
+  auto chest = AuthoredLoot();
+  if (!chest.weapon) FAIL("missing weapon fixture");
+  chest.weapon->blade.item = 0;
+  chest.weapon->blade.definition = "blade.practice";
+  chest.items = {VS::Content::RoomLootItem{
+      .difficulty_flags = 3, .count = 4, .definition = "consumable.tonic"}};
+  const auto native = Take(items::ChestLoot(chest, catalog));
+  auto staged =
+      Take(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  auto target =
+      Take(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  const auto weapon = Take(loot::StageWeapon(native.weapon, staged));
+  const auto stack = Take(loot::StageMiscItem(native.misc[0], staged));
+  Take(loot::ClaimStagedItem(target, weapon, staged));
+  Take(loot::ClaimStagedItem(target, stack, staged));
+  CHECK(target.State().blades.at(0).item.definition == "blade.practice");
+  CHECK(target.State().misc.at(0).item ==
+        items::MiscItem{"consumable.tonic", 4});
+  CHECK_FALSE(staged.Check(weapon));
+  CHECK_FALSE(staged.Check(stack));
+  CHECK_FALSE(target.ToInventoryRecords());
+}
+
+TEST_CASE(
+    "Added guaranteed items leave the random result and draw count intact",
+    "[loot-native][drop-rules][native-item-drops]") {
+  const auto catalog = NativeDropCatalog();
+  items::BattleLoot result;
+  Draw random;
+  const items::MiscItemDrop candidate{.drop_rate = 255,
+                                      .definition = "consumable.tonic"};
+  const std::vector<items::MiscItemStack> stacks{
+      {323, 2}, {}, {.count = 4, .definition = "consumable.tonic"}};
+  REQUIRE(items::CopyGuaranteedEnemyItemDrops(result, stacks, *catalog));
+  REQUIRE(items::RollEnemyItemDrop(result, candidate, random, *catalog));
+  CHECK(random.count == 1);
+  REQUIRE(result.misc.size() == 4);
+  CHECK(result.misc[1] == items::LootedItem{});
+  CHECK(result.misc[2].item == items::MiscItem{"consumable.tonic", 4});
+  CHECK(result.misc[3].item == items::MiscItem{"consumable.tonic", 1});
+  CHECK_FALSE(items::CopyGuaranteedEnemyItemDrops(result, {}, *catalog));
+  REQUIRE(result.misc.size() == 3);
+  CHECK(result.misc[2].item == items::MiscItem{"consumable.tonic", 1});
 }
 
 TEST_CASE("Authored chest equipment stages and claims without legacy records",

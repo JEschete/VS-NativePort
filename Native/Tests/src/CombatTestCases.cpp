@@ -836,16 +836,9 @@ struct EnemyLootFixture : LootInventoryFixture {
   }
 
   void SetGuaranteed(int count) {
-    stats.drop_item = {};
-    stats.second_drop_item = {};
-    if (count > 0) {
-      stats.drop_item.id = 323;
-      stats.drop_item.count = 2;
-    }
-    if (count > 1) {
-      stats.second_drop_item.id = 324;
-      stats.second_drop_item.count = 3;
-    }
+    stats.guaranteed_items.clear();
+    if (count > 0) stats.guaranteed_items.push_back({323, 2});
+    if (count > 1) stats.guaranteed_items.push_back({324, 3});
   }
 
   void CheckQueued(int guaranteed, bool /*candidate*/, bool success) {

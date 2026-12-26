@@ -55,7 +55,7 @@ DefenderEquipment ToDefender(const VS::Battle::ActorStats& stats) {
   for (std::size_t i = 0; i < stats.limbs.size(); ++i) {
     auto& limb = defender.limbs[i];
     limb.max_hp = stats.limbs[i].max_hp;
-    limb.name_index = stats.limbs[i].name_index;
+    limb.notice_label = stats.limbs[i].name_index;
     limb.armor = stats.limbs[i].armor;
   }
   if (const auto* actor = BattleActor(stats.actor_id); actor != nullptr) {

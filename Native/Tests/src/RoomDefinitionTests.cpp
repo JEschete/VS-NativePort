@@ -238,7 +238,8 @@ std::vector<content::ZoneRecord> SampleZones() {
 std::vector<content::ItemDefinition> SampleItems() {
   return {{.id = "key.iron-key",
            .legacy_id = kIronKey,
-           .kind = content::ItemKind::kKey}};
+           .kind = content::ItemKind::kKey},
+          {.id = "consumable.tonic", .kind = content::ItemKind::kConsumable}};
 }
 
 // Template 0 of the sample room's zone and of the other zone, as their
@@ -586,6 +587,10 @@ TEST_CASE("A room's references come from the catalogs",
         "room.the-weeping-corridor");
   CHECK(Required(references.IdOf(content::kRoomItemDomain, kIronKey)) ==
         "key.iron-key");
+  CHECK(references.NativeItemKind("consumable.tonic") ==
+        content::ItemKind::kConsumable);
+  CHECK_FALSE(
+      references.LegacyOf(content::kRoomItemDomain, "consumable.tonic"));
   CHECK(Required(references.IdOf(content::kRoomActionDomain, 9)) ==
         "action.gust");
   CHECK_FALSE(references.IdOf(content::kRoomActionDomain, 8).has_value());

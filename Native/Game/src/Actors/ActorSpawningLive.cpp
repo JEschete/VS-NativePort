@@ -665,12 +665,10 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     if (stats == nullptr) {
       return;
     }
-    stats->drop_item.id = details.drop.id;
-    stats->drop_item.count = details.drop.count;
-    stats->second_drop_item.id = details.second_drop.id;
-    stats->second_drop_item.count = details.second_drop.count;
-    stats->random_drop_item.id = details.random_drop.id;
-    stats->random_drop_item.drop_rate = details.random_drop.count;
+    stats->guaranteed_items = details.guaranteed_items;
+    stats->random_drop_item = {.id = details.random_drop.id,
+                               .drop_rate = details.random_drop.count,
+                               .definition = details.random_drop.definition};
   }
 
   void SetTemplateWord(std::size_t slot, std::int32_t word) override {

@@ -58,9 +58,9 @@ conversion preserves unchanged outputs.
 **Current scope:** identity, native name data, layered compilation and native
 inventory/save representation. DataStore validates name references, including
 cached rows. Legacy inventory/card export refuses a used item without an import
-number before writing records. Room/event import-number maps include only
-definitions with an original number; this does not invent an event encoding for
-native-only items.
+number before writing records. [Room loot and placement drops](ROOMS.md) resolve
+native-only definitions separately from the original-number maps; event operands
+and locks that require import numbers still reject such definitions.
 
 Equipment carries the same identity. `Items::EquipmentPart` holds its item
 `definition` and `kind`; its numeric `id` is an import mapping only, and

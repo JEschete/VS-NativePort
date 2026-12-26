@@ -470,12 +470,7 @@ struct SpawnedState {
   friend bool operator==(const SpawnedState&, const SpawnedState&) = default;
 };
 
-struct ItemDrop {
-  std::uint16_t id = 0;
-  std::uint8_t count = 0;
-
-  friend bool operator==(const ItemDrop&, const ItemDrop&) = default;
-};
+using ItemDrop = Items::MiscItemStack;
 
 // A room's enemy placement as its spawn reads it.
 struct RoomSpawn {
@@ -484,8 +479,7 @@ struct RoomSpawn {
   // The tile, surface and facing quadrant (0..3).
   SpawnPlacement placement;
   Content::RoomEnemyAi ai;
-  ItemDrop drop;
-  ItemDrop second_drop;
+  std::vector<ItemDrop> guaranteed_items{};
   // The random drop: the item and its drop rate.
   ItemDrop random_drop;
   // The disposition code (Content::RoomDisposition), which the actor keeps
@@ -511,8 +505,7 @@ struct SpawnDetails {
   std::uint8_t facing = 0;
   std::uint8_t spawn_byte = 0;
   std::uint8_t room_spawn_index = 0;
-  ItemDrop drop;
-  ItemDrop second_drop;
+  std::vector<ItemDrop> guaranteed_items{};
   ItemDrop random_drop;
   Content::RoomEnemyAi ai;
   std::int32_t ai_settings = 0;

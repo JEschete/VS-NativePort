@@ -174,8 +174,7 @@ struct ActorStats {
   std::uint8_t is_analyzed : 1;
   std::uint8_t recovery_delay_bonus;
   std::uint8_t actor_id;
-  VS::Items::MiscItemStack drop_item;
-  VS::Items::MiscItemStack second_drop_item;
+  std::vector<VS::Items::MiscItemStack> guaranteed_items;
   VS::Items::MiscItemDrop random_drop_item;
 
   void ResizeBodyParts(std::size_t count) {

@@ -610,14 +610,14 @@ struct ContainerData {
 struct MiscItemStack {
   std::uint16_t id{};
   std::uint8_t count{};
-  std::uint8_t reserved03{};
+  std::string definition{};
   friend bool operator==(const MiscItemStack&, const MiscItemStack&) = default;
 };
 
 struct MiscItemDrop {
   std::uint16_t id{};
   std::uint8_t drop_rate{};
-  std::uint8_t reserved03{};
+  std::string definition{};
   friend bool operator==(const MiscItemDrop&, const MiscItemDrop&) = default;
 };
 
@@ -640,9 +640,8 @@ struct EquipmentDropChances {
 
 inline constexpr std::size_t kLootArmorSlots = 2;
 inline constexpr std::size_t kLootItemSlots = 3;
-// The two guaranteed drops fill item slots 0-1 and the random drop slot 2.
+// Original MPD placements and script commands have two guaranteed slots.
 inline constexpr std::size_t kGuaranteedDropCount = 2;
-inline constexpr std::size_t kRandomDropSlot = 2;
 
 // What item rules read of a battle action (decomp: vs_action_t).
 inline constexpr std::uint8_t kSpellActionType = 1;
@@ -660,8 +659,7 @@ struct ItemAction {
 // The equipment of an actor that is hit (decomp: vs_battle_actorStats).
 struct DefenderLimb {
   std::int32_t max_hp{};
-  // The limb's name, which also labels its armour's stat-change notices.
-  std::uint8_t name_index{};
+  std::int32_t notice_label{};
   ArmorLoadout armor{};
 };
 
@@ -746,10 +744,6 @@ inline constexpr std::size_t kContainerDataBladesOffset = 0xA00;
 static_assert(offsetof(ContainerData, blades) == kContainerDataBladesOffset);
 inline constexpr std::size_t kContainerDataMiscOffset = 0x3800;
 static_assert(offsetof(ContainerData, misc) == kContainerDataMiscOffset);
-inline constexpr std::size_t kMiscItemStackBytes = 0x4;
-static_assert(sizeof(MiscItemStack) == kMiscItemStackBytes);
-inline constexpr std::size_t kMiscItemDropBytes = 0x4;
-static_assert(sizeof(MiscItemDrop) == kMiscItemDropBytes);
 inline constexpr std::size_t kLootedWeaponBytes = 0xAC;
 inline constexpr std::size_t kLootedBladeBytes = 0x30;
 inline constexpr std::size_t kLootedGripBytes = 0x14;

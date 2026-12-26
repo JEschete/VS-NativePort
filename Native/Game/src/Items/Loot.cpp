@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "Core/Diagnostics.hpp"
@@ -105,14 +106,17 @@ bool RollArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
   return true;
 }
 
-std::optional<MiscItem> MiscDrop(std::uint16_t id, std::uint8_t count,
+std::optional<MiscItem> MiscDrop(std::uint16_t id, std::string_view identity,
+                                 std::uint8_t count,
                                  const Content::ItemCatalog& catalog) {
-  if (id == 0 || count == 0) return std::nullopt;
-  const auto reference = catalog.FindLegacy(id);
+  if ((id == 0 && identity.empty()) || count == 0) return std::nullopt;
+  const auto reference =
+      identity.empty() ? catalog.FindLegacy(id) : catalog.Find(identity);
   const auto* definition = reference ? catalog.Get(*reference) : nullptr;
-  if (definition == nullptr ||
+  if (definition == nullptr || (!identity.empty() && id != 0) ||
       definition->kind < Content::ItemKind::kConsumable) {
-    Core::LogWarn("items", "Loot item {} has no miscellaneous definition", id);
+    Core::LogWarn("items", "Invalid miscellaneous loot '{}' (import {})",
+                  identity, id);
     return std::nullopt;
   }
   return MiscItem{.definition = definition->id, .count = count};
@@ -159,17 +163,20 @@ bool RollEnemyArmorDrop(std::span<LootedArmor, kLootArmorSlots> looted,
 
 // decomp: BATTLE.PRG dropMisc (src/BATTLE/BATTLE.PRG/146C.c:1327; was
 // _dropMisc)
-bool CopyGuaranteedEnemyItemDrops(
-    BattleLoot& looted,
-    std::span<const MiscItemStack, kGuaranteedDropCount> base,
-    const Content::ItemCatalog& catalog) {
+bool CopyGuaranteedEnemyItemDrops(BattleLoot& looted,
+                                  std::span<const MiscItemStack> base,
+                                  const Content::ItemCatalog& catalog) {
+  // The random result follows all guaranteed slots, including empty ones.
+  LootedItem random;
+  if (!looted.misc.empty()) random = std::move(looted.misc.back());
+  looted.misc.assign(std::max(kGuaranteedDropCount, base.size()) + 1, {});
+  looted.misc.back() = std::move(random);
   bool dropped = false;
-  for (std::size_t i = 0; i < kGuaranteedDropCount; ++i) {
-    auto& item = looted.misc[i];
-    item = {};
-    const auto value = MiscDrop(base[i].id, base[i].count, catalog);
+  for (std::size_t i = 0; i < base.size(); ++i) {
+    const auto value =
+        MiscDrop(base[i].id, base[i].definition, base[i].count, catalog);
     if (!value) continue;
-    item = {.difficulty_flags = kLootDropped, .item = *value};
+    looted.misc[i] = {.difficulty_flags = kLootDropped, .item = *value};
     dropped = true;
   }
   return dropped;
@@ -180,13 +187,14 @@ bool CopyGuaranteedEnemyItemDrops(
 bool RollEnemyItemDrop(BattleLoot& looted, const MiscItemDrop& base,
                        ItemRandom& random,
                        const Content::ItemCatalog& catalog) {
-  if (base.id == 0 || !DrawDrops(LegacyDropChance(base.drop_rate), random)) {
+  if ((base.id == 0 && base.definition.empty()) ||
+      !DrawDrops(LegacyDropChance(base.drop_rate), random)) {
     return false;
   }
-  const auto value = MiscDrop(base.id, 1, catalog);
+  const auto value = MiscDrop(base.id, base.definition, 1, catalog);
   if (!value) return false;
-  looted.misc[kRandomDropSlot] = {.difficulty_flags = kLootDropped,
-                                  .item = *value};
+  if (looted.misc.size() < kLootItemSlots) looted.misc.resize(kLootItemSlots);
+  looted.misc.back() = {.difficulty_flags = kLootDropped, .item = *value};
   return true;
 }
 

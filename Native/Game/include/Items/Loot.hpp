@@ -35,7 +35,7 @@ struct EnemyDrops {
   AccessorySpawnLoadout accessory{};
   std::vector<ArmorLoadout> limb_armor = std::vector<ArmorLoadout>(kLimbCount);
   EquipmentDropChances equipment_drop_chances{};
-  std::array<MiscItemStack, kGuaranteedDropCount> guaranteed_items{};
+  std::vector<MiscItemStack> guaranteed_items{};
   MiscItemDrop random_item{};
 };
 
@@ -123,12 +123,11 @@ class ChestStateHost {
 [[nodiscard]] bool RollEnemyArmorDrop(
     std::span<LootedArmor, kLootArmorSlots> looted, const ArmorLoadout& base,
     ItemRandom& random, const Content::ItemCatalog& catalog);
-// Copies both guaranteed items (item slots 0-1) without drawing.
+// Copies guaranteed items in placement order without drawing.
 [[nodiscard]] bool CopyGuaranteedEnemyItemDrops(
-    BattleLoot& looted,
-    std::span<const MiscItemStack, kGuaranteedDropCount> base,
+    BattleLoot& looted, std::span<const MiscItemStack> base,
     const Content::ItemCatalog& catalog);
-// The random item takes item slot 2; an absent item draws nothing.
+// The random item follows the guaranteed slots; an absent item draws nothing.
 [[nodiscard]] bool RollEnemyItemDrop(BattleLoot& looted,
                                      const MiscItemDrop& base,
                                      ItemRandom& random,

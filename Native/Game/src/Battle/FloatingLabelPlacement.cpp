@@ -650,6 +650,7 @@ std::optional<std::int32_t> QueueEquipmentStatChange(
   for (const auto& [kind, word] : kFirstWord) {
     if (kind == equipment_kind) first_word = word;
   }
+  if (!std::in_range<std::uint8_t>(first_word)) return std::nullopt;
   std::int32_t stacked = 0;
   const std::int32_t count = queue.LabelCount();
   for (std::int32_t index = 0; index < count; ++index) {

@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MpdFields.hpp"
 #include "Content/MpdFile.hpp"
@@ -637,6 +638,73 @@ TEST_CASE("A placement names its enemy and the zone template it came from",
   unnamed["placements"][0].erase("enemy");
   CHECK(ErrorOf(content::RoomGameplayOf(unnamed, references, "gameplay")) ==
         "gameplay.placements[0].enemy is missing");
+}
+
+TEST_CASE(
+    "Native chest identities round-trip as names and cannot become MPD zero",
+    "[content-tables][mpd][room-play][native-item-drops]") {
+  auto references = SampleReferences();
+  REQUIRE(
+      references.AddNativeItem("blade.practice", content::ItemKind::kBlade));
+  REQUIRE(references.AddNativeItem("consumable.tonic",
+                                   content::ItemKind::kConsumable));
+  auto json = Required(content::RoomGameplayJson(BoundGameplay(), references));
+  auto& blade = json["loot"]["weapon"]["blade"];
+  blade["item"] = "blade.practice";
+  blade.erase("sub_id");
+  json["loot"]["items"][0]["item"] = "consumable.tonic";
+  auto records =
+      Required(content::RoomGameplayOf(json, references, "gameplay"));
+  CHECK(Required(content::RoomGameplayJson(records, references)) == json);
+  CHECK_THAT(EncodeError(records), ContainsSubstring("blade.practice"));
+  if (!records.loot) FAIL("missing native chest");
+  records.loot->weapon.reset();
+  CHECK_THAT(EncodeError(records), ContainsSubstring("consumable.tonic"));
+  blade["sub_id"] = 1;
+  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+             ContainsSubstring("ambiguous native item"));
+}
+
+TEST_CASE(
+    "Enemy drops preserve named stacks, added guarantees and the random roll",
+    "[content-tables][mpd][room-play][native-item-drops]") {
+  auto references = SampleReferences();
+  REQUIRE(references.AddNativeItem("consumable.tonic",
+                                   content::ItemKind::kConsumable));
+  auto json = Required(content::RoomGameplayJson(BoundGameplay(), references));
+  auto& placement = json["placements"][0];
+  placement["random_drop"]["item"] = "consumable.tonic";
+  auto records =
+      Required(content::RoomGameplayOf(json, references, "gameplay"));
+  CHECK_THAT(EncodeError(records), ContainsSubstring("consumable.tonic"));
+  placement["additional_drops"] = content::JsonDocument::array(
+      {{{"item", "consumable.tonic"}, {"count", 7}}});
+  records = Required(content::RoomGameplayOf(json, references, "gameplay"));
+  CHECK(Required(content::RoomGameplayJson(records, references)) == json);
+  CHECK_THAT(EncodeError(records), ContainsSubstring("additional drops"));
+  placement["additional_drops"][0]["count"] = 256;
+  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+             ContainsSubstring("additional drop count"));
+}
+
+TEST_CASE("Loot cannot borrow an unknown identity or put a blade in a stack",
+          "[content-tables][mpd][room-play][native-item-drops]") {
+  auto references = SampleReferences();
+  REQUIRE(
+      references.AddNativeItem("blade.practice", content::ItemKind::kBlade));
+  REQUIRE_FALSE(references.Add("item", 100, "blade.practice"));
+  auto json = Required(content::RoomGameplayJson(BoundGameplay(), references));
+  auto& name = json["loot"]["items"][0]["item"];
+  name = "consumable.missing";
+  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+             ContainsSubstring("unknown item id"));
+  name = "blade.practice";
+  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+             ContainsSubstring("not a miscellaneous item"));
+  name = 323;
+  json["loot"]["weapon"]["grip"]["item"] = "blade.practice";
+  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+             ContainsSubstring("wrong equipment kind"));
 }
 
 TEST_CASE("An enemy placed by its definition alone has no MPD form",

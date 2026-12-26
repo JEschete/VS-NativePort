@@ -332,7 +332,7 @@ ItemsStatus GrowDefenderEquipmentRatings(const ItemAction& action,
   auto& limb = defender.limbs[selected];
   const auto status =
       GrowStruckPart(action, limb.armor.armor, attacker,
-                     {limb.name_index, defender.shows_notices}, host);
+                     {limb.notice_label, defender.shows_notices}, host);
   RebuildArmorClassAffinity(limb.armor);
   return status;
 }

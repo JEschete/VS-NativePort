@@ -136,13 +136,19 @@ Items::ItemHandle PartHandle(const Items::InventoryModel& inventory,
   if (!part) host.Refuse("loot component is missing");
   return *part;
 }
-std::uint16_t NameId(const Items::InventoryModel& inventory,
-                     std::string_view definition, LootTerminalHost& host) {
+const Content::ItemDefinition& LootDefinition(
+    const Items::InventoryModel& inventory, std::string_view definition,
+    LootTerminalHost& host) {
   const auto reference = inventory.Items().Find(definition);
   const auto* item = reference ? inventory.Items().Get(*reference) : nullptr;
   if (item == nullptr) host.Refuse("loot item definition is missing");
-  if (!item->legacy_id) host.Refuse("loot item has no legacy text mapping");
-  return static_cast<std::uint16_t>(*item->legacy_id);
+  return *item;
+}
+std::uint16_t NameId(const Items::InventoryModel& inventory,
+                     std::string_view definition, LootTerminalHost& host) {
+  const auto& item = LootDefinition(inventory, definition, host);
+  if (!item.legacy_id) host.Refuse("loot item has no legacy text mapping");
+  return static_cast<std::uint16_t>(*item.legacy_id);
 }
 std::size_t SelectedRow(LootTerminalHost& host) {
   const auto& cursor = host.Runtime().cursor;
@@ -558,9 +564,17 @@ void NavigateLoot(LootCursor& cursor, const Input::PadState& buttons) {
 bool ClaimRow(const LootRow& row, LootTerminalHost& host) {
   auto& inventory = host.Workspace().inventory;
   const auto* item = inventory.Misc(row.item);
-  const auto id = item ? NameId(inventory, item->definition, host) : 0;
+  std::optional<std::uint16_t> key;
+  if (item != nullptr) {
+    const auto& definition = LootDefinition(inventory, item->definition, host);
+    if ((definition.kind == Content::ItemKind::kKey ||
+         definition.kind == Content::ItemKind::kSigil) &&
+        definition.legacy_id) {
+      key = static_cast<std::uint16_t>(*definition.legacy_id);
+    }
+  }
   if (!host.ClaimItem(row)) return false;
-  if (id >= kFirstKeyItemId) host.RecordKey(static_cast<std::uint16_t>(id));
+  if (key) host.RecordKey(*key);
   return true;
 }
 bool ClaimAll(LootTerminalHost& host) {

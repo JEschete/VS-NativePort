@@ -34,8 +34,8 @@
          "properties": {"zone": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "The zone number (catalogs/world/zone-rooms.csv; Content/RoomGameplay.hpp RoomSlotRef)."}, "slot": {"type": "integer", "minimum": -1, "maximum": 65535, "description": "The room's slot in its zone (zone-rooms.csv). Only a minimap record holds -1, its slot being its map number - 1 (Content/RoomGameplay.hpp RoomMinimapRoom)."}}}
       ]
     },
-    "item_ref": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An \"item\" domain id (items.csv legacy_id) or the legacy item number."},
-    "loot_item": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/signed"}], "description": "An \"item\" domain id or the raw item value of a loot record."},
+    "item_ref": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An items.csv id or an import number. Loot and enemy drops also accept native-only definitions; locks still require import mappings."},
+    "loot_item": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/signed"}], "description": "An items.csv id or the raw item value of a loot record. Omit sub_id for native-only equipment."},
     "material": {"enum": ["none", "wood", "leather", "bronze", "iron", "hagane", "silver", "damascus"], "description": "Item material (Content/GameplayDomains.hpp kMaterials)."},
     "layered_tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/word", "description": "Tile column along x, 128 world units a tile."}, "z": {"$ref": "#/$defs/word", "description": "Tile row along z, 128 world units a tile."}, "layer": {"$ref": "#/$defs/word", "description": "Floor layer."}}, "description": "A room tile, 128 world units a tile, and its floor layer."},
     "placed_tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/word", "description": "Tile column along x, 128 world units a tile."}, "z": {"$ref": "#/$defs/word", "description": "Tile row along z, 128 world units a tile."}, "layer": {"type": "integer", "minimum": 0, "maximum": 6, "description": "The layer the actor stands on: 0 and 1 are the room's floor layers, 2 + n is moving platform n (Actors/ActorPlacement.cpp PlaceOnLayer). A drop in lands on layer 0."}}, "description": "A tile an actor is placed on, 128 world units a tile, and its layer (Actors/ActorPlacement.cpp PlaceActorInRoom)."},
@@ -266,6 +266,11 @@
         },
         "drop": {"$ref": "#/$defs/drop", "description": "The first guaranteed drop."},
         "second_drop": {"$ref": "#/$defs/drop", "description": "The second guaranteed drop."},
+        "additional_drops": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/drop", "type": "object", "properties": {"count": {"minimum": 1, "maximum": 255, "description": "A nonempty stack."}}, "description": "One further guaranteed item."},
+          "description": "Further guaranteed items in order, before the random drop. These have no MPD representation."
+        },
         "random_drop": {
           "oneOf": [
             {"type": "null"},
@@ -310,7 +315,7 @@
     "gem_effect": {"enum": ["none", "physical-hit-chance-up", "spell-hit-chance-up", "physical-damage-up", "spell-damage-up", "physical-evasion-up", "spell-evasion-up", "physical-damage-taken-down", "spell-damage-taken-down", "weapon-pp-up-shield-pp-down", "evade-strength-down", "evade-intelligence-down", "evade-agility-down", "evade-legs-impaired", "evade-silence", "evade-paralysis", "evade-poison", "evade-numbness"], "description": "A gem's effect (kGemEffects), which works only in the equipment that reads it. In a weapon: physical-hit-chance-up and spell-hit-chance-up add 20 points of hit chance to the wielder's non-spell and spell hits, physical-damage-up and spell-damage-up 5% to their damage. In a shield: physical-evasion-up and spell-evasion-up take 20 points from non-spell hits (except actions 40-53 and the items, 224-255) and spell hits on the holder, physical-damage-taken-down and spell-damage-taken-down 5% from their damage, and each evade-<status> 20 points from hits that apply that status. weapon-pp-up-shield-pp-down: a weapon gains 5% more PP a non-spell hit, a shield 5% less. Hit-chance points count on gem-modifier hits while the holder's weapon is drawn; several gems with one effect count once."},
     "blade_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "strength", "intelligence", "agility", "cost", "damage_type", "cost_type", "recovery_delay", "range", "range_y", "range_z", "attack_shape", "attack_angle", "classes", "affinities", "material"],
+      "required": ["item", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "strength", "intelligence", "agility", "cost", "damage_type", "cost_type", "recovery_delay", "range", "range_y", "range_z", "attack_shape", "attack_angle", "classes", "affinities", "material"],
       "properties": {
         "item": {"$ref": "#/$defs/loot_item", "description": "The blade's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/blade_category", "description": "The blade's category."},
         "max_dp": {"$ref": "#/$defs/signed", "description": "Maximum DP."}, "max_pp": {"$ref": "#/$defs/signed", "description": "Maximum PP."}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."},
@@ -325,7 +330,7 @@
     },
     "grip_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "category", "gem_slots", "strength", "intelligence", "agility", "types"],
+      "required": ["item", "category", "gem_slots", "strength", "intelligence", "agility", "types"],
       "properties": {
         "item": {"$ref": "#/$defs/loot_item", "description": "The grip's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "category": {"$ref": "#/$defs/grip_type", "description": "The grip's type."}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems the grip holds."},
         "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
@@ -334,7 +339,7 @@
     },
     "gem_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "gem_effects", "strength", "intelligence", "agility", "classes", "affinities"],
+      "required": ["item", "gem_effects", "strength", "intelligence", "agility", "classes", "affinities"],
       "properties": {
         "item": {"$ref": "#/$defs/loot_item", "description": "The gem's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "gem_effects": {"$ref": "#/$defs/gem_effect", "description": "The gem's effect."},
         "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
@@ -343,7 +348,7 @@
     },
     "armor_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "gem_slots", "strength", "intelligence", "agility", "types", "classes", "affinities", "material"],
+      "required": ["item", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "gem_slots", "strength", "intelligence", "agility", "types", "classes", "affinities", "material"],
       "properties": {
         "item": {"$ref": "#/$defs/loot_item", "description": "The shield's, armour piece's or accessory's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/worn_category", "description": "The shield's, armour piece's or accessory's category."},
         "max_dp": {"$ref": "#/$defs/signed", "description": "Maximum DP of a shield or armour piece."}, "max_pp": {"$ref": "#/$defs/signed", "description": "Maximum PP of a shield."}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems a shield holds."},

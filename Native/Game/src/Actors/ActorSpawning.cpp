@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "Actors/ActorRoster.hpp"
 #include "Actors/BattleActorState.hpp"
@@ -499,11 +501,17 @@ const char* SpawnRefusalText(SpawnRefusal refusal) {
 
 RoomSpawn RoomSpawnOf(std::uint8_t index,
                       const Content::RoomEnemyPlacement& enemy) {
-  const auto drop = [](const std::optional<Content::RoomItemDrop>& item) {
-    if (!item) return ItemDrop{};
-    return ItemDrop{.id = static_cast<std::uint16_t>(item->item),
-                    .count = static_cast<std::uint8_t>(item->amount)};
+  const auto drop = [](const Content::RoomItemDrop& item) {
+    return ItemDrop{.id = static_cast<std::uint16_t>(item.item),
+                    .count = static_cast<std::uint8_t>(item.amount),
+                    .definition = item.definition};
   };
+  std::vector<ItemDrop> guaranteed{
+      enemy.drop ? drop(*enemy.drop) : ItemDrop{},
+      enemy.second_drop ? drop(*enemy.second_drop) : ItemDrop{}};
+  for (const auto& item : enemy.additional_drops) {
+    guaranteed.push_back(drop(item));
+  }
   return {
       .index = index,
       .placement = {.tile_x = static_cast<std::uint8_t>(enemy.tile_x),
@@ -511,9 +519,8 @@ RoomSpawn RoomSpawnOf(std::uint8_t index,
                     .tile_z = static_cast<std::uint8_t>(enemy.tile_z),
                     .facing = static_cast<std::uint8_t>(enemy.facing_quadrant)},
       .ai = enemy.ai,
-      .drop = drop(enemy.drop),
-      .second_drop = drop(enemy.second_drop),
-      .random_drop = drop(enemy.random_drop),
+      .guaranteed_items = std::move(guaranteed),
+      .random_drop = enemy.random_drop ? drop(*enemy.random_drop) : ItemDrop{},
       .facing = static_cast<std::uint8_t>(enemy.disposition),
       .variant = static_cast<std::uint8_t>(enemy.variant),
       .combat_pose = static_cast<std::uint8_t>(enemy.combat_pose),
@@ -1017,8 +1024,7 @@ void DiscardRoomEnemy(ActorSpawnHost& host, SpawnedActor actor,
   host.WriteSpawnDetails(slot, {.facing = spawn.facing,
                                 .spawn_byte = spawn.combat_pose,
                                 .room_spawn_index = spawn.index,
-                                .drop = spawn.drop,
-                                .second_drop = spawn.second_drop,
+                                .guaranteed_items = spawn.guaranteed_items,
                                 .random_drop = spawn.random_drop,
                                 .ai = spawn.ai,
                                 .ai_settings = character.ai_settings});

@@ -57,7 +57,16 @@ class LootReader {
             .max_pp = Number<std::uint16_t>(from.max_pp, "maximum PP")};
   }
 
-  std::string Definition(std::int64_t id) {
+  template <typename Record>
+  std::string Definition(const Record& record) {
+    const auto id = record.item;
+    if (!record.definition.empty()) {
+      if (id != 0 || !catalog_.Find(record.definition)) {
+        Fail(std::format("unknown or ambiguous item '{}'", record.definition));
+        return {};
+      }
+      return record.definition;
+    }
     const auto ref = id > 0 && std::in_range<std::uint32_t>(id)
                          ? catalog_.FindLegacy(static_cast<std::uint32_t>(id))
                          : std::nullopt;
@@ -95,7 +104,7 @@ class LootReader {
     range.SetAttackShapeAngle(
         Number<std::uint8_t>(from.attack_angle, "attack angle"));
     return {
-        .definition = Definition(from.item),
+        .definition = Definition(from),
         .model = Number<std::uint8_t>(from.weapon_model, "blade model"),
         .category = Number<std::uint8_t>(from.category, "blade category"),
         .durability = Wear(from),
@@ -113,7 +122,7 @@ class LootReader {
 
   GripItem Grip(const Content::RoomLootGrip& from) {
     return {
-        .definition = Definition(from.item),
+        .definition = Definition(from),
         .category = Number<std::uint8_t>(from.category, "grip category"),
         .gem_capacity = Number<std::uint8_t>(from.gem_slots, "grip sockets"),
         .attributes = Stats(from),
@@ -121,7 +130,7 @@ class LootReader {
   }
 
   GemItem Gem(const Content::RoomLootGem& from) {
-    return {.definition = Definition(from.item),
+    return {.definition = Definition(from),
             .effects = Number<std::uint8_t>(from.gem_effects, "gem effects"),
             .attributes = Stats(from),
             .classes = Ratings<kPartClassSlots>(from.classes),
@@ -130,7 +139,7 @@ class LootReader {
 
   ArmorItem Armor(const Content::RoomLootArmor& from) {
     return {
-        .definition = Definition(from.item),
+        .definition = Definition(from),
         .model = Number<std::uint8_t>(from.weapon_model, "armor model"),
         .category = Number<std::uint8_t>(from.category, "armor category"),
         .durability = Wear(from),
@@ -172,9 +181,11 @@ class LootReader {
   }
 
   LootedItem Misc(const std::optional<Content::RoomLootItem>& from) {
-    if (!from || from->item == 0 || from->count == 0) return {};
+    if (!from || (from->item == 0 && from->definition.empty()) ||
+        from->count == 0)
+      return {};
     return {.difficulty_flags = Header(from->difficulty_flags).difficulty_flags,
-            .item = {.definition = Definition(from->item),
+            .item = {.definition = Definition(*from),
                      .count = Number<std::uint8_t>(from->count, "misc count")}};
   }
 

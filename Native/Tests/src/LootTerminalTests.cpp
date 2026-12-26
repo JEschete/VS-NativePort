@@ -1,6 +1,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -383,6 +384,32 @@ TEST_CASE("Take-all transfers only successful claims and records their keys",
   CHECK(loot::UpdateLootSelection(state, world) == 0);
   CHECK(world.runtime.cursor.count == 1);
   CHECK(world.workspace.rows[0].item == blade);
+}
+
+TEST_CASE("Taking native loot never fabricates a key flag",
+          "[loot-native][menu-loot-terminal][native-item-drops]") {
+  World world;
+  const auto catalog = std::make_shared<const Content::ItemCatalog>(
+      Take(Content::ItemCatalog::Create({
+          {.id = "consumable.tonic", .kind = Content::ItemKind::kConsumable},
+          {.id = "key.training", .kind = Content::ItemKind::kKey},
+      })));
+  auto& source = world.workspace.inventory;
+  source = Take(Items::InventoryModel::Create(catalog, Items::kCarriedPolicy));
+  world.ashley =
+      Take(Items::InventoryModel::Create(catalog, Items::kCarriedPolicy));
+  const Items::MiscItem tonic{"consumable.tonic", 2};
+  const Items::MiscItem key{"key.training", 1};
+  world.workspace.rows[0] = Row(Category::kMisc, Take(source.Add(tonic)));
+  world.workspace.rows[1] = Row(Category::kMisc, Take(source.Add(key)));
+  world.runtime.cursor = {2, 0, 0};
+  world.input.pressed = 0x80;
+  loot::LootSelectionState state{1, 0, 0};
+  CHECK(loot::UpdateLootSelection(state, world) == 0);
+  REQUIRE(world.runtime.claimed == 2);
+  CHECK(world.keys.empty());
+  CHECK(world.ashley.State().misc.at(0).item == tonic);
+  CHECK(world.ashley.State().misc.at(1).item == key);
 }
 
 TEST_CASE("A refused single claim records no key and keeps its row",

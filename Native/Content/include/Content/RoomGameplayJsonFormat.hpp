@@ -41,6 +41,9 @@ class JsonFields {
              std::span<const std::string_view> keys);
 
   [[nodiscard]] std::string Where(std::string_view key) const;
+  [[nodiscard]] bool Has(std::string_view key) const {
+    return members_.Find(key) != nullptr;
+  }
   [[nodiscard]] const JsonDocument& Member(std::string_view key);
   [[nodiscard]] std::uint32_t Unsigned(std::string_view key, std::uint64_t max);
   [[nodiscard]] std::int32_t Integer(std::string_view key, std::int64_t min,

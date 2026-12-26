@@ -232,7 +232,7 @@ TEST_CASE("Loot stages eligible native drops in source order",
   CHECK(staged.batch.drops ==
         std::vector<loot::StagedDrop>{{7, loot::DropSlot::kWeapon},
                                       {7, loot::DropSlot::kArmor1},
-                                      {7, loot::DropSlot::kMisc1}});
+                                      {7, loot::DropSlot::kMisc, 1}});
   CHECK(staged.rows[1].state == 0);
   CHECK(staged.inventory.State().blades.size() == 1);
   CHECK(staged.inventory.State().misc.front().item == support::Misc(2));
@@ -301,6 +301,27 @@ TEST_CASE(
   const auto before = records;
   CHECK_FALSE(loot::AdvanceStagedInventory(records, staged.view, check));
   CHECK(records == before);
+}
+
+TEST_CASE("Deferred miscellaneous loot retains its source index beyond a byte",
+          "[loot-native][loot-rows][native-item-drops]") {
+  std::array<items::BattleLoot, 1> records;
+  auto& slots = records.front().misc;
+  slots.resize(258);
+  slots[0] = {1, support::Misc(1)};
+  slots[256] = {1, support::Misc(2)};
+  slots[257] = {1, support::Misc(3)};
+  support::Staging staged;
+  staged.view.rows = staged.view.rows.first(2);
+  FakeCheck check;
+  loot::BuildStagedInventory(records, staged.view, check);
+  REQUIRE(staged.batch.deferred);
+  REQUIRE(loot::AdvanceStagedInventory(records, staged.view, check));
+  CHECK(slots[256].difficulty_flags == 0);
+  CHECK(slots[257].difficulty_flags == 1);
+  REQUIRE(staged.view.cursor.count == 1);
+  CHECK(staged.inventory.State().misc.front().item == support::Misc(3));
+  CHECK_FALSE(staged.batch.deferred);
 }
 
 TEST_CASE("Loot difficulty and key rules keep their input semantics",

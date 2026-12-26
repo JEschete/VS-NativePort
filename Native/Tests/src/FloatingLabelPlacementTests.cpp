@@ -609,6 +609,14 @@ TEST_CASE("F00738 honours the stat-change settings and maps equipment",
       b::QueueEquipmentStatChange(1, 0, 1, {false, true}, queue).has_value());
 }
 
+TEST_CASE("F00738 refuses unrepresentable captions before reserving a label",
+          "[floating-placement][F00738][native-item-identity]") {
+  Records queue;
+  CHECK_FALSE(b::QueueEquipmentStatChange(257, 0, 1, {true, true}, queue));
+  CHECK_FALSE(b::QueueEquipmentStatChange(-1, 1, 1, {true, true}, queue));
+  CHECK(queue.count == 0);
+}
+
 TEST_CASE("F00739 draws both words the sign and the digits",
           "[floating-placement][F00739]") {
   constexpr std::int16_t kStack = 10;

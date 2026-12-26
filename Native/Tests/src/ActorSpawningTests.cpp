@@ -1138,8 +1138,9 @@ actors::RoomSpawn EnemySpawn() {
               .special_mode = true,
               .allow_fallback = false,
               .patrol_rate = true};
-  spawn.drop = {.id = 0x101, .count = 1};
-  spawn.second_drop = {.id = 0x102, .count = 2};
+  spawn.guaranteed_items = {{.id = 0x101, .count = 1},
+                            {.id = 0x102, .count = 2},
+                            {.count = 3, .definition = "consumable.tonic"}};
   spawn.random_drop = {.id = 0x103, .count = 30};
   spawn.facing = 9;
   spawn.variant = 3;
@@ -1302,7 +1303,8 @@ TEST_CASE("A room spawn keeps the low bytes of its placement's fields",
   CHECK(narrowed.placement ==
         actors::SpawnPlacement{
             .tile_x = 0xF1, .surface = 2, .tile_z = 0xF3, .facing = 3});
-  CHECK(narrowed.drop == actors::ItemDrop{.id = 0x101, .count = 0xFF});
+  CHECK(narrowed.guaranteed_items.at(0) ==
+        actors::ItemDrop{.id = 0x101, .count = 0xFF});
   CHECK(narrowed.variant == 0xAB);
   CHECK(narrowed.combat_pose == 0xCD);
   CHECK(narrowed.enemy_id == "enemy.native_training");
@@ -1966,14 +1968,14 @@ TEST_CASE("A room enemy settles from its template and spawn record",
           "CombatPose 3 4"});
   // The template's stats are rolled; MP 0 draws no roll.
   CHECK(host.rolls == 4);
-  CHECK(host.details == actors::SpawnDetails{.facing = 9,
-                                             .spawn_byte = 4,
-                                             .room_spawn_index = 7,
-                                             .drop = spawn.drop,
-                                             .second_drop = spawn.second_drop,
-                                             .random_drop = spawn.random_drop,
-                                             .ai = spawn.ai,
-                                             .ai_settings = 0x1234});
+  CHECK(host.details ==
+        actors::SpawnDetails{.facing = 9,
+                             .spawn_byte = 4,
+                             .room_spawn_index = 7,
+                             .guaranteed_items = spawn.guaranteed_items,
+                             .random_drop = spawn.random_drop,
+                             .ai = spawn.ai,
+                             .ai_settings = 0x1234});
   const actors::TemplateIdentity& identity = Required(host.identity);
   CHECK_FALSE(identity.retain_after_defeat);
   CHECK(identity.blade_id == 5);
@@ -2848,9 +2850,10 @@ void CheckRoomSpawn(const actors::RoomSpawn& room) {
                                             .decision = 8,
                                             .wander_z = 0x12,
                                             .settings_override = 3});
-  CHECK(room.drop == actors::ItemDrop{.id = 0x101, .count = 2});
+  CHECK(room.guaranteed_items.at(0) ==
+        actors::ItemDrop{.id = 0x101, .count = 2});
   // A missing drop is item 0.
-  CHECK(room.second_drop == actors::ItemDrop{});
+  CHECK(room.guaranteed_items.at(1) == actors::ItemDrop{});
   CHECK(room.random_drop == actors::ItemDrop{.id = 0x103, .count = 40});
   // The disposition's code: peaceful 0, neutral 1, hostile 2.
   CHECK(room.facing == 1);
@@ -2889,6 +2892,23 @@ void CheckDecodedRememberedStats(const actors::RememberedSpawn& remembered) {
   CHECK(remembered.agility == 7);
 }
 }  // namespace
+
+TEST_CASE("Room spawning owns added drops and a native random candidate",
+          "[actors][actors-spawning][native-item-drops]") {
+  auto placement = TypedRoomSpawn();
+  placement.additional_drops.push_back(
+      {.amount = 4, .definition = "consumable.tonic"});
+  placement.random_drop =
+      content::RoomItemDrop{.amount = 87, .definition = "consumable.luck"};
+  const auto spawn = actors::RoomSpawnOf(6, placement);
+  placement.additional_drops.clear();
+  placement.random_drop.reset();
+  REQUIRE(spawn.guaranteed_items.size() == 3);
+  CHECK(spawn.guaranteed_items.at(2) ==
+        actors::ItemDrop{.count = 4, .definition = "consumable.tonic"});
+  CHECK(spawn.random_drop ==
+        actors::ItemDrop{.count = 87, .definition = "consumable.luck"});
+}
 
 TEST_CASE("Live spawn codecs decode room spawns, placements and memories",
           "[actors][actors-spawning]") {

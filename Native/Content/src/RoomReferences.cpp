@@ -5,9 +5,13 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "Content/ConversionManifest.hpp"
+#include "Content/ItemCatalog.hpp"
 
 namespace VS::Content {
 
@@ -23,6 +27,9 @@ std::expected<void, std::string> RoomReferences::Add(std::string_view domain,
   if (id.empty()) {
     return std::unexpected(
         std::format("{} {} is bound to an empty id", domain, legacy));
+  }
+  if (domain == kRoomItemDomain && NativeItemKind(id)) {
+    return std::unexpected(std::format("item '{}' has no import number", id));
   }
   if (const Domain* bound = Find(domain); bound != nullptr) {
     for (const auto& [number, name] : bound->bindings) {
@@ -44,6 +51,24 @@ std::expected<void, std::string> RoomReferences::Add(std::string_view domain,
   const auto target = std::ranges::find(domains_, domain, &Domain::name);
   target->bindings.emplace_back(legacy, std::move(id));
   return {};
+}
+
+std::expected<void, std::string> RoomReferences::AddNativeItem(std::string id,
+                                                               ItemKind kind) {
+  if (!IsContentId(id) || LegacyOf(kRoomItemDomain, id) || NativeItemKind(id)) {
+    return std::unexpected(
+        std::format("invalid or duplicate native room item '{}'", id));
+  }
+  native_items_.emplace_back(std::move(id), kind);
+  return {};
+}
+
+std::optional<ItemKind> RoomReferences::NativeItemKind(
+    std::string_view id) const {
+  const auto found = std::ranges::find(
+      native_items_, id, &std::pair<std::string, ItemKind>::first);
+  if (found == native_items_.end()) return std::nullopt;
+  return found->second;
 }
 
 std::expected<std::string, std::string> RoomReferences::IdOf(

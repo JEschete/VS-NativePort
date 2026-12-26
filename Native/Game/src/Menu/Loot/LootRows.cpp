@@ -91,7 +91,8 @@ DropSlot NthSlot(DropSlot first, std::size_t index) {
   return static_cast<DropSlot>(static_cast<std::size_t>(first) + index);
 }
 
-void ClearDrop(BattleLoot& record, DropSlot slot) {
+void ClearDrop(BattleLoot& record, const StagedDrop& drop) {
+  const auto slot = drop.slot;
   const auto index = static_cast<std::size_t>(slot);
   switch (slot) {
     case DropSlot::kWeapon:
@@ -117,11 +118,8 @@ void ClearDrop(BattleLoot& record, DropSlot slot) {
     case DropSlot::kGem:
       record.gem.header.difficulty_flags = 0;
       return;
-    case DropSlot::kMisc0:
-    case DropSlot::kMisc1:
-    case DropSlot::kMisc2:
-      record.misc[index - static_cast<std::size_t>(DropSlot::kMisc0)]
-          .difficulty_flags = 0;
+    case DropSlot::kMisc:
+      record.misc.at(drop.misc_index).difficulty_flags = 0;
       return;
   }
 }
@@ -239,10 +237,13 @@ void StageDropRecord(const BattleLoot& record, std::size_t record_index,
                      LootStaging& staging, ClaimCheck& check) {
   const auto stage = [&staging, record_index](
                          std::uint8_t difficulty_flags, DropSlot slot,
-                         ItemCategory category, auto&& stager) {
+                         ItemCategory category, auto&& stager,
+                         std::size_t misc_index = 0) {
     if (DropDifficultyMatch(difficulty_flags, staging.difficulty) != 0) {
-      StageDrop(staging, {.record = record_index, .slot = slot}, category,
-                stager);
+      StageDrop(
+          staging,
+          {.record = record_index, .slot = slot, .misc_index = misc_index},
+          category, stager);
     }
   };
   stage(record.weapon.header.difficulty_flags, DropSlot::kWeapon,
@@ -279,10 +280,12 @@ void StageDropRecord(const BattleLoot& record, std::size_t record_index,
   for (std::size_t i = 0; i < record.misc.size(); ++i) {
     const auto& item = record.misc[i];
     if (item.item.definition.empty() || item.item.count == 0) continue;
-    stage(item.difficulty_flags, NthSlot(DropSlot::kMisc0, i),
-          ItemCategory::kMisc, [&item](InventoryModel& inventory) {
-            return StageMiscItem(item, inventory);
-          });
+    stage(
+        item.difficulty_flags, DropSlot::kMisc, ItemCategory::kMisc,
+        [&item](InventoryModel& inventory) {
+          return StageMiscItem(item, inventory);
+        },
+        i);
   }
   RefreshClaimableRows(staging, check);
 }
@@ -313,7 +316,7 @@ bool AdvanceStagedInventory(std::span<BattleLoot> records, LootStaging& staging,
   if (!batch.deferred) return false;
   for (const auto& drop : batch.drops) {
     if (drop.record < records.size()) {
-      ClearDrop(records[drop.record], drop.slot);
+      ClearDrop(records[drop.record], drop);
     }
   }
   BuildStagedInventory(records, staging, check);

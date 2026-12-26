@@ -180,12 +180,11 @@ std::expected<const ZoneRecord*, std::string> BindZoneRooms(
 std::expected<void, std::string> BindCatalogReferences(
     RoomReferences& references, const RoomCatalogs& catalogs) {
   for (const ItemDefinition& item : catalogs.items) {
-    if (!item.legacy_id) continue;
-    if (auto bound =
-            Bind(references, kRoomItemDomain, *item.legacy_id, item.id);
-        !bound) {
-      return std::unexpected(bound.error());
-    }
+    const auto bound =
+        item.legacy_id
+            ? Bind(references, kRoomItemDomain, *item.legacy_id, item.id)
+            : references.AddNativeItem(item.id, item.kind);
+    if (!bound) return std::unexpected(bound.error());
   }
   for (const auto& [key, id] : catalogs.backgrounds) {
     if (auto bound = Bind(references, kRoomBackgroundDomain, key, id); !bound) {

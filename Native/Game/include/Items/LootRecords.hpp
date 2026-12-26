@@ -73,7 +73,7 @@ struct BattleLoot {
   std::array<LootedArmor, kLootArmorSlots> armor{};
   LootedArmor accessory{};
   LootedGem gem{};
-  std::array<LootedItem, kLootItemSlots> misc{};
+  std::vector<LootedItem> misc = std::vector<LootedItem>(kLootItemSlots);
   friend bool operator==(const BattleLoot&, const BattleLoot&) = default;
 };
 

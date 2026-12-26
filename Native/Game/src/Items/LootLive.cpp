@@ -184,7 +184,7 @@ std::optional<EnemyDrops> ToEnemyDrops(const VS::Battle::Actor* enemy) {
   const auto drop_chances = Actors::LiveActorEquipmentDropChances(enemy);
   if (!drop_chances) return std::nullopt;
   drops.equipment_drop_chances = *drop_chances;
-  drops.guaranteed_items = {stats.drop_item, stats.second_drop_item};
+  drops.guaranteed_items = stats.guaranteed_items;
   drops.random_item = stats.random_drop_item;
   return drops;
 }

@@ -348,8 +348,9 @@ inline constexpr std::uint32_t kRoomSettingsOverrideMask = 0x7FF;
 
 struct RoomItemDrop {
   std::uint32_t item = 0;
-  // The count for the two drops, the rate for the random drop.
+  // The count for guaranteed drops, the rate for the random drop.
   std::uint32_t amount = 0;
+  std::string definition{};  // Instead of item for a native-only definition.
   friend bool operator==(const RoomItemDrop&, const RoomItemDrop&) = default;
 };
 
@@ -403,6 +404,7 @@ struct RoomEnemyPlacement {
   RoomEnemyAi ai{};
   std::optional<RoomItemDrop> drop{};
   std::optional<RoomItemDrop> second_drop{};
+  std::vector<RoomItemDrop> additional_drops{};
   std::optional<RoomItemDrop> random_drop{};
   RoomDisposition disposition = RoomDisposition::kHostile;
   // Sets spawn flag 0x80.
@@ -507,6 +509,7 @@ inline constexpr std::size_t kRoomLootClasses = 6;
 inline constexpr std::size_t kRoomLootAffinities = 7;
 inline constexpr std::size_t kRoomLootTypes = 4;
 
+// Native-only loot carries definition instead of the import item/sub_id pair.
 struct RoomLootBlade {
   std::int32_t item = 0;
   std::int32_t sub_id = 0;
@@ -531,6 +534,7 @@ struct RoomLootBlade {
   std::array<std::int32_t, kRoomLootClasses> classes{};
   std::array<std::int32_t, kRoomLootAffinities> affinities{};
   std::int32_t material = 0;
+  std::string definition{};
   friend bool operator==(const RoomLootBlade&, const RoomLootBlade&) = default;
 };
 
@@ -543,6 +547,7 @@ struct RoomLootGrip {
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
   std::array<std::int32_t, kRoomLootTypes> types{};
+  std::string definition{};
   friend bool operator==(const RoomLootGrip&, const RoomLootGrip&) = default;
 };
 
@@ -555,6 +560,7 @@ struct RoomLootGem {
   std::int32_t agility = 0;
   std::array<std::int32_t, kRoomLootClasses> classes{};
   std::array<std::int32_t, kRoomLootAffinities> affinities{};
+  std::string definition{};
   friend bool operator==(const RoomLootGem&, const RoomLootGem&) = default;
 };
 
@@ -576,6 +582,7 @@ struct RoomLootArmor {
   std::array<std::int32_t, kRoomLootClasses> classes{};
   std::array<std::int32_t, kRoomLootAffinities> affinities{};
   std::int32_t material = 0;
+  std::string definition{};
   friend bool operator==(const RoomLootArmor&, const RoomLootArmor&) = default;
 };
 
@@ -623,6 +630,7 @@ struct RoomLootItem {
   std::uint32_t item = 0;
   std::uint32_t difficulty_flags = 0;
   std::uint32_t count = 0;
+  std::string definition{};
   friend bool operator==(const RoomLootItem&, const RoomLootItem&) = default;
 };
 

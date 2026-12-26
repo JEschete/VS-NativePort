@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,6 +17,7 @@
 // A domain is a short lowercase name (`item`, `room`, `enemy-template`,
 // `image`) that the record family using it documents with its legacy key.
 namespace VS::Content {
+enum class ItemKind : std::uint8_t;
 
 // The domains the room families name, with their legacy keys.
 inline constexpr std::string_view kRoomItemDomain = "item";  // item number
@@ -78,6 +80,11 @@ class RoomReferences {
   // The number bound to `id`; the error names the domain and id.
   [[nodiscard]] std::expected<std::int64_t, std::string> LegacyOf(
       std::string_view domain, std::string_view id) const;
+  // Loot can name items with no MPD number. These are not event/lock aliases.
+  [[nodiscard]] std::expected<void, std::string> AddNativeItem(std::string id,
+                                                               ItemKind kind);
+  [[nodiscard]] std::optional<ItemKind> NativeItemKind(
+      std::string_view id) const;
 
  private:
   struct Domain {
@@ -87,6 +94,7 @@ class RoomReferences {
   [[nodiscard]] const Domain* Find(std::string_view domain) const;
   // Vectors, not maps: moving the references then cannot throw.
   std::vector<Domain> domains_;
+  std::vector<std::pair<std::string, ItemKind>> native_items_;
 };
 
 }  // namespace VS::Content

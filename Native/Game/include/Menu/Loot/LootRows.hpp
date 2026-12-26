@@ -82,15 +82,14 @@ enum class DropSlot : std::uint8_t {
   kArmor1,
   kAccessory,
   kGem,
-  kMisc0,
-  kMisc1,
-  kMisc2,
+  kMisc,
 };
 
 struct StagedDrop {
   // The record's index in the batch's source records.
   std::size_t record{};
   DropSlot slot{};
+  std::size_t misc_index{};
   friend bool operator==(const StagedDrop&, const StagedDrop&) = default;
 };
 

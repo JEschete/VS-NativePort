@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/GameplayDomains.hpp"
 #include "Content/MpdFields.hpp"
 #include "Content/RoomGameplay.hpp"
@@ -206,10 +207,34 @@ Record RecordAt(ByteSpan bytes, std::span<const LootField<Record>> fields) {
   return record;
 }
 
+enum class Destination { kNative, kMpd };
+
+std::expected<void, std::string> CheckIdentity(std::string_view definition,
+                                               std::int64_t item,
+                                               std::int32_t sub_id,
+                                               const std::string& where,
+                                               Destination destination) {
+  if (definition.empty()) return {};
+  if (!IsContentId(definition) || item != 0 || sub_id != 0) {
+    return std::unexpected(std::format(
+        "{}: invalid or ambiguous native item '{}'", where, definition));
+  }
+  if (destination == Destination::kMpd) {
+    return std::unexpected(
+        std::format("{}: '{}' has no MPD item number", where, definition));
+  }
+  return {};
+}
+
 template <typename Record>
 std::expected<void, std::string> CheckRecord(
     const Record& record, std::span<const LootField<Record>> fields,
-    const std::string& where) {
+    const std::string& where, Destination destination) {
+  if (auto identity = CheckIdentity(record.definition, record.item,
+                                    record.sub_id, where, destination);
+      !identity) {
+    return identity;
+  }
   Record copy = record;
   for (const LootField<Record>& field : fields) {
     const std::int64_t span = std::int64_t{1} << field.width;
@@ -402,16 +427,17 @@ void PutHeader(std::uint32_t flags, std::span<std::byte> slot) {
 }
 
 std::expected<void, std::string> CheckGems(
-    std::span<const std::optional<RoomLootGem>> gems,
-    const std::string& where) {
+    std::span<const std::optional<RoomLootGem>> gems, const std::string& where,
+    Destination destination) {
   if (gems.size() > kWeaponGems) {
     return std::unexpected(std::format("{}: {} gems do not fit the 3 gem slots",
                                        where, gems.size()));
   }
   for (std::size_t gem = 0; gem < gems.size(); ++gem) {
     if (!gems[gem]) continue;
-    if (auto fits = CheckRecord<Gem>(*gems[gem], kGemFields,
-                                     std::format("{} gem {}", where, gem));
+    if (auto fits =
+            CheckRecord<Gem>(*gems[gem], kGemFields,
+                             std::format("{} gem {}", where, gem), destination);
         !fits) {
       return fits;
     }
@@ -428,19 +454,23 @@ void PutGems(std::span<const std::optional<RoomLootGem>> gems,
   }
 }
 
-std::expected<void, std::string> CheckWeapon(const RoomLootWeapon& weapon) {
+std::expected<void, std::string> CheckWeapon(const RoomLootWeapon& weapon,
+                                             Destination destination) {
   const std::string where = "loot weapon";
   if (auto fits = CheckHeader(weapon.difficulty_flags, where); !fits) {
     return fits;
   }
-  if (auto fits = CheckRecord<Blade>(weapon.blade, kBladeFields, where);
+  if (auto fits =
+          CheckRecord<Blade>(weapon.blade, kBladeFields, where, destination);
       !fits) {
     return fits;
   }
-  if (auto fits = CheckRecord<Grip>(weapon.grip, kGripFields, where); !fits) {
+  if (auto fits =
+          CheckRecord<Grip>(weapon.grip, kGripFields, where, destination);
+      !fits) {
     return fits;
   }
-  if (auto fits = CheckGems(weapon.gems, where); !fits) {
+  if (auto fits = CheckGems(weapon.gems, where, destination); !fits) {
     return fits;
   }
   if (weapon.name.size() > kNameBytes) {
@@ -469,13 +499,13 @@ void PutWeapon(const RoomLootWeapon& weapon, std::span<std::byte> slot) {
 template <typename Record>
 std::expected<void, std::string> CheckPart(
     const std::optional<RoomLootPart<Record>>& part, std::string_view name,
-    std::span<const LootField<Record>> fields) {
+    std::span<const LootField<Record>> fields, Destination destination) {
   if (!part) return {};
   const std::string where = std::format("loot {}", name);
   if (auto fits = CheckHeader(part->difficulty_flags, where); !fits) {
     return fits;
   }
-  return CheckRecord<Record>(part->record, fields, where);
+  return CheckRecord<Record>(part->record, fields, where, destination);
 }
 
 template <typename Record>
@@ -489,21 +519,23 @@ void PutPart(const std::optional<RoomLootPart<Record>>& part,
 
 constexpr std::size_t kArmorSlotBytes = kHeaderBytes + kArmorBytes;
 
-std::expected<void, std::string> CheckShield(const RoomLootShield& shield) {
+std::expected<void, std::string> CheckShield(const RoomLootShield& shield,
+                                             Destination destination) {
   if (auto fits = CheckHeader(shield.difficulty_flags, "loot shield"); !fits) {
     return fits;
   }
-  if (auto fits =
-          CheckRecord<Armor>(shield.shield, kArmorFields, "loot shield");
+  if (auto fits = CheckRecord<Armor>(shield.shield, kArmorFields, "loot shield",
+                                     destination);
       !fits) {
     return fits;
   }
-  return CheckGems(shield.gems, "loot shield");
+  return CheckGems(shield.gems, "loot shield", destination);
 }
 
-std::expected<void, std::string> CheckArmor(const RoomLoot& loot) {
+std::expected<void, std::string> CheckArmor(const RoomLoot& loot,
+                                            Destination destination) {
   if (loot.shield) {
-    if (auto fits = CheckShield(*loot.shield); !fits) {
+    if (auto fits = CheckShield(*loot.shield, destination); !fits) {
       return fits;
     }
   }
@@ -513,17 +545,19 @@ std::expected<void, std::string> CheckArmor(const RoomLoot& loot) {
                     loot.armor.size()));
   }
   for (std::size_t slot = 0; slot < loot.armor.size(); ++slot) {
-    if (auto fits = CheckPart<Armor>(
-            loot.armor[slot], std::format("armor {}", slot), kArmorFields);
+    if (auto fits =
+            CheckPart<Armor>(loot.armor[slot], std::format("armor {}", slot),
+                             kArmorFields, destination);
         !fits) {
       return fits;
     }
   }
-  if (auto fits = CheckPart<Armor>(loot.accessory, "accessory", kArmorFields);
+  if (auto fits = CheckPart<Armor>(loot.accessory, "accessory", kArmorFields,
+                                   destination);
       !fits) {
     return fits;
   }
-  return CheckPart<Gem>(loot.gem, "gem", kGemFields);
+  return CheckPart<Gem>(loot.gem, "gem", kGemFields, destination);
 }
 
 void PutArmor(const RoomLoot& loot, std::span<std::byte> section) {
@@ -546,7 +580,8 @@ void PutArmor(const RoomLoot& loot, std::span<std::byte> section) {
 }
 
 std::expected<void, std::string> CheckItems(
-    std::span<const std::optional<RoomLootItem>> items) {
+    std::span<const std::optional<RoomLootItem>> items,
+    Destination destination) {
   if (items.size() > kItemSlots) {
     return std::unexpected(std::format(
         "loot: {} items do not fit the 3 item slots", items.size()));
@@ -555,6 +590,11 @@ std::expected<void, std::string> CheckItems(
     if (!items[slot]) continue;
     const RoomLootItem& item = *items[slot];
     const std::string where = std::format("loot item {}", slot);
+    if (auto identity =
+            CheckIdentity(item.definition, item.item, 0, where, destination);
+        !identity) {
+      return identity;
+    }
     if (auto fits = CheckFits(where, "item", item.item, 0, kHalfMax); !fits) {
       return fits;
     }
@@ -618,30 +658,40 @@ std::expected<std::optional<RoomLoot>, std::string> DecodeLoot(
   return loot;
 }
 
-std::expected<void, std::string> CheckLootDomains(
-    const std::optional<RoomLoot>& loot) {
+namespace {
+std::expected<void, std::string> CheckLoot(const std::optional<RoomLoot>& loot,
+                                           Destination destination) {
   if (!loot) return {};
   if (loot->weapon) {
-    if (auto fits = CheckWeapon(*loot->weapon); !fits) {
+    if (auto fits = CheckWeapon(*loot->weapon, destination); !fits) {
       return fits;
     }
   }
-  if (auto fits = CheckPart<Blade>(loot->blade, "blade", kBladeFields); !fits) {
+  if (auto fits =
+          CheckPart<Blade>(loot->blade, "blade", kBladeFields, destination);
+      !fits) {
     return fits;
   }
-  if (auto fits = CheckPart<Grip>(loot->grip, "grip", kGripFields); !fits) {
+  if (auto fits = CheckPart<Grip>(loot->grip, "grip", kGripFields, destination);
+      !fits) {
     return fits;
   }
-  if (auto fits = CheckArmor(*loot); !fits) {
+  if (auto fits = CheckArmor(*loot, destination); !fits) {
     return fits;
   }
-  return CheckItems(loot->items);
+  return CheckItems(loot->items, destination);
+}
+}  // namespace
+
+std::expected<void, std::string> CheckLootDomains(
+    const std::optional<RoomLoot>& loot) {
+  return CheckLoot(loot, Destination::kNative);
 }
 
 std::expected<Bytes, std::string> EncodeLoot(
     const std::optional<RoomLoot>& loot) {
   if (!loot) return Bytes{};
-  if (auto fits = CheckLootDomains(loot); !fits) {
+  if (auto fits = CheckLoot(loot, Destination::kMpd); !fits) {
     return std::unexpected(fits.error());
   }
   Bytes section(kLootBytes);

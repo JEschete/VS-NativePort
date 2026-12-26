@@ -8,10 +8,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
 #include "Content/GameplayDomains.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
@@ -102,11 +104,38 @@ std::string Named(std::span<const std::string_view> names, std::size_t index) {
   return std::string(names[index]);
 }
 
+template <typename Item>
+JsonDocument LootItemJson(const Item& item, const RoomReferences& references) {
+  if (!item.definition.empty()) return item.definition;
+  return RefJson(references, kRoomItemDomain, item.item);
+}
+
+template <typename Item>
+void ReadMiscIdentity(JsonErrors& errors, JsonFields& fields,
+                      const RoomReferences& references, Item& item) {
+  const auto& name = fields.Member("item");
+  if (name.is_string()) {
+    const auto& id = name.get_ref<const std::string&>();
+    if (const auto kind = references.NativeItemKind(id)) {
+      if (*kind < ItemKind::kConsumable) {
+        errors.Fail(std::format("{}: '{}' is not a miscellaneous item",
+                                fields.Where("item"), id));
+        return;
+      }
+      item.definition = id;
+      return;
+    }
+  }
+  item.item = static_cast<std::uint32_t>(RefOf(errors, name, references,
+                                               kRoomItemDomain,
+                                               fields.Where("item"), kWordMax));
+}
+
 JsonDocument DropJson(const std::optional<RoomItemDrop>& drop,
                       const RoomReferences& references,
                       std::string_view amount) {
   if (!drop) return nullptr;
-  return {{"item", RefJson(references, kRoomItemDomain, drop->item)},
+  return {{"item", LootItemJson(*drop, references)},
           {std::string(amount), drop->amount}};
 }
 
@@ -117,9 +146,7 @@ std::optional<RoomItemDrop> DropOf(JsonErrors& errors, const JsonDocument& json,
   if (json.is_null() || errors.Failed()) return std::nullopt;
   JsonFields fields(errors, json, where, {"item", amount});
   RoomItemDrop drop;
-  drop.item = static_cast<std::uint32_t>(RefOf(errors, fields.Member("item"),
-                                               references, kRoomItemDomain,
-                                               fields.Where("item"), kWordMax));
+  ReadMiscIdentity(errors, fields, references, drop);
   drop.amount = fields.Unsigned(amount, kWordMax);
   return drop;
 }
@@ -262,6 +289,13 @@ JsonDocument EnemyJson(const RoomEnemyPlacement& enemy,
   json["drop"] = DropJson(enemy.drop, references, "count");
   json["second_drop"] = DropJson(enemy.second_drop, references, "count");
   json["random_drop"] = DropJson(enemy.random_drop, references, "rate");
+  if (!enemy.additional_drops.empty()) {
+    auto& drops = json["additional_drops"] = JsonDocument::array();
+    for (const auto& drop : enemy.additional_drops) {
+      drops.push_back(
+          {{"item", LootItemJson(drop, references)}, {"count", drop.amount}});
+    }
+  }
   return json;
 }
 
@@ -351,6 +385,19 @@ RoomEnemyPlacement EnemyOf(JsonErrors& errors, JsonFields& fields,
                       fields.Where("drop"), "count");
   enemy.second_drop = DropOf(errors, fields.Member("second_drop"), references,
                              fields.Where("second_drop"), "count");
+  if (fields.Has("additional_drops")) {
+    const auto where = fields.Where("additional_drops");
+    const auto rows = ArrayOf(errors, fields.Member("additional_drops"), where);
+    for (std::size_t i = 0; i < rows.size() && !errors.Failed(); ++i) {
+      const auto path = At(where, i);
+      auto drop = DropOf(errors, rows[i], references, path, "count");
+      if (!drop) {
+        errors.Fail(std::format("{}: expected a guaranteed drop", path));
+        break;
+      }
+      enemy.additional_drops.push_back(*drop);
+    }
+  }
   enemy.random_drop = DropOf(errors, fields.Member("random_drop"), references,
                              fields.Where("random_drop"), "rate");
   return enemy;
@@ -461,11 +508,11 @@ RoomPlacement PlacementOf(JsonErrors& errors, const JsonDocument& json,
   // Only an untemplated enemy names a drop in (RoomEnemyPlacement::surface).
   const bool untemplated =
       is("enemy", [](const JsonDocument& name) { return name.is_null(); });
-  constexpr std::array<std::string_view, 15> kEnemyKeys{
+  constexpr std::array<std::string_view, 16> kEnemyKeys{
       "kind",        "enemy",           "template",    "slot",
       "tile",        "facing_quadrant", "disposition", "retain_after_defeat",
       "palette_set", "combat_pose",     "spawn_if",    "ai",
-      "drop",        "second_drop",     "random_drop"};
+      "drop",        "second_drop",     "random_drop", "additional_drops"};
   std::vector<std::string_view> enemy_keys(kEnemyKeys.begin(),
                                            kEnemyKeys.end());
   if (untemplated) enemy_keys.emplace_back("drops_in");
@@ -518,6 +565,13 @@ void PutRecordJson(const Record& record,
                    const RoomReferences& references, JsonDocument& json) {
   Record copy = record;
   for (const LootField<Record>& field : descriptors) {
+    if (!record.definition.empty()) {
+      if (field.name == "sub_id") continue;
+      if (field.role == LootFieldRole::kItem) {
+        json["item"] = record.definition;
+        continue;
+      }
+    }
     const std::span<std::int32_t> values = field.values(copy);
     if (field.keys.empty()) {
       json[std::string(field.name)] =
@@ -546,7 +600,31 @@ Record RecordOf(JsonErrors& errors, JsonFields& fields,
                 std::span<const LootField<Record>> descriptors,
                 const RoomReferences& references) {
   Record record;
+  const auto& item = fields.Member("item");
+  if (item.is_string()) {
+    const auto& id = item.get_ref<const std::string&>();
+    if (const auto kind = references.NativeItemKind(id)) {
+      const bool matches =
+          (std::is_same_v<Record, RoomLootBlade> &&
+           *kind == ItemKind::kBlade) ||
+          (std::is_same_v<Record, RoomLootGrip> && *kind == ItemKind::kGrip) ||
+          (std::is_same_v<Record, RoomLootGem> && *kind == ItemKind::kGem) ||
+          (std::is_same_v<Record, RoomLootArmor> &&
+           *kind >= ItemKind::kShield && *kind <= ItemKind::kAccessory);
+      if (!matches) {
+        errors.Fail(std::format("{}: '{}' has the wrong equipment kind",
+                                fields.Where("item"), id));
+        return record;
+      }
+      record.definition = id;
+    }
+  }
   for (const LootField<Record>& field : descriptors) {
+    if (!record.definition.empty() &&
+        (field.role == LootFieldRole::kItem ||
+         (field.name == "sub_id" && !fields.Has("sub_id")))) {
+      continue;
+    }
     const std::span<std::int32_t> values = field.values(record);
     const JsonDocument& member = fields.Member(field.name);
     const std::string where = fields.Where(field.name);
@@ -745,7 +823,7 @@ JsonDocument ItemsJson(std::span<const std::optional<RoomLootItem>> items,
       continue;
     }
     json.push_back(
-        {{"item", RefJson(references, kRoomItemDomain, item->item)},
+        {{"item", LootItemJson(*item, references)},
          {"difficulties", FlagsJson(item->difficulty_flags, kDifficultyNames)},
          {"count", item->count}});
   }
@@ -766,9 +844,7 @@ std::vector<std::optional<RoomLootItem>> ItemsOf(
     JsonFields fields(errors, array[index], At(where, index),
                       {"item", "difficulties", "count"});
     RoomLootItem item;
-    item.item = static_cast<std::uint32_t>(
-        RefOf(errors, fields.Member("item"), references, kRoomItemDomain,
-              fields.Where("item"), kWordMax));
+    ReadMiscIdentity(errors, fields, references, item);
     item.difficulty_flags = DifficultiesOf(errors, fields);
     item.count = fields.Unsigned("count", kWordMax);
     items.emplace_back(item);

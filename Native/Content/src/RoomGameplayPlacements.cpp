@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/MpdFields.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
@@ -381,6 +382,28 @@ std::array<ByteField, kEnemyFields> EnemyFields(
 
 std::expected<void, std::string> CheckEnemy(const RoomEnemyPlacement& enemy,
                                             const std::string& where) {
+  for (const auto* drop :
+       {&enemy.drop, &enemy.second_drop, &enemy.random_drop}) {
+    if (*drop && !(*drop)->definition.empty() &&
+        ((*drop)->item != 0 || !IsContentId((*drop)->definition))) {
+      return std::unexpected(std::format("{}: invalid or ambiguous drop '{}'",
+                                         where, (*drop)->definition));
+    }
+  }
+  for (const auto& drop : enemy.additional_drops) {
+    if (drop.definition.empty()
+            ? drop.item == 0 || drop.item > kHalfMax
+            : drop.item != 0 || !IsContentId(drop.definition)) {
+      return std::unexpected(
+          std::format("{}: invalid additional drop '{}' (import {})", where,
+                      drop.definition, drop.item));
+    }
+    if (auto fits =
+            CheckFits(where, "additional drop count", drop.amount, 1, kByteMax);
+        !fits) {
+      return fits;
+    }
+  }
   if (FlagStat(enemy)) {
     if (auto fits = CheckFits(where, "stat flag", enemy.stat_flag, 0,
                               (1 << kStatFlagBits) - 1);
@@ -524,12 +547,27 @@ std::expected<Bytes, std::string> EncodePlacements(
       return std::unexpected(fits.error());
     }
     const RoomPlacement& placement = placements[index];
-    if (const auto* enemy = std::get_if<RoomEnemyPlacement>(&placement);
-        enemy != nullptr && enemy->enemy == kRoomNoTemplateSlot) {
-      return std::unexpected(std::format(
-          "{}: {} has no zone template slot; the MPD form names an enemy only "
-          "by its zone's template",
-          where, enemy->enemy_id));
+    if (const auto* enemy = std::get_if<RoomEnemyPlacement>(&placement)) {
+      if (enemy->enemy == kRoomNoTemplateSlot) {
+        return std::unexpected(
+            std::format("{}: {} has no zone template slot; the MPD form names "
+                        "an enemy only "
+                        "by its zone's template",
+                        where, enemy->enemy_id));
+      }
+      if (!enemy->additional_drops.empty()) {
+        return std::unexpected(std::format(
+            "{}: additional drops do not fit the two MPD guaranteed slots",
+            where));
+      }
+      for (const auto* drop :
+           {&enemy->drop, &enemy->second_drop, &enemy->random_drop}) {
+        if (*drop && !(*drop)->definition.empty()) {
+          return std::unexpected(
+              std::format("{}: drop '{}' has no MPD item number", where,
+                          (*drop)->definition));
+        }
+      }
     }
     if (auto fits = CheckPlacement(placement, index); !fits) {
       return std::unexpected(fits.error());

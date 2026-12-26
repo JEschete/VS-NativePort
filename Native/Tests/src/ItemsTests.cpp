@@ -395,7 +395,7 @@ items::DefenderEquipment MakeDefender() {
   for (std::size_t i = 0; i < items::kLimbCount; ++i) {
     auto& limb = defender.limbs[i];
     limb.max_hp = 10;
-    limb.name_index = static_cast<std::uint8_t>(0x10 + i);
+    limb.notice_label = static_cast<std::int32_t>(0x10 + i);
     limb.armor.armor.id = static_cast<std::uint16_t>(20 + i);
   }
   defender.weapon_drawn = true;
@@ -1725,6 +1725,25 @@ TEST_CASE("A defender's struck limb is drawn from its armoured limbs",
   CHECK(none.bounds.empty());
 }
 
+TEST_CASE("Growth keeps the full armour label and suppresses enemy notices",
+          "[items-slice][items][native-item-identity]") {
+  for (const bool shown : {true, false}) {
+    auto defender = MakeDefender();
+    defender.shows_notices = shown;
+    defender.weapon_drawn = false;
+    defender.limbs[0].notice_label = 257;
+    ScriptedHost host({0, 0});
+    CHECK(items::GrowDefenderEquipmentRatings(ActionOfCategory(1), defender,
+                                              {2, 0}, 0,
+                                              host) == ItemsStatus::kOk);
+    CHECK(defender.limbs[0].armor.armor.classes[1] == 1);
+    const auto expected =
+        shown ? std::vector<Notice>{{257, 1, items::StatChange::kIncrease}}
+              : std::vector<Notice>{};
+    CHECK(host.notices == expected);
+  }
+}
+
 TEST_CASE("A defender's raised shield grows with the attacker's affinity",
           "[items-slice][items]") {
   for (const bool shown : {true, false}) {
@@ -2598,7 +2617,7 @@ TEST_CASE("An enemy's guaranteed and random items fill the item rows",
   CHECK(loot.misc[0] == items::LootedItem{});
 
   const std::array<items::MiscItemStack, items::kGuaranteedDropCount> stacks{
-      {{0, 4, 0}, {0x150, 3, 0}}};
+      {{0, 4}, {0x150, 3}}};
   CHECK(items::CopyGuaranteedEnemyItemDrops(loot, stacks, *InventoryCatalog()));
   CHECK(loot.misc[0] == items::LootedItem{});
   CHECK(loot.misc[1] ==
@@ -2611,13 +2630,12 @@ TEST_CASE("An enemy's random item fills the third item row when drawn",
   items::BattleLoot loot{};
   ScriptedHost host({5, 4});
   CHECK_FALSE(
-      items::RollEnemyItemDrop(loot, {0, 255, 0}, host, *InventoryCatalog()));
+      items::RollEnemyItemDrop(loot, {0, 255}, host, *InventoryCatalog()));
   CHECK(host.bounds.empty());
   CHECK_FALSE(
-      items::RollEnemyItemDrop(loot, {0x160, 5, 0}, host, *InventoryCatalog()));
+      items::RollEnemyItemDrop(loot, {0x160, 5}, host, *InventoryCatalog()));
   CHECK(loot.misc[2] == items::LootedItem{});
-  CHECK(
-      items::RollEnemyItemDrop(loot, {0x161, 5, 0}, host, *InventoryCatalog()));
+  CHECK(items::RollEnemyItemDrop(loot, {0x161, 5}, host, *InventoryCatalog()));
   CHECK(loot.misc[2] ==
         items::LootedItem{items::kLootDropped,
                           {VS::test_support::ItemDefinition(0x161), 1}});
@@ -2646,7 +2664,7 @@ items::EnemyDrops ArmouredEnemy() {
   enemy.limb_armor[4].drop_rate = 1;
   enemy.equipment_drop_chances.armor[4] = {1,
                                            items::kLegacyDropChanceDenominator};
-  enemy.random_item = {0x170, 1, 0};
+  enemy.random_item = {0x170, 1};
   return enemy;
 }
 }  // namespace
@@ -2718,7 +2736,7 @@ TEST_CASE("An enemy's loot entry is released when nothing new drops",
   CHECK(nothing.calls == std::vector<std::string>{"reserve", "release"});
 
   auto listed_enemy = ArmouredEnemy();
-  listed_enemy.guaranteed_items[0] = {0x150, 1, 0};
+  listed_enemy.guaranteed_items = {{0x150, 1}};
   FakeLootFlow listed;
   listed.listed = {4};
   ScriptedHost listed_host;
@@ -2750,7 +2768,7 @@ TEST_CASE("Pending enemy loot opens once the reward stage passes",
 TEST_CASE("Scripted loot is listed under the script's dropper",
           "[items-slice][items]") {
   const std::array<items::MiscItemStack, items::kGuaranteedDropCount> loot{
-      {{0x150, 2, 0}, {0, 0, 0}}};
+      {{0x150, 2}, {0, 0}}};
   FakeLootFlow flow;
   items::PresentScriptedLoot(loot, flow, flow, *InventoryCatalog());
   CHECK(flow.calls ==

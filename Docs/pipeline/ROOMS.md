@@ -20,8 +20,13 @@ converter `mpd-room` version 15 (`Extract/RoomConversion.hpp`) into `rooms\<slug
   (`catalogs\battle\actions.csv` 6-21) by id;
   without that table no room may hold a trap. Loot parts name their categories, damage types, costs and shapes
   and key their class, affinity and type ratings by name; each part lists the `difficulties` (`difficulty-0`,
-  `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup). An
-  enemy placement names its definition (`enemy`, `catalogs\enemies\enemies.csv`) and keeps its zone template's
+  `normal`) that offer it, and the game always runs at `normal`. The weapon's name is text (§6.9 name markup).
+  A chest part or stack can name an [item](ITEM_DEFINITIONS.md) without an import number. Omit `sub_id`
+  on such a part. Enemy `drop`, `second_drop` and `random_drop` also accept native miscellaneous items.
+  Optional `additional_drops` is an ordered array of further guaranteed stacks, e.g.
+  `[{"item":"consumable.tonic","count":2}]`. It consumes no draws and precedes the random roll.
+  Native-only items and extra guarantees have no MPD export; neither creates a numeric event or lock alias.
+  An enemy placement names its definition (`enemy`, `catalogs\enemies\enemies.csv`) and keeps its zone template's
   `enemy-imports.csv` row as `template`, from which the converter binds the definition
   ([placements](ENEMY_IDENTITY.md#placements)); direct MPD decoding has only the template slot. Room spawning builds
   the actor from that definition (`Actors::BuildLiveEnemyTemplate`), and its kill records the definition's sub-type.
