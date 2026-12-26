@@ -54,7 +54,7 @@
       "name": "cost",
       "type": "integer",
       "minimum": 0,
-      "maximum": 255,
+      "maximum": 2147483647,
       "description": "How much of the kind's resource one use spends; 255 on the base attack means the weapon decides."
     },
     {

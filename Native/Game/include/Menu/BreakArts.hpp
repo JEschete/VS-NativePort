@@ -120,7 +120,7 @@ class Host {
   [[nodiscard]] virtual std::optional<int> BreakArtActionId(int category,
                                                             int tier) = 0;
 
-  [[nodiscard]] virtual std::optional<std::uint8_t> ActionCost(
+  [[nodiscard]] virtual std::optional<std::uint32_t> ActionCost(
       int action_id) = 0;
   [[nodiscard]] virtual std::optional<std::uint32_t> ActionRestrictionFlags(
       int action_id) = 0;

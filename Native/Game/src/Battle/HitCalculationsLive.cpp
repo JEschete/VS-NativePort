@@ -96,7 +96,7 @@ class LiveAttributeWorld final : public HitAttributeWorld {
                        actor->weapon_drawn)}
                  : std::nullopt;
   }
-  std::optional<std::uint8_t> Cost() override {
+  std::optional<std::uint32_t> Cost() override {
     return action_ ? std::optional{action_->cost} : std::nullopt;
   }
   std::int32_t RandomAveraged(int bound) override {

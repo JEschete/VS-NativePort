@@ -30,7 +30,7 @@ class StatFactorWorld {
   virtual std::optional<std::uint16_t> WeaponPp() = 0;
   virtual std::optional<std::uint16_t> ShieldPp() = 0;
   virtual std::optional<std::uint8_t> SelectedActionType() = 0;
-  virtual std::optional<std::uint8_t> SelectedActionCost() = 0;
+  virtual std::optional<std::uint32_t> SelectedActionCost() = 0;
   virtual std::optional<std::uint8_t> PrimaryHpEffect() = 0;
   virtual std::optional<StatFactorHit> PrimaryHit() = 0;
 };

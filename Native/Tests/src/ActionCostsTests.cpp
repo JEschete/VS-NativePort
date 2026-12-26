@@ -75,10 +75,11 @@ struct CostActorStub final : battle::ActionCostActor {
   std::uint32_t Statuses() override { return statuses; }
 };
 struct CostDefinitionStub final : battle::ActionCostDefinition {
-  std::uint8_t type = 1, cost = 10, delay{};
+  std::uint8_t type = 1, delay{};
+  std::uint32_t cost = 10;
   bool unlocked = true;
   std::uint8_t Type() override { return type; }
-  std::uint8_t Cost() override { return cost; }
+  std::uint32_t Cost() override { return cost; }
   std::uint8_t RecoveryDelay() override { return delay; }
   bool Unlocked() override { return unlocked; }
 };
@@ -149,7 +150,7 @@ struct LiveFixture {
     Author(22, 6, 0, 0);
   }
   // Publishes the action's kind, cost and recovery delay.
-  void Author(int action, std::uint8_t kind, std::uint8_t cost,
+  void Author(int action, std::uint8_t kind, std::uint32_t cost,
               std::uint8_t recovery_delay) {
     auto& rule = actions.definitions.actions.at(action);
     rule.kind = kind;
@@ -321,6 +322,33 @@ TEST_CASE("Risk is allowed beyond balance and clamps only insufficient risk",
   CHECK(world.actor.resources.risk == (risk <= 90 ? risk + 10 : 100));
   CHECK(result.value().cost == 10);
 }
+TEST_CASE("A cost carrying into the old availability byte cannot buy a spell",
+          "[action-costs][wide-cost]") {
+  World world;
+  world.definition.cost = 0x1000001;
+  world.actor.resources.mp = 10;
+  CHECK(battle::ActorActionRestrictionFlags(1, 22, world) == 2);
+  const auto result = world.Cost(22, 1);
+  REQUIRE(result);
+  if (!result) return;
+  CHECK_FALSE(result->requirements_met);
+  CHECK(result->cost == 0x1000001);
+  CHECK(world.actor.resources.mp == 10);
+}
+
+TEST_CASE("Maximum HP costs cannot wrap the survival check",
+          "[action-costs][wide-cost]") {
+  World world;
+  world.definition.type = 3;
+  world.definition.cost = INT32_MAX;
+  world.actor.resources.hp = INT32_MAX;
+  const auto result = world.Cost(22, 1);
+  REQUIRE(result);
+  if (!result) return;
+  CHECK_FALSE(result->requirements_met);
+  CHECK(world.actor.resources.hp == INT32_MAX);
+}
+
 TEST_CASE("Chain surcharge wraps square before unsigned division",
           "[action-costs][F00510]") {
   World world;
@@ -514,6 +542,19 @@ TEST_CASE("Live costs preserve unrelated fields and preview never writes",
   fixture.stats.current_mp = 30;
   CHECK(SnapshotValue(fixture.stats) == before);
 }
+TEST_CASE("Native spell costs are paid in full without a packed projection",
+          "[action-costs][wide-cost]") {
+  LiveFixture fixture;
+  fixture.Author(96, 1, 70000, 0);
+  fixture.stats.current_mp = 70001;
+  const auto preview = battle::LiveActionCost(96, &fixture.stats, 0);
+  CHECK(preview.requirements_met);
+  CHECK(preview.cost == 70000);
+  CHECK(fixture.stats.current_mp == 70001);
+  CHECK(battle::LiveActionCost(96, &fixture.stats, 1).requirements_met);
+  CHECK(fixture.stats.current_mp == 1);
+}
+
 TEST_CASE("Captured chain steps price risk without the live action state",
           "[action-costs][F00510][issue-57]") {
   LiveFixture fixture;
@@ -527,10 +568,10 @@ TEST_CASE("Captured chain steps price risk without the live action state",
 
   CHECK_FALSE(battle::CaptureLiveActionQueueInputs().has_value());
   // Chains of ten or more add the step squared over ten to a risk cost.
-  CHECK(battle::CapturedActionCostAndAvailability(22, &fixture.stats, 0,
-                                                  chained) == 0x0102002D);
-  CHECK(battle::CapturedActionCostAndAvailability(22, &fixture.stats, 0,
-                                                  opening) == 0x01020005);
+  CHECK(battle::CapturedActionCost(22, &fixture.stats, 0, chained).Packed() ==
+        0x0102002D);
+  CHECK(battle::CapturedActionCost(22, &fixture.stats, 0, opening).Packed() ==
+        0x01020005);
 }
 TEST_CASE("Actual Items empty and weapon transitions feed live cost queries",
           "[action-costs][F00510][items]") {

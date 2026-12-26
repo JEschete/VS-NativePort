@@ -35,7 +35,7 @@ class FakeHost final : public break_arts::Host {
   std::vector<std::uint16_t> menu_strings =
       std::vector<std::uint16_t>(break_arts::kMenuStringHalfwords);
   std::vector<std::uint16_t> battle_strings = std::vector<std::uint16_t>(32);
-  std::map<int, std::uint8_t> costs;
+  std::map<int, std::uint32_t> costs;
   std::map<int, std::uint32_t> restrictions;
   std::map<int, bool> unlocked;
   std::array<std::array<int, 4>, 10> break_art_actions{};
@@ -116,7 +116,7 @@ class FakeHost final : public break_arts::Host {
     return break_art_actions[static_cast<std::size_t>(category)]
                             [static_cast<std::size_t>(tier - 1)];
   }
-  std::optional<std::uint8_t> ActionCost(int action_id) override {
+  std::optional<std::uint32_t> ActionCost(int action_id) override {
     return action_id >= 0 ? std::optional{costs[action_id]} : std::nullopt;
   }
   std::optional<std::uint32_t> ActionRestrictionFlags(int action_id) override {
@@ -208,6 +208,10 @@ TEST_CASE("Break Arts SetHpCost formats costs and restrictions",
   CHECK(host.cost_text[1].text == "#10");
   CHECK(host.cost_text[1].x == 72);
   CHECK(host.cost_text[1].disabled == 1);
+  host.cost_text.clear();
+  host.costs[184] = 70000;
+  break_arts::SetHpCost(184, host);
+  CHECK(host.cost_text.at(1).text == "#70000");
   break_arts::SetHpCost(-1, host);
   CHECK(host.refusals.size() == 1);
 }

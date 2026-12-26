@@ -2662,6 +2662,27 @@ void DefineMetadataAction(unsigned type, VS::Content::ActionRule& native) {
 }
 }  // namespace
 
+TEST_CASE("A native spell retains its MP threshold in the live AI state",
+          "[action-metadata-live][wide-cost]") {
+  PlanningAdvanceFixture fixture;
+  auto& action = fixture.Action(42);
+  DefineMetadataAction(1, action);
+  action.cost = 70000;
+  fixture.catalogs.Publish();
+  VS::Battle::Ai::BuildLiveAiActionMetadata(&fixture.state);
+  CHECK(fixture.state.max_spell_cost == 70000);
+  VS::Battle::Ai::ActorResources resources{};
+  resources.mp = 69999;
+  resources.max_mp = 70000;
+  CHECK(VS::Battle::Ai::RefreshAiResourceRestrictions(
+            resources, fixture.state.max_spell_cost)
+            .low_mp);
+  resources.mp = 70000;
+  CHECK_FALSE(VS::Battle::Ai::RefreshAiResourceRestrictions(
+                  resources, fixture.state.max_spell_cost)
+                  .low_mp);
+}
+
 TEST_CASE("AI action metadata writes the typed slot fields and keeps the rest",
           "[ai][planning][action-metadata-live]") {
   const int fill = GENERATE(0x00, 0xA5, 0xFF);

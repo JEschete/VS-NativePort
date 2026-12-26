@@ -37,7 +37,8 @@ inline constexpr std::size_t kSubmenuStateCount = 16;
 // D_800F4EE8_t: the cursor memories (two bytes per menu) open the record.
 inline constexpr std::size_t kMenuMemoryBytes = 0xF2;
 inline constexpr std::size_t kTextHeaderCount = 2;
-inline constexpr std::size_t kTextHeaderBytes = 14;
+// Variable costs interleave ten digits with '[' and include '#', "[-" and NUL.
+inline constexpr std::size_t kTextHeaderBytes = 24;
 inline constexpr std::size_t kItemNameBytes = 28;
 inline constexpr std::size_t kItemDescriptionBytes = 96;
 inline constexpr std::size_t kItemTextRecordBytes = 0x80;

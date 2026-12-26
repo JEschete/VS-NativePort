@@ -499,8 +499,8 @@ bool ApplySimulatedActionResults(
   if (!valid(performer) ||
       std::any_of(targets.begin(), targets.end(),
                   [&valid](const auto& effect) { return !valid(effect); }) ||
-      (!performer.ignored && action.cost > UINT8_MAX)) {
-    Refuse("AI simulation actor or byte cost is outside its table");
+      (!performer.ignored && action.cost > INT32_MAX)) {
+    Refuse("AI simulation actor or resource cost is outside its domain");
     return false;
   }
   if (!performer.ignored &&
@@ -1159,7 +1159,7 @@ std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
 
 // decomp: func_800E4F14 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:498).
 ActorResourceConditions RefreshAiResourceRestrictions(
-    const ActorResources& resources, std::uint8_t action_cost_threshold) {
+    const ActorResources& resources, std::uint32_t action_cost_threshold) {
   const std::int64_t hp = resources.hp;
   const std::int64_t mp = resources.mp;
   const bool thresholds_enabled = action_cost_threshold != 0;

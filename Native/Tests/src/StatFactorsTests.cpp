@@ -43,7 +43,7 @@ struct World final : battle::StatFactorWorld {
   std::optional<battle::StatFactorVital> target_hp;
   std::optional<battle::StatFactorVital> target_mp;
   std::optional<std::uint16_t> shield_pp = 65535;
-  std::optional<std::uint8_t> cost = 255;
+  std::optional<std::uint32_t> cost = 255;
   std::vector<int> reads;
   World() {
     previous.emplace(-101, 50);
@@ -99,7 +99,7 @@ struct World final : battle::StatFactorWorld {
     reads.push_back(10);
     return shield_pp;
   }
-  std::optional<std::uint8_t> SelectedActionCost() override {
+  std::optional<std::uint32_t> SelectedActionCost() override {
     reads.push_back(11);
     return cost;
   }
@@ -710,15 +710,16 @@ TEST_CASE("F00429 selected spell cost has no HP effect or queue dependencies",
   const auto type = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
   const auto hit = GENERATE(0, 1);
   const auto factor = GENERATE(0, 31);
-  const auto cost = GENERATE(0, 255);
+  const auto cost = GENERATE(0, 255, 70000, INT32_MAX);
   world.type = static_cast<std::uint8_t>(type);
   world.factors.at(hit) = static_cast<std::uint8_t>(factor);
-  world.cost = static_cast<std::uint8_t>(cost);
+  world.cost = static_cast<std::uint32_t>(cost);
   world.effect.reset();
   world.primary.reset();
   world.queue.reset();
-  CHECK(battle::ScaleIncomingSpellCost(hit, world) ==
-        (type == 1 ? (cost * factor) / 10 : 0));
+  CHECK(
+      battle::ScaleIncomingSpellCost(hit, world) ==
+      (type == 1 ? battle::SaturateStat(std::int64_t{cost} * factor / 10) : 0));
   CHECK(world.reads ==
         (type == 1 ? std::vector<int>{6, 11, 1} : std::vector<int>{6}));
 }

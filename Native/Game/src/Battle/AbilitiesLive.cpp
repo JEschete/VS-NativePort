@@ -65,7 +65,6 @@ constexpr int kAbilityLearnedPose = 6;
 // The scene notification kind for the "learned" notice.
 constexpr int kActionLearnedNotification = 0xC;
 // The action availability word keeps its flags in the top byte.
-constexpr std::uint32_t kActionAvailableMask = 0xFF000000u;
 constexpr std::uint32_t kEffectBusyMask = 3;
 // The pending unlocks pack the break art above the battle ability.
 constexpr int kPendingBreakArtShift = 16;
@@ -369,11 +368,9 @@ bool LiveAbilityHost::ActionAvailable(int action_id) const {
                       "action {} cost without character stats", action_id);
     return false;
   }
-  const auto availability =
-      static_cast<std::uint32_t>(battle::LiveActionCostAndAvailability(
-          static_cast<std::uint32_t>(action_id),
-          VS::Battle::characterState->stats, 0));
-  return (availability & kActionAvailableMask) != 0;
+  return battle::LiveActionCost(static_cast<std::uint32_t>(action_id),
+                                VS::Battle::characterState->stats, 0)
+      .requirements_met;
 }
 
 std::optional<std::uint8_t> LiveAbilityHost::ActionKind(

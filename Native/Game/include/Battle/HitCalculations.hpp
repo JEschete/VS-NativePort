@@ -41,7 +41,7 @@ class HitAttributeWorld {
   // Access objects retain the original stats owner across the random callback.
   virtual HitAttributeAccess* Stats(std::uint8_t slot) = 0;
   virtual std::optional<std::uint32_t> WeaponDrawn(std::uint8_t slot) = 0;
-  virtual std::optional<std::uint8_t> Cost() = 0;
+  virtual std::optional<std::uint32_t> Cost() = 0;
   virtual std::int32_t RandomAveraged(int bound) = 0;
 };
 

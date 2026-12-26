@@ -23,9 +23,9 @@ struct ActionCost {
   std::uint32_t cost{};
   CostResource resource = CostResource::kNone;
 
-  // This is an additive legacy projection, not independent masked fields:
-  // large chain costs carry into the availability byte used by callers.
+  // Legacy projection only. Large costs can carry into the availability byte.
   [[nodiscard]] std::uint32_t Packed() const;
+  [[nodiscard]] std::uint32_t Availability() const;
 };
 
 class ActionCostActor {
@@ -45,7 +45,7 @@ class ActionCostDefinition {
  public:
   virtual ~ActionCostDefinition() = default;
   virtual std::uint8_t Type() = 0;
-  virtual std::uint8_t Cost() = 0;
+  virtual std::uint32_t Cost() = 0;
   virtual std::uint8_t RecoveryDelay() = 0;
   virtual bool Unlocked() = 0;
 };

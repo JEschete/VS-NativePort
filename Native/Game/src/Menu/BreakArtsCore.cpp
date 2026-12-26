@@ -7,7 +7,6 @@
 #include <span>
 #include <string_view>
 
-#include "Core/Math/ScalarMath.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Menu/BreakArts.hpp"
 
@@ -40,7 +39,6 @@ constexpr std::string_view kPointsSuffix = "PT";
 constexpr int kSeparatePointsMaximum = 99999;
 constexpr std::string_view kCombinedPointsPrefix = "#NEXT ";
 constexpr int kPackedDigitBits = 4;
-constexpr int kPackedDigitMask = 0xF;
 constexpr int kPackedCoordinateBits = 16;
 constexpr int kWeaponTypeMask = 0xF;
 constexpr std::uint32_t kPackedCoordinateMask = 0xFFFFU;
@@ -135,16 +133,15 @@ bool WeaponTypeIsValid(Host& host, int weapon_type) {
   return false;
 }
 
-std::string_view FormatCost(std::uint8_t cost,
+std::string_view FormatCost(std::uint32_t cost,
                             std::array<char, kFormatBufferSize>& buffer) {
   std::size_t index = buffer.size() - 1;
   buffer[index] = '\0';
-  int remaining = cost;
+  constexpr unsigned kDecimalBase = 10;
   do {
-    const int packed = VS::Core::Math::SplitDecimalDigit(remaining);
-    buffer[--index] = static_cast<char>((packed & kPackedDigitMask) + '0');
-    remaining = packed >> kPackedDigitBits;
-  } while (remaining != 0);
+    buffer[--index] = static_cast<char>('0' + cost % kDecimalBase);
+    cost /= kDecimalBase;
+  } while (cost != 0);
   buffer[--index] = '#';
   return {buffer.data() + index, buffer.size() - index - 1};
 }
@@ -263,7 +260,7 @@ std::optional<int> MenuWeaponTypeFromEquippedCategory(
 void SetHpCost(int action_id, Host& host) {
   const std::optional<std::uint32_t> flags =
       host.ActionRestrictionFlags(action_id);
-  const std::optional<std::uint8_t> cost = host.ActionCost(action_id);
+  const auto cost = host.ActionCost(action_id);
   if (!flags || !cost) {
     host.Refuse("Break Arts action cost or restrictions are unavailable");
     return;

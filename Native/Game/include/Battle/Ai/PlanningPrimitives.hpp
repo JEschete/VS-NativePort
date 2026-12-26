@@ -638,13 +638,13 @@ std::optional<bool> RefreshAiActionUsability(ActionUsabilityHost& host, int row,
 // The actor's resource restrictions; a zero threshold disables the MP and
 // spell-blocking checks.
 [[nodiscard]] ActorResourceConditions RefreshAiResourceRestrictions(
-    const ActorResources& resources, std::uint8_t action_cost_threshold);
+    const ActorResources& resources, std::uint32_t action_cost_threshold);
 
 // The action definition fields the slot metadata reads.
 struct MetadataAction {
   unsigned type = 0;
   Content::ActionCategoryPolicy category{};
-  std::uint8_t cost = 0;
+  std::uint32_t cost = 0;
   bool radial_area = false;
 };
 
@@ -701,8 +701,8 @@ class ActionMetadataHost {
       SetSlot(row, static_cast<int>(column), slot);
     }
   }
-  [[nodiscard]] virtual std::uint8_t ActionCostThreshold() const = 0;
-  virtual void SetActionCostThreshold(std::uint8_t threshold) = 0;
+  [[nodiscard]] virtual std::uint32_t ActionCostThreshold() const = 0;
+  virtual void SetActionCostThreshold(std::uint32_t threshold) = 0;
 };
 
 // decomp: func_800E5710 (src/BATTLE/BATTLE.PRG/7CD68.c:131), 162 instructions

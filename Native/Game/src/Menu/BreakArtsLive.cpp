@@ -153,7 +153,7 @@ class FrameworkHost final : public Host {
     return VS::Battle::LiveBreakArtAction(category, tier);
   }
 
-  std::optional<std::uint8_t> ActionCost(int action_id) override {
+  std::optional<std::uint32_t> ActionCost(int action_id) override {
     const auto* rule = VS::Battle::LiveActionRule(action_id);
     return rule != nullptr ? std::optional{rule->cost} : std::nullopt;
   }

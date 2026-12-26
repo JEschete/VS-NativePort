@@ -86,7 +86,7 @@ class LiveStatFactorWorld final : public StatFactorWorld {
     const auto* stats = StatsOf(source_, resolution_);
     return stats ? std::optional{stats->shield.current_pp} : std::nullopt;
   }
-  std::optional<std::uint8_t> SelectedActionCost() override {
+  std::optional<std::uint32_t> SelectedActionCost() override {
     const auto* selected = resolution_.Selection();
     return selected && selected->definition
                ? std::optional{selected->definition->cost}

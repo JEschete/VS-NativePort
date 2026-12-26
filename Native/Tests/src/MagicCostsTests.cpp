@@ -51,7 +51,7 @@ struct CreatedRows {
 
 class FakeHost final : public magic::Host {
  public:
-  std::map<int, std::optional<std::uint8_t>> costs;
+  std::map<int, std::optional<std::uint32_t>> costs;
   std::map<int, std::optional<std::uint32_t>> flags;
   magic::SavePointTable save_points = magic::OriginalSavePoints();
   std::vector<std::uint8_t> states = std::vector<std::uint8_t>(48);
@@ -87,7 +87,7 @@ class FakeHost final : public magic::Host {
   void Refuse(std::string_view reason) override {
     refusals.emplace_back(reason);
   }
-  std::optional<std::uint8_t> ActionCost(int action_id) override {
+  std::optional<std::uint32_t> ActionCost(int action_id) override {
     return costs[action_id];
   }
   std::optional<std::uint32_t> ActionRestrictionFlags(int action_id) override {
@@ -184,6 +184,18 @@ TEST_CASE("Magic SetSpellMpCost formats fixed costs and affordability",
   magic::SetSpellMpCost(255, host);
   CHECK(host.cost_texts == CostTexts{{1, "MP", 8, 0}, {0, "#255", 72, 0}});
   CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Magic displays all digits of fixed and variable native costs",
+          "[magic-costs][wide-cost]") {
+  FakeHost host;
+  host.costs[257] = INT32_MAX;
+  host.flags[257] = 0;
+  magic::SetSpellMpCost(257, host);
+  CHECK(host.cost_texts.at(1).text == "#2147483647");
+  host.cost_texts.clear();
+  magic::SetSpellMpCost(-257, host);
+  CHECK(host.cost_texts.at(1).text == "#[2[1[4[7[4[8[3[6[4[7[-");
 }
 
 TEST_CASE("Magic SetSpellMpCost marks variable costs", "[magic-costs]") {

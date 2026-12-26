@@ -277,7 +277,7 @@ struct AbilityFixture {
   void AuthorRule(int action_id, RuleCost rule_cost) {
     auto& rule = Actions().actions[static_cast<std::size_t>(action_id)];
     rule.kind = static_cast<std::uint8_t>(rule_cost.kind);
-    rule.cost = static_cast<std::uint8_t>(rule_cost.cost);
+    rule.cost = static_cast<std::uint32_t>(rule_cost.cost);
   }
 
   void SetRule(int action_id, RuleCost rule_cost) {

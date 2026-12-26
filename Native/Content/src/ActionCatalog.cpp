@@ -362,7 +362,7 @@ constexpr std::array kActionColumns{
         .references = "action-categories",
         .description = "How the action picks and filters its targets.",
     },
-    Integer("cost", kByteMax,
+    Integer("cost", std::numeric_limits<std::int32_t>::max(),
             "How much of the kind's resource one use spends; 255 on the base "
             "attack means the weapon decides."),
     Integer("recovery_delay", kByteMax,
@@ -666,7 +666,7 @@ std::expected<ActionCatalog, std::string> FromRows(
         .name = row.cells[kNameColumn],
         .kind = byte(kKindColumn),
         .category = *category,
-        .cost = byte(kCostColumn),
+        .cost = static_cast<std::uint32_t>(row.values[kCostColumn]),
         .recovery_delay = byte(kRecoveryDelayColumn),
         .camera_zoom = byte(kCameraZoomColumn),
         .effect = row.cells[kEffectPackageColumn] == kNoneReference
@@ -923,7 +923,7 @@ std::string FormatActions(const ActionCatalog& catalog) {
   std::vector<std::vector<std::string>> rows;
   const auto append = [&rows](const ActionRule& rule,
                               std::optional<std::size_t> legacy_id) {
-    const auto number = [](std::uint8_t value) {
+    const auto number = [](std::uint32_t value) {
       return std::to_string(value);
     };
     rows.push_back({

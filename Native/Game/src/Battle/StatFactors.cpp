@@ -125,7 +125,7 @@ std::optional<StatValue> ScaleIncomingSpellCost(int hit,
   if (!cost) return std::nullopt;
   const auto factor = world.Factor(hit);
   if (!factor) return std::nullopt;
-  return (cost.value() * factor.value()) / kTenths;
+  return SaturateStat(std::int64_t{cost.value()} * factor.value() / kTenths);
 }
 // decomp: getEquippedShieldDp (src/BATTLE/BATTLE.PRG/146C.c:12138; was
 // _getEquippedShieldDp).

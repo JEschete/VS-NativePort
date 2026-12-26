@@ -1,10 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/ActionCosts.hpp"
 
-#include <bit>
-
-#include "Core/Math/ScalarMath.hpp"
-
 namespace VS::Battle {
 namespace {
 constexpr std::uint8_t kMp = 1, kRisk = 2, kHp = 3, kPp = 4, kBaseAttack = 6;
@@ -13,7 +9,6 @@ constexpr std::uint32_t kFirstChain = 22, kChainCount = 18;
 constexpr std::uint32_t kFirstDelayExcluded = 22, kDelayExcludedCount = 32;
 constexpr std::uint32_t kChainThreshold = 10, kChainDivisor = 10;
 constexpr int kAvailableShift = 24, kTypeShift = 16, kRecoveryShift = 8;
-constexpr std::uint32_t kAvailableMask = 0xFF000000;
 constexpr std::uint8_t kRecoveryBonusMask = 63, kWeaponDelay = 255;
 constexpr int kFirstWeaponAction = 141, kWeaponActionEnd = 224;
 constexpr std::uint32_t kSilence = 0x1000, kNumbness = 0x2000;
@@ -50,8 +45,10 @@ CostResource Resource(std::uint8_t type) {
 }  // namespace
 
 std::uint32_t ActionCost::Packed() const {
-  return (std::uint32_t{requirements_met} << kAvailableShift) +
-         (std::uint32_t{effective_type} << kTypeShift) + cost;
+  return Availability() + (std::uint32_t{effective_type} << kTypeShift) + cost;
+}
+std::uint32_t ActionCost::Availability() const {
+  return std::uint32_t{requirements_met} << kAvailableShift;
 }
 
 // decomp: getActionCost (src/BATTLE/BATTLE.PRG/146C.c:12913; was
@@ -87,11 +84,10 @@ std::optional<ActionCost> ActionCostAndAvailability(std::uint32_t action,
       cost += (chain.value() * chain.value()) / kChainDivisor;
     }
   }
-  const bool enough = available >= std::bit_cast<std::int32_t>(cost);
+  const bool enough = std::int64_t{available} >= cost;
   if (enough) {
     if (type == kHp) --cost;
-    available = Core::Math::WrappingSubtract(available,
-                                             std::bit_cast<std::int32_t>(cost));
+    available -= static_cast<std::int32_t>(cost);
   } else if (type == kRisk) {
     available = 0;
   }
@@ -148,7 +144,7 @@ std::optional<std::uint32_t> ActorActionRestrictionFlags(
   const auto cost =
       world.Evaluate(static_cast<std::uint32_t>(action), actor, 0);
   if (!cost) return std::nullopt;
-  if ((cost.value().Packed() & kAvailableMask) == 0) flags |= kUnavailable;
+  if (!cost->requirements_met) flags |= kUnavailable;
   if (slot == 0 && !definition->Unlocked()) flags |= kActionBlocked;
   if (action < kFirstWeaponAction) {
     if ((actor->Statuses() & kSilence) != 0) flags |= kActionBlocked;

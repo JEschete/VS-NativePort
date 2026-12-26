@@ -289,6 +289,21 @@ TEST_CASE("Action export refuses native-only records instead of dropping them",
   CHECK(result.error().contains("action.extra"));
 }
 
+TEST_CASE("Wide action costs round trip natively and refuse legacy export",
+          "[action-catalog][wide-cost]") {
+  auto imported = support::SyntheticActions();
+  auto& catalog = imported.definitions;
+  catalog.actions[kFirstWithHit].cost = 70000;
+  const auto csv = content::FormatActions(catalog);
+  const auto hits = content::FormatActionHits(catalog);
+  CHECK(content::ParseActionCatalog(csv, hits) == catalog);
+  const auto legacy = extract::ReconstructActionSource(imported);
+  REQUIRE_FALSE(legacy);
+  CHECK(legacy.error().contains("cost"));
+  CHECK_FALSE(content::ParseActionCatalog(
+      Replaced(csv, ",70000,", ",2147483648,"), hits));
+}
+
 TEST_CASE("Action export refuses lossy packed fields and absent-hit aliases",
           "[action-catalog]") {
   auto imported = support::SyntheticActions();

@@ -46,7 +46,7 @@ struct AttributeWorld final : battle::HitAttributeWorld {
   std::array<std::optional<std::uint32_t>, 42> drawn{};
   battle::HitModifierTarget source{};
   battle::HitModifierTarget target{1, 0, 0};
-  std::optional<std::uint8_t> cost = 0;
+  std::optional<std::uint32_t> cost = 0;
   std::function<void()> callback;
   int draws{};
   int bound{};
@@ -64,7 +64,7 @@ struct AttributeWorld final : battle::HitAttributeWorld {
   std::optional<std::uint32_t> WeaponDrawn(std::uint8_t slot) override {
     return slot < drawn.size() ? drawn.at(slot) : std::nullopt;
   }
-  std::optional<std::uint8_t> Cost() override { return cost; }
+  std::optional<std::uint32_t> Cost() override { return cost; }
   std::int32_t RandomAveraged(int maximum) override {
     bound = maximum;
     ++draws;

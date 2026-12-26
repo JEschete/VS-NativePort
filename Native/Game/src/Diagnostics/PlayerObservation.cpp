@@ -293,7 +293,7 @@ void InspectActionOptions(PlayerObservationState& state) {
          .family = "break-art",
          .menu_order = menu_order++,
          .type = rule->kind,
-         .cost = rule->cost,
+         .cost = static_cast<int>(rule->cost),
          .restrictions =
              VS::Battle::LiveActorActionRestrictionFlags(0, *action),
          .ai_flags = rule->behavior & VS::Content::kBehaviorAiMask,
@@ -461,7 +461,7 @@ void InspectIncomingEffect(const ActionState& action,
   const auto incoming_id = action.selection.action_id;
   if (const auto* rule = VS::Battle::LiveActionRule(incoming_id)) {
     snapshot.incoming_type = rule->kind;
-    snapshot.incoming_cost = rule->cost;
+    snapshot.incoming_cost = static_cast<int>(rule->cost);
     snapshot.incoming_affinity =
         static_cast<unsigned char>(action.selection.affinity);
   }

@@ -373,11 +373,11 @@ int UpdateUnlockNotifications(UnlockNotificationScreen& screen,
 // decomp: setRiskCost (src/MENU/MENU2.PRG/64.c:22; was _setRiskCost;
 // MENU2.PRG 0x80102864-0x80102928). The original action cost is one unsigned
 // byte.
-void SetRiskCost(RiskCostState& state, std::uint8_t cost, RiskCostHost& host) {
+void SetRiskCost(RiskCostState& state, std::uint32_t cost, RiskCostHost& host) {
   host.SetActionCostText(1, "RISK", kRiskLabelX, false);
   state.text.back() = '\0';
   std::size_t index = state.text.size() - 1;
-  int remaining = cost;
+  auto remaining = cost;
   do {
     state.text[--index] = static_cast<char>('0' + remaining % kDecimalBase);
     remaining /= kDecimalBase;

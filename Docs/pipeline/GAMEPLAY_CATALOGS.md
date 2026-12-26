@@ -186,7 +186,8 @@ Rules beyond the schemas:
   after a repeated name and `untitled-NNN` for placeholder records. `name` allows only the `{level}` markup.
   `legacy_id`, when present, is an original-number import/export mapping, not the runtime identity. Legacy numeric
   event references resolve through the action catalog; native event scripts may name the action identity directly.
-  `category` references an `action-category.<slug>`.
+  `category` references an `action-category.<slug>`. `cost` accepts 0..2147483647. Affordability is separate
+  from the amount. Only original byte costs can be exported.
   `behavior` is a `|` set of the twelve named AI bits plus `menu-action`, `hits-first-obstruction` and
   `starts-unlocked` (or `none`); [§4.7.2](ACTION_HITS.md#472-action-behavior-flags-520) defines each. The `range_*`
   and `area_*` columns describe the range and area volumes; [§4.7.3](ACTION_HITS.md#473-action-volumes-520) gives
@@ -210,10 +211,9 @@ Rules beyond the schemas:
   Offline reconstruction rejects extra native actions, fields that would be truncated and explicit hits that
   would encode as the absent-hit word. It never silently drops an authored row.
 
-**Runtime:** battle code reads immutable `ActionRule` rows through `LiveActionRule` and `RequireLiveActionRule`.
-A missing rule refuses the operation; no 52-byte table is rebuilt. `DataStore` validates effect references on
-open. The presentation request resolves the published
-package by ID, including packages above 255. Only `none` yields zero; legacy export refuses packages above 255.
+**Runtime:** battle reads immutable `ActionRule` rows and refuses missing rules. `DataStore` checks effects
+on open. Presentation resolves IDs beyond package 255; only `none` yields zero. Legacy export refuses them
+above 255.
 `LoadCatalogBackedGlobals` refuses a store without a published action catalog. Mutable unlocks and
 learning references use semantic action identities; the original unlock bits exist only in the memory-card codec.
 

@@ -15,7 +15,7 @@ struct FrameContext;
 
 struct SelectedActionDefinitionInputs {
   std::uint8_t type{};
-  std::uint8_t cost{};
+  std::uint32_t cost{};
 };
 struct ActionSelectionInputs {
   StatFactorHit previous{};

@@ -204,7 +204,7 @@ struct ActorAiState {
     };
   };
   /* 0x16 */ std::int8_t linked_actor;
-  /* 0x17 */ std::uint8_t max_spell_cost;
+  /* 0x17 */ std::uint8_t reserved17;
   /* 0x18 */ std::uint8_t opaque18;
   /* 0x19 */ std::uint8_t target_memory_disabled;
   /* 0x1A */ std::uint8_t on_moving_platform;
@@ -468,6 +468,8 @@ struct ActorAiState {
         movement_mode_counters;
   };
   /* 0x481 */ std::uint8_t facing_hesitation_count;
+  // Keep the shared view offsets intact.
+  std::uint32_t max_spell_cost;
 };
 
 inline constexpr std::size_t kEngagementDataReserved04Bytes = 4;

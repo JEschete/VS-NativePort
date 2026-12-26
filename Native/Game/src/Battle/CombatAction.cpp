@@ -297,7 +297,7 @@ class HitAdapter final : public HitAttributeWorld {
   std::optional<std::uint32_t> WeaponDrawn(std::uint8_t slot) override {
     return rules_.Actor(slot).weapon_drawn;
   }
-  std::optional<std::uint8_t> Cost() override {
+  std::optional<std::uint32_t> Cost() override {
     return rules_.inputs.definition.cost;
   }
   std::int32_t RandomAveraged(int bound) override {
@@ -671,7 +671,7 @@ class RuleDefinition final : public ResolutionDefinition,
     throw RuleRefusal("combat targets must be collected before resolution");
   }
   std::uint8_t Type() override { return rules_.inputs.definition.kind; }
-  std::uint8_t Cost() override { return rules_.inputs.definition.cost; }
+  std::uint32_t Cost() override { return rules_.inputs.definition.cost; }
   std::uint8_t RecoveryDelay() override {
     return rules_.inputs.definition.recovery_delay;
   }
@@ -711,7 +711,7 @@ class Costs final : public ActionCostWorld {
   }
   std::optional<std::uint32_t> Pay(std::uint32_t action, int update) {
     const auto cost = ActionCostAndAvailability(action, &actor_, update, *this);
-    return cost ? std::optional{cost->Packed()} : std::nullopt;
+    return cost ? std::optional{cost->Availability()} : std::nullopt;
   }
 
  private:

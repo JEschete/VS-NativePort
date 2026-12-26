@@ -53,7 +53,7 @@ std::optional<std::int64_t> Difference(const HitAttributeStats& source,
     const auto cost = world.Cost();
     if (!cost) return std::nullopt;
     constexpr int kCostOffset = 130;
-    result += kCostOffset - cost.value();
+    result += std::int64_t{kCostOffset} - cost.value();
   }
   return result;
 }

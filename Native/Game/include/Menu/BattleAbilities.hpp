@@ -155,7 +155,7 @@ class RiskCostHost {
                                  bool disabled) = 0;
 };
 
-void SetRiskCost(RiskCostState& state, std::uint8_t cost, RiskCostHost& host);
+void SetRiskCost(RiskCostState& state, std::uint32_t cost, RiskCostHost& host);
 
 struct AbilityCursor {
   int highlighted = 0;

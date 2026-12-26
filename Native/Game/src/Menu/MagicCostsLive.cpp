@@ -70,7 +70,7 @@ class LiveHost final : public Host {
     }
   }
 
-  std::optional<std::uint8_t> ActionCost(int action_id) override {
+  std::optional<std::uint32_t> ActionCost(int action_id) override {
     if (const auto* rule = VS::Battle::LiveActionRule(action_id)) {
       return rule->cost;
     }

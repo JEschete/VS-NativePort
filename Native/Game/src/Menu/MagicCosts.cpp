@@ -33,10 +33,8 @@ constexpr int kNoMenuRow = 40;
 constexpr int kKeepHeaderRow = 0;
 constexpr int kMenuSelectionBack = -1;
 constexpr std::int32_t kSelectionPending = 0;
-constexpr std::size_t kFormatBufferSize = 16;
-constexpr std::size_t kVariableCostStart = 13;
-constexpr int kPackedDigitBits = 4;
-constexpr int kPackedDigitMask = 0xF;
+constexpr std::size_t kFormatBufferSize = 24;
+constexpr std::size_t kVariableCostStart = kFormatBufferSize - 3;
 constexpr std::uint32_t kLocationMask = 0x1FF;
 constexpr std::uint32_t kTileMask = 0x1F;
 constexpr int kTileXShift = 16;
@@ -100,7 +98,7 @@ constexpr SavePointTable kOriginalSavePoints = DecodeTable();
 
 // _setMPCost/_setMPCostDirect's right-aligned "#<digits>" text; a variable
 // cost interleaves '[' and ends in "[-".
-std::string_view FormatCost(int cost, bool variable,
+std::string_view FormatCost(std::uint32_t cost, bool variable,
                             std::array<char, kFormatBufferSize>& buffer) {
   std::size_t index = buffer.size() - 1;
   buffer[index] = '\0';
@@ -109,15 +107,14 @@ std::string_view FormatCost(int cost, bool variable,
     buffer[kVariableCostStart + 1] = '-';
     buffer[kVariableCostStart] = '[';
   }
-  int remaining = cost;
+  constexpr unsigned kDecimalBase = 10;
   do {
-    const int packed = VS::Core::Math::SplitDecimalDigit(remaining);
-    buffer[--index] = static_cast<char>((packed & kPackedDigitMask) + '0');
-    remaining = packed >> kPackedDigitBits;
+    buffer[--index] = static_cast<char>('0' + cost % kDecimalBase);
+    cost /= kDecimalBase;
     if (variable) {
       buffer[--index] = '[';
     }
-  } while (remaining != 0);
+  } while (cost != 0);
   buffer[--index] = '#';
   return {buffer.data() + index, buffer.size() - index - 1};
 }
@@ -322,7 +319,7 @@ void SetSpellMpCost(int signed_action_id, Host& host) {
   const int action_id = variable ? -signed_action_id : signed_action_id;
   const std::optional<std::uint32_t> flags =
       host.ActionRestrictionFlags(action_id);
-  const std::optional<std::uint8_t> cost = host.ActionCost(action_id);
+  const auto cost = host.ActionCost(action_id);
   if (!flags || !cost) {
     host.Refuse("Magic spell cost or restrictions are unavailable");
     return;

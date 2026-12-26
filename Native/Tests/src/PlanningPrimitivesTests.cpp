@@ -1504,9 +1504,13 @@ TEST_CASE("Simulated results refuse malformed active rows before mutation",
       ai::ApplySimulatedActionResults(rows, {3, 5}, performer, targets));
   CHECK(rows == before);
   targets[0].ignored = true;
-  CHECK_FALSE(
-      ai::ApplySimulatedActionResults(rows, {3, 256}, performer, targets));
+  CHECK_FALSE(ai::ApplySimulatedActionResults(rows, {3, UINT32_MAX}, performer,
+                                              targets));
   CHECK(rows == before);
+  rows[0].hp = rows[0].max_hp = 70010;
+  REQUIRE(
+      ai::ApplySimulatedActionResults(rows, {3, 70000}, performer, targets));
+  CHECK(rows[0].hp == 8);
 }
 
 TEST_CASE("Condition status score applies each status bit's signed weight",
@@ -2273,10 +2277,10 @@ class FakeActionMetadata final : public ai::ActionMetadataHost {
     dynamic_slots.at(static_cast<std::size_t>(row))
         .at(column - ai::kLimbActionColumns) = slot;
   }
-  [[nodiscard]] std::uint8_t ActionCostThreshold() const override {
+  [[nodiscard]] std::uint32_t ActionCostThreshold() const override {
     return threshold;
   }
-  void SetActionCostThreshold(std::uint8_t value) override {
+  void SetActionCostThreshold(std::uint32_t value) override {
     threshold = value;
     thresholds.push_back(value);
   }
@@ -2294,8 +2298,8 @@ class FakeActionMetadata final : public ai::ActionMetadataHost {
   bool room_allows_non_spell_actions = false;
   std::array<std::array<ai::ActionSlotMetadata, 4>, 6> slots{};
   std::array<std::vector<ai::ActionSlotMetadata>, 6> dynamic_slots{};
-  std::uint8_t threshold = 0;
-  std::vector<std::uint8_t> thresholds;
+  std::uint32_t threshold = 0;
+  std::vector<std::uint32_t> thresholds;
   std::vector<std::string> events;
   mutable std::vector<unsigned> action_reads;
   mutable int room_reads = 0;
@@ -2311,7 +2315,7 @@ TEST_CASE("Action metadata only sets the player's threshold",
   host.slots[2][1].radius = 77;
   CHECK(ai::BuildAiActionMetadata(host));
   CHECK(host.threshold == 1);
-  CHECK(host.thresholds == std::vector<std::uint8_t>{1});
+  CHECK(host.thresholds == std::vector<std::uint32_t>{1});
   CHECK(host.events.empty());
   CHECK(host.action_reads.empty());
   CHECK(host.room_reads == 0);
@@ -2441,7 +2445,7 @@ TEST_CASE("Action metadata raises the threshold to the highest spell cost",
   host.slot_actions[1] = {5, 6, 2, 1};
   CHECK(ai::BuildAiActionMetadata(host));
   CHECK(host.threshold == 12);
-  CHECK(host.thresholds == std::vector<std::uint8_t>{9, 12});
+  CHECK(host.thresholds == std::vector<std::uint32_t>{9, 12});
 }
 
 TEST_CASE(

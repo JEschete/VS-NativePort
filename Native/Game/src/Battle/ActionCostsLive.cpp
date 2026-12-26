@@ -83,7 +83,7 @@ class LiveCostDefinition final : public ActionCostDefinition {
   LiveCostDefinition(std::uint32_t action, const Content::ActionRule& rule)
       : action_(action), rule_(rule) {}
   std::uint8_t Type() override { return rule_.kind; }
-  std::uint8_t Cost() override { return rule_.cost; }
+  std::uint32_t Cost() override { return rule_.cost; }
   std::uint8_t RecoveryDelay() override { return rule_.recovery_delay; }
   bool Unlocked() override {
     return VS::Battle::LiveActionUnlocked(static_cast<int>(action_));
@@ -150,28 +150,38 @@ class LiveCostWorld final : public ActionCostWorld {
   bool captured_ = false;
   std::optional<ActionQueueInputs> queue_;
 };
-std::uint32_t EvaluateLiveCost(std::uint32_t action,
-                               VS::Battle::ActorStats* actor, int update,
-                               LiveCostWorld& world) {
+ActionCost EvaluateLiveCost(std::uint32_t action, VS::Battle::ActorStats* actor,
+                            int update, LiveCostWorld& world) {
   std::optional<LiveCostActor> owner;
   if (actor != nullptr) owner.emplace(actor);
   return Checked(ActionCostAndAvailability(
-                     action, owner ? &owner.value() : nullptr, update, world))
-      .Packed();
+      action, owner ? &owner.value() : nullptr, update, world));
 }
 }  // namespace
+
+ActionCost LiveActionCost(std::uint32_t action, VS::Battle::ActorStats* actor,
+                          int update) {
+  LiveCostWorld world;
+  return EvaluateLiveCost(action, actor, update, world);
+}
 
 // decomp: getActionCost (src/BATTLE/BATTLE.PRG/146C.c:12913; was
 // _getActionCost), WORD3.
 std::uint32_t LiveActionCostAndAvailability(std::uint32_t action,
                                             VS::Battle::ActorStats* actor,
                                             int update) {
-  LiveCostWorld world;
-  return EvaluateLiveCost(action, actor, update, world);
+  const auto* rule = LiveActionRule(action);
+  if (rule == nullptr || rule->cost > UINT8_MAX) {
+    Core::Errorf("battle",
+                 "Action %u requires a published original-byte cost for WORD3",
+                 action);
+    std::abort();
+  }
+  return LiveActionCost(action, actor, update).Packed();
 }
-std::uint32_t CapturedActionCostAndAvailability(
-    std::uint32_t action, VS::Battle::ActorStats* actor, int update,
-    const std::optional<ActionQueueInputs>& queue) {
+ActionCost CapturedActionCost(std::uint32_t action,
+                              VS::Battle::ActorStats* actor, int update,
+                              const std::optional<ActionQueueInputs>& queue) {
   LiveCostWorld world(queue);
   return EvaluateLiveCost(action, actor, update, world);
 }

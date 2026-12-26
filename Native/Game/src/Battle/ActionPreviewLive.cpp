@@ -359,8 +359,8 @@ class LiveWorld final : public ActionPreviewWorld {
     return CallLive([&] {
       auto* owner = static_cast<LiveActor*>(actor);
       auto* stats = owner ? &owner->stats : nullptr;
-      return CapturedActionCostAndAvailability(action, stats, update,
-                                               resolution_.action_queue);
+      return CapturedActionCost(action, stats, update, resolution_.action_queue)
+          .Availability();
     });
   }
   bool Resolve(std::uint32_t action, ActionRequest& result,

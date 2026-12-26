@@ -1253,10 +1253,10 @@ class LiveActionMetadata final : public ActionMetadataHost {
                 NativeSlotMetadata(slot, current.usable)),
             "AI action metadata could not store dynamic slot state");
   }
-  [[nodiscard]] std::uint8_t ActionCostThreshold() const override {
+  [[nodiscard]] std::uint32_t ActionCostThreshold() const override {
     return state_.max_spell_cost;
   }
-  void SetActionCostThreshold(std::uint8_t threshold) override {
+  void SetActionCostThreshold(std::uint32_t threshold) override {
     state_.max_spell_cost = threshold;
   }
 
