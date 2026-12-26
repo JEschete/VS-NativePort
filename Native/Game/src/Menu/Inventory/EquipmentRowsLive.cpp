@@ -345,7 +345,14 @@ void CreateOwnedEquipmentRows(Framework::Context& framework,
   EquipmentRowsState state = LoadScalars();
   LiveRowsHost host(framework);
   if (!CreateEquipmentRows(state, host, rows)) {
-    Refuse("the list text could not be allocated");
+    Refuse("invalid equipment rows or unavailable list storage");
+    // A closed list with selection zero is a request to unequip.
+    if (itemsText == nullptr) {
+      selectedItemRow = kEquipmentChoiceCancel;
+      equippedItem.reset();
+      equipmentChoices.clear();
+    }
+    return;
   }
   StoreState(state);
 }
@@ -366,6 +373,9 @@ void UpdateLiveEquipmentChoices(int has_sfx) {
 void UpdateOwnedEquipmentChoices(Framework::Context& framework, int has_sfx) {
   auto state = LoadState();
   if (!state) {
+    return;
+  }
+  if (state->text.empty() && state->selected_row == kEquipmentChoiceCancel) {
     return;
   }
   LiveRowsHost host(framework);

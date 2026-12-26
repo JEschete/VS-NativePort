@@ -468,11 +468,6 @@ ItemRowText FormatWeaponRow(ItemTextHost& host,
                             const Items::WeaponLoadout& weapon,
                             std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& blade = weapon.blade;
-  if (Items::HasEquipment(blade) && blade.id == 0) {
-    return RefusedRow(host, buffer,
-                      "item text: weapon definition has no legacy text mapping",
-                      kEmptyText);
-  }
   RowFormatter text(host, buffer);
   SetTitleStrings(text, EquipmentTitleRanks(weapon.class_affinity),
                   item_text::kWeaponPrestige, [&] {

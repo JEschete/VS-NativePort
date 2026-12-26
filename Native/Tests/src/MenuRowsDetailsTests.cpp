@@ -819,14 +819,6 @@ TEST_CASE("Alias-free equipment refuses numeric-only row text explicitly",
     armor.definition = "helm.native";
     row = fw::FormatInventoryArmorRow(fake, armor, fake.buffer);
   }
-  SECTION("weapon") {
-    auto weapon = Weapon();
-    weapon.blade.definition = "blade.native";
-    weapon.grip.definition = "grip.native";
-    weapon.gems.clear();
-    const auto handle = Required(fake.inventory.Deliver(weapon));
-    row = fw::FormatInventoryWeaponRow(fake, handle, fake.buffer);
-  }
   SECTION("shield") {
     auto shield = Shield();
     shield.base.definition = "shield.native";
@@ -838,6 +830,36 @@ TEST_CASE("Alias-free equipment refuses numeric-only row text explicitly",
   CHECK((!row.name || row.name->source != TextSource::kNames));
   REQUIRE(fake.refusals.size() == 1);
   CHECK(fake.refusals.front().contains("no legacy text mapping"));
+}
+
+TEST_CASE("Assembled weapon class text does not require blade or grip aliases",
+          "[menu][menu-rows-details][native-equipment-identity]") {
+  using VS::Content::ItemKind;
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      Required(VS::Content::ItemCatalog::Create({
+          {.id = "blade.training",
+           .kind = ItemKind::kBlade,
+           .model = "model.weapon.battle-axe"},
+          {.id = "grip.training", .kind = ItemKind::kGrip},
+      })));
+  FakeRows fake;
+  SetWeaponTemplates(fake);
+  fake.inventory =
+      Required(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  auto weapon = Weapon();
+  weapon.blade.definition = "blade.training";
+  weapon.blade.material = "material.leather";
+  weapon.grip.definition = "grip.training";
+  weapon.gems.clear();
+  const auto handle = Required(fake.inventory.Deliver(weapon));
+  const auto row = fw::FormatInventoryWeaponRow(fake, handle, fake.buffer);
+  CHECK(row.name == WeaponName(handle));
+  CHECK(row.description == kBufferText);
+  CHECK(row.row_type == 0x04020000);
+  CHECK(
+      std::vector<std::uint8_t>(fake.buffer.begin(), fake.buffer.begin() + 4) ==
+      std::vector<std::uint8_t>{0x20, 0x21, 0x10, kTerminator});
+  CHECK(fake.refusals.empty());
 }
 
 // ---------------------------------------------------------------- detail rows

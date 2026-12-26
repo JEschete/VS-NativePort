@@ -1123,13 +1123,20 @@ TEST_CASE("LiveCreateEquipmentRows refuses empty and short source rows",
   LiveRowsFixture fixture;
   VS::Menu::Inventory::equipListStep = 9;
   const std::uint64_t before = inv::LiveEquipmentRowsRefusalCount();
+  VS::Menu::Inventory::selectedItemRow = 0;
   inv::LiveCreateEquipmentRows({});
+  CHECK(inv::LiveSelectedEquipmentRow() == inv::kEquipmentChoiceCancel);
+  VS::Menu::Inventory::selectedItemRow = 2;
   fixture.sources[0].name =
       fixture.sources[0].name.first(VS::Items::kNameBytes - 1);
   inv::LiveCreateEquipmentRows(fixture.sources);
+  inv::UpdateLiveEquipmentChoices(0);
+  CHECK(inv::LiveSelectedEquipmentRow() == inv::kEquipmentChoiceCancel);
   CHECK(inv::LiveEquipmentRowsRefusalCount() == before + 2);
   CHECK(VS::Menu::Inventory::itemsText == nullptr);
   CHECK(VS::Menu::Inventory::equipListStep == 9);
+  inv::LiveCreateEquipmentRows(std::span(fixture.sources).subspan(1));
+  CHECK(inv::LiveSelectedEquipmentRow() == -1);
 }
 
 TEST_CASE("LiveSelectedEquipmentRow reports the choice once the text is freed",
