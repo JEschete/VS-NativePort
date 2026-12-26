@@ -2,20 +2,20 @@
 
 ## Current work
 
-`main` after `0ec7c77af`: [#647](https://github.com/JEschete/VS-NativePort/issues/647) removed G01904 and
-G00032. Hits extend beyond the imported pair. Equipment changes and [costs](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8096836787)
-use native widths. Actor reach and recovery bonus use the full byte; native saves retain 32-bit recovery
-separately from the original card record.
+`main` at `9f9efeea1`: [#647](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8097647045)
+retires EC-04-T-ACTION. [#648](https://github.com/JEschete/VS-NativePort/issues/648) is next: item use,
+presentation and equipment identity.
 
 ## Next step
 
-Finish controller parity for #647, then continue [#648](https://github.com/JEschete/VS-NativePort/issues/648).
+Bind item actions by identity and carry the selected stack through commit and cancellation. Verify stock
+shortcut use and authored item references before removing the remaining numeric presentation paths.
 Keep the historical test names and the regression baseline intact. Use focused Catch2 selections and run
 data-dependent checks in Release, not a full Debug suite.
 
 ## Open limits
 
-- EC-04-T-ACTION remains open pending final replay parity. A combined weapon extent above 255 is refused
-  at the targeting boundary rather than wrapped.
+- The targeting volume accepts combined weapon extents through 255; larger sums are refused rather than wrapped.
+- Item names/help must preserve row ordering at the native presentation destination (#636).
 - The legacy card writer has no live caller. Native saves are the in-game path; the external combat player
   does not establish learning, save or card acceptance.

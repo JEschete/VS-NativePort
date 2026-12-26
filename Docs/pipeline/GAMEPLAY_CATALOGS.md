@@ -67,8 +67,8 @@ and both menu readers use them directly, with no reconstructed halfword table, m
   four bare-hands arts. Action references, category/tier and identities must agree.
 - **Refusals:** unsupported identities, missing definitions, duplicate keys/orders, bad values and mismatched
   references refuse publication with file/row/column diagnostics. Break Art action references resolve through
-  `ActionCatalog`; the action identity is not a learning-row number or original action number. Remaining fixed
-  action/category compatibility consumers are #647 work; no numeric action slots are invented.
+  `ActionCatalog`; the action identity is not a learning-row number or original action number. Categories
+  resolve by identity (§4.6); no numeric action slots are invented.
 - **Thresholds:** nonnegative signed 32-bit native quantities, including values above 65535. No monotonic rule:
   production checks the next tier, so a lower later threshold can become eligible immediately. Both next-points
   displays use safe decimal arithmetic and `max(0, requirement-progress)`; more than five remaining digits use one
