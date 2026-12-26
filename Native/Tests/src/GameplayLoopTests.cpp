@@ -58,7 +58,7 @@ class RecordingLoopHost final : public VS::Boot::GameplayLoopHost {
   std::array<std::uint32_t, VS::Boot::kBattleActorSlotCount> actor_flags{};
   std::array<bool, VS::Boot::kBattleActorSlotCount> actor_present{};
   std::int32_t interaction_flags = 0;
-  int recovery_timer = 0;
+  std::uint32_t recovery_timer = 0;
   std::uint32_t ashley_statuses = 0;
   bool weapon_drawn = false;
   int yaw_delta = 0;
@@ -178,7 +178,7 @@ class RecordingLoopHost final : public VS::Boot::GameplayLoopHost {
       int /*slot*/) const override {
     return interaction_flags;
   }
-  [[nodiscard]] int AshleyActionRecoveryTimer() const override {
+  [[nodiscard]] std::uint32_t AshleyActionRecoveryTimer() const override {
     return recovery_timer;
   }
   [[nodiscard]] std::uint32_t AshleyStatuses() const override {

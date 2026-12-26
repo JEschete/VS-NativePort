@@ -227,6 +227,7 @@ enum class SpawnRefusal : std::uint8_t {
   // Ashley's runtime state is restored without Ashley's actor.
   kNoCharacter,
   kNativeAssets,
+  kAttackReach,
 };
 
 [[nodiscard]] const char* SpawnRefusalText(SpawnRefusal refusal);
@@ -456,10 +457,7 @@ struct AttackReach {
   friend bool operator==(const AttackReach&, const AttackReach&) = default;
 };
 inline constexpr std::uint8_t kInitialAttackShape = 1;
-inline constexpr std::uint8_t kReachMask = 0x1F;
 inline constexpr std::uint8_t kAttackShapeAngleMask = 0x1F;
-// The fields ApplyInitialStats keeps only the low bits of.
-inline constexpr std::uint8_t kRecoveryDelayBonusMask = 0x3F;
 inline constexpr std::uint8_t kLimbActionFieldMask = 0xF;
 
 // The battle actor fields the rules read back.
@@ -567,7 +565,7 @@ struct AshleySnapshot {
   std::int16_t total_agility = 0;
   std::int16_t risk = 0;
   // Restored as the action recovery timer.
-  std::uint16_t recovery_timer = 0;
+  std::uint32_t recovery_timer = 0;
   std::int32_t statuses = 0;
   std::array<std::uint8_t, kStatusTimers> status_timers{};
   std::array<AshleyLimbSnapshot, kActorLimbs> limbs{};
@@ -642,7 +640,8 @@ struct EquippedModels {
 // immunity word is negative.
 [[nodiscard]] std::int32_t InitialStatuses(std::int32_t immunities);
 // The current attack reach of a weapon range plus the actor's reach.
-[[nodiscard]] AttackReach AttackReachFor(WeaponRange range, std::uint8_t reach);
+[[nodiscard]] std::optional<AttackReach> AttackReachFor(WeaponRange range,
+                                                        std::uint8_t reach);
 // The texture slot byte of a gimmick request: the actor id's second byte,
 // rounded toward zero (146C.c:6100).
 [[nodiscard]] std::uint8_t AuxiliaryTextureSlot(int actor_id);
@@ -654,7 +653,7 @@ struct EquippedModels {
     const RoomSpawn& spawn, const std::optional<RememberedSpawn>& remembered);
 // Nothing when an equipped instance cannot produce a native loadout.
 [[nodiscard]] std::optional<AshleyEquipment> ChooseAshleyEquipment(
-    const Items::InventoryModel& inventory);
+    const Items::InventoryModel& inventory, std::uint8_t reach = 0);
 
 // --- Host
 // ------------------------------------------------------------------------

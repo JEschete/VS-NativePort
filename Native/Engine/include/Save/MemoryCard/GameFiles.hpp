@@ -189,6 +189,7 @@ enum class SaveImageError : std::uint8_t {
   kRoomEnemySlotOutOfRange,
   // A host returned live state of a different size than the section.
   kSectionSizeMismatch,
+  kSnapshotNotRepresentable,
   // The save's file icon index is outside the loaded icons.
   kFileIconOutOfRange,
 };
@@ -345,7 +346,7 @@ class SaveStateHost {
   virtual std::uint32_t PlayTime() = 0;
   virtual void SetPlayTime(std::uint32_t play_time) = 0;
   // VS::Save::CaptureAshleySnapshot over the live game state.
-  virtual void CaptureSnapshot() = 0;
+  [[nodiscard]] virtual bool CaptureSnapshot() = 0;
   // The loaded settings' sound output, applied to the audio at once.
   virtual void SetSoundOutput(VS::Input::SoundOutput output) = 0;
   virtual std::uint8_t SaveLocation() = 0;

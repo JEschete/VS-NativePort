@@ -39,7 +39,7 @@ namespace {
 // The door and snapshot records the core addresses as bytes.
 static_assert(sizeof(VS::Field::MpdDoorRecord) == kEntryDoorBytes);
 static_assert(sizeof(VS::State::savedEntryDoor) == kEntryDoorBytes);
-static_assert(sizeof(VS::State::AshleySnapshot) == kAshleySnapshotBytes);
+static_assert(sizeof(VS::State::CardAshleySnapshot) == kAshleySnapshotBytes);
 static_assert(offsetof(VS::State::AshleySnapshot, stats) == 0);
 static_assert(offsetof(VS::State::AshleyStatsSnapshot, is_pending) == 0);
 static_assert(sizeof(VS::State::AshleyStatsSnapshot::is_pending) ==
@@ -67,9 +67,9 @@ static_assert(
     kSnapshotLimbAffinityCount);
 static_assert(sizeof(VS::Battle::ActorStats::risk) == sizeof(std::uint16_t));
 static_assert(sizeof(VS::Battle::ActorStats::action_recovery_timer) ==
-              sizeof(std::uint16_t));
+              sizeof(std::uint32_t));
 static_assert(sizeof(VS::State::AshleyStatsSnapshot::action_recovery_timer) ==
-              sizeof(std::uint16_t));
+              sizeof(std::uint32_t));
 
 template <typename T>
 std::span<std::byte, sizeof(T)> BytesOf(T& value) {
@@ -222,7 +222,7 @@ class LiveSnapshotHost final : public SnapshotHost {
 }  // namespace
 
 void MarkLiveAshleySnapshotValid() {
-  MarkAshleySnapshotValid(BytesOf(VS::State::ashleySnapshot));
+  VS::State::ashleySnapshot.stats.is_pending = 1;
 }
 
 void ClearLiveAshleySnapshotPending() {

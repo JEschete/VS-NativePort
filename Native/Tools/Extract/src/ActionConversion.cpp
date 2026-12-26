@@ -193,6 +193,11 @@ std::expected<void, std::string> CheckRecordFields(
         std::format("action '{}': category '{}' has no original index", rule.id,
                     rule.category.native_id));
   }
+  if (rule.recovery_delay > UINT8_MAX) {
+    return std::unexpected(
+        std::format("action '{}': recovery delay {} exceeds the original byte",
+                    rule.id, rule.recovery_delay));
+  }
   if (rule.cost > UINT8_MAX) {
     return std::unexpected(std::format(
         "action '{}': cost {} exceeds the original byte", rule.id, rule.cost));

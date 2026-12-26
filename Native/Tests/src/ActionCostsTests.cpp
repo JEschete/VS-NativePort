@@ -40,7 +40,7 @@ namespace {
 namespace battle = VS::Battle;
 struct CostActorStub final : battle::ActionCostActor {
   battle::ActionResources resources{100, 100, 0, 100, 2, 1};
-  std::uint16_t timer{};
+  std::uint32_t timer{};
   std::uint8_t bonus{};
   std::uint16_t delay{};
   std::uint32_t statuses{};
@@ -65,8 +65,8 @@ struct CostActorStub final : battle::ActionCostActor {
         FAIL("no resource must not be paid");
     }
   }
-  std::uint16_t RecoveryTimer() override { return timer; }
-  void SetRecoveryTimer(std::uint16_t value) override {
+  std::uint32_t RecoveryTimer() override { return timer; }
+  void SetRecoveryTimer(std::uint32_t value) override {
     timer = value;
     ++timer_writes;
   }
@@ -75,12 +75,13 @@ struct CostActorStub final : battle::ActionCostActor {
   std::uint32_t Statuses() override { return statuses; }
 };
 struct CostDefinitionStub final : battle::ActionCostDefinition {
-  std::uint8_t type = 1, delay{};
+  std::uint8_t type = 1;
+  std::uint16_t delay{};
   std::uint32_t cost = 10;
   bool unlocked = true;
   std::uint8_t Type() override { return type; }
   std::uint32_t Cost() override { return cost; }
-  std::uint8_t RecoveryDelay() override { return delay; }
+  std::uint16_t RecoveryDelay() override { return delay; }
   bool Unlocked() override { return unlocked; }
 };
 struct World final : battle::ActionCostWorld {
@@ -151,7 +152,7 @@ struct LiveFixture {
   }
   // Publishes the action's kind, cost and recovery delay.
   void Author(int action, std::uint8_t kind, std::uint32_t cost,
-              std::uint8_t recovery_delay) {
+              std::uint16_t recovery_delay) {
     auto& rule = actions.definitions.actions.at(action);
     rule.kind = kind;
     rule.cost = cost;
@@ -440,17 +441,26 @@ TEST_CASE("Recovery rejection does not resolve unused data",
 TEST_CASE("Recovery uses action or weapon delay bonus and low timer half",
           "[action-costs][F00512]") {
   World world;
-  world.definition.delay = static_cast<std::uint8_t>(GENERATE(0, 1, 254, 255));
+  world.definition.delay =
+      static_cast<std::uint16_t>(GENERATE(0, 1, 254, 255, 512, 65535));
   world.actor.delay = 255;
-  world.actor.bonus = 63;
+  world.actor.bonus = static_cast<std::uint8_t>(GENERATE(63, 211));
   world.actor.timer = 65535;
   const auto action = GENERATE(21U, 54U, 255U);
   CHECK(battle::AddActionRecoveryDelay(action, &world.actor, -1, world));
   const int base = world.definition.delay == 255 ? 255 : world.definition.delay;
-  CHECK(world.actor.timer ==
-        static_cast<std::uint16_t>(65535 + ((base + 63) << 8)));
+  CHECK(world.actor.timer == 65535U + (base + world.actor.bonus) * 256U);
   CHECK(world.actor.timer_writes == 1);
 }
+TEST_CASE("A recovery timer overflow refuses before writing a short delay",
+          "[action-costs][wide-recovery]") {
+  World world;
+  world.actor.timer = UINT32_MAX - 1;
+  world.definition.delay = 1;
+  CHECK_FALSE(battle::AddActionRecoveryDelay(54, &world.actor, 1, world));
+  CHECK(world.actor.timer_writes == 0);
+}
+
 TEST_CASE("Recovery refuses only used definitions and owners",
           "[action-costs][F00512]") {
   World world;
@@ -610,7 +620,7 @@ TEST_CASE("Live recovery and restrictions preserve their exact interfaces",
   fixture.stats.recovery_delay_bonus = 63;
   fixture.stats.action_recovery_timer = 65535;
   auto expected = fixture.stats;
-  expected.action_recovery_timer = 15871;
+  expected.action_recovery_timer = 65535 + (255 + 63) * 256;
   battle::LiveAddActionRecoveryDelay(54, &fixture.stats, -1);
   CHECK(SnapshotValue(fixture.stats) == SnapshotValue(expected));
   battle::LiveAddActionRecoveryDelay(0xFFFFFFFF, nullptr, 0);

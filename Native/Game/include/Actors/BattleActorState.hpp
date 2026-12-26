@@ -55,7 +55,7 @@ struct ActorVitals {
   std::int32_t current_mp = 0;
   std::int32_t max_mp = 0;  // read
   std::uint16_t risk = 0;
-  std::uint16_t action_recovery_timer = 0;
+  std::uint32_t action_recovery_timer = 0;
   std::vector<LimbVitals> limbs = std::vector<LimbVitals>(kActorLimbs);
 
   friend bool operator==(const ActorVitals&, const ActorVitals&) = default;

@@ -135,7 +135,8 @@ bool BuildProjectedPlan(ActorActionPlanHost& host,
   for (std::size_t pass = 0; pass < selected.size(); ++pass) {
     const int delay = std::max(kPlanDelays[pass], minimum);
     host.AdvanceSimulation(delay);
-    host.Enumerate(static_cast<std::uint16_t>(delay));
+    host.Enumerate(
+        static_cast<std::uint16_t>(std::min<int>(delay, UINT16_MAX)));
     host.Sort();
     if (!SelectPlanningPass(host, pass, selected)) return false;
   }

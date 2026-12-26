@@ -149,7 +149,7 @@ class GameplayLoopHost {
   [[nodiscard]] virtual std::uint32_t ActorStateFlags(int slot) = 0;
   [[nodiscard]] virtual bool HasBattleActor(int slot) const = 0;
   [[nodiscard]] virtual std::int32_t ActorInteractionFlags(int slot) const = 0;
-  [[nodiscard]] virtual int AshleyActionRecoveryTimer() const = 0;
+  [[nodiscard]] virtual std::uint32_t AshleyActionRecoveryTimer() const = 0;
   [[nodiscard]] virtual std::uint32_t AshleyStatuses() const = 0;
   [[nodiscard]] virtual bool IsAshleyWeaponDrawn() const = 0;
   [[nodiscard]] virtual int CameraYawDelta() const = 0;

@@ -61,7 +61,7 @@ struct AshleyCombatStats {
   std::int16_t agility = 0;
   std::int16_t total_agility = 0;
   std::int16_t risk = 0;
-  std::uint16_t action_recovery_timer = 0;
+  std::uint32_t action_recovery_timer = 0;
   std::int32_t statuses = 0;
   std::array<std::int8_t, kSnapshotStatusTimerCount> status_timers{};
   std::array<SnapshotLimb, kSnapshotLimbCount> limbs{};

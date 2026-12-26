@@ -12,7 +12,7 @@ struct ActorVitalsState {
   std::int32_t mp{};
   std::int32_t max_mp{};
   std::uint16_t risk{};
-  std::uint16_t recovery{};
+  std::uint32_t recovery{};
   friend bool operator==(const ActorVitalsState&,
                          const ActorVitalsState&) = default;
 };

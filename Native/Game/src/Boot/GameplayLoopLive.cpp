@@ -172,7 +172,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     const VS::Battle::Actor* actor = BattleActor(slot);
     return actor != nullptr ? actor->interaction_flags : 0;
   }
-  [[nodiscard]] int AshleyActionRecoveryTimer() const override {
+  [[nodiscard]] std::uint32_t AshleyActionRecoveryTimer() const override {
     return VS::Battle::characterState->stats->action_recovery_timer;
   }
   [[nodiscard]] std::uint32_t AshleyStatuses() const override {

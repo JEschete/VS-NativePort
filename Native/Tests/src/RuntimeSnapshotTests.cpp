@@ -1271,11 +1271,14 @@ TEST_CASE("Runtime Ashley capture reads her owned stats and body",
 TEST_CASE("Runtime resume restores only Ashley's retained components",
           "[save][runtime-snapshot][actor55-integration]") {
   RuntimeFixture fixture;
+  fixture.player_stats.action_recovery_timer = 90000;
   const auto state = fixture.Capture();
+  REQUIRE(state.ashley.action_recovery_timer == 90000);
   REQUIRE(Save::PrepareResume({1, 0, state}).has_value());
   fixture.LoadEquipment();
   VS::State::ashleySnapshot.stats.is_pending = 0;
   fixture.player_stats.current_hp = 2;
+  fixture.player_stats.action_recovery_timer = 0;
   fixture.player_model.instance.facing = 3;
   auto foreign_stats = fixture.player_stats;
   auto foreign_model = fixture.player_model;
@@ -1285,6 +1288,7 @@ TEST_CASE("Runtime resume restores only Ashley's retained components",
 
   REQUIRE(Save::FinishResume().has_value());
   CHECK(fixture.player_stats.current_hp == state.ashley.current_hp);
+  CHECK(fixture.player_stats.action_recovery_timer == 90000);
   CHECK(fixture.player_model.instance.facing == state.location.facing);
   CHECK(foreign_stats.current_hp == 2);
   CHECK(foreign_model.instance.facing == 3);

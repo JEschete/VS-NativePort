@@ -676,23 +676,23 @@ std::expected<void, std::string> EquipAshleyWeapon(
     InventoryModel& inventory, EquipStatusHost& host) {
   auto equipped = ashley;
   auto status = LoadInventoryWeaponStats(equipped.weapon, weapon, inventory);
-  if (status) {
-    status = SelectEquipped(inventory, InventoryTable::kWeapon, weapon);
+  if (!status) return status;
+  const auto range = WithActorReach(equipped.weapon.range, equipped.reach);
+  if (!range) {
+    return std::unexpected(
+        "weapon range plus reach exceeds the targeting volume");
   }
+  status = SelectEquipped(inventory, InventoryTable::kWeapon, weapon);
   if (!status) return status;
   if (!weapon) {
     equipped.equipped_weapon_category = kUnarmedWeaponCategory;
   } else {
     equipped.equipped_weapon_category = equipped.weapon.blade.category;
   }
-  const auto& range = equipped.weapon.range;
-  equipped.current_range =
-      static_cast<std::uint8_t>(range.range + equipped.reach);
-  equipped.current_range_y =
-      static_cast<std::uint8_t>(range.range_y + equipped.reach);
-  equipped.current_range_z =
-      static_cast<std::uint8_t>(range.range_z + equipped.reach);
-  equipped.current_attack_shape_angle = range.AttackShapeAngle();
+  equipped.current_range = range->range;
+  equipped.current_range_y = range->range_y;
+  equipped.current_range_z = range->range_z;
+  equipped.current_attack_shape_angle = range->AttackShapeAngle();
   equipped.current_attack_shape = 1;
   ashley = std::move(equipped);
   RemoveEquipmentBoostOnEquip(host);

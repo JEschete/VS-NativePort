@@ -151,7 +151,7 @@ struct ActorStats {
   std::uint32_t mobility_limb1;
   std::uint32_t default_target_limb;
   std::uint32_t enemy_class : 3;
-  std::uint32_t reach : 5;
+  std::uint8_t reach;
   std::uint32_t current_range : 8;
   std::uint32_t current_range_y : 8;
   std::uint32_t current_range_z : 8;
@@ -169,10 +169,10 @@ struct ActorStats {
   std::int32_t status_immunities;
   std::int32_t statuses;
   std::array<std::uint8_t, kActorStatusTimerCount> status_timers;
-  std::uint16_t action_recovery_timer;
+  std::uint32_t action_recovery_timer;
   std::uint8_t cancels_hit_results : 1;
   std::uint8_t is_analyzed : 1;
-  std::uint8_t recovery_delay_bonus : 6;
+  std::uint8_t recovery_delay_bonus;
   std::uint8_t actor_id;
   VS::Items::MiscItemStack drop_item;
   VS::Items::MiscItemStack second_drop_item;

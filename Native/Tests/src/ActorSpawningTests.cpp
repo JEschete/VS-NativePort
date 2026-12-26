@@ -1253,7 +1253,8 @@ TEST_CASE("Spawn stat, speed and reach rules follow the original",
           {.range = 3, .range_y = 4, .range_z = 5, .attack_shape_angle = 0x3F},
           0xE2) ==
       actors::AttackReach{
-          .range = 5, .range_y = 6, .range_z = 7, .shape_angle = 0x1F});
+          .range = 229, .range_y = 230, .range_z = 231, .shape_angle = 0x1F});
+  CHECK_FALSE(actors::AttackReachFor({.range_z = 200}, 56));
 }
 
 TEST_CASE("Gimmick texture slots and room enemy placements follow the original",
@@ -2113,8 +2114,8 @@ TEST_CASE("Initial stats roll and clamp the template's stats",
   CHECK(stats.mp == 45);
   CHECK(stats.strength == 35);
   CHECK(stats.walk_speed == 9);
-  CHECK(stats.reach == 3);
-  CHECK(stats.recovery_delay_bonus == 5);
+  CHECK(stats.reach == 0x23);
+  CHECK(stats.recovery_delay_bonus == 0xC5);
   CHECK(stats.statuses == static_cast<std::int32_t>(0x80000000U));
 }
 
@@ -2160,7 +2161,7 @@ TEST_CASE("Initial stats retain dynamic limb actions and seven affinities",
         actors::LimbActionStats{
             .action_id = 0x55, .index = 0x1B, .effect_model = 0x9A});
   CHECK(stats.limb_actions.at(1).at(3).action_id == 0x56);
-  CHECK(host.reach == actors::AttackReachFor(host.weapon_range, 3));
+  CHECK(host.reach == actors::AttackReachFor(host.weapon_range, 0x23));
 }
 
 TEST_CASE("Initial stats retain more than four actions on a limb",

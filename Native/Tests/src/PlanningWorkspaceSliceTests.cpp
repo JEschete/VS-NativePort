@@ -388,6 +388,16 @@ TEST_CASE("Actor plan derives minimum delay from unsigned recovery ticks",
   CHECK(host.thresholds == std::vector<unsigned>{1872, 1872, 2900});
 }
 
+TEST_CASE(
+    "Long recovery advances the planner and caps the enumeration threshold",
+    "[ai][planning][actor-plan][wide-recovery]") {
+  RecordingActorPlan host;
+  host.timing = ai::ActionPlanTiming{0, 35U * 70000};
+  REQUIRE(ai::BuildActorActionPlan(host));
+  CHECK(host.advances == std::vector<int>{70000, 70000, 70000});
+  CHECK(host.thresholds == std::vector<unsigned>{65535, 65535, 65535});
+}
+
 TEST_CASE("Actor plan refuses invalid captured actor stats before enumerating",
           "[ai][planning][actor-plan][issue-57]") {
   RecordingActorPlan host;

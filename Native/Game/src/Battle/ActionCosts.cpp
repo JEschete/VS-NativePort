@@ -9,7 +9,7 @@ constexpr std::uint32_t kFirstChain = 22, kChainCount = 18;
 constexpr std::uint32_t kFirstDelayExcluded = 22, kDelayExcludedCount = 32;
 constexpr std::uint32_t kChainThreshold = 10, kChainDivisor = 10;
 constexpr int kAvailableShift = 24, kTypeShift = 16, kRecoveryShift = 8;
-constexpr std::uint8_t kRecoveryBonusMask = 63, kWeaponDelay = 255;
+constexpr std::uint16_t kWeaponDelay = 255;
 constexpr int kFirstWeaponAction = 141, kWeaponActionEnd = 224;
 constexpr std::uint32_t kSilence = 0x1000, kNumbness = 0x2000;
 constexpr std::uint32_t kUnavailable = 2, kActionBlocked = 4;
@@ -124,10 +124,11 @@ bool AddActionRecoveryDelay(std::uint32_t action, ActionCostActor* actor,
   const auto delay = definition->RecoveryDelay();
   const auto base =
       delay == kWeaponDelay ? actor->WeaponRecoveryDelay() : delay;
-  const std::uint32_t amount =
-      base + (actor->RecoveryBonus() & kRecoveryBonusMask);
-  actor->SetRecoveryTimer(static_cast<std::uint16_t>(
-      actor->RecoveryTimer() + (amount << kRecoveryShift)));
+  const std::uint32_t amount = base + actor->RecoveryBonus();
+  const auto ticks = amount << kRecoveryShift;
+  const auto current = actor->RecoveryTimer();
+  if (current > UINT32_MAX - ticks) return false;
+  actor->SetRecoveryTimer(current + ticks);
   return true;
 }
 

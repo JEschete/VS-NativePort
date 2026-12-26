@@ -417,12 +417,17 @@ class LiveHost final : public Host {
     }
   }
   void ClearAshleySnapshot(std::size_t bytes) override {
-    if (bytes > sizeof VS::State::ashleySnapshot) {
+    if (bytes > sizeof(VS::State::CardAshleySnapshot)) {
       VS::Core::LogWarn(kChannel,
                         "Title snapshot clear of {} bytes exceeds the {}-byte "
                         "snapshot",
-                        bytes, sizeof VS::State::ashleySnapshot);
+                        bytes, sizeof(VS::State::CardAshleySnapshot));
       return;
+    }
+    // The original prefix includes the recovery timer before the status fields.
+    if (bytes >= offsetof(VS::State::CardAshleyStats, statuses)) {
+      bytes += offsetof(VS::State::AshleyStatsSnapshot, statuses) -
+               offsetof(VS::State::CardAshleyStats, statuses);
     }
     Core::Memory::ZeroLiveAlignedWords(&VS::State::ashleySnapshot,
                                        static_cast<std::int32_t>(bytes));

@@ -2,6 +2,7 @@
 // AI perception: target relations and the per-frame actor perception pass.
 #include "Battle/Ai/ActorPerception.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
@@ -588,7 +589,9 @@ bool UpdatePerceivingActor(ActorPerceptionWorld& world,
   const int flags = actor.battle.command_state;
   actor.battle.command_flags = 0;
   actor.partial_perception = 0;
-  actor.action_delay = actor.battle.action_recovery_timer;
+  // The decision view only tests for zero; a long delay must not wrap to ready.
+  actor.action_delay = static_cast<std::uint16_t>(
+      std::min<std::uint32_t>(actor.battle.action_recovery_timer, UINT16_MAX));
 
   Step step = RunCommandGates(world, actor, flags);
   if (step == Step::kContinue) step = RunFrameGates(world, actor);

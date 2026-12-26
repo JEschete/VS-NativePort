@@ -184,6 +184,19 @@ struct WeaponRange {
   friend bool operator==(const WeaponRange&, const WeaponRange&) = default;
 };
 
+// The targeting volume takes byte extents; never wrap a combined axis.
+[[nodiscard]] constexpr std::optional<WeaponRange> WithActorReach(
+    WeaponRange range, std::uint8_t reach) {
+  const int limit = UINT8_MAX - reach;
+  if (range.range > limit || range.range_y > limit || range.range_z > limit) {
+    return std::nullopt;
+  }
+  range.range += reach;
+  range.range_y += reach;
+  range.range_z += reach;
+  return range;
+}
+
 using PartTypes = std::array<std::int8_t, kPartTypeSlots>;
 using PartClasses = std::array<std::int8_t, kPartClassSlots>;
 using PartAffinities = std::array<std::int8_t, kPartAffinitySlots>;

@@ -719,12 +719,14 @@ TEST_CASE("Native save schema omits padding and transient load markers",
           "[native-snapshot]") {
   auto original = SampleDocument();
   original.state.ashley.is_pending = 1;
+  original.state.ashley.action_recovery_timer = 90000;
   original.state.score.reserved_10 = 0x12345678;
   const auto encoded = Save::Encode(original);
   REQUIRE(encoded.has_value());
   const auto decoded = Save::Decode(*encoded);
   REQUIRE(decoded.has_value());
   CHECK(decoded->state.ashley.is_pending == 0);
+  CHECK(decoded->state.ashley.action_recovery_timer == 90000);
   CHECK(decoded->state.score.reserved_10 == 0);
 }
 

@@ -220,10 +220,10 @@ void BeginActorPerception(PerceptionRoom& room);
 // The listed battle actor fields the pass reads and clears.
 struct PerceivingBattleActor {
   std::uint8_t id = 0;
-  std::uint8_t command_state = 0;           // 0x08
-  std::uint8_t command_opcode = 0;          // 0x09
-  std::uint8_t command_flags = 0;           // 0x0B bits 0-1
-  std::uint16_t action_recovery_timer = 0;  // stats 0x954
+  std::uint8_t command_state = 0;   // 0x08
+  std::uint8_t command_opcode = 0;  // 0x09
+  std::uint8_t command_flags = 0;   // 0x0B bits 0-1
+  std::uint32_t action_recovery_timer = 0;
 
   friend bool operator==(const PerceivingBattleActor&,
                          const PerceivingBattleActor&) = default;

@@ -1209,12 +1209,20 @@ TEST_CASE("Equipping Ashley's weapon sets her reach and attack shape",
   ashley.reach = 3;
   ashley.equipped_weapon_category = 7;
   FakeStatusHost host(0);
+  const auto before = inventory.State();
+  CHECK_FALSE(items::EquipAshleyWeapon(
+      ashley, InventoryHandle(inventory, items::InventoryTable::kWeapon),
+      inventory, host));
+  CHECK(inventory.State() == before);
+  CHECK(ashley.equipped_weapon_category == 7);
+  CHECK(host.reads == 0);
+  ashley.reach = 1;
   InventoryOk(items::EquipAshleyWeapon(
       ashley, InventoryHandle(inventory, items::InventoryTable::kWeapon),
       inventory, host));
   CHECK(ashley.weapon == ExpectedInventoryWeapon(inventory));
   CHECK(ashley.equipped_weapon_category == 5);
-  CHECK(ReachOf(ashley) == std::array{1, 23, 33, 1, 5});
+  CHECK(ReachOf(ashley) == std::array{255, 21, 31, 1, 5});
   CHECK(host.reads == 2);
   CHECK(host.labels.empty());
 }

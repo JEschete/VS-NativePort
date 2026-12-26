@@ -61,10 +61,10 @@ class LiveCostActor final : public ActionCostActor {
         break;
     }
   }
-  std::uint16_t RecoveryTimer() override {
+  std::uint32_t RecoveryTimer() override {
     return actor_->action_recovery_timer;
   }
-  void SetRecoveryTimer(std::uint16_t value) override {
+  void SetRecoveryTimer(std::uint32_t value) override {
     actor_->action_recovery_timer = value;
   }
   std::uint8_t RecoveryBonus() override { return actor_->recovery_delay_bonus; }
@@ -84,7 +84,7 @@ class LiveCostDefinition final : public ActionCostDefinition {
       : action_(action), rule_(rule) {}
   std::uint8_t Type() override { return rule_.kind; }
   std::uint32_t Cost() override { return rule_.cost; }
-  std::uint8_t RecoveryDelay() override { return rule_.recovery_delay; }
+  std::uint16_t RecoveryDelay() override { return rule_.recovery_delay; }
   bool Unlocked() override {
     return VS::Battle::LiveActionUnlocked(static_cast<int>(action_));
   }

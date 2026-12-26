@@ -304,6 +304,19 @@ TEST_CASE("Wide action costs round trip natively and refuse legacy export",
       Replaced(csv, ",70000,", ",2147483648,"), hits));
 }
 
+TEST_CASE("Native recovery delays extend past the imported weapon sentinel",
+          "[action-catalog][wide-recovery]") {
+  auto imported = support::SyntheticActions();
+  auto& catalog = imported.definitions;
+  catalog.actions[kFirstWithHit].recovery_delay = 512;
+  CHECK(content::ParseActionCatalog(content::FormatActions(catalog),
+                                    content::FormatActionHits(catalog)) ==
+        catalog);
+  const auto legacy = extract::ReconstructActionSource(imported);
+  REQUIRE_FALSE(legacy);
+  CHECK(legacy.error().contains("recovery delay"));
+}
+
 TEST_CASE("Action export refuses lossy packed fields and absent-hit aliases",
           "[action-catalog]") {
   auto imported = support::SyntheticActions();

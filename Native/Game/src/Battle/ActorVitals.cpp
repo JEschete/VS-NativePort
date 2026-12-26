@@ -90,9 +90,7 @@ std::optional<int> UpdateSlot(int slot, VitalsActor& actor,
   if (stats == nullptr) return 0;
   auto state = stats->Read();
   state.recovery =
-      state.recovery > kRecoveryStep
-          ? static_cast<std::uint16_t>(state.recovery - kRecoveryStep)
-          : 0;
+      state.recovery > kRecoveryStep ? state.recovery - kRecoveryStep : 0;
   if (!Regenerate(state, actor, world)) return std::nullopt;
   stats->Write(state);
   if (world.Counter() % kStatusInterval != 0) return 0;

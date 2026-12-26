@@ -146,7 +146,7 @@ static_assert(LaysOut(SaveSection::kSettings,
                       kSettingsBytes));
 static_assert(LaysOut(SaveSection::kAshleySnapshot,
                       offsetof(VS::Save::GameSaveImage, ashley_snapshot),
-                      sizeof(VS::State::ashleySnapshot)));
+                      sizeof(VS::State::CardAshleySnapshot)));
 static_assert(LaysOut(SaveSection::kInventory,
                       offsetof(VS::Save::GameSaveImage, inventory),
                       sizeof(VS::Items::InventoryContents)));
@@ -230,6 +230,8 @@ const char* SaveErrorName(SaveImageError error) {
       return "recent-room actor slot out of range";
     case SaveImageError::kSectionSizeMismatch:
       return "section size mismatch";
+    case SaveImageError::kSnapshotNotRepresentable:
+      return "action recovery exceeds the memory-card timer";
     case SaveImageError::kFileIconOutOfRange:
       return "file icon out of range";
   }
@@ -418,7 +420,7 @@ class LiveSaveState final : public SaveStateHost {
       case SaveSection::kSettings:
         return settings_;
       case SaveSection::kAshleySnapshot:
-        return BytesOf(VS::State::ashleySnapshot);
+        return BytesOf(ashley_);
       case SaveSection::kInventory:
         return BytesOf(inventory_.items);
       case SaveSection::kInventoryIndices:
@@ -447,7 +449,22 @@ class LiveSaveState final : public SaveStateHost {
     }
     VS::State::playTime = VS::State::UnpackPlayTime(play_time);
   }
-  void CaptureSnapshot() override { VS::Save::CaptureLiveAshleySnapshot(); }
+  bool StageAshley() {
+    const auto encoded = State::EncodeCardAshley(State::ashleySnapshot);
+    if (!encoded) {
+      Core::Errorf(
+          kDiagnosticChannel,
+          "Legacy snapshot export refused: recovery timer %u exceeds 65535",
+          State::ashleySnapshot.stats.action_recovery_timer);
+      return false;
+    }
+    ashley_ = *encoded;
+    return true;
+  }
+  bool CaptureSnapshot() override {
+    VS::Save::CaptureLiveAshleySnapshot();
+    return StageAshley();
+  }
   // The card section is staged: a package reads the live rooms converted, and
   // an applied load converts the section back.
   void StageLiveRooms() { rooms_ = EncodeLiveRooms(); }
@@ -539,6 +556,11 @@ class LiveSaveState final : public SaveStateHost {
       const auto target = LiveSection(static_cast<SaveSection>(value));
       std::ranges::copy(staged, target.begin());
     }
+    if (!loaded_sections_
+             .at(static_cast<std::size_t>(SaveSection::kAshleySnapshot))
+             .empty()) {
+      State::ashleySnapshot = State::DecodeCardAshley(ashley_);
+    }
     Items::ReplaceLiveInventory(std::move(*inventory));
     VS::State::unlockedActionIds = std::move(*learned_actions);
     VS::Battle::SyncLiveActionUnlockCompatibility();
@@ -612,6 +634,7 @@ class LiveSaveState final : public SaveStateHost {
   bool importing_ = false;
   std::array<std::vector<std::byte>, kSaveSectionCount> loaded_sections_;
   ActionUnlockImage action_unlocks_{};
+  State::CardAshleySnapshot ashley_{};
   std::optional<std::uint32_t> loaded_play_time_;
   std::optional<VS::Input::SoundOutput> loaded_sound_output_;
 };
@@ -884,6 +907,7 @@ void PackageLiveClearSave(int target_file) {
   }
   LiveSaveState state{LiveKeystream::kTitleCipher};
   if (!state.ValidateActionExport()) return;
+  if (!state.StageAshley()) return;
   if (!state.StageLiveInventory()) return;
   state.StageLiveRooms();
   const auto result =

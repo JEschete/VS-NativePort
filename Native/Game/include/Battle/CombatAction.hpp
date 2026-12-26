@@ -74,7 +74,7 @@ struct CombatActorState {
           Items::kLimbCount, std::vector<std::uint8_t>(Items::kLimbCount));
   std::array<std::uint32_t, 2> mobility{};
   std::uint32_t default_limb{};
-  std::uint16_t recovery_timer{};
+  std::uint32_t recovery_timer{};
   std::uint8_t recovery_bonus{};
 };
 

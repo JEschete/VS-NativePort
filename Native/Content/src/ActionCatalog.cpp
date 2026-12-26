@@ -365,7 +365,7 @@ constexpr std::array kActionColumns{
     Integer("cost", std::numeric_limits<std::int32_t>::max(),
             "How much of the kind's resource one use spends; 255 on the base "
             "attack means the weapon decides."),
-    Integer("recovery_delay", kByteMax,
+    Integer("recovery_delay", UINT16_MAX,
             "The delay before the actor acts again: the actor waits (this + "
             "its recovery bonus) * 256 / 35 battle updates. 255 means the "
             "equipped weapon's delay; actions 22-53 add no delay."),
@@ -667,7 +667,8 @@ std::expected<ActionCatalog, std::string> FromRows(
         .kind = byte(kKindColumn),
         .category = *category,
         .cost = static_cast<std::uint32_t>(row.values[kCostColumn]),
-        .recovery_delay = byte(kRecoveryDelayColumn),
+        .recovery_delay =
+            static_cast<std::uint16_t>(row.values[kRecoveryDelayColumn]),
         .camera_zoom = byte(kCameraZoomColumn),
         .effect = row.cells[kEffectPackageColumn] == kNoneReference
                       ? std::string()

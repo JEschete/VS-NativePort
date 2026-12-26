@@ -61,7 +61,7 @@
       "name": "recovery_delay",
       "type": "integer",
       "minimum": 0,
-      "maximum": 255,
+      "maximum": 65535,
       "description": "The delay before the actor acts again: the actor waits (this + its recovery bonus) * 256 / 35 battle updates. 255 means the equipped weapon's delay; actions 22-53 add no delay."
     },
     {

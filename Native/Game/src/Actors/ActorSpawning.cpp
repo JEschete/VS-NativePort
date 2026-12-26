@@ -181,7 +181,7 @@ class OwnedSpawnAssets {
                                  : kSheathedDisplayFlags;
 }
 
-void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
+bool ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
                        const CharacterTemplate& character, bool randomize) {
   InitialStats stats;
   stats.actor_id = static_cast<std::uint8_t>(slot);
@@ -197,14 +197,18 @@ void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
   stats.walk_speed = ScaledSpeed(character.walk_speed);
   stats.run_speed = ScaledSpeed(character.run_speed);
   stats.enemy_class = character.enemy_class;
-  stats.reach = static_cast<std::uint8_t>(character.reach & kReachMask);
-  stats.recovery_delay_bonus = static_cast<std::uint8_t>(
-      character.recovery_delay_bonus & kRecoveryDelayBonusMask);
+  stats.reach = character.reach;
+  stats.recovery_delay_bonus = character.recovery_delay_bonus;
   stats.mobility_limbs = character.mobility_limbs;
   stats.default_target_limb = character.default_target_limb;
 
   const WeaponRange range =
       host.BuildTemplateEquipment(slot, character.equipment);
+  const auto reach = AttackReachFor(range, stats.reach);
+  if (!reach) {
+    host.Refuse(SpawnRefusal::kAttackReach);
+    return false;
+  }
 
   stats.limbs.resize(character.limbs.size());
   stats.limb_actions.resize(character.limbs.size());
@@ -252,7 +256,8 @@ void ApplyInitialStats(ActorSpawnHost& host, std::size_t slot,
   }
 
   host.WriteInitialStats(slot, stats);
-  host.WriteAttackReach(slot, AttackReachFor(range, stats.reach));
+  host.WriteAttackReach(slot, *reach);
+  return true;
 }
 
 void ApplyDefaults(ActorSpawnHost& host, std::size_t slot, int model_id,
@@ -271,7 +276,7 @@ void ApplyDefaults(ActorSpawnHost& host, std::size_t slot, int model_id,
   }
 }
 
-void ApplyTemplate(ActorSpawnHost& host, std::size_t slot,
+bool ApplyTemplate(ActorSpawnHost& host, std::size_t slot,
                    const CharacterTemplate& character, int blade_id,
                    int shield_id, int flags, bool randomize) {
   const SpawnDisposition disposition = DispositionFor(slot, flags);
@@ -288,7 +293,7 @@ void ApplyTemplate(ActorSpawnHost& host, std::size_t slot,
   if (disposition.weapon_drawn) {
     host.DrawWeapon(slot, kNoDrawMode);
   }
-  ApplyInitialStats(host, slot, character, randomize);
+  return ApplyInitialStats(host, slot, character, randomize);
 }
 
 // Native (#48): the request names no memory; the owning actor provides its
@@ -486,6 +491,8 @@ const char* SpawnRefusalText(SpawnRefusal refusal) {
       return "no character actor to restore";
     case SpawnRefusal::kNativeAssets:
       return "room enemy has incomplete native archetype resources";
+    case SpawnRefusal::kAttackReach:
+      return "weapon range plus reach exceeds the targeting volume";
   }
   return "unknown refusal";
 }
@@ -582,13 +589,16 @@ std::int32_t InitialStatuses(std::int32_t immunities) {
   return immunities < 0 ? static_cast<std::int32_t>(kSignBit) : 0;
 }
 
-AttackReach AttackReachFor(WeaponRange range, std::uint8_t reach) {
-  const int bonus = reach & kReachMask;
-  return {.range = static_cast<std::uint8_t>(range.range + bonus),
-          .range_y = static_cast<std::uint8_t>(range.range_y + bonus),
-          .range_z = static_cast<std::uint8_t>(range.range_z + bonus),
-          .shape_angle = static_cast<std::uint8_t>(range.attack_shape_angle &
-                                                   kAttackShapeAngleMask)};
+std::optional<AttackReach> AttackReachFor(WeaponRange range,
+                                          std::uint8_t reach) {
+  const auto combined =
+      Items::WithActorReach({range.range, range.range_y, range.range_z}, reach);
+  if (!combined) return std::nullopt;
+  return AttackReach{.range = combined->range,
+                     .range_y = combined->range_y,
+                     .range_z = combined->range_z,
+                     .shape_angle = static_cast<std::uint8_t>(
+                         range.attack_shape_angle & kAttackShapeAngleMask)};
 }
 
 std::uint8_t AuxiliaryTextureSlot(int actor_id) {
@@ -615,7 +625,7 @@ SpawnPlacement RoomEnemyPlacement(
 }
 
 std::optional<AshleyEquipment> ChooseAshleyEquipment(
-    const Items::InventoryModel& inventory) {
+    const Items::InventoryModel& inventory, std::uint8_t reach) {
   AshleyEquipment equipment;
   for (const auto& entry : inventory.State().weapons) {
     if (!entry.item.equipped) continue;
@@ -623,7 +633,8 @@ std::optional<AshleyEquipment> ChooseAshleyEquipment(
         inventory.HandleAt(Items::InventoryTable::kWeapon, entry.slot);
     Items::WeaponLoadout weapon;
     if (!equipment.weapon ||
-        !Items::LoadInventoryWeaponStats(weapon, equipment.weapon, inventory)) {
+        !Items::LoadInventoryWeaponStats(weapon, equipment.weapon, inventory) ||
+        !Items::WithActorReach(weapon.range, reach)) {
       return std::nullopt;
     }
     equipment.blade_model =
@@ -991,8 +1002,9 @@ void DiscardRoomEnemy(ActorSpawnHost& host, SpawnedActor actor,
   if (host.ActorAt(slot) != actor) {
     return false;
   }
-  ApplyTemplate(host, slot, character, character.blade_model,
-                character.shield_model, flags, true);
+  if (!ApplyTemplate(host, slot, character, character.blade_model,
+                     character.shield_model, flags, true))
+    return false;
   const SpawnedState state = host.State(slot);
   host.SetDisplayFlags(slot, SettledDisplayFlags(state.weapon_drawn));
   host.PlayAnimation(slot, kIdleAnimation);
@@ -1328,8 +1340,9 @@ void RestoreAshleyRuntimeState(ActorSpawnHost& host) {
 // decomp: INITBTL.PRG func_800F9CCC (src/BATTLE/INITBTL.PRG/18.c:374)
 void SpawnAshleyWithEquipment(ActorSpawnHost& host) {
   const auto& inventory = host.ReadAshleyInventory();
+  const CharacterTemplate character = host.AshleyTemplate();
   const std::optional<AshleyEquipment> equipment =
-      ChooseAshleyEquipment(inventory);
+      ChooseAshleyEquipment(inventory, character.reach);
   if (!equipment) {
     host.Refuse(SpawnRefusal::kAshleyBlade);
     return;
@@ -1342,11 +1355,16 @@ void SpawnAshleyWithEquipment(ActorSpawnHost& host) {
     return;
   }
   host.SetCharacter(actor);
-  const CharacterTemplate character = host.AshleyTemplate();
-  ApplyTemplate(host, kAshleySlot, character, kAshleyTemplateBlade, 0,
-                kAshleyTemplateFlags, false);
+  if (!ApplyTemplate(host, kAshleySlot, character, kAshleyTemplateBlade, 0,
+                     kAshleyTemplateFlags, false))
+    return;
   const WeaponRange range = host.LoadAshleyWeapon(equipment->weapon);
-  host.WriteAttackReach(kAshleySlot, AttackReachFor(range, character.reach));
+  const auto reach = AttackReachFor(range, character.reach);
+  if (!reach) {
+    host.Refuse(SpawnRefusal::kAttackReach);
+    return;
+  }
+  host.WriteAttackReach(kAshleySlot, *reach);
   host.LoadAshleyShield(equipment->shield);
   for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
     host.LoadAshleyArmor(limb, std::nullopt);

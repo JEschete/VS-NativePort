@@ -151,7 +151,7 @@ struct ActionRule {
   std::uint8_t kind = 0;
   ActionCategoryRef category;
   std::uint32_t cost = 0;
-  std::uint8_t recovery_delay = 0;
+  std::uint16_t recovery_delay = 0;
   std::uint8_t camera_zoom = 0;
   // The effect id (Content/EffectPackages.hpp) the action plays when it is
   // presented; empty plays none.

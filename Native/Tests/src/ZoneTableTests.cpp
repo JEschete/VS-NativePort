@@ -470,6 +470,15 @@ TEST_CASE("Zone table edits reach the rebuilt template",
   CHECK(data.at(0x1D) == std::byte{0xFF});
 }
 
+TEST_CASE("The original enemy record refuses a reach past five bits",
+          "[content-tables][znd][action-reach]") {
+  Texts texts = SampleTexts();
+  SetCell(texts, ZoneTable::kEnemies, 1, "reach", "32");
+  const auto result = ReadTemplates(ReaderOf(texts));
+  REQUIRE_FALSE(result);
+  CHECK(result.error().contains("reach"));
+}
+
 TEST_CASE("Zone tables name the row at fault", "[content-tables][znd]") {
   struct Refused {
     ZoneTable table;

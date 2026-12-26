@@ -5915,14 +5915,30 @@ TEST_CASE("Enemy templates own equipment without original item numbers",
        built.weapon_material == fixture.source.weapon.material));
 }
 
+TEST_CASE(
+    "Native enemy templates retain reach and delay beyond their original bits",
+    "[enemy-templates][action-reach]") {
+  TemplateFixture fixture;
+  fixture.author = [](auto& imported) {
+    auto& enemy = ImportedRows(imported, "enemies").at(0);
+    SetEnemyCell(enemy, "reach", "33");
+    SetEnemyCell(enemy, "recovery_delay_bonus", "211");
+  };
+  const auto built = VS::test_support::Required(fixture.Build());
+  CHECK(built.reach == 33);
+  CHECK(built.recovery_delay_bonus == 211);
+}
+
 TEST_CASE("Enemy templates refuse what the live template cannot hold",
           "[enemy-templates]") {
   TemplateFixture fixture;
   std::string refusal;
   bool with_slots = true;
-  SECTION("recovery delay bonus beyond its live bits") {
-    fixture.source.recovery_delay_bonus = 64;
-    refusal = "recovery delay bonus 64 is outside the live 0..63";
+  SECTION("weapon range plus reach cannot fit in the targeting volume") {
+    fixture.author = [](auto& imported) {
+      SetEnemyCell(ImportedRows(imported, "enemies").at(0), "reach", "255");
+    };
+    refusal = "weapon range plus reach";
   }
   SECTION("species without a legacy kind") {
     fixture.legacy_kind.clear();

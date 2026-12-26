@@ -218,8 +218,8 @@ TEST_CASE("Normal flags and missing stats skip without touching recovery",
 TEST_CASE("Recovery subtracts 35 per call independently of frame ticks",
           "[actor-vitals][F00525]") {
   Fixture f;
-  const auto recovery = GENERATE(0, 1, 34, 35, 36, 65535);
-  f.stats.state.recovery = static_cast<std::uint16_t>(recovery);
+  const auto recovery = GENERATE(0, 1, 34, 35, 36, 65535, 80000);
+  f.stats.state.recovery = static_cast<std::uint32_t>(recovery);
   f.world.ticks = GENERATE(0, 1, 99, -99);
   CHECK(battle::UpdateActorVitals(f.world) == 0);
   CHECK(f.stats.state.recovery == (recovery > 35 ? recovery - 35 : 0));

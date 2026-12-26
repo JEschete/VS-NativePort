@@ -19,10 +19,10 @@ catalogs transactionally with `DataStore`; source emission and actor adoption ar
 | `species,loadout,loot` | Required after inheritance, including explicit empty loadout/loot definitions when appropriate. |
 | `name` | Optional native-text override; blank inherits species name, `none` leaves unnamed. Actor-owned names have no legacy slot cap; long status headers scroll at the original font size. |
 | `archetype` | Optional appearance override. A blank root uses the species archetype. |
-| `hp,mp,strength,intelligence,agility` | Initial values before the existing spawn variance and stat clamp. Zero MP consumes no variance draw in the native rule. |
-| `reach` | Added to each weapon range extent, in 32-world-unit steps. |
-| `recovery_delay_bonus` | Added to applicable action delays before their 256/35 battle-update scaling. |
-| `movement_class,walk_speed,gait_class,run_speed` | Named walking/alternate capability sets and speeds before the existing 9/10 spawn scaling. Exact flight/drop walking gaits also control initial placement; alternate gaits do not. |
+| `hp,mp,strength,intelligence,agility` | Before spawn variance and clamping. Zero MP draws no variance. |
+| `reach` | 0-255 steps of 32 units (legacy 0-31). Each weapon extent plus reach must fit 0-255. |
+| `recovery_delay_bonus` | 0-255, added before scaling by 256/35 battle updates. |
+| `movement_class,walk_speed,gait_class,run_speed` | Walking/alternate capabilities and speeds before 9/10 spawn scaling. Only exact flight/drop walking gaits affect initial placement. |
 | `status_immunities` | Shared named status flags; spell-immunity also starts active under the native spawn rule. |
 | `mobility` | Ordered mobility-array identity; blank inherits, `none` clears, a present array replaces rather than merges. Required after inheritance. |
 | `default_target_part` | Semantic body-plan part used for whole-actor targeting; required after inheritance. |

@@ -235,7 +235,7 @@ struct EncounterActorState {
   int weapon_model = 0;
   int shield_model = 0;
   std::uint32_t actor_flags = 0;
-  int recovery = 0;
+  std::uint32_t recovery = 0;
   int x = 0;
   int y = 0;
   int z = 0;

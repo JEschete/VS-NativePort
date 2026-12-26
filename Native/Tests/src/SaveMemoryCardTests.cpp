@@ -452,6 +452,7 @@ class FakeSaveState final : public Files::SaveStateHost {
   std::optional<VS::Input::SoundOutput> sound_output;
   std::uint32_t play_time = 0;
   int captures = 0;
+  bool snapshot_fits = true;
   std::uint8_t location = 0;
   std::uint8_t map_completion = 0;
   bool keeps_container = false;
@@ -477,7 +478,10 @@ class FakeSaveState final : public Files::SaveStateHost {
     play_time = value;
     play_time_sets.push_back(value);
   }
-  void CaptureSnapshot() override { ++captures; }
+  bool CaptureSnapshot() override {
+    ++captures;
+    return snapshot_fits;
+  }
   void SetSoundOutput(VS::Input::SoundOutput output) override {
     sound_output = output;
   }
@@ -1422,6 +1426,30 @@ TEST_CASE("A first save draws its slot identity and resets the container",
     CHECK(AllEqual(package.Container().first(ContainerItemBytes()),
                    row.container));
   }
+}
+
+TEST_CASE(
+    "Card snapshots preserve every original byte and reject wide recovery",
+    "[save][save-memory-card][wide-recovery]") {
+  VS::State::CardAshleySnapshot card{};
+  std::memset(&card, 0x5A, sizeof card);
+  card.stats.action_recovery_timer = UINT16_MAX;
+  auto native = VS::State::DecodeCardAshley(card);
+  CHECK(native.stats.action_recovery_timer == UINT16_MAX);
+  const auto encoded = VS::State::EncodeCardAshley(native);
+  REQUIRE(encoded);
+  if (encoded) {
+    CHECK(std::ranges::equal(std::as_bytes(std::span(&card, 1)),
+                             std::as_bytes(std::span(&*encoded, 1))));
+  }
+  ++native.stats.action_recovery_timer;
+  CHECK_FALSE(VS::State::EncodeCardAshley(native));
+  Package package;
+  package.state.snapshot_fits = false;
+  const auto before = package.Outgoing();
+  CHECK(package.Game() ==
+        Applied{std::unexpected(Error::kSnapshotNotRepresentable)});
+  CHECK(package.Outgoing() == before);
 }
 
 TEST_CASE("Packaging refuses bad icons and section sizes before any change",

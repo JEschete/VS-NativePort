@@ -1160,12 +1160,12 @@ TEST_CASE("Actor perception pass clears the actor's frame flags",
   auto actor = Actor();
   actor.battle.command_state = 0x20;
   actor.battle.command_flags = 3;
-  actor.battle.action_recovery_timer = 77;
+  actor.battle.action_recovery_timer = 65536;
   actor.partial_perception = 1;
   REQUIRE(ai::UpdatePerceivingActor(world, actor));
   CHECK(actor.battle.command_flags == 0);
   CHECK(actor.partial_perception == 0);
-  CHECK(actor.action_delay == 77);
+  CHECK(actor.action_delay == UINT16_MAX);
   CHECK(actor.perception_skipped == 1);
   CHECK(world.events ==
         Events{{Op::kDisengage}, {Op::kResetAwareness}, {Op::kUnlink}});

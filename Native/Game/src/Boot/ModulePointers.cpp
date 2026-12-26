@@ -283,7 +283,6 @@
 #include "Render/Text/VariableFont.hpp"
 #include "Render/Textures.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "State/Ashley.hpp"
 #include "State/Location.hpp"
 #include "State/PlayTime.hpp"
 #include "State/Progress.hpp"
@@ -1387,8 +1386,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::State::artsStatus, 0u, 0u},
     {"SLUS_010.40", 0x80060064u, 4u, &VS::State::currentRoomStateSlot,
      sizeof VS::State::currentRoomStateSlot, 1u, 1u},
-    {"SLUS_010.40", 0x80060068u, 256u, &VS::State::ashleySnapshot,
-     sizeof VS::State::ashleySnapshot, 1u, 1u},
     {"SLUS_010.40", 0x80061068u, 12u, &VS::State::savedEntryDoor,
      sizeof VS::State::savedEntryDoor, 1u, 1u},
     {"SLUS_010.40", 0x80061074u, 4u, &VS::State::playTime,

@@ -3,6 +3,7 @@
 // and across saves).
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace VS::State {
 inline constexpr std::size_t kAshleyLimbTypes = 4;
@@ -24,7 +25,9 @@ struct AshleyLimbSnapshot {
 static_assert(sizeof(AshleyLimbSnapshot) == kAshleyLimbSnapshotBytes);
 
 // decomp: D_80060068_t3 (src/SLUS_010.40/main.h:231)
-struct AshleyStatsSnapshot {
+// Offsets below describe only the memory-card specialization.
+template <typename Timer>
+struct AshleyStatsRecord {
   /* 0x00 */ std::int32_t is_pending;
   /* 0x04 */ std::int16_t current_hp;
   /* 0x06 */ std::int16_t max_hp;
@@ -37,7 +40,7 @@ struct AshleyStatsSnapshot {
   /* 0x14 */ std::int16_t agility;
   /* 0x16 */ std::int16_t total_agility;
   /* 0x18 */ std::int16_t risk;
-  /* 0x1A */ std::uint16_t action_recovery_timer;
+  /* 0x1A */ Timer action_recovery_timer;
   /* 0x1C */ std::int32_t statuses;
   /* 0x20 */ std::uint8_t status_timers[kAshleyStatusTimers];
   /* 0x28 */ AshleyLimbSnapshot limbs[kAshleyLimbs];
@@ -45,14 +48,24 @@ struct AshleyStatsSnapshot {
   /* 0xD4 */ std::int32_t camera_pitch;
   /* 0xD8 */ std::int32_t camera_distance;
 };
-static_assert(sizeof(AshleyStatsSnapshot) == kAshleyStatsSnapshotBytes);
+using AshleyStatsSnapshot = AshleyStatsRecord<std::uint32_t>;
+using CardAshleyStats = AshleyStatsRecord<std::uint16_t>;
+static_assert(sizeof(CardAshleyStats) == kAshleyStatsSnapshotBytes);
+static_assert(offsetof(CardAshleyStats, action_recovery_timer) == 0x1A);
 
 // decomp: D_80060068_t (src/SLUS_010.40/main.h:236)
-struct AshleySnapshot {
-  /* 0x00 */ AshleyStatsSnapshot stats;
+template <typename Stats>
+struct AshleyRecord {
+  /* 0x00 */ Stats stats;
   /* 0xDC */ std::int32_t reserved_dc[kAshleySnapshotReservedWords];
 };
-static_assert(sizeof(AshleySnapshot) == kAshleySnapshotBytes);
+using AshleySnapshot = AshleyRecord<AshleyStatsSnapshot>;
+using CardAshleySnapshot = AshleyRecord<CardAshleyStats>;
+static_assert(sizeof(CardAshleySnapshot) == kAshleySnapshotBytes);
+
+[[nodiscard]] std::optional<CardAshleySnapshot> EncodeCardAshley(
+    const AshleySnapshot& source);
+[[nodiscard]] AshleySnapshot DecodeCardAshley(const CardAshleySnapshot& source);
 
 // decomp: D_80060068 (D_80060068@SLUS_010.40)
 extern AshleySnapshot ashleySnapshot;

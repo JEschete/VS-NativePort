@@ -323,10 +323,9 @@ class TemplateBuilder {
     result_.intelligence =
         Fit<std::int32_t>("intelligence", stats.intelligence);
     result_.agility = Fit<std::int32_t>("agility", stats.agility);
-    result_.reach = Within<std::uint8_t>("reach", stats.reach, 0, kReachMask);
+    result_.reach = Fit<std::uint8_t>("reach", stats.reach);
     result_.recovery_delay_bonus =
-        Within<std::uint8_t>("recovery delay bonus", stats.recovery_delay_bonus,
-                             0, kRecoveryDelayBonusMask);
+        Fit<std::uint8_t>("recovery delay bonus", stats.recovery_delay_bonus);
     const auto& movement = enemy_.movement;
     result_.material =
         Fit<std::uint8_t>("movement class", movement.movement_class);
@@ -481,6 +480,10 @@ class TemplateBuilder {
         return;
       }
       Blade(*blade, weapon);
+      if (!Items::WithActorReach(weapon.blade.range, result_.reach)) {
+        Refuse("weapon range plus reach exceeds the targeting volume");
+        return;
+      }
       std::uint32_t capacity = 0;
       if (definition->grip) {
         const auto* grip = Equipment().Components().Grip(*definition->grip);

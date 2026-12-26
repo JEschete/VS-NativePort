@@ -635,8 +635,8 @@ class CostActor final : public ActionCostActor {
         break;
     }
   }
-  std::uint16_t RecoveryTimer() override { return actor_.recovery_timer; }
-  void SetRecoveryTimer(std::uint16_t value) override {
+  std::uint32_t RecoveryTimer() override { return actor_.recovery_timer; }
+  void SetRecoveryTimer(std::uint32_t value) override {
     actor_.recovery_timer = value;
   }
   std::uint8_t RecoveryBonus() override { return actor_.recovery_bonus; }
@@ -672,7 +672,7 @@ class RuleDefinition final : public ResolutionDefinition,
   }
   std::uint8_t Type() override { return rules_.inputs.definition.kind; }
   std::uint32_t Cost() override { return rules_.inputs.definition.cost; }
-  std::uint8_t RecoveryDelay() override {
+  std::uint16_t RecoveryDelay() override {
     return rules_.inputs.definition.recovery_delay;
   }
   bool Unlocked() override {

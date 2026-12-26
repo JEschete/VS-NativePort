@@ -11,7 +11,7 @@ inline constexpr std::size_t kActionPlanPassCount = 3;
 
 struct ActionPlanTiming {
   std::uint8_t minimum_delay = 0;
-  std::uint16_t recovery_timer = 0;
+  std::uint32_t recovery_timer = 0;
 };
 
 struct ActionPlanCommand {

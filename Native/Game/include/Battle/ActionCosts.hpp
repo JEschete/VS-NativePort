@@ -34,8 +34,8 @@ class ActionCostActor {
   virtual ActionResources Resources() = 0;
   // HP and MP take the whole value; risk and weapon PP keep its halfword.
   virtual void Pay(CostResource resource, std::int32_t value) = 0;
-  virtual std::uint16_t RecoveryTimer() = 0;
-  virtual void SetRecoveryTimer(std::uint16_t value) = 0;
+  virtual std::uint32_t RecoveryTimer() = 0;
+  virtual void SetRecoveryTimer(std::uint32_t value) = 0;
   virtual std::uint8_t RecoveryBonus() = 0;
   virtual std::uint16_t WeaponRecoveryDelay() = 0;
   virtual std::uint32_t Statuses() = 0;
@@ -46,7 +46,7 @@ class ActionCostDefinition {
   virtual ~ActionCostDefinition() = default;
   virtual std::uint8_t Type() = 0;
   virtual std::uint32_t Cost() = 0;
-  virtual std::uint8_t RecoveryDelay() = 0;
+  virtual std::uint16_t RecoveryDelay() = 0;
   virtual bool Unlocked() = 0;
 };
 

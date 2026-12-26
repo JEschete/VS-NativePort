@@ -735,7 +735,9 @@ std::expected<void, SaveImageError> PackageSave(SaveStateHost& state,
     return inputs;
   }
   if (kind == PackageKind::kGame) {
-    state.CaptureSnapshot();
+    if (!state.CaptureSnapshot()) {
+      return std::unexpected(SaveImageError::kSnapshotNotRepresentable);
+    }
   } else {
     const std::span<std::byte> settings = state.Section(SaveSection::kSettings);
     state.SetPlayTime(0);
