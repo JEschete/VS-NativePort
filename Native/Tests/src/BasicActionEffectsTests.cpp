@@ -99,8 +99,6 @@ VS::Battle::HitResult SeedHit() {
 struct LiveFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::test_support::BattleCatalogRoot catalog;
-  decltype(VS::Battle::actionEffectMediators) saved_mediators =
-      VS::Battle::actionEffectMediators;
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actor{};
   VS::Battle::HitResult hit = SeedHit();
@@ -115,8 +113,6 @@ struct LiveFixture {
   }
   ~LiveFixture() {
     std::ranges::copy(saved_actors, VS::Battle::actors.begin());
-    std::ranges::copy(saved_mediators,
-                      VS::Battle::actionEffectMediators.begin());
   }
 };
 
@@ -402,26 +398,43 @@ std::vector<std::uint8_t> ReadOriginalModule() {
   return std::move(image).value();
 }
 
+std::uint32_t OriginalAddress(std::span<const std::uint8_t> image,
+                              std::size_t index) {
+  std::array<std::uint8_t, 4> bytes{};
+  const auto offset = kMediatorOffset + index * bytes.size();
+  REQUIRE(offset + bytes.size() <= image.size());
+  std::ranges::copy(image.subspan(offset, bytes.size()), bytes.begin());
+  return std::bit_cast<std::uint32_t>(bytes);
+}
+
+TEST_CASE(
+    "Every named hit effect matches the original handler without relocation",
+    "[basic-action-effects][action-catalog][extract]") {
+  const auto image = ReadOriginalModule();
+  const auto symbols = VS::Content::ModuleSymbols();
+  for (const auto& effect : VS::Content::HitEffects()) {
+    CAPTURE(effect.name);
+    const auto address =
+        OriginalAddress(image, static_cast<std::size_t>(effect.code));
+    const auto handler =
+        battle::MediatorFor(static_cast<VS::Content::HitEffect>(effect.code));
+    REQUIRE(handler != nullptr);
+    CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
+                                            address) ==
+          reinterpret_cast<void*>(handler));
+  }
+}
+
 Handler Relocated(std::uint32_t address, Handler expected) {
   const auto image = ReadOriginalModule();
-  const auto tables = VS::Content::ModulePointerTables();
-  const auto table = std::ranges::find(
-      tables,
-      reinterpret_cast<void**>(VS::Battle::actionEffectMediators.data()),
-      &VS::Content::ModulePointerTable::target);
-  REQUIRE(table != tables.end());
-  REQUIRE(VS::Content::RelocateModulePointerTable(
-      *table, image, VS::Content::ModuleSymbols()));
-  for (std::size_t index = 0;
-       index < std::size(VS::Battle::actionEffectMediators); ++index) {
-    std::array<std::uint8_t, 4> bytes{};
-    std::copy_n(image.begin() + static_cast<std::ptrdiff_t>(
-                                    kMediatorOffset + index * bytes.size()),
-                bytes.size(), bytes.begin());
-    if (std::bit_cast<std::uint32_t>(bytes) == address) {
-      REQUIRE(VS::Battle::actionEffectMediators[index] == expected);
-      return VS::Battle::actionEffectMediators[index];
-    }
+  for (const auto& effect : VS::Content::HitEffects()) {
+    if (OriginalAddress(image, static_cast<std::size_t>(effect.code)) !=
+        address)
+      continue;
+    const auto handler =
+        battle::MediatorFor(static_cast<VS::Content::HitEffect>(effect.code));
+    REQUIRE(handler == expected);
+    return handler;
   }
   FAIL("Original mediator address not found");
   return nullptr;

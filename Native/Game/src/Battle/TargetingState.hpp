@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Content/ActionCatalog.hpp"
 #include "Core/Math/Records.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 
@@ -20,7 +21,7 @@ struct TargetPreview {
   std::uint8_t kind;
   std::uint8_t actor_id;
   std::int32_t limb;
-  std::int8_t effect;
+  Content::HitEffect effect;
   std::int32_t preview_amount;
   std::int16_t hit_chance;
   std::int32_t removed_statuses;

@@ -31,9 +31,7 @@ inline constexpr std::size_t kActionHitSlots = 2;
 inline constexpr std::size_t kActionNameBytes = 24;
 inline constexpr std::size_t kActionVolumeAxes = 3;
 
-// Names for the numeric selectors the original action record stores. Each is
-// the dispatch table slot the battle code reads, so a name always maps back to
-// one slot.
+// Names for the numeric selectors the original action record stores.
 [[nodiscard]] std::span<const EnumValue> ActionKinds();
 [[nodiscard]] std::span<const EnumValue> ActionVolumeShapes();
 [[nodiscard]] std::span<const EnumValue> ActionCameraZooms();
@@ -51,9 +49,84 @@ inline constexpr std::uint32_t kBehaviorMenuAction = 0x10000;
 inline constexpr std::uint32_t kBehaviorHitsFirstObstruction = 0x20000;
 inline constexpr std::uint32_t kBehaviorStartsUnlocked = 0x40000;
 
+// The order follows HitEffects() for import, export and trace compatibility.
+// Separate identities may deliberately share a native handler.
+enum class HitEffect : std::uint8_t {
+  kUnused0,
+  kApplyStrengthDown,
+  kApplyIntelligenceDown,
+  kApplyAgilityDown,
+  kApplyEquipmentDown,
+  kApplyLegsImpaired,
+  kApplyStrengthUp,
+  kApplyIntelligenceUp,
+  kApplyAgilityUp,
+  kApplyEquipmentUp,
+  kApplyQuicken,
+  kApplySilence,
+  kApplyMagicWard,
+  kApplyRegeneration,
+  kApplyAnalyze,
+  kApplyParalysis,
+  kApplyPoison,
+  kApplyNumbness,
+  kApplyCurse,
+  kApplyAirAttackUp,
+  kApplyFireAttackUp,
+  kApplyEarthAttackUp,
+  kApplyWaterAttackUp,
+  kApplyAirDefenseUp,
+  kApplyFireDefenseUp,
+  kApplyEarthDefenseUp,
+  kApplyWaterDefenseUp,
+  kCureParalysis,
+  kCurePoison,
+  kCureCurse,
+  kCureNumbness,
+  kDispel,
+  kCureParalysisPoisonAndNumbness,
+  kMarkSuccess0,
+  kInstantDefeat,
+  kArmorWearFromDamage,
+  kMarkSuccess1,
+  kSetScriptFlag64,
+  kSetScriptFlag32,
+  kMarkSuccess2,
+  kRecoverHpOnSpellHit,
+  kRecoverHpOnNonSpellHit,
+  kRecoverHpOnPhysicalHit,
+  kRecoverHpOnAirHit,
+  kRecoverHpOnFireHit,
+  kRecoverHpOnEarthHit,
+  kRecoverHpOnWaterHit,
+  kRecoverHpOnLightHit,
+  kRecoverHpOnDarkHit,
+  kRecoverHpOnDamage,
+  kRandomStrengthIncrease,
+  kRandomIntelligenceIncrease,
+  kRandomAgilityIncrease,
+  kRandomMaxHpIncrease,
+  kRandomMaxMpIncrease,
+  kRandomStrengthDecrease,
+  kRandomIntelligenceDecrease,
+  kRandomAgilityDecrease,
+  kDamage,
+  kDrainMp,
+  kDrainWeaponPp,
+  kDrainShieldPp,
+  kRecoverHp,
+  kRecoverMp,
+  kRecoverWeaponPp,
+  kRecoverWeaponDp,
+  kReduceRisk,
+  kUnused1,
+  kUnused2,
+  kUnused3
+};
+
 // One hit of an action; an action has at most two.
 struct ActionHit {
-  std::uint8_t effect = 0;
+  HitEffect effect{};
   std::uint8_t prerequisite = 0;
   std::uint8_t hit_function = 0;
   std::uint8_t stat_calculator = 0;

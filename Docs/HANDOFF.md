@@ -2,15 +2,15 @@
 
 ## Current work
 
-`main` after `b59aa0979`: the [#647 reader migration](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8089957108)
-removed G01904. [AI and physical impacts](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8095552574)
-support native-only actions. Category references now retain their identity and select named policies for
-AI, previews, equipment and damage. Item recovery reads hits directly instead of copying two factors.
+`main` after `2f17440db`: [#647](https://github.com/JEschete/VS-NativePort/issues/647) removed the rebuilt
+action table. AI and physical impacts support native-only actions. Category references retain their identity
+and select named policies. Hit effects now select native handlers without loading G00032. Item recovery
+and defensive gems read the selected hit without copying two fields.
 
 ## Next step
 
-Continue #647 before [#648](https://github.com/JEschete/VS-NativePort/issues/648). Migrate the hit mediators and
-classify the narrow hit, equipment, range, delay and cost fields.
+Continue #647 before [#648](https://github.com/JEschete/VS-NativePort/issues/648). Extend the hit sequence
+through resolution, reaction and traps; classify equipment, range, delay and cost widths.
 Keep the historical test names and the regression baseline intact. Use focused Catch2 selections and run
 data-dependent checks in Release, not a full Debug suite.
 

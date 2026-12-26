@@ -999,11 +999,13 @@ class RetirementGateTests(GateTestCase):
             '#include "Battle/ActionTable.hpp"\n'
             '// actionDefinitions in a comment is history\n'
             'int Cost() { return VS::Battle::actionDefinitions[1].cost; }\n'
+            'auto Callback() { return VS::Battle::actionEffectMediators[58]; }\n'
         )
         issues = self.report().issues
         self.assertEqual(
             sorted((issue.rule, issue.subject) for issue in issues if issue.gate == "retirement"),
             [("retired-bridge-include", "Native/Game/src/ActionConsumer.cpp"),
+             ("retired-bridge-name", "Native/Game/src/ActionConsumer.cpp"),
              ("retired-bridge-name", "Native/Game/src/ActionConsumer.cpp")],
         )
 

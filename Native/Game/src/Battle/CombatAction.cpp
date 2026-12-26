@@ -231,7 +231,7 @@ class Modifiers final : public HitModifierWorld {
   std::optional<HitModifierAction> Action() override {
     return HitModifierAction{rules_.result.intent.action,
                              rules_.inputs.definition.kind,
-                             {rules_.hit.effect, 0}};
+                             rules_.inputs.definition.hits};
   }
 
  private:
@@ -942,7 +942,7 @@ bool IsPhysicalCombatRule(const Content::ActionRule& rule) {
   const auto& hit = rule.hits.front();
   if (!hit || rule.hits.back()) return false;
   return Named(hit->prerequisite, Content::HitPrerequisites(), "always-1") &&
-         Named(hit->effect, Content::HitEffects(), "damage") &&
+         hit->effect == Content::HitEffect::kDamage &&
          Named(hit->hit_function, Content::HitFunctions(),
                "agility-difference") &&
          (Named(hit->stat_calculator, Content::HitStatCalculators(),

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Battle/TargetingDraw.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Content/ActionCategoryCatalog.hpp"
 
 // Typed action targeting (#276 row 31): choosing what an action can hit. An
@@ -71,7 +72,7 @@ struct ActionTargetPreview {
   std::uint8_t kind = 0;
   std::uint8_t actor_id = 0;
   std::int32_t limb = 0;
-  std::uint8_t effect = 0;
+  Content::HitEffect effect{};
   std::int32_t preview_amount = 0;
   std::int16_t hit_chance = 0;
   std::uint32_t removed_statuses = 0;
@@ -131,7 +132,7 @@ struct RangeShape {
 struct TargetingActionView {
   Content::ActionCategoryRef category{};
   // The effect of the action's first hit.
-  int effect = 0;
+  Content::HitEffect effect{};
   bool returns_to_menu_on_cancel = false;
   // The range around the source; range.x == kWeaponRangeSentinel takes the
   // attacker's weapon range.

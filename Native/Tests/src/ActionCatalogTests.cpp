@@ -111,8 +111,9 @@ std::optional<extract::ImportedActions> DecodeHandBuilt() {
 
 // The source of the synthetic actions after setting one field of the first
 // hit of action 4, which the synthetic actions give a hit.
-std::vector<std::byte> SourceWithHitField(
-    std::uint8_t content::ActionHit::* field, std::uint8_t value) {
+template <typename T>
+std::vector<std::byte> SourceWithHitField(T content::ActionHit::* field,
+                                          T value) {
   constexpr std::size_t kActionWithHit = 4;
   auto actions = support::SyntheticActions();
   auto& hit = actions.definitions.actions[kActionWithHit].hits[0];
@@ -228,14 +229,15 @@ TEST_CASE("Action hit words decode into their named fields",
           "[action-catalog]") {
   const auto decoded = DecodeHandBuilt();
   if (!decoded) return;
-  CHECK(decoded->definitions.actions[kHandBuilt].hits[0] ==
-        content::ActionHit{.effect = 42,
-                           .prerequisite = 9,
-                           .hit_function = 3,
-                           .stat_calculator = 2,
-                           .stat_factor = 7,
-                           .damage_type = 2,
-                           .affinity = 3});
+  CHECK(
+      decoded->definitions.actions[kHandBuilt].hits[0] ==
+      content::ActionHit{.effect = content::HitEffect::kRecoverHpOnPhysicalHit,
+                         .prerequisite = 9,
+                         .hit_function = 3,
+                         .stat_calculator = 2,
+                         .stat_factor = 7,
+                         .damage_type = 2,
+                         .affinity = 3});
 }
 
 TEST_CASE("Action source reloads offline from its provenance",
@@ -325,7 +327,7 @@ TEST_CASE("Action source refuses codes the schema cannot name",
   const auto unnamed = extract::DecodeActions(calculator);
   REQUIRE_FALSE(unnamed);
   CHECK(unnamed.error().contains("stat_calculator"));
-  constexpr std::uint8_t kPastEffects = 70;
+  constexpr auto kPastEffects = static_cast<content::HitEffect>(70);
   const auto effect =
       SourceWithHitField(&content::ActionHit::effect, kPastEffects);
   const auto unknown = extract::DecodeActions(effect);

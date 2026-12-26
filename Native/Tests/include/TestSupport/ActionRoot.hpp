@@ -56,7 +56,7 @@ inline std::array<std::string, Content::kActionCount> Names() {
 inline Content::ActionHit Hit(std::size_t index, std::size_t shift) {
   const auto at = index + shift;
   return Content::ActionHit{
-      .effect = static_cast<std::uint8_t>(1 + at % kHighHitEffect),
+      .effect = static_cast<Content::HitEffect>(1 + at % kHighHitEffect),
       .prerequisite = static_cast<std::uint8_t>(at % kPrerequisites),
       .hit_function = static_cast<std::uint8_t>(at % kHitFunctions),
       .stat_calculator = static_cast<std::uint8_t>(at % kStatCalculators),

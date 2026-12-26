@@ -145,8 +145,6 @@ struct LiveFixture {
   decltype(VS::Battle::actors) saved = VS::Battle::actors;
   decltype(VS::Battle::hitFunctions) hits = VS::Battle::hitFunctions;
   decltype(VS::Battle::statCalculators) stats = VS::Battle::statCalculators;
-  decltype(VS::Battle::actionEffectMediators) effects =
-      VS::Battle::actionEffectMediators;
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::ActorStats, 2> owners{};
   VS::Content::ActionRule action;
@@ -167,8 +165,6 @@ struct LiveFixture {
     std::copy(saved.begin(), saved.end(), VS::Battle::actors.begin());
     std::copy(hits.begin(), hits.end(), VS::Battle::hitFunctions.begin());
     std::copy(stats.begin(), stats.end(), VS::Battle::statCalculators.begin());
-    std::copy(effects.begin(), effects.end(),
-              VS::Battle::actionEffectMediators.begin());
   }
 };
 std::vector<std::uint8_t> ReadModule(const char* name) {
@@ -202,10 +198,11 @@ bool RoutedSelectorsAreActive(
       const auto hit = VS::Content::HitAt(action, slot);
       const auto prerequisite = hit.prerequisite;
       if (prerequisite == 0) continue;
-      if (hit.effect == 0) return false;
+      if (battle::MediatorFor(hit.effect) == &battle::RejectLiveEffectSelector)
+        return false;
       const bool direct = prerequisite >= 6 && prerequisite <= 8;
       if (!direct && hit.hit_function == 0) return false;
-      if (std::ranges::find(kStatEffects, unsigned{hit.effect}) !=
+      if (std::ranges::find(kStatEffects, static_cast<unsigned>(hit.effect)) !=
               kStatEffects.end() &&
           hit.stat_calculator == 0) {
         return false;
@@ -560,11 +557,9 @@ TEST_CASE("Original tables relocate active calculators and distinct sentinels",
   const auto image = ReadModule("BATTLE/BATTLE.PRG");
   Relocate(reinterpret_cast<void**>(VS::Battle::hitFunctions.data()), image);
   Relocate(reinterpret_cast<void**>(VS::Battle::statCalculators.data()), image);
-  Relocate(reinterpret_cast<void**>(VS::Battle::actionEffectMediators.data()),
-           image);
   CHECK(VS::Battle::hitFunctions[0] == &battle::RejectLiveHitSelector);
   CHECK(VS::Battle::statCalculators[0] == &battle::RejectLiveStatSelector);
-  CHECK(VS::Battle::actionEffectMediators[0] ==
+  CHECK(battle::MediatorFor(VS::Content::HitEffect::kUnused0) ==
         &battle::RejectLiveEffectSelector);
   CHECK(VS::Battle::hitFunctions[3] == &battle::LiveAgilityHitChance);
   CHECK(VS::Battle::hitFunctions[4] == &battle::LiveIntelligenceHitChance);
@@ -628,7 +623,8 @@ TEST_CASE("Original action table never routes to retired selectors",
     VS::test_support::AuthorHit(definitions.at(1), 0).stat_calculator = 0;
   }
   SECTION("effect sentinel negative control") {
-    VS::test_support::AuthorHit(definitions.at(1), 0).effect = 0;
+    VS::test_support::AuthorHit(definitions.at(1), 0).effect =
+        VS::Content::HitEffect::kUnused0;
   }
   CHECK_FALSE(RoutedSelectorsAreActive(definitions));
 }

@@ -128,9 +128,7 @@ class LiveEffectWorld final : public ActionEffectWorld {
             static_cast<std::size_t>(hit) < std::size(action_->hits));
     const auto effect =
         VS::Content::HitAt(*action_, static_cast<std::size_t>(hit)).effect;
-    Require(effect < std::size(VS::Battle::actionEffectMediators));
-    const auto mediator = VS::Battle::actionEffectMediators[effect];
-    Require(mediator != nullptr);
+    const auto mediator = MediatorFor(effect);
     mediator(action_, source_, &target_, hit, execute, resolution_);
   }
   void QueueStatusRemoval(std::uint32_t mask) override {

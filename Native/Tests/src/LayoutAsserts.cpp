@@ -447,7 +447,8 @@ int Tests_ActionDefinitionsLoaded(void) {
          basic->range.extent ==
              std::array<std::uint8_t, VS::Content::kActionVolumeAxes>{255, 255,
                                                                       255} &&
-         hit.effect == 58 && hit.prerequisite == 2 && hit.hit_function == 3 &&
+         hit.effect == VS::Content::HitEffect::kDamage &&
+         hit.prerequisite == 2 && hit.hit_function == 3 &&
          hit.stat_calculator == 25;
 }
 

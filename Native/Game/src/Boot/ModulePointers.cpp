@@ -375,9 +375,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"BATTLE/BATTLE.PRG", 0x800E830Cu, 108u, &VS::Battle::statCalculators,
      sizeof VS::Battle::statCalculators, 4u,
      sizeof VS::Battle::statCalculators[0]},
-    {"BATTLE/BATTLE.PRG", 0x800E8378u, 280u, &VS::Battle::actionEffectMediators,
-     sizeof VS::Battle::actionEffectMediators, 4u,
-     sizeof VS::Battle::actionEffectMediators[0]},
     {"BATTLE/BATTLE.PRG", 0x800E8490u, 4u, &VS::Battle::vitalsTickCounter,
      sizeof VS::Battle::vitalsTickCounter, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E8494u, 4u, &VS::Battle::regeneratingLimb,
@@ -4178,11 +4175,6 @@ const VS::Content::ModulePointerTable VS::Content::kModulePointers[] = {
      reinterpret_cast<void**>(VS::Battle::statCalculators.data()),
      sizeof VS::Battle::statCalculators / sizeof VS::Battle::statCalculators[0],
      nullptr},  // G00031 _statCalculators
-    {"BATTLE/BATTLE.PRG", 0x7FB78, 70u,
-     reinterpret_cast<void**>(VS::Battle::actionEffectMediators.data()),
-     sizeof VS::Battle::actionEffectMediators /
-         sizeof VS::Battle::actionEffectMediators[0],
-     nullptr},  // G00032 _actionEffectMediators
     {"BATTLE/BATTLE.PRG", 0x807B4, 5u,
      reinterpret_cast<void**>(VS::Field::gimmickModelTemplates.data()),
      sizeof VS::Field::gimmickModelTemplates /

@@ -24,12 +24,7 @@ using Core::Math::WrappingAdd;
 using Core::Math::WrappingMultiply;
 using Core::Math::WrappingSubtract;
 
-// First-hit effects whose preview shows an amount: the HP pair and the MP
-// pair.
-constexpr int kHpAmountEffect = 0x3A;
-constexpr int kMpAmountEffect = 0x3B;
-constexpr int kHpAmountEffectAlt = 0x3E;
-constexpr int kMpAmountEffectAlt = 0x3F;
+using Effect = Content::HitEffect;
 // The status bits a preview lists as removed.
 constexpr std::uint32_t kRemovableStatusMask = 0x1FFFFFE0;
 // A hit target word's actor slot bits.
@@ -533,7 +528,7 @@ int CollectChestTargets(ActionTargetingHost& host,
     preview.affinity = 0;
     preview.damage_type = 0;
     preview.removed_statuses = 0;
-    preview.effect = 0;
+    preview.effect = Effect::kUnused0;
     host.SetPreview(count, preview);
     ++count;
   }
@@ -625,13 +620,13 @@ void PopulateActionTargetPreview(const ActionTargetingHost& host,
                                  ActionTargetPreview& preview,
                                  const ActionPreviewResult& result) {
   const TargetingActionView action = host.Action(result.action_id);
-  if (action.effect == kHpAmountEffect || action.effect == kHpAmountEffectAlt) {
+  if (action.effect == Effect::kDamage || action.effect == Effect::kRecoverHp) {
     preview.preview_amount = result.target_hp;
-  } else if (action.effect == kMpAmountEffect ||
-             action.effect == kMpAmountEffectAlt) {
+  } else if (action.effect == Effect::kDrainMp ||
+             action.effect == Effect::kRecoverMp) {
     preview.preview_amount = result.target_mp;
   }
-  preview.effect = static_cast<std::uint8_t>(action.effect);
+  preview.effect = action.effect;
   preview.hit_chance = Halfword(result.hit_threshold);
   preview.removed_statuses = result.remove_statuses & kRemovableStatusMask;
   preview.action_kind = static_cast<std::uint8_t>(action.category.policy);
@@ -1697,15 +1692,15 @@ constexpr int kMpAmountPreview = 2;
 constexpr int kHpAmountPreviewAlt = 3;
 constexpr int kMpAmountPreviewAlt = 4;
 
-[[nodiscard]] int AmountPreviewKind(int effect) {
+[[nodiscard]] int AmountPreviewKind(Effect effect) {
   switch (effect) {
-    case kHpAmountEffect:
+    case Effect::kDamage:
       return kHpAmountPreview;
-    case kMpAmountEffect:
+    case Effect::kDrainMp:
       return kMpAmountPreview;
-    case kHpAmountEffectAlt:
+    case Effect::kRecoverHp:
       return kHpAmountPreviewAlt;
-    case kMpAmountEffectAlt:
+    case Effect::kRecoverMp:
       return kMpAmountPreviewAlt;
     default:
       return kNoAmountPreview;

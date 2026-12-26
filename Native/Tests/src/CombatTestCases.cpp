@@ -336,9 +336,7 @@ struct AbilityFixture {
   }
 };
 
-using MediatorTable = decltype(VS::Battle::actionEffectMediators);
-using NativeAbilityEffect = MediatorTable::value_type;
-using AbilityEffect = NativeAbilityEffect;
+using AbilityEffect = VS::Battle::ActionEffectMediator;
 
 struct AbilityHit {
   int calculator;
@@ -480,19 +478,14 @@ struct ArtResolutionFixture : AbilityEffectFixture {
   decltype(VS::Battle::hitFunctions) saved_hits = VS::Battle::hitFunctions;
   decltype(VS::Battle::attackPrerequisiteFunctions) saved_prerequisites =
       VS::Battle::attackPrerequisiteFunctions;
-  decltype(VS::Battle::actionEffectMediators) saved_effects =
-      VS::Battle::actionEffectMediators;
-
   ArtResolutionFixture() {
-    // BATTLE.PRG dispatch tables at file 0x7FA34, 0x7FA54 and 0x7FB78.
+    // BATTLE.PRG dispatch tables at file 0x7FA34 and 0x7FA54.
     VS::Battle::hitFunctions[1] = VS::Battle::PreviousLiveHitSuccessThreshold;
     VS::Battle::hitFunctions[3] = VS::Battle::LiveAgilityHitChance;
     VS::Battle::attackPrerequisiteFunctions[1] =
         VS::Battle::AcceptAttackPrerequisiteSlot;
     VS::Battle::attackPrerequisiteFunctions[2] =
         VS::Battle::AcceptAttackPrerequisiteSlot;
-    VS::Battle::actionEffectMediators[58] =
-        VS::Battle::QueueLiveHitDamageAndEquipmentWear;
     VS::Battle::statCalculators[25] = VS::Battle::LivePhysicalDamageWithDebuffs;
     stats[0].agility = 200;
     stats[0].strength = 150;
@@ -511,8 +504,6 @@ struct ArtResolutionFixture : AbilityEffectFixture {
               VS::Battle::hitFunctions.begin());
     std::copy(saved_prerequisites.begin(), saved_prerequisites.end(),
               VS::Battle::attackPrerequisiteFunctions.begin());
-    std::copy(saved_effects.begin(), saved_effects.end(),
-              VS::Battle::actionEffectMediators.begin());
   }
 
   ActionRequestRecord Resolve(int id) {
@@ -2074,8 +2065,6 @@ enum class KillGate {
 };
 
 struct BreakArtKillFixture : AbilityUnlockFixture {
-  decltype(VS::Battle::actionEffectMediators) saved_effects =
-      VS::Battle::actionEffectMediators;
   std::uint8_t saved_story = VS::State::LiveScriptFlag(0x82);
   VS::Battle::HitResult source{};
   VS::Battle::HitResult target{};
@@ -2095,8 +2084,7 @@ struct BreakArtKillFixture : AbilityUnlockFixture {
     VS::Battle::InitializeLiveActionHit(&target);
     target.target.target_actor = 1;
     target.target.hp = stats[1].current_hp;
-    // The learning root is the active store; absent hits dispatch effect 0,
-    // which this fixture stubs out.
+    // Mark success without changing the pending damage used by the kill gate.
     constexpr std::array<std::pair<std::size_t, int>, 5> kKinds{{
         {1, kActionTypeBaseAttack},
         {22, kActionTypeAbility},
@@ -2108,18 +2096,13 @@ struct BreakArtKillFixture : AbilityUnlockFixture {
       auto& rule = learning.actions.actions.at(id);
       rule.kind = static_cast<std::uint8_t>(kind);
       rule.hits = {};
+      rule.hits[0] = VS::Content::ActionHit{
+          .effect = VS::Content::HitEffect::kMarkSuccess0};
     }
     learning.Publish();
-    VS::Battle::actionEffectMediators[0] =
-        [](const VS::Content::ActionRule*, VS::Battle::HitResult*,
-           VS::Battle::HitResult*, int, int, VS::Battle::ResolutionContext&) {};
   }
 
-  ~BreakArtKillFixture() {
-    std::copy(saved_effects.begin(), saved_effects.end(),
-              VS::Battle::actionEffectMediators.begin());
-    VS::State::SetLiveScriptFlag(0x82, saved_story);
-  }
+  ~BreakArtKillFixture() { VS::State::SetLiveScriptFlag(0x82, saved_story); }
 
   void Reject(KillGate gate) {
     switch (gate) {
@@ -3004,7 +2987,7 @@ TEST_CASE("Two-hit Break Arts accumulate both original physical hit contracts",
       authored.damage_type = static_cast<std::uint8_t>(art.damage_type);
       authored.affinity = static_cast<std::uint8_t>(
           hit == 0 ? art.first_affinity : art.second_affinity);
-      authored.effect = 58;
+      authored.effect = VS::Content::HitEffect::kDamage;
       authored.prerequisite = hit == 0 ? 2 : 1;
       authored.hit_function = hit == 0 ? 3 : 1;
     }

@@ -138,7 +138,7 @@ std::expected<DecodedName, std::string> DecodeName(
 }
 
 std::uint32_t HitWord(const Content::ActionHit& hit) {
-  return Place(hit.effect, kHitEffect) |
+  return Place(static_cast<unsigned>(hit.effect), kHitEffect) |
          Place(hit.prerequisite, kHitPrerequisite) |
          Place(hit.hit_function, kHitFunction) |
          Place(hit.stat_calculator, kHitStatCalculator) |
@@ -151,13 +151,14 @@ std::optional<Content::ActionHit> HitOf(std::uint32_t word) {
   const auto field = [word](BitField where) {
     return static_cast<std::uint8_t>(Get(word, where));
   };
-  return Content::ActionHit{.effect = field(kHitEffect),
-                            .prerequisite = field(kHitPrerequisite),
-                            .hit_function = field(kHitFunction),
-                            .stat_calculator = field(kHitStatCalculator),
-                            .stat_factor = field(kHitStatFactor),
-                            .damage_type = field(kHitDamageType),
-                            .affinity = field(kHitAffinity)};
+  return Content::ActionHit{
+      .effect = static_cast<Content::HitEffect>(field(kHitEffect)),
+      .prerequisite = field(kHitPrerequisite),
+      .hit_function = field(kHitFunction),
+      .stat_calculator = field(kHitStatCalculator),
+      .stat_factor = field(kHitStatFactor),
+      .damage_type = field(kHitDamageType),
+      .affinity = field(kHitAffinity)};
 }
 Content::ActionVolume VolumeOf(std::span<const std::byte> record,
                                std::size_t extent, std::size_t shape) {

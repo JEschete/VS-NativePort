@@ -73,7 +73,8 @@ RETIRED_BRIDGE_TOKENS.update(dict.fromkeys((
 ), "#489"))
 RETIRED_BRIDGE_TOKENS.update(dict.fromkeys((
     "ActionDefinition", "ActionDefinitionTable", "ActionDefinitionAt", "actionDefinitions",
-    "nativeActionDefinitions", "BuildActionTable", "ActionHitParams",
+    "nativeActionDefinitions", "BuildActionTable", "ActionHitParams", "actionEffectMediators",
+    "ActionEffectMediatorTable",
 ), "#647"))
 RETIRED_BRIDGE_INCLUDES = {
     "Legacy/Audio/LibSpu.hpp": "#253", "Audio/Legacy.hpp": "#253",

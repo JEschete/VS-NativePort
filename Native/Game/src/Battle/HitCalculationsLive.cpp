@@ -282,6 +282,6 @@ static_assert(std::is_same_v<decltype(VS::Battle::statCalculators[0]),
                              decltype(&RejectLiveStatSelector)&>);
 static_assert(std::is_same_v<decltype(VS::Battle::statCalculators[0]),
                              decltype(&LiveCalculateActionStatChange)&>);
-static_assert(std::is_same_v<decltype(VS::Battle::actionEffectMediators[0]),
-                             decltype(&RejectLiveEffectSelector)&>);
+static_assert(
+    std::is_same_v<ActionEffectMediator, decltype(&RejectLiveEffectSelector)>);
 }  // namespace VS::Battle

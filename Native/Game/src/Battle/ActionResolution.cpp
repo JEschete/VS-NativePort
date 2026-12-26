@@ -1,11 +1,156 @@
 // Action resolution's shared state (ActionResolution.hpp).
 #include "Battle/ActionResolution.hpp"
 
+#include "Battle/BasicActionEffectsLive.hpp"
+#include "Battle/DamageRecoveryEffectsLive.hpp"
+#include "Battle/HitCalculationsLive.hpp"
+#include "Battle/StatusQueueLive.hpp"
+
 namespace VS::Battle {
 // decomp: D_800E8200 (D_800E8200@BATTLE/BATTLE.PRG); contents: module image
 // (ModuleData.cpp)
 std::array<std::uint8_t, kLimbInjuryStatusBytes> limbInjuryStatusIds;
 // decomp: _actionEffectMediators (_actionEffectMediators@BATTLE/BATTLE.PRG);
 // contents: module image, relocated (ModulePointers.cpp)
-ActionEffectMediatorTable actionEffectMediators;
+ActionEffectMediator MediatorFor(Content::HitEffect effect) {
+  using enum Content::HitEffect;
+  switch (effect) {
+    case kApplyStrengthDown:
+      return QueueLiveStrengthDown;
+    case kApplyIntelligenceDown:
+      return QueueLiveIntelligenceDown;
+    case kApplyAgilityDown:
+      return QueueLiveAgilityDown;
+    case kApplyEquipmentDown:
+      return QueueLiveEquipmentDown;
+    case kApplyLegsImpaired:
+      return QueueLiveHalfMovement;
+    case kApplyStrengthUp:
+      return QueueLiveStrengthUp;
+    case kApplyIntelligenceUp:
+      return QueueLiveIntelligenceUp;
+    case kApplyAgilityUp:
+      return QueueLiveAgilityUp;
+    case kApplyEquipmentUp:
+      return QueueLiveEquipmentUp;
+    case kApplyQuicken:
+      return QueueLiveQuicken;
+    case kApplySilence:
+      return QueueLiveSilence;
+    case kApplyMagicWard:
+      return QueueLiveMagicWard;
+    case kApplyRegeneration:
+      return QueueLiveRegeneration;
+    case kApplyAnalyze:
+      return QueueLiveBanish;
+    case kApplyParalysis:
+      return QueueLiveParalysis;
+    case kApplyPoison:
+      return QueueLivePoison;
+    case kApplyNumbness:
+      return QueueLiveNumbness;
+    case kApplyCurse:
+      return QueueLiveCurse;
+    case kApplyAirAttackUp:
+      return QueueLiveAirAttackUp;
+    case kApplyFireAttackUp:
+      return QueueLiveFireAttackUp;
+    case kApplyEarthAttackUp:
+      return QueueLiveEarthAttackUp;
+    case kApplyWaterAttackUp:
+      return QueueLiveWaterAttackUp;
+    case kApplyAirDefenseUp:
+      return QueueLiveAirDefenseUp;
+    case kApplyFireDefenseUp:
+      return QueueLiveFireDefenseUp;
+    case kApplyEarthDefenseUp:
+      return QueueLiveEarthDefenseUp;
+    case kApplyWaterDefenseUp:
+      return QueueLiveWaterDefenseUp;
+    case kCureParalysis:
+      return QueueLiveParalysisCure;
+    case kCurePoison:
+      return QueueLivePoisonCure;
+    case kCureCurse:
+      return QueueLiveCurseCure;
+    case kCureNumbness:
+      return QueueLiveNumbnessCure;
+    case kDispel:
+      return QueueLiveDispel;
+    case kCureParalysisPoisonAndNumbness:
+      return QueueLiveNegativeStatusCure;
+    case kMarkSuccess0:
+    case kMarkSuccess1:
+    case kMarkSuccess2:
+      return MarkLiveSourceActionSuccess;
+    case kInstantDefeat:
+      return QueueLiveInstantDeath;
+    case kArmorWearFromDamage:
+      return QueueLiveDamageBasedArmorWear;
+    case kSetScriptFlag64:
+      return SetLiveActionFlag64;
+    case kSetScriptFlag32:
+      return SetLiveActionFlag32;
+    case kRecoverHpOnSpellHit:
+      return QueueLiveSpellTriggeredRecovery;
+    case kRecoverHpOnNonSpellHit:
+      return QueueLiveNonSpellTriggeredRecovery;
+    case kRecoverHpOnPhysicalHit:
+      return QueueLivePhysicalAffinityRecovery;
+    case kRecoverHpOnAirHit:
+      return QueueLiveAirAffinityRecovery;
+    case kRecoverHpOnFireHit:
+      return QueueLiveFireAffinityRecovery;
+    case kRecoverHpOnEarthHit:
+      return QueueLiveEarthAffinityRecovery;
+    case kRecoverHpOnWaterHit:
+      return QueueLiveWaterAffinityRecovery;
+    case kRecoverHpOnLightHit:
+      return QueueLiveLightAffinityRecovery;
+    case kRecoverHpOnDarkHit:
+      return QueueLiveDarkAffinityRecovery;
+    case kRecoverHpOnDamage:
+      return QueueLiveDamageTriggeredRecovery;
+    case kRandomStrengthIncrease:
+      return QueueLiveRandomStrengthIncrease;
+    case kRandomIntelligenceIncrease:
+      return QueueLiveRandomIntelligenceIncrease;
+    case kRandomAgilityIncrease:
+      return QueueLiveRandomAgilityIncrease;
+    case kRandomMaxHpIncrease:
+      return QueueLiveRandomMaxHpIncrease;
+    case kRandomMaxMpIncrease:
+      return QueueLiveRandomMaxMpIncrease;
+    case kRandomStrengthDecrease:
+      return QueueLiveRandomStrengthDecrease;
+    case kRandomIntelligenceDecrease:
+      return QueueLiveRandomIntelligenceDecrease;
+    case kRandomAgilityDecrease:
+      return QueueLiveRandomAgilityDecrease;
+    case kDamage:
+      return QueueLiveHitDamageAndEquipmentWear;
+    case kDrainMp:
+      return QueueLiveMpDrain;
+    case kDrainWeaponPp:
+      return QueueLiveWeaponPpDrain;
+    case kDrainShieldPp:
+      return QueueLiveShieldPpDrain;
+    case kRecoverHp:
+      return QueueLiveHpRecovery;
+    case kRecoverMp:
+      return QueueLiveMpRecovery;
+    case kRecoverWeaponPp:
+      return QueueLiveWeaponPpRecovery;
+    case kRecoverWeaponDp:
+      return QueueLiveWeaponDpRecovery;
+    case kReduceRisk:
+      return QueueLiveRiskRecovery;
+    case kUnused0:
+    case kUnused1:
+    case kUnused2:
+    case kUnused3:
+      return RejectLiveEffectSelector;
+  }
+  return RejectLiveEffectSelector;
+}
 }  // namespace VS::Battle

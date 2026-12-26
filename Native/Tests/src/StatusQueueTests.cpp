@@ -3,12 +3,10 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -19,7 +17,7 @@
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusQueue.hpp"
 #include "Battle/StatusQueueLive.hpp"
-#include "Content/DataStore.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
@@ -33,8 +31,7 @@ constexpr int kNegativeExecute = -17;
 constexpr unsigned kExemptActor = 128;
 constexpr unsigned kRecoveryTimer = 0xABCD;
 constexpr unsigned kRecoveryBonus = 43;
-using LiveTable = decltype(VS::Battle::actionEffectMediators);
-using LiveHandler = LiveTable::value_type;
+using LiveHandler = battle::ActionEffectMediator;
 using Handler = std::optional<Feedback> (*)(std::span<const battle::StatusRule>,
                                             const battle::StatusTarget&,
                                             battle::QueuedStatuses&);
@@ -161,8 +158,6 @@ void CheckInactiveCure(Handler handler, std::size_t rule_id) {
 struct LiveFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::test_support::StatusRoot catalog;
-  decltype(VS::Battle::actionEffectMediators) saved_mediators =
-      VS::Battle::actionEffectMediators;
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actor{};
   VS::Battle::HitResult hit{};
@@ -182,8 +177,6 @@ struct LiveFixture {
   }
   ~LiveFixture() {
     std::ranges::copy(saved_actors, VS::Battle::actors.begin());
-    std::ranges::copy(saved_mediators,
-                      VS::Battle::actionEffectMediators.begin());
   }
 };
 
@@ -196,13 +189,10 @@ auto SnapshotValue(const T& value) {
   }
 }
 
-void CheckRelocatedMediator(LiveHandler handler, int rule_id, unsigned feedback,
-                            bool removal) {
+void CheckStatusMediator(LiveHandler mediator, int rule_id, unsigned feedback,
+                         bool removal) {
   battle::ResolutionContext resolution{};
   LiveFixture fixture;
-  const auto mediator =
-      std::ranges::find(VS::Battle::actionEffectMediators, handler);
-  REQUIRE(mediator != std::end(VS::Battle::actionEffectMediators));
   auto& rule = fixture.catalog.definitions.rules[rule_id];
   rule.statuses = kHighStatus;
   rule.cancelled = 1;
@@ -248,37 +238,6 @@ void CheckUnchangedHandler(Handler handler, std::size_t rule_id) {
   CHECK(queued == before);
 }
 
-void RelocateMediators(std::span<const std::uint8_t> image) {
-  const auto tables = VS::Content::ModulePointerTables();
-  const auto table = std::ranges::find(
-      tables,
-      reinterpret_cast<void**>(VS::Battle::actionEffectMediators.data()),
-      &VS::Content::ModulePointerTable::target);
-  REQUIRE(table != tables.end());
-  REQUIRE(VS::Content::RelocateModulePointerTable(
-      *table, image, VS::Content::ModuleSymbols()));
-}
-
-std::vector<std::uint8_t> ReadOriginalBattleModule() {
-  for (auto directory = std::filesystem::current_path();
-       directory != directory.parent_path();
-       directory = directory.parent_path()) {
-    const auto root = directory / "Native" / "data";
-    if (!std::filesystem::exists(root / VS::Content::DataStore::ManifestName)) {
-      continue;
-    }
-    REQUIRE(VS::Content::DataStore::OpenShared(root));
-    const auto* store = VS::Content::DataStore::Get();
-    REQUIRE(store != nullptr);
-    const auto* entry = store->Find("BATTLE/BATTLE.PRG");
-    REQUIRE(entry != nullptr);
-    const auto image = store->ReadAll(*entry);
-    REQUIRE(image.has_value());
-    return image.value();
-  }
-  SKIP("Extracted Native/data is unavailable");
-  return {};
-}
 }  // namespace
 
 TEST_CASE(
@@ -720,10 +679,6 @@ TEST_CASE(
       battle::QueueLiveEarthDefenseUp, battle::QueueLiveWaterDefenseUp,
       battle::QueueLiveParalysisCure,  battle::QueueLivePoisonCure,
       battle::QueueLiveCurseCure,      battle::QueueLiveNumbnessCure};
-  VS::Content::DataStore::ScopedOverride store;
-  const auto image = ReadOriginalBattleModule();
-  LiveFixture fixture;
-  RelocateMediators(image);
   constexpr std::array<int, 30> kRules{5,  7,  9,  19, 4,  6,  8,  10, 20, 11,
                                        12, 18, 17, 29, 13, 14, 15, 16, 21, 22,
                                        23, 24, 25, 26, 27, 28, 13, 14, 16, 15};
@@ -732,8 +687,11 @@ TEST_CASE(
                                                3, 3, 3, 3, 3, 3, 2, 2, 2, 2};
   constexpr std::size_t kFirstCureIndex = 26;
   for (std::size_t index = 0; index < kLiveHandlers.size(); ++index) {
-    CheckRelocatedMediator(kLiveHandlers.at(index), kRules.at(index),
-                           kFeedback.at(index), index >= kFirstCureIndex);
+    const auto mediator =
+        battle::MediatorFor(static_cast<VS::Content::HitEffect>(index + 1));
+    REQUIRE(mediator == kLiveHandlers.at(index));
+    CheckStatusMediator(mediator, kRules.at(index), kFeedback.at(index),
+                        index >= kFirstCureIndex);
   }
 }
 
@@ -746,18 +704,17 @@ TEST_CASE(
       battle::QueueLiveDispel, battle::QueueLiveNegativeStatusCure};
   constexpr std::array<std::uint32_t, 2> kAddresses{0x8008418C, 0x800841C8};
   constexpr std::array<std::uint32_t, 2> kMasks{0x1FFE1FE0, 0xE000};
-  VS::Content::DataStore::ScopedOverride store;
-  const auto image = ReadOriginalBattleModule();
+  constexpr std::array kEffects{
+      VS::Content::HitEffect::kDispel,
+      VS::Content::HitEffect::kCureParalysisPoisonAndNumbness};
   LiveFixture fixture;
-  RelocateMediators(image);
   for (std::size_t index = 0; index < kHandlers.size(); ++index) {
     CHECK(VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
                                             "BATTLE/BATTLE.PRG",
                                             kAddresses.at(index)) ==
           reinterpret_cast<void*>(kHandlers.at(index)));
-    const auto mediator = std::ranges::find(VS::Battle::actionEffectMediators,
-                                            kHandlers.at(index));
-    REQUIRE(mediator != std::end(VS::Battle::actionEffectMediators));
+    const auto mediator = battle::MediatorFor(kEffects.at(index));
+    REQUIRE(mediator == kHandlers.at(index));
     fixture.stats.actor_id = kExemptActor;
     fixture.stats.statuses = -1;
     fixture.stats.status_immunities = -1;

@@ -19,10 +19,29 @@ constexpr int kBelowFailureThreshold = 254;
 constexpr int kRiskOffset = 150;
 constexpr int kRiskDivisor = 256;
 constexpr int kMaxChainEvasion = 255;
-constexpr std::size_t kEffectGemCount = 18;
-constexpr std::array<std::uint8_t, kEffectGemCount> kEffectGems = {
-    0, 11, 12, 13, 0, 14, 0, 0, 0, 0, 0, 16, 0, 0, 0, 18, 19, 21,
-};
+std::uint8_t DefenseGem(Content::HitEffect effect) {
+  using enum Content::HitEffect;
+  switch (effect) {
+    case kApplyStrengthDown:
+      return 11;
+    case kApplyIntelligenceDown:
+      return 12;
+    case kApplyAgilityDown:
+      return 13;
+    case kApplyLegsImpaired:
+      return 14;
+    case kApplySilence:
+      return 16;
+    case kApplyParalysis:
+      return 18;
+    case kApplyPoison:
+      return 19;
+    case kApplyNumbness:
+      return 21;
+    default:
+      return 0;
+  }
+}
 
 bool HasGem(const std::array<std::uint8_t, kHitModifierGemCount>& gems,
             std::uint8_t effect) {
@@ -55,7 +74,7 @@ std::optional<std::int16_t> DefenseGemHitBonus(const HitModifierStats* stats,
   if ((drawn.value() & 1U) == 0) return 0;
   const auto action = world.Action();
   if (!action || hit < 0 ||
-      static_cast<std::size_t>(hit) >= action.value().effects.size()) {
+      static_cast<std::size_t>(hit) >= action.value().hits.size()) {
     return std::nullopt;
   }
   const auto& used = action.value();
@@ -67,9 +86,9 @@ std::optional<std::int16_t> DefenseGemHitBonus(const HitModifierStats* stats,
               used.id < kAllowedActionResume + kAllowedActionCount)) {
     if (HasGem(stats->shield_gems, kPhysicalDefenseGem)) bonus += kGemBonus;
   }
-  const auto effect = used.effects.at(static_cast<std::size_t>(hit));
-  if (effect < kEffectGems.size()) {
-    const auto gem = kEffectGems.at(effect);
+  const auto& selected = used.hits[static_cast<std::size_t>(hit)];
+  if (selected) {
+    const auto gem = DefenseGem(selected->effect);
     if (gem != 0 && HasGem(stats->shield_gems, gem)) bonus += kGemBonus;
   }
   return static_cast<std::int16_t>(bonus);

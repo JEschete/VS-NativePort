@@ -4,7 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
+
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 inline constexpr std::size_t kHitModifierGemCount = 3;
@@ -22,7 +25,7 @@ struct HitModifierStats {
 struct HitModifierAction {
   int id{};
   std::uint8_t type{};
-  std::array<std::uint8_t, 2> effects{};
+  std::span<const std::optional<Content::ActionHit>> hits{};
 };
 
 struct HitModifierTarget {

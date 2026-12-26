@@ -198,7 +198,7 @@ Rules beyond the schemas:
   but the factor is a name. `stat_factor` is a multiplier, not an index: the native hit and its calculators
   accept 0-255. Only the packed import word restricts it to five bits (0-31); larger values cannot be exported
   to that layout. An action with no second hit has no second row; an all-zero row is refused. `effect`
-  names the battle effect table slot the hit dispatches: `apply-*` and `cure-*` add or remove that status,
+  names a native `HitEffect`: `apply-*` and `cure-*` add or remove that status,
   `recover-hp-on-*` heal only when the answered hit matches, the `mark-success-N` slots behave alike, and the
   `unused-N` slots, empty in the original, are refused at run time. What every value does, with the formulas, is in
   [§4.7.1](ACTION_HITS.md#471-action-hit-values-520). `VS.Extract authoring` spells numeric codes and earlier names
@@ -222,5 +222,5 @@ cast sequence; native player Break Arts select the weapon model by their equippe
 Native-only actions do not inherit critical rolls or shield-gem bonuses by wrapping to a stock action number.
 AI planning keeps full indices in actor selections and target/action exclusions. Physical base attacks use
 the normal hit scripts by impact kind, not the action's runtime index or primary package. Other original
-attacks keep their secondary script mapping. #647 still owns field widths and hit mediators.
-Equivalent effects and prerequisites retain distinct names.
+attacks keep their secondary script mapping. `MediatorFor` binds hit effects without G00032 or module
+relocation. Equivalent effects and prerequisites retain distinct names. Field widths remain open (#647).

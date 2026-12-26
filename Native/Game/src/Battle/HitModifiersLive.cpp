@@ -56,10 +56,7 @@ class LiveHitModifierWorld final : public HitModifierWorld {
     if (action_ == nullptr) return std::nullopt;
     const auto index = VS::Battle::LiveActionRuntimeIndex(action_->id);
     if (!index) return std::nullopt;
-    return HitModifierAction{*index,
-                             action_->kind,
-                             {VS::Content::HitAt(*action_, 0).effect,
-                              VS::Content::HitAt(*action_, 1).effect}};
+    return HitModifierAction{*index, action_->kind, action_->hits};
   }
 
  private:

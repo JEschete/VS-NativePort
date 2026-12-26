@@ -211,6 +211,8 @@ constexpr std::array<std::string_view, 70> kEffectNames{
     "unused-3",
 };
 constexpr auto kEffects = Numbered(kEffectNames);
+static_assert(kEffects.size() ==
+              static_cast<std::size_t>(HitEffect::kUnused3) + 1);
 // decomp: hitFunctions (Native/Game/src/Battle/HitChance.hpp:25)
 constexpr std::array<std::string_view, 8> kHitFunctionNames{
     "none",
@@ -704,7 +706,7 @@ std::expected<ActionCatalog, std::string> FromRows(
       return static_cast<std::uint8_t>(row.values[column]);
     };
     const ActionHit hit{
-        .effect = byte(kHitEffectColumn),
+        .effect = static_cast<HitEffect>(row.values[kHitEffectColumn]),
         .prerequisite = byte(kHitPrerequisiteColumn),
         .hit_function = byte(kHitFunctionColumn),
         .stat_calculator = byte(kHitStatCalculatorColumn),
@@ -937,7 +939,7 @@ std::string FormatActionHits(const ActionCatalog& catalog) {
       rows.push_back({
           rule.id,
           Label(kSlots, static_cast<std::int64_t>(slot)),
-          Label(kEffects, hit.effect),
+          Label(kEffects, static_cast<std::uint8_t>(hit.effect)),
           Label(kPrerequisites, hit.prerequisite),
           Label(kHitFunctions, hit.hit_function),
           Label(kStatCalculators, hit.stat_calculator),

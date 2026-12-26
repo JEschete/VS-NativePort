@@ -198,7 +198,7 @@ ActionTargetPreview ReadPreview(const VS::Battle::TargetPreview& raw) {
           .kind = raw.kind,
           .actor_id = raw.actor_id,
           .limb = raw.limb,
-          .effect = static_cast<std::uint8_t>(raw.effect),
+          .effect = raw.effect,
           .preview_amount = raw.preview_amount,
           .hit_chance = raw.hit_chance,
           .removed_statuses = static_cast<std::uint32_t>(raw.removed_statuses),
@@ -214,7 +214,7 @@ void WritePreview(VS::Battle::TargetPreview& raw,
   raw.kind = preview.kind;
   raw.actor_id = preview.actor_id;
   raw.limb = preview.limb;
-  raw.effect = static_cast<char>(preview.effect);
+  raw.effect = preview.effect;
   raw.preview_amount = preview.preview_amount;
   raw.hit_chance = preview.hit_chance;
   raw.removed_statuses = static_cast<int>(preview.removed_statuses);
@@ -317,7 +317,8 @@ std::optional<battle::TargetingActionView> ActionView(int action_id) {
   const auto& first_hit = action->hits.front();
   return battle::TargetingActionView{
       .category = action->category,
-      .effect = first_hit ? first_hit->effect : 0,
+      .effect =
+          first_hit ? first_hit->effect : VS::Content::HitEffect::kUnused0,
       .returns_to_menu_on_cancel =
           (action->behavior & VS::Content::kBehaviorMenuAction) != 0,
       .range = {action->range.extent[0], action->range.extent[1],

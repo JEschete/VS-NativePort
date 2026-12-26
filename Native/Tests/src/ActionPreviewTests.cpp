@@ -573,8 +573,6 @@ struct PreviewFixture {
   decltype(VS::Battle::hitFunctions) saved_hits = VS::Battle::hitFunctions;
   decltype(VS::Battle::statCalculators) saved_stats =
       VS::Battle::statCalculators;
-  decltype(VS::Battle::actionEffectMediators) saved_effects =
-      VS::Battle::actionEffectMediators;
   ActionState* saved_state = VS::Battle::actionState;
   ActionState state{};
   std::array<VS::Battle::Actor, 2> actors{};
@@ -602,8 +600,6 @@ struct PreviewFixture {
               VS::Battle::hitFunctions.begin());
     std::copy(saved_stats.begin(), saved_stats.end(),
               VS::Battle::statCalculators.begin());
-    std::copy(saved_effects.begin(), saved_effects.end(),
-              VS::Battle::actionEffectMediators.begin());
     VS::Battle::actionState = saved_state;
   }
   static std::vector<std::uint8_t> Module(const char* path) {
@@ -634,8 +630,6 @@ struct PreviewFixture {
     const auto battle = Module("Native\\data\\disc\\BATTLE\\BATTLE.PRG");
     Relocate(reinterpret_cast<void**>(VS::Battle::hitFunctions.data()), battle);
     Relocate(reinterpret_cast<void**>(VS::Battle::statCalculators.data()),
-             battle);
-    Relocate(reinterpret_cast<void**>(VS::Battle::actionEffectMediators.data()),
              battle);
     PublishRules();
   }
@@ -713,7 +707,7 @@ TEST_CASE("Preview calculators and cost share owned aliased stats",
   definition.kind = b::kActionTypeSpell;
   definition.cost = 7;
   auto& hit = VS::test_support::AuthorHit(definition, 0);
-  hit.effect = 58;
+  hit.effect = VS::Content::HitEffect::kDamage;
   hit.stat_calculator = 26;
   hit.stat_factor = 3;
   definition.hits[1].reset();
@@ -817,10 +811,9 @@ TEST_CASE(
   auto& hit = VS::test_support::AuthorHit(f.catalogs.ClearAction(kAction), 0);
   hit.prerequisite = 1;
   hit.hit_function = 7;
-  hit.effect = 1;
-  VS::Battle::hitFunctions[7] = &b::LiveChainHitChance;
+  hit.effect = VS::Content::HitEffect::kMarkSuccess0;
   f.PublishRules();
-  VS::Battle::actionEffectMediators[1] =
+  VS::Battle::hitFunctions[7] =
       +[](const VS::Content::ActionRule*, VS::Battle::HitResult*,
           VS::Battle::HitResult* target, int, int,
           VS::Battle::ResolutionContext&) {
@@ -831,6 +824,7 @@ TEST_CASE(
         VS::Battle::actionState->queue_index = 0;
         VS::Battle::actionState->queue[0].target_count = 1;
         VS::Battle::actionState->queue[0].targets[254].target.hp = 321;
+        return 100;
       };
   f.stats[1].cancels_hit_results = 1;
   f.actors[0].room_spawn_index = 128;
@@ -891,7 +885,7 @@ TEST_CASE("Framed hit calculators retain captured queue and selected action",
   f.actors[1].id = 1;
   auto& definition = f.Rule(23);
   auto& hit = VS::test_support::AuthorHit(definition, 0);
-  hit.effect = 58;
+  hit.effect = VS::Content::HitEffect::kDamage;
   hit.stat_calculator = static_cast<std::uint8_t>(calculator);
   hit.stat_factor = 3;
   definition.hits[1].reset();
@@ -1146,7 +1140,6 @@ struct PhysicalFixture {
     b::actionState = nullptr;
     b::statCalculators.fill(nullptr);
     b::hitFunctions.fill(nullptr);
-    b::actionEffectMediators.fill(nullptr);
     b::criticalHitOccurred = 97;
   }
   b::CombatRuleInputs Inputs(CombatRandom& random) {
@@ -1586,7 +1579,6 @@ TEST_CASE(
   b::actionState = nullptr;
   b::hitFunctions.fill(nullptr);
   b::statCalculators.fill(nullptr);
-  b::actionEffectMediators.fill(nullptr);
   const auto resolved = f.Execute(source);
   auto& target = f.base.legacy.stats.at(1 - source);
   const auto hp = target.current_hp;

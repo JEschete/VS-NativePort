@@ -1761,13 +1761,13 @@ TEST_CASE("Opt-in player target forecasts mirror native cached values",
   auto& head = fixture.action->previews[0];
   head.actor_id = 2;
   head.limb = 0;
-  head.effect = 58;
+  head.effect = VS::Content::HitEffect::kDamage;
   head.preview_amount = 3;
   head.hit_chance = 25;
   auto& limb = fixture.action->previews[1];
   limb.actor_id = 2;
   limb.limb = 3;
-  limb.effect = 58;
+  limb.effect = VS::Content::HitEffect::kDamage;
   limb.preview_amount = 18;
   limb.hit_chance = 90;
   const auto random = VS::Core::BiosRand().State();
@@ -1788,7 +1788,7 @@ TEST_CASE("Unknown native target effects do not expose stale amounts",
   auto& preview = fixture.action->previews[0];
   preview.actor_id = 2;
   preview.limb = 0;
-  preview.effect = 0;
+  preview.effect = VS::Content::HitEffect::kUnused0;
   preview.preview_amount = 999;
   preview.hit_chance = 255;
   TraceScope scope;
@@ -2051,7 +2051,7 @@ struct ItemInspectionFixture : ReactionInspectionFixture {
     rule.cost = 0;
     rule.behavior &= ~VS::Content::kBehaviorStartsUnlocked;
     auto hit = rule.hits[0].value_or(VS::Content::ActionHit{});
-    hit.effect = 62;
+    hit.effect = VS::Content::HitEffect::kRecoverHp;
     hit.stat_calculator = 15;
     hit.stat_factor = 10;
     rule.hits[0] = hit;

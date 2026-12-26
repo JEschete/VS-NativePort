@@ -1,7 +1,6 @@
 #pragma once
-// Action resolution's shared state: a hit's target word, the limb injury
-// statuses and the action effect mediator table. ActionResolution.cpp defines
-// the tables; the module image fills them at start-up.
+// Action resolution's target word, limb injury statuses and native hit
+// dispatch.
 
 #include <array>
 #include <cstddef>
@@ -28,25 +27,15 @@ struct HitTargetWord {
   friend bool operator==(const HitTargetWord&, const HitTargetWord&) = default;
 };
 
-// The table's entries return void, as upstream declares it, even where the
-// decomp's handlers declare int; a promoted mediator must match this type.
 using ActionEffectMediator = void (*)(const VS::Content::ActionRule*,
                                       HitResult*, HitResult*, int, int,
                                       ResolutionContext&);
 
 inline constexpr std::size_t kLimbInjuryStatusBytes = 20;
-inline constexpr std::size_t kActionEffectMediatorCount = 70;
-
-// clang-format wraps these aliases inside the namespace, which cpplint
-// reads as indentation.
-// NOLINTBEGIN
-using ActionEffectMediatorTable =
-    std::array<ActionEffectMediator, kActionEffectMediatorCount>;
-// NOLINTEND
 
 // decomp: D_800E8200 (src/BATTLE/BATTLE.PRG/146C.c:297)
 extern std::array<std::uint8_t, kLimbInjuryStatusBytes> limbInjuryStatusIds;
 // decomp: _actionEffectMediators, upstream actionEffectMediators
 // (src/BATTLE/BATTLE.PRG/146C.c:302)
-extern ActionEffectMediatorTable actionEffectMediators;
+[[nodiscard]] ActionEffectMediator MediatorFor(Content::HitEffect effect);
 }  // namespace VS::Battle

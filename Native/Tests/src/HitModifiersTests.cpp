@@ -27,12 +27,14 @@
 
 namespace {
 namespace battle = VS::Battle;
+using Effect = VS::Content::HitEffect;
 using Event = std::array<int, 2>;
 
 struct World final : battle::HitModifierWorld {
   std::array<std::optional<battle::HitModifierStats>, 42> stats{};
   std::array<std::optional<std::uint32_t>, 42> drawn{};
   std::optional<battle::HitModifierAction> action = battle::HitModifierAction{};
+  VS::Content::ActionRule rule{};
   std::vector<Event> reads;
   World() {
     stats.at(0) = battle::HitModifierStats{};
@@ -48,6 +50,7 @@ struct World final : battle::HitModifierWorld {
   }
   std::optional<battle::HitModifierAction> Action() override {
     reads.push_back({2, 0});
+    if (action) action->hits = rule.hits;
     return action;
   }
 };
@@ -198,7 +201,9 @@ TEST_CASE("Defense effect gems exhaust all effects and gem codes",
   constexpr std::array<unsigned, 8> kEffects{1, 2, 3, 5, 11, 15, 16, 17};
   constexpr std::array<unsigned, 8> kGems{11, 12, 13, 14, 16, 18, 19, 21};
   for (unsigned effect = 0; effect < 128; ++effect) {
-    action.effects.fill(static_cast<std::uint8_t>(effect));
+    for (auto& hit : world.rule.hits) {
+      hit.emplace().effect = static_cast<Effect>(effect);
+    }
     for (unsigned gem = 0; gem < 256; ++gem) {
       stats.shield_gems.fill(static_cast<std::uint8_t>(gem));
       bool applies = false;
@@ -217,7 +222,10 @@ TEST_CASE(
   World world;
   battle::HitModifierStats stats;
   const auto slot = GENERATE(0U, 1U, 2U);
-  world.action.emplace().effects = {1, 2};
+  VS::test_support::AuthorHit(world.rule, 0).effect =
+      Effect::kApplyStrengthDown;
+  VS::test_support::AuthorHit(world.rule, 1).effect =
+      Effect::kApplyIntelligenceDown;
   stats.shield_gems.at(slot) = 11;
   CHECK(battle::DefenseGemHitBonus(&stats, 0, world) == 20);
   CHECK(battle::DefenseGemHitBonus(&stats, 1, world) == 0);
@@ -282,7 +290,8 @@ TEST_CASE("Gem chance adds source then subtracts target and allows aliasing",
   stats.actor_id = 41;
   stats.weapon_gems.fill(1);
   stats.shield_gems = {5, 11, 11};
-  world.action.emplace().effects.at(1) = 1;
+  VS::test_support::AuthorHit(world.rule, 1).effect =
+      Effect::kApplyStrengthDown;
   battle::HitModifierTarget hit{};
   CHECK(battle::GemHitChance(&hit, &hit, 1, world) == 80);
   CHECK(world.reads ==
@@ -381,7 +390,7 @@ TEST_CASE(
     "[hit-modifiers][F00340][live]") {
   battle::ResolutionContext resolution{};
   LiveFixture f;
-  VS::test_support::AuthorHit(f.action, 1).effect = 17;
+  VS::test_support::AuthorHit(f.action, 1).effect = Effect::kApplyNumbness;
   // A fourth 0x30-stride gem probe would read the low byte of baseAgility.
   f.stats.at(1).shield.attributes.base_agility = 21;
   CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1,
@@ -412,7 +421,7 @@ TEST_CASE("Live gem chance preserves aliased state and ignores inactive actors",
   f.stats.at(0).weapon.gems[0].gem_effects = 1;
   f.stats.at(0).shield.gems[0].gem_effects = 5;
   f.stats.at(0).shield.gems[1].gem_effects = 11;
-  VS::test_support::AuthorHit(f.action, 0).effect = 1;
+  VS::test_support::AuthorHit(f.action, 0).effect = Effect::kApplyStrengthDown;
   const auto before = SnapshotValue(f.stats);
   CHECK(battle::LiveGemHitChance(&f.action, &f.source, &f.source, 0, -1,
                                  resolution) == 80);

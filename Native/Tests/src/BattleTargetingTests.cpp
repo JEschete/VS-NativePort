@@ -1544,6 +1544,7 @@ struct RecordedTarget {
 }
 
 using Category = VS::Content::ActionCategoryPolicy;
+using Effect = VS::Content::HitEffect;
 struct FakeActionHost final : battle::ActionTargetingHost {
   std::map<int, battle::TargetingActionView> actions;
   std::map<int, battle::TargetCategoryRules> categories;
@@ -1781,7 +1782,7 @@ struct FakeActionHost final : battle::ActionTargetingHost {
 // Action 5 (category 4, effect 0x3A) previewed against actor 3.
 void SetUpPreviewAction(FakeActionHost& host) {
   host.actions[5] = battle::TargetingActionView{
-      .category = {Category::kGroundArea}, .effect = 0x3A};
+      .category = {Category::kGroundArea}, .effect = Effect::kDamage};
   host.actors[3] = battle::TargetingActor{.enemy_class = 6};
 }
 
@@ -1804,7 +1805,7 @@ TEST_CASE("Target preview takes the amount its effect names",
   TargetPreview preview{.preview_amount = 99};
   battle::PopulateActionTargetPreview(host, preview, result);
   CHECK(preview.preview_amount == 40);
-  CHECK(preview.effect == 0x3A);
+  CHECK(preview.effect == Effect::kDamage);
   CHECK(preview.hit_chance == 75);
   CHECK(preview.removed_statuses == 0x1FFFFFE0);
   CHECK(preview.action_kind == 4);
@@ -1819,21 +1820,21 @@ TEST_CASE("Target preview takes MP or keeps its amount by effect",
   SetUpPreviewAction(host);
   const battle::ActionPreviewResult result = kPreviewResult;
   TargetPreview preview{.preview_amount = 99};
-  for (const int effect : {0x3B, 0x3F}) {
+  for (const auto effect : {Effect::kDrainMp, Effect::kRecoverMp}) {
     host.actions[5].effect = effect;
     preview.preview_amount = 99;
     battle::PopulateActionTargetPreview(host, preview, result);
     CHECK(preview.preview_amount == 7);
   }
 
-  host.actions[5].effect = 0x3E;
+  host.actions[5].effect = Effect::kRecoverHp;
   battle::PopulateActionTargetPreview(host, preview, result);
   CHECK(preview.preview_amount == 40);
-  host.actions[5].effect = 0x10;
+  host.actions[5].effect = Effect::kApplyPoison;
   preview.preview_amount = 99;
   battle::PopulateActionTargetPreview(host, preview, result);
   CHECK(preview.preview_amount == 99);
-  CHECK(preview.effect == 0x10);
+  CHECK(preview.effect == Effect::kApplyPoison);
 }
 
 TEST_CASE("Target previews preserve native HP and MP amounts",
@@ -1846,7 +1847,7 @@ TEST_CASE("Target previews preserve native HP and MP amounts",
   TargetPreview preview{};
   battle::PopulateActionTargetPreview(host, preview, result);
   CHECK(preview.preview_amount == 80000);
-  host.actions[5].effect = 0x3B;
+  host.actions[5].effect = Effect::kDrainMp;
   battle::PopulateActionTargetPreview(host, preview, result);
   CHECK(preview.preview_amount == 90000);
 }
@@ -2252,7 +2253,7 @@ void SetUpDirectTargets(FakeActionHost& host) {
 // Collects the direct-target scene over a stale chest preview record.
 void CollectDirectTargets(FakeActionHost& host) {
   SetUpDirectTargets(host);
-  host.previews[2].effect = 5;
+  host.previews[2].effect = Effect::kApplyLegsImpaired;
   host.previews[2].preview_amount = 9;
   battle::CollectDirectActionTargets(host, 2);
 }
@@ -2292,7 +2293,7 @@ TEST_CASE("Direct targets preview a closed chest with its risk",
   CHECK(chest.actor_id == 0x20);
   CHECK(chest.hit_chance == 78);
   CHECK(chest.action_kind == 10);
-  CHECK(chest.effect == 0);
+  CHECK(chest.effect == Effect::kUnused0);
   CHECK(chest.preview_amount == 0);
 }
 
@@ -2382,7 +2383,7 @@ TEST_CASE("Direct body-part targets list each exposed limb in range",
                       .kind = 44,
                       .actor_id = 1,
                       .limb = 0,
-                      .effect = 0,
+                      .effect = Effect::kUnused0,
                       .preview_amount = 0,
                       .hit_chance = 75,
                       .removed_statuses = 0x1FFFFFE0,
@@ -3771,29 +3772,28 @@ TEST_CASE("Target information describes an object's durability",
 }
 
 struct AmountCase {
-  int effect = 0;
+  Effect effect{};
   int detail = 0;
 };
 
 TEST_CASE("Target information previews an HP or MP amount",
           "[battle][battle-targeting]") {
   const std::array<AmountCase, 4> cases{{
-      {.effect = 0x3A, .detail = 21},
-      {.effect = 0x3B, .detail = 22},
-      {.effect = 0x3E, .detail = 21},
-      {.effect = 0x3F, .detail = 22},
+      {.effect = Effect::kDamage, .detail = 21},
+      {.effect = Effect::kDrainMp, .detail = 22},
+      {.effect = Effect::kRecoverHp, .detail = 21},
+      {.effect = Effect::kRecoverMp, .detail = 22},
   }};
   for (const AmountCase& entry : cases) {
-    INFO("effect " << entry.effect);
+    CAPTURE(entry.effect);
     FakeSelectionHost host;
-    DescribeCandidate(
-        host, TargetPreview{.kind = 3,
-                            .actor_id = 2,
-                            .effect = static_cast<std::uint8_t>(entry.effect),
-                            .preview_amount = 30,
-                            .hit_chance = 80,
-                            .damage_type = 1,
-                            .enemy_class = 2});
+    DescribeCandidate(host, TargetPreview{.kind = 3,
+                                          .actor_id = 2,
+                                          .effect = entry.effect,
+                                          .preview_amount = 30,
+                                          .hit_chance = 80,
+                                          .damage_type = 1,
+                                          .enemy_class = 2});
     CHECK(host.texts == TextSlots{{0, StatusText(3)},
                                   {1, StatusText(entry.detail)},
                                   {2, StatusText(25)},
@@ -3833,8 +3833,9 @@ TEST_CASE("Target information without an amount shows the removed status",
   }
   SECTION("an absent actor") {
     const BattleLog log;
-    DescribeCandidate(host,
-                      TargetPreview{.kind = 16, .actor_id = 6, .effect = 0x3A});
+    DescribeCandidate(
+        host,
+        TargetPreview{.kind = 16, .actor_id = 6, .effect = Effect::kDamage});
     CHECK(log.Saw("target actor 6 is absent"));
     CHECK(host.texts.at(1) == StatusText(21));
   }

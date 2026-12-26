@@ -1026,7 +1026,9 @@ nlohmann::json EncodeTargetForecasts(const EncounterState& base) {
     throw std::runtime_error(
         "native target forecast storage changed within a frame");
   }
-  constexpr std::array<int, 4> kAmountEffects{58, 59, 62, 63};
+  using Effect = Content::HitEffect;
+  constexpr std::array kAmountEffects{Effect::kDamage, Effect::kDrainMp,
+                                      Effect::kRecoverHp, Effect::kRecoverMp};
   for (std::size_t index = 0; index < base.target_previews.size(); ++index) {
     const auto& target = action->previews[index];
     const auto& observed = base.target_previews[index];
@@ -1041,7 +1043,8 @@ nlohmann::json EncodeTargetForecasts(const EncounterState& base) {
                                {"effect_id", effect},
                                {"hit_threshold", target.hit_chance},
                                {"amount", nullptr}};
-    if (std::ranges::find(kAmountEffects, effect) != kAmountEffects.end()) {
+    if (std::ranges::find(kAmountEffects, target.effect) !=
+        kAmountEffects.end()) {
       forecast["amount"] = target.preview_amount;
     }
     forecasts.push_back(std::move(forecast));
