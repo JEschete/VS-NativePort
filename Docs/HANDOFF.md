@@ -2,10 +2,11 @@
 
 ## Current work
 
-`main` from `98325c892`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
-Items own name, help, action and model references. Workshop results share those item identities, and
-original model numbers and unused armor slots are import provenance. The current work is single-line
-native menu text and ordered GPU submission.
+`main` from `bdfaf8cb7`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+Items and workshop results share definitions. Assembled weapon selection no longer needs a numeric
+blade name. [Authored item use, equipment, save and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
+work through normal controller inputs. Original card packaging must refuse native-only identities before
+changing the output image.
 
 ## Next step
 
@@ -19,7 +20,6 @@ the stock comparisons and use focused checks, not a full Debug suite.
 - The targeting volume accepts combined weapon extents through 255; larger sums are refused rather than wrapped.
 - The native GPU text primitive is not yet the live menu destination (#636). The authored tonic row
   and help are missing. Do not substitute the topmost compatibility queue for ordered row text.
-- An open chest is not proof of ownership. Authored use, equipment combat, save/reload, original card
-  refusal and both-configuration parity still require integrated verification.
-- The legacy card writer has no live caller. Native saves are the in-game path; the external combat player
-  does not establish learning, save or card acceptance.
+- The legacy card writer has no live menu caller. Native saves are the in-game path. Keep card
+  refusal verification separate from successful save and reload.
+- Both-configuration replay parity remains a package-boundary gate.

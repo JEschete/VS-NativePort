@@ -22,6 +22,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Core/Log.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
@@ -1880,6 +1881,50 @@ TEST_CASE("Live card exports refuse native-only unlocks before image mutation",
   Files::PackageLiveClearSave(1);
   CHECK(AllEqual(images, std::byte{0x5A}));
   Files::CloseLiveCardWorkspace();
+}
+
+TEST_CASE("Live card packaging diagnoses the native item before any write",
+          "[save-memory-card][native-item-identity]") {
+  VS::test_support::ActionRoot root;
+  root.Publish();
+  Restore unlocks(VS::State::unlockedActionIds);
+  VS::State::ClearActionUnlocks();
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      VS::test_support::InventoryValue(VS::Content::ItemCatalog::Create(
+          {{.id = "consumable.tonic",
+            .kind = VS::Content::ItemKind::kConsumable}})));
+  auto carried = VS::test_support::InventoryValue(
+      VS::Items::InventoryModel::Create(catalog, VS::Items::kCarriedPolicy));
+  VS::test_support::InventoryValue(carried.Add(
+      VS::Items::MiscItem{.definition = "consumable.tonic", .count = 4}));
+  const VS::test_support::LiveInventoryScope owner(std::move(carried));
+  Restore settings_global{VS::Input::LiveSettings()};
+  const auto settings = VS::Input::LiveSettings();
+  const auto inventory = VS::Items::LiveInventory().State();
+  Files::ResetLiveCardWorkspace();
+  const std::span<std::byte> images{Files::LiveCardWorkspaceImage(0),
+                                    2 * kImageBytes};
+  std::ranges::fill(images, std::byte{0x5A});
+  std::vector<std::string> errors;
+  auto previous =
+      VS::Core::SetLogObserver([&errors](const VS::Core::LogRecord& record) {
+        if (record.channel == "save.card" &&
+            record.level == VS::Core::LogLevel::Error) {
+          errors.emplace_back(record.message);
+        }
+      });
+  Files::PackageLiveGameSave(1);
+  VS::Core::SetLogObserver(std::move(previous));
+  const bool unchanged = AllEqual(images, std::byte{0x5A});
+  Files::CloseLiveCardWorkspace();
+  REQUIRE(errors.size() == 1);
+  INFO(errors.front());
+  CHECK(errors.front().contains("Legacy inventory export refused"));
+  CHECK(errors.front().contains("consumable.tonic"));
+  CHECK(errors.front().contains("no legacy save representation"));
+  CHECK(unchanged);
+  CHECK(settings == VS::Input::LiveSettings());
+  CHECK(inventory == VS::Items::LiveInventory().State());
 }
 
 TEST_CASE("Native settings encode the existing memory-card field layout",
