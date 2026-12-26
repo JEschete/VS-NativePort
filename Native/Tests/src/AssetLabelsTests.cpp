@@ -1313,6 +1313,31 @@ TEST_CASE("Former raw record-byte columns move to import provenance",
   CHECK(Required(extract::UpgradeWorkshopAuthoring(root.Root())).written == 0);
 }
 
+TEST_CASE("Moved raw record bytes are version 2 import entries",
+          "[workshop-authoring]") {
+  ModelRoot root({RecipeNames()});
+  const auto table = WriteRawColumns(root.Root());
+  const auto path = extract::WorkshopImportPath(table.kind);
+  Write(root.Root(), path, R"({
+    "schema":"vs.workshop-import","schema_version":2,"source":"MENU/BLADE.SYD",
+    "record_bytes":16,"unused_results":[],
+    "reserved_bytes":[{"legacy_id":1,"byte":7,"value":171}]
+  })");
+  const auto before =
+      Required(extract::ReadWorkshopImport(root.Root(), table.kind));
+  const std::vector<extract::ReservedRecordByte> expected{{1, 7, 171}};
+  CHECK(before.reserved_bytes == expected);
+  const auto upgraded =
+      Required(extract::UpgradeWorkshopAuthoring(root.Root()));
+  CHECK(upgraded.reserved == 0);
+  const auto imported = ReadJson(root.Root(), path);
+  CHECK(imported.at("schema_version") == 3);
+  REQUIRE(imported.at("reserved_bytes").size() == 1);
+  CHECK(Required(extract::EncodeWorkshopAuthoring(
+            root.Root(), ReadRecipe(root.Root(), table.kind))) ==
+        Required(extract::EncodeSydRecipes(table, expected)));
+}
+
 TEST_CASE("Moved raw record bytes are version 3 import entries",
           "[workshop-authoring]") {
   ModelRoot root({RecipeNames()});
