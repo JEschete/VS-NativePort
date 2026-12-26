@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/Action.hpp"
 #include "TestSupport/ActionPresentationFixture.hpp"
 
 namespace {
@@ -172,6 +173,39 @@ TEST_CASE("F00108 ends the weapon kill streak from the first spell",
     CHECK(world->weapon_kill_streak == streak);
   }
 }
+TEST_CASE("Native Break Arts retain the full action and use the learned tier",
+          "[action-presentation][F00109]") {
+  auto world = std::make_unique<World>();
+  constexpr int kAction = 70000;
+  world->presentation.resize(kAction + 1);
+  world->effects.resize(kAction + 1);
+  world->presentation.at(kAction) = true;
+  world->effects.at(kAction) = 300;
+  world->Current().queue.at(0).data.action = kAction;
+  world->action_kind = b::kActionTypeBreakArt;
+  world->tier = 3;
+  world->information = true;
+  REQUIRE(b::StartActionPresentation(*world));
+  CHECK(world->dispatched.effect == 300);
+  CHECK(world->assets == std::vector<b::PresentationAsset>{{0, 4, 2, 0}});
+  CHECK(world->events.at(world->events.size() - 2) == kAction);
+}
+
+TEST_CASE("Native spells start the cast effect rather than item presentation",
+          "[action-presentation][F00109]") {
+  auto world = std::make_unique<World>();
+  world->presentation.push_back(true);
+  world->effects.push_back(43);
+  world->Current().queue.at(0).data.action = 256;
+  world->action_kind = b::kActionTypeSpell;
+  REQUIRE(b::StartActionPresentation(*world));
+  const auto dispatch = std::ranges::find(world->events, 0x800CF0E8);
+  REQUIRE(dispatch != world->events.end());
+  REQUIRE(world->events.end() - dispatch >= 3);
+  CHECK(dispatch[1] == 2);
+  CHECK(world->assets.empty());
+}
+
 TEST_CASE(
     "F00109 preserves current postdispatch action and finishes after callbacks",
     "[action-presentation][F00109]") {

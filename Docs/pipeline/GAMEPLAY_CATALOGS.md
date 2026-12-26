@@ -214,7 +214,9 @@ package by ID, including packages above 255. Only `none` yields zero; legacy exp
 `LoadCatalogBackedGlobals` refuses a store without a published action catalog. Mutable unlocks and
 learning references use semantic action identities; the original unlock bits exist only in the memory-card codec.
 
-Spell cost text and physical damage use the full runtime action index. Native-only actions do not inherit
-critical rolls or shield-gem bonuses by wrapping to a stock action number. #647 still owns AI and impact
+Spell cost text, physical damage and presentation use the full runtime action index. Native spells use the
+cast sequence; native player Break Arts select the weapon model by their equipped family's learning tier.
+Native-only actions do not inherit critical rolls or shield-gem bonuses by wrapping to a stock action number.
+#647 still owns AI and impact
 limits, category policies, field widths, effect packages and hit mediators. Identically behaving hit
 prerequisites and effects keep separate names.

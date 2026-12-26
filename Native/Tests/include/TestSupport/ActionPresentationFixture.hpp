@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "Battle/ActionPresentation.hpp"
@@ -12,7 +13,7 @@ namespace VS::test_support::presentation {
 namespace b = Battle;
 struct Action final : b::PresentationAction {
   b::ActionRequest data{};
-  std::uint16_t Id() const override { return data.action; }
+  std::int32_t Id() const override { return data.action; }
   void ClearId() override { data.action = 0; }
   b::ActionHit Primary() const override { return data.primary; }
   b::ActionHit Target(std::size_t i) const override {
@@ -34,8 +35,10 @@ struct State {
 struct World final : b::ActionPresentationWorld {
   std::array<State, 2> states{};
   std::size_t current{};
-  std::array<bool, 256> presentation{};
-  std::array<std::uint16_t, 256> effects{};
+  std::vector<bool> presentation = std::vector<bool>(256);
+  std::vector<std::uint16_t> effects = std::vector<std::uint16_t>(256);
+  std::uint8_t action_kind{};
+  std::optional<int> tier;
   std::array<std::uint8_t, 256> zooms{};
   std::array<std::uint8_t, 3> mappings{22, 23, 24};
   std::array<std::uint8_t, 16> defaults{}, spawns{}, materials{}, models{};
@@ -82,6 +85,8 @@ struct World final : b::ActionPresentationWorld {
   bool HasPresentation(int action) override {
     return presentation.at(static_cast<std::size_t>(action));
   }
+  std::uint8_t ActionKind(int) override { return action_kind; }
+  std::optional<int> BreakArtTier(int, int) override { return tier; }
   std::uint16_t Effect(int action) override {
     return effects.at(static_cast<std::size_t>(action));
   }

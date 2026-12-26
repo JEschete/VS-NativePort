@@ -5,6 +5,8 @@
 #include <bit>
 #include <limits>
 
+#include "Battle/Action.hpp"
+
 namespace VS::Battle {
 namespace {
 constexpr int kFirstChain = 22;
@@ -40,13 +42,21 @@ constexpr std::uint8_t kActorAsset = 5;
 constexpr std::uint8_t kPlayerAsset = 4;
 constexpr int kPlayerModels = 4;
 
-ActionPose Pose(int action) {
-  if (action >= kFirstBreakArt && action < kFirstSpecial) {
-    return ActionPose::kBreakArt;
-  }
-  if (action >= kFirstSpecial && action < kFirstItem) {
-    return ActionPose::kSpecial;
-  }
+enum class PresentationStyle { kCast, kActorArt, kWeaponArt, kItem };
+
+PresentationStyle StyleOf(int action, ActionPresentationWorld& world) {
+  // The original actor-art group includes both abilities and items.
+  if (action < kFirstBreakArt) return PresentationStyle::kCast;
+  if (action < kFirstSpecial) return PresentationStyle::kActorArt;
+  if (action < kFirstItem) return PresentationStyle::kWeaponArt;
+  const auto kind = world.ActionKind(action);
+  if (kind == kActionTypeBreakArt) return PresentationStyle::kWeaponArt;
+  if (kind == kActionTypeSpell) return PresentationStyle::kCast;
+  return PresentationStyle::kItem;
+}
+ActionPose Pose(PresentationStyle style) {
+  if (style == PresentationStyle::kActorArt) return ActionPose::kBreakArt;
+  if (style == PresentationStyle::kWeaponArt) return ActionPose::kSpecial;
   return ActionPose::kSpell;
 }
 void AnimateWindow(PresentationAction& action, ActionPresentationWorld& world) {
@@ -74,7 +84,8 @@ bool RecordAttack(ActionPresentationWorld& world) {
   auto& selection = world.Selection();
   const auto action = selection.Id();
   if (selection.Primary().actor != 0 ||
-      (action != 1 && !(action >= kFirstSpecial && action < kFirstItem))) {
+      (action != 1 &&
+       StyleOf(action, world) != PresentationStyle::kWeaponArt)) {
     return true;
   }
   const auto target = selection.Target(0);
@@ -132,18 +143,18 @@ bool AddTarget(const ActionHit& hit, const ActionPresentationWorld& world,
 int PreparePresentation(PresentationAction& action,
                         ActionPresentationWorld& world) {
   const auto sound_position = world.Placement(action.Primary().actor);
-  const auto id = action.Id();
-  world.Animate(Pose(id), action.Primary().actor, 0, 0);
-  if (id < kFirstBreakArt) {
+  const auto style = StyleOf(action.Id(), world);
+  world.Animate(Pose(style), action.Primary().actor, 0, 0);
+  if (style == PresentationStyle::kCast) {
     world.PlaySound(kSpellSound, sound_position);
     if (action.Primary().actor == 0) world.SetFlag(kSpellFlag);
     return 2;
   }
-  if (id < kFirstSpecial) {
+  if (style == PresentationStyle::kActorArt) {
     world.PlaySound(kBreakArtSound, sound_position);
     return kArtEffectMode;
   }
-  if (id < kFirstItem) {
+  if (style == PresentationStyle::kWeaponArt) {
     world.PlaySound(kSpellSound, sound_position);
     if (action.Primary().actor == 0) world.SetFlag(kSpecialFlag);
     return kArtEffectMode;
@@ -157,7 +168,7 @@ bool StartActionAnimation(ActionPresentationWorld& world) {
   world.SetField(AbilityField::kAbilityWindow, 0);
   world.SetField(AbilityField::kAbilityTimer, 0);
   auto& action = world.Queued();
-  if (static_cast<std::uint32_t>(action.Id() - kFirstChain) < kChainRange &&
+  if (static_cast<std::uint32_t>(action.Id()) - kFirstChain < kChainRange &&
       action.Primary().position_kind == 0 && action.Primary().actor == 0) {
     world.SetFlag(kChainFlag);
   }
@@ -168,7 +179,8 @@ bool StartActionAnimation(ActionPresentationWorld& world) {
                     action.Animation(), 0);
       AnimateWindow(action, world);
     } else {
-      world.Animate(Pose(action.Id()), action.Primary().actor, 1, 0);
+      world.Animate(Pose(StyleOf(action.Id(), world)), action.Primary().actor,
+                    1, 0);
       world.SetTickSpeed(kAnimationTickSpeed);
       world.SetField(AbilityField::kAbilityWindow, 0);
     }
@@ -296,16 +308,26 @@ bool StartActionPresentation(ActionPresentationWorld& world) {
   request.effect = world.Effect(action.Id());
   if (!BuildActionPresentationRequest(action, world, request)) return false;
   world.Dispatch(request, mode, action.Variant());
-  if (action.Id() >= kFirstBreakArt && action.Id() < kFirstItem) {
+  const auto style = StyleOf(action.Id(), world);
+  if (style == PresentationStyle::kActorArt ||
+      style == PresentationStyle::kWeaponArt) {
     const auto actor = action.Primary().actor;
     PresentationAsset asset{actor};
-    if (action.Id() < kFirstSpecial || actor != 0) {
+    if (style == PresentationStyle::kActorArt || actor != 0) {
       asset.kind = kActorAsset;
       asset.model = world.SourceModel(actor);
     } else {
       asset.kind = kPlayerAsset;
-      asset.model = static_cast<std::uint8_t>((action.Id() - kFirstSpecial) %
-                                              kPlayerModels);
+      if (action.Id() < kFirstItem) {
+        asset.model = static_cast<std::uint8_t>((action.Id() - kFirstSpecial) %
+                                                kPlayerModels);
+      } else {
+        const auto category = world.WeaponCategory();
+        const auto tier = world.BreakArtTier(
+            category == kWeaponCategories ? 0 : category, action.Id());
+        if (!tier || *tier < 1 || *tier > kPlayerModels) return false;
+        asset.model = static_cast<std::uint8_t>(*tier - 1);
+      }
     }
     asset.material = world.SourceMaterial(actor);
     world.QueueAsset(asset);

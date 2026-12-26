@@ -40,6 +40,7 @@
 #include "Battle/SphereLifecycleLive.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Content/ActorAssets.hpp"
+#include "Content/DataStore.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
@@ -72,7 +73,8 @@ void Require(bool valid) {
     VS::Core::Errorf(
         "battle",
         "Action presentation refused: missing used owner/index, "
-        "invalid chain slot/category, or unsupported effect capacity "
+        "invalid chain slot/category/Break Art tier, or unsupported effect "
+        "capacity "
         "(maximum 16 unique targets; duplicate input hits allowed)");
     std::abort();
   }
@@ -105,7 +107,7 @@ struct LiveAction final : PresentationAction {
   }
   ActionRequestRecord& record;
   std::optional<CombatActionResult> native;
-  std::uint16_t Id() const override {
+  std::int32_t Id() const override {
     return native ? native->intent.action : record.action_id;
   }
   void ClearId() override { record.action_id = 0; }
@@ -193,6 +195,20 @@ class LiveWorld final : public ActionPresentationWorld {
   bool HasPresentation(int action) override {
     return (RequireLiveActionRule(action).behavior &
             Content::kBehaviorMenuAction) != 0;
+  }
+  std::uint8_t ActionKind(int action) override {
+    return RequireLiveActionRule(action).kind;
+  }
+  std::optional<int> BreakArtTier(int category, int action) override {
+    const auto& rule = RequireLiveActionRule(action);
+    const auto* learning = Content::DataStore::Get()->Learning();
+    if (!learning) return std::nullopt;
+    for (const auto& art : learning->break_arts) {
+      if (art.weapon_category == category && art.action == rule.id) {
+        return art.tier;
+      }
+    }
+    return std::nullopt;
   }
   std::uint16_t Effect(int action) override {
     return RequireLiveActionEffect(action);

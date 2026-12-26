@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "Battle/Abilities.hpp"
 #include "Battle/ActionPreview.hpp"
@@ -17,7 +18,7 @@ enum class ActionPose { kMelee, kSpell, kBreakArt, kSpecial, kChain, kDefense };
 class PresentationAction {
  public:
   virtual ~PresentationAction() = default;
-  virtual std::uint16_t Id() const = 0;
+  virtual std::int32_t Id() const = 0;
   virtual void ClearId() = 0;
   virtual ActionHit Primary() const = 0;
   virtual ActionHit Target(std::size_t index) const = 0;
@@ -57,6 +58,8 @@ class ActionPresentationWorld {
   virtual std::uint8_t ChainSlot() = 0;
   virtual std::uint8_t MappedChain(std::size_t slot) = 0;
   virtual bool HasPresentation(int action) = 0;
+  virtual std::uint8_t ActionKind(int action) = 0;
+  virtual std::optional<int> BreakArtTier(int category, int action) = 0;
   virtual std::uint16_t Effect(int action) = 0;
   virtual std::uint8_t Zoom(int action) = 0;
   virtual std::uint32_t PlayerStatuses() = 0;

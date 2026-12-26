@@ -2,10 +2,9 @@
 
 ## Current work
 
-`main` after `e30d825c7` ([#653](https://github.com/JEschete/VS-NativePort/issues/653#issuecomment-8089576280)):
-the [#647](https://github.com/JEschete/VS-NativePort/issues/647) reader migration removes the rebuilt G01904
-table. Consumers use the active catalog, and the presentation request resolves a named effect without a byte
-cast. The live physical-action API and spell cost text accept published native indices.
+`main` after `f30851f7d`: the [#647 reader migration](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8089957108)
+removed the rebuilt G01904 table. The presentation follow-up preserves full action indices, routes native
+spells as casts and uses the equipped weapon's learning tier for native Break Art sequences.
 
 ## Next step
 
@@ -18,8 +17,9 @@ data-dependent checks in Release, not a full Debug suite.
 
 ## Open limits
 
-- EC-04-T-ACTION remains open: removing the table alone does not verify the remaining limits, replay
-  fingerprints or controller-driven stock and edited damage, native-only actions and status rules.
+- EC-04-T-ACTION remains open. Release controller replays cover stock damage, a cost and hit edit, an
+  independent status-rule edit and a native-only action. Debug replay parity and independent controller
+  acceptance remain outstanding. See [#647](https://github.com/JEschete/VS-NativePort/issues/647).
 - [#650](https://github.com/JEschete/VS-NativePort/issues/650) still requires the owner to use Authored Gale
   from slot 3 with Information on, see its banner and confirm no scene-notification refusal.
 - The legacy card writer has no live caller. Native saves are the in-game path; the external combat player
