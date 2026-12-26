@@ -95,8 +95,8 @@ SECTION_CONVERTERS = {
     "material-csv": ("SLUS_010.40", "catalog.items.materials", "G01905 at 0x3F5DC, 240 bytes"),
     "item-csv": (
         "MENU/ITEMNAME.BIN", "catalog.items.definitions",
-        "native item identities and shared text name references; original records and name extents preserved "
-        "offline; numeric-only item presentation readers remain",
+        "native item identities, use actions and shared name/help references; original records and text "
+        "extents preserved offline; numeric-only item presentation readers remain",
     ),
     "learning-csv": (
         "SLUS_010.40", "catalog.battle.learning",

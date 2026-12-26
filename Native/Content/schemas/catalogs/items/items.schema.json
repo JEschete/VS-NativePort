@@ -58,6 +58,14 @@
       "optional": true,
       "allow_none": true,
       "description": "Action ID invoked by a consumable or grimoire. Empty means no use action; none clears an inherited binding."
+    },
+    {
+      "name": "help",
+      "type": "reference",
+      "references": "text.catalog.en",
+      "optional": true,
+      "allow_none": true,
+      "description": "Native item description text ID. Empty means no item-specific help; none clears a binding."
     }
   ]
 }

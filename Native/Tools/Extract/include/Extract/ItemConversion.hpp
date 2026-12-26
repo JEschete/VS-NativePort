@@ -50,11 +50,13 @@ struct ImportedItems {
 // Label-only ImportItemNames results have no original bytes to reconstruct.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 ReconstructItemNames(const ImportedItems& imported);
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+ReconstructItemHelp(const ImportedItems& imported);
 [[nodiscard]] std::expected<ImportedItems, std::string> ParseItemProvenance(
     std::span<const std::byte> bytes);
 
 // Item definitions, exact import provenance and a shared native text
-// contribution from MENU/ITEMNAME.BIN; nothing when the tree has no such file.
+// contribution from MENU/ITEMNAME.BIN and, when present, MENU/ITEMHELP.BIN.
 [[nodiscard]] std::expected<TableConversionReport, std::string>
 ConvertDiscItems(const std::filesystem::path& root, bool force);
 

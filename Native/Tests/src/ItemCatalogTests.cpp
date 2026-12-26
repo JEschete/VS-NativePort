@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -130,18 +131,23 @@ void WriteSources(const support::ScratchDataRoot& root,
 }
 
 void WriteItemSources(const support::ScratchDataRoot& root,
-                      std::span<const std::byte> items) {
+                      std::span<const std::byte> items,
+                      std::span<const std::byte> help = {}) {
   std::vector<std::byte> mcman(1600);
   for (const auto& [offset, label] :
        std::array{std::pair{1558, "YES"}, std::pair{1564, "NO"}}) {
     const auto encoded = RequireValue(content::EncodeGameText(label, "choice"));
     std::ranges::copy(encoded, mcman.begin() + offset);
   }
-  const std::array sources{
+  std::vector<extract::SourceFile> sources{
       extract::SourceFile{std::string(content::kItemSource),
                           {items.begin(), items.end()}},
       extract::SourceFile{"MENU/MCMAN.BIN", std::move(mcman)},
       extract::SourceFile{"TITLE/TITLE.PRG", std::vector<std::byte>(0x54B68)}};
+  if (!help.empty()) {
+    sources.push_back(
+        {std::string(content::kItemHelpSource), {help.begin(), help.end()}});
+  }
   WriteSources(root, sources);
 }
 
@@ -230,12 +236,12 @@ void MarkLegacyVersion(const fs::path& root, std::uint32_t version) {
   auto spec = content::ItemTableSpec();
   std::vector<content::ColumnSpec> columns(spec.columns.begin(),
                                            spec.columns.end());
-  columns.resize(version == 3 ? 4 : 3);
+  columns.resize(version < 3 ? 3 : version + 1);
   columns.at(1).optional = version != 1;
   spec.columns = columns;
   VS::test_support::WriteTestFile(root, content::kItemSchemaPath,
                                   content::FormatTableSchema(spec));
-  if (version == 3) return;
+  if (version >= 3) return;
   auto provenance = RequireValue(content::ParseJsonText(
       RequireValue(extract::ReadFileBytes(root / content::kItemImportPath)),
       content::kItemImportPath));
@@ -339,7 +345,8 @@ std::vector<std::byte> ImportOriginalItems(const support::ScratchDataRoot& root,
   std::array sources{
       RequireValue(extract::ReadSource(data, content::kItemSource)),
       RequireValue(extract::ReadSource(data, "MENU/MCMAN.BIN")),
-      RequireValue(extract::ReadSource(data, "TITLE/TITLE.PRG"))};
+      RequireValue(extract::ReadSource(data, "TITLE/TITLE.PRG")),
+      RequireValue(extract::ReadSource(data, content::kItemHelpSource))};
   WriteSources(root, sources);
   const auto old = RequireValue(content::LoadConversionManifest(data));
   if (!old) FAIL("missing original item conversion");
@@ -427,9 +434,9 @@ TEST_CASE("Native item identities need no numeric import alias",
 TEST_CASE("Native item CSV leaves the import alias empty",
           "[item-catalog][native-item-identity][content-tables]") {
   const auto catalog = RequireValue(content::ParseItems(
-      "id,legacy_id,kind,name,use_action,display_name\n"
-      "blade.practice-knife,,blade,,,Practice Knife\n"
-      "shield.practice-buckler,,shield,,,Practice Buckler\n"));
+      "id,legacy_id,kind,name,use_action,help,display_name\n"
+      "blade.practice-knife,,blade,,,,Practice Knife\n"
+      "shield.practice-buckler,,shield,,,,Practice Buckler\n"));
   CHECK(catalog.Find("blade.practice-knife"));
   CHECK(catalog.Find("shield.practice-buckler"));
   CHECK_FALSE(catalog.FindLegacy(0));
@@ -438,7 +445,7 @@ TEST_CASE("Native item CSV leaves the import alias empty",
     rows.push_back({.definition = definition, .display_name = "Authored"});
   }
   const auto text = content::FormatItems(rows);
-  CHECK(text.find("blade.practice-knife,,blade,,,Authored") !=
+  CHECK(text.find("blade.practice-knife,,blade,,,,Authored") !=
         std::string::npos);
   const auto roundtrip = RequireValue(content::ParseItems(text));
   CHECK(std::ranges::equal(roundtrip.Definitions(), catalog.Definitions()));
@@ -571,12 +578,12 @@ TEST_CASE(
   CHECK(RequireValue(extract::ConvertDiscItems(root.Root(), false)).converted ==
         1);
   CHECK(Read(root.Root() / content::kItemTablePath) ==
-        "kind,display_name,legacy_id,id,name,use_action\n"
-        "shield,Authored Shield,127,shield.renamed,text.item.shield.b.name,\n"
+        "kind,display_name,legacy_id,id,name,use_action,help\n"
+        "shield,Authored Shield,127,shield.renamed,text.item.shield.b.name,,\n"
         "blade,\"Authored Knife, "
-        "kept\",001,blade.training-knife,text.item.blade.a.name,\n"
-        "blade,Native label,,blade.practice-knife,,\n"
-        "blade,Unmapped original alias,2,blade.unmapped,,\n");
+        "kept\",001,blade.training-knife,text.item.blade.a.name,,\n"
+        "blade,Native label,,blade.practice-knife,,,\n"
+        "blade,Unmapped original alias,2,blade.unmapped,,,\n");
   const auto preserved = RequireValue(extract::ParseItemProvenance(RequireValue(
       extract::ReadFileBytes(root.Root() / content::kItemImportPath))));
   CHECK(preserved.provenance.at("note") == provenance.at("note"));
@@ -610,9 +617,9 @@ TEST_CASE(
              "consumable.new,consumable,,,New\n");
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   CHECK(Read(path) ==
-        "id,kind,legacy_id,name,display_name,use_action\n"
-        "consumable.renamed,consumable,323,,Authored,action.fixture-heal\n"
-        "consumable.new,consumable,,,New,\n");
+        "id,kind,legacy_id,name,display_name,use_action,help\n"
+        "consumable.renamed,consumable,323,,Authored,action.fixture-heal,\n"
+        "consumable.new,consumable,,,New,,\n");
   CheckItemConversionStable(root.Root());
 }
 
@@ -629,8 +636,8 @@ TEST_CASE("Item conversion checks authored base actions before publication",
   root.Write(content::kActionsPath, content::FormatActions(actions));
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   root.Write(content::kItemTablePath,
-             "id,kind,legacy_id,name,use_action\n"
-             "consumable.tonic,consumable,,,action.tonic\n");
+             "id,kind,legacy_id,name,use_action,help\n"
+             "consumable.tonic,consumable,,,action.tonic,\n");
   CheckItemConversionStable(root.Root());
   root.Write(content::kActionsPath, support::SyntheticActionsText());
   const auto before = OutputHashes(root.Root());
@@ -856,8 +863,8 @@ TEST_CASE(
   EditText(root, "text.bestiary.fixture.name", "Authored foreign name");
   MarkLegacyVersion(root.Root(), GENERATE(1U, 2U));
   const std::string csv =
-      "display_name,name,id,kind,legacy_id,use_action\n"
-      "Not runtime text,text.bestiary.fixture.name,blade.renamed,blade,1,\n";
+      "display_name,name,id,kind,legacy_id,use_action,help\n"
+      "Not runtime text,text.bestiary.fixture.name,blade.renamed,blade,1,,\n";
   root.Write(content::kItemTablePath, csv);
   const auto text_before = Read(root.Root() / content::kSaveTextPath);
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
@@ -907,8 +914,8 @@ TEST_CASE("Unknown authored item names refuse conversion before publication",
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   root.Write(
       content::kItemTablePath,
-      "id,legacy_id,kind,name,use_action,display_name\n"
-      "blade.a,1,blade,text.item.missing.name,,Label is not a fallback\n");
+      "id,legacy_id,kind,name,use_action,help,display_name\n"
+      "blade.a,1,blade,text.item.missing.name,,,Label is not a fallback\n");
   const auto before = OutputHashes(root.Root());
   const auto refused = extract::ConvertDiscItems(root.Root(), false);
   REQUIRE_FALSE(refused);
@@ -970,13 +977,103 @@ TEST_CASE("Current item authoring may explicitly retain an empty native name",
   WriteItemSources(root, NameFile(kNamed));
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   const std::string table =
-      "id,legacy_id,kind,name,use_action,display_name\n"
-      "blade.a,1,blade,,,Not a runtime name\n";
+      "id,legacy_id,kind,name,use_action,help,display_name\n"
+      "blade.a,1,blade,,,,Not a runtime name\n";
   root.Write(content::kItemTablePath, table);
   CheckItemConversionStable(root.Root());
   root.Open();
   CHECK(NameOf(StoreItems(), "blade.a").empty());
   CHECK(Read(root.Root() / content::kItemTablePath) == table);
+}
+
+TEST_CASE("Version four item help migration retains names, suffixes and edits",
+          "[item-catalog][native-item-help]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 1> kNamed{
+      {{1, 0x0A}}};
+  const support::ScratchDataRoot root("test-item-help");
+  const std::vector<std::byte> help{
+      std::byte{1},    std::byte{0},    std::byte{0x0B}, std::byte{0xE8},
+      std::byte{0x0C}, std::byte{0xE7}, std::byte{0xEB}};
+  WriteItemSources(root, NameFile(kNamed));
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  MarkLegacyVersion(root.Root(), 4);
+  EditText(root, "text.item.blade.a.name", "Retained name");
+  root.Write(content::kItemTablePath,
+             "id,kind,legacy_id,name,use_action\n"
+             "blade.renamed,blade,1,text.item.blade.a.name,\n");
+  WriteItemSources(root, NameFile(kNamed), help);
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  const auto original = RequireValue(extract::ParseItemProvenance(RequireValue(
+      extract::ReadFileBytes(root.Root() / content::kItemImportPath))));
+  CHECK(RequireValue(extract::ReconstructItemHelp(original)) == help);
+  const auto strings =
+      content::JsonDocument::parse(Read(root.Root() / content::kSaveTextPath))
+          .at("strings");
+  CHECK(strings.at("text.item.blade.a.name") == "Retained name");
+  CHECK(strings.at("text.item.blade.a.help") == "B\nC");
+  EditText(root, "text.item.blade.a.help", "Authored help");
+  CheckItemConversionStable(root.Root());
+  root.Open();
+  REQUIRE(StoreItems().Definitions().size() == 1);
+  CHECK(StoreItems().Definitions().front().help == "text.item.blade.a.help");
+}
+
+TEST_CASE("Malformed help and missing text refuse before publication",
+          "[item-catalog][native-item-help]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 1> kNamed{
+      {{1, 0x0A}}};
+  const support::ScratchDataRoot root("test-item-help");
+  WriteItemSources(root, NameFile(kNamed));
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  std::string expected;
+  SECTION("bad offset") {
+    const std::array help{std::byte{2}, std::byte{},     std::byte{2},
+                          std::byte{},  std::byte{0xE7}, std::byte{0xEB}};
+    WriteItemSources(root, NameFile(kNamed), help);
+    expected = "invalid offset";
+  }
+  SECTION("dangling help reference") {
+    root.Write(content::kItemTablePath,
+               "id,kind,legacy_id,name,use_action,help\n"
+               "blade.a,blade,1,,,text.item.missing.help\n");
+    expected = "text.item.missing.help";
+  }
+  SECTION("version four missing action column") {
+    MarkLegacyVersion(root.Root(), 4);
+    root.Write(content::kItemTablePath,
+               "id,kind,legacy_id,name\nblade.a,blade,1,\n");
+    expected = "use_action";
+  }
+  const auto before = OutputHashes(root.Root());
+  const auto refused = extract::ConvertDiscItems(root.Root(), false);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains(expected));
+  CHECK(OutputHashes(root.Root()) == before);
+}
+
+TEST_CASE(
+    "Layered item help resolves independently and clears across cache reload",
+    "[item-catalog][native-item-help][catalog-layers]") {
+  constexpr std::array<std::pair<std::uint32_t, std::uint8_t>, 1> kNamed{
+      {{1, 0x0A}}};
+  const support::ScratchDataRoot root("test-item-help");
+  WriteItemSources(root, NameFile(kNamed));
+  RequireValue(extract::ConvertDiscItems(root.Root(), false));
+  WriteNativeLayer(root, "Practice description");
+  const auto bind = [&](std::string_view value) {
+    support::WriteTestFile(root.Root() / "mod", content::kItemTablePath,
+                           std::format("id,help\nblade.a,{}\n", value));
+    root.Open();
+    root.Open();
+    const auto* database = Store().CatalogTables();
+    if (!database) FAIL("missing item database");
+    CHECK(database->CacheHit());
+    return StoreItems().Definitions().front();
+  };
+  const auto layered = bind("text.authored.practice");
+  CHECK(layered.help == "text.authored.practice");
+  CHECK(layered.name == "text.item.blade.a.name");
+  CHECK(bind("none").help.empty());
 }
 
 TEST_CASE("Failed item publication retains all item and shared text outputs",
@@ -1082,6 +1179,13 @@ TEST_CASE(
   const auto original = RequireValue(extract::ParseItemProvenance(RequireValue(
       extract::ReadFileBytes(root.Root() / content::kItemImportPath))));
   CHECK(RequireValue(extract::ReconstructItemNames(original)) == bytes);
+  CHECK(RequireValue(extract::ReconstructItemHelp(original)) ==
+        RequireValue(
+            extract::ReadSource(OriginalDataRoot(), content::kItemHelpSource))
+            .bytes);
+  CHECK(std::ranges::count_if(StoreItems().Definitions(), [](const auto& item) {
+          return !item.help.empty() && StoreText().Find(item.help).has_value();
+        }) == 314);
   CheckItemConversionStable(root.Root());
 }
 

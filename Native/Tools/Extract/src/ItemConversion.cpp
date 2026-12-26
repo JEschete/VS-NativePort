@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -19,6 +20,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/StringTables.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/AssetLabels.hpp"
@@ -182,6 +184,81 @@ std::expected<void, std::string> BindImportedActions(
   return {};
 }
 
+std::optional<std::size_t> HelpEntry(std::uint32_t item) {
+  namespace names = Content::text::itemname_bin::index;
+  namespace help = Content::text::itemhelp_bin::index;
+  constexpr std::array ranges{
+      std::array<std::uint32_t, 3>{names::kBattleKnife, names::kArbalest,
+                                   help::kBattleKnifeDesc},
+      std::array<std::uint32_t, 3>{names::kShortHilt, names::kSonicBullet,
+                                   help::kLine90},
+      std::array<std::uint32_t, 3>{names::kRoodNecklace, names::kMarlenesRing,
+                                   help::kRoodNecklace},
+      std::array<std::uint32_t, 3>{names::kTalosFeldspar, names::kWhiteQueen,
+                                   help::kGemFeldspar},
+      std::array<std::uint32_t, 3>{names::kCureRoot, names::kMandrakeSigil,
+                                   help::kCureRootDesc}};
+  for (const auto& [first, last, entry] : ranges) {
+    if (item >= first && item <= last) return entry + item - first;
+  }
+  return std::nullopt;
+}
+
+std::expected<Content::JsonDocument, std::string> BindItemHelp(
+    std::span<const std::byte> bytes, ImportedItems& imported) {
+  constexpr std::size_t kHalfword = 2;
+  if (bytes.size() < kHalfword) {
+    return std::unexpected("ITEMHELP.BIN: missing offset table");
+  }
+  const auto count = source_bytes::Read(bytes, 0, kHalfword);
+  if (count == 0 || count > bytes.size() / kHalfword) {
+    return std::unexpected("ITEMHELP.BIN: invalid offset table size");
+  }
+  std::vector<std::size_t> offsets;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto at =
+        kHalfword * source_bytes::Read(bytes, i * kHalfword, kHalfword);
+    if (at >= bytes.size() || (!offsets.empty() && at <= offsets.back())) {
+      return std::unexpected(
+          std::format("ITEMHELP.BIN: invalid offset at entry {}", i));
+    }
+    offsets.push_back(at);
+  }
+  offsets.push_back(bytes.size());
+  auto strings = Content::JsonDocument::object();
+  auto entries = Content::JsonDocument::array();
+  for (auto& row : imported.rows) {
+    auto& item = row.definition;
+    if (!item.legacy_id) continue;
+    const auto entry = HelpEntry(*item.legacy_id);
+    if (!entry) continue;
+    item.help = std::format("text.item.{}.help", item.id);
+    if (*entry >= count) {
+      return std::unexpected(
+          std::format("{}: missing ITEMHELP.BIN entry {}", item.help, *entry));
+    }
+    const auto begin = offsets.at(*entry);
+    const auto slot = bytes.subspan(begin, offsets.at(*entry + 1) - begin);
+    const auto decoded = Content::DecodeGameText(slot, item.help);
+    if (!decoded) return std::unexpected(decoded.error());
+    const auto encoded = Content::EncodeGameText(*decoded, item.help);
+    if (!encoded) return std::unexpected(encoded.error());
+    if (!std::ranges::equal(*encoded, slot.first(decoded->consumed))) {
+      return std::unexpected(item.help +
+                             ": original help failed exact reconstruction");
+    }
+    strings[item.help] = decoded->markup;
+    entries.push_back({{"entry", *entry},
+                       {"help", item.help},
+                       {"consumed", decoded->consumed}});
+  }
+  imported.provenance["help"] = {{"source", Content::kItemHelpSource},
+                                 {"source_sha256", Core::Sha256Hex(bytes)},
+                                 {"original_hex", source_bytes::Hex(bytes)},
+                                 {"entries", std::move(entries)}};
+  return strings;
+}
+
 std::expected<void, std::string> ValidateBaseActions(
     const std::filesystem::path& root, const Content::ItemCatalog& items) {
   const auto definitions = items.Definitions();
@@ -215,7 +292,7 @@ std::expected<void, std::string> ValidateBaseActions(
 
 std::expected<std::string, std::string> MigrateTable(
     const std::filesystem::path& root, std::string text,
-    const ImportedItems& imported, bool upgrade, bool upgrade_names) {
+    const ImportedItems& imported, std::uint32_t previous_version) {
   auto csv = Content::ParseCsv(text, Content::kItemTablePath);
   if (!csv) return std::unexpected(csv.error());
   if (csv->empty()) {
@@ -223,6 +300,7 @@ std::expected<std::string, std::string> MigrateTable(
                            ": missing CSV header");
   }
   auto& header = csv->front().fields;
+  const bool upgrade_names = previous_version < 3;
   const auto name = std::ranges::find(header, "name");
   const auto name_at = static_cast<std::size_t>(name - header.begin());
   bool changed = name == header.end() && upgrade_names;
@@ -232,10 +310,19 @@ std::expected<std::string, std::string> MigrateTable(
   }
   const auto action_at = header.size();
   const bool add_actions =
-      upgrade && std::ranges::find(header, "use_action") == header.end();
+      previous_version < 4 &&
+      std::ranges::find(header, "use_action") == header.end();
   if (add_actions) {
     for (auto& record : *csv) record.fields.emplace_back();
     header.back() = "use_action";
+    changed = true;
+  }
+  const auto help_at = header.size();
+  const bool add_help =
+      previous_version < 5 && std::ranges::find(header, "help") == header.end();
+  if (add_help) {
+    for (auto& record : *csv) record.fields.emplace_back();
+    header.back() = "help";
     changed = true;
   }
   std::vector<std::vector<std::string>> records;
@@ -244,7 +331,7 @@ std::expected<std::string, std::string> MigrateTable(
   auto rows = Content::ReadTable(Content::ItemTableSpec(), text,
                                  Content::kItemTablePath);
   if (!rows) return std::unexpected(rows.error());
-  if (upgrade_names || add_actions) {
+  if (upgrade_names || add_actions || add_help) {
     for (std::size_t index = 0; index < rows->size(); ++index) {
       auto& cells = records[index + 1];
       const auto& row = (*rows)[index];
@@ -260,6 +347,7 @@ std::expected<std::string, std::string> MigrateTable(
           changed = true;
         }
         if (add_actions) cells.at(action_at) = original->definition.use_action;
+        if (add_help) cells.at(help_at) = original->definition.help;
       }
     }
   }
@@ -292,10 +380,18 @@ std::expected<std::string, std::string> PreserveProvenance(
     return std::unexpected(std::string(Content::kItemImportPath) +
                            ": original source changed; refusing migration");
   }
+  const auto* old_help = fields.Find("help");
+  const bool has_help = imported.provenance.contains("help");
+  if (old_help && (!has_help || *old_help != imported.provenance.at("help"))) {
+    return std::unexpected(fields.Where("help") +
+                           ": original help changed; refusing migration");
+  }
   if (*version == 2) {
     auto checked = ParseItemProvenance(std::as_bytes(std::span(*text)));
     if (!checked) return std::unexpected(checked.error());
-    return text;
+    if (!has_help || old_help) return text;
+    (*json)["help"] = imported.provenance.at("help");
+    return Content::FormatJsonText(*json) + "\n";
   }
   auto stride = fields.Unsigned("row_bytes", kItemNameBytes);
   auto count = fields.Unsigned("definitions", Content::kLegacyItemEnd);
@@ -314,6 +410,7 @@ std::expected<std::string, std::string> PreserveProvenance(
     (*json)[key] = imported.provenance.at(key);
   }
   (*json)["schema_version"] = 2;
+  if (has_help) (*json)["help"] = imported.provenance.at("help");
   if (const auto* note = fields.Find("note");
       note != nullptr && note->is_string() &&
       note->get_ref<const std::string&>() == kOriginalNote) {
@@ -342,13 +439,13 @@ struct PreparedItems {
 
 std::expected<PreparedItems, std::string> PrepareItems(
     const std::filesystem::path& root, const ImportedItems& imported,
-    bool force, bool upgrade, bool upgrade_names) {
+    bool force, std::uint32_t previous_version) {
   PreparedItems prepared{Content::FormatItems(imported.rows), {}};
   if (!force && std::filesystem::exists(root / Content::kItemTablePath)) {
     auto existing = ReadText(root, Content::kItemTablePath);
     if (!existing) return std::unexpected(existing.error());
-    auto table = MigrateTable(root, std::move(*existing), imported, upgrade,
-                              upgrade_names);
+    auto table =
+        MigrateTable(root, std::move(*existing), imported, previous_version);
     if (!table) return std::unexpected(table.error());
     prepared.table = std::move(*table);
   }
@@ -366,7 +463,7 @@ std::expected<PreparedItems, std::string> PrepareItems(
       return std::unexpected(added.error());
     }
   }
-  if (force || upgrade ||
+  if (force || previous_version < Content::kItemConverterVersion ||
       !std::filesystem::exists(root / Content::kItemSchemaPath)) {
     auto added =
         AddChangedFile(prepared.files, root, Content::kItemSchemaPath,
@@ -376,7 +473,7 @@ std::expected<PreparedItems, std::string> PrepareItems(
   return prepared;
 }
 
-std::expected<void, std::string> ValidatePreparedNames(
+std::expected<void, std::string> ValidatePreparedText(
     const std::filesystem::path& root, const PreparedItems& items,
     const PreparedTextContribution& text) {
   auto resources = Content::DataStore::LoadResources(root);
@@ -538,7 +635,33 @@ std::expected<ImportedItems, std::string> ParseItemProvenance(
   if (auto exact = ReconstructItemNames(*imported); !exact) {
     return std::unexpected(exact.error());
   }
+  if (imported->provenance.contains("help")) {
+    auto exact = ReconstructItemHelp(*imported);
+    if (!exact) return std::unexpected(exact.error());
+  }
   return imported;
+}
+
+std::expected<std::vector<std::byte>, std::string> ReconstructItemHelp(
+    const ImportedItems& imported) {
+  const Content::JsonMembers fields(imported.provenance,
+                                    std::string(Content::kItemImportPath));
+  const auto help = fields.Get("help");
+  if (!help) return std::unexpected(help.error());
+  const Content::JsonMembers original(**help, fields.Where("help"));
+  const auto hex = original.String("original_hex");
+  if (!hex) return std::unexpected(hex.error());
+  auto bytes = source_bytes::Unhex(*hex);
+  if (!bytes) return std::unexpected("ITEMHELP.BIN: malformed original bytes");
+  ImportedItems decoded;
+  decoded.rows = imported.rows;
+  auto strings = BindItemHelp(*bytes, decoded);
+  if (!strings) return std::unexpected(strings.error());
+  if (decoded.provenance.at("help") != **help) {
+    return std::unexpected(
+        "ITEMHELP.BIN: original help does not match provenance");
+  }
+  return std::move(*bytes);
 }
 
 std::expected<TableConversionReport, std::string> ConvertDiscItems(
@@ -554,13 +677,13 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
   const auto source_size = entry->size;
   const auto version =
       start->previous.converters.find(Content::kItemConverterName);
-  if (version != start->previous.converters.end() && version->second != 1 &&
-      version->second != 2 && version->second != 3 &&
-      version->second != Content::kItemConverterVersion) {
+  const auto previous_version = version == start->previous.converters.end()
+                                    ? Content::kItemConverterVersion
+                                    : version->second;
+  if (previous_version < 1 ||
+      previous_version > Content::kItemConverterVersion) {
     return std::unexpected("unsupported item table version for migration");
   }
-  const bool upgrade = version != start->previous.converters.end() &&
-                       version->second < Content::kItemConverterVersion;
   auto source = ReadSource(root, Content::kItemSource);
   if (!source) return std::unexpected(source.error());
   if (source->bytes.size() != source_size) {
@@ -593,13 +716,35 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
       !owned) {
     return std::unexpected(owned.error());
   }
-  if (force || upgrade ||
+  std::vector<TextContribution> contributions{
+      {"items",
+       "text.item.",
+       {source->path, output.source_sha256},
+       imported->strings}};
+  const auto help_entry =
+      std::ranges::find(start->entries, Content::kItemHelpSource,
+                        &Content::DataStore::Entry::path);
+  if (help_entry != start->entries.end()) {
+    auto help = ReadSource(root, Content::kItemHelpSource);
+    if (!help) return std::unexpected(help.error());
+    if (help_entry->form != "raw" || help->bytes.size() != help_entry->size) {
+      return std::unexpected(
+          "ITEMHELP.BIN: expected raw bytes matching files.tsv");
+    }
+    auto strings = BindItemHelp(help->bytes, *imported);
+    if (!strings) return std::unexpected(strings.error());
+    contributions.push_back({"item-help",
+                             "text.item.",
+                             {help->path, HashOf(*help)},
+                             std::move(*strings),
+                             {{source->path, output.source_sha256}}});
+  }
+  if (force || previous_version < 4 ||
       !std::filesystem::exists(root / Content::kItemTablePath)) {
     auto bound = BindImportedActions(root, *imported);
     if (!bound) return std::unexpected(bound.error());
   }
-  auto items = PrepareItems(root, *imported, force, upgrade,
-                            upgrade && version->second < 3);
+  auto items = PrepareItems(root, *imported, force, previous_version);
   if (!items) return std::unexpected(items.error());
   // Force applies only to items, never to the shared font/save contributor.
   if (auto save = ConvertSaveText(root, false); !save) {
@@ -607,14 +752,10 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
   }
   start = StartRun(root);
   if (!start) return std::unexpected(start.error());
-  auto text = PrepareTextContribution(root, start->previous,
-                                      {"items",
-                                       "text.item.",
-                                       {source->path, HashOf(*source)},
-                                       imported->strings},
-                                      force);
+  auto text =
+      PrepareTextContributions(root, start->previous, contributions, force);
   if (!text) return std::unexpected(text.error());
-  if (auto valid = ValidatePreparedNames(root, *items, *text); !valid) {
+  if (auto valid = ValidatePreparedText(root, *items, *text); !valid) {
     return std::unexpected(valid.error());
   }
   auto batch = StartBatch(start->previous, Content::kItemConverterName,

@@ -67,12 +67,20 @@ constexpr std::array kColumns{
                    "means no use action; none clears an inherited binding.",
                .optional = true,
                .allow_none = true},
+    ColumnSpec{.name = "help",
+               .type = ColumnType::kReference,
+               .references = kNativeTextCatalogId,
+               .description = "Native item description text ID. Empty means "
+                              "no item-specific help; none clears a binding.",
+               .optional = true,
+               .allow_none = true},
 };
 constexpr std::array<std::string_view, 1> kKey{"id"};
 constexpr std::size_t kLegacyAt = 1;
 constexpr std::size_t kKindAt = 2;
 constexpr std::size_t kNameAt = 3;
 constexpr std::size_t kUseActionAt = 4;
+constexpr std::size_t kHelpAt = 5;
 constexpr TableSpec kSpec = {
     .name = "items",
     .description =
@@ -103,7 +111,10 @@ std::expected<ItemCatalog, std::string> FromRows(
          .name = row.cells.at(kNameAt),
          .use_action = row.cells.at(kUseActionAt) == kNoneReference
                            ? std::string{}
-                           : row.cells.at(kUseActionAt)});
+                           : row.cells.at(kUseActionAt),
+         .help = row.cells.at(kHelpAt) == kNoneReference
+                     ? std::string{}
+                     : row.cells.at(kHelpAt)});
   }
   auto catalog = ItemCatalog::Create(std::move(definitions));
   if (!catalog) {
@@ -148,6 +159,11 @@ std::expected<ItemCatalog, std::string> ItemCatalog::Create(
     if (!definition.name.empty() && !IsContentId(definition.name)) {
       return std::unexpected(std::format("item {}: name '{}' is not a text id",
                                          definition.id, definition.name));
+    }
+    if (!definition.help.empty() &&
+        (!IsContentId(definition.help) || definition.help == kNoneReference)) {
+      return std::unexpected(std::format("item {}: help '{}' is not a text id",
+                                         definition.id, definition.help));
     }
     if (!definition.use_action.empty() &&
         ((!IsContentId(definition.use_action) ||
@@ -309,7 +325,7 @@ std::string FormatItems(std::span<const ItemRow> rows) {
          row.definition.legacy_id ? std::to_string(*row.definition.legacy_id)
                                   : std::string{},
          std::string(ItemKindName(row.definition.kind)), row.definition.name,
-         row.definition.use_action, row.display_name});
+         row.definition.use_action, row.definition.help, row.display_name});
   }
   return FormatCsv(records);
 }
@@ -330,16 +346,19 @@ std::expected<ItemCatalog, std::string> LoadItems(
 std::expected<void, std::string> ValidateItemTextReferences(
     std::span<const TableRow> rows, const NativeTextCatalog* text) {
   for (const auto& row : rows) {
-    const auto& name = row.cells.at(kNameAt);
-    if (name.empty()) continue;
-    if (text == nullptr) {
-      return std::unexpected(
-          CellError(row.source, row.line, "name",
-                    "missing native text catalog for " + name));
-    }
-    if (auto found = text->Find(name); !found) {
-      return std::unexpected(
-          CellError(row.source, row.line, "name", found.error()));
+    for (const auto index : {kNameAt, kHelpAt}) {
+      const auto& column = kColumns.at(index);
+      const auto& id = row.cells.at(index);
+      if (id.empty() || IsExplicitNoneReference(column, id)) continue;
+      if (text == nullptr) {
+        return std::unexpected(
+            CellError(row.source, row.line, column.name,
+                      "missing native text catalog for " + id));
+      }
+      if (auto found = text->Find(id); !found) {
+        return std::unexpected(
+            CellError(row.source, row.line, column.name, found.error()));
+      }
     }
   }
   return {};

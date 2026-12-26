@@ -4,9 +4,10 @@
 
 ### 4.12 Native item identities (#499)
 
-`VS.Extract items <datadir>` (also part of `tables`) imports `MENU\ITEMNAME.BIN` into
+`VS.Extract items <datadir>` (also part of `tables`) imports `MENU\ITEMNAME.BIN` and
+the item-specific descriptions from `MENU\ITEMHELP.BIN` into
 `catalogs\items\items.csv`, its schema and `catalogs\items\import\items.json`.
-Version 4 keeps optional import numbers and binds consumables and grimoires to named actions.
+Version 5 adds help references alongside names and consumable actions.
 
 | Column | Contract |
 |---|---|
@@ -15,6 +16,7 @@ Version 4 keeps optional import numbers and binds consumables and grimoires to n
 | `kind` | Named item kind, independent of whether an import number exists. Unknown kinds are refused. |
 | `name` | Native text ID in `text.catalog.en`. Nonempty references must resolve after text layers are merged; an empty value explicitly retains an identity-only definition. |
 | `use_action` | An `actions.csv` ID for a consumable or grimoire. Leave empty for no action. In a layer, `none` clears an existing binding. Other kinds cannot bind use actions. |
+| `help` | Native text ID for the item-specific description. Empty means no item-specific help; `none` clears a layered binding. Shared stat and category templates are separate. |
 | `display_name` | Informational label only. It is not a runtime name or an implicit presentation alias. |
 
 Multiple native definitions may have no import number. They do not share a
@@ -27,26 +29,29 @@ the resulting catalog before publishing its SQLite cache. A layer can add, for
 example:
 
 ```csv
-id,legacy_id,kind,name,_op
-blade.practice-knife,,blade,text.item.blade.practice-knife.name,add
-shield.practice-buckler,,shield,text.item.shield.practice-buckler.name,add
+id,kind,name,help,_op
+blade.practice-knife,blade,text.item.blade.practice-knife.name,text.item.blade.practice-knife.help,add
+shield.practice-buckler,shield,text.item.shield.practice-buckler.name,,add
 ```
 
 The layer must also supply these IDs in its `text\strings.en.json` overlay.
-Imported IDs follow `text.item.<original semantic definition ID>.name`;
+Imported IDs follow `text.item.<original semantic definition ID>.name` and `.help`;
 renaming an authored definition does not silently rename its imported text.
 Names preserve native spacing markup rather than the informational label's
 normalization. Native text and catalog references have no 24-byte record limit.
 
-Unforced conversion upgrades registered versions 1-3, preserving existing
+Unforced conversion upgrades registered versions 1-4, preserving existing
 cells, row/column order, labels and authored references. The importer fills a missing `use_action`
 column from original aliases and the action catalog, never from row order. Version 3 empty names stay
 empty. Only older tables initialize names through a known import alias.
 Base use actions must resolve in the base action table before publication. Bind
 an action introduced by a layer in that layer or a later one, not in the base CSV.
-The v2 import document retains original name bytes, consumed
-text extents and earlier provenance metadata. Exact original reconstruction is
-offline-only.
+The v2 import document retains original name bytes, consumed text extents and earlier
+provenance metadata. When the source is present, its `help` section records the original
+table including padding, the source hash and the consumed extents of the bound entries.
+Blades, grips, accessories, gems and miscellaneous items have individual entries;
+shields and worn armour use shared descriptions. The separate `item-help` text owner
+does not replace existing name edits. Exact original reconstruction is offline-only.
 
 The shared text contributor owns its IDs without replacing save, bestiary or
 other contributors, even on a forced item reimport. Existing native font metrics
@@ -56,7 +61,7 @@ not foreign files. Unsupported versions are not silently migrated. Repeated
 conversion preserves unchanged outputs.
 
 **Current scope:** identity, native name data, layered compilation and native
-inventory/save representation. DataStore validates name references, including
+inventory/save representation. DataStore validates name and help references, including
 cached rows. Legacy inventory/card export refuses a used item without an import
 number before writing records. [Room loot and placement drops](ROOMS.md) resolve
 native-only definitions separately from the original-number maps; event operands

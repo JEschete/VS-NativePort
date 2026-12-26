@@ -19,8 +19,9 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kItemConverterName = "item-csv";
-inline constexpr std::uint32_t kItemConverterVersion = 4;
+inline constexpr std::uint32_t kItemConverterVersion = 5;
 inline constexpr std::string_view kItemSource = "MENU/ITEMNAME.BIN";
+inline constexpr std::string_view kItemHelpSource = "MENU/ITEMHELP.BIN";
 inline constexpr std::string_view kItemOutputId = "catalog.items.definitions";
 inline constexpr std::string_view kItemTablePath{"catalogs/items/items.csv"};
 inline constexpr std::string_view kItemSchemaPath{
@@ -83,6 +84,7 @@ struct ItemDefinition {
   ItemKind kind = ItemKind::kBlade;
   std::string name{};  // Native text ID; empty for an identity-only definition.
   std::string use_action{};
+  std::string help{};
 
   bool operator==(const ItemDefinition&) const = default;
 };
@@ -149,7 +151,7 @@ struct ItemRow {
     const CatalogDatabase& database);
 
 struct NativeTextCatalog;
-// Empty names need no text catalog. Every nonempty reference is resolved with
+// Empty text fields need no catalog. Every nonempty reference is resolved with
 // its CSV source/row/column, including rows restored from the compiled cache.
 // The row overload accepts rows read with ItemTableSpec.
 [[nodiscard]] std::expected<void, std::string> ValidateItemTextReferences(
