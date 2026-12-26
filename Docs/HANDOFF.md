@@ -2,9 +2,10 @@
 
 ## Current work
 
-`main` after `f30851f7d`: the [#647 reader migration](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8089957108)
-removed the rebuilt G01904 table. The presentation follow-up preserves full action indices, routes native
-spells as casts and uses the equipped weapon's learning tier for native Break Art sequences.
+`main` after `673e34618`: the [#647 reader migration](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8089957108)
+removed the rebuilt G01904 table. [Presentation](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8090010806)
+uses full action indices and learning tiers. Legacy reconstruction rejects lossy fields and extra actions.
+The native hit multiplier now uses the full byte; the five-bit limit belongs to the packed import.
 
 ## Next step
 

@@ -17,7 +17,6 @@ enum class Kind { kPhysical, kSpell, kHealing };
 constexpr int kPercent = 100;
 constexpr int kRatingDivisor = 4;
 constexpr int kStatFactorScale = 10;
-constexpr int kMaximumStatFactor = 31;
 constexpr int kDefenseOffset = 20;
 constexpr int kDamageVariance = 5;
 constexpr int kCriticalActionLimit = 6;
@@ -101,8 +100,7 @@ std::optional<Calculation> Prepare(const DamageTarget* source,
     c.hit.type = c.from.weapon.damage_type == 0 ? 1 : c.from.weapon.damage_type;
   }
   if (c.hit.type >= Items::kPartTypeSlots ||
-      c.hit.affinity > Items::kAffinityCount ||
-      c.hit.factor > kMaximumStatFactor) {
+      c.hit.affinity > Items::kAffinityCount) {
     return std::nullopt;
   }
   if (kind == Kind::kHealing &&

@@ -555,6 +555,25 @@ TEST_CASE("Action layer reaches the live table and a missing catalog",
   if (other != nullptr) CHECK(other->cost == root.definitions.actions[2].cost);
 }
 
+TEST_CASE("Native hit factors exceed five bits without wrapping at a byte",
+          "[action-catalog][live]") {
+  support::ActionRoot root;
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  constexpr auto kPatch = "mod/catalogs/battle/action-hits.csv";
+  root.Write(kPatch, "action,slot,stat_factor\naction.move-ab,first,255\n");
+  root.Open();
+  const auto* rule = battle::LiveActionRule(kFirstWithHit);
+  REQUIRE(rule != nullptr);
+  CHECK(content::HitAt(*rule, 0).stat_factor == 255);
+  root.Write(kPatch, "action,slot,stat_factor\naction.move-ab,first,256\n");
+  const auto refused = content::DataStore::Open(root.Root());
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("stat_factor"));
+  CHECK(battle::LiveActionRule(kFirstWithHit) == rule);
+}
+
 TEST_CASE("Action table is left alone when the catalog is not published",
           "[action-catalog][live]") {
   support::ActionRoot published;

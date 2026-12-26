@@ -215,7 +215,7 @@
       "name": "stat_factor",
       "type": "integer",
       "minimum": 0,
-      "maximum": 31,
+      "maximum": 255,
       "description": "The stat calculator's multiplier: +10% attack per point for the damage and healing calculators, 5 HP or MP per point for item-recovery, tenths for the *-factor calculators (hundredths for current-hp-factor) and the max-HP multiplier for the trap panels. The other calculators ignore it."
     },
     {

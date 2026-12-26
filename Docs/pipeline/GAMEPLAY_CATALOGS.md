@@ -194,7 +194,9 @@ Rules beyond the schemas:
   refused, naming it. Effects are shared freely, and a trap panel plays the package numbered like its action whatever
   the column says.
 - `catalogs\battle\action-hits.csv`: one row per hit, keyed by `action` and `slot` (`first`/`second`). Every column
-  but the factor is a name. An action with no second hit has no second row; an all-zero row is refused. `effect`
+  but the factor is a name. `stat_factor` is a multiplier, not an index: the native hit and its calculators
+  accept 0-255. Only the packed import word restricts it to five bits (0-31); larger values cannot be exported
+  to that layout. An action with no second hit has no second row; an all-zero row is refused. `effect`
   names the battle effect table slot the hit dispatches: `apply-*` and `cure-*` add or remove that status,
   `recover-hp-on-*` heal only when the answered hit matches, the `mark-success-N` slots behave alike, and the
   `unused-N` slots, empty in the original, are refused at run time. What every value does, with the formulas, is in

@@ -565,7 +565,7 @@ constexpr std::array kHitColumns{
             "calculators add 1 for each earlier ability in a chain. none: no "
             "amount, for status effects."),
         kLegacyStatCalculators),
-    Integer("stat_factor", kFiveBitMax,
+    Integer("stat_factor", kByteMax,
             "The stat calculator's multiplier: +10% attack per point for the "
             "damage and healing calculators, 5 HP or MP per point for "
             "item-recovery, tenths for the *-factor calculators (hundredths "

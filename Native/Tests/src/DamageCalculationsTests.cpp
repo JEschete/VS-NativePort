@@ -561,7 +561,9 @@ TEST_CASE("Spell and healing guard used encoded affinity and type slots",
   CHECK_FALSE(w.Run(function));
   w.hits.at(0).type = 3;
   w.hits.at(0).factor = 32;
-  CHECK_FALSE(w.Run(function));
+  CHECK(w.Run(function) == 420);
+  w.hits.at(0).factor = 255;
+  CHECK(w.Run(function) == 2650);
   w.hits.at(0).factor = 31;
   w.owners.at(0).state.weapon.blade.category = 255;
   CHECK(w.Run(function) == 410);
