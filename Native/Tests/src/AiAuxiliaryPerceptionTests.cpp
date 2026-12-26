@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -43,11 +42,9 @@ struct AuxiliaryPerceptionFixture {
   explicit AuxiliaryPerceptionFixture(bool auxiliary_target,
                                       bool target_ai = true) {
     VS::Actors::ResetLiveActorHandles();
-    std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    std::fill_n(VS::Actors::actorRecords.begin(), saved_records.size(),
-                nullptr);
-    std::fill_n(VS::Field::gimmickInstances.begin(), saved_gimmicks.size(),
-                nullptr);
+    VS::Battle::actors.fill(nullptr);
+    VS::Actors::actorRecords.fill(nullptr);
+    VS::Field::gimmickInstances.fill(nullptr);
     records[0].instance.position = {16, 0, 16, 0};
     records[1].instance.position = {16, 0, 112, 0};
     VS::Actors::actorRecords[0] = &records[0];
@@ -101,12 +98,9 @@ struct AuxiliaryPerceptionFixture {
 
   ~AuxiliaryPerceptionFixture() {
     VS::Actors::ResetLiveActorHandles();
-    std::copy(saved_actors.begin(), saved_actors.end(),
-              VS::Battle::actors.begin());
-    std::copy(saved_records.begin(), saved_records.end(),
-              VS::Actors::actorRecords.begin());
-    std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
-              VS::Field::gimmickInstances.begin());
+    VS::Battle::actors = saved_actors;
+    VS::Actors::actorRecords = saved_records;
+    VS::Field::gimmickInstances = saved_gimmicks;
   }
 
   VS::Battle::Ai::PerceptionView& View() {

@@ -35,9 +35,8 @@ namespace {
 struct DecisionFixture {
   VS::test_support::BattleCatalogRoot catalogs;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  std::array<VS::Actors::ActorRecord*, 17> saved_records =
-      VS::Actors::actorRecords;
-  std::array<VS::Field::GimmickInstance*, 16> saved_gimmicks =
+  decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
+  decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
   VS::Battle::Ai::FrameContext frame{};
   VS::test_support::ScopedRoomAiState room_owner;
@@ -52,11 +51,9 @@ struct DecisionFixture {
 
   DecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
-    std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    std::fill_n(VS::Actors::actorRecords.begin(), saved_records.size(),
-                nullptr);
-    std::fill_n(VS::Field::gimmickInstances.begin(), saved_gimmicks.size(),
-                nullptr);
+    VS::Battle::actors.fill(nullptr);
+    VS::Actors::actorRecords.fill(nullptr);
+    VS::Field::gimmickInstances.fill(nullptr);
     for (std::size_t index = 0; index < actors.size(); ++index) {
       const int id = index == 0 ? 0 : static_cast<int>(index + 1);
       actors[index].id = id;
@@ -90,12 +87,9 @@ struct DecisionFixture {
 
   ~DecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
-    std::copy(saved_actors.begin(), saved_actors.end(),
-              VS::Battle::actors.begin());
-    std::copy(saved_records.begin(), saved_records.end(),
-              VS::Actors::actorRecords.begin());
-    std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
-              VS::Field::gimmickInstances.begin());
+    VS::Battle::actors = saved_actors;
+    VS::Actors::actorRecords = saved_records;
+    VS::Field::gimmickInstances = saved_gimmicks;
   }
 };
 
