@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -11,12 +12,14 @@
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
@@ -389,6 +392,55 @@ std::vector<std::byte> ImportOriginalItems(const support::ScratchDataRoot& root,
   RequireValue(extract::ConvertDiscItems(root.Root(), false));
   root.Open();
   return std::move(sources.front().bytes);
+}
+
+// random.Random(648).sample over the 394 shipped item rows in CSV order.
+struct ItemEdit {
+  std::string_view id;
+  std::string_view text_source;
+  std::string_view action;
+};
+constexpr std::array kItemEdits{
+    ItemEdit{"grimoire.grimoire-egout", "grimoire.grimoire-demance",
+             "action.drain-mind"},
+    ItemEdit{"grip.swept-hilt", "grip.short-hilt", ""},
+    ItemEdit{"consumable.alchemists-reagent", "consumable.cure-root",
+             "action.recover-50-hp"},
+    ItemEdit{"armor.scale-armor", "armor.jerkin", ""},
+    ItemEdit{"consumable.cure-tonic", "consumable.cure-bulb",
+             "action.recover-100-hp"},
+};
+
+const content::ItemDefinition& DefinitionOf(const content::ItemCatalog& catalog,
+                                            std::string_view id) {
+  const auto ref = catalog.Find(id);
+  const auto* item = ref ? catalog.Get(*ref) : nullptr;
+  if (!item) FAIL("missing item " << id);
+  return *item;
+}
+
+void CheckItemEdits(const content::ItemCatalog& original) {
+  const auto* actions = Store().Actions();
+  if (!actions) FAIL("missing item action catalog");
+  for (const auto& edit : kItemEdits) {
+    CAPTURE(edit.id);
+    const auto& text = DefinitionOf(original, edit.text_source);
+    auto expected = DefinitionOf(original, edit.id);
+    REQUIRE(expected.name != text.name);
+    expected.name = text.name;
+    expected.help = text.help;
+    expected.use_action = edit.action;
+    const auto& item = DefinitionOf(StoreItems(), edit.id);
+    CHECK(item == expected);
+    CHECK(StoreText().Find(item.name).has_value());
+    if (!item.help.empty()) CHECK(StoreText().Find(item.help).has_value());
+    if (!item.use_action.empty()) {
+      const auto index = actions->RuntimeIndex(item.use_action);
+      const auto* rule = index ? actions->RuleByRuntimeIndex(*index) : nullptr;
+      if (!rule) FAIL("missing use action " << item.use_action);
+      CHECK(rule->id == edit.action);
+    }
+  }
 }
 
 }  // namespace
@@ -1237,6 +1289,43 @@ TEST_CASE(
           return !item.help.empty() && StoreText().Find(item.help).has_value();
         }) == 314);
   CheckItemConversionStable(root.Root());
+}
+
+TEST_CASE("Seeded item edits preserve identity across publication and reload",
+          "[item-catalog][item-cold-read][extract]") {
+  const auto data = OriginalDataRoot();
+  if (!fs::exists(data / "disc" / content::kItemSource)) {
+    SKIP("No extracted item catalog");
+  }
+  const support::ScratchDataRoot root("test-item-cold-read");
+  const auto bytes = ImportOriginalItems(root, data);
+  const auto original = Store().ItemsShared();
+  if (!original) FAIL("missing base items");
+  std::string layer = "id,name,help,use_action\n";
+  for (const auto& edit : kItemEdits) {
+    const auto& text = DefinitionOf(*original, edit.text_source);
+    layer += std::format("{},{},{},{}\n", edit.id, text.name, text.help,
+                         edit.action);
+  }
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  support::WriteTestFile(root.Root() / "mod", content::kItemTablePath, layer);
+  root.Open();
+  CheckItemEdits(*original);
+  CheckItemConversionStable(root.Root());
+  root.Open();
+  const auto* database = Store().CatalogTables();
+  if (!database) FAIL("missing compiled item tables");
+  CHECK(database->CacheHit());
+  CheckItemEdits(*original);
+  const auto provenance =
+      RequireValue(extract::ParseItemProvenance(RequireValue(
+          extract::ReadFileBytes(root.Root() / content::kItemImportPath))));
+  CHECK(RequireValue(extract::ReconstructItemNames(provenance)) == bytes);
+  CHECK(
+      RequireValue(extract::ReconstructItemHelp(provenance)) ==
+      RequireValue(extract::ReadSource(data, content::kItemHelpSource)).bytes);
 }
 
 TEST_CASE("Extracted item definitions keep the workshop result ids",
