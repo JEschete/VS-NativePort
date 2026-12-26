@@ -342,6 +342,7 @@ void IndexResults(std::span<const Table> tables, LabelIndex& names) {
     const bool shown =
         blade || table.spec->name == "combination-shield-results";
     for (std::size_t row = 0; row < table.rows.size(); ++row) {
+      if (table.Cell(row, "legacy_id").empty()) continue;
       const auto legacy = table.Number(row, "legacy_id");
       const std::string name =
           legacy == 0 ? "Empty result"

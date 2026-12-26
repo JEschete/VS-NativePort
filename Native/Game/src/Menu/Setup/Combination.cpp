@@ -202,30 +202,6 @@ std::expected<void, std::string> ApplyBonuses(Record& record,
   return {};
 }
 
-std::expected<void, std::string> CheckRecipeItem(
-    const Content::ItemCatalog& catalog, std::string_view definition,
-    RecipeKind kind) {
-  const auto ref = catalog.Find(definition);
-  const auto* item = ref ? catalog.Get(*ref) : nullptr;
-  if (item == nullptr) {
-    return std::unexpected(std::format(
-        "workshop item '{}' has no native item definition", definition));
-  }
-  const bool matches =
-      kind == RecipeKind::kBlade ? item->kind == Content::ItemKind::kBlade
-      : kind == RecipeKind::kShield
-          ? item->kind == Content::ItemKind::kShield
-          : item->kind == Content::ItemKind::kHelm ||
-                item->kind == Content::ItemKind::kBreastArmor ||
-                item->kind == Content::ItemKind::kLeggings ||
-                item->kind == Content::ItemKind::kGlove;
-  if (!matches) {
-    return std::unexpected(
-        std::format("workshop item '{}' has the wrong kind", definition));
-  }
-  return {};
-}
-
 std::expected<void, std::string> CheckRecipeMaterial(
     const Content::ItemCatalog& catalog, std::string_view material) {
   if (catalog.Material(material) == nullptr) {
@@ -272,8 +248,10 @@ CombinationResult<RecipeResult> LookUpRecipe(
         "recipe book {} loaded where book {} belongs",
         static_cast<int>(recipes.kind) + 1, static_cast<int>(kind) + 1));
   }
+  const auto family = static_cast<Content::WorkshopKind>(kind);
   for (const auto* ingredient : {&first, &second}) {
-    if (auto item = CheckRecipeItem(catalog, ingredient->definition, kind);
+    if (auto item =
+            Content::CheckWorkshopItem(catalog, ingredient->definition, family);
         !item) {
       return std::unexpected(item.error());
     }
@@ -290,7 +268,8 @@ CombinationResult<RecipeResult> LookUpRecipe(
   if (pair == recipes.results.end() || material == recipes.materials.end()) {
     return std::nullopt;
   }
-  if (auto item = CheckRecipeItem(catalog, pair->second, kind); !item) {
+  if (auto item = Content::CheckWorkshopItem(catalog, pair->second, family);
+      !item) {
     return std::unexpected(item.error());
   }
   if (auto checked = CheckRecipeMaterial(catalog, material->second); !checked) {

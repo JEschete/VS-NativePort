@@ -20,6 +20,7 @@
 
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Extract/AreaMapConversion.hpp"
@@ -39,6 +40,7 @@
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 #include "TestSupport/AudioConversionFixture.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 
 namespace {
@@ -523,6 +525,111 @@ TEST_CASE("Native recipes keep wide attributes and sparse import aliases",
   CHECK_FALSE(extract::EncodeSydRecipes(*parsed).has_value());
 }
 
+TEST_CASE("Workshop and item layers publish one checked catalog graph",
+          "[catalog-layers][workshop][native-item-identity]") {
+  WorkshopRecipeRoot root;
+  content::DataStore::ScopedOverride restore;
+  root.WriteSources();
+  REQUIRE(root.Convert(false).converted == 3);
+  for (const auto kind : content::kWorkshopKinds) {
+    content::WorkshopRecipeTable table;
+    table.kind = kind;
+    if (kind == WorkshopKind::kBlade) {
+      table.blades.push_back(
+          {.id = "blade.custom", .category = 1, .stats = {}});
+    }
+    WriteText(root.TableFile(kind, WorkshopTablePart::kResults),
+              content::FormatWorkshopTables(table).front());
+  }
+  auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest) FAIL(manifest.error());
+  if (!*manifest) FAIL("missing recipe manifest");
+  VS::test_support::AddItemCatalog(root.Root(), {}, **manifest);
+  const auto written =
+      extract::WriteConversionManifest(root.Root(), **manifest);
+  if (!written) FAIL(written.error());
+  const auto layer = root.Root() / "mod" / content::kItemTablePath;
+  fs::create_directories(layer.parent_path());
+  WriteText(
+      root.Root() / "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  WriteText(layer, "id,kind,_op\nblade.custom,blade,add\n");
+  for (const bool cached : {false, true}) {
+    const auto opened = content::DataStore::Open(root.Root());
+    if (!opened) FAIL(opened.error());
+    const auto* store = content::DataStore::Get();
+    if (!store || !store->CatalogTables()) FAIL("missing catalog database");
+    CHECK(store->CatalogTables()->CacheHit() == cached);
+  }
+  const auto path = root.Root() / ".cache" / "catalog.sqlite";
+  const auto cache = ReadText(path);
+  REQUIRE_FALSE(cache.empty());
+  WriteText(layer, "id,kind,_op\nblade.custom,grip,add\n");
+  const auto invalid = content::DataStore::Open(root.Root());
+  REQUIRE_FALSE(invalid);
+  CHECK(invalid.error().contains(
+      "workshop item 'blade.custom' has the wrong kind"));
+  CHECK(ReadText(path) == cache);
+}
+
+TEST_CASE("Workshop item binding distinguishes metadata from ingredients",
+          "[workshop][recipes][native-item-identity]") {
+  const auto items = content::ItemCatalog::Create({
+      {.id = "shield.spare", .kind = content::ItemKind::kShield},
+      {.id = "helm.practice", .kind = content::ItemKind::kHelm},
+  });
+  if (!items) FAIL(items.error());
+  content::WorkshopRecipeCatalog catalog;
+  auto& shield = catalog.tables[1];
+  shield.kind = WorkshopKind::kShield;
+  shield.pieces = {{.id = "shield.spare", .category = 1, .stats = {}}};
+  auto& armor = catalog.tables[2];
+  armor.kind = WorkshopKind::kArmor;
+  armor.pieces = shield.pieces;
+  armor.pieces.push_back({.id = "helm.practice", .category = 2, .stats = {}});
+  armor.pairs = {{"helm.practice", "helm.practice", "helm.practice"}};
+  REQUIRE(content::CheckWorkshopItems(catalog, *items));
+  SECTION("shared shield is not an armor ingredient") {
+    armor.pairs.front().first = "shield.spare";
+  }
+  SECTION("shared shield is not an armor result") {
+    armor.pairs.front().result = "shield.spare";
+  }
+  SECTION("unused entries must also bind") {
+    armor.pieces.push_back({.id = "helm.unknown", .category = 2, .stats = {}});
+  }
+  SECTION("the equipment slot must match") { armor.pieces.back().category = 3; }
+  SECTION("the blade book cannot redefine a helm") {
+    catalog.tables[0].blades.push_back({.id = "helm.practice", .stats = {}});
+  }
+  SECTION("record zero cannot become a craftable item") {
+    const auto shadow = content::ItemCatalog::Create({
+        {.id = "blade.none", .kind = content::ItemKind::kBlade},
+    });
+    if (!shadow) FAIL(shadow.error());
+    const auto refused = content::CheckWorkshopItems({}, *shadow);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().contains("empty result"));
+    return;
+  }
+  CHECK_FALSE(content::CheckWorkshopItems(catalog, *items));
+}
+
+TEST_CASE("A native result cannot acquire an implicit original model or number",
+          "[workshop][recipes][native-item-identity]") {
+  content::WorkshopRecipeTable table;
+  table.blades = {{.id = "blade.practice", .category = 1, .stats = {}}};
+  const auto parsed = content::CheckWorkshopRecipeTable(table);
+  if (!parsed) FAIL(parsed.error());
+  CHECK(parsed->blades == table.blades);
+  CHECK_FALSE(extract::EncodeSydBladeRecord(parsed->blades.front()));
+  CHECK_FALSE(content::DenseWorkshopTables(*parsed));
+  table.blades.front().model = 1;
+  const auto invalid = content::CheckWorkshopRecipeTable(table);
+  REQUIRE_FALSE(invalid);
+  CHECK(invalid.error().contains("model"));
+}
+
 TEST_CASE("Native recipe field overflow is refused before narrowing",
           "[content-tables][workshop][recipes]") {
   auto texts = content::FormatWorkshopTables(SampleTable(WorkshopKind::kBlade));
@@ -901,14 +1008,26 @@ TEST_CASE("Authored workshop corpus survives SQLite compilation exactly",
   }
   const auto base = content::LoadWorkshopRecipes(*data);
   if (!base) FAIL(base.error());
+  const auto items =
+      content::ParseItems(ReadText(*data / content::kItemTablePath));
+  if (!items) FAIL(items.error());
   auto sources = content::WorkshopCatalogSources();
   sources.push_back(content::MaterialCatalogSource());
   const auto database = content::CatalogDatabase::Load(*data, sources);
   if (!database) FAIL(database.error());
   const auto compiled = content::LoadWorkshopRecipes(*database);
   if (!compiled) FAIL(compiled.error());
+  const auto bound = content::CheckWorkshopItems(*compiled, *items);
+  if (!bound) FAIL(bound.error());
   for (const auto kind : content::kWorkshopKinds) {
     CAPTURE(content::LayoutOf(kind).name);
     CHECK(compiled->Of(kind) == base->Of(kind));
+    const auto original =
+        extract::ReadFileBytes(*data / "disc" / content::LayoutOf(kind).source);
+    if (!original) FAIL(original.error());
+    const auto encoded =
+        extract::EncodeWorkshopAuthoring(*data, compiled->Of(kind));
+    if (!encoded) FAIL(encoded.error());
+    CHECK(*encoded == *original);
   }
 }

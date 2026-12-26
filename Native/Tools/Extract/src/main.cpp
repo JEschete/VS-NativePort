@@ -122,6 +122,7 @@ int Usage() {
       "  VS.Extract banks    <datadir> [--force]\n"
       "  VS.Extract labels   <datadir> [--force]\n"
       "  VS.Extract authoring <datadir>\n"
+      "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
       "      with FFmpeg (found on PATH, or --ffmpeg). Effect audio and XA "
@@ -313,6 +314,21 @@ int UpgradeNamedReferences(const fs::path& root) {
   return 0;
 }
 
+int UpgradeWorkshop(const fs::path& root) {
+  const auto report = Extract::UpgradeWorkshopAuthoring(root);
+  if (!report) {
+    VS::Core::LogError("extract", "authoring: {}", report.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract",
+                    "authoring: {} recipe IDs, {} references, {} named values, "
+                    "{} unused records archived, {} reserved bytes archived, "
+                    "{} files updated",
+                    report->renamed, report->references, report->named_values,
+                    report->quarantined, report->reserved, report->written);
+  return 0;
+}
+
 int UpgradeAuthoring(const fs::path& root) {
   if (auto categories = Extract::ConvertDiscActionCategories(root, false);
       !categories) {
@@ -392,17 +408,8 @@ int UpgradeAuthoring(const fs::path& root) {
   }
   VS::Core::LogInfo("extract", "material authoring: {} converted, {} unchanged",
                     materials->converted, materials->unchanged);
-  const auto report = Extract::UpgradeWorkshopAuthoring(root);
-  if (!report) {
-    VS::Core::LogError("extract", "authoring: {}", report.error());
-    return 1;
-  }
-  VS::Core::LogInfo("extract",
-                    "authoring: {} recipe IDs, {} references, {} named values, "
-                    "{} unused records archived, {} reserved bytes archived, "
-                    "{} files updated",
-                    report->renamed, report->references, report->named_values,
-                    report->quarantined, report->reserved, report->written);
+  if (const int workshop = UpgradeWorkshop(root); workshop != 0)
+    return workshop;
   if (const int assets = UpgradeAssetAuthoring(root); assets != 0) {
     return assets;
   }
@@ -1237,6 +1244,10 @@ int Run(int argc, char** argv) {
             : Extract::ConvertBestiary(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
+  }
+  if (cmd == "workshop-authoring") {
+    if (argc != 3) return Usage();
+    return UpgradeWorkshop(Platform::Utf8Path(argv[2]));
   }
   if (cmd == "authoring") {
     if (argc != kCatalogArguments) return Usage();

@@ -13,16 +13,16 @@ converts each file to three CSV tables under `catalogs\menu\` (`Extract/Workshop
 [`catalogs/menu/`](../../Native/Content/schemas/catalogs/menu/) (e.g.
 [combination-blade-results.schema.json](../../Native/Content/schemas/catalogs/menu/combination-blade-results.schema.json)):
 
-- `combination-<kind>-results.csv`: one row per result definition, with a semantic `id` (`blade.battle-knife`) and
-  its compatibility `legacy_id` (the record index the original matrices use; record 0 of each kind is the empty
-  one). Record bytes the original never reads are not columns (see reserved bytes below).
+- `combination-<kind>-results.csv`: stats and recipe properties keyed by the shared [item definition](ITEM_DEFINITIONS.md)
+  `id` (`blade.battle-knife`). The optional `legacy_id` maps an imported matrix record; zero identifies the
+  original empty record, not a missing mapping.
 - `combination-<kind>-pairs.csv`: result ids, one row per ingredient pair that makes something.
 - `combination-<kind>-materials.csv`: directed registered material IDs, plus ingredient categories for blades
   and armor, and the resulting registered material ID.
 
 Empty matrix entries have no row. Each table's schema is written beside it and must equal the committed copy (a
 test checks this). The manifest lists each kind as one output (`catalog.menu.combination-<kind>`, converter
-`syd-recipe-csv`, version 2) holding its six files and the source hash.
+`syd-recipe-csv`, version 3) holding its six files and the source hash.
 
 Conversion keeps edits. A rerun leaves the tables of an unchanged SYD alone, reconverts those whose SYD changed and
 with `--force` rewrites them all. The converter only writes tables that parse back to the decoded recipes and
@@ -34,7 +34,7 @@ start when a SYD has no tables or its source hash is stale. The workshop builds 
 tables (`Menu::Setup::BuildRecipeBook`) as semantic lookups and never reads the SYD or reconstructs matrices.
 
 Native material and directed combination adoption is complete under #542.
-Native-only workshop items and a single shared item definition remain #648.
+Native-only result bindings use the same item definitions as equipment and inventory (#648).
 
 #### Native lookup and material eligibility (#542)
 
@@ -43,6 +43,13 @@ pairs are directed: reversing either need not give the same result. Result attri
 blade recovery delay uses the native unsigned 16-bit range. Material bonuses resolve by semantic ID, and an
 overflowing attribute addition is refused before inventory ownership changes. The existing class/affinity and
 physical-type formulas, clamps and DP/PP averaging are unchanged.
+
+For a new item, add its definition to `items.csv` and the same `id` to the appropriate results table. Leave
+both `legacy_id` and `model` empty in the results table; in a layer they can be omitted entirely. Name the
+result in the directed pair. Unnumbered rows retain authored order after imported records and do not receive
+aliases. With both catalogs present the merged graph, including a cached reload, must bind every nonempty
+result to the correct item kind. The armor book can retain shared shield metadata, but neither its ingredients
+nor its pair results can be shields.
 
 The original eight material identities retain their existing per-workshop restrictions. A **native-only material
 is eligible at any active workshop for which the authored directed recipe exists**. Its appearance reuse does not
@@ -62,8 +69,8 @@ delay. Export refuses native data it cannot represent rather than truncating it 
 
 #### Semantic recipe identities and import-only records
 
-`VS.Extract authoring <datadir>` upgrades generated `<kind>-NNN` result keys and every directed pair reference in
-place, without reconverting source data. `tables` and full `extract` also run this step. Existing custom identities,
+`VS.Extract workshop-authoring <datadir>` upgrades just the workshop tables. It updates generated `<kind>-NNN` result keys and every directed pair reference in
+place, without reconverting source data. `authoring`, `tables` and full `extract` also run this step. Existing custom identities,
 labels and value edits are preserved. The importer uses the source item names; ambiguous or unencodable names
 require an explicit identity, not a numeric suffix or an invented meaning.
 
@@ -90,7 +97,7 @@ Result schemas describe their old-ID alias pattern. Readers resolve aliases thro
 current IDs and reject ambiguous aliases or duplicate resolved directed pairs. Old numeric identifiers do not remain
 the primary authoring keys, and renaming a display label does not rename an ID.
 
-Recipe converter version 2 upgrades version 1 in place, retaining identities, labels, values, source hashes and
+Recipe converter version 3 upgrades versions 1 and 2 in place, retaining identities, labels, values, source hashes and
 import provenance. The three material columns now reference `materials`, e.g. `material.bronze`; `authoring` also
 performs this upgrade. Old enum names (`bronze`) and numeric aliases (`3`) in base tables and selected recipe
 layers are explicitly rewritten to those IDs without reconverting unchanged SYD files. Custom IDs are retained,
@@ -104,8 +111,8 @@ volumes that actions' `range_shape` also uses) and armor categories (`shield`, `
 Generated material-rule captions name the categories (`Bronze + Iron -> Hagane (helm + glove)`); `labels` replaces
 the old `(categories N + M)` captions it generated but keeps edited ones.
 
-`model` is the blade or shield WEP number (`OBJ/<hex>.WEP`, converted to `models/weapons/<hex>.gltf`); armor
-results keep 0. It stays a number until item definitions reference model assets (#204, #648). Enum numeric aliases
+The imported result's `model` is the original WEP mapping for reconstruction, not the item's named model.
+The item definition selects the model and the instance material selects its palette. Enum numeric aliases
 remain explicitly accepted for legacy imports; the authoring pass emits canonical names. Material aliases require
 the versioned identity upgrade; duplicate resolved keys are refused.
 
@@ -118,7 +125,7 @@ The shield/armor overlap is not byte-identical: some shield records have gem slo
 import byte is zero. Original and native `combineArmor` do not read the imported model or gem-slot bytes, whereas
 `combineShields` does. Those context-specific values remain exact. Shared IDs must agree on the category and stats
 both paths consume; import aliases remain local to each source. Divergent authored variants require distinct IDs.
-A single shared item definition with all import-only fields separated is still part of #648.
+Separating the remaining original model and unused armor fields from the authoring tables is tracked in #648.
 
 #### Layered compiled workshop catalogs (#499)
 
@@ -153,8 +160,8 @@ converter publishes its files; the preview is not a gameplay fallback.
 Compilation reads an immutable snapshot of the same input bytes that were fingerprinted, then checks the current
 fingerprint again. Only successfully typed consumer records may publish the serialized SQLite file. Failed
 validation or changed inputs leave the old cache intact; missing/corrupt/stale caches rebuild. An unavailable cache
-does not make a read-only asset tree unusable. Base files and import provenance are never changed by loading layers,
-and a SQLite cache does not complete shared recipe/item authoring. See
+does not make a read-only asset tree unusable. Neither loading layers nor rebuilding the cache changes base
+files or import provenance. See
 [BUILDING.md section 5.1](../BUILDING.md#51-recipe-patch-and-mod-layers) for the configuration and patch syntax.
 The same layers and compiler serve every registered catalog family
 ([BUILDING.md section 5.1](../BUILDING.md#51-recipe-patch-and-mod-layers)); asset-path overrides are not layered (#520).

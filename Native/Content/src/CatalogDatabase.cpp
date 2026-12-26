@@ -37,7 +37,7 @@ using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 using Aliases = std::map<std::string, std::map<std::string, std::string>>;
 using InputFiles = std::map<fs::path, std::string>;
 // Bump when compiler behavior changes independently of the serialized schemas.
-constexpr int kCatalogCompilerVersion = 6;
+constexpr int kCatalogCompilerVersion = 7;
 constexpr int kConflictsParameter = 3;
 constexpr std::array kIdentityColumns{
     ColumnSpec{
@@ -257,6 +257,7 @@ std::expected<Aliases, std::string> BuildAliases(
       };
       if (!add(row->cells[id]) ||
           (!spec.legacy_alias_prefix.empty() && legacy != spec.columns.size() &&
+           !row->cells[legacy].empty() &&
            !add(std::format("{}-{:03}", spec.legacy_alias_prefix,
                             row->values[legacy])))) {
         return std::unexpected(CellError(row->source, row->line, "id",

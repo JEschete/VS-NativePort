@@ -25,6 +25,10 @@ fabricated zero record, and native catalog references remain bound to their
 issuing catalog. Original numeric lookup remains an explicit compatibility
 mapping; absent or out-of-domain numbers resolve to no definition.
 
+[Workshop results](WORKSHOP_RECIPES.md) refer to these same identities. A native-only
+result needs neither an item import number nor a workshop record number. Crafting
+properties belong to the recipe; names, help and equipment appearance belong to the item.
+
 The existing `catalog-layers.json` compiler merges definitions by ID and validates
 the resulting catalog before publishing its SQLite cache. A layer can add, for
 example:

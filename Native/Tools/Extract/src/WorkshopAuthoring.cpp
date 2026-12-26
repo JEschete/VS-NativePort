@@ -305,7 +305,8 @@ std::expected<std::string, std::string> ProposedId(const Record& record,
                                                    WorkshopKind kind,
                                                    Naming& names) {
   const auto& layout = Content::LayoutOf(kind);
-  if (record.id != Content::LegacyWorkshopResultId(layout, record.legacy_id)) {
+  if (!record.legacy_id ||
+      record.id != Content::LegacyWorkshopResultId(layout, *record.legacy_id)) {
     return record.id;
   }
   const std::string_view prefix =
@@ -314,7 +315,7 @@ std::expected<std::string, std::string> ProposedId(const Record& record,
           : layout.name;
   if (record.legacy_id == 0) return std::format("{}.none", prefix);
   auto name =
-      names.Item(record.legacy_id +
+      names.Item(*record.legacy_id +
                  (kind == WorkshopKind::kBlade ? 0 : kEquipmentItemBase));
   if (!name) {
     return std::unexpected(std::format("{}: {}", record.id, name.error()));
@@ -350,8 +351,10 @@ Check NameRecords(std::vector<Record>& records, WorkshopKind kind,
     Record& record = records[index];
     const std::string previous = record.id;
     const std::string legacy =
-        Content::LegacyWorkshopResultId(layout, record.legacy_id);
-    if (previous == legacy) {
+        record.legacy_id
+            ? Content::LegacyWorkshopResultId(layout, *record.legacy_id)
+            : std::string{};
+    if (record.legacy_id && previous == legacy) {
       record.id = proposed[index];
       if (counts.at(record.id) > 1 && kind == WorkshopKind::kBlade) {
         if (auto category = BladeCategory(record.category); category) {
@@ -368,8 +371,10 @@ Check NameRecords(std::vector<Record>& records, WorkshopKind kind,
     if (auto alias = AddAlias(aliases, previous, record.id); !alias) {
       return alias;
     }
-    if (auto alias = AddAlias(aliases, legacy, record.id); !alias) {
-      return alias;
+    if (record.legacy_id) {
+      if (auto alias = AddAlias(aliases, legacy, record.id); !alias) {
+        return alias;
+      }
     }
   }
   return {};
@@ -441,12 +446,13 @@ std::expected<std::set<std::string>, std::string> QuarantineUnused(
   }
   while (table.blades.size() > 1) {
     const auto& last = table.blades.back();
-    if (last.id != Content::LegacyWorkshopResultId(layout, last.legacy_id) ||
+    if (!last.legacy_id ||
+        last.id != Content::LegacyWorkshopResultId(layout, *last.legacy_id) ||
         !StockPlaceholder(last) || used.contains(last.id) ||
         captions->contains(last.id)) {
       break;
     }
-    auto name = names.Item(last.legacy_id);
+    auto name = names.Item(*last.legacy_id);
     if (!name) return std::unexpected(name.error());
     if (*name != "untitled") break;
     auto record = EncodeSydBladeRecord(last);
@@ -457,7 +463,7 @@ std::expected<std::set<std::string>, std::string> QuarantineUnused(
       }
     }
     const auto [found, added] =
-        imported.unused_results.emplace(last.legacy_id, *record);
+        imported.unused_results.emplace(*last.legacy_id, *record);
     if (!added && found->second != *record) {
       return std::unexpected("conflicting unused recipe import record");
     }
@@ -612,7 +618,7 @@ std::expected<bool, std::string> RecordImports(
     if (output.converter != Content::kSydRecipeConverterName) continue;
     auto& version =
         manifest.converters[std::string(Content::kSydRecipeConverterName)];
-    if (version == 1) {
+    if (version == 1 || version == 2) {
       version = Content::kSydRecipeConverterVersion;
       changed = true;
     }
@@ -1027,6 +1033,7 @@ Check CheckWorkshopImports(const fs::path& root,
   const auto version =
       manifest.converters.find(Content::kSydRecipeConverterName);
   if (version != manifest.converters.end() && version->second != 1 &&
+      version->second != 2 &&
       version->second != Content::kSydRecipeConverterVersion) {
     return std::unexpected(
         "unsupported workshop recipe version; restore its matching converter "

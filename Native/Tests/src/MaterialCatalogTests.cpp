@@ -102,7 +102,8 @@ void Prepare(WorkshopRecipeRoot& root) {
   root.WriteSources();
   REQUIRE(root.Convert(false).converted == 3);
   for (auto& piece : table.pieces) {
-    piece.id = workshop_tests::Definition(piece.legacy_id + 126);
+    if (!piece.legacy_id) FAIL("missing piece import alias");
+    piece.id = workshop_tests::Definition(*piece.legacy_id + 126);
   }
   table.pairs = {{workshop_tests::Definition(127),
                   workshop_tests::Definition(128),

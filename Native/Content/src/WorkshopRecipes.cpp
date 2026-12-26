@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "Content/GameplayDomains.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Platform/Paths.hpp"
 
@@ -98,14 +99,15 @@ constexpr ColumnSpec Id(std::string_view name, std::string_view description) {
 }
 
 constexpr ColumnSpec Integer(std::string_view name, std::int64_t minimum,
-                             std::int64_t maximum,
-                             std::string_view description) {
+                             std::int64_t maximum, std::string_view description,
+                             bool optional = false) {
   return {.name = name,
           .type = ColumnType::kInteger,
           .minimum = minimum,
           .maximum = maximum,
           .references = {},
-          .description = description};
+          .description = description,
+          .optional = optional};
 }
 
 constexpr ColumnSpec Reference(std::string_view name, std::string_view table,
@@ -135,21 +137,16 @@ constexpr std::string_view kBladeResults = "combination-blade-results";
 constexpr std::string_view kShieldResults = "combination-shield-results";
 constexpr std::string_view kArmorResults = "combination-armor-results";
 
-constexpr std::string_view kIdText = "Semantic result id; pairs name it.";
+constexpr std::string_view kIdText{
+    "Shared item definition ID; pairs name it.",
+};
 constexpr std::string_view kLegacyIdText{
-    "Import record provenance and compatibility alias only; never a native "
-    "lookup index. Offline SYD export requires contiguous byte-sized ids.",
+    "Original record alias. Leave empty for a native-only result. "
+    "Offline SYD export requires contiguous byte-sized ids.",
 };
-constexpr std::string_view kBladeModelText{
-    "The combined blade's WEP model number: OBJ/<two hex digits>.WEP, "
-    "converted to models/weapons/<two hex digits>.gltf; the file names the "
-    "number in hex, so 22 is models/weapons/16.gltf.",
-};
-constexpr std::string_view kPieceModelText{
-    "A combined shield's WEP model number (OBJ/<two hex digits>.WEP, "
-    "converted to models/weapons/<two hex digits>.gltf; the file names the "
-    "number in hex, so 96 is models/weapons/60.gltf). Combining armor "
-    "never reads it; armor pieces keep 0.",
+constexpr std::string_view kImportModelText{
+    "Original model byte for SYD export. Leave empty for a native-only "
+    "result; the item definition selects the model.",
 };
 constexpr std::string_view kStrengthText{
     "Base strength, before the material's bonus.",
@@ -185,8 +182,8 @@ enum BladeColumn : std::uint8_t {
 // decomp: func_80071F68 (src/BATTLE/BATTLE.PRG/146C.c:3898)
 constexpr std::array kBladeResultColumns{
     Id("id", kIdText),
-    Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText),
-    Integer("model", 0, kByteMax, kBladeModelText),
+    Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText, true),
+    Integer("model", 0, kByteMax, kImportModelText, true),
     Enumeration("category", 0, kBladeCategoryMax, kBladeCategories,
                 "The blade category; material rules use the same domain."),
     Enumeration("damage_type", 0, kDamageTypeMax, kDamageTypes,
@@ -231,8 +228,8 @@ enum PieceColumn : std::uint8_t {
 
 constexpr std::array kPieceResultColumns{
     Id("id", kIdText),
-    Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText),
-    Integer("model", 0, kByteMax, kPieceModelText),
+    Integer("legacy_id", 0, UINT32_MAX, kLegacyIdText, true),
+    Integer("model", 0, kByteMax, kImportModelText, true),
     Enumeration("category", 0, kPieceCategoryMax, kArmorCategories,
                 "The item category: shield results use shield, armor results "
                 "the armor pieces (the armor material rules match helm to "
@@ -408,8 +405,8 @@ std::string Text(Value value) {
 
 std::vector<std::string> RowOf(const BladeResult& blade) {
   return {blade.id,
-          std::to_string(blade.legacy_id),
-          Text(blade.model),
+          blade.legacy_id ? std::to_string(*blade.legacy_id) : "",
+          blade.legacy_id || blade.model != 0 ? Text(blade.model) : "",
           Text(blade.category),
           Text(blade.damage_type),
           Text(blade.cost_type),
@@ -427,8 +424,8 @@ std::vector<std::string> RowOf(const BladeResult& blade) {
 
 std::vector<std::string> RowOf(const PieceResult& piece) {
   return {piece.id,
-          std::to_string(piece.legacy_id),
-          Text(piece.model),
+          piece.legacy_id ? std::to_string(*piece.legacy_id) : "",
+          piece.legacy_id || piece.model != 0 ? Text(piece.model) : "",
           Text(piece.category),
           Text(piece.gem_slots),
           Text(piece.stats.strength),
@@ -452,9 +449,15 @@ std::int32_t Signed(const TableRow& row, std::size_t column) {
   return static_cast<std::int32_t>(row.values[column]);
 }
 
+std::optional<std::uint32_t> ImportAlias(const TableRow& row,
+                                         std::size_t column) {
+  if (row.cells[column].empty()) return std::nullopt;
+  return static_cast<std::uint32_t>(row.values[column]);
+}
+
 BladeResult BladeOf(const TableRow& row) {
   return {.id = row.cells[kBladeId],
-          .legacy_id = static_cast<std::uint32_t>(row.values[kBladeLegacyId]),
+          .legacy_id = ImportAlias(row, kBladeLegacyId),
           .model = Byte(row, kBladeModel),
           .category = Byte(row, kBladeCategory),
           .damage_type = Byte(row, kBladeDamageType),
@@ -474,7 +477,7 @@ BladeResult BladeOf(const TableRow& row) {
 
 PieceResult PieceOf(const TableRow& row) {
   return {.id = row.cells[kPieceId],
-          .legacy_id = static_cast<std::uint32_t>(row.values[kPieceLegacyId]),
+          .legacy_id = ImportAlias(row, kPieceLegacyId),
           .model = Byte(row, kPieceModel),
           .category = Byte(row, kPieceCategory),
           .gem_slots = Byte(row, kPieceGemSlots),
@@ -520,6 +523,8 @@ std::expected<ResultRows, std::string> ResultRowsOf(
   std::unordered_map<std::uint32_t, std::size_t> lines;
   for (std::size_t index = 0; index < rows.size(); ++index) {
     const TableRow& row = rows[index];
+    ids.emplace(row.cells[0], index);
+    if (row.cells[legacy_column].empty()) continue;
     const auto legacy = static_cast<std::uint32_t>(row.values[legacy_column]);
     const auto [found, added] = lines.emplace(legacy, row.line);
     if (!added) {
@@ -527,9 +532,9 @@ std::expected<ResultRows, std::string> ResultRowsOf(
           file, row.line, "legacy_id",
           std::format("{} repeats line {}'s", legacy, found->second)));
     }
-    ids.emplace(row.cells[0], index);
   }
   for (std::size_t index = 0; index < rows.size(); ++index) {
+    if (rows[index].cells[legacy_column].empty()) continue;
     const auto legacy =
         static_cast<std::uint32_t>(rows[index].values[legacy_column]);
     const std::string alias = LegacyWorkshopResultId(layout, legacy);
@@ -621,9 +626,14 @@ std::expected<std::string, std::string> ReadText(const fs::path& path) {
 std::expected<ResultIds, std::string> DenseIds(
     const WorkshopRecipeTable& table) {
   ResultIds ids;
-  const auto add = [&ids](
-                       const std::string& id, std::uint32_t legacy,
-                       std::size_t index) -> std::expected<void, std::string> {
+  const auto add =
+      [&ids](const std::string& id, std::optional<std::uint32_t> alias,
+             std::size_t index) -> std::expected<void, std::string> {
+    if (!alias) {
+      return std::unexpected(
+          std::format("result {} has no legacy_id for SYD export", id));
+    }
+    const auto legacy = *alias;
     if (legacy != index) {
       return std::unexpected(std::format(
           "result {} has legacy_id {} at index {}; results run from 0 in "
@@ -817,8 +827,12 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopRows(
   const std::size_t legacy_column = kind == WorkshopKind::kBlade
                                         ? std::size_t{kBladeLegacyId}
                                         : std::size_t{kPieceLegacyId};
-  std::ranges::sort(results, {}, [legacy_column](const TableRow& row) {
-    return row.values[legacy_column];
+  const std::size_t model_column = kind == WorkshopKind::kBlade
+                                       ? std::size_t{kBladeModel}
+                                       : std::size_t{kPieceModel};
+  std::ranges::stable_sort(results, {}, [legacy_column](const TableRow& row) {
+    return std::pair{row.cells[legacy_column].empty(),
+                     row.values[legacy_column]};
   });
   auto ids = ResultRowsOf(layout, results, legacy_column,
                           WorkshopTablePath(kind, WorkshopTablePart::kResults));
@@ -826,6 +840,11 @@ std::expected<WorkshopRecipeTable, std::string> ParseWorkshopRows(
   WorkshopRecipeTable table{};
   table.kind = kind;
   for (const TableRow& row : results) {
+    if (row.cells[legacy_column].empty() != row.cells[model_column].empty()) {
+      return std::unexpected(CellError(row.source, row.line, "model",
+                                       "supply both legacy_id and model for "
+                                       "imports, neither for native results"));
+    }
     if (kind == WorkshopKind::kBlade) {
       auto blade = BladeOf(row);
       if (blade.cost_type == 0 && blade.cost != 0) {
@@ -953,6 +972,69 @@ std::expected<void, std::string> CheckSharedWorkshopResults(
             "shared result '{}' differs between recipe tables; reconcile "
             "the definition or assign an explicit variant id",
             piece.id));
+      }
+    }
+  }
+  return {};
+}
+
+std::expected<void, std::string> CheckWorkshopItem(const ItemCatalog& items,
+                                                   std::string_view id,
+                                                   WorkshopKind kind) {
+  const auto ref = items.Find(id);
+  const auto* item = ref ? items.Get(*ref) : nullptr;
+  if (!item) {
+    return std::unexpected(
+        std::format("workshop item '{}' has no native item definition", id));
+  }
+  const bool matches =
+      kind == WorkshopKind::kBlade ? item->kind == ItemKind::kBlade
+      : kind == WorkshopKind::kShield
+          ? item->kind == ItemKind::kShield
+          : item->kind >= ItemKind::kHelm && item->kind <= ItemKind::kGlove;
+  if (!matches) {
+    return std::unexpected(
+        std::format("workshop item '{}' has the wrong kind", id));
+  }
+  return {};
+}
+
+std::expected<void, std::string> CheckWorkshopItems(
+    const WorkshopRecipeCatalog& recipes, const ItemCatalog& items) {
+  for (const auto& table : recipes.tables) {
+    const auto empty = std::format("{}.none", LayoutOf(table.kind).name);
+    if (items.Find(empty)) {
+      return std::unexpected(
+          std::format("workshop empty result '{}' cannot be an item", empty));
+    }
+    for (const auto& result : table.blades) {
+      if (result.id == empty && result.legacy_id == 0 && result.category == 0)
+        continue;
+      if (auto bound = CheckWorkshopItem(items, result.id, table.kind);
+          !bound) {
+        return bound;
+      }
+    }
+    for (const auto& result : table.pieces) {
+      if (result.id == empty && result.legacy_id == 0 && result.category == 0)
+        continue;
+      const auto ref = items.Find(result.id);
+      const auto* item = ref ? items.Get(*ref) : nullptr;
+      if (!item || result.category == 0 ||
+          result.category >= kArmorCategories.size() ||
+          ItemKindName(item->kind) != kArmorCategories[result.category].name ||
+          (table.kind == WorkshopKind::kShield &&
+           item->kind != ItemKind::kShield)) {
+        return std::unexpected(std::format(
+            "workshop result '{}' has no matching item for category {}",
+            result.id, result.category));
+      }
+    }
+    for (const auto& pair : table.pairs) {
+      for (const auto* id : {&pair.first, &pair.second, &pair.result}) {
+        if (auto bound = CheckWorkshopItem(items, *id, table.kind); !bound) {
+          return bound;
+        }
       }
     }
   }

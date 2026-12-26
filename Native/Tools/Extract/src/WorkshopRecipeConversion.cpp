@@ -313,8 +313,8 @@ bool LegacyStats(const WorkshopStats& stats) {
 }
 
 bool LegacyBlade(const BladeResult& blade) {
-  return blade.legacy_id <= UINT8_MAX && LegacyStats(blade.stats) &&
-         blade.recovery_delay <= UINT8_MAX &&
+  return blade.legacy_id && *blade.legacy_id <= UINT8_MAX &&
+         LegacyStats(blade.stats) && blade.recovery_delay <= UINT8_MAX &&
          blade.attack_shape <= kShapeMask &&
          blade.attack_angle <= (UINT8_MAX >> kAngleShift);
 }
@@ -328,7 +328,8 @@ std::expected<void, std::string> CheckLegacyRecords(
     }
   }
   for (const auto& piece : table.pieces) {
-    if (!LegacyStats(piece.stats)) {
+    if (!piece.legacy_id || *piece.legacy_id > UINT8_MAX ||
+        !LegacyStats(piece.stats)) {
       return std::unexpected(std::format(
           "result '{}' exceeds a legacy SYD record field", piece.id));
     }
@@ -336,8 +337,9 @@ std::expected<void, std::string> CheckLegacyRecords(
   return {};
 }
 
-void PutBlade(std::span<std::byte> record, const BladeResult& blade) {
-  PutByte(record, kBladeIdByte, blade.legacy_id);
+void PutBlade(std::span<std::byte> record, const BladeResult& blade,
+              std::uint32_t legacy) {
+  PutByte(record, kBladeIdByte, legacy);
   PutByte(record, kBladeModelByte, blade.model);
   PutByte(record, kBladeCategoryByte, blade.category);
   PutByte(record, kBladeDamageTypeByte, blade.damage_type);
@@ -354,8 +356,9 @@ void PutBlade(std::span<std::byte> record, const BladeResult& blade) {
           blade.attack_shape | (blade.attack_angle << kAngleShift));
 }
 
-void PutPiece(std::span<std::byte> record, const PieceResult& piece) {
-  PutByte(record, kPieceIdByte, piece.legacy_id);
+void PutPiece(std::span<std::byte> record, const PieceResult& piece,
+              std::uint32_t legacy) {
+  PutByte(record, kPieceIdByte, legacy);
   PutByte(record, kPieceModelByte, piece.model);
   PutByte(record, kPieceCategoryByte, piece.category);
   PutByte(record, kPieceGemSlotsByte, piece.gem_slots);
@@ -439,12 +442,12 @@ std::expected<void, std::string> WriteTables(
 
 std::expected<std::vector<std::byte>, std::string> EncodeSydBladeRecord(
     const BladeResult& blade) {
-  if (!LegacyBlade(blade)) {
+  if (!blade.legacy_id || !LegacyBlade(blade)) {
     return std::unexpected(
         std::format("result '{}' exceeds a legacy SYD record field", blade.id));
   }
   std::vector<std::byte> bytes(LayoutOf(WorkshopKind::kBlade).record_bytes);
-  PutBlade(bytes, blade);
+  PutBlade(bytes, blade, *blade.legacy_id);
   return bytes;
 }
 
@@ -533,11 +536,11 @@ std::expected<std::vector<std::byte>, std::string> EncodeSydRecipes(
   const std::span<std::byte> records = bytes.subspan(syd.offsets[2]);
   for (std::size_t index = 0; index < table.blades.size(); ++index) {
     PutBlade(records.subspan(index * layout.record_bytes, layout.record_bytes),
-             table.blades[index]);
+             table.blades[index], static_cast<std::uint32_t>(index));
   }
   for (std::size_t index = 0; index < table.pieces.size(); ++index) {
     PutPiece(records.subspan(index * layout.record_bytes, layout.record_bytes),
-             table.pieces[index]);
+             table.pieces[index], static_cast<std::uint32_t>(index));
   }
   if (auto restored = PutReserved(table.kind, records, reserved); !restored) {
     return std::unexpected(restored.error());
@@ -617,7 +620,8 @@ std::expected<TableConversionReport, std::string> ConvertDiscTables(
     if (*manifest) {
       const auto version =
           (**manifest).converters.find(kSydRecipeConverterName);
-      if (version != (**manifest).converters.end() && version->second == 1) {
+      if (version != (**manifest).converters.end() && version->second >= 1 &&
+          version->second < kSydRecipeConverterVersion) {
         auto upgraded = UpgradeWorkshopRecipeSchema(root);
         if (!upgraded) return std::unexpected(upgraded.error());
       }

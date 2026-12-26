@@ -502,6 +502,42 @@ TEST_CASE(
         items::Durability{UINT16_MAX - 1, UINT16_MAX - 1, 8, 11});
 }
 
+TEST_CASE("Combining native shields binds the result's own item appearance",
+          "[menu-setup][workshop][native-item-identity]") {
+  constexpr auto kShield = Content::ItemKind::kShield;
+  const auto catalog = Content::ItemCatalog::Create({
+      {.id = "shield.one", .kind = kShield, .model = "model.weapon.first"},
+      {.id = "shield.two", .kind = kShield, .model = "model.weapon.second"},
+      {.id = "shield.result", .kind = kShield, .model = "model.weapon.third"},
+  });
+  if (!catalog) FAIL(catalog.error());
+  Content::WorkshopRecipeTable table;
+  table.kind = Content::WorkshopKind::kShield;
+  for (const auto& item : catalog->Definitions()) {
+    table.pieces.push_back(
+        {.id = item.id, .category = 1, .gem_slots = 2, .stats = {}});
+  }
+  table.pairs = {{"shield.one", "shield.two", "shield.result"}};
+  table.materials = {
+      {"material.bronze", 0, "material.iron", 0, "material.bronze"}};
+  const auto book = setup::BuildRecipeBook(table);
+  if (!book) FAIL(book.error());
+  const items::ArmorItem first{
+      .definition = "shield.one", .category = 1, .material = "material.bronze"};
+  const items::ArmorItem second{
+      .definition = "shield.two", .category = 1, .material = "material.iron"};
+  const auto combined = Combined(setup::BuildCombinedShield(
+      first, second, *book, TestBonuses(), *catalog));
+  CHECK(combined.definition == "shield.result");
+  CHECK(combined.gem_capacity == 2);
+  const auto ref = catalog->Find(combined.definition);
+  if (!ref) FAIL("result did not name a shared item");
+  const auto appearance = catalog->Appearance(*ref, combined.material);
+  if (!appearance) FAIL(appearance.error());
+  CHECK(appearance->model == "model.weapon.third");
+  CHECK(appearance->palette == "material.bronze");
+}
+
 TEST_CASE("Workshop slot history pops the latest selection first",
           "[menu][menu-setup]") {
   constexpr int kLatest = static_cast<int>(setup::kSlotHistoryCount);

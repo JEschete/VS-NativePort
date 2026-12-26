@@ -840,6 +840,27 @@ TEST_CASE("Recipe labels use item names with the original equipment offset",
         (kind == content::WorkshopKind::kBlade ? "A + A -> A" : "B + B -> B"));
 }
 
+TEST_CASE("Native recipe captions never borrow the empty record's name",
+          "[asset-labels][workshop-authoring]") {
+  ModelRoot root({RecipeNames()});
+  const auto kind = content::WorkshopKind::kBlade;
+  content::WorkshopRecipeTable table;
+  table.blades = {{.id = "blade.none", .legacy_id = 0, .stats = {}},
+                  {.id = "blade.practice", .category = 1, .stats = {}}};
+  table.pairs = {{"blade.practice", "blade.practice", "blade.practice"}};
+  WriteWorkshop(root.Root(), table);
+  REQUIRE(extract::LabelNativeAssets(root.Root()));
+  const auto results = Required(content::ParseCsv(
+      Read(root.Root(), content::WorkshopTablePath(
+                            kind, content::WorkshopTablePart::kResults)),
+      "results"));
+  CHECK(results.at(1).fields.at(1) == "Empty result");
+  CHECK(results.at(2).fields.at(1) == "blade.practice");
+  CHECK(ReadRecipe(root.Root(), kind) == table);
+  CHECK(Required(extract::UpgradeWorkshopAuthoring(root.Root())).renamed == 0);
+  CHECK(ReadRecipe(root.Root(), kind) == table);
+}
+
 TEST_CASE("Workshop result names label the weapon models they show",
           "[asset-labels]") {
   const auto kind =
@@ -1387,17 +1408,17 @@ TEST_CASE("Incremental recipe conversion keeps authored IDs and import records",
   auto table =
       VS::test_support::FullWorkshopTable(content::WorkshopKind::kBlade);
   for (auto& blade : table.blades) {
-    blade.id = "blade.fixture-" + std::to_string(blade.legacy_id);
+    if (!blade.legacy_id) FAIL("missing blade import alias");
+    blade.id = "blade.fixture-" + std::to_string(*blade.legacy_id);
   }
   auto placeholder = WithUntitledTail().blades.back();
-  placeholder.legacy_id = static_cast<std::uint32_t>(table.blades.size() - 1);
-  placeholder.id = content::LegacyWorkshopResultId(
-      content::LayoutOf(table.kind), placeholder.legacy_id);
+  const auto last = static_cast<std::uint32_t>(table.blades.size() - 1);
+  placeholder.legacy_id = last;
+  placeholder.id =
+      content::LegacyWorkshopResultId(content::LayoutOf(table.kind), last);
   table.blades.back() = placeholder;
   std::ranges::copy(std::span(names.bytes).subspan(3 * kNameWidth, kNameWidth),
-                    std::span(names.bytes)
-                        .subspan(placeholder.legacy_id * kNameWidth)
-                        .begin());
+                    std::span(names.bytes).subspan(last * kNameWidth).begin());
   const extract::SourceFile source{
       .path = "MENU/BLADE.SYD",
       .bytes = Required(extract::EncodeSydRecipes(table))};

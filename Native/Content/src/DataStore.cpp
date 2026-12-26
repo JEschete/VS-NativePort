@@ -626,6 +626,10 @@ std::expected<CatalogRecords, std::string> ReadCatalogGraph(
     if (!manifest) return std::unexpected("item catalog without a manifest");
     auto models = ValidateItemModels(*records->items, *manifest);
     if (!models) return std::unexpected(models.error());
+    if (records->recipes) {
+      auto workshop = CheckWorkshopItems(*records->recipes, *records->items);
+      if (!workshop) return std::unexpected(workshop.error());
+    }
     for (const auto& item : records->items->Definitions()) {
       if (!item.use_action.empty() &&
           (!records->actions ||

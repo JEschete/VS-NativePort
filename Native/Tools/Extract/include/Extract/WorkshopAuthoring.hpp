@@ -38,8 +38,8 @@ struct WorkshopImport {
 // record-byte columns move to the import file and the schemas are refreshed.
 [[nodiscard]] std::expected<WorkshopAuthoringReport, std::string>
 UpgradeWorkshopAuthoring(const std::filesystem::path& root);
-// Version 1 -> 2 schema upgrade only. Rewrites old material enum aliases in
-// owned tables and selected layers; retains all identities, labels and edits.
+// Upgrade versions 1 and 2 without renaming results. Rewrite old material
+// aliases in owned tables and selected layers; retain identities and edits.
 [[nodiscard]] std::expected<std::size_t, std::string>
 UpgradeWorkshopRecipeSchema(const std::filesystem::path& root);
 

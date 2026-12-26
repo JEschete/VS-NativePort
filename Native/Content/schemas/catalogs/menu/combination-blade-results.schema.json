@@ -12,7 +12,7 @@
     {
       "name": "id",
       "type": "id",
-      "description": "Semantic result id; pairs name it."
+      "description": "Shared item definition ID; pairs name it."
     },
     {
       "name": "display_name",
@@ -25,14 +25,16 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 4294967295,
-      "description": "Import record provenance and compatibility alias only; never a native lookup index. Offline SYD export requires contiguous byte-sized ids."
+      "optional": true,
+      "description": "Original record alias. Leave empty for a native-only result. Offline SYD export requires contiguous byte-sized ids."
     },
     {
       "name": "model",
       "type": "integer",
       "minimum": 0,
       "maximum": 255,
-      "description": "The combined blade's WEP model number: OBJ/<two hex digits>.WEP, converted to models/weapons/<two hex digits>.gltf; the file names the number in hex, so 22 is models/weapons/16.gltf."
+      "optional": true,
+      "description": "Original model byte for SYD export. Leave empty for a native-only result; the item definition selects the model."
     },
     {
       "name": "category",

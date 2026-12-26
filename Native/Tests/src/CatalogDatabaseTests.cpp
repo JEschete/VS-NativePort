@@ -7361,6 +7361,33 @@ TEST_CASE("Layers merge fields by legacy aliases and report precedence",
   CHECK(Recipes(Load(root)).tables == recipes.tables);
 }
 
+TEST_CASE("Layered workshop results without aliases coexist with record zero",
+          "[catalog-layers][workshop][native-item-identity]") {
+  WorkshopRecipeRoot root;
+  Prepare(root);
+  Layers(root);
+  Patch(root, "patch", WorkshopTablePart::kResults,
+        "id,category,damage_type,cost_type,cost,recovery_delay,strength,"
+        "intelligence,agility,range,range_y,range_z,attack_shape,attack_angle,_"
+        "op\n"
+        "blade.zinc,dagger,edged,risk,1,0,42,0,0,1,0,1,ellipsoid,0,add\n"
+        "blade.ash,dagger,edged,risk,1,0,37,0,0,1,0,1,ellipsoid,0,add\n");
+  Patch(root, "mod", WorkshopTablePart::kPairs,
+        "first,second,result,_op\nblade-001,blade.zinc,blade.ash,add\n");
+  const auto recipes = Recipes(Load(root));
+  const auto& table = recipes.Of(WorkshopKind::kBlade);
+  REQUIRE(table.blades.size() >= 3);
+  CHECK(table.blades.front().legacy_id == 0);
+  CHECK(table.blades[table.blades.size() - 2].id == "blade.zinc");
+  CHECK(table.blades.back().id == "blade.ash");
+  CHECK_FALSE(table.blades.back().legacy_id);
+  const auto book = setup::BuildRecipeBook(table);
+  if (!book) FAIL(book.error());
+  CHECK(book->results.at({"blade.battle-knife", "blade.zinc"}) == "blade.ash");
+  CHECK(book->blades.at("blade.ash").strength == 37);
+  CHECK(Recipes(Load(root)).tables == recipes.tables);
+}
+
 TEST_CASE("A layered recipe reaches the production workshop book",
           "[catalog-layers][workshop]") {
   content::DataStore::ScopedOverride restore;

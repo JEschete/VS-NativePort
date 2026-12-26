@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,7 +23,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kSydRecipeConverterName = "syd-recipe-csv";
-inline constexpr std::uint32_t kSydRecipeConverterVersion = 2;
+inline constexpr std::uint32_t kSydRecipeConverterVersion = 3;
 inline constexpr std::string_view kWorkshopTableDirectory = "catalogs/menu";
 
 enum class WorkshopKind : std::uint8_t { kBlade, kShield, kArmor };
@@ -82,7 +83,7 @@ struct WorkshopStats {
 // A combined blade's record (BLADE.SYD, _combineBlades' info).
 struct BladeResult {
   std::string id;
-  std::uint32_t legacy_id = 0;
+  std::optional<std::uint32_t> legacy_id{};
   std::uint8_t model = 0;
   std::uint8_t category = 0;
   std::uint8_t damage_type = 0;
@@ -103,7 +104,7 @@ struct BladeResult {
 // _armorInfo).
 struct PieceResult {
   std::string id;
-  std::uint32_t legacy_id = 0;
+  std::optional<std::uint32_t> legacy_id{};
   std::uint8_t model = 0;
   std::uint8_t category = 0;
   std::uint8_t gem_slots = 0;
@@ -133,8 +134,7 @@ struct MaterialRule {
   bool operator==(const MaterialRule&) const = default;
 };
 
-// One kind's tables: results sorted by legacy_id (blades for kBlade, pieces
-// otherwise), pairs and materials in their tables' order.
+// Imported results in legacy_id order, then native-only rows in authored order.
 struct WorkshopRecipeTable {
   WorkshopKind kind = WorkshopKind::kBlade;
   std::vector<BladeResult> blades;
@@ -198,6 +198,11 @@ struct WorkshopRecipeCatalog {
 // separately.
 [[nodiscard]] std::expected<void, std::string> CheckSharedWorkshopResults(
     const WorkshopRecipeCatalog& catalog);
+class ItemCatalog;
+[[nodiscard]] std::expected<void, std::string> CheckWorkshopItem(
+    const ItemCatalog& items, std::string_view id, WorkshopKind kind);
+[[nodiscard]] std::expected<void, std::string> CheckWorkshopItems(
+    const WorkshopRecipeCatalog& recipes, const ItemCatalog& items);
 // Reads and checks every kind's tables under `root`.
 [[nodiscard]] std::expected<WorkshopRecipeCatalog, std::string>
 LoadWorkshopRecipes(const std::filesystem::path& root);

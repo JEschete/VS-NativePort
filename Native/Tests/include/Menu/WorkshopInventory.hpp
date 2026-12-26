@@ -27,8 +27,14 @@ inline std::string Definition(std::uint32_t legacy) {
 
 inline content::WorkshopRecipeTable RecipeTable(content::WorkshopKind kind) {
   auto table = VS::test_support::FullWorkshopTable(kind);
-  for (auto& blade : table.blades) blade.id = Definition(blade.legacy_id);
-  for (auto& piece : table.pieces) piece.id = Definition(piece.legacy_id + 126);
+  for (auto& blade : table.blades) {
+    if (!blade.legacy_id) FAIL("missing blade import alias");
+    blade.id = Definition(*blade.legacy_id);
+  }
+  for (auto& piece : table.pieces) {
+    if (!piece.legacy_id) FAIL("missing piece import alias");
+    piece.id = Definition(*piece.legacy_id + 126);
+  }
   return table;
 }
 
