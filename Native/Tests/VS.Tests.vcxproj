@@ -150,6 +150,7 @@
     <ClCompile Include="src\CombatLabTraceTests.cpp" />
     <ClCompile Include="src\CombatTestCases.cpp" />
     <ClCompile Include="src\CombatTests.cpp" />
+    <ClCompile Include="src\CompactFontTests.cpp" />
     <ClCompile Include="src\ConditionSnapshotTests.cpp" />
     <ClCompile Include="src\ContainerCapacityLiveTests.cpp" />
     <ClCompile Include="src\ContainerCapacityModuleTests.cpp" />
@@ -559,6 +560,7 @@
     <ClCompile Include="..\Tools\Extract\src\BackgroundAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioBankConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\CompactFontConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ConversionManifestWriter.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ConverterBatch.cpp" />
     <ClCompile Include="..\Tools\Extract\src\DisConversion.cpp" />
@@ -695,6 +697,7 @@
     <ClInclude Include="include\TestSupport\BattleCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\ChannelWarnings.hpp" />
     <ClInclude Include="include\TestSupport\ColdReadJsonEdits.hpp" />
+    <ClInclude Include="include\TestSupport\CompactFontFixture.hpp" />
     <ClInclude Include="include\TestSupport\EffectBehaviors.hpp" />
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp" />
     <ClInclude Include="include\TestSupport\EndingDisplayRecorder.hpp" />

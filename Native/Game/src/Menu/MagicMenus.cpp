@@ -272,7 +272,7 @@ bool DrawRankColumn(RankTarget& target, int level, int selected, int count,
   RankTextQueue text(target.text);
   const auto label = kRankLabels[locked ? kRankColumns : level];
   if (!Render::DrawCompactText(
-          text, target.font, label,
+          text, *target.font, label,
           Render::PackScreenWord(
               (locked ? kLockedTextX : kRankTextX) + level * kRankSpacing,
               kRankTextY),
@@ -382,13 +382,7 @@ std::optional<int> HandleRanks(SpellMenuState& state, MenuHost& host) {
     return std::nullopt;
   }
   auto target = host.RankDrawing();
-  constexpr std::size_t kRequiredWidths = 28;
-  constexpr std::size_t kRequiredTrims = 77;
-  constexpr std::size_t kRequiredIndices = 55;
-  if (!target || target->brightness.size() <= kBlinkMask ||
-      target->font.widths.size() < kRequiredWidths ||
-      target->font.left_trim.size() < kRequiredTrims ||
-      target->font.indices.size() < kRequiredIndices) {
+  if (!target || target->brightness.size() <= kBlinkMask || !target->font) {
     return Refuse(host, "Magic rank drawing target or font tables are missing");
   }
   for (int level = 0; level < kRankColumns; ++level) {

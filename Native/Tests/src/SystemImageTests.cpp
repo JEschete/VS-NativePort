@@ -18,9 +18,9 @@
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/SystemImages.hpp"
+#include "Extract/CompactFontConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/SystemImageConversion.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
@@ -74,14 +74,19 @@ std::string LoadingFile() {
 }
 
 void WriteSources(const ScratchDataRoot& root, const std::string& battle,
-                  const std::string& loading) {
+                  const std::string& loading, std::string_view program = {}) {
   root.Write("disc/BATTLE/SYSTEM.DAT", battle);
   root.Write("disc/SLUS_010.40", loading);
-  root.Write(content::DataStore::ManifestName,
-             std::format("lba\tsize\tform\tpath\n"
-                         "100\t{}\traw\tBATTLE/SYSTEM.DAT\n"
-                         "250\t{}\traw\tSLUS_010.40\n",
-                         battle.size(), loading.size()));
+  auto entries = std::format(
+      "lba\tsize\tform\tpath\n"
+      "100\t{}\traw\tBATTLE/SYSTEM.DAT\n"
+      "250\t{}\traw\tSLUS_010.40\n",
+      battle.size(), loading.size());
+  if (!program.empty()) {
+    root.Write("disc/BATTLE/BATTLE.PRG", program);
+    entries += std::format("500\t{}\traw\tBATTLE/BATTLE.PRG\n", program.size());
+  }
+  root.Write(content::DataStore::ManifestName, entries);
 }
 
 content::ConversionManifest Manifest(const fs::path& root) {
@@ -170,9 +175,13 @@ TEST_CASE(
   auto system = BattleFile();
   constexpr std::size_t kGlyph = 'A' - ' ';
   std::fill_n(system.begin() + 40 + 76 * 128, 20 * 128, '\x11');
-  WriteSources(data, system, LoadingFile());
+  std::string program(
+      extract::kCompactMetricsOffset + extract::kCompactMetricsBytes, '\0');
+  program.at(extract::kCompactMetricsOffset + 172 + kGlyph / 2) = 0x10;
+  WriteSources(data, system, LoadingFile(), program);
   const auto& root = data.Root();
   RequireImage(extract::ConvertDiscSystemImages(root, false));
+  REQUIRE(extract::ConvertCompactFont(root, false));
   auto primary = RequireImage(content::LoadConvertedImageById(
       root, Manifest(root), "image.system.primary-font"));
   primary.image.palettes.at(14).at(1) = 0x7FFF;
@@ -182,10 +191,7 @@ TEST_CASE(
   data.Open();
   VS::combat_lab::Canvas canvas;
   canvas.Clear();
-  auto& width = VS::Render::compactGlyphWidths[kGlyph / 2];
-  const auto original = std::exchange(width, 0x10);
   canvas.Text(0, 0, "A", 0xFFFFFFFF);
-  width = original;
   CHECK(canvas.Pixels()[0] == 0xFFFFFFFF);
 }
 

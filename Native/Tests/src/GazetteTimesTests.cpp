@@ -15,8 +15,8 @@
 
 #include "Menu/Score/GazetteTimes.hpp"
 #include "Render/GameFont.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 namespace {
 namespace score = VS::Menu::Score;
@@ -69,6 +69,7 @@ class TrialHost final : public score::TimeTrialHost {
   std::int32_t cursor_reply = 257;
   int refusals = 0;
   bool rasterize = false;
+  VS::Content::CompactFont font = VS::test_support::FixedCompactFont();
   bool raster_succeeded = true;
   PacketQueue queue;
 
@@ -96,11 +97,9 @@ class TrialHost final : public score::TimeTrialHost {
     texts.push_back({std::string(text), x, y, color});
     if (rasterize) {
       raster_succeeded =
-          render::DrawCompactText(
-              queue,
-              {VS::Render::compactGlyphWidths, VS::Render::compactGlyphLeftTrim,
-               VS::Render::compactGlyphIndices},
-              text, std::bit_cast<std::int32_t>(fw::PackXy(x, y)), color) &&
+          render::DrawCompactText(queue, font, text,
+                                  std::bit_cast<std::int32_t>(fw::PackXy(x, y)),
+                                  color) &&
           raster_succeeded;
     }
   }
@@ -145,30 +144,6 @@ struct TrialFixture {
   }
 };
 
-// Pin every global compact-font input independently of earlier module tests.
-struct GlyphTables {
-  decltype(std::to_array(VS::Render::compactGlyphWidths)) widths =
-      std::to_array(VS::Render::compactGlyphWidths);
-  decltype(std::to_array(VS::Render::compactGlyphLeftTrim)) trim =
-      std::to_array(VS::Render::compactGlyphLeftTrim);
-  decltype(std::to_array(VS::Render::compactGlyphIndices)) indices =
-      std::to_array(VS::Render::compactGlyphIndices);
-
-  GlyphTables() {
-    std::ranges::fill(VS::Render::compactGlyphWidths, std::uint8_t{0x66});
-    std::ranges::fill(VS::Render::compactGlyphLeftTrim, std::uint8_t{0});
-    for (std::size_t index = 0; index < indices.size(); ++index) {
-      VS::Render::compactGlyphIndices[index] = static_cast<std::uint8_t>(index);
-    }
-  }
-  ~GlyphTables() {
-    std::ranges::copy(widths, VS::Render::compactGlyphWidths);
-    std::ranges::copy(trim, VS::Render::compactGlyphLeftTrim);
-    std::ranges::copy(indices, VS::Render::compactGlyphIndices);
-  }
-  GlyphTables(const GlyphTables&) = delete;
-  GlyphTables& operator=(const GlyphTables&) = delete;
-};
 }  // namespace
 
 TEST_CASE("F02828 FormatFastestClearTime copies only the no-clear label",
@@ -472,7 +447,6 @@ TEST_CASE(
     "F02831 RenderTimeTrialRecords produces actual bounded compact glyph "
     "packets",
     "[gazette-times]") {
-  GlyphTables glyphs;
   TrialFixture fixture;
   fixture.host.rasterize = true;
   CHECK(fixture.Render());
@@ -488,7 +462,6 @@ TEST_CASE(
 
 TEST_CASE("F02831 RenderTimeTrialRecords cannot overrun a full renderer queue",
           "[gazette-times]") {
-  GlyphTables glyphs;
   TrialFixture fixture;
   fixture.host.rasterize = true;
   fixture.host.queue.capacity = 1;

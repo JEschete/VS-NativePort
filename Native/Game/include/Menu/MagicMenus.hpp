@@ -68,7 +68,7 @@ enum class MenuSound : std::uint8_t { kLeave, kSelect, kInvalid, kChange };
 struct RankTarget {
   std::reference_wrapper<Render::PacketQueue> text;
   std::reference_wrapper<Render::PacketQueue> icons;
-  Render::CompactFontTables font;
+  const Content::CompactFont* font;
   std::span<const std::uint8_t> brightness;
 };
 

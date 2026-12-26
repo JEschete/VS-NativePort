@@ -786,8 +786,8 @@ Check LabelJsonFile(const fs::path& root, std::string_view file,
   // owners; a containing executable is not their display identity (#526).
   // A room's display_name is its area-map name, which its converter writes.
   if (schema == "vs.strings" || schema == "vs.font" ||
-      schema == "vs.text-contributions" || schema == "vs.room" ||
-      schema.ends_with("-import")) {
+      schema == "vs.compact-font" || schema == "vs.text-contributions" ||
+      schema == "vs.room" || schema.ends_with("-import")) {
     ++report.unchanged;
     return {};
   }

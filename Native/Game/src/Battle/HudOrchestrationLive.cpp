@@ -24,9 +24,9 @@
 #include "Menu/TextBox.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
@@ -67,12 +67,10 @@ std::uint32_t* CurrentChain(Render::LiveOrderingBase base, int layer) {
 bool DrawText(std::string_view text, std::int32_t position, int layer) {
   Render::LivePacketQueue queue(
       CurrentChain(Render::LiveOrderingBase::kScene, layer));
-  const bool drawn =
-      Render::DrawCompactText(queue,
-                              {.widths = VS::Render::compactGlyphWidths,
-                               .left_trim = VS::Render::compactGlyphLeftTrim,
-                               .indices = VS::Render::compactGlyphIndices},
-                              text, position, Render::kCompactTextGray);
+  const auto* font = Render::LiveCompactFont();
+  if (!font) Refuse("HUD compact font is not bound");
+  const bool drawn = Render::DrawCompactText(queue, *font, text, position,
+                                             Render::kCompactTextGray);
   if (!drawn) Refuse("HUD text has insufficient primitive capacity");
   return true;
 }

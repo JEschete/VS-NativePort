@@ -118,10 +118,9 @@ TEST_CASE("F00741 module callback remains a no-argument void leaf",
 TEST_CASE(
     "Ordinary BATTLE reload uses current font owners without resetting BSS",
     "[floating-label-rendering-module][F00727][F00728]") {
-  constexpr std::size_t kFontAndAtlasOwners = 7;
+  constexpr std::size_t kRemainingModuleOwners = 4;
   constexpr std::size_t kCapitalC = 'C' - ' ';
   constexpr std::uint8_t kSuccess = 2;
-  constexpr std::uint8_t kChangedCell = 255;
   f::ProductionTables tables;
   f::LiveFrame frame;
   auto& label = frame.labels.front();
@@ -131,14 +130,22 @@ TEST_CASE(
   b::DrawLiveAbilityTimingResult(kX, kY, &label);
   const auto baseline = frame.Traversal(f::kTextBucket);
   frame.ClearDraws();
-  VS::Render::compactGlyphIndices[kCapitalC] = kChangedCell;
-  b::DrawLiveAbilityTimingResult(kX, kY, &label);
-  CHECK(frame.Traversal(f::kTextBucket) != baseline);
-  tables.Reload();
+  {
+    auto edited = VS::test_support::StockCompactFont();
+    ++edited.glyphs.at(kCapitalC).x;
+    const VS::Render::ScopedLiveCompactFont binding(edited);
+    b::DrawLiveAbilityTimingResult(kX, kY, &label);
+    const auto changed = frame.Traversal(f::kTextBucket);
+    CHECK(changed != baseline);
+    tables.Reload();
+    frame.ClearDraws();
+    b::DrawLiveAbilityTimingResult(kX, kY, &label);
+    CHECK(frame.Traversal(f::kTextBucket) == changed);
+  }
   frame.ClearDraws();
   b::DrawLiveAbilityTimingResult(kX, kY, &label);
   CHECK(frame.Traversal(f::kTextBucket) == baseline);
   CHECK(f::Words(label) == before);
   CHECK(VS::Battle::floatingLabelCount == 1);
-  CHECK(tables.OwnerCount() == kFontAndAtlasOwners);
+  CHECK(tables.OwnerCount() == kRemainingModuleOwners);
 }

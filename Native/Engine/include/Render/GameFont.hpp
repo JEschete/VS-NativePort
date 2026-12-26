@@ -8,6 +8,10 @@
 
 #include "Render/UiPackets.hpp"
 
+namespace VS::Content {
+struct CompactFont;
+}
+
 // The menu and dialogue fonts. The variable-width font draws game-encoded
 // glyphs from a 21-glyph-wide sheet of 12x12 cells in two 189-glyph tables
 // with a FontStyle; the compact font draws ASCII through its width, kerning
@@ -50,14 +54,6 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
                            std::span<const std::uint8_t> glyph_widths,
                            std::uint32_t glyph, int x, int y);
 
-// The compact font's tables (Render/Text/CompactFont.cpp): two 4-bit widths a
-// byte, 2-bit kerning trims for each capital pair and the cell of each glyph.
-struct CompactFontTables {
-  std::span<const std::uint8_t> widths;
-  std::span<const std::uint8_t> left_trim;
-  std::span<const std::uint8_t> indices;
-};
-
 inline constexpr std::uint32_t kCompactTextGray = 0x808080;
 
 // BATTLE.PRG vs_battle_renderTextRawColor (5BF94.c:1345) and
@@ -67,7 +63,7 @@ inline constexpr std::uint32_t kCompactTextGray = 0x808080;
 // pen back one pixel; other characters past 'Z' are skipped. The text ends at
 // its first NUL. Returns false when a packet was dropped; the packets already
 // queued stay linked.
-bool DrawCompactText(PacketQueue& queue, const CompactFontTables& tables,
+bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,
                      std::string_view text, std::int32_t position,
                      std::uint32_t color);
 }  // namespace VS::Render

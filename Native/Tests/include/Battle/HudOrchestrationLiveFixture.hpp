@@ -21,9 +21,9 @@
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 namespace hud_orchestration_live_fixture {
 namespace b = VS::Battle;
@@ -77,15 +77,13 @@ class ProductionTables {
     }
     const std::vector<unsigned char> image{
         std::istreambuf_iterator<char>(stream), {}};
-    LoadFontsAndAnimation(image);
+    LoadAnimation(image);
     LoadShortcutRows(image);
     LoadStatusAndVitals(image);
   }
 
  private:
-  SavedArray<VS::Render::compactGlyphLeftTrim> trims_;
-  SavedArray<VS::Render::compactGlyphWidths> widths_;
-  SavedArray<VS::Render::compactGlyphIndices> indices_;
+  VS::Render::ScopedLiveCompactFont font_{VS::test_support::StockCompactFont()};
   SavedArray<VS::Menu::Framework::animationIndices> animation_;
   SavedArray<VS::Menu::Framework::rowAnimationSteps> steps_;
   SavedArray<VS::Battle::secondShortcutMarkerPositions> ability_markers_;
@@ -109,10 +107,7 @@ class ProductionTables {
   SavedArray<VS::Battle::upperStatusIconFlags> upper_status_;
   SavedArray<VS::Render::kStatGaugeColors> gauge_colors_;
 
-  void LoadFontsAndAnimation(std::span<const unsigned char> image) {
-    trims_.Load(image, 0x82F08, 172);
-    widths_.Load(image, 0x82FB4, 32);
-    indices_.Load(image, 0x82FD4, 60);
+  void LoadAnimation(std::span<const unsigned char> image) {
     animation_.Load(image, 0x8347C, 12);
     steps_.Load(image, 0x833C8, 20);
   }

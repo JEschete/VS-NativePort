@@ -33,8 +33,22 @@ The disc has 27 kinds of files. The "Source" column below names the files on the
 | `SE\EFFECT*.DAT` (102) | `audio\sfx\*.seq.json` (+ bank if embedded) | §6.5 | |
 | `ENDING\ENDING.XA` (1, 77 MB) | `audio\streams\xa\ENDING\ENDING.XA.flac` | converter `xa-flac` (§6.6) | jpsxdec |
 | `MOV\TITLE.STR` (1, 26 MB) | `disc\MOV\TITLE.STR.mkv` | converter `str-mkv` (§6.7) | ffmpeg `psxstr`, jpsxdec |
-| `BATTLE\SYSTEM.DAT` | `textures\system\*.png` + `.image.json` | HUD, menu, grids, effects, palettes and three font pages. `system-images` also imports the loading strip from `SLUS_010.40` to `textures\ui\loading.png`. Compact metrics remain separate | `SystemImages.hpp`, `Canvas.cpp` |
+| `BATTLE\SYSTEM.DAT` | `textures\system\*.png` + `.image.json` | HUD, menu, grids, effects, palettes and three font pages. `system-images` also imports the loading strip from `SLUS_010.40` to `textures\ui\loading.png` | `SystemImages.hpp`, `Canvas.cpp` |
+| `BATTLE\BATTLE.PRG` compact font | `text\fonts\compact.font.json` | [Compact HUD font](#compact-hud-font) | `CompactFont.hpp`, `compact-font.schema.json` |
 | `SLUS_010.40`, `*.PRG`, `GIM\SCREFF2.PRG` | Tier 1 tables only (code is already in `Native\`) | §4 | |
 | `license_data.dat`, `SYSTEM.CNF`, `ENDING\NULL.DAT`, 192 zero-byte and 65 one-byte zero placeholders | nothing (`drop`) | recorded in the manifest as `skipped: reason`. `DBGFNT.TIM` (a debug font no code reads) is converted and marked `unreferenced` (§1.1) | |
+
+#### Compact HUD font
+
+Run `VS.Extract compact-font <datadir>` after `system-images` to import
+`font.ui.compact`. Full extraction includes both steps. The nested `font` uses
+`vs.font`: key glyphs by character, set the rectangle in HUD pixels, and set
+`advance` independently. Invisible glyphs still advance. `kerning.AV` removes
+pixels from A's advance before V; omitted pairs remove none. `#` and `$` align
+text and `[` backs up one pixel. None of the three is an atlas cell.
+
+The game raises `*` one pixel. Combat Lab uses its baseline rows, no pair adjustment,
+and a four-pixel advance for missing cells. Both use the primary font palette at
+row 14. The original packed fields are checked only on import.
 
 Every row is identified (D25 inventory, 2026-11-21); open questions are listed per IMP issue. Settling a row's converter means reading the loader that consumes the file (the native port's loader, with the decomp as a cross-reference for original behaviour), then writing the converter. **No converter is written from community docs alone.** vstools, VagrantStoryImporter, GodHands and DataCrystal speed up understanding, but they are reference only (licenses: [TOOLS_INVENTORY.md](../TOOLS_INVENTORY.md)).

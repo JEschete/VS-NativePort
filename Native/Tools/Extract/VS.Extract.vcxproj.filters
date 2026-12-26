@@ -42,6 +42,9 @@
     <ClCompile Include="src\BestiaryConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\CompactFontConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ConversionManifestWriter.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -226,6 +229,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\BestiaryConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\CompactFontConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ConversionManifestWriter.hpp">

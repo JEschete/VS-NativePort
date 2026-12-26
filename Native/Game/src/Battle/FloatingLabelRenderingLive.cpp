@@ -16,9 +16,9 @@
 #include "Core/Diagnostics.hpp"
 #include "Render/Display.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiTexturedQuads.hpp"
 
@@ -35,11 +35,6 @@ constexpr std::uint8_t kFirstValueCaption = 3;
 constexpr std::size_t kValueCaptionCount = 6;
 constexpr std::size_t kLockedHeightSteps = 5;
 constexpr std::size_t kLockedPieceCount = 4;
-constexpr std::size_t kCompactCharacterCount = 60;
-constexpr std::size_t kCompactCapitalCount = 26;
-constexpr std::size_t kTrimsPerByte = 4;
-constexpr auto kCompactPairs = kCompactCapitalCount * kCompactCapitalCount;
-constexpr auto kCompactTrimBytes = kCompactPairs / kTrimsPerByte;
 constexpr std::string_view kBattleModule = "BATTLE/BATTLE.PRG";
 static_assert(sizeof(VS::Battle::FloatingLabel) == kLabelBytes);
 
@@ -56,7 +51,7 @@ void RequireDataOwner(const void* owner, std::size_t bytes) {
       return;
     }
   }
-  Refuse("Floating-label atlas or font has no bounded BATTLE data owner");
+  Refuse("Floating-label atlas has no bounded BATTLE data owner");
 }
 
 void RequireCaptionOwner() {
@@ -176,18 +171,13 @@ class LiveLabelRenderWorld final : public FloatingLabelRenderWorld {
   }
   bool DrawText(std::string_view text, FloatingLabelScreenPoint origin,
                 std::uint32_t color) override {
-    RequireDataOwner(VS::Render::compactGlyphWidths,
-                     kCompactCharacterCount / 2);
-    RequireDataOwner(VS::Render::compactGlyphLeftTrim, kCompactTrimBytes);
-    RequireDataOwner(VS::Render::compactGlyphIndices, kCompactCharacterCount);
-    const Render::CompactFontTables font{VS::Render::compactGlyphWidths,
-                                         VS::Render::compactGlyphLeftTrim,
-                                         VS::Render::compactGlyphIndices};
+    const auto* font = Render::LiveCompactFont();
+    if (!font) Refuse("Floating-label compact font is not bound");
     CheckedLabelQueue queue(kTextLayer);
     const auto position = static_cast<std::int32_t>(
         (static_cast<std::uint32_t>(origin.x) & kHalfMask) |
         (static_cast<std::uint32_t>(origin.y) << kHalfShift));
-    return Render::DrawCompactText(queue, font, text, position, color);
+    return Render::DrawCompactText(queue, *font, text, position, color);
   }
 };
 }  // namespace

@@ -28,8 +28,8 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
@@ -506,7 +506,6 @@ struct LiveFrameFixture {
       0x2088 / sizeof(std::uint32_t);
   static constexpr std::size_t kSceneEntry = 16;
   static constexpr std::uint32_t kFill = 0xDEADBEEF;
-  static constexpr std::uint8_t kGlyphWidths = 0x66;
 
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
@@ -522,12 +521,7 @@ struct LiveFrameFixture {
       VS::Render::GetLiveProjectionScreenOffset();
   VS::Actors::ActorRecord* saved_preview =
       VS::Actors::actorRecords[VS::Menu::Framework::kPreviewActorSlot];
-  decltype(std::to_array(VS::Render::compactGlyphLeftTrim)) saved_trim =
-      std::to_array(VS::Render::compactGlyphLeftTrim);
-  decltype(std::to_array(VS::Render::compactGlyphWidths)) saved_widths =
-      std::to_array(VS::Render::compactGlyphWidths);
-  decltype(std::to_array(VS::Render::compactGlyphIndices)) saved_indices =
-      std::to_array(VS::Render::compactGlyphIndices);
+  VS::test_support::CompactFontFixture compact;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kStorageWords, kFill);
   std::vector<std::uint32_t> ordering =
@@ -538,17 +532,9 @@ struct LiveFrameFixture {
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Actors::actorRecords[VS::Menu::Framework::kPreviewActorSlot] = nullptr;
-    std::ranges::fill(VS::Render::compactGlyphLeftTrim, std::uint8_t{0});
-    std::ranges::fill(VS::Render::compactGlyphWidths, kGlyphWidths);
-    for (std::size_t cell = 0; cell < saved_indices.size(); ++cell) {
-      VS::Render::compactGlyphIndices[cell] = static_cast<std::uint8_t>(cell);
-    }
     Reset();
   }
   ~LiveFrameFixture() {
-    std::ranges::copy(saved_trim, VS::Render::compactGlyphLeftTrim);
-    std::ranges::copy(saved_widths, VS::Render::compactGlyphWidths);
-    std::ranges::copy(saved_indices, VS::Render::compactGlyphIndices);
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_table;

@@ -13,11 +13,11 @@
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/SceneTimerLive.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Legacy::GpuWalkList;
 using VS::Legacy::nextPrim;
@@ -102,10 +102,7 @@ TEST_CASE("Default actor and weapon names retain encoded glyphs and controls",
 namespace {
 struct PuzzleTimerFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  decltype(std::to_array(VS::Render::compactGlyphWidths)) saved_widths =
-      std::to_array(VS::Render::compactGlyphWidths);
-  decltype(std::to_array(VS::Render::compactGlyphIndices)) saved_indices =
-      std::to_array(VS::Render::compactGlyphIndices);
+  VS::test_support::CompactFontFixture font;
   decltype(VS::Battle::puzzleTimerText) saved_text =
       VS::Battle::puzzleTimerText;
   char* saved_pointer = VS::Battle::puzzleTimerTextPointer;
@@ -123,19 +120,14 @@ struct PuzzleTimerFixture {
 
   PuzzleTimerFixture() {
     VS::Battle::puzzleTimerTextPointer = nullptr;
-    std::fill_n(VS::Render::compactGlyphWidths + 8, 6, 0x66);
-    for (int glyph = 0; glyph < 11; ++glyph) {
-      VS::Render::compactGlyphIndices[16 + glyph] =
-          static_cast<std::uint8_t>(glyph * 2);
+    for (char c = '0'; c <= ':'; ++c) {
+      font.metrics.glyphs.at(static_cast<std::size_t>(c - ' ')) = {
+          (c - '0') * 2, 76, 6, 10, 6, true};
     }
   }
 
   ~PuzzleTimerFixture() {
     VS::Render::FrameScratchpad() = saved_frame;
-    std::copy(saved_widths.begin(), saved_widths.end(),
-              VS::Render::compactGlyphWidths);
-    std::copy(saved_indices.begin(), saved_indices.end(),
-              VS::Render::compactGlyphIndices);
     std::copy(saved_text.begin(), saved_text.end(),
               VS::Battle::puzzleTimerText.begin());
     VS::Battle::puzzleTimerTextPointer = saved_pointer;

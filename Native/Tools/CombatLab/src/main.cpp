@@ -41,6 +41,7 @@
 #include "Platform/GameFiber.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/Device.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/PageSpace.hpp"
 #include "Save/NativeMenu.hpp"
 
@@ -735,6 +736,7 @@ class LiveSession {
   const Options& options_;
   Trace& trace_;
   Canvas canvas_;
+  Render::ScopedLiveCompactFont font_{canvas_.Metrics()};
   Editor editor_;
   Input::InputSystem& input_;
   Platform::ProgressWatchdog watchdog_;

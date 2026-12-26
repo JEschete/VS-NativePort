@@ -226,8 +226,10 @@ TEST_CASE("Terminal fixture loads production sequence font and queue resources",
   CHECK(std::ranges::all_of(
       VS::Content::legacyActorAssetRequests,
       [](const auto& request) { return request.asset_kind == 0; }));
-  CHECK(std::ranges::any_of(VS::Render::compactGlyphWidths,
-                            [](auto width) { return width != 0; }));
+  const auto* font = VS::Render::LiveCompactFont();
+  if (!font) FAIL("missing terminal compact font");
+  CHECK(std::ranges::any_of(
+      font->glyphs, [](const auto& cell) { return cell.advance != 0; }));
 }
 
 TEST_CASE("A preview's vertex displacement does not change its source model",

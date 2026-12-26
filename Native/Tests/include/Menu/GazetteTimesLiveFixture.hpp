@@ -34,10 +34,10 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Progress.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 namespace gazette_times_live_tests {
 namespace score = VS::Menu::Score;
@@ -65,9 +65,6 @@ inline auto TableOwners() {
   return std::array{BytesOf(score::timeAttacks),
                     BytesOf(score::timeAttackDescriptions),
                     BytesOf(score::miscInfo),
-                    BytesOf(VS::Render::compactGlyphLeftTrim),
-                    BytesOf(VS::Render::compactGlyphWidths),
-                    BytesOf(VS::Render::compactGlyphIndices),
                     BytesOf(VS::Render::variableFontGlyphWidths),
                     BytesOf(VS::Menu::Framework::gradientTopColors),
                     BytesOf(VS::Menu::Framework::gradientBottomColors),
@@ -224,19 +221,7 @@ struct TextRun {
 };
 
 inline char CompactCharacter(const Sprite& sprite) {
-  constexpr std::size_t kPrintedGlyphs = '[' - ' ';
-  for (std::size_t glyph = 0; glyph < kPrintedGlyphs; ++glyph) {
-    const std::uint32_t cell = VS::Render::compactGlyphIndices[glyph];
-    const std::uint32_t width =
-        (VS::Render::compactGlyphWidths[glyph / 2] >> ((glyph % 2) * 4)) & 15;
-    const std::uint32_t texture =
-        (cell & 0xFE) | ((76 + (cell & 1) * 10) << 8) | (0x37F6U << 16);
-    if (width != 0 && sprite.texture == texture &&
-        sprite.size == (width | (10U << 16))) {
-      return static_cast<char>(glyph + ' ');
-    }
-  }
-  throw std::runtime_error("Gazette Live output has an unknown atlas glyph");
+  return VS::test_support::StockCompactCharacter(sprite.texture, sprite.size);
 }
 
 struct RowObservation {
@@ -263,6 +248,8 @@ struct ObservableState {
 class Fixture {
  private:
   SavedInputs saved_;
+  VS::Render::ScopedLiveCompactFont compact_{
+      VS::test_support::StockCompactFont()};
   alignas(std::max_align_t)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 256> arena_{};
   VS::Core::Memory::ScopedLiveGameHeap heap_{arena_};

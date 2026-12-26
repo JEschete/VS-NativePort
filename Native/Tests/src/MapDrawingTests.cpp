@@ -28,10 +28,10 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/AreaScenes.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -885,15 +885,6 @@ class LiveMap {
 
   LiveMap() {
     std::memcpy(&saved_flags_, &VS::State::stateFlags, sizeof(saved_flags_));
-    std::memcpy(saved_trims_.data(), VS::Render::compactGlyphLeftTrim,
-                sizeof(saved_trims_));
-    std::memcpy(saved_widths_.data(), VS::Render::compactGlyphWidths,
-                sizeof(saved_widths_));
-    std::memcpy(saved_indices_.data(), VS::Render::compactGlyphIndices,
-                sizeof(saved_indices_));
-    std::memset(VS::Render::compactGlyphLeftTrim, 0, sizeof(saved_trims_));
-    std::memset(VS::Render::compactGlyphWidths, 0, sizeof(saved_widths_));
-    std::memset(VS::Render::compactGlyphIndices, 0, sizeof(saved_indices_));
     if (VS::Menu::TextBoxState* box = VS::Menu::LiveTextBox(0);
         box != nullptr) {
       saved_box_ = *box;
@@ -922,12 +913,6 @@ class LiveMap {
   LiveMap& operator=(LiveMap&&) = delete;
   ~LiveMap() {
     std::memcpy(&VS::State::stateFlags, &saved_flags_, sizeof(saved_flags_));
-    std::memcpy(VS::Render::compactGlyphLeftTrim, saved_trims_.data(),
-                sizeof(saved_trims_));
-    std::memcpy(VS::Render::compactGlyphWidths, saved_widths_.data(),
-                sizeof(saved_widths_));
-    std::memcpy(VS::Render::compactGlyphIndices, saved_indices_.data(),
-                sizeof(saved_indices_));
     if (VS::Menu::TextBoxState* box = VS::Menu::LiveTextBox(0);
         box != nullptr) {
       *box = saved_box_;
@@ -989,12 +974,8 @@ class LiveMap {
   Restore<map::AreaMapState> area_{map::AreaMap()};
   Restore<std::int16_t> door_{VS::Field::enteredDoorId};
   VS::State::StateFlags saved_flags_{};
-  std::array<std::uint8_t, sizeof(VS::Render::compactGlyphLeftTrim)>
-      saved_trims_{};
-  std::array<std::uint8_t, sizeof(VS::Render::compactGlyphWidths)>
-      saved_widths_{};
-  std::array<std::uint8_t, sizeof(VS::Render::compactGlyphIndices)>
-      saved_indices_{};
+  const VS::Content::CompactFont empty_font_{};
+  VS::Render::ScopedLiveCompactFont font_{empty_font_};
   VS::Menu::TextBoxState saved_box_{};
 };
 

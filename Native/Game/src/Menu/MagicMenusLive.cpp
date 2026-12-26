@@ -31,7 +31,7 @@
 #include "Menu/MagicTerminal.hpp"
 #include "Menu/MagicTerminalLive.hpp"
 #include "Menu/Sounds.hpp"
-#include "Render/Text/CompactFont.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/StateFlags.hpp"
 
@@ -231,11 +231,7 @@ class LiveHost final : public MenuHost {
         {.base = Framework::LayerBase::kOverlay, .slot = 0});
     auto& icon_queue =
         context_.host.Queue({.base = Framework::LayerBase::kScene, .slot = -1});
-    return RankTarget{text_queue,
-                      icon_queue,
-                      {.widths = VS::Render::compactGlyphWidths,
-                       .left_trim = VS::Render::compactGlyphLeftTrim,
-                       .indices = VS::Render::compactGlyphIndices},
+    return RankTarget{text_queue, icon_queue, Render::LiveCompactFont(),
                       brightness.first(kBlinkSteps)};
   }
   bool SchoolUnlocked(School school) override {

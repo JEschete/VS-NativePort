@@ -21,10 +21,10 @@
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 namespace VS::test_support::floating_label_rendering {
 inline constexpr std::size_t kLabelCapacity = 32;
@@ -89,6 +89,7 @@ class ProductionTables {
     void* target = nullptr;
     std::size_t capacity = 0;
   };
+  Render::ScopedLiveCompactFont font_{StockCompactFont()};
   std::vector<unsigned char> image_;
   std::vector<Owner> backups_;
 
@@ -100,12 +101,6 @@ class ProductionTables {
                       sizeof(VS::Battle::lockedLabelHalfHeights)},
         ExpectedOwner{VS::Battle::lockedLabelPieces.data(),
                       sizeof(VS::Battle::lockedLabelPieces)},
-        ExpectedOwner{VS::Render::compactGlyphLeftTrim,
-                      sizeof(VS::Render::compactGlyphLeftTrim)},
-        ExpectedOwner{VS::Render::compactGlyphWidths,
-                      sizeof(VS::Render::compactGlyphWidths)},
-        ExpectedOwner{VS::Render::compactGlyphIndices,
-                      sizeof(VS::Render::compactGlyphIndices)},
         ExpectedOwner{VS::Render::variableFontGlyphWidths,
                       sizeof(VS::Render::variableFontGlyphWidths)}};
     for (const auto& owner : expected) {

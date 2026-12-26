@@ -53,6 +53,10 @@ RUNTIME_CONVERTER = re.compile(
 )
 # A table output is not evidence that its entire containing executable migrated.
 SECTION_CONVERTERS = {
+    "compact-font-json": (
+        "BATTLE/BATTLE.PRG", "font.ui.compact",
+        "G00149-G00151 at 0x82F08-0x8300F; ordered capital-pair trims and compact glyph advances and cells",
+    ),
     "action-category-csv": (
         "BATTLE/BATTLE.PRG", "catalog.battle.action-categories",
         "G00019-G00023 at 0x7F984, 96 source bytes; 16 categories from five per-category tables; "
@@ -236,6 +240,7 @@ DECODERS = {
     "status-csv": "Extract::DecodeStatus",
     "action-csv": "Extract::DecodeActions",
     "ending-results-csv": "Extract::DecodeEndingResults",
+    "compact-font-json": "Extract::DecodeCompactMetrics",
     "credits-font-csv": "Extract::DecodeCreditsFont",
     "credits-timeline-json": "Extract::DecodeCreditsTimeline",
     "save-screen": "Extract::DecodeSaveScreen",
@@ -274,6 +279,10 @@ DECODERS = {
 }
 # The disc-corpus tests that prove each converter preserves its sources (ASSET_PIPELINE section 7).
 EVIDENCE = {
+    "compact-font-json": (
+        "Compact font reproduces every packed width cell and capital pair",
+        "Five seeded compact glyph edits survive reimport without repacking",
+    ),
     "action-category-csv": (
         "Action category configured disc and persisted provenance reload all 16 categories exactly",
     ),

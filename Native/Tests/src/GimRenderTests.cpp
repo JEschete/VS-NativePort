@@ -41,10 +41,10 @@
 #include "Render/Render.hpp"
 #include "Render/ScaledFont.hpp"
 #include "Render/ScaledFontLive.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -97,10 +97,8 @@ int Tests_CompactTextAndGaugeLinks(void) {
   std::uint32_t storage[64] = {0};
   std::uint32_t ordering = 0xFFFFFF;
   const VS::Render::FrameScratch saved = VS::Render::FrameScratchpad();
-  const unsigned char saved_width = VS::Render::compactGlyphWidths[16];
-  const unsigned char saved_index = VS::Render::compactGlyphIndices[33];
-  VS::Render::compactGlyphWidths[16] = 0x60;
-  VS::Render::compactGlyphIndices[33] = 0;
+  VS::test_support::CompactFontFixture font;
+  font.metrics.glyphs.at('A' - ' ') = {0, 76, 6, 10, 6, true};
   // The Live queue reserves its packets inside the current frame's buffer.
   void* const saved_buffer =
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
@@ -119,8 +117,6 @@ int Tests_CompactTextAndGaugeLinks(void) {
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
   passed = passed && nextPrim(&ordering) == storage && (ordering >> 24) == 0 &&
            GpuWalkList(&ordering) == 2;
-  VS::Render::compactGlyphWidths[16] = saved_width;
-  VS::Render::compactGlyphIndices[33] = saved_index;
   VS::Render::FrameScratchpad() = saved;
   return passed;
 }

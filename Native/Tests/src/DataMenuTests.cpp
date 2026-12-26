@@ -29,11 +29,11 @@
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "State/PlayTime.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 #include "Title/SaveFiles.hpp"
 
 using VS::Legacy::ClearOTagR;
@@ -118,25 +118,12 @@ struct ClockFixture {
   int saved_framebuffer = VS::Render::frameBuf;
   VS::State::PlayTime saved_time = VS::State::playTime;
   std::uint32_t saved_random = VS::Core::interfaceRandomState;
-  std::array<std::uint8_t, 264> saved_trim{};
-  std::array<std::uint8_t, 92> saved_widths{};
-  std::array<std::uint8_t, 60> saved_indices{};
+  VS::test_support::CompactFontFixture compact;
   std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
       0x20000 / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 32> ordering{};
 
   ClockFixture() {
-    std::copy_n(VS::Render::compactGlyphLeftTrim, saved_trim.size(),
-                saved_trim.begin());
-    std::copy_n(VS::Render::compactGlyphWidths, saved_widths.size(),
-                saved_widths.begin());
-    std::copy_n(VS::Render::compactGlyphIndices, saved_indices.size(),
-                saved_indices.begin());
-    std::fill_n(VS::Render::compactGlyphLeftTrim, saved_trim.size(), 0);
-    std::fill_n(VS::Render::compactGlyphWidths, saved_widths.size(), 0x66);
-    for (size_t index = 0; index < saved_indices.size(); ++index) {
-      VS::Render::compactGlyphIndices[index] = static_cast<std::uint8_t>(index);
-    }
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     // The live chain lookups only accept the frame's own ordering table.
@@ -148,12 +135,6 @@ struct ClockFixture {
   }
 
   ~ClockFixture() {
-    std::copy(saved_trim.begin(), saved_trim.end(),
-              VS::Render::compactGlyphLeftTrim);
-    std::copy(saved_widths.begin(), saved_widths.end(),
-              VS::Render::compactGlyphWidths);
-    std::copy(saved_indices.begin(), saved_indices.end(),
-              VS::Render::compactGlyphIndices);
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_table;

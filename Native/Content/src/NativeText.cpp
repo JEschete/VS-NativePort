@@ -16,6 +16,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/NativeTextJson.hpp"
 
 namespace VS::Content {
 namespace {
@@ -38,8 +39,9 @@ constexpr std::string_view kSpacingPrefix = "spacing:";
 constexpr std::string_view kPalettePrefix = "palette:slot=";
 constexpr std::string_view kCurrentPaletteBank = ",bank=current";
 constexpr std::uint32_t kPaletteSlotCount = 4;
+}  // namespace
 
-std::expected<JsonDocument, std::string> ParseDocument(
+std::expected<JsonDocument, std::string> text_json::ParseDocument(
     std::span<const std::byte> bytes, std::string_view name) {
   if (bytes.empty() || bytes.size() > kJsonLimit) {
     return std::unexpected(std::string(name) +
@@ -68,6 +70,7 @@ std::expected<JsonDocument, std::string> ParseDocument(
   return json;
 }
 
+namespace {
 bool Name(std::string_view name) {
   return !name.empty() && name.front() >= 'a' && name.front() <= 'z' &&
          name.back() != '.' && name.find("..") == std::string_view::npos &&
@@ -339,7 +342,7 @@ std::expected<NativeText, std::string> BindNativeText(
 
 std::expected<NativeTextCatalog, std::string> ParseNativeStrings(
     std::span<const std::byte> json) {
-  auto parsed = ParseDocument(json, kSaveTextPath);
+  auto parsed = text_json::ParseDocument(json, kSaveTextPath);
   if (!parsed) return std::unexpected(parsed.error());
   const JsonMembers members(*parsed, std::string(kSaveTextPath));
   if (auto only = members.Only(
@@ -386,9 +389,15 @@ std::expected<std::span<const TextToken>, std::string> NativeTextCatalog::Find(
 
 std::expected<NativeFont, std::string> ParseNativeFont(
     std::span<const std::byte> json, const NativeImage& atlas) {
-  auto parsed = ParseDocument(json, kSaveFontPath);
+  auto parsed = text_json::ParseDocument(json, kSaveFontPath);
   if (!parsed) return std::unexpected(parsed.error());
-  const JsonMembers members(*parsed, std::string(kSaveFontPath));
+  return text_json::ReadFont(*parsed, atlas, kSaveFontPath);
+}
+
+std::expected<NativeFont, std::string> text_json::ReadFont(
+    const JsonDocument& document, const NativeImage& atlas,
+    std::string_view name) {
+  const JsonMembers members(document, std::string(name));
   if (auto only = members.Only(
           {"schema", "schema_version", "id", "image", "line_height", "glyphs"});
       !only) {

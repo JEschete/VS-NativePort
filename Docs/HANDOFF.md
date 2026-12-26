@@ -2,22 +2,24 @@
 
 ## Current work
 
-`main` from `131d1fc58`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `6e57dbf11`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
 now resolve semantic identities without an original header projection.
 
 The main menu, area map, Game Over, [battle UI and loading strip](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8102737085)
-use native artwork. [Save-screen v2](pipeline/SAVE_SCREEN_ASSETS.md) stores thumbnail indices, not
-direct color words. Upgrade existing data with `VS.Extract save-screen <datadir>` without `--force`.
-Intro checkpoint icons are independent outputs; their save payloads are not images.
+use native artwork. [Save-screen v2](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8103386113)
+stores indexed thumbnails and independent checkpoint icons. Upgrade with `VS.Extract save-screen <datadir>`
+without `--force`. The game and Combat Lab bind [compact glyph metrics](pipeline/FORMAT_MAP.md#compact-hud-font)
+from `VS.Extract compact-font <datadir>` after `system-images`, not from BATTLE module globals.
 
 ## Next step
 
-Move [compact font metrics and kerning](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8102973806)
-off the overlapping module copies. Verify both the game and Combat Lab consumers. Keep variable
-font advances separate from adjacent pixel expansion data. Use the
+Fix [variable font bounds](https://github.com/JEschete/VS-NativePort/issues/659) before moving
+the remaining advances to native metrics. Preserve raw event tokens and valid absolute indices;
+the [selected bank matters](https://github.com/JEschete/VS-NativePort/issues/659#issuecomment-8103532557).
+Use the
 [authored chest reproduction](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100202038)
 to verify item names and help in the live loot list. Follow the same bindings through inventory,
 container, workshop, status and rename. Use focused checks, not a full Debug suite.

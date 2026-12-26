@@ -35,9 +35,9 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -166,12 +166,7 @@ struct SliceFixture {
 
 struct SphereLabelFixture {
   SliceFixture slice;
-  std::array<std::uint8_t, 92> saved_widths =
-      std::to_array(VS::Render::compactGlyphWidths);
-  std::array<std::uint8_t, 60> saved_indices =
-      std::to_array(VS::Render::compactGlyphIndices);
-  std::array<std::uint8_t, 264> saved_trim =
-      std::to_array(VS::Render::compactGlyphLeftTrim);
+  VS::test_support::CompactFontFixture font;
   std::array<std::uint32_t, 2200> ordering{};
   void* saved_buffer =
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
@@ -181,9 +176,7 @@ struct SphereLabelFixture {
     // primitive buffer.
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
         slice.packets.data() + 1;
-    std::fill_n(VS::Render::compactGlyphWidths, saved_widths.size(), 0x66);
-    std::fill_n(VS::Render::compactGlyphIndices, saved_indices.size(), 0);
-    std::fill_n(VS::Render::compactGlyphLeftTrim, saved_trim.size(), 0);
+    font.metrics.glyphs.fill({0, 76, 6, 10, 6, true});
     VS::Render::FrameScratchpad() = {};
     for (int axis = 0; axis < 3; ++axis) {
       VS::Render::FrameScratchpad().view_matrix.m[axis][axis] = 4096;
@@ -197,12 +190,6 @@ struct SphereLabelFixture {
 
   ~SphereLabelFixture() {
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
-    std::copy(saved_widths.begin(), saved_widths.end(),
-              VS::Render::compactGlyphWidths);
-    std::copy(saved_indices.begin(), saved_indices.end(),
-              VS::Render::compactGlyphIndices);
-    std::copy(saved_trim.begin(), saved_trim.end(),
-              VS::Render::compactGlyphLeftTrim);
   }
 
   void Labels(int count) {

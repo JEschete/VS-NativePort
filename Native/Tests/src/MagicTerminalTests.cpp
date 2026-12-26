@@ -364,7 +364,7 @@ TEST_CASE(
   world.cursor.count = failure == 1 ? 0 : 2;
   state.blink = failure == 2 ? 16 : 0;
   world.refuse_drawing = failure == 3;
-  world.width_count = failure == 4 ? 0 : world.widths.size();
+  world.missing_font = failure == 4;
   world.icons.capacity = failure == 5 ? 1 : 256;
   CHECK_FALSE(magic::UpdateWarlockMenu(0, state, world));
   CHECK(world.refusals.size() == 1);

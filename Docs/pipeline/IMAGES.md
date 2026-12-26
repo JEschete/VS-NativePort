@@ -64,6 +64,8 @@ Back up edits before forcing reimport. A missing or malformed image stops the lo
   the next section. Import retains the overlapping 112 words; editing the grid
   does not rewrite them. The effect palette supplies the first resident row.
 
+See [compact font metrics](FORMAT_MAP.md#compact-hud-font) for advances and kerning.
+
 **GIM atlases and compositions (#209):** `VS.Extract images` converts each
 `GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`
 sidecars and palette rows, plus a `vs.gim-composition` version 2 JSON document.

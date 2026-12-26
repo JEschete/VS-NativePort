@@ -279,7 +279,6 @@
 #include "Render/FramebufferEffects.hpp"
 #include "Render/Palette.hpp"
 #include "Render/ScreenTransition.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/Textures.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -552,12 +551,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Battle::positionCursorBlinkFrame, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800EABAAu, 1u, &VS::Battle::targetSelectionStep,
      sizeof VS::Battle::targetSelectionStep, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800EB708u, 172u, &VS::Render::compactGlyphLeftTrim,
-     sizeof VS::Render::compactGlyphLeftTrim, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800EB7B4u, 32u, &VS::Render::compactGlyphWidths,
-     sizeof VS::Render::compactGlyphWidths, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800EB7D4u, 60u, &VS::Render::compactGlyphIndices,
-     sizeof VS::Render::compactGlyphIndices, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800EB810u, 380u,
      &VS::Render::variableFontGlyphWidths,
      sizeof VS::Render::variableFontGlyphWidths, 1u, 1u},

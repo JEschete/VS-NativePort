@@ -354,6 +354,9 @@
     <ClCompile Include="src\CombatTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\CompactFontTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ConditionSnapshotTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1773,6 +1776,9 @@
     <ClInclude Include="include\TestSupport\ColdReadJsonEdits.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\CompactFontFixture.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\EffectBehaviors.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
@@ -1897,6 +1903,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\CompactFontConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ConversionManifestWriter.cpp">

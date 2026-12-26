@@ -6,9 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace VS::Content {
-struct NativeImage;
-}
+#include "Content/CompactFont.hpp"
 
 namespace VS::combat_lab {
 
@@ -25,7 +23,8 @@ class Canvas {
   static constexpr int kHeight = 480;
   static constexpr std::uint32_t kTextColor = 0xFFE8E0CE;
   Canvas();
-  explicit Canvas(Content::NativeImage font);
+  explicit Canvas(Content::CompactFontAsset font);
+  const Content::CompactFont& Metrics() const { return metrics_; }
   void Clear();
   void Rectangle(int x, int y, int width, int height, std::uint32_t color);
   void Text(int x, int y, std::string_view text,
@@ -38,6 +37,7 @@ class Canvas {
   static constexpr int kFontPaletteColors = 16;
   std::vector<std::uint32_t> pixels_;
   std::vector<std::uint8_t> font_;
+  Content::CompactFont metrics_;
   std::array<std::uint16_t, kFontPaletteColors> font_palette_{};
   int font_width_ = 0;
   int font_height_ = 0;

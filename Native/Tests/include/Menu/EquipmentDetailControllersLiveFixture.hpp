@@ -41,9 +41,9 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/Inventory.hpp"
 
 namespace equipment_detail_tests {
@@ -77,12 +77,7 @@ constexpr int kCountTextY = 36;
 constexpr std::size_t kPacketVisitLimit = 1024;
 constexpr std::uint32_t kDrawModeCommand = 0xE1;
 constexpr std::uint32_t kRgbMask = 0xFFFFFF;
-constexpr std::uint32_t kCompactTop = 76;
-constexpr std::uint32_t kCompactHeight = 10;
 constexpr std::uint32_t kCompactClut = 0x37F6;
-constexpr std::uint32_t kCompactColumnMask = 0xFE;
-constexpr std::uint32_t kWidthMask = 15;
-constexpr std::uint32_t kNibbleBits = 4;
 enum CompactWord : std::size_t {
   kCompactTag,
   kCompactColor,
@@ -167,12 +162,8 @@ struct LiveFixture {
   ValueRestore<void*> saved_ordering{VS::Render::legacyOrderingTables[0]};
   ValueRestore<int> saved_framebuffer{VS::Render::frameBuf};
   ValueRestore<VS::Render::FontStyle> saved_font{VS::Render::LiveFontStyle()};
-  ArrayRestore<std::uint8_t, sizeof VS::Render::compactGlyphLeftTrim>
-      saved_compact_trim{VS::Render::compactGlyphLeftTrim};
-  ArrayRestore<std::uint8_t, sizeof VS::Render::compactGlyphWidths>
-      saved_compact_widths{VS::Render::compactGlyphWidths};
-  ArrayRestore<std::uint8_t, sizeof VS::Render::compactGlyphIndices>
-      saved_compact_indices{VS::Render::compactGlyphIndices};
+  VS::Render::ScopedLiveCompactFont compact{
+      VS::test_support::StockCompactFont()};
   ArrayRestore<std::uint8_t, sizeof VS::Render::variableFontGlyphWidths>
       saved_variable_widths{VS::Render::variableFontGlyphWidths};
 
@@ -203,21 +194,15 @@ struct LiveFixture {
     }
     const std::vector<unsigned char> image{
         std::istreambuf_iterator<char>(stream), {}};
-    const std::array targets{
-        static_cast<void*>(VS::Render::compactGlyphLeftTrim),
-        static_cast<void*>(VS::Render::compactGlyphWidths),
-        static_cast<void*>(VS::Render::compactGlyphIndices),
-        static_cast<void*>(VS::Render::variableFontGlyphWidths)};
     const auto entries = VS::Content::ModuleDataEntries();
-    for (void* target : targets) {
-      const auto entry = std::ranges::find(
-          entries, target, &VS::Content::ModuleDataEntry::target);
-      if (entry == entries.end() ||
-          std::string_view(entry->module) != "BATTLE/BATTLE.PRG" ||
-          !VS::Content::CopyModuleDataEntry(*entry, image)) {
-        throw std::runtime_error(
-            "equipment integration could not load an original font table");
-      }
+    const auto entry = std::ranges::find(
+        entries, static_cast<void*>(VS::Render::variableFontGlyphWidths),
+        &VS::Content::ModuleDataEntry::target);
+    if (entry == entries.end() ||
+        std::string_view(entry->module) != "BATTLE/BATTLE.PRG" ||
+        !VS::Content::CopyModuleDataEntry(*entry, image)) {
+      throw std::runtime_error(
+          "equipment integration could not load the variable font table");
     }
     VS::Render::SetLiveMenuFontStyle(0);
   }
@@ -424,22 +409,7 @@ struct LiveFixture {
     return text;
   }
   static char CompactCharacter(const DrawnSprite& sprite) {
-    constexpr std::size_t kGlyphsBeforeSkippedBracket = '[' - ' ';
-    for (std::size_t glyph = 0; glyph < kGlyphsBeforeSkippedBracket; ++glyph) {
-      const std::uint32_t cell = VS::Render::compactGlyphIndices[glyph];
-      const std::uint32_t width = (VS::Render::compactGlyphWidths[glyph / 2] >>
-                                   ((glyph % 2) * kNibbleBits)) &
-                                  kWidthMask;
-      const std::uint32_t texture =
-          (cell & kCompactColumnMask) |
-          ((kCompactTop + (cell & 1) * kCompactHeight) << fw::kByteShift) |
-          (kCompactClut << fw::kHalfwordShift);
-      if (width != 0 && sprite.texture == texture &&
-          sprite.size == (width | (kCompactHeight << fw::kHalfwordShift))) {
-        return static_cast<char>(glyph + ' ');
-      }
-    }
-    throw std::runtime_error("equipment count contains an unknown atlas glyph");
+    return VS::test_support::StockCompactCharacter(sprite.texture, sprite.size);
   }
 };
 }  // namespace equipment_detail_tests

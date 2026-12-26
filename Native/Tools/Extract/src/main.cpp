@@ -35,6 +35,7 @@
 #include "Extract/AudioStreamAuthoring.hpp"
 #include "Extract/BackgroundAuthoring.hpp"
 #include "Extract/BestiaryConversion.hpp"
+#include "Extract/CompactFontConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
@@ -99,6 +100,7 @@ int Usage() {
       "  VS.Extract images   <datadir> [--force]\n"
       "  VS.Extract menu-images <datadir> [--force]\n"
       "  VS.Extract system-images <datadir> [--force]\n"
+      "  VS.Extract compact-font <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract items    <datadir> [--force]\n"
@@ -1017,6 +1019,10 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
                      const std::optional<fs::path>& ffmpeg) {
   if (WriteCatalogs(out) != 0) return 1;
   if (ConvertImages(out, false) != 0) return 1;
+  if (auto compact = Extract::ConvertCompactFont(out, false); !compact) {
+    VS::Core::LogError("extract", "{}", compact.error());
+    return 1;
+  }
   if (ConvertBackgrounds(out, false) != 0) return 1;
   if (ConvertModels(out, false) != 0) return 1;
   if (ConvertTables(out, false) != 0) return 1;
@@ -1232,11 +1238,12 @@ int Run(int argc, char** argv) {
   if (const auto table = RunTableCommand(cmd, argc, argv)) {
     return *table;
   }
-  if (cmd == "save-screen") {
+  if (cmd == "save-screen" || cmd == "compact-font") {
     const auto force = ForceArgument(argc, argv);
     if (!force) return Usage();
-    const auto result =
-        Extract::ConvertSaveScreen(Platform::Utf8Path(argv[2]), *force);
+    const auto convert = cmd == "save-screen" ? Extract::ConvertSaveScreen
+                                              : Extract::ConvertCompactFont;
+    const auto result = convert(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }

@@ -15,6 +15,7 @@
 
 #include "Menu/MagicCosts.hpp"
 #include "Menu/MagicMenus.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 namespace VS::Menu::Magic::test {
 class Packets final : public Render::PacketQueue {
@@ -43,7 +44,6 @@ class World final : public MenuHost {
       ids[i] = static_cast<std::uint8_t>(140 + i);
     }
     unlocked.fill(true);
-    widths.fill(0x55);
     brightness.fill(128);
   }
 
@@ -87,11 +87,9 @@ class World final : public MenuHost {
   std::vector<SpellRow> rows;
   int style = 0;
   int cursor_at_create = 0;
-  std::array<std::uint8_t, 92> widths{};
-  std::array<std::uint8_t, 264> trims{};
-  std::array<std::uint8_t, 60> glyphs{};
+  Content::CompactFont font = test_support::FixedCompactFont(5);
   std::array<std::uint8_t, 16> brightness{};
-  std::size_t width_count = widths.size();
+  bool missing_font = false;
   Packets text;
   Packets icons;
 
@@ -191,12 +189,7 @@ class World final : public MenuHost {
     if (refuse_drawing) {
       return std::nullopt;
     }
-    return RankTarget{text,
-                      icons,
-                      {.widths = std::span(widths).first(width_count),
-                       .left_trim = trims,
-                       .indices = glyphs},
-                      brightness};
+    return RankTarget{text, icons, missing_font ? nullptr : &font, brightness};
   }
   bool SchoolUnlocked(School school) override {
     Record({13, static_cast<int>(school)});

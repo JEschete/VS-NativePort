@@ -67,6 +67,7 @@
     <ClCompile Include="src\CdDriveLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\CompactFont.cpp" />
     <ClCompile Include="src\ConversionManifest.cpp" />
     <ClCompile Include="src\ConvertedImages.cpp" />
     <ClCompile Include="src\ConvertedModels.cpp" />
@@ -185,6 +186,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\Content\NativeTextJson.hpp" />
     <ClInclude Include="include\Content\ActionCatalog.hpp" />
     <ClInclude Include="include\Content\ActionCategoryCatalog.hpp" />
     <ClInclude Include="include\Content\ActorAnimation.hpp" />
@@ -214,6 +216,7 @@
     <ClInclude Include="include\Content\CatalogTable.hpp" />
     <ClInclude Include="include\Content\CdDrive.hpp" />
     <ClInclude Include="include\Content\CdDriveLive.hpp" />
+    <ClInclude Include="include\Content\CompactFont.hpp" />
     <ClInclude Include="include\Content\ConversionManifest.hpp" />
     <ClInclude Include="include\Content\ConvertedImages.hpp" />
     <ClInclude Include="include\Content\ConvertedModels.hpp" />

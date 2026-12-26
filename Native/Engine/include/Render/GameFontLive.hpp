@@ -8,13 +8,27 @@
 #include "Render/GameFont.hpp"
 #include "Render/TextBoxText.hpp"
 
-// Live binding for GameFont.hpp and TextBoxText.hpp: the font tables (module
-// data), the font style the menus and text boxes share, the current frame's
+// Live binding for GameFont.hpp and TextBoxText.hpp: the session's compact
+// metrics, variable font, shared font style and the current frame's
 // primitive buffer and ordering tables and VRAM (GameFontLive.cpp). The caller
 // supplies the text box's text, its four ordering-table layers, the frame's
 // input and the encoded-text arguments; Game binds the dialogue text boxes
 // (Menu/TextBoxTextLive.hpp).
 namespace VS::Render {
+class ScopedLiveCompactFont {
+ public:
+  explicit ScopedLiveCompactFont(const Content::CompactFont& font) noexcept;
+  explicit ScopedLiveCompactFont(const Content::CompactFont&&) = delete;
+  ~ScopedLiveCompactFont();
+  ScopedLiveCompactFont(const ScopedLiveCompactFont&) = delete;
+  ScopedLiveCompactFont& operator=(const ScopedLiveCompactFont&) = delete;
+
+ private:
+  const Content::CompactFont* previous_;
+};
+
+[[nodiscard]] const Content::CompactFont* LiveCompactFont() noexcept;
+
 // BATTLE.PRG _fontTable, D_800F4CB8 and _fontBrightness: the style later
 // glyphs draw with.
 [[nodiscard]] FontStyle& LiveFontStyle() noexcept;

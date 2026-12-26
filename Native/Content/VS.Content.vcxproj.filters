@@ -13,6 +13,9 @@
     <Filter Include="src">
       <UniqueIdentifier>{01946D20-5DAA-500D-8C0B-64D22F213B2D}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Content">
+      <UniqueIdentifier>{6E8BE5C4-135E-5829-9765-6CC33BF6C60E}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\ActionCatalog.cpp">
@@ -93,6 +96,12 @@
     <ClCompile Include="src\CdDriveLive.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\CompactFont.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Content\NativeTextJson.hpp">
+      <Filter>src\Content</Filter>
+    </ClInclude>
     <ClCompile Include="src\ConversionManifest.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -499,6 +508,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\CdDriveLive.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\CompactFont.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ConversionManifest.hpp">

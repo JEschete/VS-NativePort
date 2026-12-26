@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/CompactFont.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
@@ -30,28 +31,16 @@ constexpr std::uint32_t kVariableClutRowMask = 0x3F;
 constexpr int kHalfShift = 16;
 constexpr std::uint32_t kLowHalf = 0xFFFF;
 
-// The compact font's texture page 12 (x 768) draw mode, its cells at
-// (u, 76 + 10v) with CLUT (864, 223), and the '*' glyph's own cell.
+// The compact font's texture page 12 (x 768) and CLUT (864, 223).
 constexpr std::uint32_t kCompactDrawMode = 0xE100000CU;
 constexpr std::size_t kCompactGlyphWords = 5;
 constexpr std::uint32_t kCompactGlyphLength = 4;
 constexpr int kCommandShift = 24;
 constexpr std::uint32_t kCompactClut = 0x37F6;
-constexpr std::uint32_t kCompactCellColumnMask = 0xFE;
-constexpr std::uint32_t kCompactCellRowHeight = 10;
-constexpr std::uint32_t kCompactCellTop = 76;
-constexpr std::uint32_t kCompactGlyphHeight = 10;
 constexpr std::uint8_t kCompactStarGlyph = '*' - ' ';
-constexpr std::uint32_t kCompactStarUv = 232U | (75U << 8);
-constexpr std::uint32_t kCompactStarHeight = 11;
 constexpr std::uint8_t kCompactFirstSkipped = '[' - ' ';
 constexpr std::uint8_t kCompactRightAlign = '#' - ' ';
-constexpr std::uint8_t kCompactLetterCount = 26;
 constexpr std::uint8_t kCompactFirstLetter = 'A' - ' ';
-constexpr std::uint32_t kWidthNibbleMask = 0xF;
-constexpr std::uint32_t kWidthNibbleBits = 4;
-constexpr std::uint32_t kTrimMask = 3;
-constexpr std::uint32_t kPairsPerTrimByte = 4;
 constexpr std::uint32_t kTexelRowShift = 8;
 // The words of a compact glyph sprite after its link word.
 constexpr std::size_t kCompactColorWord = 1;
@@ -67,33 +56,18 @@ using CompactGlyph = std::array<std::uint32_t, kCompactGlyphWords>;
          (static_cast<std::uint32_t>(y) << kHalfShift);
 }
 
-[[nodiscard]] std::uint8_t TableByte(std::span<const std::uint8_t> table,
-                                     std::size_t index) noexcept {
-  return index < table.size() ? table[index] : 0;
-}
-
-// The compact glyph's 4-bit advance; two share a width byte.
-[[nodiscard]] std::uint32_t CompactWidth(const CompactFontTables& tables,
-                                         std::uint8_t glyph) noexcept {
-  const std::uint32_t pair = TableByte(tables.widths, glyph >> 1U);
-  return (pair >> ((glyph & 1U) * kWidthNibbleBits)) & kWidthNibbleMask;
-}
-
-// The kerning trim between two capitals: `glyph` is the code past ' ' and
-// `next` the following character.
-[[nodiscard]] std::uint32_t CompactKerning(const CompactFontTables& tables,
-                                           std::uint8_t glyph,
-                                           char next) noexcept {
+[[nodiscard]] int CompactAdvance(const Content::CompactFont& font,
+                                 std::uint8_t glyph, char next) noexcept {
+  const auto advance = font.glyphs.at(glyph).advance;
   const auto letter = static_cast<std::uint8_t>(glyph - kCompactFirstLetter);
   const auto following = static_cast<std::uint32_t>(
       static_cast<std::uint8_t>(next) - static_cast<std::uint32_t>('A'));
-  if (letter >= kCompactLetterCount || following >= kCompactLetterCount) {
-    return 0;
+  if (letter >= Content::kCompactCapitals ||
+      following >= Content::kCompactCapitals) {
+    return advance;
   }
-  const std::uint32_t pair = following + (letter * kCompactLetterCount);
-  const std::uint32_t trims =
-      TableByte(tables.left_trim, pair / kPairsPerTrimByte);
-  return (trims >> ((pair % kPairsPerTrimByte) * 2U)) & kTrimMask;
+  return advance -
+         font.trims.at(letter * Content::kCompactCapitals + following);
 }
 
 [[nodiscard]] char CharacterAt(std::string_view text,
@@ -102,40 +76,33 @@ using CompactGlyph = std::array<std::uint32_t, kCompactGlyphWords>;
 }
 
 // The width of the text after an alignment mark, kerned as it is drawn.
-[[nodiscard]] std::uint32_t CompactRestWidth(const CompactFontTables& tables,
+[[nodiscard]] std::uint32_t CompactRestWidth(const Content::CompactFont& font,
                                              std::string_view rest) noexcept {
   std::uint32_t width = 0;
   for (std::size_t at = 0; at < rest.size() && rest[at] != '\0'; ++at) {
     const auto glyph = static_cast<std::uint8_t>(rest[at] - ' ');
-    if (glyph > kCompactFirstSkipped) {
+    if (glyph >= kCompactFirstSkipped) {
       continue;
     }
-    width += CompactWidth(tables, glyph);
-    width -= CompactKerning(tables, glyph, CharacterAt(rest, at + 1));
+    width += static_cast<std::uint32_t>(
+        CompactAdvance(font, glyph, CharacterAt(rest, at + 1)));
   }
   return width;
 }
 
-[[nodiscard]] CompactGlyph BuildCompactGlyph(const CompactFontTables& tables,
-                                             std::uint8_t glyph,
-                                             std::uint32_t width,
-                                             std::int32_t x, std::int32_t y,
+[[nodiscard]] CompactGlyph BuildCompactGlyph(const Content::GlyphMetric& cell,
+                                             std::uint8_t glyph, std::int32_t x,
+                                             std::int32_t y,
                                              std::uint32_t color) noexcept {
-  const std::uint32_t cell = TableByte(tables.indices, glyph);
   CompactGlyph words{};
   words[kCompactColorWord] = (kSpriteCommand << kCommandShift) | color;
-  words[kCompactPositionWord] = PackPosition(x, y);
+  const int offset = glyph == kCompactStarGlyph ? 1 : 0;
+  words[kCompactPositionWord] = PackPosition(x - offset, y - offset);
   words[kCompactTextureWord] =
-      (cell & kCompactCellColumnMask) |
-      (((cell & 1U) * kCompactCellRowHeight + kCompactCellTop)
-       << kTexelRowShift) |
+      static_cast<std::uint32_t>(cell.x) |
+      (static_cast<std::uint32_t>(cell.y) << kTexelRowShift) |
       (kCompactClut << kHalfShift);
-  words[kCompactSizeWord] = width | (kCompactGlyphHeight << kHalfShift);
-  if (glyph == kCompactStarGlyph) {
-    words[kCompactPositionWord] = PackPosition(x - 1, y - 1);
-    words[kCompactTextureWord] = kCompactStarUv | (kCompactClut << kHalfShift);
-    words[kCompactSizeWord] = width | (kCompactStarHeight << kHalfShift);
-  }
+  words[kCompactSizeWord] = PackPosition(cell.width, cell.height);
   return words;
 }
 }  // namespace
@@ -183,7 +150,7 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
   return x + VariableWidthGlyphAdvance(style, glyph_widths, glyph);
 }
 
-bool DrawCompactText(PacketQueue& queue, const CompactFontTables& tables,
+bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,
                      std::string_view text, std::int32_t position,
                      std::uint32_t color) {
   const std::int32_t y = position >> kHalfShift;
@@ -196,20 +163,17 @@ bool DrawCompactText(PacketQueue& queue, const CompactFontTables& tables,
       continue;
     }
     if (glyph == kCompactRightAlign || glyph == kCompactRightAlign + 1) {
-      const std::uint32_t width =
-          CompactRestWidth(tables, text.substr(at + 1)) >>
-          (glyph - kCompactRightAlign);
+      const std::uint32_t width = CompactRestWidth(font, text.substr(at + 1)) >>
+                                  (glyph - kCompactRightAlign);
       x = static_cast<std::int32_t>(static_cast<std::uint32_t>(x) - width);
       continue;
     }
-    const std::uint32_t width = CompactWidth(tables, glyph);
-    if (width == 0) {
-      continue;
+    const auto& cell = font.glyphs.at(glyph);
+    if (cell.advance == 0) continue;
+    if (cell.visible) {
+      glyphs.push_back(BuildCompactGlyph(cell, glyph, x, y, color));
     }
-    glyphs.push_back(BuildCompactGlyph(tables, glyph, width, x, y, color));
-    x += static_cast<std::int32_t>(width);
-    x -= static_cast<std::int32_t>(
-        CompactKerning(tables, glyph, CharacterAt(text, at + 1)));
+    x += CompactAdvance(font, glyph, CharacterAt(text, at + 1));
   }
   // Each packet goes in front of the chain, so the last glyph is queued
   // first and the draw mode leads the chain.

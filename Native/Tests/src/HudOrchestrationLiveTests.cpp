@@ -24,15 +24,14 @@ const std::uint32_t* NextPacket(const std::uint32_t* packet) {
 
 int CheckTimerGlyph(const std::uint32_t* packet, char character, int x) {
   const auto glyph = static_cast<std::uint8_t>(character - ' ');
-  const auto widths = std::span(VS::Render::compactGlyphWidths);
-  const auto width = (widths[glyph / 2] >> ((glyph & 1U) * 4)) & 15;
-  const auto cell = std::span(VS::Render::compactGlyphIndices)[glyph];
+  const auto& cell = VS::test_support::StockCompactFont().glyphs.at(glyph);
   CHECK(packet[1] == 0x64808080);
   CHECK(packet[2] == static_cast<std::uint32_t>(x | (200 << 16)));
   CHECK(packet[3] ==
-        (0x37F60000U | (cell & 0xFEU) | ((76U + (cell & 1U) * 10U) << 8)));
-  CHECK(packet[4] == static_cast<std::uint32_t>(width | (10 << 16)));
-  return width;
+        (0x37F60000U | static_cast<std::uint32_t>(cell.x | (cell.y << 8))));
+  CHECK(packet[4] ==
+        static_cast<std::uint32_t>(cell.width | (cell.height << 16)));
+  return cell.advance;
 }
 }  // namespace
 

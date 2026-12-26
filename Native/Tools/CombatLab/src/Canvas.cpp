@@ -7,8 +7,6 @@
 #include <utility>
 
 #include "Content/NativeImage.hpp"
-#include "Content/SystemImages.hpp"
-#include "Render/Text/CompactFont.hpp"
 
 namespace VS::combat_lab {
 namespace {
@@ -21,9 +19,6 @@ constexpr int kGlyphAtlasTop = 76;
 constexpr int kFontWidth = 256;
 constexpr int kFontMinimumHeight = kGlyphAtlasTop + 2 * kGlyphHeight;
 constexpr int kDefaultAdvance = 4;
-constexpr int kNibbleBits = 4;
-constexpr int kNibbleMask = 15;
-constexpr int kGlyphColumnMask = 0xFE;
 constexpr int kColorChannels = 3;
 constexpr int kColorBits = 5;
 constexpr int kColorMask = 31;
@@ -31,14 +26,10 @@ constexpr int kByteBits = 8;
 constexpr int kByteMask = 255;
 constexpr std::uint32_t kAlphaMask = 0xFF000000;
 
-Content::NativeImage ReadSystemFont() {
-  auto hud = Content::LoadLiveSystemImage(Content::SystemImage::kHud);
-  if (!hud) throw std::runtime_error(hud.error());
-  auto font = Content::LoadLiveSystemImage(Content::SystemImage::kPrimaryFont);
+Content::CompactFontAsset ReadSystemFont() {
+  auto font = Content::LoadLiveCompactFont();
   if (!font) throw std::runtime_error(font.error());
-  hud->palettes.front() =
-      std::move(font->palettes.at(Content::kCompactFontPaletteRow));
-  return std::move(*hud);
+  return std::move(*font);
 }
 
 std::uint32_t TintFontColor(std::uint16_t shade, std::uint32_t color) {
@@ -54,8 +45,9 @@ std::uint32_t TintFontColor(std::uint16_t shade, std::uint32_t color) {
 
 Canvas::Canvas() : Canvas(ReadSystemFont()) {}
 
-Canvas::Canvas(Content::NativeImage font)
-    : pixels_(std::size_t{kWidth} * kHeight) {
+Canvas::Canvas(Content::CompactFontAsset asset)
+    : pixels_(std::size_t{kWidth} * kHeight), metrics_(asset.metrics) {
+  auto& font = asset.atlas;
   if (auto valid = Content::ValidateImage(font); !valid) {
     throw std::runtime_error(valid.error());
   }
@@ -67,6 +59,14 @@ Canvas::Canvas(Content::NativeImage font)
   }
   font_width_ = static_cast<int>(font.width);
   font_height_ = static_cast<int>(font.height);
+  for (const auto& glyph : metrics_.glyphs) {
+    if (glyph.advance == 0) continue;
+    if (glyph.advance < 0 || glyph.x < 0 || glyph.y < 0 || glyph.width < 1 ||
+        glyph.height < 1 || glyph.width > font_width_ - glyph.x ||
+        glyph.height > font_height_ - glyph.y) {
+      throw std::runtime_error("invalid compact HUD glyph");
+    }
+  }
   font_ = std::move(font.indices);
   std::ranges::copy(font.palettes.front(), font_palette_.begin());
 }
@@ -98,24 +98,21 @@ void Canvas::Text(int x, int y, std::string_view text, std::uint32_t color) {
   for (const unsigned char character : text) {
     const int upper = std::toupper(character);
     const int index = upper >= ' ' && upper <= 'Z' ? upper - ' ' : '?' - ' ';
-    const int width = (VS::Render::compactGlyphWidths[index / 2] >>
-                       ((index % 2) * kNibbleBits)) &
-                      kNibbleMask;
-    const int glyph = VS::Render::compactGlyphIndices[index];
-    const int u = glyph & kGlyphColumnMask;
-    const int v = (glyph & 1) * kGlyphHeight + kGlyphAtlasTop;
-    for (int row = 0; row < kGlyphHeight; ++row) {
-      for (int column = 0; column < width; ++column) {
-        const int source_x = u + column;
-        if (source_x >= font_width_ || v + row >= font_height_) continue;
-        const auto pixel = font_[(v + row) * font_width_ + source_x];
+    const auto& glyph = metrics_.glyphs.at(static_cast<std::size_t>(index));
+    // Combat Lab uses the baseline rows of the star, not its raised cap.
+    const int top = upper == '*' && glyph.height > kGlyphHeight ? 1 : 0;
+    const int height = glyph.visible && glyph.advance ? glyph.height - top : 0;
+    for (int row = 0; row < height; ++row) {
+      for (int column = 0; column < glyph.width; ++column) {
+        const auto pixel =
+            font_[(glyph.y + top + row) * font_width_ + glyph.x + column];
         const auto shade = font_palette_[pixel];
         if (shade != 0) {
           Rectangle(x + column, y + row, 1, 1, TintFontColor(shade, color));
         }
       }
     }
-    x += width == 0 ? kDefaultAdvance : width;
+    x += glyph.advance == 0 ? kDefaultAdvance : glyph.advance;
     if (x >= kWidth) break;
   }
 }

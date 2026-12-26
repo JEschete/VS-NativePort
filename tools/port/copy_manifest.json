@@ -21,7 +21,6 @@
 "Native\\Engine\\src\\Render\\Display.cpp": "4276ca28a5ff853cb566757e39b49b513237471e505a4060d8a205ec2716289c",
 "Native\\Engine\\src\\Render\\Frame.cpp": "a3a803dc78e0002be895f952e978cb347b75b8d962eb20b3f28cc9d293854f97",
 "Native\\Engine\\src\\Render\\ScreenTransition.cpp": "3045dce2efa211644eb4c13a64fa3b00fb98c59dcd9cb4a2357c54a1b1b9c81b",
-"Native\\Engine\\src\\Render\\Text\\CompactFont.cpp": "4a61e04eec32e09e7f2e0c93b558793acc9a4d8fa45ca051f5d67e796ea8c58a",
 "Native\\Engine\\src\\Render\\Text\\VariableFont.cpp": "1d159886a5ee19be6553abf69eeaf748ff4cc8004c611cf6b2c6590521b1dba0",
 "Native\\Engine\\src\\Render\\Textures.cpp": "848ec442b97dd81b78931f516d1fd33bdbe821f80fd56760bdaa7df17444ee94",
 "Native\\Engine\\src\\Render\\UiPrimitives.cpp": "8843b5505ce49ea3a0445e738a29a599a100033a51c60366bce1f006aaf38d36",

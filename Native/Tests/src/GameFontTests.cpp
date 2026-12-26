@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/CompactFont.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
@@ -254,25 +255,18 @@ namespace {
 constexpr std::uint32_t kCompactClut = 0x37F6U << 16;
 constexpr std::uint32_t kCompactColor = 0x64000000U | Render::kCompactTextGray;
 
-// 'A' (33) is five wide and 'B' (34) six, "AB" trims one pixel and '*' (10)
-// is four wide. The tables view the arrays, so a fixture is never copied.
 struct CompactFixture {
-  std::array<std::uint8_t, 64> width_pairs{};
-  std::array<std::uint8_t, 169> trims{};
-  std::array<std::uint8_t, 96> cells{};
-  Render::CompactFontTables tables{width_pairs, trims, cells};
+  VS::Content::CompactFont font;
 
   CompactFixture() {
-    width_pairs[16] = 0x50;
-    width_pairs[17] = 0x06;
-    width_pairs[5] = 0x04;
-    trims[0] = 0x04;
-    cells[33] = 0x15;
-    cells[34] = 0x20;
+    font.glyphs.at('A' - ' ') = {20, 86, 5, 10, 5, true};
+    font.glyphs.at('B' - ' ') = {32, 76, 6, 10, 6, true};
+    font.glyphs.at('*' - ' ') = {232, 75, 4, 11, 4, true};
+    font.trims.at('B' - 'A') = 1;
   }
 
   bool Draw(ChainQueue& queue, const char* text, std::int32_t xy) const {
-    return Render::DrawCompactText(queue, tables, text, xy,
+    return Render::DrawCompactText(queue, font, text, xy,
                                    Render::kCompactTextGray);
   }
 };
@@ -322,6 +316,22 @@ TEST_CASE("Compact text reports a packet the full queue dropped",
   ChainQueue full;
   full.full = true;
   CHECK_FALSE(font.Draw(full, "AB", 0));
+}
+
+TEST_CASE("Compact alignment uses authored advances independent of visible ink",
+          "[compact-font][render-font]") {
+  CompactFixture fixture;
+  fixture.font.glyphs.at('A' - ' ') = {21, 81, 7, 13, 21, true};
+  fixture.font.glyphs.at('B' - ' ').visible = false;
+  fixture.font.trims.at('B' - 'A') = 5;
+  ChainQueue queue;
+  REQUIRE(fixture.Draw(queue, "#ABA", Packed(64, 10)));
+  const auto packets = queue.DrawOrder();
+  REQUIRE(packets.size() == 3);
+  CHECK(packets[1][2] == Position(21, 10));
+  CHECK(packets[1][3] == (21U | (81U << 8) | kCompactClut));
+  CHECK(packets[1][4] == (7U | (13U << 16)));
+  CHECK(packets[2][2] == Position(43, 10));
 }
 
 namespace {

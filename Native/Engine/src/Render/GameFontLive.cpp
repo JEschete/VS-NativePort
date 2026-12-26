@@ -23,7 +23,6 @@
 #include "Render/GameFont.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScaledFontLive.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/TextBoxText.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -43,6 +42,7 @@ constexpr std::size_t kTrustedCompactTextBytes = 0x1000;
 constexpr int kFramebufferWidth = 320;
 
 FontStyle fontStyle;
+const Content::CompactFont* compactFont = nullptr;
 std::uint64_t refusedText = 0;
 
 void RefuseText(const char* problem) {
@@ -63,12 +63,6 @@ std::string_view CompactText(const char* text) {
   return {text, end != nullptr ? static_cast<std::size_t>(
                                      static_cast<const char*>(end) - text)
                                : kTrustedCompactTextBytes};
-}
-
-CompactFontTables LiveCompactFontTables() {
-  return {.widths = compactGlyphWidths,
-          .left_trim = compactGlyphLeftTrim,
-          .indices = compactGlyphIndices};
 }
 
 [[nodiscard]] bool Covers(const ScreenRect& area, std::size_t pixels) {
@@ -105,17 +99,31 @@ class LiveVramPixels final : public VramPixelTarget {
 };
 }  // namespace
 
+ScopedLiveCompactFont::ScopedLiveCompactFont(
+    const Content::CompactFont& font) noexcept
+    : previous_(compactFont) {
+  compactFont = &font;
+}
+
+ScopedLiveCompactFont::~ScopedLiveCompactFont() { compactFont = previous_; }
+
+const Content::CompactFont* LiveCompactFont() noexcept { return compactFont; }
+
 FontStyle& LiveFontStyle() noexcept { return fontStyle; }
 
 std::uint64_t RefusedLiveTextCount() noexcept { return refusedText; }
 
 void DrawLiveCompactTextColor(const char* text, int xy, int color,
                               std::uint32_t* chain) {
+  if (!compactFont) {
+    RefuseText("compact font is not bound");
+    return;
+  }
   LivePacketQueue queue(chain != nullptr
                             ? chain
                             : static_cast<std::uint32_t*>(
                                   FrameScratchpad().overlay_ordering_table));
-  DrawCompactText(queue, LiveCompactFontTables(), CompactText(text), xy,
+  DrawCompactText(queue, *compactFont, CompactText(text), xy,
                   static_cast<std::uint32_t>(color));
 }
 

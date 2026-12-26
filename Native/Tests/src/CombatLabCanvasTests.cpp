@@ -8,14 +8,14 @@
 
 #include "CombatLab/Canvas.hpp"
 #include "Content/NativeImage.hpp"
-#include "Render/Text/CompactFont.hpp"
 
 namespace {
 using VS::combat_lab::Canvas;
 constexpr int kGlyphIndex = 'A' - ' ';
 
-VS::Content::NativeImage FontData() {
-  VS::Content::NativeImage image;
+VS::Content::CompactFontAsset FontData() {
+  VS::Content::CompactFontAsset asset;
+  auto& image = asset.atlas;
   image.depth = VS::Content::ImageDepth::kIndexed4;
   image.width = 256;
   image.height = 96;
@@ -27,27 +27,13 @@ VS::Content::NativeImage FontData() {
   }
   image.palettes = {{0, 0x8000, 0x4210, 0x7FFF}};
   image.palettes.front().resize(16);
-  return image;
+  asset.metrics.glyphs.at(kGlyphIndex) = {0, 76, 4, 10, 4, true};
+  return asset;
 }
-
-struct GlyphScope {
-  unsigned char width = VS::Render::compactGlyphWidths[kGlyphIndex / 2];
-  unsigned char index = VS::Render::compactGlyphIndices[kGlyphIndex];
-
-  GlyphScope() {
-    VS::Render::compactGlyphWidths[kGlyphIndex / 2] = 0x40;
-    VS::Render::compactGlyphIndices[kGlyphIndex] = 0;
-  }
-  ~GlyphScope() {
-    VS::Render::compactGlyphWidths[kGlyphIndex / 2] = width;
-    VS::Render::compactGlyphIndices[kGlyphIndex] = index;
-  }
-};
 }  // namespace
 
 TEST_CASE("Combat Lab font retains transparent, black and shaded texels",
           "[combat-lab][render][font]") {
-  GlyphScope glyph;
   Canvas canvas(FontData());
   canvas.Clear();
   const auto background = canvas.Pixels()[20 * Canvas::kWidth + 20];
@@ -64,11 +50,10 @@ TEST_CASE("Combat Lab font retains transparent, black and shaded texels",
 
 TEST_CASE("Combat Lab font tests transparency after palette lookup",
           "[combat-lab][render][font]") {
-  GlyphScope glyph;
-  auto image = FontData();
-  image.palettes.front().front() = 0x7FFF;
-  image.palettes.front().at(3) = 0;
-  Canvas canvas(image);
+  auto font = FontData();
+  font.atlas.palettes.front().front() = 0x7FFF;
+  font.atlas.palettes.front().at(3) = 0;
+  Canvas canvas(font);
   canvas.Clear();
   const auto background = canvas.Pixels()[20 * Canvas::kWidth + 20];
   canvas.Text(20, 20, "A", 0xFF804020);
@@ -82,7 +67,6 @@ TEST_CASE("Combat Lab font tests transparency after palette lookup",
 
 TEST_CASE("Combat Lab glyphs clip without wrapping across canvas edges",
           "[combat-lab][render][font]") {
-  GlyphScope glyph;
   Canvas canvas(FontData());
   canvas.Clear();
   const auto background = canvas.Pixels()[0];
@@ -97,7 +81,9 @@ TEST_CASE("Combat Lab glyphs clip without wrapping across canvas edges",
 
 TEST_CASE("Combat Lab rejects truncated or invalid font assets",
           "[combat-lab][render][font]") {
-  auto image = FontData();
+  auto font = FontData();
+  auto& image = font.atlas;
+  SECTION("invalid glyph") { font.metrics.glyphs.at(kGlyphIndex).x = -1; }
   SECTION("image") { image.indices.pop_back(); }
   SECTION("palette") { image.palettes.front().pop_back(); }
   SECTION("unbound index") { image.indices.back() = 16; }
@@ -107,7 +93,28 @@ TEST_CASE("Combat Lab rejects truncated or invalid font assets",
     --image.height;
     image.indices.resize(image.width * image.height);
   }
-  CHECK_THROWS_AS(Canvas{image}, std::runtime_error);
+  CHECK_THROWS_AS(Canvas{font}, std::runtime_error);
+}
+
+TEST_CASE("Combat Lab uses authored advances and baseline star rows",
+          "[combat-lab][render][font][compact-font]") {
+  auto font = FontData();
+  auto& glyphs = font.metrics.glyphs;
+  glyphs.at(kGlyphIndex).advance = 20;
+  glyphs.at('*' - ' ') = {0, 75, 4, 11, 8, true};
+  glyphs.at('?' - ' ') = {0, 76, 4, 10, 4, true};
+  glyphs.at('B' - ' ') = {0, 76, 4, 10, 6, false};
+  font.metrics.trims.front() = 3;
+  Canvas canvas(font);
+  canvas.Clear();
+  const auto background = canvas.Pixels()[0];
+  canvas.Text(0, 0, "aA#*B~", 0xFFFFFFFF);
+  CHECK(canvas.Pixels()[3] == 0xFFFFFFFF);
+  CHECK(canvas.Pixels()[20] == background);
+  CHECK(canvas.Pixels()[23] == 0xFFFFFFFF);
+  CHECK(canvas.Pixels()[47] == 0xFFFFFFFF);
+  CHECK(canvas.Pixels()[55] == background);
+  CHECK(canvas.Pixels()[61] == 0xFFFFFFFF);
 }
 
 TEST_CASE("Combat Lab inspection images scale and clip at canvas boundaries",

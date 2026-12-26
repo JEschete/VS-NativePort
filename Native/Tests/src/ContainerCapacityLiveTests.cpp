@@ -53,9 +53,8 @@ struct LogScope {
 
 std::uint32_t GlyphWidth(char letter) {
   const auto glyph = static_cast<std::size_t>(letter - ' ');
-  return (VS::Render::compactGlyphWidths[glyph / 2] >>
-          ((glyph % 2) * equipment::kNibbleBits)) &
-         equipment::kWidthMask;
+  return static_cast<std::uint32_t>(
+      VS::test_support::StockCompactFont().glyphs.at(glyph).advance);
 }
 }  // namespace
 

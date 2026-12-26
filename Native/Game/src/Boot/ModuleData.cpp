@@ -121,7 +121,6 @@
 #include "Menu/TextBox.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/Images.hpp"
-#include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
 
@@ -462,15 +461,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x823AA, sizeof VS::Battle::targetSelectionStep,
      &VS::Battle::targetSelectionStep,
      sizeof VS::Battle::targetSelectionStep},  // G00147 D_800EABAA
-    {"BATTLE/BATTLE.PRG", 0x82F08, sizeof VS::Render::compactGlyphLeftTrim,
-     &VS::Render::compactGlyphLeftTrim,
-     sizeof VS::Render::compactGlyphLeftTrim},  // G00149 D_800EB708
-    {"BATTLE/BATTLE.PRG", 0x82FB4, sizeof VS::Render::compactGlyphWidths,
-     &VS::Render::compactGlyphWidths,
-     sizeof VS::Render::compactGlyphWidths},  // G00150 D_800EB7B4
-    {"BATTLE/BATTLE.PRG", 0x82FD4, sizeof VS::Render::compactGlyphIndices,
-     &VS::Render::compactGlyphIndices,
-     sizeof VS::Render::compactGlyphIndices},  // G00151 D_800EB7D4
     {"BATTLE/BATTLE.PRG", 0x83010, sizeof VS::Render::variableFontGlyphWidths,
      &VS::Render::variableFontGlyphWidths,
      sizeof VS::Render::variableFontGlyphWidths},  // G00152

@@ -88,7 +88,7 @@ H0086,header,Native/Engine/src/Render/Primitives.hpp,generated,no,pragma-once,0,
 H0087,header,Native/Engine/src/Render/Render.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0088,header,Native/Engine/src/Render/ResultAtlas.h,generated,yes,split,0,0,0,0,0,0,1,2,0,retired,deleted: phantom G00806; ENDING and MENUF each own their disMap (#347)
 H0089,header,Native/Engine/src/Render/ScreenTransition.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0090,header,Native/Engine/src/Render/Text/CompactFont.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0090,header,Native/Engine/src/Render/Text/CompactFont.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Native compact metrics replace packed module tables (#498)
 H0091,header,Native/Engine/src/Render/Text/VariableFont.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0092,header,Native/Engine/src/Render/Textures.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0093,header,Native/Engine/src/Render/UiPrimitives.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -528,7 +528,7 @@ S0091,source,Native/Engine/src/Render/RoomDrawLive.cpp,owned,no,,0,,,,,,,,,done,
 S0092,source,Native/Engine/src/Render/ScreenOverlayLive.cpp,owned,no,,0,,,,,,,,,done,
 S0093,source,Native/Engine/src/Render/ScreenTransition.cpp,generated,yes,,0,,,,,,,,,done,
 S0094,source,Native/Engine/src/Render/SpritesLive.cpp,owned,no,,0,,,,,,,,,done,
-S0095,source,Native/Engine/src/Render/Text/CompactFont.cpp,generated,yes,,0,,,,,,,,,done,
+S0095,source,Native/Engine/src/Render/Text/CompactFont.cpp,generated,yes,,0,,,,,,,,,retired,Native compact metrics replace packed module tables (#498)
 S0096,source,Native/Engine/src/Render/Text/VariableFont.cpp,generated,yes,,0,,,,,,,,,done,
 S0097,source,Native/Engine/src/Render/TexturePagesLive.cpp,owned,no,,0,,,,,,,,,done,
 S0098,source,Native/Engine/src/Render/TextureRegionDrawLive.cpp,owned,no,,0,,,,,,,,,done,

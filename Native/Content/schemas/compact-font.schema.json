@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vs.compact-font",
+  "title": "Compact battle and HUD font",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "font", "palette_image", "palette_row", "kerning"],
+  "properties": {
+    "schema": {"const": "vs.compact-font"},
+    "schema_version": {"const": 1},
+    "display_name": {"type": "string"},
+    "palette_image": {"const": "image.system.primary-font"},
+    "palette_row": {"const": 14},
+    "font": {
+      "$ref": "vs.font",
+      "properties": {
+        "id": {"const": "font.ui.compact"},
+        "image": {"const": "image.system.hud"},
+        "line_height": {"const": 10},
+        "glyphs": {
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[ -\"%-Z]$"}
+        }
+      }
+    },
+    "kerning": {
+      "description": "Pixels removed from the first capital's advance before the second. Omitted pairs have no trim.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Z]{2}$"},
+      "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 4095}
+    }
+  }
+}

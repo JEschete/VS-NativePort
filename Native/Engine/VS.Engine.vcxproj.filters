@@ -684,12 +684,6 @@
     <ClCompile Include="src\Render\SpritesLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClCompile Include="src\Render\Text\CompactFont.cpp">
-      <Filter>src\Render\Text</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Render\Text\CompactFont.hpp">
-      <Filter>src\Render\Text</Filter>
-    </ClInclude>
     <ClCompile Include="src\Render\Text\VariableFont.cpp">
       <Filter>src\Render\Text</Filter>
     </ClCompile>

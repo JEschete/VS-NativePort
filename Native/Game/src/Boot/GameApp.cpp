@@ -5,18 +5,29 @@
 
 #include "Battle/EncounterHooks.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/CompactFont.hpp"
 #include "Content/DataAccess.hpp"
 #include "Core/Log.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Platform/GameFiber.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Save/NativeMenu.hpp"
 
 namespace VS::Game {
+namespace {
+Content::CompactFont ReadCompactFont() {
+  auto font = Content::LoadLiveCompactFont();
+  if (!font) throw std::runtime_error(font.error());
+  return font->metrics;
+}
+}  // namespace
 
 // The session from boot (vs_main_exec), run on the game fiber.
 struct GameApp::Runner {
+  const Content::CompactFont metrics = ReadCompactFont();
+  Render::ScopedLiveCompactFont font{metrics};
   Platform::GameFiber fiber{&VS::Boot::RunLiveGame};
 };
 

@@ -29,6 +29,7 @@
 #include "Content/AudioBank.hpp"
 #include "Content/AudioStream.hpp"
 #include "Content/BestiaryCatalog.hpp"
+#include "Content/CompactFont.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
@@ -1325,6 +1326,15 @@ std::expected<void, std::string> DataStore::RequireConversions(
             RequireConvertedType(*this, *m_conversion_manifest_, hashes, type);
         !required) {
       return required;
+    }
+  }
+  if (Find(kCompactFontSource) && Find(kSystemArtSource)) {
+    if (auto required =
+            RequireConversionOutput(*this, *m_conversion_manifest_, hashes,
+                                    {kCompactFontId, kCompactFontConverter});
+        !required) {
+      return std::unexpected(required.error() +
+                             "; run VS.Extract compact-font <dir>");
     }
   }
   // The save-screen converter's outputs each name one of its three sources
