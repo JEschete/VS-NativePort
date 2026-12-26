@@ -160,4 +160,62 @@ std::expected<TextLayout, std::string> LayoutNativeText(
   }
   return result;
 }
+
+std::expected<TextRowWindow, std::string> LayoutNativeTextRow(
+    std::span<const Content::TextToken> text, const Content::NativeFont& font,
+    int width, std::size_t first_token, std::uint8_t palette) {
+  if (width <= 0 || width > kMaximumLayoutExtent || font.line_height <= 0 ||
+      first_token > text.size() || palette >= kPaletteSlotCount) {
+    return std::unexpected("text row: invalid window or palette");
+  }
+  TextRowWindow row;
+  double pen = 0;
+  std::size_t next = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const auto& token = text[i];
+    if (token.kind == TextTokenKind::kPalette) {
+      if (token.palette >= kPaletteSlotCount) {
+        return std::unexpected("text row: invalid palette slot");
+      }
+      palette = token.palette;
+      continue;
+    }
+    const Content::GlyphMetric* glyph = nullptr;
+    double advance = token.advance;
+    if (token.kind != TextTokenKind::kSpacing) {
+      const auto found = font.glyphs.find(token.identity);
+      if (token.kind != TextTokenKind::kGlyph || found == font.glyphs.end()) {
+        return std::unexpected("text row: expected a known glyph or spacing: " +
+                               token.identity);
+      }
+      glyph = &found->second;
+      if (glyph->advance <= 0 || glyph->width <= 0 || glyph->height <= 0 ||
+          glyph->height > font.line_height) {
+        return std::unexpected("text row: invalid glyph metrics");
+      }
+      advance = glyph->advance;
+    }
+    const bool visible = glyph && glyph->visible;
+    const double extent =
+        visible ? std::max<double>(glyph->width, advance) : advance;
+    if (visible && extent > width) {
+      return std::unexpected("text row: row is narrower than its glyph");
+    }
+    if (i < first_token || row.next_token != 0) continue;
+    if (next == 0) next = i + 1;
+    if (pen + extent > width) {
+      row.next_token = next;
+      continue;
+    }
+    if (visible) {
+      row.layout.glyphs.push_back(
+          {*glyph, pen, 0, static_cast<double>(glyph->width),
+           static_cast<double>(glyph->height), palette});
+    }
+    row.layout.width = std::max(row.layout.width, pen + extent);
+    row.layout.height = font.line_height;
+    pen += advance;
+  }
+  return row;
+}
 }  // namespace VS::Render

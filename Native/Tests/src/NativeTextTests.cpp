@@ -139,6 +139,58 @@ TEST_CASE("Native palette markup selects per-glyph CLUT rows",
 }
 
 TEST_CASE(
+    "Native menu rows scroll whole cells and retain prior palette changes",
+    "[native-text][native-ui-text]") {
+  const auto tokens = VS::test_support::Required(text::ParseNativeText(
+      "A{palette:slot=1,bank=current}B{spacing:6}C", "item.name"));
+  const auto font = Font();
+  const auto first = VS::test_support::Required(
+      render::LayoutNativeTextRow(tokens, font, 18, 0, 3));
+  REQUIRE(first.layout.glyphs.size() == 2);
+  CHECK(first.layout.glyphs.front().palette == 3);
+  CHECK(first.layout.glyphs.back().palette == 1);
+  CHECK(first.next_token == 1);
+  const auto second = VS::test_support::Required(
+      render::LayoutNativeTextRow(tokens, font, 18, first.next_token, 3));
+  CHECK(second.next_token == 3);
+  const auto last = VS::test_support::Required(
+      render::LayoutNativeTextRow(tokens, font, 18, second.next_token, 3));
+  REQUIRE(last.layout.glyphs.size() == 1);
+  CHECK(last.layout.glyphs.front().x == 6);
+  CHECK(last.layout.glyphs.front().palette == 1);
+  CHECK(last.next_token == 0);
+}
+
+TEST_CASE("Native menu rows reach the tail without byte limits or wrapping",
+          "[native-text][native-ui-text]") {
+  const auto font = Font();
+  const auto tokens = VS::test_support::Required(
+      text::ParseNativeText(std::string(300, 'A') + "B", "item.name"));
+  std::size_t start = 0;
+  std::size_t steps = 0;
+  bool inside = true;
+  do {
+    const auto window = VS::test_support::Required(
+        render::LayoutNativeTextRow(tokens, font, 24, start, 0));
+    inside = inside && window.layout.width == 24 &&
+             window.layout.height == 12 && window.layout.glyphs.size() == 3;
+    start = window.next_token;
+    ++steps;
+  } while (start != 0 && steps <= tokens.size());
+  CHECK(steps == 299);
+  CHECK(inside);
+  CHECK_FALSE(render::LayoutNativeTextRow(tokens, font, 11, 0, 0));
+  CHECK_FALSE(
+      render::LayoutNativeTextRow(tokens, font, 24, tokens.size() + 1, 0));
+  CHECK_FALSE(render::LayoutNativeTextRow(tokens, font, 24, 0, 4));
+  for (const auto bad : {"AA\nB", "AA{value:name}", "AA{btn:circle}"}) {
+    const auto invalid =
+        VS::test_support::Required(text::ParseNativeText(bad, "item.invalid"));
+    CHECK_FALSE(render::LayoutNativeTextRow(invalid, font, 12, 0, 0));
+  }
+}
+
+TEST_CASE(
     "Native spacing preserves pixel units through binding and scaled layout",
     "[native-text]") {
   const auto parsed = VS::test_support::Required(text::ParseNativeText(

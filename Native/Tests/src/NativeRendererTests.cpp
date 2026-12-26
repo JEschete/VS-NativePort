@@ -20,6 +20,7 @@
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/NativeText.hpp"
+#include "Core/Sha256.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
 #include "Render/DrawPolygon.hpp"
@@ -305,6 +306,25 @@ TEST_CASE("A scaled viewport samples only the requested atlas cell",
   CHECK(Required(renderer.Readback(target)).rgba == expected);
 }
 
+void CheckLootRowPixels(const render::NativePixels& pixels) {
+  // The stock row gradient has zero red, so the captured red channel isolates
+  // the glyphs in both the selected and idle rows.
+  std::vector<std::uint8_t> red;
+  bool additive = true;
+  for (std::size_t y = 98; y < 110; ++y) {
+    for (std::size_t x = 30; x < 90; ++x) {
+      const auto pixel = Pixel(pixels, x, y);
+      red.push_back(static_cast<std::uint8_t>(pixel));
+      const unsigned level = red.back() >> 3;
+      additive = additive && ((pixel >> 11) & 31) == std::min(31U, 6 + level) &&
+                 ((pixel >> 19) & 31) == std::min(31U, 11 + level);
+    }
+  }
+  CHECK(VS::Core::Sha256Hex(std::as_bytes(std::span(red))) ==
+        "ea950e9f96b7a33f05f49128da09e1b954f50b0fc2a0afd920cf3dd393b35860");
+  CHECK(additive);
+}
+
 TEST_CASE("An item name and help draw by text identity without a page surface",
           "[native-renderer][gpu][native-ui-text][extract]") {
   if (!std::filesystem::exists("Native\\data\\files.tsv"))
@@ -323,15 +343,21 @@ TEST_CASE("An item name and help draw by text identity without a page surface",
     return Required(render::LayoutNativeText(Required(assets.catalog.Find(id)),
                                              assets.font, box));
   };
-  const auto name = layout(item->name, {152, 12, 1});
+  const auto window = Required(render::LayoutNativeTextRow(
+      Required(assets.catalog.Find(item->name)), assets.font, 146, 0, 0));
+  REQUIRE(window.next_token == 0);
+  const auto& name = window.layout;
   const auto help = layout(item->help, {304, 24, 1});
   GpuFixture fixture;
   auto& renderer = fixture.renderer;
   const auto target = Required(renderer.CreateTarget({{320, 224}, {320, 224}}));
   const auto atlas = Required(renderer.CreateTexture(assets.atlas.image));
   const std::array palettes{
-      Required(renderer.CreateMaterial({.texture = atlas}))};
-  REQUIRE(renderer.BeginFrame(target));
+      Required(renderer.CreateMaterial({.texture = atlas,
+                                        .blend = render::BlendMode::kAdd,
+                                        .translucent = true}))};
+  REQUIRE(
+      renderer.BeginFrame(target, {.clear = render::NativeColor{0, 48, 88}}));
   REQUIRE(renderer.SubmitText(name, 30, 98, palettes, {0, 2, 0}));
   REQUIRE(renderer.SubmitText(help, 16, 192, palettes, {0, 0, 0}));
   CHECK(Required(renderer.EndFrame()).draws ==
@@ -340,9 +366,9 @@ TEST_CASE("An item name and help draw by text identity without a page surface",
   const auto visible = [&](std::size_t row) {
     return std::ranges::any_of(
         std::span(pixels.rgba).subspan(row * 320, 12 * 320),
-        [](auto pixel) { return pixel != 0xFF000000U; });
+        [](auto pixel) { return pixel != 0xFF5A3100U; });
   };
-  CHECK(visible(98));
+  CheckLootRowPixels(pixels);
   CHECK(visible(192));
   CHECK(visible(204));
 }
