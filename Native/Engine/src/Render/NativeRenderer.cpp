@@ -26,6 +26,7 @@
 
 #include "Content/NativeImage.hpp"
 #include "Render/NativeRendererShaders.hpp"
+#include "Render/NativeTextLayout.hpp"
 
 namespace VS::Render {
 namespace {
@@ -415,6 +416,39 @@ bool Finite(const NativeVertex& vertex) {
     }
   }
   return true;
+}
+
+std::expected<std::array<NativeVertex, kQuadCorners>, std::string> GlyphQuad(
+    const PlacedTextGlyph& glyph, NativeExtent atlas, double x, double y) {
+  const auto& source = glyph.source;
+  if (source.x < 0 || source.y < 0 || source.width <= 0 || source.height <= 0 ||
+      !Contains(atlas, {static_cast<std::uint32_t>(source.x),
+                        static_cast<std::uint32_t>(source.y),
+                        static_cast<std::uint32_t>(source.width),
+                        static_cast<std::uint32_t>(source.height)})) {
+    return std::unexpected("native text: glyph outside its atlas");
+  }
+  const double left = x + glyph.x, top = y + glyph.y;
+  const double right = left + glyph.width, bottom = top + glyph.height;
+  for (const auto value : {left, top, right, bottom}) {
+    if (!std::isfinite(value) || std::abs(value) > kMaximumCoordinate) {
+      return std::unexpected("native text: invalid glyph coordinates");
+    }
+  }
+  const float x0 = static_cast<float>(left), y0 = static_cast<float>(top);
+  const float x1 = static_cast<float>(right), y1 = static_cast<float>(bottom);
+  if (x1 <= x0 || y1 <= y0) {
+    return std::unexpected("native text: empty glyph rectangle");
+  }
+  const float u = static_cast<float>(source.x) - 0.5f;
+  const float v = static_cast<float>(source.y) - 0.5f;
+  const float u1 = u + static_cast<float>(source.width);
+  const float v1 = v + static_cast<float>(source.height);
+  constexpr NativeColor kNeutral{128, 128, 128};
+  return std::array<NativeVertex, kQuadCorners>{{{x0, y0, u, v, kNeutral},
+                                                 {x1, y0, u1, v, kNeutral},
+                                                 {x0, y1, u, v1, kNeutral},
+                                                 {x1, y1, u1, v1, kNeutral}}};
 }
 
 std::expected<void, std::string> CopyTexture(SDL_GPUCommandBuffer* command,
@@ -892,6 +926,51 @@ std::expected<void, std::string> NativeRenderer::Submit(
   Draw draw{.material = handle, .key = order, .count = vertices.size()};
   std::ranges::copy(vertices, draw.vertices.begin());
   impl_->frame->draws.push_back(draw);
+  return {};
+}
+
+std::expected<void, std::string> NativeRenderer::SubmitText(
+    const TextLayout& layout, int x, int y,
+    std::span<const NativeMaterialHandle> palettes, NativeSortKey order) {
+  if (auto ready = impl_->Ready(); !ready) {
+    return ready;
+  }
+  if (!impl_->frame) {
+    return std::unexpected("native text requires an open frame");
+  }
+  // Layout and atlas rectangles use edges; the shaders use pixel and texel
+  // centres. Offset both so scaling cannot sample the neighbouring glyph.
+  const auto& frame = *impl_->frame;
+  const auto logical = impl_->targets.at(frame.target).description.logical;
+  const double origin_x = x - 0.5 * logical.width / frame.viewport.width;
+  const double origin_y = y - 0.5 * logical.height / frame.viewport.height;
+  const auto submit =
+      [&](const PlacedTextGlyph& glyph) -> std::expected<void, std::string> {
+    if (glyph.palette >= palettes.size()) {
+      return std::unexpected("native text: missing palette binding");
+    }
+    const auto handle = palettes[glyph.palette];
+    const auto material = impl_->materials.find(handle);
+    if (material == impl_->materials.end()) {
+      return std::unexpected("native text: stale or foreign material");
+    }
+    const auto atlas = impl_->textures.find(material->second.texture);
+    if (atlas == impl_->textures.end()) {
+      return std::unexpected("native text: missing or retired atlas");
+    }
+    const auto vertices =
+        GlyphQuad(glyph, atlas->second.size, origin_x, origin_y);
+    if (!vertices) return std::unexpected(vertices.error());
+    return Submit(handle, *vertices, order);
+  };
+  auto& draws = impl_->frame->draws;
+  const auto first = draws.size();
+  for (const auto& glyph : layout.glyphs) {
+    if (auto submitted = submit(glyph); !submitted) {
+      draws.resize(first);
+      return submitted;
+    }
+  }
   return {};
 }
 

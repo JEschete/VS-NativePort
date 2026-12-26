@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <span>
@@ -16,11 +17,14 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/DataStore.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/NativeText.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/NativeRenderer.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/TextureInstance.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -240,6 +244,137 @@ TEST_CASE("Native GPU targets draw base pixels without a compatibility surface",
   }
   CHECK(image.size == render::NativeExtent{32, 24});
   CHECK(image.rgba == expected);
+}
+
+TEST_CASE("Native text draws ordered palette runs clipped by the active target",
+          "[native-renderer][gpu][native-ui-text]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto target = Required(renderer.CreateTarget({{8, 4}, {8, 4}}));
+  const auto palette = [&](std::uint32_t color) {
+    std::vector<std::uint32_t> atlas(300, 0);
+    atlas.at(290) = color;
+    const auto texture =
+        Required(renderer.CreateTexture({{300, 1}, atlas, {}}));
+    return Required(
+        renderer.CreateMaterial({.texture = texture, .raw_texture = true}));
+  };
+  const std::array palettes{palette(0xFF0000FFU), palette(0xFF00FF00U)};
+  const auto solid = Required(renderer.CreateMaterial({}));
+  content::NativeFont font{"font.test", "image.test", 1, {}};
+  font.glyphs.emplace("X", content::GlyphMetric{290, 0, 1, 1, 1});
+  auto layout = Required(
+      render::LayoutNativeText(Required(content::ParseNativeText(
+                                   "X{palette:slot=1,bank=current}X", "test")),
+                               font, {4, 2, 2}));
+  REQUIRE(
+      renderer.BeginFrame(target, {.clip = render::NativeRect{2, 0, 6, 4}}));
+  REQUIRE(renderer.Submit(solid, Quad(4, 0, 1, 4, {0, 0, 255}), {3, 0, 0}));
+  REQUIRE(renderer.SubmitText(layout, 1, 1, palettes, {2, 0, 0}));
+  layout.glyphs.clear();
+  REQUIRE(renderer.Submit(solid, Quad(0, 0, 8, 4, {255, 255, 255}), {1, 0, 0}));
+  CHECK(Required(renderer.EndFrame()).draws == 4);
+  const auto pixels = Required(renderer.Readback(target));
+  CHECK(Pixel(pixels, 1, 1) == 0xFF000000U);
+  CHECK(Pixel(pixels, 2, 1) == 0xFF0000FFU);
+  CHECK(Pixel(pixels, 3, 2) == 0xFF00FF00U);
+  CHECK(Pixel(pixels, 4, 1) == 0xFFFF0000U);
+  CHECK(Pixel(pixels, 5, 1) == 0xFFFFFFFFU);
+}
+
+TEST_CASE("A scaled viewport samples only the requested atlas cell",
+          "[native-renderer][gpu][native-ui-text]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto target = Required(renderer.CreateTarget({{12, 8}, {4, 2}}));
+  const std::array colors{0xFF0000FFU, 0xFF00FF00U, 0xFFFF0000U};
+  const auto texture = Required(renderer.CreateTexture({{3, 1}, colors, {}}));
+  const std::array palettes{Required(
+      renderer.CreateMaterial({.texture = texture, .raw_texture = true}))};
+  render::TextLayout text;
+  text.glyphs.push_back({{1, 0, 1, 1, 1}, 0, 0, 1, 1, 0});
+  REQUIRE(renderer.BeginFrame(target,
+                              {.viewport = render::NativeRect{2, 2, 8, 4}}));
+  REQUIRE(renderer.SubmitText(text, 1, 0, palettes));
+  REQUIRE(renderer.EndFrame());
+  std::vector<std::uint32_t> expected(12 * 8, 0xFF000000U);
+  for (const auto row : {2, 3}) {
+    for (const auto column : {4, 5})
+      expected.at(row * 12 + column) = 0xFF00FF00U;
+  }
+  CHECK(Required(renderer.Readback(target)).rgba == expected);
+}
+
+TEST_CASE("An item name and help draw by text identity without a page surface",
+          "[native-renderer][gpu][native-ui-text][extract]") {
+  if (!std::filesystem::exists("Native\\data\\files.tsv"))
+    SKIP("No extracted data");
+  content::DataStore::ScopedOverride restore;
+  const auto opened = content::DataStore::OpenShared("Native\\data");
+  if (!opened) FAIL(opened.error());
+  const auto* store = content::DataStore::Get();
+  if (!store || !store->Items() || !store->SaveText())
+    FAIL("Missing native item text");
+  const auto& assets = *store->SaveText();
+  const auto ref = store->Items()->Find("consumable.vera-bulb");
+  const auto* item = ref ? store->Items()->Get(*ref) : nullptr;
+  if (!item) FAIL("Missing stock loot definition");
+  const auto layout = [&](const std::string& id, render::TextBox box) {
+    return Required(render::LayoutNativeText(Required(assets.catalog.Find(id)),
+                                             assets.font, box));
+  };
+  const auto name = layout(item->name, {152, 12, 1});
+  const auto help = layout(item->help, {304, 24, 1});
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto target = Required(renderer.CreateTarget({{320, 224}, {320, 224}}));
+  const auto atlas = Required(renderer.CreateTexture(assets.atlas.image));
+  const std::array palettes{
+      Required(renderer.CreateMaterial({.texture = atlas}))};
+  REQUIRE(renderer.BeginFrame(target));
+  REQUIRE(renderer.SubmitText(name, 30, 98, palettes, {0, 2, 0}));
+  REQUIRE(renderer.SubmitText(help, 16, 192, palettes, {0, 0, 0}));
+  CHECK(Required(renderer.EndFrame()).draws ==
+        name.glyphs.size() + help.glyphs.size());
+  const auto pixels = Required(renderer.Readback(target));
+  const auto visible = [&](std::size_t row) {
+    return std::ranges::any_of(
+        std::span(pixels.rgba).subspan(row * 320, 12 * 320),
+        [](auto pixel) { return pixel != 0xFF000000U; });
+  };
+  CHECK(visible(98));
+  CHECK(visible(192));
+  CHECK(visible(204));
+}
+
+TEST_CASE("A bad later glyph rolls back only its run, including on reentry",
+          "[native-renderer][gpu][native-ui-text]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto target = Required(renderer.CreateTarget({{8, 8}, {8, 8}}));
+  const auto texture = Required(renderer.CreateTexture(Pattern()));
+  const auto material = Required(renderer.CreateMaterial({.texture = texture}));
+  const std::array palettes{material};
+  render::TextLayout text;
+  text.glyphs = {{{0, 0, 2, 2, 2}, 0, 0, 2, 2, 0},
+                 {{0, 0, 2, 2, 2}, 2, 0, 2, 2, 1}};
+  REQUIRE(renderer.BeginFrame(target));
+  REQUIRE(renderer.Submit(material, Quad(0, 0, 2, 2)));
+  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
+  auto& last = text.glyphs.back();
+  last.palette = 0;
+  last.source.x = 7;
+  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
+  last.source.x = 0;
+  last.width = std::numeric_limits<double>::infinity();
+  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
+  last.width = 2;
+  REQUIRE(renderer.SubmitText(text, 0, 0, palettes));
+  CHECK(Required(renderer.EndFrame()).draws == 3);
+  REQUIRE(renderer.DestroyMaterial(material));
+  REQUIRE(renderer.BeginFrame(target));
+  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
+  CHECK(Required(renderer.EndFrame()).draws == 0);
 }
 
 TEST_CASE("Native GPU ordering uses layer depth sequence and stable ties",

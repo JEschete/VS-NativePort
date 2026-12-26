@@ -25,6 +25,9 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
   - `NativeRenderer` owns SDL3 GPU targets, textures and materials. A frame copies submitted triangle/quad
     vertices and sorts `NativeSortKey` by ascending layer, descending depth, then ascending sequence; exact ties
     retain submission order. Sprites and tiles use quads. No ordering-table slots or links enter this API.
+  - `SubmitText` submits a laid-out glyph run with an explicit sort key and atlas materials by palette.
+    It retains no borrowed text and rejects invalid runs without keeping earlier glyphs. Live UI migration
+    remains [#636](https://github.com/JEschete/VS-NativePort/issues/636).
   - Materials select flat/Gouraud shading, point-sampled owned images, modulation/raw colour, dithering,
     blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.
   - **Images:** decoded native images, with an explicit palette row, or RGBA plus a coverage mask become

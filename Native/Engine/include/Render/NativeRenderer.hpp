@@ -119,6 +119,7 @@ struct NativePresentation {
 };
 
 class Device;
+struct TextLayout;
 
 // The device and this renderer stay on their owning thread. Handles are never
 // recycled across resources or renderer instances. Frames retain no caller
@@ -154,6 +155,10 @@ class NativeRenderer {
   std::expected<void, std::string> Submit(
       NativeMaterialHandle material, std::span<const NativeVertex> vertices,
       NativeSortKey order = {});
+  // One ordered run; an invalid glyph or palette leaves no partial text.
+  std::expected<void, std::string> SubmitText(
+      const TextLayout& layout, int x, int y,
+      std::span<const NativeMaterialHandle> palettes, NativeSortKey order = {});
   std::expected<NativeFrameReceipt, std::string> EndFrame();
   void AbortFrame() noexcept;
   [[nodiscard]] bool FrameOpen() const noexcept;
