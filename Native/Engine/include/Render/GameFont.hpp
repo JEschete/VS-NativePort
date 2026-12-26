@@ -18,8 +18,10 @@ struct CompactFont;
 // and cell tables. Both build packets as words for a PacketQueue, so the
 // policies reach no global render state (GameFontLive.hpp binds them).
 namespace VS::Render {
-inline constexpr std::size_t kVariableFontGlyphCount = 413;
 inline constexpr std::uint32_t kVariableFontGlyphsPerTable = 189;
+// The final alternate continuation cell is blank but addressable. Padding and
+// the pixel expansion table following it are not glyphs.
+inline constexpr auto kVariableFontGlyphCount = 2 * kVariableFontGlyphsPerTable;
 inline constexpr std::uint32_t kVariableFontGlyphsPerRow = 21;
 inline constexpr int kVariableFontSpaceAdvance = 6;
 inline constexpr int kVariableFontCellSize = 12;

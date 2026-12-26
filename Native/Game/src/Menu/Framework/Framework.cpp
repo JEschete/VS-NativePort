@@ -2820,6 +2820,11 @@ int DrawFeatheredRowCharacter(Context& ctx, std::uint32_t character, int x,
   if (character == kTextSpace) {
     return x + Render::kVariableFontSpaceAdvance;
   }
+  const auto widths = ctx.tables.glyph_widths;
+  if (character >= widths.size()) {
+    ctx.host.Refuse(std::format("glyph {} outside the width table", character));
+    return x;
+  }
   int palette = row.font_color * kPaletteStride;
   if (row.font_color == 0) {
     palette = row.unselectable * kUnselectablePalette * kPaletteStride;
@@ -2840,11 +2845,6 @@ int DrawFeatheredRowCharacter(Context& ctx, std::uint32_t character, int x,
          .size = PackXy(static_cast<int>(kGlyphCell), 1),
          .texture = uv_clut});
     uv_clut += kLineStep;
-  }
-  const auto widths = ctx.tables.glyph_widths;
-  if (character >= widths.size()) {
-    ctx.host.Refuse(std::format("glyph {} outside the width table", character));
-    return x;
   }
   return x + widths[character];
 }

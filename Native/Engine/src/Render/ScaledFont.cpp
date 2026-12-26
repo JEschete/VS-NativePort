@@ -23,6 +23,7 @@ int DrawScaledFontChar(int char_id, int x, int y, int width, int height,
   if (char_id == kScaledFontSpaceGlyph) {
     return x + kScaledFontSpaceAdvance * scale;
   }
+  if (char_id < 0) return x;
   const unsigned glyph = static_cast<unsigned>(char_id) +
                          style.table_select * kScaledFontGlyphsPerTable;
   if (glyph >= style.glyph_widths.size() || !target.CanDraw()) return x;

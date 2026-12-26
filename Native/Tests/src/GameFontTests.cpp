@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -220,6 +221,25 @@ TEST_CASE("Encoded line measurement stops at the line's end", "[render-font]") {
   CHECK(Render::MeasureEncodedTextLine(cut, widths) == 2);
 }
 
+TEST_CASE("Variable glyph offsets cannot wrap or advance into expansion data",
+          "[render-font][font-bounds]") {
+  auto widths = SixPixelWidths();
+  widths.at(377) = 0;
+  const Render::FontStyle alternate{.table_select = 1};
+  ChainQueue queue;
+  for (auto code :
+       {0xBDU, 0xC1U, 0xDFU, std::numeric_limits<std::uint32_t>::max()}) {
+    CHECK(Render::VariableWidthGlyphAdvance(alternate, widths, code) == 0);
+    CHECK(Render::DrawVariableWidthGlyph(queue, alternate, widths, code, 8,
+                                         0) == 8);
+  }
+  CHECK(queue.packets.empty());
+  CHECK(Render::DrawVariableWidthGlyph(queue, alternate, widths, 0xBC, 8, 0) ==
+        8);
+  REQUIRE(queue.packets.size() == 1);
+  CHECK(GlyphOf(queue.packets.front()) == 377);
+}
+
 TEST_CASE("Variable-width glyphs build the original sprite packet",
           "[render-font]") {
   auto widths = SixPixelWidths();
@@ -428,6 +448,21 @@ TEST_CASE("Progressive text animates the arrow on the frame's last glyph",
   CHECK(fixture.box.arrow_frame == 9);
 }
 
+TEST_CASE(
+    "Raw event glyphs respect the active bank and preserve following text",
+    "[render-font][font-bounds]") {
+  ProgressiveFixture shaped;
+  shaped.box.kind = 7;
+  shaped.Draw({0xC1, 5, Render::kTextTerminator});
+  REQUIRE(shaped.Glyphs() == std::vector<std::uint32_t>{194});
+  CHECK(XOf(shaped.queue.packets.front()) == 40);
+  CHECK(shaped.box.previous_chunks == 2);
+  ProgressiveFixture information;
+  information.box.kind = 4;
+  information.Draw({0xC1, 5, Render::kTextTerminator});
+  CHECK(information.Glyphs() == std::vector<std::uint32_t>{193, 5});
+}
+
 TEST_CASE("Progressive text skips the arrow on confirm", "[render-font]") {
   ProgressiveFixture fixture;
   fixture.box.speed = 2;
@@ -599,6 +634,19 @@ TEST_CASE("Framebuffer text uploads the box once and finishes it on skip",
   CHECK(fixture.vram.uploads[0].height == 30);
   CHECK(fixture.style.table_select == 1);
   CHECK(fixture.box.speed == Render::kTextBoxSkipSpeed);
+}
+
+TEST_CASE(
+    "Framebuffer text skips invalid alternate cells before reading pixels",
+    "[render-font][font-bounds]") {
+  BlendFixture fixture;
+  const Bytes line{0xC1, 0, Render::kTextTerminator};
+  fixture.box.text = line;
+  REQUIRE(fixture.Blend());
+  REQUIRE(fixture.vram.reads.size() == 2);
+  CHECK(fixture.vram.reads.back().x == 832);
+  CHECK(fixture.vram.reads.back().y == 108);
+  CHECK(fixture.vram.uploaded.front() == 0x7C00);
 }
 
 TEST_CASE("Framebuffer text blends table-one glyph cells into the box",

@@ -31,6 +31,12 @@ constexpr std::uint32_t kVariableClutRowMask = 0x3F;
 constexpr int kHalfShift = 16;
 constexpr std::uint32_t kLowHalf = 0xFFFF;
 
+std::uint64_t VariableGlyphIndex(const FontStyle& style,
+                                 std::uint32_t glyph) noexcept {
+  return std::uint64_t{style.table_select} * kVariableFontGlyphsPerTable +
+         glyph;
+}
+
 // The compact font's texture page 12 (x 768) and CLUT (864, 223).
 constexpr std::uint32_t kCompactDrawMode = 0xE100000CU;
 constexpr std::size_t kCompactGlyphWords = 5;
@@ -117,8 +123,7 @@ int VariableWidthGlyphAdvance(const FontStyle& style,
                               std::span<const std::uint8_t> glyph_widths,
                               std::uint32_t glyph) noexcept {
   if (glyph == kTextSpaceGlyph) return kVariableFontSpaceAdvance;
-  const std::uint32_t id =
-      glyph + (std::uint32_t{style.table_select} * kVariableFontGlyphsPerTable);
+  const auto id = VariableGlyphIndex(style, glyph);
   return id < glyph_widths.size() ? glyph_widths[id] : 0;
 }
 
@@ -128,8 +133,7 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
   if (glyph == kTextSpaceGlyph) {
     return x + kVariableFontSpaceAdvance;
   }
-  const std::uint32_t id =
-      glyph + (std::uint32_t{style.table_select} * kVariableFontGlyphsPerTable);
+  const auto id = VariableGlyphIndex(style, glyph);
   if (id >= glyph_widths.size()) {
     return x;
   }
@@ -142,12 +146,12 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
   const std::uint32_t clut =
       ((style.palette_offset + kVariableClutRowBias) & kVariableClutRowMask) |
       kVariableClutBase;
-  packet[kSpriteTextureWord] =
+  packet[kSpriteTextureWord] = static_cast<std::uint32_t>(
       ((id % kVariableFontGlyphsPerRow) * kGlyphCellSize) |
       ((id / kVariableFontGlyphsPerRow) * kGlyphRowTexels) |
-      (clut << kHalfShift);
+      (clut << kHalfShift));
   queue.Emit(packet);
-  return x + VariableWidthGlyphAdvance(style, glyph_widths, glyph);
+  return x + glyph_widths[id];
 }
 
 bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,

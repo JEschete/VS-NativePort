@@ -108,6 +108,19 @@ TEST_CASE("Scaled font spaces advance and unknown glyphs stay put",
   CHECK(target.quads.size() == 1);
 }
 
+TEST_CASE("Scaled text checks the source index before applying a bank offset",
+          "[render][scaled-font][font-bounds]") {
+  Font font;
+  RecordingTarget target;
+  font.style.table_select = 1;
+  font.style.glyph_widths = std::span(font.widths).first(378);
+  for (const auto glyph : {-1, 0xBD, 0xC1}) {
+    CHECK(VS::Render::DrawScaledFontChar(glyph, kOne, 0, 0, 0, kOne, font.style,
+                                         target) == kOne);
+  }
+  CHECK(target.quads.empty());
+}
+
 TEST_CASE("An unavailable scaled glyph target neither draws nor advances",
           "[render][scaled-font]") {
   Font font;

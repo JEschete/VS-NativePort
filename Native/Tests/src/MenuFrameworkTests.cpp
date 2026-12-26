@@ -487,6 +487,16 @@ TEST_CASE("Menu background uploads the native palette and full index plane",
   }
 }
 
+TEST_CASE("Feathered rows reject missing glyphs before emitting scanlines",
+          "[menu-framework][font-bounds]") {
+  Fixture f;
+  const std::array<std::uint8_t, 1> widths{6};
+  f.tables.glyph_widths = widths;
+  CHECK(fw::DrawFeatheredRowCharacter(f.ctx, 1, 12, {}, {}) == 12);
+  CHECK(f.host.refusals.size() == 1);
+  CHECK(f.host.queue.packets.empty());
+}
+
 TEST_CASE("Menu integer glyphs retain the full signed native domain",
           "[menu-framework][menu][native-stat-display]") {
   const auto value = GENERATE(std::numeric_limits<std::int32_t>::min(),
