@@ -35,7 +35,8 @@ struct World final : b::ActionPresentationWorld {
   std::array<State, 2> states{};
   std::size_t current{};
   std::array<bool, 256> presentation{};
-  std::array<std::uint8_t, 256> effects{}, zooms{};
+  std::array<std::uint16_t, 256> effects{};
+  std::array<std::uint8_t, 256> zooms{};
   std::array<std::uint8_t, 3> mappings{22, 23, 24};
   std::array<std::uint8_t, 16> defaults{}, spawns{}, materials{}, models{};
   std::array<bool, 16> eligible{};
@@ -81,7 +82,7 @@ struct World final : b::ActionPresentationWorld {
   bool HasPresentation(int action) override {
     return presentation.at(static_cast<std::size_t>(action));
   }
-  std::uint8_t Effect(int action) override {
+  std::uint16_t Effect(int action) override {
     return effects.at(static_cast<std::size_t>(action));
   }
   std::uint8_t Zoom(int action) override {

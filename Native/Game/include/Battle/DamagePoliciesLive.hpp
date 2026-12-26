@@ -2,34 +2,34 @@
 
 #include "Battle/ResolutionContext.hpp"
 #include "Battle/StatValues.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct ActorStats;
 struct HitResult;
 }  // namespace VS::Battle
 
 namespace VS::Battle {
-StatValue LiveApplyDamageGemMultiplier(VS::Battle::ActionDefinition* action,
+StatValue LiveApplyDamageGemMultiplier(const VS::Content::ActionRule* action,
                                        StatValue damage,
                                        VS::Battle::ActorStats* source,
                                        VS::Battle::ActorStats* target);
-void LiveDistributeHitLimbDamage(VS::Battle::ActionDefinition* action,
+void LiveDistributeHitLimbDamage(const VS::Content::ActionRule* action,
                                  VS::Battle::HitResult* hit, StatValue amount,
                                  ResolutionContext& resolution);
-void LiveDistributeLimbRecovery(VS::Battle::ActionDefinition* action,
+void LiveDistributeLimbRecovery(const VS::Content::ActionRule* action,
                                 VS::Battle::HitResult* hit, StatValue amount,
                                 ResolutionContext& resolution);
-StatValue LiveLastActionStatValue(VS::Battle::ActionDefinition*,
+StatValue LiveLastActionStatValue(const VS::Content::ActionRule*,
                                   VS::Battle::HitResult*,
                                   VS::Battle::HitResult*, int, int,
                                   VS::Battle::ResolutionContext& resolution);
 StatValue LiveScaleLastActionStatValue(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-StatValue LiveTargetRisk(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+StatValue LiveTargetRisk(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                          VS::Battle::HitResult*, int, int,
                          VS::Battle::ResolutionContext& resolution);
 }  // namespace VS::Battle

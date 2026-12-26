@@ -7,16 +7,16 @@
 #include <cstddef>
 
 #include "Battle/ResolutionContext.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct HitResult;
 }  // namespace VS::Battle
 
 namespace VS::Battle {
 
-using HitFunction = int (*)(VS::Battle::ActionDefinition*,
+using HitFunction = int (*)(const VS::Content::ActionRule*,
                             VS::Battle::HitResult*, VS::Battle::HitResult*, int,
                             int, ResolutionContext&);
 

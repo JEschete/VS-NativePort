@@ -19,7 +19,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/Action.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingResultsCatalog.hpp"
@@ -41,8 +40,6 @@
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace {
 namespace Ending = VS::Ending;
@@ -1315,7 +1312,6 @@ class LiveClearRecords {
     VS::State::roomVisitProgress = {};
     VS::State::savedEntryDoor = {};
     VS::Input::LiveSettings() = {};
-    std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
   }
   LiveClearRecords(const LiveClearRecords&) = delete;
   LiveClearRecords& operator=(const LiveClearRecords&) = delete;
@@ -1328,7 +1324,6 @@ class LiveClearRecords {
     VS::State::roomVisitProgress = rooms_;
     VS::State::savedEntryDoor = door_;
     VS::Input::LiveSettings() = settings_;
-    std::ranges::copy(actions_, std::begin(VS::Battle::actionDefinitions));
   }
 
  private:
@@ -1339,8 +1334,6 @@ class LiveClearRecords {
   VS::State::RoomVisitFlags rooms_ = VS::State::roomVisitProgress;
   VS::Field::MpdDoorRecord door_ = VS::State::savedEntryDoor;
   VS::Input::Settings settings_ = VS::Input::LiveSettings();
-  decltype(VS::Battle::actionDefinitions) actions_ =
-      VS::Battle::actionDefinitions;
 };
 
 // A 2:05 clear on the second difficulty with magic used, Asura defeated, one

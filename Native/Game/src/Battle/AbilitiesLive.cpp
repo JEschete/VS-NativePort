@@ -25,7 +25,6 @@
 #include "Battle/ActionPhasesLive.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Ai/Perception.hpp"

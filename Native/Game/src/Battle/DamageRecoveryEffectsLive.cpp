@@ -15,10 +15,9 @@
 #include "Battle/DamageRecoveryEffects.hpp"
 #include "Battle/Hit.hpp"
 #include "Battle/HitCalculationsLive.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Items/EquipmentLive.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace VS::Battle {
 namespace {
@@ -49,9 +48,9 @@ VS::Battle::ActorStats& StatsOf(VS::Battle::ActorStats* stats) {
 
 class LiveQueue final : public DamageRecoveryQueue {
  public:
-  LiveQueue(ActionDefinition* action, VS::Battle::HitResult* source,
-            VS::Battle::HitResult* target, int hit, int execute,
-            ResolutionContext& resolution)
+  LiveQueue(const VS::Content::ActionRule* action,
+            VS::Battle::HitResult* source, VS::Battle::HitResult* target,
+            int hit, int execute, ResolutionContext& resolution)
       : action_(action),
         source_(source),
         target_(target),
@@ -181,7 +180,7 @@ class LiveQueue final : public DamageRecoveryQueue {
   }
 
  private:
-  ActionDefinition* action_;
+  const VS::Content::ActionRule* action_;
   VS::Battle::HitResult* source_;
   VS::Battle::HitResult* target_;
   int hit_;
@@ -205,7 +204,7 @@ static_assert(std::is_same_v<decltype(&QueueLiveRiskRecovery), Mediator>);
 }  // namespace
 
 // decomp: func_80084EEC (src/BATTLE/BATTLE.PRG/146C.c:12728).
-void QueueLiveWeaponPpRecovery(ActionDefinition* action,
+void QueueLiveWeaponPpRecovery(const VS::Content::ActionRule* action,
                                VS::Battle::HitResult* source,
                                VS::Battle::HitResult* target, int hit,
                                int execute,
@@ -214,7 +213,7 @@ void QueueLiveWeaponPpRecovery(ActionDefinition* action,
   QueueWeaponPpRecovery(queue);
 }
 // decomp: func_80084F40 (src/BATTLE/BATTLE.PRG/146C.c:12735).
-void QueueLiveWeaponDpRecovery(ActionDefinition* action,
+void QueueLiveWeaponDpRecovery(const VS::Content::ActionRule* action,
                                VS::Battle::HitResult* source,
                                VS::Battle::HitResult* target, int hit,
                                int execute,
@@ -223,7 +222,7 @@ void QueueLiveWeaponDpRecovery(ActionDefinition* action,
   QueueWeaponDpRecovery(queue);
 }
 // decomp: func_80084F94 (src/BATTLE/BATTLE.PRG/146C.c:12742).
-void QueueLiveRiskRecovery(ActionDefinition* action,
+void QueueLiveRiskRecovery(const VS::Content::ActionRule* action,
                            VS::Battle::HitResult* source,
                            VS::Battle::HitResult* target, int hit, int execute,
                            VS::Battle::ResolutionContext& resolution) {
@@ -233,21 +232,22 @@ void QueueLiveRiskRecovery(ActionDefinition* action,
 
 // decomp: func_80084B70 (src/BATTLE/BATTLE.PRG/146C.c:12641).
 void QueueLiveHitDamageAndEquipmentWear(
-    ActionDefinition* action, VS::Battle::HitResult* source,
+    const VS::Content::ActionRule* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int execute,
     VS::Battle::ResolutionContext& resolution) {
   LiveQueue queue(action, source, target, hit, execute, resolution);
   QueueHitDamageAndEquipmentWear(queue, execute != 0);
 }
 // decomp: func_80084CAC (src/BATTLE/BATTLE.PRG/146C.c:12671).
-void QueueLiveMpDrain(ActionDefinition* action, VS::Battle::HitResult* source,
+void QueueLiveMpDrain(const VS::Content::ActionRule* action,
+                      VS::Battle::HitResult* source,
                       VS::Battle::HitResult* target, int hit, int execute,
                       VS::Battle::ResolutionContext& resolution) {
   LiveQueue queue(action, source, target, hit, execute, resolution);
   QueueMpDrain(queue);
 }
 // decomp: func_80084D44 (src/BATTLE/BATTLE.PRG/146C.c:12685).
-void QueueLiveWeaponPpDrain(ActionDefinition* action,
+void QueueLiveWeaponPpDrain(const VS::Content::ActionRule* action,
                             VS::Battle::HitResult* source,
                             VS::Battle::HitResult* target, int hit, int execute,
                             VS::Battle::ResolutionContext& resolution) {
@@ -255,7 +255,7 @@ void QueueLiveWeaponPpDrain(ActionDefinition* action,
   QueueWeaponPpDrain(queue);
 }
 // decomp: func_80084DA8 (src/BATTLE/BATTLE.PRG/146C.c:12696).
-void QueueLiveShieldPpDrain(ActionDefinition* action,
+void QueueLiveShieldPpDrain(const VS::Content::ActionRule* action,
                             VS::Battle::HitResult* source,
                             VS::Battle::HitResult* target, int hit, int execute,
                             VS::Battle::ResolutionContext& resolution) {
@@ -263,7 +263,7 @@ void QueueLiveShieldPpDrain(ActionDefinition* action,
   QueueShieldPpDrain(queue);
 }
 // decomp: func_80084E28 (src/BATTLE/BATTLE.PRG/146C.c:12710).
-void QueueLiveHpRecovery(ActionDefinition* action,
+void QueueLiveHpRecovery(const VS::Content::ActionRule* action,
                          VS::Battle::HitResult* source,
                          VS::Battle::HitResult* target, int hit, int execute,
                          VS::Battle::ResolutionContext& resolution) {
@@ -271,7 +271,7 @@ void QueueLiveHpRecovery(ActionDefinition* action,
   QueueHpRecovery(queue);
 }
 // decomp: func_80084EA0 (src/BATTLE/BATTLE.PRG/146C.c:12721).
-void QueueLiveMpRecovery(ActionDefinition* action,
+void QueueLiveMpRecovery(const VS::Content::ActionRule* action,
                          VS::Battle::HitResult* source,
                          VS::Battle::HitResult* target, int hit, int execute,
                          VS::Battle::ResolutionContext& resolution) {

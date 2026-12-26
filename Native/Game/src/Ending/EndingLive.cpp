@@ -29,7 +29,6 @@
 #include "Audio/StreamLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
@@ -60,7 +59,6 @@
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Legacy::ClearImage;
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DISPENV;
@@ -465,7 +463,7 @@ ClearProgress LoadProgress() {
   std::ranges::transform(
       VS::State::roomVisitProgress.room_flags, progress.visited_rooms.begin(),
       [](int bits) { return static_cast<std::uint32_t>(bits); });
-  static_assert(std::size(VS::Battle::actionDefinitions) == kActionCount);
+  static_assert(VS::Content::kActionCount == kActionCount);
   for (std::size_t action = 0; action < progress.unlocked_actions.size();
        ++action) {
     const auto* rule = VS::Battle::LiveActionRule(static_cast<int>(action));

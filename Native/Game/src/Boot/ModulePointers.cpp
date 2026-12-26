@@ -51,7 +51,6 @@
 #include "Battle/ActionResolution.hpp"
 #include "Battle/ActionResultsLive.hpp"
 #include "Battle/ActionSequenceLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/ActorVitalsLive.hpp"
@@ -1318,8 +1317,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"SLUS_010.40", 0x8004B1B0u, 200u,
      const_cast<void*>(static_cast<const void*>(&VS::Audio::kWaveBankFileMap)),
      0u, 0u, 0u},
-    {"SLUS_010.40", 0x8004B9DCu, 13312u, VS::Battle::actionDefinitions.data(),
-     sizeof VS::Battle::actionDefinitions, 1u, 1u},
     {"SLUS_010.40", 0x8004F4CCu, 2048u, &VS::Field::legacyZoneDiscFiles, 0u, 0u,
      0u},
     {"SLUS_010.40", 0x8004FCCCu, 256u, &VS::Field::zoneMusicIds,

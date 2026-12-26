@@ -6,11 +6,11 @@
 #include <array>
 #include <cstddef>
 
+#include "Content/ActionCatalog.hpp"
+
 namespace VS::Battle {
 
-struct ActionDefinition;
-
-using AttackPrerequisiteFunction = int (*)(VS::Battle::ActionDefinition*,
+using AttackPrerequisiteFunction = int (*)(const VS::Content::ActionRule*,
                                            unsigned char*);
 
 inline constexpr std::size_t kAttackPrerequisiteCount = 40;

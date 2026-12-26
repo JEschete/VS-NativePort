@@ -6,10 +6,10 @@
 
 #include "Battle/ResolutionContext.hpp"
 #include "Battle/StatValues.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct HitResult;
 }  // namespace VS::Battle
 
@@ -27,12 +27,12 @@ int RollLiveRiskLockBreak();
 // outside the actor table or limbs, or an unauthored affinity takes nothing
 // (0).
 VS::Battle::StatValue CalculateLiveTrapPanelDamage(
-    VS::Battle::ActionDefinition* action,
+    const VS::Content::ActionRule* action,
     VS::Battle::HitResult* attacker_result,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution);
 VS::Battle::StatValue CalculateLiveHealingPanelRecovery(
-    VS::Battle::ActionDefinition* action,
+    const VS::Content::ActionRule* action,
     VS::Battle::HitResult* attacker_result,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution);

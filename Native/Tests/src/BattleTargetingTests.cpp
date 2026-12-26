@@ -25,7 +25,6 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreview.hpp"
 #include "Battle/ActionPreviewLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
 #include "Battle/AttackPrerequisiteTable.hpp"
@@ -54,7 +53,6 @@
 
 using VS::Core::Math::SVECTOR;
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
 
@@ -495,10 +493,10 @@ TEST_CASE("Live hit prerequisite reads the action hit and impact byte",
   LiveActor live;
   const ScopedOverride<VS::Battle::Actor*> slot(VS::Battle::actors[3],
                                                 live.actor.get());
-  ActionDefinition action{};
-  action.id = 77;
-  action.hits[0].prerequisite_function_id = 4;
-  action.hits[1].prerequisite_function_id = 1;
+  VS::Content::ActionRule action;
+  action.id = "77";
+  action.hits[0].emplace().prerequisite = 4;
+  action.hits[1].emplace().prerequisite = 1;
   std::array<std::uint8_t, 4> bytes{3, 0, 0, 4};
   live.stats->enemy_class = battle::kUndeadEnemyClass;
   CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0,
@@ -517,8 +515,8 @@ TEST_CASE("Live hit prerequisite refuses missing or unknown inputs",
           "[battle][battle-targeting]") {
   battle::ResolutionContext resolution{};
   const BattleLog log;
-  ActionDefinition action{};
-  action.id = 77;
+  VS::Content::ActionRule action;
+  action.id = "77";
   std::array<std::uint8_t, 4> bytes{};
   CHECK(battle::LiveCheckActionHitPrerequisite(nullptr, bytes.data(), 0,
                                                resolution) == 0);
@@ -531,7 +529,7 @@ TEST_CASE("Live hit prerequisite refuses missing or unknown inputs",
   CHECK(log.Saw("hit prerequisite for hit=2 of action=77"));
   CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), -1,
                                                resolution) == 0);
-  action.hits[0].prerequisite_function_id = 45;
+  action.hits[0].emplace().prerequisite = 45;
   CHECK(battle::LiveCheckActionHitPrerequisite(&action, bytes.data(), 0,
                                                resolution) == 0);
   CHECK(log.Saw("unknown hit prerequisite rule=45 of action=77"));
@@ -1472,8 +1470,6 @@ TEST_CASE("Live ability sequence refuses a missing action state",
 TEST_CASE("Live action unlocks round-trip the action table",
           "[battle][battle-targeting]") {
   VS::test_support::ActionRoot root;
-  const ScopedOverride<ActionDefinition> definition(
-      VS::Battle::actionDefinitions[200], ActionDefinition{});
   const ScopedOverride unlocked(VS::State::unlockedActionIds,
                                 std::set<std::string, std::less<>>{});
   const auto* actions = VS::Content::DataStore::Get()->Actions();
@@ -1484,7 +1480,6 @@ TEST_CASE("Live action unlocks round-trip the action table",
 
   CHECK(battle::LiveIsActionUnlocked(200) == 0);
   battle::LiveUnlockAction(200);
-  CHECK(VS::Battle::actionDefinitions[200].unlocked == 1);
   CHECK(battle::LiveIsActionUnlocked(200) == 1);
   CHECK(VS::State::IsActionUnlocked(rule->id));
 
@@ -4016,8 +4011,6 @@ TEST_CASE("Live single target writes an actor's limb and focus",
 TEST_CASE("Live action range reads the action table",
           "[battle][battle-targeting][native-action-targeting]") {
   VS::test_support::ActionRoot root;
-  const ScopedOverride<ActionDefinition> saved(
-      VS::Battle::actionDefinitions[250], ActionDefinition{});
   auto& action = root.definitions.actions[250];
   action.range = {{1, 0, 4}, 1, 0};
   root.Publish();
@@ -4086,12 +4079,6 @@ TEST_CASE(
     "Live action targeting refuses a missing catalog instead of old bytes",
     "[battle][battle-targeting][native-action-targeting]") {
   const VS::Content::DataStore::ScopedOverride missing;
-  const ScopedOverride<ActionDefinition> saved(
-      VS::Battle::actionDefinitions[250], ActionDefinition{});
-  auto& old = VS::Battle::actionDefinitions[250];
-  old.range_x = 1;
-  old.range_z = 4;
-  old.shape = 1;
   const BattleLog log;
   CHECK(battle::LiveCalculateActionRangeSquared(nullptr, 250) == 0);
   CHECK(log.Saw("action 250 has no published native rule"));

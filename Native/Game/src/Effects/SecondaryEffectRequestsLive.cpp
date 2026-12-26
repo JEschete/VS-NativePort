@@ -11,10 +11,10 @@
 #include "Actors/Location.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
 #include "Battle/ActionPreviewLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Hit.hpp"
 #include "Core/Log.hpp"
@@ -136,15 +136,14 @@ class LiveWorld final : public ActionImpactWorld {
     }
     return LiveImpactTarget(queued->targets[index]);
   }
-  std::uint8_t HitPrerequisite(std::int32_t action) override {
-    // The adopted rule requires a single "always-1" physical hit.
-    if (native_) return 1;
-    if (action < 0 ||
-        !std::cmp_less(action, std::size(VS::Battle::actionDefinitions))) {
-      return 0;
+  std::optional<std::uint8_t> HitPrerequisite(std::int32_t action) override {
+    if (native_) return native_->hit_prerequisites.front();
+    const auto* rule = VS::Battle::LiveActionRule(action);
+    if (rule == nullptr) {
+      Refuse("missing action rule for hit effect");
+      return std::nullopt;
     }
-    return static_cast<std::uint8_t>(
-        VS::Battle::actionDefinitions[action].hits[0].prerequisite_function_id);
+    return VS::Content::HitAt(*rule, 0).prerequisite;
   }
   std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
                        std::int32_t kind) override {

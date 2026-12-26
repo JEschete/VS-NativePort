@@ -11,7 +11,6 @@
 
 #include "Battle/Action.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingResultsCatalog.hpp"
@@ -30,7 +29,7 @@
 
 namespace VS::Menu::Score {
 namespace {
-static_assert(std::size(VS::Battle::actionDefinitions) >= kTitleActionCount);
+static_assert(VS::Content::kActionCount >= kTitleActionCount);
 static_assert(std::size(VS::State::roomVisitProgress.room_flags) ==
               kRoomFlagWords);
 static_assert(std::size(VS::State::stateFlags.chests_opened) ==

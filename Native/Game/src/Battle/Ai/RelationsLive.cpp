@@ -14,7 +14,7 @@
 
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Action.hpp"
-#include "Battle/ActionTable.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -35,7 +35,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 
 namespace VS::Battle::Ai {
@@ -394,17 +393,10 @@ class LiveAppliedAction {
       hits_.at(i) = ReadHit(request.targets[i]);
     }
     action_.action = request.action_id;
-    const ActionDefinition* definition =
-        request.action_id >= 0
-            ? VS::Battle::ActionDefinitionAt(
-                  static_cast<std::size_t>(request.action_id))
-            : nullptr;
-    if (definition != nullptr) {
+    if (const auto* rule = VS::Battle::LiveActionRule(request.action_id)) {
       action_.hit_prerequisites = std::array<std::uint8_t, 2>{
-          static_cast<std::uint8_t>(
-              definition->hits[0].prerequisite_function_id),
-          static_cast<std::uint8_t>(
-              definition->hits[1].prerequisite_function_id)};
+          VS::Content::HitAt(*rule, 0).prerequisite,
+          VS::Content::HitAt(*rule, 1).prerequisite};
     }
     action_.acting = ReadHit(request.primary_target);
     action_.targets = std::span(hits_).first(request.target_count);

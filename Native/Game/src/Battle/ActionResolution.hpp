@@ -8,10 +8,9 @@
 #include <cstdint>
 
 #include "Battle/ResolutionContext.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
-
-struct ActionDefinition;
 
 struct HitResult;
 
@@ -31,8 +30,9 @@ struct HitTargetWord {
 
 // The table's entries return void, as upstream declares it, even where the
 // decomp's handlers declare int; a promoted mediator must match this type.
-using ActionEffectMediator = void (*)(VS::Battle::ActionDefinition*, HitResult*,
-                                      HitResult*, int, int, ResolutionContext&);
+using ActionEffectMediator = void (*)(const VS::Content::ActionRule*,
+                                      HitResult*, HitResult*, int, int,
+                                      ResolutionContext&);
 
 inline constexpr std::size_t kLimbInjuryStatusBytes = 20;
 inline constexpr std::size_t kActionEffectMediatorCount = 70;

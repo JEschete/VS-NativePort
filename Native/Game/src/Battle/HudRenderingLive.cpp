@@ -15,7 +15,6 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/HudRendering.hpp"

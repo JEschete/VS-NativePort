@@ -15,7 +15,6 @@
 #include "Battle/ActionAnimation.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/Navigation.hpp"

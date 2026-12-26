@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -50,8 +51,8 @@ struct CreatedRows {
 
 class FakeHost final : public magic::Host {
  public:
-  std::array<std::optional<std::uint8_t>, 256> costs{};
-  std::array<std::optional<std::uint32_t>, 256> flags{};
+  std::map<int, std::optional<std::uint8_t>> costs;
+  std::map<int, std::optional<std::uint32_t>> flags;
   magic::SavePointTable save_points = magic::OriginalSavePoints();
   std::vector<std::uint8_t> states = std::vector<std::uint8_t>(48);
   std::vector<std::uint16_t> strings = std::vector<std::uint16_t>(200);
@@ -87,10 +88,10 @@ class FakeHost final : public magic::Host {
     refusals.emplace_back(reason);
   }
   std::optional<std::uint8_t> ActionCost(int action_id) override {
-    return costs.at(static_cast<std::size_t>(action_id));
+    return costs[action_id];
   }
   std::optional<std::uint32_t> ActionRestrictionFlags(int action_id) override {
-    return flags.at(static_cast<std::size_t>(action_id));
+    return flags[action_id];
   }
   void SetActionCostText(int index, std::string_view text, int x,
                          int disabled) override {
@@ -202,6 +203,16 @@ TEST_CASE("Magic SetSpellMpCost marks variable costs", "[magic-costs]") {
   REQUIRE(host.cost_texts.size() == 2);
   CHECK(host.cost_texts[1].text == "#[1[2[3[-");
   CHECK(host.cost_texts[1].disabled == 1);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Magic SetSpellMpCost resolves a native-only variable cost",
+          "[magic-costs]") {
+  FakeHost host;
+  host.costs[257] = 42;
+  host.flags[257] = 2;
+  magic::SetSpellMpCost(-257, host);
+  CHECK(host.cost_texts == CostTexts{{1, "MP", 8, 1}, {0, "#[4[2[-", 76, 1}});
   CHECK(host.refusals.empty());
 }
 

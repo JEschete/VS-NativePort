@@ -7,10 +7,10 @@
 #include <span>
 
 #include "Battle/Ai/PlanningPrimitives.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 struct ActorStats;
-struct ActionDefinition;
 struct ActionRequestRecord;
 struct CombatActionResult;
 }  // namespace VS::Battle
@@ -56,7 +56,7 @@ bool EvaluateLiveActionCandidate(
     VS::Battle::ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
-    const VS::Battle::ActionDefinition* action);
+    const VS::Content::ActionRule* action);
 
 // The condition ratios (ActorHpRatio and the others, PlanningPrimitives.hpp) of
 // a row of the planner's condition snapshot. They take the table's first row

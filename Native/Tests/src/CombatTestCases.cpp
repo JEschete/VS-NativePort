@@ -26,6 +26,7 @@
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionEffectDispatchLive.hpp"
 #include "Battle/ActionFlow.hpp"
@@ -33,7 +34,6 @@
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
 #include "Battle/ActionResultsLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
@@ -108,7 +108,6 @@
 #include "TestSupport/Inventory.hpp"
 #include "TestSupport/LearningRoot.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
 using VS::Battle::kActionTypeAbility;
@@ -163,8 +162,6 @@ constexpr std::array<std::uint16_t, 22> kAbilityThresholds{{
 struct AbilityFixture {
   VS::test_support::BattleCatalogRoot catalogs;
   test_items::LiveInventoryScope inventory_scope;
-  decltype(VS::Battle::actionDefinitions) saved_definitions =
-      VS::Battle::actionDefinitions;
   ActionState* saved_action = VS::Battle::actionState;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   std::array<VS::Battle::Actor*, 2> saved_actors{VS::Battle::actors[0],
@@ -203,17 +200,6 @@ struct AbilityFixture {
       stats[index].current_mp = 120;
       records[index].instance.action_animation_state = 1;
     }
-    std::fill_n(VS::Battle::actionDefinitions.data(), saved_definitions.size(),
-                ActionDefinition{});
-    for (const auto& [id, cost] : kAbilityCosts) {
-      VS::Battle::actionDefinitions[id].type = kActionTypeAbility;
-      VS::Battle::actionDefinitions[id].cost = cost;
-      VS::Battle::actionDefinitions[id].unlocked = 1;
-    }
-    VS::Battle::actionDefinitions[1].type = kActionTypeBaseAttack;
-    VS::Battle::actionDefinitions[54].type = kActionTypeSpell;
-    VS::Battle::actionDefinitions[99].type = kActionTypeSpell;
-    VS::Battle::actionDefinitions[141].type = kActionTypeBreakArt;
     catalogs.actions = VS::test_support::SyntheticActions().definitions;
     for (const auto& [id, cost] : kAbilityCosts) {
       AuthorRule(id, {kActionTypeAbility, cost});
@@ -224,11 +210,8 @@ struct AbilityFixture {
     AuthorRule(141, {kActionTypeBreakArt, 0});
     catalogs.Publish();
     VS::State::ClearActionUnlocks();
-    for (std::size_t index = 0; index < VS::Battle::actionDefinitions.size();
-         ++index) {
-      if (VS::Battle::actionDefinitions[index].unlocked != 0) {
-        VS::State::SetActionUnlocked(catalogs.actions->actions[index].id, true);
-      }
+    for (const auto& [id, cost] : kAbilityCosts) {
+      VS::State::SetActionUnlocked(catalogs.actions->actions[id].id, true);
     }
     VS::Input::LiveSettings() = {};
     for (int index = 0; index < 3; ++index) {
@@ -246,8 +229,6 @@ struct AbilityFixture {
   }
 
   ~AbilityFixture() {
-    std::copy(saved_definitions.begin(), saved_definitions.end(),
-              VS::Battle::actionDefinitions.data());
     VS::Battle::actionState = saved_action;
     VS::Battle::characterState = saved_character;
     for (int index = 0; index < 2; ++index) {
@@ -383,9 +364,6 @@ struct AbilityEffectFixture : AbilityFixture {
     action.selection.primary_target.target.mp = 9;
     action.selection.targets[0].target.hp = 83;
     action.selection.targets[0].target.mp = 18;
-    VS::Battle::actionDefinitions[99].type = kActionTypeSpell;
-    VS::Battle::actionDefinitions[99].cost = 25;
-    VS::Battle::actionDefinitions[99].unlocked = 1;
     AuthorRule(99, {kActionTypeSpell, 25});
     VS::Battle::InitializeLiveActionHit(&source);
     VS::Battle::InitializeLiveActionHit(&target);
@@ -447,13 +425,18 @@ struct AbilityEffectFixture : AbilityFixture {
   }
 
   void Queue(int id, int hit, const AbilityHit& contract) {
-    auto& definition = VS::Battle::actionDefinitions[id];
-    definition.category = id <= 31 ? 14 : 0;
-    definition.hits[hit].stat_calculator_id = contract.calculator;
-    definition.hits[hit].stat_factor = contract.factor;
+    auto& rule = Actions().actions.at(static_cast<std::size_t>(id));
+    rule.category = id <= 31 ? 14 : 0;
+    auto& authored = rule.hits.at(static_cast<std::size_t>(hit));
+    if (!authored) authored.emplace();
+    authored->stat_calculator = static_cast<std::uint8_t>(contract.calculator);
+    authored->stat_factor = static_cast<std::uint8_t>(contract.factor);
+    // The catalog refuses an all-zero hit; an absent hit reads the same.
+    if (*authored == VS::Content::ActionHit{}) authored.reset();
+    catalogs.Publish();
     resolution.action_queue = VS::Battle::CaptureLiveActionQueueInputs();
-    contract.apply(&definition, &source, contract.self ? &source : &target, hit,
-                   0, resolution);
+    contract.apply(VS::Battle::LiveActionRule(id), &source,
+                   contract.self ? &source : &target, hit, 0, resolution);
   }
 
   void Commit() {
@@ -2110,11 +2093,24 @@ struct BreakArtKillFixture : AbilityUnlockFixture {
     VS::Battle::InitializeLiveActionHit(&target);
     target.target.target_actor = 1;
     target.target.hp = stats[1].current_hp;
-    VS::Battle::actionDefinitions[184].type = kActionTypeBreakArt;
-    VS::Battle::actionDefinitions[160].type = kActionTypeItem;
+    // The learning root is the active store; absent hits dispatch effect 0,
+    // which this fixture stubs out.
+    constexpr std::array<std::pair<std::size_t, int>, 5> kKinds{{
+        {1, kActionTypeBaseAttack},
+        {22, kActionTypeAbility},
+        {99, kActionTypeSpell},
+        {160, kActionTypeItem},
+        {184, kActionTypeBreakArt},
+    }};
+    for (const auto& [id, kind] : kKinds) {
+      auto& rule = learning.actions.actions.at(id);
+      rule.kind = static_cast<std::uint8_t>(kind);
+      rule.hits = {};
+    }
+    learning.Publish();
     VS::Battle::actionEffectMediators[0] =
-        [](ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*,
-           int, int, VS::Battle::ResolutionContext&) {};
+        [](const VS::Content::ActionRule*, VS::Battle::HitResult*,
+           VS::Battle::HitResult*, int, int, VS::Battle::ResolutionContext&) {};
   }
 
   ~BreakArtKillFixture() {
@@ -2169,9 +2165,9 @@ struct BreakArtKillFixture : AbilityUnlockFixture {
 
   void Resolve() {
     VS::Battle::ResolutionContext resolution{};
-    VS::Battle::ApplyLiveActionHitEffect(
-        &VS::Battle::actionDefinitions[action_id], &source, &target, apply, 0,
-        resolution);
+    VS::Battle::ApplyLiveActionHitEffect(VS::Battle::LiveActionRule(action_id),
+                                         &source, &target, apply, 0,
+                                         resolution);
   }
 };
 
@@ -2512,9 +2508,6 @@ TEST_CASE("All forty Break Arts require surviving their original HP cost",
   const std::array<int, 5> health{0, cost - 1, cost, cost + 1, 999};
   const int hp = health[boundary];
   const bool affordable = hp > cost;
-  auto& definition = VS::Battle::actionDefinitions[action_id];
-  definition.type = kActionTypeBreakArt;
-  definition.cost = cost;
   fixture.SetRule(action_id, {kActionTypeBreakArt, cost});
   auto& actor = fixture.stats[0];
   actor.current_hp = static_cast<decltype(actor.current_hp)>(hp);
@@ -2542,12 +2535,8 @@ TEST_CASE(
   const int gate = GENERATE(0, 1, 2, 3, 4, 5, 6);
   constexpr std::array<int, 4> kCosts{25, 40, 55, 75};
   const int cost = kCosts[(action_id - 184) % 4];
-  auto& definition = VS::Battle::actionDefinitions[action_id];
-  definition.type = kActionTypeBreakArt;
-  definition.cost = cost;
-  definition.unlocked = gate != 1;
   fixture.SetRule(action_id, {kActionTypeBreakArt, cost});
-  fixture.SetSemanticUnlock(action_id, definition.unlocked != 0);
+  fixture.SetSemanticUnlock(action_id, gate != 1);
   fixture.actors[0].weapon_drawn = gate != 2;
   auto& actor = fixture.stats[0];
   actor.statuses = gate == 3 ? 0x2000 : (gate == 4 ? 0x1000 : 0);
@@ -3006,17 +2995,16 @@ TEST_CASE("Two-hit Break Arts accumulate both original physical hit contracts",
   for (const auto& art : kTwoHitArts) {
     CAPTURE(art.id);
     ArtResolutionFixture fixture;
-    auto& definition = VS::Battle::actionDefinitions[art.id];
-    definition.id = static_cast<decltype(definition.id)>(art.id);
-    definition.type = kActionTypeBreakArt;
-    definition.hits[0].damage_type = art.damage_type;
-    definition.hits[1].damage_type = art.damage_type;
-    definition.hits[0].affinity = art.first_affinity;
-    definition.hits[1].affinity = art.second_affinity;
-    for (int hit = 0; hit < 2; ++hit) {
-      definition.hits[hit].effect_id = 58;
-      definition.hits[hit].prerequisite_function_id = hit == 0 ? 2 : 1;
-      definition.hits[hit].hit_function_id = hit == 0 ? 3 : 1;
+    auto& rule = fixture.Actions().actions.at(art.id);
+    rule.kind = kActionTypeBreakArt;
+    for (std::size_t hit = 0; hit < 2; ++hit) {
+      auto& authored = rule.hits.at(hit).emplace();
+      authored.damage_type = static_cast<std::uint8_t>(art.damage_type);
+      authored.affinity = static_cast<std::uint8_t>(
+          hit == 0 ? art.first_affinity : art.second_affinity);
+      authored.effect = 58;
+      authored.prerequisite = hit == 0 ? 2 : 1;
+      authored.hit_function = hit == 0 ? 3 : 1;
     }
     const int first_affinity = std::max(0, art.first_affinity - 1);
     const int second_affinity = std::max(0, art.second_affinity - 1);

@@ -4,10 +4,8 @@
 #include <optional>
 
 #include "Battle/Ai/DecisionPrimitives.hpp"
+#include "Content/ActionCatalog.hpp"
 
-namespace VS::Battle {
-struct ActionDefinition;
-}  // namespace VS::Battle
 namespace VS::Battle::Ai {
 struct FrameContext;
 struct ActionCandidateRecord;
@@ -46,7 +44,7 @@ namespace VS::Battle::Ai {
     const VS::Battle::Ai::FrameContext& frame, int action, int actor_id);
 void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    const VS::Battle::ActionDefinition* action,
+    const VS::Content::ActionRule* action,
     VS::Battle::Ai::PlanningWorkspace& workspace,
     std::optional<Actors::ActorActionSlotSelection> selection = std::nullopt,
     std::size_t limb_count = kLimbActionRows);

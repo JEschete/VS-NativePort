@@ -10,7 +10,6 @@
 
 #include "Battle/Action.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Items/Inventory.hpp"

@@ -18,12 +18,12 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionCameraSelectionLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionEffectDispatchLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreview.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/AttackPrerequisitesLive.hpp"
@@ -32,12 +32,13 @@
 #include "Battle/HitCalculationsLive.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereContainmentLive.hpp"
+#include "Content/ActionCatalog.hpp"
+#include "Content/DataStore.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/SegmentCollisionLive.hpp"
 
 using VS::Core::Math::SVECTOR;
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::TargetVolume;
 
@@ -136,34 +137,33 @@ struct LiveActor final : ResolutionActor {
   }
 };
 struct LiveDefinition final : ResolutionDefinition {
-  explicit LiveDefinition(ActionDefinition& value) : definition(value) {}
-  ActionDefinition& definition;
+  explicit LiveDefinition(const VS::Content::ActionRule& value)
+      : definition(value) {}
+  const VS::Content::ActionRule& definition;
   ResolutionDescriptor Hit(int hit) override {
-    const auto value = definition.hits[hit];
-    return {static_cast<std::uint8_t>(value.prerequisite_function_id),
-            static_cast<std::uint8_t>(value.stat_calculator_id),
-            static_cast<std::uint8_t>(value.damage_type),
-            static_cast<std::uint8_t>(value.affinity)};
+    const auto value =
+        VS::Content::HitAt(definition, static_cast<std::size_t>(hit));
+    return {value.prerequisite, value.stat_calculator, value.damage_type,
+            value.affinity};
   }
-  bool Redirects() override { return definition.hits_first_obstruction != 0; }
+  bool Redirects() override {
+    return (definition.behavior & VS::Content::kBehaviorHitsFirstObstruction) !=
+           0;
+  }
   std::uint8_t Category() override { return definition.category; }
   PreviewVolume Range() override {
-    return {definition.shape,
-            1,
-            0,
-            {definition.range_x, definition.range_y, definition.range_z},
-            0,
-            {}};
+    return {definition.range.shape, 1, 0, definition.range.extent, 0, {}};
   }
+  // The original packs the area angle above its shape in one byte and reads
+  // that byte as both.
   PreviewVolume Area() override {
-    return {definition.area_shape,
-            1,
-            0,
-            {definition.area_range_x, definition.area_range_y,
-             definition.area_range_z},
-            definition.area_shape,
-            {}};
+    const auto packed = static_cast<std::uint8_t>(
+        definition.area.shape | (definition.area.angle << kAreaAngleShift));
+    return {packed, 1, 0, definition.area.extent, packed, {}};
   }
+
+ private:
+  static constexpr unsigned kAreaAngleShift = 3;
 };
 class LiveWorld final : public ActionPreviewWorld {
  public:
@@ -190,7 +190,7 @@ class LiveWorld final : public ActionPreviewWorld {
     if (action >= definitions_.size()) return nullptr;
     auto& definition = definitions_.at(action);
     if (!definition) {
-      auto* source = VS::Battle::ActionDefinitionAt(action);
+      const auto* source = VS::Battle::LiveActionRule(static_cast<int>(action));
       if (source == nullptr) return nullptr;
       definition.emplace(*source);
     }
@@ -463,8 +463,11 @@ class LiveWorld final : public ActionPreviewWorld {
     Refuse();
   }
   static std::size_t DefinitionCount() {
-    return std::size(VS::Battle::actionDefinitions) +
-           VS::Battle::nativeActionDefinitions.size();
+    const auto* store = VS::Content::DataStore::Get();
+    const auto* catalog = store != nullptr ? store->Actions() : nullptr;
+    return catalog != nullptr
+               ? catalog->actions.size() + catalog->native_actions.size()
+               : 0;
   }
   ActionRequest* result_{};
   ActionRequest* source_{};

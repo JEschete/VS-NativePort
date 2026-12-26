@@ -18,6 +18,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/CreditsFontCatalog.hpp"
 #include "Content/CreditsTimeline.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/EndingResultsCatalog.hpp"
 #include "Content/FieldLocationCatalog.hpp"
 #include "Content/ItemCatalog.hpp"
@@ -204,6 +205,10 @@ class DataStore {
   [[nodiscard]] std::span<const ActionNameBytes> ActionNames() const {
     return m_action_names_;
   }
+  // Resolve the named effect at presentation. Zero means an explicit "none";
+  // an unpublished action or effect has no result.
+  [[nodiscard]] std::optional<std::uint16_t> ActionEffect(
+      int runtime_index) const;
   // The clear results screen's tables (catalogs\ending\), or null when
   // manifest.json lists none.
   [[nodiscard]] const EndingResultsCatalog* EndingResults() const {
@@ -253,6 +258,7 @@ class DataStore {
   std::optional<ActionCategoryCatalog> m_action_categories_;
   std::optional<ActionCatalog> m_actions_;
   std::vector<ActionNameBytes> m_action_names_;
+  EffectIds m_effect_ids_;
   std::optional<EndingResultsCatalog> m_ending_results_;
   std::optional<CreditsFont> m_credits_font_;
   std::optional<CreditsTimeline> m_credits_timeline_;

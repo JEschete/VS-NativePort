@@ -13,7 +13,6 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Menu/Magic.hpp"
 #include "State/Progress.hpp"
@@ -76,7 +75,6 @@ class LiveShortcut {
   std::array<char, 16> chain_{}, defense_{};
   std::array<std::uint8_t, 20> warlock_{}, sorcerer_{};
   std::array<std::uint8_t, 8> shaman_{}, enchanter_{};
-  std::array<std::uint8_t, 256> unlocked_{};
 
   void Capture() {
     saved_action_unlocks_ = VS::State::unlockedActionIds;
@@ -89,10 +87,6 @@ class LiveShortcut {
     std::ranges::copy(VS::Menu::Magic::sorcererSpellIds, sorcerer_.begin());
     std::ranges::copy(VS::Menu::Magic::shamanSpellIds, shaman_.begin());
     std::ranges::copy(VS::Menu::Magic::enchanterSpellIds, enchanter_.begin());
-    for (std::size_t index = 0; index < unlocked_.size(); ++index) {
-      unlocked_.at(index) = static_cast<std::uint8_t>(
-          std::span(VS::Battle::actionDefinitions)[index].unlocked);
-    }
   }
   void Restore() {
     std::ranges::copy(counts_, std::begin(VS::Battle::spellClassCounts));
@@ -106,10 +100,6 @@ class LiveShortcut {
     std::ranges::copy(enchanter_,
                       std::begin(VS::Menu::Magic::enchanterSpellIds));
     std::ranges::copy(saved_flags_, std::begin(VS::State::learnedActionFlags));
-    for (std::size_t index = 0; index < unlocked_.size(); ++index) {
-      std::span(VS::Battle::actionDefinitions)[index].unlocked =
-          unlocked_.at(index);
-    }
   }
 };
 }  // namespace hud_rendering_fixture

@@ -118,8 +118,9 @@ class ActionImpactWorld : public SecondaryEffectSink {
   // The queued action's target `index`; nullopt past the action's targets.
   [[nodiscard]] virtual std::optional<ImpactTarget> QueuedTarget(
       std::size_t index) = 0;
-  // hits[0].prerequisiteFunctionId of the action's definition.
-  [[nodiscard]] virtual std::uint8_t HitPrerequisite(std::int32_t action) = 0;
+  // A missing rule is distinct from a published hit with prerequisite zero.
+  [[nodiscard]] virtual std::optional<std::uint8_t> HitPrerequisite(
+      std::int32_t action) = 0;
   // func_800A152C: the bone tag of `actor`'s `limb` of `kind`.
   [[nodiscard]] virtual std::int32_t BoneTag(std::uint8_t actor,
                                              std::int32_t limb,

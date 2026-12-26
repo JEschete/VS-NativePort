@@ -12,7 +12,6 @@
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
@@ -35,7 +34,6 @@
 
 using VS::Content::disc::Locate;
 
-using VS::Battle::ActionDefinition;
 using VS::Legacy::isendprim;
 using VS::Legacy::nextPrim;
 using VS::Legacy::P_TAG;
@@ -90,8 +88,6 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
       decltype(VS::Menu::Framework::SessionState().action_restrictions)>
       saved_restrictions{
           VS::Menu::Framework::SessionState().action_restrictions};
-  ArrayRestore<ActionDefinition, std::size(VS::Battle::actionDefinitions)>
-      saved_actions{VS::Battle::actionDefinitions.data()};
   ArrayRestore<std::uint16_t, std::size(magic::magicStrings)> saved_magic{
       magic::magicStrings};
   ArrayRestore<std::uint16_t, std::size(magic::teleportationStrings)>
@@ -125,7 +121,6 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::Framework::SessionState().shortcut_invoked = 0;
     VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
-    std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     for (auto& rule : action_catalog.definitions.actions) {
       rule.kind = 0;
       rule.cost = 0;
@@ -161,10 +156,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     for (std::size_t school = 0; school < schools.size(); ++school) {
       std::ranges::fill(schools[school], std::uint8_t{0});
       schools[school][0] = static_cast<std::uint8_t>(kActions[school]);
-      auto& action = VS::Battle::actionDefinitions[kActions[school]];
       VS::Battle::SetLiveActionUnlocked(kActions[school], true);
-      action.name[0] = 2;
-      action.name[1] = static_cast<char>(0xE7);
       // The glyph whose byte is 2.
       action_catalog.definitions.actions.at(kActions[school]).name = "2";
     }
@@ -392,7 +384,7 @@ TEST_CASE("MENU0 completion and cold sessions restart every school owner",
   fixture.OpenSchool(school);
   fixture.CheckSchoolRow(school, 0);
   CHECK(framework::LiveMenuCursorMemory()[kRetainedCursor] == 3);
-  CHECK(VS::Battle::actionDefinitions[kActions[school]].unlocked == 1);
+  CHECK(VS::Battle::LiveActionUnlocked(kActions[school]));
 }
 
 TEST_CASE("MENU0 completion and cold sessions also restore teleport ownership",

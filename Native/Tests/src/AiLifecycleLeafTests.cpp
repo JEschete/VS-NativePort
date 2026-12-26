@@ -15,7 +15,7 @@
 
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Action.hpp"
-#include "Battle/ActionTable.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorSettingsLive.hpp"
@@ -38,9 +38,9 @@
 #include "Core/RandomLive.hpp"
 #include "Core/Unported.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 
 static_assert(
@@ -279,11 +279,12 @@ std::array<unsigned, 3> TwoFavorableAllianceRolls() {
 }
 
 struct AshleyActionFixture : AshleyAllianceFixture {
-  ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
+  VS::test_support::BattleCatalogRoot catalogs;
   ActionRequestRecord request{};
 
   AshleyActionFixture() {
-    VS::Battle::actionDefinitions[42] = {};
+    catalogs.ClearAction(42);
+    catalogs.Publish();
     state.settings_bit27 = 1;
     state.decision_delay = 1;
     state.saved_relation_options = -1;
@@ -299,20 +300,11 @@ struct AshleyActionFixture : AshleyAllianceFixture {
         frame, VS::Battle::Ai::LiveActorStateStore());
   }
 
-  ~AshleyActionFixture() { VS::Battle::actionDefinitions[42] = saved_action; }
-
   void Apply(std::uint16_t flags) {
-    VS::Battle::actionDefinitions[42].ai_flags =
-        std::bit_cast<VS::Battle::ActionAiFlags>(flags);
+    VS::Battle::SetActionAiFlags(
+        catalogs.Action(42), std::bit_cast<VS::Battle::ActionAiFlags>(flags));
+    catalogs.Publish();
     VS::Battle::Ai::ApplyLiveActorActionReaction(frame, Reaction(), &request);
-  }
-};
-
-struct NativeActionDefinitionsRestore {
-  decltype(VS::Battle::nativeActionDefinitions) saved =
-      VS::Battle::nativeActionDefinitions;
-  ~NativeActionDefinitionsRestore() {
-    VS::Battle::nativeActionDefinitions = std::move(saved);
   }
 };
 
@@ -662,10 +654,10 @@ TEST_CASE(
 TEST_CASE("AI action reactions resolve native action definitions",
           "[ai][relations][action-catalog]") {
   AshleyActionFixture fixture;
-  NativeActionDefinitionsRestore restore;
-  ActionDefinition native = VS::Battle::actionDefinitions[42];
-  VS::Battle::nativeActionDefinitions = {native};
-  fixture.request.action_id = static_cast<int>(VS::Battle::kActionTableCount);
+  auto native = fixture.catalogs.Action(42);
+  native.id = "action.native-reaction";
+  fixture.catalogs.actions->native_actions = {native};
+  fixture.request.action_id = static_cast<int>(VS::Content::kActionCount);
 
   fixture.Apply(0);
 

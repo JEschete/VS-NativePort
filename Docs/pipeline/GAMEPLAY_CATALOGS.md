@@ -167,9 +167,8 @@ Live targeting, camera selection and action-result code read the checked catalog
 `RequireLiveActionCategory`. A missing catalog logs and aborts like the status catalog; it never yields an all-zero
 rule. Module globals G00019..G00023 and their address bindings are removed.
 
-Actions name their category by identity (§4.7). The retained action definition array keeps a four-bit category
-field, so at most sixteen categories exist. AI category sets, action preview lists and the damage distribution
-policy remain keyed by category number in code.
+Actions name their category by identity (§4.7). The category catalog still has sixteen entries. AI category
+sets, action preview lists and damage distribution still select by category number (#647).
 
 ### 4.7 Native actions (#499)
 
@@ -206,19 +205,16 @@ Rules beyond the schemas:
   reserved flag nibble, the reserved word and the bytes after each name's terminator. The importer refuses a source
   whose hit codes have no name (effects 70-127, prerequisite codes 40-63, stat calculators 27-63).
 
-**Bridge (EC-04):** `Content::LoadModuleData` calls `LoadCatalogBackedGlobals`, which fills the
-`Battle::actionDefinitions` array from the catalog through `Battle::BuildActionTable`. This is a **temporary
-bridge**: remaining consumers still read the 52-byte bitfield record, and the table retires with those readers under
-#647. Action unlock state itself is keyed by identity; the old unlock bits are projected only for compatibility
-readers. A missing catalog logs and leaves the table unchanged; it never yields an all-zero rule. The module data
-entry for G01904 is removed.
+**Runtime:** battle code reads the immutable `ActionRule` from the active layered catalog through
+`Battle/ActionCatalogLive.hpp` (`LiveActionRule`, `RequireLiveActionRule`): cost, hit dispatch, prerequisites, stat
+factors, damage and recovery, status, AI planning, presentation, targeting and diagnostics. A missing rule refuses
+the operation; there is no rebuilt 52-byte record (the action table and `BuildActionTable` were deleted under
+#647). `DataStore` validates named effect references on open. The presentation request resolves the published
+package by ID, including packages above 255. Only `none` yields zero; legacy export refuses packages above 255.
+`LoadCatalogBackedGlobals` refuses a store without a published action catalog. Mutable unlocks and
+learning references use semantic action identities; the original unlock bits exist only in the memory-card codec.
 
-Live targeting volumes/reach, cancelled target selection and hit-reaction category decisions read the immutable
-`ActionRule` from the active layered catalog directly. A missing rule refuses the operation; these paths do not
-fall back to the rebuilt record. Mutable unlocks and learning references now use semantic action identities.
-Other cost, hit-dispatch, AI and presentation consumers remain, as do the fixed compatibility table/category
-domains.
-
-Open work: #647 owns the remaining table readers, named effects and
-hit mediators; identically behaving hit prerequisites and effects keep separate names. Inventory acceptance is
-complete under #542.
+Spell cost text and physical damage use the full runtime action index. Native-only actions do not inherit
+critical rolls or shield-gem bonuses by wrapping to a stock action number. #647 still owns AI and impact
+limits, category policies, field widths, effect packages and hit mediators. Identically behaving hit
+prerequisites and effects keep separate names.

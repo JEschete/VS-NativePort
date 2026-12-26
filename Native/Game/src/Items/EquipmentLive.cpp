@@ -17,6 +17,7 @@
 #include "Battle/FloatingLabelPlacementLive.hpp"
 #include "Battle/Hit.hpp"
 #include "Battle/StatusEffects.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Items/EquipmentAffinity.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Items/EquipmentWear.hpp"
@@ -24,8 +25,6 @@
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Items/Recovery.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace VS::Items {
 namespace {
@@ -401,7 +400,7 @@ void RebuildLiveWeaponClassAffinity(VS::Battle::ActorStats* actor_stats) {
 // decomp: BATTLE.PRG adjustDpPp (src/BATTLE/BATTLE.PRG/146C.c:10624; was
 // _adjustDpPp) The attacker's weapon and the defender's shield and armour are
 // disjoint, so an actor hitting itself commits both sides.
-void ConsumeLiveHitEquipmentDp(const ActionDefinition* action,
+void ConsumeLiveHitEquipmentDp(const VS::Content::ActionRule* action,
                                VS::Battle::ActorStats* source,
                                VS::Battle::ActorStats* target, int amount,
                                const Battle::ResolutionContext& resolution) {
@@ -425,7 +424,7 @@ void ConsumeLiveHitEquipmentDp(const ActionDefinition* action,
 }
 
 // decomp: BATTLE.PRG func_800803A4 (src/BATTLE/BATTLE.PRG/146C.c:10656)
-void AccumulateLiveHitEquipmentPp(const ActionDefinition* action,
+void AccumulateLiveHitEquipmentPp(const VS::Content::ActionRule* action,
                                   VS::Battle::ActorStats* source_stats,
                                   VS::Battle::ActorStats* target_stats,
                                   int dp_amount) {
@@ -443,7 +442,7 @@ void AccumulateLiveHitEquipmentPp(const ActionDefinition* action,
 }
 
 // decomp: BATTLE.PRG func_80080C9C (src/BATTLE/BATTLE.PRG/146C.c:11090)
-void GrowLiveDefenderEquipmentRatings(const ActionDefinition* action,
+void GrowLiveDefenderEquipmentRatings(const VS::Content::ActionRule* action,
                                       VS::Battle::ActorStats* defender_stats,
                                       int attacker_class_id,
                                       int attacker_affinity_id,
@@ -464,7 +463,7 @@ void GrowLiveDefenderEquipmentRatings(const ActionDefinition* action,
 }
 
 // decomp: BATTLE.PRG func_80080F78 (src/BATTLE/BATTLE.PRG/146C.c:11112)
-void GrowLiveAttackerWeaponRatings(const ActionDefinition* action,
+void GrowLiveAttackerWeaponRatings(const VS::Content::ActionRule* action,
                                    VS::Battle::ActorStats* attacker_stats,
                                    int defender_class_id,
                                    int defender_affinity_id) {
@@ -486,7 +485,8 @@ void GrowLiveAttackerWeaponRatings(const ActionDefinition* action,
 // decomp: BATTLE.PRG itemRecovery (src/BATTLE/BATTLE.PRG/146C.c:12032; was
 // _itemRecovery)
 VS::Battle::StatValue CalculateLiveItemRecovery(
-    ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
+    const VS::Content::ActionRule* action,
+    VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* /*target_result*/, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext&) {
   if (action == nullptr) {

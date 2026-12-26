@@ -30,7 +30,6 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -103,7 +102,6 @@
 #include "Title/TitleMenuLive.hpp"
 
 using VS::Battle::ActionState;
-using VS::Battle::kActionIdDaggerArtOne;
 using VS::Battle::kActionTypeBreakArt;
 using VS::Battle::kWarlockSpellExplosion;
 using VS::Battle::kWarlockSpellMeteor;
@@ -358,9 +356,8 @@ void LearnAction(unsigned action) {
   VS::Core::LogInfo("encounter.profile", "learned_action={}", rule->id);
 }
 
-unsigned EquippedBreakArt() {
+int EquippedBreakArtCategory() {
   constexpr unsigned kWeaponFamilies = 9;
-  constexpr unsigned kArtsPerWeapon = 4;
   const auto& inventory = Items::LiveInventory();
   for (const auto& weapon : inventory.State().weapons) {
     if (!weapon.item.equipped) continue;
@@ -375,10 +372,34 @@ unsigned EquippedBreakArt() {
       throw std::runtime_error(
           "encounter profile has an invalid weapon family");
     }
-    return kActionIdDaggerArtOne +
-           static_cast<unsigned>(category - 1) * kArtsPerWeapon;
+    return category;
   }
-  return kActionIdDaggerArtOne + kWeaponFamilies * kArtsPerWeapon;
+  return 0;
+}
+
+std::vector<unsigned> ProfileBreakArts(EncounterProfile profile) {
+  const bool all = profile == EncounterProfile::kAllBreakArts;
+  if (!all && profile != EncounterProfile::kPostMinotaur) return {};
+  const auto* store = Content::DataStore::Get();
+  const auto* learning = store ? store->Learning() : nullptr;
+  if (!learning) {
+    throw std::runtime_error("encounter profile requires the learning catalog");
+  }
+  const int category = all ? 0 : EquippedBreakArtCategory();
+  std::vector<unsigned> actions;
+  for (const auto& art : learning->break_arts) {
+    if (!all && (art.weapon_category != category || art.tier != 1)) continue;
+    const auto index = Battle::LiveActionRuntimeIndex(art.action);
+    const auto* rule = index ? Battle::LiveActionRule(*index) : nullptr;
+    if (!index || *index <= 0 || !rule || rule->kind != kActionTypeBreakArt) {
+      throw std::runtime_error("invalid encounter Break Art: " + art.action);
+    }
+    actions.push_back(static_cast<unsigned>(*index));
+  }
+  if (actions.empty()) {
+    throw std::runtime_error("encounter profile has no matching Break Art");
+  }
+  return actions;
 }
 
 void StockEncounterItems(EncounterProfile profile) {
@@ -591,6 +612,7 @@ void RestoreBootEventSelector() {
 void InitializeEncounterPlayerProfile(EncounterProfile profile) {
   (void)EncounterProfileId(profile);
   if (profile == EncounterProfile::kPrologue) return;
+  const auto arts = ProfileBreakArts(profile);
   // Lab-only startup state. Original 5BF94.c:3618 enables Map/Score at 3.
   constexpr int kPostPrologueStage = 3;
   constexpr unsigned kPostPrologueMenus = 0x120;
@@ -603,22 +625,10 @@ void InitializeEncounterPlayerProfile(EncounterProfile profile) {
   const bool all_spells = profile == EncounterProfile::kAllSpells;
   const bool all_abilities = profile == EncounterProfile::kAllAbilities;
   const bool all_break_arts = profile == EncounterProfile::kAllBreakArts;
-  if (all_break_arts) {
-    // Original MENU1/30.c: ten categories, four consecutive arts each.
-    constexpr unsigned kBreakArtCount = 40;
-    for (unsigned index = 0; index < kBreakArtCount; ++index) {
-      const unsigned action = kActionIdDaggerArtOne + index;
-      if (VS::Battle::actionDefinitions[action].type != kActionTypeBreakArt) {
-        throw std::runtime_error(
-            "encounter profile requires valid Break Art definitions");
-      }
-      LearnAction(action);
-    }
-  }
   if (profile == EncounterProfile::kPostMinotaur || all_abilities) {
     LearnProfileBattleAbilities(all_abilities);
-    if (!all_abilities) LearnAction(EquippedBreakArt());
   }
+  for (const auto action : arts) LearnAction(action);
   if (profile == EncounterProfile::kPostMinotaur || all_spells) {
     LearnProfileSpells(all_spells);
   } else if (all_abilities || all_break_arts) {

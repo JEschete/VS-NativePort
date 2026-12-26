@@ -33,13 +33,12 @@
 #include "Field/TrapsLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/Progress.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
-
-using VS::Battle::ActionDefinition;
 
 namespace {
 using VS::Field::CollisionCellRef;
@@ -269,7 +268,7 @@ struct LiveTrap {
   std::unique_ptr<VS::Battle::ActorStats> stats =
       std::make_unique<VS::Battle::ActorStats>();
   VS::test_support::ScopedRoomInstance room;
-  ActionDefinition action{};
+  VS::Content::ActionRule action;
   VS::Battle::HitResult struck{};
 
   LiveTrap() {
@@ -283,8 +282,8 @@ struct LiveTrap {
     VS::Content::RoomEnvironment environment;
     environment.trap_level = 2;
     room.Room().gameplay.environment = environment;
-    action.hits[1].stat_factor = 4;
-    action.hits[1].affinity = 1;
+    VS::test_support::AuthorHit(action, 1).stat_factor = 4;
+    VS::test_support::AuthorHit(action, 1).affinity = 1;
     struck.target.target_limb = 1;
   }
 };

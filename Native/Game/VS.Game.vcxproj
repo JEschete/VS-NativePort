@@ -197,9 +197,6 @@
     <ClCompile Include="src\Battle\ActionSequenceLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Battle\ActionTable.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Battle\ActorMarkers.cpp" />
     <ClCompile Include="src\Battle\ActorMarkersLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1561,7 +1558,6 @@
     <ClInclude Include="src\Battle\ActionFlow.hpp" />
     <ClInclude Include="src\Battle\ActionMenu.hpp" />
     <ClInclude Include="src\Battle\ActionResolution.hpp" />
-    <ClInclude Include="src\Battle\ActionTable.hpp" />
     <ClInclude Include="src\Battle\Actor.hpp" />
     <ClInclude Include="src\Battle\Ai\ActionPlanning.hpp" />
     <ClInclude Include="src\Battle\Ai\ActionRecords.hpp" />

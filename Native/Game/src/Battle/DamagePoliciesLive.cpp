@@ -13,10 +13,9 @@
 #include "Battle/Damage.hpp"
 #include "Battle/DamagePolicies.hpp"
 #include "Battle/Hit.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Items/ItemRecords.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace VS::Battle {
 namespace {
@@ -58,7 +57,7 @@ auto Vitals(const VS::Battle::ActorStats& stats) {
 }  // namespace
 
 // decomp: func_8007FE5C (src/BATTLE/BATTLE.PRG/146C.c:10469).
-StatValue LiveApplyDamageGemMultiplier(ActionDefinition* action,
+StatValue LiveApplyDamageGemMultiplier(const VS::Content::ActionRule* action,
                                        StatValue damage,
                                        VS::Battle::ActorStats* source,
                                        VS::Battle::ActorStats* target) {
@@ -68,12 +67,11 @@ StatValue LiveApplyDamageGemMultiplier(ActionDefinition* action,
     weapon[i] = source->weapon.gems[i];
     shield[i] = target->shield.gems[i];
   }
-  return ApplyDamageGemMultiplier(static_cast<std::uint8_t>(action->type),
-                                  damage, weapon, shield);
+  return ApplyDamageGemMultiplier(action->kind, damage, weapon, shield);
 }
 
 // decomp: func_80080000 (src/BATTLE/BATTLE.PRG/146C.c:10547).
-void LiveDistributeHitLimbDamage(ActionDefinition* action,
+void LiveDistributeHitLimbDamage(const VS::Content::ActionRule* action,
                                  VS::Battle::HitResult* hit, StatValue amount,
                                  ResolutionContext& resolution) {
   // The original clears before resolving any required actor/action input.
@@ -87,7 +85,7 @@ void LiveDistributeHitLimbDamage(ActionDefinition* action,
   if (armor_loss.size() < hit->limbs.size()) {
     armor_loss.resize(hit->limbs.size());
   }
-  const auto category = static_cast<std::uint8_t>(action->category);
+  const auto category = action->category;
   const auto kind = DamageDistribution(category);
   std::vector<StatFactorVital> vitals;
   std::vector<std::uint8_t> splash;
@@ -117,8 +115,8 @@ void LiveDistributeHitLimbDamage(ActionDefinition* action,
 }
 
 // decomp: func_800801E0 (src/BATTLE/BATTLE.PRG/146C.c:10599).
-void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
-                                StatValue amount,
+void LiveDistributeLimbRecovery(const VS::Content::ActionRule*,
+                                VS::Battle::HitResult* hit, StatValue amount,
                                 ResolutionContext& resolution) {
   const auto* stats = StatsOf(hit, resolution);
   Require(stats != nullptr);
@@ -133,7 +131,8 @@ void LiveDistributeLimbRecovery(ActionDefinition*, VS::Battle::HitResult* hit,
   CommitAmounts(*hit, amounts);
 }
 // decomp: getLastValue (src/BATTLE/BATTLE.PRG/146C.c:11170; was _getLastValue).
-StatValue LiveLastActionStatValue(ActionDefinition*, VS::Battle::HitResult*,
+StatValue LiveLastActionStatValue(const VS::Content::ActionRule*,
+                                  VS::Battle::HitResult*,
                                   VS::Battle::HitResult*, int, int,
                                   VS::Battle::ResolutionContext& resolution) {
   return LastActionStatValue(resolution.last_value);
@@ -141,16 +140,19 @@ StatValue LiveLastActionStatValue(ActionDefinition*, VS::Battle::HitResult*,
 // decomp: factorLastValue (src/BATTLE/BATTLE.PRG/146C.c:12144; was
 // _factorLastValue).
 StatValue LiveScaleLastActionStatValue(
-    ActionDefinition* action, VS::Battle::HitResult*, VS::Battle::HitResult*,
-    int hit, int, VS::Battle::ResolutionContext& resolution) {
+    const VS::Content::ActionRule* action, VS::Battle::HitResult*,
+    VS::Battle::HitResult*, int hit, int,
+    VS::Battle::ResolutionContext& resolution) {
   Require(action != nullptr && hit >= 0 &&
           static_cast<std::size_t>(hit) < std::size(action->hits));
   return ScaleLastActionStatValue(
       resolution.last_value,
-      static_cast<std::uint8_t>(action->hits[hit].stat_factor));
+      static_cast<std::uint8_t>(
+          VS::Content::HitAt(*action, static_cast<std::size_t>(hit))
+              .stat_factor));
 }
 // decomp: getRisk (src/BATTLE/BATTLE.PRG/146C.c:12156; was _getRisk).
-StatValue LiveTargetRisk(ActionDefinition*, VS::Battle::HitResult*,
+StatValue LiveTargetRisk(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                          VS::Battle::HitResult* target, int, int,
                          VS::Battle::ResolutionContext& resolution) {
   const auto* stats = StatsOf(target, resolution);

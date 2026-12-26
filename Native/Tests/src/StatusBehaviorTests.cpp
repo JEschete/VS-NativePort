@@ -11,7 +11,6 @@
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -40,8 +39,6 @@ struct ConditionFixture {
   decltype(VS::Battle::floatingLabelCount) saved_label_count =
       VS::Battle::floatingLabelCount;
   VS::test_support::BattleCatalogRoot catalog;
-  decltype(VS::Battle::actionDefinitions) saved_definitions =
-      VS::Battle::actionDefinitions;
   decltype(VS::State::unlockedActionIds) saved_action_unlocks =
       VS::State::unlockedActionIds;
   decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
@@ -88,8 +85,6 @@ struct ConditionFixture {
     VS::Battle::actionState = saved_action;
     VS::Battle::floatingLabels = saved_labels;
     VS::Battle::floatingLabelCount = saved_label_count;
-    std::copy(saved_definitions.begin(), saved_definitions.end(),
-              VS::Battle::actionDefinitions.data());
     VS::State::unlockedActionIds = std::move(saved_action_unlocks);
     std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
               VS::State::learnedActionFlags);

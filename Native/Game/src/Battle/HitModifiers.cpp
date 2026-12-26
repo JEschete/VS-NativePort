@@ -10,9 +10,9 @@ constexpr int kGemBonus = 20;
 constexpr std::uint8_t kSpell = 1;
 constexpr std::uint8_t kPhysicalDefenseGem = 5;
 constexpr std::uint8_t kSpellDefenseGem = 6;
-constexpr unsigned kRestrictedActionBegin = 40;
-constexpr unsigned kAllowedActionResume = 54;
-constexpr unsigned kAllowedActionCount = 170;
+constexpr int kRestrictedActionBegin = 40;
+constexpr int kAllowedActionResume = 54;
+constexpr int kAllowedActionCount = 170;
 constexpr int kPercent = 100;
 constexpr int kFailureThreshold = 255;
 constexpr int kBelowFailureThreshold = 254;
@@ -63,8 +63,8 @@ std::optional<std::int16_t> DefenseGemHitBonus(const HitModifierStats* stats,
   if (used.type == kSpell) {
     if (HasGem(stats->shield_gems, kSpellDefenseGem)) bonus += kGemBonus;
   } else if (used.id < kRestrictedActionBegin ||
-             static_cast<std::uint8_t>(used.id - kAllowedActionResume) <
-                 kAllowedActionCount) {
+             (used.id >= kAllowedActionResume &&
+              used.id < kAllowedActionResume + kAllowedActionCount)) {
     if (HasGem(stats->shield_gems, kPhysicalDefenseGem)) bonus += kGemBonus;
   }
   const auto effect = used.effects.at(static_cast<std::size_t>(hit));

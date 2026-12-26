@@ -15,6 +15,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hit.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -23,7 +24,6 @@
 #include "Items/ItemRecordsLive.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::LimbStats;
 
 namespace {
@@ -106,7 +106,7 @@ struct PanelInputs {
 };
 
 std::optional<PanelInputs> ReadPanelInputs(
-    const char* rule, const ActionDefinition* action,
+    const char* rule, const VS::Content::ActionRule* action,
     const VS::Battle::HitResult* target_result, int hit_index,
     VS::Battle::ResolutionContext& resolution) {
   if (action == nullptr || target_result == nullptr) {
@@ -131,8 +131,8 @@ std::optional<PanelInputs> ReadPanelInputs(
     WarnRefusal(rule, "target's actor id outside the actor table");
     return std::nullopt;
   }
-  const auto& hit =
-      std::span(action->hits)[static_cast<std::size_t>(hit_index)];
+  const auto hit =
+      VS::Content::HitAt(*action, static_cast<std::size_t>(hit_index));
   return PanelInputs{
       .hit = {.stat_factor = static_cast<std::uint8_t>(hit.stat_factor),
               .damage_type = static_cast<std::uint8_t>(hit.damage_type),
@@ -147,7 +147,7 @@ using PanelRule = std::optional<VS::Battle::StatValue> (*)(
     VS::Field::TrapRandom&);
 
 VS::Battle::StatValue RunPanelRule(const char* rule, PanelRule calculate,
-                                   const ActionDefinition* action,
+                                   const VS::Content::ActionRule* action,
                                    const VS::Battle::HitResult* target_result,
                                    int hit_index, int add_random_variation,
                                    VS::Battle::ResolutionContext& resolution) {
@@ -177,7 +177,8 @@ int RollLiveRiskLockBreak() {
 }
 
 VS::Battle::StatValue CalculateLiveTrapPanelDamage(
-    ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
+    const VS::Content::ActionRule* action,
+    VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution) {
   return RunPanelRule("CalculateTrapPanelDamage", &CalculateTrapPanelDamage,
@@ -186,7 +187,8 @@ VS::Battle::StatValue CalculateLiveTrapPanelDamage(
 }
 
 VS::Battle::StatValue CalculateLiveHealingPanelRecovery(
-    ActionDefinition* action, VS::Battle::HitResult* /*attacker_result*/,
+    const VS::Content::ActionRule* action,
+    VS::Battle::HitResult* /*attacker_result*/,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution) {
   return RunPanelRule("CalculateHealingPanelRecovery",

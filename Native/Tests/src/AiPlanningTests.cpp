@@ -23,8 +23,8 @@
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorCommands.hpp"
@@ -49,10 +49,10 @@
 #include "Legacy/Psx.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/StatusRoot.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 
 namespace {
@@ -90,8 +90,8 @@ struct VerticalMovementFixture {
 };
 
 struct PlanningFixture {
+  VS::test_support::BattleCatalogRoot catalogs;
   VS::Battle::Ai::FrameContext frame;
-  ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
   VS::Battle::Ai::ActorAiState state{};
   VS::Battle::Ai::ActorAiState peer{};
   VS::Battle::Ai::EngagementData actor{};
@@ -101,7 +101,8 @@ struct PlanningFixture {
   PlanningFixture() {
     frame.actors[1] = &state;
     frame.actors[3] = &peer;
-    VS::Battle::actionDefinitions[42] = {};
+    catalogs.ClearAction(42);
+    catalogs.Publish();
     actor.stats = &stats;
     state.actor = &actor;
     state.stats = &stats;
@@ -113,13 +114,19 @@ struct PlanningFixture {
     stats.limb_actions[2][1].action_id = 42;
   }
 
-  ~PlanningFixture() { VS::Battle::actionDefinitions[42] = saved_action; }
+  VS::Content::ActionRule& Action(std::size_t index) {
+    return catalogs.Action(index);
+  }
+  void SetAiFlags(std::size_t index, std::uint16_t word) {
+    VS::Battle::SetActionAiFlags(
+        Action(index), std::bit_cast<VS::Battle::ActionAiFlags>(word));
+    catalogs.Publish();
+  }
 };
 
 struct PlanningAdvanceFixture : PlanningFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<std::uint32_t, 5> saved_masks{};
-  VS::test_support::StatusRoot catalog;
   VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Battle::Actor battle_actor{};
@@ -138,9 +145,9 @@ struct PlanningAdvanceFixture : PlanningFixture {
                 saved_masks.begin());
     std::fill_n(VS::Battle::Ai::kTimedStatusFlags.begin(), saved_masks.size(),
                 0);
-    catalog.definitions.timings.poison_interval = 1;
-    catalog.definitions.timings.regeneration_interval = 1;
-    catalog.Publish();
+    catalogs.status.timings.poison_interval = 1;
+    catalogs.status.timings.regeneration_interval = 1;
+    catalogs.Publish();
     room.allows_non_spell_actions = 0;
     room.engaged_mask_bytes[0] = 0;
     room.engaged_mask_bytes[1] = 0;
@@ -473,8 +480,7 @@ struct EnumerationFixture : ReadinessFixture {
                 0, &battle_actor, VS::Actors::ActorShape::kEquipped) !=
             VS::Actors::SpawnedActor::kNone);
     VS::Battle::actors[1] = &battle_actor;
-    VS::Battle::actionDefinitions[42].ai_flags =
-        std::bit_cast<VS::Battle::ActionAiFlags>(std::uint16_t{0x150});
+    SetAiFlags(42, 0x150);
     auto& slot = state.action_slots[2][1];
     slot.usable = 1;
     slot.kind = 1;
@@ -493,14 +499,14 @@ struct EnumerationFixture : ReadinessFixture {
 };
 
 struct DynamicEnumerationFixture : EnumerationFixture {
-  struct RestoreAction {
-    ActionDefinition definition = VS::Battle::actionDefinitions[51];
-    ~RestoreAction() { VS::Battle::actionDefinitions[51] = definition; }
-  } restore_action;
-
   explicit DynamicEnumerationFixture(std::size_t action_index = 4,
                                      std::size_t limb_index = 2) {
-    VS::Battle::actionDefinitions[51] = VS::Battle::actionDefinitions[42];
+    const auto identity = Action(51).id;
+    const auto name = Action(51).name;
+    Action(51) = Action(42);
+    Action(51).id = identity;
+    Action(51).name = name;
+    catalogs.Publish();
     const auto limb_count = std::max<std::size_t>(6, limb_index + 1);
     stats.ResizeBodyParts(limb_count);
     target_stats.ResizeBodyParts(limb_count);
@@ -537,10 +543,6 @@ struct DynamicEnumerationFixture : EnumerationFixture {
 struct ActorPlanFixture : EnumerationFixture {
   int saved_progress = VS::State::LiveScriptFlag(0xA6);
   VS::Battle::Ai::SceneStateStore scene;
-  // Plan simulation reads the poison and regeneration intervals from the live
-  // status catalog, which a fixture run alone does not otherwise publish.
-  VS::test_support::StatusRoot catalog;
-
   ActorPlanFixture() {
     state.action_slots[2][1].usable = 0;
     std::memset(planning.exclusions, 1, sizeof(planning.exclusions));
@@ -716,8 +718,12 @@ TEST_CASE(
   fixture.state.current_choice =
       std::bit_cast<VS::Battle::Ai::ActionCandidateRecord>(
           Words{0xDEADBEEF, 0xFFFFFFFF, 0xABCDEF01, 0xFFFFFFFF, 0xFFFFFFFF});
-  VS::Battle::actionDefinitions[42].ai_flags.ignores_sight =
-      ignores_sight ? 1u : 0u;
+  {
+    auto flags = VS::Battle::ActionAiFlagsOf(fixture.Action(42));
+    flags.ignores_sight = ignores_sight ? 1u : 0u;
+    VS::Battle::SetActionAiFlags(fixture.Action(42), flags);
+    fixture.catalogs.Publish();
+  }
   for (int row = 0; row < 6; ++row) {
     fixture.stats.limbs[row].hp = 2;
     for (int column = 0; column < 4; ++column) {
@@ -788,7 +794,7 @@ TEST_CASE(
   CHECK(fixture.state.current_choice.distance_squared == 9);
   CHECK(fixture.state.current_choice.weight == 128);
   CHECK(fixture.state.current_choice.options.opaque0_bit2 ==
-        VS::Battle::actionDefinitions[0].ai_flags.ignores_sight);
+        VS::Battle::ActionAiFlagsOf(fixture.Action(0)).ignores_sight);
   CHECK(fixture.state.action_slots[2][1].usable == 1);
 }
 
@@ -1155,10 +1161,15 @@ TEST_CASE(
   CHECK(std::bit_cast<VS::Battle::Ai::ActionCandidate::Words>(candidate) ==
         std::bit_cast<VS::Battle::Ai::ActionCandidate::Words>(expected));
   fixture.state.scores_special_actions = 1;
-  VS::Battle::actionDefinitions[42].ai_flags.special_mode_action = 1;
+  {
+    auto flags = VS::Battle::ActionAiFlagsOf(fixture.Action(42));
+    flags.special_mode_action = 1;
+    VS::Battle::SetActionAiFlags(fixture.Action(42), flags);
+    fixture.catalogs.Publish();
+  }
   REQUIRE(VS::Battle::Ai::EvaluateLiveActionCandidate(
       fixture.frame, &result, &fixture.state, &candidate, 3,
-      &VS::Battle::actionDefinitions[42]));
+      &VS::Battle::RequireLiveActionRule(42)));
   CHECK(candidate.opaque0 == 257 * 128 + 40);
   CHECK(candidate.weight == 40);
 }
@@ -1288,14 +1299,15 @@ TEST_CASE("Framed candidate simulation refuses replaced battle actors",
           "[ai][planning][candidate-evaluation-live]") {
   struct Restore {
     decltype(VS::Battle::actors) actors = VS::Battle::actors;
-    ActionDefinition action = VS::Battle::actionDefinitions[0];
     VS::Battle::ActionState* action_state = VS::Battle::actionState;
     ~Restore() {
       std::copy(actors.begin(), actors.end(), VS::Battle::actors.begin());
-      VS::Battle::actionDefinitions[0] = action;
       VS::Battle::actionState = action_state;
     }
   } restore;
+  VS::test_support::BattleCatalogRoot catalogs;
+  catalogs.ClearAction(0);
+  catalogs.Publish();
 
   std::fill(std::begin(VS::Battle::actors), std::end(VS::Battle::actors),
             nullptr);
@@ -1309,7 +1321,6 @@ TEST_CASE("Framed candidate simulation refuses replaced battle actors",
   current_target.stats = &target_stats;
   VS::Battle::actors[0] = &source;
   VS::Battle::actors[1] = &current_target;
-  VS::Battle::actionDefinitions[0] = {};
   VS::Battle::ActionState action_state{};
   VS::Battle::actionState = &action_state;
 
@@ -1910,8 +1921,9 @@ TEST_CASE(
     "Native simulated results preserve row metadata maxima and target order",
     "[ai][planning][simulation-results-live]") {
   SimulationResultsFixture fixture;
-  VS::Battle::actionDefinitions[42].type = 3;
-  VS::Battle::actionDefinitions[42].cost = 55;
+  fixture.Action(42).kind = 3;
+  fixture.Action(42).cost = 55;
+  fixture.catalogs.Publish();
   fixture.workspace->primary_target.target.hp = 7;
   fixture.workspace->primary_target.hp_effect = 2;
   fixture.workspace->primary_target.remove_statuses = 3;
@@ -1937,8 +1949,9 @@ TEST_CASE("Native simulated results decode all signed resource operations",
           "[ai][planning][simulation-results-live]") {
   for (const unsigned type : {1u, 3u, 6u}) {
     SimulationResultsFixture fixture;
-    VS::Battle::actionDefinitions[42].type = type;
-    VS::Battle::actionDefinitions[42].cost = 5;
+    fixture.Action(42).kind = static_cast<std::uint8_t>(type);
+    fixture.Action(42).cost = 5;
+    fixture.catalogs.Publish();
     auto& performer = fixture.workspace->primary_target;
     performer.target.hp = 7;
     performer.hp_effect = 2;
@@ -2144,9 +2157,7 @@ TEST_CASE("Native candidate readiness refreshes actual action slot usability",
       std::bit_cast<VS::Battle::Ai::ActionCandidateRecord>(
           candidate.RawWords());
   fixture.state.relations[3].classification = 3;
-  VS::Battle::actionDefinitions[42].ai_flags =
-      std::bit_cast<decltype(VS::Battle::actionDefinitions[42].ai_flags)>(
-          std::uint16_t{0x8000});
+  fixture.SetAiFlags(42, 0x8000);
   fixture.CaptureRoster();
   fixture.stats.limbs[2].hp = 0;
   fixture.stats.statuses = 0x2000;
@@ -2175,9 +2186,7 @@ TEST_CASE("Native candidate readiness reads the deciding actor's relations",
       std::bit_cast<VS::Battle::Ai::ActionCandidateRecord>(
           candidate.RawWords());
   fixture.state.relations[3].classification = 3;
-  VS::Battle::actionDefinitions[42].ai_flags =
-      std::bit_cast<decltype(VS::Battle::actionDefinitions[42].ai_flags)>(
-          std::uint16_t{0x8000});
+  fixture.SetAiFlags(42, 0x8000);
   fixture.CaptureRoster();
   // Perception decays a relation after the frame capture and before readiness.
   fixture.state.relations[3].classification = 1;
@@ -2580,16 +2589,13 @@ SlotBytes SlotBytesOf(const VS::Battle::Ai::ActorAiState& state) {
 
 // Action 42 as a radial category-14 action reaching 96 units.
 void DefineMetadataAction(unsigned type, VS::Content::ActionRule& native) {
-  ActionDefinition& action = VS::Battle::actionDefinitions[42];
-  action = {};
-  action.type = type;
-  action.category = 14;
-  action.cost = 30;
-  action.range_x = 1;
-  action.range_z = 4;
-  action.shape = 1;
-  action.ai_flags.radial_area = 1;
-  action.area_range_y = 3;
+  VS::Content::ActionRule cleared;
+  cleared.id = native.id;
+  cleared.name = native.name;
+  native = std::move(cleared);
+  native.kind = static_cast<std::uint8_t>(type);
+  native.category = 14;
+  native.cost = 30;
   native.range = {{1, 0, 4}, 1, 0};
   native.area.extent[1] = 3;
   native.behavior = 0x2000;
@@ -2601,10 +2607,9 @@ TEST_CASE("AI action metadata writes the typed slot fields and keeps the rest",
   const int fill = GENERATE(0x00, 0xA5, 0xFF);
   const unsigned type = GENERATE(0u, 1u);
   PlanningAdvanceFixture fixture;
-  VS::test_support::ActionRoot catalog;
   fixture.room.allows_non_spell_actions = 1;
-  DefineMetadataAction(type, catalog.definitions.actions[42]);
-  catalog.Publish();
+  DefineMetadataAction(type, fixture.Action(42));
+  fixture.catalogs.Publish();
   std::memset(&fixture.state.action_slots, fill,
               sizeof(fixture.state.action_slots));
   fixture.state.max_spell_cost = 10;
@@ -2632,14 +2637,11 @@ TEST_CASE("AI action metadata writes the typed slot fields and keeps the rest",
 TEST_CASE("AI action metadata reads weapon ranges from the actor's stats",
           "[ai][planning][action-metadata-live]") {
   PlanningAdvanceFixture fixture;
-  VS::test_support::ActionRoot catalog;
-  auto& rule = catalog.definitions.actions[42];
+  auto& rule = fixture.Action(42);
   DefineMetadataAction(0, rule);
-  VS::Battle::actionDefinitions[42].range_x = 0xFF;
-  VS::Battle::actionDefinitions[42].ai_flags.radial_area = 0;
   rule.range.extent[0] = 255;
   rule.behavior = 0;
-  catalog.Publish();
+  fixture.catalogs.Publish();
   fixture.stats.current_range_z = 4;
   fixture.stats.current_attack_shape = 1;
   VS::Battle::Ai::BuildLiveAiActionMetadata(&fixture.state);
@@ -2858,9 +2860,10 @@ TEST_CASE("AI action usability applies resource thresholds to every limb slot",
   auto& slot = fixture.state.action_slots[row][column];
   slot = std::bit_cast<VS::Battle::Ai::ActionSlotMetadataRecord>(
       std::array<uint32_t, 2>{0xA5CAFE13, 0xDEADBEAF});
-  auto& action = VS::Battle::actionDefinitions[42];
-  action.type = static_cast<std::uint8_t>(type);
+  auto& action = fixture.Action(42);
+  action.kind = static_cast<std::uint8_t>(type);
   action.cost = 10;
+  fixture.catalogs.Publish();
   fixture.stats.current_hp = 59;
   fixture.stats.current_mp = 9;
   fixture.stats.weapon.current_pp = 9;
@@ -2881,7 +2884,8 @@ TEST_CASE("AI action usability applies status and damaged-limb restrictions",
           "[ai][planning]") {
   const auto type = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
   PlanningFixture fixture;
-  VS::Battle::actionDefinitions[42].type = static_cast<std::uint8_t>(type);
+  fixture.Action(42).kind = static_cast<std::uint8_t>(type);
+  fixture.catalogs.Publish();
   fixture.stats.statuses = 0x2000;
   CHECK(VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1) ==
         (type == 1 || type == 2));
@@ -2961,8 +2965,7 @@ TEST_CASE(
   fixture.peer.actor = &fixture.actor;
   fixture.peer.max_spell_cost = 10;
   fixture.SetPeerMp(9);
-  VS::Battle::actionDefinitions[42].ai_flags =
-      std::bit_cast<VS::Battle::ActionAiFlags>(std::uint16_t{0x400});
+  fixture.SetAiFlags(42, 0x400);
   CHECK(fixture.CaptureAndAffects());
   fixture.SetPeerMp(50);
   CHECK_FALSE(fixture.CaptureAndAffects());
@@ -3041,9 +3044,10 @@ TEST_CASE("AI sorting covers empty/full lists and signed extremes without RNG",
 TEST_CASE("AI resource comparisons retain signed MP/PP and positive 32-bit HP",
           "[ai][planning]") {
   PlanningFixture fixture;
-  auto& action = VS::Battle::actionDefinitions[42];
+  auto& action = fixture.Action(42);
   action.cost = 10;
-  action.type = 1;
+  action.kind = 1;
+  fixture.catalogs.Publish();
   fixture.stats.current_mp = -1;
   CHECK_FALSE(
       VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
@@ -3052,11 +3056,13 @@ TEST_CASE("AI resource comparisons retain signed MP/PP and positive 32-bit HP",
   CHECK_FALSE(
       VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
   fixture.stats.statuses = 0;
-  action.type = 4;
+  action.kind = 4;
+  fixture.catalogs.Publish();
   fixture.stats.weapon.current_pp = 0xFFFF;
   CHECK_FALSE(
       VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
-  action.type = 3;
+  action.kind = 3;
+  fixture.catalogs.Publish();
   fixture.stats.current_hp = 65535;
   CHECK(VS::Battle::Ai::RefreshLiveAiActionUsability(&fixture.state, 2, 1));
 }

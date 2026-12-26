@@ -712,12 +712,10 @@ up to four Catch2 arguments follow the configuration. Inspect available cases
 with `build\Debug\VS.Tests.exe --list-tests` after a successful build. Skipped
 disc-dependent cases are not release acceptance evidence.
 
-On this machine, the Debug suite takes about 19 minutes; the 38 `[extract]`
-corpus cases account for about 13 minutes and take about one minute in Release.
-For iteration, run `test-native.cmd Debug "~[extract]"` (about 7 minutes); run
-Release `[extract]` after converter or data changes. Read-only tests use
-`Content::DataStore::OpenShared`; scratch-root and fresh-generation tests use
-`Open`.
+Use focused tags or `-# "[#CombatTestCases]"` by file; run `[extract]` in Release.
+`DataStore::OpenShared` keeps extracted assets separate from scratch stores.
+Battle and learning fixtures reuse `build\test-catalog-cache` across runs.
+`Root()` makes a private copy; use `Open` after edits or for a fresh generation.
 
 Audio tests include actual SDL postmix, stream/XA lifecycle and native music-state
 regressions. The `[audio][xa-playback][disc]` case also exercises the installed

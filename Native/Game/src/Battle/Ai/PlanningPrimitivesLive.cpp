@@ -22,9 +22,9 @@
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/Location.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -52,7 +52,6 @@
 
 using VS::Core::Math::SVECTOR;
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 
 namespace VS::Battle::Ai {
@@ -63,8 +62,6 @@ static_assert(offsetof(VS::Battle::Ai::EngagementData, opaque9) ==
               offsetof(VS::Battle::Actor, command_opcode));
 static_assert(offsetof(VS::Battle::Ai::EngagementData, stats) ==
               offsetof(VS::Battle::Actor, stats));
-static_assert(std::size(VS::Battle::actionDefinitions) ==
-              kActionDefinitionCount);
 static_assert(kFrameActorSlots == kCandidateTargetSlots);
 static_assert(
     std::tuple_size_v<decltype(VS::Battle::Ai::ActorAiState::candidates)> ==
@@ -543,7 +540,7 @@ bool EvaluateLiveActionCandidateInContext(
     VS::Battle::Ai::FrameContext& frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
-    const ActionDefinition* action,
+    const VS::Content::ActionRule* action,
     std::optional<Actors::ActorActionSlotSelection> selection = std::nullopt) {
   if (!ReadablePlanningRecord(state) || !ReadablePlanningRecord(candidate) ||
       (action != nullptr && !ReadablePlanningRecord(action))) {
@@ -551,9 +548,11 @@ bool EvaluateLiveActionCandidateInContext(
         "AI evaluation requires readable state candidate and action");
   }
   CandidateEvaluationOptions options{
-      .rarely_chosen = action != nullptr && action->ai_flags.rarely_chosen != 0,
+      .rarely_chosen = action != nullptr &&
+                       VS::Battle::ActionAiFlagsOf(*action).rarely_chosen != 0,
       .special_action =
-          action != nullptr && action->ai_flags.special_mode_action != 0};
+          action != nullptr &&
+          VS::Battle::ActionAiFlagsOf(*action).special_mode_action != 0};
   if (simulation_mode != 0) {
     options.simulation = simulation_mode == kAimedSimulationMode
                              ? CandidateSimulationMode::kAimed
@@ -1029,8 +1028,8 @@ class LiveFrameTargeting final : public ActionTargetingHost {
         .low_hp = (peer->low_hp & 1u) != 0};
   }
   std::uint16_t ActionAiFlags(unsigned action) const override {
-    return std::bit_cast<std::uint16_t>(
-        VS::Battle::actionDefinitions[action].ai_flags);
+    return VS::Battle::ActionAiWord(
+        VS::Battle::RequireLiveActionRule(static_cast<int>(action)));
   }
   bool SlotExcludesSelf(int row, int column) const override {
     return state_.action_slots[row][column].excludes_self != 0;
@@ -1076,8 +1075,9 @@ class LiveActionUsability final : public ActionUsabilityHost {
                : LiveActionId(&actor_, row, column);
   }
   [[nodiscard]] ActionCost Action(unsigned action_id) const override {
-    const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
-    return {.type = action.type, .cost = action.cost};
+    const auto& action =
+        VS::Battle::RequireLiveActionRule(static_cast<int>(action_id));
+    return {.type = action.kind, .cost = action.cost};
   }
   [[nodiscard]] std::int32_t LimbHp(int row) const override {
     return simulated_ != nullptr ? simulated_->limbs[row].value
@@ -1134,8 +1134,9 @@ class FrameActionUsability final : public ActionUsabilityHost {
     return column < kLimbActionColumns ? inputs_.slot_actions[row][column] : 0;
   }
   ActionCost Action(unsigned action_id) const override {
-    const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
-    return {.type = action.type, .cost = action.cost};
+    const auto& action =
+        VS::Battle::RequireLiveActionRule(static_cast<int>(action_id));
+    return {.type = action.kind, .cost = action.cost};
   }
   std::int32_t LimbHp(int row) const override { return inputs_.limb_hp[row]; }
   ActorResources Resources() const override { return inputs_.resources; }
@@ -1181,11 +1182,13 @@ class LiveActionMetadata final : public ActionMetadataHost {
     return LiveActionId(&state_, row, column);
   }
   [[nodiscard]] MetadataAction Action(unsigned action_id) const override {
-    const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
-    return {.type = action.type,
-            .category = action.category,
-            .cost = action.cost,
-            .radial_area = action.ai_flags.radial_area != 0};
+    const auto& action =
+        VS::Battle::RequireLiveActionRule(static_cast<int>(action_id));
+    return {
+        .type = action.kind,
+        .category = action.category,
+        .cost = action.cost,
+        .radial_area = VS::Battle::ActionAiFlagsOf(action).radial_area != 0};
   }
   [[nodiscard]] std::uint32_t RangeSquared(unsigned action_id) override {
     return static_cast<std::uint32_t>(LiveCalculateActorActionRangeSquared(
@@ -1301,7 +1304,9 @@ class LiveFallbackActionSelection final : public FallbackActionHost {
         .eligible = eligible};
   }
   bool IgnoresSight(unsigned action) const override {
-    return VS::Battle::actionDefinitions[action].ai_flags.ignores_sight != 0;
+    return VS::Battle::ActionAiFlagsOf(
+               VS::Battle::RequireLiveActionRule(static_cast<int>(action)))
+               .ignores_sight != 0;
   }
 
  private:
@@ -1485,14 +1490,13 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
         state_, LiveBattleActor(frame_, &state_), row, column);
     const auto action_id = LiveActionId(frame_, &state_, row, column);
     EnumerationSlot slot{.action = action_id, .usable = metadata.usable};
-    if (!slot.usable || slot.action == 0 ||
-        slot.action >= kActionDefinitionCount) {
-      return slot;
-    }
-    const auto& action = VS::Battle::actionDefinitions[slot.action];
-    slot.minimum_range =
-        action.ai_flags.shaped_area != 0 || action.ai_flags.radial_area != 0;
-    slot.ignores_sight = action.ai_flags.ignores_sight != 0;
+    if (!slot.usable || slot.action == 0) return slot;
+    const auto* rule =
+        VS::Battle::LiveActionRule(static_cast<int>(slot.action));
+    if (rule == nullptr) return std::nullopt;
+    const auto flags = VS::Battle::ActionAiFlagsOf(*rule);
+    slot.minimum_range = flags.shaped_area != 0 || flags.radial_area != 0;
+    slot.ignores_sight = flags.ignores_sight != 0;
     slot.ignores_obstruction = metadata.ignores_obstruction;
     slot.radius = metadata.radius;
     slot.range_squared = metadata.range_squared;
@@ -1576,7 +1580,8 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
     const auto selection = candidate.Selection();
     auto record = RecordOf(candidate);
     const auto* definition =
-        action ? &VS::Battle::actionDefinitions[*action] : nullptr;
+        action ? &VS::Battle::RequireLiveActionRule(static_cast<int>(*action))
+               : nullptr;
     if (!EvaluateLiveActionCandidateInContext(
             frame_, &workspace_.result, &state_, &record,
             static_cast<int>(kind), definition, selection)) {
@@ -1589,8 +1594,8 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   void Cache(const ActionCandidate& candidate, unsigned action) override {
     const auto record = RecordOf(candidate);
     CacheLiveFallbackActionCandidate(
-        &record, &VS::Battle::actionDefinitions[action], workspace_,
-        candidate.Selection(), LimbCount());
+        &record, &VS::Battle::RequireLiveActionRule(static_cast<int>(action)),
+        workspace_, candidate.Selection(), LimbCount());
   }
   void Append(const ActionCandidate& candidate) override {
     LiveCandidateList list(frame_, state_, workspace_.exclusions);
@@ -1790,13 +1795,9 @@ bool ApplyLiveSimulatedActionResults(
   }
   ActionCost cost{};
   if (!snapshot->primary.ignored) {
-    if (snapshot->action_id < 0 ||
-        !std::cmp_less(snapshot->action_id,
-                       std::size(VS::Battle::actionDefinitions))) {
-      return false;
-    }
-    const auto& action = VS::Battle::actionDefinitions[snapshot->action_id];
-    cost = {.type = action.type, .cost = action.cost};
+    const auto* action = VS::Battle::LiveActionRule(snapshot->action_id);
+    if (action == nullptr) return false;
+    cost = {.type = action->kind, .cost = action->cost};
   }
   std::array<ActorCondition, kBattleActorSlotCount> conditions{};
   for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -1881,7 +1882,7 @@ bool EvaluateLiveActionCandidate(
     VS::Battle::Ai::FrameContext& frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
-    const ActionDefinition* action) {
+    const VS::Content::ActionRule* action) {
   return EvaluateLiveActionCandidateInContext(
       frame, result_workspace, state, candidate, simulation_mode, action);
 }

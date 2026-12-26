@@ -23,7 +23,6 @@
 #include "Actors/ShpModel.hpp"
 #include "Actors/TextureAnimationRecords.hpp"
 #include "Battle/Action.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionExecutionLive.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"

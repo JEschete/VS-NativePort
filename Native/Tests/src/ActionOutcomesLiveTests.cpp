@@ -16,7 +16,6 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/DataStore.hpp"
@@ -27,7 +26,6 @@
 
 using VS::Core::Math::SVECTOR;
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionState;
 
 namespace {
@@ -36,8 +34,6 @@ struct LiveReset {
   ActionState* state = VS::Battle::actionState;
   decltype(VS::Battle::actors) actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) records = VS::Actors::actorRecords;
-  decltype(VS::Battle::actionDefinitions) definitions =
-      VS::Battle::actionDefinitions;
   decltype(std::to_array(VS::State::learnedActionFlags)) learned =
       std::to_array(VS::State::learnedActionFlags);
   decltype(VS::State::unlockedActionIds) unlocked =
@@ -46,13 +42,10 @@ struct LiveReset {
     VS::Battle::actionState = state;
     std::ranges::copy(actors, std::begin(VS::Battle::actors));
     std::ranges::copy(records, std::begin(VS::Actors::actorRecords));
-    std::ranges::copy(definitions, std::begin(VS::Battle::actionDefinitions));
     std::ranges::copy(learned, std::begin(VS::State::learnedActionFlags));
     VS::State::unlockedActionIds = std::move(unlocked);
   }
 };
-using Definition = ActionDefinition;
-using DefinitionBytes = std::array<std::uint8_t, sizeof(Definition)>;
 
 TEST_CASE("F00048 live native room slots retain their full target index",
           "[action-outcomes][F00048]") {
@@ -228,33 +221,13 @@ TEST_CASE("F01851 live changes only the unlock bit of every raw definition",
   REQUIRE(native_index);
   CHECK(*native_index >= static_cast<int>(VS::Save::kLearnedActionCount));
   VS::State::SetActionUnlocked("action.native-unlock", true);
-  for (std::size_t index = 0; index < std::size(VS::Battle::actionDefinitions);
-       ++index) {
-    DefinitionBytes raw{};
-    for (std::size_t byte = 0; byte < raw.size(); ++byte) {
-      raw.at(byte) = static_cast<std::uint8_t>(index * 37 + byte * 109);
-    }
-    raw.at(0) = static_cast<std::uint8_t>(255 - index);
-    VS::Battle::actionDefinitions[index] = std::bit_cast<ActionDefinition>(raw);
-  }
-  const auto before = VS::Battle::actionDefinitions;
   b::ApplyLearnedActionUnlocks();
-  for (std::size_t index = 0; index < before.size(); ++index) {
-    auto expected = std::bit_cast<DefinitionBytes>(before.at(index));
-    const auto bit =
-        expected_flags.at(index / VS::Save::kActionsPerLearnedByte) &
-        (0x80 >> (index % VS::Save::kActionsPerLearnedByte));
-    expected.at(13) = static_cast<std::uint8_t>((expected.at(13) & 0x7F) |
-                                                (bit != 0 ? 0x80 : 0));
-    CHECK(std::bit_cast<DefinitionBytes>(
-              VS::Battle::actionDefinitions[index]) == expected);
-  }
   CHECK(std::to_array(VS::State::learnedActionFlags) == expected_flags);
   CHECK(VS::State::IsActionUnlocked("action.native-unlock"));
   VS::State::ClearActionUnlocks();
   b::ApplyLearnedActionUnlocks();
   CHECK_FALSE(VS::State::IsActionUnlocked("action.native-unlock"));
-  CHECK(VS::Battle::actionDefinitions[0].unlocked == 0);
-  CHECK(VS::Battle::actionDefinitions[255].unlocked == 0);
+  CHECK(std::ranges::all_of(VS::State::learnedActionFlags,
+                            [](std::uint8_t bits) { return bits == 0; }));
 }
 }  // namespace

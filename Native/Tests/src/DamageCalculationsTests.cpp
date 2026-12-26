@@ -2,11 +2,13 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -22,8 +24,8 @@
 #include "Content/DataStore.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
-
-using VS::Battle::ActionDefinition;
+#include "Extract/ActionConversion.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 
 namespace {
 namespace b = VS::Battle;
@@ -59,7 +61,8 @@ struct World final : b::DamageWorld {
   std::array<b::DamageOwner*, 2> table{&owners.at(0), &owners.at(1)};
   std::array<std::optional<std::uint32_t>, 42> drawn{};
   std::array<b::DamageHit, 2> hits{};
-  std::optional<std::uint8_t> action_type = 0, action_id = 6;
+  std::optional<std::uint8_t> action_type = 0;
+  std::optional<int> action_id = 6;
   std::array<std::uint16_t, 12> bonuses{};
   b::DamageTarget source{0, 0}, target{1, 0};
   int position{}, position_reads{}, bonus_reads{}, critical = -7;
@@ -84,7 +87,7 @@ struct World final : b::DamageWorld {
     return hit >= 0 && hit < 2 ? std::optional{hits.at(hit)} : std::nullopt;
   }
   std::optional<std::uint8_t> ActionType() override { return action_type; }
-  std::optional<std::uint8_t> ActionId() override { return action_id; }
+  std::optional<int> ActionId() override { return action_id; }
   std::optional<std::uint16_t> BladeBonus(std::uint8_t category) override {
     ++bonus_reads;
     return category < bonuses.size() ? std::optional{bonuses.at(category)}
@@ -117,7 +120,8 @@ struct LiveFixture {
       saved_calculators{};
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::ActorStats, 2> stats{};
-  ActionDefinition action{};
+  VS::test_support::BattleCatalogRoot catalogs;
+  VS::Content::ActionRule action = catalogs.PublishedBlankAction(0);
   VS::Battle::HitResult source{}, target{};
   LiveFixture() {
     std::copy(std::begin(VS::Battle::actors), std::end(VS::Battle::actors),
@@ -132,7 +136,8 @@ struct LiveFixture {
     target.target.target_actor = 1;
     stats.at(0).strength = stats.at(0).intelligence = 100;
     stats.at(1).strength = stats.at(1).intelligence = 20;
-    action.hits[0].affinity = action.hits[1].affinity = 6;
+    VS::test_support::AuthorHit(action, 0).affinity =
+        VS::test_support::AuthorHit(action, 1).affinity = 6;
   }
   ~LiveFixture() {
     std::copy(saved.begin(), saved.end(), std::begin(VS::Battle::actors));
@@ -140,6 +145,14 @@ struct LiveFixture {
               std::begin(VS::Battle::statCalculators));
   }
 };
+// The action records SLUS_010.40 holds at 0x3C1DC, decoded.
+std::expected<VS::Extract::ImportedActions, std::string> OriginalActions(
+    std::span<const std::uint8_t> image) {
+  constexpr std::size_t kActionOffset = 0x3C1DC, kActionBytes = 256 * 52;
+  REQUIRE(image.size() >= kActionOffset + kActionBytes);
+  return VS::Extract::DecodeActions(
+      std::as_bytes(image.subspan(kActionOffset, kActionBytes)));
+}
 std::vector<std::uint8_t> Module(const char* name) {
   const std::filesystem::path root = "Native\\data";
   if (!std::filesystem::exists(root / VS::Content::DataStore::ManifestName)) {
@@ -437,7 +450,7 @@ TEST_CASE("Live calculators execute real gems with unsigned shield layout",
                                             0, resolution) == 105);
   CHECK(b::LivePhysicalDamageWithDebuffs(&f.action, &f.source, &f.target, 0, 0,
                                          resolution) == 52);
-  f.action.type = 1;
+  f.action.kind = 1;
   f.stats.at(0).weapon.gems[2].gem_effects = 4;
   CHECK(b::LiveCalculateSpellHitDamage(&f.action, &f.source, &f.target, 0, 0,
                                        resolution) == 105);
@@ -449,16 +462,18 @@ TEST_CASE(
     "[damage-calculations][F00421]") {
   const auto image = Module("SLUS_010.40");
   constexpr std::size_t kActions = 256, kActionOffset = 0x3C1DC;
-  REQUIRE(image.size() >= kActionOffset + kActions * sizeof(ActionDefinition));
-  std::array<ActionDefinition, kActions> definitions{};
-  std::memcpy(definitions.data(), image.data() + kActionOffset,
-              sizeof(definitions));
+  const auto imported = OriginalActions(image);
+  REQUIRE(imported);
+  if (!imported) return;
+  const auto& definitions = imported->definitions.actions;
+  REQUIRE(definitions.size() == kActions);
   std::vector<unsigned> selected;
   for (std::size_t i = 0; i < definitions.size(); ++i) {
     for (std::size_t hit = 0; hit < 2; ++hit) {
-      if (definitions.at(i).hits[hit].stat_calculator_id != 13) continue;
+      const auto authored = VS::Content::HitAt(definitions.at(i), hit);
+      if (authored.stat_calculator != 13) continue;
       CHECK(hit == 0);
-      CHECK(definitions.at(i).hits[hit].affinity == 6);
+      CHECK(authored.affinity == 6);
       selected.push_back(static_cast<unsigned>(i));
     }
   }
@@ -558,12 +573,11 @@ TEST_CASE(
   LiveFixture f;
   const auto image = Module("SLUS_010.40");
   const auto index = GENERATE(65, 96);
-  constexpr std::size_t kActionOffset = 0x3C1DC;
-  REQUIRE(image.size() >= kActionOffset + (index + 1) * sizeof(f.action));
-  std::memcpy(&f.action,
-              image.data() + kActionOffset + index * sizeof(f.action),
-              sizeof(f.action));
-  const auto expected = 100 + 10 * f.action.hits[0].stat_factor;
+  const auto imported = OriginalActions(image);
+  REQUIRE(imported);
+  if (!imported) return;
+  f.action = imported->definitions.actions.at(static_cast<std::size_t>(index));
+  const auto expected = 100 + 10 * VS::Content::HitAt(f.action, 0).stat_factor;
   CHECK(b::LiveCalculateSpellHealing(&f.action, &f.source, &f.target, 0, 0,
                                      resolution) == expected);
   f.actors.at(0).weapon_drawn = 1;

@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the Ashley save snapshot (Snapshot.cpp): the pending door
-// record, Ashley's placement and battle actor, the action table, the field
+// record, Ashley's placement and battle actor, the learned actions, the field
 // camera and the snapshot globals the save image carries.
 #include "Save/SnapshotLive.hpp"
 
@@ -19,7 +19,6 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/StatValues.hpp"
 #include "Core/Diagnostics.hpp"
@@ -47,8 +46,7 @@ static_assert(sizeof(VS::State::AshleyStatsSnapshot::is_pending) ==
               sizeof(std::int32_t));
 static_assert(std::extent_v<decltype(VS::State::learnedActionFlags)> ==
               kLearnedActionBytes);
-static_assert(std::tuple_size_v<decltype(VS::Battle::actionDefinitions)> ==
-              kLearnedActionCount);
+static_assert(VS::Content::kActionCount == kLearnedActionCount);
 // The statistics the capture copies field by field.
 static_assert(std::extent_v<decltype(VS::State::AshleyStatsSnapshot::limbs)> ==
               kSnapshotLimbCount);

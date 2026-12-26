@@ -71,15 +71,14 @@ class LiveHost final : public Host {
   }
 
   std::optional<std::uint8_t> ActionCost(int action_id) override {
-    if (ValidAction(action_id)) {
-      if (const auto* rule = VS::Battle::LiveActionRule(action_id)) {
-        return rule->cost;
-      }
+    if (const auto* rule = VS::Battle::LiveActionRule(action_id)) {
+      return rule->cost;
     }
     return std::nullopt;
   }
   std::optional<std::uint32_t> ActionRestrictionFlags(int action_id) override {
-    if (ValidAction(action_id) && VS::Battle::characterState != nullptr) {
+    if (VS::Battle::characterState != nullptr &&
+        VS::Battle::LiveActionRule(action_id) != nullptr) {
       // The spell's restriction bits for the player (actor slot 0).
       return static_cast<std::uint32_t>(
           VS::Battle::LiveActorActionRestrictionFlags(0, action_id));
@@ -264,10 +263,6 @@ class LiveHost final : public Host {
 
  private:
   Framework::Context* context_;
-
-  static bool ValidAction(int action_id) {
-    return action_id >= 0 && static_cast<std::size_t>(action_id) < kActionCount;
-  }
 };
 }  // namespace
 

@@ -2,7 +2,6 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <cstring>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -28,7 +27,6 @@
 #include "Battle/ActionPreview.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -51,12 +49,12 @@
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ActionRequest.hpp"
+#include "Extract/ActionConversion.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
 
@@ -570,8 +568,6 @@ namespace {
 struct PreviewFixture {
   VS::test_support::BattleCatalogRoot catalogs;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  decltype(VS::Battle::actionDefinitions) saved_definitions =
-      VS::Battle::actionDefinitions;
   decltype(VS::Battle::hitFunctions) saved_hits = VS::Battle::hitFunctions;
   decltype(VS::Battle::statCalculators) saved_stats =
       VS::Battle::statCalculators;
@@ -594,13 +590,12 @@ struct PreviewFixture {
       stats.at(i).max_mp = stats.at(i).current_mp = 100;
       for (auto& limb : stats.at(i).limbs) limb.hp = 100;
     }
+    catalogs.actions = VS::test_support::SyntheticActions().definitions;
     PublishRules();
   }
   ~PreviewFixture() {
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(saved_definitions.begin(), saved_definitions.end(),
-              VS::Battle::actionDefinitions.data());
     std::copy(saved_hits.begin(), saved_hits.end(),
               VS::Battle::hitFunctions.begin());
     std::copy(saved_stats.begin(), saved_stats.end(),
@@ -624,12 +619,16 @@ struct PreviewFixture {
   }
   void OriginalDefinitions() {
     const auto main = Module("Native\\data\\disc\\SLUS_010.40");
-    constexpr auto kActionOffset = 0x3C1DC;
     REQUIRE(main.size() >=
-            kActionOffset + sizeof(VS::Battle::actionDefinitions));
-    std::memcpy(VS::Battle::actionDefinitions.data(),
-                main.data() + kActionOffset,
-                sizeof(VS::Battle::actionDefinitions));
+            VS::Extract::kActionSourceOffset + VS::Extract::kActionSourceBytes);
+    const auto decoded = VS::Extract::DecodeActions(
+        std::as_bytes(std::span{main})
+            .subspan(VS::Extract::kActionSourceOffset,
+                     VS::Extract::kActionSourceBytes));
+    if (!decoded) FAIL(decoded.error());
+    catalogs.actions = decoded->definitions;
+    // The scratch store publishes no effect packages.
+    for (auto& rule : catalogs.actions->actions) rule.effect.clear();
     const auto battle = Module("Native\\data\\disc\\BATTLE\\BATTLE.PRG");
     Relocate(reinterpret_cast<void**>(VS::Battle::hitFunctions.data()), battle);
     Relocate(reinterpret_cast<void**>(VS::Battle::statCalculators.data()),
@@ -638,27 +637,14 @@ struct PreviewFixture {
              battle);
     PublishRules();
   }
-  // Mirrors the legacy table's cost fields into the published action catalog,
-  // which the migrated cost readers consume.
-  void PublishRules() {
-    auto actions = VS::test_support::SyntheticActions().definitions;
-    for (std::size_t i = 0; i < actions.actions.size(); ++i) {
-      const auto& definition = VS::Battle::actionDefinitions.at(i);
-      auto& rule = actions.actions.at(i);
-      rule.kind = definition.type;
-      rule.category = definition.category;
-      rule.cost = definition.cost;
-      rule.recovery_delay = definition.recovery_delay;
-    }
-    catalogs.actions = std::move(actions);
-    catalogs.Publish();
+  void PublishRules() const { catalogs.Publish(); }
+  VS::Content::ActionRule& Rule(int action) {
+    return catalogs.Action(static_cast<std::size_t>(action));
   }
   void SelfRoute(int action) {
     stats[0].limbs[0].chain_evasion = 51;
     stats[0].default_target_limb = 4;
-    REQUIRE(VS::Battle::actionDefinitions[action]
-                .hits[0]
-                .prerequisite_function_id == 3);
+    REQUIRE(VS::Content::HitAt(Rule(action), 0).prerequisite == 3);
     REQUIRE(VS::Battle::hitFunctions[7] == &b::LiveChainHitChance);
   }
 };
@@ -692,8 +678,8 @@ TEST_CASE("Nested compatibility previews preserve active resolution scratch",
   resolution.prerequisite = 31;
   resolution.previous = 91;
   b::statCalculators[26] =
-      +[](ActionDefinition*, b::HitResult*, b::HitResult*, int, int,
-          b::ResolutionContext& active) -> b::StatValue {
+      +[](const VS::Content::ActionRule*, b::HitResult*, b::HitResult*, int,
+          int, b::ResolutionContext& active) -> b::StatValue {
     ActionRequestRecord output{};
     REQUIRE(b::PreviewLiveActionAgainstLimb(23, 0, 1, 4, &output) ==
             0x01000000);
@@ -701,8 +687,8 @@ TEST_CASE("Nested compatibility previews preserve active resolution scratch",
                                              active) == 100);
     return b::LiveLastActionStatValue(nullptr, nullptr, nullptr, 0, 0, active);
   };
-  ActionDefinition action{};
-  action.hits[0].stat_calculator_id = 26;
+  VS::Content::ActionRule action{};
+  action.hits[0].emplace().stat_calculator = 26;
   b::HitResult source{}, target{};
   target.target.target_actor = 1;
   CHECK(b::LiveCalculateActionStatChange(&action, &source, &target, 0, 1,
@@ -721,18 +707,20 @@ TEST_CASE("Preview calculators and cost share owned aliased stats",
   f.actors[1].id = 1;
   f.actors[1].stats = &f.stats[0];
   f.state.queue_index = 1;
-  auto& definition = b::actionDefinitions[23];
-  definition.type = b::kActionTypeSpell;
+  auto& definition = f.Rule(23);
+  definition.kind = b::kActionTypeSpell;
   definition.cost = 7;
-  definition.hits[0].effect_id = 58;
-  definition.hits[0].stat_calculator_id = 26;
-  definition.hits[0].stat_factor = 3;
-  definition.hits[1] = {};
+  auto& hit = VS::test_support::AuthorHit(definition, 0);
+  hit.effect = 58;
+  hit.stat_calculator = 26;
+  hit.stat_factor = 3;
+  definition.hits[1].reset();
   f.PublishRules();
   const auto before = f.stats;
   b::statCalculators[26] =
-      +[](ActionDefinition* action, b::HitResult* source, b::HitResult* target,
-          int hit, int execute, b::ResolutionContext& active) -> b::StatValue {
+      +[](const VS::Content::ActionRule* action, b::HitResult* source,
+          b::HitResult* target, int hit, int execute,
+          b::ResolutionContext& active) -> b::StatValue {
     auto* stats = active.StatsAt(source->target.target_actor);
     REQUIRE(stats != nullptr);
     stats->current_hp = 50;
@@ -824,15 +812,14 @@ TEST_CASE(
     "[action-preview][F00514]") {
   PreviewFixture f;
   constexpr int kAction = 200;
-  VS::Battle::actionDefinitions[kAction] = {};
-  auto& definition = VS::Battle::actionDefinitions[kAction];
-  definition.hits[0].prerequisite_function_id = 1;
-  definition.hits[0].hit_function_id = 7;
-  definition.hits[0].effect_id = 1;
+  auto& hit = VS::test_support::AuthorHit(f.catalogs.ClearAction(kAction), 0);
+  hit.prerequisite = 1;
+  hit.hit_function = 7;
+  hit.effect = 1;
   VS::Battle::hitFunctions[7] = &b::LiveChainHitChance;
   f.PublishRules();
   VS::Battle::actionEffectMediators[1] =
-      +[](ActionDefinition*, VS::Battle::HitResult*,
+      +[](const VS::Content::ActionRule*, VS::Battle::HitResult*,
           VS::Battle::HitResult* target, int, int,
           VS::Battle::ResolutionContext&) {
         target->target.target_actor = 0;
@@ -861,7 +848,7 @@ TEST_CASE(
 TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
           "[action-preview][F00515][F00516]") {
   PreviewFixture f;
-  VS::Battle::actionDefinitions[0] = {};
+  f.catalogs.ClearAction(0);
   f.PublishRules();
   f.actors[0].stats = nullptr;
   ActionRequestRecord result{};
@@ -874,7 +861,7 @@ TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
 TEST_CASE("Framed action previews resolve captured battle actors",
           "[action-preview][issue-57]") {
   PreviewFixture f;
-  VS::Battle::actionDefinitions[0] = {};
+  f.catalogs.ClearAction(0);
   f.PublishRules();
   f.actors[0].id = 0;
   f.actors[1].id = 1;
@@ -900,11 +887,12 @@ TEST_CASE("Framed hit calculators retain captured queue and selected action",
       GENERATE(std::pair{4, 32}, std::pair{9, 36}, std::pair{21, 7});
   f.actors[0].id = 0;
   f.actors[1].id = 1;
-  auto& definition = b::actionDefinitions[23];
-  definition.hits[0].effect_id = 58;
-  definition.hits[0].stat_calculator_id = calculator;
-  definition.hits[0].stat_factor = 3;
-  definition.hits[1] = {};
+  auto& definition = f.Rule(23);
+  auto& hit = VS::test_support::AuthorHit(definition, 0);
+  hit.effect = 58;
+  hit.stat_calculator = static_cast<std::uint8_t>(calculator);
+  hit.stat_factor = 3;
+  definition.hits[1].reset();
   f.state.queue_index = 3;
   f.state.selection.action_id = 99;
   f.state.selection.primary_target.hp_effect = 1;
@@ -912,8 +900,8 @@ TEST_CASE("Framed hit calculators retain captured queue and selected action",
   f.state.selection.primary_target.target.mp = 20;
   f.state.selection.targets[0].target.hp = 80;
   f.state.selection.targets[0].target.mp = 20;
-  b::actionDefinitions[99].type = 1;
-  b::actionDefinitions[99].cost = 25;
+  f.Rule(99).kind = 1;
+  f.Rule(99).cost = 25;
   f.PublishRules();
   b::Ai::FrameContext frame;
   CapturePlanningFrame(frame, f);
@@ -925,8 +913,8 @@ TEST_CASE("Framed hit calculators retain captured queue and selected action",
   f.state.selection.primary_target.hp_effect = 2;
   f.state.selection.primary_target.target.hp = 777;
   f.state.selection.targets[0].target.hp = 1000;
-  b::actionDefinitions[99].type = 7;
-  b::actionDefinitions[99].cost = 99;
+  f.Rule(99).kind = 7;
+  f.Rule(99).cost = 99;
   f.PublishRules();
   if (GENERATE(false, true)) b::actionState = nullptr;
   REQUIRE(b::PreviewLiveActionAgainstLimb(frame, 23, 0, 1, 4, &after) ==
@@ -983,13 +971,12 @@ struct PosedPreviewTarget {
 
 constexpr int kVolumeAction = 200;
 
-void DefineVolumeAction() {
-  auto& definition = VS::Battle::actionDefinitions[kVolumeAction];
-  definition = {};
+void DefineVolumeAction(PreviewFixture& f) {
+  auto& definition = f.catalogs.ClearAction(kVolumeAction);
   definition.category = 6;
-  definition.area_shape = 1;
-  definition.area_range_x = definition.area_range_y = definition.area_range_z =
-      10;
+  definition.area.shape = 1;
+  definition.area.extent = {10, 10, 10};
+  f.PublishRules();
 }
 
 // The limb a volume preview from actor 0 aims at on actor 1, or nothing when
@@ -1013,7 +1000,7 @@ TEST_CASE("Framed volume previews aim at the limbs the frame captured",
           "[action-preview][issue-57]") {
   PreviewFixture f;
   PosedPreviewTarget target;
-  DefineVolumeAction();
+  DefineVolumeAction(f);
   f.actors[0].id = 0;
   f.actors[1].id = 1;
   CHECK(PreviewVolumeLimb(nullptr) == 0);
@@ -1072,22 +1059,14 @@ struct PhysicalFixture {
 
   PhysicalFixture() {
     legacy.OriginalDefinitions();
-    const auto& original = b::actionDefinitions[1];
-    rule.kind = original.type;
+    const auto original = legacy.Rule(1);
+    rule.kind = original.kind;
     rule.category = original.category;
     rule.cost = original.cost;
     rule.recovery_delay = original.recovery_delay;
     rule.behavior = VS::Content::kBehaviorHitsFirstObstruction |
                     VS::Content::kBehaviorStartsUnlocked;
-    const auto& hit = original.hits[0];
-    rule.hits.front() = VS::Content::ActionHit{
-        static_cast<std::uint8_t>(hit.effect_id),
-        static_cast<std::uint8_t>(hit.prerequisite_function_id),
-        static_cast<std::uint8_t>(hit.hit_function_id),
-        static_cast<std::uint8_t>(hit.stat_calculator_id),
-        static_cast<std::uint8_t>(hit.stat_factor),
-        static_cast<std::uint8_t>(hit.damage_type),
-        static_cast<std::uint8_t>(hit.affinity)};
+    rule.hits.front() = VS::Content::HitAt(original, 0);
     auto actions = VS::test_support::SyntheticActions().definitions;
     auto& published = actions.actions[1];
     published.kind = rule.kind;
@@ -1184,7 +1163,8 @@ struct PhysicalFixture {
   b::ActionRequest LegacyResult(std::size_t source, bool execute) {
     RestoreLegacyActors();
     // Both callers receive an already resolved trajectory in this comparison.
-    b::actionDefinitions[1].hits_first_obstruction = 0;
+    legacy.Rule(1).behavior &= ~VS::Content::kBehaviorHitsFirstObstruction;
+    legacy.PublishRules();
     ActionRequestRecord request{}, output{};
     request.primary_target.target.target_actor =
         static_cast<std::uint8_t>(source);
@@ -1365,6 +1345,24 @@ TEST_CASE("Physical rules preserve original player and AI damage and RNG",
   CHECK(random.random.Next(100000) == VS::Core::NextLiveRandomBounded(100000));
 }
 
+TEST_CASE("Native physical actions do not inherit low-byte critical rolls",
+          "[combat-rules][action-preview]") {
+  PhysicalFixture f;
+  CombatRandom reference;
+  reference.lowest_draws = true;
+  f.intent.action = 255;
+  const auto expected = f.Run(reference);
+  CombatRandom native;
+  native.lowest_draws = true;
+  f.intent.action = 257;
+  const auto result = f.Run(native);
+  CHECK(result.intent.action == 257);
+  REQUIRE(result.hits.size() == 1);
+  REQUIRE(expected.hits.size() == 1);
+  CHECK(result.hits.front().changes == expected.hits.front().changes);
+  CHECK(native.draws == reference.draws);
+}
+
 TEST_CASE("Physical rules execute with no live actors state or calculators",
           "[combat-rules][issue-56]") {
   PhysicalFixture f;
@@ -1522,6 +1520,29 @@ TEST_CASE("Combat action ids are not reused across session resets",
       session
           .TargetImpact(*current, 0, f.intent.source, f.actors.back().identity)
           .has_value());
+}
+
+TEST_CASE("Live physical preview accepts only published native actions",
+          "[combat-live][action-catalog][extract]") {
+  NativeCombatFixture f;
+  auto& catalog = f.base.legacy.catalogs;
+  REQUIRE(catalog.actions);
+  if (!catalog.actions) return;
+  auto rule = f.base.rule;
+  rule.id = "action.native-strike";
+  rule.name = "Native strike";
+  catalog.actions->native_actions.push_back(rule);
+  catalog.Publish();
+  f.base.intent.action = 256;
+  const auto preview = b::ResolveLiveCombatAction(f.base.intent, 1, false);
+  if (!preview) FAIL(preview.error());
+  CHECK(preview->result.intent.action == 256);
+  CHECK(preview->result.hits.size() == 1);
+  CHECK(f.base.legacy.stats.front().risk == 0);
+  f.base.intent.action = 257;
+  const auto missing = b::ResolveLiveCombatAction(f.base.intent, 1, false);
+  REQUIRE_FALSE(missing);
+  CHECK(missing.error().contains("outside the catalog"));
 }
 
 TEST_CASE(
@@ -1706,9 +1727,6 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
   b::Ai::CaptureLiveFrameActorBindings(frame, b::Ai::LiveActorStateStore());
   frame.roster =
       b::Ai::CaptureLiveFrameRoster(frame, b::Ai::LiveActorStateStore());
-  b::actionDefinitions[1].ai_flags =
-      std::bit_cast<b::ActionAiFlags>(std::uint16_t{1u << 15});
-  b::actionDefinitions[1].hits[0].prerequisite_function_id = 3;
   const int retired = GENERATE(-1, 0, 1);
   if (retired >= 0) {
     const auto slot = static_cast<std::size_t>(retired);

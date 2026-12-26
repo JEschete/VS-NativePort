@@ -220,13 +220,14 @@ Profiles are isolated test setups, not imported saves or completed story events.
 |---|---|
 | `prologue` | Nothing. New Game equipment, inventory, actions and menu gates. |
 | `post-prologue` | The original stage-3 Map/Score menu gates. |
-| `post-minotaur` | Post-prologue gates plus a representative set: three mapped chain abilities, three defenses, one spell per spell class and the first Break Art for the equipped weapon family. |
+| `post-minotaur` | Post-prologue gates, three mapped chains, three defenses, one spell per class and the equipped family's first Break Art. |
 | `all-items-a`, `all-items-b` | Post-prologue gates plus 10 of each named non-equipment item, split over the two profiles (A: consumables and the first grimoires; B: the other grimoires and keys/sigils). |
 | `all-spells` | Post-prologue gates plus every spell and rank in the battle-magic classes. |
 | `all-abilities` | Post-prologue gates plus all chain abilities and defenses. The first three of each are mapped; change them in the Battle Abilities menus. |
-| `all-break-arts` | Post-prologue gates plus all Break Arts. Only the equipped weapon family's arts are usable. |
+| `all-break-arts` | Post-prologue gates and all Break Arts. Only the equipped family's arts are usable. |
 
-- Profiles keep the real weapon, resource, status and target rules. Draw the weapon before choosing a Break Art.
+- Both profiles grant Break Arts by learning ID, including native replacements. Draw the weapon to use them.
+  Normal resource, status and target rules apply.
 - Grants are fixed; there is no loadout or spell-rank editor. Keys and sigils are stocked for inspection and still
   need their matching lock records and story events.
 - Profiles do not set story progress; for example, offensive chain-ability learning still needs story flag

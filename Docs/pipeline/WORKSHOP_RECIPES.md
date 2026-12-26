@@ -109,7 +109,7 @@ results keep 0. It stays a number until item definitions reference model assets 
 remain explicitly accepted for legacy imports; the authoring pass emits canonical names. Material aliases require
 the versioned identity upgrade; duplicate resolved keys are refused.
 
-`cost_type` is the weapon resource selector, not `ActionDefinition::type`: `EquipmentStats` passes it through
+`cost_type` is the weapon resource selector, not `ActionRule::kind`: `EquipmentStats` passes it through
 `WeaponLoadout.action_type` to `ActionCostsLive` and the resource mapping in `ActionCosts`. Unsupported selectors
 remain byte-preservable by the legacy codec but are refused as native authoring values. Numeric quantities remain
 numeric. Other enum/flag families still require their own verified mappings.

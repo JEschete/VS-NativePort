@@ -15,11 +15,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreview.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/BasicActionEffects.hpp"
 #include "Battle/BasicActionEffectsLive.hpp"
@@ -35,9 +35,8 @@
 #include "Core/RandomLive.hpp"
 #include "State/ScriptFlags.hpp"
 #include "State/ScriptFlagsLive.hpp"
-#include "TestSupport/StatusRoot.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionState;
 
 namespace {
@@ -99,7 +98,7 @@ VS::Battle::HitResult SeedHit() {
 
 struct LiveFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  VS::test_support::StatusRoot catalog;
+  VS::test_support::BattleCatalogRoot catalog;
   decltype(VS::Battle::actionEffectMediators) saved_mediators =
       VS::Battle::actionEffectMediators;
   VS::Battle::ActorStats stats{};
@@ -223,9 +222,8 @@ TEST_CASE("Live instant death preserves all other hit and stats fields",
       fixture.stats.current_hp = hp;
       fixture.stats.statuses = 0x11;
       fixture.stats.status_immunities = -1;
-      fixture.catalog.definitions.rules[kInstantDeathRule].statuses = 0x10;
-      fixture.catalog.definitions.rules[kInstantDeathRule].blocking =
-          UINT32_MAX;
+      fixture.catalog.status.rules[kInstantDeathRule].statuses = 0x10;
+      fixture.catalog.status.rules[kInstantDeathRule].blocking = UINT32_MAX;
       fixture.catalog.Publish();
       const auto stats = SnapshotValue(fixture.stats);
       auto expected = fixture.hit;
@@ -891,11 +889,9 @@ RecoveryFixture* activeRecoveryFixture{};
 struct RecoveryFixture : LiveFixture {
   ActionState* saved_state = VS::Battle::actionState;
   ActionState state{};
-  decltype(VS::Battle::actionDefinitions) definitions =
-      VS::Battle::actionDefinitions;
   decltype(VS::Battle::statCalculators) calculators =
       VS::Battle::statCalculators;
-  ActionDefinition input{};
+  VS::Content::ActionRule input{};
   VS::Battle::ActorStats replacement_stats{};
   VS::Battle::Actor replacement{};
   VS::Battle::HitResult source = SeedHit();
@@ -914,23 +910,27 @@ struct RecoveryFixture : LiveFixture {
     stats.limbs[0].max_hp = 100;
     stats.current_hp = 123;
     changed.target.target_actor = 41;
-    input.type = 6;
-    input.hits[0].stat_calculator_id = 1;
-    input.hits[1].stat_calculator_id = 1;
+    input.kind = 6;
+    input.hits[0].emplace().stat_calculator = 1;
+    input.hits[1].emplace().stat_calculator = 1;
   }
   ~RecoveryFixture() {
     activeRecoveryFixture = nullptr;
     VS::Battle::actionState = saved_state;
-    std::ranges::copy(definitions, VS::Battle::actionDefinitions.data());
     std::ranges::copy(calculators, VS::Battle::statCalculators.begin());
   }
-  void Select(std::size_t function) {
+  void Select(std::size_t function, unsigned kind) {
     state.selection.action_id = function < 2 ? 255 : 65535;
-    VS::Battle::actionDefinitions[255].type = function == 0 ? 1 : 7;
     state.selection.affinity = static_cast<char>(function - 2);
+    if (function >= 2) return;
+    auto& rule = catalog.Action(255);
+    const auto* active = battle::LiveActionRule(255);
+    if (active && active->id == rule.id && active->kind == kind) return;
+    rule.kind = static_cast<std::uint8_t>(kind);
+    catalog.Publish();
   }
   void Prepare(std::size_t function, int value, int pending) {
-    Select(function);
+    Select(function, function == 0 ? 1 : 7);
     amount = value;
     changed.target.hp = pending;
     changed.hp_effect = static_cast<unsigned>(pending) & 3U;
@@ -943,7 +943,7 @@ struct RecoveryFixture : LiveFixture {
   }
 };
 
-battle::StatValue RecoveryCalculator(ActionDefinition* action,
+battle::StatValue RecoveryCalculator(const VS::Content::ActionRule* action,
                                      VS::Battle::HitResult* source,
                                      VS::Battle::HitResult* target, int index,
                                      int execute,
@@ -1011,9 +1011,8 @@ void CheckLiveRecoveryMiss(std::size_t function) {
   VS::Battle::statCalculators[1] = RecoveryCalculator;
   std::ranges::fill(VS::Battle::actors, nullptr);
   for (unsigned selected = 0; selected < 256; ++selected) {
-    fixture.Select(function);
     const auto type = selected % 8;
-    VS::Battle::actionDefinitions[255].type = type;
+    fixture.Select(function, type);
     fixture.state.selection.affinity = static_cast<char>(selected);
     if (RecoveryMatches(function, type, selected)) continue;
     resolution.action_queue = battle::CaptureLiveActionQueueInputs();
@@ -1240,7 +1239,7 @@ struct DamageFixture : RecoveryFixture {
     activeDamageFixture = nullptr;
   }
 };
-battle::StatValue DamageCalculator(ActionDefinition* action,
+battle::StatValue DamageCalculator(const VS::Content::ActionRule* action,
                                    VS::Battle::HitResult* source,
                                    VS::Battle::HitResult* target, int hit,
                                    int execute,

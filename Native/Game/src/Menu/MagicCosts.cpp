@@ -320,10 +320,6 @@ void SetSpellMpCost(int signed_action_id, Host& host) {
   }
   const bool variable = signed_action_id < 0;
   const int action_id = variable ? -signed_action_id : signed_action_id;
-  if (action_id >= static_cast<int>(kActionCount)) {
-    host.Refuse("Magic spell action id exceeds the action table");
-    return;
-  }
   const std::optional<std::uint32_t> flags =
       host.ActionRestrictionFlags(action_id);
   const std::optional<std::uint8_t> cost = host.ActionCost(action_id);

@@ -34,10 +34,9 @@
 #include "Items/Recovery.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 #include "TestSupport/RoomInstances.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace {
 namespace items = VS::Items;
@@ -3074,9 +3073,9 @@ TEST_CASE("The live item recovery reads the action's hit stat factor",
           "[items-slice][items]") {
   VS::Battle::ResolutionContext resolution{};
   ItemsWarnings warnings;
-  ActionDefinition action{};
-  action.hits[0].stat_factor = 3;
-  action.hits[1].stat_factor = 31;
+  VS::Content::ActionRule action;
+  VS::test_support::AuthorHit(action, 0).stat_factor = 3;
+  VS::test_support::AuthorHit(action, 1).stat_factor = 31;
   CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 0, 0,
                                          resolution) == 15);
   CHECK(items::CalculateLiveItemRecovery(&action, nullptr, nullptr, 1, 0,

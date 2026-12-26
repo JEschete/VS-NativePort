@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "Battle/ActionTable.hpp"
 #include "Content/DataStore.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
@@ -21,6 +20,17 @@ const Content::ActionRule* LiveActionRule(int runtime_index) {
 const Content::ActionNameBytes* LiveActionName(int runtime_index) {
   const auto* store = Content::DataStore::Get();
   return store != nullptr ? store->ActionName(runtime_index) : nullptr;
+}
+
+std::uint16_t RequireLiveActionEffect(int runtime_index) {
+  const auto* store = Content::DataStore::Get();
+  const auto effect = store ? store->ActionEffect(runtime_index) : std::nullopt;
+  if (!effect) {
+    Core::Errorf("battle", "No presentation binding for action %d",
+                 runtime_index);
+    std::abort();
+  }
+  return *effect;
 }
 
 std::optional<int> LiveActionRuntimeIndex(std::string_view identity) {
@@ -49,11 +59,6 @@ void ProjectActionUnlock(int runtime_index, bool unlocked) {
     byte = unlocked ? static_cast<std::uint8_t>(byte | mask)
                     : static_cast<std::uint8_t>(byte & ~mask);
   }
-  if (auto* definition =
-          ActionDefinitionAt(static_cast<std::size_t>(runtime_index));
-      definition != nullptr) {
-    definition->unlocked = unlocked ? 1 : 0;
-  }
 }
 }  // namespace
 
@@ -76,17 +81,10 @@ void SyncLiveActionUnlockCompatibility() {
     return;
   }
   std::ranges::fill(VS::State::learnedActionFlags, 0);
-  for (auto& action : actionDefinitions) action.unlocked = 0;
-  for (auto& action : nativeActionDefinitions) action.unlocked = 0;
   for (std::size_t index = 0; index < catalog->actions.size(); ++index) {
     ProjectActionUnlock(
         static_cast<int>(index),
         VS::State::IsActionUnlocked(catalog->actions[index].id));
-  }
-  for (std::size_t index = 0; index < catalog->native_actions.size(); ++index) {
-    ProjectActionUnlock(
-        static_cast<int>(catalog->actions.size() + index),
-        VS::State::IsActionUnlocked(catalog->native_actions[index].id));
   }
 }
 

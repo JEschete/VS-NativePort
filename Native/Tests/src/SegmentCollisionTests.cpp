@@ -20,7 +20,6 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
@@ -40,7 +39,6 @@ using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
 using VS::Core::Math::VECTOR;
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
 
@@ -105,7 +103,6 @@ SVECTOR* TraceHorizontal(SVECTOR& output, int ignored_actor = 0) {
 
 struct ActionTraceFixture : SegmentFixture {
   static constexpr int kAction = 255;
-  ActionDefinition definition = VS::Battle::actionDefinitions[kAction];
   MATRIX bone_matrix = VS::Actors::boneMatrixScratch;
   VS::Render::ModelScratchpad workspace = *VS::Render::ModelWorkspace();
   ActionState* action_state = VS::Battle::actionState;
@@ -115,11 +112,11 @@ struct ActionTraceFixture : SegmentFixture {
   ActionTraceFixture() {
     auto& rule = actions.definitions.actions[kAction];
     rule.kind = rule.cost = rule.recovery_delay = 0;
+    rule.behavior = VS::Content::kBehaviorHitsFirstObstruction;
+    rule.hits = {};
+    rule.hits[0].emplace().prerequisite = 1;
     actions.Publish();
     VS::Battle::actionState = owned_state.get();
-    VS::Battle::actionDefinitions[kAction] = {};
-    VS::Battle::actionDefinitions[kAction].hits_first_obstruction = 1;
-    VS::Battle::actionDefinitions[kAction].hits[0].prerequisite_function_id = 1;
     VS::Actors::boneMatrixScratch = {};
     for (int axis = 0; axis < 3; ++axis) {
       VS::Actors::boneMatrixScratch.m[axis][axis] = 4096;
@@ -129,7 +126,6 @@ struct ActionTraceFixture : SegmentFixture {
 
   ~ActionTraceFixture() {
     VS::Battle::actionState = action_state;
-    VS::Battle::actionDefinitions[kAction] = definition;
     VS::Actors::boneMatrixScratch = bone_matrix;
     *VS::Render::ModelWorkspace() = workspace;
   }

@@ -38,7 +38,6 @@
 #include "Audio/SoundBanksLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -295,8 +294,6 @@ struct RuntimeFixture {
       std::to_array(VS::State::learnedActionFlags);
   decltype(VS::State::unlockedActionIds) unlocked_actions =
       VS::State::unlockedActionIds;
-  decltype(VS::Battle::actionDefinitions) actions =
-      VS::Battle::actionDefinitions;
   decltype(VS::Battle::actors) actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) models = VS::Actors::actorRecords;
   decltype(std::to_array(VS::Core::randomShuffleTable)) shuffle =
@@ -417,7 +414,6 @@ struct RuntimeFixture {
     std::fill_n(VS::State::learnedActionFlags, learned.size(),
                 static_cast<char>(0));
     VS::State::ClearActionUnlocks();
-    for (auto& action : VS::Battle::actionDefinitions) action.unlocked = 0;
     for (const auto index : {0, 7, 8, 97, 255}) {
       const auto* store = Content::DataStore::Get();
       const auto* catalog = store != nullptr ? store->Actions() : nullptr;
@@ -687,8 +683,6 @@ struct RuntimeFixture {
     }
     std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
     VS::State::unlockedActionIds = std::move(unlocked_actions);
-    std::copy(actions.begin(), actions.end(),
-              VS::Battle::actionDefinitions.data());
     std::copy(actors.begin(), actors.end(), VS::Battle::actors.begin());
     std::copy(models.begin(), models.end(), VS::Actors::actorRecords.begin());
     std::copy(shuffle.begin(), shuffle.end(), VS::Core::randomShuffleTable);
@@ -766,7 +760,6 @@ LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
     Append(bytes, length);
     bytes.insert(bytes.end(), identity.begin(), identity.end());
   }
-  Append(bytes, VS::Battle::actionDefinitions);
   Append(bytes, VS::State::ashleySnapshot);
   Append(bytes, VS::State::savedEntryDoor);
   Append(bytes, VS::State::playTime);

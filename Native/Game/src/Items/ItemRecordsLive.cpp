@@ -12,8 +12,6 @@
 #include "Core/RandomLive.hpp"
 #include "Items/ItemRecords.hpp"
 
-using VS::Battle::ActionDefinition;
-
 namespace VS::Items::Live {
 void WarnRefusal(const char* operation, ItemsStatus status) {
   if (status == ItemsStatus::kOk) return;
@@ -34,14 +32,13 @@ void WarnNullRecord(const char* operation) {
   VS::Core::Warnf("items", "%s refused: null record", operation);
 }
 
-ItemAction ToItemAction(const ActionDefinition& action) {
+ItemAction ToItemAction(const VS::Content::ActionRule& action) {
   ItemAction typed{};
-  typed.type = static_cast<std::uint8_t>(action.type);
-  typed.category = static_cast<std::uint8_t>(action.category);
-  typed.first_hit_affinity = static_cast<std::uint8_t>(action.hits[0].affinity);
+  typed.type = action.kind;
+  typed.category = action.category;
+  typed.first_hit_affinity = VS::Content::HitAt(action, 0).affinity;
   for (std::size_t i = 0; i < kActionHitCount; ++i) {
-    typed.hit_stat_factors[i] =
-        static_cast<std::uint8_t>(action.hits[i].stat_factor);
+    typed.hit_stat_factors[i] = VS::Content::HitAt(action, i).stat_factor;
   }
   return typed;
 }

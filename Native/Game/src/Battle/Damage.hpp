@@ -10,15 +10,15 @@
 
 #include "Battle/ResolutionContext.hpp"
 #include "Battle/StatValues.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct Actor;
 
 struct HitResult;
 
-using StatCalculator = StatValue (*)(VS::Battle::ActionDefinition*, HitResult*,
+using StatCalculator = StatValue (*)(const VS::Content::ActionRule*, HitResult*,
                                      HitResult*, int, int, ResolutionContext&);
 
 inline constexpr std::size_t kBladeCategoryCount = 12;

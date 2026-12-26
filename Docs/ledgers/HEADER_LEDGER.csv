@@ -160,7 +160,7 @@ H0158,header,Native/Game/src/Battle/ActionExecution.hpp,generated,no,pragma-once
 H0159,header,Native/Game/src/Battle/ActionFlow.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0160,header,Native/Game/src/Battle/ActionMenu.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0161,header,Native/Game/src/Battle/ActionResolution.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0162,header,Native/Game/src/Battle/ActionTable.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0162,header,Native/Game/src/Battle/ActionTable.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,deleted with the legacy action table; battle code reads Content::ActionRule through Battle/ActionCatalogLive.hpp (#647)
 H0163,header,Native/Game/src/Battle/Actor.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0164,header,Native/Game/src/Battle/Ai/ActionPlanning.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0165,header,Native/Game/src/Battle/Ai/ActorState.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -578,7 +578,7 @@ S0141,source,Native/Game/src/Battle/ActionPreviewLive.cpp,owned,no,,0,,,,,,,,,do
 S0142,source,Native/Game/src/Battle/ActionResolution.cpp,generated,no,,0,,,,,,,,,done,
 S0143,source,Native/Game/src/Battle/ActionResultsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0144,source,Native/Game/src/Battle/ActionSequenceLive.cpp,owned,no,,0,,,,,,,,,done,
-S0145,source,Native/Game/src/Battle/ActionTable.cpp,generated,no,,0,,,,,,,,,done,
+S0145,source,Native/Game/src/Battle/ActionTable.cpp,generated,no,,0,,,,,,,,,retired,deleted with the legacy action table; battle code reads Content::ActionRule through Battle/ActionCatalogLive.hpp (#647)
 S0146,source,Native/Game/src/Battle/ActorMarkersLive.cpp,owned,no,,0,,,,,,,,,done,
 S0147,source,Native/Game/src/Battle/ActorVitalsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0148,source,Native/Game/src/Battle/Ai/ActionExecution.cpp,owned,no,,0,,,,,,,,,done,

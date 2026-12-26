@@ -20,7 +20,7 @@ struct HitModifierStats {
 };
 
 struct HitModifierAction {
-  std::uint8_t id{};
+  int id{};
   std::uint8_t type{};
   std::array<std::uint8_t, 2> effects{};
 };

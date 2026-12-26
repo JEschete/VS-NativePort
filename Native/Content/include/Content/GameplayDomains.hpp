@@ -105,7 +105,7 @@ inline constexpr std::array<EnumValue, 4> kDamageTypes{{
     {3, "piercing"},
 }};
 // ActionCostsLive.cpp consumes weapon cost_type through ActionCosts.cpp's
-// resource selector, not ActionDefinition::type.
+// resource selector, not ActionRule::kind.
 inline constexpr std::array<EnumValue, 5> kCostResources{{
     {0, "none"},
     {1, "mp"},

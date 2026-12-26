@@ -190,9 +190,7 @@ class DamageAdapter final : public DamageWorld {
   std::optional<std::uint8_t> ActionType() override {
     return rules_.inputs.definition.kind;
   }
-  std::optional<std::uint8_t> ActionId() override {
-    return static_cast<std::uint8_t>(rules_.result.intent.action);
-  }
+  std::optional<int> ActionId() override { return rules_.result.intent.action; }
   std::optional<std::uint16_t> BladeBonus(std::uint8_t category) override {
     if (category >= rules_.inputs.blade_pp_bonuses.size()) return std::nullopt;
     return rules_.inputs.blade_pp_bonuses[category];
@@ -232,10 +230,9 @@ class Modifiers final : public HitModifierWorld {
     return rules_.Actor(slot).weapon_drawn;
   }
   std::optional<HitModifierAction> Action() override {
-    return HitModifierAction{
-        static_cast<std::uint8_t>(rules_.result.intent.action),
-        rules_.inputs.definition.kind,
-        {rules_.hit.effect, 0}};
+    return HitModifierAction{rules_.result.intent.action,
+                             rules_.inputs.definition.kind,
+                             {rules_.hit.effect, 0}};
   }
 
  private:
@@ -901,9 +898,7 @@ CombatActionResult Resolve(const CombatActionIntent& intent,
                            const CombatRuleInputs& inputs,
                            const Content::ActionHit& first_hit, bool execute) {
   ValidateActors(inputs);
-  Require(
-      intent.action >= 0 && std::cmp_less(intent.action, Content::kActionCount),
-      "combat action is invalid");
+  Require(intent.action >= 0, "combat action is invalid");
   Require(intent.targets.size() <= kActionTargetCapacity,
           "combat target count exceeds action capacity");
   Rules rules(intent, inputs, first_hit);

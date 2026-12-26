@@ -14,7 +14,6 @@
 
 #include "Battle/Action.hpp"
 #include "Battle/ActionFlow.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
@@ -24,8 +23,8 @@
 #include "Battle/StatFactorsLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionState;
 
 namespace {
@@ -110,9 +109,9 @@ struct LiveFixture {
   decltype(VS::Battle::statCalculators) callbacks_saved =
       VS::Battle::statCalculators;
   ActionState* saved_state = VS::Battle::actionState;
-  ActionDefinition saved_selected = VS::Battle::actionDefinitions[255];
   std::unique_ptr<ActionState> state = std::make_unique<ActionState>();
-  ActionDefinition action{};
+  VS::test_support::BattleCatalogRoot catalogs;
+  VS::Content::ActionRule action;
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
   VS::Battle::HitResult source{};
@@ -133,9 +132,10 @@ struct LiveFixture {
     state->selection.primary_target.target.mp = 50;
     state->selection.targets[0].target.hp = -101;
     state->selection.targets[0].target.mp = 50;
-    action.hits[0].stat_factor = 3;
-    action.hits[1].stat_factor = 31;
-    VS::Battle::actionDefinitions[255].type = 1;
+    VS::test_support::AuthorHit(action, 0).stat_factor = 3;
+    VS::test_support::AuthorHit(action, 1).stat_factor = 31;
+    catalogs.Action(255).kind = 1;
+    catalogs.Publish();
   }
   ~LiveFixture() {
     std::copy(actors_saved.begin(), actors_saved.end(),
@@ -143,7 +143,6 @@ struct LiveFixture {
     std::copy(callbacks_saved.begin(), callbacks_saved.end(),
               VS::Battle::statCalculators.begin());
     VS::Battle::actionState = saved_state;
-    VS::Battle::actionDefinitions[255] = saved_selected;
   }
 };
 void CheckPrevious() {
@@ -425,18 +424,20 @@ TEST_CASE("Live spell selected and input actions are independent owners",
           "[stat-factors][F00417]") {
   VS::Battle::ResolutionContext resolution{};
   LiveFixture fixture;
-  fixture.action.type = 7;
+  fixture.action.kind = 7;
   fixture.state->queue_index = 0xFFFFFFFF;
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellDamage(&fixture.action, nullptr, nullptr,
                                              0, -1, resolution) == -15);
   CHECK(battle::LiveScaleIncomingSpellDamage(&fixture.action, nullptr, nullptr,
                                              1, 0, resolution) == -158);
-  VS::Battle::actionDefinitions[255].type = 7;
+  fixture.catalogs.Action(255).kind = 7;
+  fixture.catalogs.Publish();
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellDamage(nullptr, nullptr, nullptr, -1, -1,
                                              resolution) == 0);
-  VS::Battle::actionDefinitions[255].type = 1;
+  fixture.catalogs.Action(255).kind = 1;
+  fixture.catalogs.Publish();
   fixture.state->selection.primary_target.hp_effect = 2;
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellDamage(nullptr, nullptr, nullptr, 2, -1,
@@ -444,6 +445,7 @@ TEST_CASE("Live spell selected and input actions are independent owners",
 }
 namespace {
 void RelocateStatTable() {
+  const VS::Content::DataStore::ScopedOverride restore;
   const std::filesystem::path root = "Native\\data";
   if (!std::filesystem::exists(root / VS::Content::DataStore::ManifestName)) {
     SKIP("Extracted Native/data is unavailable");
@@ -469,7 +471,7 @@ TEST_CASE("Original SHORT table relocates and dispatches all eight factors",
   LiveFixture fixture;
   RelocateStatTable();
   const auto selector = GENERATE(4, 5, 7, 6, 8, 9, 11, 18);
-  fixture.action.hits[1].stat_calculator_id = selector;
+  VS::test_support::AuthorHit(fixture.action, 1).stat_calculator = selector;
   fixture.stats.current_hp = 201;
   fixture.stats.max_hp = 100;
   fixture.stats.current_mp = 301;
@@ -555,9 +557,9 @@ void CheckIncomingLive(LiveCalculator calculator, IncomingGate gate,
       std::ranges::find(symbols, address, &VS::Content::ModuleSymbol::address);
   REQUIRE(entry != symbols.end());
   CHECK(entry->target == reinterpret_cast<void*>(calculator));
-  VS::Battle::actionDefinitions[255].type =
-      gate == IncomingGate::kSpell ? 1 : 7;
-  fixture.action.type = gate == IncomingGate::kSpell ? 7 : 1;
+  fixture.catalogs.Action(255).kind = gate == IncomingGate::kSpell ? 1 : 7;
+  fixture.catalogs.Publish();
+  fixture.action.kind = gate == IncomingGate::kSpell ? 7 : 1;
   fixture.state->queue_index = 65535;
   if (gate == IncomingGate::kAny) fixture.state->selection.action_id = 65535;
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
@@ -739,9 +741,10 @@ TEST_CASE("F00429 live cost and factor have different action owners",
           "[stat-factors][stat-factors-b8][F00429]") {
   VS::Battle::ResolutionContext resolution{};
   LiveFixture fixture;
-  VS::Battle::actionDefinitions[255].cost = 255;
-  VS::Battle::actionDefinitions[255].hits[1].stat_factor = 0;
-  fixture.action.type = 7;
+  fixture.catalogs.Action(255).cost = 255;
+  VS::test_support::AuthorHit(fixture.catalogs.Action(255), 1).stat_factor = 0;
+  fixture.catalogs.Publish();
+  fixture.action.kind = 7;
   fixture.action.cost = 0;
   fixture.state->selection.primary_target.hp_effect = GENERATE(0, 1, 2, 3);
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
@@ -749,7 +752,8 @@ TEST_CASE("F00429 live cost and factor have different action owners",
                                            -1, resolution) == 76);
   CHECK(battle::LiveScaleIncomingSpellCost(&fixture.action, nullptr, nullptr, 1,
                                            0, resolution) == 790);
-  VS::Battle::actionDefinitions[255].type = 7;
+  fixture.catalogs.Action(255).kind = 7;
+  fixture.catalogs.Publish();
   resolution.action_queue = battle::CaptureLiveActionQueueInputs();
   CHECK(battle::LiveScaleIncomingSpellCost(nullptr, nullptr, nullptr, -1, -1,
                                            resolution) == 0);
@@ -785,10 +789,10 @@ TEST_CASE("Original SHORT table relocates and dispatches all B8 factors",
   LiveFixture fixture;
   RelocateStatTable();
   const auto selector = GENERATE(10, 16, 17, 19, 20, 21, 22, 23);
-  fixture.action.hits[1].stat_calculator_id = selector;
-  VS::Battle::actionDefinitions[255].type =
-      selector == 10 || selector == 20 ? 7 : 1;
-  VS::Battle::actionDefinitions[255].cost = 255;
+  VS::test_support::AuthorHit(fixture.action, 1).stat_calculator = selector;
+  fixture.catalogs.Action(255).kind = selector == 10 || selector == 20 ? 7 : 1;
+  fixture.catalogs.Action(255).cost = 255;
+  fixture.catalogs.Publish();
   fixture.stats.current_hp = 201;
   fixture.stats.max_hp = 100;
   fixture.stats.current_mp = 302;

@@ -10,14 +10,14 @@
 #include <type_traits>
 
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hit.hpp"
 #include "Battle/HitChance.hpp"
 #include "Battle/HitModifiers.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Core/Diagnostics.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace VS::Battle {
 namespace {
@@ -40,7 +40,7 @@ HitModifierStats ReadStats(const VS::Battle::ActorStats& stats) {
 class LiveHitModifierWorld final : public HitModifierWorld {
  public:
   explicit LiveHitModifierWorld(ResolutionContext& resolution,
-                                ActionDefinition* action = nullptr)
+                                const VS::Content::ActionRule* action = nullptr)
       : action_(action), resolution_(resolution) {}
   std::optional<HitModifierStats> Stats(std::uint8_t slot) override {
     const auto* stats = resolution_.StatsAt(slot);
@@ -54,15 +54,16 @@ class LiveHitModifierWorld final : public HitModifierWorld {
   }
   std::optional<HitModifierAction> Action() override {
     if (action_ == nullptr) return std::nullopt;
-    return HitModifierAction{
-        action_->id,
-        action_->type,
-        {static_cast<std::uint8_t>(action_->hits[0].effect_id),
-         static_cast<std::uint8_t>(action_->hits[1].effect_id)}};
+    const auto index = VS::Battle::LiveActionRuntimeIndex(action_->id);
+    if (!index) return std::nullopt;
+    return HitModifierAction{*index,
+                             action_->kind,
+                             {VS::Content::HitAt(*action_, 0).effect,
+                              VS::Content::HitAt(*action_, 1).effect}};
   }
 
  private:
-  ActionDefinition* action_;
+  const VS::Content::ActionRule* action_;
   ResolutionContext& resolution_;
 };
 
@@ -91,7 +92,7 @@ T Checked(std::optional<T> result) {
 
 // decomp: getAttackGemBuff (src/BATTLE/BATTLE.PRG/146C.c:9702; was
 // _getAttackGemBuff).
-std::int16_t AttackLiveGemHitBonus(ActionDefinition* action,
+std::int16_t AttackLiveGemHitBonus(const VS::Content::ActionRule* action,
                                    VS::Battle::ActorStats* stats,
                                    ResolutionContext& resolution) {
   LiveHitModifierWorld world(resolution, action);
@@ -101,7 +102,7 @@ std::int16_t AttackLiveGemHitBonus(ActionDefinition* action,
 
 // decomp: getDefenseGemBuff (src/BATTLE/BATTLE.PRG/146C.c:9731; was
 // _getDefenseGemBuff).
-std::int16_t DefenseLiveGemHitBonus(ActionDefinition* action,
+std::int16_t DefenseLiveGemHitBonus(const VS::Content::ActionRule* action,
                                     VS::Battle::ActorStats* stats, int hit,
                                     ResolutionContext& resolution) {
   LiveHitModifierWorld world(resolution, action);
@@ -110,7 +111,8 @@ std::int16_t DefenseLiveGemHitBonus(ActionDefinition* action,
 }
 
 // decomp: func_8007E97C (src/BATTLE/BATTLE.PRG/146C.c:9855).
-int PreviousLiveHitSuccessThreshold(ActionDefinition*, VS::Battle::HitResult*,
+int PreviousLiveHitSuccessThreshold(const VS::Content::ActionRule*,
+                                    VS::Battle::HitResult*,
                                     VS::Battle::HitResult*, int, int,
                                     VS::Battle::ResolutionContext& resolution) {
   return PreviousHitSuccessThreshold(
@@ -119,7 +121,8 @@ int PreviousLiveHitSuccessThreshold(ActionDefinition*, VS::Battle::HitResult*,
 
 // decomp: getHitGemModifier (src/BATTLE/BATTLE.PRG/146C.c:9861; was
 // _getHitGemModifier).
-int LiveGemHitChance(ActionDefinition* action, VS::Battle::HitResult* source,
+int LiveGemHitChance(const VS::Content::ActionRule* action,
+                     VS::Battle::HitResult* source,
                      VS::Battle::HitResult* target, int hit, int,
                      VS::Battle::ResolutionContext& resolution) {
   LiveHitModifierWorld world(resolution, action);
@@ -130,9 +133,9 @@ int LiveGemHitChance(ActionDefinition* action, VS::Battle::HitResult* source,
 
 // decomp: getRiskModifier (src/BATTLE/BATTLE.PRG/146C.c:10031; was
 // _getRiskModifier).
-int LiveRiskHitChance(ActionDefinition*, VS::Battle::HitResult* source,
-                      VS::Battle::HitResult*, int, int,
-                      VS::Battle::ResolutionContext& resolution) {
+int LiveRiskHitChance(const VS::Content::ActionRule*,
+                      VS::Battle::HitResult* source, VS::Battle::HitResult*,
+                      int, int, VS::Battle::ResolutionContext& resolution) {
   LiveHitModifierWorld world(resolution);
   const auto from = ReadHit(source);
   return Checked(RiskHitChance(Pointer(from), world));
@@ -140,7 +143,7 @@ int LiveRiskHitChance(ActionDefinition*, VS::Battle::HitResult* source,
 
 // decomp: getChainEvasionModifier (src/BATTLE/BATTLE.PRG/146C.c:10042; was
 // _getChainEvasionModifier).
-int LiveChainHitChance(ActionDefinition*, VS::Battle::HitResult*,
+int LiveChainHitChance(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                        VS::Battle::HitResult* target, int, int,
                        VS::Battle::ResolutionContext& resolution) {
   LiveHitModifierWorld world(resolution);

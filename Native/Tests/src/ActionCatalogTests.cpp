@@ -2,7 +2,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -17,7 +16,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Battle/ActionTable.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Content/ActionCatalog.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/DataStore.hpp"
@@ -43,10 +42,8 @@ constexpr std::size_t kIdAt = 0;
 constexpr std::size_t kPackedAt = 2;
 constexpr std::size_t kFlagsAt = 13;
 constexpr std::size_t kAiAt = 14;
-constexpr std::size_t kReservedAt = 16;
 constexpr std::size_t kHitAt = 20;
 constexpr std::size_t kNameAt = 28;
-constexpr std::byte kTerminator{0xE7};
 
 std::string ReadText(const std::filesystem::path& file) {
   std::ifstream stream(file, std::ios::binary);
@@ -86,50 +83,6 @@ std::vector<std::byte> ConfiguredSection() {
   const auto section = std::span(*bytes).subspan(extract::kActionSourceOffset,
                                                  extract::kActionSourceBytes);
   return {section.begin(), section.end()};
-}
-
-// Restores the shared table, which every live battle test reads.
-struct TableScope {
-  battle::ActionDefinitionTable saved = battle::actionDefinitions;
-  TableScope() = default;
-  TableScope(const TableScope&) = delete;
-  TableScope& operator=(const TableScope&) = delete;
-  ~TableScope() { battle::actionDefinitions = saved; }
-};
-
-// The record as the original lays it out, minus the bits the catalog drops:
-// the reserved flag bits and word, the unread AI bits and the name's tail.
-std::vector<std::byte> MaskedRecord(std::span<const std::byte> record) {
-  std::vector<std::byte> masked(record.begin(), record.end());
-  masked[kFlagsAt] &= std::byte{0xF0};
-  masked[kAiAt] &= std::byte{0xF0};
-  std::fill_n(masked.begin() + kReservedAt, 4, std::byte{0});
-  const auto name = masked.begin() + kNameAt;
-  const auto end = std::find(name, masked.end(), kTerminator);
-  if (end != masked.end()) std::fill(end + 1, masked.end(), std::byte{0});
-  return masked;
-}
-
-std::vector<std::byte> TableBytes() {
-  std::vector<std::byte> bytes(sizeof battle::actionDefinitions);
-  std::memcpy(bytes.data(), battle::actionDefinitions.data(), bytes.size());
-  return bytes;
-}
-
-// How many records of the live table differ from `source`'s, ignoring the
-// bits the catalog drops.
-std::size_t DifferingRecords(std::span<const std::byte> source) {
-  const auto table = TableBytes();
-  std::size_t different = 0;
-  for (std::size_t action = 0; action < content::kActionCount; ++action) {
-    const auto masked = MaskedRecord(source.subspan(action * kRecord, kRecord));
-    if (!std::equal(
-            masked.begin(), masked.end(),
-            table.begin() + static_cast<std::ptrdiff_t>(action * kRecord))) {
-      ++different;
-    }
-  }
-  return different;
 }
 
 // The synthetic source with the hand-built record's fields set as the tests
@@ -492,10 +445,11 @@ TEST_CASE("Action effects name each package by its first titled action",
 
 TEST_CASE("Action effects resolve through the published effect ids",
           "[action-catalog][live]") {
-  const TableScope scope;
   support::ActionRoot root;
-  REQUIRE(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
-  CHECK(battle::actionDefinitions[kNamedPackageAction].effect_id ==
+  CHECK(content::DataStore::Get()->ActionEffect(0) == 0);
+  CHECK_FALSE(content::DataStore::Get()->ActionEffect(256));
+  CHECK_FALSE(content::DataStore::Get()->ActionEffect(-1));
+  CHECK(content::DataStore::Get()->ActionEffect(kNamedPackageAction) ==
         kNamedPackageNumber);
 
   // A layer may play another published effect, but no unpublished one.
@@ -505,13 +459,23 @@ TEST_CASE("Action effects resolve through the published effect ids",
   root.Write("mods/fx/catalogs/battle/actions.csv",
              "id,effect_package\naction.rend,effect.move-ab\n");
   root.Open();
-  REQUIRE(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
-  CHECK(battle::actionDefinitions[kNamedPackageAction].effect_id == 5);
+  CHECK(content::DataStore::Get()->ActionEffect(kNamedPackageAction) == 5);
   root.Write("mods/fx/catalogs/battle/actions.csv",
              "id,effect_package\naction.rend,effect.imaginary\n");
   const auto refused = content::DataStore::Open(root.Root());
   REQUIRE_FALSE(refused);
   CHECK(refused.error().contains("effect.imaginary"));
+}
+
+TEST_CASE("Legacy action export refuses a named package above a byte",
+          "[action-catalog]") {
+  auto imported = support::SyntheticActions();
+  REQUIRE(imported.effects.Add(300, "effect.high-package"));
+  imported.definitions.actions[kNamedPackageAction].effect =
+      "effect.high-package";
+  const auto encoded = extract::ReconstructActionSource(imported);
+  REQUIRE_FALSE(encoded);
+  CHECK(encoded.error().contains("effect.high-package"));
 }
 
 TEST_CASE("Action schema refuses unfit names and inconsistent tables",
@@ -536,14 +500,11 @@ TEST_CASE("Action schema refuses unfit names and inconsistent tables",
 
 TEST_CASE("Action layer reaches the live table and a missing catalog",
           "[action-catalog][live]") {
-  const TableScope scope;
   support::ActionRoot root;
   const auto* published = content::DataStore::Get()->Actions();
   REQUIRE(published != nullptr);
   CHECK(*published == root.definitions);
   CHECK(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
-  CHECK(battle::actionDefinitions[kFirstWithHit].cost ==
-        root.definitions.actions[kFirstWithHit].cost);
 
   root.Write(
       "catalog-layers.json",
@@ -554,19 +515,68 @@ TEST_CASE("Action layer reaches the live table and a missing catalog",
              "action,slot,stat_factor\naction.move-ab,first,31\n");
   root.Open();
   CHECK(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
-  CHECK(battle::actionDefinitions[kFirstWithHit].cost == 99);
-  CHECK(battle::actionDefinitions[kFirstWithHit].hits[0].stat_factor == 31);
-  CHECK(battle::actionDefinitions[2].cost == root.definitions.actions[2].cost);
+  const auto* layered = battle::LiveActionRule(kFirstWithHit);
+  REQUIRE(layered != nullptr);
+  if (layered == nullptr) return;
+  CHECK(layered->cost == 99);
+  REQUIRE(layered->hits[0].has_value());
+  if (layered->hits[0]) CHECK(layered->hits[0]->stat_factor == 31);
+  const auto* other = battle::LiveActionRule(2);
+  REQUIRE(other != nullptr);
+  if (other != nullptr) CHECK(other->cost == root.definitions.actions[2].cost);
 }
 
 TEST_CASE("Action table is left alone when the catalog is not published",
           "[action-catalog][live]") {
-  const TableScope scope;
-  support::ActionCategoryRoot root;
-  battle::actionDefinitions[kFirstWithHit].cost = 77;
-  CHECK(content::DataStore::Get()->Actions() == nullptr);
-  CHECK(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 1);
-  CHECK(battle::actionDefinitions[kFirstWithHit].cost == 77);
+  support::ActionRoot published;
+  const auto* original = battle::LiveActionRule(kFirstWithHit);
+  REQUIRE(original != nullptr);
+  {
+    support::ActionCategoryRoot root;
+    CHECK(content::DataStore::Get()->Actions() == nullptr);
+    CHECK(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 1);
+    CHECK(battle::LiveActionRule(kFirstWithHit) == nullptr);
+  }
+  CHECK(battle::LiveActionRule(kFirstWithHit) == original);
+}
+
+// Keep the historical regression names. Only the offline exporter rebuilds
+// records; its inputs are the live rules and the import-only provenance.
+TEST_CASE("Action table bridge reproduces the original record layout",
+          "[action-catalog][extract]") {
+  support::ActionRoot root;
+  auto imported = support::SyntheticActions();
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  REQUIRE(store->Actions() != nullptr);
+  imported.definitions = *store->Actions();
+  CHECK(extract::ReconstructActionSource(imported) == SyntheticSection());
+  root.definitions.actions[3].name = "Abcdefghijklmnopqrstuvwx";
+  root.Write(content::kActionsPath, content::FormatActions(root.definitions));
+  CHECK_FALSE(content::DataStore::Open(root.Root()));
+  CHECK(content::DataStore::Get() == store);
+  CHECK(*store->Actions() == imported.definitions);
+}
+
+TEST_CASE("Action bridge fills the live table from the configured disc",
+          "[action-catalog][content-tables][extract]") {
+  const auto section = ConfiguredSection();
+  if (section.empty()) SKIP("configured extracted executable is unavailable");
+  auto imported = extract::DecodeActions(section);
+  REQUIRE(imported);
+  if (!imported) return;
+  const content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared("Native\\data"));
+  const auto* actions = content::DataStore::Get()->Actions();
+  REQUIRE(actions != nullptr);
+  for (std::size_t i = 0; i < actions->actions.size(); ++i) {
+    const auto index = static_cast<int>(i);
+    CHECK(battle::LiveActionRule(index) == &actions->actions[i]);
+    CHECK(battle::RequireLiveActionEffect(index) ==
+          std::to_integer<std::uint8_t>(section[i * kRecord + 1]));
+  }
+  imported->definitions = *actions;
+  CHECK(extract::ReconstructActionSource(*imported) == section);
 }
 
 TEST_CASE("Action catalog without action categories is refused with the fix",
@@ -581,24 +591,6 @@ TEST_CASE("Action catalog without action categories is refused with the fix",
   const auto opened = content::DataStore::Open(root.Root());
   REQUIRE_FALSE(opened);
   CHECK(opened.error().contains("action categories"));
-}
-
-TEST_CASE("Action table bridge reproduces the original record layout",
-          "[action-catalog]") {
-  const TableScope scope;
-  const auto synthetic = support::SyntheticActions();
-  REQUIRE(battle::BuildActionTable(synthetic.definitions, synthetic.effects,
-                                   battle::actionDefinitions));
-  const auto source = SyntheticSection();
-  REQUIRE(TableBytes().size() == source.size());
-  CHECK(DifferingRecords(source) == 0);
-  auto unfit = synthetic.definitions;
-  unfit.actions[3].name = "Abcdefghijklmnopqrstuvwx";
-  battle::actionDefinitions[kFirstWithHit].cost = 77;
-  CHECK_FALSE(battle::BuildActionTable(unfit, synthetic.effects,
-                                       battle::actionDefinitions));
-  CHECK(battle::actionDefinitions[kFirstWithHit].cost !=
-        unfit.actions[kFirstWithHit].cost);
 }
 
 TEST_CASE(
@@ -724,7 +716,7 @@ TEST_CASE("Action authoring renames effect_id and names its packages once",
 }
 
 TEST_CASE("Action effects are the effect packages the data publishes",
-          "[action-catalog][content-tables]") {
+          "[action-catalog][content-tables][extract]") {
   const auto section = ConfiguredSection();
   if (section.empty()) SKIP("configured extracted executable is unavailable");
   if (!content::DataStore::OpenShared("Native\\data")) {
@@ -750,7 +742,7 @@ TEST_CASE("Action effects are the effect packages the data publishes",
 }
 
 TEST_CASE("Action configured executable reloads all 256 actions exactly",
-          "[action-catalog][content-tables]") {
+          "[action-catalog][content-tables][extract]") {
   const auto section = ConfiguredSection();
   if (section.empty()) SKIP("configured extracted executable is unavailable");
   const auto imported = extract::DecodeActions(section);
@@ -761,7 +753,7 @@ TEST_CASE("Action configured executable reloads all 256 actions exactly",
 
 TEST_CASE(
     "Action persisted provenance and tables reload the configured executable",
-    "[action-catalog][content-tables]") {
+    "[action-catalog][content-tables][extract]") {
   const auto section = ConfiguredSection();
   if (section.empty()) SKIP("configured extracted executable is unavailable");
   const auto imported = extract::DecodeActions(section);
@@ -785,7 +777,7 @@ TEST_CASE(
 }
 
 TEST_CASE("Action catalog names the original actions of the configured disc",
-          "[action-catalog][content-tables]") {
+          "[action-catalog][content-tables][extract]") {
   const auto section = ConfiguredSection();
   if (section.empty()) SKIP("configured extracted executable is unavailable");
   const auto imported = extract::DecodeActions(section);
@@ -801,7 +793,7 @@ TEST_CASE("Action catalog names the original actions of the configured disc",
 }
 
 TEST_CASE("Action ids match the break art slugs of the learning catalog",
-          "[action-catalog][content-tables]") {
+          "[action-catalog][content-tables][extract]") {
   const auto section = ConfiguredSection();
   if (section.empty()) SKIP("configured extracted executable is unavailable");
   const auto imported = extract::DecodeActions(section);
@@ -823,17 +815,4 @@ TEST_CASE("Action ids match the break art slugs of the learning catalog",
             actions[static_cast<std::size_t>(action)].id);
     }
   }
-}
-
-TEST_CASE("Action bridge fills the live table from the configured disc",
-          "[action-catalog][content-tables]") {
-  const auto section = ConfiguredSection();
-  if (section.empty()) SKIP("configured extracted executable is unavailable");
-  const auto imported = extract::DecodeActions(section);
-  REQUIRE(imported);
-  if (!imported) return;
-  const TableScope scope;
-  REQUIRE(battle::BuildActionTable(imported->definitions, imported->effects,
-                                   battle::actionDefinitions));
-  CHECK(DifferingRecords(section) == 0);
 }

@@ -6,11 +6,11 @@
 
 #include "Battle/ResolutionContext.hpp"
 #include "Battle/StatValues.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct ActorStats;
 struct HitResult;
 }  // namespace VS::Battle
@@ -83,19 +83,20 @@ void RebuildLiveWeaponClassAffinity(VS::Battle::ActorStats* actor_stats);
 
 // The defender's weapon-drawn state comes from VS::Battle::actors and each
 // limb's armour loss from the current resolution.
-void ConsumeLiveHitEquipmentDp(const VS::Battle::ActionDefinition* action,
+void ConsumeLiveHitEquipmentDp(const VS::Content::ActionRule* action,
                                VS::Battle::ActorStats* source,
                                VS::Battle::ActorStats* target, int amount,
                                const Battle::ResolutionContext& resolution);
-void AccumulateLiveHitEquipmentPp(const VS::Battle::ActionDefinition* action,
+void AccumulateLiveHitEquipmentPp(const VS::Content::ActionRule* action,
                                   VS::Battle::ActorStats* source_stats,
                                   VS::Battle::ActorStats* target_stats,
                                   int dp_amount);
-void GrowLiveDefenderEquipmentRatings(
-    const VS::Battle::ActionDefinition* action,
-    VS::Battle::ActorStats* defender_stats, int attacker_class_id,
-    int attacker_affinity_id, int hit_limb_index);
-void GrowLiveAttackerWeaponRatings(const VS::Battle::ActionDefinition* action,
+void GrowLiveDefenderEquipmentRatings(const VS::Content::ActionRule* action,
+                                      VS::Battle::ActorStats* defender_stats,
+                                      int attacker_class_id,
+                                      int attacker_affinity_id,
+                                      int hit_limb_index);
+void GrowLiveAttackerWeaponRatings(const VS::Content::ActionRule* action,
                                    VS::Battle::ActorStats* attacker_stats,
                                    int defender_class_id,
                                    int defender_affinity_id);
@@ -104,7 +105,7 @@ void GrowLiveAttackerWeaponRatings(const VS::Battle::ActionDefinition* action,
 // (VS::Battle::statCalculators[15]), so it keeps the table's signature. A hit
 // index outside the action's hits recovers nothing.
 VS::Battle::StatValue CalculateLiveItemRecovery(
-    VS::Battle::ActionDefinition* action,
+    const VS::Content::ActionRule* action,
     VS::Battle::HitResult* attacker_result,
     VS::Battle::HitResult* target_result, int hit_index,
     int add_random_variation, VS::Battle::ResolutionContext& resolution);

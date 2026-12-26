@@ -18,7 +18,6 @@
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetingState.hpp"
@@ -176,10 +175,6 @@ struct BreakArtMenuFixture {
       VS::Menu::Framework::SessionState().action_restrictions;
   int category;
   int last_action{};
-  decltype(VS::Battle::actionDefinitions) saved_action_definitions =
-      VS::Battle::actionDefinitions;
-  decltype(VS::Battle::nativeActionDefinitions)
-      saved_native_action_definitions = VS::Battle::nativeActionDefinitions;
   decltype(VS::State::unlockedActionIds) saved_action_unlocks =
       VS::State::unlockedActionIds;
   decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
@@ -201,14 +196,9 @@ struct BreakArtMenuFixture {
       : category(weapon_category),
         saved_arts(VS::State::artsStatus.arts_learned[category % 10]) {
     learning.Publish();
-    const auto actions = VS::test_support::SyntheticActions();
     const auto* store = VS::Content::DataStore::Get();
     REQUIRE(store != nullptr);
-    const auto* catalog = store->Actions();
-    REQUIRE(catalog != nullptr);
-    REQUIRE(VS::Battle::BuildActionTable(*catalog, actions.effects,
-                                         VS::Battle::actionDefinitions,
-                                         VS::Battle::nativeActionDefinitions));
+    REQUIRE(store->Actions() != nullptr);
     VS::State::ClearActionUnlocks();
     VS::Battle::SyncLiveActionUnlockCompatibility();
     const int learning_category = category % 10;
@@ -245,9 +235,6 @@ struct BreakArtMenuFixture {
     VS::State::unlockedActionIds = std::move(saved_action_unlocks);
     std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
               VS::State::learnedActionFlags);
-    VS::Battle::actionDefinitions = saved_action_definitions;
-    VS::Battle::nativeActionDefinitions =
-        std::move(saved_native_action_definitions);
     VS::Battle::characterState = saved_character;
     VS::Battle::actors[0] = saved_actor;
     VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;

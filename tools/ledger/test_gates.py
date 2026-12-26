@@ -994,6 +994,19 @@ class RetirementGateTests(GateTestCase):
              ("retired-bridge-name", "Native/Game/src/InputConsumer.cpp")],
         )
 
+    def test_retired_action_table_cannot_return(self) -> None:
+        self.fixture.files["Native/Game/src/ActionConsumer.cpp"] = (
+            '#include "Battle/ActionTable.hpp"\n'
+            '// actionDefinitions in a comment is history\n'
+            'int Cost() { return VS::Battle::actionDefinitions[1].cost; }\n'
+        )
+        issues = self.report().issues
+        self.assertEqual(
+            sorted((issue.rule, issue.subject) for issue in issues if issue.gate == "retirement"),
+            [("retired-bridge-include", "Native/Game/src/ActionConsumer.cpp"),
+             ("retired-bridge-name", "Native/Game/src/ActionConsumer.cpp")],
+        )
+
     def test_slice_after_count_must_match_the_measured_consumers(self) -> None:
         self.fixture.slices = [slice_record(after="0")]
         self.fixture.files["Native/Game/src/Gen/Generated.cpp"] = "int a(void) { return Sys_OldBridge(); }\n"

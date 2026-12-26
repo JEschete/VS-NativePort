@@ -22,6 +22,14 @@ inline Content::StatusCatalog DefaultStatusCatalog() {
   return status;
 }
 
+// Hit `slot` of `rule`, authored (all zero) if the rule has none there.
+inline Content::ActionHit& AuthorHit(Content::ActionRule& rule,
+                                     std::size_t slot) {
+  auto& hit = rule.hits.at(slot);
+  if (!hit) hit.emplace();
+  return *hit;
+}
+
 // Writes the status and action category catalogs and their manifest under a
 // root that already lists its own files.
 inline void PublishBattleCatalogs(
@@ -54,6 +62,28 @@ class BattleCatalogRoot : public ScratchDataRoot {
   std::optional<Content::ActionCatalog> actions;
   // Requires `actions` to hold the actions its Break Arts name.
   std::optional<Content::LearningCatalog> learning;
+  // Action `index` of `actions`, which starts as the synthetic table.
+  Content::ActionRule& Action(std::size_t index) {
+    if (!actions) actions = SyntheticActions().definitions;
+    return actions->actions.at(index);
+  }
+  // Action `index` reduced to its identity and name: no effect, cost, flags or
+  // hits.
+  Content::ActionRule& ClearAction(std::size_t index) {
+    auto& rule = Action(index);
+    Content::ActionRule cleared;
+    cleared.id = std::move(rule.id);
+    cleared.name = std::move(rule.name);
+    rule = std::move(cleared);
+    return rule;
+  }
+  // A copy of action `index` reduced as ClearAction does, published so the
+  // copy resolves to that index.
+  Content::ActionRule PublishedBlankAction(std::size_t index) {
+    auto rule = ClearAction(index);
+    Publish();
+    return rule;
+  }
   void Publish() const {
     PublishCached(std::tie(status, categories, actions, learning),
                   [this](const std::filesystem::path& root) {

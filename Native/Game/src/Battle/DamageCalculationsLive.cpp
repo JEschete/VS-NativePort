@@ -8,15 +8,15 @@
 #include <optional>
 #include <type_traits>
 
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/DamageCalculations.hpp"
 #include "Battle/Hit.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Core/RandomLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/ItemRecordsLive.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace VS::Battle {
 DamageStats ReadLiveDamageStats(const ActorStats& stats) {
@@ -48,7 +48,8 @@ std::optional<DamageLimb> ReadLiveDamageLimb(const ActorStats& stats,
 namespace {
 class LiveDamageOwner final : public DamageOwner {
  public:
-  LiveDamageOwner(VS::Battle::ActorStats& stats, ActionDefinition* action)
+  LiveDamageOwner(VS::Battle::ActorStats& stats,
+                  const VS::Content::ActionRule* action)
       : stats_(stats), action_(action) {}
   DamageStats Read() override { return ReadLiveDamageStats(stats_); }
   std::optional<DamageLimb> Limb(int index) override {
@@ -72,12 +73,12 @@ class LiveDamageOwner final : public DamageOwner {
 
  private:
   VS::Battle::ActorStats& stats_;
-  ActionDefinition* action_;
+  const VS::Content::ActionRule* action_;
 };
 class LiveDamageWorld final : public DamageWorld {
  public:
-  LiveDamageWorld(ActionDefinition* action, VS::Battle::HitResult* target,
-                  ResolutionContext& resolution)
+  LiveDamageWorld(const VS::Content::ActionRule* action,
+                  VS::Battle::HitResult* target, ResolutionContext& resolution)
       : action_(action), target_(target), resolution_(resolution) {}
   DamageOwner* Stats(std::uint8_t slot) override {
     auto* stats = resolution_.StatsAt(slot);
@@ -97,16 +98,23 @@ class LiveDamageWorld final : public DamageWorld {
         static_cast<std::size_t>(hit) >= std::size(action_->hits)) {
       return std::nullopt;
     }
-    return DamageHit{static_cast<std::uint8_t>(action_->hits[hit].damage_type),
-                     static_cast<std::uint8_t>(action_->hits[hit].affinity),
-                     static_cast<std::uint8_t>(action_->hits[hit].stat_factor)};
+    return DamageHit{
+        static_cast<std::uint8_t>(
+            VS::Content::HitAt(*action_, static_cast<std::size_t>(hit))
+                .damage_type),
+        static_cast<std::uint8_t>(
+            VS::Content::HitAt(*action_, static_cast<std::size_t>(hit))
+                .affinity),
+        static_cast<std::uint8_t>(
+            VS::Content::HitAt(*action_, static_cast<std::size_t>(hit))
+                .stat_factor)};
   }
   std::optional<std::uint8_t> ActionType() override {
-    return action_ ? std::optional{static_cast<std::uint8_t>(action_->type)}
-                   : std::nullopt;
+    return action_ ? std::optional{action_->kind} : std::nullopt;
   }
-  std::optional<std::uint8_t> ActionId() override {
-    return action_ ? std::optional{action_->id} : std::nullopt;
+  std::optional<int> ActionId() override {
+    return action_ ? VS::Battle::LiveActionRuntimeIndex(action_->id)
+                   : std::nullopt;
   }
   std::optional<std::uint16_t> BladeBonus(std::uint8_t category) override {
     if (category >= std::size(VS::Battle::bladePpDamageBonuses)) {
@@ -124,7 +132,7 @@ class LiveDamageWorld final : public DamageWorld {
   void SetCriticalHit() override { VS::Battle::criticalHitOccurred = 1; }
 
  private:
-  ActionDefinition* action_;
+  const VS::Content::ActionRule* action_;
   VS::Battle::HitResult* target_;
   ResolutionContext& resolution_;
   std::array<std::optional<LiveDamageOwner>, 2> owners_{};
@@ -145,7 +153,7 @@ StatValue Checked(std::optional<StatValue> value) {
   return value.value();
 }
 using Calculator = decltype(&CalculateSpellHitDamage);
-StatValue Calculate(Calculator function, ActionDefinition* action,
+StatValue Calculate(Calculator function, const VS::Content::ActionRule* action,
                     VS::Battle::HitResult* source,
                     VS::Battle::HitResult* target, int hit, int random,
                     ResolutionContext& resolution) {
@@ -158,7 +166,7 @@ StatValue Calculate(Calculator function, ActionDefinition* action,
 // decomp: getPhysicalAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11202; was
 // _getPhysicalAttackDamage).
 StatValue LiveCalculatePhysicalHitDamage(
-    ActionDefinition* action, VS::Battle::HitResult* source,
+    const VS::Content::ActionRule* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random, int apply_statuses,
     VS::Battle::ResolutionContext& resolution) {
   LiveDamageWorld world(action, target, resolution);
@@ -171,7 +179,7 @@ StatValue LiveCalculatePhysicalHitDamage(
 // (src/BATTLE/BATTLE.PRG/146C.c:11398; was
 // _getPhysicalAttackDamageWithoutStatusModifiers).
 StatValue LivePhysicalDamageWithoutDebuffs(
-    ActionDefinition* action, VS::Battle::HitResult* source,
+    const VS::Content::ActionRule* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random,
     VS::Battle::ResolutionContext& resolution) {
   return Calculate(PhysicalDamageWithoutDebuffs, action, source, target, hit,
@@ -180,7 +188,7 @@ StatValue LivePhysicalDamageWithoutDebuffs(
 // decomp: getMagicAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11404; was
 // _getMagicAttackDamage).
 StatValue LiveCalculateSpellHitDamage(
-    ActionDefinition* action, VS::Battle::HitResult* source,
+    const VS::Content::ActionRule* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random,
     VS::Battle::ResolutionContext& resolution) {
   return Calculate(CalculateSpellHitDamage, action, source, target, hit, random,
@@ -188,7 +196,7 @@ StatValue LiveCalculateSpellHitDamage(
 }
 // decomp: calculateHpHealed (src/BATTLE/BATTLE.PRG/146C.c:11774; was
 // _hpHealed).
-StatValue LiveCalculateSpellHealing(ActionDefinition* action,
+StatValue LiveCalculateSpellHealing(const VS::Content::ActionRule* action,
                                     VS::Battle::HitResult* source,
                                     VS::Battle::HitResult* target, int hit,
                                     int random,
@@ -200,7 +208,7 @@ StatValue LiveCalculateSpellHealing(ActionDefinition* action,
 // (src/BATTLE/BATTLE.PRG/146C.c:12150; was
 // _getPhysicalAttackDamageWithStatusModifiers).
 StatValue LivePhysicalDamageWithDebuffs(
-    ActionDefinition* action, VS::Battle::HitResult* source,
+    const VS::Content::ActionRule* action, VS::Battle::HitResult* source,
     VS::Battle::HitResult* target, int hit, int random,
     VS::Battle::ResolutionContext& resolution) {
   return Calculate(PhysicalDamageWithDebuffs, action, source, target, hit,

@@ -89,6 +89,13 @@ struct ActionRule {
   bool operator==(const ActionRule&) const = default;
 };
 
+// The hit in `slot`; all zero where the action has none there or `slot` is
+// past the last slot.
+[[nodiscard]] inline ActionHit HitAt(const ActionRule& rule, std::size_t slot) {
+  return slot < rule.hits.size() ? rule.hits[slot].value_or(ActionHit{})
+                                 : ActionHit{};
+}
+
 struct ActionCatalog {
   // Indexed by the action's compatibility index (its id in the original
   // table, which saves and scripts still name).

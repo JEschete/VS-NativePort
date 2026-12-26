@@ -16,7 +16,6 @@
 #include "Battle/AbilitiesLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/LearningLive.hpp"
 #include "Content/ActionCatalog.hpp"
@@ -79,15 +78,9 @@ struct ActionUnlockStateRestore {
       VS::State::unlockedActionIds;
   decltype(std::to_array(VS::State::learnedActionFlags)) learned =
       std::to_array(VS::State::learnedActionFlags);
-  decltype(VS::Battle::actionDefinitions) definitions =
-      VS::Battle::actionDefinitions;
-  decltype(VS::Battle::nativeActionDefinitions) native_definitions =
-      VS::Battle::nativeActionDefinitions;
   ~ActionUnlockStateRestore() {
     VS::State::unlockedActionIds = std::move(unlocked);
     std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
-    VS::Battle::actionDefinitions = definitions;
-    VS::Battle::nativeActionDefinitions = std::move(native_definitions);
   }
 };
 struct CatalogPoints : VS::Test::ability_terminal::PointsWorld {

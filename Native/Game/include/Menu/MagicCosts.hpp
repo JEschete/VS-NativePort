@@ -16,7 +16,6 @@
 // NOLINTNEXTLINE(readability-identifier-naming): established subsystem API.
 namespace VS::Menu::Magic {
 inline constexpr std::size_t kSavePointCount = 48;
-inline constexpr std::size_t kActionCount = 256;
 inline constexpr int kTeleportBaseMpCost = 15;
 // The largest teleport cost the cost text formats; the menu stores costs as
 // halfwords.

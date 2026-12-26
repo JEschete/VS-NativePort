@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -15,7 +16,7 @@
 
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Action.hpp"
-#include "Battle/ActionTable.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
@@ -30,8 +31,6 @@
 #include "Core/RandomLive.hpp"
 #include "Field/Gimmicks.hpp"
 
-using VS::Battle::ActionDefinition;
-
 namespace VS::Battle::Ai {
 namespace {
 static_assert(sizeof(VS::Battle::Ai::ActionCandidateRecord) ==
@@ -39,8 +38,6 @@ static_assert(sizeof(VS::Battle::Ai::ActionCandidateRecord) ==
 static_assert(sizeof(VS::Battle::Ai::CandidateEntryView) ==
               sizeof(ActionCandidate::Words));
 static_assert(std::size(VS::Field::gimmickInstances) == kCandidateTargetSlots);
-static_assert(std::size(VS::Battle::actionDefinitions) ==
-              kActionDefinitionCount);
 static_assert(std::tuple_size_v<
                   decltype(VS::Battle::Ai::ActorAiState::distances_squared)> ==
               kCandidateTargetSlots);
@@ -57,12 +54,14 @@ const VS::Battle::Ai::ActorAiState& StateOf(
   return *state;
 }
 
-const ActionDefinition& RequireActionDefinition(std::size_t runtime_index) {
-  const ActionDefinition* definition =
-      VS::Battle::ActionDefinitionAt(runtime_index);
-  Require(definition != nullptr,
-          "AI targeting flag requires an action in the action table");
-  return *definition;
+const VS::Content::ActionRule& RequireActionRule(std::size_t runtime_index) {
+  const auto* rule =
+      runtime_index <= static_cast<std::size_t>(INT_MAX)
+          ? VS::Battle::LiveActionRule(static_cast<int>(runtime_index))
+          : nullptr;
+  Require(rule != nullptr,
+          "AI targeting flag requires an action in the action catalog");
+  return *rule;
 }
 
 ActionCandidate CandidateOf(
@@ -179,7 +178,7 @@ class LiveExecutionHost final : public ActionExecutionHost {
 const VS::Battle::Actor& TargetActor(int action, int actor_id) {
   Require(action >= 0,
           "AI targeting flag requires an action in the action table");
-  (void)RequireActionDefinition(static_cast<std::size_t>(action));
+  (void)RequireActionRule(static_cast<std::size_t>(action));
   Require(actor_id >= 0 && static_cast<std::size_t>(actor_id) <
                                std::size(VS::Battle::actors),
           "AI targeting flag requires an ID in the battle actor table");
@@ -193,7 +192,7 @@ unsigned TargetEnemyClass(const VS::Battle::Ai::FrameContext& frame, int action,
                           int actor_id) {
   Require(action >= 0,
           "AI targeting flag requires an action in the action table");
-  (void)RequireActionDefinition(static_cast<std::size_t>(action));
+  (void)RequireActionRule(static_cast<std::size_t>(action));
   Require(actor_id >= 0 &&
               static_cast<std::size_t>(actor_id) < kCandidateTargetSlots,
           "AI targeting flag requires an ID in the battle actor table");
@@ -203,7 +202,7 @@ unsigned TargetEnemyClass(const VS::Battle::Ai::FrameContext& frame, int action,
 }
 
 std::uint16_t ActionAiFlags(unsigned action) {
-  return std::bit_cast<std::uint16_t>(RequireActionDefinition(action).ai_flags);
+  return VS::Battle::ActionAiWord(RequireActionRule(action));
 }
 
 class LiveFallbackCache final : public FallbackCandidateCache {
@@ -338,7 +337,7 @@ int IsLiveActionBeneficialToActor(const VS::Battle::Ai::FrameContext& frame,
 
 void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    const ActionDefinition* action,
+    const VS::Content::ActionRule* action,
     VS::Battle::Ai::PlanningWorkspace& workspace,
     std::optional<Actors::ActorActionSlotSelection> selection,
     std::size_t limb_count) {
@@ -346,8 +345,9 @@ void CacheLiveFallbackActionCandidate(
   LiveFallbackCache cache(workspace, limb_count);
   auto value = CandidateOf(candidate);
   if (selection) value.SetSelection(*selection);
-  Require(CacheFallbackActionCandidate(cache, value,
-                                       action->ai_flags.fallback_eligible != 0)
+  Require(CacheFallbackActionCandidate(
+              cache, value,
+              VS::Battle::ActionAiFlagsOf(*action).fallback_eligible != 0)
               .has_value(),
           "AI fallback cache requires a valid slot, count and storage");
 }

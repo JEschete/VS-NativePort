@@ -57,7 +57,7 @@ class ActionPresentationWorld {
   virtual std::uint8_t ChainSlot() = 0;
   virtual std::uint8_t MappedChain(std::size_t slot) = 0;
   virtual bool HasPresentation(int action) = 0;
-  virtual std::uint8_t Effect(int action) = 0;
+  virtual std::uint16_t Effect(int action) = 0;
   virtual std::uint8_t Zoom(int action) = 0;
   virtual std::uint32_t PlayerStatuses() = 0;
   virtual void SetFlag(int flag) = 0;

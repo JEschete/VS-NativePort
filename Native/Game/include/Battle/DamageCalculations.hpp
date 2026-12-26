@@ -53,7 +53,7 @@ class DamageWorld {
   virtual std::optional<std::uint32_t> WeaponDrawn(std::uint8_t slot) = 0;
   virtual std::optional<DamageHit> Hit(int hit) = 0;
   virtual std::optional<std::uint8_t> ActionType() = 0;
-  virtual std::optional<std::uint8_t> ActionId() = 0;
+  virtual std::optional<int> ActionId() = 0;
   virtual std::optional<std::uint16_t> BladeBonus(std::uint8_t category) = 0;
   virtual std::int32_t TargetPosition() = 0;
   virtual std::int32_t RandomBounded(int bound) = 0;

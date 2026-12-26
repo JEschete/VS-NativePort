@@ -1,7 +1,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <optional>
 #include <span>
@@ -13,7 +12,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/Action.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/EndingResultsCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
@@ -31,8 +29,6 @@
 #include "State/StateFlags.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace {
 namespace s = VS::Menu::Score;
@@ -155,18 +151,15 @@ class LiveGlobals {
         settings_(VS::Input::LiveSettings()),
         cursor_(VS::Battle::menu9CursorMemory),
         screen_(s::ScoreScreen()),
-        frame_(VS::Render::FrameScratchpad()) {
-    std::memcpy(actions_.data(), VS::Battle::actionDefinitions.data(),
-                sizeof VS::Battle::actionDefinitions);
+        frame_(VS::Render::FrameScratchpad()),
+        action_unlocks_(VS::State::unlockedActionIds) {
     VS::State::scoreData = {};
     VS::State::stateFlags = {};
     VS::State::roomVisitProgress = {};
     results_.catalog = VS::test_support::OriginalRankResults();
     results_.locations = VS::test_support::FieldLocationTablesFor({});
     results_.Publish();
-    for (ActionDefinition& action : VS::Battle::actionDefinitions) {
-      action.unlocked = 0;
-    }
+    VS::State::unlockedActionIds.clear();
     for (VS::State::TrialScore(&boss)[3] :
          VS::State::scoreData.boss_time_trial_scores) {
       boss[0].time = s::kUnclearedTrialTime;
@@ -183,8 +176,7 @@ class LiveGlobals {
     VS::Input::LiveSettings() = settings_;
     VS::Battle::menu9CursorMemory = cursor_;
     s::ScoreScreen() = screen_;
-    std::memcpy(VS::Battle::actionDefinitions.data(), actions_.data(),
-                sizeof VS::Battle::actionDefinitions);
+    VS::State::unlockedActionIds = action_unlocks_;
     VS::Render::FrameScratchpad() = frame_;
   }
 
@@ -195,8 +187,8 @@ class LiveGlobals {
   VS::Input::Settings settings_;
   s::CursorMemory cursor_;
   s::ScoreScreenState screen_;
-  std::array<std::byte, sizeof VS::Battle::actionDefinitions> actions_{};
   VS::Render::FrameScratch frame_;
+  decltype(VS::State::unlockedActionIds) action_unlocks_;
   // The open results catalog holds the original ranks; no field location
   // counts until a test counts some.
   VS::test_support::EndingResultsRoot results_;

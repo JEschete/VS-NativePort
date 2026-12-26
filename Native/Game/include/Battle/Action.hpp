@@ -1,8 +1,7 @@
 #pragma once
 // Battle actions: the action type and spell id values, the action request
-// records the targeting and execution code fills, the action state that
-// queues them, and the 52-byte action definition records of the module
-// image's action table (ActionTable.hpp).
+// records the targeting and execution code fills and the action state that
+// queues them. The action rules themselves are Content::ActionRule.
 
 #include <array>
 #include <cstddef>
@@ -15,7 +14,7 @@
 
 namespace VS::Battle {
 
-// ActionDefinition::type values.
+// Content::ActionRule::kind values.
 // decomp: actionTypes (src/SLUS_010.40/actions.h:6-13)
 enum ActionType : std::uint8_t {
   kActionTypeSpell = 1,
@@ -149,56 +148,5 @@ struct ActionAiFlags {
 inline constexpr std::size_t kActionAiFlagsBytes = 0x2;
 static_assert(sizeof(ActionAiFlags) == kActionAiFlagsBytes,
               "ActionAiFlags must keep its PS1 layout");
-
-// One hit of an action: its effect, prerequisite, hit function, stat
-// calculator and factor, damage type and affinity.
-// decomp: vs_Action.hitParams (src/SLUS_010.40/actions.h:52-60)
-struct ActionHitParams {
-  std::uint32_t effect_id : 7;
-  std::uint32_t prerequisite_function_id : 6;
-  std::uint32_t hit_function_id : 3;
-  std::uint32_t stat_calculator_id : 6;
-  std::uint32_t stat_factor : 5;
-  std::uint32_t damage_type : 2;
-  std::uint32_t affinity : 3;
-};
-inline constexpr std::size_t kActionHitParamsBytes = 0x4;
-static_assert(sizeof(ActionHitParams) == kActionHitParamsBytes,
-              "ActionHitParams must keep its PS1 layout");
-
-inline constexpr std::size_t kActionHitCount = 2;
-inline constexpr std::size_t kActionNameBytes = 24;
-
-// One action of the module image's action table.
-// decomp: vs_Action (src/SLUS_010.40/actions.h:29-62)
-struct ActionDefinition {
-  std::uint8_t id;
-  std::uint8_t effect_id;
-  std::uint8_t returns_to_menu_on_cancel : 1;
-  std::uint8_t type : 3;
-  std::uint8_t category : 4;
-  std::uint8_t cost;
-  std::uint8_t range_x;
-  std::uint8_t range_y;
-  std::uint8_t range_z;
-  std::uint8_t shape : 3;
-  std::uint8_t angle : 5;
-  std::uint8_t area_range_x;
-  std::uint8_t area_range_y;
-  std::uint8_t area_range_z;
-  std::uint8_t area_shape;
-  std::uint8_t recovery_delay;
-  std::uint8_t reserved_d_bit0 : 4;
-  std::uint8_t camera_zoom_mode : 2;
-  std::uint8_t hits_first_obstruction : 1;
-  std::uint8_t unlocked : 1;
-  ActionAiFlags ai_flags;
-  std::int32_t reserved10;
-  std::array<ActionHitParams, kActionHitCount> hits;
-  std::array<char, kActionNameBytes> name;
-};
-inline constexpr std::size_t kActionDefinitionBytes = 0x34;
-static_assert(sizeof(ActionDefinition) == kActionDefinitionBytes,
-              "ActionDefinition must keep its PS1 layout");
 
 }  // namespace VS::Battle

@@ -22,7 +22,7 @@ class FakeWorld final : public fx::ActionImpactWorld {
  public:
   std::optional<fx::QueuedEffectAction> action;
   std::vector<fx::ImpactTarget> targets;
-  std::uint8_t prerequisite = 0;
+  std::optional<std::uint8_t> prerequisite = 0;
   std::int32_t bone_tag = 0;
   std::uint32_t busy = 0;
   std::vector<std::pair<fx::SingleTargetEffectRequest, std::int32_t>> begun;
@@ -43,7 +43,8 @@ class FakeWorld final : public fx::ActionImpactWorld {
     if (index >= targets.size()) return std::nullopt;
     return targets[index];
   }
-  std::uint8_t HitPrerequisite(std::int32_t /*action*/) override {
+  std::optional<std::uint8_t> HitPrerequisite(
+      std::int32_t /*action*/) override {
     return prerequisite;
   }
   std::int32_t BoneTag(std::uint8_t actor, std::int32_t limb,
@@ -172,6 +173,17 @@ TEST_CASE("Impact effects of defined actions follow the impact kind",
       std::vector<Hit>{
           {1, 0}, {0x27, 1}, {1, 2}, {0x26, 3}, {0x26, 4}, {1, 5}, {0x26, 6}});
   CHECK(world.sounds == std::vector<std::int32_t>(8, 4));
+}
+
+TEST_CASE("An unpublished action cannot trigger a default impact",
+          "[effects][secondary-requests]") {
+  FakeWorld world;
+  world.prerequisite.reset();
+  CHECK_FALSE(fx::ChooseImpactEffect(1, ActorTarget(0), world));
+  world.prerequisite = 0;
+  const auto hit = fx::ChooseImpactEffect(1, ActorTarget(0), world);
+  REQUIRE(hit);
+  if (hit) CHECK(hit->effect_id == fx::kDefaultHitEffect);
 }
 
 TEST_CASE("Native action impacts do not narrow to legacy effect numbers",

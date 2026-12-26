@@ -1068,6 +1068,20 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
       auto names = EncodeActionNames(*store->m_actions_);
       if (!names) return std::unexpected(names.error());
       store->m_action_names_ = std::move(*names);
+      if (store->m_conversion_manifest_) {
+        auto effects = PublishedEffectIds(*store->m_conversion_manifest_);
+        if (!effects) return std::unexpected(effects.error());
+        store->m_effect_ids_ = std::move(*effects);
+      }
+      for (std::size_t i = 0; i < store->m_action_names_.size(); ++i) {
+        const auto index = static_cast<int>(i);
+        if (!store->ActionEffect(index)) {
+          const auto* rule = store->m_actions_->RuleByRuntimeIndex(index);
+          return std::unexpected(std::format(
+              "action {}: effect '{}' has no usable presentation package",
+              index, rule ? rule->effect : ""));
+        }
+      }
     }
     store->m_ending_results_ = std::move((**tables).records.ending_results);
     store->m_credits_font_ = std::move((**tables).records.credits_font);
@@ -1110,6 +1124,18 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
                     Platform::PathText(root));
   Instance() = std::move(store);
   return {};
+}
+
+std::optional<std::uint16_t> DataStore::ActionEffect(int runtime_index) const {
+  const auto* rule =
+      m_actions_ ? m_actions_->RuleByRuntimeIndex(runtime_index) : nullptr;
+  if (!rule) return std::nullopt;
+  if (rule->effect.empty()) return 0;
+  const auto number = m_effect_ids_.NumberOf(rule->effect);
+  if (!number || *number == 0 || !std::in_range<std::uint16_t>(*number)) {
+    return std::nullopt;
+  }
+  return static_cast<std::uint16_t>(*number);
 }
 
 std::expected<void, std::string> DataStore::OpenShared(const fs::path& root) {

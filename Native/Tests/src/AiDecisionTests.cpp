@@ -10,7 +10,7 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
-#include "Battle/ActionTable.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorPerceptionLive.hpp"
@@ -28,14 +28,12 @@
 #include "Core/Random.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
-#include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace {
 struct DecisionFixture {
-  ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
+  VS::test_support::BattleCatalogRoot catalogs;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<VS::Actors::ActorRecord*, 17> saved_records =
       VS::Actors::actorRecords;
@@ -92,7 +90,6 @@ struct DecisionFixture {
 
   ~DecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::actionDefinitions[42] = saved_action;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
     std::copy(saved_records.begin(), saved_records.end(),
@@ -195,9 +192,9 @@ TEST_CASE("AI target action flags preserve the special class-two inversion",
   const auto actor_class = GENERATE(0, 2, 7);
   const auto action_id = GENERATE(42, 96);
   DecisionFixture fixture;
-  const auto previous = VS::Battle::actionDefinitions[action_id].ai_flags;
-  VS::Battle::actionDefinitions[action_id].ai_flags =
-      std::bit_cast<VS::Battle::ActionAiFlags>(flags);
+  VS::Battle::SetActionAiFlags(fixture.catalogs.Action(action_id),
+                               std::bit_cast<VS::Battle::ActionAiFlags>(flags));
+  fixture.catalogs.Publish();
   fixture.stats[2].enemy_class = actor_class;
   fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster(
       fixture.frame, VS::Battle::Ai::LiveActorStateStore());
@@ -216,15 +213,16 @@ TEST_CASE("AI target action flags preserve the special class-two inversion",
   CHECK(VS::Battle::Ai::IsLiveActionHarmfulToActor(action_id, 3) == harmful);
   CHECK(VS::Battle::Ai::IsLiveActionBeneficialToActor(action_id, 3) ==
         beneficial);
-  VS::Battle::actionDefinitions[action_id].ai_flags = previous;
 }
 
 TEST_CASE(
     "AI fallback caching deduplicates slots and marks slots beyond capacity",
     "[ai][decisions]") {
   DecisionFixture fixture;
-  ActionDefinition action{};
-  action.ai_flags.fallback_eligible = 1;
+  VS::Content::ActionRule action{};
+  VS::Battle::ActionAiFlags flags{};
+  flags.fallback_eligible = 1;
+  VS::Battle::SetActionAiFlags(action, flags);
   for (unsigned index = 0; index < 24; ++index) {
     fixture.candidate.row = index / 4;
     fixture.candidate.column = index % 4;
@@ -249,7 +247,7 @@ TEST_CASE(
 TEST_CASE("AI fallback caching ignores actions without the cache flag",
           "[ai][decisions]") {
   DecisionFixture fixture;
-  ActionDefinition action{};
+  const VS::Content::ActionRule action{};
   VS::Battle::Ai::CacheLiveFallbackActionCandidate(&fixture.candidate, &action,
                                                    fixture.planning);
   CHECK(fixture.planning.fallback_candidate_count == 0);
@@ -444,10 +442,9 @@ TEST_CASE(
     "[ai][decisions]") {
   REQUIRE(offsetof(VS::Battle::Ai::ActionRangeView, stats) ==
           offsetof(VS::Battle::Ai::ActorAiState, stats));
-  VS::test_support::ActionRoot catalog;
-  catalog.definitions.actions[42].range.extent[0] = 255;
-  catalog.Publish();
   DecisionFixture fixture;
+  fixture.catalogs.Action(42).range.extent[0] = 255;
+  fixture.catalogs.Publish();
   fixture.state.stats = &fixture.stats[1];
   fixture.stats[1].current_range_y = 4;
   fixture.stats[1].current_range_z = 6;

@@ -19,7 +19,6 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"

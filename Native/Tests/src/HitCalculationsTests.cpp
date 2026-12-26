@@ -25,8 +25,8 @@
 #include "Battle/HitChance.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
-
-using VS::Battle::ActionDefinition;
+#include "Extract/ActionConversion.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 
 namespace {
 namespace battle = VS::Battle;
@@ -149,7 +149,7 @@ struct LiveFixture {
       VS::Battle::actionEffectMediators;
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::ActorStats, 2> owners{};
-  ActionDefinition action{};
+  VS::Content::ActionRule action;
   VS::Battle::HitResult source{};
   VS::Battle::HitResult target{};
   LiveFixture() {
@@ -193,19 +193,21 @@ void Relocate(void** target, std::span<const std::uint8_t> image) {
       *table, image, VS::Content::ModuleSymbols()));
 }
 
-bool RoutedSelectorsAreActive(std::span<const ActionDefinition> definitions) {
+bool RoutedSelectorsAreActive(
+    std::span<const VS::Content::ActionRule> definitions) {
   constexpr std::array kStatEffects{40U, 41U, 42U, 43U, 44U, 45U, 46U, 47U, 48U,
                                     49U, 58U, 59U, 62U, 63U, 64U, 65U, 66U};
   for (const auto& action : definitions) {
-    for (const auto& hit : action.hits) {
-      const auto prerequisite = hit.prerequisite_function_id;
+    for (std::size_t slot = 0; slot < action.hits.size(); ++slot) {
+      const auto hit = VS::Content::HitAt(action, slot);
+      const auto prerequisite = hit.prerequisite;
       if (prerequisite == 0) continue;
-      if (hit.effect_id == 0) return false;
+      if (hit.effect == 0) return false;
       const bool direct = prerequisite >= 6 && prerequisite <= 8;
-      if (!direct && hit.hit_function_id == 0) return false;
-      if (std::ranges::find(kStatEffects, hit.effect_id) !=
+      if (!direct && hit.hit_function == 0) return false;
+      if (std::ranges::find(kStatEffects, unsigned{hit.effect}) !=
               kStatEffects.end() &&
-          hit.stat_calculator_id == 0) {
+          hit.stat_calculator == 0) {
         return false;
       }
     }
@@ -540,7 +542,11 @@ TEST_CASE("Live attributes use existing gear fields and real gem helpers",
   f.owners.at(0).intelligence = 180;
   f.owners.at(0).weapon.gems[2].gem_effects = 1;
   f.actors.at(0).weapon_drawn = 1;
-  f.action.cost = 30;
+  VS::test_support::BattleCatalogRoot catalog;
+  auto& action = catalog.ClearAction(0);
+  action.cost = 30;
+  catalog.Publish();
+  f.action = action;
   CHECK(battle::LiveAgilityHitChance(&f.action, &f.source, &f.target, 0, 0,
                                      resolution) == 300);
   CHECK(battle::LiveIntelligenceHitChance(&f.action, &f.source, &f.target, 0, 0,
@@ -570,13 +576,13 @@ TEST_CASE("Live stat dispatch invokes the actual 32-bit table ABI",
   VS::Battle::ResolutionContext resolution{.prerequisite = 1};
   LiveFixture f;
   VS::Battle::statCalculators[26] =
-      +[](ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*,
-          int hit, int execute,
+      +[](const VS::Content::ActionRule*, VS::Battle::HitResult*,
+          VS::Battle::HitResult*, int hit, int execute,
           VS::Battle::ResolutionContext& resolution) -> battle::StatValue {
     resolution.last_value = 123;
     return hit + execute;
   };
-  f.action.hits[1].stat_calculator_id = 26;
+  VS::test_support::AuthorHit(f.action, 1).stat_calculator = 26;
   CHECK(battle::LiveCalculateActionStatChange(&f.action, nullptr, &f.target, 1,
                                               -32769, resolution) == -32768);
   CHECK(resolution.last_value == 0xFFFF8000U);
@@ -592,9 +598,10 @@ TEST_CASE("Live roll invokes actual int table ABI and lazy exemption",
   VS::Battle::ResolutionContext resolution{.prerequisite = 1};
   LiveFixture f;
   VS::Battle::hitFunctions[7] =
-      +[](ActionDefinition*, VS::Battle::HitResult*, VS::Battle::HitResult*,
-          int, int, VS::Battle::ResolutionContext&) -> int { return 255; };
-  f.action.hits[0].hit_function_id = 7;
+      +[](const VS::Content::ActionRule*, VS::Battle::HitResult*,
+          VS::Battle::HitResult*, int, int,
+          VS::Battle::ResolutionContext&) -> int { return 255; };
+  VS::test_support::AuthorHit(f.action, 0).hit_function = 7;
   CHECK(battle::LiveRollActionHit(&f.action, nullptr, &f.target, 0, 0,
                                   resolution) == 0);
   CHECK(f.target.target.hit_threshold == 255);
@@ -606,20 +613,22 @@ TEST_CASE("Live roll invokes actual int table ABI and lazy exemption",
 TEST_CASE("Original action table never routes to retired selectors",
           "[hit-calculations][sentinel-retirement]") {
   auto image = ReadModule("SLUS_010.40");
-  constexpr std::size_t kTableOffset = 0x3C1DC;
-  std::array<ActionDefinition, 256> definitions{};
-  REQUIRE(image.size() >= kTableOffset + sizeof(definitions));
-  std::memcpy(definitions.data(), image.data() + kTableOffset,
-              sizeof(definitions));
+  constexpr std::size_t kTableOffset = 0x3C1DC, kTableBytes = 256 * 52;
+  REQUIRE(image.size() >= kTableOffset + kTableBytes);
+  auto imported = VS::Extract::DecodeActions(
+      std::as_bytes(std::span(image).subspan(kTableOffset, kTableBytes)));
+  REQUIRE(imported);
+  if (!imported) return;
+  auto& definitions = imported->definitions.actions;
   REQUIRE(RoutedSelectorsAreActive(definitions));
   SECTION("hit sentinel negative control") {
-    definitions.at(79).hits[0].prerequisite_function_id = 1;
+    VS::test_support::AuthorHit(definitions.at(79), 0).prerequisite = 1;
   }
   SECTION("stat sentinel negative control") {
-    definitions.at(1).hits[0].stat_calculator_id = 0;
+    VS::test_support::AuthorHit(definitions.at(1), 0).stat_calculator = 0;
   }
   SECTION("effect sentinel negative control") {
-    definitions.at(1).hits[0].effect_id = 0;
+    VS::test_support::AuthorHit(definitions.at(1), 0).effect = 0;
   }
   CHECK_FALSE(RoutedSelectorsAreActive(definitions));
 }

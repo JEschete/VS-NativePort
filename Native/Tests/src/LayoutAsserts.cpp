@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <array>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -16,7 +17,8 @@
 #include "Actors/ShpModel.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Audio/SoundState.hpp"
-#include "Battle/ActionTable.hpp"
+#include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -34,6 +36,7 @@
 #include "Battle/Damage.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
@@ -41,7 +44,6 @@
 #include "Legacy/Psx.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::kActionTypeBaseAttack;
 using VS::Battle::TargetSphereLabelView;
 
@@ -109,13 +111,6 @@ int TestsDiscReadSizeContract(void) {
   return passed;
 }
 
-static_assert(sizeof(ActionDefinition) == 52, "action definition disc stride");
-static_assert(offsetof(ActionDefinition, cost) == 3, "action cost offset");
-static_assert(offsetof(ActionDefinition, ai_flags) == 14,
-              "action AI flags offset");
-static_assert(offsetof(ActionDefinition, hits) == 20,
-              "action hit definitions offset");
-static_assert(offsetof(ActionDefinition, name) == 28, "action name offset");
 static_assert(sizeof(VS::Battle::TargetSphereSetupView) >=
                   sizeof(VS::Battle::TargetSphereRecord),
               "sphere allocation extent");
@@ -440,14 +435,18 @@ int Tests_AiFrameCache(void) {
 }
 
 int Tests_ActionDefinitionsLoaded(void) {
-  const ActionDefinition* basic = &VS::Battle::actionDefinitions[1];
-  return basic->id == 1 && basic->effect_id == 1 &&
-         basic->type == kActionTypeBaseAttack && basic->category == 14 &&
-         basic->cost == 255 && basic->range_x == 255 && basic->range_y == 255 &&
-         basic->range_z == 255 && basic->hits[0].effect_id == 58 &&
-         basic->hits[0].prerequisite_function_id == 2 &&
-         basic->hits[0].hit_function_id == 3 &&
-         basic->hits[0].stat_calculator_id == 25;
+  const VS::Content::ActionRule* basic = VS::Battle::LiveActionRule(1);
+  if (basic == nullptr || !basic->hits[0]) return 0;
+  const VS::Content::ActionHit& hit = *basic->hits[0];
+  return basic->id == "action.normal" &&
+         VS::Battle::RequireLiveActionEffect(1) == 1 &&
+         basic->kind == kActionTypeBaseAttack && basic->category == 14 &&
+         basic->cost == 255 &&
+         basic->range.extent ==
+             std::array<std::uint8_t, VS::Content::kActionVolumeAxes>{255, 255,
+                                                                      255} &&
+         hit.effect == 58 && hit.prerequisite == 2 && hit.hit_function == 3 &&
+         hit.stat_calculator == 25;
 }
 
 int Tests_ActorConditionSnapshot(void) {

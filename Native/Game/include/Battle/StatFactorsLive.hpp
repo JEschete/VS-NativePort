@@ -2,59 +2,59 @@
 
 #include "Battle/ResolutionContext.hpp"
 #include "Battle/StatValues.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct HitResult;
 }  // namespace VS::Battle
 
 namespace VS::Battle {
-StatValue LiveScalePreviousTargetHit(VS::Battle::ActionDefinition*,
+StatValue LiveScalePreviousTargetHit(const VS::Content::ActionRule*,
                                      VS::Battle::HitResult*,
                                      VS::Battle::HitResult*, int, int,
                                      VS::Battle::ResolutionContext& resolution);
-StatValue LiveScaleSourceMissingHp(VS::Battle::ActionDefinition*,
+StatValue LiveScaleSourceMissingHp(const VS::Content::ActionRule*,
                                    VS::Battle::HitResult*,
                                    VS::Battle::HitResult*, int, int,
                                    VS::Battle::ResolutionContext& resolution);
-StatValue LiveScaleTargetCurrentHp(VS::Battle::ActionDefinition*,
+StatValue LiveScaleTargetCurrentHp(const VS::Content::ActionRule*,
                                    VS::Battle::HitResult*,
                                    VS::Battle::HitResult*, int, int,
                                    VS::Battle::ResolutionContext& resolution);
 StatValue LiveWeaponPpWithChainOffset(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
 StatValue LiveScaleIncomingSpellDamage(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-StatValue LiveScaleSourceMissingMp(VS::Battle::ActionDefinition*,
+StatValue LiveScaleSourceMissingMp(const VS::Content::ActionRule*,
                                    VS::Battle::HitResult*,
                                    VS::Battle::HitResult*, int, int,
                                    VS::Battle::ResolutionContext& resolution);
 StatValue LiveScaleIncomingPhysicalDamage(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-StatValue LiveTargetMissingHp(VS::Battle::ActionDefinition*,
+StatValue LiveTargetMissingHp(const VS::Content::ActionRule*,
                               VS::Battle::HitResult*, VS::Battle::HitResult*,
                               int, int,
                               VS::Battle::ResolutionContext& resolution);
-StatValue LiveTargetMissingMp(VS::Battle::ActionDefinition*,
+StatValue LiveTargetMissingMp(const VS::Content::ActionRule*,
                               VS::Battle::HitResult*, VS::Battle::HitResult*,
                               int, int,
                               VS::Battle::ResolutionContext& resolution);
-StatValue LiveScaleIncomingSpellCost(VS::Battle::ActionDefinition*,
+StatValue LiveScaleIncomingSpellCost(const VS::Content::ActionRule*,
                                      VS::Battle::HitResult*,
                                      VS::Battle::HitResult*, int, int,
                                      VS::Battle::ResolutionContext& resolution);
-StatValue LiveScaleIncomingDamage(VS::Battle::ActionDefinition*,
+StatValue LiveScaleIncomingDamage(const VS::Content::ActionRule*,
                                   VS::Battle::HitResult*,
                                   VS::Battle::HitResult*, int, int,
                                   VS::Battle::ResolutionContext& resolution);
-StatValue LiveSourceShieldPp(VS::Battle::ActionDefinition*,
+StatValue LiveSourceShieldPp(const VS::Content::ActionRule*,
                              VS::Battle::HitResult*, VS::Battle::HitResult*,
                              int, int,
                              VS::Battle::ResolutionContext& resolution);

@@ -1,102 +1,102 @@
 #pragma once
 
 #include "Battle/ResolutionContext.hpp"
+#include "Content/ActionCatalog.hpp"
 // Hand-maintained (tools/port/owned.csv).
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct HitResult;
 }  // namespace VS::Battle
 
 namespace VS::Battle {
-void QueueLiveDarkAffinityRecovery(VS::Battle::ActionDefinition*,
+void QueueLiveDarkAffinityRecovery(const VS::Content::ActionRule*,
                                    VS::Battle::HitResult*,
                                    VS::Battle::HitResult*, int, int,
                                    VS::Battle::ResolutionContext& resolution);
 void QueueLiveDamageTriggeredRecovery(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-void QueueLiveSpellTriggeredRecovery(VS::Battle::ActionDefinition*,
+void QueueLiveSpellTriggeredRecovery(const VS::Content::ActionRule*,
                                      VS::Battle::HitResult*,
                                      VS::Battle::HitResult*, int, int,
                                      VS::Battle::ResolutionContext& resolution);
 void QueueLiveNonSpellTriggeredRecovery(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
 void QueueLivePhysicalAffinityRecovery(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-void QueueLiveAirAffinityRecovery(VS::Battle::ActionDefinition*,
+void QueueLiveAirAffinityRecovery(const VS::Content::ActionRule*,
                                   VS::Battle::HitResult*,
                                   VS::Battle::HitResult*, int, int,
                                   VS::Battle::ResolutionContext& resolution);
-void QueueLiveFireAffinityRecovery(VS::Battle::ActionDefinition*,
+void QueueLiveFireAffinityRecovery(const VS::Content::ActionRule*,
                                    VS::Battle::HitResult*,
                                    VS::Battle::HitResult*, int, int,
                                    VS::Battle::ResolutionContext& resolution);
-void QueueLiveEarthAffinityRecovery(VS::Battle::ActionDefinition*,
+void QueueLiveEarthAffinityRecovery(const VS::Content::ActionRule*,
                                     VS::Battle::HitResult*,
                                     VS::Battle::HitResult*, int, int,
                                     VS::Battle::ResolutionContext& resolution);
-void QueueLiveWaterAffinityRecovery(VS::Battle::ActionDefinition*,
+void QueueLiveWaterAffinityRecovery(const VS::Content::ActionRule*,
                                     VS::Battle::HitResult*,
                                     VS::Battle::HitResult*, int, int,
                                     VS::Battle::ResolutionContext& resolution);
-void QueueLiveLightAffinityRecovery(VS::Battle::ActionDefinition*,
+void QueueLiveLightAffinityRecovery(const VS::Content::ActionRule*,
                                     VS::Battle::HitResult*,
                                     VS::Battle::HitResult*, int, int,
                                     VS::Battle::ResolutionContext& resolution);
-void QueueLiveRandomStrengthIncrease(VS::Battle::ActionDefinition*,
+void QueueLiveRandomStrengthIncrease(const VS::Content::ActionRule*,
                                      VS::Battle::HitResult*,
                                      VS::Battle::HitResult*, int, int,
                                      VS::Battle::ResolutionContext& resolution);
 void QueueLiveRandomIntelligenceIncrease(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-void QueueLiveRandomAgilityIncrease(VS::Battle::ActionDefinition*,
+void QueueLiveRandomAgilityIncrease(const VS::Content::ActionRule*,
                                     VS::Battle::HitResult*,
                                     VS::Battle::HitResult*, int, int,
                                     VS::Battle::ResolutionContext& resolution);
-void QueueLiveRandomMaxHpIncrease(VS::Battle::ActionDefinition*,
+void QueueLiveRandomMaxHpIncrease(const VS::Content::ActionRule*,
                                   VS::Battle::HitResult*,
                                   VS::Battle::HitResult*, int, int,
                                   VS::Battle::ResolutionContext& resolution);
-void QueueLiveRandomMaxMpIncrease(VS::Battle::ActionDefinition*,
+void QueueLiveRandomMaxMpIncrease(const VS::Content::ActionRule*,
                                   VS::Battle::HitResult*,
                                   VS::Battle::HitResult*, int, int,
                                   VS::Battle::ResolutionContext& resolution);
-void QueueLiveRandomStrengthDecrease(VS::Battle::ActionDefinition*,
+void QueueLiveRandomStrengthDecrease(const VS::Content::ActionRule*,
                                      VS::Battle::HitResult*,
                                      VS::Battle::HitResult*, int, int,
                                      VS::Battle::ResolutionContext& resolution);
 void QueueLiveRandomIntelligenceDecrease(
-    VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+    const VS::Content::ActionRule*, VS::Battle::HitResult*,
     VS::Battle::HitResult*, int, int,
     VS::Battle::ResolutionContext& resolution);
-void QueueLiveRandomAgilityDecrease(VS::Battle::ActionDefinition*,
+void QueueLiveRandomAgilityDecrease(const VS::Content::ActionRule*,
                                     VS::Battle::HitResult*,
                                     VS::Battle::HitResult*, int, int,
                                     VS::Battle::ResolutionContext& resolution);
-void MarkLiveSourceActionSuccess(VS::Battle::ActionDefinition*,
+void MarkLiveSourceActionSuccess(const VS::Content::ActionRule*,
                                  VS::Battle::HitResult*, VS::Battle::HitResult*,
                                  int, int,
                                  VS::Battle::ResolutionContext& resolution);
-void QueueLiveInstantDeath(VS::Battle::ActionDefinition*,
+void QueueLiveInstantDeath(const VS::Content::ActionRule*,
                            VS::Battle::HitResult*, VS::Battle::HitResult*, int,
                            int, VS::Battle::ResolutionContext& resolution);
-void QueueLiveDamageBasedArmorWear(VS::Battle::ActionDefinition*,
+void QueueLiveDamageBasedArmorWear(const VS::Content::ActionRule*,
                                    VS::Battle::HitResult*,
                                    VS::Battle::HitResult*, int, int,
                                    VS::Battle::ResolutionContext& resolution);
-void SetLiveActionFlag64(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void SetLiveActionFlag64(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                          VS::Battle::HitResult*, int, int,
                          VS::Battle::ResolutionContext& resolution);
-void SetLiveActionFlag32(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void SetLiveActionFlag32(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                          VS::Battle::HitResult*, int, int,
                          VS::Battle::ResolutionContext& resolution);
 }  // namespace VS::Battle

@@ -14,14 +14,15 @@
 #include "Actors/ShpModel.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionPresentationLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/EffectPackages.hpp"
 #include "Content/ModuleData.hpp"
 #include "Effects/Runtime.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Render/ModelGeometryLive.hpp"
+#include "TestSupport/ActionRoot.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 
 namespace {
@@ -33,7 +34,7 @@ struct Model {
 struct LivePresentation {
   decltype(VS::Battle::actors) saved_battle = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) saved_actors = VS::Actors::actorRecords;
-  ActionDefinition saved_definition = VS::Battle::actionDefinitions[60];
+  VS::test_support::ActionRoot catalog;
   std::array<VS::Battle::Actor, 3> battle{};
   std::array<VS::Battle::ActorStats, 3> stats{};
   std::array<VS::Actors::ActorRecord, 3> actors{};
@@ -65,7 +66,6 @@ struct LivePresentation {
       VS::Actors::actorRecords[i] = &actors.at(i);
     }
     action.action_id = 60;
-    VS::Battle::actionDefinitions[60].effect_id = 39;
     action.focus_position = {11, 22, 33, 44};
   }
   LivePresentation(const LivePresentation&) = delete;
@@ -75,7 +75,6 @@ struct LivePresentation {
     VS::Actors::ResetLiveActorHandles();
     std::ranges::copy(saved_battle, std::begin(VS::Battle::actors));
     std::ranges::copy(saved_actors, std::begin(VS::Actors::actorRecords));
-    VS::Battle::actionDefinitions[60] = saved_definition;
   }
   void ActorHit(std::size_t index, int slot, int limb) {
     auto& hit = action.targets[index];
@@ -99,6 +98,32 @@ struct LivePresentation {
     b::BuildLiveActionPresentationRequest(&action, &output.request);
   }
 };
+TEST_CASE("F00109 presents a native action with a named package above 255",
+          "[action-presentation][action-catalog][live]") {
+  auto fixture = std::make_unique<LivePresentation>();
+  auto& catalog = fixture->catalog;
+  auto native = catalog.definitions.actions[60];
+  native.id = "action.high-package";
+  native.effect = "effect.high-package";
+  catalog.definitions.native_actions.push_back(native);
+  VS::Content::EffectIds effects;
+  REQUIRE(effects.Add(300, native.effect));
+  VS::Content::ConversionManifest manifest;
+  VS::test_support::AddEffectIds(effects, manifest);
+  VS::test_support::AddActionCategoryCatalog(
+      catalog.Root(), VS::test_support::OriginalActionCategories(), manifest);
+  VS::test_support::AddActionCatalog(catalog.Root(), catalog.definitions,
+                                     manifest);
+  REQUIRE(VS::Extract::WriteConversionManifest(catalog.Root(), manifest));
+  catalog.Open();
+  fixture->action.action_id = 256;
+  fixture->action.target_count = 1;
+  fixture->ActorHit(0, 1, 2);
+  fixture->Build();
+  CHECK(fixture->output.request.effect_id == 300);
+  CHECK(fixture->output.request.count == 1);
+}
+
 TEST_CASE("F00109 production builder excludes real targets from bystanders",
           "[action-presentation][F00109][redirect-binding]") {
   auto fixture = std::make_unique<LivePresentation>();

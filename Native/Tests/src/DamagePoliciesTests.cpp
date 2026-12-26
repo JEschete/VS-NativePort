@@ -23,8 +23,8 @@
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Items/EquipmentLive.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionState;
 
 namespace {
@@ -46,7 +46,7 @@ struct Fixture {
   ActionState* saved_state = VS::Battle::actionState;
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
-  ActionDefinition action{};
+  VS::Content::ActionRule action;
   VS::Battle::HitResult hit{};
   Fixture() {
     std::fill(std::begin(VS::Battle::actors), std::end(VS::Battle::actors),
@@ -134,7 +134,7 @@ TEST_CASE("F00394 live uses passed stats without actor table or drawn state",
   Fixture f;
   VS::Battle::ActorStats target{};
   VS::Battle::actors[40] = nullptr;
-  f.action.type = 1;
+  f.action.kind = 1;
   f.stats.weapon.gems[2].gem_effects = 4;
   target.shield.gems[2].gem_effects = 8;
   CHECK(b::LiveApplyDamageGemMultiplier(&f.action, 100, &f.stats, &target) ==
@@ -437,8 +437,8 @@ TEST_CASE("F00432 full unsigned last value wraps product before division",
   VS::Battle::ResolutionContext resolution{};
   Fixture f;
   resolution.last_value = 0x80000001U;
-  f.action.hits[0].stat_factor = 2;
-  f.action.hits[1].stat_factor = 31;
+  VS::test_support::AuthorHit(f.action, 0).stat_factor = 2;
+  VS::test_support::AuthorHit(f.action, 1).stat_factor = 31;
   CHECK(b::ScaleLastActionStatValue(0x80000001U, 2) == 0);
   CHECK(b::ScaleLastActionStatValue(0xFFFFFFFFU, 31) == -26218);
   CHECK(b::ScaleLastActionStatValue(40000U, 31) == 124000);
@@ -458,8 +458,8 @@ TEST_CASE(
   Fixture f;
   const auto factor = GENERATE(Catch::Generators::range(0, 32));
   const auto slot = GENERATE(0, 1);
-  f.action.hits[slot].stat_factor = factor;
-  f.action.hits[1 - slot].stat_factor = 31 - factor;
+  VS::test_support::AuthorHit(f.action, slot).stat_factor = factor;
+  VS::test_support::AuthorHit(f.action, 1 - slot).stat_factor = 31 - factor;
   resolution.last_value = 0xFFFF8000U;
   const std::uint32_t product = 0xFFFF8000U * factor;
   CHECK(b::LiveScaleLastActionStatValue(&f.action, nullptr, nullptr, slot, 0,
@@ -488,7 +488,7 @@ TEST_CASE("C6 stat callbacks keep the 32-bit ABI in the relocated table",
                              b::LiveScaleLastActionStatValue,
                              b::LiveTargetRisk};
   resolution.last_value = 0xFFFF8000U;
-  f.action.hits[1].stat_factor = 3;
+  VS::test_support::AuthorHit(f.action, 1).stat_factor = 3;
   f.stats.risk = 65535;
   constexpr std::array kExpected{-32768, 29491, -1};
   for (std::size_t i = 0; i < callbacks.size(); ++i) {

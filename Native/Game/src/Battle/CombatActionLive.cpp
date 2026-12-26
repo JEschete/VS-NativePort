@@ -18,10 +18,10 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionCameraSelectionLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorVitalsLive.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -344,7 +344,7 @@ std::expected<LiveCombatResolution, std::string> ResolveLiveCombatAction(
     const CombatActionIntent& intent, std::uint32_t chain_step, bool execute) {
   try {
     const auto& store = Store();
-    const auto* definition = store.Actions()->Rule(intent.action);
+    const auto* definition = store.Actions()->RuleByRuntimeIndex(intent.action);
     Require(definition != nullptr, "Combat action is outside the catalog");
     const auto actor_inputs = ReadActors(intent);
     Items::Live::LiveItemRandom random;
@@ -387,10 +387,8 @@ std::optional<ActionQueueInputs> CaptureLiveActionQueueInputs() {
       .primary_hp_effect =
           static_cast<std::uint8_t>(source.primary_target.hp_effect),
       .affinity = static_cast<std::uint8_t>(source.affinity)};
-  if (const auto* definition = ActionDefinitionAt(source.action_id);
-      definition != nullptr) {
-    selection.definition = {.type = static_cast<std::uint8_t>(definition->type),
-                            .cost = definition->cost};
+  if (const auto* rule = LiveActionRule(static_cast<int>(source.action_id))) {
+    selection.definition = {.type = rule->kind, .cost = rule->cost};
   }
   return ActionQueueInputs{.queue_index = actionState->queue_index,
                            .chain_step = actionState->chain_step,
@@ -411,7 +409,7 @@ TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
   if (action != 1) return std::nullopt;
   try {
     const auto& store = Store();
-    const auto* definition = store.Actions()->Rule(action);
+    const auto* definition = store.Actions()->RuleByRuntimeIndex(action);
     Require(definition != nullptr, "Normal combat action is missing");
     ActionRequest input{};
     if (&result != &source) ReadLiveActionRequest(source, input);

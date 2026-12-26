@@ -1,11 +1,11 @@
 #pragma once
 
 #include "Battle/ResolutionContext.hpp"
+#include "Content/ActionCatalog.hpp"
 // Hand-maintained (tools/port/owned.csv).
 
 namespace VS::Battle {
 
-struct ActionDefinition;
 struct HitResult;
 }  // namespace VS::Battle
 
@@ -16,115 +16,115 @@ int QueueLiveStatusRemovalMask(int status_id, VS::Battle::HitResult* hit,
                                ResolutionContext& resolution);
 // Action-effect mediators are void callbacks; incidental MIPS v0 values
 // belong only to the differential projection, not this production contract.
-void QueueLiveStrengthDown(VS::Battle::ActionDefinition*,
+void QueueLiveStrengthDown(const VS::Content::ActionRule*,
                            VS::Battle::HitResult*,
                            VS::Battle::HitResult* target, int, int,
                            VS::Battle::ResolutionContext& resolution);
-void QueueLiveIntelligenceDown(VS::Battle::ActionDefinition*,
+void QueueLiveIntelligenceDown(const VS::Content::ActionRule*,
                                VS::Battle::HitResult*,
                                VS::Battle::HitResult* target, int, int,
                                VS::Battle::ResolutionContext& resolution);
-void QueueLiveAgilityDown(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
-                          VS::Battle::HitResult* target, int, int,
-                          VS::Battle::ResolutionContext& resolution);
-void QueueLiveEquipmentDown(VS::Battle::ActionDefinition*,
+void QueueLiveAgilityDown(const VS::Content::ActionRule*,
+                          VS::Battle::HitResult*, VS::Battle::HitResult* target,
+                          int, int, VS::Battle::ResolutionContext& resolution);
+void QueueLiveEquipmentDown(const VS::Content::ActionRule*,
                             VS::Battle::HitResult*,
                             VS::Battle::HitResult* target, int, int,
                             VS::Battle::ResolutionContext& resolution);
-void QueueLiveHalfMovement(VS::Battle::ActionDefinition*,
+void QueueLiveHalfMovement(const VS::Content::ActionRule*,
                            VS::Battle::HitResult*,
                            VS::Battle::HitResult* target, int, int,
                            VS::Battle::ResolutionContext& resolution);
-void QueueLiveStrengthUp(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveStrengthUp(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                          VS::Battle::HitResult* target, int, int,
                          VS::Battle::ResolutionContext& resolution);
-void QueueLiveIntelligenceUp(VS::Battle::ActionDefinition*,
+void QueueLiveIntelligenceUp(const VS::Content::ActionRule*,
                              VS::Battle::HitResult*,
                              VS::Battle::HitResult* target, int, int,
                              VS::Battle::ResolutionContext& resolution);
-void QueueLiveAgilityUp(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveAgilityUp(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                         VS::Battle::HitResult* target, int, int,
                         VS::Battle::ResolutionContext& resolution);
-void QueueLiveEquipmentUp(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
-                          VS::Battle::HitResult* target, int, int,
-                          VS::Battle::ResolutionContext& resolution);
-void QueueLiveQuicken(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveEquipmentUp(const VS::Content::ActionRule*,
+                          VS::Battle::HitResult*, VS::Battle::HitResult* target,
+                          int, int, VS::Battle::ResolutionContext& resolution);
+void QueueLiveQuicken(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                       VS::Battle::HitResult* target, int, int,
                       VS::Battle::ResolutionContext& resolution);
-void QueueLiveSilence(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveSilence(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                       VS::Battle::HitResult* target, int, int,
                       VS::Battle::ResolutionContext& resolution);
-void QueueLiveMagicWard(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveMagicWard(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                         VS::Battle::HitResult* target, int, int,
                         VS::Battle::ResolutionContext& resolution);
-void QueueLiveRegeneration(VS::Battle::ActionDefinition*,
+void QueueLiveRegeneration(const VS::Content::ActionRule*,
                            VS::Battle::HitResult*,
                            VS::Battle::HitResult* target, int, int,
                            VS::Battle::ResolutionContext& resolution);
-void QueueLiveBanish(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveBanish(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                      VS::Battle::HitResult* target, int, int execute_action,
                      VS::Battle::ResolutionContext& resolution);
-void QueueLiveParalysis(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveParalysis(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                         VS::Battle::HitResult* target, int, int,
                         VS::Battle::ResolutionContext& resolution);
-void QueueLivePoison(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLivePoison(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                      VS::Battle::HitResult* target, int, int,
                      VS::Battle::ResolutionContext& resolution);
-void QueueLiveNumbness(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveNumbness(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                        VS::Battle::HitResult* target, int, int,
                        VS::Battle::ResolutionContext& resolution);
-void QueueLiveCurse(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveCurse(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                     VS::Battle::HitResult* target, int, int,
                     VS::Battle::ResolutionContext& resolution);
-void QueueLiveAirAttackUp(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
-                          VS::Battle::HitResult* target, int, int,
-                          VS::Battle::ResolutionContext& resolution);
-void QueueLiveFireAttackUp(VS::Battle::ActionDefinition*,
+void QueueLiveAirAttackUp(const VS::Content::ActionRule*,
+                          VS::Battle::HitResult*, VS::Battle::HitResult* target,
+                          int, int, VS::Battle::ResolutionContext& resolution);
+void QueueLiveFireAttackUp(const VS::Content::ActionRule*,
                            VS::Battle::HitResult*,
                            VS::Battle::HitResult* target, int, int,
                            VS::Battle::ResolutionContext& resolution);
-void QueueLiveEarthAttackUp(VS::Battle::ActionDefinition*,
+void QueueLiveEarthAttackUp(const VS::Content::ActionRule*,
                             VS::Battle::HitResult*,
                             VS::Battle::HitResult* target, int, int,
                             VS::Battle::ResolutionContext& resolution);
-void QueueLiveWaterAttackUp(VS::Battle::ActionDefinition*,
+void QueueLiveWaterAttackUp(const VS::Content::ActionRule*,
                             VS::Battle::HitResult*,
                             VS::Battle::HitResult* target, int, int,
                             VS::Battle::ResolutionContext& resolution);
-void QueueLiveAirDefenseUp(VS::Battle::ActionDefinition*,
+void QueueLiveAirDefenseUp(const VS::Content::ActionRule*,
                            VS::Battle::HitResult*,
                            VS::Battle::HitResult* target, int, int,
                            VS::Battle::ResolutionContext& resolution);
-void QueueLiveFireDefenseUp(VS::Battle::ActionDefinition*,
+void QueueLiveFireDefenseUp(const VS::Content::ActionRule*,
                             VS::Battle::HitResult*,
                             VS::Battle::HitResult* target, int, int,
                             VS::Battle::ResolutionContext& resolution);
-void QueueLiveEarthDefenseUp(VS::Battle::ActionDefinition*,
+void QueueLiveEarthDefenseUp(const VS::Content::ActionRule*,
                              VS::Battle::HitResult*,
                              VS::Battle::HitResult* target, int, int,
                              VS::Battle::ResolutionContext& resolution);
-void QueueLiveWaterDefenseUp(VS::Battle::ActionDefinition*,
+void QueueLiveWaterDefenseUp(const VS::Content::ActionRule*,
                              VS::Battle::HitResult*,
                              VS::Battle::HitResult* target, int, int,
                              VS::Battle::ResolutionContext& resolution);
-void QueueLiveParalysisCure(VS::Battle::ActionDefinition*,
+void QueueLiveParalysisCure(const VS::Content::ActionRule*,
                             VS::Battle::HitResult*,
                             VS::Battle::HitResult* target, int, int,
                             VS::Battle::ResolutionContext& resolution);
-void QueueLivePoisonCure(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLivePoisonCure(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                          VS::Battle::HitResult* target, int, int,
                          VS::Battle::ResolutionContext& resolution);
-void QueueLiveCurseCure(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveCurseCure(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                         VS::Battle::HitResult* target, int, int,
                         VS::Battle::ResolutionContext& resolution);
-void QueueLiveNumbnessCure(VS::Battle::ActionDefinition*,
+void QueueLiveNumbnessCure(const VS::Content::ActionRule*,
                            VS::Battle::HitResult*,
                            VS::Battle::HitResult* target, int, int,
                            VS::Battle::ResolutionContext& resolution);
-void QueueLiveDispel(VS::Battle::ActionDefinition*, VS::Battle::HitResult*,
+void QueueLiveDispel(const VS::Content::ActionRule*, VS::Battle::HitResult*,
                      VS::Battle::HitResult* target, int, int,
                      VS::Battle::ResolutionContext& resolution);
-void QueueLiveNegativeStatusCure(VS::Battle::ActionDefinition*,
+void QueueLiveNegativeStatusCure(const VS::Content::ActionRule*,
                                  VS::Battle::HitResult*,
                                  VS::Battle::HitResult* target, int, int,
                                  VS::Battle::ResolutionContext& resolution);

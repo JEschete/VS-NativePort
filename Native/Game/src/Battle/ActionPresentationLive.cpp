@@ -22,11 +22,11 @@
 #include "Battle/ActionAnimation.hpp"
 #include "Battle/ActionAnimationsLive.hpp"
 #include "Battle/ActionCameraSelectionLive.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionPhasesLive.hpp"
 #include "Battle/ActionPresentation.hpp"
 #include "Battle/ActionPreviewLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/ReactionDelay.hpp"
@@ -62,7 +62,6 @@
 
 using VS::Core::Math::SVECTOR;
 
-using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
 
@@ -92,11 +91,6 @@ VS::Battle::ActorStats& Stats(int slot) {
   auto* stats = ActorInSlot(slot).stats;
   Require(stats != nullptr);
   return *stats;
-}
-ActionDefinition& Definition(int action) {
-  auto* definition = VS::Battle::ActionDefinitionAt(action);
-  Require(definition != nullptr);
-  return *definition;
 }
 Menu::Framework::ActionSelection& MenuSelection() {
   Require(VS::Battle::actionSelection != nullptr);
@@ -197,13 +191,14 @@ class LiveWorld final : public ActionPresentationWorld {
         VS::Input::LiveSettings().mapped_chain_abilities[slot]);
   }
   bool HasPresentation(int action) override {
-    return Definition(action).returns_to_menu_on_cancel != 0;
+    return (RequireLiveActionRule(action).behavior &
+            Content::kBehaviorMenuAction) != 0;
   }
-  std::uint8_t Effect(int action) override {
-    return Definition(action).effect_id;
+  std::uint16_t Effect(int action) override {
+    return RequireLiveActionEffect(action);
   }
   std::uint8_t Zoom(int action) override {
-    return static_cast<std::uint8_t>(Definition(action).camera_zoom_mode);
+    return RequireLiveActionRule(action).camera_zoom;
   }
   std::uint32_t PlayerStatuses() override {
     Require(VS::Battle::characterState != nullptr &&

@@ -15,7 +15,6 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
@@ -39,8 +38,6 @@
 #include "TestSupport/LearningRoot.hpp"
 
 using VS::Content::disc::Locate;
-
-using VS::Battle::ActionDefinition;
 
 namespace {
 namespace abilities = VS::Menu::BattleAbilities;
@@ -80,10 +77,6 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
   ArrayRestore<std::uint8_t, std::size(VS::State::learnedActionFlags)>
       saved_legacy_unlocks{VS::State::learnedActionFlags};
   ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
-  ArrayRestore<ActionDefinition, std::size(VS::Battle::actionDefinitions)>
-      saved_actions{VS::Battle::actionDefinitions.data()};
-  ValueRestore<decltype(VS::Battle::nativeActionDefinitions)>
-      saved_native_actions{VS::Battle::nativeActionDefinitions};
   ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityStrings)>
       saved_ability_text{abilities::battleAbilityStrings};
   ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityMenuStrings)>
@@ -110,14 +103,9 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     learning.actions.actions[kAction].cost = 255;
     learning.actions.actions[kDefenseAction].name = "2";
     learning.Publish();
-    const auto actions = VS::test_support::SyntheticActions();
     const auto* store = VS::Content::DataStore::Get();
     REQUIRE(store != nullptr);
-    const auto* catalog = store->Actions();
-    REQUIRE(catalog != nullptr);
-    REQUIRE(VS::Battle::BuildActionTable(*catalog, actions.effects,
-                                         VS::Battle::actionDefinitions,
-                                         VS::Battle::nativeActionDefinitions));
+    REQUIRE(store->Actions() != nullptr);
     VS::State::ClearActionUnlocks();
     VS::Battle::SyncLiveActionUnlockCompatibility();
     VS::Battle::characterState = &actor;
@@ -130,17 +118,12 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     framework::SessionItemRows() = {};
     framework::SessionWorkspace().row_types = types;
     framework::SessionState().submenu_states.fill(0);
-    std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     std::ranges::fill(abilities::battleAbilityStrings, std::uint16_t{0xE7E7});
     std::fill_n(abilities::battleAbilityStrings, 34, std::uint16_t{64});
     abilities::battleAbilityStrings[64] = 0xE702;
     std::ranges::fill(abilities::battleAbilityMenuStrings,
                       std::uint16_t{0xE7E7});
     std::fill_n(abilities::battleAbilityMenuStrings, 16, std::uint16_t{64});
-    std::ranges::fill(VS::Battle::actionDefinitions[kAction].name,
-                      static_cast<char>(0xE7));
-    VS::Battle::actionDefinitions[kAction].name[0] = 1;
-    VS::Battle::actionDefinitions[kAction].cost = 255;
   }
   LiveFoundationFixture(const LiveFoundationFixture&) = delete;
   LiveFoundationFixture& operator=(const LiveFoundationFixture&) = delete;
@@ -168,9 +151,6 @@ struct LiveTerminalFixture : LiveFoundationFixture {
     VS::Battle::defenseAbilityActionIds[0] = kDefenseAction;
     VS::Battle::SetLiveActionUnlocked(kAction, true);
     VS::Battle::SetLiveActionUnlocked(kDefenseAction, true);
-    std::ranges::fill(VS::Battle::actionDefinitions[kDefenseAction].name,
-                      static_cast<char>(0xE7));
-    VS::Battle::actionDefinitions[kDefenseAction].name[0] = 2;
   }
   LiveTerminalFixture(const LiveTerminalFixture&) = delete;
   LiveTerminalFixture& operator=(const LiveTerminalFixture&) = delete;
@@ -278,18 +258,13 @@ TEST_CASE("Overlay unlock synchronization includes native-only actions",
   const auto identity = VS::Content::BreakArtActionIdentity(1, 1);
   const auto runtime_index = VS::Battle::LiveActionRuntimeIndex(identity);
   REQUIRE(runtime_index.has_value());
-  REQUIRE(*runtime_index >=
-          static_cast<int>(VS::Battle::actionDefinitions.size()));
+  REQUIRE(*runtime_index >= static_cast<int>(VS::Content::kActionCount));
   VS::Battle::SetLiveActionUnlocked(*runtime_index, true);
-  auto* definition =
-      VS::Battle::ActionDefinitionAt(static_cast<std::size_t>(*runtime_index));
-  REQUIRE(definition != nullptr);
-  definition->unlocked = 0;
 
   VS::Battle::ApplyLearnedActionUnlocks();
 
   CHECK(VS::State::IsActionUnlocked(identity));
-  CHECK(definition->unlocked == 1);
+  CHECK(VS::Battle::LiveActionUnlocked(*runtime_index));
 }
 
 TEST_CASE("MENU2 unlock notice counts an ability once across a reload",

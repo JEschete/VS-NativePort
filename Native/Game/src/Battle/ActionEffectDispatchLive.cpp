@@ -17,13 +17,12 @@
 #include "Battle/LearningLive.hpp"
 #include "Battle/StatusCatalogLive.hpp"
 #include "Battle/StatusQueueLive.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Items/ItemRecords.hpp"
 #include "State/Progress.hpp"
 #include "State/ScriptFlagsLive.hpp"
-
-using VS::Battle::ActionDefinition;
 
 namespace VS::Battle {
 namespace {
@@ -99,8 +98,9 @@ class LiveEffectWorld final : public ActionEffectWorld {
     VS::Core::LogWarn("battle.learning", "weapon kill credit refused: {}",
                       reason);
   }
-  LiveEffectWorld(ActionDefinition* action, VS::Battle::HitResult* source,
-                  VS::Battle::HitResult& target, ResolutionContext& resolution)
+  LiveEffectWorld(const VS::Content::ActionRule* action,
+                  VS::Battle::HitResult* source, VS::Battle::HitResult& target,
+                  ResolutionContext& resolution)
       : action_(action),
         source_(source),
         target_(target),
@@ -114,7 +114,7 @@ class LiveEffectWorld final : public ActionEffectWorld {
   }
   std::uint8_t ActionType() override {
     Require(action_ != nullptr);
-    return static_cast<std::uint8_t>(action_->type);
+    return action_->kind;
   }
   void QueueExemptDamage() override {
     constexpr int kExemptDamage = 999;
@@ -126,7 +126,8 @@ class LiveEffectWorld final : public ActionEffectWorld {
   void Dispatch(int hit, int execute) override {
     Require(action_ != nullptr && hit >= 0 &&
             static_cast<std::size_t>(hit) < std::size(action_->hits));
-    const auto effect = action_->hits[hit].effect_id;
+    const auto effect =
+        VS::Content::HitAt(*action_, static_cast<std::size_t>(hit)).effect;
     Require(effect < std::size(VS::Battle::actionEffectMediators));
     const auto mediator = VS::Battle::actionEffectMediators[effect];
     Require(mediator != nullptr);
@@ -173,7 +174,7 @@ class LiveEffectWorld final : public ActionEffectWorld {
   }
 
  private:
-  ActionDefinition* action_;
+  const VS::Content::ActionRule* action_;
   VS::Battle::HitResult* source_;
   VS::Battle::HitResult& target_;
   ResolutionContext& resolution_;
@@ -189,7 +190,7 @@ void DeriveLiveLimbInjuryStatuses(VS::Battle::HitResult* hit,
   DeriveLimbInjuryStatuses(queue);
 }
 // decomp: func_80085390 (src/BATTLE/BATTLE.PRG/146C.c:12849).
-void ApplyLiveActionHitEffect(ActionDefinition* action,
+void ApplyLiveActionHitEffect(const VS::Content::ActionRule* action,
                               VS::Battle::HitResult* source,
                               VS::Battle::HitResult* target, int execute,
                               int hit,

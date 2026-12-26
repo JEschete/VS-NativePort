@@ -16,14 +16,15 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Encounter.hpp"
 #include "CombatLab/Trace.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/LearningCatalog.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Input/ControllerLive.hpp"
@@ -37,7 +38,9 @@
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/Inventory.hpp"
+#include "TestSupport/LearningRoot.hpp"
 #include "Title/NewGame.hpp"
 
 using VS::Battle::kActionTypeBreakArt;
@@ -45,7 +48,7 @@ using VS::Battle::kActionTypeItem;
 
 namespace {
 struct ProfileFixture {
-  VS::test_support::ActionRoot action_root;
+  VS::test_support::BattleCatalogRoot action_root;
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
   decltype(VS::State::artsStatus) saved_arts = VS::State::artsStatus;
@@ -54,8 +57,6 @@ struct ProfileFixture {
       std::to_array(VS::State::learnedActionFlags);
   decltype(VS::State::unlockedActionIds) saved_unlocked =
       VS::State::unlockedActionIds;
-  decltype(VS::Battle::actionDefinitions) saved_actions =
-      VS::Battle::actionDefinitions;
   decltype(VS::Battle::chainAbilityActionIds) saved_chain =
       VS::Battle::chainAbilityActionIds;
   decltype(VS::Battle::defenseAbilityActionIds) saved_defense =
@@ -67,6 +68,9 @@ struct ProfileFixture {
   std::array<std::uint8_t, 4> spells{97, 54, 60, 84};
 
   ProfileFixture() {
+    action_root.actions = VS::test_support::SyntheticActions().definitions;
+    action_root.Publish();
+    VS::State::ClearActionUnlocks();
     VS::Input::LiveSettings() = {};
     VS::Input::LiveSettings().menu_flags = 0x2D8;
     VS::State::stateFlags.intro_state = 0;
@@ -95,8 +99,6 @@ struct ProfileFixture {
     std::copy(saved_learned.begin(), saved_learned.end(),
               VS::State::learnedActionFlags);
     VS::State::unlockedActionIds = std::move(saved_unlocked);
-    std::copy(saved_actions.begin(), saved_actions.end(),
-              VS::Battle::actionDefinitions.data());
     std::copy(saved_chain.begin(), saved_chain.end(),
               VS::Battle::chainAbilityActionIds.begin());
     std::copy(saved_defense.begin(), saved_defense.end(),
@@ -198,10 +200,17 @@ std::set<unsigned> BindFullBattleAbilities() {
   return expected;
 }
 
-void BindBreakArts() {
-  for (unsigned action = 184; action < 224; ++action) {
-    VS::Battle::actionDefinitions[action].type = kActionTypeBreakArt;
+void BindBreakArts(ProfileFixture& fixture) {
+  auto learning = VS::test_support::DefaultLearningCatalog();
+  for (auto& art : learning.break_arts) {
+    const auto index =
+        VS::Content::BreakArtLearningAction(art.weapon_category, art.tier);
+    auto& rule = fixture.action_root.Action(static_cast<std::size_t>(index));
+    rule.kind = kActionTypeBreakArt;
+    art.action = rule.id;
   }
+  fixture.action_root.learning = std::move(learning);
+  fixture.action_root.Publish();
 }
 }  // namespace
 
@@ -230,14 +239,15 @@ TEST_CASE("Post-prologue Lab profiles enable original Setup and Score gates",
 TEST_CASE("Post-Minotaur Lab profiles grant only representative native actions",
           "[combat][profile]") {
   ProfileFixture fixture;
+  BindBreakArts(fixture);
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kPostMinotaur);
-  CHECK(VS::Battle::actionDefinitions[22].unlocked == 1);
-  CHECK(VS::Battle::actionDefinitions[42].unlocked == 1);
-  CHECK(VS::Battle::actionDefinitions[84].unlocked == 1);
-  CHECK(VS::Battle::actionDefinitions[97].unlocked == 1);
-  CHECK(VS::Battle::actionDefinitions[192].unlocked == 1);
-  CHECK(VS::Battle::actionDefinitions[193].unlocked == 0);
+  CHECK(VS::Battle::LiveActionUnlocked(22));
+  CHECK(VS::Battle::LiveActionUnlocked(42));
+  CHECK(VS::Battle::LiveActionUnlocked(84));
+  CHECK(VS::Battle::LiveActionUnlocked(97));
+  CHECK(VS::Battle::LiveActionUnlocked(192));
+  CHECK_FALSE(VS::Battle::LiveActionUnlocked(193));
   CHECK(VS::Input::LiveSettings().mapped_chain_abilities[0] == 22);
   CHECK(VS::Input::LiveSettings().mapped_defense_abilities[2] == 42);
 }
@@ -264,10 +274,9 @@ TEST_CASE("All-spells profile learns every battle spell and rank only",
   REQUIRE(expected.size() == 71);
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllSpells);
-  for (unsigned action = 0; action < std::size(VS::Battle::actionDefinitions);
-       ++action) {
+  for (unsigned action = 0; action < VS::Content::kActionCount; ++action) {
     CAPTURE(action);
-    CHECK(VS::Battle::actionDefinitions[action].unlocked ==
+    CHECK(VS::Battle::LiveActionUnlocked(static_cast<int>(action)) ==
           expected.contains(action));
   }
 }
@@ -324,10 +333,9 @@ TEST_CASE("All-abilities profile grants the original 28 abilities only",
   REQUIRE(expected.size() == 28);
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllAbilities);
-  for (unsigned action = 0; action < std::size(VS::Battle::actionDefinitions);
-       ++action) {
+  for (unsigned action = 0; action < VS::Content::kActionCount; ++action) {
     CAPTURE(action);
-    CHECK(VS::Battle::actionDefinitions[action].unlocked ==
+    CHECK(VS::Battle::LiveActionUnlocked(static_cast<int>(action)) ==
           expected.contains(action));
   }
   for (unsigned slot = 0; slot < 3; ++slot) {
@@ -345,7 +353,7 @@ TEST_CASE("Ability profiles preserve resources and story progression",
   ProfileFixture fixture;
   StatFixture actor;
   BindFullBattleAbilities();
-  BindBreakArts();
+  BindBreakArts(fixture);
   VS::State::stateFlags.teleportation_state = 1;
   VS::State::stateFlags.magic_used = 1;
   VS::State::artsStatus.arts_learned[0] = 2;
@@ -396,13 +404,12 @@ TEST_CASE("All-abilities profile rejects missing production ability tables",
 TEST_CASE("All-Break-Arts profile grants all forty original arts only",
           "[combat][profile][break-arts]") {
   ProfileFixture fixture;
-  BindBreakArts();
+  BindBreakArts(fixture);
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllBreakArts);
-  for (unsigned action = 0; action < std::size(VS::Battle::actionDefinitions);
-       ++action) {
+  for (unsigned action = 0; action < VS::Content::kActionCount; ++action) {
     CAPTURE(action);
-    CHECK(VS::Battle::actionDefinitions[action].unlocked ==
+    CHECK(VS::Battle::LiveActionUnlocked(static_cast<int>(action)) ==
           (action >= 184 && action < 224));
   }
   const auto learned = std::to_array(VS::State::learnedActionFlags);
@@ -416,19 +423,47 @@ TEST_CASE("All-Break-Arts profile grants all forty original arts only",
   CHECK(VS::combat_lab::DecodeSetup(json).profile == setup.profile);
 }
 
+TEST_CASE("Lab profiles grant the equipped family's authored first art",
+          "[combat][profile][break-arts]") {
+  const auto profile = GENERATE(VS::Game::EncounterProfile::kPostMinotaur,
+                                VS::Game::EncounterProfile::kAllBreakArts);
+  ProfileFixture fixture;
+  BindBreakArts(fixture);
+  auto& root = fixture.action_root;
+  auto native = root.Action(192);
+  native.id = "action.native-art";
+  native.name = "Native art";
+  REQUIRE(root.actions);
+  REQUIRE(root.learning);
+  if (!root.actions || !root.learning) return;
+  root.actions->native_actions.push_back(native);
+  for (auto& art : root.learning->break_arts) {
+    if (art.weapon_category == 3 && art.tier == 1) art.action = native.id;
+  }
+  root.Publish();
+  VS::Game::InitializeEncounterPlayerProfile(profile);
+  CHECK(VS::Battle::LiveActionUnlocked(256));
+  CHECK_FALSE(VS::Battle::LiveActionUnlocked(192));
+  CHECK(VS::Battle::LiveActionUnlocked(193) ==
+        (profile == VS::Game::EncounterProfile::kAllBreakArts));
+}
+
 TEST_CASE("All-Break-Arts profile rejects an incomplete original action table",
           "[combat][profile][break-arts]") {
   ProfileFixture fixture;
-  BindBreakArts();
-  VS::Battle::actionDefinitions[223].type = kActionTypeItem;
+  BindBreakArts(fixture);
+  fixture.action_root.Action(223).kind = kActionTypeItem;
+  fixture.action_root.Publish();
   CHECK_THROWS(VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllBreakArts));
+  CHECK(VS::State::unlockedActionIds.empty());
+  CHECK(VS::State::stateFlags.intro_state == 0);
 }
 
 TEST_CASE("All-Break-Arts profile preserves existing ability mappings",
           "[combat][profile][break-arts]") {
   ProfileFixture fixture;
-  BindBreakArts();
+  BindBreakArts(fixture);
   VS::Input::LiveSettings().mapped_chain_abilities[0] = 22;
   VS::Input::LiveSettings().mapped_defense_abilities[0] = 40;
   const auto chain = VS::Input::LiveSettings().mapped_chain_abilities;
@@ -523,7 +558,7 @@ TEST_CASE("Ashley startup overrides fill resources and set base attributes",
   VS::test_support::LiveInventoryScope inventory_scope;
   StatFixture fixture;
   const auto inventory = VS::Items::LiveInventory().State();
-  const auto learned = VS::Battle::actionDefinitions;
+  const auto learned = VS::State::unlockedActionIds;
   const VS::Game::EncounterStatOverrides overrides{999, 200, 120, 130, 140};
   VS::Game::InitializeEncounterPlayerStats(overrides);
   CHECK(fixture.stats.current_hp == 999);
@@ -533,8 +568,7 @@ TEST_CASE("Ashley startup overrides fill resources and set base attributes",
   CheckBaseAttributes(fixture.stats);
   CHECK(fixture.stats.risk == 7);
   CHECK(inventory == VS::Items::LiveInventory().State());
-  CHECK(std::memcmp(learned.data(), VS::Battle::actionDefinitions.data(),
-                    sizeof(VS::Battle::actionDefinitions)) == 0);
+  CHECK(learned == VS::State::unlockedActionIds);
 }
 
 TEST_CASE("Ashley startup overrides preserve omitted stats",
@@ -696,10 +730,11 @@ TEST_CASE("Default and bare-hands setup preserve stock parts and inventory",
   for (auto& weapon : expected.weapons) weapon.item.equipped = false;
   VS::Game::InitializeEncounterPlayerWeapon(Weapon::kBareHands);
   CHECK(expected == VS::Items::LiveInventory().State());
+  BindBreakArts(fixture);
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kPostMinotaur);
-  CHECK(VS::Battle::actionDefinitions[220].unlocked == 1);
-  CHECK(VS::Battle::actionDefinitions[221].unlocked == 0);
+  CHECK(VS::Battle::LiveActionUnlocked(220));
+  CHECK_FALSE(VS::Battle::LiveActionUnlocked(221));
 }
 
 namespace {

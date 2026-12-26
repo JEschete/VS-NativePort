@@ -20,6 +20,7 @@
 #include "Battle/FloatingLabelProducersLive.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusLifecycleLive.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Items/EquipmentAffinity.hpp"
 #include "Items/EquipmentStats.hpp"
@@ -29,7 +30,7 @@
 
 namespace VS::Items::Live {
 // The battle actor records the bindings read and write by name.
-static_assert(std::tuple_size_v<decltype(VS::Battle::ActionDefinition::hits)> ==
+static_assert(std::tuple_size_v<decltype(VS::Content::ActionRule::hits)> ==
               kActionHitCount);
 // The battle actor table's length (decomp: vs_battle_actors).
 inline constexpr std::size_t kBattleActorSlots = 42;
@@ -44,8 +45,7 @@ void WarnRefusal(const char* operation,
 void WarnNullRecord(const char* operation);
 
 // What the item rules read of a battle action.
-[[nodiscard]] ItemAction ToItemAction(
-    const VS::Battle::ActionDefinition& action);
+[[nodiscard]] ItemAction ToItemAction(const VS::Content::ActionRule& action);
 
 // The battle actor `actor_id` names; null for an id past the table.
 [[nodiscard]] VS::Battle::Actor* BattleActor(std::int32_t actor_id);

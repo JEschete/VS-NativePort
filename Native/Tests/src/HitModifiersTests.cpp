@@ -23,8 +23,7 @@
 #include "Battle/HitModifiersLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
-
-using VS::Battle::ActionDefinition;
+#include "TestSupport/BattleCatalogRoot.hpp"
 
 namespace {
 namespace battle = VS::Battle;
@@ -67,7 +66,8 @@ struct LiveFixture {
   decltype(VS::Battle::hitFunctions) callbacks = VS::Battle::hitFunctions;
   std::array<VS::Battle::Actor, 3> actors{};
   std::array<VS::Battle::ActorStats, 2> stats{};
-  ActionDefinition action{};
+  VS::test_support::BattleCatalogRoot catalogs;
+  VS::Content::ActionRule action = catalogs.PublishedBlankAction(0);
   VS::Battle::HitResult source{};
   VS::Battle::HitResult target{};
   LiveFixture() {
@@ -179,8 +179,8 @@ TEST_CASE("Defense base gems exhaust all IDs types and both hits",
   stats.shield_gems.fill(static_cast<std::uint8_t>(gem));
   for (unsigned type = 0; type < 8; ++type) {
     action.type = static_cast<std::uint8_t>(type);
-    for (unsigned id = 0; id < 256; ++id) {
-      action.id = static_cast<std::uint8_t>(id);
+    for (int id = 0; id <= 310; ++id) {
+      action.id = id;
       const bool allowed = id < 40 || (id >= 54 && id <= 223);
       const bool applies = type == 1 ? gem == 6 : gem == 5 && allowed;
       CHECK(battle::DefenseGemHitBonus(&stats, 0, world) == (applies ? 20 : 0));
@@ -381,7 +381,7 @@ TEST_CASE(
     "[hit-modifiers][F00340][live]") {
   battle::ResolutionContext resolution{};
   LiveFixture f;
-  f.action.hits[1].effect_id = 17;
+  VS::test_support::AuthorHit(f.action, 1).effect = 17;
   // A fourth 0x30-stride gem probe would read the low byte of baseAgility.
   f.stats.at(1).shield.attributes.base_agility = 21;
   CHECK(battle::DefenseLiveGemHitBonus(&f.action, &f.stats.at(1), 1,
@@ -412,7 +412,7 @@ TEST_CASE("Live gem chance preserves aliased state and ignores inactive actors",
   f.stats.at(0).weapon.gems[0].gem_effects = 1;
   f.stats.at(0).shield.gems[0].gem_effects = 5;
   f.stats.at(0).shield.gems[1].gem_effects = 11;
-  f.action.hits[0].effect_id = 1;
+  VS::test_support::AuthorHit(f.action, 0).effect = 1;
   const auto before = SnapshotValue(f.stats);
   CHECK(battle::LiveGemHitChance(&f.action, &f.source, &f.source, 0, -1,
                                  resolution) == 80);
@@ -492,7 +492,7 @@ TEST_CASE("Original gem helper symbols dispatch short-return bindings",
   REQUIRE(defense == reinterpret_cast<void*>(&battle::DefenseLiveGemHitBonus));
   f.stats.at(0).weapon.gems[2].gem_effects = 2;
   f.stats.at(0).shield.gems[2].gem_effects = 6;
-  f.action.type = 1;
+  f.action.kind = 1;
   CHECK(reinterpret_cast<decltype(&battle::AttackLiveGemHitBonus)>(attack)(
             &f.action, &f.stats.at(0), resolution) == 20);
   CHECK(reinterpret_cast<decltype(&battle::DefenseLiveGemHitBonus)>(defense)(

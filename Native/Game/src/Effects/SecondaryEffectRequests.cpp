@@ -111,7 +111,9 @@ std::optional<ImpactEffectChoice> ChooseImpactEffect(std::int32_t action,
     }
     return ImpactEffectChoice{static_cast<std::uint16_t>(action), impact};
   }
-  if (world.HitPrerequisite(action) == kOwnEffectPrerequisite) {
+  const auto prerequisite = world.HitPrerequisite(action);
+  if (!prerequisite) return std::nullopt;
+  if (*prerequisite == kOwnEffectPrerequisite) {
     return ImpactEffectChoice{static_cast<std::uint16_t>(action), impact};
   }
   // The original's jump table (0x80068840) over actor impact kinds 0-6.

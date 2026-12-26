@@ -30,7 +30,6 @@
 #include "Audio/SoundBanksLive.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/Stream.hpp"
-#include "Battle/ActionTable.hpp"
 #include "Boot/Session.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CreditsFontCatalog.hpp"
@@ -1564,7 +1563,8 @@ struct FlowAudioFixture {
 // A staged resume is cancelled first, while the audio consumer still exists.
 struct FlowStateGuard {
   VS::State::ArtsStatus arts = VS::State::artsStatus;
-  VS::Battle::ActionDefinitionTable actions = VS::Battle::actionDefinitions;
+  decltype(VS::State::unlockedActionIds) action_unlocks =
+      VS::State::unlockedActionIds;
   std::int32_t entry_mode = VS::Boot::LiveSessionState().game_entry_mode;
   char not_saved = VS::Menu::Files::dataNotSaved;
 
@@ -1572,7 +1572,7 @@ struct FlowStateGuard {
     Save::CancelResume();
     Save::ResetFileMenuSession();
     VS::State::artsStatus = arts;
-    VS::Battle::actionDefinitions = actions;
+    VS::State::unlockedActionIds = std::move(action_unlocks);
     VS::Boot::LiveSessionState().game_entry_mode = entry_mode;
     VS::Menu::Files::dataNotSaved = not_saved;
   }

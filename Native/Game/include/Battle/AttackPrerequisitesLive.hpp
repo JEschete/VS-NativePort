@@ -2,9 +2,9 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include "Battle/AttackPrerequisites.hpp"
+#include "Content/ActionCatalog.hpp"
 
 namespace VS::Battle {
-struct ActionDefinition;
 struct ResolutionContext;
 }  // namespace VS::Battle
 
@@ -15,77 +15,77 @@ struct ResolutionContext;
 namespace VS::Battle {
 // decomp: canPerformAttack (src/BATTLE/BATTLE.PRG/146C.c:10458; was
 // _canPerformAttack): 1 when the hit's prerequisite lets it apply, else 0.
-int LiveCheckActionHitPrerequisite(VS::Battle::ActionDefinition* action,
+int LiveCheckActionHitPrerequisite(const VS::Content::ActionRule* action,
                                    unsigned char* target_result_bytes,
                                    int hit_number,
                                    ResolutionContext& resolution);
 
 // The attackPrerequisiteFunctions slots of the typed rules; each runs
 // its rule on the target actor named by the hit's target result bytes.
-int RejectAttackPrerequisiteSlot(VS::Battle::ActionDefinition* action,
+int RejectAttackPrerequisiteSlot(const VS::Content::ActionRule* action,
                                  unsigned char* target_result_bytes);
-int AcceptAttackPrerequisiteSlot(VS::Battle::ActionDefinition* action,
+int AcceptAttackPrerequisiteSlot(const VS::Content::ActionRule* action,
                                  unsigned char* target_result_bytes);
-int IsAttackTargetUndeadSlot(VS::Battle::ActionDefinition* action,
+int IsAttackTargetUndeadSlot(const VS::Content::ActionRule* action,
                              unsigned char* target_result_bytes);
-int IsAttackTargetLivingSlot(VS::Battle::ActionDefinition* action,
+int IsAttackTargetLivingSlot(const VS::Content::ActionRule* action,
                              unsigned char* target_result_bytes);
-int CanApplyStrengthDownSlot(VS::Battle::ActionDefinition* action,
+int CanApplyStrengthDownSlot(const VS::Content::ActionRule* action,
                              unsigned char* target_result_bytes);
-int CanApplyIntelligenceDownSlot(VS::Battle::ActionDefinition* action,
+int CanApplyIntelligenceDownSlot(const VS::Content::ActionRule* action,
                                  unsigned char* target_result_bytes);
-int CanApplyAgilityDownSlot(VS::Battle::ActionDefinition* action,
+int CanApplyAgilityDownSlot(const VS::Content::ActionRule* action,
                             unsigned char* target_result_bytes);
-int CanApplyEquipmentDownSlot(VS::Battle::ActionDefinition* action,
+int CanApplyEquipmentDownSlot(const VS::Content::ActionRule* action,
                               unsigned char* target_result_bytes);
-int CanApplyHalfMovementSlot(VS::Battle::ActionDefinition* action,
+int CanApplyHalfMovementSlot(const VS::Content::ActionRule* action,
                              unsigned char* target_result_bytes);
-int CanApplyStrengthUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyStrengthUpSlot(const VS::Content::ActionRule* action,
                            unsigned char* target_result_bytes);
-int CanApplyIntelligenceUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyIntelligenceUpSlot(const VS::Content::ActionRule* action,
                                unsigned char* target_result_bytes);
-int CanApplyAgilityUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyAgilityUpSlot(const VS::Content::ActionRule* action,
                           unsigned char* target_result_bytes);
-int CanApplyEquipmentUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyEquipmentUpSlot(const VS::Content::ActionRule* action,
                             unsigned char* target_result_bytes);
-int CanApplyQuickenSlot(VS::Battle::ActionDefinition* action,
+int CanApplyQuickenSlot(const VS::Content::ActionRule* action,
                         unsigned char* target_result_bytes);
-int CanApplySilenceSlot(VS::Battle::ActionDefinition* action,
+int CanApplySilenceSlot(const VS::Content::ActionRule* action,
                         unsigned char* target_result_bytes);
-int CanApplyMagicWardSlot(VS::Battle::ActionDefinition* action,
+int CanApplyMagicWardSlot(const VS::Content::ActionRule* action,
                           unsigned char* target_result_bytes);
-int CanApplyRegenerationSlot(VS::Battle::ActionDefinition* action,
+int CanApplyRegenerationSlot(const VS::Content::ActionRule* action,
                              unsigned char* target_result_bytes);
-int CanApplyParalysisSlot(VS::Battle::ActionDefinition* action,
+int CanApplyParalysisSlot(const VS::Content::ActionRule* action,
                           unsigned char* target_result_bytes);
-int CanApplyPoisonSlot(VS::Battle::ActionDefinition* action,
+int CanApplyPoisonSlot(const VS::Content::ActionRule* action,
                        unsigned char* target_result_bytes);
-int CanApplyNumbnessSlot(VS::Battle::ActionDefinition* action,
+int CanApplyNumbnessSlot(const VS::Content::ActionRule* action,
                          unsigned char* target_result_bytes);
-int CanApplyCurseSlot(VS::Battle::ActionDefinition* action,
+int CanApplyCurseSlot(const VS::Content::ActionRule* action,
                       unsigned char* target_result_bytes);
-int CanApplyAirAttackUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyAirAttackUpSlot(const VS::Content::ActionRule* action,
                             unsigned char* target_result_bytes);
-int CanApplyFireAttackUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyFireAttackUpSlot(const VS::Content::ActionRule* action,
                              unsigned char* target_result_bytes);
-int CanApplyEarthAttackUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyEarthAttackUpSlot(const VS::Content::ActionRule* action,
                               unsigned char* target_result_bytes);
-int CanApplyWaterAttackUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyWaterAttackUpSlot(const VS::Content::ActionRule* action,
                               unsigned char* target_result_bytes);
-int CanApplyAirDefenseUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyAirDefenseUpSlot(const VS::Content::ActionRule* action,
                              unsigned char* target_result_bytes);
-int CanApplyFireDefenseUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyFireDefenseUpSlot(const VS::Content::ActionRule* action,
                               unsigned char* target_result_bytes);
-int CanApplyEarthDefenseUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyEarthDefenseUpSlot(const VS::Content::ActionRule* action,
                                unsigned char* target_result_bytes);
-int CanApplyWaterDefenseUpSlot(VS::Battle::ActionDefinition* action,
+int CanApplyWaterDefenseUpSlot(const VS::Content::ActionRule* action,
                                unsigned char* target_result_bytes);
-int CanApplyBanishSlot(VS::Battle::ActionDefinition* action,
+int CanApplyBanishSlot(const VS::Content::ActionRule* action,
                        unsigned char* target_result_bytes);
-int CanApplyExorciseSlot(VS::Battle::ActionDefinition* action,
+int CanApplyExorciseSlot(const VS::Content::ActionRule* action,
                          unsigned char* target_result_bytes);
-int CanApplyDrainSlot(VS::Battle::ActionDefinition* action,
+int CanApplyDrainSlot(const VS::Content::ActionRule* action,
                       unsigned char* target_result_bytes);
-int IgnoreAttackPrerequisiteSlot(VS::Battle::ActionDefinition* action,
+int IgnoreAttackPrerequisiteSlot(const VS::Content::ActionRule* action,
                                  unsigned char* target_result_bytes);
 }  // namespace VS::Battle
