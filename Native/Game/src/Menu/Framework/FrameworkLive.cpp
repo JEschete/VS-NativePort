@@ -18,6 +18,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "Actors/ActorRecord.hpp"
@@ -35,6 +36,8 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
@@ -140,8 +143,6 @@ constexpr std::size_t kRowBytes = sizeof(MenuRow) * kRowCount;
 constexpr std::size_t kRowTypeBytes = kRowTypeCount * sizeof(int);
 constexpr std::size_t kStringsEnd = kRowBytes + kStringBufferBytes;
 constexpr std::size_t kWorkspaceBytes = kStringsEnd + kRowTypeBytes;
-constexpr std::size_t kMainMenuProgramBytes{Locate("MENU/MAINMENU.PRG").size};
-constexpr std::size_t kBackgroundSourceBytes{Locate("MENU/MENUBG.BIN").size};
 // squashLba: the LBA over the size in sectors.
 constexpr std::uint32_t kLbaShift = 8;
 constexpr std::uint32_t kSectorShift = 11;
@@ -153,8 +154,6 @@ constexpr int kMenuTexturePageOwner = 6;
 // The background CLUT: 256 colours into row 3.
 constexpr std::uint32_t kBackgroundClutRow = 3;
 constexpr std::uint32_t kClutColors = 256;
-constexpr std::size_t kClutColorBytes = sizeof(std::uint16_t);
-constexpr std::size_t kBackgroundClutBytes = kClutColors * kClutColorBytes;
 // The information box and its portrait.
 constexpr int kInformationBox = 7;
 constexpr std::uint32_t kInformationPortrait = 32;
@@ -190,7 +189,7 @@ constexpr Layer kCallerLayer{.base = LayerBase::kCaller, .slot = 0};
 // decomp: _menuLbas (BATTLE/BATTLE.PRG 5BF94.c): MAINMENU.PRG with the
 // background, then the submenus' programs.
 constexpr std::array<std::uint32_t, kSubmenuStateCount> kMenuFiles = {
-    MainMenuProgram() + (Locate("MENU/MENUBG.BIN").size >> kSectorShift),
+    MainMenuProgram(),
     SquashLba(Locate("MENU/MENU0.PRG")),
     SquashLba(Locate("MENU/MENU1.PRG")),
     SquashLba(Locate("MENU/MENU2.PRG")),
@@ -851,7 +850,10 @@ class LiveHost final : public Host {
     ResetLoadedSubmenu(*loaded_lba);
   }
 
-  void ForgetOverlayLoad() override { ResetMenuImages(); }
+  void ForgetOverlayLoad() override {
+    ResetMenuImages();
+    ForgetBackgroundBuffer();
+  }
 
   // MAINMENU.PRG's other files' state (Program.hpp).
   void ResetMainMenuOverlay() override {
@@ -859,11 +861,8 @@ class LiveHost final : public Host {
   }
 
   bool ReleaseBackgroundBuffer() override {
-    if (frameworkWorkspace.background.empty()) {
-      return false;
-    }
-    VS::Core::Memory::FreeLiveFromHighEnd(frameworkWorkspace.background.data());
-    frameworkWorkspace.background = {};
+    if (!frameworkWorkspace.background) return false;
+    ForgetBackgroundBuffer();
     return true;
   }
 
@@ -871,31 +870,24 @@ class LiveHost final : public Host {
     VS::Items::Inventory::StoreLiveEquippedStats();
   }
 
-  std::span<std::uint32_t> AllocateBackgroundBuffer() override {
-    auto* const background =
-        static_cast<std::uint32_t*>(VS::Core::Memory::AllocateLiveFromHighEnd(
-            kBackgroundWords * sizeof(std::uint32_t)));
-    if (background == nullptr) {
-      frameworkWorkspace.background = {};
-      return {};
+  const Content::NativeImage* AcquireBackground() override {
+    ForgetBackgroundBuffer();
+    const auto* store = Content::DataStore::Get();
+    if (!store || !store->Conversions()) {
+      Refuse("menu background requires a loaded conversion manifest");
+      return nullptr;
     }
-    frameworkWorkspace.background = {background, kBackgroundWords};
-    return frameworkWorkspace.background;
+    auto image =
+        Content::LoadMenuBackground(store->Root(), *store->Conversions());
+    if (!image) {
+      Refuse(image.error());
+      return nullptr;
+    }
+    return &frameworkWorkspace.background.emplace(std::move(*image));
   }
 
-  void ForgetBackgroundBuffer() override { frameworkWorkspace.background = {}; }
-
-  std::span<const std::uint8_t> BackgroundSource() override {
-    const auto image = MenuImages().main_menu.Bytes();
-    if (image.size() < kMainMenuProgramBytes ||
-        image.size() - kMainMenuProgramBytes < kBackgroundSourceBytes) {
-      Refuse("main menu image has no complete background");
-      return {};
-    }
-    const auto background =
-        image.subspan(kMainMenuProgramBytes, kBackgroundSourceBytes);
-    return {reinterpret_cast<const std::uint8_t*>(background.data()),
-            background.size()};
+  void ForgetBackgroundBuffer() override {
+    frameworkWorkspace.background.reset();
   }
 
   void UpdateMiscItemShortcut(int mode) override {
@@ -1209,14 +1201,13 @@ class LiveHost final : public Host {
     VS::Legacy::ClearImage(&area, 0, 0, 0);
   }
 
-  void LoadBackgroundClut(std::span<const std::uint8_t> colors) override {
-    if (colors.size() < kBackgroundClutBytes) {
-      Refuse("menu background CLUT shorter than its colours");
+  void LoadBackgroundClut(std::span<const std::uint16_t> colors) override {
+    if (colors.size() != kClutColors) {
+      Refuse("invalid menu background palette length");
       return;
     }
-    VS::Render::LoadLiveClutColors(
-        reinterpret_cast<const std::uint16_t*>(colors.data()),
-        kBackgroundClutRow, 0, kClutColors);
+    VS::Render::LoadLiveClutColors(colors.data(), kBackgroundClutRow, 0,
+                                   kClutColors);
   }
 
   // func_800CA9C0's resets outside the menu (BATTLE.PRG 5BF94.c:3484).
@@ -1877,15 +1868,6 @@ void DrawLiveButtonPromptBackground(int x, int y, int w, int h) {
 void SetLiveBackgroundPriority(int ot_offset, int brightness) {
   LiveCall call;
   SetBackgroundPriority(call.Ctx(), ot_offset, brightness);
-}
-
-void LoadLiveBackgroundTexture(std::uint32_t* buffer) {
-  if (buffer == nullptr) {
-    VS::Core::LogWarn("menu.framework", "menu background without a buffer");
-    return;
-  }
-  LiveCall call;
-  LoadBackgroundTexture(call.Ctx(), {buffer, kBackgroundWords});
 }
 
 void CreateLiveMenuRows(int row_count, int row_info, char* strings[],

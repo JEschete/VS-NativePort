@@ -8,6 +8,7 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/ConversionManifest.hpp"
@@ -172,6 +173,34 @@ std::expected<ImageDocument, std::string> LoadConvertedImageById(
         std::format("native image '{}' has no alias target", image_id));
   }
   return ReadImageOutput(root_files, *output, *files);
+}
+
+std::expected<NativeImage, std::string> LoadMenuBackground(
+    const std::filesystem::path& root, const ConversionManifest& manifest) {
+  const auto version = manifest.converters.find(kMenuBackgroundConverter.name);
+  const auto* output = manifest.Find(kMenuBackgroundId);
+  if (version == manifest.converters.end() ||
+      version->second != kMenuBackgroundConverter.version || !output ||
+      output->converter != kMenuBackgroundConverter.name ||
+      output->source != kMenuBackgroundSource || !output->alias_of.empty() ||
+      output->unreferenced) {
+    return std::unexpected(
+        "missing or invalid menu background registration (run VS.Extract "
+        "menu-images <dir>)");
+  }
+  auto document = LoadConvertedImageById(root, manifest, kMenuBackgroundId);
+  if (!document) return std::unexpected(document.error());
+  auto& image = document->image;
+  if (image.depth != ImageDepth::kIndexed8 ||
+      image.width != kMenuBackgroundWidth ||
+      image.height != kMenuBackgroundHeight || image.palettes.size() != 1 ||
+      image.PaletteEntries() != PaletteCapacity(image.depth) ||
+      document->material != kMenuBackgroundMaterial) {
+    return std::unexpected(
+        "image.ui.menu-background: expected a 192x240 indexed 8-bit image with "
+        "one full palette and additive material");
+  }
+  return std::move(image);
 }
 
 }  // namespace VS::Content

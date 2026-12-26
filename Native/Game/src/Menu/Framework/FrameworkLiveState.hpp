@@ -9,8 +9,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
+#include "Content/NativeImage.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Container/Storage.hpp"
@@ -50,10 +52,8 @@ void SetSessionLootEntry(VS::Items::BattleLoot* entry);
 
 // The session's presentation workspace: the menu table, string buffer and row
 // types the framework Host lends every screen (Host::Rows, Strings and
-// RowTypes), and the unpacked menu background. The live host points the first
-// three into one high-end block it allocates when a menu opens (the forty rows,
-// then the strings, then the row types) and the background into a block of its
-// own; releasing or forgetting a block empties every view of it.
+// RowTypes), and the independently owned menu image. The live host points
+// the first three into one high-end block it allocates when a menu opens.
 struct Workspace {
   // decomp: vs_battle_menuItems (BATTLE/BATTLE.PRG
   // src/BATTLE/BATTLE.PRG/battleUi.h:277): the forty rows of the workspace
@@ -67,7 +67,7 @@ struct Workspace {
   std::span<std::int32_t> row_types;
   // decomp: menuBgUnpackedBuf (BATTLE/BATTLE.PRG
   // src/BATTLE/BATTLE.PRG/5BF94.c:363; was _menuBgUnpackedBuf)
-  std::span<std::uint32_t> background;
+  std::optional<Content::NativeImage> background{};
 };
 [[nodiscard]] Workspace& SessionWorkspace();
 

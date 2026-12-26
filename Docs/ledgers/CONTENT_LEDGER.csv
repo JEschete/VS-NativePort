@@ -3464,7 +3464,7 @@ MENU/MENU8.PRG,14164,program overlay data,,,,pending,unconverted,"converts under
 MENU/MENU9.PRG,31928,program overlay data,,,,pending,unconverted,"dependency of catalog.ending.results; converts under #500, #502"
 MENU/MENUA.PRG,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 MENU/MENUB.PRG,32452,program overlay data,,,,pending,unconverted,"converts under #500, #502"
-MENU/MENUBG.BIN,24576,"menu image, text or table",,,,pending,unconverted,"converts under #498, #500, #648"
+MENU/MENUBG.BIN,24576,"menu image, text or table",Extract::ConvertMenuBackground,menu-background-png,textures/ui/menu-background.png;textures/ui/menu-background.image.json,pass,converted,image.ui.menu-background
 MENU/MENUC.PRG,38292,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENUD.PRG,29328,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENUE.PRG,10844,program overlay data,,,,pending,unconverted,"converts under #500, #502"

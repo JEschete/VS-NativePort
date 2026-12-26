@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <format>
 #include <limits>
 #include <optional>
@@ -16,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ConvertedImages.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/EncodedText.hpp"
@@ -1171,7 +1171,7 @@ int LoadMenuOverlay(Context& ctx, int packed_menu_state) {
     return 1;
   }
   if (sub_menu == 0) {
-    LoadBackgroundTexture(ctx, ctx.host.AllocateBackgroundBuffer());
+    LoadBackgroundTexture(ctx);
   }
   return 0;
 }
@@ -2933,10 +2933,6 @@ constexpr int kBackgroundHeight = 240;
 constexpr int kBackgroundClutX = 768;
 constexpr int kBackgroundClutY = 227;
 
-// vs_mainMenu_unpackMenubg: a 256-colour CLUT, then run-length words.
-constexpr std::size_t kBackgroundClutBytes = 0x200;
-constexpr std::size_t kBackgroundEncodedWords = 0x1780;
-constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
 constexpr std::array kBackgroundClearRects{
     ImageRect{.x = 640, .y = 256, .w = 32, .h = 240},
     ImageRect{.x = 768, .y = 256, .w = 32, .h = 240},
@@ -3095,41 +3091,6 @@ void DrawRowParts(Context& ctx, MenuRow& row) {
   }
 }
 
-// The background's run-length words: zeros, then copied words.
-[[nodiscard]] bool UnpackBackground(Context& ctx,
-                                    std::span<const std::uint8_t> encoded,
-                                    std::span<std::uint32_t> buffer) {
-  const std::size_t available = encoded.size() / kWordBytes;
-  auto read = [&](std::size_t index, std::uint32_t& word) {
-    if (index >= available) {
-      ctx.host.Refuse("menu background shorter than its runs");
-      return false;
-    }
-    std::memcpy(&word, encoded.data() + (index * kWordBytes), kWordBytes);
-    return true;
-  };
-  std::size_t out = 0;
-  for (std::size_t i = 0; i < kBackgroundEncodedWords;) {
-    std::uint32_t runs = 0;
-    if (!read(i++, runs)) {
-      return false;
-    }
-    const std::size_t zeros = runs & kHalfwordMask;
-    const std::size_t copies = runs >> kHalfwordShift;
-    if (zeros + copies > buffer.size() - out) {
-      ctx.host.Refuse("menu background runs past its buffer");
-      return false;
-    }
-    std::fill_n(buffer.begin() + static_cast<std::ptrdiff_t>(out), zeros, 0U);
-    out += zeros;
-    for (std::size_t n = 0; n < copies; ++n) {
-      if (!read(i++, buffer[out++])) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
 }  // namespace
 
 // decomp: MAINMENU.PRG vs_mainMenu_toggleBackgroundFade
@@ -3155,22 +3116,24 @@ void SetBackgroundPriority(Context& ctx, int ot_offset, int brightness) {
 
 // decomp: MAINMENU.PRG vs_mainMenu_unpackMenubg
 // (src/MENU/MAINMENU.PRG/58EC.c:762)
-void LoadBackgroundTexture(Context& ctx, std::span<std::uint32_t> buffer) {
-  const std::span<const std::uint8_t> source = ctx.host.BackgroundSource();
-  if (source.size() < kBackgroundClutBytes ||
-      buffer.size() < kBackgroundWords) {
-    ctx.host.Refuse("menu background without its palette or buffer");
-    return;
-  }
-  if (!UnpackBackground(ctx, source.subspan(kBackgroundClutBytes), buffer)) {
+void LoadBackgroundTexture(Context& ctx) {
+  const auto* image = ctx.host.AcquireBackground();
+  if (!image) return;
+  if (image->depth != Content::ImageDepth::kIndexed8 ||
+      image->width != Content::kMenuBackgroundWidth ||
+      image->height != Content::kMenuBackgroundHeight ||
+      image->palettes.size() != 1 ||
+      image->PaletteEntries() != Content::PaletteCapacity(image->depth) ||
+      image->indices.size() != image->width * image->height) {
+    ctx.host.ForgetBackgroundBuffer();
+    ctx.host.Refuse("invalid menu background image");
     return;
   }
   ctx.host.ReserveMenuTexturePages();
   for (const ImageRect& rect : kBackgroundClearRects) {
     ctx.host.ClearImage(rect);
   }
-  const std::span<const std::uint8_t> palette =
-      source.first(kBackgroundClutBytes);
+  const std::span<const std::uint16_t> palette = image->palettes.front();
   if ((ctx.state.control.current_menu & kMenuMask) == kDataMenu &&
       (ctx.state.action_restrictions & kOpenedByEvent) != 0 &&
       ctx.host.Story().game_over == kStoryGameOver) {
@@ -3180,7 +3143,7 @@ void LoadBackgroundTexture(Context& ctx, std::span<std::uint32_t> buffer) {
     ctx.host.LoadBackgroundClut(palette);
   }
   ctx.host.UploadImage(kBackgroundPosition,
-                       std::as_bytes(buffer.first(kBackgroundWords)),
+                       std::as_bytes(std::span(image->indices)),
                        kBackgroundSize);
   SetBackgroundPriority(ctx, kMenuBackgroundOt, kFullBrightness);
 }

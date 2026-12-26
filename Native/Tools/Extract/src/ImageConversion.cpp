@@ -16,6 +16,7 @@
 
 #include "Content/AssetCatalog.hpp"
 #include "Content/BackgroundAssets.hpp"
+#include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingArt.hpp"
 #include "Content/JsonText.hpp"
@@ -720,6 +721,49 @@ std::expected<ConverterBatch, std::string> ConvertTitleImageFiles(
   return batch;
 }
 
+std::expected<ConverterBatch, std::string> MenuImages(const fs::path& root,
+                                                      const RunStart& start,
+                                                      bool force,
+                                                      ConversionRun& run) {
+  const auto converter = Content::kMenuBackgroundConverter;
+  auto batch =
+      StartBatch(start.previous, converter.name, converter.version, force);
+  const auto entry = std::ranges::find(
+      start.entries, Content::kMenuBackgroundSource, &DataStore::Entry::path);
+  const auto* previous = start.previous.Find(Content::kMenuBackgroundId);
+  if (entry == start.entries.end()) {
+    if (previous) {
+      return std::unexpected(
+          "MENU/MENUBG.BIN: missing source for the registered menu background");
+    }
+    return batch;
+  }
+  if (entry->form != kRawForm)
+    return std::unexpected("MENU/MENUBG.BIN: expected raw data");
+  auto source = ReadSource(root, entry->path);
+  if (!source) return std::unexpected(source.error());
+  if (previous && !force) {
+    if (!batch.reuse || previous->source_sha256 != HashOf(*source)) {
+      return std::unexpected(
+          "MENU/MENUBG.BIN: source or converter version changed; preserve "
+          "authored edits or explicitly use --force");
+    }
+    auto kept = Content::LoadMenuBackground(root, start.previous);
+    if (!kept) return std::unexpected(kept.error());
+    batch.outputs.push_back(*previous);
+    ++run.report.unchanged;
+    return batch;
+  }
+  auto image = ConvertMenuBackground(*source);
+  if (!image) return std::unexpected(image.error());
+  auto owned =
+      CheckAuthoringOwnership(start.previous, root, image->output, force);
+  if (!owned) return std::unexpected(owned.error());
+  batch.outputs.push_back(image->output);
+  run.converted.push_back(std::move(*image));
+  return batch;
+}
+
 // Writes the converted images, then records the batches (PublishBatches), and
 // returns how many stale files it removed.
 std::expected<std::size_t, std::string> Publish(
@@ -1019,6 +1063,90 @@ std::expected<ConvertedImage, std::string> ConvertFbcPalette(
                             std::move(*location), std::move(*files));
 }
 
+std::expected<ConvertedImage, std::string> ConvertMenuBackground(
+    const SourceFile& source) {
+  constexpr std::size_t kWord = sizeof(std::uint32_t);
+  constexpr std::size_t kColor = sizeof(std::uint16_t);
+  constexpr auto kDepth = ImageDepth::kIndexed8;
+  constexpr auto kColors = Content::PaletteCapacity(kDepth);
+  constexpr auto kPaletteBytes = kColors * kColor;
+  constexpr auto kPixels =
+      Content::kMenuBackgroundWidth * Content::kMenuBackgroundHeight;
+  const std::span<const std::byte> data(source.bytes);
+  if (source.path != Content::kMenuBackgroundSource ||
+      data.size() <= kPaletteBytes || data.size() % kWord != 0) {
+    return std::unexpected(std::format(
+        "{}: expected MENUBG palette and whole run words", source.path));
+  }
+  Content::NativeImage image;
+  image.depth = kDepth;
+  image.width = Content::kMenuBackgroundWidth;
+  image.height = Content::kMenuBackgroundHeight;
+  auto& palette = image.palettes.emplace_back();
+  for (std::size_t at = 0; at < kPaletteBytes; at += kColor) {
+    palette.push_back(
+        static_cast<std::uint16_t>(ReadLittleEndian(data, at, kColor)));
+  }
+  image.indices.reserve(kPixels);
+  for (std::size_t at = kPaletteBytes; at < data.size();) {
+    const auto zeros = ReadLittleEndian(data, at, kColor) * kWord;
+    const auto copies = ReadLittleEndian(data, at + kColor, kColor) * kWord;
+    if (zeros + copies == 0 ||
+        zeros + copies > kPixels - image.indices.size()) {
+      return std::unexpected(std::format(
+          "{}: invalid menu image run at byte {}", source.path, at));
+    }
+    at += kWord;
+    if (copies > data.size() - at) {
+      return std::unexpected(std::format(
+          "{}: truncated menu image run at byte {}", source.path, at));
+    }
+    image.indices.resize(image.indices.size() + zeros, 0);
+    for (const auto value : data.subspan(at, copies)) {
+      image.indices.push_back(std::to_integer<std::uint8_t>(value));
+    }
+    at += copies;
+  }
+  if (image.indices.size() != kPixels) {
+    return std::unexpected(
+        std::format("{}: incomplete menu background", source.path));
+  }
+  ImageLocation location{.directory = "textures/ui", .stem = "menu-background"};
+  ImageDocument document;
+  document.id = Content::kMenuBackgroundId;
+  document.image = std::move(image);
+  document.material = Content::kMenuBackgroundMaterial;
+  document.provenance.source = source.path;
+  document.provenance.source_sha256 = HashOf(source);
+  document.provenance.note =
+      "Menu background: 256 palette words, then zero and literal runs of four "
+      "pixels.";
+  auto files = EncodeNamedImageFiles(document, location.stem,
+                                     "Main menu background", source);
+  if (!files) return std::unexpected(files.error());
+  ConversionOutput output;
+  output.id = document.id;
+  output.source = source.path;
+  output.source_sha256 = document.provenance.source_sha256;
+  output.converter = Content::kMenuBackgroundConverter.name;
+  return ListConvertedImage(std::move(output), std::move(location),
+                            std::move(files->files));
+}
+
+std::expected<ImageConversionReport, std::string> ConvertDiscMenuImages(
+    const fs::path& root, bool force) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  ConversionRun run;
+  auto batch = MenuImages(root, *start, force, run);
+  if (!batch) return std::unexpected(batch.error());
+  auto removed = Publish(root, start->previous, run, std::span(&*batch, 1));
+  if (!removed) return std::unexpected(removed.error());
+  run.report.converted = run.converted.size();
+  run.report.removed = *removed;
+  return run.report;
+}
+
 std::expected<ImageConversionReport, std::string> ConvertDiscImages(
     const fs::path& root, bool force) {
   if (auto migration = UpgradeBackgroundAuthoring(root); !migration) {
@@ -1044,15 +1172,18 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!help) return std::unexpected(help.error());
   auto title = ConvertTitleImageFiles(root, previous, entries, force, run);
   if (!title) return std::unexpected(title.error());
+  auto menu = MenuImages(root, *start, force, run);
+  if (!menu) return std::unexpected(menu.error());
   auto art = ConvertEndingArt(root, previous, entries, force, false, run);
   if (!art) return std::unexpected(art.error());
   auto illustrations =
       ConvertEndingArt(root, previous, entries, force, true, run);
   if (!illustrations) return std::unexpected(illustrations.error());
-  const std::array batches{
-      std::move(*tims),     std::move(*palettes), std::move(*gims),
-      std::move(*textures), std::move(*results),  std::move(*help),
-      std::move(*title),    std::move(*art),      std::move(*illustrations)};
+  const std::array batches{std::move(*tims),          std::move(*palettes),
+                           std::move(*gims),          std::move(*textures),
+                           std::move(*results),       std::move(*help),
+                           std::move(*title),         std::move(*art),
+                           std::move(*illustrations), std::move(*menu)};
   auto removed = Publish(root, previous, run, batches);
   if (!removed) return std::unexpected(removed.error());
   run.report.converted = run.converted.size();

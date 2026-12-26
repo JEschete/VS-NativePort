@@ -96,6 +96,7 @@ int Usage() {
       "<ffmpeg.exe>]\n"
       "  VS.Extract catalogs <datadir>\n"
       "  VS.Extract images   <datadir> [--force]\n"
+      "  VS.Extract menu-images <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract items    <datadir> [--force]\n"
@@ -766,8 +767,9 @@ int ConvertBackgrounds(const fs::path& root, bool force) {
   return 0;
 }
 
-int ConvertImages(const fs::path& root, bool force) {
-  const auto report = Extract::ConvertDiscImages(root, force);
+int ConvertImages(const fs::path& root, bool force, bool menu_only = false) {
+  const auto report = menu_only ? Extract::ConvertDiscMenuImages(root, force)
+                                : Extract::ConvertDiscImages(root, force);
   if (!report) {
     VS::Core::LogError("extract", "{}", report.error());
     return 1;
@@ -1260,12 +1262,14 @@ int Run(int argc, char** argv) {
                             Platform::Utf8Path(argv[2]))
                : Usage();
   }
-  if (cmd == "images" || cmd == "tables" || cmd == "models" || cmd == "banks" ||
-      cmd == "labels" || cmd == "backgrounds" || cmd == "rooms") {
+  if (cmd == "images" || cmd == "menu-images" || cmd == "tables" ||
+      cmd == "models" || cmd == "banks" || cmd == "labels" ||
+      cmd == "backgrounds" || cmd == "rooms") {
     const auto force = ForceArgument(argc, argv);
     if (!force) return Usage();
     const fs::path root = Platform::Utf8Path(argv[2]);
     if (cmd == "labels") return LabelAssets(root, *force);
+    if (cmd == "menu-images") return ConvertImages(root, *force, true);
     if (cmd == "backgrounds") return ConvertBackgrounds(root, *force);
     if (cmd == "rooms") return ConvertRooms(root, *force);
     if (cmd == "models") return WithLabels(ConvertModels(root, *force), root);

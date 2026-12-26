@@ -349,10 +349,10 @@ rem Import only encyclopedia definitions and their shared native text.
 build\Debug\VS.Extract.exe bestiary Native\data
 ```
 
-- `images <datadir>` upgrades GIM identities while preserving valid native edits;
-  `events <datadir>` migrates compatible event references. Invalid or source-stale
-  GIM data requires explicit `images <datadir> --force` reimport.
-  See [image authoring](pipeline/IMAGES.md).
+- `menu-images <datadir>` converts only the menu background.
+- `images <datadir>` includes it and upgrades GIM identities without replacing valid edits.
+  Run `events <datadir>` to migrate references. Invalid or stale GIMs require
+  `images <datadir> --force`. See [image authoring](pipeline/IMAGES.md).
 - `backgrounds <datadir> [--force]` converts the four supported `BG\*.FAR`
   layouts into `backgrounds\<stem>.background.json`, recorded as
   `far-layout-json` version 1 in `manifest.json`. Full `extract` runs it after

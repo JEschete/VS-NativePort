@@ -212,7 +212,6 @@ void SetLiveActionCostText(int index, char const* text, int x_offset,
 void DrawLiveActionCostPanel();
 void DrawLiveButtonPromptBackground(int x, int y, int w, int h);
 void SetLiveBackgroundPriority(int ot_offset, int brightness);
-void LoadLiveBackgroundTexture(std::uint32_t* buffer);
 void CreateLiveMenuRows(int row_count, int row_info, char* strings[],
                         int row_types[]);
 int CloseLiveRowsAndRememberCursor();

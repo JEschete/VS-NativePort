@@ -2,23 +2,27 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConvertedImages.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
+#include "Extract/ImageConversion.hpp"
 #include "Field/GameModeLive.hpp"
 #include "Items/ItemHandle.hpp"
 #include "Legacy/Psx.hpp"
@@ -35,6 +39,7 @@
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace fw = VS::Menu::Framework;
@@ -90,12 +95,15 @@ void CompleteMenuImage(fw::Context& ctx, content::DiscQueueSlot& request) {
   CHECK(content::LiveDiscRequestGeneration(&request) == 0);
 }
 
-void CheckMenuBackground(fw::Context& ctx, std::uint8_t expected) {
-  const auto bytes = ctx.host.BackgroundSource();
-  CHECK(bytes.size() == static_cast<std::size_t>(
-                            content::disc::Locate("MENU/MENUBG.BIN").size));
-  CHECK(std::ranges::all_of(
-      bytes, [expected](std::uint8_t value) { return value == expected; }));
+void WriteMenuBackground(const VS::test_support::ScratchDataRoot& data) {
+  std::string bytes(512, '\0');
+  bytes.append("\xFF\x2C\x01\x00\x53\x53\x53\x53", 8);
+  data.Write(content::DataStore::ManifestName,
+             "lba\tsize\tform\tpath\n100\t520\traw\tMENU/MENUBG.BIN\n");
+  data.Write("disc/MENU/MENUBG.BIN", bytes);
+  auto converted = VS::Extract::ConvertDiscMenuImages(data.Root(), false);
+  if (!converted) FAIL(converted.error());
+  data.Open();
 }
 
 void CheckMenuHandoffRequest(
@@ -128,18 +136,42 @@ TEST_CASE("Live menu image cleanup retires its pending read",
 TEST_CASE("Live submenu writes preserve the main menu background image",
           "[menu-overlay-images]") {
   const LiveMenuImageFixture fixture;
+  const VS::test_support::ScratchDataRoot data("test-menu-background");
+  WriteMenuBackground(data);
   fw::WithLiveContext([](fw::Context& ctx) {
     auto* main = BeginMenuImage(ctx, 0);
     REQUIRE(main->destination != nullptr);
+    REQUIRE(main->file.size == content::disc::Locate("MENU/MAINMENU.PRG").size);
     std::fill_n(static_cast<std::uint8_t*>(main->destination), main->file.size,
-                std::uint8_t{0x53});
+                std::uint8_t{0x11});
     CompleteMenuImage(ctx, *main);
-    CheckMenuBackground(ctx, 0x53);
+    const auto* image = ctx.host.AcquireBackground();
+    if (!image) FAIL("missing menu background");
+    CHECK(image->indices.front() == 0);
+    CHECK(image->indices.back() == 0x53);
     auto* submenu = BeginMenuImage(ctx, 3);
     REQUIRE(submenu->destination != nullptr);
     std::fill_n(static_cast<std::uint8_t*>(submenu->destination),
                 submenu->file.size, std::uint8_t{0x27});
-    CheckMenuBackground(ctx, 0x53);
+    CHECK(image->indices.back() == 0x53);
+    CHECK(ctx.host.ReleaseBackgroundBuffer());
+    CHECK_FALSE(ctx.host.ReleaseBackgroundBuffer());
+  });
+}
+
+TEST_CASE("Menu image release and failed reentry retain no stale pixels",
+          "[menu-overlay-images][menu-background]") {
+  const LiveMenuImageFixture fixture;
+  const VS::test_support::ScratchDataRoot data("test-menu-background");
+  WriteMenuBackground(data);
+  fw::WithLiveContext([&](fw::Context& ctx) {
+    REQUIRE(ctx.host.AcquireBackground() != nullptr);
+    ctx.host.ForgetOverlayLoad();
+    CHECK_FALSE(fw::SessionWorkspace().background);
+    REQUIRE(ctx.host.AcquireBackground() != nullptr);
+    data.Write("textures/ui/menu-background.png", "invalid");
+    CHECK(ctx.host.AcquireBackground() == nullptr);
+    CHECK_FALSE(fw::SessionWorkspace().background);
   });
 }
 
@@ -248,7 +280,7 @@ TEST_CASE("Live item shortcuts cannot expose a missing menu background",
     CHECK(request->file.size ==
           content::disc::Locate("MENU/MAINMENU.PRG").size);
     CompleteMenuImage(ctx, *request);
-    CHECK(ctx.host.BackgroundSource().empty());
+    CHECK_FALSE(fw::SessionWorkspace().background);
   });
 }
 
@@ -331,7 +363,7 @@ class FakeHost final : public fw::Host {
     return restrictions;
   }
   bool IsActionUnlocked(int /*action*/) override { return false; }
-  fw::StoryFlags Story() override { return {}; }
+  fw::StoryFlags Story() override { return story; }
   bool HasUnlockedSpellClass(int /*spell_class*/) override { return false; }
   bool HasUnlockedWeaponBreakArt() override { return false; }
   bool HasUnlockedBattleAbility(int /*ability*/) override { return false; }
@@ -345,9 +377,10 @@ class FakeHost final : public fw::Host {
   void ResetMainMenuOverlay() override {}
   bool ReleaseBackgroundBuffer() override { return false; }
   void StoreEquippedStats() override {}
-  std::span<std::uint32_t> AllocateBackgroundBuffer() override { return {}; }
+  const content::NativeImage* AcquireBackground() override {
+    return background ? &*background : nullptr;
+  }
   void ForgetBackgroundBuffer() override {}
-  std::span<const std::uint8_t> BackgroundSource() override { return {}; }
   void UpdateMiscItemShortcut(int /*mode*/) override {}
   int RunSubmenu(fw::Submenu submenu, int /*state_index*/) override {
     submenus_run.push_back(submenu);
@@ -358,11 +391,15 @@ class FakeHost final : public fw::Host {
   void UpdateStatPanels() override {}
   void ReserveMenuTexturePages() override {}
   void RetireMenuTexturePages() override { ++retired_page_sets; }
-  void UploadImage(std::uint32_t /*position*/,
-                   std::span<const std::byte> /*pixels*/,
-                   std::uint32_t /*size*/) override {}
+  void UploadImage(std::uint32_t position, std::span<const std::byte> pixels,
+                   std::uint32_t /*size*/) override {
+    uploads.emplace_back(position,
+                         std::vector<std::byte>(pixels.begin(), pixels.end()));
+  }
   void ClearImage(const fw::ImageRect& /*rect*/) override {}
-  void LoadBackgroundClut(std::span<const std::uint8_t> /*colors*/) override {}
+  void LoadBackgroundClut(std::span<const std::uint16_t> colors) override {
+    palette.assign(colors.begin(), colors.end());
+  }
   void ResetBattleInterface() override {}
   void SetBackgroundRaised(bool /*raised*/) override {}
   VS::Render::PacketQueue& Queue(fw::Layer /*layer*/) override { return queue; }
@@ -386,6 +423,10 @@ class FakeHost final : public fw::Host {
   int FindFreeActorAssetRequest() override { return 0; }
 
   bool workspace = true;
+  fw::StoryFlags story{};
+  std::optional<content::NativeImage> background;
+  std::vector<std::pair<std::uint32_t, std::vector<std::byte>>> uploads;
+  std::vector<std::uint16_t> palette;
   fw::Settings settings{};
   std::array<fw::MenuRow, fw::kRowCount> rows{};
   std::array<std::uint8_t, fw::kStringBufferBytes> strings{};
@@ -410,6 +451,40 @@ struct Fixture {
   fw::Tables tables;
   fw::Context ctx{.state = state, .host = host, .tables = tables};
 };
+
+TEST_CASE("Menu background uploads the native palette and full index plane",
+          "[menu-framework][menu-background][extract]") {
+  const bool game_over = GENERATE(false, true);
+  if (!std::filesystem::exists("Native\\data\\files.tsv"))
+    SKIP("No extracted data");
+  const auto manifest = content::LoadConversionManifest("Native\\data");
+  if (!manifest) FAIL(manifest.error());
+  if (!*manifest) FAIL("No native images");
+  auto image = content::LoadMenuBackground("Native\\data", **manifest);
+  if (!image) FAIL(image.error());
+  Fixture f;
+  f.host.background = *image;
+  if (game_over) {
+    f.state.control.current_menu = 7;
+    f.state.action_restrictions = 0x200;
+    f.host.story.game_over = 1;
+  }
+  fw::LoadBackgroundTexture(f.ctx);
+  REQUIRE(f.host.refusals.empty());
+  REQUIRE(f.host.uploads.size() == (game_over ? 2 : 1));
+  CHECK(f.host.uploads.back().first == (672U | (256U << 16)));
+  CHECK(std::ranges::equal(f.host.uploads.back().second,
+                           std::as_bytes(std::span(image->indices))));
+  if (game_over) {
+    CHECK(f.host.palette.empty());
+    CHECK(f.host.uploads.front().first == (640U | (511U << 16)));
+    CHECK(
+        std::ranges::equal(f.host.uploads.front().second,
+                           std::as_bytes(std::span(image->palettes.front()))));
+  } else {
+    CHECK(f.host.palette == image->palettes.front());
+  }
+}
 
 TEST_CASE("Menu integer glyphs retain the full signed native domain",
           "[menu-framework][menu][native-stat-display]") {

@@ -41,6 +41,10 @@ inline constexpr ConverterVersion kGimCompositionConverter{
     .name = "gim-composition",
     .version = 3,
 };
+inline constexpr ConverterVersion kMenuBackgroundConverter{
+    .name = "menu-background-png",
+    .version = 1,
+};
 inline constexpr ConverterVersion kHelpAtlasConverter{
     .name = "help-atlas-png",
     .version = 3,
@@ -103,6 +107,7 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "dis-png", .version = 2},
     kPuzzleChallengeCatalogConverters.front(),
     ConverterVersion{.name = "title-png", .version = 1},
+    kMenuBackgroundConverter,
     ConverterVersion{.name = "ending-art-png", .version = 1},
     ConverterVersion{.name = "ending-illust-png", .version = 1},
     ConverterVersion{.name = "syd-recipe-csv", .version = 1},

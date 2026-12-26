@@ -112,6 +112,9 @@ struct NamedImageFiles {
 [[nodiscard]] std::expected<ConvertedImage, std::string> ConvertFbcPalette(
     const SourceFile& source);
 
+[[nodiscard]] std::expected<ConvertedImage, std::string> ConvertMenuBackground(
+    const SourceFile& source);
+
 struct ImageConversionReport {
   std::size_t converted = 0;
   std::size_t unchanged = 0;  // sources, dependencies and versions match
@@ -119,8 +122,11 @@ struct ImageConversionReport {
   std::size_t removed = 0;    // files no current output lists
 };
 
-// Converts every standalone TIM, effect FBC/FBT, GIM and configured DIS file
-// files.tsv lists under `root`, then records them in root\manifest.json.
+[[nodiscard]] std::expected<ImageConversionReport, std::string>
+ConvertDiscMenuImages(const std::filesystem::path& root, bool force);
+
+// Converts every standalone TIM, effect FBC/FBT, GIM, menu and configured DIS
+// file files.tsv lists under `root`, then records them in root\manifest.json.
 // An output whose source, dependencies and converter version are unchanged
 // and whose files exist is kept as it is (so edits to it survive) unless
 // `force`. Every image converts before anything is written; the manifest is

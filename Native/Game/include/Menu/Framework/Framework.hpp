@@ -17,6 +17,10 @@
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
 
+namespace VS::Content {
+struct NativeImage;
+}
+
 // The menu framework of BATTLE.PRG (5BF94.c) and MAINMENU.PRG (58EC.c,
 // C48.c) with the copies MENU5, MENU9, MENUD, MENUE, MENU3 and MENUF carry:
 // the forty-row menu table, the action and list menus with their cursors,
@@ -49,8 +53,6 @@ inline constexpr std::size_t kRowDescriptionCopyBytes = 92;
 // The information message: chunk code, 96 copied bytes, the end and a NUL.
 inline constexpr std::size_t kInformationMessageBytes = 101;
 inline constexpr std::size_t kInformationMessageCopyBytes = 96;
-// The background image: a 96x240 16-bit image as words.
-inline constexpr std::size_t kBackgroundWords = 0x2D00;
 // The interface texture InitGameInterface uploads (three images).
 inline constexpr std::size_t kInterfaceTextureBytes = 0x12F00;
 // vs_mainMenu_menuItemIds_none (MAINMENU.PRG C48.h:6): no row is kept.
@@ -529,9 +531,7 @@ class Host {
   [[nodiscard]] virtual std::span<const std::uint8_t> AshleyName() = 0;
   [[nodiscard]] virtual const char* LimbName(int limb) = 0;
 
-  // The menu overlay: MAINMENU.PRG (with its background) for menu 0, the
-  // submenu's MENU*.PRG otherwise, or MAINMENU.PRG alone for the item
-  // shortcut.
+  // Menu 0 and the item shortcut request MAINMENU.PRG alone.
   virtual void BeginOverlayLoad(int sub_menu, bool main_menu_program) = 0;
   [[nodiscard]] virtual bool IsOverlayLoaded() = 0;
   virtual void FinishOverlayLoad() = 0;
@@ -541,9 +541,8 @@ class Host {
 
   [[nodiscard]] virtual bool ReleaseBackgroundBuffer() = 0;
   virtual void StoreEquippedStats() = 0;
-  [[nodiscard]] virtual std::span<std::uint32_t> AllocateBackgroundBuffer() = 0;
+  [[nodiscard]] virtual const Content::NativeImage* AcquireBackground() = 0;
   virtual void ForgetBackgroundBuffer() = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> BackgroundSource() = 0;
 
   virtual void UpdateMiscItemShortcut(int mode) = 0;
   [[nodiscard]] virtual int RunSubmenu(Submenu submenu, int state_index) = 0;
@@ -559,7 +558,7 @@ class Host {
                            std::span<const std::byte> pixels,
                            std::uint32_t size) = 0;
   virtual void ClearImage(const ImageRect& rect) = 0;
-  virtual void LoadBackgroundClut(std::span<const std::uint8_t> colors) = 0;
+  virtual void LoadBackgroundClut(std::span<const std::uint16_t> colors) = 0;
   // The battle interface state InitGameInterface resets outside the menu.
   virtual void ResetBattleInterface() = 0;
   virtual void SetBackgroundRaised(bool raised) = 0;
@@ -779,7 +778,7 @@ void DrawScrollableRow(Context& ctx, MenuRow& row);
 // The background.
 void SetBackgroundFade(Context& ctx, int fade_state);
 void SetBackgroundPriority(Context& ctx, int ot_offset, int brightness);
-void LoadBackgroundTexture(Context& ctx, std::span<std::uint32_t> buffer);
+void LoadBackgroundTexture(Context& ctx);
 void DrawBackground(Context& ctx, int brightness);
 
 // The Ashley preview and the actor asset queue.

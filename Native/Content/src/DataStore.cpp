@@ -30,6 +30,7 @@
 #include "Content/AudioStream.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedImages.hpp"
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/EffectPackage.hpp"
@@ -173,6 +174,8 @@ constexpr std::array kConvertedTypes{
                   kRawForm, true},
     ConvertedType{kTitleImageSource, "", kTitleImageConverterName, kRawForm,
                   true, &TitleImageCount},
+    ConvertedType{kMenuBackgroundSource, "", kMenuBackgroundConverter.name,
+                  kRawForm, true},
     ConvertedType{kEndingArtSource, "", kEndingArtConverterName, kRawForm, true,
                   &EndingArtCount},
     ConvertedType{kEndingIllustrationPrefix, kEndingIllustrationExtension,
@@ -218,6 +221,9 @@ constexpr std::array kConvertedTypes{
 constexpr std::string_view kRerun = " (run VS.Extract extract <disc> <dir>)";
 
 std::string_view RerunFor(std::string_view converter) {
+  if (converter == kMenuBackgroundConverter.name) {
+    return " (run VS.Extract menu-images <dir>)";
+  }
   if (converter == kBestiaryConverter) {
     return " (run VS.Extract bestiary <dir>)";
   }

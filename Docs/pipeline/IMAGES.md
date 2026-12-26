@@ -25,6 +25,17 @@ the other DIS files (#211) and the ending program's staff-roll art (§6.4.2, #62
 `MENU\*.BIN`, `SYSTEM.DAT` and `TITLE.PRG` hold no raw TIMs. `ENDING\ILLUST06-16.BIN` are compressed TIMs that
 `ending-illust-png` decodes (§6.4.2).
 
+**Main menu background ([#498](https://github.com/JEschete/VS-NativePort/issues/498)):**
+`VS.Extract menu-images <datadir>` imports `MENU\MENUBG.BIN` as `image.ui.menu-background`
+(`menu-background-png` version 1). `images` and full extraction include the same conversion.
+Edit `textures\ui\menu-background.png` at 192 by 240 pixels, indexed 8-bit with one 256-color
+palette. The two 64-pixel screen margins are cleared separately. Keep the sidecar's STP and
+additive material settings. Only the importer reads the 512-byte palette followed by counts of
+zero and literal four-pixel words. The menu loads the native image by ID, not from the end of
+`MAINMENU.PRG`. The upload and screen fade still use the existing renderer pending #636.
+An unchanged import validates and preserves authored PNGs. Back up edits before using
+`menu-images <datadir> --force` to replace a damaged pair or import changed source data.
+
 **GIM atlases and compositions (#209):** `VS.Extract images` converts each
 `GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`
 sidecars and palette rows, plus a `vs.gim-composition` version 2 JSON document.

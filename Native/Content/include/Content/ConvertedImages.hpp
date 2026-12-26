@@ -16,6 +16,20 @@
 // converts; a missing or mismatched output is an error naming the file.
 namespace VS::Content {
 
+inline constexpr std::string_view kMenuBackgroundSource = "MENU/MENUBG.BIN";
+inline constexpr std::string_view kMenuBackgroundId{
+    "image.ui.menu-background",
+};
+inline constexpr std::uint32_t kMenuBackgroundWidth = 192;
+inline constexpr std::uint32_t kMenuBackgroundHeight = 240;
+inline constexpr ImageMaterial kMenuBackgroundMaterial{
+    .zero_word = ZeroWord::kTransparent,
+    .semi_transparency = SemiTransparency::kAdd,
+};
+
+[[nodiscard]] std::expected<NativeImage, std::string> LoadMenuBackground(
+    const std::filesystem::path& root, const ConversionManifest& manifest);
+
 // An extracted file and the one output a converter made from it.
 struct ConvertedSource {
   const DataStore::Entry* entry = nullptr;

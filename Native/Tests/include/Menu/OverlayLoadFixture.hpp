@@ -23,7 +23,8 @@ struct Load {
   equipment_detail_tests::ValueRestore<
       decltype(VS::Menu::Framework::SessionState().shortcut_invoked)>
       saved_shortcut{VS::Menu::Framework::SessionState().shortcut_invoked};
-  equipment_detail_tests::ValueRestore<std::span<std::uint32_t>>
+  equipment_detail_tests::ValueRestore<
+      decltype(VS::Menu::Framework::SessionWorkspace().background)>
       saved_background{VS::Menu::Framework::SessionWorkspace().background};
   VS::Content::DiscQueueSlot* request;
   std::uint64_t generation = 0;
