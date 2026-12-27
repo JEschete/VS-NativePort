@@ -2505,7 +2505,6 @@ constexpr std::uint32_t kControlArrowLeft = PackXy(200, 5);
 constexpr std::uint32_t kControlArrowRight = PackXy(292, 6);
 
 // vs_mainMenu_renderRowLabel: a glyph drawn as twelve fading lines.
-constexpr std::uint32_t kTextSpace = 0x20;
 constexpr std::uint32_t kGlyphIndexMask = 0x1FF;
 constexpr std::uint32_t kGlyphCell = 12;
 constexpr std::uint32_t kGlyphRowStep = 12U << kByteShift;
@@ -3030,7 +3029,7 @@ int DrawFeatheredRowCharacter(Context& ctx, std::uint32_t character, int x,
                               const MenuRow& row, Layer layer) {
   const bool reversed = (character >> kReversedShift) != 0;
   character &= kHalfwordMask;
-  if (character == kTextSpace) {
+  if (character == Render::kTextSpaceGlyph) {
     return x + Render::kVariableFontSpaceAdvance;
   }
   const auto widths = ctx.tables.glyph_widths;

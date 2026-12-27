@@ -20,6 +20,7 @@
 #include "Content/MenuImages.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
+#include "Content/VariableFont.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
@@ -536,6 +537,26 @@ TEST_CASE("Feathered rows reject missing glyphs before emitting scanlines",
   CHECK(fw::DrawFeatheredRowCharacter(f.ctx, 1, 12, {}, {}) == 12);
   CHECK(f.host.refusals.size() == 1);
   CHECK(f.host.queue.packets.empty());
+}
+
+TEST_CASE("Feathered rows draw W and skip the game font space",
+          "[menu-framework][font-bounds]") {
+  const auto direction = GENERATE(0U, 0x80000000U);
+  Fixture f;
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  const auto letter = content::VariableFontCell("W");
+  const auto space = content::VariableFontCell(" ");
+  if (!letter || !space) FAIL("missing W or space in the menu font");
+  widths.at(*letter) = 9;
+  f.tables.glyph_widths = widths;
+  CHECK(fw::DrawFeatheredRowCharacter(f.ctx, *letter | direction, 12, {}, {}) ==
+        21);
+  CHECK(f.host.queue.packets.size() == 12);
+  f.host.queue.packets.clear();
+  CHECK(fw::DrawFeatheredRowCharacter(f.ctx, *space | direction, 21, {}, {}) ==
+        21 + VS::Render::kVariableFontSpaceAdvance);
+  CHECK(f.host.queue.packets.empty());
+  CHECK(f.host.refusals.empty());
 }
 
 TEST_CASE("Menu integer glyphs retain the full signed native domain",
