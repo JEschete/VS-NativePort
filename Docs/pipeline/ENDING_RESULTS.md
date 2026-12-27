@@ -14,7 +14,7 @@ the generated one. Data extracted by version 1 has no `label` column; the store 
 | Table | Rows | Columns and rules |
 |---|---|---|
 | `results-regions.csv` | 69 `results-region.<slug>` | `image` (`image.results.labels`, `image.results.rank-titles-1` or `-2`, §6.4), `x`, `y`, `width`, `height`. A region must fit its page: x + width ≤ 256 and y + height ≤ 255, the rows the screen uploads. Nineteen IDs have fixed roles and are required: `digit-0` to `digit-9`, `thousands-separator`, `colon`, `score`, `points`, `map-completed`, `percent`, `riskbreaker-rank`, `mission-complete-1` and `-2`. Any other region is a word that rank titles can name. |
-| `riskbreaker-ranks.csv` | 16 `riskbreaker-rank.<slug>` | `check_order` (unique), `minimum_titles` (0-16, counted over title bits 0-15 of the clear record), `minimum_score` (0-999999999), `background` (`image.results.rank-screen-00` to `-15`) and `label`, the Score screen's one-line rank text as game-text markup that must encode (originally `{font:base}{glyph-cost:0}{level}16 Grand Master Breaker` to `{level}1 Normal Agent`). A clear is awarded the first rank, by check order, whose two minimums it meets. The last rank checked must need 0 titles and score 0, so every clear has a rank. |
+| `riskbreaker-ranks.csv` | 16 `riskbreaker-rank.<slug>` | `check_order` (unique), `minimum_titles` (0-16, counted over title bits 0-15 of the clear record), `minimum_score` (0-999999999), `background` (`image.results.rank-screen-00` to `-15`) and `label`, a `text.riskbreaker-rank.<slug>` ID or an explicit single-line native override. The first rank meeting both minimums wins. The last must require 0 titles and score 0. |
 | `riskbreaker-rank-words.csv` | 27 (`rank`, `position`) | `region` names the word drawn at `position` (1-8) of the rank's title. Positions run from 1 without gaps, every rank needs at least one word, and the title is centred by its words' total width. |
 | `results-colors.csv` | 15 `results-color.<role>` | `red`, `green`, `blue`. Every role is required. Each draw blends its left color into its right one across its regions; the mission-complete heading blends left to middle over its first region and middle to right over its second. |
 
@@ -45,8 +45,11 @@ The menu's Score screen and MENUF's game-clear results rank a clear through `Men
 the same catalog ranks (#554). Without an open catalog neither awards a rank: each keeps its previous rank, the Score
 screen shows no rank label and MENUF refuses to draw a rank title. MENUF draws a title's words from its 69-entry
 atlas, which `ResultsAtlasEntry` maps from `results-region.<slug>`; a rank naming any other region is refused. The Score
-screen draws the awarded rank's `label` (`Menu::Score::LiveRiskbreakerRankText`), so an authored or edited rank shows
-its own text there.
+screen resolves `label` into owned tokens. Box zero holds its instant base-font layout through
+the overview animation. For earlier extractions rerun `VS.Extract menu-text <datadir>` then
+`VS.Extract ending-results <datadir>` without force. Only an original label matching its
+original ID is replaced with a catalog reference. Custom inline overrides remain authoritative
+and do not have to encode as original bytes ([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
 
 ### 4.8.1 Seeded ending-results cold read
 

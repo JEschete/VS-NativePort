@@ -51,6 +51,7 @@
 #include "Content/ResultImages.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/SaveScreenAssets.hpp"
+#include "Content/ScoreText.hpp"
 #include "Content/SourceStampCache.hpp"
 #include "Content/SystemImages.hpp"
 #include "Content/TargetText.hpp"
@@ -1195,6 +1196,14 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
       }
     }
     store->m_ending_results_ = std::move((**tables).records.ending_results);
+    if (store->m_ending_results_) {
+      const auto* catalog =
+          store->m_save_text_ ? &store->m_save_text_->catalog : nullptr;
+      for (const auto& rank : store->m_ending_results_->ranks) {
+        const auto line = ResolveScoreRank(rank, catalog);
+        if (!line) return std::unexpected(line.error());
+      }
+    }
     store->m_credits_font_ = std::move((**tables).records.credits_font);
     store->m_field_locations_ = std::move((**tables).records.field_locations);
     store->m_puzzle_challenges_ =

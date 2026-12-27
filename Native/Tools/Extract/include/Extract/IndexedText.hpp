@@ -34,6 +34,12 @@ inline constexpr IndexedText kScoreChoiceTable{
     Content::kScoreChoices,
 };
 
+inline constexpr IndexedText kScoreRankTable{
+    0x5D64,
+    384,
+    Content::kScoreRankIds,
+};
+
 template <std::size_t Size>
 struct ScoreColumns {
   std::array<std::string_view, Size> names{};

@@ -172,7 +172,7 @@ void LiveCopyOwnedPageText(LiveResources& resources,
   if (std::ranges::none_of(*page, [](const auto& token) {
         return token.kind == Content::TextTokenKind::kGlyph;
       })) {
-    StartLiveManualText({});
+    StartLivePageText({});
     return;
   }
   auto font = VariableTextFont("manual", *page,
@@ -192,7 +192,7 @@ void LiveCopyOwnedPageText(LiveResources& resources,
     Refuse(layout.error());
     return;
   }
-  StartLiveManualText(std::move(*layout));
+  StartLivePageText(std::move(*layout));
 }
 
 std::uint64_t LiveTopicRefusalCount() { return refusals; }

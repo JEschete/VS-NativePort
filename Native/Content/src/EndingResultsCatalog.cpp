@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "Content/GameTextCodec.hpp"
+#include "Content/ScoreText.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -231,9 +231,8 @@ constexpr std::array kRankColumns{
         .type = ColumnType::kText,
         .references = {},
         .description =
-            "The Score screen's one-line rank label, as game-text markup: "
-            "ordinary characters, {level} for the level glyph, and controls "
-            "such as {font:base}. It must encode as game text.",
+            "A text.* catalog ID or a custom single-line native label. "
+            "Use {level} for the level glyph.",
     },
 };
 
@@ -360,10 +359,12 @@ std::expected<std::vector<RiskbreakerRank>, std::string> RanksFrom(
                                   row.values[kBackgroundColumn]),
                               .label = row.cells[kLabelColumn],
                               .words = {}});
-    if (const auto label = EncodeRiskbreakerRankLabel(ranks.back().second);
-        !label) {
-      return std::unexpected(
-          CellError(row.source, row.line, "label", label.error()));
+    const auto& rank = ranks.back().second;
+    if (!rank.label.starts_with("text.")) {
+      if (const auto label = ResolveScoreRank(rank, nullptr); !label) {
+        return std::unexpected(
+            CellError(row.source, row.line, "label", label.error()));
+      }
     }
   }
   if (ranks.empty()) {
@@ -611,8 +612,32 @@ std::expected<EndingResultsCatalog, std::string> LoadEndingResultsCatalog(
   if (!colors) return std::unexpected(colors.error());
   return FromRows({*regions, *ranks, *words, *colors});
 }
-std::expected<std::vector<std::byte>, std::string> EncodeRiskbreakerRankLabel(
-    const RiskbreakerRank& rank) {
-  return EncodeGameText(rank.label, rank.id);
+std::expected<NativeText, std::string> ResolveScoreRank(
+    const RiskbreakerRank& rank, const NativeTextCatalog* catalog) {
+  std::string_view value = rank.label;
+  NativeText result;
+  if (value.starts_with("text.")) {
+    if (!catalog) {
+      return std::unexpected(rank.id + ": missing rank text catalog");
+    }
+    const auto tokens = catalog->Find(value);
+    if (!tokens) return std::unexpected(tokens.error());
+    result.assign(tokens->begin(), tokens->end());
+  } else {
+    // Pre-catalog CSV overrides can include the original view policy.
+    if (value.starts_with(kRankTextPrefix)) {
+      value.remove_prefix(kRankTextPrefix.size());
+    }
+    auto parsed = ParseNativeText(value, rank.id);
+    if (!parsed) return std::unexpected(parsed.error());
+    result = std::move(*parsed);
+  }
+  if (result.empty() || std::ranges::any_of(result, [](const TextToken& token) {
+        return token.kind == TextTokenKind::kArgument ||
+               token.kind == TextTokenKind::kNewline;
+      })) {
+    return std::unexpected(rank.id + ": expected a single-line rank label");
+  }
+  return result;
 }
 }  // namespace VS::Content

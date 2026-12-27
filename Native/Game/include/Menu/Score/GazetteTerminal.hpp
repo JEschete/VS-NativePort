@@ -2,10 +2,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
+#include "Content/NativeText.hpp"
 #include "Menu/Score/GazetteEncyclopedia.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
@@ -129,9 +132,9 @@ class GazetteHost {
   virtual void LoadAshleyPreview() = 0;
   virtual void InitializeAshleyPose() = 0;
   virtual std::optional<GazettePreviewCamera> PreviewCamera() = 0;
-  virtual GazetteText RankText() = 0;
+  virtual std::expected<Content::NativeText, std::string> RankText() = 0;
   virtual void InitializeRankBox(const GazetteRankBox& placement) = 0;
-  virtual void SetRankText(GazetteText text) = 0;
+  virtual bool SetRankText(const Content::NativeText& text) = 0;
   virtual bool MoveRankBox(int dx, int dy, bool required) = 0;
   virtual void DismissRankBox() = 0;
   virtual std::int32_t UpdateTopMenu(bool initialize) = 0;

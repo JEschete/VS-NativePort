@@ -90,6 +90,12 @@ std::expected<std::string, std::string> DecodeEntry(
   auto decoded = Content::DecodeGameText(entry, id);
   if (!decoded) return std::unexpected(decoded.error());
   auto& markup = decoded->markup;
+  if (id.starts_with("text.riskbreaker-rank.")) {
+    if (!markup.starts_with(Content::kRankTextPrefix)) {
+      return std::unexpected(std::string(id) + ": missing instant rank layout");
+    }
+    markup.erase(0, Content::kRankTextPrefix.size());
+  }
   if (id == Content::kTargetSummary) {
     const auto split = markup.find('\n');
     if (!markup.starts_with(kStart) || split == std::string::npos ||
@@ -110,6 +116,9 @@ std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
     if (!blank.empty()) return blank;
   }
   auto markup = Arguments(table, text, true);
+  if (id.starts_with("text.riskbreaker-rank.")) {
+    markup.insert(0, Content::kRankTextPrefix);
+  }
   if (id == Content::kTargetSummary) {
     const auto split = markup.find('\n');
     if (split == std::string::npos) {
@@ -195,6 +204,8 @@ constexpr auto kMenuSections = std::to_array<MenuSection>({
      std::span(&kStatusTable, 1)},
     {Content::kScoreTextSource, "score-choices", "text.menu.score.choice.",
      std::span(&kScoreChoiceTable, 1)},
+    {Content::kScoreTextSource, "score-ranks", "text.riskbreaker-rank.",
+     std::span(&kScoreRankTable, 1)},
     {Content::kScoreTextSource, "score-records", "text.score.",
      kScoreRecordTables},
 });

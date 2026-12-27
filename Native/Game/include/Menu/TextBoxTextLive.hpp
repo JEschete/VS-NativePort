@@ -23,10 +23,10 @@ void StartLiveNotice(Battle::NoticePages pages, bool targeting);
 void ShowLiveTargetSummary(Battle::NoticePages pages);
 void BindLiveNotice(Battle::NoticePages pages, bool targeting);
 [[nodiscard]] const Battle::NoticePages* LiveSceneNotice();
-void StartLiveManualText(Render::TextLayout layout);
-void BindLiveManualText(Render::TextLayout layout);
-void ClearLiveManualText();
-[[nodiscard]] const Render::TextLayout* LiveManualText();
+void StartLivePageText(Render::TextLayout layout);
+void BindLivePageText(Render::TextLayout layout);
+void ClearLivePageText();
+[[nodiscard]] const Render::TextLayout* LivePageText();
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationItem(
     std::span<const std::uint8_t> message, std::string_view definition);
 void ClearLiveInformationItem();

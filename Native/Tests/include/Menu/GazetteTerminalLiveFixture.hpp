@@ -235,20 +235,17 @@ class TerminalFixture
     if (!score::ReleaseLiveGazetteEnemyData()) std::abort();
   }
 
-  // The rank text box's line, bounded by the open catalog's label of the
-  // screen's rank.
   static shared::EncodedText RankText() {
-    const auto ranks = score::LiveRiskbreakerRanks();
-    const std::size_t rank = score::ScoreScreen().character_rank;
-    if (rank >= ranks.size()) {
-      throw std::runtime_error("rank text box has no catalog rank");
+    const auto* layout = VS::Menu::LivePageText();
+    if (!layout || VS::Menu::textBoxes[0].text != nullptr) {
+      throw std::runtime_error("rank box does not own its native layout");
     }
-    const auto label = content::EncodeRiskbreakerRankLabel(ranks[rank]);
-    if (!label) throw std::runtime_error(label.error());
-    const std::span text(
-        reinterpret_cast<const std::uint8_t*>(VS::Menu::textBoxes[0].text),
-        label->size());
-    return shared::TerminatedText(text);
+    shared::EncodedText result;
+    for (const auto& glyph : layout->glyphs) {
+      result.push_back(
+          static_cast<std::uint8_t>(VS::Render::VariableLayoutCell(glyph)));
+    }
+    return result;
   }
 
   static void UnlockAll() {

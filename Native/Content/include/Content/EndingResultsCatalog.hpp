@@ -129,7 +129,7 @@ struct RiskbreakerRank {
   std::uint8_t minimum_titles = 0;
   std::uint32_t minimum_score = 0;
   std::uint8_t background = 0;  // a ResultsRankScreen() index
-  // The Score screen's rank line, as game-text markup (Docs/pipeline/TEXT.md).
+  // A Score catalog ID or a custom inline native label.
   std::string label;
   // The title's words in reading order, as indexes into the regions.
   std::vector<std::size_t> words;
@@ -181,10 +181,5 @@ struct EndingResultsTexts {
 ParseEndingResultsCatalog(const EndingResultsTexts& texts);
 [[nodiscard]] std::expected<EndingResultsCatalog, std::string>
 LoadEndingResultsCatalog(const CatalogDatabase& database);
-
-// `rank`'s label as the E7-terminated game text the Score screen draws. The
-// catalog refuses a label that does not encode, so a loaded rank always does.
-[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
-EncodeRiskbreakerRankLabel(const RiskbreakerRank& rank);
 
 }  // namespace VS::Content

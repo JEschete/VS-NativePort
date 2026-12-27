@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -215,7 +217,8 @@ class TerminalHost final : public score::GazetteHost {
   Calls calls;
   std::array<std::uint8_t, kObservedBoxBytes> box{};
   std::array<std::uint8_t, score::kTimeTrialCount> delays{};
-  std::vector<std::uint8_t> rank{0x10, 0x20, 0xE7};
+  Content::NativeText rank{{Content::TextTokenKind::kGlyph, "G"},
+                           {Content::TextTokenKind::kGlyph, "W"}};
   std::optional<score::GazettePreviewCamera> preset =
       score::GazettePreviewCamera{320, 107};
   std::optional<int> preview_result = 0;
@@ -245,15 +248,16 @@ class TerminalHost final : public score::GazetteHost {
   std::optional<score::GazettePreviewCamera> PreviewCamera() override {
     return preset;
   }
-  score::GazetteText RankText() override { return rank; }
+  std::expected<Content::NativeText, std::string> RankText() override {
+    return rank;
+  }
   void InitializeRankBox(const score::GazetteRankBox& placement) override {
     calls.push_back({23, 0, 0, placement.x, placement.y, placement.columns,
                      placement.lines, placement.center_x, placement.center_y});
   }
-  void SetRankText(score::GazetteText text) override {
-    Call call{24, 0};
-    AppendText(call, text);
-    calls.push_back(std::move(call));
+  bool SetRankText(const Content::NativeText& text) override {
+    calls.push_back({24, 0, static_cast<std::int64_t>(text.size())});
+    return text == rank;
   }
   bool MoveRankBox(int dx, int dy, bool required) override {
     calls.push_back({25, 0});

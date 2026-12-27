@@ -14,8 +14,7 @@
 #include "Battle/Action.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/EndingResultsCatalog.hpp"
-#include "Content/GameTextCodec.hpp"
-#include "Core/String/GameText.hpp"
+#include "Content/NativeText.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
@@ -548,36 +547,23 @@ TEST_CASE("F02803 the rank text is the open catalog label of the screen's rank",
           "[score-rank-live][F02803]") {
   LiveGlobals globals;
   auto ranks = AuthoredRanks();
-  ranks.at(12).label = "{level}5 Edited Destroyer";
+  ranks.at(12).label = "{level}5{spacing:256}X";
   globals.AuthorRanks(ranks);
-  const auto encoded = [](std::string_view markup) {
-    const auto bytes = VS::Content::EncodeGameText(markup, "test");
-    REQUIRE(bytes);
-    std::vector<std::uint8_t> text;
-    if (bytes) {
-      for (const auto byte : *bytes) {
-        text.push_back(std::to_integer<std::uint8_t>(byte));
-      }
-    }
-    return text;
-  };
   const auto shown = [](std::uint16_t rank) {
     s::ScoreScreen().character_rank = rank;
     const auto text = s::LiveRiskbreakerRankText();
-    return std::vector<std::uint8_t>(text.begin(), text.end());
+    if (!text) FAIL(text.error());
+    return VS::Content::FormatNativeText(*text, "test");
   };
   // A rank with a new id shows its authored label; an edited original shows
   // the edit.
-  CHECK(shown(0) == encoded("{level}0 test-legend"));
-  CHECK(shown(16) == encoded("{level}0 test-rookie"));
-  CHECK(shown(12) == encoded("{level}5 Edited Destroyer"));
-  CHECK(shown(1) ==
-        encoded("{font:base}{glyph-cost:0}{level}16 Grand Master Breaker"));
+  CHECK(shown(0) == "{level}0 test-legend");
+  CHECK(shown(16) == "{level}0 test-rookie");
+  CHECK(shown(12) == "{level}5{spacing:256}X");
+  CHECK(shown(1) == "{level}16 Grand Master Breaker");
   for (const std::uint16_t rank : {18, 0xFFFF}) {
     CAPTURE(rank);
-    const auto text = shown(rank);
-    REQUIRE(text.size() == 1);
-    CHECK(text.front() == VS::Core::String::kGameTextTerminator);
+    CHECK(shown(rank) == "");
   }
 }
 

@@ -14,6 +14,7 @@
 
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/ScoreText.hpp"
 #include "Extract/ConverterBatch.hpp"
 
 namespace VS::Extract {
@@ -72,24 +73,7 @@ constexpr std::uint16_t kAtlasClut = 0x7FF0;
 // Ranks import ten apart, leaving room to insert ranks between them.
 constexpr std::uint32_t kCheckOrderStep = 10;
 
-constexpr std::array<std::string_view, kEndingResultsRankCount> kRankNames{
-    "grand-master-breaker",
-    "grand-paladin",
-    "radiant-knight",
-    "raging-berserker",
-    "dragon-slayer",
-    "courageous-adventurer",
-    "master-gladiator",
-    "blade-master",
-    "mystic-wanderer",
-    "paladin",
-    "spectrebane",
-    "destroyer",
-    "berserker",
-    "daredevil",
-    "gladiator",
-    "normal-agent",
-};
+static_assert(Content::kScoreRankIds.size() == kEndingResultsRankCount);
 
 using source_bytes::Append;
 using source_bytes::Read;
@@ -178,7 +162,10 @@ std::expected<Content::RiskbreakerRank, std::string> RankOf(
       .minimum_titles = static_cast<std::uint8_t>(titles),
       .minimum_score = source.score_thresholds[rank],
       .background = static_cast<std::uint8_t>(rank),
-      .label = source.rank_text[rank].markup,
+      .label =
+          source.rank_text[rank].markup.starts_with(Content::kRankTextPrefix)
+              ? std::string(Content::kScoreRankIds.at(rank))
+              : source.rank_text[rank].markup,
       .words = {}};
   for (std::size_t word = 1; word <= count; ++word) {
     if (label[word] >= kEndingResultsRegionCount) {
@@ -361,13 +348,68 @@ std::expected<void, std::string> DecodeRankText(
   }
   return {};
 }
+std::expected<bool, std::string> UpgradeRankLabels(
+    const std::filesystem::path& root, std::span<const std::byte> rank_text) {
+  const auto bytes = ReadFileBytes(root / Content::kRiskbreakerRanksPath);
+  if (!bytes) return std::unexpected(bytes.error());
+  const std::string csv(reinterpret_cast<const char*>(bytes->data()),
+                        bytes->size());
+  if (!csv.contains(Content::kRankTextPrefix)) return false;
+  EndingResultsSource original;
+  if (auto decoded = DecodeRankText(rank_text, original); !decoded) {
+    return std::unexpected(decoded.error());
+  }
+  auto rows = Content::ParseCsv(csv, Content::kRiskbreakerRanksPath);
+  if (!rows) return std::unexpected(rows.error());
+  if (rows->empty()) return std::unexpected("empty rank table");
+  const auto& header = rows->front().fields;
+  const auto label = std::ranges::find(header, "label");
+  if (header.empty() || header.front() != "id" || label == header.end()) {
+    return std::unexpected("missing rank identity or label column");
+  }
+  const auto column = static_cast<std::size_t>(label - header.begin());
+  bool changed = false;
+  std::vector<std::vector<std::string>> fields;
+  for (auto& row : *rows) {
+    if (row.fields.size() <= column) {
+      return std::unexpected("short rank record");
+    }
+    auto& value = row.fields.at(column);
+    if (value.starts_with(Content::kRankTextPrefix)) {
+      for (std::size_t rank = 0; rank < kEndingResultsRankCount; ++rank) {
+        // Only replace the original label on its original identity. Custom
+        // ranks and edited labels remain explicit overrides, even on reorder.
+        if (row.fields.front() == EndingResultsRankIdentity(rank) &&
+            value == original.rank_text.at(rank).markup) {
+          value = Content::kScoreRankIds.at(rank);
+          changed = true;
+          break;
+        }
+      }
+    }
+    fields.push_back(std::move(row.fields));
+  }
+  if (!changed) return false;
+  const auto upgraded = Content::FormatCsv(fields);
+  const auto schema =
+      Content::FormatTableSchema(Content::RiskbreakerRanksSpec());
+  const std::array files{
+      OutputBytes{Content::kRiskbreakerRanksPath,
+                  std::as_bytes(std::span(upgraded))},
+      OutputBytes{kRanksSchema, std::as_bytes(std::span(schema))}};
+  if (auto written = WriteOutputFiles(root, files); !written) {
+    return std::unexpected(written.error());
+  }
+  return true;
+}
 }  // namespace
 
 std::string EndingResultsRegionIdentity(std::size_t region) {
   return Content::OriginalResultsRegionIdentity(region);
 }
 std::string EndingResultsRankIdentity(std::size_t rank) {
-  return "riskbreaker-rank." + std::string(kRankNames.at(rank));
+  constexpr std::string_view kText = "text.";
+  return std::string(Content::kScoreRankIds.at(rank).substr(kText.size()));
 }
 
 std::expected<EndingResultsSource, std::string> DecodeEndingResultsSource(
@@ -670,15 +712,24 @@ std::expected<TableConversionReport, std::string> ConvertDiscEndingResults(
           "offsets and padding are preserved offline. Not whole ENDING.PRG or "
           "MENU9.PRG conversion.",
       .alias_of = {}};
-  if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
-    return TableConversionReport{.unchanged = 1};
-  }
   auto original =
       std::span(source->bytes)
           .subspan(kEndingResultsSourceOffset, kEndingResultsSourceBytes);
   auto original_text =
       std::span(menu->bytes)
           .subspan(kEndingResultsRankTextOffset, kEndingResultsRankTextBytes);
+  if (batch.reuse) {
+    const auto* old = MatchingOutput(start->previous, root, output);
+    if (old &&
+        std::ranges::find(old->files, Content::kRiskbreakerRanksPath) !=
+            old->files.end() &&
+        std::ranges::find(old->files, kRanksSchema) != old->files.end()) {
+      auto upgraded = UpgradeRankLabels(root, original_text);
+      if (!upgraded) return std::unexpected(upgraded.error());
+      return *upgraded ? TableConversionReport{.converted = 1}
+                       : TableConversionReport{.unchanged = 1};
+    }
+  }
   auto imported = DecodeEndingResults(original, original_text);
   if (!imported) return std::unexpected(imported.error());
   auto rebuilt_text = ReconstructEndingResultsRankText(imported->original);

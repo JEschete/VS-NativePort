@@ -158,7 +158,7 @@ int SetLiveTextBoxText(int box_id, char* text) {
   if (!index.has_value()) return 0;
   if (text != nullptr && *index == kInformationTextBox)
     ClearLiveInformationItem();
-  if (text != nullptr && *index == manual::kPageTextBox) ClearLiveManualText();
+  if (text != nullptr && *index == manual::kPageTextBox) ClearLivePageText();
   LiveTextBoxHost host;
   TextBox box = ReadLiveTextBox(*index);
   const int result = SetTextBoxText(box, host, text);
@@ -166,12 +166,12 @@ int SetLiveTextBoxText(int box_id, char* text) {
   return result;
 }
 
-void StartLiveManualText(Render::TextLayout layout) {
+void StartLivePageText(Render::TextLayout layout) {
   auto box = ReadLiveTextBox(manual::kPageTextBox);
   LiveTextBoxHost host;
   box.flags.speaker_texture = kNoTextBoxSpeaker;
   StartTextBoxText(box, host, nullptr);
-  BindLiveManualText(std::move(layout));
+  BindLivePageText(std::move(layout));
   WriteLiveTextBox(manual::kPageTextBox, box);
 }
 
@@ -279,7 +279,7 @@ void InitLiveInformationTextBox(InformationHeader header) {
 // _dismissAllTextBoxes).
 int DismissAllLiveTextBoxes() {
   ClearLiveInformationItem();
-  ClearLiveManualText();
+  ClearLivePageText();
   LiveTextBoxHost host;
   LiveTextBoxes boxes = ReadLiveTextBoxes();
   const bool all_closed = DismissAllTextBoxes(boxes, host);
@@ -316,7 +316,7 @@ void InitLiveTextBox(int id, int flags, int x, int y, int chars_per_line,
                      int line_count, int center_x, int center_y) {
   const auto index = LiveIndex(id, "InitTextBox");
   if (!index.has_value()) return;
-  if (*index == manual::kPageTextBox) ClearLiveManualText();
+  if (*index == manual::kPageTextBox) ClearLivePageText();
   if (*index == kInformationTextBox) ClearLiveInformationItem();
   TextBox box = ReadLiveTextBox(*index);
   InitTextBox(box, {.flags = flags,
@@ -333,7 +333,7 @@ void InitLiveTextBox(int id, int flags, int x, int y, int chars_per_line,
 int DismissLiveTextBox(int id) {
   const auto index = LiveIndex(id, "DismissTextBox");
   if (!index.has_value()) return 0;
-  if (*index == manual::kPageTextBox) ClearLiveManualText();
+  if (*index == manual::kPageTextBox) ClearLivePageText();
   if (*index == kInformationTextBox) ClearLiveInformationItem();
   LiveTextBoxHost host;
   TextBox box = ReadLiveTextBox(*index);

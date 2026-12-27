@@ -51,6 +51,7 @@ std::expected<void, std::string> ValidateText(
     for (const auto& token : *text) {
       if (token.kind == TextTokenKind::kNewline && id != kTargetSummary &&
           (id.starts_with("text.target.") ||
+           id.starts_with("text.riskbreaker-rank.") ||
            (id.starts_with("text.score.") && !id.ends_with(".help")) ||
            id.starts_with("text.menu.status.equipment."))) {
         return std::unexpected(std::string(id) + ": expected a single line");
@@ -86,6 +87,9 @@ std::expected<void, std::string> ValidateStatusText(
 
 std::expected<void, std::string> ValidateScoreText(
     const NativeTextCatalog& catalog) {
+  if (auto valid = ValidateText(catalog, kScoreRankIds); !valid) {
+    return valid;
+  }
   for (const auto id : kScoreChoices) {
     auto choice = catalog.Find(id);
     if (!choice) return std::unexpected(choice.error());

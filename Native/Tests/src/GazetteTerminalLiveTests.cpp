@@ -341,6 +341,11 @@ TEST_CASE("F02803 Live prepares the real overview rank and actor preview",
   CHECK_FALSE(live::Fixture::RankText().empty());
   CHECK(score::LiveBestiaryGeneration() == 0);
   CHECK(fixture.GuardsIntact());
+  const auto label = live::Fixture::RankText();
+  const content::DataStore::ScopedOverride unavailable;
+  CHECK(live::Fixture::RankText() == label);
+  VS::Menu::DismissLiveTextBox(0);
+  CHECK(VS::Menu::LivePageText() == nullptr);
 }
 
 TEST_CASE(

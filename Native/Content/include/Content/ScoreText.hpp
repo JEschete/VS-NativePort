@@ -2,9 +2,38 @@
 
 #include <array>
 #include <cstddef>
+#include <expected>
+#include <string>
 #include <string_view>
 
+#include "Content/NativeText.hpp"
+
 namespace VS::Content {
+struct RiskbreakerRank;
+inline constexpr std::string_view kRankTextPrefix{
+    "{font:base}{glyph-cost:0}",
+};
+inline constexpr auto kScoreRankIds = std::to_array<std::string_view>({
+    "text.riskbreaker-rank.grand-master-breaker",
+    "text.riskbreaker-rank.grand-paladin",
+    "text.riskbreaker-rank.radiant-knight",
+    "text.riskbreaker-rank.raging-berserker",
+    "text.riskbreaker-rank.dragon-slayer",
+    "text.riskbreaker-rank.courageous-adventurer",
+    "text.riskbreaker-rank.master-gladiator",
+    "text.riskbreaker-rank.blade-master",
+    "text.riskbreaker-rank.mystic-wanderer",
+    "text.riskbreaker-rank.paladin",
+    "text.riskbreaker-rank.spectrebane",
+    "text.riskbreaker-rank.destroyer",
+    "text.riskbreaker-rank.berserker",
+    "text.riskbreaker-rank.daredevil",
+    "text.riskbreaker-rank.gladiator",
+    "text.riskbreaker-rank.normal-agent",
+});
+[[nodiscard]] std::expected<NativeText, std::string> ResolveScoreRank(
+    const RiskbreakerRank& rank, const NativeTextCatalog* catalog);
+
 struct ScoreLabel {
   std::string_view name;
   std::string_view help;

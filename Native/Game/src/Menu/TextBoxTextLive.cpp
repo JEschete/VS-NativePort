@@ -47,9 +47,9 @@ constexpr int kTextSoundGroup = 0x7E;
 
 std::uint64_t textBoxProblems = 0;
 
-struct ManualText {
+struct PageText {
   static constexpr Framework::ProgramSet kPrograms{
-      Framework::MenuProgram::kMenuE};
+      Framework::MenuProgram::kMenuE, Framework::MenuProgram::kMenu9};
   std::optional<Render::TextLayout> layout;
 };
 
@@ -57,7 +57,8 @@ struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu3,
       Framework::MenuProgram::kMenu4,    Framework::MenuProgram::kMenuB,
-      Framework::MenuProgram::kMenuC,    Framework::MenuProgram::kMenuD};
+      Framework::MenuProgram::kMenu9,    Framework::MenuProgram::kMenuC,
+      Framework::MenuProgram::kMenuD};
   std::vector<Render::InlineTextGlyph> glyphs;
   std::string help_id;
   std::vector<std::uint8_t> detail;
@@ -139,16 +140,14 @@ char* PageStart(const TextBoxState& box, const Render::TextPosition& page) {
 
 std::uint64_t RefusedLiveTextBoxCount() noexcept { return textBoxProblems; }
 
-void BindLiveManualText(Render::TextLayout layout) {
-  Framework::ProgramState<ManualText>().layout = std::move(layout);
+void BindLivePageText(Render::TextLayout layout) {
+  Framework::ProgramState<PageText>().layout = std::move(layout);
 }
 
-void ClearLiveManualText() {
-  Framework::ProgramState<ManualText>().layout.reset();
-}
+void ClearLivePageText() { Framework::ProgramState<PageText>().layout.reset(); }
 
-const Render::TextLayout* LiveManualText() {
-  const auto& layout = Framework::ProgramState<ManualText>().layout;
+const Render::TextLayout* LivePageText() {
+  const auto& layout = Framework::ProgramState<PageText>().layout;
   return layout ? &*layout : nullptr;
 }
 
@@ -293,7 +292,7 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
   }
   Render::TextBoxText view = ViewOf(*box);
   if (box == &std::span(textBoxes)[manual::kPageTextBox]) {
-    view.instant_text = LiveManualText();
+    view.instant_text = LivePageText();
   }
   Battle::NoticePages* notice = nullptr;
   if (box == &std::span(textBoxes)[kInformationTextBox]) {

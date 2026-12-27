@@ -7,7 +7,6 @@
 
 #include "Content/BestiaryCatalog.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Core/String/GameText.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
 
 namespace VS::Menu::Score {
@@ -175,17 +174,14 @@ std::optional<std::int32_t> PrepareOverview(GazetteState& state,
   host.InitializeAshleyPose();
   const auto preset = host.PreviewCamera();
   const auto rank = host.RankText();
-  if (!preset.has_value() ||
-      std::ranges::find(rank, Core::String::kGameTextTerminator) ==
-          rank.end()) {
-    return Refuse(host, "overview preview/rank text is missing");
-  }
+  if (!preset.has_value()) return Refuse(host, "overview preview is missing");
+  if (!rank) return Refuse(host, rank.error());
   state.camera = {kOverviewPitch, kOverviewYaw, 0, kOverviewDistance,
                   kOverviewHeight};
   state.initial_camera_distance = preset->distance;
   host.InitializeRankBox(
       {kRankX, kRankY, kRankColumns, kRankLines, kRankX, kRankY});
-  host.SetRankText(rank);
+  if (!host.SetRankText(*rank)) return Refuse(host, "invalid rank layout");
   host.UpdateTopMenu(true);
   state.animation_step = 0;
   Advance(state);

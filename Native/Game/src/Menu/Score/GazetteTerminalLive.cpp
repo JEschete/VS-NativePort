@@ -23,9 +23,9 @@
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingResultsCatalog.hpp"
+#include "Content/ScoreText.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
-#include "Core/String/GameText.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
@@ -46,7 +46,10 @@
 #include "Menu/Score/ScoreRankLive.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
+#include "Menu/VariableText.hpp"
 #include "Render/Display.hpp"
+#include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/Render.hpp"
@@ -91,9 +94,6 @@ struct EnemySession {
 std::optional<GazetteRecordCursor> enemyCursor;
 std::uint64_t bestiaryGeneration = 0;
 std::uint64_t refusals = 0;
-// The rank line, encoded from the ranks catalog; the rank text box borrows it
-// until the next overview encodes another.
-std::vector<std::uint8_t> rankLabel;
 
 // The terminal's statics, MENU9.PRG program state: the enemy list's and
 // screen's animations, and the native bestiary snapshot, which its reload
@@ -137,6 +137,7 @@ void StoreEnemies(const EnemyRows& rows, bool) {
 }
 
 void DetachLegacyInformationText() {
+  Menu::ClearLiveInformationItem();
   auto box = Menu::ReadLiveTextBox(Menu::kInformationTextBox);
   box.text = nullptr;
   box.speed = 0;
@@ -591,19 +592,35 @@ class LiveGazetteHost final : public GazetteHost {
         actor->menu_camera_distance,
         std::bit_cast<std::int16_t>(actor->collision_height)};
   }
-  GazetteText RankText() override { return LiveRiskbreakerRankText(); }
+  std::expected<Content::NativeText, std::string> RankText() override {
+    return LiveRiskbreakerRankText();
+  }
   void InitializeRankBox(const GazetteRankBox& placement) override {
     Publish();
     Menu::InitLiveTextBox(0, 0, placement.x, placement.y, placement.columns,
                           placement.lines, placement.center_x,
                           placement.center_y);
   }
-  void SetRankText(GazetteText text) override {
+  bool SetRankText(const Content::NativeText& text) override {
     Publish();
-    // The rank span borrows the encoded rank line (LiveRiskbreakerRankText).
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    Menu::SetLiveTextBoxText(
-        0, reinterpret_cast<char*>(const_cast<std::uint8_t*>(text.data())));
+    if (text.empty()) {
+      Menu::StartLivePageText({});
+      return true;
+    }
+    const auto font = VariableTextFont(
+        "score.rank", text, Render::LiveVariableFontGlyphWidths(), false);
+    if (!font) {
+      Score::Refuse(font.error());
+      return false;
+    }
+    constexpr Render::TextBox kRankBounds{304, 12, 1};
+    auto layout = Render::LayoutNativeText(text, *font, kRankBounds);
+    if (!layout) {
+      Score::Refuse(layout.error());
+      return false;
+    }
+    Menu::StartLivePageText(std::move(*layout));
+    return true;
   }
   bool MoveRankBox(int dx, int dy, bool required) override {
     Publish();
@@ -914,22 +931,14 @@ class LiveScreenHost final : public GazetteScreenHost {
 };
 }  // namespace
 
-GazetteText LiveRiskbreakerRankText() {
-  static constexpr std::array<std::uint8_t, 1> kNoLabel{
-      Core::String::kGameTextTerminator};
+std::expected<Content::NativeText, std::string> LiveRiskbreakerRankText() {
   const auto ranks = LiveRiskbreakerRanks();
   const std::size_t rank = ScoreScreen().character_rank;
-  if (rank >= ranks.size()) return kNoLabel;
-  const auto label = Content::EncodeRiskbreakerRankLabel(ranks[rank]);
-  if (!label) {
-    Refuse(label.error());
-    return kNoLabel;
-  }
-  rankLabel.assign(label->size(), 0);
-  std::ranges::transform(*label, rankLabel.begin(), [](std::byte byte) {
-    return std::to_integer<std::uint8_t>(byte);
-  });
-  return rankLabel;
+  if (rank >= ranks.size()) return Content::NativeText{};
+  const auto* store = Content::DataStore::Get();
+  return Content::ResolveScoreRank(
+      ranks[rank],
+      store && store->SaveText() ? &store->SaveText()->catalog : nullptr);
 }
 
 // decomp: setEnemyDescription (src/MENU/MENU9.PRG/238.c:1419; was

@@ -63,7 +63,7 @@
     {
       "name": "label",
       "type": "text",
-      "description": "The Score screen's one-line rank label, as game-text markup: ordinary characters, {level} for the level glyph, and controls such as {font:base}. It must encode as game text."
+      "description": "A text.* catalog ID or a custom single-line native label. Use {level} for the level glyph."
     }
   ]
 }

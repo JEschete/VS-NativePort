@@ -151,11 +151,11 @@ TEST_CASE("Manual page text remains alive until the textbox renders it",
   VS::Menu::manual::LiveCopyOwnedPageText(resources, scroll);
   resources.help_page.reset();
   ReuseReturnedStack();
-  const auto* layout = VS::Menu::LiveManualText();
+  const auto* layout = VS::Menu::LivePageText();
   if (!layout) FAIL("Manual layout missing");
   CHECK(layout->glyphs.size() == (scroll == 0 ? 20 : 4));
   CHECK(layout->glyphs.at(2).y == 13);
   CHECK(VS::Menu::LiveTextBox(0)->text == nullptr);
-  VS::Menu::ClearLiveManualText();
+  VS::Menu::ClearLivePageText();
   *VS::Menu::LiveTextBox(0) = saved_box;
 }

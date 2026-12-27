@@ -518,7 +518,7 @@ struct LivePageFixture {
   LivePageFixture(LivePageFixture&&) = delete;
   LivePageFixture& operator=(LivePageFixture&&) = delete;
   ~LivePageFixture() {
-    VS::Menu::ClearLiveManualText();
+    VS::Menu::ClearLivePageText();
     *VS::Menu::LiveTextBox(0) = saved_box;
   }
 
@@ -604,7 +604,7 @@ TEST_CASE("Live page text hands the composed page to text box zero",
   LivePageFixture fixture;
   fixture.Load(Lines(12));
   manual::LiveCopyOwnedPageText(fixture.resources, 10);
-  const auto* layout = VS::Menu::LiveManualText();
+  const auto* layout = VS::Menu::LivePageText();
   if (!layout) FAIL("No manual layout");
   REQUIRE(layout->glyphs.size() == 4);
   CHECK(VS::Render::VariableLayoutCell(layout->glyphs.front()) ==
@@ -621,7 +621,7 @@ TEST_CASE("Live page text refuses a missing help page untouched",
   manual::LiveCopyOwnedPageText(fixture.resources, 0);
   CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
   CHECK(VS::Menu::LiveTextBox(0)->text == before);
-  CHECK(VS::Menu::LiveManualText() == nullptr);
+  CHECK(VS::Menu::LivePageText() == nullptr);
 }
 
 TEST_CASE(
@@ -633,7 +633,7 @@ TEST_CASE(
                   {.identity = "A"}};
   fixture.Load({wide, {}, {{.identity = "B"}}});
   manual::LiveCopyOwnedPageText(fixture.resources, 0);
-  const auto* layout = VS::Menu::LiveManualText();
+  const auto* layout = VS::Menu::LivePageText();
   if (!layout) FAIL("No manual layout");
   REQUIRE(layout->glyphs.size() == 2);
   CHECK(layout->glyphs.front().x == 256);
@@ -643,10 +643,10 @@ TEST_CASE(
   const auto refused = manual::LiveTopicRefusalCount();
   manual::LiveCopyOwnedPageText(fixture.resources, 0);
   CHECK(manual::LiveTopicRefusalCount() == refused + 1);
-  CHECK(VS::Menu::LiveManualText() == layout);
+  CHECK(VS::Menu::LivePageText() == layout);
   std::array<char, 1> other{static_cast<char>(VS::Render::kTextTerminator)};
   VS::Menu::SetLiveTextBoxText(0, other.data());
-  CHECK(VS::Menu::LiveManualText() == nullptr);
+  CHECK(VS::Menu::LivePageText() == nullptr);
 }
 
 TEST_CASE("Live page text refuses a negative scroll position untouched",
@@ -658,5 +658,5 @@ TEST_CASE("Live page text refuses a negative scroll position untouched",
   manual::LiveCopyOwnedPageText(fixture.resources, -10);
   CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
   CHECK(VS::Menu::LiveTextBox(0)->text == before);
-  CHECK(VS::Menu::LiveManualText() == nullptr);
+  CHECK(VS::Menu::LivePageText() == nullptr);
 }

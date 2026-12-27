@@ -580,6 +580,40 @@ std::string OriginalScore(const ImportedTextFixture& fixture) {
 }
 }  // namespace
 
+TEST_CASE(
+    "Rank lines reconstruct the whole table and bind independently by identity",
+    "[score-text][extract]") {
+  ImportedTextFixture fixture;
+  const auto file = OriginalScore(fixture);
+  const auto& table = notices::kScoreRankTable;
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  CHECK(std::ranges::equal(Required(notices::EncodeIndexedText(table, strings)),
+                           Bytes(file).subspan(table.offset, table.bytes)));
+  const std::array edits{"raging-berserker", "grand-paladin",
+                         "master-gladiator", "grand-master-breaker",
+                         "destroyer"};
+  for (const auto key : edits) {
+    strings[std::string("text.riskbreaker-rank.") + key] =
+        std::string("{level}9 ") + key;
+  }
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto key : edits) {
+    text::RiskbreakerRank rank;
+    rank.id = std::string("riskbreaker-rank.") + key;
+    rank.label = "text." + rank.id;
+    const auto line = Required(text::ResolveScoreRank(rank, &catalog));
+    CHECK(Required(text::FormatNativeText(line, rank.id)) ==
+          std::string("{level}9 ") + key);
+  }
+  strings[text::kScoreRankIds.front()] = "one\ntwo";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+}
+
 TEST_CASE("Original Score record fields reconstruct independent sections",
           "[score-text][extract]") {
   ImportedTextFixture fixture;

@@ -19,6 +19,7 @@
 #include "Content/EndingResultsCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ResultImages.hpp"
+#include "Content/ScoreText.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EndingResultsConversion.hpp"
@@ -548,7 +549,7 @@ TEST_CASE("Ending results tables refuse what the screen cannot draw",
                       "{level1 Test Agent")
             .contains("riskbreaker-ranks.csv:3: column 'label': "
                       "riskbreaker-rank.test-agent: text byte 0: unclosed "
-                      "markup"));
+                      "control"));
 }
 
 TEST_CASE("Ending results tables carry each rank's edited Score screen label",
@@ -561,7 +562,8 @@ TEST_CASE("Ending results tables carry each rank's edited Score screen label",
   if (!parsed) return;
   REQUIRE(parsed->ranks.size() == 2);
   CHECK(parsed->ranks[1].label == "{star}Edited Agent");
-  const auto encoded = content::EncodeRiskbreakerRankLabel(parsed->ranks[1]);
+  const auto& rank = parsed->ranks[1];
+  const auto encoded = content::EncodeGameText(rank.label, rank.id);
   REQUIRE(encoded);
   if (encoded) CHECK(encoded->size() == 14);
   CHECK(CatalogTexts(*parsed).ranks == edited.ranks);
@@ -676,6 +678,38 @@ TEST_CASE(
   if (repeat) CHECK(repeat->unchanged == 1);
 }
 
+TEST_CASE(
+    "Rank upgrade replaces only a matching original label and keeps authored "
+    "overrides",
+    "[ending-results-catalog][extract]") {
+  const auto rank = ConfiguredRankText();
+  if (rank.empty()) SKIP("configured MENU9.PRG unavailable");
+  VS::test_support::ScratchDataRoot root("test-rank-upgrade");
+  Source(root, "source");
+  const auto data = root.Root() / "source";
+  auto menu = ReadText(data / "disc/MENU/MENU9.PRG");
+  std::memcpy(menu.data() + extract::kEndingResultsRankTextOffset, rank.data(),
+              rank.size());
+  root.Write("source/disc/MENU/MENU9.PRG", menu);
+  REQUIRE(extract::ConvertDiscEndingResults(data, false));
+  const auto csv = data / content::kRiskbreakerRanksPath;
+  const auto generated = ReadText(csv);
+  const auto first = content::kScoreRankIds.front();
+  const auto last = content::kScoreRankIds.back();
+  const auto original = ConfiguredImport();
+  auto previous =
+      Replaced(generated, first, original.original.rank_text.front().markup);
+  previous = Replaced(previous, last, "{font:base}{glyph-cost:0}Custom");
+  root.Write("source/catalogs/ending/riskbreaker-ranks.csv", previous);
+  REQUIRE(extract::ConvertDiscEndingResults(data, false));
+  const auto upgraded = ReadText(csv);
+  CHECK(upgraded ==
+        Replaced(generated, last, "{font:base}{glyph-cost:0}Custom"));
+  const auto stamp = std::filesystem::last_write_time(csv);
+  REQUIRE(extract::ConvertDiscEndingResults(data, false));
+  CHECK(std::filesystem::last_write_time(csv) == stamp);
+}
+
 TEST_CASE("Ending results converter output opens in the data store",
           "[ending-results-catalog]") {
   VS::test_support::ScratchDataRoot root("test-ending-results");
@@ -780,7 +814,9 @@ TEST_CASE(
     const auto& row = imported.definitions.ranks[rank];
     INFO(row.id);
     CHECK(row.id == originals.ranks[rank].id);
-    CHECK(row.label == originals.ranks[rank].label);
+    CHECK(row.label == "text." + row.id);
+    CHECK(imported.original.rank_text.at(rank).markup ==
+          originals.ranks[rank].label);
     // Each label is padded to the next halfword with one EB.
     const auto& padding = imported.original.rank_text.at(rank).padding;
     CHECK(

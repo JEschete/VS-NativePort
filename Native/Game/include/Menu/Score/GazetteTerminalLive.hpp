@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Menu/Score/GazetteEncyclopedia.hpp"
@@ -42,10 +44,10 @@ int UpdateLiveOwnedGazetteScreen(Framework::Context& framework,
 
 [[nodiscard]] std::uint64_t LiveGazetteTerminalRefusals() noexcept;
 // The overview's rank line: the label of the catalog rank that
-// ScoreScreen().character_rank names, encoded as game text and valid until the
-// next call. A rank outside the catalog (or no open catalog) gets an empty
-// line, so the overview still opens.
-[[nodiscard]] GazetteText LiveRiskbreakerRankText();
+// ScoreScreen().character_rank names. A rank outside the catalog gets an
+// empty line, so the overview still opens.
+[[nodiscard]] std::expected<Content::NativeText, std::string>
+LiveRiskbreakerRankText();
 [[nodiscard]] bool BeginLiveBestiary();
 [[nodiscard]] bool FinishLiveBestiary();
 [[nodiscard]] std::uint64_t LiveBestiaryGeneration();

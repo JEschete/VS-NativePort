@@ -947,7 +947,7 @@ struct LiveManualFixture {
   LiveManualFixture(LiveManualFixture&&) = delete;
   LiveManualFixture& operator=(LiveManualFixture&&) = delete;
   ~LiveManualFixture() {
-    VS::Menu::ClearLiveManualText();
+    VS::Menu::ClearLivePageText();
     fw::ResetLiveMainMenuStatics();
     VS::Battle::hudHidden = saved_hud_hidden;
     VS::Battle::hudSlideOffset = saved_hud_slide;
@@ -1250,8 +1250,8 @@ TEST_CASE("F04161 LiveCleanupOwnedResources releases the page and art",
   HoldPage(fixture.resources, std::move(page));
   fixture.resources.help_art =
       VS::Content::HelpArt{.tiles = {{.slot = 3, .words = {}}}, .cluts = {}};
-  VS::Menu::StartLiveManualText({});
-  REQUIRE(VS::Menu::LiveManualText() != nullptr);
+  VS::Menu::StartLivePageText({});
+  REQUIRE(VS::Menu::LivePageText() != nullptr);
   fixture.screen.step = manual::kScreenShow;
   VS::Menu::LiveTextBox(manual::kPageTextBox)->state = 1;
 
@@ -1259,7 +1259,7 @@ TEST_CASE("F04161 LiveCleanupOwnedResources releases the page and art",
 
   CHECK(HoldsNoPage(fixture.resources));
   CHECK_FALSE(fixture.resources.help_art.has_value());
-  CHECK(VS::Menu::LiveManualText() == nullptr);
+  CHECK(VS::Menu::LivePageText() == nullptr);
   CHECK(VS::Menu::LiveTextBox(manual::kPageTextBox)->state == 0);
 }
 
@@ -1600,13 +1600,13 @@ TEST_CASE("F04163 LiveUpdateHelpPages composes the text from the new line",
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);
   // Lines 11 to 20: the page text is composed from the new position.
-  const auto* layout = VS::Menu::LiveManualText();
+  const auto* layout = VS::Menu::LivePageText();
   if (!layout) FAIL("Manual layout missing");
   REQUIRE(layout->glyphs.size() == 20);
   CHECK(VS::Render::VariableLayoutCell(layout->glyphs.front()) ==
         VS::Content::VariableFontCell("L"));
   CHECK(layout->glyphs.back().y == 9 * 13);
-  VS::Menu::ClearLiveManualText();
+  VS::Menu::ClearLivePageText();
 }
 
 // #550: an owned screen draws its page content from its own resources.

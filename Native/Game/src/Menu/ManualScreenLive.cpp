@@ -276,7 +276,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
     return resources_.help_page.has_value();
   }
   void ReleaseHelpPage() override {
-    if (resources_.help_page) ClearLiveManualText();
+    if (resources_.help_page) ClearLivePageText();
     resources_.help_page.reset();
     resources_.illustration_blinks.clear();
     resources_.line_blinks.clear();
