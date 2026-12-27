@@ -127,7 +127,6 @@ constexpr int kCombineHoistRow = 5;
 constexpr int kCombineSubtitleRow = 15;
 constexpr int kCategoryRowInfo = 0x23D;
 constexpr int kMinimumIngredients = 2;
-constexpr int kFewItemsStride = 4;
 
 // _combineBladeMenu's steps (the shield and armor menus share them).
 enum CombineStep : std::uint8_t {
@@ -831,8 +830,9 @@ bool ShowCombinationRows(Context& context) {
         context.host.Refuse("combination row references a missing ingredient");
         return false;
       }
-      row = &context.host.SetMenuItem(placement,
-                                      Menu12Text(context, Kind::kEmptyText));
+      row = context.host.ItemRows().SetMenuItemLabel(
+          placement, SetupText(context, Kind::kEmptyText));
+      if (!row) return false;
       row->font_color = 1;
     }
     row->state = RowState::kSlideX;
@@ -859,11 +859,12 @@ int ReturnIngredient(Context& context) {
   menu.row = static_cast<std::uint8_t>(slot);
   Kind::Ids(combination)[static_cast<std::size_t>(slot - 1)].reset();
   Kind::Preview(context, slot);
-  MenuRow& row =
-      context.host.SetMenuItem(IngredientPlacement(slot, kIngredientX),
-                               Menu12Text(context, Kind::kEmptyText));
-  row.selected = 1;
-  row.font_color = 1;
+  auto* row = context.host.ItemRows().SetMenuItemLabel(
+      IngredientPlacement(slot, kIngredientX),
+      SetupText(context, Kind::kEmptyText));
+  if (!row) return LeaveItemSelection(context, true);
+  row->selected = 1;
+  row->font_color = 1;
   const typename Kind::Record& buffer = Kind::Buffer(combination);
   const auto definition = Kind::Definition(buffer);
   auto* result = SetCombinationResultRow(context, Kind::kItemType, definition);
@@ -879,15 +880,14 @@ int ReturnIngredient(Context& context) {
 template <typename Kind>
 void ShowCombinationMessage(Context& context, int row) {
   CombinationState& combination = context.state.combination;
-  std::span<const std::uint8_t> message =
-      Menu12Text(context, Kind::kSelectText);
+  auto message = SetupText(context, Kind::kSelectText);
   const typename Kind::Record* record = nullptr;
   if (row == 0) {
     if (!Kind::Definition(Kind::Buffer(combination)).empty()) {
       record = &Kind::Buffer(combination);
     }
   } else if (row == kOkRow) {
-    message = Menu12Text(context, menu12::kPressOk);
+    message = SetupText(context, menu12::kPressOk);
   } else if (row <= kIngredientCount) {
     record = Ingredient<Kind>(context, row);
   }
@@ -897,7 +897,7 @@ void ShowCombinationMessage(Context& context, int row) {
     ShowPartInformation(context, text, buffer, message);
     return;
   }
-  context.host.SetInformationMessage(message);
+  context.host.ShowItemHelp(message, {});
 }
 
 // The screen's rows' marks, the information box and the cursor.
@@ -1033,9 +1033,10 @@ void AskCombination(Context& context) {
     in_use = (record != nullptr && id && Kind::InUse(context, *record, *id)) ||
              in_use;
   }
-  context.host.SetInformationMessage(
-      Menu12Text(context, in_use ? menu12::kCancelCombineConfirm
-                                 : menu12::kAttachmentConfirm));
+  context.host.ShowItemHelp(
+      SetupText(context, in_use ? menu12::kCancelCombineConfirm
+                                : menu12::kAttachmentConfirm),
+      {});
   menu.step = kCombineAnswer;
 }
 
@@ -1180,12 +1181,11 @@ void CreateCombinationRows(Context& context, CategoryState& menu) {
   for (std::size_t i = 0; i < kRecipeKindCount; ++i) {
     const int kind = static_cast<int>(i);
     const int count = CountCombinationIngredients(context, kind);
-    texts[i].name = Menu12Entry(context, kind + menu12::kBladeIndex);
-    texts[i].description =
-        count < kMinimumIngredients
-            ? Menu12Entry(context,
-                          menu12::kNoItemsIndex - (count * kFewItemsStride))
-            : Menu12Entry(context, kind + menu12::kCombineBladesIndex);
+    texts[i].name_id = SetupText(context, kind + menu12::kBlade);
+    texts[i].help_id = count < kMinimumIngredients
+                           ? SetupText(context, count == 0 ? menu12::kNoItems
+                                                           : menu12::kOneItem)
+                           : SetupText(context, kind + menu12::kCombineBlades);
     types[i] = count < kMinimumIngredients ? 1 : 0;
   }
   CreateCategoryRows(context, menu, kCategoryRowInfo, texts, types);
@@ -1463,9 +1463,8 @@ MenuRow* SetCombinationResultRow(Context& context, int item_type,
                                  std::string_view definition) {
   auto* row =
       definition.empty()
-          ? &context.host.SetMenuItem(
-                kResultRow,
-                Menu12Entry(context, item_type + menu12::kNewBladeIndex))
+          ? context.host.ItemRows().SetMenuItemLabel(
+                kResultRow, SetupText(context, item_type + menu12::kNewBlade))
           : context.host.ItemRows().SetDefinitionRow(kResultRow, definition);
   if (row) row->selected = 1;
   return row;

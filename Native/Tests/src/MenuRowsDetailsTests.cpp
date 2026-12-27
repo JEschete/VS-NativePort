@@ -1368,7 +1368,6 @@ TEST_CASE("Live item row statics reset the hand table",
           "[menu][menu-rows-details]") {
   auto* const saved_names = VS::Menu::Framework::ItemNames();
   auto* const saved_help = VS::Menu::Framework::itemHelp;
-  auto* const saved_menu12 = VS::Menu::Framework::menu12Text;
   const fw::WeaponHandTable saved_hands = fw::BladeCategoryHands();
   fw::BladeCategoryHands()[0] = 9;
   fw::EndProgramState(fw::MenuProgram::kMainMenu);
@@ -1377,7 +1376,6 @@ TEST_CASE("Live item row statics reset the hand table",
   CHECK(VS::Menu::Framework::ItemNames() == nullptr);
   VS::Menu::Framework::ItemNames() = saved_names;
   VS::Menu::Framework::itemHelp = saved_help;
-  VS::Menu::Framework::menu12Text = saved_menu12;
   fw::BladeCategoryHands() = saved_hands;
 }
 

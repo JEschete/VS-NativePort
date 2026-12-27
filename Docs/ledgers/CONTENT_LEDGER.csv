@@ -3454,7 +3454,7 @@ MENU/MCDATA.BIN,3040,"menu image, text or table",Extract::DecodeSaveScreen,save-
 MENU/MCMAN.BIN,3014,"menu image, text or table",,,,pending,unconverted,"partial text.ui.save (save-text-json; MCMAN entries 36/37 only; 25 native-owned status messages); partial text.ui.save-screen (save-screen; MCMAN entries 0-40, the screen messages; the location names (entries 41-136) and padding preserved offline only); shared native text catalog; source importers account for byte coverage; converts under #498, #500, #648"
 MENU/MENU0.PRG,16913,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENU1.PRG,7494,program overlay data,,,,pending,unconverted,"converts under #500, #502"
-MENU/MENU12.BIN,2448,"menu image, text or table",,,,pending,unconverted,"converts under #498, #500, #648"
+MENU/MENU12.BIN,2448,"menu image, text or table",Extract::DecodeIndexedText,text-catalog-json,text/strings.en.json;text/strings.import.json,pass,converted,text.catalog.en: Shared native text; per-ID contributor ownership is recorded in strings.import.json. Authored values live only in strings.en.json.
 MENU/MENU2.PRG,10528,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENU3.PRG,28520,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENU4.PRG,23048,program overlay data,,,,pending,unconverted,"dependency of text.catalog.en; converts under #500, #502"

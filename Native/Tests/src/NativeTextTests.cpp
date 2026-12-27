@@ -566,6 +566,21 @@ TEST_CASE("Target descriptions bind edited status policy and numeric roles",
 }
 
 namespace {
+std::string OriginalSetup(const ImportedTextFixture& fixture) {
+  const auto path = std::filesystem::path("Native") / "data" / "disc" /
+                    text::kSetupTextSource;
+  if (!std::filesystem::exists(path)) SKIP("No extracted Setup text");
+  const auto file = VS::test_support::ReadTestFile(path);
+  fixture.Write("disc/MENU/MENU12.BIN", Bytes(file));
+  fixture.Write(
+      "files.tsv",
+      Bytes(fixture.Read("files.tsv") +
+            std::format("500\t{}\traw\tMENU/MENU12.BIN\n", file.size())));
+  const auto published = notices::ConvertMenuText(fixture.root, false);
+  if (!published) FAIL(published.error());
+  return file;
+}
+
 std::string OriginalScore(const ImportedTextFixture& fixture) {
   const auto path = std::filesystem::path("Native") / "data" / "disc" /
                     text::kScoreTextSource;
@@ -579,6 +594,66 @@ std::string OriginalScore(const ImportedTextFixture& fixture) {
   return file;
 }
 }  // namespace
+
+TEST_CASE(
+    "Setup strings reconstruct the complete MENU12 file including the repair "
+    "wait",
+    "[setup-text][extract]") {
+  ImportedTextFixture fixture;
+  const auto original = OriginalSetup(fixture);
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto& strings = base.at("strings");
+  CHECK(std::ranges::equal(
+      Required(notices::EncodeIndexedText(notices::kSetupTable, strings)),
+      Bytes(original)));
+  CHECK(
+      strings.at(text::kRepairComplete).get<std::string>().find("{confirm}") ==
+      std::string::npos);
+  auto damaged = original;
+  const auto wait = damaged.find('\xE6');
+  REQUIRE(wait != std::string::npos);
+  damaged.at(wait) = 1;
+  CHECK_FALSE(notices::DecodeIndexedText(notices::kSetupTable, Bytes(damaged)));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto id :
+       {"text.setup.attach.weapon.slots", "text.setup.attach.shield.slots"}) {
+    const auto tokens = Required(catalog.Find(id));
+    CHECK_FALSE(text::BindNativeText(tokens, {}, id));
+    const auto line =
+        Required(text::BindNativeText(tokens, {{"slot-count", 12}}, id));
+    CHECK(Required(text::FormatNativeText(line, id)).contains("12"));
+  }
+}
+
+TEST_CASE(
+    "Workshop label and warning edits retain independent roles across reimport",
+    "[setup-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalSetup(fixture);
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  const std::array edits{
+      std::pair{"text.setup.disassemble.weapon.equipped", "Equipped weapon"},
+      std::pair{"text.setup.placeholder.grips.help", "Choose the grip"},
+      std::pair{"text.setup.combine.result.shield", "Forged shield"},
+      std::pair{"text.setup.restriction.no-weapons", "No weapons available"}};
+  for (const auto& [key, value] : edits) strings[key] = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [key, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(key)), key)) ==
+          value);
+  }
+  for (const auto key : {"text.setup.reserved.before-single-item",
+                         "text.setup.attach.shield.slots"}) {
+    auto invalid = base;
+    invalid["strings"][key] = "Invalid";
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(invalid)));
+    CHECK_FALSE(text::DataStore::Open(fixture.root));
+    CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+  }
+}
 
 TEST_CASE(
     "Rank lines reconstruct the whole table and bind independently by identity",

@@ -711,6 +711,28 @@ class LiveHost final : public Host {
     }
   }
 
+  void ShowSlotCount(std::string_view id, int count) override {
+    const auto* catalog = TextCatalog();
+    if (!catalog) {
+      Refuse("missing gem slot text catalog");
+      return;
+    }
+    const auto text = catalog->Find(id);
+    if (!text) {
+      Refuse(text.error());
+      return;
+    }
+    const auto line =
+        Content::BindNativeText(*text, {{"slot-count", count}}, id);
+    if (!line) {
+      Refuse(line.error());
+      return;
+    }
+    if (auto shown = ShowLiveInformationText(id, *line); !shown) {
+      Refuse(shown.error());
+    }
+  }
+
   void DismissInformationBox() override {
     VS::Menu::DismissLiveTextBox(kInformationBox);
   }

@@ -23,6 +23,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/SetupText.hpp"
 #include "Content/VariableFont.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Input/Actions.hpp"
@@ -299,6 +300,9 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
     auto& current = Framework::ProgramState<InformationItem>();
     view.item_name = current.glyphs;
     view.instant_text = LiveInformationHelp();
+    if (view.instant_text && current.help_id == Content::kRepairComplete) {
+      view.wait_for_page = true;
+    }
     if (current.notice) {
       notice = &*current.notice;
       view.instant_text = &notice->current;

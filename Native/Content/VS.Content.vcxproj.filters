@@ -765,6 +765,9 @@
     <ClInclude Include="include\Content\SeqFile.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\SetupText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\ShpFile.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

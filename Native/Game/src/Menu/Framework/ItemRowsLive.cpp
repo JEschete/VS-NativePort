@@ -44,7 +44,6 @@ namespace {
 // The typed constants name the disc's tables.
 static_assert(kItemNamesBytes == Locate("MENU/ITEMNAME.BIN").size);
 static_assert(kItemHelpBytes == Locate("MENU/ITEMHELP.BIN").size);
-static_assert(kMenu12Bytes == Locate("MENU/MENU12.BIN").size);
 static_assert(kRowDescriptionBufferBytes == kStringBufferBytes);
 static_assert(item_text::kBattleKnifeDesc ==
               itemhelp_text::index::kBattleKnifeDesc);
@@ -190,7 +189,7 @@ void FormatItemRow(Formatter format, const Item* item, char* menu_text[],
   *row_type = static_cast<int>(text.row_type);
 }
 
-// The ITEMNAME/ITEMHELP/MENU12 block and its read.
+// The ITEMNAME/ITEMHELP block and its read.
 class LiveItemTextLoadHost final : public ItemTextLoadHost {
  public:
   void Refuse(std::string_view what) override { Warn(what); }
@@ -204,9 +203,7 @@ class LiveItemTextLoadHost final : public ItemTextLoadHost {
     }
     ItemNames() = static_cast<ItemNameRows>(block);
     itemHelp = reinterpret_cast<std::uint16_t*>(Bytes(block) + kItemNamesBytes);
-    menu12Text = reinterpret_cast<std::uint16_t*>(
-        Bytes(block) + kItemNamesBytes + kItemHelpBytes);
-    // The three files are contiguous on the disc.
+    // The two files are contiguous on the disc.
     const VS::Content::DiscFile file{.lba = Locate("MENU/ITEMNAME.BIN").lba,
                                      .size = static_cast<int>(kItemTextBytes)};
     itemTextRequest = Content::AllocateLiveDiscRequest(&file);
@@ -503,4 +500,4 @@ int UnloadLiveItemTextWhenReady() {
 std::uint16_t* VS::Menu::Framework::itemHelp = nullptr;
 // decomp: vs_mainMenu_menu12Text (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/58EC.c:48)
-std::uint16_t* VS::Menu::Framework::menu12Text = nullptr;
+// The Setup screen uses the shared text catalog.

@@ -259,7 +259,6 @@ struct Fixture {
   ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
       VS::Menu::Framework::ItemNames()};
   ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
-  ValueRestore<std::uint16_t*> saved_menu12{VS::Menu::Framework::menu12Text};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
       VS::Menu::Framework::SessionMenuMemory()};
   ValueRestore<VS::Menu::StringContext> saved_context{
@@ -475,8 +474,6 @@ struct Fixture {
         static_cast<char (*)[fw::kItemNameRowBytes]>(text);
     VS::Menu::Framework::itemHelp =
         reinterpret_cast<std::uint16_t*>(bytes.data() + fw::kItemNamesBytes);
-    VS::Menu::Framework::menu12Text = reinterpret_cast<std::uint16_t*>(
-        bytes.data() + fw::kItemNamesBytes + fw::kItemHelpBytes);
     std::fill_n(VS::Menu::Framework::itemHelp,
                 equipment_detail_tests::kHelpEntries, std::uint16_t{4000});
     VS::Menu::Framework::itemHelp[4000] = 0xE751;

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Content/MaterialCatalog.hpp"
+#include "Content/SetupText.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/Inventory.hpp"
 #include "Menu/Setup/Assembly.hpp"
@@ -30,10 +31,6 @@ using Framework::RowText;
 using Items::ItemCategory;
 
 constexpr std::uint8_t kTerminator = Render::kTextTerminator;
-constexpr std::size_t kMenu12OffsetBytes = 2;
-constexpr std::size_t kByteBits = 8;
-// An offset no MENU12 block reaches: a refused entry's.
-constexpr std::size_t kMissingOffset = static_cast<std::size_t>(-1) / 4;
 
 // The rows slide in from the right edge; the lists step 16 lines a row.
 constexpr int kOffscreenX = 320;
@@ -436,22 +433,21 @@ void ShowListRow(Context& context) {
 }
 
 void ListEquipment(Context& context, EquipmentRows& rows, bool is_shield,
-                   std::size_t description_offset) {
+                   std::size_t description_role) {
   context.state.available_items.assign(1, std::nullopt);
   for (const Items::ItemHandle item :
        OrderedItems(context, is_shield ? ItemCategory::kShield
                                        : ItemCategory::kWeapon)) {
     FormatEquipmentRow(context, rows, is_shield, item,
                        rows.descriptions[rows.count]);
-    rows.texts[rows.count].description =
-        Menu12Text(context, description_offset);
+    rows.texts[rows.count].description = {};
+    rows.texts[rows.count].help_id = SetupText(context, description_role);
     if (is_shield) {
       const auto* shield = context.host.Inventory().Shield(item);
       if (shield == nullptr) continue;
       if (std::ranges::none_of(
               shield->gems, [](const auto& gem) { return gem.has_value(); })) {
-        rows.texts[rows.count].description =
-            Menu12Text(context, menu12::kNoGems);
+        rows.texts[rows.count].help_id = SetupText(context, menu12::kNoGems);
         rows.types[rows.count] |= 1;
       }
     }
@@ -532,21 +528,21 @@ void CreateTopRows(Context& context) {
   for (std::size_t i = 0; i < texts.size(); ++i) {
     const int entry = static_cast<int>(i) * 2;
     texts[i] = {
-        .name = Menu12Entry(context, entry + menu12::kAssembleWeaponsIndex),
-        .description =
-            Menu12Entry(context, entry + menu12::kAssembleWeaponsDescIndex)};
+        .name = {},
+        .description = {},
+        .name_id = SetupText(context, entry + menu12::kAssembleWeapons),
+        .help_id = SetupText(context, entry + menu12::kAssembleWeaponsDesc)};
     types[i] = 0;
   }
   const int weapons = Items::Inventory::CountItems(ItemCategory::kWeapon,
                                                    context.host.Inventory());
   if (weapons >= context.host.Inventory().Policy().Capacity(
                      Items::InventoryTable::kWeapon)) {
-    texts[kTopRowAssemble].description =
-        Menu12Text(context, menu12::kWeaponsFull);
+    texts[kTopRowAssemble].help_id = SetupText(context, menu12::kWeaponsFull);
     types[kTopRowAssemble] = 1;
   }
   if (weapons == 0) {
-    texts[kTopRowRename].description = Menu12Text(context, menu12::kNoWeapons);
+    texts[kTopRowRename].help_id = SetupText(context, menu12::kNoWeapons);
     types[kTopRowRename] = 1;
   }
   const int workshop = context.host.CurrentWorkshop();
@@ -554,7 +550,7 @@ void CreateTopRows(Context& context) {
   if (workshop == 0) {
     // Only disassembly, renaming and gem attachment work outside a workshop.
     for (const TopRow row : {kTopRowRepair, kTopRowCombine, kTopRowAssemble}) {
-      texts[row].description = Menu12Text(context, menu12::kNotInWorkshop);
+      texts[row].help_id = SetupText(context, menu12::kNotInWorkshop);
       types[row] = 1;
     }
   }
@@ -737,39 +733,22 @@ int AskDisassembly(Context& context) {
   const int equipped = screen.is_shield ? inventory.Shield(*item)->equipped
                                         : inventory.Weapon(*item)->equipped;
   UpdateConfirmationPrompt(context, true);
-  context.host.SetInformationMessage(Menu12Entry(
-      context, (screen.is_shield ? kConfirmIndexStride : 0) +
-                   menu12::kDisassembleWeaponConfirmIndex + (equipped != 0)));
+  context.host.ShowItemHelp(
+      SetupText(context, (screen.is_shield ? kConfirmIndexStride : 0) +
+                             menu12::kDisassembleWeaponConfirm +
+                             (equipped != 0)),
+      {});
   screen.step = static_cast<std::uint8_t>(equipped + kDisassemblyConfirm);
   return 0;
 }
 }  // namespace
 
-std::span<const std::uint8_t> Menu12Text(Context& context, std::size_t offset) {
-  const std::span<const std::uint8_t> text = context.host.Menu12();
-  if (offset >= text.size() / kMenu12OffsetBytes) {
-    context.host.Refuse(std::format("MENU12 offset {} outside the {}-byte text",
-                                    offset, text.size()));
+std::string_view SetupText(Context& context, std::size_t role) {
+  if (role >= Content::kSetupTextIds.size()) {
+    context.host.Refuse(std::format("unknown Setup text role {}", role));
     return {};
   }
-  return text.subspan(offset * kMenu12OffsetBytes);
-}
-
-std::size_t Menu12EntryOffset(Context& context, int index) {
-  const std::span<const std::uint8_t> text = context.host.Menu12();
-  const auto byte = static_cast<std::size_t>(index) * kMenu12OffsetBytes;
-  if (index < 0 || byte + 1 >= text.size()) {
-    context.host.Refuse(std::format("MENU12 entry {} outside the {}-byte text",
-                                    index, text.size()));
-    return kMissingOffset;
-  }
-  return static_cast<std::size_t>(text[byte] | (text[byte + 1] << kByteBits));
-}
-
-std::span<const std::uint8_t> Menu12Entry(Context& context, int index) {
-  const std::size_t offset = Menu12EntryOffset(context, index);
-  return offset == kMissingOffset ? std::span<const std::uint8_t>{}
-                                  : Menu12Text(context, offset);
+  return Content::kSetupTextIds.at(role);
 }
 
 bool CheckReference(Context& context, int reference, std::size_t count,
@@ -883,15 +862,18 @@ void ApplyRowText(Context& context, Framework::RowText& row,
 
 void ShowPartInformation(Context& context, const Framework::ItemRowText& text,
                          std::span<const std::uint8_t> buffer,
-                         std::span<const std::uint8_t> prompt) {
+                         std::string_view prompt) {
   if (text.help_id) {
     context.host.ShowItemHelp(*text.help_id,
                               RowTextBytes(context, text.description, buffer));
     return;
   }
-  context.host.SetInformationMessage(
-      text.description ? RowTextBytes(context, text.description, buffer)
-                       : prompt);
+  if (text.description) {
+    context.host.SetInformationMessage(
+        RowTextBytes(context, text.description, buffer));
+  } else {
+    context.host.ShowItemHelp(prompt, {});
+  }
 }
 
 void FormatEquipmentRow(Context& context, EquipmentRows& rows, bool is_shield,
@@ -1000,15 +982,16 @@ bool AddPartRow(Context& context, PartListRows& rows,
 }
 
 void AddPlaceholderRow(Context& context, PartListRows& rows,
-                       std::size_t name_offset,
-                       std::size_t description_offset) {
+                       std::size_t name_role, std::size_t description_role) {
   if (rows.count >= rows.texts.size()) {
     context.host.Refuse("part list full");
     return;
   }
   const std::size_t row = rows.count;
-  rows.texts[row] = {.name = Menu12Text(context, name_offset),
-                     .description = Menu12Text(context, description_offset)};
+  rows.texts[row] = {.name = {},
+                     .description = {},
+                     .name_id = SetupText(context, name_role),
+                     .help_id = SetupText(context, description_role)};
   rows.types[row] = 1;
   if (row == 0) context.state.available_items.clear();
   context.state.available_items.push_back(std::nullopt);
@@ -1016,13 +999,12 @@ void AddPlaceholderRow(Context& context, PartListRows& rows,
 }
 
 void MarkLastPartInvalid(Context& context, PartListRows& rows,
-                         std::size_t description_offset) {
+                         std::size_t description_role) {
   if (rows.count == 0) {
     return;
   }
-  rows.texts[rows.count - 1].description =
-      Menu12Text(context, description_offset);
-  rows.texts[rows.count - 1].help_id.reset();
+  rows.texts[rows.count - 1].description = {};
+  rows.texts[rows.count - 1].help_id = SetupText(context, description_role);
   rows.types[rows.count - 1] |= 1;
 }
 
@@ -1137,11 +1119,11 @@ void CreateMenuRows(Context& context, int row_info,
 }
 
 void ReturnToCategory(Context& context, CategoryState& menu, int subtitle_row,
-                      std::size_t subtitle_offset) {
+                      std::size_t subtitle_role) {
   if (context.host.RowsIdle()) {
     context.host.InitializeInformationBox();
     SetTitleRow(context, kTitleRow, menu12::kSetup);
-    SetTitleRow(context, subtitle_row, subtitle_offset);
+    SetTitleRow(context, subtitle_row, subtitle_role);
     menu.step = kCategoryRows;
   }
 }
@@ -1158,14 +1140,16 @@ void DrawConfirmationLabel(Context& context, int row, int brightness) {
 
 // decomp: MENUC.PRG setMenuTitle (src/MENU/MENUC.PRG/168.c:39; was
 // _setMenuTitle)
-void SetTitleRow(Context& context, int row_id, std::size_t text_offset) {
-  MenuRow& row =
-      context.host.SetMenuItem({.row = row_id,
-                                .x = kOffscreenX,
-                                .y = row_id != 0 ? kSubtitleY : kTitleY,
-                                .w = kTitleWidth,
-                                .background_width = kTitleBackground},
-                               Menu12Text(context, text_offset));
+void SetTitleRow(Context& context, int row_id, std::size_t text_role) {
+  auto* placed = context.host.ItemRows().SetMenuItemLabel(
+      {.row = row_id,
+       .x = kOffscreenX,
+       .y = row_id != 0 ? kSubtitleY : kTitleY,
+       .w = kTitleWidth,
+       .background_width = kTitleBackground},
+      SetupText(context, text_role));
+  if (!placed) return;
+  auto& row = *placed;
   row.state = RowState::kSlideX;
   row.target0 = kTitleTargetX;
   row.selected = 1;
@@ -1173,10 +1157,12 @@ void SetTitleRow(Context& context, int row_id, std::size_t text_offset) {
 
 // decomp: MENUC.PRG initMenuItem (src/MENU/MENUC.PRG/168.c:120; was
 // _initMenuItem)
-void InitializeEquipmentHeader(Context& context, std::size_t text_offset,
+void InitializeEquipmentHeader(Context& context, std::size_t text_role,
                                int icon) {
-  MenuRow& row = context.host.SetMenuItem(kEquipmentHeader,
-                                          Menu12Text(context, text_offset));
+  auto* placed = context.host.ItemRows().SetMenuItemLabel(
+      kEquipmentHeader, SetupText(context, text_role));
+  if (!placed) return;
+  auto& row = *placed;
   row.state = RowState::kDismiss;
   row.target0 = kHeaderTargetX;
   row.selected = 1;
@@ -1230,15 +1216,16 @@ int UpdateConfirmationPrompt(Context& context, bool initialize) {
   }
   int action = 0;
   if (prompt.step < kPromptRowsAppeared) {
-    MenuRow& row = context.host.SetMenuItem(
+    auto* row = context.host.ItemRows().SetMenuItemLabel(
         {.row = prompt.step + kPromptRow,
          .x = kOffscreenX,
          .y = (prompt.step * kRowPitch) + kConfirmTopY,
          .w = kPromptWidth,
          .background_width = 0},
-        Menu12Entry(context, prompt.step + menu12::kOptionYesIndex));
-    row.state = RowState::kSlideX;
-    row.target0 = kPromptTargetX;
+        SetupText(context, prompt.step + menu12::kOptionYes));
+    if (!row) return kChooseCancel;
+    row->state = RowState::kSlideX;
+    row->target0 = kPromptTargetX;
     ++prompt.step;
   } else if (prompt.step == kPromptRowsAppeared) {
     prompt.step += context.host.RowsIdle() ? 1 : 0;
@@ -1277,19 +1264,20 @@ int UpdateThreeChoicePrompt(Context& context, int cancel_row) {
   }
   int action = 0;
   if (prompt.step < kThreeChoiceRowsAppeared) {
-    const std::span<const std::uint8_t> text =
+    const auto text =
         prompt.step == prompt.cancel_row
-            ? Menu12Text(context, menu12::kCancelCombine)
-            : Menu12Entry(context, prompt.step + menu12::kOptionYesIndex);
-    MenuRow& row = context.host.SetMenuItem(
+            ? SetupText(context, menu12::kCancelCombine)
+            : SetupText(context, prompt.step + menu12::kOptionYes);
+    auto* row = context.host.ItemRows().SetMenuItemLabel(
         {.row = prompt.step + kPromptRow,
          .x = kOffscreenX,
          .y = (prompt.step * kRowPitch) + kThreeChoiceTopY,
          .w = kPromptWidth,
          .background_width = 0},
         text);
-    row.state = RowState::kSlideX;
-    row.target0 = kPromptTargetX;
+    if (!row) return kChooseCancel;
+    row->state = RowState::kSlideX;
+    row->target0 = kPromptTargetX;
     ++prompt.step;
   } else if (prompt.step == kThreeChoiceRowsAppeared) {
     prompt.step += context.host.RowsIdle() ? 1 : 0;
@@ -1479,10 +1467,9 @@ int UpdateDisassembly(Context& context, int category) {
   switch (screen.step) {
     case kScreenTitle:
       if (context.host.RowsIdle()) {
-        SetTitleRow(
-            context, kTitleRow,
-            Menu12EntryOffset(context, static_cast<int>(screen.is_shield) +
-                                           menu12::kDisassembleWeaponIndex));
+        SetTitleRow(context, kTitleRow,
+                    screen.is_shield ? menu12::kDisassembleShield
+                                     : menu12::kDisassembleWeapon);
         screen.step = kScreenList;
       }
       break;
@@ -1566,15 +1553,14 @@ int UpdateDisassemblyCategory(Context& context, bool initialize) {
       for (int i = 0; i < 2; ++i) {
         auto& text = texts[static_cast<std::size_t>(i)];
         auto& type = types[static_cast<std::size_t>(i)];
-        text.name = Menu12Entry(context, (i * 2) + menu12::kWeaponsIndex);
-        text.description =
-            Menu12Entry(context, i + menu12::kDisassembleWeaponDescIndex);
+        text.name_id = SetupText(context, (i * 2) + menu12::kWeapons);
+        text.help_id = SetupText(context, i + menu12::kDisassembleWeaponDesc);
         const int count = Items::Inventory::CountItems(
             i != 0 ? ItemCategory::kShield : ItemCategory::kWeapon,
             context.host.Inventory());
         type = (count << kCategoryCountShift) + kCategoryRowFlags;
         if (count == 0) {
-          text.description = Menu12Text(context, menu12::kNoItems);
+          text.help_id = SetupText(context, menu12::kNoItems);
           type |= 1;
         }
       }
@@ -1649,8 +1635,8 @@ int UpdateWeaponRename(Context& context, bool initialize) {
   EquipmentScreenState& screen = context.state.rename;
   if (initialize) {
     context.host.InitInformationTextBox(1);
-    context.host.SetInformationMessage(
-        Menu12Text(context, menu12::kChooseWeaponRename));
+    context.host.ShowItemHelp(SetupText(context, menu12::kChooseWeaponRename),
+                              {});
     context.host.ClearMenuExcept(kNoRow);
     screen = {};
     context.state.combining_item.reset();
@@ -1699,8 +1685,7 @@ int UpdateWeaponRename(Context& context, bool initialize) {
         return 0;
       }
       UpdateConfirmationPrompt(context, true);
-      context.host.SetInformationMessage(
-          Menu12Text(context, menu12::kRenamePrompt));
+      context.host.ShowItemHelp(SetupText(context, menu12::kRenamePrompt), {});
       screen.step = kRenameConfirm;
       break;
     case kRenameConfirm:
@@ -1736,8 +1721,8 @@ int UpdateRepair(Context& context, bool initialize) {
     case kRepairAsk:
       if (context.host.RowsIdle()) {
         UpdateConfirmationPrompt(context, true);
-        context.host.SetInformationMessage(
-            Menu12Text(context, menu12::kRepairConfirm));
+        context.host.ShowItemHelp(SetupText(context, menu12::kRepairConfirm),
+                                  {});
         repair.step = kRepairAnswer;
       }
       break;
@@ -1763,8 +1748,7 @@ int UpdateRepair(Context& context, bool initialize) {
     case kRepairApply:
       if (!RepairEverything(context)) return -1;
       context.host.InitInformationTextBox(kRepairInfoHeader);
-      context.host.SetInformationMessage(
-          Menu12Text(context, menu12::kRepairComplete));
+      context.host.ShowItemHelp(Content::kRepairComplete, {});
       repair.step = kRepairResult;
       break;
     case kRepairResult: {

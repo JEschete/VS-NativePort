@@ -21,6 +21,10 @@ constexpr std::size_t kSummaryRoles = 6;
 
 std::span<const std::string_view> Roles(std::string_view id) {
   if (id == kLimbCondition) return kConditionRoles;
+  if (id == "text.setup.attach.weapon.slots" ||
+      id == "text.setup.attach.shield.slots") {
+    return kSlotCountRole;
+  }
   if (id == kTargetSummary) return std::span(kTargetRoles).first(kSummaryRoles);
   if (id == "text.target.detail.hp" || id == "text.target.detail.mp") {
     return kTargetNumbers;
@@ -43,6 +47,7 @@ std::expected<void, std::string> ValidateText(
                        id == "text.target.part.reserved" ||
                        id == "text.target.detail.breakable" ||
                        id == kEmptyTarget ||
+                       id.starts_with("text.setup.reserved.") ||
                        id == "text.menu.status.stat.empty";
     if (id != kBlockerLabel && text->empty() != blank) {
       return std::unexpected(std::string(id) +
@@ -83,6 +88,11 @@ std::expected<void, std::string> ValidateTargetText(
 std::expected<void, std::string> ValidateStatusText(
     const NativeTextCatalog& catalog) {
   return ValidateText(catalog, kStatusTextIds);
+}
+
+std::expected<void, std::string> ValidateSetupText(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kSetupTextIds);
 }
 
 std::expected<void, std::string> ValidateScoreText(

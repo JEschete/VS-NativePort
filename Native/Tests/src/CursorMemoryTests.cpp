@@ -55,9 +55,12 @@
 #include "Menu/Setup/SetupLive.hpp"
 #include "Menu/Setup/SetupScreen.hpp"
 #include "Menu/TextBox.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Menu/WorkshopInventory.hpp"
+#include "Render/GameFontLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/Inventory.hpp"
 #include "TestSupport/LearningRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
@@ -344,19 +347,11 @@ struct WorkshopGateFixture {
   workshop_tests::LiveInventory inventory;
   VS::Menu::Framework::ShownItems saved_shown =
       VS::Menu::Framework::SessionShownItems();
-  std::uint16_t* saved_text = VS::Menu::Framework::menu12Text;
   std::span<std::int32_t> saved_types =
       VS::Menu::Framework::SessionWorkspace().row_types;
   VS::test_support::ScopedRoomInstance room;
   setup::Session session;
-  std::array<std::uint16_t,
-             VS::Menu::Framework::kMenu12Bytes / sizeof(std::uint16_t)>
-      strings{};
-
   WorkshopGateFixture(int workshop, int weapon_count, bool cursor_memory) {
-    std::fill(strings.begin(), strings.end(), 0xE7E7);
-    std::fill_n(strings.begin(), 16, 32);
-    VS::Menu::Framework::menu12Text = strings.data();
     VS::Menu::Framework::SessionWorkspace().row_types = rows.row_types;
     VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
     VS::Content::RoomEnvironment environment;
@@ -374,7 +369,6 @@ struct WorkshopGateFixture {
 
   ~WorkshopGateFixture() {
     VS::Menu::Framework::SessionShownItems() = saved_shown;
-    VS::Menu::Framework::menu12Text = saved_text;
     VS::Menu::Framework::SessionWorkspace().row_types = saved_types;
   }
 
@@ -391,6 +385,9 @@ struct WorkshopGateFixture {
 };
 
 struct WorkshopChoicesFixture {
+  VS::Content::DataStore::ScopedOverride text_store;
+  VS::Render::ScopedLiveVariableFont font{
+      VS::test_support::StockFonts().advances};
   WorkshopGateFixture setup{6, 0, false};
   decltype(VS::Battle::stringContext) saved_context = VS::Battle::stringContext;
   VS::Menu::Framework::ItemNameRows saved_names =
@@ -398,23 +395,19 @@ struct WorkshopChoicesFixture {
   std::uint16_t* saved_help = VS::Menu::Framework::itemHelp;
   VS::Menu::Framework::ShownItems saved_shown =
       VS::Menu::Framework::SessionShownItems();
-  std::array<std::uint16_t,
-             VS::Menu::Framework::kMenu12Bytes / sizeof(std::uint16_t)>
-      strings{};
   std::array<std::uint16_t, 16384> help{};
   char names[512][24]{};
   std::array<int, 49> types{};
 
   WorkshopChoicesFixture() {
-    std::fill(strings.begin(), strings.end(), 0xE7E7);
-    std::fill_n(strings.begin(), 128, 128);
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) FAIL(opened.error());
     std::fill(help.begin(), help.end(), 0xE7E7);
     std::fill_n(help.begin(), 768, 1024);
     for (auto& name : names) {
       std::fill_n(name, std::size(name), static_cast<char>(0xE7));
       name[0] = 10;
     }
-    VS::Menu::Framework::menu12Text = strings.data();
     VS::Menu::Framework::itemHelp = help.data();
     VS::Menu::Framework::ItemNames() = names;
     VS::Menu::Framework::SessionWorkspace().row_types = types;
@@ -579,6 +572,7 @@ struct WorkshopRepairFixture {
   }
 
   ~WorkshopRepairFixture() {
+    VS::Menu::ClearLiveInformationItem();
     VS::Input::LiveControllerState().buttons.pressed = saved_pressed;
     VS::Input::LiveControllerState().buttons.repeat = saved_repeat;
     VS::Menu::textBoxes[7] = saved_box;
@@ -1351,6 +1345,15 @@ TEST_CASE("Setup actions obey original workshop and weapon-capacity gates",
   WorkshopGateFixture fixture(workshop, weapon_count, cursor_memory);
   REQUIRE(VS::Items::Inventory::CountLiveItems(0, nullptr) == weapon_count);
   const auto* rows = fixture.Open();
+  const auto& labels = VS::Menu::Framework::SessionState().main_menu.list_text;
+  REQUIRE(labels.size() == 6);
+  CHECK(labels.front().name == "text.setup.command.assemble");
+  CHECK(labels.at(3).help == (weapon_count == 0
+                                  ? "text.setup.restriction.no-weapons"
+                                  : "text.setup.command.rename.help"));
+  CHECK(labels.at(4).help == (workshop == 0
+                                  ? "text.setup.restriction.workshop-required"
+                                  : "text.setup.command.repair.help"));
   REQUIRE(fixture.session.state.combination.workshop == workshop);
   CHECK(VS::Input::LiveSettings().cursor_memory == cursor_memory);
   for (int row = 0; row < 6; ++row) {

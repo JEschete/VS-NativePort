@@ -21,12 +21,9 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
-#include "Battle/TargetingState.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscLayout.hpp"
-#include "Content/StringTables.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomLoadingLive.hpp"
@@ -57,113 +54,8 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
-using VS::Content::disc::Locate;
-
-namespace menu12_text = VS::Content::text::menu12_bin;
-
 namespace VS::Menu::Setup {
 namespace {
-// MENU12.BIN's texts and offset-table entries the typed menu names.
-static_assert(menu12::kSetup == std::size_t{menu12_text::offset::kSetup});
-static_assert(menu12::kAttachGems ==
-              std::size_t{menu12_text::offset::kAttachGems});
-static_assert(menu12::kDisassemble ==
-              std::size_t{menu12_text::offset::kDisassemble});
-static_assert(menu12::kRename == std::size_t{menu12_text::offset::kRename});
-static_assert(menu12::kCombine == std::size_t{menu12_text::offset::kCombine});
-static_assert(menu12::kAssemble == std::size_t{menu12_text::offset::kAssemble});
-static_assert(menu12::kInvalidGrip ==
-              std::size_t{menu12_text::offset::kInvalidGrip});
-static_assert(menu12::kInvalidBlade ==
-              std::size_t{menu12_text::offset::kInvalidBlade});
-static_assert(menu12::kInvalidBladeMaterial ==
-              std::size_t{menu12_text::offset::kInvalidBladeMaterial});
-static_assert(menu12::kInvalidShieldMaterial ==
-              std::size_t{menu12_text::offset::kInvalidShieldMaterial});
-static_assert(menu12::kInvalidArmorMaterial ==
-              std::size_t{menu12_text::offset::kInvalidArmorMaterial});
-static_assert(menu12::kChooseWeaponRename ==
-              std::size_t{menu12_text::offset::kChooseWeaponRename});
-static_assert(menu12::kRenamePrompt ==
-              std::size_t{menu12_text::offset::kRenamePrompt});
-static_assert(menu12::kNoGems == std::size_t{menu12_text::offset::kNoGems});
-static_assert(menu12::kChooseWeaponDisassemble ==
-              std::size_t{menu12_text::offset::kChooseWeaponDisassemble});
-static_assert(menu12::kChooseShieldDisassemble ==
-              std::size_t{menu12_text::offset::kChooseShieldDisassemble});
-static_assert(menu12::kRepairConfirm ==
-              std::size_t{menu12_text::offset::kRepairConfirm});
-static_assert(menu12::kRepairComplete ==
-              std::size_t{menu12_text::offset::kRepairComplete});
-static_assert(menu12::kNotInWorkshop ==
-              std::size_t{menu12_text::offset::kNotInWorkshop});
-static_assert(menu12::kWeaponsFull ==
-              std::size_t{menu12_text::offset::kWeaponsFull});
-static_assert(menu12::kNoWeapons ==
-              std::size_t{menu12_text::offset::kNoWeapons});
-static_assert(menu12::kNoItems == std::size_t{menu12_text::offset::kNoItems});
-static_assert(menu12::kSelectGem ==
-              std::size_t{menu12_text::offset::kSelectGem});
-static_assert(menu12::kPressOk == std::size_t{menu12_text::offset::kPressOk});
-static_assert(menu12::kWeapon == std::size_t{menu12_text::offset::kWeapon});
-static_assert(menu12::kBlades == std::size_t{menu12_text::offset::kBlades});
-static_assert(menu12::kBladesDesc ==
-              std::size_t{menu12_text::offset::kBladesDesc});
-static_assert(menu12::kGrips == std::size_t{menu12_text::offset::kGrips});
-static_assert(menu12::kGripsDesc ==
-              std::size_t{menu12_text::offset::kGripsDesc});
-static_assert(menu12::kGems == std::size_t{menu12_text::offset::kGems});
-static_assert(menu12::kGemsDesc == std::size_t{menu12_text::offset::kGemsDesc});
-static_assert(menu12::kAttachmentConfirm ==
-              std::size_t{menu12_text::offset::kAttachmentConfirm});
-static_assert(menu12::kBlade == std::size_t{menu12_text::offset::kBlade});
-static_assert(menu12::kShield == std::size_t{menu12_text::offset::kShield});
-static_assert(menu12::kArmor == std::size_t{menu12_text::offset::kArmor});
-static_assert(menu12::kSelectBladeToCombine ==
-              std::size_t{menu12_text::offset::kSelectBladeToCombine});
-static_assert(menu12::kSelectShield ==
-              std::size_t{menu12_text::offset::kSelectShield});
-static_assert(menu12::kSelectArmor ==
-              std::size_t{menu12_text::offset::kSelectArmor});
-static_assert(menu12::kCombineBlade ==
-              std::size_t{menu12_text::offset::kCombineBlade});
-static_assert(menu12::kCombineShield ==
-              std::size_t{menu12_text::offset::kCombineShield});
-static_assert(menu12::kCombineArmor ==
-              std::size_t{menu12_text::offset::kCombineArmor});
-static_assert(menu12::kCancelCombine ==
-              std::size_t{menu12_text::offset::kCancelCombine});
-static_assert(menu12::kCancelCombineConfirm ==
-              std::size_t{menu12_text::offset::kCancelCombineConfirm});
-static_assert(menu12::kAssembleWeaponsIndex ==
-              menu12_text::index::kAssembleWeapons);
-static_assert(menu12::kAssembleWeaponsDescIndex ==
-              menu12_text::index::kAssembleWeaponsDesc);
-static_assert(menu12::kAssembleIndex == menu12_text::index::kAssemble);
-static_assert(menu12::kWeaponsIndex == menu12_text::index::kWeapons);
-static_assert(menu12::kAttachWeaponIndex == menu12_text::index::kAttachWeapon);
-static_assert(menu12::kOptionYesIndex == menu12_text::index::kOptionYes);
-static_assert(menu12::kDisassembleWeaponDescIndex ==
-              menu12_text::index::kDisassembleWeaponDesc);
-static_assert(menu12::kDisassembleWeaponConfirmIndex ==
-              menu12_text::index::kDisassembleWeaponConfirm);
-static_assert(menu12::kDisassembleWeaponIndex ==
-              menu12_text::index::kDisassembleWeapon);
-static_assert(menu12::kNoItemsIndex == menu12_text::index::kNoItems);
-static_assert(menu12::kSelectBladeToAssembleIndex ==
-              menu12_text::index::kSelectBladeToAssemble);
-static_assert(menu12::kSelectGemIndex == menu12_text::index::kSelectGem);
-static_assert(menu12::kPressOkIndex == menu12_text::index::kPressOk);
-static_assert(menu12::kWeaponGemSlotsIndex ==
-              menu12_text::index::kWeaponGemSlots);
-static_assert(menu12::kWeaponNoGemSlotsIndex ==
-              menu12_text::index::kWeaponNoGemSlots);
-static_assert(menu12::kBladeIndex == menu12_text::index::kBlade);
-static_assert(menu12::kCombineBladesIndex ==
-              menu12_text::index::kCombineBlades);
-static_assert(menu12::kNewBladeIndex == menu12_text::index::kNewBlade);
-static_assert(Framework::kMenu12Bytes == Locate("MENU/MENU12.BIN").size);
-
 // The information text box _repairMenu and the prompts close.
 constexpr std::size_t kInformationTextBox = 7;
 // _drawOk's "OK" goes 0xC bytes (three entries) before the scene table.
@@ -503,24 +395,9 @@ class LiveHost final : public Host {
     primary[index] = value;
   }
 
-  std::span<const std::uint8_t> Menu12() override {
-    if (VS::Menu::Framework::menu12Text == nullptr) {
-      return {};
-    }
-    return {
-        reinterpret_cast<const std::uint8_t*>(VS::Menu::Framework::menu12Text),
-        Framework::kMenu12Bytes};
-  }
   Framework::ItemRowsHost& ItemRows() override {
     static_cast<void>(Inventory());
     return rows_;
-  }
-  void SetTextInteger(std::size_t slot, int value) override {
-    if (slot >= std::size(VS::Battle::stringContext.integers)) {
-      Refuse("workshop text integer outside the string context");
-      return;
-    }
-    VS::Battle::stringContext.integers[slot] = value;
   }
 
   Items::InventoryModel& Inventory() override { return Items::LiveInventory(); }

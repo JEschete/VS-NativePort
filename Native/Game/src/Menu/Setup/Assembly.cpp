@@ -247,8 +247,7 @@ void MarkEmptyRows(Context& context, std::size_t first,
 void AskAttachment(Context& context, std::uint8_t& step) {
   context.host.UpdatePrimaryStatPanel(kHidePanel);
   UpdateThreeChoicePrompt(context, kNoCancelRow);
-  context.host.SetInformationMessage(
-      Menu12Text(context, menu12::kAttachmentConfirm));
+  context.host.ShowItemHelp(SetupText(context, menu12::kAttachmentConfirm), {});
   ++step;
 }
 
@@ -536,19 +535,20 @@ MenuRow* AssemblyPartRow(Context& context, const RowPlacement& placement,
     return context.host.ItemRows().SetDefinitionRow(placement,
                                                     part->definition);
   }
-  auto& row =
-      context.host.SetMenuItem(placement, Menu12Text(context, placeholder));
-  row.font_color = 1;
-  return &row;
+  auto* row = context.host.ItemRows().SetMenuItemLabel(
+      placement, SetupText(context, placeholder));
+  if (row) row->font_color = 1;
+  return row;
 }
 
 // Step 1: the weapon, blade, grip and gem rows slide in.
 bool ShowAssemblyRows(Context& context, const AssemblyParts& parts) {
-  MenuRow& weapon = context.host.SetMenuItem(
-      kWeaponRow, Menu12Text(context, menu12::kWeapon));
-  weapon.state = RowState::kSlideX;
-  weapon.selected = 1;
-  weapon.target0 = kWeaponRowX;
+  auto* weapon = context.host.ItemRows().SetMenuItemLabel(
+      kWeaponRow, SetupText(context, menu12::kWeapon));
+  if (!weapon) return false;
+  weapon->state = RowState::kSlideX;
+  weapon->selected = 1;
+  weapon->target0 = kWeaponRowX;
   auto* blade =
       AssemblyPartRow(context, kBladeRow, parts.blade, menu12::kBlades);
   if (!blade) return false;
@@ -623,15 +623,16 @@ int ReturnAssemblyPart(Context& context) {
   }
   context.host.PlaySound(MenuSound::kLeave);
   assembly.selected_option = static_cast<std::uint8_t>(part - 1);
-  MenuRow& row = context.host.SetMenuItem(
+  auto* row = context.host.ItemRows().SetMenuItemLabel(
       {.row = part + kDetailRow,
        .x = part < kFirstGemPart ? kPartRowX : kGemRowX,
        .y = (part * kRowPitch) + kRowTopY,
        .w = kGemRowWidth,
        .background_width = 0},
-      Menu12Text(context, placeholder));
-  row.selected = 1;
-  row.font_color = 1;
+      SetupText(context, placeholder));
+  if (!row) return CancelAssembly(context);
+  row->selected = 1;
+  row->font_color = 1;
   SetAssemblyStats(context, assembly.blade, assembly.grip);
   return 0;
 }
@@ -692,12 +693,12 @@ std::optional<Framework::ItemRowText> SelectedPartRow(
 
 void ShowAssemblyMessage(Context& context, int gem_slots) {
   const int option = context.state.assembly.selected_option;
-  int entry = option + menu12::kSelectBladeToAssembleIndex;
+  int entry = option + menu12::kSelectBladeToAssemble;
   if (option >= kFirstGemOption) {
-    entry = option == gem_slots + kFirstGemOption ? menu12::kPressOkIndex
-                                                  : menu12::kSelectGemIndex;
+    entry = option == gem_slots + kFirstGemOption ? menu12::kPressOk
+                                                  : menu12::kSelectGem;
   }
-  std::span<const std::uint8_t> message = Menu12Entry(context, entry);
+  const auto message = SetupText(context, entry);
   const std::span<std::uint8_t> buffer = context.host.StringBuffer();
   const std::optional<Framework::ItemRowText> row =
       SelectedPartRow(context, buffer);
@@ -705,7 +706,7 @@ void ShowAssemblyMessage(Context& context, int gem_slots) {
     ShowPartInformation(context, *row, buffer, message);
     return;
   }
-  context.host.SetInformationMessage(message);
+  context.host.ShowItemHelp(message, {});
 }
 
 void DrawAssemblyCursor(Context& context, int gem_slots) {
@@ -948,16 +949,12 @@ void ListGemEquipment(Context& context, bool is_shield) {
     const std::span<std::uint8_t> description = rows.descriptions[row];
     FormatEquipmentRow(context, rows, is_shield, equipment, description);
     const int slots = EquipmentGemSlots(context, is_shield, equipment);
-    context.host.SetTextInteger(0, slots);
-    const int entry = (is_shield ? kShieldTextStride : 0) +
-                      (slots != 0 ? menu12::kWeaponGemSlotsIndex
-                                  : menu12::kWeaponNoGemSlotsIndex);
-    if (Render::FormatEncodedText(description, Menu12Entry(context, entry),
-                                  context.host.ItemRows().TextArguments())) {
-      rows.texts[row].description = description;
-    } else {
-      context.host.Refuse("gem slot text did not format");
-    }
+    const int entry =
+        (is_shield ? kShieldTextStride : 0) +
+        (slots != 0 ? menu12::kWeaponGemSlots : menu12::kWeaponNoGemSlots);
+    rows.texts[row].description = {};
+    rows.texts[row].help_id = SetupText(context, entry);
+    if (slots != 0) rows.texts[row].slot_count = slots;
     rows.types[row] |= slots == 0 ? 1 : 0;
     ++rows.count;
     context.state.available_items.push_back(equipment);
@@ -1023,11 +1020,10 @@ int GemRowOffset(bool is_shield) { return is_shield ? 0 : kWeaponGemRowOffset; }
 void ShowGemMessage(Context& context) {
   const GemAttachmentState& attachment = context.state.gem_attachment;
   std::array<std::uint8_t, kRowTextBytes> buffer{};
-  std::span<const std::uint8_t> message =
-      Menu12Text(context, menu12::kSelectGem);
+  auto message = SetupText(context, menu12::kSelectGem);
   const std::size_t slot = attachment.selected_slot;
   if (slot == attachment.gem_slots) {
-    message = Menu12Text(context, menu12::kPressOk);
+    message = SetupText(context, menu12::kPressOk);
   } else if (slot < attachment.staged.size() && attachment.staged[slot]) {
     const auto* gem = context.host.Inventory().Gem(*attachment.staged[slot]);
     if (gem != nullptr) {
@@ -1037,7 +1033,7 @@ void ShowGemMessage(Context& context) {
       return;
     }
   }
-  context.host.SetInformationMessage(message);
+  context.host.ShowItemHelp(message, {});
 }
 
 // Up and down move over the gem slots and "OK".
@@ -1246,12 +1242,14 @@ void ShowGemCategoryRows(Context& context, CategoryState& menu) {
   std::array<std::int32_t, kGemCategories.size()> types{};
   const auto& inventory = context.host.Inventory();
   for (std::size_t row = 0; row < kGemCategories.size(); ++row) {
-    const int name_entry = menu12::kWeaponsIndex + static_cast<int>(row * 2);
-    texts[row] = {.name = Menu12Entry(context, name_entry),
-                  .description = Menu12Entry(context, name_entry + 1)};
+    const int name_entry = menu12::kWeapons + static_cast<int>(row * 2);
+    texts[row] = {.name = {},
+                  .description = {},
+                  .name_id = SetupText(context, name_entry),
+                  .help_id = SetupText(context, name_entry + 1)};
     if (Items::Inventory::CountItems(kGemCategories[row], inventory) == 0) {
       types[row] = 1;
-      texts[row].description = Menu12Text(context, menu12::kNoItems);
+      texts[row].help_id = SetupText(context, menu12::kNoItems);
     }
   }
   CreateCategoryRows(context, menu, kGemCategoryRowInfo, texts, types);
@@ -1410,10 +1408,11 @@ void SetAssemblyStats(Context& context, ItemSelection blade,
 // decomp: MENUC.PRG assembleBladeMenuHeader (src/MENU/MENUC.PRG/168.c:773; was
 // _assembleBladeMenuHeader)
 void SetAssemblyHeader(Context& context, int text) {
-  MenuRow& row = context.host.SetMenuItem(
-      kAssemblyHeader, Menu12Entry(context, text + menu12::kAssembleIndex));
-  row.row_icon = static_cast<std::uint8_t>(kWeaponIcon);
-  row.selected = 1;
+  auto* row = context.host.ItemRows().SetMenuItemLabel(
+      kAssemblyHeader, SetupText(context, text + menu12::kAssemble));
+  if (!row) return;
+  row->row_icon = static_cast<std::uint8_t>(kWeaponIcon);
+  row->selected = 1;
   if (text == 0) {
     SetAssemblyStats(context, context.state.assembly.blade,
                      context.state.assembly.grip);
@@ -1509,15 +1508,17 @@ int UpdateAssembly(Context& context, bool initialize) {
 // decomp: MENUC.PRG addGemSelector (src/MENU/MENUC.PRG/168.c:1608; was
 // _addGemSelector)
 void CreateEmptyGemSlotRow(Context& context, int row) {
-  MenuRow& slot = context.host.SetMenuItem({.row = row + kDetailRow,
-                                            .x = kOffscreenX,
-                                            .y = (row * kRowPitch) + kRowTopY,
-                                            .w = kGemRowWidth,
-                                            .background_width = 0},
-                                           Menu12Text(context, menu12::kGems));
-  slot.state = RowState::kSlideX;
-  slot.target0 = kGemRowX;
-  slot.font_color = 1;
+  auto* slot = context.host.ItemRows().SetMenuItemLabel(
+      {.row = row + kDetailRow,
+       .x = kOffscreenX,
+       .y = (row * kRowPitch) + kRowTopY,
+       .w = kGemRowWidth,
+       .background_width = 0},
+      SetupText(context, menu12::kGems));
+  if (!slot) return;
+  slot->state = RowState::kSlideX;
+  slot->target0 = kGemRowX;
+  slot->font_color = 1;
 }
 
 // decomp: MENUC.PRG attachGems (src/MENU/MENUC.PRG/168.c:1624; was _attachGems)
@@ -1575,9 +1576,9 @@ int UpdateGemAttachment(Context& context, int category) {
   switch (screen.step) {
     case kScreenTitle:
       if (context.host.RowsIdle()) {
-        SetTitleRow(context, kTitleRow,
-                    Menu12EntryOffset(context, (screen.is_shield ? 1 : 0) +
-                                                   menu12::kAttachWeaponIndex));
+        SetTitleRow(
+            context, kTitleRow,
+            screen.is_shield ? menu12::kAttachShield : menu12::kAttachWeapon);
         screen.step = kScreenList;
       }
       break;

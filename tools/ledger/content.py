@@ -248,6 +248,7 @@ DROPPED = {
 }
 # The code that reads each converter's source format.
 DECODERS = {
+    "text-catalog-json": "Extract::DecodeIndexedText",
     "battle-notices-json": "Extract::DecodeBattleNotices",
     "action-category-csv": "Extract::DecodeActionCategories",
     "status-csv": "Extract::DecodeStatus",
@@ -294,6 +295,7 @@ DECODERS = {
 }
 # The disc-corpus tests that prove each converter preserves its sources (ASSET_PIPELINE section 7).
 EVIDENCE = {
+    "text-catalog-json": ("Setup strings reconstruct the complete MENU12 file including the repair wait",),
     "battle-notices-json": (
         "Battle notice catalog and provenance reproduce every original slot",
         "Five seeded battle notice edits bind independently across reloads",
@@ -427,7 +429,14 @@ def kind_of(path: str) -> Kind | None:
 
 def runtime_converters(root: Path) -> set[str]:
     path = root / "Native" / "Content" / "include" / "Content" / "ConversionManifest.hpp"
-    return {match.group("name") for match in RUNTIME_CONVERTER.finditer(path.read_text(encoding="utf-8"))}
+    converters = {match.group("name") for match in RUNTIME_CONVERTER.finditer(path.read_text(encoding="utf-8"))}
+    shared = path.with_name("TextCatalogRegistration.hpp")
+    if shared.is_file():
+        # RegisteredCatalog checks the shared owner separately from kRequiredConverters.
+        match = re.search(r'kNativeTextCatalogConverter\s*\{\s*"([^"]+)"', shared.read_text(encoding="utf-8"))
+        if match:
+            converters.add(match.group(1))
+    return converters
 
 
 def test_cases(root: Path) -> set[str]:
@@ -527,6 +536,23 @@ def placeholder_reason(data: Path, entry: dict[str, str]) -> str | None:
     return PLACEHOLDER_REASONS.get(size)
 
 
+def setup_text_owner(data: Path, output: dict, dependency: dict) -> bool:
+    """An executable dependency is not a whole-file claim. MENU12 has one complete indexed owner."""
+    if dependency["source"] != "MENU/MENU12.BIN":
+        return False
+    ownership = "text/strings.import.json"
+    if ownership not in output["files"] or "text/strings.en.json" not in output["files"]:
+        raise SystemExit("missing MENU12 text catalog or contributor inventory")
+    owners = json.loads((data / ownership).read_text(encoding="utf-8"))["owners"]
+    owner = owners.get("menu-setup", {})
+    ids = owner.get("ids", [])
+    if (owner.get("source") != dependency["source"] or not dependency.get("source_sha256")
+            or owner.get("source_sha256") != dependency["source_sha256"] or len(ids) != 87
+            or len(set(ids)) != len(ids) or not all(key.startswith("text.setup.") for key in ids)):
+        raise SystemExit("incomplete or stale MENU12 text contribution")
+    return True
+
+
 def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
     """The ledger the extracted data under Native\\data gives."""
     data = data_root(root)
@@ -551,7 +577,10 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             sections.setdefault(output["source"], []).append(
                 "shared native text catalog; source importers account for byte coverage")
             for dependency in output.get("dependencies", []):
-                dependents.setdefault(dependency["source"], []).append(output["id"])
+                if setup_text_owner(data, output, dependency):
+                    outputs.setdefault(dependency["source"], []).append(output)
+                else:
+                    dependents.setdefault(dependency["source"], []).append(output["id"])
             continue
         image_key = (output["source"], output["converter"])
         images = SECTION_IMAGE_CONVERTERS.get(image_key)

@@ -215,7 +215,6 @@ struct TextLoadingFixture : TerminalFixture {
   ValueRestore<VS::Content::DiscRequestCounts> saved_request_counts{
       VS::Content::discRequestCounts};
   ValueRestore<VS::Content::DiscDrive> saved_drive{VS::Content::discDriveState};
-  ValueRestore<std::uint16_t*> saved_menu12{VS::Menu::Framework::menu12Text};
 
   TextLoadingFixture() {
     if (!content::DataStore::OpenShared(R"(Native\data)")) {

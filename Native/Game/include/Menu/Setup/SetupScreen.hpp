@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Content/ActorAssets.hpp"
+#include "Content/StringTables.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
@@ -28,74 +29,7 @@
 // (SetupLive.hpp binds it to the menu framework, the pad, the inventory, the
 // item texts, the disc queue and Ashley's equipment).
 namespace VS::Menu::Setup {
-// MENU12.BIN's fixed texts as halfword offsets
-// (VS::Content::text::menu12_bin::offset); SetupLive.cpp pins them.
-namespace menu12 {
-inline constexpr std::size_t kSetup = 87;
-inline constexpr std::size_t kAttachGems = 123;
-inline constexpr std::size_t kDisassemble = 147;
-inline constexpr std::size_t kRename = 184;
-inline constexpr std::size_t kCombine = 237;
-inline constexpr std::size_t kAssemble = 273;
-inline constexpr std::size_t kInvalidGrip = 309;
-inline constexpr std::size_t kInvalidBlade = 337;
-inline constexpr std::size_t kInvalidBladeMaterial = 365;
-inline constexpr std::size_t kInvalidShieldMaterial = 395;
-inline constexpr std::size_t kInvalidArmorMaterial = 426;
-inline constexpr std::size_t kChooseWeaponRename = 456;
-inline constexpr std::size_t kRenamePrompt = 470;
-inline constexpr std::size_t kNoGems = 480;
-inline constexpr std::size_t kChooseWeaponDisassemble = 497;
-inline constexpr std::size_t kChooseShieldDisassemble = 513;
-inline constexpr std::size_t kRepairConfirm = 770;
-inline constexpr std::size_t kRepairComplete = 781;
-inline constexpr std::size_t kNotInWorkshop = 817;
-inline constexpr std::size_t kWeaponsFull = 840;
-inline constexpr std::size_t kNoWeapons = 858;
-inline constexpr std::size_t kNoItems = 884;
-inline constexpr std::size_t kSelectGem = 919;
-inline constexpr std::size_t kPressOk = 926;
-inline constexpr std::size_t kWeapon = 1030;
-inline constexpr std::size_t kBlades = 1034;
-inline constexpr std::size_t kBladesDesc = 1038;
-inline constexpr std::size_t kGrips = 1046;
-inline constexpr std::size_t kGripsDesc = 1049;
-inline constexpr std::size_t kGems = 1057;
-inline constexpr std::size_t kGemsDesc = 1060;
-inline constexpr std::size_t kAttachmentConfirm = 1067;
-inline constexpr std::size_t kBlade = 1078;
-inline constexpr std::size_t kShield = 1081;
-inline constexpr std::size_t kArmor = 1085;
-inline constexpr std::size_t kSelectBladeToCombine = 1113;
-inline constexpr std::size_t kSelectShield = 1121;
-inline constexpr std::size_t kSelectArmor = 1130;
-inline constexpr std::size_t kCombineBlade = 1159;
-inline constexpr std::size_t kCombineShield = 1167;
-inline constexpr std::size_t kCombineArmor = 1175;
-inline constexpr std::size_t kCancelCombine = 1183;
-inline constexpr std::size_t kCancelCombineConfirm = 1191;
-
-// MENU12.BIN's offset-table entries
-// (VS::Content::text::menu12_bin::index).
-inline constexpr int kAssembleWeaponsIndex = 1;
-inline constexpr int kAssembleWeaponsDescIndex = 2;
-inline constexpr int kAssembleIndex = 13;
-inline constexpr int kWeaponsIndex = 28;
-inline constexpr int kAttachWeaponIndex = 32;
-inline constexpr int kOptionYesIndex = 34;
-inline constexpr int kDisassembleWeaponDescIndex = 37;
-inline constexpr int kDisassembleWeaponConfirmIndex = 39;
-inline constexpr int kDisassembleWeaponIndex = 41;
-inline constexpr int kNoItemsIndex = 53;
-inline constexpr int kSelectBladeToAssembleIndex = 54;
-inline constexpr int kSelectGemIndex = 56;
-inline constexpr int kPressOkIndex = 57;
-inline constexpr int kWeaponGemSlotsIndex = 58;
-inline constexpr int kWeaponNoGemSlotsIndex = 59;
-inline constexpr int kBladeIndex = 70;
-inline constexpr int kCombineBladesIndex = 73;
-inline constexpr int kNewBladeIndex = 79;
-}  // namespace menu12
+namespace menu12 = Content::text::menu12_bin::index;
 
 // The logical button edges and repeat events the menu reads.
 namespace pad {
@@ -406,12 +340,8 @@ class Host {
   virtual void SetEquipmentStat(std::size_t index, int value) = 0;
   virtual void SetPrimaryStatValue(std::size_t index, int value) = 0;
 
-  // MENU12.BIN (Framework::kMenu12Bytes); empty before the item text load.
-  [[nodiscard]] virtual std::span<const std::uint8_t> Menu12() = 0;
   // The item rows (texts, tables, the string context).
   [[nodiscard]] virtual Framework::ItemRowsHost& ItemRows() = 0;
-  // VS::Battle::stringContext.integers[slot].
-  virtual void SetTextInteger(std::size_t slot, int value) = 0;
 
   // Ashley's inventory; changes reach the game before the next call that
   // reads it.
@@ -458,14 +388,7 @@ struct Context {
   Host& host;
 };
 
-// MENU12.BIN's text at a halfword offset, or at an offset-table entry; empty
-// (refused) outside the block.
-[[nodiscard]] std::span<const std::uint8_t> Menu12Text(Context& context,
-                                                       std::size_t offset);
-// The offset-table entry `index` (an offset past the block when refused).
-[[nodiscard]] std::size_t Menu12EntryOffset(Context& context, int index);
-[[nodiscard]] std::span<const std::uint8_t> Menu12Entry(Context& context,
-                                                        int index);
+[[nodiscard]] std::string_view SetupText(Context& context, std::size_t role);
 // Whether 1-based `reference` names a slot of a `count`-slot table; refuses
 // (naming `table`) when it does not.
 [[nodiscard]] bool CheckReference(Context& context, int reference,
@@ -489,7 +412,7 @@ void ApplyRowText(Context& context, Framework::RowText& row,
                   std::span<const std::uint8_t> buffer);
 void ShowPartInformation(Context& context, const Framework::ItemRowText& text,
                          std::span<const std::uint8_t> buffer,
-                         std::span<const std::uint8_t> prompt);
+                         std::string_view prompt);
 
 // The selection screens' shared steps: the title, the list, picking a row,
 // settling it into the header and the parts appearing.
@@ -550,10 +473,10 @@ bool AddPartRow(Context& context, PartListRows& rows,
                 const Framework::ItemRowText& text, ItemSelection item);
 // Adds row 0's placeholder: two MENU12 texts, unselectable.
 void AddPlaceholderRow(Context& context, PartListRows& rows,
-                       std::size_t name_offset, std::size_t description_offset);
+                       std::size_t name_role, std::size_t description_role);
 // Marks the last row unselectable with the MENU12 text saying why.
 void MarkLastPartInvalid(Context& context, PartListRows& rows,
-                         std::size_t description_offset);
+                         std::size_t description_role);
 // Opens the item list over the rows; their types also fill the shared row
 // type buffer the information box reads.
 void ShowPartList(Context& context, const PartListRows& rows);
@@ -581,7 +504,7 @@ void UpdateListInformation(Context& context, int selected);
 // Their return from a screen: once the rows are idle, the titles come back.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void ReturnToCategory(Context& context, CategoryState& menu, int subtitle_row,
-                      std::size_t subtitle_offset);
+                      std::size_t subtitle_role);
 
 // The selection screens' step 2: the chosen row (0 while choosing, < 0 when
 // left); sliding the title and the chosen row up.
@@ -592,8 +515,8 @@ ItemSelection SettleEquipmentRow(Context& context,
                                  const EquipmentScreenState& screen, int icon);
 
 void DrawConfirmationLabel(Context& context, int row, int brightness);
-void SetTitleRow(Context& context, int row_id, std::size_t text_offset);
-void InitializeEquipmentHeader(Context& context, std::size_t text_offset,
+void SetTitleRow(Context& context, int row_id, std::size_t text_role);
+void InitializeEquipmentHeader(Context& context, std::size_t text_role,
                                int icon);
 void MoveMenuRow(Context& context, int source, int target);
 int UpdateConfirmationPrompt(Context& context, bool initialize);

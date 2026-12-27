@@ -180,9 +180,7 @@ class FakeHost final : public setup::Host {
   void SetEquipmentStat(std::size_t /*index*/, int /*value*/) override {}
   void SetPrimaryStatValue(std::size_t /*index*/, int /*value*/) override {}
 
-  std::span<const std::uint8_t> Menu12() override { return menu12_bytes; }
   StubItemRows& ItemRows() override { return rows_; }
-  void SetTextInteger(std::size_t /*slot*/, int /*value*/) override {}
 
   items::InventoryModel& Inventory() override { return inventory; }
   void UnequipWeapon() override { ++unequipped_weapons; }
@@ -230,7 +228,6 @@ class FakeHost final : public setup::Host {
   void SetEquipmentModelLoadStep(int step) override { load_step = step; }
 
   Strings refusals;
-  std::vector<std::uint8_t> menu12_bytes;
   fw::Buttons buttons{};
   int selected_row = setup::kNoRow;
   int selected_menu_row = setup::kDetailRow;
@@ -586,14 +583,15 @@ TEST_CASE("An unnumbered combination result is named and available",
       items::InventoryModel::Create(catalog, items::kCarriedPolicy);
   if (!inventory) FAIL(inventory.error());
   shop.host.inventory = std::move(*inventory);
-  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
   auto& state = shop.state.combination;
   state.shield_menu.step = 1;
   state.shield_menu.row = 1;
   state.shield.base = CombinedNamedShield(*catalog);
   CHECK(setup::UpdateShieldCombination(shop.context, false) == 0);
-  CHECK(shop.host.ItemRows().labels ==
-        std::vector<std::pair<int, std::string>>{{0, "text.shield.result"}});
+  CHECK(shop.host.ItemRows().labels == std::vector<std::pair<int, std::string>>{
+                                           {0, "text.shield.result"},
+                                           {11, "text.setup.combine.shield"},
+                                           {12, "text.setup.combine.shield"}});
   CHECK(shop.host.MenuItem(0).target0 == 155);
   CHECK(setup::UpdateShieldCombination(shop.context, false) == 0);
   CHECK(shop.host.RowTypes()[0] == 0);
@@ -604,12 +602,13 @@ TEST_CASE("An unnumbered combination result is named and available",
 TEST_CASE("An unknown combination result is not an empty recipe placeholder",
           "[menu-setup][workshop][named-parts]") {
   Workshop shop;
-  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
   CHECK(setup::SetCombinationResultRow(shop.context, 0, {}) ==
         &shop.host.MenuItem(0));
   CHECK_FALSE(setup::SetCombinationResultRow(shop.context, 0, "blade.missing"));
   CHECK(shop.host.ItemRows().refusals.size() == 1);
-  CHECK(shop.host.ItemRows().labels.empty());
+  CHECK(shop.host.ItemRows().labels ==
+        std::vector<std::pair<int, std::string>>{
+            {0, "text.setup.combine.result.blade"}});
 }
 
 TEST_CASE("Workshop slot history pops the latest selection first",
@@ -1008,7 +1007,6 @@ TEST_CASE("Unavailable native recipes cannot be confirmed",
           "[menu][menu-setup][workshop][recipes][native-inventory]") {
   ShieldCombinationFixture fixture(true, true);
   auto& shop = fixture.shop;
-  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
   const auto before = shop.host.inventory.State();
   SECTION("missing directed material rule") {
     fixture.recipes.materials.clear();
@@ -1028,7 +1026,6 @@ TEST_CASE("Unavailable native recipes stay cancellable and recover on re-entry",
           "[menu][menu-setup][workshop][recipes][native-inventory]") {
   ShieldCombinationFixture fixture(true, true);
   auto& shop = fixture.shop;
-  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
   const auto before = shop.host.inventory.State();
   SECTION("missing directed material rule") {
     fixture.recipes.materials.clear();

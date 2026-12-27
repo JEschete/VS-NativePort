@@ -379,6 +379,11 @@ class FakeHost final : public fw::Host {
     shown_id = id;
     shown_detail.assign(detail.begin(), detail.end());
   }
+  std::optional<int> shown_slots;
+  void ShowSlotCount(std::string_view id, int count) override {
+    shown_id = id;
+    shown_slots = count;
+  }
   void DismissInformationBox() override {}
   void SetStringArgument(std::span<const std::uint8_t> /*text*/) override {}
   int CurrentSceneId() override { return 0; }
@@ -650,6 +655,25 @@ TEST_CASE("Inventory lists retain named labels and help until cancellation",
   CHECK_FALSE(f.state.row_text.front().label);
   CHECK(f.host.rows.front().text.front() == kGlyphA);
   CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("Gem help retains its own slot count until the list is replaced",
+          "[menu-framework][setup-text]") {
+  Fixture f;
+  const std::array rows{fw::RowText{.name = kSampleText,
+                                    .description = {},
+                                    .help_id = "text.setup.attach.weapon.slots",
+                                    .slot_count = 3}};
+  fw::CreateMenuRows(f.ctx, 1, 3, rows, std::array<std::int32_t, 1>{});
+  fw::UpdateRowSelection(f.ctx);
+  IdleRows(f);
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(f.host.shown_id == "text.setup.attach.weapon.slots");
+  CHECK(f.host.shown_slots == 3);
+  fw::CloseRowsAndRememberCursor(f.ctx);
+  OpenTeaList(f);
+  REQUIRE(f.state.main_menu.list_text.size() == 1);
+  CHECK_FALSE(f.state.main_menu.list_text.front().slot_count);
 }
 
 TEST_CASE("Equipment help keeps the copied stat line when changing pages",

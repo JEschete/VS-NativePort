@@ -167,21 +167,20 @@ when editing. `locked` IDs are separate from unlocked records and from bestiary 
 The record lists render these IDs directly; statistics share space with the numeric
 value but keep independent scrolling per heading. See [rank labels](ENDING_RESULTS.md).
 
+[Setup](../../Native/Content/include/Content/SetupText.hpp) imports all of `MENU12.BIN`
+as `text.setup.*`. `attach.weapon.slots` and `attach.shield.slots` take `{value:slot-count}`
+from the selected equipment row. Keep the two reserved fields blank. `repair.complete`
+waits for input; its arrow belongs to the view. No part of Setup's catalog comes from
+the shared ITEMNAME/ITEMHELP request.
+
 #### Shared publication
 
-`TextContribution` is the single offline producer of `text\strings.en.json`. Manifest output `text.catalog.en`
-(`text-catalog-json`) is its sole file owner; source-specific outputs do not also claim that file. The import-only
-`text\strings.import.json` records contributor source hashes and owned IDs; it is not a second primary string
-store. The save-only bootstrap upgrades the previous catalog without replacing authored values. Bestiary and save
-imports preserve one another, including when one family is force-reimported. Unchanged semantic content preserves
-the authored file's bytes and timestamp, including formatting; ID collisions and unsupported controls fail before
-publication.
-
-`PrepareTextContributions` merges multiple source owners before preparing one
-shared output. Each owner retains its own edit/force policy; duplicate owners,
-ID collisions and conflicting hashes fail without writing files. Repeated
-source dependencies are registered once and sorted independently of contributor
-insertion order, retaining the existing primary source
+`PrepareTextContributions` merges owners into `text.catalog.en` (`text-catalog-json`),
+the only writer of `text\strings.en.json`. The offline `text\strings.import.json`
+records hashes and owned IDs, not another string store. Unchanged values preserve
+the file's formatting and timestamp. Force applies only to the contributing family.
+Duplicate owners, ID collisions, unsupported controls and conflicting hashes fail
+before publication. Sorted dependencies are unique and retain the primary source
 ([#578](https://github.com/JEschete/VS-NativePort/issues/578)).
 An owner supplies a primary source and a sorted `TextContribution::dependencies`
 list covering its other consumed sources. Ownership metadata

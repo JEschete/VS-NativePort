@@ -22,6 +22,7 @@ constexpr std::size_t kWord = sizeof(std::uint16_t);
 constexpr std::byte kAlign{0xEB};
 constexpr std::string_view kCenter = "{justify:toggle}";
 constexpr std::string_view kStart = "{glyph-cost:0}{justify:toggle}";
+constexpr std::string_view kConfirm = "{confirm}";
 // The blocker is invisible in the progressive drawer. The last Score field
 // is never selected. Don't assign a glyph meaning to either sequence.
 Bytes OriginalBlank(std::string_view id) {
@@ -90,6 +91,12 @@ std::expected<std::string, std::string> DecodeEntry(
   auto decoded = Content::DecodeGameText(entry, id);
   if (!decoded) return std::unexpected(decoded.error());
   auto& markup = decoded->markup;
+  if (id == Content::kRepairComplete) {
+    if (!markup.ends_with(kConfirm)) {
+      return std::unexpected(std::string(id) + ": missing completion wait");
+    }
+    markup.resize(markup.size() - kConfirm.size());
+  }
   if (id.starts_with("text.riskbreaker-rank.")) {
     if (!markup.starts_with(Content::kRankTextPrefix)) {
       return std::unexpected(std::string(id) + ": missing instant rank layout");
@@ -116,6 +123,7 @@ std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
     if (!blank.empty()) return blank;
   }
   auto markup = Arguments(table, text, true);
+  if (id == Content::kRepairComplete) markup += kConfirm;
   if (id.starts_with("text.riskbreaker-rank.")) {
     markup.insert(0, Content::kRankTextPrefix);
   }
@@ -200,6 +208,8 @@ struct MenuSection {
   std::span<const IndexedText> tables;
 };
 constexpr auto kMenuSections = std::to_array<MenuSection>({
+    {Content::kSetupTextSource, "menu-setup", "text.setup.",
+     std::span(&kSetupTable, 1)},
     {Content::kStatusTextSource, "menu-status", "text.menu.status.",
      std::span(&kStatusTable, 1)},
     {Content::kScoreTextSource, "score-choices", "text.menu.score.choice.",

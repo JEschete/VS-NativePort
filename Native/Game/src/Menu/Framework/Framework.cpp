@@ -311,7 +311,11 @@ void ShowItemDescription(Context& ctx, ItemList list, int index) {
       static_cast<std::size_t>(index) < labels.size()) {
     const auto& ids = labels[static_cast<std::size_t>(index)];
     if (ids.help) {
-      ctx.host.ShowItemHelp(*ids.help, item->DetailLine());
+      if (ids.slot_count) {
+        ctx.host.ShowSlotCount(*ids.help, *ids.slot_count);
+      } else {
+        ctx.host.ShowItemHelp(*ids.help, item->DetailLine());
+      }
       return;
     }
   }
@@ -1923,7 +1927,8 @@ void FillList(Context& ctx, ItemList list, int count,
       labels.reserve(filled);
       for (const auto& row : rows) {
         labels.push_back({std::string(row.name_id),
-                          std::optional<std::string>(row.help_id)});
+                          std::optional<std::string>(row.help_id),
+                          row.slot_count});
       }
     }
   }

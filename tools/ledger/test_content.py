@@ -249,6 +249,29 @@ class ContentLedgerTests(unittest.TestCase):
             self.assertIn("partial", row["notes"])
         self.assertEqual(self.fixture.rules(), [])
 
+    def test_complete_setup_text_owner_does_not_claim_the_other_programs(self) -> None:
+        self.fixture.write("Native/Content/include/Content/TextCatalogRegistration.hpp",
+                           'inline constexpr std::string_view kNativeTextCatalogConverter{"text-catalog-json"};')
+        setup = {"source": "MENU/MENU12.BIN", "source_sha256": "a" * 64}
+        owner = {**setup, "ids": [f"text.setup.example-{i}" for i in range(87)]}
+        path = "Native/data/text/strings.import.json"
+        self.fixture.write(path, json.dumps({"owners": {"menu-setup": owner}}))
+        shared = {"id": "text.catalog.en", "source": "MENU/MCMAN.BIN", "converter": "text-catalog-json",
+                  "files": ["text/strings.en.json", "text/strings.import.json"],
+                  "dependencies": [setup, {"source": "MENU/MENU4.PRG"}]}
+        self.fixture.data([*FILES, ("MENU/MCMAN.BIN", 3014, "raw"), ("MENU/MENU12.BIN", 2448, "raw"),
+                           ("MENU/MENU4.PRG", 23048, "raw")], [OUTPUT, shared])
+        content.sync(self.fixture.root)
+        rows = self.fixture.rows()
+        self.assertEqual(rows["MENU/MENU12.BIN"]["status"], "converted")
+        self.assertEqual(rows["MENU/MENU12.BIN"]["round_trip"], "pending")
+        self.assertEqual(rows["MENU/MENU4.PRG"]["status"], "unconverted")
+        self.assertEqual(self.fixture.rules(), [])
+        owner["ids"].pop()
+        self.fixture.write(path, json.dumps({"owners": {"menu-setup": owner}}))
+        with self.assertRaisesRegex(SystemExit, "incomplete or stale MENU12"):
+            content.sync(self.fixture.root)
+
     def test_round_trip_passes_only_with_a_passing_record_for_an_existing_test(self) -> None:
         self.fixture.verify("partial")
         content.sync(self.fixture.root)

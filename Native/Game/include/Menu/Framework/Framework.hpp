@@ -297,6 +297,7 @@ inline constexpr std::uint8_t kTabArrowAnimationStart = 11;
 struct ListTextIds {
   std::string name;
   std::optional<std::string> help;
+  std::optional<int> slot_count{};
 };
 
 struct MainMenuStatics {
@@ -529,6 +530,7 @@ class Host {
       const = 0;
   virtual void ShowItemHelp(std::string_view id,
                             std::span<const std::uint8_t> detail) = 0;
+  virtual void ShowSlotCount(std::string_view id, int count) = 0;
   virtual void DismissInformationBox() = 0;
   virtual void SetStringArgument(std::span<const std::uint8_t> text) = 0;
 
@@ -617,6 +619,7 @@ struct RowText {
   // Borrowed until CreateMenuRows takes its own copy.
   std::string_view name_id{};
   std::optional<std::string_view> help_id{};
+  std::optional<int> slot_count{};
 };
 
 // A signed number in the compact font.

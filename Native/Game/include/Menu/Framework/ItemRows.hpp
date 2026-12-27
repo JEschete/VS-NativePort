@@ -21,7 +21,7 @@ struct ItemDefinition;
 // and affinity totals earn, the name, description and row type an item list
 // row shows (the description formatted from the ITEMHELP.BIN templates into a
 // caller buffer), the weapon and shield component rows of the detail screens
-// and the ITEMNAME/ITEMHELP/MENU12 text load. The functions reach the text,
+// and the ITEMNAME/ITEMHELP text load. The functions reach the text,
 // the inventory tables, the battle string context and the menu rows through
 // an ItemRowsHost (ItemRowsLive.hpp binds it).
 namespace VS::Menu::Framework {
@@ -39,14 +39,11 @@ struct DetailRowText {
   [[nodiscard]] RowText View() const;
 };
 
-// ITEMNAME.BIN, ITEMHELP.BIN and MENU12.BIN (Content/DiscLayout.hpp), loaded
+// ITEMNAME.BIN and ITEMHELP.BIN (Content/DiscLayout.hpp), loaded
 // as one block in that order.
 inline constexpr std::size_t kItemNamesBytes = 12288;
 inline constexpr std::size_t kItemHelpBytes = 28672;
-inline constexpr std::size_t kMenu12Bytes = 4096;
-inline constexpr std::size_t kItemTextBytes = 45056;
-static_assert(kItemTextBytes ==
-              kItemNamesBytes + kItemHelpBytes + kMenu12Bytes);
+inline constexpr std::size_t kItemTextBytes{kItemNamesBytes + kItemHelpBytes};
 inline constexpr std::size_t kItemNameRowBytes = 24;
 // The bytes a row description is formatted into: vs_battle_stringBuf and the
 // callers' description buffers.
@@ -189,13 +186,13 @@ class ItemRowsHost : public ItemTextHost {
                                           std::string_view definition);
 };
 
-// The ITEMNAME/ITEMHELP/MENU12 read: the request a load queued, its
+// The ITEMNAME/ITEMHELP read: the request a load queued, its
 // completion and the block it fills.
 class ItemTextLoadHost {
  public:
   virtual ~ItemTextLoadHost() = default;
   virtual void Refuse(std::string_view what) = 0;
-  // Allocates the block from the heap's high end, points the three tables
+  // Allocates the block from the heap's high end, points the two tables
   // into it and queues the read.
   virtual void StartItemTextLoad() = 0;
   // Whether the queued read finished; nothing when no read is queued.

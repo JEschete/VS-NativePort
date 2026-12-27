@@ -1,7 +1,7 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // The item row texts in the shapes the copied menus, the battle flow and the
-// diagnostics read: ITEMNAME.BIN, ITEMHELP.BIN and MENU12.BIN as one loaded
+// diagnostics read: ITEMNAME.BIN and ITEMHELP.BIN as one loaded
 // block, and the blade categories' hand texts. ItemRowsLive.cpp defines them
 // and hands them to the typed item rows (ItemRows.hpp).
 
@@ -25,7 +25,7 @@ using ItemNameRows = char (*)[kItemNameRowBytes];
 [[nodiscard]] ItemNameRows& ItemNames();
 // decomp: vs_mainMenu_menu12Text (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/58EC.c:48): MENU12.BIN in the loaded block.
-extern std::uint16_t* menu12Text;
+// Setup is independent of the item text block.
 // decomp: vs_mainMenu_weaponHands (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/2D10.c:131): per blade category, 0 for one-handed and 1
 // for two-handed.
