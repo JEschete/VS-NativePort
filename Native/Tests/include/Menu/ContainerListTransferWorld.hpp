@@ -27,7 +27,6 @@ using transfer::TransferText;
 
 inline constexpr std::size_t kStorageCount = 5;
 inline constexpr std::size_t kFlagCount = 8;
-inline constexpr std::uint16_t kMenuTextBase = 1000;
 inline constexpr std::uint16_t kItemHelpBase = 2000;
 inline constexpr std::uint8_t kAnimationScale = 3;
 
@@ -97,7 +96,7 @@ struct World final : transfer::TransferWorld {
   std::uint8_t cursor_result = 0;
   std::vector<Event> events;
   std::vector<transfer::MenuItemPlacement> placements;
-  std::vector<TransferText> messages;
+  std::vector<std::string_view> messages;
   std::vector<DrawnText> texts;
   std::optional<ActionMenu> action_menu;
   std::vector<TransferSound> sounds;
@@ -163,9 +162,6 @@ struct World final : transfer::TransferWorld {
   std::uint32_t PressedButtons() override { return pressed; }
   std::uint32_t HeldButtons() override { return held; }
   std::uint32_t RepeatedButtons() override { return repeated; }
-  std::uint16_t MenuTextEntry(std::size_t index) override {
-    return static_cast<std::uint16_t>(kMenuTextBase + index);
-  }
   std::uint16_t ItemHelpEntry(std::size_t index) override {
     return static_cast<std::uint16_t>(kItemHelpBase + index);
   }
@@ -283,7 +279,7 @@ struct World final : transfer::TransferWorld {
 
   void InitializeInformationBox() override { Log("info-init"); }
   void DismissInformationBox() override { Log("info-dismiss"); }
-  void SetInformationMessage(TransferText text) override {
+  void SetInformationMessage(std::string_view text) override {
     messages.push_back(text);
   }
   void SetPanelVisibility(std::uint8_t value) override { Log("panel", value); }

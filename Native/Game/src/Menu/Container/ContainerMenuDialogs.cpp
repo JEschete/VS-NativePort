@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <utility>
 
+#include "Content/ContainerText.hpp"
+#include "Content/StringTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Pad.hpp"
 #include "Menu/Framework/ItemRows.hpp"
@@ -38,8 +40,6 @@ constexpr std::int32_t kDiscardConfirmEntry = 554;
 constexpr std::size_t kDiscardConfirmHalfword = 11849;
 constexpr std::int32_t kDiscardMenu = 4;
 constexpr std::int32_t kTransferMenu = 3;
-constexpr std::int32_t kTransferYesEntry = 8;
-constexpr std::int32_t kTransferDescriptionEntry = 10;
 constexpr std::int32_t kCursorMenuBase = 81;
 constexpr std::int32_t kFirstListRow = 20;
 constexpr std::uint8_t kListAnimationComplete = 16;
@@ -381,14 +381,18 @@ std::int32_t UpdateTransferConfirmation(TransferConfirmationState& state,
   const auto step = state.step;
   switch (step) {
     case ActionDialogStep::kCreate: {
-      const auto table = world.ContainerText();
+      namespace role = Content::text::menud_prg::menu_text::index;
       const auto direction = world.TransferDirection();
+      if (direction > 1) world.Refuse("invalid transfer direction");
+      const auto help = Content::kTransferTextIds.at(
+          direction == 0 ? role::kRemoveConfirm : role::kStoreConfirm);
       std::array<Framework::RowText, 2> rows;
       for (std::size_t i = 0; i < rows.size(); ++i) {
-        const auto name = RequiredEntry(
-            world, table, kTransferYesEntry + static_cast<int>(i));
-        rows[i] = {name, RequiredEntry(world, table,
-                                       direction + kTransferDescriptionEntry)};
+        rows[i] = {
+            .name = {},
+            .description = {},
+            .name_id = Content::kTransferTextIds.at(role::kOptionYes + i),
+            .help_id = help};
       }
       world.CreateActions(kTransferMenu, rows);
       state.step = ActionDialogStep::kInput;

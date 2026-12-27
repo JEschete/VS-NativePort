@@ -56,3 +56,18 @@ use scrolling labels. `text.rename.confirm` takes `{value:item}` once, the
 proposed instance name. Its palette is independent of the surrounding sentence.
 The five opening reserved fields stay empty. The grid does not change the
 separate player weapon-name storage contract.
+
+## Storage and transfers
+
+[Container roles](../../Native/Content/include/Content/ContainerText.hpp) separate
+the file picker's `text.storage.*` (MENU7) from `text.transfer.*` (MENUD).
+The former asks whether to open storage and whether to save changes. Answering
+No to the latter restores the original inventory. Both prompts use the storage
+choices, not the transfer choices.
+
+`UpdateTransferDirection` selects Remove or Store. `UpdateItemList` chooses
+the category, pending list, per-item action and restriction help for that
+direction; `UpdateTransferConfirmation` selects the matching confirmation at
+row creation. Keep `reserved.before-restrictions` empty and headings, choices,
+category and action labels on one line. The shared discard, sort and parent
+actions still use ITEMHELP.

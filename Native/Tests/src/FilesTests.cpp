@@ -175,7 +175,8 @@ class FakeHost final : public FakeCard<files::Host> {
   void RetireTexturePages(std::uint32_t, std::uint32_t, int) override {}
   int FrameBuffer() override { return 0; }
   void ClearScreen() override {}
-  std::span<const std::uint16_t> ContainerStrings() override { return {}; }
+  std::vector<std::string> choices;
+  std::string_view missing_choice;
   bool CardMessageIs(std::uint16_t) override { return false; }
   std::span<const std::uint8_t> CardMessage() override { return {}; }
   std::int32_t CursorPosition() override { return cursor; }
@@ -208,9 +209,11 @@ class FakeHost final : public FakeCard<files::Host> {
   void SetPlayTime(std::uint32_t) override {}
   void PlaySound(MenuSound) override {}
   void PlaySoundEffect(int) override {}
-  framework::MenuRow& SetMenuItem(const framework::RowPlacement& placement,
-                                  std::span<const std::uint8_t>) override {
-    return rows.at(static_cast<std::size_t>(placement.row));
+  framework::MenuRow* SetContainerChoice(
+      const framework::RowPlacement& placement, std::string_view id) override {
+    if (id == missing_choice) return nullptr;
+    choices.emplace_back(id);
+    return &rows.at(static_cast<std::size_t>(placement.row));
   }
   framework::MenuRow& MenuItem(int row) override {
     return rows.at(static_cast<std::size_t>(row));
@@ -429,6 +432,23 @@ TEST_CASE("Files digit counts follow the original", "[menu-files][menu]") {
   CHECK(files::DecimalDigitCount(999) == 3);
   CHECK(files::DecimalDigitCount(1000) == 4);
   CHECK(files::DecimalDigitCount(-15) == 2);
+}
+
+TEST_CASE(
+    "Storage choices use independent labels and refuse an incomplete prompt",
+    "[storage-text][menu-files]") {
+  FilesFixture fixture;
+  auto& host = fixture.host;
+  REQUIRE(files::UpdateContainerConfirmation(fixture.ctx, 5) == 0);
+  REQUIRE(files::UpdateContainerConfirmation(fixture.ctx, 0) == 0);
+  CHECK(host.choices == std::vector<std::string>{"text.storage.choice.yes",
+                                                 "text.storage.choice.no"});
+  host.missing_choice = "text.storage.choice.no";
+  REQUIRE(files::UpdateContainerConfirmation(fixture.ctx, 1) == 0);
+  REQUIRE(files::UpdateContainerConfirmation(fixture.ctx, 0) == 0);
+  host.buttons.pressed = kCircle;
+  CHECK(files::UpdateContainerConfirmation(fixture.ctx, 0) == -1);
+  CHECK(host.refusals.size() == 1);
 }
 
 TEST_CASE("Files container sections follow the original",

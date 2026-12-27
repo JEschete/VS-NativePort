@@ -21,6 +21,7 @@ class RecordingHost final : public ContainerSaveHost {
  public:
   Calls calls;
   int prompt_option = 0;
+  bool show_prompt = true;
   int picker_option = 0;
   int write_option = 0;
   bool rows_idle = true;
@@ -34,17 +35,19 @@ class RecordingHost final : public ContainerSaveHost {
   void OpenInformationBox() override {
     calls.emplace_back("OpenInformationBox");
   }
-  void ShowPrompt(ContainerPrompt prompt) override {
+  bool ShowPrompt(ContainerPrompt prompt) override {
     calls.emplace_back(prompt == ContainerPrompt::kOpenContainer
                            ? "ShowPrompt:Open"
                            : "ShowPrompt:Discard");
+    return show_prompt;
   }
   int PollPrompt() override {
     calls.emplace_back("PollPrompt");
     return prompt_option;
   }
-  void ShowContainerHeading() override {
+  bool ShowContainerHeading() override {
     calls.emplace_back("ShowContainerHeading");
+    return true;
   }
   bool MenuRowsIdle() override {
     calls.emplace_back("MenuRowsIdle");
@@ -150,6 +153,17 @@ TEST_CASE("Container save opens a session behind the opening prompt",
   CHECK_FALSE(step.finished);
   CHECK(host.calls ==
         Calls{"BeginSession", "OpenInformationBox", "ShowPrompt:Open"});
+}
+
+TEST_CASE("Missing container warnings cannot authorize opening or writing",
+          "[storage-text][container-save]") {
+  RecordingHost host;
+  host.show_prompt = false;
+  CHECK(Run(ContainerSaveState::kInitialize, host).state ==
+        ContainerSaveState::kReleaseStorage);
+  host.screen = ContainerScreenResult::kConfirmDiscard;
+  CHECK(Run(ContainerSaveState::kReloadFiles, host).state ==
+        ContainerSaveState::kRestoreItems);
 }
 
 TEST_CASE("Container save opening prompt waits, cancels or loads files",

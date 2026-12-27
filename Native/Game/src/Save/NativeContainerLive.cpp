@@ -4,11 +4,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
-#include <span>
 #include <utility>
 
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
+#include "Content/ContainerText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -25,9 +25,11 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Render.hpp"
 #include "Save/FileMenu.hpp"
@@ -58,19 +60,6 @@ constexpr int kContainerBackgroundAlpha = 128;
 constexpr int kContainerRestorePriority = -4;
 constexpr int kContainerInformationBox = 7;
 std::unique_ptr<VS::Menu::container::InventoryStorage> ownedStorage;
-
-char* ContainerString(int offset) {
-  return reinterpret_cast<char*>(&containerStrings[offset]);
-}
-
-// The MENU7.PRG container text from `offset` halfwords to the table's end.
-std::span<const std::uint8_t> ContainerText(int offset) {
-  const std::span<const std::uint16_t> tail =
-      std::span<const std::uint16_t>(containerStrings)
-          .subspan(static_cast<std::size_t>(offset));
-  return {reinterpret_cast<const std::uint8_t*>(tail.data()),
-          tail.size_bytes()};
-}
 
 VS::Menu::container::InventoryStorage& Storage() {
   if (VS::Menu::Framework::SessionContainer().storage == nullptr) {
@@ -115,19 +104,24 @@ class LiveContainerSave final : public ContainerSaveHost {
     VS::Menu::InitLiveInformationTextBox(InformationHeader::kCaution);
   }
 
-  void ShowPrompt(ContainerPrompt prompt) override {
+  bool ShowPrompt(ContainerPrompt prompt) override {
     const bool opening = prompt == ContainerPrompt::kOpenContainer;
     const int init =
         opening ? kConfirmContainerOpening : kConfirmContainerDiscard;
-    const int message = opening ? menu7_container::offset::kCheckContainer
-                                : menu7_container::offset::kCancelWarning;
+    const auto id = Content::kStoragePromptIds.at(
+        opening ? menu7_container::index::kCheckContainer
+                : menu7_container::index::kCancelWarning);
+    if (auto shown = ShowLiveInformationHelp(id); !shown) {
+      Core::Errorf("save", "Container prompt refused: %s",
+                   shown.error().c_str());
+      return false;
+    }
     if (framework_ != nullptr) {
       VS::Menu::Files::UpdateLiveContainerConfirmation(*framework_, init);
-      Framework::SetInformationMessage(*framework_, ContainerText(message));
-      return;
+    } else {
+      VS::Menu::Files::UpdateLiveContainerConfirmation(init);
     }
-    VS::Menu::Files::UpdateLiveContainerConfirmation(init);
-    VS::Menu::Framework::SetLiveInformationMessage(ContainerString(message));
+    return true;
   }
 
   int PollPrompt() override {
@@ -137,7 +131,7 @@ class LiveContainerSave final : public ContainerSaveHost {
     return VS::Menu::Files::UpdateLiveContainerConfirmation(0);
   }
 
-  void ShowContainerHeading() override {
+  bool ShowContainerHeading() override {
     VS::Save::MemoryCard::StepLiveMenuResources(1);
     const Framework::RowPlacement placement{
         .row = 0,
@@ -145,24 +139,25 @@ class LiveContainerSave final : public ContainerSaveHost {
         .y = kContainerHeadingY,
         .w = kContainerHeadingWidth,
         .background_width = kContainerHeadingBackgroundWidth};
-    Framework::MenuRow* row = nullptr;
     if (framework_ != nullptr) {
       Framework::SetBackgroundFade(*framework_, 1);
       Framework::SetCommandLabel(*framework_, Framework::MenuCommand::kMenu);
-      row = &Framework::SetMenuItemText(
-          *framework_, placement,
-          ContainerText(menu7_container::offset::kContainer));
     } else {
       VS::Menu::Framework::SetLiveBackgroundFade(1);
       VS::Menu::Framework::SetLiveCommandLabel(Framework::MenuCommand::kMenu);
-      row = VS::Menu::Framework::SetLiveMenuItem(
-          placement.row, placement.x, placement.y, placement.w,
-          placement.background_width,
-          ContainerString(menu7_container::offset::kContainer));
+    }
+    Framework::LiveItemRowsHost rows(framework_);
+    auto* row = rows.SetMenuItemLabel(
+        placement,
+        Content::kStoragePromptIds.at(menu7_container::index::kContainer));
+    if (!row) {
+      Core::Errorf("save", "Container heading could not be displayed");
+      return false;
     }
     row->state = VS::Menu::Framework::RowState::kSlideX;
     row->target0 = kContainerHeadingTargetX;
     row->selected = 1;
+    return true;
   }
 
   bool MenuRowsIdle() override {

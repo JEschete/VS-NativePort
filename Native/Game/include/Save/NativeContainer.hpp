@@ -45,9 +45,9 @@ class ContainerSaveHost {
 
   virtual void BeginSession() = 0;
   virtual void OpenInformationBox() = 0;
-  virtual void ShowPrompt(ContainerPrompt prompt) = 0;
+  [[nodiscard]] virtual bool ShowPrompt(ContainerPrompt prompt) = 0;
   virtual int PollPrompt() = 0;
-  virtual void ShowContainerHeading() = 0;
+  [[nodiscard]] virtual bool ShowContainerHeading() = 0;
   virtual bool MenuRowsIdle() = 0;
   virtual void BeginResourceLoad() = 0;
   virtual bool ResourcesReady() = 0;

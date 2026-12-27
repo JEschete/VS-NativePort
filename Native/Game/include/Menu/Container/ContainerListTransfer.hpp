@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "Items/ContainerIndexing.hpp"
@@ -19,15 +20,8 @@
 // controllers keep only their own step state.
 namespace VS::Menu::container {
 
-// A text is a halfword position in one of the two text tables the original
-// addressed (MENUD's _menuText and ITEMHELP.BIN), never a pointer.
-enum class TransferTextTable : std::uint8_t { kMenuText, kItemHelp };
-
-struct TransferText {
-  TransferTextTable table = TransferTextTable::kMenuText;
-  std::uint32_t offset = 0;
-  friend bool operator==(const TransferText&, const TransferText&) = default;
-};
+// A transfer label ID or the halfword offset of a shared ITEMHELP action.
+using TransferText = std::variant<std::string_view, std::uint32_t>;
 
 // The record owners the original reached through vs_menuD_containerData,
 // D_80109A88 and the inventory storage block.
@@ -62,7 +56,7 @@ struct MenuItemPlacement {
   std::int32_t y = 0;
   std::int32_t width = 0;
   std::int32_t flags = 0;
-  TransferText text{};
+  std::string_view text;
   friend bool operator==(const MenuItemPlacement&,
                          const MenuItemPlacement&) = default;
 };
@@ -98,7 +92,6 @@ class TransferWorld {
   [[nodiscard]] virtual std::uint32_t PressedButtons() = 0;
   [[nodiscard]] virtual std::uint32_t HeldButtons() = 0;
   [[nodiscard]] virtual std::uint32_t RepeatedButtons() = 0;
-  [[nodiscard]] virtual std::uint16_t MenuTextEntry(std::size_t index) = 0;
   [[nodiscard]] virtual std::uint16_t ItemHelpEntry(std::size_t index) = 0;
   [[nodiscard]] virtual std::uint8_t RowAnimationStep(std::size_t index) = 0;
   [[nodiscard]] virtual std::uint16_t InventoryCapacity(
@@ -163,7 +156,7 @@ class TransferWorld {
   // Information box, sounds, dialogs and text.
   virtual void InitializeInformationBox() = 0;
   virtual void DismissInformationBox() = 0;
-  virtual void SetInformationMessage(TransferText text) = 0;
+  virtual void SetInformationMessage(std::string_view id) = 0;
   virtual void SetPanelVisibility(std::uint8_t visibility) = 0;
   virtual void PlaySound(TransferSound sound) = 0;
   [[nodiscard]] virtual std::int32_t LoadItemText(std::int32_t load) = 0;

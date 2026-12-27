@@ -1224,10 +1224,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Menu::map::connectingMaps},  // G01213 _connectingMaps
     {"MENU/MENU5.PRG", 0x60B0, 1044u, &VS::Menu::map::doors,
      sizeof VS::Menu::map::doors},  // G01218 _doors
-    {"MENU/MENU7.PRG", 0x81B0, 1790u, &VS::Menu::Files::containerStrings,
-     sizeof VS::Menu::Files::containerStrings},  // G01269 _containerStrings
-    {"MENU/MENUD.PRG", 0x6D2C, 1380u, &VS::Menu::container::menuText,
-     sizeof VS::Menu::container::menuText},  // G01739 _menuText
     {"SLUS_010.40", 0x1FD48, sizeof VS::Audio::Driver::recentTickCostTotal,
      &VS::Audio::Driver::recentTickCostTotal,
      sizeof VS::Audio::Driver::recentTickCostTotal},  // G01827 D_8002F548

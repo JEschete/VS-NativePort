@@ -41,5 +41,3 @@ VS::Items::ContainerStorage* VS::Menu::container::containerData;
 
 // decomp: menuTextTable (menuTextTable@src/MENU/MENUD.PRG/234.c); contents:
 // disc string table (ModuleData.cpp).
-std::uint16_t
-    VS::Menu::container::menuText[VS::Menu::container::kMenuTextWords];

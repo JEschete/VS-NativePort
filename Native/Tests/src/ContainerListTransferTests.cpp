@@ -37,7 +37,6 @@ using Table = items::InventoryTable;
 using Category = items::ItemCategory;
 using world_data::Event;
 using world_data::kItemHelpBase;
-using world_data::kMenuTextBase;
 using world_data::Refused;
 using world_data::TransferFlag;
 using world_data::TransferSound;
@@ -55,7 +54,6 @@ using transfer::ItemListState;
 using transfer::ScreenState;
 using transfer::TransferDirectionState;
 using transfer::TransferTextLayer;
-using transfer::TransferTextTable;
 
 constexpr std::uint32_t kR1 = 0x8;
 constexpr std::uint32_t kL1 = 0x4;
@@ -72,15 +70,7 @@ constexpr std::uint8_t kBladeToken = 2;
 constexpr std::uint8_t kMiscToken = 7;
 constexpr std::uint8_t kManageToken = 8;
 
-TransferText Menu(std::uint32_t entry) {
-  return {TransferTextTable::kMenuText, kMenuTextBase + entry};
-}
-TransferText Raw(std::uint32_t offset) {
-  return {TransferTextTable::kMenuText, offset};
-}
-TransferText Help(std::uint32_t offset) {
-  return {TransferTextTable::kItemHelp, offset};
-}
+TransferText Help(std::uint32_t offset) { return offset; }
 
 std::int32_t List(ItemListState& state, World& world) {
   return transfer::UpdateItemList(0, state, world);
@@ -171,9 +161,11 @@ TEST_CASE("F02986 places both direction rows", "[container-transfer][F02986]") {
   REQUIRE(Direction(state, world) == 0);
   REQUIRE(world.placements.size() == 2);
   REQUIRE(world.placements[0] ==
-          transfer::MenuItemPlacement{10, 0x140, 0x22, 0x7E, 0, Menu(12)});
+          transfer::MenuItemPlacement{10, 0x140, 0x22, 0x7E, 0,
+                                      "text.transfer.remove"});
   REQUIRE(world.placements[1] ==
-          transfer::MenuItemPlacement{11, 0x140, 0x32, 0x7E, 0, Menu(14)});
+          transfer::MenuItemPlacement{11, 0x140, 0x32, 0x7E, 0,
+                                      "text.transfer.store"});
   REQUIRE(world.events[0] == Event{"slide", 10, 0x200C2});
 }
 
@@ -218,7 +210,7 @@ TEST_CASE("F02986 Up wraps to end transfer", "[container-transfer][F02986]") {
   REQUIRE(Direction(state, world) == 0);
   REQUIRE(world.direction == 2);
   REQUIRE(world.sounds == std::vector{TransferSound::kChange});
-  REQUIRE(world.messages.back() == Raw(40));
+  REQUIRE(world.messages.back() == "text.transfer.end.help");
   REQUIRE(state.ok_blink == 16);
   REQUIRE(world.Logged("cursor"));
   REQUIRE(world.events[2] == Event{"cursor", 0, 0x1A00B4});
@@ -251,7 +243,7 @@ TEST_CASE("F02986 opposite directions cancel and Down wraps forward once",
   world.repeated = kDown;
   REQUIRE(Direction(state, world) == 0);
   REQUIRE(world.direction == 1);
-  REQUIRE(world.messages.back() == Menu(15));
+  REQUIRE(world.messages.back() == "text.transfer.store.help");
 }
 
 TEST_CASE("F02987 opening the screen returns before drawing panels",
@@ -294,7 +286,8 @@ TEST_CASE("F02987 direction result 1 places the list title",
   REQUIRE(transfer::UpdateScreen(step, state, world) == 0);
   REQUIRE(step == 4);
   REQUIRE(world.placements.front() ==
-          transfer::MenuItemPlacement{0, 0xB4, 0x12, 0x8C, 8, Menu(16)});
+          transfer::MenuItemPlacement{0, 0xB4, 0x12, 0x8C, 8,
+                                      "text.transfer.remove.heading"});
 }
 
 TEST_CASE("F02987 the list opens once the title rows are idle",
@@ -330,7 +323,7 @@ TEST_CASE("F02987 the list ends into a delayed direction menu",
   REQUIRE(transfer::UpdateScreen(step, state, world) == 0);
   REQUIRE(step == 2);
   REQUIRE(state.reopen_delay == 5);
-  REQUIRE(world.placements.front().text == Raw(35));
+  REQUIRE(world.placements.front().text == "text.transfer.heading");
 }
 
 TEST_CASE("F02987 the direction menu reopens after the delay",
@@ -416,7 +409,7 @@ TEST_CASE("F02987 the pending header slides in with its transfer count",
   REQUIRE(world.placements.size() == 1);
   REQUIRE(world.placements[0] ==
           transfer::MenuItemPlacement{0x1F, 0xB4 + 27, 0x22, 0x8C, 8,
-                                      Menu(7 + 0x12 + 1)});
+                                      "text.transfer.pending.stored"});
   REQUIRE(world.Logged("counts"));
   REQUIRE(world.events[3] == Event{"counts", 0x1F, 0x30040});
   REQUIRE(world.events.back() == Event{"icons", 0, 0});
@@ -499,13 +492,13 @@ TEST_CASE("F02985 building an empty gadget bag category shows its message",
   REQUIRE(List(state, world) == 0);
   REQUIRE(state.step == 2);
   REQUIRE(state.category_empty);
-  REQUIRE(world.messages.back() == Menu(1 + 27));
+  REQUIRE(world.messages.back() == "text.transfer.empty.gadget-bag");
   REQUIRE(world.Count("rebuild-indices") == 7);
   REQUIRE_FALSE(world.Logged("info-init"));
   world.token = kManageToken;
   state.step = 1;
   REQUIRE(List(state, world) == 0);
-  REQUIRE(world.messages.back() == Menu(1 + 27 + 2));
+  REQUIRE(world.messages.back() == "text.transfer.empty.stored");
 }
 
 TEST_CASE("F02985 the first build restores the remembered rows",
@@ -805,8 +798,10 @@ TEST_CASE("F02985 a stored weapon offers transfer, discard and sort",
   const auto& menu = *world.action_menu;
   REQUIRE(menu.count == 3);
   REQUIRE(menu.menu == 0x59);
-  REQUIRE(menu.texts == std::vector{Menu(0x1F), Menu(0x20), Help(0x354A),
-                                    Help(0x354F), Help(0x3586), Help(0x358A)});
+  REQUIRE(menu.texts == std::vector<TransferText>{
+                            "text.transfer.action.remove",
+                            "text.transfer.action.remove.help", Help(0x354A),
+                            Help(0x354F), Help(0x3586), Help(0x358A)});
   REQUIRE(menu.types == std::vector<std::int32_t>{0, 0, 0, 0});
   REQUIRE(state.action_ids == std::array<std::uint8_t, 8>{0, 1, 3, 5});
   REQUIRE(world.events.front() == Event{"capacity-error", 0, 0});
@@ -824,8 +819,10 @@ TEST_CASE("F02985 an equipped bag weapon disables transfer and discard",
   REQUIRE(List(state, world) == 0);
   REQUIRE(world.action_menu.has_value());
   if (!world.action_menu) return;
-  REQUIRE(world.action_menu->texts[0] == Menu(0x21));
-  REQUIRE(world.action_menu->texts[1] == Raw(0x4A));
+  REQUIRE(world.action_menu->texts[0] ==
+          TransferText{"text.transfer.action.store"});
+  REQUIRE(world.action_menu->texts[1] ==
+          TransferText{"text.transfer.restriction.equipped"});
   REQUIRE(world.action_menu->texts[3] == Help(kItemHelpBase + 1 + 663));
   REQUIRE(world.action_menu->types == std::vector<std::int32_t>{1, 1, 0, 0});
 }
@@ -852,7 +849,8 @@ TEST_CASE("F02985 misc rows block key items", "[container-transfer][F02985]") {
   if (!world.action_menu) return;
   const auto& menu = *world.action_menu;
   REQUIRE(menu.count == 4);
-  REQUIRE(menu.texts[1] == Raw(0x33));
+  REQUIRE(menu.texts[1] ==
+          TransferText{"text.transfer.restriction.prohibited"});
   REQUIRE(menu.texts[3] == Help(kItemHelpBase + 3 + 663));
   REQUIRE(menu.texts[5] == Help(0x350E));
   REQUIRE(menu.types == std::vector<std::int32_t>{1, 1, 1, 0});
@@ -868,7 +866,8 @@ TEST_CASE("F02985 misc rows offer a single discard",
   REQUIRE(world.action_menu.has_value());
   if (!world.action_menu) return;
   REQUIRE(world.action_menu->types == std::vector<std::int32_t>{0, 0, 0, 0});
-  REQUIRE(world.action_menu->texts[1] == Menu(0x20));
+  REQUIRE(world.action_menu->texts[1] ==
+          TransferText{"text.transfer.action.remove.help"});
   REQUIRE(world.Logged("preview-misc"));
   REQUIRE(world.events.back() == Event{"capacity-error", 6, 0});
 }
@@ -1055,7 +1054,7 @@ TEST_CASE("F02985 an emptied list asks to confirm the transfer",
   world.FlagRef(TransferFlag::kBrowsingGadgetBag) = 1;
   REQUIRE(List(state, world) == 0);
   REQUIRE(state.step == 14);
-  REQUIRE(world.messages.back() == Menu(1 + 0x1D));
+  REQUIRE(world.messages.back() == "text.transfer.empty.stored");
   REQUIRE(List(state, world) == 0);
   REQUIRE(state.step == 15);
   REQUIRE(world.events.back() == Event{"confirmation", 1});

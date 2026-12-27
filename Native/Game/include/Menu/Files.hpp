@@ -39,8 +39,6 @@ inline constexpr std::size_t kGlyphCount = 377;
 inline constexpr std::size_t kClutColors = 16;
 // _gameOverClutBuf: one 256-colour CLUT row.
 inline constexpr std::size_t kClutRowColors = 256;
-// _containerStrings (MENU7.PRG container string table) in halfwords.
-inline constexpr std::size_t kContainerStringHalfwords = 895;
 
 // Entries of the save-screen text table (VS::Content::text::mcman_bin::index;
 // Content/SaveScreenAssets.hpp): each names its message by index, so an
@@ -71,9 +69,6 @@ inline constexpr std::size_t kIndexAccessing0 = 22;
 inline constexpr std::size_t kIndexYesOption = 26;
 inline constexpr std::size_t kIndexYesIndent = 36;
 inline constexpr std::size_t kIndexSaveLocations = 41;
-// VS::Content::text::menu7_prg::container offsets.
-inline constexpr std::uint16_t kContainerTextYes = 16;
-inline constexpr std::uint16_t kContainerTextNo = 18;
 
 // fileMenuElementState_e (260.c:110).
 enum class ElementState : std::uint8_t {
@@ -344,8 +339,6 @@ class Host : public TextTarget, public CardHost {
   // ClearImage of both 320x240 buffers to black.
   virtual void ClearScreen() = 0;
 
-  // _containerStrings.
-  [[nodiscard]] virtual std::span<const std::uint16_t> ContainerStrings() = 0;
   [[nodiscard]] virtual bool CardMessageIs(std::uint16_t entry) = 0;
   // _memoryCardMessage's text, or empty for none.
   [[nodiscard]] virtual std::span<const std::uint8_t> CardMessage() = 0;
@@ -390,9 +383,8 @@ class Host : public TextTarget, public CardHost {
   // An effect of the menu sound group (vs_main_playSfxDefault(0x7E, ...)).
   virtual void PlaySoundEffect(int effect) = 0;
 
-  virtual Framework::MenuRow& SetMenuItem(
-      const Framework::RowPlacement& placement,
-      std::span<const std::uint8_t> text) = 0;
+  [[nodiscard]] virtual Framework::MenuRow* SetContainerChoice(
+      const Framework::RowPlacement& placement, std::string_view id) = 0;
   [[nodiscard]] virtual Framework::MenuRow& MenuItem(int row) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void ClearMenuExcept(int row) = 0;

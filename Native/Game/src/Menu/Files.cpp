@@ -13,7 +13,9 @@
 #include <string_view>
 #include <utility>
 
+#include "Content/ContainerText.hpp"
 #include "Content/MenuImages.hpp"
+#include "Content/StringTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/Sprites.hpp"
 
@@ -1757,28 +1759,27 @@ void GameOverFileMenu(Context& ctx, GameOverScreen& screen) {
   host.SetGameOver(false);
   host.EnterBattle();
 }
-// _promptYesNo's row for `choice` (0 yes, 1 no) slides in from the right;
-// a text offset past the container strings is refused.
-void SlideInContainerRow(Context& ctx, int choice) {
-  Host& host = ctx.host;
-  const std::span<const std::uint16_t> strings = host.ContainerStrings();
-  const std::size_t offset = choice == 0 ? kContainerTextYes : kContainerTextNo;
-  if (offset >= strings.size()) {
-    host.Refuse(std::format(
-        "container text offset {} lies outside the {}-halfword table", offset,
-        strings.size()));
-    return;
+bool SlideInContainerRow(Context& ctx, int choice) {
+  namespace role = Content::text::menu7_prg::container::index;
+  const auto id = Content::kStoragePromptIds.at(choice == 0 ? role::kYesOption
+                                                            : role::kNoOption);
+  auto* row =
+      ctx.host.SetContainerChoice({.row = kContainerYesRow + choice,
+                                   .x = kScreenWidth,
+                                   .y = kChoiceRowTop + (choice * kPromptPitch),
+                                   .w = kPromptWidth,
+                                   .background_width = 0},
+                                  id);
+  if (!row) {
+    ctx.host.Refuse(std::format("cannot display container choice {}", id));
+    ctx.host.ClearMenuExcept(Framework::kNoRow);
+    ctx.state.container_option = -1;
+    ctx.state.container_step = kContainerReturn;
+    return false;
   }
-  const std::span<const std::uint16_t> tail = strings.subspan(offset);
-  Framework::MenuRow& row = host.SetMenuItem(
-      {.row = kContainerYesRow + choice,
-       .x = kScreenWidth,
-       .y = kChoiceRowTop + (choice * kPromptPitch),
-       .w = kPromptWidth,
-       .background_width = 0},
-      {reinterpret_cast<const std::uint8_t*>(tail.data()), tail.size_bytes()});
-  row.state = Framework::RowState::kSlideX;
-  row.target0 = kChoiceRowTarget;
+  row->state = Framework::RowState::kSlideX;
+  row->target0 = kChoiceRowTarget;
+  return true;
 }
 
 // _promptYesNo's input: Triangle is refused unless it may cancel; Circle on
@@ -2852,7 +2853,7 @@ int UpdateGameOver(Context& context, GameOverScreen& screen) {
 int UpdateContainerConfirmation(Context& context, int init) {
   State& state = context.state;
   if (init != 0) {
-    SlideInContainerRow(context, 0);
+    if (!SlideInContainerRow(context, 0)) return 0;
     state.container_step = kContainerNo;
     state.container_option = (init - 1) & 1;
     state.container_cancel_with_menu = static_cast<std::uint8_t>(init >> 2);
@@ -2860,8 +2861,8 @@ int UpdateContainerConfirmation(Context& context, int init) {
   }
   switch (state.container_step) {
     case kContainerNo:
-      SlideInContainerRow(context, 1);
-      state.container_step = kContainerWait;
+      if (SlideInContainerRow(context, 1))
+        state.container_step = kContainerWait;
       break;
     case kContainerWait:
       if (context.host.RowsIdle()) {

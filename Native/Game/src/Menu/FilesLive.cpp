@@ -34,6 +34,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
@@ -68,8 +69,6 @@ using VS::Legacy::SetDefDrawEnv;
 using VS::Legacy::SetDispMask;
 
 // decomp: _containerStrings (_containerStrings@src/MENU/MENU7.PRG/260.c)
-std::uint16_t
-    VS::Menu::Files::containerStrings[VS::Menu::Files::kContainerStringCount];
 // decomp: _dataNotSaved (_dataNotSaved@src/MENU/MENU7.PRG/260.c)
 char VS::Menu::Files::dataNotSaved;
 // decomp: _fileProgressCounter (_fileProgressCounter@src/MENU/MENU7.PRG/260.c)
@@ -85,9 +84,6 @@ char VS::Menu::Files::frameBuf;
 
 namespace VS::Menu::Files {
 namespace {
-static_assert(sizeof(containerStrings) ==
-              kContainerStringHalfwords * sizeof(std::uint16_t));
-
 // The save screens' encoded text table (Content/SaveScreenAssets.hpp) in
 // halfwords and bytes, and its message entries.
 constexpr std::size_t kTextTableHalfwords = Content::kSaveScreenTextHalfwords;
@@ -374,9 +370,6 @@ class LiveCardHost : public LiveGpuHost {
     return VS::Save::MemoryCard::FindLiveMatchingSaveSlot();
   }
   Framework::Buttons Input() override { return Framework::LiveButtons(); }
-  std::span<const std::uint16_t> ContainerStrings() override {
-    return containerStrings;
-  }
   bool CardMessageIs(std::uint16_t entry) override {
     if (owned_state_ != nullptr) {
       return textTable != nullptr && entry < kTextTableEntries &&
@@ -551,12 +544,10 @@ class LiveHost : public LiveCardHost {
   void PlaySoundEffect(int effect) override {
     Audio::LivePlaySfxCentered(kMenuSoundChannelGroup, effect);
   }
-  Framework::MenuRow& SetMenuItem(const Framework::RowPlacement& placement,
-                                  std::span<const std::uint8_t> text) override {
-    if (framework_ != nullptr) {
-      return Framework::SetMenuItemText(*framework_, placement, text);
-    }
-    return Framework::SetLiveMenuItemText(placement, text);
+  Framework::MenuRow* SetContainerChoice(
+      const Framework::RowPlacement& placement, std::string_view id) override {
+    Framework::LiveItemRowsHost rows(framework_);
+    return rows.SetMenuItemLabel(placement, id);
   }
   Framework::MenuRow& MenuItem(int row) override {
     if (framework_ != nullptr) {

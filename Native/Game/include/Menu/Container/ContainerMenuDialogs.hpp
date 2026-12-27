@@ -82,7 +82,6 @@ class MenuDialogWorld {
   virtual void InitializeInformationBox() = 0;
   [[nodiscard]] virtual bool InformationDone() = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> HelpText() = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> ContainerText() = 0;
   virtual void SetInformation(std::span<const std::uint8_t> text) = 0;
   virtual void CreateActions(std::int32_t menu,
                              std::span<const Framework::RowText> rows) = 0;

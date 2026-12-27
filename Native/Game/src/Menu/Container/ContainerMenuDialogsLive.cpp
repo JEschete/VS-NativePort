@@ -100,9 +100,6 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
     Framework::LiveItemRowsHost texts(framework_);
     return texts.HelpText();
   }
-  std::span<const std::uint8_t> ContainerText() override {
-    return {reinterpret_cast<const std::uint8_t*>(menuText), sizeof menuText};
-  }
   void SetInformation(std::span<const std::uint8_t> text) override {
     if (framework_ != nullptr) {
       Framework::SetInformationMessage(*framework_, text);

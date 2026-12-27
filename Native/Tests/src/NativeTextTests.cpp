@@ -676,6 +676,62 @@ TEST_CASE("Edited equipment and chest roles remain independent on reimport",
   }
 }
 
+TEST_CASE("Storage prompts and transfers reconstruct only their text sections",
+          "[storage-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture,
+                {text::kStoragePromptSource, text::kTransferTextSource});
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  for (const auto& [source, table] : std::array{
+           std::pair{text::kStoragePromptSource, notices::kStoragePromptTable},
+           std::pair{text::kTransferTextSource, notices::kTransferTable}}) {
+    const auto file = fixture.Read(std::string("disc/") + std::string(source));
+    const auto bytes = Bytes(file).subspan(table.offset, table.bytes);
+    CHECK(std::ranges::equal(
+        Required(notices::EncodeIndexedText(table, base.at("strings"))),
+        bytes));
+    CHECK_FALSE(
+        notices::DecodeIndexedText(table, bytes.first(bytes.size() - 1)));
+  }
+}
+
+TEST_CASE("Container prompts and row help preserve independent edits",
+          "[storage-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture,
+                {text::kStoragePromptSource, text::kTransferTextSource});
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const std::array edits{
+      std::pair{"text.storage.open", "{spacing:256}Open?"},
+      std::pair{"text.storage.save-or-discard", "Save these transfers?"},
+      std::pair{"text.storage.choice.yes", "Accept"},
+      std::pair{"text.storage.heading", "Vault"},
+      std::pair{"text.storage.choice.no", "Decline"},
+      std::pair{"text.transfer.restriction.prohibited", "Keep this item"},
+      std::pair{"text.transfer.store.heading", "Vault deposit"},
+      std::pair{"text.transfer.empty.stored", "Nothing to deposit"},
+      std::pair{"text.transfer.remove.help", "Take items from storage"},
+      std::pair{"text.transfer.empty.container", "No stored items"}};
+  for (const auto& [id, value] : edits) base.at("strings").at(id) = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          value);
+  }
+  for (const auto id :
+       {"text.storage.choice.yes", "text.transfer.reserved.before-restrictions",
+        "text.transfer.action.store"}) {
+    auto bad = base;
+    bad.at("strings").at(id) = "Invalid\nlabel";
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(bad)));
+    CHECK_FALSE(text::DataStore::Open(fixture.root));
+    CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+  }
+}
+
 TEST_CASE("Options and Rename use separate sections and retain the keyboard",
           "[settings-text][extract]") {
   ImportedTextFixture fixture;

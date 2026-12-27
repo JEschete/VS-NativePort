@@ -21,6 +21,16 @@ struct IndexedText {
   std::span<const std::string_view> strings{};
   std::span<const std::string_view> numbers{};
 };
+inline constexpr IndexedText kStoragePromptTable{
+    0x81B0,
+    122,
+    Content::kStoragePromptIds,
+};
+inline constexpr IndexedText kTransferTable{
+    0x6D2C,
+    1046,
+    Content::kTransferTextIds,
+};
 inline constexpr IndexedText kOptionsTable{
     0x2D58,
     2060,

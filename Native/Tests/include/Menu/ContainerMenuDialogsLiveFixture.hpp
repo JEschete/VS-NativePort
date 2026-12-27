@@ -63,9 +63,7 @@ struct DialogLiveFixture : equipment::LiveFixture {
       VS::State::tickSpeed};
   equipment::ArrayRestore<std::uint32_t, VS::Input::kButtonCount> saved_held{
       VS::Input::LiveControllerState().buttons.held_ticks};
-  equipment::ArrayRestore<std::uint16_t,
-                          std::size(VS::Menu::container::menuText)>
-      saved_container_text{VS::Menu::container::menuText};
+  VS::Content::DataStore::ScopedOverride catalog;
   equipment::ValueRestore<std::uint8_t> saved_direction{
       VS::Menu::container::browsingGadgetBag};
   equipment::ValueRestore<std::uint8_t> saved_controls{
@@ -112,8 +110,8 @@ struct DialogLiveFixture : equipment::LiveFixture {
     std::ranges::fill(output, std::byte{0});
     std::ranges::transform(text, output.begin(),
                            [](unsigned char byte) { return std::byte{byte}; });
-    container_pending_rows_tests::LoadContainerMenuText(
-        std::as_writable_bytes(std::span(VS::Menu::container::menuText)));
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
   }
   static void Buttons(std::uint32_t buttons) {
     VS::Input::SubmitLivePad(VS::Input::ControllerPort::kFirst,
@@ -231,7 +229,6 @@ struct DialogLiveFixture : equipment::LiveFixture {
 };
 
 struct EquippedFixture : DialogLiveFixture {
-  VS::Content::DataStore::ScopedOverride inventory_text;
   equipment::ValueRestore<VS::Battle::Actor*> saved_actor{
       VS::Battle::characterState};
   equipment::ValueRestore<std::span<int>> saved_types{
@@ -245,8 +242,6 @@ struct EquippedFixture : DialogLiveFixture {
     VS::Battle::characterState = &actor;
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     AddWeapon();
-    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
-    if (!opened) throw std::runtime_error(opened.error());
   }
   void EquipThroughProductionMenu() {
     if (VS::Menu::Inventory::UpdateLiveWeaponMenu(1) != 0) {

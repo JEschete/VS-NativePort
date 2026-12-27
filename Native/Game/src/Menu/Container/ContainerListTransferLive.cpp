@@ -15,6 +15,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Core/Log.hpp"
@@ -42,7 +43,7 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Sounds.hpp"
-#include "Render/EncodedTextLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
@@ -136,36 +137,11 @@ Items::InventoryModel* Data(TransferStorage storage) {
   }
 }
 
-// The framework's text builders trust kTrustedEncodedTextBytes from each
-// pointer; a null pointer is no text.
-std::span<const std::uint8_t> TrustedText(const char* text) {
-  if (text == nullptr) return {};
-  return {reinterpret_cast<const std::uint8_t*>(text),
-          Render::kTrustedEncodedTextBytes};
-}
-
-// The name and description pairs of `count` rows.
-std::vector<Framework::RowText> RowTexts(char* const* texts,
-                                         std::size_t count) {
-  std::vector<Framework::RowText> rows(count);
-  for (std::size_t row = 0; row < count; ++row) {
-    rows[row] = {.name = TrustedText(texts[row * kTextsPerRow]),
-                 .description = TrustedText(texts[(row * kTextsPerRow) + 1])};
-  }
-  return rows;
-}
-
-char* MenuTextPointer(TransferText text) {
-  if (text.table == TransferTextTable::kMenuText) {
-    if (text.offset >= std::size(menuText)) {
-      Refuse("menu text outside MENUD's text table");
-    }
-    return reinterpret_cast<char*>(&menuText[text.offset]);
-  }
-  if (VS::Menu::Framework::itemHelp == nullptr) {
-    Refuse("item help text not loaded");
-  }
-  return reinterpret_cast<char*>(VS::Menu::Framework::itemHelp + text.offset);
+std::span<const std::uint8_t> SharedActionText(
+    Framework::LiveItemRowsHost& host, std::uint32_t halfword) {
+  const auto text = Framework::ItemHelpText(host.HelpText(), halfword);
+  if (!text) Refuse("container action outside the loaded item help");
+  return host.TextBytes(*text);
 }
 
 std::uint8_t* FlagByte(TransferFlag flag) {
@@ -279,12 +255,6 @@ class LiveTransferWorld final : public TransferWorld {
   std::uint32_t HeldButtons() override { return VS::Input::LiveButtons().held; }
   std::uint32_t RepeatedButtons() override {
     return VS::Input::LiveButtons().repeat;
-  }
-  std::uint16_t MenuTextEntry(std::size_t index) override {
-    if (index >= std::size(menuText)) {
-      Refuse("menu text entry outside MENUD's text table");
-    }
-    return menuText[index];
   }
   std::uint16_t ItemHelpEntry(std::size_t index) override {
     if (VS::Menu::Framework::itemHelp == nullptr) {
@@ -414,25 +384,15 @@ class LiveTransferWorld final : public TransferWorld {
            static_cast<int>(category));
   }
   void SetMenuItem(const MenuItemPlacement& placement) override {
-    char* const text = MenuTextPointer(placement.text);
-    Route(
-        [&](Framework::Context& ctx) {
-          static_cast<void>(
-              Framework::SetMenuItem(ctx,
-                                     {.row = placement.row,
-                                      .x = placement.x,
-                                      .y = placement.y,
-                                      .w = placement.width,
-                                      .background_width = placement.flags},
-                                     TrustedText(text)));
-        },
-        [&] {
-          if (Framework::SetLiveMenuItem(placement.row, placement.x,
-                                         placement.y, placement.width,
-                                         placement.flags, text) == nullptr) {
-            Refuse("menu row outside the current row workspace");
-          }
-        });
+    Framework::LiveItemRowsHost host(framework_);
+    if (!host.SetMenuItemLabel({.row = placement.row,
+                                .x = placement.x,
+                                .y = placement.y,
+                                .w = placement.width,
+                                .background_width = placement.flags},
+                               placement.text)) {
+      Refuse("container row cannot display its label");
+    }
   }
   void SetRowSelected(std::int32_t row, bool selected) override {
     Row(row).selected = selected ? 1U : 0U;
@@ -488,6 +448,7 @@ class LiveTransferWorld final : public TransferWorld {
                         std::span<const std::int32_t> types) override {
     if (count < 0 || static_cast<std::size_t>(count) > kActionRowCapacity ||
         texts.size() < static_cast<std::size_t>(count) * kTextsPerRow ||
+        types.size() < static_cast<std::size_t>(count) ||
         types.size() > kActionRowCapacity) {
       Refuse("action rows outside their workspace");
     }
@@ -496,26 +457,35 @@ class LiveTransferWorld final : public TransferWorld {
     if (workspace_types.size() < kActionRowCapacity) {
       Refuse("missing row type buffer");
     }
-    std::array<char*, kActionRowCapacity * kTextsPerRow> pointers{};
-    for (std::size_t text = 0; text < texts.size() && text < pointers.size();
-         ++text) {
-      pointers.at(text) = MenuTextPointer(texts[text]);
+    Framework::LiveItemRowsHost host(framework_);
+    const auto size = static_cast<std::size_t>(count);
+    std::array<Framework::RowText, kActionRowCapacity> rows{};
+    for (std::size_t i = 0; i < size; ++i) {
+      auto& row = rows.at(i);
+      const auto& name = texts[i * kTextsPerRow];
+      const auto& help = texts[i * kTextsPerRow + 1];
+      if (const auto* id = std::get_if<std::string_view>(&name)) {
+        row.name_id = *id;
+      } else {
+        row.name = SharedActionText(host, std::get<std::uint32_t>(name));
+      }
+      if (const auto* id = std::get_if<std::string_view>(&help)) {
+        row.help_id = *id;
+      } else {
+        row.description = SharedActionText(host, std::get<std::uint32_t>(help));
+      }
     }
     const std::span<int> row_types = workspace_types.first(kActionRowCapacity);
     for (std::size_t row = 0; row < kActionRowCapacity; ++row) {
       row_types[row] = row < types.size() ? types[row] : 0;
     }
-    Route(
-        [&](Framework::Context& ctx) {
-          const auto rows_shown = static_cast<std::size_t>(count);
-          Framework::CreateActionRows(
-              ctx, count, menu, RowTexts(pointers.data(), rows_shown),
-              std::span<const std::int32_t>(row_types).first(rows_shown));
-        },
-        [&] {
-          Framework::CreateLiveActionRows(count, menu, pointers.data(),
-                                          row_types.data());
-        });
+    const auto visible = std::span(rows).first(size);
+    const auto flags = row_types.first(size);
+    if (framework_) {
+      Framework::CreateActionRows(*framework_, count, menu, visible, flags);
+    } else {
+      Framework::CreateLiveActionRowsText(menu, visible, flags);
+    }
   }
   std::int32_t HighlightedActionRow() override {
     return Route(
@@ -552,13 +522,10 @@ class LiveTransferWorld final : public TransferWorld {
     Route(Framework::DismissInformationBox,
           Framework::DismissLiveInformationBox);
   }
-  void SetInformationMessage(TransferText text) override {
-    char* const message = MenuTextPointer(text);
-    Route(
-        [&](Framework::Context& ctx) {
-          Framework::SetInformationMessage(ctx, TrustedText(message));
-        },
-        [&] { Framework::SetLiveInformationMessage(message); });
+  void SetInformationMessage(std::string_view id) override {
+    if (auto shown = ShowLiveInformationHelp(id); !shown) {
+      Refuse(shown.error());
+    }
   }
   void SetPanelVisibility(std::uint8_t visibility) override {
     Call(SetLivePanelVisibility, static_cast<char>(visibility));

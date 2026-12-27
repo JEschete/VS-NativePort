@@ -267,7 +267,10 @@ TEST_CASE("F02984 captures direction when building not when initializing",
   world.direction = 1;
   REQUIRE(dialogs::UpdateTransferConfirmation(state, world) == 0);
   REQUIRE(world.actions.size() == 2);
-  REQUIRE(world.TextIdentity(world.actions[0].description) == -823);
+  CHECK(world.actions[0].name_id == "text.transfer.choice.yes");
+  CHECK(world.actions[1].name_id == "text.transfer.choice.no");
+  CHECK(world.actions[0].help_id == "text.transfer.store.confirm");
+  CHECK(world.actions[1].help_id == "text.transfer.store.confirm");
   world.action = 0;
   REQUIRE(dialogs::UpdateTransferConfirmation(state, world) == 0);
   REQUIRE(world.Count(Operation::kClearRows) == 1);

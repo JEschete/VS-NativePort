@@ -20,13 +20,9 @@ namespace dialogs = VS::Menu::container;
 namespace framework = VS::Menu::Framework;
 namespace items = VS::Items;
 inline constexpr std::uint8_t kListRowsBuilt = 16;
-inline constexpr std::size_t kContainerTextBytes = 1380;
 inline constexpr std::size_t kHelpEntries = 700;
 inline constexpr std::size_t kHelpTextBase = 800;
 inline constexpr std::size_t kHelpEntryStride = 4;
-inline constexpr std::size_t kContainerEntries = 300;
-inline constexpr std::size_t kContainerTextBase = 400;
-inline constexpr std::size_t kContainerTextSpread = 200;
 inline constexpr std::int32_t kQuantityRow = 34;
 inline constexpr std::int32_t kQuantityY = 130;
 inline constexpr std::int32_t kQuantityWidth = 126;
@@ -81,8 +77,6 @@ struct DialogWorld : dialogs::MenuDialogWorld, dialogs::ItemRowRestoreWorld {
       std::vector<std::uint8_t>(framework::kMenuMemoryBytes);
   std::vector<std::uint8_t> help = std::vector<std::uint8_t>(
       framework::kItemHelpBytes, VS::Render::kTextTerminator);
-  std::vector<std::uint8_t> container = std::vector<std::uint8_t>(
-      kContainerTextBytes, VS::Render::kTextTerminator);
   items::ContainerStorage first_owner = container_test_models::Storage();
   items::ContainerStorage second_owner = container_test_models::Storage();
   items::ContainerWorld* active = &first_owner;
@@ -93,9 +87,6 @@ struct DialogWorld : dialogs::MenuDialogWorld, dialogs::ItemRowRestoreWorld {
   DialogWorld() {
     for (std::size_t i = 0; i < kHelpEntries; ++i) {
       SetOffset(help, i, kHelpTextBase + i * kHelpEntryStride);
-    }
-    for (std::size_t i = 0; i < kContainerEntries; ++i) {
-      SetOffset(container, i, kContainerTextBase + i % kContainerTextSpread);
     }
   }
   static void SetOffset(std::span<std::uint8_t> table, std::size_t index,
@@ -113,11 +104,6 @@ struct DialogWorld : dialogs::MenuDialogWorld, dialogs::ItemRowRestoreWorld {
     for (std::size_t i = 0; i < help.size(); ++i) {
       if (text.data() == help.data() + i) return static_cast<std::int32_t>(i);
     }
-    for (std::size_t i = 0; i < container.size(); ++i) {
-      if (text.data() == container.data() + i) {
-        return -static_cast<std::int32_t>(i) - 1;
-      }
-    }
     throw std::out_of_range("dialog text outside the real borrowed inputs");
   }
   std::int32_t RowsReady() override {
@@ -129,7 +115,6 @@ struct DialogWorld : dialogs::MenuDialogWorld, dialogs::ItemRowRestoreWorld {
   }
   bool InformationDone() override { return information_done; }
   std::span<const std::uint8_t> HelpText() override { return help; }
-  std::span<const std::uint8_t> ContainerText() override { return container; }
   void SetInformation(std::span<const std::uint8_t> text) override {
     Record(Operation::kSetInformation, TextIdentity(text));
   }
@@ -139,6 +124,7 @@ struct DialogWorld : dialogs::MenuDialogWorld, dialogs::ItemRowRestoreWorld {
     Record(Operation::kCreateActions, menu,
            static_cast<std::int32_t>(text.size()));
     for (const auto& row : text) {
+      if (!row.name_id.empty() && row.help_id) continue;
       Record(Operation::kActionText, TextIdentity(row.name),
              TextIdentity(row.description));
     }

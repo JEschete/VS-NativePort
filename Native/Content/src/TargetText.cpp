@@ -22,6 +22,11 @@ constexpr std::size_t kSummaryRoles = 6;
 bool InventoryLabel(std::string_view id) {
   if (id.ends_with(".help")) return false;
   return id.starts_with("text.inventory.category.") ||
+         id.starts_with("text.storage.choice.") ||
+         id == "text.storage.heading" ||
+         (id.starts_with("text.transfer.") && !id.ends_with(".confirm") &&
+          !id.starts_with("text.transfer.restriction.") &&
+          !id.starts_with("text.transfer.empty.")) ||
          id.starts_with("text.inventory.manage.") ||
          id.starts_with("text.inventory.equip.") ||
          id.starts_with("text.loot.category.") ||
@@ -65,6 +70,7 @@ std::expected<void, std::string> ValidateText(
                        id == kEmptyTarget ||
                        id.starts_with("text.setup.reserved.") ||
                        id.starts_with("text.rename.reserved.") ||
+                       id.starts_with("text.transfer.reserved.") ||
                        id == "text.menu.status.stat.empty" ||
                        id.starts_with("text.loot.reserved.") ||
                        id.starts_with("text.inventory.reserved.");
@@ -124,6 +130,16 @@ std::expected<void, std::string> ValidateInventoryText(
 std::expected<void, std::string> ValidateLootText(
     const NativeTextCatalog& catalog) {
   return ValidateText(catalog, kLootTextIds);
+}
+
+std::expected<void, std::string> ValidateStoragePrompts(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kStoragePromptIds);
+}
+
+std::expected<void, std::string> ValidateTransferText(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kTransferTextIds);
 }
 
 std::expected<void, std::string> ValidateSettingsText(

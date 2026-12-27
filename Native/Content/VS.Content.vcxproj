@@ -223,6 +223,7 @@
     <ClInclude Include="include\Content\CdDrive.hpp" />
     <ClInclude Include="include\Content\CdDriveLive.hpp" />
     <ClInclude Include="include\Content\CompactFont.hpp" />
+    <ClInclude Include="include\Content\ContainerText.hpp" />
     <ClInclude Include="include\Content\ConversionManifest.hpp" />
     <ClInclude Include="include\Content\ConvertedImages.hpp" />
     <ClInclude Include="include\Content\ConvertedModels.hpp" />

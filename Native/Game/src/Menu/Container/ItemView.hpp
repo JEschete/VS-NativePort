@@ -1,16 +1,14 @@
 #pragma once
 // MENUD.PRG's container screen panels (src/MENU/MENUD.PRG/234.c:249-260): the
 // storage being browsed, the category title, icon and controls panels and
-// their slide steps, the details view phase, the two storages' records and
-// the overlay's text table. The original compiled its char statics unsigned
+// their slide steps, the details view phase and the two storages' records.
+// The original compiled its char statics unsigned
 // (-funsigned-char).
-#include <cstddef>
 #include <cstdint>
 
 #include "Items/ContainerIndexing.hpp"
 
 namespace VS::Menu::container {
-inline constexpr std::size_t kMenuTextWords = 690;
 
 // decomp: D_80109A7A (src/MENU/MENUD.PRG/234.c:249)
 extern std::uint8_t browsingGadgetBag;
@@ -37,5 +35,4 @@ extern Items::ContainerStorage* otherStorage;
 // browsed.
 extern Items::ContainerStorage* containerData;
 // decomp: menuTextTable (src/MENU/MENUD.PRG/234.c:84)
-extern std::uint16_t menuText[kMenuTextWords];
 }  // namespace VS::Menu::container

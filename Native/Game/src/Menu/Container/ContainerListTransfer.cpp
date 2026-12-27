@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ContainerText.hpp"
+#include "Content/StringTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/ContainerTransfers.hpp"
 #include "Menu/Container/ContainerDetailHelpers.hpp"
@@ -73,26 +75,9 @@ enum ItemAction : std::uint8_t {
   kActionSort = 5,
 };
 
-// _menuText entry positions and direct offsets.
-constexpr std::size_t kEmptyCategoryMessage = 27;
-constexpr std::size_t kEmptyPendingMessage = 0x1D;
-constexpr std::size_t kTransferActionName = 0x1F;
-constexpr std::size_t kTransferActionDescription = 0x20;
-constexpr std::size_t kCapacityErrorMessage = 5;
-constexpr std::size_t kParentEquippedMessage = 4;
-constexpr std::size_t kParentStoredMessage = 5;
-constexpr std::size_t kDirectionName = 12;
-constexpr std::size_t kDirectionHelp = 13;
-constexpr std::size_t kScreenDirectionName = 0xF;
+namespace role = Content::text::menud_prg::menu_text::index;
 // Direction results 1 and 2 open a list; 3 ends the transfer.
 constexpr std::uint32_t kEndTransferResult = 3;
-constexpr std::size_t kCategoryName = 0x12;
-constexpr std::uint32_t kItemCannotTransfer = 0x33;
-constexpr std::uint32_t kItemInUse = 0x4A;
-constexpr std::uint32_t kMiscStorageFull = 0xAB;
-constexpr std::uint32_t kMiscStackFull = 0x82;
-constexpr std::uint32_t kContainerTitle = 35;
-constexpr std::uint32_t kEndTransferHelp = 40;
 
 // ITEMHELP.BIN offsets of the action rows.
 constexpr std::uint32_t kJumpActionName = 0x3527;
@@ -135,17 +120,11 @@ Category SelectedCategory(TransferWorld& world) {
   return CategoryAt(WrappingSubtract(world.CategoryToken(), 1));
 }
 
-TransferText MenuText(std::uint32_t offset) {
-  return {TransferTextTable::kMenuText, offset};
+std::string_view MenuText(std::size_t entry) {
+  return Content::kTransferTextIds.at(entry);
 }
 
-TransferText MenuTextAt(TransferWorld& world, std::size_t entry) {
-  return MenuText(world.MenuTextEntry(entry));
-}
-
-TransferText ItemHelp(std::uint32_t offset) {
-  return {TransferTextTable::kItemHelp, offset};
-}
+TransferText ItemHelp(std::uint32_t offset) { return offset; }
 
 std::int32_t ItemRowsInfo(Category category) {
   return WrappingAdd(Index(category), kItemRowsBase) | kItemRowsLayout;
@@ -218,8 +197,9 @@ void BuildList(Category category, ItemListState& state, TransferWorld& world) {
   if (state.category_empty) {
     const auto browsing = world.Flag(TransferFlag::kBrowsingGadgetBag);
     world.SetInformationMessage(
-        MenuTextAt(world, browsing + kEmptyCategoryMessage +
-                              (category == Category::kManage ? 2U : 0U)));
+        MenuText(browsing + (category == Category::kManage
+                                 ? role::kTargetItemsForRemoval
+                                 : role::kCannotStoreCategory)));
   } else {
     const auto remember = !state.first_entry;
     state.first_entry = false;
@@ -495,7 +475,7 @@ bool ParentEquipped(Items::ItemHandle parent, Items::ContainerWorld& records) {
 
 struct TransferBlock {
   std::int32_t blocked = 0;
-  std::uint32_t message = kItemCannotTransfer;
+  std::size_t message = role::kStoringProhibited;
 };
 
 TransferBlock FindTransferBlock(Category category, Items::ItemHandle item,
@@ -505,33 +485,23 @@ TransferBlock FindTransferBlock(Category category, Items::ItemHandle item,
   if (category == Category::kWeapon || category == Category::kShield ||
       category == Category::kArmor) {
     block.blocked = OwnState(item, records);
-    block.message = kItemInUse;
+    block.message = role::kItemIsEquipped;
   } else if (category == Category::kMisc) {
     block.blocked = KeyItem(item, records) ? 1 : 0;
   }
   const auto weapon = Items::ContainerParentWeaponIndex(item, records);
   if (weapon) {
     block.blocked = 1;
-    block.message = world.MenuTextEntry(ParentEquipped(*weapon, records)
-                                            ? kParentEquippedMessage
-                                            : kParentStoredMessage);
+    block.message = ParentEquipped(*weapon, records) ? role::kItemIsEquipped
+                                                     : role::kItemIsCombined;
   }
   const auto shield = Items::ContainerParentShieldIndex(item, records);
   if (shield) {
     block.blocked = 1;
-    block.message = world.MenuTextEntry(ParentEquipped(*shield, records)
-                                            ? kParentEquippedMessage
-                                            : kParentStoredMessage);
+    block.message = ParentEquipped(*shield, records) ? role::kItemIsEquipped
+                                                     : role::kItemIsCombined;
   }
   return block;
-}
-
-// Returns whether the misc item cannot be transferred and the row's message.
-std::pair<std::int32_t, std::uint32_t> MiscTransferBlock(Items::ItemHandle item,
-                                                         TransferWorld& world) {
-  world.PreviewTransferredMisc();
-  const auto error = world.TransferCapacityError(item);
-  return {error == 0 ? 0 : 1, error == 1 ? kMiscStackFull : kMiscStorageFull};
 }
 
 void AddTransferRow(Category category, Items::ItemHandle item, ActionRows& rows,
@@ -540,22 +510,20 @@ void AddTransferRow(Category category, Items::ItemHandle item, ActionRows& rows,
   std::int32_t unavailable = block.blocked;
   if (block.blocked != 0) {
     rows.texts[1] = MenuText(block.message);
-  } else if (category == Category::kMisc) {
-    const auto [misc_blocked, message] = MiscTransferBlock(item, world);
-    unavailable = misc_blocked;
-    rows.texts[1] = MenuText(message);
   } else {
+    if (category == Category::kMisc) world.PreviewTransferredMisc();
     unavailable = world.TransferCapacityError(item);
-    rows.texts[1] = MenuTextAt(
-        world, static_cast<std::size_t>(unavailable) + kCapacityErrorMessage);
+    if (unavailable != 0) {
+      rows.texts[1] = MenuText(unavailable == 1 ? role::kMaxItemsSelected
+                                                : role::kTransferLimitReached);
+    }
   }
   const std::size_t browsing = world.Flag(TransferFlag::kBrowsingGadgetBag);
-  rows.texts[0] = MenuTextAt(world, browsing * 2 + kTransferActionName);
+  rows.texts[0] = MenuText(browsing * 2 + role::kRemoveItem);
   if (unavailable != 0) {
     rows.types[0] = 1;
   } else {
-    rows.texts[1] =
-        MenuTextAt(world, browsing * 2 + kTransferActionDescription);
+    rows.texts[1] = MenuText(browsing * 2 + role::kRemoveItemDesc);
   }
   rows.count = 1;
 }
@@ -761,9 +729,9 @@ void BuildPendingList(Category category, ItemListState& state,
   const auto count = world.BuildItemRows(Category::kManage);
   state.category_empty = count == 0;
   if (state.category_empty) {
-    world.SetInformationMessage(MenuTextAt(
-        world,
-        world.Flag(TransferFlag::kBrowsingGadgetBag) + kEmptyPendingMessage));
+    world.SetInformationMessage(
+        MenuText(world.Flag(TransferFlag::kBrowsingGadgetBag) +
+                 role::kTargetItemsForRemoval));
   } else {
     world.CreateItemMenuRows(count, ItemRowsInfo(category));
   }
@@ -900,7 +868,7 @@ constexpr std::int32_t XY(std::int32_t x, std::int32_t y) {
       x, static_cast<std::int32_t>(static_cast<std::uint32_t>(y) << kYShift));
 }
 
-void PlaceTitleRow(TransferText text, TransferWorld& world) {
+void PlaceTitleRow(std::string_view text, TransferWorld& world) {
   world.SetMenuItem({kCategoryTitleRow, kTitleRowX, kTitleRowY, kTitleRowWidth,
                      kTitleRowFlags, text});
   world.SetRowSelected(kCategoryTitleRow, true);
@@ -947,8 +915,7 @@ void UpdateDirectionStep(std::uint8_t& step, ScreenState& state,
   if (state.result == 0) return;
   if (state.result < kEndTransferResult) {
     world.ClearMenuExcept(kCategoryTitleRow);
-    PlaceTitleRow(MenuTextAt(world, state.result + kScreenDirectionName),
-                  world);
+    PlaceTitleRow(MenuText(role::kContainerRemove + state.result - 1), world);
     step = kScreenOpenList;
   } else {
     step = kScreenClose;
@@ -964,7 +931,7 @@ void UpdateListStep(std::uint8_t& step, ScreenState& state,
     step = kScreenClose;
     return;
   }
-  PlaceTitleRow(MenuText(kContainerTitle), world);
+  PlaceTitleRow(MenuText(role::kContainer), world);
   state.reopen_delay = kReopenDelay;
   step = kScreenOpenDirection;
 }
@@ -1026,11 +993,10 @@ void UpdateCategoryHeader(std::int32_t offset, TransferWorld& world) {
   const auto category = SelectedCategory(world);
   const auto browsing = world.Flag(TransferFlag::kBrowsingGadgetBag) != 0;
   const auto pending_name = category == Category::kManage && browsing;
-  world.SetMenuItem(
-      {kCategoryHeaderRow, WrappingAdd(offset, kTitleRowX), kHeaderRowY,
-       kTitleRowWidth, kTitleRowFlags,
-       MenuTextAt(world, static_cast<std::size_t>(Index(category)) +
-                             kCategoryName + (pending_name ? 1U : 0U))});
+  world.SetMenuItem({kCategoryHeaderRow, WrappingAdd(offset, kTitleRowX),
+                     kHeaderRowY, kTitleRowWidth, kTitleRowFlags,
+                     MenuText(static_cast<std::size_t>(Index(category)) +
+                              role::kWeapons + (pending_name ? 1U : 0U))});
   world.SetRowSelected(kCategoryHeaderRow, true);
   if (category == Category::kManage) {
     const auto count = world.PendingTransfers().size();
@@ -1212,8 +1178,7 @@ void PlaceDirectionRow(TransferDirectionState& state, TransferWorld& world) {
   world.SetMenuItem(
       {row, kDirectionRowX, kDirectionRowY + state.step * kDirectionRowSpacing,
        kDirectionRowWidth, 0,
-       MenuTextAt(world,
-                  static_cast<std::size_t>(state.step) * 2 + kDirectionName)});
+       MenuText(static_cast<std::size_t>(state.step) * 2 + role::kRemove)});
   world.SlideRow(row, kSlideToTarget, kDirectionRowTargetX);
   ++state.step;
 }
@@ -1269,9 +1234,9 @@ std::optional<std::int32_t> ChooseDirection(TransferDirectionState& state,
   }
   world.SetInformationMessage(
       selection != kEndTransferDirection
-          ? MenuTextAt(world,
-                       static_cast<std::size_t>(selection) * 2 + kDirectionHelp)
-          : MenuText(kEndTransferHelp));
+          ? MenuText(static_cast<std::size_t>(selection) * 2 +
+                     role::kRemoveDesc)
+          : MenuText(role::kEndTransfer));
   return std::nullopt;
 }
 }  // namespace

@@ -3358,11 +3358,8 @@ for _namespace, _header, _rows in GAME_TEXT_LIVE_BINDINGS:
     NATIVE_HELPER_HEADERS |= {f"{_namespace}::{name}": _header for name, _ in _rows}
 del _namespace, _header, _rows
 
-# Owned globals whose contents are a disc string table: the hand-maintained Live binding defines the storage and
-# ModuleData.cpp still fills it from the module image at start-up.
-OWNED_MODULE_STRING_TABLES = {
-    "G01269",  # Menu_Files_containerStrings (MENU7.PRG _containerStrings), FilesLive.cpp
-}
+# The last registered module string table was retired with MENU7 (#500).
+OWNED_MODULE_STRING_TABLES: set[str] = set()
 
 # #276 audio-control-sfx: generated music, stream, cutscene, actor, field, event and menu callers keep the original
 # group/ID, bank pointer, SVECTOR and request call shapes; the live bindings load the tag cursors and bank slots,

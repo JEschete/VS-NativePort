@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "Content/DataStore.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
@@ -51,8 +52,7 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
       VS::Input::LiveControllerState().buttons.held_ticks};
   equipment::ValueRestore<VS::Menu::TextBoxOrdering> saved_text_ordering{
       VS::Menu::SessionTextBoxOrdering()};
-  equipment::ArrayRestore<std::uint16_t, std::size(rows::menuText)>
-      saved_container_text{rows::menuText};
+  VS::Content::DataStore::ScopedOverride catalog;
   std::array<int, framework::kRowTypeCount> row_types{};
   RowWorkspace workspace;
 
@@ -63,8 +63,8 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
     CopyText(R"(Native\data\disc\MENU\ITEMNAME.BIN)",
              std::as_writable_bytes(std::span(names)),
              framework::kItemNamesBytes);
-    data::LoadContainerMenuText(
-        std::as_writable_bytes(std::span(rows::menuText)));
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     VS::Menu::container::containerData = &containers.storage->container;
     VS::Menu::container::otherStorage = &containers.storage->container;

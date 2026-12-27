@@ -531,6 +531,9 @@
     <ClInclude Include="include\Content\CompactFont.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\ContainerText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\ConversionManifest.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

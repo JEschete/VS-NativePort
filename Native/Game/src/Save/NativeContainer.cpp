@@ -10,8 +10,9 @@ void Advance(ContainerSaveState& state, ContainerSaveState next) {
 
 void PromptDiscard(ContainerSaveState& state, ContainerSaveHost& host) {
   host.OpenInformationBox();
-  host.ShowPrompt(ContainerPrompt::kDiscardChanges);
-  Advance(state, ContainerSaveState::kConfirmDiscard);
+  Advance(state, host.ShowPrompt(ContainerPrompt::kDiscardChanges)
+                     ? ContainerSaveState::kConfirmDiscard
+                     : ContainerSaveState::kRestoreItems);
 }
 
 void CloseFiles(ContainerSaveState& state, ContainerSaveHost& host) {
@@ -24,13 +25,15 @@ void UpdateOpening(ContainerSaveState& state, ContainerSaveHost& host) {
     case ContainerSaveState::kInitialize:
       host.BeginSession();
       host.OpenInformationBox();
-      host.ShowPrompt(ContainerPrompt::kOpenContainer);
-      Advance(state, ContainerSaveState::kConfirm);
+      Advance(state, host.ShowPrompt(ContainerPrompt::kOpenContainer)
+                         ? ContainerSaveState::kConfirm
+                         : ContainerSaveState::kReleaseStorage);
       break;
     case ContainerSaveState::kConfirm:
       if (const int option = host.PollPrompt(); option > 0) {
-        host.ShowContainerHeading();
-        Advance(state, ContainerSaveState::kLoadFiles);
+        Advance(state, host.ShowContainerHeading()
+                           ? ContainerSaveState::kLoadFiles
+                           : ContainerSaveState::kDismissMenu);
       } else if (option < 0) {
         Advance(state, ContainerSaveState::kReleaseStorage);
       }

@@ -58,9 +58,10 @@ struct PageText {
 struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu3,
-      Framework::MenuProgram::kMenu4,    Framework::MenuProgram::kMenu8,
-      Framework::MenuProgram::kMenuB,    Framework::MenuProgram::kMenu9,
-      Framework::MenuProgram::kMenuC,    Framework::MenuProgram::kMenuD};
+      Framework::MenuProgram::kMenu4,    Framework::MenuProgram::kMenu7,
+      Framework::MenuProgram::kMenu8,    Framework::MenuProgram::kMenuB,
+      Framework::MenuProgram::kMenu9,    Framework::MenuProgram::kMenuC,
+      Framework::MenuProgram::kMenuD};
   std::string help_id;
   std::vector<std::uint8_t> detail;
   std::optional<Render::TextLayout> help;
