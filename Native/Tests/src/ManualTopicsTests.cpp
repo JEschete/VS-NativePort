@@ -10,6 +10,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/EventScript.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/HelpPage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Manual.hpp"
@@ -308,6 +310,61 @@ TEST_CASE("A blank manual line still advances beside its illustration",
   CHECK(page.at(1).kind == Kind::kNewline);
 }
 
+namespace {
+// Original byte controls are now an offline oracle for the typed page.
+std::vector<std::byte> RebuildPage(const Line& page) {
+  const auto markup = VS::Content::FormatNativeText(page, "manual");
+  if (!markup) FAIL(markup.error());
+  const auto bytes = VS::Content::EncodeGameText(*markup, "manual");
+  if (!bytes) FAIL(bytes.error());
+  return *bytes;
+}
+}  // namespace
+
+TEST_CASE("Encoded lines copy to the terminator and end with a newline",
+          "[manual-topics]") {
+  const std::array source{std::byte{0x10}, std::byte{0x11}, std::byte{0xE7},
+                          std::byte{0x20}, std::byte{0x21}, std::byte{0x22}};
+  const auto decoded = VS::Content::DecodeGameText(source, "manual");
+  if (!decoded) FAIL(decoded.error());
+  CHECK(decoded->consumed == 3);
+  const auto tokens = VS::Content::ParseNativeText(decoded->markup, "manual");
+  if (!tokens) FAIL(tokens.error());
+  Line page;
+  REQUIRE(manual::AppendPageLine(*tokens, page));
+  CHECK(RebuildPage(page) ==
+        std::vector<std::byte>{std::byte{0x10}, std::byte{0x11},
+                               std::byte{0xE8}, std::byte{0xE7}});
+}
+
+TEST_CASE("Encoded lines copy a control code's operand even a terminator",
+          "[manual-topics]") {
+  const std::vector raw{std::byte{0xEC}, std::byte{0xE7}, std::byte{0xEB},
+                        std::byte{0x05}, std::byte{0xE7}};
+  const auto preserved = VS::Content::DecodeEventText(raw, "raw operand");
+  if (!preserved) FAIL(preserved.error());
+  CHECK(VS::Content::EncodeEventText(*preserved, "raw operand") == raw);
+  const std::array spacing{std::byte{0xFA}, std::byte{0xE7}, std::byte{0xE7}};
+  const auto decoded = VS::Content::DecodeGameText(spacing, "manual");
+  if (!decoded) FAIL(decoded.error());
+  const auto tokens = VS::Content::ParseNativeText(decoded->markup, "manual");
+  if (!tokens) FAIL(tokens.error());
+  Line page;
+  REQUIRE(manual::AppendPageLine(*tokens, page));
+  CHECK(RebuildPage(page) ==
+        std::vector<std::byte>{std::byte{0xFA}, std::byte{0xE7},
+                               std::byte{0xE8}, std::byte{0xE7}});
+}
+
+TEST_CASE("Encoded lines refuse an unterminated line and a split code",
+          "[manual-topics]") {
+  const std::array missing{std::byte{0x10}, std::byte{0x11}};
+  const std::array split{std::byte{0x10}, std::byte{0xF0}};
+  CHECK_FALSE(VS::Content::DecodeGameText(missing, "manual"));
+  CHECK_FALSE(VS::Content::DecodeGameText(split, "manual"));
+  CHECK_FALSE(VS::Content::DecodeEventText(split, "raw operand"));
+}
+
 TEST_CASE("Manual lines keep spacing and palette as distinct tokens",
           "[manual-topics]") {
   const Line source{{.kind = Kind::kSpacing, .identity = {}, .advance = 256},
@@ -354,6 +411,25 @@ TEST_CASE("Page text past the last line is an empty native page",
   CHECK(Composed({}, 0).empty());
 }
 
+TEST_CASE("Page text past the last line is an empty terminated page",
+          "[manual-topics]") {
+  const auto lines = Lines(3);
+  const std::vector expected{std::byte{0xE7}};
+  for (const auto start : {3, 40, std::numeric_limits<std::int32_t>::max()}) {
+    CHECK(RebuildPage(Composed(lines, start)) == expected);
+  }
+  CHECK(RebuildPage(Composed({}, 0)) == expected);
+}
+
+TEST_CASE("Page text refuses a negative scroll and an unterminated line",
+          "[manual-topics]") {
+  const auto lines = Lines(2);
+  CHECK_FALSE(manual::ComposePageText(lines, -1));
+  auto bytes = RebuildPage(Composed(lines, 1));
+  bytes.pop_back();
+  CHECK_FALSE(VS::Content::DecodeGameText(bytes, "manual"));
+  CHECK(RebuildPage(Composed(lines, 2)) == std::vector{std::byte{0xE7}});
+}
 TEST_CASE("Page text refuses a negative scroll and embedded row breaks",
           "[manual-topics]") {
   std::vector<Line> lines = Lines(2);
