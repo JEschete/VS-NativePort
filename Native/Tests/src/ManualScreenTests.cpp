@@ -47,11 +47,15 @@
 #include "Menu/ManualTopics.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/GameFontLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/Render.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DRAWENV;
@@ -858,6 +862,8 @@ constexpr int kInformationBox = 7;
 // a game heap, the disc requests and a frame's primitive buffer and
 // ordering table; all are restored afterwards.
 struct LiveManualFixture {
+  VS::Render::ScopedLiveVariableFont variable{
+      VS::test_support::StockFonts().advances};
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 1024> arena{};
   std::span<VS::Menu::Framework::MenuRow> saved_rows =
@@ -941,6 +947,7 @@ struct LiveManualFixture {
   LiveManualFixture(LiveManualFixture&&) = delete;
   LiveManualFixture& operator=(LiveManualFixture&&) = delete;
   ~LiveManualFixture() {
+    VS::Menu::ClearLiveManualText();
     fw::ResetLiveMainMenuStatics();
     VS::Battle::hudHidden = saved_hud_hidden;
     VS::Battle::hudSlideOffset = saved_hud_slide;
@@ -1112,9 +1119,9 @@ bool SameRowMotion(const fw::MenuRow& left, const fw::MenuRow& right) {
 VS::Content::HelpPage PageOfLines(int lines) {
   VS::Content::HelpPage page;
   for (int line = 0; line < lines; ++line) {
-    page.lines.push_back({static_cast<std::byte>(17 + line),
-                          static_cast<std::byte>(40 + line),
-                          std::byte{manual::kTextTerminator}});
+    page.lines.push_back(
+        {{.identity = std::string(1, static_cast<char>('A' + line))},
+         {.identity = "!"}});
   }
   return page;
 }
@@ -1243,8 +1250,8 @@ TEST_CASE("F04161 LiveCleanupOwnedResources releases the page and art",
   HoldPage(fixture.resources, std::move(page));
   fixture.resources.help_art =
       VS::Content::HelpArt{.tiles = {{.slot = 3, .words = {}}}, .cluts = {}};
-  fixture.resources.page_text = {0xF8, 0x00, 0xFB, 0xE7};
-  const std::uint8_t* const text = fixture.resources.page_text.data();
+  VS::Menu::StartLiveManualText({});
+  REQUIRE(VS::Menu::LiveManualText() != nullptr);
   fixture.screen.step = manual::kScreenShow;
   VS::Menu::LiveTextBox(manual::kPageTextBox)->state = 1;
 
@@ -1252,9 +1259,7 @@ TEST_CASE("F04161 LiveCleanupOwnedResources releases the page and art",
 
   CHECK(HoldsNoPage(fixture.resources));
   CHECK_FALSE(fixture.resources.help_art.has_value());
-  // Text box 0 may still point at the page text: it is cleared, not freed.
-  CHECK(fixture.resources.page_text.data() == text);
-  CHECK(fixture.resources.page_text == std::vector<std::uint8_t>(4, 0));
+  CHECK(VS::Menu::LiveManualText() == nullptr);
   CHECK(VS::Menu::LiveTextBox(manual::kPageTextBox)->state == 0);
 }
 
@@ -1431,9 +1436,9 @@ TEST_CASE("F04163 LiveUpdateHelpPages loads the topic's native art and page",
   REQUIRE(fixture.resources.help_page.has_value());
   const VS::Content::HelpPage& page = *fixture.resources.help_page;
   CHECK(page.lines ==
-        std::vector<std::vector<std::byte>>{help_art_tests::HelpLine("Move"),
-                                            help_art_tests::HelpLine(""),
-                                            help_art_tests::HelpLine("Look")});
+        std::vector<VS::Content::NativeText>{help_art_tests::HelpLine("Move"),
+                                             help_art_tests::HelpLine(""),
+                                             help_art_tests::HelpLine("Look")});
   CHECK(page.illustrations == std::vector{help_art_tests::TextTopicSprite()});
   CHECK(fixture.resources.illustration_blinks.size() == 1);
   CHECK(manual::LiveManualScreenRefusalCount() == refusals);
@@ -1595,9 +1600,13 @@ TEST_CASE("F04163 LiveUpdateHelpPages composes the text from the new line",
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);
   // Lines 11 to 20: the page text is composed from the new position.
-  REQUIRE(fixture.resources.page_text.size() == 4 + (10 * 3));
-  CHECK(fixture.resources.page_text[4] == 17 + 11);
-  CHECK(fixture.resources.page_text.back() == manual::kTextTerminator);
+  const auto* layout = VS::Menu::LiveManualText();
+  if (!layout) FAIL("Manual layout missing");
+  REQUIRE(layout->glyphs.size() == 20);
+  CHECK(VS::Render::VariableLayoutCell(layout->glyphs.front()) ==
+        VS::Content::VariableFontCell("L"));
+  CHECK(layout->glyphs.back().y == 9 * 13);
+  VS::Menu::ClearLiveManualText();
 }
 
 // #550: an owned screen draws its page content from its own resources.

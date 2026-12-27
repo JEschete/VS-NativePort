@@ -217,6 +217,7 @@ class ProgressiveTextDrawer {
     ApplyBoxStyle(box_, style_);
     box_.done = false;
     if (box_.instant_text) {
+      style_.table_select = 0;
       DrawInstantText(*box_.instant_text);
       if (box_.wait_for_page) {
         if (!box_.instant_text->glyphs.empty()) {

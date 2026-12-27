@@ -34,8 +34,8 @@ int LiveUpdateOwnedTopicMenu(Framework::Context& framework,
 int LiveUpdateCompatibilityTopicMenu(Framework::Context& framework, int init);
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText). Composes the loaded help page's text from line
-// `scroll_position` into `resources.page_text` and shows it in text box 0. A
-// refused page leaves both untouched.
+// `scroll_position` and shows it in text box 0. A refused page leaves the
+// prior binding untouched.
 void LiveCopyOwnedPageText(LiveResources& resources,
                            std::int32_t scroll_position);
 // Refusals logged since start-up.

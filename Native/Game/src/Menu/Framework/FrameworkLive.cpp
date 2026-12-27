@@ -1227,6 +1227,7 @@ class LiveHost final : public Host {
     VS::Battle::statusIconCarousel.word = VS::Battle::kStatusIconCarouselIdle;
     sceneNotificationBuffer = nullptr;
     ClearLiveInformationItem();
+    ClearLiveManualText();
     VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
     VS::Battle::actionSelection = &frameworkState.action_selection;
     textBoxes[0] = TextBoxState{};

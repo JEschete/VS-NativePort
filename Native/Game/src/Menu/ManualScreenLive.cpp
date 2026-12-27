@@ -35,6 +35,7 @@
 #include "Menu/ManualTopics.hpp"
 #include "Menu/ManualTopicsLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -275,6 +276,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
     return resources_.help_page.has_value();
   }
   void ReleaseHelpPage() override {
+    if (resources_.help_page) ClearLiveManualText();
     resources_.help_page.reset();
     resources_.illustration_blinks.clear();
     resources_.line_blinks.clear();
@@ -558,7 +560,6 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
       return false;
     }
   }
-  std::ranges::fill(resources.page_text, std::uint8_t{0});
   return true;
 }
 

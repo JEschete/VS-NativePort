@@ -27,14 +27,12 @@ struct Screen;
 
 // The help page and its blinks are held from topic selection until the page
 // is left; the help art from topic selection until its upload. Text box 0
-// borrows the page text until the next page replaces it; cleanup clears it
-// but keeps its storage.
+// owns its visible glyph layout independently of the source page.
 struct LiveResources {
   std::optional<VS::Content::HelpPage> help_page;
   std::vector<BlinkState> illustration_blinks;
   std::vector<BlinkState> line_blinks;
   std::optional<VS::Content::HelpArt> help_art;
-  std::vector<std::uint8_t> page_text;
 };
 
 // decomp: MENUE.PRG func_80102E9C (src/MENU/MENUE.PRG/494.c:138).

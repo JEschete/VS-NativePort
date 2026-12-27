@@ -166,49 +166,37 @@ std::int32_t LastPageLineOffset(std::size_t line_count) noexcept {
 }
 
 // decomp: MENUE.PRG vsStrcpy (src/MENU/MENUE.PRG/494.c:565; was _vsStrcpy).
-std::expected<void, PageTextError> CopyEncodedLine(
-    std::span<const std::byte> source, std::vector<std::uint8_t>& page) {
-  std::size_t read = 0;
-  while (true) {
-    if (read >= source.size()) {
-      return std::unexpected(PageTextError::kUnterminatedLine);
-    }
-    const auto code = std::to_integer<std::uint8_t>(source[read]);
-    if (code == kTextTerminator) {
-      break;
-    }
-    const std::size_t width = code >= kTextControl ? 2 : 1;
-    if (source.size() - read < width) {
-      return std::unexpected(PageTextError::kUnterminatedLine);
-    }
-    for (std::size_t byte = 0; byte < width; ++byte) {
-      page.push_back(std::to_integer<std::uint8_t>(source[read++]));
+std::expected<void, PageTextError> AppendPageLine(
+    std::span<const Content::TextToken> source, Content::NativeText& page) {
+  for (const auto& token : source) {
+    if (token.kind == Content::TextTokenKind::kNewline ||
+        token.kind == Content::TextTokenKind::kArgument) {
+      return std::unexpected(PageTextError::kInvalidLine);
     }
   }
-  page.push_back(kTextNewline);
+  page.insert(page.end(), source.begin(), source.end());
+  page.push_back({.kind = Content::TextTokenKind::kNewline, .identity = {}});
   return {};
 }
 
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText).
-std::expected<std::vector<std::uint8_t>, PageTextError> ComposePageText(
-    std::span<const std::vector<std::byte>> lines,
-    std::int32_t scroll_position) {
+std::expected<Content::NativeText, PageTextError> ComposePageText(
+    std::span<const Content::NativeText> lines, std::int32_t scroll_position) {
   if (scroll_position < 0) {
     return std::unexpected(PageTextError::kNegativeScroll);
   }
-  std::vector<std::uint8_t> page{kTextChunkSize, kTextNoChunking,
-                                 kTextFontTable, kTextFontTableZero};
+  Content::NativeText page;
   const auto first = static_cast<std::size_t>(scroll_position);
   const std::size_t end =
       std::min(lines.size(), first + static_cast<std::size_t>(kLinesPerPage));
   for (std::size_t line = first; line < end; ++line) {
-    const auto copied = CopyEncodedLine(lines[line], page);
+    const auto copied = AppendPageLine(lines[line], page);
     if (!copied.has_value()) {
       return std::unexpected(copied.error());
     }
   }
-  page.back() = kTextTerminator;
+  if (!page.empty()) page.pop_back();
   return page;
 }
 }  // namespace VS::Menu::manual

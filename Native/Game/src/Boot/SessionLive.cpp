@@ -118,6 +118,7 @@ void CleanupMenuOwners() {
     std::abort();
   }
   Menu::ClearLiveInformationItem();
+  Menu::ClearLiveManualText();
   if (!Menu::Framework::CleanupLiveActorPreviewOwnedState()) {
     VS::Core::Errorf("boot",
                      "actor-preview cleanup refused before session reset");

@@ -29,6 +29,7 @@
 #include "Input/Pad.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
+#include "Menu/ManualScreen.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxState.hpp"
 #include "Menu/VariableText.hpp"
@@ -44,6 +45,12 @@ namespace {
 constexpr int kTextSoundGroup = 0x7E;
 
 std::uint64_t textBoxProblems = 0;
+
+struct ManualText {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuE};
+  std::optional<Render::TextLayout> layout;
+};
 
 struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
@@ -130,6 +137,19 @@ char* PageStart(const TextBoxState& box, const Render::TextPosition& page) {
 }  // namespace
 
 std::uint64_t RefusedLiveTextBoxCount() noexcept { return textBoxProblems; }
+
+void BindLiveManualText(Render::TextLayout layout) {
+  Framework::ProgramState<ManualText>().layout = std::move(layout);
+}
+
+void ClearLiveManualText() {
+  Framework::ProgramState<ManualText>().layout.reset();
+}
+
+const Render::TextLayout* LiveManualText() {
+  const auto& layout = Framework::ProgramState<ManualText>().layout;
+  return layout ? &*layout : nullptr;
+}
 
 void ClearLiveInformationItem() {
   Framework::ProgramState<InformationItem>() = {};
@@ -238,6 +258,9 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
     return;
   }
   Render::TextBoxText view = ViewOf(*box);
+  if (box == &std::span(textBoxes)[manual::kPageTextBox]) {
+    view.instant_text = LiveManualText();
+  }
   Battle::NoticePages* notice = nullptr;
   if (box == &std::span(textBoxes)[kInformationTextBox]) {
     auto& current = Framework::ProgramState<InformationItem>();

@@ -9,7 +9,6 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/HelpPage.hpp"
-#include "Core/Text/TextCode.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
@@ -17,10 +16,14 @@
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopicsLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/GameFontLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::isendprim;
@@ -136,28 +139,23 @@ TEST_CASE("Manual panels use full native frame pointers and packet links",
 TEST_CASE("Manual page text remains alive until the textbox renders it",
           "[menu][manual][text]") {
   const int scroll = GENERATE(0, 10);
+  const VS::Render::ScopedLiveVariableFont binding(
+      VS::test_support::StockFonts().advances);
   VS::Menu::manual::LiveResources resources;
   VS::Content::HelpPage& page = resources.help_page.emplace();
   for (int index = 0; index < 12; ++index) {
-    page.lines.push_back(
-        {static_cast<std::byte>(17 + index), static_cast<std::byte>(40 + index),
-         static_cast<std::byte>(VS::Core::TextCode::kTerminator)});
+    page.lines.push_back({{.identity = "A"}, {.identity = "B"}});
   }
   const auto saved_box = *VS::Menu::LiveTextBox(0);
   VS::Menu::LiveTextBox(0)->flags.speaker_texture = 32;
   VS::Menu::manual::LiveCopyOwnedPageText(resources, scroll);
+  resources.help_page.reset();
   ReuseReturnedStack();
-  std::string expected{static_cast<char>(VS::Core::TextCode::kChunkSize),
-                       static_cast<char>(VS::Core::TextCode::kNoChunking),
-                       static_cast<char>(VS::Core::TextCode::kFontTable),
-                       static_cast<char>(VS::Core::TextCode::kFontTableZero)};
-  for (int index = scroll; index < std::min(scroll + 10, 12); ++index) {
-    expected.push_back(static_cast<char>(17 + index));
-    expected.push_back(static_cast<char>(40 + index));
-    expected.push_back(static_cast<char>(VS::Core::TextCode::kNewline));
-  }
-  expected.back() = static_cast<char>(VS::Core::TextCode::kTerminator);
-  CHECK(std::string(VS::Menu::LiveTextBox(0)->text, expected.size()) ==
-        expected);
+  const auto* layout = VS::Menu::LiveManualText();
+  if (!layout) FAIL("Manual layout missing");
+  CHECK(layout->glyphs.size() == (scroll == 0 ? 20 : 4));
+  CHECK(layout->glyphs.at(2).y == 13);
+  CHECK(VS::Menu::LiveTextBox(0)->text == nullptr);
+  VS::Menu::ClearLiveManualText();
   *VS::Menu::LiveTextBox(0) = saved_box;
 }

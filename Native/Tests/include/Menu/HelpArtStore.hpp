@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -167,10 +168,10 @@ inline std::pair<Bytes, Bytes> EightBitTopic(std::uint16_t tiles) {
   return {HelpAssetBytes(tiles, 16), HelpPageBytes(256, 0, indices, 16, 16)};
 }
 
-// `text` as an E7-terminated help line; empty when it cannot be encoded.
-inline Bytes HelpLine(std::string_view text) {
-  auto encoded = VS::Content::EncodeGameText(text, "help line");
-  return encoded ? *std::move(encoded) : Bytes{};
+inline VS::Content::NativeText HelpLine(std::string_view text) {
+  auto line = VS::Content::ParseNativeText(text, "help line");
+  if (!line) throw std::runtime_error(line.error());
+  return std::move(*line);
 }
 
 // The HF0 file of `page`; empty when HF0 cannot hold it.
@@ -243,8 +244,9 @@ class HelpArtStore {
     Bytes mcman(1600);
     for (const auto& [offset, label] :
          {std::pair{1558, "YES"}, std::pair{1564, "NO"}}) {
-      const Bytes encoded = HelpLine(label);
-      std::ranges::copy(encoded, mcman.begin() + offset);
+      const auto encoded = VS::Content::EncodeGameText(label, "save choice");
+      if (!encoded) throw std::runtime_error(encoded.error());
+      std::ranges::copy(*encoded, mcman.begin() + offset);
     }
     save_text_.push_back({.path = "MENU/MCMAN.BIN", .bytes = std::move(mcman)});
     save_text_.push_back({.path = "TITLE/TITLE.PRG", .bytes = Bytes(0x54B68)});

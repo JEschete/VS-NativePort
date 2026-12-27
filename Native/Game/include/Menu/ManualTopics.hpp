@@ -8,6 +8,8 @@
 #include <span>
 #include <vector>
 
+#include "Content/NativeText.hpp"
+
 // The manual's topic menu and page text (MENUE.PRG 494.c:76-118, 450-475,
 // 514-575): the fourteen topic rows with their remembered cursor, the
 // selection poll, and the ten-line pages composed from a help text file for
@@ -128,23 +130,12 @@ std::expected<std::int32_t, TopicError> UpdateTopicMenu(
 // --- Page text ---------------------------------------------------------------
 
 inline constexpr std::int32_t kLinesPerPage = 10;
-// The page's header: chunk size 0 (no chunking), then font table 0.
-inline constexpr std::size_t kPageHeaderBytes = 4;
-
-// Text codes (vs_string.h): two-byte codes start at kTextControl.
 inline constexpr std::uint8_t kTextTerminator = 0xE7;
-inline constexpr std::uint8_t kTextNewline = 0xE8;
-inline constexpr std::uint8_t kTextControl = 0xEC;
-inline constexpr std::uint8_t kTextFontTable = 0xFB;
-inline constexpr std::uint8_t kTextChunkSize = 0xF8;
-inline constexpr std::uint8_t kTextNoChunking = 0x00;
-inline constexpr std::uint8_t kTextFontTableZero = 0x06;
 
 enum class PageTextError : std::uint8_t {
   // Pages start at line 0 or later.
   kNegativeScroll,
-  // A line (or a two-byte code) ends before its terminator.
-  kUnterminatedLine,
+  kInvalidLine,
 };
 
 // decomp: MENUE.PRG getRoundedLineCount (src/MENU/MENUE.PRG/494.c:518; was
@@ -153,17 +144,12 @@ enum class PageTextError : std::uint8_t {
 [[nodiscard]] std::int32_t LastPageLineOffset(std::size_t line_count) noexcept;
 
 // decomp: MENUE.PRG vsStrcpy (src/MENU/MENUE.PRG/494.c:565; was _vsStrcpy).
-// Appends an encoded line up to its terminator to `page`, copying a two-byte
-// code's second byte whatever it is, then ends it with a newline.
-std::expected<void, PageTextError> CopyEncodedLine(
-    std::span<const std::byte> source, std::vector<std::uint8_t>& page);
+std::expected<void, PageTextError> AppendPageLine(
+    std::span<const Content::TextToken> source, Content::NativeText& page);
 
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText). Composes the page from line `scroll_position` (up to ten
-// lines, to the last line): the header, each line ended by a newline, the last
-// newline (or, for an empty page, the font table 0 code) replaced by the
-// terminator. The page is as long as its lines need.
-std::expected<std::vector<std::uint8_t>, PageTextError> ComposePageText(
-    std::span<const std::vector<std::byte>> lines,
-    std::int32_t scroll_position);
+// lines, to the last line). Blank lines still occupy a row beside diagrams.
+std::expected<Content::NativeText, PageTextError> ComposePageText(
+    std::span<const Content::NativeText> lines, std::int32_t scroll_position);
 }  // namespace VS::Menu::manual

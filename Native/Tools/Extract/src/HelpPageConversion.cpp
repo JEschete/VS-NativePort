@@ -297,21 +297,25 @@ std::expected<void, std::string> AppendAnimation(
 }
 
 std::expected<void, std::string> AppendText(
-    std::vector<std::byte>& bytes,
-    std::span<const std::vector<std::byte>> lines) {
+    std::vector<std::byte>& bytes, std::span<const Content::NativeText> lines) {
   const std::size_t start = bytes.size();
   if (!AppendHalfword(bytes, static_cast<std::int64_t>(lines.size()), false)) {
     return std::unexpected("HF0 holds at most 65535 lines");
   }
   std::vector<std::byte> body;
-  for (const auto& line : lines) {
+  for (std::size_t index = 0; index < lines.size(); ++index) {
     if (!AppendHalfword(bytes,
                         static_cast<std::int64_t>(1 + lines.size() +
                                                   body.size() / kHalfword),
                         false)) {
       return std::unexpected("HF0 text exceeds its 128 KiB offset range");
     }
-    body.insert(body.end(), line.begin(), line.end());
+    const auto id = std::format("HF0 line {}", index);
+    const auto markup = Content::FormatNativeText(lines[index], id);
+    if (!markup) return std::unexpected(markup.error());
+    const auto encoded = Content::EncodeGameText(*markup, id);
+    if (!encoded) return std::unexpected(encoded.error());
+    body.insert(body.end(), encoded->begin(), encoded->end());
     if (body.size() % kHalfword != 0) body.push_back(std::byte{0});
   }
   bytes.insert(bytes.end(), body.begin(), body.end());

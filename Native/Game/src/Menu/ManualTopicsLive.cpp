@@ -24,7 +24,10 @@
 #include "Menu/Manual.hpp"
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopics.hpp"
-#include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
+#include "Menu/VariableText.hpp"
+#include "Render/EncodedTextLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 
 namespace VS::Menu::manual {
 namespace {
@@ -34,7 +37,6 @@ constexpr std::uint32_t kRefusalLogInterval = 1024;
 constexpr std::size_t kCursorRowMemory = 4;
 constexpr std::size_t kCursorScrollMemory = 5;
 constexpr int kTopicMenuCancelled = -2;
-constexpr int kTextBox = 0;
 std::uint64_t refusals = 0;
 
 void Refuse(std::string_view reason) {
@@ -125,8 +127,8 @@ std::string_view PageRefusal(PageTextError error) {
   switch (error) {
     case PageTextError::kNegativeScroll:
       return "Manual page scroll position is negative";
-    case PageTextError::kUnterminatedLine:
-      return "Manual help line has no terminator";
+    case PageTextError::kInvalidLine:
+      return "Manual help line has a line break or unbound argument";
   }
   return "Manual page text refused";
 }
@@ -203,10 +205,30 @@ void LiveCopyOwnedPageText(LiveResources& resources,
     Refuse(PageRefusal(page.error()));
     return;
   }
-  // Text box 0 keeps a pointer to the page until the next page replaces it.
-  resources.page_text = std::move(*page);
-  SetLiveTextBoxText(kTextBox,
-                     reinterpret_cast<char*>(resources.page_text.data()));
+  if (std::ranges::none_of(*page, [](const auto& token) {
+        return token.kind == Content::TextTokenKind::kGlyph;
+      })) {
+    StartLiveManualText({});
+    return;
+  }
+  auto font = VariableTextFont("manual", *page,
+                               Render::LiveVariableFontGlyphWidths(), true);
+  if (!font) {
+    Refuse(font.error());
+    return;
+  }
+  // Text starts at x=13. Diagram positions refer to these ten fixed rows.
+  constexpr double kPageWidth = 307;
+  const auto rows =
+      1 + std::ranges::count(*page, Content::TextTokenKind::kNewline,
+                             &Content::TextToken::kind);
+  const auto height = static_cast<double>(rows * font->line_height);
+  auto layout = Render::LayoutNativeText(*page, *font, {kPageWidth, height, 1});
+  if (!layout) {
+    Refuse(layout.error());
+    return;
+  }
+  StartLiveManualText(std::move(*layout));
 }
 
 std::uint64_t LiveTopicRefusalCount() { return refusals; }

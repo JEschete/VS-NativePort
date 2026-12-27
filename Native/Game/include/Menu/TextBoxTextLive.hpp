@@ -9,6 +9,9 @@
 namespace VS::Battle {
 struct NoticePages;
 }
+namespace VS::Render {
+struct TextLayout;
+}
 
 namespace VS::Menu {
 struct TextBoxState;
@@ -16,6 +19,10 @@ struct TextBoxState;
 void StartLiveNotice(Battle::NoticePages pages, bool targeting);
 void BindLiveNotice(Battle::NoticePages pages, bool targeting);
 [[nodiscard]] const Battle::NoticePages* LiveSceneNotice();
+void StartLiveManualText(Render::TextLayout layout);
+void BindLiveManualText(Render::TextLayout layout);
+void ClearLiveManualText();
+[[nodiscard]] const Render::TextLayout* LiveManualText();
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationItem(
     std::span<const std::uint8_t> message, std::string_view definition);
 void ClearLiveInformationItem();

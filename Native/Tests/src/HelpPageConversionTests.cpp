@@ -358,38 +358,56 @@ TEST_CASE("A forced help page import replaces authored edits", "[help-page]") {
   CHECK(*restored == SamplePage());
 }
 
+namespace {
+auto SetManualPrompt(help_art_tests::HelpArtStore& store,
+                     const std::string& line) {
+  EditJson(store.Root(), content::kSaveTextPath,
+           [&line](content::JsonDocument& json) {
+             json["strings"][std::string(kFirstLineId)] = line;
+           });
+  return content::DataStore::Open(store.Root());
+}
+}  // namespace
+
 TEST_CASE("Help page prompts show the logical button their text names",
           "[help-page]") {
   help_art_tests::HelpArtStore store;
   OpenSample(store);
-  const auto set_prompt = [&store](const std::string& line) {
-    EditJson(store.Root(), content::kSaveTextPath,
-             [&line](content::JsonDocument& json) {
-               json["strings"][std::string(kFirstLineId)] = line;
-             });
-    return content::DataStore::Open(store.Root());
-  };
-  std::vector<Bytes> prompts;
+  std::vector<content::NativeText> prompts;
   for (const std::string_view button :
        {"triangle", "square", "circle", "cross"}) {
     const std::string line = std::format("Press {{btn:{}}}", button);
     INFO(line);
-    REQUIRE(set_prompt(line));
+    REQUIRE(SetManualPrompt(store, line));
     const content::DataStore* const current = content::DataStore::Get();
     REQUIRE(current != nullptr);
     const auto page = content::LoadHelpPage(*current, 1);
     INFO((page ? std::string{} : page.error()));
     REQUIRE(page);
     CHECK(page->lines.at(0) == HelpLine(line));
+    CHECK(std::ranges::find(prompts, page->lines.at(0)) == prompts.end());
     prompts.push_back(page->lines.at(0));
   }
-  std::ranges::sort(prompts);
-  CHECK(std::ranges::adjacent_find(prompts) == prompts.end());
-  const auto refused = set_prompt("Press {btn:r2}");
+  CHECK(prompts.size() == 4);
+  const auto refused = SetManualPrompt(store, "Press {btn:r2}");
   REQUIRE_FALSE(refused);
   CHECK(refused.error().contains(
       "text.ui.help.basic-controls.line-000: text byte 6: unsupported "
       "instant-text control {btn:r2}"));
+}
+
+TEST_CASE("A native manual spacing edit needs no HF0 byte representation",
+          "[help-page][manual-native-text]") {
+  help_art_tests::HelpArtStore store;
+  OpenSample(store);
+  const auto opened = SetManualPrompt(store, "{spacing:256}Go");
+  if (!opened) FAIL(opened.error());
+  const auto* current = content::DataStore::Get();
+  if (!current) FAIL("No manual store");
+  const auto page = content::LoadHelpPage(*current, 1);
+  if (!page) FAIL(page.error());
+  CHECK(page->lines.at(0) == HelpLine("{spacing:256}Go"));
+  CHECK_FALSE(extract::EncodeHelpPageHf0(*page));
 }
 
 TEST_CASE("Help pages refuse stale pages, sources and atlases", "[help-page]") {

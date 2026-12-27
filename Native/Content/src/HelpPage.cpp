@@ -17,7 +17,6 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/GameTextCodec.hpp"
 #include "Content/HelpAtlas.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
@@ -293,14 +292,18 @@ std::expected<std::optional<std::string>, std::string> LineOf(
   return json.get<std::string>();
 }
 
-std::expected<std::vector<std::byte>, std::string> LineText(
+std::expected<NativeText, std::string> LineText(
     const std::optional<std::string>& id, const NativeTextCatalog& text) {
-  if (!id) return EncodeGameText("", "empty help line");
+  if (!id) return NativeText{};
   auto tokens = text.Find(*id);
   if (!tokens) return std::unexpected(tokens.error());
-  auto markup = FormatNativeText(*tokens, *id);
-  if (!markup) return std::unexpected(markup.error());
-  return EncodeGameText(*markup, *id);
+  for (const auto& token : *tokens) {
+    if (token.kind == TextTokenKind::kArgument ||
+        token.kind == TextTokenKind::kNewline) {
+      return std::unexpected(*id + ": expected one literal manual line");
+    }
+  }
+  return NativeText(tokens->begin(), tokens->end());
 }
 
 struct SpriteMatch {

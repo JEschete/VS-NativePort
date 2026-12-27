@@ -2,7 +2,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <limits>
 #include <span>
 #include <string>
@@ -24,6 +23,10 @@
 #include "Menu/ManualTopicsLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
+#include "Render/GameFontLive.hpp"
+#include "Render/NativeTextLayout.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 // Contracts of the manual's topic menu and page text (MENUE.PRG 494.c:76-118,
 // 450-475, 514-575): the topic rows and their remembered cursor, the
@@ -99,45 +102,36 @@ std::vector<std::uint32_t> ExpectedTopicOffsets() {
   return offsets;
 }
 
-using Line = std::vector<std::byte>;
+using Line = VS::Content::NativeText;
+using Kind = VS::Content::TextTokenKind;
 
-// `count` lines, each two glyphs and the terminator.
+// `count` lines, each with a unique first letter.
 std::vector<Line> Lines(int count) {
   std::vector<Line> lines;
   for (int line = 0; line < count; ++line) {
-    lines.push_back({static_cast<std::byte>(17 + line),
-                     static_cast<std::byte>(40 + line),
-                     std::byte{manual::kTextTerminator}});
+    lines.push_back(
+        {{.identity = std::string(1, static_cast<char>('A' + line))},
+         {.identity = "!"}});
   }
   return lines;
 }
 
-Line Encoded(std::initializer_list<std::uint8_t> bytes) {
-  Line line;
-  for (const std::uint8_t byte : bytes) {
-    line.push_back(static_cast<std::byte>(byte));
-  }
-  return line;
-}
-
-std::vector<std::uint8_t> ExpectedPage(int first, int end) {
-  std::vector<std::uint8_t> page{0xF8, 0x00, 0xFB, 0x06};
+Line ExpectedPage(int first, int end) {
+  std::string page;
   for (int line = first; line < end; ++line) {
-    page.push_back(static_cast<std::uint8_t>(17 + line));
-    page.push_back(static_cast<std::uint8_t>(40 + line));
-    page.push_back(manual::kTextNewline);
+    if (line != first) page += '\n';
+    page += static_cast<char>('A' + line);
+    page += '!';
   }
-  page.back() = manual::kTextTerminator;
-  return page;
+  auto parsed = VS::Content::ParseNativeText(page, "expected");
+  if (!parsed) FAIL(parsed.error());
+  return std::move(*parsed);
 }
 
-std::vector<std::uint8_t> Composed(std::span<const Line> lines,
-                                   std::int32_t scroll) {
+Line Composed(std::span<const Line> lines, std::int32_t scroll) {
   auto page = manual::ComposePageText(lines, scroll);
-  if (!page.has_value()) {
-    return {};
-  }
-  return *page;
+  if (!page) FAIL("Page refused");
+  return std::move(*page);
 }
 }  // namespace
 
@@ -306,32 +300,34 @@ TEST_CASE("Last page offset rounds the line count up to whole pages",
         2147483630);
 }
 
-TEST_CASE("Encoded lines copy to the terminator and end with a newline",
+TEST_CASE("A blank manual line still advances beside its illustration",
           "[manual-topics]") {
-  const Line source = Encoded({0x10, 0x11, 0xE7, 0x20, 0x21, 0x22});
-  std::vector<std::uint8_t> page{0xF8};
-  REQUIRE(manual::CopyEncodedLine(source, page).has_value());
-  CHECK(page == std::vector<std::uint8_t>{0xF8, 0x10, 0x11, 0xE8});
+  Line page{{.identity = "A"}};
+  REQUIRE(manual::AppendPageLine({}, page));
+  CHECK(page.at(0).identity == "A");
+  CHECK(page.at(1).kind == Kind::kNewline);
 }
 
-TEST_CASE("Encoded lines copy a control code's operand even a terminator",
+TEST_CASE("Manual lines keep spacing and palette as distinct tokens",
           "[manual-topics]") {
-  const Line source = Encoded({0xEC, 0xE7, 0xEB, 0x05, 0xE7});
-  std::vector<std::uint8_t> page;
-  REQUIRE(manual::CopyEncodedLine(source, page).has_value());
-  CHECK(page == std::vector<std::uint8_t>{0xEC, 0xE7, 0xEB, 0x05, 0xE8});
+  const Line source{{.kind = Kind::kSpacing, .identity = {}, .advance = 256},
+                    {.kind = Kind::kPalette, .identity = {}, .palette = 2}};
+  Line page;
+  REQUIRE(manual::AppendPageLine(source, page));
+  CHECK(page.at(0).advance == 256);
+  CHECK(page.at(1).palette == 2);
+  CHECK(page.at(2).kind == Kind::kNewline);
 }
 
-TEST_CASE("Encoded lines refuse an unterminated line and a split code",
+TEST_CASE("Unbound manual lines cannot partially overwrite a page",
           "[manual-topics]") {
-  std::vector<std::uint8_t> page;
-  const auto unterminated =
-      manual::CopyEncodedLine(Encoded({0x10, 0x11}), page);
-  REQUIRE_FALSE(unterminated.has_value());
-  CHECK(unterminated.error() == PageTextError::kUnterminatedLine);
-  const auto split_code = manual::CopyEncodedLine(Encoded({0x10, 0xF0}), page);
-  REQUIRE_FALSE(split_code.has_value());
-  CHECK(split_code.error() == PageTextError::kUnterminatedLine);
+  Line page;
+  const Line line{{.identity = "A"},
+                  {.kind = Kind::kArgument, .identity = "name"}};
+  const auto result = manual::AppendPageLine(line, page);
+  REQUIRE_FALSE(result);
+  CHECK(result.error() == PageTextError::kInvalidLine);
+  CHECK(page.empty());
 }
 
 TEST_CASE("Page text composes ten lines from the scroll position",
@@ -348,40 +344,37 @@ TEST_CASE("Page text stops a short final page at the last line",
   CHECK(Composed(lines, 11) == ExpectedPage(11, 12));
 }
 
-TEST_CASE("Page text past the last line is an empty terminated page",
+TEST_CASE("Page text past the last line is an empty native page",
           "[manual-topics]") {
   const std::vector<Line> lines = Lines(3);
   for (const std::int32_t scroll :
        {3, 40, std::numeric_limits<std::int32_t>::max()}) {
-    CHECK(Composed(lines, scroll) ==
-          std::vector<std::uint8_t>{0xF8, 0x00, 0xFB, manual::kTextTerminator});
+    CHECK(Composed(lines, scroll).empty());
   }
-  CHECK(Composed({}, 0) ==
-        std::vector<std::uint8_t>{0xF8, 0x00, 0xFB, manual::kTextTerminator});
+  CHECK(Composed({}, 0).empty());
 }
 
-TEST_CASE("Page text refuses a negative scroll and an unterminated line",
+TEST_CASE("Page text refuses a negative scroll and embedded row breaks",
           "[manual-topics]") {
   std::vector<Line> lines = Lines(2);
   const auto negative = manual::ComposePageText(lines, -1);
   REQUIRE_FALSE(negative.has_value());
   CHECK(negative.error() == PageTextError::kNegativeScroll);
-  lines[1].pop_back();
-  const auto unterminated = manual::ComposePageText(lines, 0);
-  REQUIRE_FALSE(unterminated.has_value());
-  CHECK(unterminated.error() == PageTextError::kUnterminatedLine);
-  CHECK(Composed(lines, 2).size() == 4);
+  lines[1].push_back({.kind = Kind::kNewline, .identity = {}});
+  const auto invalid = manual::ComposePageText(lines, 0);
+  REQUIRE_FALSE(invalid);
+  CHECK(invalid.error() == PageTextError::kInvalidLine);
+  CHECK(Composed(lines, 2).empty());
 }
 
 TEST_CASE("Page text composes pages past the original's 1024-byte buffer",
           "[manual-topics]") {
-  Line long_line(150, std::byte{0x20});
-  long_line.push_back(std::byte{manual::kTextTerminator});
+  Line long_line(150, VS::Content::TextToken{.identity = "A"});
   const std::vector<Line> lines(10, long_line);
-  const std::vector<std::uint8_t> page = Composed(lines, 0);
-  REQUIRE(page.size() == 4 + (10 * 151));
-  CHECK(page[4 + 150] == manual::kTextNewline);
-  CHECK(page.back() == manual::kTextTerminator);
+  const auto page = Composed(lines, 0);
+  REQUIRE(page.size() == 1509);
+  CHECK(page.at(150).kind == Kind::kNewline);
+  CHECK(page.back().identity == "A");
 }
 
 // --- Live bindings ----------------------------------------------------------
@@ -449,6 +442,8 @@ struct LiveTopicFixture {
 };
 
 struct LivePageFixture {
+  VS::Render::ScopedLiveVariableFont variable{
+      VS::test_support::StockFonts().advances};
   VS::Menu::TextBoxState saved_box = *VS::Menu::LiveTextBox(0);
   manual::LiveResources resources;
 
@@ -457,20 +452,14 @@ struct LivePageFixture {
   LivePageFixture& operator=(const LivePageFixture&) = delete;
   LivePageFixture(LivePageFixture&&) = delete;
   LivePageFixture& operator=(LivePageFixture&&) = delete;
-  ~LivePageFixture() { *VS::Menu::LiveTextBox(0) = saved_box; }
+  ~LivePageFixture() {
+    VS::Menu::ClearLiveManualText();
+    *VS::Menu::LiveTextBox(0) = saved_box;
+  }
 
   void Load(std::vector<Line> lines) {
     resources.help_page = VS::Content::HelpPage{
         .lines = std::move(lines), .illustrations = {}, .diagram_lines = {}};
-  }
-
-  static std::vector<std::uint8_t> BoxText(std::size_t length) {
-    const char* text = VS::Menu::LiveTextBox(0)->text;
-    if (text == nullptr) {
-      return {};
-    }
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(text);
-    return {bytes, bytes + length};
   }
 };
 }  // namespace
@@ -544,11 +533,13 @@ TEST_CASE("Live page text hands the composed page to text box zero",
   LivePageFixture fixture;
   fixture.Load(Lines(12));
   manual::LiveCopyOwnedPageText(fixture.resources, 10);
-  const std::vector<std::uint8_t> expected = ExpectedPage(10, 12);
-  CHECK(fixture.resources.page_text == expected);
-  CHECK(VS::Menu::LiveTextBox(0)->text ==
-        reinterpret_cast<const char*>(fixture.resources.page_text.data()));
-  CHECK(LivePageFixture::BoxText(expected.size()) == expected);
+  const auto* layout = VS::Menu::LiveManualText();
+  if (!layout) FAIL("No manual layout");
+  REQUIRE(layout->glyphs.size() == 4);
+  CHECK(VS::Render::VariableLayoutCell(layout->glyphs.front()) ==
+        VS::Content::VariableFontCell("K"));
+  CHECK(VS::Menu::LiveTextBox(0)->text == nullptr);
+  CHECK(VS::Menu::LiveTextBox(0)->speed == 1);
 }
 
 TEST_CASE("Live page text refuses a missing help page untouched",
@@ -559,7 +550,32 @@ TEST_CASE("Live page text refuses a missing help page untouched",
   manual::LiveCopyOwnedPageText(fixture.resources, 0);
   CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
   CHECK(VS::Menu::LiveTextBox(0)->text == before);
-  CHECK(fixture.resources.page_text.empty());
+  CHECK(VS::Menu::LiveManualText() == nullptr);
+}
+
+TEST_CASE(
+    "Manual layout keeps wide spacing and blank rows without moving diagrams",
+    "[manual-topics-live][manual-native-text]") {
+  LivePageFixture fixture;
+  const Line wide{{.kind = Kind::kSpacing, .identity = {}, .advance = 256},
+                  {.kind = Kind::kPalette, .identity = {}, .palette = 2},
+                  {.identity = "A"}};
+  fixture.Load({wide, {}, {{.identity = "B"}}});
+  manual::LiveCopyOwnedPageText(fixture.resources, 0);
+  const auto* layout = VS::Menu::LiveManualText();
+  if (!layout) FAIL("No manual layout");
+  REQUIRE(layout->glyphs.size() == 2);
+  CHECK(layout->glyphs.front().x == 256);
+  CHECK(layout->glyphs.back().y == 26);
+  CHECK(layout->glyphs.back().palette == 2);
+  fixture.Load({Line(60, VS::Content::TextToken{.identity = "B"})});
+  const auto refused = manual::LiveTopicRefusalCount();
+  manual::LiveCopyOwnedPageText(fixture.resources, 0);
+  CHECK(manual::LiveTopicRefusalCount() == refused + 1);
+  CHECK(VS::Menu::LiveManualText() == layout);
+  std::array<char, 1> other{static_cast<char>(manual::kTextTerminator)};
+  VS::Menu::SetLiveTextBoxText(0, other.data());
+  CHECK(VS::Menu::LiveManualText() == nullptr);
 }
 
 TEST_CASE("Live page text refuses a negative scroll position untouched",
@@ -571,5 +587,5 @@ TEST_CASE("Live page text refuses a negative scroll position untouched",
   manual::LiveCopyOwnedPageText(fixture.resources, -10);
   CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
   CHECK(VS::Menu::LiveTextBox(0)->text == before);
-  CHECK(fixture.resources.page_text.empty());
+  CHECK(VS::Menu::LiveManualText() == nullptr);
 }

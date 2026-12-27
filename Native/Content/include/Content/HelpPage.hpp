@@ -11,6 +11,7 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/NativeText.hpp"
 
 // A manual topic's help page (ui/help/<slug>.json, vs.help-page): its text
 // lines by text id, its illustrations by help-atlas sprite and palette id and
@@ -21,7 +22,6 @@
 namespace VS::Content {
 class DataStore;
 struct HelpAtlasDocument;
-struct NativeTextCatalog;
 
 inline constexpr std::string_view kHelpPageSchema = "vs.help-page";
 inline constexpr std::uint32_t kHelpPageSchemaVersion = 1;
@@ -104,7 +104,7 @@ struct HelpPageDocument {
 [[nodiscard]] std::expected<HelpPageDocument, std::string> ReadHelpPage(
     std::span<const std::byte> bytes, std::string_view name);
 
-// A page resolved for drawing: each line as E7-terminated game text, each
+// A page resolved for drawing: each line as owned text tokens, each
 // illustration's tiles and CLUT by help-art slot (HelpArt.hpp) and each
 // diagram line's colour channels.
 struct HelpPageSprite {
@@ -132,7 +132,7 @@ struct HelpPageLine {
 };
 
 struct HelpPage {
-  std::vector<std::vector<std::byte>> lines;
+  std::vector<NativeText> lines;
   std::vector<HelpPageSprite> illustrations;
   std::vector<HelpPageLine> diagram_lines;
 
@@ -146,7 +146,7 @@ struct HelpPage {
                                             bool four_bit) noexcept;
 
 // Resolves `page`'s text through `text` and its sprites and palettes through
-// the topic's atlases. A missing or unencodable text id, a sprite or palette
+// the topic's atlases. A missing or invalid text id, a sprite or palette
 // no atlas defines, a palette from another depth than its sprite or a sprite
 // whose tiles do not cover the illustration is refused.
 [[nodiscard]] std::expected<HelpPage, std::string> ResolveHelpPage(
