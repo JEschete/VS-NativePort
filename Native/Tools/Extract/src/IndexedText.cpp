@@ -213,6 +213,8 @@ struct MenuSection {
   std::span<const IndexedText> tables;
 };
 constexpr auto kMenuSections = std::to_array<MenuSection>({
+    {Content::kBreakArtTextSource, "menu-break-arts", "text.break-arts.",
+     std::span(&kBreakArtTable, 1)},
     {Content::kStoragePromptSource, "menu-storage", "text.storage.",
      std::span(&kStoragePromptTable, 1)},
     {Content::kTransferTextSource, "menu-transfer", "text.transfer.",

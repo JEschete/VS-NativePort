@@ -15,7 +15,6 @@ namespace VS::Menu::break_arts {
 inline constexpr std::size_t kArtCount = 4;
 inline constexpr std::size_t kCategoryCount = 10;
 inline constexpr std::size_t kMaxArtRows = kArtCount + 1;
-inline constexpr std::size_t kMenuStringHalfwords = 2151;
 // The action selection kind a chosen Break Art leaves for the battle.
 inline constexpr std::int16_t kSelectionKind = 6;
 
@@ -29,20 +28,21 @@ inline constexpr std::int16_t kSelectionKind = 6;
 }
 
 enum class TextKind : std::uint8_t {
-  kMenuOffset,
+  kMenuLabel,
   kActionName,
   kBreakArtsTitle,
 };
 
 struct TextRef {
-  TextKind kind = TextKind::kMenuOffset;
-  int value = 0;
+  TextKind kind = TextKind::kMenuLabel;
+  int action = 0;
+  std::string_view id{};
   friend bool operator==(const TextRef&, const TextRef&) = default;
 };
 
 struct Row {
   TextRef name;
-  TextRef description;
+  std::string_view help;
   std::int32_t type = 0;
 };
 
@@ -117,10 +117,7 @@ class Host {
   virtual ~Host() = default;
   virtual void Refuse(std::string_view reason) = 0;
 
-  [[nodiscard]] virtual std::span<const std::uint16_t> MenuStrings() = 0;
-  [[nodiscard]] virtual std::uint16_t DaggerArtDescriptionIndex() const = 0;
-  [[nodiscard]] virtual std::uint16_t ViewArtsNameOffset() const = 0;
-  [[nodiscard]] virtual std::uint16_t ViewArtsDescriptionOffset() const = 0;
+  [[nodiscard]] virtual bool HasText(std::string_view id) = 0;
   [[nodiscard]] virtual std::optional<int> BreakArtActionId(int category,
                                                             int tier) = 0;
 

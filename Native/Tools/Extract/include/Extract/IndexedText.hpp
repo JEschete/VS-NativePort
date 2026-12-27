@@ -21,6 +21,11 @@ struct IndexedText {
   std::span<const std::string_view> strings{};
   std::span<const std::string_view> numbers{};
 };
+inline constexpr IndexedText kBreakArtTable{
+    0xC78,
+    4230,
+    Content::kBreakArtTextIds,
+};
 inline constexpr IndexedText kStoragePromptTable{
     0x81B0,
     122,

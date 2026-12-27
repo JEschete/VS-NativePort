@@ -217,6 +217,7 @@
     <ClInclude Include="include\Content\BattleNotices.hpp" />
     <ClInclude Include="include\Content\BestiaryCatalog.hpp" />
     <ClInclude Include="include\Content\BodyPlanCatalog.hpp" />
+    <ClInclude Include="include\Content\BreakArtText.hpp" />
     <ClInclude Include="include\Content\CatalogDatabase.hpp" />
     <ClInclude Include="include\Content\CatalogIndex.hpp" />
     <ClInclude Include="include\Content\CatalogTable.hpp" />

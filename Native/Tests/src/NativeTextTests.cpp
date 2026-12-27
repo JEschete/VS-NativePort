@@ -32,11 +32,13 @@
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/LearningCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Extract/BattleNoticeConversion.hpp"
 #include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EnemyIdentityPolicy.hpp"
 #include "Extract/ImageFilesWriter.hpp"
+#include "Extract/IndexedText.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Extract/TextContribution.hpp"
 #include "Extract/ZudConversion.hpp"
@@ -674,6 +676,55 @@ TEST_CASE("Edited equipment and chest roles remain independent on reimport",
     CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
     CHECK(fixture.Read(text::kSaveTextPath) == text::FormatJsonText(bad));
   }
+}
+
+TEST_CASE("MENU1 preserves every tier in equipment order including bare hands",
+          "[art-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kBreakArtTextSource});
+  const auto file = fixture.Read("disc/MENU/MENU1.PRG");
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto& table = notices::kBreakArtTable;
+  CHECK(std::ranges::equal(
+      Required(notices::EncodeIndexedText(table, base.at("strings"))),
+      Bytes(file).subspan(table.offset, table.bytes)));
+  const auto& catalog = OpenNotices(fixture);
+  for (int weapon = 1; weapon <= 10; ++weapon) {
+    for (int tier = 1; tier <= 4; ++tier) {
+      const auto learning = text::BreakArtLearningId(weapon % 10, tier);
+      const auto id = "text.break-arts." +
+                      learning.substr(std::string_view("learning.").size()) +
+                      ".help";
+      CHECK(table.ids[32 + (weapon - 1) * 4 + tier - 1] == id);
+      CHECK_FALSE(Required(catalog.Find(id)).empty());
+    }
+  }
+}
+
+TEST_CASE("Break Arts edits preserve locked and learned help independently",
+          "[art-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kBreakArtTextSource});
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const std::array edits{
+      std::pair{"text.break-arts.sirocco.help", "Staff technique"},
+      std::pair{"text.break-arts.view", "Browse"},
+      std::pair{"text.break-arts.category.staff.locked", "No staff arts yet"},
+      std::pair{"text.break-arts.lotus-palm.help", "Unarmed strike"},
+      std::pair{"text.break-arts.category.polearm", "Spears"}};
+  for (const auto& [id, value] : edits) base.at("strings").at(id) = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          value);
+  }
+  base.at("strings").at("text.break-arts.view") = "Second\nrow";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+  CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
 }
 
 TEST_CASE("Storage prompts and transfers reconstruct only their text sections",

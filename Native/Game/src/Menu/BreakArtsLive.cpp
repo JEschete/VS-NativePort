@@ -6,7 +6,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -19,95 +18,26 @@
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/LearningLive.hpp"
-#include "Content/StringTables.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/BreakArts.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/Menus.hpp"
-#include "Render/EncodedText.hpp"
-#include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "State/Progress.hpp"
 
-namespace menu1_strings = VS::Content::text::menu1_prg::strings;
-
 namespace VS::Menu::break_arts {
 // decomp: _strings (_strings@src/MENU/MENU1.PRG/30.c)
-std::uint16_t strings[kMenuStringHalfwords];
 
 namespace {
-constexpr std::size_t kActionNameBytes = 24;
 constexpr std::size_t kAnimationCount = 11;
 constexpr int kMenuItemTargetPosition = 180;
 
 char ToStorageChar(std::uint8_t value) { return std::bit_cast<char>(value); }
 
-std::optional<std::span<const std::uint8_t>> NullTerminated(
-    const std::uint8_t* bytes, std::size_t size) {
-  if (bytes == nullptr) {
-    return std::nullopt;
-  }
-  const auto* const end = std::find(bytes, bytes + size, std::uint8_t{0});
-  if (end == bytes + size) {
-    return std::nullopt;
-  }
-  return std::span<const std::uint8_t>(
-      bytes, static_cast<std::size_t>(end - bytes) + 1);
-}
-
-// A text reference's string up to its NUL, and its table from the string to
-// the table's end: the row builder copies a fixed length from the start, as
-// the original read past a short name into the next record.
-struct ResolvedText {
-  std::span<const std::uint8_t> terminated;
-  std::span<const std::uint8_t> extent;
-};
-
 bool ValidAction(int action_id) {
   return VS::Battle::LiveActionRule(action_id) != nullptr;
-}
-
-template <class Table>
-std::span<const std::uint8_t> TableBytes(const Table& table) {
-  return {reinterpret_cast<const std::uint8_t*>(std::data(table)),
-          sizeof(table)};
-}
-
-std::optional<ResolvedText> Within(std::span<const std::uint8_t> table,
-                                   const void* start,
-                                   std::size_t terminator_limit) {
-  const auto offset = static_cast<std::size_t>(
-      static_cast<const std::uint8_t*>(start) - table.data());
-  const std::span<const std::uint8_t> extent = table.subspan(offset);
-  const auto terminated =
-      NullTerminated(extent.data(), std::min(terminator_limit, extent.size()));
-  if (!terminated) {
-    return std::nullopt;
-  }
-  return ResolvedText{.terminated = *terminated, .extent = extent};
-}
-
-std::optional<ResolvedText> Resolve(TextRef text) {
-  switch (text.kind) {
-    case TextKind::kMenuOffset: {
-      if (text.value < 0 ||
-          static_cast<std::size_t>(text.value) >= std::size(strings)) {
-        return std::nullopt;
-      }
-      const auto table = TableBytes(strings);
-      return Within(table, &strings[static_cast<std::size_t>(text.value)],
-                    table.size());
-    }
-    case TextKind::kActionName: {
-      const auto* name = VS::Battle::LiveActionName(text.value);
-      if (name == nullptr) return std::nullopt;
-      return Within(TableBytes(*name), name->data(), kActionNameBytes);
-    }
-    case TextKind::kBreakArtsTitle:
-      return std::nullopt;
-  }
-  return std::nullopt;
 }
 
 // The Break Arts screen's view of the menu framework it runs in: typed
@@ -121,15 +51,9 @@ class FrameworkHost final : public Host {
     VS::Core::LogWarn("menu.break_arts", "{}", reason);
   }
 
-  std::span<const std::uint16_t> MenuStrings() override { return strings; }
-  std::uint16_t DaggerArtDescriptionIndex() const override {
-    return menu1_strings::index::kDaggerArt1;
-  }
-  std::uint16_t ViewArtsNameOffset() const override {
-    return menu1_strings::offset::kViewArts;
-  }
-  std::uint16_t ViewArtsDescriptionOffset() const override {
-    return menu1_strings::offset::kViewArtsDesc;
+  bool HasText(std::string_view id) override {
+    const auto* catalog = ctx_.host.TextCatalog();
+    return catalog && catalog->Find(id).has_value();
   }
   std::optional<int> BreakArtActionId(int category, int tier) override {
     return VS::Battle::LiveBreakArtAction(category, tier);
@@ -152,9 +76,8 @@ class FrameworkHost final : public Host {
                : std::nullopt;
   }
   bool ActionNameAvailable(int action_id) override {
-    const auto* name = VS::Battle::LiveActionName(action_id);
-    return name != nullptr &&
-           std::ranges::find(*name, std::byte{0}) != name->end();
+    const auto* action = VS::Battle::LiveActionRule(action_id);
+    return action && !action->name.empty();
   }
   std::optional<int> EquippedWeaponMenuType() override {
     if (VS::Battle::characterState == nullptr) {
@@ -206,33 +129,19 @@ class FrameworkHost final : public Host {
         .y = placement.y,
         .w = placement.width,
         .background_width = placement.background_width};
+    Framework::MenuRow* title = nullptr;
     if (text.kind == TextKind::kBreakArtsTitle) {
-      auto* title = Framework::SetCommandTitle(
-          ctx_, Framework::Submenu::kBreakArts, position);
-      if (!title) return false;
-      title->state = Framework::RowState::kSlideX;
-      title->target0 = kMenuItemTargetPosition;
-      title->selected = 1;
-      return true;
+      title = Framework::SetCommandTitle(ctx_, Framework::Submenu::kBreakArts,
+                                         position);
+    } else if (const auto* catalog = ctx_.host.TextCatalog()) {
+      title = Framework::SetMenuItemLabel(ctx_, position, *catalog, text.id);
     }
-    const auto value = Resolve(text);
-    if (!value) {
-      Refuse("Break Arts menu item text is unavailable or unterminated");
-      return false;
-    }
-    // The framework reads up to its row terminator; a string that ends at
-    // its NUL reads terminators after it.
-    std::array<std::uint8_t, VS::Render::kTrustedEncodedTextBytes> copy{};
-    copy.fill(static_cast<std::uint8_t>(VS::Render::kTextTerminator));
-    std::copy_n(value->terminated.begin(),
-                std::min(value->terminated.size(), copy.size() - 1),
-                copy.begin());
-    Framework::MenuRow& row = Framework::SetMenuItem(ctx_, position, copy);
-    row.state = Framework::RowState::kSlideX;
-    row.target0 = kMenuItemTargetPosition;
-    row.selected = 1;
+    if (!title) return false;
+    title->state = Framework::RowState::kSlideX;
+    title->target0 = kMenuItemTargetPosition;
+    title->selected = 1;
     if (placement.icon >= 0) {
-      row.row_icon = static_cast<std::uint8_t>(placement.icon);
+      title->row_icon = static_cast<std::uint8_t>(placement.icon);
     }
     return true;
   }
@@ -244,13 +153,20 @@ class FrameworkHost final : public Host {
     std::array<Framework::RowText, kCategoryCount> texts{};
     std::array<std::int32_t, kCategoryCount> types{};
     for (std::size_t i = 0; i < rows.size(); ++i) {
-      const auto name = Resolve(rows[i].name);
-      const auto description = Resolve(rows[i].description);
-      if (!name || !description) {
-        Refuse("Break Arts row text is unavailable or unterminated");
-        return false;
+      const auto& name = rows[i].name;
+      auto& text = texts.at(i);
+      if (name.kind == TextKind::kActionName) {
+        const auto* action = Battle::LiveActionRule(name.action);
+        if (!action || action->name.empty()) {
+          Refuse("Break Arts action name is unavailable");
+          return false;
+        }
+        text.name_id = action->id;
+        text.name_markup = action->name;
+      } else {
+        text.name_id = name.id;
       }
-      texts[i] = {.name = name->extent, .description = description->extent};
+      text.help_id = rows[i].help;
       types[i] = rows[i].type;
     }
     Framework::CreateMenuRows(ctx_, static_cast<int>(rows.size()), row_info,

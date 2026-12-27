@@ -657,6 +657,31 @@ TEST_CASE("Inventory lists retain named labels and help until cancellation",
   CHECK(f.host.refusals.empty());
 }
 
+TEST_CASE("Action definitions keep their own row names after list creation",
+          "[menu-framework][art-text]") {
+  Fixture f;
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  f.tables.glyph_widths = widths;
+  {
+    const std::string name = "Technique with a longer native name";
+    const std::array rows{fw::RowText{.name = {},
+                                      .description = {},
+                                      .name_id = "action.technique",
+                                      .help_id = "text.break-arts.sirocco.help",
+                                      .name_markup = name}};
+    fw::CreateMenuRows(f.ctx, 1, 3, rows, std::array<std::int32_t, 1>{});
+  }
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(f.state.row_text.front().label);
+  IdleRows(f);
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(f.host.shown_id == "text.break-arts.sirocco.help");
+  f.host.buttons.pressed = 0x40;
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(f.state.main_menu.list_text.empty());
+}
+
 TEST_CASE("Action text and inventory text retain separate label owners",
           "[menu-framework][inventory-text]") {
   Fixture f;

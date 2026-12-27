@@ -11,7 +11,6 @@ namespace VS::Menu::break_arts {
 // decomp: _strings (_strings@src/MENU/MENU1.PRG/30.c): MENU1.PRG's string
 // table, halfword offsets then the encoded strings; ModuleData.cpp loads it
 // from the module image.
-extern std::uint16_t strings[kMenuStringHalfwords];
 
 // Runs one frame of the framework-owned Break Arts screen from its state
 // byte: kInit enters a fresh screen, kArtsInitWithTitle resumes a screen

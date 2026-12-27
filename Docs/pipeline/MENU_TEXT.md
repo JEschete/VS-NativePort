@@ -71,3 +71,14 @@ direction; `UpdateTransferConfirmation` selects the matching confirmation at
 row creation. Keep `reserved.before-restrictions` empty and headings, choices,
 category and action labels on one line. The shared discard, sort and parent
 actions still use ITEMHELP.
+
+## Break Arts
+
+[MENU1 roles](../../Native/Content/include/Content/BreakArtText.hpp) use
+`text.break-arts.category.<weapon>` with separate `.help` and `.locked`
+records. The ten categories follow equipment order, with bare hands last.
+`text.break-arts.view` and `.view.help` belong to the navigation row,
+not a fifth art. Edit `text.break-arts.<learning-slug>.help` for the
+description of a [learning tier](GAMEPLAY_CATALOGS.md#44-native-learning-requirements-499).
+The actual action name stays with its action definition, so an authored
+replacement can change the name without changing that tier's identity.

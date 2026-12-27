@@ -33,8 +33,6 @@ struct CreatedRows {
 
 class FakeHost final : public break_arts::Host {
  public:
-  std::vector<std::uint16_t> menu_strings =
-      std::vector<std::uint16_t>(break_arts::kMenuStringHalfwords);
   std::map<int, std::uint32_t> costs;
   std::map<int, std::uint32_t> restrictions;
   std::map<int, bool> unlocked;
@@ -45,9 +43,6 @@ class FakeHost final : public break_arts::Host {
   std::array<std::uint8_t, 11> animation_indices{};
   std::array<std::uint8_t, 36> row_animation_steps{};
   std::optional<int> equipped = 1;
-  std::uint16_t art_description_index = 40;
-  std::uint16_t view_name_offset = 400;
-  std::uint16_t view_description_offset = 401;
   std::uint8_t cursor_memory = 3;
   bool rows_idle = true;
   bool menu_item_succeeds = true;
@@ -67,23 +62,12 @@ class FakeHost final : public break_arts::Host {
   int information_dismissals = 0;
 
   FakeHost() {
-    for (std::size_t index = 0; index < menu_strings.size(); ++index) {
-      menu_strings[index] = static_cast<std::uint16_t>(500 + index);
-    }
     for (std::size_t category = 0; category < break_arts::kCategoryCount;
          ++category) {
       for (std::size_t tier = 0; tier < break_arts::kArtCount; ++tier) {
         break_art_actions[category][tier] = VS::Content::BreakArtLearningAction(
             static_cast<int>(category), static_cast<int>(tier) + 1);
       }
-      for (std::size_t part = 0; part < 3; ++part) {
-        menu_strings[category * 3 + part] =
-            static_cast<std::uint16_t>(100 + category * 3 + part);
-      }
-    }
-    for (std::size_t index = 0; index < 40; ++index) {
-      menu_strings[art_description_index + index] =
-          static_cast<std::uint16_t>(200 + index);
     }
     for (std::size_t index = 0; index < animation_indices.size(); ++index) {
       animation_indices[index] = static_cast<std::uint8_t>(index);
@@ -93,14 +77,7 @@ class FakeHost final : public break_arts::Host {
   void Refuse(std::string_view reason) override {
     refusals.emplace_back(reason);
   }
-  std::span<const std::uint16_t> MenuStrings() override { return menu_strings; }
-  std::uint16_t DaggerArtDescriptionIndex() const override {
-    return art_description_index;
-  }
-  std::uint16_t ViewArtsNameOffset() const override { return view_name_offset; }
-  std::uint16_t ViewArtsDescriptionOffset() const override {
-    return view_description_offset;
-  }
+  bool HasText(std::string_view id) override { return !id.empty(); }
   std::optional<int> BreakArtActionId(int category, int tier) override {
     if (category < 0 ||
         category >= static_cast<int>(break_art_actions.size()) || tier < 1 ||
@@ -250,7 +227,7 @@ TEST_CASE("Break Arts UpdateArtList initializes its title",
   CHECK(break_arts::UpdateArtList(0x11, context) == 0);
   REQUIRE(host.menu_items.size() == 1);
   CHECK(host.menu_items[0].first.row == 10);
-  CHECK(host.menu_items[0].second.value == 100);
+  CHECK(host.menu_items[0].second.id == "text.break-arts.category.dagger");
   CHECK(state.art_list.force_cursor_memory == 1);
 }
 
@@ -271,7 +248,7 @@ TEST_CASE("Break Arts UpdateArtList creates action and view rows",
   CHECK(host.created_rows[0].rows.size() == 3);
   CHECK((host.created_rows[0].rows[0].name ==
          break_arts::TextRef{break_arts::TextKind::kActionName, 184}));
-  CHECK(host.created_rows[0].rows[2].name.value == 400);
+  CHECK(host.created_rows[0].rows[2].name.id == "text.break-arts.view");
   CHECK(host.created_rows[0].cursor_memory == 1);
   CHECK(host.cursor_memory == 3);
 }
@@ -315,9 +292,14 @@ TEST_CASE("Break Arts maps equipped categories to menu weapon types",
     CHECK(list.row_info == (0x20C + weapon % 10));
     for (int tier = 0; tier < 4; ++tier) {
       const auto& row = list.rows.at(tier);
-      CHECK(row.name.value == first + tier);
+      CHECK(row.name.action == first + tier);
       CHECK(row.type == 0);
-      CHECK(row.description.value == 200 + (weapon - 1) * 4 + tier);
+      const auto learning =
+          VS::Content::BreakArtLearningId(weapon % 10, tier + 1);
+      CHECK(row.help ==
+            "text.break-arts." +
+                learning.substr(std::string_view("learning.").size()) +
+                ".help");
     }
   }
   CHECK_FALSE(break_arts::MenuWeaponTypeFromEquippedCategory(0));
@@ -378,7 +360,7 @@ TEST_CASE("Break Arts UpdateWeaponCategories initializes its title",
   break_arts::Context context{.state = state, .host = host};
   CHECK(break_arts::UpdateWeaponCategories(1, context) == 0);
   REQUIRE(host.menu_items.size() == 1);
-  CHECK(host.menu_items[0].second.value == host.view_name_offset);
+  CHECK(host.menu_items[0].second.id == "text.break-arts.view");
   CHECK(state.categories.step == break_arts::CategoryStep::kInit);
 }
 
@@ -394,7 +376,8 @@ TEST_CASE("Break Arts UpdateWeaponCategories builds locked and equipped rows",
   CHECK(host.created_rows[0].row_info == 0x216);
   CHECK(host.created_rows[0].rows[0].type == 0x04000004);
   CHECK(host.created_rows[0].rows[1].type == 0x08000001);
-  CHECK(host.created_rows[0].rows[1].description.value == 105);
+  CHECK(host.created_rows[0].rows[1].help ==
+        "text.break-arts.category.sword.locked");
 }
 
 TEST_CASE("Break Arts CreateHeader creates the title and information box",
@@ -495,7 +478,7 @@ TEST_CASE("Break Arts screen lists View Arts when opened from the menu",
   const OpenScreen open({184, 185});
   REQUIRE(open.Rows().size() == 3);
   CHECK(open.Rows()[0].type == 0);
-  CHECK(open.Rows()[2].name.value == open.host.view_name_offset);
+  CHECK(open.Rows()[2].name.id == "text.break-arts.view");
   CHECK_FALSE(open.screen.Model().entry.shortcut);
 }
 

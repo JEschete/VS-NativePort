@@ -1931,8 +1931,8 @@ void FillList(Context& ctx, ItemList list, int count,
     labels.reserve(filled);
     for (const auto& row : rows) {
       labels.push_back({std::string(row.name_id),
-                        std::optional<std::string>(row.help_id),
-                        row.slot_count});
+                        std::optional<std::string>(row.help_id), row.slot_count,
+                        std::string(row.name_markup)});
     }
   }
 }
@@ -1943,10 +1943,17 @@ MenuRow& PlaceListItem(Context& ctx, const RowPlacement& placement, int index,
   const auto& labels =
       list == ItemList::kRows ? menu.list_text : menu.action_text;
   if (static_cast<std::size_t>(index) < labels.size()) {
-    const auto& id = labels[static_cast<std::size_t>(index)].name;
+    const auto& label = labels[static_cast<std::size_t>(index)];
+    const auto& id = label.name;
     if (!id.empty()) {
-      const auto* catalog = ctx.host.TextCatalog();
-      if (catalog) {
+      if (!label.name_markup.empty()) {
+        const auto tokens = Content::ParseNativeText(label.name_markup, id);
+        if (!tokens) {
+          ctx.host.Refuse(tokens.error());
+        } else if (auto* row = SetMenuItemTokens(ctx, placement, id, *tokens)) {
+          return *row;
+        }
+      } else if (const auto* catalog = ctx.host.TextCatalog()) {
         if (auto* row = SetMenuItemLabel(ctx, placement, *catalog, id)) {
           return *row;
         }

@@ -298,6 +298,7 @@ struct ListTextIds {
   std::string name;
   std::optional<std::string> help;
   std::optional<int> slot_count{};
+  std::string name_markup{};
 };
 
 struct MainMenuStatics {
@@ -621,6 +622,8 @@ struct RowText {
   std::string_view name_id{};
   std::optional<std::string_view> help_id{};
   std::optional<int> slot_count{};
+  // Some definitions (e.g. actions) own the name in their own catalog.
+  std::string_view name_markup{};
 };
 
 // A signed number in the compact font.

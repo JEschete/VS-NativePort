@@ -103,7 +103,6 @@
 #include "Items/Materials.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/BattleAbilitiesLiveState.hpp"
-#include "Menu/BreakArtsLive.hpp"
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
@@ -1206,8 +1205,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"MENU/MENU0.PRG", 0x3594, 3197u, &VS::Menu::Magic::teleportationStrings,
      sizeof VS::Menu::Magic::teleportationStrings},  // G00980
                                                      // _teleportationStrings
-    {"MENU/MENU1.PRG", 0xC78, 4302u, &VS::Menu::break_arts::strings,
-     sizeof VS::Menu::break_arts::strings},  // G01004 _strings
     {"MENU/MENU2.PRG", 0x1E90, 2120u,
      &VS::Menu::BattleAbilities::battleAbilityStrings,
      sizeof VS::Menu::BattleAbilities::

@@ -81,6 +81,8 @@ std::expected<void, std::string> ValidateText(
     for (const auto& token : *text) {
       if (token.kind == TextTokenKind::kNewline && id != kTargetSummary &&
           (InventoryLabel(id) || id.starts_with("text.target.") ||
+           (id.starts_with("text.break-arts.") && !id.ends_with(".help") &&
+            !id.ends_with(".locked")) ||
            id.starts_with("text.rename.choice.") ||
            (id.starts_with("text.options.") && !id.ends_with(".help")) ||
            id.starts_with("text.riskbreaker-rank.") ||
@@ -140,6 +142,11 @@ std::expected<void, std::string> ValidateStoragePrompts(
 std::expected<void, std::string> ValidateTransferText(
     const NativeTextCatalog& catalog) {
   return ValidateText(catalog, kTransferTextIds);
+}
+
+std::expected<void, std::string> ValidateBreakArtText(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kBreakArtTextIds);
 }
 
 std::expected<void, std::string> ValidateSettingsText(

@@ -7,6 +7,8 @@
 #include <span>
 #include <string_view>
 
+#include "Content/BreakArtText.hpp"
+#include "Content/StringTables.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Menu/BreakArts.hpp"
 
@@ -47,21 +49,16 @@ constexpr int kMenuSelectionConfirm = 0;
 constexpr int kMenuSelectionQuit = -2;
 constexpr int kMenuSelectionBack = -3;
 
-bool ValidMenuOffset(Host& host, std::uint16_t offset) {
-  const std::span<const std::uint16_t> strings = host.MenuStrings();
-  if (offset < strings.size()) {
-    return true;
-  }
-  host.Refuse("Break Arts menu string offset exceeds its halfword table");
-  return false;
-}
+TextRef Label(std::string_view id) { return {.id = id}; }
 
 bool ValidText(Host& host, TextRef text) {
   switch (text.kind) {
-    case TextKind::kMenuOffset:
-      return ValidMenuOffset(host, text.value);
+    case TextKind::kMenuLabel:
+      if (host.HasText(text.id)) return true;
+      host.Refuse(text.id);
+      return false;
     case TextKind::kActionName:
-      if (host.ActionNameAvailable(text.value)) {
+      if (host.ActionNameAvailable(text.action)) {
         return true;
       }
       host.Refuse("Break Arts action name is unavailable");
@@ -71,16 +68,6 @@ bool ValidText(Host& host, TextRef text) {
   }
   host.Refuse("Break Arts text reference has an unknown kind");
   return false;
-}
-
-bool MenuOffsetAt(Host& host, std::size_t index, std::uint16_t& offset) {
-  const std::span<const std::uint16_t> strings = host.MenuStrings();
-  if (index >= strings.size() || strings[index] >= strings.size()) {
-    host.Refuse("Break Arts text index or offset exceeds its halfword table");
-    return false;
-  }
-  offset = strings[index];
-  return true;
 }
 
 bool SetMenuItem(Host& host, const RowPlacement& placement, TextRef text) {
@@ -96,7 +83,7 @@ bool SetMenuItem(Host& host, const RowPlacement& placement, TextRef text) {
 
 bool CreateRows(Host& host, int row_info, std::span<const Row> rows) {
   for (const Row& row : rows) {
-    if (!ValidText(host, row.name) || !ValidText(host, row.description)) {
+    if (!ValidText(host, row.name) || !ValidText(host, Label(row.help))) {
       return false;
     }
   }
@@ -181,7 +168,6 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
     host.Refuse("Break Arts equipped weapon category is unavailable");
     return false;
   }
-  const std::span<const std::uint16_t> strings = host.MenuStrings();
   row_count = 0;
   for (std::size_t art = 0; art < kArtCount; ++art) {
     const auto action_id = host.BreakArtActionId(LearningCategory(weapon_type),
@@ -198,13 +184,8 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
       continue;
     }
     const std::size_t description_index =
-        static_cast<std::size_t>(host.DaggerArtDescriptionIndex()) + art +
+        Content::text::menu1_prg::strings::index::kDaggerArt1 + art +
         static_cast<std::size_t>(weapon_type - 1) * kArtCount;
-    std::uint16_t description_offset = 0;
-    if (description_index >= strings.size() ||
-        !MenuOffsetAt(host, description_index, description_offset)) {
-      return false;
-    }
     const std::optional<std::uint32_t> restrictions =
         host.ActionRestrictionFlags(*action_id);
     if (!restrictions) {
@@ -217,7 +198,7 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
     }
     rows[row_count] = {
         .name = {TextKind::kActionName, *action_id},
-        .description = {TextKind::kMenuOffset, description_offset},
+        .help = Content::kBreakArtTextIds.at(description_index),
         .type = row_type,
     };
     state.action_ids[row_count] = *action_id;
@@ -304,11 +285,7 @@ int SetArtListTitle(int type_cursor_memory, Context& context) {
   if (!WeaponTypeIsValid(host, weapon_type)) {
     return 0;
   }
-  std::uint16_t title_offset = 0;
   const std::size_t title_index = static_cast<std::size_t>(weapon_type - 1) * 3;
-  if (!MenuOffsetAt(host, title_index, title_offset)) {
-    return 0;
-  }
   state.is_last_row = false;
   state.animation_index = kArtTitleAnimationIndex;
   state.force_cursor_memory = type_cursor_memory >> kPackedDigitBits;
@@ -320,7 +297,7 @@ int SetArtListTitle(int type_cursor_memory, Context& context) {
                     .width = kArtTitleWidth,
                     .background_width = kMenuItemBackgroundWidth,
                     .icon = weapon_type},
-                   {TextKind::kMenuOffset, title_offset})) {
+                   Label(Content::kBreakArtTextIds.at(title_index)))) {
     return 0;
   }
   state.step = ArtListStep::kInit;
@@ -347,18 +324,13 @@ std::optional<int> InitializeArtListRows(Context& context) {
     }
   }
   if (!context.state.entry.shortcut) {
-    const std::uint16_t name = host.ViewArtsNameOffset();
-    const std::uint16_t description = host.ViewArtsDescriptionOffset();
-    if (!ValidMenuOffset(host, name) || !ValidMenuOffset(host, description) ||
-        row_count >= kMaxArtRows) {
-      if (row_count >= kMaxArtRows) {
-        host.Refuse("Break Arts row count exceeds its five-row storage");
-      }
+    if (row_count >= kMaxArtRows) {
+      host.Refuse("Break Arts row count exceeds its five-row storage");
       return 0;
     }
     rows[row_count] = {
-        .name = {TextKind::kMenuOffset, name},
-        .description = {TextKind::kMenuOffset, description},
+        .name = Label(Content::kViewArts),
+        .help = Content::kViewArtsHelp,
         .type = 2,
     };
     state.action_ids[row_count] = kMenuSelectionBack;
@@ -499,16 +471,8 @@ bool BuildWeaponCategoryRows(Context& context,
     host.Refuse("Break Arts equipped weapon category is unavailable");
     return false;
   }
-  const std::span<const std::uint16_t> strings = host.MenuStrings();
   for (std::size_t category = 0; category < kCategoryCount; ++category) {
     const std::size_t text_index = category * 3;
-    std::uint16_t name = 0;
-    std::uint16_t description = 0;
-    if (text_index + 2 >= strings.size() ||
-        !MenuOffsetAt(host, text_index, name) ||
-        !MenuOffsetAt(host, text_index + 1, description)) {
-      return false;
-    }
     std::int32_t row_type =
         kCategoryIconStep * static_cast<std::int32_t>(category + 1);
     bool any_unlocked = false;
@@ -530,16 +494,14 @@ bool BuildWeaponCategoryRows(Context& context,
       }
     }
     if (!any_unlocked) {
-      if (!MenuOffsetAt(host, text_index + 2, description)) {
-        return false;
-      }
       row_type |= kCategoryDisabled;
     } else if (static_cast<int>(category) == *equipped - 1) {
       row_type |= kCategoryEquipped;
     }
     rows[category] = {
-        .name = {TextKind::kMenuOffset, name},
-        .description = {TextKind::kMenuOffset, description},
+        .name = Label(Content::kBreakArtTextIds.at(text_index)),
+        .help =
+            Content::kBreakArtTextIds.at(text_index + (any_unlocked ? 1 : 2)),
         .type = row_type,
     };
   }
@@ -592,7 +554,7 @@ int UpdateWeaponCategories(int initialize, Context& context) {
                      .y = kArtTitleY,
                      .width = kArtTitleWidth,
                      .background_width = kMenuItemBackgroundWidth},
-                    {TextKind::kMenuOffset, host.ViewArtsNameOffset()})) {
+                    Label(Content::kViewArts))) {
       state.step = CategoryStep::kInit;
     }
     return 0;

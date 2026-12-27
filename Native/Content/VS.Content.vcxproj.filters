@@ -513,6 +513,9 @@
     <ClInclude Include="include\Content\BodyPlanCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\BreakArtText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\CatalogDatabase.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

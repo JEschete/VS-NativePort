@@ -26,7 +26,6 @@
 #include "Content/LearningCatalog.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/SettingsText.hpp"
-#include "Content/StringTables.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -63,13 +62,10 @@
 #include "State/StateFlags.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/Inventory.hpp"
-#include "TestSupport/LearningRoot.hpp"
 #include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 
 using VS::Content::WorkshopKind;
-
-namespace menu1_strings = VS::Content::text::menu1_prg::strings;
 
 namespace {
 struct CursorFixture {
@@ -167,7 +163,9 @@ struct BreakArtMenuFixture {
   static constexpr int kStateIndex = 2;
 
   CursorFixture rows;
-  VS::test_support::LearningRoot learning;
+  VS::Content::DataStore::ScopedOverride catalog;
+  VS::Render::ScopedLiveVariableFont font{
+      VS::test_support::StockFonts().advances};
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[0];
   menu_session_tests::SavedMenuControl saved_control;
@@ -184,8 +182,6 @@ struct BreakArtMenuFixture {
       std::to_array(VS::State::learnedActionFlags);
   VS::Menu::Framework::ActionSelection saved_selection =
       VS::Menu::Framework::SessionState().action_selection;
-  std::array<std::uint16_t, VS::Menu::break_arts::kMenuStringHalfwords>
-      saved_strings = std::to_array(VS::Menu::break_arts::strings);
   decltype(VS::Menu::Framework::SessionState().shortcut_invoked)
       saved_shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
   decltype(VS::Menu::Framework::SessionState()
@@ -198,7 +194,8 @@ struct BreakArtMenuFixture {
   explicit BreakArtMenuFixture(int weapon_category)
       : category(weapon_category),
         saved_arts(VS::State::artsStatus.arts_learned[category % 10]) {
-    learning.Publish();
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) FAIL(opened.error());
     const auto* store = VS::Content::DataStore::Get();
     REQUIRE(store != nullptr);
     REQUIRE(store->Actions() != nullptr);
@@ -213,11 +210,6 @@ struct BreakArtMenuFixture {
       if (tier == 4) last_action = *runtime_index;
     }
     VS::Menu::Framework::DestroyLiveMenuScreens();
-    std::fill_n(VS::Menu::break_arts::strings, saved_strings.size(), 0xE7E7);
-    std::fill_n(VS::Menu::break_arts::strings, 72, 96);
-    VS::Menu::break_arts::strings[96] = 0;
-    VS::Menu::break_arts::strings[menu1_strings::offset::kViewArts] = 0;
-    VS::Menu::break_arts::strings[menu1_strings::offset::kViewArtsDesc] = 0;
     VS::State::artsStatus.arts_learned[category % 10] = 4;
     VS::Battle::characterState = VS::Battle::actors[0] = &actor;
     actor.stats = &stats;
@@ -233,8 +225,6 @@ struct BreakArtMenuFixture {
     VS::Menu::Framework::SessionState().action_selection = saved_selection;
     VS::Menu::Framework::SessionState().submenu_states[kStateIndex] =
         saved_state;
-    std::copy(saved_strings.begin(), saved_strings.end(),
-              VS::Menu::break_arts::strings);
     VS::State::unlockedActionIds = std::move(saved_action_unlocks);
     std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
               VS::State::learnedActionFlags);
@@ -1548,6 +1538,10 @@ TEST_CASE(
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
           (shortcut ? 4 : 5));
+  const auto& labels = VS::Menu::Framework::SessionState().main_menu.list_text;
+  REQUIRE(labels.size() == (shortcut ? 4 : 5));
+  CHECK(labels.front().name ==
+        VS::Content::BreakArtActionIdentity(category % 10, 1));
   REQUIRE(VS::Menu::Framework::LiveHighlightedRow() == (cursor_memory ? 3 : 0));
   CHECK(VS::Input::LiveSettings().cursor_memory == cursor_memory);
   const auto* rows = VS::Menu::Framework::SessionItemRows().items;

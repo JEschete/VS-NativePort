@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "Content/BreakArtText.hpp"
 #include "Content/ContainerText.hpp"
 #include "Content/InventoryText.hpp"
 #include "Content/SettingsText.hpp"
@@ -35,6 +36,8 @@ inline constexpr auto kScoreChoices = std::to_array<std::string_view>({
     const NativeTextCatalog& catalog);
 [[nodiscard]] std::expected<void, std::string> ValidateTransferText(
     const NativeTextCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> ValidateBreakArtText(
+    const NativeTextCatalog& catalog);
 
 struct MenuTextSource {
   std::string_view path;
@@ -49,5 +52,6 @@ inline constexpr auto kMenuTextSources = std::to_array<MenuTextSource>({
     {kSettingsTextSource, ValidateSettingsText},
     {kStoragePromptSource, ValidateStoragePrompts},
     {kTransferTextSource, ValidateTransferText},
+    {kBreakArtTextSource, ValidateBreakArtText},
 });
 }  // namespace VS::Content
