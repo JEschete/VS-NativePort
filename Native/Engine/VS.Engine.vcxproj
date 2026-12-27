@@ -136,6 +136,7 @@
     <ClCompile Include="src\Audio\Seq\SeqSequencerLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Audio\Seq\SequencePlayer.cpp" />
     <ClCompile Include="src\Audio\Seq\Sequencer.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -419,6 +420,7 @@
     <ClInclude Include="include\Audio\SeqRecordsLive.hpp" />
     <ClInclude Include="include\Audio\SeqSequencer.hpp" />
     <ClInclude Include="include\Audio\SeqSequencerLive.hpp" />
+    <ClInclude Include="include\Audio\SequencePlayer.hpp" />
     <ClInclude Include="include\Audio\SeqVoiceCommands.hpp" />
     <ClInclude Include="include\Audio\SeqVoiceCommandsLive.hpp" />
     <ClInclude Include="include\Audio\Sfx.hpp" />
@@ -480,6 +482,7 @@
     <ClInclude Include="include\Core\RandomLive.hpp" />
     <ClInclude Include="include\Core\Runtime.hpp" />
     <ClInclude Include="include\Core\RuntimeLive.hpp" />
+    <ClInclude Include="include\Core\Sequence.hpp" />
     <ClInclude Include="include\Core\Sha256.hpp" />
     <ClInclude Include="include\Core\String\DialogText.hpp" />
     <ClInclude Include="include\Core\String\GameText.hpp" />

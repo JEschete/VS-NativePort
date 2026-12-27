@@ -54,6 +54,8 @@
     <ClCompile Include="src\AreaMapConversion.cpp" />
     <ClCompile Include="src\AssetLabels.cpp" />
     <ClCompile Include="src\AudioBankConversion.cpp" />
+    <ClCompile Include="src\AudioSequenceCodec.cpp" />
+    <ClCompile Include="src\AudioSequenceConversion.cpp" />
     <ClCompile Include="src\AudioStreamAuthoring.cpp" />
     <ClCompile Include="src\BackgroundAuthoring.cpp" />
     <ClCompile Include="src\BattleNoticeConversion.cpp" />
@@ -124,6 +126,7 @@
     <ClInclude Include="include\Extract\AreaMapConversion.hpp" />
     <ClInclude Include="include\Extract\AssetLabels.hpp" />
     <ClInclude Include="include\Extract\AudioBankConversion.hpp" />
+    <ClInclude Include="include\Extract\AudioSequenceConversion.hpp" />
     <ClInclude Include="include\Extract\AudioStreamAuthoring.hpp" />
     <ClInclude Include="include\Extract\BackgroundAuthoring.hpp" />
     <ClInclude Include="include\Extract\BattleNoticeConversion.hpp" />
@@ -170,6 +173,7 @@
     <ClInclude Include="include\Extract\RoomNaming.hpp" />
     <ClInclude Include="include\Extract\SaveScreenConversion.hpp" />
     <ClInclude Include="include\Extract\SaveTextConversion.hpp" />
+    <ClInclude Include="include\Extract\SequenceNames.hpp" />
     <ClInclude Include="include\Extract\ShpModelConversion.hpp" />
     <ClInclude Include="include\Extract\StatusConversion.hpp" />
     <ClInclude Include="include\Extract\SystemImageConversion.hpp" />

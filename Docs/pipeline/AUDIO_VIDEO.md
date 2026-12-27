@@ -9,14 +9,13 @@ The game plays music and sound effects by sequencing sampled instruments at runt
 |---|---|---|
 | Samples (implemented first slice) | `audio\banks\<bank>\<n>.wav` | 4-bit ADPCM decoded to mono PCM16 at 44.1 kHz. Console waveform parity is not established. |
 | Instruments | `audio\banks\<bank>\<n>.sfz`, `bank.json` | SFZ supplies a sample/loop region to sfizz. `bank.json` is `vs.audio-bank` version 2 ([schema](../../Native/Content/schemas/audio-bank.schema.json)): per instrument, availability, root note, fine tune (a pitch scale; -32768 is an octave down), sample/loop byte offsets into the bank's ADPCM data and a named ADSR envelope (curves, rates, sustain level and direction). The existing sequencer computes pitch/pan; native envelopes run separately, so SFZ key/velocity tracking and envelope shaping are neutral. Pitch bend has no smoothing and spans 12 octaves in either direction. |
-| Music (planned) | `audio\music\<id>.seq.json` | Decoded AKAO `{tick, op, args}` events with semantic jump targets; currently the original bytecode still drives the ported sequencer. |
-| Sound effects (planned) | `audio\sfx\<id>.seq.json` | Same future event format; current effects retain original AKAO programs and native sample-bank bindings. |
-| Index (planned) | `catalogs\music.json`, `catalogs\sfx.json` | Semantic IDs with original track/SE provenance. |
+| Music | `audio\music\<id>.seq.json` | Named instructions, channel starts, voice sets, patches and drums. |
+| Sound effects | `audio\sfx\<id>.seq.json` | Sound slots, paired track references, bank selection and tag policy. |
+| Index | `audio\sequences.json` | Stable cue IDs, source bindings and skipped placeholders. |
 
-- The semantic event schema/round-trip encoder remains planned, not implemented by the sample importer.
-- **Resolved operations:** [native sequence controls](AUDIO_SEQUENCE_CONTROL.md) share flow and mix operations
-  with the byte adapters, without rebuilding operands. Native event definitions and owned sound programs remain
-  separate adoption work.
+- **Sequence import:** `VS.Extract audio-sequences Native\data` (also `extract`) publishes both families.
+  See the [authoring and playback contract](AUDIO_SEQUENCE_CONTROL.md) for the event schema, offline
+  reconstruction, and the remaining [#501](https://github.com/JEschete/VS-NativePort/issues/501) adoption work.
 - **Bank import:** `VS.Extract banks Native\data` (also called by `extract`) converts every bank through the
   `wave-bank` converter; one-byte zero files are placeholders (unused bank slots) that it and the runtime skip.
   Each bank is a manifest output (`audio.bank.<wave file>`) listing its `bank.json`, `.wav` and `.sfz` files with

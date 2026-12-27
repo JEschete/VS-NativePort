@@ -1,0 +1,3575 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/audio/sequence.schema.json",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "vs.audio-sequence"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+$"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "note"
+                        },
+                        "pitch": {
+                          "enum": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pitch", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "rest"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tie"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timed_note"
+                        },
+                        "pitch": {
+                          "enum": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pitch", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timed_tie"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timed_rest"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "finish"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "select_instrument"
+                        },
+                        "instrument": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "instrument"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "next_length"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "balance"
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "pitch_bend"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "semitones": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "semitones"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "octave"
+                        },
+                        "octave": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "octave"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "octave_up"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "octave_down"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "volume"
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_volume"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "pan"
+                        },
+                        "pan_from_center": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pan_from_center"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_pan"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "pan_from_center": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "pan_from_center"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "noise_clock"
+                        },
+                        "clock": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 63
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "clock"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "shift_noise_clock"
+                        },
+                        "steps": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 63
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "steps"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "attack"
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "decay"
+                        },
+                        "decay_rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "decay_rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sustain_level"
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "decay_and_sustain"
+                        },
+                        "decay_rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "sustain_level": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "decay_rate", "sustain_level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sustain_rate"
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "release"
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 31
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reset_envelope"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "vibrato"
+                        },
+                        "period_ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "waveform": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "delay_ticks": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "period_ticks", "waveform", "delay_ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "vibrato_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "absolute_pitch_scale": {
+                          "type": "boolean"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth", "absolute_pitch_scale"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "stop_vibrato"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tremolo"
+                        },
+                        "period_ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "waveform": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "delay_ticks": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "period_ticks", "waveform", "delay_ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tremolo_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "stop_tremolo"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sustain_curve"
+                        },
+                        "sustain_curve": {
+                          "enum": ["linear_increase", "linear_decrease", "exponential_increase", "exponential_decrease"]
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "sustain_curve"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "auto_pan"
+                        },
+                        "period_ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "waveform": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "period_ticks", "waveform"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "auto_pan_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "stop_auto_pan"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "transpose"
+                        },
+                        "semitones": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "semitones"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "add_transpose"
+                        },
+                        "semitones": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "semitones"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "enable_reverb"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "disable_reverb"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "enable_noise"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "disable_noise"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "enable_fm"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "disable_fm"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "begin_loop"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "repeat"
+                        },
+                        "passes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "passes"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "repeat_forever"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reset_voice_effects"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "legato"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "end_held_lookahead"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "fine_tune"
+                        },
+                        "fine_units": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "fine_units"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "add_fine_tune"
+                        },
+                        "fine_units": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "fine_units"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "fixed_length_offset"
+                        },
+                        "offset_ticks": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "offset_ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_vibrato"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "absolute_pitch_scale": {
+                          "type": "boolean"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth", "absolute_pitch_scale"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_tremolo"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_auto_pan"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "random_pitch"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reset_random_pitch"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tempo"
+                        },
+                        "tempo_increment": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "tempo_increment"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_tempo"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "tempo_increment": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "tempo_increment"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reverb_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_reverb"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "use_drum_map"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "jump"
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "jump_at_threshold"
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "threshold", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "jump_on_pass"
+                        },
+                        "pass": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pass", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "exit_on_pass"
+                        },
+                        "pass": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pass", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "call"
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "return"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "select_patch"
+                        },
+                        "patch": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "patch"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timer_divisors"
+                        },
+                        "lower": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "upper": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "lower", "upper"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timer_count"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "count"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "finish_on_replacement"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "minItems": 1
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": ["events"],
+            "additionalProperties": false
+          }
+        },
+        "music": {
+          "type": "object",
+          "properties": {
+            "sequence_id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "sample_bank": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "reverb_mode": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "keyed": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 31
+              },
+              "uniqueItems": true
+            },
+            "allocated": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 31
+              },
+              "uniqueItems": true
+            },
+            "resume_key_on": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 31
+              },
+              "uniqueItems": true
+            },
+            "push_release": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 31
+              },
+              "uniqueItems": true
+            },
+            "patches": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "instrument": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "attack_rate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "sustain_rate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "sustain_curve": {
+                      "enum": ["linear_increase", "linear_decrease", "exponential_increase", "exponential_decrease"]
+                    },
+                    "release_rate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "volume_scale": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "low_key": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "high_key": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "display_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["instrument", "attack_rate", "sustain_rate", "sustain_curve", "release_rate", "volume_scale", "low_key", "high_key"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "drums": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "instrument": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "attack_rate": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "sustain_rate": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "sustain_curve": {
+                        "enum": ["linear_increase", "linear_decrease", "exponential_increase", "exponential_decrease"]
+                      },
+                      "release_rate": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "volume_scale": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "note": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "pan": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "reverb": {
+                        "type": "boolean"
+                      },
+                      "display_name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["instrument", "attack_rate", "sustain_rate", "sustain_curve", "release_rate", "volume_scale", "note", "pan", "reverb"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "display_name": {
+              "type": "string"
+            }
+          },
+          "required": ["sequence_id", "sample_bank", "reverb_mode", "keyed", "allocated", "resume_key_on", "push_release", "patches", "drums"],
+          "additionalProperties": false
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+$"
+              }
+            ]
+          },
+          "maxItems": 32
+        },
+        "display_name": {
+          "type": "string"
+        }
+      },
+      "required": ["schema", "schema_version", "id", "tracks", "music", "channels"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "vs.audio-sequence"
+        },
+        "schema_version": {
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+$"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "note"
+                        },
+                        "pitch": {
+                          "enum": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pitch", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "rest"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tie"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timed_note"
+                        },
+                        "pitch": {
+                          "enum": ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pitch", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timed_tie"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timed_rest"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "finish"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "select_instrument"
+                        },
+                        "instrument": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "instrument"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "next_length"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "balance"
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "pitch_bend"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "semitones": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "semitones"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "octave"
+                        },
+                        "octave": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "octave"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "octave_up"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "octave_down"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "volume"
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_volume"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "pan"
+                        },
+                        "pan_from_center": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pan_from_center"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_pan"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "pan_from_center": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "pan_from_center"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "noise_clock"
+                        },
+                        "clock": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 63
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "clock"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "shift_noise_clock"
+                        },
+                        "steps": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 63
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "steps"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "attack"
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "decay"
+                        },
+                        "decay_rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "decay_rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sustain_level"
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "decay_and_sustain"
+                        },
+                        "decay_rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "sustain_level": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 15
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "decay_rate", "sustain_level"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sustain_rate"
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "release"
+                        },
+                        "rate": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 31
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "rate"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reset_envelope"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "vibrato"
+                        },
+                        "period_ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "waveform": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "initial_depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "absolute_pitch_scale": {
+                          "type": "boolean"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "period_ticks", "waveform", "initial_depth", "absolute_pitch_scale"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "vibrato_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "absolute_pitch_scale": {
+                          "type": "boolean"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth", "absolute_pitch_scale"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "stop_vibrato"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tremolo"
+                        },
+                        "period_ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "waveform": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "initial_depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "reset_depth": {
+                          "type": "boolean"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "period_ticks", "waveform", "initial_depth", "reset_depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tremolo_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "stop_tremolo"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "sustain_curve"
+                        },
+                        "sustain_curve": {
+                          "enum": ["linear_increase", "linear_decrease", "exponential_increase", "exponential_decrease"]
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "sustain_curve"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "auto_pan"
+                        },
+                        "period_ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "waveform": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "period_ticks", "waveform"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "auto_pan_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "stop_auto_pan"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "transpose"
+                        },
+                        "semitones": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "semitones"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "add_transpose"
+                        },
+                        "semitones": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "semitones"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "enable_reverb"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "disable_reverb"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "enable_noise"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "disable_noise"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "enable_fm"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "disable_fm"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "begin_loop"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "repeat"
+                        },
+                        "passes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "passes"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "repeat_forever"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reset_voice_effects"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "legato"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "end_held_lookahead"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "fine_tune"
+                        },
+                        "fine_units": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "fine_units"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "add_fine_tune"
+                        },
+                        "fine_units": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "fine_units"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "fixed_length_offset"
+                        },
+                        "offset_ticks": {
+                          "type": "integer",
+                          "minimum": -128,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "offset_ticks"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_vibrato"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "absolute_pitch_scale": {
+                          "type": "boolean"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth", "absolute_pitch_scale"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_tremolo"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_auto_pan"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 255
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "random_pitch"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reset_random_pitch"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "tempo"
+                        },
+                        "tempo_increment": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "tempo_increment"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_tempo"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "tempo_increment": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "tempo_increment"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "reverb_depth"
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "slide_reverb"
+                        },
+                        "ticks": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32767
+                        },
+                        "depth": {
+                          "type": "integer",
+                          "minimum": -32768,
+                          "maximum": 32767
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "ticks", "depth"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "use_drum_map"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "jump"
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "jump_at_threshold"
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "threshold", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "jump_on_pass"
+                        },
+                        "pass": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pass", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "exit_on_pass"
+                        },
+                        "pass": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "pass", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "call"
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "target"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "return"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "select_patch"
+                        },
+                        "patch": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "patch"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timer_divisors"
+                        },
+                        "lower": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "upper": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "lower", "upper"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "timer_count"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op", "count"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "const": "finish_on_replacement"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_.-]+$"
+                        }
+                      },
+                      "required": ["op"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "minItems": 1
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": ["events"],
+            "additionalProperties": false
+          }
+        },
+        "sounds": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "sample_bank": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32767
+                  },
+                  "uses_tags": {
+                    "type": "boolean"
+                  },
+                  "pairs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "first": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_.-]+$"
+                            }
+                          ]
+                        },
+                        "second": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9_.-]+$"
+                            }
+                          ]
+                        },
+                        "display_name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["first", "second"],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1
+                  },
+                  "display_name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["sample_bank", "uses_tags", "pairs"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "display_name": {
+          "type": "string"
+        }
+      },
+      "required": ["schema", "schema_version", "id", "tracks", "sounds"],
+      "additionalProperties": false
+    }
+  ]
+}

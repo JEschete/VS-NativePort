@@ -184,6 +184,20 @@ inline constexpr std::uint32_t kChannelFinishedUpdate = 0x110;
 // Music layer status flag that finishes channels on a replacement track.
 inline constexpr std::int32_t kFinishOnReplacement = 0x10000;
 
+// Layer commands use whole tempo/depth levels and positive slide durations.
+// The caller handles the program cursor and channel/driver finish flags.
+void ApplyTempo(MusicLayerState& layer, std::uint16_t tempo);
+bool StartTempoSlide(MusicLayerState& layer, std::uint16_t ticks,
+                     std::uint16_t tempo);
+void ApplyReverbDepth(MusicLayerState& layer, std::int16_t depth,
+                      std::uint32_t& driver_update_flags);
+bool StartReverbDepthSlide(MusicLayerState& layer, std::uint16_t ticks,
+                           std::int16_t depth);
+void ApplyTimerDivisors(MusicLayerState& layer, std::uint16_t lower,
+                        std::uint16_t upper);
+void FinishMusicChannel(MusicLayerState& layer, std::uint32_t voice_bit,
+                        std::uint32_t& music_loops_remaining);
+
 // Every command takes the channel state, the sequence data its program
 // positions index and the channel's voice bit.
 using ControlCommand = ControlResult (*)(ControlState&, ProgramData,

@@ -291,6 +291,9 @@
     <ClCompile Include="src\AudioPlaybackBanksTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AudioSequenceTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AudioTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1314,7 +1317,13 @@
     <ClCompile Include="src\SeqSequencerTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SequenceDirectoryTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SequencePlaybackTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\SequencePlayerTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\SequenceTestCases.cpp">
@@ -1906,6 +1915,12 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\AudioBankConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\AudioSequenceCodec.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\AudioSequenceConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp">

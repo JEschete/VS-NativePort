@@ -10,13 +10,10 @@
 namespace VS::Audio::Seq {
 namespace {
 constexpr std::uint32_t kByteBits = 8;
-constexpr std::uint32_t kTempoLowShift = 16;
-constexpr std::uint32_t kTempoHighShift = 24;
+constexpr std::uint32_t kTempoFractionBits = 16;
 constexpr std::uint32_t kTempoWholeMask = 0xFFFF0000U;
-constexpr std::uint32_t kReverbHighShift = 20;
-constexpr std::uint32_t kReverbLowShift = 12;
+constexpr std::uint32_t kReverbFractionBits = 12;
 constexpr std::uint32_t kReverbFractionMask = 0xFFFU;
-constexpr std::int32_t kByteSignBit = 0x80;
 constexpr std::size_t kRelativeJumpOperands = 2;
 constexpr std::size_t kSlideOperands = 3;
 constexpr std::size_t kLoopPassOperands = 3;
@@ -78,19 +75,13 @@ void ClearBits(std::int32_t& mask, std::uint32_t bits) {
   mask = static_cast<std::int32_t>(static_cast<std::uint32_t>(mask) & ~bits);
 }
 
-// The reverb depth an FE02/FE03 operand pair encodes: the signed high byte
-// above the low byte, in the depth's 20.12 fixed point.
-std::int32_t ReverbDepth(std::uint8_t low, std::uint8_t high) {
-  const std::int32_t signed_high =
-      (std::int32_t{high} ^ kByteSignBit) - kByteSignBit;
-  return static_cast<std::int32_t>(
-      (static_cast<std::uint32_t>(signed_high) << kReverbHighShift) |
-      (std::uint32_t{low} << kReverbLowShift));
+std::int32_t ReverbDepth(std::int16_t depth) {
+  return static_cast<std::int32_t>(static_cast<std::uint32_t>(depth)
+                                   << kReverbFractionBits);
 }
 
-std::int32_t Tempo(std::uint8_t low, std::uint8_t high) {
-  return static_cast<std::int32_t>((std::uint32_t{low} << kTempoLowShift) |
-                                   (std::uint32_t{high} << kTempoHighShift));
+std::int32_t Tempo(std::uint16_t tempo) {
+  return static_cast<std::int32_t>(std::uint32_t{tempo} << kTempoFractionBits);
 }
 
 std::uint16_t LoopDepth(const ProgramState& program) {
@@ -223,23 +214,27 @@ ControlResult RepeatProgramLoopForever(ProgramState& state,
   return ReturnToLoopStart(state, extent, iterations);
 }
 
+void FinishMusicChannel(MusicLayerState& layer, std::uint32_t voice_bit,
+                        std::uint32_t& music_loops_remaining) {
+  ClearBits(layer.active_channels, voice_bit);
+  if (layer.active_channels == 0) {
+    music_loops_remaining = 0;
+    layer.music_id = 0;
+    layer.status_flags = 0;
+  }
+  layer.active_notes &= ~voice_bit;
+  layer.keyed_voices &= ~voice_bit;
+  ClearBits(layer.allocated_voices, voice_bit);
+  layer.noise_channels &= ~voice_bit;
+  layer.reverb_channels &= ~voice_bit;
+  layer.fm_channels &= ~voice_bit;
+}
+
 // decomp: SLUS_010.40 SoundVM_A0_FinishChannel (src/SLUS_010.40/25AC.c:5203)
 ControlResult FinishChannel(ControlState& state, ProgramData /*program*/,
                             std::uint32_t voice_bit) {
   if (state.kind == Driver::ChannelKind::kMusic) {
-    MusicLayerState& layer = state.layer;
-    ClearBits(layer.active_channels, voice_bit);
-    if (layer.active_channels == 0) {
-      state.music_loops_remaining = 0;
-      layer.music_id = 0;
-      layer.status_flags = 0;
-    }
-    layer.active_notes &= ~voice_bit;
-    layer.keyed_voices &= ~voice_bit;
-    ClearBits(layer.allocated_voices, voice_bit);
-    layer.noise_channels &= ~voice_bit;
-    layer.reverb_channels &= ~voice_bit;
-    layer.fm_channels &= ~voice_bit;
+    FinishMusicChannel(state.layer, voice_bit, state.music_loops_remaining);
   } else {
     ReleaseSoundEffectVoice(state.scheduler, state.effect, voice_bit);
   }
@@ -274,14 +269,47 @@ ControlResult IgnoreInstruction(ControlState& /*state*/,
   return {};
 }
 
+void ApplyTempo(MusicLayerState& layer, std::uint16_t tempo) {
+  layer.tempo = Tempo(tempo);
+  layer.tempo_slide_length = 0;
+}
+
+bool StartTempoSlide(MusicLayerState& layer, std::uint16_t ticks,
+                     std::uint16_t tempo) {
+  if (ticks == 0) return false;
+  layer.tempo_slide_length = ticks;
+  const auto start = static_cast<std::int32_t>(
+      static_cast<std::uint32_t>(layer.tempo) & kTempoWholeMask);
+  layer.tempo_slide_step = SlideStep(Tempo(tempo), start, ticks);
+  layer.tempo = start;
+  return true;
+}
+
+void ApplyReverbDepth(MusicLayerState& layer, std::int16_t depth,
+                      std::uint32_t& driver_update_flags) {
+  layer.reverb_depth_slide_length = 0;
+  driver_update_flags |= kReverbDepthUpdate;
+  layer.reverb_depth = ReverbDepth(depth);
+}
+
+bool StartReverbDepthSlide(MusicLayerState& layer, std::uint16_t ticks,
+                           std::int16_t depth) {
+  if (ticks == 0) return false;
+  layer.reverb_depth_slide_length = static_cast<std::int16_t>(ticks);
+  const auto start = static_cast<std::int32_t>(
+      static_cast<std::uint32_t>(layer.reverb_depth) & ~kReverbFractionMask);
+  layer.reverb_depth = start;
+  layer.reverb_depth_slide_step = SlideStep(ReverbDepth(depth), start, ticks);
+  return true;
+}
+
 // decomp: SLUS_010.40 SoundVM_FE00_SetTempo (src/SLUS_010.40/25AC.c:5232)
 ControlResult SetTempo(ControlState& state, ProgramData program,
                        std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, 2);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  state.layer.tempo = Tempo((*operands)[0], (*operands)[1]);
+  ApplyTempo(state.layer, Word((*operands)[0], (*operands)[1]));
   state.program.counter += 2;
-  state.layer.tempo_slide_length = 0;
   return {};
 }
 
@@ -290,15 +318,9 @@ ControlResult SlideTempo(ControlState& state, ProgramData program,
                          std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, kSlideOperands);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  MusicLayerState& layer = state.layer;
-  layer.tempo_slide_length = TickCount((*operands)[0]);
-  const std::int32_t destination = Tempo((*operands)[1], (*operands)[2]);
+  StartTempoSlide(state.layer, TickCount((*operands)[0]),
+                  Word((*operands)[1], (*operands)[2]));
   state.program.counter += kSlideOperands;
-  const auto start = static_cast<std::int32_t>(
-      static_cast<std::uint32_t>(layer.tempo) & kTempoWholeMask);
-  layer.tempo_slide_step =
-      SlideStep(destination, start, layer.tempo_slide_length);
-  layer.tempo = start;
   return {};
 }
 
@@ -308,11 +330,11 @@ ControlResult SetReverbDepth(ControlState& state, ProgramData program,
                              std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, 2);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  const std::int32_t depth = ReverbDepth((*operands)[0], (*operands)[1]);
+  ApplyReverbDepth(
+      state.layer,
+      static_cast<std::int16_t>(Word((*operands)[0], (*operands)[1])),
+      state.driver_update_flags);
   state.program.counter += 2;
-  state.layer.reverb_depth_slide_length = 0;
-  state.driver_update_flags |= kReverbDepthUpdate;
-  state.layer.reverb_depth = depth;
   return {};
 }
 
@@ -322,15 +344,10 @@ ControlResult SlideReverbDepth(ControlState& state, ProgramData program,
                                std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, kSlideOperands);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  MusicLayerState& layer = state.layer;
-  const std::uint16_t length = TickCount((*operands)[0]);
-  layer.reverb_depth_slide_length = static_cast<std::int16_t>(length);
-  const std::int32_t destination = ReverbDepth((*operands)[1], (*operands)[2]);
+  StartReverbDepthSlide(
+      state.layer, TickCount((*operands)[0]),
+      static_cast<std::int16_t>(Word((*operands)[1], (*operands)[2])));
   state.program.counter += kSlideOperands;
-  const auto start = static_cast<std::int32_t>(
-      static_cast<std::uint32_t>(layer.reverb_depth) & ~kReverbFractionMask);
-  layer.reverb_depth = start;
-  layer.reverb_depth_slide_step = SlideStep(destination, start, length);
   return {};
 }
 
@@ -446,17 +463,21 @@ ControlResult RepeatLoopForever(ControlState& state, ProgramData program,
   return RepeatProgramLoopForever(state.program, program.size());
 }
 
+void ApplyTimerDivisors(MusicLayerState& layer, std::uint16_t lower,
+                        std::uint16_t upper) {
+  layer.timer_lower = lower;
+  layer.timer_upper = upper;
+  layer.timer_lower_count = 0;
+  layer.timer_upper_count = 0;
+}
+
 // decomp: SLUS_010.40 SoundVM_FE15_unk (src/SLUS_010.40/25AC.c:6199)
 ControlResult SetTimerDivisors(ControlState& state, ProgramData program,
                                std::uint32_t /*voice_bit*/) {
   const auto operands = ReadOperands(state, program, 2);
   if (!operands) return Refused(ControlStatus::kTruncated);
-  MusicLayerState& layer = state.layer;
-  layer.timer_lower = (*operands)[0];
-  layer.timer_upper = (*operands)[1];
+  ApplyTimerDivisors(state.layer, (*operands)[0], (*operands)[1]);
   state.program.counter += 2;
-  layer.timer_lower_count = 0;
-  layer.timer_upper_count = 0;
   return {};
 }
 

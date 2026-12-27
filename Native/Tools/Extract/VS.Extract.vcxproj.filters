@@ -33,6 +33,12 @@
     <ClCompile Include="src\AudioBankConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AudioSequenceCodec.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AudioSequenceConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AudioStreamAuthoring.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -237,6 +243,9 @@
     <ClInclude Include="include\Extract\AudioBankConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
+    <ClInclude Include="include\Extract\AudioSequenceConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
     <ClInclude Include="include\Extract\AudioStreamAuthoring.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
@@ -373,6 +382,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\SaveTextConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\SequenceNames.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ShpModelConversion.hpp">

@@ -32,6 +32,7 @@
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/AudioBankConversion.hpp"
+#include "Extract/AudioSequenceConversion.hpp"
 #include "Extract/AudioStreamAuthoring.hpp"
 #include "Extract/BackgroundAuthoring.hpp"
 #include "Extract/BattleNoticeConversion.hpp"
@@ -125,6 +126,7 @@ int Usage() {
       "  VS.Extract credits-font <datadir> [--force]\n"
       "  VS.Extract credits-timeline <datadir> [--force]\n"
       "  VS.Extract events   <datadir> [--force]\n"
+      "  VS.Extract audio-sequences <datadir> [--force]\n"
       "  VS.Extract areas    <datadir> [--force]\n"
       "  VS.Extract effects  <datadir> [--force]\n"
       "  VS.Extract field-locations <datadir> [--force]\n"
@@ -1045,6 +1047,10 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
   if (ConvertEnemies(out) != 0) return 1;
   if (ConvertRooms(out, false) != 0) return 1;
   if (ConvertBanks(out, false) != 0) return 1;
+  if (auto sequences = Extract::ConvertAudioSequences(out, false); !sequences) {
+    VS::Core::LogError("extract", "audio sequences: {}", sequences.error());
+    return 1;
+  }
   if (auto text = Extract::ConvertSaveText(out, false); !text) {
     VS::Core::LogError("extract", "{}", text.error());
     return 1;
@@ -1175,6 +1181,8 @@ constexpr std::array kTableCommands{
     TableCommand{"credits-timeline", &Extract::ConvertDiscCreditsTimeline,
                  "credits timeline"},
     TableCommand{"events", &Extract::ConvertDiscEvents, {}},
+    TableCommand{"audio-sequences", &Extract::ConvertAudioSequences,
+                 "audio sequences"},
     TableCommand{"areas", &Extract::ConvertDiscAreaMaps, {}},
     TableCommand{"effects", &Extract::ConvertDiscEffects, {}},
     TableCommand{"field-locations", &Extract::ConvertDiscFieldLocations, {}},

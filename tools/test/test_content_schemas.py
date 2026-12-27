@@ -394,6 +394,46 @@ class ActorArchetypeSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+class AudioSequenceSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.validator = schema_validator("audio/sequence.schema.json")
+
+    def test_music_and_effect_oscillators_have_distinct_controls(self) -> None:
+        event = {"op": "vibrato", "period_ticks": 512, "waveform": 4, "delay_ticks": 3}
+        document = {
+            "schema": "vs.audio-sequence",
+            "schema_version": 1,
+            "id": "sequence.test",
+            "tracks": [{"events": [event, {"op": "finish"}]}],
+            "music": {
+                "sequence_id": 1, "sample_bank": 2, "reverb_mode": 0,
+                "keyed": [], "allocated": [], "resume_key_on": [], "push_release": [],
+                "patches": [], "drums": [],
+            },
+            "channels": [],
+        }
+        self.validator.validate(document)
+        del document["music"], document["channels"]
+        document["sounds"] = []
+        self.assertFalse(self.validator.is_valid(document))
+        del event["delay_ticks"]
+        event.update(initial_depth=48, absolute_pitch_scale=True)
+        self.validator.validate(document)
+
+    def test_branch_offsets_and_anonymous_arguments_are_not_authoring(self) -> None:
+        event = {"op": "jump", "target": "refrain", "label": "refrain"}
+        document = {
+            "schema": "vs.audio-sequence", "schema_version": 1, "id": "sequence.bell",
+            "tracks": [{"events": [event]}], "sounds": [],
+        }
+        self.validator.validate(document)
+        event["target"] = -2
+        self.assertFalse(self.validator.is_valid(document))
+        event.update(target="refrain", args=[2])
+        self.assertFalse(self.validator.is_valid(document))
+
+
 class AudioBankSchemaTests(SchemaChecks, unittest.TestCase):
     """vs.audio-bank (Content/AudioBankJson.hpp)."""
 

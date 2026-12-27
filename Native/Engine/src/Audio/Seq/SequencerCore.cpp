@@ -10,10 +10,16 @@
 #include "Audio/SeqControlCommands.hpp"
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SeqVoiceCommands.hpp"
+#include "Audio/SequencePlayer.hpp"
 #include "Audio/VoiceOutput.hpp"
+#include "Core/Sequence.hpp"
 
 namespace VS::Audio::Seq {
 namespace {
+using detail::kCommandLimit;
+using detail::kHeldPlay;
+using detail::kLookaheadLimit;
+using detail::kUnsetKey;
 using Driver::ChannelKind;
 
 // Step opcodes: twelve semitones of eleven note lengths, then eleven ties
@@ -53,13 +59,10 @@ constexpr std::int64_t kLoopPassOperands = 3;
 constexpr std::int64_t kOffsetBytes = 2;
 
 // Defined limits for streams the original would run forever.
-constexpr std::uint32_t kCommandLimit = 0x10000;
-constexpr std::uint32_t kLookaheadLimit = 0x10000;
 constexpr std::uint32_t kFastForwardLimit = 1U << 20;
 
 // Channel play modes: the next note ties to this one.
 constexpr std::uint16_t kTiedPlay = 2;
-constexpr std::uint16_t kHeldPlay = kLegatoPlay | kFullLengthPlay;
 // Gate ticks a note releases before the next one starts.
 constexpr std::uint16_t kGateRelease = 2;
 
@@ -94,7 +97,6 @@ constexpr std::size_t kPatchVolumeScale = 7;
 // The next entry's low key and mode bytes; a zero mode ends the keymap.
 constexpr std::size_t kNextPatchLowKey = kKeymapEntryBytes + 1;
 constexpr std::size_t kNextPatchMode = kKeymapEntryBytes + 5;
-constexpr std::int16_t kUnsetKey = 0xFF;
 constexpr std::size_t kDrumNote = 1;
 constexpr std::size_t kDrumEnvelope = 2;
 constexpr std::size_t kDrumVolumeScale = 6;
@@ -175,16 +177,8 @@ std::int32_t ShiftLeft(std::int32_t value, std::int32_t amount) {
                                    << (amount & kShiftAmountMask));
 }
 
-// The envelope bytes of a patch or drum keymap entry.
-struct KeymapEnvelope {
-  std::uint8_t attack = 0;
-  std::uint8_t sustain = 0;
-  std::uint8_t mode = 0;
-  std::uint8_t release = 0;
-};
-
-KeymapEnvelope EnvelopeAt(std::span<const std::uint8_t> entry,
-                          std::size_t first) {
+Core::SequenceEnvelope EnvelopeAt(std::span<const std::uint8_t> entry,
+                                  std::size_t first) {
   return {entry[first], entry[first + kEnvelopeSustain],
           entry[first + kEnvelopeMode], entry[first + kEnvelopeRelease]};
 }
@@ -193,11 +187,12 @@ KeymapEnvelope EnvelopeAt(std::span<const std::uint8_t> entry,
 // channel's update flags override.
 void ApplyKeymapEnvelope(VoiceState& voice, std::uint32_t update_flags,
                          const Samples::InstrumentRecord& instrument,
-                         const KeymapEnvelope& envelope) {
+                         const Core::SequenceEnvelope& envelope) {
   voice.sample_start = instrument.sample_start;
   voice.loop_start = instrument.loop_start;
   if ((update_flags & kAttackOverridden) == 0) {
-    voice.adsr_lower = static_cast<std::uint16_t>(envelope.attack << kByteBits);
+    voice.adsr_lower =
+        static_cast<std::uint16_t>(envelope.attack_rate << kByteBits);
   } else {
     voice.adsr_lower &= kAttackOverrideKeeps;
   }
@@ -205,11 +200,11 @@ void ApplyKeymapEnvelope(VoiceState& voice, std::uint32_t update_flags,
   if ((update_flags & kSustainOverridden) == 0) {
     voice.adsr_upper &= kSustainKeeps;
     voice.adsr_upper |=
-        static_cast<std::uint16_t>(envelope.sustain << kSustainRateShift);
+        static_cast<std::uint16_t>(envelope.sustain_rate << kSustainRateShift);
   } else {
     voice.adsr_upper &= kSustainOverrideKeeps;
   }
-  switch (envelope.mode) {
+  switch (envelope.sustain_mode) {
     case kSustainDecreaseLinear:
       voice.adsr_upper |= kSustainDecreaseBit;
       break;
@@ -224,7 +219,7 @@ void ApplyKeymapEnvelope(VoiceState& voice, std::uint32_t update_flags,
   }
   if ((update_flags & kReleaseOverridden) == 0) {
     voice.adsr_upper &= kReleaseKeeps;
-    voice.adsr_upper |= envelope.release;
+    voice.adsr_upper |= envelope.release_rate;
   }
   voice.adsr_upper |= instrument.adsr_upper & kInstrumentReleaseModeBit;
 }
@@ -545,11 +540,20 @@ std::optional<std::uint8_t> KeymapByte(std::span<const std::uint8_t> keymap,
   return keymap[at];
 }
 
+enum class PatchDirection { kUp, kDown, kUnchanged };
+
+PatchDirection DirectionFor(std::int16_t key, std::uint32_t note_key) {
+  const auto current = static_cast<std::uint32_t>(std::int32_t{key});
+  if (key == kUnsetKey || current < note_key) return PatchDirection::kUp;
+  return note_key < current ? PatchDirection::kDown
+                            : PatchDirection::kUnchanged;
+}
+
 PatchScan ScanPatchKeymap(std::span<const std::uint8_t> keymap,
                           std::int16_t key, std::uint32_t note_key) {
-  const auto current = static_cast<std::uint32_t>(std::int32_t{key});
-  const bool upward = current < note_key || key == kUnsetKey;
-  if (!upward && note_key >= current) return {};
+  const auto direction = DirectionFor(key, note_key);
+  if (direction == PatchDirection::kUnchanged) return {};
+  const bool upward = direction == PatchDirection::kUp;
   // Each pass reads the next entry's mode first, then this entry's high key
   // or the next entry's low key, as the original does.
   for (std::size_t entry = 0;; entry += kKeymapEntryBytes) {
@@ -570,24 +574,99 @@ std::optional<Samples::InstrumentRecord> InstrumentFor(NoteHost& host,
   if (!instrument) host.Refuse(StepRefusal::kInstrumentMissing);
   return instrument;
 }
-}  // namespace
 
-// decomp: SLUS_010.40 func_8001A258 (src/SLUS_010.40/25AC.c:4781)
-void SelectNotePatch(StepState& state, NoteHost& host, std::uint32_t note_key) {
+void ApplyPatchZone(StepState& state, NoteHost& host,
+                    const Core::SequenceZone& zone) {
   ChannelState& channel = state.channel;
-  const std::span<const std::uint8_t> keymap = host.ChannelKeymap();
-  const PatchScan scan = ScanPatchKeymap(keymap, channel.key, note_key);
-  if (scan.refused) host.Refuse(StepRefusal::kKeymapOutside);
-  if (!scan.entry) return;
-  const auto entry = keymap.subspan(*scan.entry, kKeymapEntryBytes);
   const std::int32_t index =
-      ResolveMusicInstrument(state.layer.status_flags, entry[0]);
+      ResolveMusicInstrument(state.layer.status_flags, zone.instrument);
   const auto instrument = InstrumentFor(host, index);
   if (!instrument) return;
   channel.instrument_index = static_cast<std::uint16_t>(index);
   ApplyKeymapEnvelope(channel.voice, channel.update_flags, *instrument,
-                      EnvelopeAt(entry, kPatchEnvelope));
-  channel.voice.volume_scale = entry[kPatchVolumeScale];
+                      zone.envelope);
+  channel.voice.volume_scale = zone.volume_scale;
+}
+
+void SelectSequencePatch(StepState& state, NoteHost& host,
+                         const Core::SequenceProgram& program,
+                         std::uint32_t note_key) {
+  const auto direction = DirectionFor(state.channel.key, note_key);
+  if (direction == PatchDirection::kUnchanged) return;
+  const auto patch = state.channel.keymap_offset;
+  if (!program.music || !patch || *patch >= program.music->patches.size() ||
+      program.music->patches[*patch].empty()) {
+    host.Refuse(StepRefusal::kKeymapOutside);
+    return;
+  }
+  // Overlapping zones switch at the current high key going up, but at
+  // the next low key going down. The last zone is the fallback.
+  const auto& zones = program.music->patches[*patch];
+  std::size_t index = 0;
+  while (index + 1 < zones.size()) {
+    if (direction == PatchDirection::kUp
+            ? note_key <= zones[index].high_key
+            : note_key < zones[index + 1].low_key) {
+      break;
+    }
+    ++index;
+  }
+  ApplyPatchZone(state, host, zones[index]);
+}
+
+std::optional<std::uint16_t> PlayDrum(StepState& state, NoteHost& host,
+                                      std::uint32_t channel_bit,
+                                      const Core::SequenceDrum& drum) {
+  MusicLayerState& layer = state.layer;
+  const std::int32_t index =
+      ResolveMusicInstrument(layer.status_flags, drum.instrument);
+  const auto instrument = InstrumentFor(host, index);
+  if (!instrument) return std::nullopt;
+  SetBits(layer.pending_key_on, channel_bit);
+  if ((layer.active_notes & channel_bit) != 0) {
+    SetBits(layer.pending_key_off, channel_bit);
+  }
+  ChannelState& channel = state.channel;
+  channel.instrument_index = static_cast<std::uint16_t>(index);
+  ApplyKeymapEnvelope(channel.voice, channel.update_flags, *instrument,
+                      drum.envelope);
+  const NotePitch pitch = CalculateNotePitch(
+      host.Tables().semitone_pitches, *instrument,
+      {drum.note, channel.fine_tune, channel.fine_pitch_delta});
+  channel.fine_pitch_delta = pitch.fine_pitch_delta;
+  channel.voice.volume_scale = drum.volume_scale;
+  channel.pan =
+      static_cast<std::uint16_t>((drum.pan + kDrumPanCentre) << kByteBits);
+  if (drum.reverb) {
+    layer.reverb_channels |= channel_bit;
+  } else {
+    layer.reverb_channels &= ~channel_bit;
+  }
+  state.driver_update_flags |= kVoiceModeUpdate;
+  return pitch.pitch;
+}
+
+std::optional<std::uint16_t> StartSequenceDrum(
+    StepState& state, NoteHost& host, std::uint32_t channel_bit,
+    std::uint32_t drum_key, const Core::SequenceProgram& program) {
+  if (!program.music || drum_key >= program.music->drums.size()) {
+    host.Refuse(StepRefusal::kKeymapOutside);
+    return std::nullopt;
+  }
+  return PlayDrum(state, host, channel_bit, program.music->drums[drum_key]);
+}
+}  // namespace
+
+// decomp: SLUS_010.40 func_8001A258 (src/SLUS_010.40/25AC.c:4781)
+void SelectNotePatch(StepState& state, NoteHost& host, std::uint32_t note_key) {
+  const std::span<const std::uint8_t> keymap = host.ChannelKeymap();
+  const PatchScan scan = ScanPatchKeymap(keymap, state.channel.key, note_key);
+  if (scan.refused) host.Refuse(StepRefusal::kKeymapOutside);
+  if (!scan.entry) return;
+  const auto entry = keymap.subspan(*scan.entry, kKeymapEntryBytes);
+  ApplyPatchZone(state, host,
+                 {entry[0], entry[1], entry[kPatchHighKey],
+                  EnvelopeAt(entry, kPatchEnvelope), entry[kPatchVolumeScale]});
 }
 
 // decomp: SLUS_010.40 Sound_PlayKeymapNote (src/SLUS_010.40/25AC.c:4897; was
@@ -603,34 +682,12 @@ std::optional<std::uint16_t> StartDrumNote(StepState& state, NoteHost& host,
   }
   const auto entry =
       keymap.subspan(static_cast<std::size_t>(first), kKeymapEntryBytes);
-  MusicLayerState& layer = state.layer;
-  const std::int32_t index =
-      ResolveMusicInstrument(layer.status_flags, entry[0]);
-  const auto instrument = InstrumentFor(host, index);
-  if (!instrument) return std::nullopt;
-  SetBits(layer.pending_key_on, channel_bit);
-  if ((layer.active_notes & channel_bit) != 0) {
-    SetBits(layer.pending_key_off, channel_bit);
-  }
-  ChannelState& channel = state.channel;
-  channel.instrument_index = static_cast<std::uint16_t>(index);
-  ApplyKeymapEnvelope(channel.voice, channel.update_flags, *instrument,
-                      EnvelopeAt(entry, kDrumEnvelope));
-  const NotePitch pitch = CalculateNotePitch(
-      host.Tables().semitone_pitches, *instrument,
-      {entry[kDrumNote], channel.fine_tune, channel.fine_pitch_delta});
-  channel.fine_pitch_delta = pitch.fine_pitch_delta;
-  channel.voice.volume_scale = entry[kDrumVolumeScale];
-  const std::uint32_t pan_reverb = entry[kDrumPanReverb];
-  channel.pan = static_cast<std::uint16_t>(
-      ((pan_reverb & kDrumPanMask) + kDrumPanCentre) << kByteBits);
-  if ((pan_reverb & kDrumReverb) != 0) {
-    layer.reverb_channels |= channel_bit;
-  } else {
-    layer.reverb_channels &= ~channel_bit;
-  }
-  state.driver_update_flags |= kVoiceModeUpdate;
-  return pitch.pitch;
+  const auto pan_reverb = entry[kDrumPanReverb];
+  return PlayDrum(state, host, channel_bit,
+                  {entry[0], entry[kDrumNote], EnvelopeAt(entry, kDrumEnvelope),
+                   entry[kDrumVolumeScale],
+                   static_cast<std::uint8_t>(pan_reverb & kDrumPanMask),
+                   (pan_reverb & kDrumReverb) != 0});
 }
 
 namespace {
@@ -788,14 +845,18 @@ void RemapNote(StepState& state, NoteHost& host, std::uint32_t& note) {
 }
 
 void KeyMusicNote(StepState& state, NoteHost& host, std::uint32_t channel_bit,
-                  std::uint32_t& note) {
+                  std::uint32_t& note, const Core::SequenceProgram* program) {
   ChannelState& channel = state.channel;
   MusicLayerState& layer = state.layer;
   if ((state.mix_behavior & kNoteRemapActive) != 0) {
     RemapNote(state, host, note);
   }
   if ((channel.update_flags & kPatchKeymapActive) != 0) {
-    SelectNotePatch(state, host, note);
+    if (program != nullptr) {
+      SelectSequencePatch(state, host, *program, note);
+    } else {
+      SelectNotePatch(state, host, note);
+    }
   }
   SetBits(layer.pending_key_on, channel_bit);
   if ((layer.active_notes & channel_bit) != 0 &&
@@ -856,11 +917,12 @@ std::uint32_t ApplyRandomPitch(StepState& state, NoteHost& host,
 }
 
 std::uint32_t StartMelodicNote(StepState& state, NoteHost& host,
-                               std::uint32_t channel_bit, std::uint32_t note) {
+                               std::uint32_t channel_bit, std::uint32_t note,
+                               const Core::SequenceProgram* program) {
   ChannelState& channel = state.channel;
   if ((channel.play_modes & kTiedPlay) == 0) {
     if (IsMusic(state)) {
-      KeyMusicNote(state, host, channel_bit, note);
+      KeyMusicNote(state, host, channel_bit, note, program);
     } else {
       state.scheduler.pending_key_on |= channel_bit;
     }
@@ -921,15 +983,18 @@ bool StartModulation(StepState& state, NoteHost& host, std::uint32_t pitch) {
 
 // A refused note ends the step before tie handling.
 bool StartNote(StepState& state, NoteHost& host, std::uint32_t channel_bit,
-               std::uint32_t note) {
+               std::uint32_t note, const Core::SequenceProgram* program) {
   ChannelState& channel = state.channel;
   std::uint32_t pitch = 0;
   if ((channel.update_flags & kDrumKeymapActive) != 0) {
-    const auto drum = StartDrumNote(state, host, channel_bit, note);
+    const auto drum =
+        program != nullptr
+            ? StartSequenceDrum(state, host, channel_bit, note, *program)
+            : StartDrumNote(state, host, channel_bit, note);
     if (!drum) return false;
     pitch = *drum;
   } else {
-    pitch = StartMelodicNote(state, host, channel_bit, note);
+    pitch = StartMelodicNote(state, host, channel_bit, note, program);
   }
   channel.pitch_base = static_cast<std::int32_t>(pitch);
   if (IsMusic(state)) {
@@ -985,25 +1050,27 @@ NoteKind KindOfNote(std::uint32_t step) {
   return step < kEndOfTrack ? NoteKind::kRest : NoteKind::kEnd;
 }
 
-void ApplyNoteStep(StepState& state, NoteHost& host, std::uint32_t channel_bit,
-                   const ResolvedNote& note, NoteKind next) {
+bool ValidNoteKind(NoteKind kind) {
+  return kind == NoteKind::kNote || kind == NoteKind::kTie ||
+         kind == NoteKind::kRest || kind == NoteKind::kEnd;
+}
+}  // namespace
+
+void detail::ApplyNoteStep(StepState& state, NoteHost& host,
+                           std::uint32_t channel_bit, const ResolvedNote& note,
+                           NoteKind next,
+                           const Core::SequenceProgram* program) {
   SetNoteLengths(state, note.default_ticks, next);
   if (note.kind == NoteKind::kRest) {
     StartRest(state, channel_bit);
     return;
   }
   if (note.kind == NoteKind::kNote &&
-      !StartNote(state, host, channel_bit, note.key)) {
+      !StartNote(state, host, channel_bit, note.key, program)) {
     return;
   }
   FinishNote(state, host);
 }
-
-bool ValidNoteKind(NoteKind kind) {
-  return kind == NoteKind::kNote || kind == NoteKind::kTie ||
-         kind == NoteKind::kRest || kind == NoteKind::kEnd;
-}
-}  // namespace
 
 void ExecuteResolvedNote(StepState& state, NoteHost& host,
                          std::uint32_t channel_bit, const ResolvedNote& note,
@@ -1018,7 +1085,7 @@ void ExecuteResolvedNote(StepState& state, NoteHost& host,
     host.Refuse(StepRefusal::kNoteDurationOutOfRange);
     return;
   }
-  ApplyNoteStep(state, host, channel_bit, note, next);
+  detail::ApplyNoteStep(state, host, channel_bit, note, next, nullptr);
 }
 
 // decomp: SLUS_010.40 Sound_ProcessAkaoVM (src/SLUS_010.40/25AC.c:4972; was
@@ -1036,7 +1103,8 @@ void ExecuteChannelStep(StepState& state, StepHost& host,
       (step / kNoteLengthSlots) +
           (std::uint32_t{state.channel.octave} * kSemitonesPerOctave),
       host.Tables().note_lengths[step % kNoteLengthSlots]};
-  ApplyNoteStep(state, host, channel_bit, note, KindOfNote(next));
+  detail::ApplyNoteStep(state, host, channel_bit, note, KindOfNote(next),
+                        nullptr);
 }
 
 namespace {

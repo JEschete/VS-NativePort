@@ -69,6 +69,9 @@
     <ClCompile Include="src\AudioBankLoading.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AudioSequence.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AudioStream.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -387,6 +390,9 @@
     <ClCompile Include="src\SeqFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SequenceDirectory.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SettingsText.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -508,6 +514,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\AudioBankLoading.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\AudioSequence.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\AudioStream.hpp">
@@ -811,6 +820,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\SeqFile.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\SequenceDirectory.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\SettingsText.hpp">

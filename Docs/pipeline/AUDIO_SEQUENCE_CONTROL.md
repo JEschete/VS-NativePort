@@ -2,6 +2,61 @@
 
 [Audio and movies, section 6.5](AUDIO_VIDEO.md)
 
+## Authoring tracks
+
+Run `VS.Extract audio-sequences <datadir>` without `--force`. Look up a cue
+in `audio\sequences.json` and edit its `.seq.json` file, not the index.
+The [source aliases](../../Native/Tools/Extract/include/Extract/SequenceNames.hpp)
+pin scene and zone bindings. Where there is no verified title, the imported
+name describes the ensemble, bank or sound set. Changing its contents does
+not rename it. The index also identifies one-byte zero placeholders.
+
+`vs.audio-sequence` version 1 uses the [operation schema](../../Native/Content/schemas/audio/sequence.schema.json).
+Each track lists events in playback order. An event can have a `label`; branches
+and calls name that label, never a byte position. Labels are unique across the
+whole score so channels can share phrases. `begin_loop` saves the next event;
+`repeat` counts total passes, `repeat_forever` returns to that saved position,
+and `finish` ends playback. Example:
+
+```json
+{"events":[
+  {"op":"octave","octave":4,"label":"opening"},
+  {"op":"begin_loop"},
+  {"op":"note","pitch":"C#","ticks":48},
+  {"op":"slide_volume","level":40,"ticks":320},
+  {"op":"timed_rest","ticks":360},
+  {"op":"repeat","passes":2},
+  {"op":"finish"}
+]}
+```
+
+Durations count sequencer ticks, not wall time. `note`, `rest` and `tie`
+supply fallback durations. `timed_note`, `timed_rest` and `timed_tie` write
+the duration before gate processing. Fixed timing can override both.
+`tempo_increment` is the whole part of the accumulator increment, not BPM.
+Pitch names index the current octave before transpose. Channel levels use
+whole units before applying the existing fractional shifts; `pan_from_center`
+is the signed adjustment to the driver's centre bias. The vibrato scaling
+flag is independent of magnitude. Music oscillator setup delays the start;
+sound effects instead specify an initial depth, or zero to retain it.
+
+Music `channels` indexes the driver's channel slots and names each entry
+label or `null`. Voice sets are lists of active bit positions. `patches`
+is indexed by the `select_patch` argument; an empty zone list mutes that
+patch. No patch table means patch selection does nothing. Drum keys index
+`drums`, with `null` for empty records. A sound's `pairs` start first and
+second tracks together. A missing half is `null`, not another track's start.
+`sample_bank` selects the instrument bank; `uses_tags` is independent.
+
+The source dispatch and timing definitions are in `Audio/Seq/Sequencer.cpp`,
+`SequencerCore.cpp`, `Control.cpp`, `ChannelCommands.cpp`, `Envelope.cpp`
+and `Modulation.cpp`. The importer follows reachable code from every entry,
+including calls and conditional branches. It refuses unsupported reachable
+instructions with the source offset before publishing. Unvisited data,
+padding, ignored bits and original region placements remain in
+`audio\import\<id>.json`. Offline reconstruction checks the published form
+against the original; authoring and native execution do not invoke the encoder.
+
 ## Resolved control flow
 
 The shared sequencer operations accept native-sized instruction positions for
@@ -151,9 +206,8 @@ directories return an offset-bearing error without publishing a partial result.
 The original bytes remain model provenance. This reader does not decode events,
 resolve sample resources or create a native playback bank.
 
-These are [#199](https://github.com/JEschete/VS-NativePort/issues/199) /
-[#501](https://github.com/JEschete/VS-NativePort/issues/501) execution
-prerequisites, not a native event schema, sequence importer or owned sound-program
-binding. Keymap and remaining control families still decode source operands.
-Program ownership, typed playback identity, named events/targets and stop/reset
-integration remain open. Native body loads still refuse model-local sound bytes.
+[#501](https://github.com/JEschete/VS-NativePort/issues/501) adds standalone
+music and sound-bank publication, a native loader and `ExecuteSequenceStep`
+over typed events and keymaps. Conversion tests also cover model and effect
+programs. Live slot and embedded producer ownership, transitions and end-to-end
+control-tick parity are separate from this conversion checkpoint.

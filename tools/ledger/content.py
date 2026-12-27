@@ -285,6 +285,7 @@ DECODERS = {
     "znd-tables": "Content::DecodeZndFile",
     "mpd-room": "Content::DecodeMpdFile + Content::DecodeRoom",
     "evt-json": "Content::DecodeEventScriptBytes",
+    "audio-sequence-json": "Extract::ImportAudioSequence",
     "area-map-json": "Content::DecodeAreaMapBytes",
     "p-json": "Content::DecodeEffectPackage",
     "syd-recipe-csv": "Extract::DecodeSydRecipes",
@@ -399,6 +400,7 @@ EVIDENCE = {
                  "Every extracted room converts whole and rebuilds exactly",
                  "Every extracted room loads from its conversion"),
     "evt-json": ("Converted event scripts load and rebuild their disc files",),
+    "audio-sequence-json": ("Music and effect sequence documents rebuild every standalone source",),
     "area-map-json": ("Converted area maps load and rebuild their disc files",),
     "p-json": ("Converted effect packages load and rebuild their disc files",),
     "syd-recipe-csv": ("Extracted workshop recipe files convert to tables exactly",
@@ -433,6 +435,11 @@ def kind_of(path: str) -> Kind | None:
 def runtime_converters(root: Path) -> set[str]:
     path = root / "Native" / "Content" / "include" / "Content" / "ConversionManifest.hpp"
     converters = {match.group("name") for match in RUNTIME_CONVERTER.finditer(path.read_text(encoding="utf-8"))}
+    sequences = path.with_name("AudioSequence.hpp")
+    reader = root / "Native" / "Content" / "src" / "AudioSequence.cpp"
+    if (sequences.is_file() and reader.is_file()
+            and "RequireConversion(id, kAudioSequenceConverter)" in reader.read_text(encoding="utf-8")):
+        converters.update(match.group("name") for match in RUNTIME_CONVERTER.finditer(sequences.read_text(encoding="utf-8")))
     shared = path.with_name("TextCatalogRegistration.hpp")
     if shared.is_file():
         # RegisteredCatalog checks the shared owner separately from kRequiredConverters.
@@ -606,6 +613,9 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
     section_images: dict[tuple[str, str], list[str]] = {}
     dependents: dict[str, list[str]] = {}
     for output in manifest["outputs"]:
+        if output["converter"] == "audio-sequence-json" and output["id"] == "sequence.catalog":
+            # The cue index lists placeholders too; it is not their converted content.
+            continue
         if output["converter"] == "text-catalog-json":
             if output["id"] != "text.catalog.en" or output.get("alias_of"):
                 raise SystemExit(f"{output['id']}: invalid shared text registration")

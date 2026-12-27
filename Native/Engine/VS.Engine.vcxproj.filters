@@ -291,6 +291,9 @@
     <ClCompile Include="src\Audio\Seq\SeqSequencerLive.cpp">
       <Filter>src\Audio\Seq</Filter>
     </ClCompile>
+    <ClCompile Include="src\Audio\Seq\SequencePlayer.cpp">
+      <Filter>src\Audio\Seq</Filter>
+    </ClCompile>
     <ClCompile Include="src\Audio\Seq\Sequencer.cpp">
       <Filter>src\Audio\Seq</Filter>
     </ClCompile>
@@ -828,6 +831,9 @@
     <ClInclude Include="include\Audio\SeqSequencerLive.hpp">
       <Filter>include\Audio</Filter>
     </ClInclude>
+    <ClInclude Include="include\Audio\SequencePlayer.hpp">
+      <Filter>include\Audio</Filter>
+    </ClInclude>
     <ClInclude Include="include\Audio\SeqVoiceCommands.hpp">
       <Filter>include\Audio</Filter>
     </ClInclude>
@@ -1009,6 +1015,9 @@
       <Filter>include\Core</Filter>
     </ClInclude>
     <ClInclude Include="include\Core\RuntimeLive.hpp">
+      <Filter>include\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Core\Sequence.hpp">
       <Filter>include\Core</Filter>
     </ClInclude>
     <ClInclude Include="include\Core\Sha256.hpp">
