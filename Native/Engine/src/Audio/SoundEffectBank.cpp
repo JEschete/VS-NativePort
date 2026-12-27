@@ -1,12 +1,10 @@
 #include "Audio/SoundEffectBank.hpp"
 
-#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "Audio/SequenceSlots.hpp"
 #include "Audio/Sfx.hpp"
@@ -16,13 +14,9 @@
 namespace VS::Audio {
 namespace {
 using Playback::DataRef;
-// The registry must outlive the function-local actor and room caches.
-constinit std::optional<std::vector<const SoundEffectBank*>> registry;
-
-auto& Banks() {
-  if (!registry) registry.emplace();
-  return *registry;
-}
+// Banks in other translation units can be released during static teardown.
+// Link the nonmoving instances themselves, with no registry destructor.
+constinit const SoundEffectBank* firstBank = nullptr;
 
 DataRef Token(const void* identity) {
   return identity ? std::bit_cast<DataRef>(identity) : DataRef::kNone;
@@ -37,19 +31,23 @@ SequenceSoundBinding Select(const Content::AudioSequenceOwner& owner,
 }  // namespace
 
 SoundEffectBank::SoundEffectBank(Content::AudioSequenceOwner sequence)
-    : sequence_(std::move(sequence)) {
-  Banks().push_back(this);
-}
+    : sequence_(std::move(sequence)), next_(std::exchange(firstBank, this)) {}
 
 SoundEffectBank::SoundEffectBank(
     std::span<const std::optional<Content::EmbeddedAudio>> sounds) {
   for (const auto& sound : sounds) {
     sounds_.push_back(sound ? sound->sequence : nullptr);
   }
-  Banks().push_back(this);
+  next_ = std::exchange(firstBank, this);
 }
 
-SoundEffectBank::~SoundEffectBank() { std::erase(Banks(), this); }
+SoundEffectBank::~SoundEffectBank() {
+  auto** link = &firstBank;
+  while (*link != this) {
+    link = &(*link)->next_;
+  }
+  *link = next_;
+}
 
 const void* SoundEffectBank::Handle() const noexcept {
   return sequence_ ? static_cast<const void*>(sequence_.get()) : this;
@@ -72,7 +70,7 @@ std::optional<DataRef> SoundInBank(DataRef bank, std::size_t index) {
       return Token(Select(slot.owner, index).sound);
     }
   }
-  for (const auto* bound : Banks()) {
+  for (const auto* bound = firstBank; bound; bound = bound->next_) {
     if (Token(bound->Handle()) == bank) return Token(bound->Sound(index).sound);
   }
   return std::nullopt;
@@ -86,7 +84,7 @@ SequenceSoundBinding BoundSound(DataRef sound) {
       if (entry && Token(&*entry) == sound) return {slot.owner, &*entry};
     }
   }
-  for (const auto* bank : Banks()) {
+  for (const auto* bank = firstBank; bank; bank = bank->next_) {
     for (std::size_t i = 0; i < bank->SoundCount(); ++i) {
       auto entry = bank->Sound(i);
       if (Token(entry.sound) == sound) return entry;

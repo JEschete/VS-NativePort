@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -531,6 +532,24 @@ TEST_CASE("A native sound bank is sequence memory while it lives",
         reinterpret_cast<std::uint8_t*>(cue.get())));
   }
   CHECK_FALSE(VS::Audio::SoundInBank(token, 2));
+}
+
+TEST_CASE("Releasing an older bank leaves both neighboring sounds registered",
+          "[audio][sfx-selection][sound-effect-bank]") {
+  namespace audio = VS::Audio;
+  const audio::SoundEffectBank first(TwoEffects());
+  auto middle = std::make_unique<const audio::SoundEffectBank>(TwoEffects());
+  const audio::SoundEffectBank last(TwoEffects());
+  const auto removed = middle->Sound(1);
+  const auto lookup = [](const audio::SequenceSoundBinding& binding) {
+    return audio::BoundSound(
+        std::bit_cast<audio::Playback::DataRef>(binding.sound));
+  };
+  REQUIRE(lookup(removed).owner == removed.owner);
+  middle.reset();
+  CHECK_FALSE(lookup(removed).owner);
+  CHECK(lookup(first.Sound(1)).owner == first.Sound(1).owner);
+  CHECK(lookup(last.Sound(2)).owner == last.Sound(2).owner);
 }
 
 TEST_CASE("A native sound bank's effects play from its own memory",

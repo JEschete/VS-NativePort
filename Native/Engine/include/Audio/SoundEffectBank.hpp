@@ -47,7 +47,11 @@ class SoundEffectBank {
   void FadeVolume(int group, int index, const SfxFadeSpec& fade) const;
 
  private:
+  friend std::optional<Playback::DataRef> SoundInBank(Playback::DataRef,
+                                                      std::size_t);
+  friend SequenceSoundBinding BoundSound(Playback::DataRef);
   Content::AudioSequenceOwner sequence_;
   std::vector<Content::AudioSequenceOwner> sounds_;
+  mutable const SoundEffectBank* next_ = nullptr;
 };
 }  // namespace VS::Audio
