@@ -105,7 +105,7 @@ TEST_CASE("F02669 unavailable rows refuse before flyout",
 }
 
 TEST_CASE(
-    "F02670 category title uses named labels and slides selected row "
+    "F02670 category title uses table offsets and slides selected row "
     "vertically",
     "[status-transitions][F02670]") {
   const int selected = GENERATE(0, 1, 2, 8);
@@ -131,7 +131,7 @@ TEST_CASE(
                                    164, 8});
 }
 
-TEST_CASE("F02670 missing or unbound titles refuse without row writes",
+TEST_CASE("F02670 missing or unterminated titles refuse without row writes",
           "[status-transitions][F02670]") {
   World world;
   const auto before = fixture::RowBytes(world.rows[10]);

@@ -61,7 +61,7 @@ TEST_CASE("F02647 missing hand category refuses without publishing text",
   CHECK(world.refusals.size() == 3);
 }
 
-TEST_CASE("F02647 invalid material damage and hand roles are refused",
+TEST_CASE("F02647 malformed expansion and short destination are refused",
           "[status-components][F02647]") {
   World world;
   const auto before = world.buffer;
@@ -78,7 +78,7 @@ TEST_CASE("F02647 invalid material damage and hand roles are refused",
   CHECK(world.refusals.size() == 3);
 }
 
-TEST_CASE("F02648 grip uses its named help and category role",
+TEST_CASE("F02648 grip uses full unsigned category and id-minus-six entry",
           "[status-components][F02648]") {
   World world;
   const auto before = world.buffer;
@@ -93,7 +93,7 @@ TEST_CASE("F02648 grip uses its named help and category role",
   CHECK(world.refusals.empty());
 }
 
-TEST_CASE("F02648 invalid category and missing grip refuse without writes",
+TEST_CASE("F02648 negative entry and truncated help refuse without writes",
           "[status-components][F02648]") {
   World world;
   const auto before = world.buffer;
@@ -109,7 +109,7 @@ TEST_CASE("F02648 invalid category and missing grip refuse without writes",
   CHECK(world.refusals.size() == 3);
 }
 
-TEST_CASE("F02649 imported gem resolves named help without copying bytes",
+TEST_CASE("F02649 gem copies exactly 96 bytes including bytes after terminator",
           "[status-components][F02649]") {
   World world;
   const auto before = world.buffer;
@@ -125,7 +125,7 @@ TEST_CASE("F02649 imported gem resolves named help without copying bytes",
   CHECK(world.refusals.empty());
 }
 
-TEST_CASE("F02649 missing unnamed or wrong-kind gem leaves buffer unchanged",
+TEST_CASE("F02649 short copy or invalid help offset leaves buffer unchanged",
           "[status-components][F02649]") {
   World world;
   const auto before = world.buffer;
@@ -288,7 +288,7 @@ TEST_CASE("F02651 empty shield socket resets but negative row only highlights",
   CHECK_FALSE(status::SelectShieldComponent(context, 20, shield));
 }
 
-TEST_CASE("F02652 armor returns native roles or borrowed accessory help",
+TEST_CASE("F02652 armor returns buffer text or borrowed accessory help",
           "[status-components][F02652]") {
   World world;
   const auto before = world.buffer;

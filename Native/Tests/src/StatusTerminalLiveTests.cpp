@@ -667,8 +667,9 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
   CHECK(VS::Render::projectionDistance == 0);
 }
 
-TEST_CASE("F02682 Live accepts only owner state bytes and current text catalog",
-          "[status-terminal][status-terminal-live][F02682]") {
+TEST_CASE(
+    "F02682 Live accepts only owner state bytes and current text allocation",
+    "[status-terminal][status-terminal-live][F02682]") {
   Fixture fixture;
   std::uint8_t forged = 3;
   const auto refused = st::RefusedLiveTerminalControllerCount();
@@ -695,9 +696,8 @@ TEST_CASE("F02682 Live accepts only owner state bytes and current text catalog",
   CHECK(fw::LiveItemTextReady());
 }
 
-TEST_CASE(
-    "Terminal Live rejects missing item text and expired preview allocations",
-    "[status-terminal][status-terminal-live]") {
+TEST_CASE("Terminal Live rejects expired item text and preview allocations",
+          "[status-terminal][status-terminal-live]") {
   Fixture fixture;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   *fixture.State() = 3;
