@@ -56,7 +56,7 @@ Record Combined(setup::CombinationResult<Record> built) {
   return std::move(**built);
 }
 
-// Item text the workshop only passes through: every lookup misses.
+// No numbered text tables; record the workshop's catalog labels.
 class StubItemRows final : public fw::ItemRowsHost {
  public:
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
@@ -73,7 +73,14 @@ class StubItemRows final : public fw::ItemRowsHost {
                            fw::TextRef /*text*/) override {
     return nullptr;
   }
+  fw::MenuRow* SetMenuItemLabel(const fw::RowPlacement& placement,
+                                std::string_view name_id) override {
+    labels.emplace_back(placement.row, name_id);
+    return &menu_rows[static_cast<std::size_t>(placement.row)];
+  }
 
+  std::span<fw::MenuRow> menu_rows;
+  std::vector<std::pair<int, std::string>> labels;
   Strings refusals;
   const items::InventoryModel* inventory = nullptr;
   std::array<std::uint8_t, fw::kRowDescriptionBufferBytes> buffer{};
@@ -87,6 +94,7 @@ class FakeHost final : public setup::Host {
       const items::InventoryPolicy& policy = items::kCarriedPolicy)
       : inventory(workshop_tests::Inventory(policy)) {
     rows_.inventory = &inventory;
+    rows_.menu_rows = menu_rows_;
   }
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
   fw::Buttons Input() override { return buttons; }
@@ -162,7 +170,7 @@ class FakeHost final : public setup::Host {
   void SetPrimaryStatValue(std::size_t /*index*/, int /*value*/) override {}
 
   std::span<const std::uint8_t> Menu12() override { return menu12_bytes; }
-  fw::ItemRowsHost& ItemRows() override { return rows_; }
+  StubItemRows& ItemRows() override { return rows_; }
   void SetTextInteger(std::size_t /*slot*/, int /*value*/) override {}
 
   items::InventoryModel& Inventory() override { return inventory; }
@@ -502,18 +510,30 @@ TEST_CASE(
         items::Durability{UINT16_MAX - 1, UINT16_MAX - 1, 8, 11});
 }
 
-TEST_CASE("Combining native shields binds the result's own item appearance",
-          "[menu-setup][workshop][native-item-identity]") {
+items::InventoryModel::Catalog NamedShieldCatalog() {
   constexpr auto kShield = Content::ItemKind::kShield;
-  const auto catalog = Content::ItemCatalog::Create({
-      {.id = "shield.one", .kind = kShield, .model = "model.weapon.first"},
-      {.id = "shield.two", .kind = kShield, .model = "model.weapon.second"},
-      {.id = "shield.result", .kind = kShield, .model = "model.weapon.third"},
+  auto catalog = Content::ItemCatalog::Create({
+      {.id = "shield.one",
+       .kind = kShield,
+       .name = "text.shield.one",
+       .model = "model.weapon.first"},
+      {.id = "shield.two",
+       .kind = kShield,
+       .name = "text.shield.two",
+       .model = "model.weapon.second"},
+      {.id = "shield.result",
+       .kind = kShield,
+       .name = "text.shield.result",
+       .model = "model.weapon.third"},
   });
   if (!catalog) FAIL(catalog.error());
+  return std::make_shared<const Content::ItemCatalog>(std::move(*catalog));
+}
+
+items::ArmorItem CombinedNamedShield(const Content::ItemCatalog& catalog) {
   Content::WorkshopRecipeTable table;
   table.kind = Content::WorkshopKind::kShield;
-  for (const auto& item : catalog->Definitions()) {
+  for (const auto& item : catalog.Definitions()) {
     table.pieces.push_back(
         {.id = item.id, .category = 1, .gem_slots = 2, .stats = {}});
   }
@@ -526,8 +546,14 @@ TEST_CASE("Combining native shields binds the result's own item appearance",
       .definition = "shield.one", .category = 1, .material = "material.bronze"};
   const items::ArmorItem second{
       .definition = "shield.two", .category = 1, .material = "material.iron"};
-  const auto combined = Combined(setup::BuildCombinedShield(
-      first, second, *book, TestBonuses(), *catalog));
+  return Combined(
+      setup::BuildCombinedShield(first, second, *book, TestBonuses(), catalog));
+}
+
+TEST_CASE("Combining native shields binds the result's own item appearance",
+          "[menu-setup][workshop][native-item-identity]") {
+  const auto catalog = NamedShieldCatalog();
+  const auto combined = CombinedNamedShield(*catalog);
   CHECK(combined.definition == "shield.result");
   CHECK(combined.gem_capacity == 2);
   const auto ref = catalog->Find(combined.definition);
@@ -536,6 +562,40 @@ TEST_CASE("Combining native shields binds the result's own item appearance",
   if (!appearance) FAIL(appearance.error());
   CHECK(appearance->model == "model.weapon.third");
   CHECK(appearance->palette == "material.bronze");
+}
+
+TEST_CASE("An unnumbered combination result is named and available",
+          "[menu-setup][workshop][named-parts]") {
+  Workshop shop;
+  const auto catalog = NamedShieldCatalog();
+  auto inventory =
+      items::InventoryModel::Create(catalog, items::kCarriedPolicy);
+  if (!inventory) FAIL(inventory.error());
+  shop.host.inventory = std::move(*inventory);
+  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
+  auto& state = shop.state.combination;
+  state.shield_menu.step = 1;
+  state.shield_menu.row = 1;
+  state.shield.base = CombinedNamedShield(*catalog);
+  CHECK(setup::UpdateShieldCombination(shop.context, false) == 0);
+  CHECK(shop.host.ItemRows().labels ==
+        std::vector<std::pair<int, std::string>>{{0, "text.shield.result"}});
+  CHECK(shop.host.MenuItem(0).target0 == 155);
+  CHECK(setup::UpdateShieldCombination(shop.context, false) == 0);
+  CHECK(shop.host.RowTypes()[0] == 0);
+  CHECK(shop.host.refusals.empty());
+  CHECK(shop.host.ItemRows().refusals.empty());
+}
+
+TEST_CASE("An unknown combination result is not an empty recipe placeholder",
+          "[menu-setup][workshop][named-parts]") {
+  Workshop shop;
+  shop.host.menu12_bytes.resize(fw::kMenu12Bytes, kTerminator);
+  CHECK(setup::SetCombinationResultRow(shop.context, 0, {}) ==
+        &shop.host.MenuItem(0));
+  CHECK_FALSE(setup::SetCombinationResultRow(shop.context, 0, "blade.missing"));
+  CHECK(shop.host.ItemRows().refusals.size() == 1);
+  CHECK(shop.host.ItemRows().labels.empty());
 }
 
 TEST_CASE("Workshop slot history pops the latest selection first",

@@ -400,9 +400,6 @@ struct BladeKind {
                            Items::ItemHandle item) {
     return inventory.Blade(item);
   }
-  static int Id(Context& context, const Record& record) {
-    return static_cast<int>(PresentationId(context, record.definition));
-  }
   static std::string_view Material(const Record& record) {
     return record.material;
   }
@@ -453,6 +450,9 @@ struct BladeKind {
   }
   static void Store(Record& buffer, const Record& built) { buffer = built; }
   static void ClearInUse(Record& /*record*/) {}
+  static std::string_view Definition(const Record& record) {
+    return record.definition;
+  }
   static Record Result(const Record& record) { return record; }
   static int Equipped(Context& context, const Record& record,
                       Items::ItemHandle item) {
@@ -492,9 +492,6 @@ struct ShieldKind {
   static const Record* Get(const Items::InventoryModel& inventory,
                            Items::ItemHandle item) {
     return inventory.Shield(item);
-  }
-  static int Id(Context& context, const Record& record) {
-    return static_cast<int>(PresentationId(context, record.base.definition));
   }
   static std::string_view Material(const Record& record) {
     return record.base.material;
@@ -544,6 +541,9 @@ struct ShieldKind {
     buffer.base = built;
   }
   static void ClearInUse(Record& record) { record.equipped = false; }
+  static std::string_view Definition(const Record& record) {
+    return record.base.definition;
+  }
   static Items::ArmorItem Result(const Record& record) { return record.base; }
   static int Equipped(Context& /*context*/, const Record& record,
                       Items::ItemHandle /*item*/) {
@@ -582,9 +582,6 @@ struct ArmorKind {
   static const Record* Get(const Items::InventoryModel& inventory,
                            Items::ItemHandle item) {
     return inventory.Armor(item);
-  }
-  static int Id(Context& context, const Record& record) {
-    return static_cast<int>(PresentationId(context, record.definition));
   }
   static std::string_view Material(const Record& record) {
     return record.material;
@@ -632,6 +629,9 @@ struct ArmorKind {
   }
   static void Store(Record& buffer, const Record& built) { buffer = built; }
   static void ClearInUse(Record& record) { record.worn_limb = Items::kNotWorn; }
+  static std::string_view Definition(const Record& record) {
+    return record.definition;
+  }
   static Record Result(const Record& record) { return record; }
   static int Equipped(Context& /*context*/, const Record& record,
                       Items::ItemHandle /*item*/) {
@@ -807,30 +807,38 @@ const typename Kind::Record* Ingredient(Context& context, int slot) {
 
 // Steps 0-1: the result row and the two ingredient rows slide in.
 template <typename Kind>
-void ShowCombinationRows(Context& context) {
+bool ShowCombinationRows(Context& context) {
   CombinationState& combination = context.state.combination;
   const typename Kind::Record& buffer = Kind::Buffer(combination);
-  const int result_id = Kind::Id(context, buffer);
-  MenuRow& result =
-      AnimateCombinationResult(context, Kind::kItemType, result_id);
-  if (result_id != 0) {
-    Kind::SetRow(context, result, buffer);
+  const auto definition = Kind::Definition(buffer);
+  auto* result = AnimateCombinationResult(context, Kind::kItemType, definition);
+  if (!result) return false;
+  if (!definition.empty()) {
+    Kind::SetRow(context, *result, buffer);
   }
   for (int slot = 1; slot <= kIngredientCount; ++slot) {
     const typename Kind::Record* record = Ingredient<Kind>(context, slot);
-    MenuRow& row = context.host.SetMenuItem(
-        IngredientPlacement(slot, kIngredientStartX),
-        record == nullptr ? Menu12Text(context, Kind::kEmptyText)
-                          : ItemName(context, Kind::Id(context, *record)));
-    row.state = RowState::kSlideX;
-    row.target0 = kIngredientX;
-    if (record == nullptr) {
-      row.font_color = 1;
+    const auto placement = IngredientPlacement(slot, kIngredientStartX);
+    const auto id = Kind::Ids(combination)[static_cast<std::size_t>(slot - 1)];
+    MenuRow* row = nullptr;
+    if (record) {
+      row = context.host.ItemRows().SetDefinitionRow(placement,
+                                                     Kind::Definition(*record));
+      if (!row) return false;
+      Kind::SetRow(context, *row, *record, id);
     } else {
-      Kind::SetRow(context, row, *record,
-                   Kind::Ids(combination)[static_cast<std::size_t>(slot - 1)]);
+      if (id) {
+        context.host.Refuse("combination row references a missing ingredient");
+        return false;
+      }
+      row = &context.host.SetMenuItem(placement,
+                                      Menu12Text(context, Kind::kEmptyText));
+      row->font_color = 1;
     }
+    row->state = RowState::kSlideX;
+    row->target0 = kIngredientX;
   }
+  return true;
 }
 
 // Cross on the screen: the last chosen ingredient goes back (or, with none,
@@ -857,11 +865,11 @@ int ReturnIngredient(Context& context) {
   row.selected = 1;
   row.font_color = 1;
   const typename Kind::Record& buffer = Kind::Buffer(combination);
-  const int result_id = Kind::Id(context, buffer);
-  MenuRow& result =
-      SetCombinationResultRow(context, Kind::kItemType, result_id);
-  if (result_id != 0) {
-    Kind::SetRow(context, result, buffer);
+  const auto definition = Kind::Definition(buffer);
+  auto* result = SetCombinationResultRow(context, Kind::kItemType, definition);
+  if (!result) return LeaveItemSelection(context, true);
+  if (!definition.empty()) {
+    Kind::SetRow(context, *result, buffer);
   }
   return 0;
 }
@@ -875,7 +883,7 @@ std::span<const std::uint8_t> CombinationMessage(Context& context, int row) {
       Menu12Text(context, Kind::kSelectText);
   const typename Kind::Record* record = nullptr;
   if (row == 0) {
-    if (Kind::Id(context, Kind::Buffer(combination)) != 0) {
+    if (!Kind::Definition(Kind::Buffer(combination)).empty()) {
       record = &Kind::Buffer(combination);
     }
   } else if (row == kOkRow) {
@@ -903,7 +911,7 @@ void ShowCombinationChoice(Context& context, int row) {
   if (types.size() <= static_cast<std::size_t>(kOkRow)) {
     context.host.Refuse("row type buffer shorter than the combination rows");
   } else {
-    types[0] = Kind::Id(context, Kind::Buffer(combination)) < 1 ? 1 : 0;
+    types[0] = Kind::Definition(Kind::Buffer(combination)).empty() ? 1 : 0;
     types[kOkRow] = 1;
   }
   for (int slot = 1; slot <= kIngredientCount; ++slot) {
@@ -1041,7 +1049,7 @@ int CombineIngredients(Context& context) {
   CombinationMenuState& menu = Kind::Menu(combination);
   const auto ids = Kind::Ids(combination);
   if (BuildPreview<Kind>(context) != kBothIngredients || combination.refused ||
-      Kind::Result(Kind::Buffer(combination)).definition.empty()) {
+      Kind::Definition(Kind::Buffer(combination)).empty()) {
     context.host.Refuse("combination without a recipe result");
     menu.step = kCombineChoose;
     return 0;
@@ -1115,9 +1123,8 @@ int UpdateCombinationMenu(Context& context, bool initialize) {
     menu.step = kCombineHeader;
     return 0;
   }
-  const bool ready =
-      ids[0] && ids[1] && !combination.refused &&
-      !Kind::Result(Kind::Buffer(combination)).definition.empty();
+  const bool ready = ids[0] && ids[1] && !combination.refused &&
+                     !Kind::Definition(Kind::Buffer(combination)).empty();
   menu.ok_blink = static_cast<std::uint8_t>(menu.ok_blink + kBlinkStep);
   if (menu.step != kCombineChoose) {
     menu.ok_blink = 0;
@@ -1130,7 +1137,9 @@ int UpdateCombinationMenu(Context& context, bool initialize) {
       InitializeEquipmentHeader(context, Kind::kHeaderText, Kind::kIcon);
       [[fallthrough]];
     case kCombineRows:
-      ShowCombinationRows<Kind>(context);
+      if (!ShowCombinationRows<Kind>(context)) {
+        return LeaveItemSelection(context, true);
+      }
       menu.step = kCombineChoose;
       break;
     case kCombineChoose:
@@ -1451,23 +1460,27 @@ int LoadCombinationRecipes(Context& context, int id) {
 }
 
 // decomp: MENUC.PRG setItemRow (src/MENU/MENUC.PRG/168.c:2704; was _setItemRow)
-MenuRow& SetCombinationResultRow(Context& context, int item_type, int item_id) {
-  MenuRow& row = context.host.SetMenuItem(
-      kResultRow, item_id == 0
-                      ? Menu12Entry(context, item_type + menu12::kNewBladeIndex)
-                      : ItemName(context, item_id));
-  row.selected = 1;
+MenuRow* SetCombinationResultRow(Context& context, int item_type,
+                                 std::string_view definition) {
+  auto* row =
+      definition.empty()
+          ? &context.host.SetMenuItem(
+                kResultRow,
+                Menu12Entry(context, item_type + menu12::kNewBladeIndex))
+          : context.host.ItemRows().SetDefinitionRow(kResultRow, definition);
+  if (row) row->selected = 1;
   return row;
 }
 
 // decomp: MENUC.PRG initItemRow (src/MENU/MENUC.PRG/168.c:2718; was
 // _initItemRow)
-MenuRow& AnimateCombinationResult(Context& context, int item_type,
-                                  int item_id) {
-  MenuRow& row = SetCombinationResultRow(context, item_type, item_id);
-  row.state = RowState::kSlideX;
-  row.target0 = static_cast<std::int16_t>(kResultRow.x);
-  row.x = kOffscreenX;
+MenuRow* AnimateCombinationResult(Context& context, int item_type,
+                                  std::string_view definition) {
+  auto* row = SetCombinationResultRow(context, item_type, definition);
+  if (!row) return nullptr;
+  row->state = RowState::kSlideX;
+  row->target0 = static_cast<std::int16_t>(kResultRow.x);
+  row->x = kOffscreenX;
   return row;
 }
 

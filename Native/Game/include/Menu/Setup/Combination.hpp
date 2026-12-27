@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "Content/WorkshopRecipes.hpp"
@@ -130,12 +131,10 @@ using CombinationResult = std::expected<std::optional<Item>, std::string>;
 // when nothing loads.
 int LoadCombinationRecipes(Context& context, int id);
 // The result row (row 0): the item's name, or "new blade/shield/armor".
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-Framework::MenuRow& SetCombinationResultRow(Context& context, int item_type,
-                                            int item_id);
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-Framework::MenuRow& AnimateCombinationResult(Context& context, int item_type,
-                                             int item_id);
+[[nodiscard]] Framework::MenuRow* SetCombinationResultRow(
+    Context& context, int item_type, std::string_view definition);
+[[nodiscard]] Framework::MenuRow* AnimateCombinationResult(
+    Context& context, int item_type, std::string_view definition);
 void PreviewBladeCombination(Context& context, int selection);
 int SelectCombinationBlade(Context& context, int slot);
 void SetCombinationBladeRow(Context& context, Framework::MenuRow& row,

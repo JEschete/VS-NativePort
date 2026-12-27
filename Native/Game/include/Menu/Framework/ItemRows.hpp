@@ -155,6 +155,10 @@ class ItemRowsHost : public ItemTextHost {
   virtual void DeactivateRow(int row) = 0;
   // SetMenuItem with the text `text` resolves to; null when refused.
   virtual MenuRow* SetMenuItem(const RowPlacement& placement, TextRef text) = 0;
+  virtual MenuRow* SetMenuItemLabel(const RowPlacement& placement,
+                                    std::string_view name_id) = 0;
+  [[nodiscard]] MenuRow* SetDefinitionRow(const RowPlacement& placement,
+                                          std::string_view definition);
 };
 
 // The ITEMNAME/ITEMHELP/MENU12 read: the request a load queued, its
@@ -217,6 +221,19 @@ ItemRowText FormatGemRow(ItemTextHost& host, const Items::GemItem& gem,
                          std::span<std::uint8_t> buffer);
 ItemRowText FormatMiscItemRow(ItemTextHost& host, const Items::MiscItem& misc,
                               std::span<std::uint8_t> buffer);
+
+// Inventory and Status share component layout but use different menu slots.
+struct ComponentSlot {
+  int base;
+  int row;
+  bool slide_in;
+};
+MenuRow* PlaceBladeComponent(ItemRowsHost& host, ComponentSlot slot,
+                             const Items::BladeItem& blade);
+MenuRow* PlaceGripComponent(ItemRowsHost& host, ComponentSlot slot,
+                            const Items::GripItem& grip);
+MenuRow* PlaceGemComponent(ItemRowsHost& host, ComponentSlot slot,
+                           const Items::GemItem* gem, bool shield);
 
 // The weapon detail screen's blade (row 1), grip (row 2) and gem (rows 3-5)
 // rows of the checked weapon; null when the grip has no such gem slot. A

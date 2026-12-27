@@ -24,10 +24,6 @@ constexpr int kTitleBackgroundWidth = 8;
 constexpr int kTitleTarget = 16;
 constexpr int kRowTop = 18;
 constexpr int kHoistedRowX = 155;
-constexpr int kScreenWidth = 320;
-constexpr int kPartWidth = 158;
-constexpr int kGemWidth = 151;
-constexpr int kRowPitch = 16;
 constexpr int kBladeRow = 1;
 constexpr int kGripRow = 2;
 constexpr int kFirstWeaponGem = 3;
@@ -37,10 +33,6 @@ constexpr int kArmorTitle = 11;
 constexpr std::uint8_t kWeaponIcon = 24;
 constexpr std::uint8_t kShieldIcon = 27;
 constexpr std::uint8_t kArmorIcon = 28;
-constexpr std::uint8_t kGemIcon = 22;
-constexpr unsigned kIconShift = 26;
-constexpr unsigned kMaterialShift = 16;
-constexpr std::uint32_t kMaterialMask = 7;
 constexpr int kPrimarySlideIn = 1;
 constexpr int kPrimarySlideOut = 2;
 
@@ -106,107 +98,61 @@ bool ValidComponentRow(Framework::ItemRowsHost& host, int row) {
   return true;
 }
 
-std::optional<Framework::ItemRowText> GemText(Framework::ItemRowsHost& host,
-                                              const Items::EquipmentPart& gem) {
+Framework::MenuRow* PlaceGem(Framework::ItemRowsHost& host,
+                             Framework::ComponentSlot slot,
+                             const Items::EquipmentPart& gem, bool shield) {
   if (Items::HasEquipment(gem)) {
     const auto* inventory = host.Inventory();
     if (inventory == nullptr) {
       host.Refuse("status transition: item definitions are unavailable");
-      return std::nullopt;
+      return nullptr;
     }
     Items::GemItem item{};
     const auto written =
         Items::WriteInventoryGemStats(item, gem, inventory->Items());
     if (!written) {
       host.Refuse(written.error());
-      return std::nullopt;
+      return nullptr;
     }
-    return Framework::FormatGemRow(host, item, host.StringBuffer());
+    return Framework::PlaceGemComponent(host, slot, &item, shield);
   }
-  const auto name = Framework::ItemHelpText(host.HelpText(),
-                                            Framework::item_text::kNoneOffset);
-  if (!name) {
-    host.Refuse("status transition: empty socket text unavailable");
-    return std::nullopt;
-  }
-  return Framework::ItemRowText{.name = name,
-                                .description = Framework::TextRef{},
-                                .row_type = static_cast<std::uint32_t>(kGemIcon)
-                                            << kIconShift};
+  return Framework::PlaceGemComponent(host, slot, nullptr, shield);
 }
 
-Framework::MenuRow* PlaceComponent(Framework::ItemRowsHost& host, int row,
-                                   int width,
-                                   const Framework::ItemRowText& text,
-                                   bool slide_in) {
-  if (!text.name || text.name->source == Framework::TextSource::kEmpty ||
-      text.name->source == Framework::TextSource::kNone ||
-      (text.description &&
-       text.description->source == Framework::TextSource::kEmpty)) {
-    host.Refuse("status transition: component formatting unavailable");
+Framework::MenuRow* PlaceWeaponPart(Framework::ItemRowsHost& host,
+                                    Framework::ComponentSlot placement,
+                                    const Items::WeaponLoadout& weapon) {
+  const auto* inventory = host.Inventory();
+  if (inventory == nullptr) {
+    host.Refuse("status transition: item definitions are unavailable");
     return nullptr;
   }
-  const int menu_row = row + kComponentRowBase;
-  host.DeactivateRow(menu_row);
-  const int x = kScreenWidth - width;
-  auto* item = host.SetMenuItem({.row = menu_row,
-                                 .x = x,
-                                 .y = row * kRowPitch + kRowTop,
-                                 .w = width,
-                                 .background_width = 0},
-                                *text.name);
-  if (item != nullptr) {
-    item->unselectable = static_cast<std::uint8_t>(
-        !text.description ||
-        text.description->source == Framework::TextSource::kNone);
-    if (slide_in) {
-      item->x = kScreenWidth;
-      item->state = Framework::RowState::kSlideX;
-      item->target0 = static_cast<std::int16_t>(x);
-    }
-  }
-  return item;
-}
-
-std::optional<Framework::ItemRowText> WeaponText(
-    Framework::ItemRowsHost& host, int row,
-    const Items::WeaponLoadout& weapon) {
-  if (row == kBladeRow) {
-    const auto* inventory = host.Inventory();
-    if (inventory == nullptr) {
-      host.Refuse("status transition: item definitions are unavailable");
-      return std::nullopt;
-    }
+  if (placement.row == kBladeRow) {
     Items::BladeItem blade{};
     const auto written = Items::WriteInventoryBladeStats(blade, weapon.blade,
                                                          inventory->Items());
     if (!written) {
       host.Refuse(written.error());
-      return std::nullopt;
+      return nullptr;
     }
-    return Framework::FormatBladeRow(host, blade, host.StringBuffer());
+    return Framework::PlaceBladeComponent(host, placement, blade);
   }
-  if (row == kGripRow) {
-    const auto* inventory = host.Inventory();
-    if (inventory == nullptr) {
-      host.Refuse("status transition: item definitions are unavailable");
-      return std::nullopt;
-    }
+  if (placement.row == kGripRow) {
     Items::GripItem grip{};
     const auto written =
         Items::WriteInventoryGripStats(grip, weapon.grip, inventory->Items());
     if (!written) {
       host.Refuse(written.error());
-      return std::nullopt;
+      return nullptr;
     }
-    return Framework::FormatGripRow(host, grip, host.StringBuffer());
+    return Framework::PlaceGripComponent(host, placement, grip);
   }
-  const auto slot = static_cast<std::size_t>(row - kFirstWeaponGem);
+  const auto slot = static_cast<std::size_t>(placement.row - kFirstWeaponGem);
   if (slot >= weapon.gems.size()) {
     host.Refuse("status transition: gem slot outside weapon");
-    return std::nullopt;
+    return nullptr;
   }
-  return GemText(host, weapon.gems[slot]);
+  return PlaceGem(host, placement, weapon.gems[slot], false);
 }
 }  // namespace
 
@@ -317,19 +263,7 @@ Framework::MenuRow* SetWeaponComponentRow(Framework::ItemRowsHost& host,
     host.DeactivateRow(row + kComponentRowBase);
     return nullptr;
   }
-  const auto text = WeaponText(host, row, weapon);
-  if (!text) {
-    return nullptr;
-  }
-  auto* item =
-      PlaceComponent(host, row, row < kFirstWeaponGem ? kPartWidth : kGemWidth,
-                     *text, slide_in);
-  if (item != nullptr) {
-    item->row_icon = static_cast<std::uint8_t>(text->row_type >> kIconShift);
-    item->material = static_cast<std::uint8_t>(
-        (text->row_type >> kMaterialShift) & kMaterialMask);
-  }
-  return item;
+  return PlaceWeaponPart(host, {kComponentRowBase, row, slide_in}, weapon);
 }
 
 // decomp: setShieldRow (src/MENU/MENU4.PRG/120.c:1421; was _setShieldRow);
@@ -349,15 +283,8 @@ Framework::MenuRow* SetShieldGemRow(Framework::ItemRowsHost& host, int row,
     host.Refuse("status transition: gem slot outside shield");
     return nullptr;
   }
-  const auto text = GemText(host, shield.gems[slot]);
-  if (!text) {
-    return nullptr;
-  }
-  auto* item = PlaceComponent(host, row, kGemWidth, *text, slide_in);
-  if (item != nullptr) {
-    item->row_icon = kGemIcon;
-  }
-  return item;
+  return PlaceGem(host, {kComponentRowBase, row, slide_in}, shield.gems[slot],
+                  true);
 }
 
 // decomp: exitEquipmentDetail (src/MENU/MENU4.PRG/120.c:1466; was

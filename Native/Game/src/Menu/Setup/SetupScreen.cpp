@@ -748,18 +748,6 @@ std::span<const std::uint8_t> Menu12Entry(Context& context, int index) {
                                   : Menu12Text(context, offset);
 }
 
-std::span<const std::uint8_t> ItemName(Context& context, int index) {
-  const std::span<const std::uint8_t> names =
-      context.host.ItemRows().NameText();
-  const auto offset = static_cast<std::size_t>(index) * kItemNameRowBytes;
-  if (index < 0 || offset >= names.size()) {
-    context.host.Refuse(
-        std::format("item name {} outside the name table", index));
-    return {};
-  }
-  return names.subspan(offset);
-}
-
 bool CheckReference(Context& context, int reference, std::size_t count,
                     std::string_view table) {
   if (reference < 1 || static_cast<std::size_t>(reference) > count) {
@@ -800,23 +788,6 @@ std::vector<Items::ItemHandle> OrderedItems(Context& context,
     }
   }
   return items;
-}
-
-std::uint32_t PresentationId(Context& context, std::string_view definition) {
-  if (definition.empty()) return 0;
-  const auto& catalog = context.host.Inventory().Items();
-  const auto ref = catalog.Find(definition);
-  const auto* item = ref ? catalog.Get(*ref) : nullptr;
-  if (item == nullptr) {
-    context.host.Refuse(std::format("unknown workshop item '{}'", definition));
-    return 0;
-  }
-  if (!item->legacy_id) {
-    context.host.Refuse(std::format(
-        "workshop item '{}' has no legacy text mapping", definition));
-    return 0;
-  }
-  return *item->legacy_id;
 }
 
 std::uint8_t MaterialIndex(Context& context, std::string_view material) {

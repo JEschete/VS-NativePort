@@ -362,35 +362,30 @@ std::expected<Items::EquipmentPart, std::string> ReadRowPart(
   return part;
 }
 
-// The row SetMenuItem places at the right edge; slides in from the edge.
-MenuRow* PlaceComponentRow(ItemRowsHost& host, int row, int width,
-                           const ItemRowText& text, bool slide_in) {
-  if (width != 0 &&
-      (!text.name || text.name->source == TextSource::kEmpty ||
-       text.name->source == TextSource::kNone ||
-       (text.description && text.description->source == TextSource::kEmpty))) {
-    host.Refuse("item text: component formatting unavailable");
-    return nullptr;
-  }
-  const int menu_row = row + kComponentRowBase;
-  host.DeactivateRow(menu_row);
-  if (width == 0) {
-    return nullptr;
-  }
+MenuRow* PlaceComponentRow(ItemRowsHost& host, ComponentSlot slot, int width,
+                           std::optional<std::string_view> definition) {
   const int x = kScreenWidth - width;
-  MenuRow* item =
-      host.SetMenuItem({.row = menu_row,
-                        .x = x,
-                        .y = (row * kComponentRowPitch) + kComponentRowTop,
-                        .w = width,
-                        .background_width = 0},
-                       text.name.value_or(TextRef{}));
-  if (item == nullptr) {
-    return nullptr;
+  const RowPlacement placement{
+      .row = slot.base + slot.row,
+      .x = x,
+      .y = (slot.row * kComponentRowPitch) + kComponentRowTop,
+      .w = width,
+      .background_width = 0};
+  MenuRow* item = nullptr;
+  if (definition) {
+    item = host.SetDefinitionRow(placement, *definition);
+  } else {
+    const auto none = ItemHelpText(host.HelpText(), item_text::kNoneOffset);
+    if (!none) {
+      host.Refuse("item text: empty socket text unavailable");
+      return nullptr;
+    }
+    host.DeactivateRow(placement.row);
+    item = host.SetMenuItem(placement, *none);
   }
-  item->unselectable = static_cast<std::uint8_t>(
-      !text.description || text.description->source == TextSource::kNone);
-  if (slide_in) {
+  if (!item) return nullptr;
+  item->unselectable = static_cast<std::uint8_t>(!definition);
+  if (slot.slide_in) {
     item->x = kScreenWidth;
     item->state = RowState::kSlideX;
     item->target0 = static_cast<std::int16_t>(x);
@@ -398,29 +393,98 @@ MenuRow* PlaceComponentRow(ItemRowsHost& host, int row, int width,
   return item;
 }
 
-// An empty gem slot's row: ITEMHELP "none" and no description.
-ItemRowText EmptyGemRow() {
-  return {.name = TextRef{.source = TextSource::kHelp,
-                          .offset = item_text::kNoneOffset * kHalfwordBytes},
-          .description = TextRef{.source = TextSource::kNone},
-          .row_type = kGemRowType};
-}
-
-// The gem in a native component socket, or the empty socket's row.
-std::optional<ItemRowText> GemSlotRow(ItemRowsHost& host,
-                                      const Items::InventoryModel& inventory,
-                                      std::optional<std::uint16_t> slot) {
-  if (!slot) {
-    return EmptyGemRow();
+MenuRow* GemSlotRow(ItemRowsHost& host, const Items::InventoryModel& inventory,
+                    ComponentSlot slot, std::optional<std::uint16_t> socket,
+                    bool shield) {
+  const Items::GemItem* gem = nullptr;
+  if (socket) {
+    const auto handle =
+        inventory.HandleAt(Items::InventoryTable::kGem, *socket);
+    gem = handle ? inventory.Gem(*handle) : nullptr;
+    if (!gem) {
+      host.Refuse("item text: the slot's gem is missing");
+      return nullptr;
+    }
   }
-  const auto handle = inventory.HandleAt(Items::InventoryTable::kGem, *slot);
-  const auto* gem = handle ? inventory.Gem(*handle) : nullptr;
-  if (gem == nullptr) {
-    return std::nullopt;
-  }
-  return FormatGemRow(host, *gem, host.StringBuffer());
+  return PlaceGemComponent(host, slot, gem, shield);
 }
 }  // namespace
+
+MenuRow* ItemRowsHost::SetDefinitionRow(const RowPlacement& placement,
+                                        std::string_view definition) {
+  const auto* inventory = Inventory();
+  if (!inventory) {
+    Refuse("item text: no inventory model is bound");
+    return nullptr;
+  }
+  const auto& catalog = inventory->Items();
+  const auto ref = catalog.Find(definition);
+  const auto* item = ref ? catalog.Get(*ref) : nullptr;
+  if (!item) {
+    Refuse("item text: unknown equipment definition");
+    return nullptr;
+  }
+  if (!item->name.empty()) {
+    DeactivateRow(placement.row);
+    return SetMenuItemLabel(placement, item->name);
+  }
+  // Identity-only imports have no catalog label. Never fall back after a
+  // named binding failed to resolve.
+  if (!item->legacy_id ||
+      *item->legacy_id >= NameText().size() / kItemNameRowBytes) {
+    Refuse(
+        "item text: unnamed equipment definition has no legacy text mapping");
+    return nullptr;
+  }
+  DeactivateRow(placement.row);
+  return SetMenuItem(placement,
+                     {.source = TextSource::kNames,
+                      .offset = *item->legacy_id * kItemNameRowBytes});
+}
+
+MenuRow* PlaceBladeComponent(ItemRowsHost& host, ComponentSlot slot,
+                             const Items::BladeItem& blade) {
+  const auto* inventory = host.Inventory();
+  if (!inventory) {
+    host.Refuse("item text: no inventory model is bound");
+    return nullptr;
+  }
+  Items::EquipmentPart part;
+  if (auto read =
+          Items::ReadInventoryBladeStats(part, blade, inventory->Items());
+      !read) {
+    host.Refuse(read.error());
+    return nullptr;
+  }
+  auto* row = PlaceComponentRow(host, slot, kPartRowWidth, blade.definition);
+  if (row) {
+    row->row_icon = part.category;
+    row->material = static_cast<std::uint8_t>(part.material & kRowMaterialMask);
+  }
+  return row;
+}
+
+MenuRow* PlaceGripComponent(ItemRowsHost& host, ComponentSlot slot,
+                            const Items::GripItem& grip) {
+  auto* row = PlaceComponentRow(host, slot, kPartRowWidth, grip.definition);
+  if (row) {
+    row->row_icon = static_cast<std::uint8_t>(grip.category + kGripIconBase);
+    row->material = 0;
+  }
+  return row;
+}
+
+MenuRow* PlaceGemComponent(ItemRowsHost& host, ComponentSlot slot,
+                           const Items::GemItem* gem, bool shield) {
+  auto* row = PlaceComponentRow(
+      host, slot, kGemRowWidth,
+      gem ? std::optional<std::string_view>(gem->definition) : std::nullopt);
+  if (row) {
+    row->row_icon = kShieldGemIcon;
+    if (!shield) row->material = 0;
+  }
+  return row;
+}
 
 std::expected<std::optional<StandaloneItemRow>, std::string> StandaloneRow(
     const Items::InventoryModel& inventory, Items::ItemHandle item) {
@@ -737,8 +801,7 @@ MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row,
     host.Refuse("weapon component row: no such weapon");
     return nullptr;
   }
-  ItemRowText text;
-  int width = kPartRowWidth;
+  const ComponentSlot placement{kComponentRowBase, row, slide_in};
   if (row == kBladeRow) {
     const auto blade_handle =
         inventory->HandleAt(Items::InventoryTable::kBlade, weapon->blade);
@@ -748,42 +811,27 @@ MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row,
       host.Refuse("weapon component row: the weapon's blade is missing");
       return nullptr;
     }
-    text = FormatBladeRow(host, *blade, host.StringBuffer());
-  } else {
-    const auto grip_handle =
-        inventory->HandleAt(Items::InventoryTable::kGrip, weapon->grip);
-    const auto* grip = grip_handle ? inventory->Grip(*grip_handle) : nullptr;
-    if (grip == nullptr) {
-      host.Refuse("weapon component row: the weapon's grip is missing");
-      return nullptr;
-    }
-    const int slot = row - kFirstWeaponGemRow;
-    if (row == kGripRow) {
-      text = FormatGripRow(host, *grip, host.StringBuffer());
-    } else if (slot < grip->gem_capacity) {
-      if (slot < 0 || static_cast<std::size_t>(slot) >= weapon->gems.size()) {
-        host.Refuse("weapon component row: a gem slot past the weapon");
-        return nullptr;
-      }
-      const auto gem = GemSlotRow(host, *inventory,
-                                  weapon->gems[static_cast<std::size_t>(slot)]);
-      if (!gem) {
-        host.Refuse("weapon component row: the slot's gem is missing");
-        return nullptr;
-      }
-      text = *gem;
-      width = kGemRowWidth;
-    } else {
-      width = 0;
-    }
+    return PlaceBladeComponent(host, placement, *blade);
   }
-  MenuRow* item = PlaceComponentRow(host, row, width, text, slide_in);
-  if (item != nullptr) {
-    item->row_icon = static_cast<std::uint8_t>(text.row_type >> kRowIconShift);
-    item->material = static_cast<std::uint8_t>(
-        (text.row_type >> kRowMaterialShift) & kRowMaterialMask);
+  const auto grip_handle =
+      inventory->HandleAt(Items::InventoryTable::kGrip, weapon->grip);
+  const auto* grip = grip_handle ? inventory->Grip(*grip_handle) : nullptr;
+  if (grip == nullptr) {
+    host.Refuse("weapon component row: the weapon's grip is missing");
+    return nullptr;
   }
-  return item;
+  if (row == kGripRow) return PlaceGripComponent(host, placement, *grip);
+  const int slot = row - kFirstWeaponGemRow;
+  if (slot >= grip->gem_capacity) {
+    host.DeactivateRow(row + kComponentRowBase);
+    return nullptr;
+  }
+  if (slot < 0 || static_cast<std::size_t>(slot) >= weapon->gems.size()) {
+    host.Refuse("weapon component row: a gem slot past the weapon");
+    return nullptr;
+  }
+  return GemSlotRow(host, *inventory, placement,
+                    weapon->gems[static_cast<std::size_t>(slot)], false);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_initShieldDetailsRow
@@ -798,27 +846,16 @@ MenuRow* CreateShieldGemRow(ItemRowsHost& host, int row,
     return nullptr;
   }
   const int slot = row - kFirstShieldGemRow;
-  ItemRowText text;
-  int width = 0;
-  if (slot < shield->base.gem_capacity) {
-    if (slot < 0 || static_cast<std::size_t>(slot) >= shield->gems.size()) {
-      host.Refuse("shield gem row: a gem slot past the shield");
-      return nullptr;
-    }
-    const auto gem = GemSlotRow(host, *inventory,
-                                shield->gems[static_cast<std::size_t>(slot)]);
-    if (!gem) {
-      host.Refuse("shield gem row: the slot's gem is missing");
-      return nullptr;
-    }
-    text = *gem;
-    width = kGemRowWidth;
+  if (slot >= shield->base.gem_capacity) {
+    host.DeactivateRow(row + kComponentRowBase);
+    return nullptr;
   }
-  MenuRow* item = PlaceComponentRow(host, row, width, text, slide_in);
-  if (item != nullptr) {
-    item->row_icon = kShieldGemIcon;
+  if (slot < 0 || static_cast<std::size_t>(slot) >= shield->gems.size()) {
+    host.Refuse("shield gem row: a gem slot past the shield");
+    return nullptr;
   }
-  return item;
+  return GemSlotRow(host, *inventory, {kComponentRowBase, row, slide_in},
+                    shield->gems[static_cast<std::size_t>(slot)], true);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_loadItemText

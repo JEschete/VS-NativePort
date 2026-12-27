@@ -128,6 +128,13 @@ class World final : public Framework::ItemRowsHost,
     return Create(placement, text.Address(value),
                   storage.subspan(value.offset));
   }
+  Framework::MenuRow* SetMenuItemLabel(const Framework::RowPlacement& placement,
+                                       std::string_view id) override {
+    labels.at(static_cast<std::size_t>(placement.row)) = id;
+    return refuse_creation ? nullptr
+                           : &rows.at(static_cast<std::size_t>(placement.row));
+  }
+  std::array<std::string, Framework::kRowCount> labels{};
   void DeactivateRow(int row) override {
     EventArgument(Event::kDeactivate, row);
   }

@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Status/DetailTransitions.hpp"
 #include "Menu/StatusTransitionsWorld.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace {
 namespace fixture = vs_test::status_transitions;
@@ -281,6 +283,29 @@ TEST_CASE(
   world.refuse_creation = true;
   CHECK(status::SetWeaponComponentRow(world, 1, weapon, true) == nullptr);
   CHECK(fixture::RowBytes(world.rows[21]) == before);
+}
+
+TEST_CASE("Status resolves a named socket without projecting an item number",
+          "[status-transitions][F02673][named-parts]") {
+  using VS::test_support::InventoryValue;
+  World world;
+  auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      InventoryValue(VS::Content::ItemCatalog::Create({
+          {.id = "gem.star",
+           .kind = VS::Content::ItemKind::kGem,
+           .name = "text.gem.star"},
+      })));
+  world.inventory = InventoryValue(
+      VS::Items::InventoryModel::Create(catalog, VS::Items::kCarriedPolicy));
+  auto shield = fixture::Shield();
+  shield.gems[0].id = 0;
+  shield.gems[0].definition = "gem.star";
+  shield.gems[0].kind = VS::Content::ItemKind::kGem;
+  world.text.names_extent = 0;
+  CHECK(status::SetShieldGemRow(world, 1, shield, true) == &world.rows[21]);
+  CHECK(world.labels[21] == "text.gem.star");
+  CHECK(world.rows[21].unselectable == 0);
+  CHECK(world.text.refusals.empty());
 }
 
 TEST_CASE("F02673 shield gems preserve material while assigning the gem icon",

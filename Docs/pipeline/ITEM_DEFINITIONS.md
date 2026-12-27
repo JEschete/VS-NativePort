@@ -118,6 +118,12 @@ against the staged transfer. Rebuilding or closing a list releases its bindings.
 Inspection resolves the same labels as the visible rows; selecting an item still
 uses the checked handle, not a text ID.
 
+Attached blades, grips and gems use their own definition's `name` in equipment
+details, Status and Setup. The assembled weapon retains its player-assigned
+name. Assembly slots and combination ingredients and results also use the shared
+item label. Only an absent part or result shows the workshop placeholder; a
+missing definition or unresolved named label is an error.
+
 The player model, preview and native save validator resolve the item model and the
 instance material's `appearance` together. Model numbers retained on imported
 instances are not hand selectors for a named model. A blade's combat category

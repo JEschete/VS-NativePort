@@ -462,10 +462,6 @@ struct Context {
 [[nodiscard]] std::size_t Menu12EntryOffset(Context& context, int index);
 [[nodiscard]] std::span<const std::uint8_t> Menu12Entry(Context& context,
                                                         int index);
-// ITEMNAME.BIN from row `index` (24 bytes a row); empty (refused) outside
-// the table.
-[[nodiscard]] std::span<const std::uint8_t> ItemName(Context& context,
-                                                     int index);
 // Whether 1-based `reference` names a slot of a `count`-slot table; refuses
 // (naming `table`) when it does not.
 [[nodiscard]] bool CheckReference(Context& context, int reference,
@@ -474,8 +470,6 @@ struct Context {
                              Items::InventoryTable table);
 [[nodiscard]] std::vector<Items::ItemHandle> OrderedItems(
     Context& context, Items::ItemCategory category);
-[[nodiscard]] std::uint32_t PresentationId(Context& context,
-                                           std::string_view definition);
 [[nodiscard]] std::uint8_t MaterialIndex(Context& context,
                                          std::string_view material);
 // A formatted row's text: the empty text, ITEMHELP or ITEMNAME bytes, the

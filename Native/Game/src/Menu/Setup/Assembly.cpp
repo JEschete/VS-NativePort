@@ -529,59 +529,67 @@ void StartAssembly(Context& context) {
   assembly.step = kAssemblyTitle;
 }
 
+template <typename Part>
+MenuRow* AssemblyPartRow(Context& context, const RowPlacement& placement,
+                         const Part* part, std::size_t placeholder) {
+  if (part) {
+    return context.host.ItemRows().SetDefinitionRow(placement,
+                                                    part->definition);
+  }
+  auto& row =
+      context.host.SetMenuItem(placement, Menu12Text(context, placeholder));
+  row.font_color = 1;
+  return &row;
+}
+
 // Step 1: the weapon, blade, grip and gem rows slide in.
-void ShowAssemblyRows(Context& context, const AssemblyParts& parts) {
+bool ShowAssemblyRows(Context& context, const AssemblyParts& parts) {
   MenuRow& weapon = context.host.SetMenuItem(
       kWeaponRow, Menu12Text(context, menu12::kWeapon));
   weapon.state = RowState::kSlideX;
   weapon.selected = 1;
   weapon.target0 = kWeaponRowX;
-  MenuRow& blade = context.host.SetMenuItem(
-      kBladeRow, parts.blade != nullptr
-                     ? ItemName(context, static_cast<int>(PresentationId(
-                                             context, parts.blade->definition)))
-                     : Menu12Text(context, menu12::kBlades));
-  blade.state = RowState::kSlideX;
-  blade.target0 = kPartRowX;
+  auto* blade =
+      AssemblyPartRow(context, kBladeRow, parts.blade, menu12::kBlades);
+  if (!blade) return false;
+  blade->state = RowState::kSlideX;
+  blade->target0 = kPartRowX;
   if (parts.blade != nullptr) {
-    blade.row_icon = parts.blade->category;
-    blade.material = MaterialIndex(context, parts.blade->material);
-  } else {
-    blade.font_color = 1;
+    blade->row_icon = parts.blade->category;
+    blade->material = MaterialIndex(context, parts.blade->material);
   }
-  MenuRow& grip = context.host.SetMenuItem(
-      kGripRow, parts.grip != nullptr
-                    ? ItemName(context, static_cast<int>(PresentationId(
-                                            context, parts.grip->definition)))
-                    : Menu12Text(context, menu12::kGrips));
-  grip.state = RowState::kSlideX;
-  grip.font_color = parts.grip == nullptr ? 1 : 0;
-  grip.target0 = kPartRowX;
+  auto* grip = AssemblyPartRow(context, kGripRow, parts.grip, menu12::kGrips);
+  if (!grip) return false;
+  grip->state = RowState::kSlideX;
+  grip->target0 = kPartRowX;
   if (parts.grip != nullptr) {
-    grip.row_icon =
+    grip->row_icon =
         static_cast<std::uint8_t>(parts.grip->category + kGripIconBase);
   }
   const AssemblyState& assembly = context.state.assembly;
   for (int i = 0; i < parts.gem_slots; ++i) {
     const auto gem_id = assembly.gems[static_cast<std::size_t>(i)];
     const auto* gem = gem_id ? context.host.Inventory().Gem(*gem_id) : nullptr;
-    MenuRow& row = context.host.SetMenuItem(
-        {.row = kFirstGemRow + i,
-         .x = kGemStartX,
-         .y = ((i + kFirstGemPart) * kRowPitch) + kRowTopY,
-         .w = kGemRowWidth,
-         .background_width = 0},
-        gem != nullptr ? ItemName(context, static_cast<int>(PresentationId(
-                                               context, gem->definition)))
-                       : Menu12Text(context, menu12::kGems));
-    row.state = RowState::kSlideX;
-    row.target0 = kGemRowX;
+    if (gem_id && !gem) {
+      context.host.Refuse("assembly row references a missing gem");
+      return false;
+    }
+    auto* row =
+        AssemblyPartRow(context,
+                        {.row = kFirstGemRow + i,
+                         .x = kGemStartX,
+                         .y = ((i + kFirstGemPart) * kRowPitch) + kRowTopY,
+                         .w = kGemRowWidth,
+                         .background_width = 0},
+                        gem, menu12::kGems);
+    if (!row) return false;
+    row->state = RowState::kSlideX;
+    row->target0 = kGemRowX;
     if (gem != nullptr) {
-      row.row_icon = kGemIcon;
-    } else {
-      row.font_color = 1;
+      row->row_icon = kGemIcon;
     }
   }
+  return true;
 }
 
 // Cross: the last chosen part goes back (or, with none, the screen
@@ -1469,7 +1477,7 @@ int UpdateAssembly(Context& context, bool initialize) {
       }
       break;
     case kAssemblyRows:
-      ShowAssemblyRows(context, parts);
+      if (!ShowAssemblyRows(context, parts)) return CancelAssembly(context);
       assembly.step = kAssemblyChoose;
       break;
     case kAssemblyChoose:

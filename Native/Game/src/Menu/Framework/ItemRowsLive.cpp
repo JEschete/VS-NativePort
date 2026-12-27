@@ -309,6 +309,19 @@ MenuRow* LiveItemRowsHost::SetMenuItem(const RowPlacement& placement,
   return &SetLiveMenuItemText(placement, TextBytes(text));
 }
 
+MenuRow* LiveItemRowsHost::SetMenuItemLabel(const RowPlacement& placement,
+                                            std::string_view name_id) {
+  const auto place = [&](Context& ctx) -> MenuRow* {
+    const auto* catalog = ctx.host.TextCatalog();
+    if (!catalog) {
+      Refuse("item rows: no native text catalog for the item label");
+      return nullptr;
+    }
+    return Framework::SetMenuItemLabel(ctx, placement, *catalog, name_id);
+  };
+  return context_ ? place(*context_) : WithLiveContext(place);
+}
+
 std::span<const std::uint8_t> LiveItemRowsHost::TextBytes(TextRef text) {
   static constexpr std::array<std::uint8_t, 1> kEmpty{Render::kTextTerminator};
   const auto tail = [&text](std::span<const std::uint8_t> table) {

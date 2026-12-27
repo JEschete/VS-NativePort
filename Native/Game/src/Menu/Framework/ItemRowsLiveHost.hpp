@@ -41,6 +41,8 @@ class LiveItemRowsHost final : public ItemRowsHost {
   [[nodiscard]] std::span<std::uint8_t> StringBuffer() override;
   void DeactivateRow(int row) override;
   MenuRow* SetMenuItem(const RowPlacement& placement, TextRef text) override;
+  MenuRow* SetMenuItemLabel(const RowPlacement& placement,
+                            std::string_view name_id) override;
 
   // The bytes `text` names, including a checked current weapon name.
   [[nodiscard]] std::span<const std::uint8_t> TextBytes(TextRef text);

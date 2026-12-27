@@ -224,6 +224,13 @@ class FakeRows final : public fw::ItemRowsHost {
     row = {};
     return &row;
   }
+  fw::MenuRow* SetMenuItemLabel(const fw::RowPlacement& placement,
+                                std::string_view id) override {
+    labels.emplace_back(placement.row, id);
+    if (refuse_rows) return nullptr;
+    row = {};
+    return &row;
+  }
 
   std::vector<std::uint8_t> help;
   std::vector<std::uint8_t> names;
@@ -237,6 +244,7 @@ class FakeRows final : public fw::ItemRowsHost {
   std::array<std::uint8_t, fw::kRowDescriptionBufferBytes> buffer{};
   std::vector<std::string> placements;
   std::vector<TextRef> row_texts;
+  std::vector<std::pair<int, std::string>> labels;
   fw::MenuRow row;
   bool refuse_rows = false;
   std::vector<std::string> refusals;
@@ -866,6 +874,59 @@ TEST_CASE("Assembled weapon class text does not require blade or grip aliases",
 
 items::ItemHandle AddSampleWeapon(FakeRows& fake) {
   return Required(fake.inventory.Deliver(Weapon()));
+}
+
+void BindNamedParts(FakeRows& fake) {
+  using VS::Content::ItemKind;
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      Required(VS::Content::ItemCatalog::Create({
+          {.id = "blade.item-5",
+           .kind = ItemKind::kBlade,
+           .name = "text.blade",
+           .model = "model.weapon.battle-axe"},
+          {.id = "grip.item-100", .kind = ItemKind::kGrip, .name = "text.grip"},
+          {.id = "shield.item-127",
+           .kind = ItemKind::kShield,
+           .name = "text.shield",
+           .model = "model.weapon.buckler"},
+          {.id = "gem.item-262", .kind = ItemKind::kGem, .name = "text.gem"},
+      })));
+  fake.inventory =
+      Required(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
+  fake.loaded = false;
+}
+
+TEST_CASE("Named weapon components need neither original item table",
+          "[menu][menu-rows-details][named-parts]") {
+  FakeRows fake;
+  BindNamedParts(fake);
+  const auto handle = AddSampleWeapon(fake);
+  REQUIRE(fw::CreateWeaponComponentRow(fake, 1, handle, true));
+  CHECK(fake.row.material == 3);
+  CHECK(fake.row.target0 == 162);
+  REQUIRE(fw::CreateWeaponComponentRow(fake, 2, handle, false));
+  CHECK(fake.row.row_icon == 13);
+  REQUIRE(fw::CreateWeaponComponentRow(fake, 3, handle, false));
+  CHECK(fake.row.unselectable == 0);
+  CHECK(fake.labels ==
+        std::vector<std::pair<int, std::string>>{
+            {11, "text.blade"}, {12, "text.grip"}, {13, "text.gem"}});
+  CHECK(fake.refusals.empty());
+}
+
+TEST_CASE("A named shield gem uses its socket and a refused label stays absent",
+          "[menu][menu-rows-details][named-parts]") {
+  FakeRows fake;
+  BindNamedParts(fake);
+  const auto handle = Required(fake.inventory.Deliver(Shield()));
+  REQUIRE(fw::CreateShieldGemRow(fake, 1, handle, true));
+  CHECK(fake.row.row_icon == 22);
+  CHECK(fake.row.target0 == 169);
+  CHECK(fake.labels ==
+        std::vector<std::pair<int, std::string>>{{11, "text.gem"}});
+  fake.refuse_rows = true;
+  CHECK_FALSE(fw::CreateShieldGemRow(fake, 1, handle, false));
+  CHECK(fake.row_texts.empty());
 }
 
 TEST_CASE("Weapon component rows place the blade and grip",
