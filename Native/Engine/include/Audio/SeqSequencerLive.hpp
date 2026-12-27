@@ -10,9 +10,8 @@ struct SeqChannel;
 // Binds the typed sequencer (SequencerCore.cpp in src\Audio\Seq) to the live
 // driver: the music and sound-effect channel tables, the active, primary and
 // secondary music layers, the voice scheduler and the driver's latches, slides
-// and tick costs. A channel step reads its program only from the memory the
-// program lies in (LiveChannelProgram); a step that would read outside it is
-// refused, reported once per power of two, and finishes the channel.
+// and tick costs. Native channels retain the program and use event indices.
+// The source comparison path bounds byte reads by LiveChannelProgram.
 namespace VS::Audio::Seq {
 // func_8001A8D8: runs the channel's commands up to its next note and starts
 // it. `channel_bit` is the channel's bit in its layer's or the voice

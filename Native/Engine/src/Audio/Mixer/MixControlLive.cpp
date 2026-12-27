@@ -28,6 +28,7 @@
 #include "Audio/SeqMusicSequenceLive.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SeqSequencer.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/TickTimer.hpp"
@@ -172,7 +173,10 @@ void StoreCommandState(const CommandState& state) {
   VS::Audio::Cutscene::streamState.voice_mask =
       static_cast<int>(state.stream_voices);
   VS::Audio::Cutscene::streamState.control_flags = state.stream_control_flags;
-  if (!state.music_queued) VS::Audio::Seq::pendingMusicData.param1 = 0;
+  if (!state.music_queued) {
+    VS::Audio::Seq::pendingMusicData.param1 = 0;
+    LiveSequences().pending.reset();
+  }
 }
 
 class LiveControlHost final : public ControlHost {
@@ -440,6 +444,14 @@ class LiveDispatchHost final : public DispatchHost {
   }
 
   std::optional<AkaoHeader> SequenceAt(ArgumentSlot slot) override {
+    if (const auto cue = MusicForCommand(ArgumentWord(Argument(slot)))) {
+      if (!cue->program.music) {
+        Refuse(CommandRefusal::kSequenceUnreadable);
+        return std::nullopt;
+      }
+      const auto& music = *cue->program.music;
+      return AkaoHeader{music.sequence_id, music.reverb_mode};
+    }
     std::uint8_t* const start = Sequence(slot);
     if (start == nullptr) {
       if (ArgumentWord(Argument(slot)) != 0) {
@@ -465,6 +477,8 @@ class LiveDispatchHost final : public DispatchHost {
   void QueueFirstSequence() override {
     VS::Audio::Seq::pendingMusicData.param1 =
         ArgumentWord(VS::Audio::Driver::commandArguments.first);
+    LiveSequences().pending =
+        MusicForCommand(VS::Audio::Seq::pendingMusicData.param1);
   }
 
   void ReplaceFirstArgument(std::uint32_t music_id) override {
@@ -473,8 +487,12 @@ class LiveDispatchHost final : public DispatchHost {
 
   void LoadSequence(DispatchState& state, ArgumentSlot slot) override {
     StoreDispatch(state);
-    Seq::LiveLoadMusicSequence(
-        reinterpret_cast<VS::Audio::AkaoSequenceFile*>(Sequence(slot)));
+    if (const auto cue = MusicForCommand(ArgumentWord(Argument(slot)))) {
+      Seq::LiveStartMusicProgram(cue);
+    } else {
+      Seq::LiveLoadMusicSequence(
+          reinterpret_cast<VS::Audio::AkaoSequenceFile*>(Sequence(slot)));
+    }
     state = LoadDispatch();
   }
 
@@ -482,6 +500,7 @@ class LiveDispatchHost final : public DispatchHost {
   // channels (0x2200 bytes); the native records are copied whole.
   void SaveActiveLayer(DispatchState& state) override {
     StoreDispatch(state);
+    LiveSequences().saved = LiveSequences().playing;
     std::copy_n(std::data(VS::Audio::Seq::musicChannels),
                 Seq::kMusicChannelCount,
                 std::data(VS::Audio::Seq::savedMusicChannels));

@@ -144,6 +144,7 @@
     <ClCompile Include="src\Audio\Seq\SeqVoiceCommandsLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Audio\SequenceSlots.cpp" />
     <ClCompile Include="src\Audio\Sfx.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -421,6 +422,7 @@
     <ClInclude Include="include\Audio\SeqSequencer.hpp" />
     <ClInclude Include="include\Audio\SeqSequencerLive.hpp" />
     <ClInclude Include="include\Audio\SequencePlayer.hpp" />
+    <ClInclude Include="include\Audio\SequenceSlots.hpp" />
     <ClInclude Include="include\Audio\SeqVoiceCommands.hpp" />
     <ClInclude Include="include\Audio\SeqVoiceCommandsLive.hpp" />
     <ClInclude Include="include\Audio\Sfx.hpp" />

@@ -26,8 +26,8 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/Seq/Sequencer.hpp"
 #include "Audio/SeqRecordsLive.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
-#include "Audio/SoundSlotsLive.hpp"
 #include "Audio/SoundState.hpp"
 #include "Audio/VoiceOutputLive.hpp"
 #include "Battle/AbilityState.hpp"
@@ -192,7 +192,7 @@ inline bool PagesHoldPalette(const VS::Content::NativeImage& image, int x,
 
 // Requires an idle game-clear owner and an unused disc queue. All services are
 // production implementations; the results images load from the extracted
-// data, and only the music request's payload/completion is controlled.
+// data, and the music is loaded from its real sequence document.
 class Fixture {
  private:
   SavedModuleData saved_module_data_;
@@ -215,6 +215,7 @@ class Fixture {
       VS::Content::discDriveState, VS::Render::legacyDrawEnvironments>
       saved_;
   SavedRuntime saved_runtime_;
+  audio::SequenceSlots saved_sequences_ = audio::LiveSequences();
   // The music loader names its file through the extracted data's catalog, and
   // the results screens load their converted images from it.
   content::DataStore::ScopedOverride store_;
@@ -223,7 +224,7 @@ class Fixture {
   static constexpr std::size_t kArenaBytes = std::size_t{256} * 1024;
   static constexpr int kMusicSlot = 2;
   static constexpr std::size_t kMusicIndex = kMusicSlot - 1;
-  static constexpr std::uint16_t kSequenceId = 128;
+  static constexpr std::uint16_t kSequenceId = 129;
   std::vector<std::byte> arena = std::vector<std::byte>(kArenaBytes);
   memory::ScopedLiveGameHeap heap{arena};
   VS::Battle::Actor actor{};
@@ -257,6 +258,7 @@ class Fixture {
   ~Fixture() {
     CHECK(results::CleanupLiveGameClearOwnedState(screen.resources));
     ReleaseMusic();
+    audio::LiveSequences() = std::move(saved_sequences_);
     content::InitializeLiveDiscQueue();
   }
   Fixture(const Fixture&) = delete;
@@ -273,89 +275,29 @@ class Fixture {
                               320, 240);
   }
 
-  // The actual music loader allocates this request and high-heap destination.
-  // Supply a bounded one-channel AKAO fixture, not a physical-disc I/O claim.
   void CompleteMusicLoad() {
-    auto* const request = VS::Audio::soundState.music_requests[kMusicIndex];
-    REQUIRE(request != nullptr);
-    REQUIRE(content::LiveDiscRequestGeneration(request) != 0);
-    REQUIRE(request->state == VS::Content::DiscRequestState::kEnqueued);
-    void* const data = VS::Audio::soundState.music_data[kMusicIndex];
-    REQUIRE(request->destination == data);
-    const auto capacity = memory::LivePayloadCapacity(data);
-    REQUIRE(capacity.has_value());
-    constexpr std::size_t kProgram = 0x44;
-    REQUIRE(*capacity >= kProgram + sizeof(VS::Audio::Seq::kIdleProgram));
-    std::span bytes(static_cast<std::byte*>(data), *capacity);
-    std::ranges::fill(bytes, std::byte{0});
-    const auto put = [&](std::size_t at, auto value) {
-      std::memcpy(bytes.subspan(at, sizeof(value)).data(), &value,
-                  sizeof(value));
-    };
-    put(0, std::uint32_t{0x4F414B41});
-    put(4, kSequenceId);
-    put(6, static_cast<std::uint16_t>(kProgram + 4));
-    put(8, static_cast<std::uint16_t>(VS::Audio::Driver::OutputReverbMode()));
-    put(0x20, std::uint32_t{1});
-    put(0x40, std::uint16_t{4});
-    put(kProgram, VS::Audio::Seq::kIdleProgram);
-    REQUIRE(VS::Content::discRequestCounts.waiting > 0);
-    request->state = VS::Content::DiscRequestState::kLoaded;
-    --VS::Content::discRequestCounts.waiting;
+    const auto& slot = audio::LiveSequences().music.at(kMusicIndex);
+    REQUIRE(slot.owner);
+    REQUIRE(slot.owner->program.music);
+    REQUIRE(VS::Audio::soundState.music_requests[kMusicIndex] == nullptr);
+    CHECK(VS::Content::discRequestCounts.waiting == 0);
+    CHECK(audio::LivePollMusicLoads() == audio::kLoadInFlight);
+    audio::AdvanceSequenceLoads();
+    CHECK(audio::LivePollMusicLoads() == audio::kLoadInFlight);
+    audio::AdvanceSequenceLoads();
+    REQUIRE(audio::LivePollMusicLoads() == audio::kLoadIdle);
   }
 
   void ReleaseMusic() {
     for (std::size_t index = 0; index < audio::kMusicSlotCount; ++index) {
-      void* const data = VS::Audio::soundState.music_data[index];
-      const auto request =
-          audio::LiveBankRequest(VS::Audio::soundState.music_requests[index]);
-      auto* const queued = request.mark == audio::RequestMark::kActive
-                               ? audio::LiveRequestSlot(request)
-                               : nullptr;
-      const auto generation =
-          queued != nullptr ? content::LiveDiscRequestGeneration(queued) : 0;
-      const bool owns_request = generation != 0 && queued->destination == data;
-      const auto capacity = memory::LivePayloadCapacity(data);
-      if (capacity.has_value()) {
-        CHECK(content::CancelLiveDiscWrites(
-            {static_cast<std::byte*>(data), *capacity}));
-      } else if (data != nullptr) {
-        CancelDiscardedMusicWrites(data);
-      }
-      if (owns_request &&
-          content::LiveDiscRequestGeneration(queued) == generation) {
-        content::ReleaseLiveDiscRequest(queued);
-      }
-      VS::Audio::soundState.music_requests[index] = nullptr;
-      if (data == nullptr) continue;
-      const int slot = static_cast<int>(index + 1);
-      if (capacity.has_value()) {
-        CHECK(audio::LiveFreeMusicSlot(slot) == 1);
-      } else {
-        // A production bulk heap reset may already have discarded this block.
-        // Stop the sequencer without trying to free an obsolete allocation.
-        CHECK(audio::LiveStopMusicSlotPlayback(slot) == 1);
-        VS::Audio::soundState.music_data[index] = nullptr;
-        VS::Audio::soundState.music_ids[index] = 0;
-      }
+      if (!audio::LiveSequences().music.at(index).owner) continue;
+      CHECK(audio::LiveFreeMusicSlot(static_cast<int>(index + 1)) == 1);
+      CHECK_FALSE(audio::LiveSequences().music.at(index).owner);
+      CHECK(VS::Audio::soundState.music_requests[index] == nullptr);
     }
   }
 
  private:
-  void CancelDiscardedMusicWrites(void* data) {
-    // The backing arena survives its heap metadata, including pending writes.
-    const auto address = reinterpret_cast<std::uintptr_t>(data);
-    const auto base = reinterpret_cast<std::uintptr_t>(arena.data());
-    const bool still_backed = address >= base && address - base < arena.size();
-    CHECK(still_backed);
-    if (still_backed) {
-      CHECK(content::CancelLiveDiscWrites(
-          std::span(arena).subspan(address - base, 1)));
-    } else {
-      content::CancelLiveDiscRead(data);
-    }
-  }
-
   void InitializeMusic() {
     std::ifstream stream(R"(Native\data\disc\SLUS_010.40)", std::ios::binary);
     REQUIRE(stream.good());
@@ -368,6 +310,7 @@ class Fixture {
     REQUIRE(idle != entries.end());
     REQUIRE(std::string_view(idle->module) == "SLUS_010.40");
     REQUIRE(content::CopyModuleDataEntry(*idle, image));
+    audio::LiveSequences() = {};
     VS::Audio::soundState = {};
     VS::Audio::soundState.playing_music_handle = audio::kNoMusicHandle;
     std::ranges::fill(VS::Audio::soundState.music_handles,

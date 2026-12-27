@@ -1,9 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for Music.hpp: the slot record (vs_main_soundData), the asset
 // catalog's music table (the original's _musicLBAs and _musicFileSizes, #47),
-// the disc request queue, the high
-// end of the game heap, the playback front end, the sound control requests
-// and the zone context's music switch (D_800F18B0).
+// the published sequence programs, the playback front end, the sound control
+// requests and the zone context's music switch (D_800F18B0).
 #include "Audio/MusicLive.hpp"
 
 #include <bit>
@@ -11,16 +10,20 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <utility>
 
 #include "Audio/Music.hpp"
 #include "Audio/SeqRecordsLive.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundBanks.hpp"
 #include "Audio/SoundControl.hpp"
 #include "Audio/SoundControlLive.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/SoundSlotsLive.hpp"
 #include "Audio/SoundState.hpp"
-#include "Content/CdDrive.hpp"
+#include "Content/AssetCatalog.hpp"
+#include "Content/DataStore.hpp"
+#include "Core/Log.hpp"
 #include "Core/Runtime.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -92,25 +95,48 @@ class LiveMusic final : public MusicHost {
     state.music_requests[index] = LiveRequestSlot(slot.request);
   }
 
-  std::optional<Content::DiscFileExtent> MusicFile(std::int32_t id) override {
-    return LiveAudioFile(AudioFileTable::kMusic, id);
+  bool PrepareMusic(std::int32_t id) override {
+    const auto* store = Content::DataStore::Get();
+    const auto* catalog = store ? store->Catalog() : nullptr;
+    if (!catalog || id < 0 || id >= kMusicFileCount) {
+      Refuse(MusicRefusal::kMusicFileOutOfRange);
+      return false;
+    }
+    const auto* record = catalog->Record(
+        catalog->Audio().music.at(static_cast<std::size_t>(id)));
+    if (!record) {
+      Refuse(MusicRefusal::kMusicFileOutOfRange);
+      return false;
+    }
+    auto cue = Content::LoadAudioSequenceForSource(
+        *store, record->provenance.disc_path);
+    if (!cue || !(*cue)->program.music) {
+      Core::LogError("audio", "music {}: {}", id,
+                     cue ? "expected a music sequence" : cue.error());
+      return false;
+    }
+    prepared_ = std::move(*cue);
+    return true;
+  }
+
+  void BindMusic(std::size_t index, MusicSlot& music) override {
+    music.data = LiveBankBuffer(prepared_.get());
+    music.request = {};
+    LiveSequences().music.at(index) = {std::move(prepared_),
+                                       kSequenceLoadUpdates};
+  }
+
+  std::int32_t PollMusic(std::size_t index) override {
+    return LiveSequences().music.at(index).loading_updates ? kLoadInFlight
+                                                           : kLoadIdle;
   }
 
   std::uint32_t StartMusic(BankBuffer music) override {
     return Playback::LiveStartMusic(LiveBufferPointer(music));
   }
 
-  BankBuffer AllocateBuffer(std::int32_t bytes) override {
-    return AllocateLiveSlotBuffer(bytes);
-  }
-
   std::uint32_t QueueMusicTransition(BankBuffer music) override {
     return Playback::LiveQueueMusicTransition(LiveBufferPointer(music));
-  }
-
-  std::optional<DiscRequestRef> AllocateRequest(
-      const Content::DiscFileExtent& file) override {
-    return AllocateLiveSlotRequest(file);
   }
 
   std::uint32_t CrossfadeMusic(BankBuffer music, std::uint32_t fade_ticks,
@@ -119,33 +145,16 @@ class LiveMusic final : public MusicHost {
                                         target_volume);
   }
 
-  void EnqueueRequest(DiscRequestRef request, BankBuffer destination) override {
-    EnqueueLiveSlotRequest(request, destination);
-  }
-
   void StopMusic(std::uint32_t handle) override {
     Playback::LiveStopMusic(handle);
-  }
-
-  DiscRequestRef CompleteRefusedRequest(const Content::DiscFileExtent& file,
-                                        BankBuffer destination) override {
-    return CompleteLiveRefusedSlotRequest(file, destination);
   }
 
   std::int32_t MusicVolume(std::uint32_t handle) override {
     return Playback::LiveMusicVolume(handle);
   }
 
-  Content::DiscRequestState RequestState(DiscRequestRef request) override {
-    return LiveSlotRequestState(request);
-  }
-
   std::int32_t MusicPosition() override {
     return Playback::LiveMusicPosition();
-  }
-
-  void ReleaseRequest(DiscRequestRef request) override {
-    ReleaseLiveSlotRequest(request);
   }
 
   void SaveMusicState() override { Playback::LiveSaveMusicState(); }
@@ -158,7 +167,15 @@ class LiveMusic final : public MusicHost {
         std::bit_cast<void*>(static_cast<std::intptr_t>(threshold)));
   }
 
-  void FreeBuffer(BankBuffer buffer) override { FreeLiveSlotBuffer(buffer); }
+  void FreeBuffer(BankBuffer buffer) override {
+    for (auto& slot : LiveSequences().music) {
+      if (slot.owner && LiveBankBuffer(slot.owner.get()) == buffer) {
+        slot = {};
+        return;
+      }
+    }
+    Seq::ReportRefusal(operation_, "music slot has no program owner");
+  }
 
   void FadeMusicVolume(std::uint32_t handle, Control::Fade fade) override {
     Control::LiveFadeMusicVolume(handle, fade.ticks, fade.target);
@@ -187,6 +204,7 @@ class LiveMusic final : public MusicHost {
   }
 
  private:
+  Content::AudioSequenceOwner prepared_;
   const char* operation_;
 };
 }  // namespace

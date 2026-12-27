@@ -10,11 +10,10 @@
 #include "Content/CdDrive.hpp"
 
 // The music slots (func_80044D94 through vs_main_stopMusic, SLUS_010.40
-// main.c:9490-9790): four slots, numbered from 1, each holding a music file
-// loaded from the disc into the high end of the game heap, and the slot whose
-// music is playing. The slot record (vs_main_soundData), the music file
-// table, the disc requests, the heap, the playback front end and the sound
-// control requests go through MusicHost. Also the zone's music switch
+// main.c:9490-9790): four slots, numbered from 1, and the slot whose music
+// is playing. Validate a replacement before releasing its predecessor.
+// MusicHost owns the actual programs and the playback requests.
+// Also the zone's music switch
 // (func_8007BE10, BATTLE.PRG 146C.c:8579).
 namespace VS::Audio {
 // The music file table's entries (_musicLBAs and _musicFileSizes, 800 bytes
@@ -62,21 +61,11 @@ class MusicHost {
   virtual void StoreMusic(std::size_t index, const MusicSlot& slot) = 0;
   virtual MusicPlayback Playback() = 0;
   virtual void StorePlayback(const MusicPlayback& playback) = 0;
-  // The music file table; nullopt for an id past it.
-  virtual std::optional<Content::DiscFileExtent> MusicFile(std::int32_t id) = 0;
-
-  // The disc request queue (SoundBankHost's).
-  virtual std::optional<DiscRequestRef> AllocateRequest(
-      const Content::DiscFileExtent& file) = 0;
-  virtual void EnqueueRequest(DiscRequestRef request,
-                              BankBuffer destination) = 0;
-  virtual DiscRequestRef CompleteRefusedRequest(
-      const Content::DiscFileExtent& file, BankBuffer destination) = 0;
-  virtual Content::DiscRequestState RequestState(DiscRequestRef request) = 0;
-  virtual void ReleaseRequest(DiscRequestRef request) = 0;
+  virtual bool PrepareMusic(std::int32_t id) = 0;
+  virtual void BindMusic(std::size_t index, MusicSlot& slot) = 0;
+  virtual std::int32_t PollMusic(std::size_t index) = 0;
   // vs_main_updatePlayTimeAndLoading(0).
   virtual void WaitFrame() = 0;
-  virtual BankBuffer AllocateBuffer(std::int32_t bytes) = 0;
   virtual void FreeBuffer(BankBuffer buffer) = 0;
 
   // The playback front end (SoundPlayback.hpp): the started music's handle,
@@ -102,6 +91,28 @@ class MusicHost {
 
   virtual void Diagnose(std::uint32_t code) = 0;
   virtual void Refuse(MusicRefusal refusal) = 0;
+};
+
+// Queue-backed host for source playback comparisons. The live catalog host
+// has no disc or heap interface.
+class QueuedMusicHost : public MusicHost {
+ public:
+  bool PrepareMusic(std::int32_t id) final;
+  void BindMusic(std::size_t index, MusicSlot& slot) final;
+  std::int32_t PollMusic(std::size_t index) final;
+  virtual std::optional<Content::DiscFileExtent> MusicFile(std::int32_t id) = 0;
+  virtual std::optional<DiscRequestRef> AllocateRequest(
+      const Content::DiscFileExtent& file) = 0;
+  virtual void EnqueueRequest(DiscRequestRef request,
+                              BankBuffer destination) = 0;
+  virtual DiscRequestRef CompleteRefusedRequest(
+      const Content::DiscFileExtent& file, BankBuffer destination) = 0;
+  virtual Content::DiscRequestState RequestState(DiscRequestRef request) = 0;
+  virtual void ReleaseRequest(DiscRequestRef request) = 0;
+  virtual BankBuffer AllocateBuffer(std::int32_t bytes) = 0;
+
+ private:
+  std::optional<Content::DiscFileExtent> prepared_;
 };
 
 // func_8007BE10: stores the zone's music switch and returns it.

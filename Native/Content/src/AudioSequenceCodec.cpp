@@ -11,11 +11,27 @@
 #include <utility>
 #include <vector>
 
-#include "Extract/AudioSequenceConversion.hpp"
-#include "Extract/ConverterBatch.hpp"
+#include "Content/AudioSequenceImport.hpp"
+#include "Content/JsonText.hpp"
+#include "Content/SourceBytes.hpp"
 
-namespace VS::Extract {
+namespace VS::Content {
 namespace {
+using Kind = SequenceSource;
+using Json = JsonDocument;
+constexpr std::string_view kImportSchema = "vs.sequence-import";
+struct SourceName {
+  Kind kind;
+  std::string_view name;
+};
+constexpr auto kKinds = std::to_array<SourceName>({
+    {Kind::kMusic, "music"},
+    {Kind::kShared, "shared"},
+    {Kind::kShortShared, "short_shared"},
+    {Kind::kBank, "bank"},
+    {Kind::kEffect, "effect"},
+});
+
 using Op = Core::SequenceOp;
 using Event = Core::SequenceEvent;
 using Bytes = std::span<const std::byte>;
@@ -538,10 +554,9 @@ Result<std::vector<std::size_t>> Positions(const Core::SequenceProgram& program,
 }
 }  // namespace
 
-Result<ImportedSequence> ImportAudioSequence(Bytes bytes,
-                                             Content::SequenceSource source,
+Result<ImportedSequence> ImportAudioSequence(Bytes bytes, SequenceSource source,
                                              std::string_view id) {
-  auto directory = Content::DecodeSequenceDirectory(bytes, source);
+  auto directory = DecodeSequenceDirectory(bytes, source);
   if (!directory) {
     return std::unexpected(std::format("{}: {}", id, directory.error()));
   }
@@ -555,7 +570,7 @@ Result<ImportedSequence> ImportAudioSequence(Bytes bytes,
 }
 
 Result<std::vector<std::byte>> RebuildAudioSequence(
-    const Content::AudioSequence& sequence, const SequenceImport& original) {
+    const AudioSequence& sequence, const SequenceImport& original) {
   const auto& program = sequence.program;
   auto offsets = Positions(program, original);
   if (!offsets) return std::unexpected(sequence.id + ": " + offsets.error());
@@ -572,8 +587,7 @@ Result<std::vector<std::byte>> RebuildAudioSequence(
     return std::unexpected(sequence.id + ": track outside program");
   }
   auto bytes = original.layout;
-  if (auto written =
-          Content::WriteSequenceDirectory(bytes, original.source, directory);
+  if (auto written = WriteSequenceDirectory(bytes, original.source, directory);
       !written) {
     return std::unexpected(sequence.id + ": " + written.error());
   }
@@ -596,4 +610,65 @@ Result<std::vector<std::byte>> RebuildAudioSequence(
   }
   return bytes;
 }
-}  // namespace VS::Extract
+std::string FormatSequenceImport(const SequenceImport& original,
+                                 std::string_view id) {
+  auto ranges = Json::array();
+  for (const auto& range : original.ranges) {
+    ranges.push_back({{"offset", range.offset},
+                      {"events", range.count},
+                      {"bytes", range.bytes}});
+  }
+  const auto kind =
+      std::ranges::find(kKinds, original.source, &SourceName::kind);
+  return FormatJsonText(
+             {{"schema", kImportSchema},
+              {"schema_version", 1},
+              {"id", id},
+              {"kind", kind == kKinds.end() ? std::string_view{} : kind->name},
+              {"layout", source_bytes::Hex(original.layout)},
+              {"ranges", std::move(ranges)}}) +
+         "\n";
+}
+
+Result<SequenceImport> ParseSequenceImport(std::span<const std::byte> bytes,
+                                           std::string_view id) {
+  auto json = ParseJsonText(bytes, id);
+  if (!json) return std::unexpected(json.error());
+  JsonMembers fields(*json, std::string(id));
+  if (auto checked = CheckJsonSchema(fields, id, kImportSchema, 1); !checked) {
+    return std::unexpected(checked.error());
+  }
+  if (auto only = fields.Only(
+          {"schema", "schema_version", "id", "kind", "layout", "ranges"});
+      !only) {
+    return std::unexpected(only.error());
+  }
+  auto name = fields.String("kind");
+  if (!name) return std::unexpected(name.error());
+  const auto kind = std::ranges::find(kKinds, *name, &SourceName::name);
+  auto layout = fields.String("layout");
+  auto ranges = fields.Find("ranges");
+  if (fields.String("id") != id || kind == kKinds.end() || !layout || !ranges ||
+      !ranges->is_array()) {
+    return std::unexpected(std::string(id) + ": invalid sequence provenance");
+  }
+  auto decoded = source_bytes::Unhex(*layout);
+  if (!decoded) {
+    return std::unexpected(fields.Where("layout") + ": invalid hex");
+  }
+  SequenceImport result{kind->kind, std::move(*decoded), {}};
+  for (const auto& entry : *ranges) {
+    JsonMembers range(entry, fields.Where("ranges"));
+    auto offset = range.Unsigned("offset", result.layout.size());
+    auto count = range.Unsigned("events", result.layout.size());
+    auto length = range.Unsigned("bytes", result.layout.size());
+    if (!range.Only({"offset", "events", "bytes"}) || !offset || !count ||
+        !length || *length > result.layout.size() - *offset) {
+      return std::unexpected(fields.Where("ranges") + ": invalid extent");
+    }
+    result.ranges.push_back({*offset, *count, *length});
+  }
+  return result;
+}
+
+}  // namespace VS::Content

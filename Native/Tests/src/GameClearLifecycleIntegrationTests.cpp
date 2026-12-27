@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Audio/MusicLive.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
@@ -140,15 +141,17 @@ TEST_CASE("Game-clear music entry loads and plays the selected track",
   CHECK(static_cast<unsigned char>(VS::Audio::soundState.music_ids[kSlot]) ==
         131);
   REQUIRE(VS::Audio::soundState.music_data[kSlot] != nullptr);
-  REQUIRE(VS::Audio::soundState.music_requests[kSlot] != nullptr);
-  CHECK(content::LiveDiscRequestGeneration(
-            VS::Audio::soundState.music_requests[kSlot]) != 0);
+  CHECK(VS::Audio::soundState.music_requests[kSlot] == nullptr);
+  const auto& pending = VS::Audio::LiveSequences().music.at(kSlot);
+  REQUIRE(pending.owner);
+  CHECK(pending.owner->id.starts_with("sequence.music.boss-results."));
   fixture.CompleteMusicLoad();
   REQUIRE(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadIdle);
   VS::Audio::LivePlayMusicSlot(game_clear_live_tests::Fixture::kMusicSlot, 127,
                                0);
   CHECK(VS::Audio::LiveCurrentMusicId() == 131);
   CHECK(VS::Audio::LiveCurrentMusicSlot() == 2);
+  CHECK(VS::Audio::LiveSequences().playing.front().owner == pending.owner);
   fixture.ReleaseMusic();
   CHECK(memory::GameHeap().Empty());
 }

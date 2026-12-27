@@ -25,6 +25,8 @@
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SeqVoiceCommands.hpp"
+#include "Audio/SequencePlayer.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/StreamPlayback.hpp"
@@ -416,6 +418,9 @@ class LivePlaybackHost final : public PlaybackHost {
     }
     if (channels != nullptr &&
         channels != std::data(VS::Audio::Seq::musicChannels)) {
+      auto& slots = LiveSequences();
+      slots.playing = slots.saved;
+      slots.saved.fill({});
       std::copy_n(channels, kMusicChannelCount,
                   std::data(VS::Audio::Seq::musicChannels));
     }
@@ -431,7 +436,13 @@ class LivePlaybackHost final : public PlaybackHost {
     auto* const start = reinterpret_cast<std::uint8_t*>(pending);
     const std::optional<LiveProgramMemory> region = LiveProgramRegion(start);
     std::uint16_t music_id = 0;
-    if (!region || region->From(start).size < kPendingMusicHeaderBytes) {
+    const auto cue = MusicForCommand(pending);
+    if (cue && cue->program.music) {
+      VS::Audio::Seq::embeddedSoundEffectParams.param1 = pending;
+      VS::Audio::Seq::embeddedSoundEffectParams.param3 =
+          cue->program.music->sequence_id;
+      LiveStartOrResumeMusic(&VS::Audio::Seq::embeddedSoundEffectParams);
+    } else if (!region || region->From(start).size < kPendingMusicHeaderBytes) {
       ReportRefusal("TickPlayback",
                     "the pending track lies outside the sequence data");
     } else {
@@ -441,6 +452,7 @@ class LivePlaybackHost final : public PlaybackHost {
       LiveStartOrResumeMusic(&VS::Audio::Seq::embeddedSoundEffectParams);
     }
     VS::Audio::Seq::pendingMusicData.param1 = 0;
+    LiveSequences().pending.reset();
     LoadPlayback(state);
   }
 
@@ -609,7 +621,26 @@ void LiveExecuteChannelStep(VS::Audio::SeqChannel* channel, int channel_bit) {
   LiveStepHost host(*channel);
   StepState state;
   host.LoadStep(state);
-  ExecuteChannelStep(state, host, static_cast<std::uint32_t>(channel_bit));
+  auto* cursor = CursorOf(*channel);
+  if (cursor && cursor->owner) {
+    state.program = cursor->position;
+    state.channel.keymap_offset = cursor->patch;
+    EffectIdentity effect{channel->effect_tags, channel->effect_id != 0};
+    const auto bit = static_cast<std::uint32_t>(channel_bit);
+    ExecuteSequenceStep(state, host, bit, cursor->owner->program,
+                        musicLoopsRemaining, effect);
+    channel->effect_tags = effect.tags;
+    if (!effect.has_effect) channel->effect_id = 0;
+    cursor->position = state.program;
+    cursor->patch = state.channel.keymap_offset;
+    const auto active =
+        state.channel.kind == Driver::ChannelKind::kMusic
+            ? static_cast<std::uint32_t>(state.layer.active_channels)
+            : state.scheduler.active_voices;
+    if (!(active & bit)) *cursor = {};
+  } else {
+    ExecuteChannelStep(state, host, static_cast<std::uint32_t>(channel_bit));
+  }
   host.StoreStep(state);
 }
 
@@ -651,6 +682,9 @@ void LiveReleaseSoundEffectVoice(VS::Audio::SeqChannel* channel,
                           static_cast<std::uint32_t>(voice_bit));
   StoreVoiceScheduler(VS::Audio::Mixer::voiceScheduler, scheduler);
   channel->effect_tags = effect.tags;
-  if (!effect.has_effect) channel->effect_id = 0;
+  if (!effect.has_effect) {
+    channel->effect_id = 0;
+    if (auto* cursor = CursorOf(*channel)) *cursor = {};
+  }
 }
 }  // namespace VS::Audio::Seq

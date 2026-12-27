@@ -285,7 +285,7 @@ DECODERS = {
     "znd-tables": "Content::DecodeZndFile",
     "mpd-room": "Content::DecodeMpdFile + Content::DecodeRoom",
     "evt-json": "Content::DecodeEventScriptBytes",
-    "audio-sequence-json": "Extract::ImportAudioSequence",
+    "audio-sequence-json": "Content::ImportAudioSequence",
     "area-map-json": "Content::DecodeAreaMapBytes",
     "p-json": "Content::DecodeEffectPackage",
     "syd-recipe-csv": "Extract::DecodeSydRecipes",

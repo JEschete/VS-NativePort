@@ -1,6 +1,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -9,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Audio/Seq/Channel.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/StatusEffects.hpp"
@@ -104,18 +106,25 @@ void CheckRecordedRank(const results::ResultsScreen& screen) {
   CHECK(screen.record.rank == static_cast<std::int32_t>(*rank));
 }
 
+void CheckMusicProgram(const LiveFixture& fixture) {
+  const auto& slot =
+      VS::Audio::LiveSequences().music.at(LiveFixture::kMusicIndex);
+  REQUIRE(slot.owner);
+  CHECK(slot.owner->id == "sequence.music.results.default");
+  CHECK(fixture.music.active_channels == 0x03FFFFFF);
+  CHECK(fixture.music.sequence_base == 0);
+  CHECK(VS::Audio::LiveSequences().playing.front().owner == slot.owner);
+}
+
 void CheckPlayingMusic(const LiveFixture& fixture) {
+  CheckMusicProgram(fixture);
   CHECK(VS::Audio::soundState.current_music_slot == LiveFixture::kMusicSlot);
   CHECK(VS::Audio::soundState.playing_music_handle == LiveFixture::kSequenceId);
   CHECK(fixture.music.music_id == LiveFixture::kSequenceId);
-  CHECK(fixture.music.active_channels == 1);
   // The production zero-tick request schedules a one-tick volume fade.
   CHECK(fixture.music.master_volume_slide_length == 1);
   CHECK(fixture.music.master_volume + fixture.music.master_volume_step ==
         0x7F0000);
-  CHECK(fixture.music.sequence_base ==
-        reinterpret_cast<std::uintptr_t>(
-            VS::Audio::soundState.music_data[LiveFixture::kMusicIndex]));
 }
 
 void CheckRealReelFrame(LiveFixture& fixture) {
@@ -150,11 +159,12 @@ struct SavedServiceViews {
 
 void ResetHeapWithMusicStorage(results::ResultsScreen& screen) {
   REQUIRE(results::CleanupLiveGameClearOwnedState(screen.resources));
-  void* const music =
-      VS::Audio::soundState.music_data[LiveFixture::kMusicIndex];
-  REQUIRE(memory::LivePayloadCapacity(music).has_value());
+  const auto music =
+      VS::Audio::LiveSequences().music.at(LiveFixture::kMusicIndex).owner;
+  REQUIRE(music);
   memory::ResetLiveGameHeap();
-  CHECK_FALSE(memory::LivePayloadCapacity(music).has_value());
+  CHECK(VS::Audio::LiveSequences().music.at(LiveFixture::kMusicIndex).owner ==
+        music);
 }
 
 // Retired pages become free after two frames.
@@ -458,11 +468,13 @@ TEST_CASE("Game-clear fixture releases a pending production music request",
   results::LiveQueueResultsMusic();
   auto* const request =
       VS::Audio::soundState.music_requests[LiveFixture::kMusicIndex];
-  REQUIRE(request != nullptr);
-  REQUIRE(content::LiveDiscRequestGeneration(request) != 0);
+  CHECK(request == nullptr);
+  const std::weak_ptr<const content::AudioSequence> pending =
+      VS::Audio::LiveSequences().music.at(LiveFixture::kMusicIndex).owner;
+  REQUIRE_FALSE(pending.expired());
   CHECK(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadInFlight);
   fixture.ReleaseMusic();
-  CHECK(content::LiveDiscRequestGeneration(request) == 0);
+  CHECK(pending.expired());
   CHECK(VS::Content::discRequestCounts.waiting == 0);
   CHECK(VS::Audio::soundState.music_data[LiveFixture::kMusicIndex] == nullptr);
   CHECK(memory::GameHeap().Empty());

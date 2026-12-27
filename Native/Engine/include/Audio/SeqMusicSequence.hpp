@@ -11,6 +11,7 @@
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SeqVoiceCommands.hpp"
 #include "Audio/VoiceOutput.hpp"
+#include "Core/Sequence.hpp"
 
 // Starting, stopping, saving, restoring and fading music tracks
 // (SLUS_010.40/25AC.c:2330-3237). Channel program positions are byte offsets
@@ -108,6 +109,11 @@ void ResetSoundEffectChannel(SequenceChannel& channel,
 std::uint32_t AssignedVoiceMask(
     std::span<const std::uint32_t, kMusicChannelCount> assigned_voices,
     std::uint32_t channel_mask);
+[[nodiscard]] SequenceHeader MusicHeader(const Core::SequenceMusic& music);
+[[nodiscard]] bool StartMusicProgram(
+    MusicStartState& state, const Core::SequenceProgram& program,
+    const Samples::InstrumentRecord& first_instrument);
+
 // Sound_LoadAkaoSequence: starts the track in `sequence` on the active layer.
 // A sequence too short for its header and channel offsets changes nothing.
 LoadResult LoadMusicSequence(MusicStartState& state,

@@ -16,6 +16,7 @@
 
 #include "Audio/SampleBanksLive.hpp"
 #include "Audio/SeqRecordsLive.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SfxChannelGroups.hpp"
 #include "Audio/SoundBanks.hpp"
 #include "Audio/SoundPlayback.hpp"
@@ -372,6 +373,7 @@ void LiveInitializeMenuSoundBanks() {
 
 // decomp: SLUS_010.40 vs_main_resetSound (src/SLUS_010.40/main.c:3582)
 void LiveResetSoundSlots() {
+  ResetSequenceSlots();
   LiveSoundBanks host("ResetSoundSlots");
   ResetSoundSlots(host);
 }

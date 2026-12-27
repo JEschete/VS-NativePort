@@ -13,6 +13,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/AudioSequence.hpp"
+#include "Content/AudioSequenceImport.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Content/JsonText.hpp"
@@ -38,13 +39,13 @@ auto Bytes(std::string_view text) { return std::as_bytes(std::span(text)); }
 
 void CheckRoundTrip(std::span<const std::byte> original, Kind kind,
                     std::string_view id) {
-  auto decoded = Required(extract::ImportAudioSequence(original, kind, id));
+  auto decoded = Required(content::ImportAudioSequence(original, kind, id));
   auto text = Required(content::FormatAudioSequence(decoded.sequence));
   auto restored = Required(content::ParseAudioSequence(Bytes(text), id));
   CHECK(restored == decoded.sequence);
-  auto import = extract::FormatSequenceImport(decoded.original, id);
-  auto layout = Required(extract::ParseSequenceImport(Bytes(import), id));
-  auto rebuilt = Required(extract::RebuildAudioSequence(restored, layout));
+  auto import = content::FormatSequenceImport(decoded.original, id);
+  auto layout = Required(content::ParseSequenceImport(Bytes(import), id));
+  auto rebuilt = Required(content::RebuildAudioSequence(restored, layout));
   CHECK(std::ranges::equal(rebuilt, original));
 }
 
@@ -74,7 +75,7 @@ TEST_CASE("Score branches bind labels rather than original byte distances",
   const auto source =
       SourceMusic({0xA5, 4, 0xA8, 0xDE, 2, 0xFE, 6, 0xFB, 0xFF, 0xED});
   const auto decoded =
-      Required(extract::ImportAudioSequence(source, Kind::kMusic, kCue));
+      Required(content::ImportAudioSequence(source, Kind::kMusic, kCue));
   const auto& code = decoded.sequence.program.events;
   REQUIRE(code.size() == 4);
   CHECK(code[1].value == -34);
@@ -87,7 +88,7 @@ TEST_CASE("Score branches bind labels rather than original byte distances",
   const auto score = Required(ReadSequence(edited));
   CHECK(score.program.events.back().target == 2);
   CHECK(score.program.events.front().ticks == 700);
-  CHECK_FALSE(extract::RebuildAudioSequence(score, decoded.original));
+  CHECK_FALSE(content::RebuildAudioSequence(score, decoded.original));
   CheckRoundTrip(source, Kind::kMusic, kCue);
 }
 
@@ -99,7 +100,7 @@ TEST_CASE(
         SourceMusic({0xF0}), SourceMusic({0xFE, 6, 0xFF, 0x7F}),
         SourceMusic({0xE9})}) {
     const auto result =
-        extract::ImportAudioSequence(invalid, Kind::kMusic, kCue);
+        content::ImportAudioSequence(invalid, Kind::kMusic, kCue);
     REQUIRE_FALSE(result);
     CHECK(result.error().contains(kCue));
     CHECK(result.error().contains("0x"));
@@ -109,7 +110,7 @@ TEST_CASE(
 TEST_CASE(
     "Sequence documents reject unresolved names and invalid operand roles",
     "[audio-sequence]") {
-  const auto decoded = Required(extract::ImportAudioSequence(
+  const auto decoded = Required(content::ImportAudioSequence(
       SourceMusic({0xA5, 4, 2, 0xA0}), Kind::kMusic, kCue));
   const auto json = Required(content::FormatAudioSequence(decoded.sequence));
   for (const auto& invalid :
@@ -239,7 +240,7 @@ TEST_CASE(
                                         &extract::SequenceName::source);
     if (name == extract::kSequenceNames.end()) FAIL("missing sequence binding");
     auto score =
-        Required(extract::ImportAudioSequence(file.bytes, kind, name->id));
+        Required(content::ImportAudioSequence(file.bytes, kind, name->id));
     const auto json = Required(content::FormatAudioSequence(score.sequence));
     auto document = Required(content::ParseJsonText(Bytes(json), name->id));
     auto& field = document.at("tracks")
@@ -254,7 +255,7 @@ TEST_CASE(
     auto expected = score.sequence;
     expected.program.events.at(edit.index).value = edit.replacement;
     CHECK(parsed == expected);
-    CHECK(Required(extract::RebuildAudioSequence(
+    CHECK(Required(content::RebuildAudioSequence(
               score.sequence, score.original)) == file.bytes);
   }
 }

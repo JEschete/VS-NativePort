@@ -1,7 +1,6 @@
 #include "Extract/AudioSequenceConversion.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -14,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/AudioSequenceImport.hpp"
 #include "Content/JsonText.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/SequenceNames.hpp"
@@ -27,92 +27,15 @@ using Paths = std::map<std::string, std::string, std::less<>>;
 template <class T>
 using Result = std::expected<T, std::string>;
 constexpr auto kConverter = Content::kAudioSequenceConverter;
-constexpr std::string_view kImportSchema = "vs.sequence-import";
 constexpr std::string_view kIndexPath = "audio/sequences.json";
 constexpr std::string_view kIndexId = "sequence.catalog";
 constexpr std::string_view kMusic = "MUSIC/MUSIC";
 constexpr std::string_view kEffect = "SE/EFFECT";
 constexpr std::string_view kBank = "SE/SEP";
-struct SourceName {
-  Kind kind;
-  std::string_view name;
-};
-constexpr auto kKinds = std::to_array<SourceName>({
-    {Kind::kMusic, "music"},
-    {Kind::kShared, "shared"},
-    {Kind::kShortShared, "short_shared"},
-    {Kind::kBank, "bank"},
-    {Kind::kEffect, "effect"},
-});
-
 std::span<const std::byte> Bytes(std::string_view value) {
   return std::as_bytes(std::span(value));
 }
-}  // namespace
 
-std::string FormatSequenceImport(const SequenceImport& original,
-                                 std::string_view id) {
-  auto ranges = Json::array();
-  for (const auto& range : original.ranges) {
-    ranges.push_back({{"offset", range.offset},
-                      {"events", range.count},
-                      {"bytes", range.bytes}});
-  }
-  const auto kind =
-      std::ranges::find(kKinds, original.source, &SourceName::kind);
-  return Content::FormatJsonText(
-             {{"schema", kImportSchema},
-              {"schema_version", 1},
-              {"id", id},
-              {"kind", kind == kKinds.end() ? std::string_view{} : kind->name},
-              {"layout", source_bytes::Hex(original.layout)},
-              {"ranges", std::move(ranges)}}) +
-         "\n";
-}
-
-Result<SequenceImport> ParseSequenceImport(std::span<const std::byte> bytes,
-                                           std::string_view id) {
-  auto json = Content::ParseJsonText(bytes, id);
-  if (!json) return std::unexpected(json.error());
-  Content::JsonMembers fields(*json, std::string(id));
-  if (auto checked = Content::CheckJsonSchema(fields, id, kImportSchema, 1);
-      !checked) {
-    return std::unexpected(checked.error());
-  }
-  if (auto only = fields.Only(
-          {"schema", "schema_version", "id", "kind", "layout", "ranges"});
-      !only) {
-    return std::unexpected(only.error());
-  }
-  auto name = fields.String("kind");
-  if (!name) return std::unexpected(name.error());
-  const auto kind = std::ranges::find(kKinds, *name, &SourceName::name);
-  auto layout = fields.String("layout");
-  auto ranges = fields.Find("ranges");
-  if (fields.String("id") != id || kind == kKinds.end() || !layout || !ranges ||
-      !ranges->is_array()) {
-    return std::unexpected(std::string(id) + ": invalid sequence provenance");
-  }
-  auto decoded = source_bytes::Unhex(*layout);
-  if (!decoded) {
-    return std::unexpected(fields.Where("layout") + ": invalid hex");
-  }
-  SequenceImport result{kind->kind, std::move(*decoded), {}};
-  for (const auto& entry : *ranges) {
-    Content::JsonMembers range(entry, fields.Where("ranges"));
-    auto offset = range.Unsigned("offset", result.layout.size());
-    auto count = range.Unsigned("events", result.layout.size());
-    auto length = range.Unsigned("bytes", result.layout.size());
-    if (!range.Only({"offset", "events", "bytes"}) || !offset || !count ||
-        !length || *length > result.layout.size() - *offset) {
-      return std::unexpected(fields.Where("ranges") + ": invalid extent");
-    }
-    result.ranges.push_back({*offset, *count, *length});
-  }
-  return result;
-}
-
-namespace {
 Kind SourceKind(std::string_view path) {
   if (path.starts_with(kMusic)) return Kind::kMusic;
   if (path.starts_with(kBank)) return Kind::kBank;
@@ -122,8 +45,8 @@ Kind SourceKind(std::string_view path) {
 Result<void> ConvertFile(const SourceFile& file,
                          const Content::ConversionOutput& output,
                          Paths& pending) {
-  auto imported =
-      ImportAudioSequence(file.bytes, SourceKind(file.path), output.id);
+  auto imported = Content::ImportAudioSequence(
+      file.bytes, SourceKind(file.path), output.id);
   if (!imported) return std::unexpected(file.path + ": " + imported.error());
   auto text = Content::FormatAudioSequence(imported->sequence);
   if (!text) return std::unexpected(text.error());
@@ -132,10 +55,10 @@ Result<void> ConvertFile(const SourceFile& file,
   if (*loaded != imported->sequence) {
     return std::unexpected(output.id + ": sequence changed after JSON reload");
   }
-  auto metadata = FormatSequenceImport(imported->original, output.id);
-  auto original = ParseSequenceImport(Bytes(metadata), output.id);
+  auto metadata = Content::FormatSequenceImport(imported->original, output.id);
+  auto original = Content::ParseSequenceImport(Bytes(metadata), output.id);
   if (!original) return std::unexpected(original.error());
-  auto rebuilt = RebuildAudioSequence(*loaded, *original);
+  auto rebuilt = Content::RebuildAudioSequence(*loaded, *original);
   if (!rebuilt) return std::unexpected(rebuilt.error());
   if (*rebuilt != file.bytes) {
     return std::unexpected(output.id +
@@ -159,7 +82,7 @@ Result<void> Retain(const std::filesystem::path& root,
   }
   auto data = ReadFileBytes(root / Platform::Utf8Path(output.files.at(1)));
   if (!data) return std::unexpected(data.error());
-  auto original = ParseSequenceImport(*data, output.id);
+  auto original = Content::ParseSequenceImport(*data, output.id);
   if (!original) return std::unexpected(original.error());
   if (original->source != SourceKind(output.source)) {
     return std::unexpected(output.id + ": wrong source kind");

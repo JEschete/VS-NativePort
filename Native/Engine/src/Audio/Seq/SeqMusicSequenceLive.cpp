@@ -1,10 +1,10 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for SeqMusicSequenceLive.hpp: the primary, saved and secondary
 // music layers and their channel tables, the voice scheduler and voice
-// owners, the master fade, the CD audio volume and the music sequences the
-// game heap holds.
+// owners, the master fade, the CD audio volume and the active sequence leases.
 #include "Audio/SeqMusicSequenceLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +29,7 @@
 #include "Audio/SeqMusicSequence.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SeqSequencer.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/VoiceOutputLive.hpp"
@@ -196,6 +197,10 @@ MusicCommand CommandOf(const VS::Audio::CommandParams& params) {
           params.ext_param2};
 }
 
+void RestoreProgram(VS::Audio::AkaoSequenceFile* sequence,
+                    const Content::AudioSequenceOwner& cue,
+                    bool swap_with_saved);
+
 // One music command over the live driver state. Every effect that takes the
 // state stores it before and loads it after.
 class LiveMusicHost final : public MusicHost {
@@ -205,14 +210,22 @@ class LiveMusicHost final : public MusicHost {
 
   void LoadSequence(MusicCommandState& state) override {
     StoreMusicCommand(state);
-    LiveLoadMusicSequence(Sequence());
+    if (const auto cue = MusicForCommand(params_->param1)) {
+      LiveStartMusicProgram(cue);
+    } else {
+      LiveLoadMusicSequence(Sequence());
+    }
     state = LoadMusicCommand();
   }
 
   void RestoreSequence(MusicCommandState& state,
                        bool swap_with_saved) override {
     StoreMusicCommand(state);
-    LiveRestoreMusicSequence(Sequence(), swap_with_saved ? 1 : 0);
+    if (const auto cue = MusicForCommand(params_->param1)) {
+      RestoreProgram(nullptr, cue, swap_with_saved);
+    } else {
+      LiveRestoreMusicSequence(Sequence(), swap_with_saved ? 1 : 0);
+    }
     state = LoadMusicCommand();
   }
 
@@ -319,6 +332,37 @@ void LiveResetSoundEffectChannel(VS::Audio::SeqChannel* channel,
   StoreSequenceChannel(*channel, record, *region);
 }
 
+void LiveStartMusicProgram(const Content::AudioSequenceOwner& cue) {
+  auto* active = activeMusicConfig;
+  const auto instrument = LiveInstrument(0);
+  if (!cue || !active || !instrument) {
+    ReportRefusal("StartMusicProgram", "missing music, layer or instrument");
+    return;
+  }
+  auto state = LoadMusicStart({});
+  if (!StartMusicProgram(state, cue->program, *instrument)) {
+    ReportRefusal("StartMusicProgram", "invalid native music channel");
+    return;
+  }
+  active->sequence_base = 0;
+  active->patch_table = nullptr;
+  active->keymap_table = nullptr;
+  auto& playing = LiveSequences().playing;
+  for (std::size_t i = 0; i < playing.size(); ++i) {
+    const auto& record = state.channels.at(i);
+    playing.at(i) = {};
+    auto& channel = musicChannels[i];
+    channel.program_counter = nullptr;
+    channel.return_address = nullptr;
+    channel.keymap = nullptr;
+    std::ranges::fill(channel.loop_starts, nullptr);
+    if (!record.idle) {
+      playing.at(i) = {cue, record.program, std::nullopt};
+    }
+  }
+  StoreMusicStart(state, {});
+}
+
 // decomp: SLUS_010.40 Sound_LoadAkaoSequence (src/SLUS_010.40/25AC.c:2548)
 void LiveLoadMusicSequence(VS::Audio::AkaoSequenceFile* sequence) {
   VS::Audio::MusicConfig* active = VS::Audio::Seq::activeMusicConfig;
@@ -339,6 +383,7 @@ void LiveLoadMusicSequence(VS::Audio::AkaoSequenceFile* sequence) {
     return;
   }
   StoreMusicStart(state, *memory);
+  LiveSequences().playing.fill({});
   active->sequence_base = reinterpret_cast<std::uintptr_t>(sequence);
   active->patch_table = TableAt<VS::Audio::AkaoSequenceFile>(
       result.tables.patch_table, *memory, "LoadMusicSequence");
@@ -373,6 +418,8 @@ void LiveReleaseMusicConfiguration(VS::Audio::MusicConfig* config,
   const std::optional<std::uint32_t> released =
       ReleaseMusicConfiguration(layer, records, owned, music_id_filter);
   if (!released) return;
+  if (channels == std::data(musicChannels)) LiveSequences().playing.fill({});
+  if (channels == std::data(savedMusicChannels)) LiveSequences().saved.fill({});
   StoreMusicLayer(*config, layer);
   for (std::size_t i = 0; i < kMusicChannelCount; ++i) {
     StoreSequenceChannel(channels[i], records[i], unchanged);
@@ -393,26 +440,52 @@ void LiveReleaseMusicConfiguration(VS::Audio::MusicConfig* config,
 // keep their value.
 void LiveRestoreMusicSequence(VS::Audio::AkaoSequenceFile* sequence,
                               int swap_with_saved) {
-  const std::optional<LiveProgramMemory> memory = SequenceMemory(sequence);
-  const std::optional<SequenceHeader> header =
-      memory ? ReadSequenceHeader(memory->View()) : std::nullopt;
+  RestoreProgram(sequence, {}, swap_with_saved != 0);
+}
+
+namespace {
+void RestoreProgram(VS::Audio::AkaoSequenceFile* sequence,
+                    const Content::AudioSequenceOwner& cue,
+                    bool swap_with_saved) {
+  const auto memory =
+      cue ? LiveProgramMemory{}
+          : SequenceMemory(sequence).value_or(LiveProgramMemory{});
+  const auto header = cue && cue->program.music
+                          ? std::optional{MusicHeader(*cue->program.music)}
+                          : ReadSequenceHeader(memory.View());
   if (VS::Audio::Seq::activeMusicConfig == nullptr || !header) {
     ReportRefusal("RestoreMusicSequence",
                   "the track lies outside the sequence data");
     return;
   }
-  VS::Audio::RestoreMusicSnapshot(swap_with_saved);
+  if (cue) {
+    const auto& saved = LiveSequences().saved;
+    const auto mask = Same<std::uint32_t>(savedMusicConfig.active_channels);
+    for (std::size_t i = 0; i < saved.size(); ++i) {
+      if ((mask & (1U << i)) &&
+          (!saved.at(i).owner || saved.at(i).owner->id != cue->id)) {
+        ReportRefusal("RestoreMusicSequence",
+                      "saved channel does not belong to the selected cue");
+        return;
+      }
+    }
+  }
+  VS::Audio::RestoreMusicSnapshot(swap_with_saved ? 1 : 0);
   VS::Audio::MusicConfig* active = VS::Audio::Seq::activeMusicConfig;
   const LiveProgramMemory previous{
       reinterpret_cast<std::uint8_t*>(
           VS::Audio::Seq::primaryMusicConfig.sequence_base),
-      memory->size};
+      memory.size};
   const auto playing = Same<std::uint32_t>(active->active_channels);
   const LiveProgramMemory unchanged;
   MusicStartState state = LoadMusicStart(unchanged);
   for (std::size_t i = 0; i < kMusicChannelCount; ++i) {
     if ((playing & (1U << i)) == 0) continue;
     SequenceChannel& record = state.channels[i];
+    if (cue) {
+      record.program = LiveSequences().playing.at(i).position;
+      continue;
+    }
     record = LoadSequenceChannel(VS::Audio::Seq::musicChannels[i], previous);
     if (!record.idle && record.program.counter == kOutsideProgram) {
       ReportRefusal("RestoreMusicSequence",
@@ -420,20 +493,24 @@ void LiveRestoreMusicSequence(VS::Audio::AkaoSequenceFile* sequence,
       record.idle = true;
     }
   }
-  Rebase(active->patch_table, previous, *memory);
-  Rebase(active->keymap_table, previous, *memory);
-  active->sequence_base = reinterpret_cast<std::uintptr_t>(sequence);
+  if (!cue) {
+    Rebase(active->patch_table, previous, memory);
+    Rebase(active->keymap_table, previous, memory);
+    active->sequence_base = reinterpret_cast<std::uintptr_t>(sequence);
+  }
   const std::uint32_t remapped =
-      RestoreMusicSequence(state, *header, swap_with_saved != 0);
+      RestoreMusicSequence(state, *header, swap_with_saved);
   VS::Audio::Seq::savedMusicConfig.music_id = state.saved_music_id;
   StoreMusicLayer(*active, state.layer);
   for (std::size_t i = 0; i < kMusicChannelCount; ++i) {
     VS::Audio::SeqChannel& channel = VS::Audio::Seq::musicChannels[i];
     const bool moved = (playing & (1U << i)) != 0;
     StoreSequenceChannel(channel, state.channels[i],
-                         moved ? *memory : unchanged);
-    if (moved) Rebase(channel.keymap, previous, *memory);
+                         moved ? memory : unchanged);
+    if (moved && !cue) Rebase(channel.keymap, previous, memory);
+    if (!moved) LiveSequences().playing.at(i) = {};
   }
+  if (!swap_with_saved) LiveSequences().saved.fill({});
   StoreVoiceScheduler(VS::Audio::Mixer::voiceScheduler, state.scheduler);
   VS::Audio::Driver::controlLatches.update_flags = state.driver_update_flags;
   for (std::size_t i = 0; i < kMusicChannelCount; ++i) {
@@ -444,6 +521,8 @@ void LiveRestoreMusicSequence(VS::Audio::AkaoSequenceFile* sequence,
     }
   }
 }
+
+}  // namespace
 
 // decomp: SLUS_010.40 Sound_Cmd_10_StartFieldMusic
 // (src/SLUS_010.40/25AC.c:3136)

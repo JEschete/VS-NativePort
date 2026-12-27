@@ -17,6 +17,7 @@
 #include "Audio/Samples/SampleBanks.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/Seq/Sequencer.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/VoiceOutputLive.hpp"
 
@@ -40,6 +41,7 @@ class LivePlaybackReset final : public PlaybackResetHost {
   void ResetOutput() override { VS::Audio::Driver::ResetVoiceOutput(); }
 
   void ResetMusicLayers(const MusicLayerReset& reset) override {
+    ResetSequencePlayback();
     VS::Audio::Seq::activeMusicConfig = &VS::Audio::Seq::primaryMusicConfig;
     VS::Audio::Seq::secondaryMusicConfig = nullptr;
     // the original also stores &musicChannels in D_800377FC, which nothing

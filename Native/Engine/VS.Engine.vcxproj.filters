@@ -306,6 +306,9 @@
     <ClCompile Include="src\Audio\Seq\SeqVoiceCommandsLive.cpp">
       <Filter>src\Audio\Seq</Filter>
     </ClCompile>
+    <ClCompile Include="src\Audio\SequenceSlots.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
     <ClCompile Include="src\Audio\Sfx.cpp">
       <Filter>src\Audio</Filter>
     </ClCompile>
@@ -832,6 +835,9 @@
       <Filter>include\Audio</Filter>
     </ClInclude>
     <ClInclude Include="include\Audio\SequencePlayer.hpp">
+      <Filter>include\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Audio\SequenceSlots.hpp">
       <Filter>include\Audio</Filter>
     </ClInclude>
     <ClInclude Include="include\Audio\SeqVoiceCommands.hpp">

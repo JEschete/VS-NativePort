@@ -1,13 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-// Live bindings for Music.hpp over the slot record (vs_main_soundData), the
-// music file table (_musicLBAs, _musicFileSizes), the disc request queue,
-// the high end of the game heap, the playback front end, the sound control
-// requests and the zone context's music switch. Generated and owned callers
-// keep the original call shapes (copy_fixups.py OWNED_CALL_BINDINGS). A
-// slot's buffer and request stay the legacy pointers, the failed request
-// marker ((vs_main_CdQueueSlot*)-1) told apart by equality only.
+// Live music slots retain immutable catalog programs. Availability advances
+// on loading updates, not polls; the slots have no heap or disc requests.
 namespace VS::Audio {
 int LiveSetZoneMusicSwitchEnabled(int enabled);
 int LiveMusicBeatPosition();

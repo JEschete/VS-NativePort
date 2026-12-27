@@ -160,11 +160,7 @@ std::int32_t LoadMusicSlot(MusicHost& host, std::int32_t id,
     return 0;
   }
   if (host.Music(*index).id == id) return target_slot;
-  const std::optional<Content::DiscFileExtent> file = host.MusicFile(id);
-  if (!file) {
-    host.Refuse(MusicRefusal::kMusicFileOutOfRange);
-    return 0;
-  }
+  if (!host.PrepareMusic(id)) return 0;
   if (host.Music(*index).data != BankBuffer::kNone) {
     host.Diagnose(kMusicSlotDiagnostic);
     FreeMusicSlot(host, target_slot);
@@ -173,20 +169,36 @@ std::int32_t LoadMusicSlot(MusicHost& host, std::int32_t id,
   if (music.request.mark == RequestMark::kActive) {
     host.Diagnose(kMusicRequestHeldDiagnostic);
   }
-  const std::optional<DiscRequestRef> queued = host.AllocateRequest(*file);
   if (music.data != BankBuffer::kNone) host.Diagnose(kMusicSlotDiagnostic);
-  music.data = host.AllocateBuffer(file->bytes);
-  DiscRequestRef request = DiscRequestRef::kNone;
-  if (queued) {
-    request = *queued;
-    host.EnqueueRequest(request, music.data);
-  } else {
-    request = host.CompleteRefusedRequest(*file, music.data);
-  }
-  music.request = {.mark = RequestMark::kActive, .request = request};
+  host.BindMusic(*index, music);
   music.id = static_cast<std::uint8_t>(id);
   host.StoreMusic(*index, music);
   return target_slot;
+}
+
+bool QueuedMusicHost::PrepareMusic(std::int32_t id) {
+  prepared_ = MusicFile(id);
+  if (!prepared_) Refuse(MusicRefusal::kMusicFileOutOfRange);
+  return prepared_.has_value();
+}
+
+void QueuedMusicHost::BindMusic(std::size_t /*index*/, MusicSlot& music) {
+  if (!prepared_) {
+    Refuse(MusicRefusal::kMusicFileOutOfRange);
+    return;
+  }
+  const auto file = *prepared_;
+  prepared_.reset();
+  const auto queued = AllocateRequest(file);
+  music.data = AllocateBuffer(file.bytes);
+  DiscRequestRef request = DiscRequestRef::kNone;
+  if (queued) {
+    request = *queued;
+    EnqueueRequest(request, music.data);
+  } else {
+    request = CompleteRefusedRequest(file, music.data);
+  }
+  music.request = {.mark = RequestMark::kActive, .request = request};
 }
 
 // decomp: SLUS_010.40 loadMusicIntoFreeSlot (src/SLUS_010.40/main.c:2651; was
@@ -203,19 +215,21 @@ std::int32_t LoadMusicIntoFreeSlot(MusicHost& host, std::int32_t id) {
 // decomp: SLUS_010.40 vs_main_clearMusicLoadSlot (src/SLUS_010.40/main.c:2664)
 std::int32_t PollMusicSlotLoad(MusicHost& host, std::uint32_t slot) {
   if (slot - 1U >= kMusicSlotCount) return kLoadIdle;
-  const std::size_t index = slot - 1U;
-  MusicSlot music = host.Music(index);
+  return host.PollMusic(slot - 1U);
+}
+
+std::int32_t QueuedMusicHost::PollMusic(std::size_t index) {
+  MusicSlot music = Music(index);
   if (music.request.mark != RequestMark::kActive) return kLoadIdle;
-  const Content::DiscRequestState state =
-      host.RequestState(music.request.request);
+  const Content::DiscRequestState state = RequestState(music.request.request);
   const bool loaded = state == Content::DiscRequestState::kLoaded;
   if (!loaded && state != Content::DiscRequestState::kError) {
     return kLoadInFlight;
   }
-  host.ReleaseRequest(music.request.request);
+  ReleaseRequest(music.request.request);
   music.request =
       loaded ? BankRequest{} : BankRequest{.mark = RequestMark::kFailed};
-  host.StoreMusic(index, music);
+  StoreMusic(index, music);
   return loaded ? kLoadIdle : kLoadFailed;
 }
 

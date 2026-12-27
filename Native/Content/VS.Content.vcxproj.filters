@@ -72,6 +72,9 @@
     <ClCompile Include="src\AudioSequence.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\AudioSequenceCodec.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\AudioStream.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -166,6 +169,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\EffectPackageLoading.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\EmbeddedAudio.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\EndingArt.cpp">
@@ -402,6 +408,9 @@
     <ClCompile Include="src\ShpModelFiles.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SourceBytes.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SourceStampCache.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -519,6 +528,9 @@
     <ClInclude Include="include\Content\AudioSequence.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\AudioSequenceImport.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\AudioStream.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
@@ -625,6 +637,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\EffectPackages.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\EmbeddedAudio.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\EndingArt.hpp">
@@ -838,6 +853,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ShpModelFiles.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\SourceBytes.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\SourceStampCache.hpp">

@@ -82,7 +82,6 @@ PROJECTS = [
                 r"Tools\Extract\src\AreaMapConversion.cpp",
                 r"Tools\Extract\src\BackgroundAuthoring.cpp",
                 r"Tools\Extract\src\AudioBankConversion.cpp",
-                r"Tools\Extract\src\AudioSequenceCodec.cpp",
                 r"Tools\Extract\src\AudioSequenceConversion.cpp",
                 r"Tools\Extract\src\AudioStreamAuthoring.cpp",
                 r"Tools\Extract\src\BattleNoticeConversion.cpp",

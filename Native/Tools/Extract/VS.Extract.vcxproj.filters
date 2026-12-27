@@ -33,9 +33,6 @@
     <ClCompile Include="src\AudioBankConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="src\AudioSequenceCodec.cpp">
-      <Filter>src</Filter>
-    </ClCompile>
     <ClCompile Include="src\AudioSequenceConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>

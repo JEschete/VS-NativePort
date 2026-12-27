@@ -131,7 +131,7 @@ MusicSlot LoadingMusic(std::uint8_t id, std::uintptr_t buffer) {
   return music;
 }
 
-class FakeMusic final : public Audio::MusicHost {
+class FakeMusic final : public Audio::QueuedMusicHost {
  public:
   std::array<MusicSlot, Audio::kMusicSlotCount> slots{};
   MusicPlayback playback;

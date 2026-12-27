@@ -10,6 +10,7 @@
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SeqVoiceCommands.hpp"
 #include "Audio/VoiceOutput.hpp"
+#include "Core/Sequence.hpp"
 
 namespace VS::Audio::Seq {
 namespace {
@@ -269,6 +270,59 @@ std::optional<SequenceHeader> ReadSequenceHeader(
   return header;
 }
 
+namespace {
+void StartTrack(MusicStartState& state, const SequenceHeader& header,
+                std::span<const std::size_t, kMusicChannelCount> starts,
+                const Samples::InstrumentRecord& first_instrument) {
+  MarkVoicesForKeyOff(state);
+  StartLayer(state, header);
+  for (std::size_t i = 0; i < kMusicChannelCount; ++i) {
+    auto& record = state.channels[i];
+    const auto bit = 1U << i;
+    if ((header.channel_enable_mask & bit) != 0) {
+      record.program.counter = starts[i];
+      record.idle = starts[i] == kOutsideProgram;
+      StartChannel(record, (header.allocated_voice_mask & bit) != 0,
+                   first_instrument);
+    } else {
+      IdleChannel(record);
+    }
+    record.assigned_voice = kUnassignedVoice;
+  }
+  ResetLayerPlayback(state.layer);
+  state.driver_update_flags |= kVoiceAssignmentUpdate;
+}
+}  // namespace
+
+SequenceHeader MusicHeader(const Core::SequenceMusic& music) {
+  SequenceHeader header;
+  header.sample_bank_id = music.sample_bank;
+  header.keyed_mask = music.keyed;
+  header.allocated_voice_mask = music.allocated;
+  header.resume_key_on_mask = music.resume_key_on;
+  header.push_release_mask = music.push_release;
+  return header;
+}
+
+bool StartMusicProgram(MusicStartState& state,
+                       const Core::SequenceProgram& program,
+                       const Samples::InstrumentRecord& first_instrument) {
+  if (!program.music || program.channels.size() > kMusicChannelCount) {
+    return false;
+  }
+  auto header = MusicHeader(*program.music);
+  std::array<std::size_t, kMusicChannelCount> starts{};
+  for (std::size_t i = 0; i < program.channels.size(); ++i) {
+    const auto index = program.channels[i];
+    if (index == Core::kNoSequenceTarget) continue;
+    if (index >= program.events.size()) return false;
+    header.channel_enable_mask |= 1U << i;
+    starts[i] = index;
+  }
+  StartTrack(state, header, starts, first_instrument);
+  return true;
+}
+
 // decomp: SLUS_010.40 Sound_LoadAkaoSequence (src/SLUS_010.40/25AC.c:2548)
 LoadResult LoadMusicSequence(
     MusicStartState& state, std::span<const std::uint8_t> sequence,
@@ -279,8 +333,6 @@ LoadResult LoadMusicSequence(
           EnabledChannels(header->channel_enable_mask) * kChannelOffsetBytes) {
     return {LoadStatus::kHeaderOutside, {}, 0};
   }
-  MarkVoicesForKeyOff(state);
-  StartLayer(state, *header);
   LoadResult result;
   result.tables.patch_table =
       RegionPosition(header->patch_region_offset, kPatchRegionOffsetAt);
@@ -288,24 +340,17 @@ LoadResult LoadMusicSequence(
       RegionPosition(header->keymap_region_offset, kKeymapRegionOffsetAt);
 
   std::size_t offset_at = kSequenceHeaderBytes;
+  std::array<std::size_t, kMusicChannelCount> starts{};
   for (std::size_t i = 0; i < kMusicChannelCount; ++i) {
-    SequenceChannel& record = state.channels[i];
     const std::uint32_t bit = 1U << i;
     if ((header->channel_enable_mask & bit) != 0) {
       const std::size_t start = offset_at + U16At(sequence, offset_at);
       offset_at += kChannelOffsetBytes;
-      record.idle = start >= sequence.size();
-      record.program.counter = record.idle ? kOutsideProgram : start;
-      if (record.idle) result.channels_outside |= bit;
-      StartChannel(record, (header->allocated_voice_mask & bit) != 0,
-                   first_instrument);
-    } else {
-      IdleChannel(record);
+      starts[i] = start >= sequence.size() ? kOutsideProgram : start;
+      if (starts[i] == kOutsideProgram) result.channels_outside |= bit;
     }
-    record.assigned_voice = kUnassignedVoice;
   }
-  ResetLayerPlayback(state.layer);
-  state.driver_update_flags |= kVoiceAssignmentUpdate;
+  StartTrack(state, *header, starts, first_instrument);
   return result;
 }
 

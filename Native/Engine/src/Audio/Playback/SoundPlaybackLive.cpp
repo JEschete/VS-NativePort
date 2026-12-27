@@ -22,6 +22,7 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SeqControlCommands.hpp"
 #include "Audio/SeqRecordsLive.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundControlLive.hpp"
 #include "Audio/SoundDriverLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
@@ -166,6 +167,10 @@ class LivePlayback final : public PlaybackHost {
 
   void ClearSavedMusicId() override {
     VS::Audio::Seq::savedMusicConfig.music_id = 0;
+    if (VS::Audio::Seq::secondaryMusicConfig !=
+        &VS::Audio::Seq::savedMusicConfig) {
+      LiveSequences().saved.fill({});
+    }
   }
 
   MusicBankIds MusicBanks() override {

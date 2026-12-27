@@ -57,6 +57,7 @@
     <ClCompile Include="src\AudioBankJson.cpp" />
     <ClCompile Include="src\AudioBankLoading.cpp" />
     <ClCompile Include="src\AudioSequence.cpp" />
+    <ClCompile Include="src\AudioSequenceCodec.cpp" />
     <ClCompile Include="src\AudioStream.cpp" />
     <ClCompile Include="src\AudioStreamJson.cpp" />
     <ClCompile Include="src\BackgroundAssets.cpp" />
@@ -94,6 +95,7 @@
     <ClCompile Include="src\EffectPackage.cpp" />
     <ClCompile Include="src\EffectPackageJson.cpp" />
     <ClCompile Include="src\EffectPackageLoading.cpp" />
+    <ClCompile Include="src\EmbeddedAudio.cpp" />
     <ClCompile Include="src\EndingArt.cpp" />
     <ClCompile Include="src\EndingResultsCatalog.cpp" />
     <ClCompile Include="src\EnemyCatalog.cpp" />
@@ -174,6 +176,7 @@
     <ClCompile Include="src\SettingsText.cpp" />
     <ClCompile Include="src\ShpFile.cpp" />
     <ClCompile Include="src\ShpModelFiles.cpp" />
+    <ClCompile Include="src\SourceBytes.cpp" />
     <ClCompile Include="src\SourceStampCache.cpp" />
     <ClCompile Include="src\SpeciesCatalog.cpp" />
     <ClCompile Include="src\SplashImages.cpp" />
@@ -219,6 +222,7 @@
     <ClInclude Include="include\Content\AudioBankJson.hpp" />
     <ClInclude Include="include\Content\AudioBankLoading.hpp" />
     <ClInclude Include="include\Content\AudioSequence.hpp" />
+    <ClInclude Include="include\Content\AudioSequenceImport.hpp" />
     <ClInclude Include="include\Content\AudioStream.hpp" />
     <ClInclude Include="include\Content\AudioStreamJson.hpp" />
     <ClInclude Include="include\Content\BackgroundAssets.hpp" />
@@ -255,6 +259,7 @@
     <ClInclude Include="include\Content\EffectPackage.hpp" />
     <ClInclude Include="include\Content\EffectPackageLoading.hpp" />
     <ClInclude Include="include\Content\EffectPackages.hpp" />
+    <ClInclude Include="include\Content\EmbeddedAudio.hpp" />
     <ClInclude Include="include\Content\EndingArt.hpp" />
     <ClInclude Include="include\Content\EndingResultsCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyCatalog.hpp" />
@@ -326,6 +331,7 @@
     <ClInclude Include="include\Content\ShpFile.hpp" />
     <ClInclude Include="include\Content\ShpLayout.hpp" />
     <ClInclude Include="include\Content\ShpModelFiles.hpp" />
+    <ClInclude Include="include\Content\SourceBytes.hpp" />
     <ClInclude Include="include\Content\SourceStampCache.hpp" />
     <ClInclude Include="include\Content\SpeciesCatalog.hpp" />
     <ClInclude Include="include\Content\SplashImages.hpp" />

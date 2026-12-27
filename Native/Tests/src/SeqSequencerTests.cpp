@@ -1,8 +1,13 @@
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -14,13 +19,21 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/Seq/Sequencer.hpp"
 #include "Audio/SeqChannelCommands.hpp"
+#include "Audio/SeqMusicSequenceLive.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SeqSequencerLive.hpp"
+#include "Audio/SequenceSlots.hpp"
+#include "Audio/SoundEffects/SoundEffects.hpp"
+#include "Audio/VoiceMixerLive.hpp"
 #include "Audio/VoiceOutput.hpp"
+#include "Content/AudioSequence.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/Heap.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Menu/GameClearLifecycleLiveFixture.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace Seq = VS::Audio::Seq;
@@ -529,7 +542,7 @@ TEST_CASE("The next-note lookahead ends at endless loops",
 namespace {
 // Records the driver effects of a tick; channel timers and effect slides are
 // plain arrays.
-class FakePlaybackHost final : public Seq::PlaybackHost {
+class FakePlaybackHost : public Seq::PlaybackHost {
  public:
   std::int32_t ReadTimer() override {
     return timer_reads[timer_index++ % timer_reads.size()];
@@ -599,7 +612,226 @@ class FakePlaybackHost final : public Seq::PlaybackHost {
 };
 
 using PlaybackRefusals = std::vector<PlaybackRefusal>;
+
+// Use the production clock, command and slide handlers. The fake sink
+// observes control ticks before device-specific voice allocation.
+class TrackClock final : public FakePlaybackHost {
+ public:
+  Seq::ChannelTimers Timers(ChannelGroup group, std::size_t index) override {
+    auto& channel = Channel(group, index);
+    return {channel.note_length, channel.gate_length, channel.priority,
+            channel.effect_tags};
+  }
+  void SetTimers(ChannelGroup group, std::size_t index,
+                 const Seq::ChannelTimers& timers) override {
+    auto& channel = Channel(group, index);
+    channel.note_length = timers.note_length;
+    channel.gate_length = timers.gate_length;
+    channel.priority = timers.priority;
+  }
+  void StepChannel(Seq::PlaybackState& state, ChannelGroup group,
+                   std::size_t index) override {
+    Bind(state);
+    Seq::LiveExecuteChannelStep(&Channel(group, index),
+                                std::bit_cast<int>(Bit(group, index)));
+    Capture(state);
+    stepped.emplace_back(group, index);
+  }
+  void UpdateChannelSlides(Seq::PlaybackState& state, ChannelGroup group,
+                           std::size_t index) override {
+    Bind(state);
+    auto& channel = Channel(group, index);
+    VS::Audio::Mixer::LiveUpdateChannelSlidesAndDelays(
+        &channel, Bit(group, index), Seq::LiveChannelKind(channel));
+    Capture(state);
+  }
+  static VS::Audio::SeqChannel& Channel(ChannelGroup group, std::size_t index) {
+    return group == ChannelGroup::kMusic
+               ? std::span(Seq::musicChannels)[index]
+               : std::span(VS::Audio::SoundEffects::channels)[index];
+  }
+  static void Capture(Seq::PlaybackState& state) {
+    state.active = Seq::LoadMusicLayer(*Seq::activeMusicConfig);
+    state.scheduler = Seq::LoadVoiceScheduler(VS::Audio::Mixer::voiceScheduler);
+    state.driver_update_flags = VS::Audio::Driver::controlLatches.update_flags;
+    state.music_loops_remaining = Seq::musicLoopsRemaining;
+  }
+
+ private:
+  static void Bind(const Seq::PlaybackState& state) {
+    Seq::StoreMusicLayer(*Seq::activeMusicConfig, state.active);
+    Seq::StoreVoiceScheduler(VS::Audio::Mixer::voiceScheduler, state.scheduler);
+    VS::Audio::Driver::controlLatches.update_flags = state.driver_update_flags;
+    Seq::randomPitchPhase = state.random_pitch_phase;
+    Seq::musicLoopsRemaining = state.music_loops_remaining;
+  }
+  static unsigned Bit(ChannelGroup group, std::size_t index) {
+    return 1U << (index +
+                  (group == ChannelGroup::kMusic ? 0 : Seq::kFirstEffectVoice));
+  }
+};
+
+void LoadTrackTables() {
+  const auto bytes =
+      VS::test_support::ReadTestFile("Native\\data\\disc\\SLUS_010.40");
+  const std::span image(reinterpret_cast<const unsigned char*>(bytes.data()),
+                        bytes.size());
+  const std::array<void*, 7> tables{Seq::kOpcodeLengths,
+                                    Seq::kExtendedOpcodeLengths,
+                                    Seq::kNoteLengths,
+                                    Seq::kSemitonePitches,
+                                    Seq::kRandomPitchOffsets,
+                                    Seq::kNoteRemapTables,
+                                    VS::Content::residentLfoSamples};
+  const auto entries = VS::Content::ModuleDataEntries();
+  for (const auto target : tables) {
+    const auto it = std::ranges::find(entries, target,
+                                      &VS::Content::ModuleDataEntry::target);
+    REQUIRE(it != entries.end());
+    REQUIRE(VS::Content::CopyModuleDataEntry(*it, image));
+  }
+  const auto pointers = VS::Content::ModulePointerTables();
+  const auto table = std::ranges::find_if(pointers, [](const auto& entry) {
+    return entry.sample_source != nullptr;
+  });
+  REQUIRE(table != pointers.end());
+  REQUIRE(VS::Content::RelocateModulePointerTable(
+      *table, image, VS::Content::ModuleSymbols()));
+}
+
+struct TrackTick {
+  Seq::PlaybackState driver;
+  std::vector<Seq::ChannelState> channels;
+  std::size_t steps = 0;
+};
+
+void CheckTrackTick(const TrackTick& reference, const TrackTick& actual) {
+  REQUIRE(actual.steps == reference.steps);
+  REQUIRE(actual.driver == reference.driver);
+  REQUIRE(actual.channels.size() == reference.channels.size());
+  for (std::size_t i = 0; i < reference.channels.size(); ++i) {
+    if (actual.channels[i] != reference.channels[i]) {
+      CAPTURE(i, actual.channels[i].note_length,
+              reference.channels[i].note_length);
+      FAIL("channel control fields diverged");
+    }
+  }
+}
+
+void CompareTicks(std::vector<TrackTick>& reference, ChannelGroup group,
+                  bool typed) {
+  TrackClock host;
+  Seq::PlaybackState driver;
+  TrackClock::Capture(driver);
+  const std::size_t count =
+      group == ChannelGroup::kMusic ? Seq::kMusicChannelCount : 1;
+  const auto refused = Seq::LiveRefusalCount();
+  for (std::size_t tick = 0; tick < 1024; ++tick) {
+    Seq::TickPlayback(driver, host);
+    TrackTick snapshot{driver, {}, host.stepped.size()};
+    snapshot.channels.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+      snapshot.channels.push_back(
+          Seq::LoadChannelState(TrackClock::Channel(group, i)));
+    }
+    if (typed) {
+      CAPTURE(tick);
+      CheckTrackTick(reference.at(tick), snapshot);
+    } else {
+      reference.push_back(std::move(snapshot));
+    }
+  }
+  REQUIRE_FALSE(host.stepped.empty());
+  CHECK(host.refusals.empty());
+  CHECK(Seq::LiveRefusalCount() == refused);
+}
+
+void CompareMusic(std::string_view source) {
+  std::vector<TrackTick> reference;
+  auto bytes = VS::test_support::ReadTestFile(
+      std::filesystem::path("Native\\data\\disc") / source);
+  Seq::ProgramMemoryRegistration registered(std::as_bytes(std::span(bytes)));
+  for (bool typed : {false, true}) {
+    CAPTURE(source, typed);
+    auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+    LoadTrackTables();
+    if (typed) {
+      auto score =
+          VS::test_support::Required(VS::Content::LoadAudioSequenceForSource(
+              *VS::Content::DataStore::Get(), source));
+      Seq::LiveStartMusicProgram(score);
+    } else {
+      Seq::LiveLoadMusicSequence(
+          reinterpret_cast<VS::Audio::AkaoSequenceFile*>(bytes.data()));
+    }
+    CompareTicks(reference, ChannelGroup::kMusic, typed);
+  }
+}
 }  // namespace
+
+TEST_CASE(
+    "Native music matches original driver and channel controls every tick",
+    "[sequence-ticks][extract]") {
+  for (const auto source :
+       {"MUSIC/MUSIC000.DAT", "MUSIC/MUSIC017.DAT", "MUSIC/MUSIC024.DAT",
+        "MUSIC/MUSIC114.DAT", "MUSIC/MUSIC128.DAT"}) {
+    CompareMusic(source);
+  }
+}
+
+TEST_CASE(
+    "Native music cursor survives the slot and switches with its saved layer",
+    "[sequence-ticks][extract]") {
+  namespace audio = VS::Audio;
+  auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+  Seq::primaryMusicConfig = {};
+  Seq::activeMusicConfig = &Seq::primaryMusicConfig;
+  auto& slots = audio::LiveSequences();
+  REQUIRE(audio::LiveLoadMusicSlot(128, 1) == 1);
+  REQUIRE(audio::LiveLoadMusicSlot(131, 2) == 2);
+  audio::AdvanceSequenceLoads();
+  audio::AdvanceSequenceLoads();
+  REQUIRE(audio::LivePlayMusicSlot(1, 127, 0) != 0);
+  const auto first = slots.music[0].owner;
+  REQUIRE(slots.playing[0].owner == first);
+  const auto position = slots.playing[0].position;
+  audio::LiveSaveMusicPlaybackState();
+  REQUIRE(slots.saved[0].owner == first);
+  REQUIRE(audio::LivePlayMusicSlot(2, 127, 0) != 0);
+  REQUIRE(slots.playing[0].owner == slots.music[1].owner);
+  REQUIRE(audio::LivePlayMusicSlot(1, 127, 0) != 0);
+  CHECK(slots.playing[0].owner == first);
+  CHECK(slots.playing[0].position == position);
+}
+
+TEST_CASE("A live native cue can exceed both source duration and branch fields",
+          "[sequence-ticks][extract]") {
+  namespace audio = VS::Audio;
+  using Op = VS::Core::SequenceOp;
+  auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+  auto cue = std::make_shared<VS::Content::AudioSequence>();
+  cue->id = "sequence.music.long-rest";
+  auto& program = cue->program;
+  program.music.emplace();
+  program.channels = {0};
+  program.events.resize(70002);
+  program.events[0] = {.op = Op::kCall, .target = 70000};
+  program.events[70000] = {.op = Op::kRest, .ticks = 960};
+  program.events[70001] = {.op = Op::kReturn};
+  std::weak_ptr<const VS::Content::AudioSequence> life = cue;
+  Seq::LiveStartMusicProgram(cue);
+  cue.reset();
+  auto& channel = Seq::musicChannels[0];
+  channel.note_length = 0;
+  Seq::LiveExecuteChannelStep(&channel, 1);
+  CHECK(channel.note_length == 960);
+  CHECK(channel.program_counter == nullptr);
+  CHECK(audio::LiveSequences().playing[0].position.counter == 70001);
+  CHECK_FALSE(life.expired());
+  Seq::LiveExecuteChannelStep(&channel, 1);
+  CHECK(life.expired());
+  CHECK(fixture->music.active_channels == 0);
+}
 
 TEST_CASE("Global slides step the disc volume and the music pitch",
           "[audio-seq-control][audio]") {

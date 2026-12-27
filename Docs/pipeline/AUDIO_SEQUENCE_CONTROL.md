@@ -206,8 +206,12 @@ directories return an offset-bearing error without publishing a partial result.
 The original bytes remain model provenance. This reader does not decode events,
 resolve sample resources or create a native playback bank.
 
-[#501](https://github.com/JEschete/VS-NativePort/issues/501) adds standalone
-music and sound-bank publication, a native loader and `ExecuteSequenceStep`
-over typed events and keymaps. Conversion tests also cover model and effect
-programs. Live slot and embedded producer ownership, transitions and end-to-end
-control-tick parity are separate from this conversion checkpoint.
+[#501](https://github.com/JEschete/VS-NativePort/issues/501) publishes music
+and sound-bank documents. Music slots resolve the current catalog binding
+before replacing a cue and retain immutable programs independently of the
+game heap. The two loading updates advance with the game clock, not by
+polling. Pending, playing and saved layers keep their own references;
+copies and swaps carry the event position, loop stack and selected patch.
+`ExecuteSequenceStep` consumes the typed events and keymaps. The source
+adapter is the control-tick comparison oracle. Sound-effect and embedded
+producer adoption are separate from live music playback.

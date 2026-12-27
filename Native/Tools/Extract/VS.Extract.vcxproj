@@ -54,7 +54,6 @@
     <ClCompile Include="src\AreaMapConversion.cpp" />
     <ClCompile Include="src\AssetLabels.cpp" />
     <ClCompile Include="src\AudioBankConversion.cpp" />
-    <ClCompile Include="src\AudioSequenceCodec.cpp" />
     <ClCompile Include="src\AudioSequenceConversion.cpp" />
     <ClCompile Include="src\AudioStreamAuthoring.cpp" />
     <ClCompile Include="src\BackgroundAuthoring.cpp" />
