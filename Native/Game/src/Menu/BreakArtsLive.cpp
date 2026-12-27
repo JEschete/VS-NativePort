@@ -24,7 +24,6 @@
 #include "Input/ControllerLive.hpp"
 #include "Menu/BreakArts.hpp"
 #include "Menu/Framework/Framework.hpp"
-#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
@@ -209,7 +208,7 @@ class FrameworkHost final : public Host {
         .background_width = placement.background_width};
     if (text.kind == TextKind::kBreakArtsTitle) {
       auto* title = Framework::SetCommandTitle(
-          &ctx_, Framework::Submenu::kBreakArts, position);
+          ctx_, Framework::Submenu::kBreakArts, position);
       if (!title) return false;
       title->state = Framework::RowState::kSlideX;
       title->target0 = kMenuItemTargetPosition;

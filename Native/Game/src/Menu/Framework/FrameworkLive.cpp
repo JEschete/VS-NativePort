@@ -34,7 +34,6 @@
 #include "Battle/TargetingState.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
-#include "Content/BattleNotices.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscImage.hpp"
@@ -1547,14 +1546,7 @@ MenuRow* SetLiveMenuItemLabel(const RowPlacement& placement,
 MenuRow* SetCommandTitle(Context* context, Submenu command,
                          const RowPlacement& placement) {
   const auto place = [&](Context& ctx) -> MenuRow* {
-    const auto* catalog = ctx.host.TextCatalog();
-    const auto index = static_cast<std::size_t>(command);
-    if (!catalog || index >= Content::kCommandTitles.size()) {
-      ctx.host.Refuse("unavailable command title");
-      return nullptr;
-    }
-    return SetMenuItemLabel(ctx, placement, *catalog,
-                            Content::kCommandTitles.at(index));
+    return SetCommandTitle(ctx, command, placement);
   };
   return context ? place(*context) : WithLiveContext(place);
 }

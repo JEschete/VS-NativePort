@@ -671,6 +671,8 @@ MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
 [[nodiscard]] MenuRow* SetMenuItemLabel(
     Context& ctx, const RowPlacement& placement,
     const Content::NativeTextCatalog& catalog, std::string_view id);
+[[nodiscard]] MenuRow* SetCommandTitle(Context& ctx, Submenu command,
+                                       const RowPlacement& placement);
 [[nodiscard]] std::uint32_t GradientStopColor(Context& ctx,
                                               std::uint32_t gradient,
                                               std::uint32_t color_index,

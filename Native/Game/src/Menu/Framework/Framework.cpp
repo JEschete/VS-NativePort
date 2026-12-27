@@ -606,6 +606,18 @@ MenuRow* SetMenuItemLabel(Context& ctx, const RowPlacement& placement,
   return &row;
 }
 
+MenuRow* SetCommandTitle(Context& ctx, Submenu command,
+                         const RowPlacement& placement) {
+  const auto* catalog = ctx.host.TextCatalog();
+  const auto index = static_cast<std::size_t>(command);
+  if (!catalog || index >= Content::kCommandTitles.size()) {
+    ctx.host.Refuse("unavailable command title");
+    return nullptr;
+  }
+  return SetMenuItemLabel(ctx, placement, *catalog,
+                          Content::kCommandTitles.at(index));
+}
+
 // decomp: BATTLE.PRG vs_battle_uiGradientStop
 // (src/BATTLE/BATTLE.PRG/5BF94.c:2272)
 std::uint32_t GradientStopColor(Context& ctx, std::uint32_t gradient,
@@ -1015,12 +1027,8 @@ void PrepareMainMenu(Context& ctx, int mode, const Settings& settings) {
 }
 
 MenuRow& PlaceCommand(Context& ctx, const RowPlacement& placement) {
-  const auto* catalog = ctx.host.TextCatalog();
-  const auto index = static_cast<std::size_t>(placement.row);
-  if (!catalog || index >= Content::kCommandTitles.size()) {
-    ctx.host.Refuse(std::format("missing command title for row {}", index));
-  } else if (auto* row = SetMenuItemLabel(ctx, placement, *catalog,
-                                          Content::kCommandTitles.at(index))) {
+  if (auto* row = SetCommandTitle(ctx, static_cast<Submenu>(placement.row),
+                                  placement)) {
     return *row;
   }
   ctx.state.discard_row = {};
