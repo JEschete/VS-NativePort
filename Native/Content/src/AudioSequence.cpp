@@ -108,7 +108,7 @@ constexpr auto kOperations = std::to_array<Operation>({
     {Op::kInstrument, "select_instrument", {Argument{"instrument"}}},
     {Op::kNextLength,
      "next_length",
-     {Argument{"ticks", Field::kValue, 0, kMaxTicks}}},
+     {Argument{"ticks", Field::kTicks, 0, kMaxTicks}}},
     {Op::kBalance, "balance", {Argument{"level"}}},
     {Op::kBend, "pitch_bend", {kTicks, kSemitones}},
     {Op::kOctave, "octave", {Argument{"octave"}}},

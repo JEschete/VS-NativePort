@@ -1,6 +1,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <span>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "Audio/SeqControlCommands.hpp"
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SequencePlayer.hpp"
+#include "Content/AudioSequence.hpp"
 #include "Core/Sequence.hpp"
 
 namespace {
@@ -258,6 +260,25 @@ void CheckTakenBranchRefusal(const SequenceProgram& program) {
   CHECK(taken.state.program.step_counter == 0);
 }
 }  // namespace
+
+TEST_CASE("Parsed next lengths override a rest or select its fallback at zero",
+          "[sequence-player][audio]") {
+  for (const int ticks : {0, 8, 960}) {
+    CAPTURE(ticks);
+    const auto text = std::format(
+        R"({{"schema":"vs.audio-sequence","schema_version":1,"id":"sequence.sfx.rest","sounds":[],
+             "tracks":[{{"events":[{{"op":"next_length","ticks":{}}},
+                                   {{"op":"rest","ticks":3}},{{"op":"finish"}}]}}]}})",
+        ticks);
+    const auto parsed =
+        VS::Content::ParseAudioSequence(std::as_bytes(std::span(text)), "rest");
+    if (!parsed) FAIL(parsed.error());
+    Player native;
+    native.Step(parsed->program);
+    CHECK(native.refusals.empty());
+    CHECK(native.state.channel.note_length == (ticks == 0 ? 3 : ticks));
+  }
+}
 
 TEST_CASE("Sequence timing follows the selected threshold and held-play exit",
           "[sequence-player][audio]") {

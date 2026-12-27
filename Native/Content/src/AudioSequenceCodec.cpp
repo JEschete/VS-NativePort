@@ -43,6 +43,7 @@ using Result = std::expected<T, std::string>;
 enum class Form {
   kNone,
   kValue,
+  kNextLength,
   kSigned,
   kPair,
   kWord,
@@ -71,7 +72,7 @@ struct Command {
 constexpr auto kCommands = std::to_array<Command>({
     {0xA0, Op::kFinish},
     {0xA1, Op::kInstrument, Form::kValue},
-    {0xA2, Op::kNextLength, Form::kValue},
+    {0xA2, Op::kNextLength, Form::kNextLength},
     {0xA3, Op::kBalance, Form::kValue},
     {0xA4, Op::kBend, Form::kSignedSlide},
     {0xA5, Op::kOctave, Form::kValue},
@@ -290,6 +291,9 @@ Result<Event> Decode(Command cmd, Bytes args, std::size_t after, bool music) {
       event.secondary = static_cast<std::uint16_t>(last);
       event.value = static_cast<int>(first);
       break;
+    case Form::kNextLength:
+      event.ticks = static_cast<std::uint16_t>(first);
+      break;
     case Form::kValue:
       event.value = static_cast<int>(first);
       break;
@@ -331,6 +335,7 @@ Result<void> WriteEvent(const Event& event, Command cmd,
     case Form::kNote:
     case Form::kNone:
       break;
+    case Form::kNextLength:
     case Form::kTimed:
       out.front() = static_cast<std::byte>(event.ticks);
       break;
