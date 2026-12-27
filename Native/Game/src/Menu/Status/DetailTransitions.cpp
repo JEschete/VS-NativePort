@@ -6,9 +6,9 @@
 #include <optional>
 #include <span>
 
+#include "Content/StatusText.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Menu/Status/ComponentDescriptions.hpp"
-#include "Render/EncodedText.hpp"
 
 namespace VS::Menu::Status {  // NOLINT(readability-identifier-naming)
 namespace {
@@ -28,8 +28,6 @@ constexpr int kBladeRow = 1;
 constexpr int kGripRow = 2;
 constexpr int kFirstWeaponGem = 3;
 constexpr int kFirstShieldGem = 1;
-constexpr int kWeaponTitle = 9;
-constexpr int kArmorTitle = 11;
 constexpr std::uint8_t kWeaponIcon = 24;
 constexpr std::uint8_t kShieldIcon = 27;
 constexpr std::uint8_t kArmorIcon = 28;
@@ -71,22 +69,6 @@ Framework::MenuRow* EquipmentRow(DetailTransitionHost& host, int row) {
     return nullptr;
   }
   return &rows[static_cast<std::size_t>(row) + kEquipmentRowBase];
-}
-
-std::span<const std::uint8_t> TitleText(DetailTransitionHost& host, int row) {
-  const auto text = host.StatusText();
-  const int entry = row < 2 ? row + kWeaponTitle : kArmorTitle;
-  const auto title = Framework::ItemHelpEntry(text, entry);
-  if (!title) {
-    return {};
-  }
-  const auto tail = text.subspan(title->offset);
-  for (std::size_t length = 0; length < tail.size(); ++length) {
-    if (tail[length] == Render::kTextTerminator) {
-      return tail.first(length + 1);
-    }
-  }
-  return {};
 }
 
 bool ValidComponentRow(Framework::ItemRowsHost& host, int row) {
@@ -212,9 +194,8 @@ bool BeginDetailTransition(DetailTransitionHost& host, int row) {
   if (item == nullptr) {
     return false;
   }
-  const auto text = TitleText(host, row);
-  if (text.empty() || host.Rows().size() <= kTitleRow) {
-    host.Refuse("status transition: title text or row unavailable");
+  if (host.Rows().size() <= kTitleRow) {
+    host.Refuse("status transition: title row unavailable");
     return false;
   }
   auto* title = host.CreateTitle({.row = kTitleRow,
@@ -222,7 +203,7 @@ bool BeginDetailTransition(DetailTransitionHost& host, int row) {
                                   .y = kRowTop,
                                   .w = kTitleWidth,
                                   .background_width = kTitleBackgroundWidth},
-                                 text);
+                                 Content::StatusEquipmentTitle(row));
   if (title == nullptr) {
     host.Refuse("status transition: title creation refused");
     return false;

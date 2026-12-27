@@ -443,18 +443,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x81EAC, sizeof VS::Battle::positionCursorBlinkFrame,
      &VS::Battle::positionCursorBlinkFrame,
      sizeof VS::Battle::positionCursorBlinkFrame},  // G00142 D_800EA6AC
-    {"BATTLE/BATTLE.PRG", 0x82068, sizeof VS::Battle::statusStrings,
-     &VS::Battle::statusStrings,
-     sizeof VS::Battle::statusStrings},  // G00143 vs_battle_statusStrings
-    {"BATTLE/BATTLE.PRG", 0x82184, sizeof VS::Battle::targetInfoTemplate,
-     &VS::Battle::targetInfoTemplate,
-     sizeof VS::Battle::targetInfoTemplate},  // G00144 D_800EA984
-    {"BATTLE/BATTLE.PRG", 0x821B6, sizeof VS::Battle::targetStatusLineTemplate,
-     &VS::Battle::targetStatusLineTemplate,
-     sizeof VS::Battle::targetStatusLineTemplate},  // G00145 D_800EA9B6
-    {"BATTLE/BATTLE.PRG", 0x82254, sizeof VS::Battle::emptyStatusString,
-     &VS::Battle::emptyStatusString,
-     sizeof VS::Battle::emptyStatusString},  // G00146 D_800EAA54
     {"BATTLE/BATTLE.PRG", 0x823AA, sizeof VS::Battle::targetSelectionStep,
      &VS::Battle::targetSelectionStep,
      sizeof VS::Battle::targetSelectionStep},  // G00147 D_800EABAA
@@ -1234,8 +1222,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
                                      // _battleAbilityMenuStrings
     {"MENU/MENU3.PRG", 0x6BB8, 944u, &VS::Menu::Inventory::menuText,
      sizeof VS::Menu::Inventory::menuText},  // G01068 _menuText
-    {"MENU/MENU4.PRG", 0x4C48, 3520u, &VS::Menu::Status::statusStrings,
-     sizeof VS::Menu::Status::statusStrings},  // G01183 _statusStrings
     {"MENU/MENU5.PRG", 0x5BFC, 564u, &VS::Menu::map::mapNames,
      sizeof VS::Menu::map::mapNames},  // G01228 _mapNames
     {"MENU/MENU5.PRG", 0x5E30, 640u, &VS::Menu::map::connectingMaps,

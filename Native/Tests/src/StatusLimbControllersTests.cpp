@@ -11,6 +11,7 @@
 #include "Input/Pad.hpp"
 #include "Menu/Status/LimbControllers.hpp"
 #include "Menu/StatusLimbControllersWorld.hpp"
+#include "Render/EncodedText.hpp"
 
 namespace {
 namespace status = VS::Menu::Status;
@@ -320,10 +321,18 @@ TEST_CASE("F02680 formats borrowed arguments before selecting the limb",
   arguments.integers[7] = 0x1234;
   std::array<std::uint8_t, 16> output;
   output.fill(0xAA);
-  CHECK(status::ShowSelectedLimbCondition(
-            4, {.name = kName, .condition = kCondition, .format = kFormat},
-            arguments, output, world)
-            .has_value());
+  const auto name = VS::Content::ParseNativeText("GH", "name");
+  const auto condition = VS::Content::ParseNativeText("m", "condition");
+  const auto format =
+      VS::Content::ParseNativeText("{value:limb} {value:condition}", "format");
+  if (!name || !condition || !format) FAIL("invalid test input");
+  CHECK(
+      status::ShowSelectedLimbCondition(4, {*name, *condition, *format}, world)
+          .has_value());
+  CHECK(VS::Content::FormatNativeText(world.information, "test") == "GH m");
+  arguments.strings[0] = kName;
+  arguments.strings[1] = kCondition;
+  REQUIRE(render::FormatEncodedText(output, kFormat, arguments));
   CHECK(std::ranges::equal(
       std::span(output).first<5>(),
       std::array<std::uint8_t, 5>{0x10, 0x11, 0x8F, 0x30, 0xE7}));
@@ -339,11 +348,11 @@ TEST_CASE(
   World world;
   render::EncodedTextArguments arguments;
   std::array<std::uint8_t, 2> output{0xAB, 0xCD};
-  CHECK_FALSE(status::ShowSelectedLimbCondition(
-                  1,
-                  {.name = kName, .condition = kCondition, .format = kFormat},
-                  arguments, output, world)
-                  .has_value());
+  auto borrowed = arguments;
+  borrowed.strings[0] = kName;
+  borrowed.strings[1] = kCondition;
+  CHECK_FALSE(render::FormatEncodedText(output, kFormat, borrowed));
+  CHECK_FALSE(status::ShowSelectedLimbCondition(1, {}, world));
   CHECK(output == std::array<std::uint8_t, 2>{0xAB, 0xCD});
   CHECK(arguments.strings[0].empty());
   CHECK(world.events.empty());

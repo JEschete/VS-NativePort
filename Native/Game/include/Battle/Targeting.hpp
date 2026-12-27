@@ -414,15 +414,11 @@ struct TargetColumns {
 
 // Where a string of the target information comes from.
 enum class TargetTextSource : std::uint8_t {
-  // VS::Battle::statusStrings through its index table.
+  // Original preview kind mapped to a semantic text role.
   kStatusIndex,
-  // VS::Battle::statusStrings at a halfword offset.
-  kStatusOffset,
   // The actor's name.
   kActorName,
-  // VS::Battle::emptyStatusString.
   kEmptyStatus,
-  // VS::Battle::targetStatusLineTemplate.
   kStatusLineTemplate,
   kBodyPartName,
 };
@@ -511,8 +507,6 @@ class TargetSelectionHost {
   virtual void ShowNoTargetsMessage() = 0;
   virtual void SetContextText(int slot, TargetText text) = 0;
   virtual void SetContextInteger(int slot, int value) = 0;
-  // Formats the target information template into the sphere's text buffer
-  // and shows it.
   virtual void ShowTargetInfo() = 0;
   virtual void DismissInformationBox() = 0;
 };

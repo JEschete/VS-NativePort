@@ -7,6 +7,7 @@
 
 #include "Content/BattleNotices.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/StatusText.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Menu/HelpArtStore.hpp"
 #include "TestSupport/ActionRoot.hpp"
@@ -34,6 +35,14 @@ class CommandTextFixture {
       strings[id] = "{value:action}";
     }
     strings[Content::kMasteredMessage] = "{value:action}";
+    strings["text.target.part.head"] = "Head";
+    strings[Content::kLimbCondition] = "{value:condition} {value:limb}";
+    strings["text.menu.status.limb.excellent"] = "Fit";
+    strings["text.menu.status.effect.strength-down"] = "Weaker";
+    strings["text.menu.status.effect.strength-up"] = "Stronger";
+    for (int row = 0; row < 3; ++row) {
+      strings[Content::StatusEquipmentTitle(row)] = "Title";
+    }
     Publish();
   }
 

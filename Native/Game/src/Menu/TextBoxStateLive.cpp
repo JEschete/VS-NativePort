@@ -187,6 +187,20 @@ void StartLiveNotice(Battle::NoticePages pages, bool targeting) {
   WriteLiveTextBox(kInformationTextBox, box);
 }
 
+void ShowLiveTargetSummary(Battle::NoticePages pages) {
+  auto box = ReadLiveTextBox(kInformationTextBox);
+  if (box.line_count != pages.lines) {
+    auto layout =
+        InformationTextBoxLayout(static_cast<int>(InformationHeader::kNone));
+    layout.line_count = pages.lines;
+    InitTextBox(box, layout);
+  }
+  LiveTextBoxHost host;
+  StartTextBoxText(box, host, nullptr);
+  BindLiveNotice(std::move(pages), true);
+  WriteLiveTextBox(kInformationTextBox, box);
+}
+
 namespace {
 void ShowBoundInformation(bool visible) {
   auto box = ReadLiveTextBox(kInformationTextBox);
@@ -202,6 +216,13 @@ void ShowBoundInformation(bool visible) {
   WriteLiveTextBox(kInformationTextBox, box);
 }
 }  // namespace
+
+std::expected<void, std::string> ShowLiveInformationText(
+    std::string_view id, const Content::NativeText& tokens) {
+  auto bound = BindLiveInformationText(id, tokens);
+  ShowBoundInformation(bound.has_value());
+  return bound;
+}
 
 std::expected<void, std::string> ShowLiveInformationHelp(
     std::string_view id, std::span<const std::uint8_t> detail) {

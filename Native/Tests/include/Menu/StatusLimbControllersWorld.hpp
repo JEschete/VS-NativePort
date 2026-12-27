@@ -11,6 +11,7 @@
 
 #include "Battle/HudState.hpp"
 #include "Menu/Status/LimbControllers.hpp"
+#include "Render/EncodedText.hpp"
 #include "Render/Sprites.hpp"
 
 namespace status_limb_tests {
@@ -182,9 +183,10 @@ class World final : public status::StatusIconHost,
     PacketChannel queue(packets, 1);
     return status::DrawLimbLeaderLine(queue, request).has_value();
   }
-  bool ShowInformation(std::span<const std::uint8_t> text) override {
+  VS::Content::NativeText information;
+  bool ShowInformation(const VS::Content::NativeText& text) override {
     if (!services_available) return false;
-    Information(1, 0, text);
+    information = text;
     return true;
   }
   bool SelectLimb(std::int32_t request) override {

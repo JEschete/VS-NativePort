@@ -127,11 +127,8 @@ class TerminalCommonHost {
   [[nodiscard]] virtual bool ClearRows(int except) = 0;
   [[nodiscard]] virtual bool Information(
       std::span<const std::uint8_t> text) = 0;
-  [[nodiscard]] std::span<const std::uint8_t> StatusText(int index) {
-    return StatusText(index, true);
-  }
-  [[nodiscard]] virtual std::span<const std::uint8_t> StatusText(
-      int index, bool indexed) = 0;
+  [[nodiscard]] virtual bool HasStatusText(std::string_view id) = 0;
+  [[nodiscard]] virtual bool ShowStatusHelp(std::string_view id) = 0;
 };
 
 class EquipmentTerminalHost : public TerminalCommonHost {

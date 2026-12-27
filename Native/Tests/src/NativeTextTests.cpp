@@ -493,6 +493,116 @@ const text::NativeTextCatalog& OpenNotices(const ImportedTextFixture& fixture) {
 }
 }  // namespace
 
+TEST_CASE("Target descriptions retain the original extent and opaque blank",
+          "[target-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  PublishNotices(fixture);
+  const auto& table = notices::kTargetTable;
+  auto source =
+      fixture.Read("disc/BATTLE/BATTLE.PRG").substr(table.offset, table.bytes);
+  const auto catalog =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto& strings = catalog.at("strings");
+  CHECK(std::ranges::equal(Required(notices::EncodeIndexedText(table, strings)),
+                           Bytes(source)));
+  CHECK(strings.at(text::kBlockerLabel) == "");
+  CHECK(strings.at("text.target.policy.direct-actor") ==
+        strings.at("text.target.policy.direct-limb"));
+  const auto first = source.find("\xF6\xEF");
+  REQUIRE(first != std::string::npos);
+  source.at(first + 1) = 1;
+  CHECK_FALSE(notices::DecodeIndexedText(table, Bytes(source)));
+  source.at(2) = source.front();
+  CHECK_FALSE(notices::DecodeIndexedText(table, Bytes(source)));
+}
+
+TEST_CASE("Target descriptions bind edited status policy and numeric roles",
+          "[target-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  PublishNotices(fixture);
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  strings["text.target.status.air-defense-up"] = "Wind guard";
+  strings["text.target.status.intelligence-down"] = "Mind down";
+  strings["text.target.status.regeneration"] = "Renew";
+  strings["text.target.part.mouth"] = "Jaw";
+  strings["text.target.policy.ground-area"] = "Ground";
+  strings[text::kTargetSummary] =
+      "{value:policy} "
+      "{value:name}\n{value:detail}{value:damage}{value:affinity}{value:class}";
+  strings[text::kStatusDetail] = "{value:chance}% {value:status}";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  PublishNotices(fixture);
+  const auto& live = OpenNotices(fixture);
+  text::TargetArguments args;
+  args.numbers = {-12, 78};
+  const auto bind = [&](std::size_t slot, std::string_view id) {
+    const auto value = Required(live.Find(id));
+    args.text.at(slot).assign(value.begin(), value.end());
+  };
+  bind(0, "text.target.part.mouth");
+  bind(1, text::kStatusDetail);
+  bind(2, "text.target.policy.ground-area");
+  for (const auto& [id, expected] : std::array{
+           std::pair{"text.target.status.air-defense-up", "Wind guard"},
+           std::pair{"text.target.status.intelligence-down", "Mind down"},
+           std::pair{"text.target.status.regeneration", "Renew"}}) {
+    bind(6, id);
+    const auto result = Required(text::BindTargetSummary(live, args));
+    CHECK(Required(text::FormatNativeText(result, "test")) ==
+          std::string("Ground Jaw\n78% ") + expected);
+  }
+  bind(1, "text.target.detail.mp");
+  const auto mp = Required(text::BindTargetSummary(live, args));
+  CHECK(Required(text::FormatNativeText(mp, "test")) ==
+        "Ground Jaw\nMP -12/78%");
+  strings[text::kStatusDetail] = "{value:status}{value:unknown}";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+  CHECK_FALSE(notices::ConvertBattleNotices(fixture.root, false));
+  CHECK(Required(text::BindTargetSummary(live, args)) == mp);
+}
+
+TEST_CASE("Status menu text preserves its section and five native edits",
+          "[status-text][extract]") {
+  ImportedTextFixture fixture;
+  const auto path = std::filesystem::path("Native") / "data" / "disc" /
+                    text::kStatusTextSource;
+  if (!std::filesystem::exists(path)) SKIP("No extracted status program");
+  const auto file = VS::test_support::ReadTestFile(path);
+  fixture.Write("disc/MENU/MENU4.PRG", Bytes(file));
+  fixture.Write("files.tsv", Bytes(fixture.Read("files.tsv") +
+                                   std::format("500\t{}\traw\tMENU/MENU4.PRG\n",
+                                               file.size())));
+  const auto& table = notices::kStatusTable;
+  const auto source = Bytes(file).subspan(table.offset, table.bytes);
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  CHECK(std::ranges::equal(Required(notices::EncodeIndexedText(table, strings)),
+                           source));
+  const std::array edits{
+      std::pair{"text.menu.status.limb.good", "Stable"},
+      std::pair{"text.menu.status.effect.quicken", "Haste"},
+      std::pair{"text.menu.status.effect.strength-up", "Power"},
+      std::pair{"text.menu.status.effect.weapon-earth-up", "Stone edge"},
+      std::pair{"text.menu.status.effect.armor-fire-down", "Heat risk"}};
+  for (const auto& [id, value] : edits) strings[id] = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& live = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(live.Find(id)), id)) ==
+          value);
+  }
+  strings[text::kLimbCondition] = "{value:limb} {value:limb}";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+}
+
 TEST_CASE(
     "Command titles and action templates reconstruct only the menu section",
     "[battle-menu][extract]") {

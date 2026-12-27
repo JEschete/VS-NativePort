@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 
+#include "Content/NativeText.hpp"
+
 namespace VS::Battle {
 struct NoticePages;
 }
@@ -18,6 +20,7 @@ namespace VS::Menu {
 struct TextBoxState;
 
 void StartLiveNotice(Battle::NoticePages pages, bool targeting);
+void ShowLiveTargetSummary(Battle::NoticePages pages);
 void BindLiveNotice(Battle::NoticePages pages, bool targeting);
 [[nodiscard]] const Battle::NoticePages* LiveSceneNotice();
 void StartLiveManualText(Render::TextLayout layout);
@@ -27,6 +30,11 @@ void ClearLiveManualText();
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationItem(
     std::span<const std::uint8_t> message, std::string_view definition);
 void ClearLiveInformationItem();
+[[nodiscard]] const Render::TextLayout* LiveInformationHelp();
+[[nodiscard]] std::expected<void, std::string> BindLiveInformationText(
+    std::string_view id, const Content::NativeText& tokens);
+[[nodiscard]] std::expected<void, std::string> ShowLiveInformationText(
+    std::string_view id, const Content::NativeText& tokens);
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationHelp(
     std::string_view id, std::span<const std::uint8_t> detail = {});
 [[nodiscard]] std::expected<void, std::string> ShowLiveInformationHelp(

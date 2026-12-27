@@ -1,0 +1,220 @@
+#include "Extract/IndexedText.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <format>
+#include <limits>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "Content/GameTextCodec.hpp"
+#include "Content/TargetText.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/TextContribution.hpp"
+
+namespace VS::Extract {
+namespace {
+using Bytes = std::vector<std::byte>;
+constexpr std::size_t kWord = sizeof(std::uint16_t);
+constexpr std::byte kAlign{0xEB};
+constexpr std::string_view kCenter = "{justify:toggle}";
+constexpr std::string_view kStart = "{glyph-cost:0}{justify:toggle}";
+// The variable text drawer consumes each F6 operand without drawing or
+// advancing. Preserve this exact original blank, not a guessed character.
+constexpr std::array<std::byte, 7> kBlankBlocker{
+    std::byte{0xF6}, std::byte{0xEF}, std::byte{0xF6}, std::byte{0xEF},
+    std::byte{0xF6}, std::byte{0xEF}, std::byte{0xE7},
+};
+
+bool ReplaceArgument(std::string_view& markup, std::string& result,
+                     std::span<const std::string_view> roles, bool numeric,
+                     bool exporting) {
+  for (std::size_t index = 0; index < roles.size(); ++index) {
+    const auto original =
+        numeric ? std::format("{{decimal:arg={},digits=auto}}", index)
+                : std::format("{{string:arg={}}}", index);
+    const auto named = std::format("{{value:{}}}", roles[index]);
+    const auto& from = exporting ? named : original;
+    if (markup.starts_with(from)) {
+      result += exporting ? original : named;
+      markup.remove_prefix(from.size());
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string Arguments(const IndexedText& table, std::string_view markup,
+                      bool exporting) {
+  std::string result;
+  while (!markup.empty()) {
+    if (markup.starts_with("{{") || markup.starts_with("}}")) {
+      result += markup.substr(0, 2);
+      markup.remove_prefix(2);
+      continue;
+    }
+    if (markup.front() == '{' &&
+        (ReplaceArgument(markup, result, table.strings, false, exporting) ||
+         ReplaceArgument(markup, result, table.numbers, true, exporting))) {
+      continue;
+    }
+    result += markup.front();
+    markup.remove_prefix(1);
+  }
+  return result;
+}
+
+std::expected<std::string, std::string> DecodeEntry(
+    const IndexedText& table, std::span<const std::byte> entry,
+    std::string_view id) {
+  if (id == Content::kBlockerLabel &&
+      entry.size() == kBlankBlocker.size() + 1 && entry.back() == kAlign &&
+      std::ranges::equal(entry.first(kBlankBlocker.size()), kBlankBlocker)) {
+    return std::string{};
+  }
+  auto decoded = Content::DecodeGameText(entry, id);
+  if (!decoded) return std::unexpected(decoded.error());
+  auto& markup = decoded->markup;
+  if (id == Content::kTargetSummary) {
+    const auto split = markup.find('\n');
+    if (!markup.starts_with(kStart) || split == std::string::npos ||
+        !std::string_view(markup).substr(split + 1).starts_with(kCenter)) {
+      return std::unexpected(std::string(id) + ": invalid centered layout");
+    }
+    markup.erase(split + 1, kCenter.size());
+    markup.erase(0, kStart.size());
+  }
+  return Arguments(table, markup, false);
+}
+
+std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
+                                              std::string_view text,
+                                              std::string_view id) {
+  if (id == Content::kBlockerLabel && text.empty()) {
+    return Bytes(kBlankBlocker.begin(), kBlankBlocker.end());
+  }
+  auto markup = Arguments(table, text, true);
+  if (id == Content::kTargetSummary) {
+    const auto split = markup.find('\n');
+    if (split == std::string::npos) {
+      return std::unexpected(std::string(id) + ": missing original line break");
+    }
+    markup.insert(split + 1, kCenter);
+    markup.insert(0, kStart);
+  }
+  return Content::EncodeGameText(markup, id);
+}
+}  // namespace
+
+std::expected<Bytes, std::string> EncodeIndexedText(
+    const IndexedText& definition, const Content::JsonDocument& strings) {
+  Bytes index;
+  Bytes body;
+  for (const auto id : definition.ids) {
+    const auto found = strings.find(id);
+    if (found == strings.end() || !found->is_string()) {
+      return std::unexpected(std::string(id) + ": missing text");
+    }
+    const auto entry =
+        EncodeEntry(definition, found->get_ref<const std::string&>(), id);
+    if (!entry) return std::unexpected(entry.error());
+    const auto offset = definition.ids.size() + body.size() / kWord;
+    if (offset > std::numeric_limits<std::uint16_t>::max() ||
+        offset * kWord + entry->size() > definition.bytes) {
+      return std::unexpected(std::string(id) + ": exceeds original section");
+    }
+    source_bytes::Append(index, static_cast<std::uint32_t>(offset), kWord);
+    body.insert(body.end(), entry->begin(), entry->end());
+    if (body.size() % kWord) body.push_back(kAlign);
+  }
+  index.insert(index.end(), body.begin(), body.end());
+  if (index.size() != definition.bytes) {
+    return std::unexpected("indexed text: wrong original table size");
+  }
+  return index;
+}
+
+std::expected<Content::JsonDocument, std::string> DecodeIndexedText(
+    const IndexedText& definition, std::span<const std::byte> section) {
+  const auto ids = definition.ids;
+  if (ids.empty() || section.size() != definition.bytes ||
+      ids.size() > section.size() / kWord ||
+      source_bytes::Read(section, 0, kWord) != ids.size()) {
+    return std::unexpected("indexed text: invalid section or index size");
+  }
+  auto strings = Content::JsonDocument::object();
+  const auto offset = [section](std::size_t i) {
+    return kWord * source_bytes::Read(section, i * kWord, kWord);
+  };
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    const auto begin = offset(i);
+    const auto end = i + 1 < ids.size() ? offset(i + 1) : section.size();
+    if (begin >= end || end > section.size() || strings.contains(ids[i])) {
+      return std::unexpected(std::string(ids[i]) +
+                             ": invalid offsets or duplicate role");
+    }
+    auto value =
+        DecodeEntry(definition, section.subspan(begin, end - begin), ids[i]);
+    if (!value) return std::unexpected(value.error());
+    strings[ids[i]] = std::move(*value);
+  }
+  const auto rebuilt = EncodeIndexedText(definition, strings);
+  if (!rebuilt) return std::unexpected(rebuilt.error());
+  if (!std::ranges::equal(*rebuilt, section)) {
+    return std::unexpected(std::string(ids.front()) +
+                           ": table did not round trip");
+  }
+  return strings;
+}
+
+std::expected<void, std::string> ConvertMenuText(
+    const std::filesystem::path& root, bool force) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  const auto entry =
+      std::ranges::find(start->entries, Content::kStatusTextSource,
+                        &Content::DataStore::Entry::path);
+  if (entry == start->entries.end() || entry->form != "raw") {
+    return std::unexpected("menu text requires a raw MENU4.PRG");
+  }
+  const auto source = ReadSource(root, entry->path);
+  if (!source) return std::unexpected(source.error());
+  if (source->bytes.size() != entry->size ||
+      source->bytes.size() < kStatusTable.offset + kStatusTable.bytes) {
+    return std::unexpected("menu text: truncated or mismatched MENU4.PRG");
+  }
+  auto status = DecodeIndexedText(
+      kStatusTable, std::span(source->bytes)
+                        .subspan(kStatusTable.offset, kStatusTable.bytes));
+  if (!status) return std::unexpected(status.error());
+  const TextContribution contribution{"menu-status",
+                                      "text.menu.status.",
+                                      {source->path, HashOf(*source)},
+                                      std::move(*status)};
+  auto text =
+      PrepareTextContribution(root, start->previous, contribution, force);
+  if (!text) return std::unexpected(text.error());
+  const auto bytes = std::as_bytes(std::span(text->catalog_json));
+  const auto base = Content::ParseNativeStrings(bytes);
+  if (!base) return std::unexpected(base.error());
+  if (auto valid = Content::ValidateStatusText(*base); !valid) {
+    return valid;
+  }
+  const auto store = Content::DataStore::LoadResources(root);
+  if (!store) return std::unexpected(store.error());
+  const auto preview = Content::PreviewNativeTextAssets(**store, bytes);
+  if (!preview) return std::unexpected(preview.error());
+  if (auto valid = Content::ValidateStatusText(preview->catalog); !valid) {
+    return valid;
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& file : text->files) files.push_back({file.name, file.bytes});
+  if (files.empty()) return {};
+  auto saved = PublishPreparedBatches(root, start->previous,
+                                      std::span(&text->batch, 1), files);
+  if (!saved) return std::unexpected(saved.error());
+  return {};
+}
+}  // namespace VS::Extract

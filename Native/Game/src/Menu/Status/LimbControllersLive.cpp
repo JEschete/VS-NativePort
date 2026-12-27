@@ -15,7 +15,9 @@
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
-#include "Battle/TargetingState.hpp"
+#include "Battle/Targeting.hpp"
+#include "Battle/TextBoxes.hpp"
+#include "Content/StatusText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Input/ControllerLive.hpp"
@@ -28,6 +30,7 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/ActorStatus.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -108,24 +111,6 @@ void Report(std::string_view call, const LimbControllerResult& result) {
     return std::unexpected(LimbControllerError::kInvalidLimb);
   }
   return &stats->limbs[element];
-}
-
-[[nodiscard]] std::span<const std::uint8_t> TextAt(
-    std::span<const std::uint16_t> words, std::size_t offset) {
-  if (offset >= words.size()) return {};
-  const auto tail = words.subspan(offset);
-  const std::span bytes(reinterpret_cast<const std::uint8_t*>(tail.data()),
-                        tail.size_bytes());
-  for (std::size_t index = 0; index < bytes.size(); ++index) {
-    if (bytes[index] == Render::kTextTerminator) return bytes.first(index + 1);
-    if (bytes[index] >= Render::kTextFirstParameterized) ++index;
-  }
-  return {};
-}
-[[nodiscard]] std::span<const std::uint8_t> IndexedText(
-    std::span<const std::uint16_t> words, std::size_t index) {
-  return index < words.size() ? TextAt(words, words[index])
-                              : std::span<const std::uint8_t>{};
 }
 
 class LiveIcons final : public StatusIconHost {
@@ -260,12 +245,10 @@ class LiveNavigation final : public StatusEffectNavigationHost {
       : framework_(framework) {}
   void PlayChangeSound() override { Menu::PlayChangeSound(); }
   bool ShowStatusDescription(std::uint8_t effect) override {
-    const auto text = IndexedText(
-        statusStrings,
+    if (effect >= kStatusEffectSlots) return false;
+    const auto id = Content::kStatusTextIds.at(
         static_cast<std::size_t>(menu4_status::index::kStrDown) + effect);
-    if (text.empty()) return false;
-    Framework::SetInformationMessage(framework_, text);
-    return true;
+    return ShowLiveInformationHelp(id).has_value();
   }
   std::int32_t DrawCursor(std::uint8_t animation,
                           std::int32_t position) override {
@@ -300,29 +283,12 @@ class LiveNavigation final : public StatusEffectNavigationHost {
 
 class LiveSelection final : public SelectedLimbHost {
  public:
-  // Without a context and arguments, it shows no information.
-  LiveSelection() = default;
-  LiveSelection(Framework::Context& framework,
-                const Render::EncodedTextArguments& arguments)
-      : framework_(&framework), arguments_(&arguments) {}
-  bool ShowInformation(std::span<const std::uint8_t> text) override {
-    if (framework_ == nullptr || arguments_ == nullptr) return false;
-    for (std::size_t index = 0; index < 2; ++index) {
-      // These views borrow immutable module tables; the legacy context does
-      // not own or modify them, but its ABI still has mutable char pointers.
-      VS::Battle::stringContext.strings[index] = reinterpret_cast<char*>(
-          const_cast<std::uint8_t*>(arguments_->strings[index].data()));
-    }
-    Framework::SetInformationMessage(*framework_, text);
-    return true;
+  bool ShowInformation(const Content::NativeText& text) override {
+    return ShowLiveInformationText(Content::kLimbCondition, text).has_value();
   }
   bool SelectLimb(std::int32_t request) override {
     return UpdateLivePanel(request).has_value();
   }
-
- private:
-  Framework::Context* framework_ = nullptr;
-  const Render::EncodedTextArguments* arguments_ = nullptr;
 };
 
 [[nodiscard]] StatusEffectNavigationFrame NavigationFrame() {
@@ -431,9 +397,8 @@ void ShowOwnedSelectedLimbCondition(Framework::Context& framework) {
     Refuse("ShowSelectedLimbCondition", selected.error());
     return;
   }
-  const std::span<char> strings =
-      VS::Menu::Framework::SessionWorkspace().strings;
-  if (strings.empty()) {
+  const auto* catalog = framework.host.TextCatalog();
+  if (!catalog || Framework::SessionWorkspace().strings.empty()) {
     Refuse("ShowSelectedLimbCondition", LimbControllerError::kInvalidText);
     return;
   }
@@ -444,29 +409,39 @@ void ShowOwnedSelectedLimbCondition(Framework::Context& framework) {
     Refuse("ShowSelectedLimbCondition", LimbControllerError::kInvalidCondition);
     return;
   }
-  const SelectedLimbText text{
-      .name = limb->display_name.empty()
-                  ? IndexedText(VS::Battle::statusStrings, limb->name_index)
-                  : std::span<const std::uint8_t>(
-                        reinterpret_cast<const std::uint8_t*>(
-                            limb->display_name.data()),
-                        limb->display_name.size()),
-      .condition =
-          IndexedText(statusStrings,
-                      static_cast<std::size_t>(menu4_status::index::kCritical) +
-                          static_cast<std::size_t>(condition)),
-      .format = TextAt(statusStrings, menu4_status::offset::kValues)};
-  if (text.name.empty() || text.condition.empty() || text.format.empty()) {
+  const auto label = catalog->Find(Content::kStatusTextIds.at(
+      static_cast<std::size_t>(menu4_status::index::kCritical) +
+      static_cast<std::size_t>(condition)));
+  const auto format = catalog->Find(Content::kLimbCondition);
+  if (!label || !format) {
     Refuse("ShowSelectedLimbCondition", LimbControllerError::kInvalidText);
     return;
   }
-  Render::EncodedTextArguments arguments;
-  LiveSelection host(framework, arguments);
-  const std::span output(reinterpret_cast<std::uint8_t*>(strings.data()),
-                         strings.size());
+  Content::NativeText name;
+  if (!limb->display_name.empty()) {
+    auto decoded = Battle::ActorLabel(limb->display_name);
+    if (!decoded) {
+      Refuse("ShowSelectedLimbCondition", LimbControllerError::kInvalidText);
+      return;
+    }
+    name = std::move(*decoded);
+  } else {
+    if (limb->name_index >= Battle::kWholeActorTargetKind) {
+      Refuse("ShowSelectedLimbCondition", LimbControllerError::kInvalidLimb);
+      return;
+    }
+    const auto part =
+        catalog->Find(Content::kTargetTextIds.at(limb->name_index));
+    if (!part) {
+      Refuse("ShowSelectedLimbCondition", LimbControllerError::kInvalidText);
+      return;
+    }
+    name.assign(part->begin(), part->end());
+  }
+  LiveSelection host;
   Report("ShowSelectedLimbCondition",
-         ShowSelectedLimbCondition(StatusScreen().selected_element, text,
-                                   arguments, output, host));
+         ShowSelectedLimbCondition(StatusScreen().selected_element,
+                                   {name, *label, *format}, host));
 }
 // decomp: renderSelectedLimbStats (MENU4.PRG src/MENU/MENU4.PRG/120.c:2248; was
 // _renderSelectedLimbStats).

@@ -1,0 +1,127 @@
+#include "Content/TargetText.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <expected>
+#include <format>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "Content/StatusText.hpp"
+
+namespace VS::Content {
+namespace {
+constexpr std::size_t kDetail = 1;
+constexpr std::size_t kStatus = 6;
+constexpr std::size_t kSummaryRoles = 6;
+
+std::span<const std::string_view> Roles(std::string_view id) {
+  if (id == kLimbCondition) return kConditionRoles;
+  if (id == kTargetSummary) return std::span(kTargetRoles).first(kSummaryRoles);
+  if (id == "text.target.detail.hp" || id == "text.target.detail.mp") {
+    return kTargetNumbers;
+  }
+  if (id == kStatusDetail) {
+    static constexpr std::array kRoles{kTargetRoles.at(kStatus),
+                                       kTargetNumbers.back()};
+    return kRoles;
+  }
+  return {};
+}
+std::expected<void, std::string> ValidateText(
+    const NativeTextCatalog& catalog, std::span<const std::string_view> ids) {
+  for (const auto id : ids) {
+    const auto text = catalog.Find(id);
+    if (!text) return std::unexpected(text.error());
+    const auto roles = Roles(id);
+    const bool blank = id == "text.target.part.unspecified" ||
+                       id == "text.target.part.whole-actor" ||
+                       id == "text.target.part.reserved" ||
+                       id == "text.target.detail.breakable" ||
+                       id == kEmptyTarget ||
+                       id == "text.menu.status.stat.empty";
+    if (id != kBlockerLabel && text->empty() != blank) {
+      return std::unexpected(std::string(id) +
+                             (blank ? ": expected blank" : ": missing text"));
+    }
+    for (const auto& token : *text) {
+      if (token.kind == TextTokenKind::kNewline && id != kTargetSummary &&
+          (id.starts_with("text.target.") ||
+           id.starts_with("text.menu.status.equipment."))) {
+        return std::unexpected(std::string(id) + ": expected a single line");
+      }
+      if (token.kind != TextTokenKind::kArgument) continue;
+      if (std::ranges::find(roles, token.identity) == roles.end()) {
+        return std::unexpected(
+            std::format("{}: unknown role {}", id, token.identity));
+      }
+    }
+    for (auto role : roles) {
+      const auto uses = std::ranges::count_if(*text, [&](const auto& token) {
+        return token.kind == TextTokenKind::kArgument && token.identity == role;
+      });
+      if (uses != 1) {
+        return std::unexpected(std::format("{}: expected one {}", id, role));
+      }
+    }
+  }
+  return {};
+}
+}  // namespace
+
+std::expected<void, std::string> ValidateTargetText(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kTargetTextIds);
+}
+
+std::expected<void, std::string> ValidateStatusText(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kStatusTextIds);
+}
+
+std::expected<NativeText, std::string> BindTargetSummary(
+    const NativeTextCatalog& catalog, const TargetArguments& arguments) {
+  const auto summary = catalog.Find(kTargetSummary);
+  if (!summary) return std::unexpected(summary.error());
+  NativeText result;
+  for (const auto& token : *summary) {
+    if (token.kind != TextTokenKind::kArgument) {
+      result.push_back(token);
+      continue;
+    }
+    const auto slot = std::ranges::find(kTargetRoles, token.identity);
+    if (slot == kTargetRoles.end()) {
+      return std::unexpected("unknown target argument");
+    }
+    const auto index = static_cast<std::size_t>(slot - kTargetRoles.begin());
+    const auto& value = arguments.text.at(index);
+    if (index != kDetail) {
+      result.insert(result.end(), value.begin(), value.end());
+      continue;
+    }
+    for (const auto& part : value) {
+      if (part.kind != TextTokenKind::kArgument) {
+        result.push_back(part);
+      } else if (part.identity == kTargetRoles.at(kStatus)) {
+        const auto& status = arguments.text.at(kStatus);
+        result.insert(result.end(), status.begin(), status.end());
+      } else {
+        const auto number = std::ranges::find(kTargetNumbers, part.identity);
+        if (number == kTargetNumbers.end()) {
+          return std::unexpected("unknown target number: " + part.identity);
+        }
+        const auto at =
+            static_cast<std::size_t>(number - kTargetNumbers.begin());
+        const auto digits = ParseNativeText(
+            std::to_string(arguments.numbers.at(at)), part.identity);
+        if (!digits) return std::unexpected(digits.error());
+        result.insert(result.end(), digits->begin(), digits->end());
+      }
+    }
+  }
+  return result;
+}
+}  // namespace VS::Content

@@ -3368,8 +3368,7 @@ TEST_CASE("Target rows without a limb name get no label text",
 
 TEST_CASE("Target status text names the first removed status",
           "[battle][battle-targeting]") {
-  const battle::TargetText none{
-      .source = battle::TargetTextSource::kStatusOffset, .value = 246};
+  const battle::TargetText none{};
   CHECK(battle::FirstTargetStatusText(0) == none);
   CHECK(battle::FirstTargetStatusText(0x1F) == none);
   CHECK(battle::FirstTargetStatusText(1u << 29) == none);
@@ -3827,9 +3826,7 @@ TEST_CASE("Target information without an amount shows the removed status",
   SECTION("a position group") {
     DescribeCandidate(host, TargetPreview{.kind = 16, .actor_id = 0x40});
     CHECK(host.texts.at(0) == StatusText(20));
-    CHECK(host.texts.at(6) ==
-          battle::TargetText{.source = battle::TargetTextSource::kStatusOffset,
-                             .value = 246});
+    CHECK(host.texts.at(6) == battle::TargetText{});
   }
   SECTION("an absent actor") {
     const BattleLog log;

@@ -10,6 +10,7 @@
 #include <span>
 #include <string_view>
 
+#include "Content/StatusText.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Controller.hpp"
 #include "Input/Pad.hpp"
@@ -512,21 +513,37 @@ std::expected<std::int32_t, LimbControllerError> UpdateLimbPanel(
 
 // decomp: renderSelectedLimbCondition (src/MENU/MENU4.PRG/120.c:2231; was
 // _renderSelectedLimbCondition, 80106308-801063F7).
-LimbControllerResult ShowSelectedLimbCondition(
-    std::uint8_t limb, const SelectedLimbText& text,
-    Render::EncodedTextArguments& arguments, std::span<std::uint8_t> output,
-    SelectedLimbHost& host) {
+LimbControllerResult ShowSelectedLimbCondition(std::uint8_t limb,
+                                               const SelectedLimbText& text,
+                                               SelectedLimbHost& host) {
   if (limb >= kStatusLimbSlots) {
     return std::unexpected(LimbControllerError::kInvalidLimb);
   }
-  auto selected_arguments = arguments;
-  selected_arguments.strings[0] = text.name;
-  selected_arguments.strings[1] = text.condition;
-  const auto end =
-      Render::FormatEncodedText(output, text.format, selected_arguments);
-  if (!end) return std::unexpected(LimbControllerError::kInvalidText);
-  arguments = selected_arguments;
-  return ServiceResult(host.ShowInformation(output.first(*end + 1)) &&
+  Content::NativeText output;
+  auto name = text.name;
+  auto condition = text.condition;
+  if (name.empty() || condition.empty()) {
+    return std::unexpected(LimbControllerError::kInvalidText);
+  }
+  for (const auto& token : text.format) {
+    if (token.kind != Content::TextTokenKind::kArgument) {
+      output.push_back(token);
+    } else if (token.identity == Content::kConditionRoles.front() &&
+               !name.empty()) {
+      output.insert(output.end(), name.begin(), name.end());
+      name = {};
+    } else if (token.identity == Content::kConditionRoles.back() &&
+               !condition.empty()) {
+      output.insert(output.end(), condition.begin(), condition.end());
+      condition = {};
+    } else {
+      return std::unexpected(LimbControllerError::kInvalidText);
+    }
+  }
+  if (!name.empty() || !condition.empty()) {
+    return std::unexpected(LimbControllerError::kInvalidText);
+  }
+  return ServiceResult(host.ShowInformation(output) &&
                        host.SelectLimb(limb + 1));
 }
 

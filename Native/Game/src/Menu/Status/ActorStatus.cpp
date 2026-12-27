@@ -15,7 +15,7 @@ struct ScreenProgramState {
 
 // decomp: statusStrings (src/MENU/MENU4.PRG/120.c:25): filled from the disc
 // (ModuleData.cpp).
-std::uint16_t statusStrings[kStatusStringWords];
+// See Content/StatusText.hpp for the catalog roles.
 
 StatusScreenState& StatusScreen() {
   return Framework::ProgramState<ScreenProgramState>().screen;

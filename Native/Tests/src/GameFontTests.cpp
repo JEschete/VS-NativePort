@@ -394,6 +394,19 @@ struct ProgressiveFixture {
 };
 }  // namespace
 
+TEST_CASE(
+    "The original blocker field neither paints nor advances the target line",
+    "[render-font][target-text]") {
+  ProgressiveFixture fixture;
+  const auto result = fixture.Draw(
+      {0xF6, 0xEF, 0xF6, 0xEF, 0xF6, 0xEF, 1, Render::kTextTerminator});
+  CHECK_FALSE(result.overran);
+  CHECK(fixture.box.done);
+  CHECK(Render::MeasureEncodedTextLine(fixture.text, fixture.widths) == 1);
+  REQUIRE(fixture.Glyphs() == std::vector<std::uint32_t>{1});
+  CHECK(XOf(fixture.queue.packets.front()) == fixture.box.x_indent);
+}
+
 TEST_CASE("Progressive text reveals the page and finishes on its terminator",
           "[render-font]") {
   ProgressiveFixture fixture;

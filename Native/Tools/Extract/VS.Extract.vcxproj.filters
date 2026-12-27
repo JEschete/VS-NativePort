@@ -135,6 +135,9 @@
     <ClCompile Include="src\ImageFilesWriter.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\IndexedText.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ItemConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -328,6 +331,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ImageFilesWriter.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\IndexedText.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ItemConversion.hpp">

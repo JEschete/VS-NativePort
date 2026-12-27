@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "Content/StatusText.hpp"
 #include "Input/Controller.hpp"
 #include "Menu/Status/TerminalControllers.hpp"
 
@@ -87,8 +88,11 @@ constexpr std::uint8_t kQuitBattle = 14;
   if (element < kStatDesc) {
     return host.Condition();
   }
-  const auto text = host.StatusText(element - kStatDesc);
-  return !text.empty() && host.Information(text);
+  if (element >= kEffectsElement) return false;
+  const auto index = static_cast<std::size_t>(element - kStatDesc);
+  return host.ShowStatusHelp(index == kStatDesc
+                                 ? std::string_view{}
+                                 : Content::kStatusTextIds.at(index));
 }
 [[nodiscard]] TerminalResult Initialize(StatusTerminalState& state,
                                         StatusTerminalHost& host,
@@ -548,12 +552,13 @@ bool MoveLimbPage(TerminalFrame& frame, int limbs, int& selected) {
     }
     frame.selected_stat = static_cast<std::uint8_t>(row);
   }
-  const auto text =
-      host.StatusText(row + (count == 3 ? kBluntDefense : kPhysicalDefense));
-  if (text.empty()) {
+  const auto index = static_cast<std::size_t>(
+      row + (count == 3 ? kBluntDefense : kPhysicalDefense));
+  if (index >= Content::kStatusTextIds.size() ||
+      !host.HasStatusText(Content::kStatusTextIds.at(index))) {
     return std::unexpected(TerminalError::kMissingText);
   }
-  if (!host.Information(text)) {
+  if (!host.ShowStatusHelp(Content::kStatusTextIds.at(index))) {
     return Unavailable();
   }
   const auto cursor =

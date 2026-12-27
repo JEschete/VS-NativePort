@@ -16,11 +16,14 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/ModuleData.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/LimbControllersLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -59,10 +62,9 @@ struct LiveLimbFixture {
       VS::Battle::stringContext};
   ArrayRestore<VS::Menu::TextBoxState, std::size(VS::Menu::textBoxes)>
       saved_boxes{VS::Menu::textBoxes};
-  ArrayRestore<std::uint16_t, std::size(status::statusStrings)>
-      saved_status_text{status::statusStrings};
-  ArrayRestore<std::uint16_t, std::size(VS::Battle::statusStrings)>
-      saved_battle_text{VS::Battle::statusStrings.data()};
+  VS::test_support::CommandTextFixture catalog;
+  VS::Render::ScopedLiveVariableFont font{
+      VS::test_support::StockFonts().advances};
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actor{};
   std::array<char, fw::kStringBufferBytes> output{};
@@ -81,9 +83,11 @@ struct LiveLimbFixture {
       limb.name_index = 1;
       limb.hp = limb.max_hp = 100;
     }
-    BuildText();
   }
-  ~LiveLimbFixture() { fw::EndProgramState(fw::MenuProgram::kMenu4); }
+  ~LiveLimbFixture() {
+    VS::Menu::ClearLiveInformationItem();
+    fw::EndProgramState(fw::MenuProgram::kMenu4);
+  }
 
   void PrimeReloadState() {
     status::StatusScreen().selected_element = 6;
@@ -118,7 +122,7 @@ struct LiveLimbFixture {
     CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == heap_refusals);
     CHECK(VS::Battle::actors[1] == &actor);
     CHECK(actor.stats == &stats);
-    CHECK(status::statusStrings[74] == 0xE741);
+    CheckEffectText();
     CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
           0x85);
   }
@@ -142,22 +146,13 @@ struct LiveLimbFixture {
     }
   }
 
-  static void BuildText() {
-    std::ranges::fill(status::statusStrings, std::uint16_t{0});
-    std::ranges::fill(VS::Battle::statusStrings, std::uint16_t{0});
-    VS::Battle::statusStrings[1] = 64;
-    VS::Battle::statusStrings[64] = 0xE710;
-    for (std::size_t index = 0; index < status::kLimbConditionCount; ++index) {
-      status::statusStrings[13 + index] = 70;
-    }
-    status::statusStrings[70] = 0xE730;
-    status::statusStrings[18] = 72;
-    status::statusStrings[19] = 74;
-    status::statusStrings[72] = 0xE740;
-    status::statusStrings[74] = 0xE741;
-    status::statusStrings[253] = 0x00FF;
-    status::statusStrings[254] = 0xFF8F;
-    status::statusStrings[255] = 0xE701;
+  static void CheckEffectText() {
+    const auto* store = VS::Content::DataStore::Get();
+    if (!store || !store->SaveText()) FAIL("missing status text store");
+    const auto effect =
+        store->SaveText()->catalog.Find("text.menu.status.effect.strength-up");
+    if (!effect) FAIL(effect.error());
+    CHECK(VS::Content::FormatNativeText(*effect, "test") == "Stronger");
   }
 };
 }  // namespace
@@ -181,7 +176,7 @@ TEST_CASE(
   CHECK(status::StatusScreen().selected_element == 0);
   CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
         fixture.output.data());
-  CHECK(status::statusStrings[74] == 0xE741);
+  LiveLimbFixture::CheckEffectText();
   CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
         0x85);
 }
@@ -234,18 +229,18 @@ TEST_CASE(
     "[status-limbs][status-limbs-live][F02680]") {
   LiveLimbFixture fixture;
   status::StatusScreen().selected_element = 2;
+  const auto previous = VS::Battle::stringContext;
   const auto refused = status::RefusedLiveLimbControllerCount();
   ModuleEntry(0x80106308, &status::LiveShowSelectedLimbCondition)();
   CHECK(status::RefusedLiveLimbControllerCount() == refused);
-  CHECK(static_cast<std::uint8_t>(fixture.output[0]) == 0x10);
-  CHECK(static_cast<std::uint8_t>(fixture.output[1]) == 0x8F);
-  CHECK(static_cast<std::uint8_t>(fixture.output[2]) == 0x30);
-  CHECK(static_cast<std::uint8_t>(fixture.output[3]) == 0xE7);
-  CHECK(static_cast<std::uint8_t>(fixture.output[4]) == 0xAA);
-  CHECK(VS::Battle::stringContext.strings[0] ==
-        reinterpret_cast<char*>(&VS::Battle::statusStrings[64]));
-  CHECK(VS::Battle::stringContext.strings[1] ==
-        reinterpret_cast<char*>(&status::statusStrings[70]));
+  const auto* shown = VS::Menu::LiveInformationHelp();
+  if (!shown) FAIL("missing limb description");
+  REQUIRE(shown->glyphs.size() == 7);
+  CHECK(shown->glyphs.front().source.x == 15 * 12);
+  CHECK(shown->glyphs.at(3).source.x == 17 * 12);
+  CHECK(static_cast<std::uint8_t>(fixture.output[0]) == 0xAA);
+  CHECK(
+      std::ranges::equal(VS::Battle::stringContext.strings, previous.strings));
   CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
         2);
 }
@@ -352,7 +347,7 @@ TEST_CASE(
   status::StatusScreen().selected_element = 6;
   status::LivePopulateSelectedLimbDefense();
   status::StatusScreen().selected_element = 0;
-  VS::Battle::statusStrings[1] = 0xFFFF;
+  fixture.stats.limbs[0].name_index = 0xFF;
   status::LiveShowSelectedLimbCondition();
   status::StatusScreen().selected_actor = 0;
   status::LiveShowSelectedLimbCondition();

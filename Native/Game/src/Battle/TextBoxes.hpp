@@ -4,8 +4,10 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "Content/BattleNotices.hpp"
+#include "Content/TargetText.hpp"
 #include "Render/NativeTextLayout.hpp"
 
 namespace VS::Battle {
@@ -16,6 +18,13 @@ struct NoticePages {
   std::optional<Render::TextLayout> next;
   int lines = 0;
 };
+
+[[nodiscard]] std::expected<Content::NativeText, std::string> ActorLabel(
+    std::string_view encoded);
+[[nodiscard]] std::expected<NoticePages, std::string> LayoutTargetSummary(
+    const Content::NativeTextCatalog& catalog,
+    const Content::TargetArguments& arguments,
+    std::span<const std::uint16_t> advances);
 
 [[nodiscard]] std::expected<NoticePages, std::string> LayoutBattleNotice(
     const Content::NativeTextCatalog& catalog, Content::BattleNotice role,

@@ -11,9 +11,12 @@
 #include "Actors/Spawning.hpp"
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/StatusText.hpp"
 #include "Content/StringTables.hpp"
+#include "Content/TargetText.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
@@ -54,8 +57,6 @@ using VS::Legacy::GpuWalkList;
 using VS::Legacy::nextPrim;
 using VS::Legacy::POLY_FT4;
 using VS::Legacy::setlen;
-
-namespace menu4_status = VS::Content::text::menu4_prg::status;
 
 int Tests_EncodedTextFormatting(void) {
   const VS::Menu::StringContext saved = VS::Battle::stringContext;
@@ -518,20 +519,15 @@ int CheckMenuReloadClosingDelay(void) {
 }
 
 int CheckMenuDiscStringsLoaded(void) {
-  const unsigned char* format = reinterpret_cast<const unsigned char*>(
-      &VS::Menu::Status::statusStrings[menu4_status::offset::kValues]);
-  const size_t status_words = sizeof VS::Menu::Status::statusStrings /
-                              sizeof VS::Menu::Status::statusStrings[0];
+  const auto* store = VS::Content::DataStore::Get();
+  if (!store || !store->SaveText()) return 0;
+  const auto& catalog = store->SaveText()->catalog;
   const size_t inventory_words = sizeof VS::Menu::Inventory::menuText /
                                  sizeof VS::Menu::Inventory::menuText[0];
-  const unsigned int condition =
-      VS::Menu::Status::statusStrings[menu4_status::index::kCritical];
-  return status_words > menu4_status::offset::kValues && condition > 0 &&
-         condition < status_words && VS::Menu::Inventory::menuText[0] > 0 &&
-         VS::Menu::Inventory::menuText[0] < inventory_words &&
-         format[0] == VS::Core::TextCode::kPrintString && format[1] == 0 &&
-         format[5] == VS::Core::TextCode::kPrintString && format[6] == 1 &&
-         format[7] == VS::Core::TextCode::kTerminator;
+  return VS::Content::ValidateStatusText(catalog) &&
+         VS::Content::ValidateTargetText(catalog) &&
+         VS::Menu::Inventory::menuText[0] > 0 &&
+         VS::Menu::Inventory::menuText[0] < inventory_words;
 }
 
 // Points the frame scratchpad at guard-filled packet storage (packets start

@@ -190,7 +190,6 @@ constexpr int kIndestructibleText = 25;
 constexpr int kEmptyText = 40;
 constexpr int kPhysicalText = 44;
 constexpr int kHumanText = 51;
-constexpr int kEmptyStatusOffset = 246;
 constexpr int kStatusShift = 5;
 constexpr int kStatusTextCount = 24;
 constexpr int kBlockerGroupShift = 5;
@@ -1551,8 +1550,7 @@ TargetText FirstTargetStatusText(std::uint32_t status_mask) {
       return StatusIndexText(kStrDownText + bit);
     }
   }
-  return TargetText{.source = TargetTextSource::kStatusOffset,
-                    .value = kEmptyStatusOffset};
+  return {};
 }
 
 namespace {

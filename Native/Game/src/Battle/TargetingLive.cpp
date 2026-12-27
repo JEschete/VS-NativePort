@@ -8,9 +8,12 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <format>
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -50,11 +53,11 @@
 #include "Battle/SphereTerrainLive.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Battle/StatusHelpersLive.hpp"
-#include "Battle/StringContextLive.hpp"
 #include "Battle/TargetPages.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
+#include "Content/DataStore.hpp"
 #include "Core/Log.hpp"
 #include "Field/CameraLive.hpp"
 #include "Field/CollisionMapLive.hpp"
@@ -123,12 +126,9 @@ static_assert(std::tuple_size_v<decltype(ActionRequestRecord::targets)> ==
               static_cast<std::size_t>(battle::kSelectionTargetCapacity));
 // A sphere spec is a targeting volume in the action state's byte order.
 static_assert(sizeof(VS::Battle::TargetSphereSpec) == sizeof(TargetVolume));
-// The label and text views share the sphere allocation.
+// The label views share the sphere allocation.
 static_assert(offsetof(VS::Battle::TargetSphereRecord, labels) ==
               offsetof(TargetSphereLabelView, opaque990));
-static_assert(offsetof(TargetSphereLabelView, text_buffer) +
-                  sizeof(TargetSphereLabelView::text_buffer) <=
-              sizeof(VS::Battle::TargetSphereSetupView));
 static_assert(sizeof(VS::Battle::TargetSphereRecord) <=
               sizeof(VS::Battle::TargetSphereSetupView));
 // The sphere's highlight tint word is a colour code; its cursor word holds x
@@ -845,48 +845,44 @@ void WriteColumn(const ColumnStorage& storage,
       column.group_count, battle::kTargetColumnGroupCapacity, "column group");
 }
 
-char* StatusString(int offset) {
-  return reinterpret_cast<char*>(&VS::Battle::statusStrings[offset]);
-}
-
-// The string a target text names; an unknown source falls back to the empty
-// status string.
-char* LiveTargetText(battle::TargetText text) {
+std::expected<VS::Content::NativeText, std::string> LiveTargetText(
+    const VS::Content::NativeTextCatalog& catalog, battle::TargetText text) {
   using battle::TargetTextSource;
+  std::string_view id;
   switch (text.source) {
     case TargetTextSource::kStatusIndex:
-      if (InRange(VS::Battle::statusStrings, text.value) &&
-          InRange(VS::Battle::statusStrings,
-                  VS::Battle::statusStrings[text.value])) {
-        return StatusString(VS::Battle::statusStrings[text.value]);
-      }
-      break;
-    case TargetTextSource::kStatusOffset:
-      if (InRange(VS::Battle::statusStrings, text.value)) {
-        return StatusString(text.value);
+      if (InRange(VS::Content::kTargetTextIds, text.value)) {
+        id = VS::Content::kTargetTextIds.at(
+            static_cast<std::size_t>(text.value));
       }
       break;
     case TargetTextSource::kActorName:
       if (VS::Battle::Actor* actor = LiveActor(text.value);
           actor != nullptr && actor->stats != nullptr) {
-        return VS::Actors::LiveActorDisplayName(actor);
+        return battle::ActorLabel(VS::Actors::LiveActorDisplayNameView(actor));
       }
       break;
     case TargetTextSource::kBodyPartName:
       if (auto* part = NativeBodyPart({text.value, text.limb});
           part != nullptr && !part->display_name.empty()) {
-        return part->display_name.data();
+        return battle::ActorLabel(part->display_name);
       }
       break;
     case TargetTextSource::kEmptyStatus:
-      return VS::Battle::emptyStatusString.data();
+      id = VS::Content::kEmptyTarget;
+      break;
     case TargetTextSource::kStatusLineTemplate:
-      return VS::Battle::targetStatusLineTemplate.data();
+      id = VS::Content::kStatusDetail;
+      break;
   }
-  VS::Core::LogError("battle.targeting",
-                     "target text {} of source {} is unknown", text.value,
-                     static_cast<int>(text.source));
-  return VS::Battle::emptyStatusString.data();
+  if (id.empty()) {
+    return std::unexpected(std::format("target text {} of source {} is unknown",
+                                       text.value,
+                                       static_cast<int>(text.source)));
+  }
+  const auto tokens = catalog.Find(id);
+  if (!tokens) return std::unexpected(tokens.error());
+  return VS::Content::NativeText(tokens->begin(), tokens->end());
 }
 
 class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
@@ -1170,25 +1166,46 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
     VS::Menu::StartLiveNotice(std::move(*pages), true);
   }
   void SetContextText(int slot, battle::TargetText text) override {
-    if (!InRange(VS::Battle::stringContext.strings, slot)) {
+    if (!InRange(sources_, slot)) {
       VS::Core::LogError("battle.targeting", "string slot {} is unknown", slot);
       return;
     }
-    VS::Battle::stringContext.strings[slot] = LiveTargetText(text);
+    sources_.at(static_cast<std::size_t>(slot)) = text;
   }
   void SetContextInteger(int slot, int value) override {
-    if (!InRange(VS::Battle::stringContext.integers, slot)) {
+    if (!InRange(numbers_, slot)) {
       VS::Core::LogError("battle.targeting", "integer slot {} is unknown",
                          slot);
       return;
     }
-    VS::Battle::stringContext.integers[slot] = value;
+    numbers_.at(static_cast<std::size_t>(slot)) = value;
   }
   void ShowTargetInfo() override {
-    auto* view = reinterpret_cast<TargetSphereLabelView*>(&sphere_);
-    VS::Battle::FormatLiveEncodedText(view->text_buffer,
-                                      VS::Battle::targetInfoTemplate);
-    VS::Menu::SetLiveTextBoxText(kInformationTextBox, view->text_buffer.data());
+    const auto* store = VS::Content::DataStore::Get();
+    if (!store || !store->SaveText()) {
+      VS::Core::LogError("battle.targeting", "missing target text catalog");
+      DismissInformationBox();
+      return;
+    }
+    const auto& catalog = store->SaveText()->catalog;
+    VS::Content::TargetArguments arguments{.text = {}, .numbers = numbers_};
+    for (std::size_t i = 0; i < sources_.size(); ++i) {
+      auto value = LiveTargetText(catalog, sources_.at(i));
+      if (!value) {
+        VS::Core::LogError("battle.targeting", "{}", value.error());
+        DismissInformationBox();
+        return;
+      }
+      arguments.text.at(i) = std::move(*value);
+    }
+    auto pages = battle::LayoutTargetSummary(
+        catalog, arguments, VS::Render::LiveVariableFontGlyphWidths());
+    if (!pages) {
+      VS::Core::LogError("battle.targeting", "{}", pages.error());
+      DismissInformationBox();
+      return;
+    }
+    VS::Menu::ShowLiveTargetSummary(std::move(*pages));
   }
   void DismissInformationBox() override {
     VS::Menu::DismissLiveTextBox(kInformationTextBox);
@@ -1196,6 +1213,8 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
 
  private:
   VS::Battle::TargetSphereRecord& sphere_;
+  std::array<battle::TargetText, VS::Content::kTargetRoles.size()> sources_{};
+  std::array<int, VS::Content::kTargetNumbers.size()> numbers_{};
   // The volume transform built this frame (Battle_BuildSphereVolumeTransform
   // returns scratch memory).
   std::optional<MATRIX> transform_;

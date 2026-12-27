@@ -51,6 +51,7 @@
 #include "Extract/FileFontConversion.hpp"
 #include "Extract/HelpPageConversion.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/IndexedText.hpp"
 #include "Extract/ItemConversion.hpp"
 #include "Extract/LearningConversion.hpp"
 #include "Extract/MaterialConversion.hpp"
@@ -107,6 +108,7 @@ int Usage() {
       "  VS.Extract variable-font <datadir> [--force]\n"
       "  VS.Extract file-fonts <datadir> [--force]\n"
       "  VS.Extract battle-notices <datadir> [--force]\n"
+      "  VS.Extract menu-text <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract items    <datadir> [--force]\n"
@@ -1051,6 +1053,10 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
     VS::Core::LogError("extract", "{}", notices.error());
     return 1;
   }
+  if (auto menus = Extract::ConvertMenuText(out, false); !menus) {
+    VS::Core::LogError("extract", "{}", menus.error());
+    return 1;
+  }
   if (auto screen = Extract::ConvertSaveScreen(out, false); !screen) {
     VS::Core::LogError("extract", "{}", screen.error());
     return 1;
@@ -1262,6 +1268,7 @@ int Run(int argc, char** argv) {
       std::pair{"variable-font", &Extract::ConvertVariableFont},
       std::pair{"file-fonts", &Extract::ConvertFileFonts},
       std::pair{"battle-notices", &Extract::ConvertBattleNotices},
+      std::pair{"menu-text", &Extract::ConvertMenuText},
   };
   for (const auto& [command, convert] : screen_commands) {
     if (cmd != command) continue;

@@ -95,9 +95,6 @@ class World final : public Framework::ItemRowsHost,
   std::span<Framework::MenuRow> Rows() override {
     return std::span(rows).first(row_extent);
   }
-  std::span<const std::uint8_t> StatusText() override {
-    return std::span(status_text).first(status_extent);
-  }
   std::span<const std::uint8_t> HelpText() override { return text.HelpText(); }
   std::span<const std::uint8_t> NameText() override { return text.NameText(); }
   std::span<const std::uint8_t> WeaponHands() override {
@@ -113,10 +110,24 @@ class World final : public Framework::ItemRowsHost,
   std::span<std::uint8_t> StringBuffer() override { return text.buffer; }
   const Items::InventoryModel* Inventory() override { return &inventory; }
 
-  Framework::MenuRow* CreateTitle(
-      const Framework::RowPlacement& placement,
-      std::span<const std::uint8_t> value) override {
-    const auto offset = value.data() - status_text.data();
+  Framework::MenuRow* CreateTitle(const Framework::RowPlacement& placement,
+                                  std::string_view id) override {
+    // The test host maps the semantic request back to its original synthetic
+    // table so the historical address/termination checks stay independent.
+    const auto entry = id == "text.menu.status.equipment.weapon"   ? 9
+                       : id == "text.menu.status.equipment.shield" ? 10
+                       : id == "text.menu.status.equipment.armor"  ? 11
+                                                                   : -1;
+    const auto table = std::span(status_text).first(status_extent);
+    const auto title = Framework::ItemHelpEntry(table, entry);
+    if (!title) return nullptr;
+    const auto offset = title->offset;
+    const auto rest = table.subspan(offset);
+    const auto end = std::ranges::find(rest, status_components::kEnd);
+    if (end == rest.end()) return nullptr;
+    const auto value =
+        rest.first(static_cast<std::size_t>(end - rest.begin()) + 1);
+    labels.at(static_cast<std::size_t>(placement.row)) = id;
     return Create(placement,
                   kStatusAddress + static_cast<std::uint32_t>(offset), value);
   }

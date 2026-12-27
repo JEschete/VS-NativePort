@@ -110,6 +110,7 @@ PROJECTS = [
                 r"Tools\Extract\src\EventScriptConversion.cpp",
                 r"Tools\Extract\src\FarConversion.cpp",
                 r"Tools\Extract\src\ImageFilesWriter.cpp",
+                r"Tools\Extract\src\IndexedText.cpp",
                 r"Tools\Extract\src\ImageConversion.cpp",
                 r"Tools\Extract\src\MenuImageConversion.cpp",
                 r"Tools\Extract\src\SystemImageConversion.cpp",

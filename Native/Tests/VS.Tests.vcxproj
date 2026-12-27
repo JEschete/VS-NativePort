@@ -587,6 +587,7 @@
     <ClCompile Include="..\Tools\Extract\src\EventScriptConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\FarConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ImageFilesWriter.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\IndexedText.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ImageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\MenuImageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\SystemImageConversion.cpp" />

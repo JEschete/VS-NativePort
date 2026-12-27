@@ -71,7 +71,6 @@ enum class Event : std::uint32_t {
 inline constexpr std::size_t kViewWords = 21;
 inline constexpr std::size_t kCameraWords = 13;
 inline constexpr std::size_t kOriginalRowPrefix = 60;
-inline constexpr std::size_t kStatusEntries = 256;
 inline constexpr std::size_t kHelpEntries = 700;
 using Text = std::array<std::uint8_t, 4>;
 
@@ -113,9 +112,6 @@ class World final : public status::EquipmentTerminalHost,
     for (std::size_t index = 0; index < cursors.size(); ++index) {
       cursors[index] = static_cast<std::uint32_t>(0x10000 + index * 0x10007);
     }
-    for (std::size_t index = 0; index < status_text.size(); ++index) {
-      status_text[index] = MakeText(seed, index);
-    }
     for (std::size_t index = 0; index < help_text.size(); ++index) {
       help_text[index] = MakeText(seed + 11, index);
     }
@@ -155,7 +151,6 @@ class World final : public status::EquipmentTerminalHost,
   std::array<std::uint32_t, 21> cursors{};
   std::array<std::uint8_t, 96> description{};
   std::vector<std::uint32_t> row_flags;
-  std::array<Text, kStatusEntries> status_text{};
   std::array<Text, kHelpEntries> help_text{};
   std::vector<Text> names;
   std::array<Text, status::kInspectableActorSlots> weapon_names{};
@@ -267,13 +262,14 @@ class World final : public status::EquipmentTerminalHost,
     TextEvent(events.back(), text);
     return services;
   }
-  std::span<const std::uint8_t> StatusText(int index, bool) override {
-    return texts_present && index >= 0 &&
-                   static_cast<std::size_t>(index) < status_text.size()
-               ? std::span<const std::uint8_t>(
-                     status_text[static_cast<std::size_t>(index)])
-                     .first(3)
-               : std::span<const std::uint8_t>{};
+  bool HasStatusText(std::string_view id) override {
+    return texts_present && id.starts_with("text.menu.status.");
+  }
+  bool ShowStatusHelp(std::string_view id) override {
+    if (!id.empty() && !HasStatusText(id)) return false;
+    shown_help = id;
+    Record(Event::kInformation);
+    return services;
   }
   std::span<fw::MenuRow> Rows() override {
     return rows_present ? std::span(rows) : std::span<fw::MenuRow>{};

@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/NativeText.hpp"
 #include "Menu/Status/ActorSwitching.hpp"
-#include "Render/EncodedText.hpp"
 #include "Render/UiPackets.hpp"
 
 // MENU4.PRG 120.c:847-1294,2228-2259. The host owns actors, text, frame
@@ -164,22 +164,19 @@ class SelectedLimbHost {
  public:
   virtual ~SelectedLimbHost() = default;
   [[nodiscard]] virtual bool ShowInformation(
-      std::span<const std::uint8_t> text) = 0;
+      const Content::NativeText& text) = 0;
   [[nodiscard]] virtual bool SelectLimb(std::int32_t request) = 0;
 };
 struct SelectedLimbText {
-  std::span<const std::uint8_t> name;
-  std::span<const std::uint8_t> condition;
-  std::span<const std::uint8_t> format;
+  std::span<const Content::TextToken> name;
+  std::span<const Content::TextToken> condition;
+  std::span<const Content::TextToken> format;
 };
 // decomp: renderSelectedLimbCondition (MENU4.PRG src/MENU/MENU4.PRG/120.c:2231;
-// was _renderSelectedLimbCondition, 80106308). Arguments retain the two
-// borrowed text views. Other arguments and output bytes after the terminator
-// remain untouched.
+// was _renderSelectedLimbCondition, 80106308). Arguments are local to this
+// selection; the information box owns its layout.
 [[nodiscard]] LimbControllerResult ShowSelectedLimbCondition(
-    std::uint8_t limb, const SelectedLimbText& text,
-    Render::EncodedTextArguments& arguments, std::span<std::uint8_t> output,
-    SelectedLimbHost& host);
+    std::uint8_t limb, const SelectedLimbText& text, SelectedLimbHost& host);
 struct LimbDefenseView {
   std::span<const std::int16_t, kLimbAffinitySlots> affinities;
   std::span<const std::int16_t, kLimbDamageTypeSlots> damage_types;

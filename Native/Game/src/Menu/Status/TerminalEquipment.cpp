@@ -5,6 +5,8 @@
 #include <span>
 #include <vector>
 
+#include "Content/StatusText.hpp"
+#include "Content/StringTables.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/TerminalControllers.hpp"
 
@@ -29,8 +31,6 @@ constexpr int kStatElementEnd = 16;
 constexpr int kPrimaryElement = 18;
 constexpr int kWeaponParts = 6;
 constexpr int kShieldParts = 4;
-constexpr int kNoneTextOffset = 230;
-constexpr int kNothingTextOffset = 233;
 constexpr std::uint32_t kWeaponStyle = 0xF000;
 constexpr std::uint32_t kShieldStyle = 0xF200;
 constexpr std::uint32_t kAccessoryStyle = 0xF400;
@@ -42,7 +42,6 @@ constexpr int kArmorDetailFlags = 64;
 constexpr int kIconShift = 26;
 constexpr int kMaterialShift = 16;
 constexpr int kMaterialMask = 7;
-constexpr int kArmorTitle = 11;
 constexpr int kWeaponIcon = 24;
 constexpr int kShieldIcon = 27;
 constexpr int kArmorIcon = 28;
@@ -115,12 +114,10 @@ constexpr std::uint8_t kDetails = 5;
   return true;
 }
 [[nodiscard]] bool DetailTitle(EquipmentTerminalHost& host, int row) {
-  const auto text = host.StatusText(row < 2 ? row + kMainElement : kArmorTitle);
-  if (text.empty()) {
-    return false;
-  }
+  const auto id = Content::StatusEquipmentTitle(row);
+  if (!host.HasStatusText(id)) return false;
   auto* title = host.CreateRow(
-      {kTitleRow, kTitleX, kDetailY, kTitleWidth, kTitleBackground}, text, {});
+      {kTitleRow, kTitleX, kDetailY, kTitleWidth, kTitleBackground}, {}, id);
   if (title == nullptr) {
     return false;
   }
@@ -335,9 +332,10 @@ constexpr std::uint8_t kDetails = 5;
   auto& frame = host.Frame();
   const int limbs = LimbCount(actor.limb_names);
   const int count = Count(actor);
-  const auto none = host.StatusText(kNoneTextOffset, false);
-  const auto nothing = host.StatusText(kNothingTextOffset, false);
-  if (none.empty() || nothing.empty()) {
+  namespace role = Content::text::menu4_prg::status::index;
+  const auto none = Content::kStatusTextIds.at(role::kNone);
+  const auto nothing = Content::kStatusTextIds.at(role::kNothingEquipped);
+  if (!host.HasStatusText(none) || !host.HasStatusText(nothing)) {
     return std::unexpected(TerminalError::kMissingText);
   }
   std::vector<TerminalRowText> rows(count);
@@ -348,7 +346,7 @@ constexpr std::uint8_t kDetails = 5;
       static_cast<std::uint32_t>(!actor.analyzed && frame.selected_actor != 1);
   for (int index = 0; index < count; ++index) {
     const auto row = static_cast<std::size_t>(index);
-    rows[row] = {none, nothing, 1};
+    rows[row] = {{}, {}, 1, none, nothing};
     if (Equipped(actor, index)) {
       const auto formatted = host.FormatRow(index, descriptions[row]);
       if (!formatted || !formatted->Complete()) {

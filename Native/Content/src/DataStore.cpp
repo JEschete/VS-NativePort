@@ -51,7 +51,9 @@
 #include "Content/RoomDefinition.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Content/SourceStampCache.hpp"
+#include "Content/StatusText.hpp"
 #include "Content/SystemImages.hpp"
+#include "Content/TargetText.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Content/TitleImages.hpp"
 #include "Content/VariableFont.hpp"
@@ -1102,6 +1104,21 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     auto text = LoadSaveTextAssets(*store);
     if (!text) return std::unexpected(text.error());
     store->m_save_text_ = std::move(*text);
+    if (store->Find(kStatusTextSource)) {
+      const auto* output =
+          store->m_conversion_manifest_->Find(kNativeTextCatalogId);
+      if (!output || (output->source != kStatusTextSource &&
+                      std::ranges::find(output->dependencies, kStatusTextSource,
+                                        &SourceDependency::source) ==
+                          output->dependencies.end())) {
+        return std::unexpected(
+            "missing status text; run VS.Extract menu-text <dir>");
+      }
+      if (auto valid = ValidateStatusText(store->m_save_text_->catalog);
+          !valid) {
+        return std::unexpected(valid.error());
+      }
+    }
     if (store->Find(kManualTopicSource) &&
         store->m_conversion_manifest_->Find(HelpPageId(1))) {
       const auto* output =
@@ -1135,6 +1152,10 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
       return std::unexpected(valid.error());
     }
     if (auto valid = ValidateBattleMenu(store->m_save_text_->catalog); !valid) {
+      return std::unexpected(valid.error() +
+                             "; run VS.Extract battle-notices <dir>");
+    }
+    if (auto valid = ValidateTargetText(store->m_save_text_->catalog); !valid) {
       return std::unexpected(valid.error() +
                              "; run VS.Extract battle-notices <dir>");
     }

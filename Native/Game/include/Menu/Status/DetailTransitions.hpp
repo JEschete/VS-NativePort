@@ -25,10 +25,8 @@ class DetailTransitionHost {
   virtual void Refuse(std::string_view reason) = 0;
   [[nodiscard]] virtual std::span<Framework::MenuRow> Rows() = 0;
   [[nodiscard]] virtual int EquipmentPage() const { return 0; }
-  [[nodiscard]] virtual std::span<const std::uint8_t> StatusText() = 0;
   virtual Framework::MenuRow* CreateTitle(
-      const Framework::RowPlacement& placement,
-      std::span<const std::uint8_t> text) = 0;
+      const Framework::RowPlacement& placement, std::string_view id) = 0;
   virtual void FlyOutRight(int row) = 0;
   virtual void SetStatPages(int command) = 0;
   virtual void AnimatePrimaryStats(int command) = 0;

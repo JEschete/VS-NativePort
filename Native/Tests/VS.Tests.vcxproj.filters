@@ -1992,6 +1992,9 @@
     <ClCompile Include="..\Tools\Extract\src\ImageFilesWriter.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\IndexedText.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ImageConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

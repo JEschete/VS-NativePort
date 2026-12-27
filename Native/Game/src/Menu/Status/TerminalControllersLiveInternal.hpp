@@ -12,6 +12,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/HudStateLive.hpp"
+#include "Content/DataStore.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -21,6 +22,7 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/ActorSwitchingLive.hpp"
 #include "Menu/Status/TerminalControllersLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
@@ -56,7 +58,6 @@ void StoreView(const TerminalView& view);
 [[nodiscard]] std::optional<TerminalActor> ActorView(int slot);
 [[nodiscard]] std::span<const std::uint8_t> Encoded(
     std::span<const std::uint8_t> bytes);
-[[nodiscard]] std::span<const std::uint8_t> StatusText(int index, bool indexed);
 [[nodiscard]] bool DrawBackgroundChecked();
 [[nodiscard]] bool DrawFadeChecked();
 [[nodiscard]] bool DrawFrameChecked();
@@ -261,8 +262,17 @@ class HostBase : public Interface {
     Invoke([bounded] { Framework::SetLiveInformationMessageText(bounded); });
     return true;
   }
-  std::span<const std::uint8_t> StatusText(int index, bool indexed) override {
-    return terminal_live::StatusText(index, indexed);
+  bool HasStatusText(std::string_view id) override {
+    const auto* store = Content::DataStore::Get();
+    return store && store->SaveText() &&
+           store->SaveText()->catalog.Find(id).has_value();
+  }
+  bool ShowStatusHelp(std::string_view id) override {
+    return Nest([&] {
+      const auto shown = ShowLiveInformationHelp(id);
+      if (!shown) Refuse(shown.error());
+      return shown.has_value();
+    });
   }
 
  protected:

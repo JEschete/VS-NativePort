@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/StatusText.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Items/ItemRecordsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
@@ -86,11 +87,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     return true;
   }
   bool InitializeDetail(int row, int pages) override {
-    constexpr int kWeaponTitle = 9;
-    constexpr int kArmorTitle = 11;
-    if (!Workspace() || terminal_live::StatusText(
-                            row < 2 ? row + kWeaponTitle : kArmorTitle, true)
-                            .empty()) {
+    if (!Workspace() || !HasStatusText(Content::StatusEquipmentTitle(row))) {
       return false;
     }
     Nest([this, row, pages] {

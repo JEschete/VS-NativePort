@@ -127,7 +127,7 @@ Item names also contribute to the shared catalog through
 [the native item definition contract](ITEM_DEFINITIONS.md#412-native-item-identities-499)
 (#499). [Catalog labels and help](ITEM_DEFINITIONS.md) use the ordered native field target (#648).
 
-#### Battle notices (#500)
+#### Battle and Status (#500)
 
 Run `VS.Extract battle-notices <datadir>` after `text`. The `battle-notices` contributor owns
 `text.battle.notice.*` in the shared catalog. The [role definitions](../../Native/Content/include/Content/BattleNotices.hpp)
@@ -139,15 +139,10 @@ Move `{value:item}` anywhere on a page that takes a name, exactly once. The type
 the original name tokens, including spacing, without parsing their text as markup. The
 `text.battle.notices` output owns only `text\battle-notices.import.json`: original offsets and
 post-terminator trailers for offline reconstruction. It does not own a second item-name table.
-Live targeting and lock notices use owned, centered layouts on the field target
-([#500](https://github.com/JEschete/VS-NativePort/issues/500)). The lock's imported item number
-resolves a key or sigil definition, never another copy of the name. The box grows for wrapped
-lines (up to 14 rows of text); it no longer allocates a 112-byte message. The first sigil
-page waits for confirmation; the timer starts counting down only after the last page is drawn.
-The targeting display closes under targeting input, not the notification timer.
+The lock's imported item number resolves a key or sigil definition. The box grows for wrapped
+lines (up to 14 rows); timeout starts after the last page. Targeting closes under player input.
 
-`battle-notices` also imports `text.battle.menu.*`. Run it again without `--force` to
-upgrade an existing notice catalog. Titles follow the main command order; reason IDs
+`battle-notices` also imports `text.battle.menu.*`. Titles follow command order; reasons
 follow `RestrictionFlagsOf` bit priority, with two reserved empty entries. The disabled
 command caution takes `{value:reason}`. Its original instant prefix belongs to the
 view, and the overlapping first gradient color is independent of text edits. The
@@ -159,6 +154,17 @@ level symbol, before layout. A blank action message retains its original timing.
 view owns the result through catalog reload and dismissal; the old module pointer is
 accepted only for checked cleanup, not as a text source
 ([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
+
+Re-run `battle-notices` and then `VS.Extract menu-text <datadir>` without `--force`.
+The [target summary](../../Native/Content/include/Content/TargetText.hpp) takes `name`,
+`detail`, `policy`, `damage`, `affinity`, `class` once each as `{value:role}`. HP/MP
+details take `amount` and `chance` (percent); status takes `status` and `chance`.
+`DescribeTarget` selects the policy and `FirstTargetStatusText` the removed effect.
+Both rows center by pen advance. The English blocker field draws nothing; the exact
+ignored pairs stay offline. [Status](../../Native/Content/include/Content/StatusText.hpp)
+uses `text.menu.status.*` for stat, defense, equipment and effect text. Its limb
+template takes `limb` and `condition`, selected by `LiveLimbCondition`. Both views
+own layouts, not pointers into the original programs.
 
 #### Shared publication
 

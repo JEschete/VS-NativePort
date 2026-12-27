@@ -188,6 +188,17 @@ std::expected<void, std::string> LayoutInformation(
 }
 }  // namespace
 
+const Render::TextLayout* LiveInformationHelp() {
+  const auto& current = Framework::ProgramState<InformationItem>();
+  return current.help ? &*current.help : nullptr;
+}
+
+std::expected<void, std::string> BindLiveInformationText(
+    std::string_view id, const Content::NativeText& tokens) {
+  ClearLiveInformationItem();
+  return LayoutInformation(id, tokens, {});
+}
+
 std::expected<void, std::string> BindLiveCommandRestriction(
     std::size_t reason) {
   ClearLiveInformationItem();
@@ -288,7 +299,7 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
   if (box == &std::span(textBoxes)[kInformationTextBox]) {
     auto& current = Framework::ProgramState<InformationItem>();
     view.item_name = current.glyphs;
-    if (current.help) view.instant_text = &*current.help;
+    view.instant_text = LiveInformationHelp();
     if (current.notice) {
       notice = &*current.notice;
       view.instant_text = &notice->current;

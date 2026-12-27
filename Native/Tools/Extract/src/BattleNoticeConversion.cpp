@@ -147,6 +147,9 @@ std::expected<void, std::string> CheckPrepared(
   if (auto valid = Content::ValidateBattleMenu(*base); !valid) {
     return valid;
   }
+  if (auto valid = Content::ValidateTargetText(*base); !valid) {
+    return valid;
+  }
   const auto store = Content::DataStore::LoadResources(root);
   if (!store) return std::unexpected(store.error());
   const auto preview = Content::PreviewNativeTextAssets(**store, bytes);
@@ -154,7 +157,10 @@ std::expected<void, std::string> CheckPrepared(
   if (auto valid = Content::ValidateBattleNotices(preview->catalog); !valid) {
     return valid;
   }
-  return Content::ValidateBattleMenu(preview->catalog);
+  if (auto valid = Content::ValidateBattleMenu(preview->catalog); !valid) {
+    return valid;
+  }
+  return Content::ValidateTargetText(preview->catalog);
 }
 }  // namespace
 
@@ -330,6 +336,10 @@ std::expected<void, std::string> ConvertBattleNotices(
   auto menu = DecodeBattleMenu(
       std::span(source->bytes).subspan(kBattleMenuOffset, kBattleMenuBytes));
   if (!menu) return std::unexpected(menu.error());
+  auto targets = DecodeIndexedText(
+      kTargetTable, std::span(source->bytes)
+                        .subspan(kTargetTable.offset, kTargetTable.bytes));
+  if (!targets) return std::unexpected(targets.error());
   const std::array owners{TextContribution{"battle-notices",
                                            std::string(kPrefix),
                                            {source->path, hash},
@@ -337,7 +347,11 @@ std::expected<void, std::string> ConvertBattleNotices(
                           TextContribution{"battle-menu",
                                            std::string(kMenuPrefix),
                                            {source->path, hash},
-                                           std::move(*menu)}};
+                                           std::move(*menu)},
+                          TextContribution{"battle-targets",
+                                           "text.target.",
+                                           {source->path, hash},
+                                           std::move(*targets)}};
   auto text = PrepareTextContributions(root, start->previous, owners, force);
   if (!text) return std::unexpected(text.error());
   if (auto valid = CheckPrepared(root, *text); !valid) {

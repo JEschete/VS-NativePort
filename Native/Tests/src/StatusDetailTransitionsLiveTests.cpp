@@ -11,6 +11,7 @@
 
 #include "Content/ModuleData.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Status/ActorStatus.hpp"
@@ -25,8 +26,7 @@ using equipment_detail_tests::ArrayRestore;
 using equipment_detail_tests::ValueRestore;
 
 struct LiveTransitionFixture : equipment_detail_tests::LiveFixture {
-  ArrayRestore<std::uint16_t, std::size(status::statusStrings)> saved_status{
-      status::statusStrings};
+  VS::test_support::CommandTextFixture catalog;
   ArrayRestore<std::uint8_t, VS::Menu::Framework::kWeaponHandCategories>
       saved_hands{VS::Menu::Framework::BladeCategoryHands().data()};
   vs_test::status_components::World text;
@@ -37,8 +37,6 @@ struct LiveTransitionFixture : equipment_detail_tests::LiveFixture {
     std::ranges::copy(text.hands,
                       VS::Menu::Framework::BladeCategoryHands().begin());
     VS::Battle::stringContext = {};
-    std::fill_n(status::statusStrings, 48, std::uint16_t{74});
-    status::statusStrings[74] = 0xE701;
   }
 };
 
@@ -98,7 +96,7 @@ TEST_CASE("Status title module entry creates real category and equipment rows",
   const auto& title = fw::LiveMenuRow(32);
   CHECK(title.state == fw::RowState::kDismiss);
   CHECK(title.row_icon == icons[static_cast<std::size_t>(selected)]);
-  CHECK(title.text[0] == 1);
+  CHECK(fw::SessionState().row_text.at(32).label);
   CHECK(title.x == -164);
   CHECK(title.target0 == 16);
   CHECK(fw::LiveMenuRow(selected + 10).state == fw::RowState::kSlideY);

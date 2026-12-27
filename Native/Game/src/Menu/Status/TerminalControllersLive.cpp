@@ -282,20 +282,6 @@ std::span<const std::uint8_t> Encoded(std::span<const std::uint8_t> bytes) {
   }
   return {};
 }
-std::span<const std::uint8_t> StatusText(int index, bool indexed) {
-  if (index < 0 ||
-      static_cast<std::size_t>(index) >= std::size(statusStrings)) {
-    return {};
-  }
-  const std::size_t offset =
-      indexed ? statusStrings[index] : static_cast<std::size_t>(index);
-  if (offset >= std::size(statusStrings)) {
-    return {};
-  }
-  const auto words = std::span(statusStrings).subspan(offset);
-  return Encoded({reinterpret_cast<const std::uint8_t*>(words.data()),
-                  words.size_bytes()});
-}
 bool DrawFadeChecked() {
   if (StatusScreen().fade_screen == 0) {
     return true;

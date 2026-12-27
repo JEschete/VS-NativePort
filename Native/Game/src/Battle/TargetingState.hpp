@@ -32,10 +32,6 @@ struct TargetPreview {
 };
 
 // The bytes of the module image each table spans.
-inline constexpr std::size_t kStatusStringHalfwords = 1712;
-inline constexpr std::size_t kTargetInfoTemplateBytes = 3140;
-inline constexpr std::size_t kTargetStatusLineTemplateBytes = 3090;
-inline constexpr std::size_t kEmptyStatusStringBytes = 2932;
 inline constexpr std::size_t kTargetColumnTableCount = 2;
 inline constexpr std::size_t kTargetColumnEntryByteCount = 16;
 inline constexpr std::size_t kTargetColumnGroupByteCount = 8;
@@ -47,22 +43,15 @@ using TargetColumnEntryBytes =
     std::array<std::uint8_t, kTargetColumnEntryByteCount>;
 using TargetColumnGroupBytes =
     std::array<std::uint8_t, kTargetColumnGroupByteCount>;
-using TargetStatusLineTemplateTable =
-    std::array<char, kTargetStatusLineTemplateBytes>;
 using TargetColumnEntryTable =
     std::array<TargetColumnEntryBytes, kTargetColumnTableCount>;
 // NOLINTEND
 
 // decomp: vs_battle_statusStrings (src/BATTLE/BATTLE.PRG/battleUi.h:271)
-extern std::array<std::uint16_t, kStatusStringHalfwords> statusStrings;
-// Module image entries inside vs_battle_statusStrings' block, which upstream
-// does not declare separately.
 // decomp: D_800EA984 (BATTLE.PRG module image)
-extern std::array<char, kTargetInfoTemplateBytes> targetInfoTemplate;
 // decomp: D_800EA9B6 (BATTLE.PRG module image)
-extern TargetStatusLineTemplateTable targetStatusLineTemplate;
 // decomp: D_800EAA54 (BATTLE.PRG module image)
-extern std::array<char, kEmptyStatusStringBytes> emptyStatusString;
+// Target templates and labels are owned by the native text catalog.
 // decomp: D_800EABAA (BATTLE.PRG module image)
 extern std::uint8_t targetSelectionStep;
 // decomp: D_800F4C70 (src/BATTLE/BATTLE.PRG/5BF94.c:407)

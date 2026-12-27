@@ -4,13 +4,10 @@
 namespace VS::Battle {
 // The tables below hold module image contents (ModuleData.cpp).
 // decomp: vs_battle_statusStrings (vs_battle_statusStrings@BATTLE/BATTLE.PRG)
-std::array<std::uint16_t, kStatusStringHalfwords> statusStrings;
 // decomp: D_800EA984 (D_800EA984@BATTLE/BATTLE.PRG)
-std::array<char, kTargetInfoTemplateBytes> targetInfoTemplate;
 // decomp: D_800EA9B6 (D_800EA9B6@BATTLE/BATTLE.PRG)
-TargetStatusLineTemplateTable targetStatusLineTemplate;
 // decomp: D_800EAA54 (D_800EAA54@BATTLE/BATTLE.PRG)
-std::array<char, kEmptyStatusStringBytes> emptyStatusString;
+// G00143..G00146 are text.target.*; the selection state follows the table.
 // decomp: D_800EABAA (D_800EABAA@BATTLE/BATTLE.PRG)
 std::uint8_t targetSelectionStep;
 

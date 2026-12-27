@@ -54,19 +54,11 @@ class LiveTransitionHost final : public DetailTransitionHost {
     return context_ != nullptr ? context_->state.equipment_page
                                : Framework::SessionState().equipment_page;
   }
-  std::span<const std::uint8_t> StatusText() override {
-    const auto bytes = std::as_bytes(std::span(statusStrings));
-    return {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
-  }
   Framework::MenuRow* CreateTitle(const Framework::RowPlacement& placement,
-                                  std::span<const std::uint8_t> text) override {
-    if (context_ != nullptr) {
-      return &Framework::SetMenuItem(*context_, placement, text);
-    }
-    if (!RowsAvailable()) {
-      return nullptr;
-    }
-    return &Framework::SetLiveMenuItemText(placement, text);
+                                  std::string_view id) override {
+    if (!context_ && !RowsAvailable()) return nullptr;
+    Framework::LiveItemRowsHost host(context_);
+    return host.SetMenuItemLabel(placement, id);
   }
   void FlyOutRight(int row) override {
     if (context_ != nullptr) {

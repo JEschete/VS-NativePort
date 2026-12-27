@@ -288,15 +288,13 @@ struct Fixture {
       saved_model_workspace{*VS::Render::ModelWorkspace()};
   AssetStateRestore saved_assets;
   AudioRestore saved_audio;
-  ArrayRestore<std::uint16_t, std::size(st::statusStrings)> saved_status_text{
-      st::statusStrings};
-  ArrayRestore<std::uint16_t, std::size(VS::Battle::statusStrings)>
-      saved_battle_text{VS::Battle::statusStrings.data()};
   ValueRestore<fw::EquipmentDetailsState> saved_details{
       fw::SessionEquipmentDetails()};
   ArrayRestore<std::uint8_t, std::size(VS::Menu::Framework::animationIndices)>
       saved_animation{VS::Menu::Framework::animationIndices};
   VS::Content::DataStore::ScopedOverride store;
+  VS::Render::ScopedLiveVariableFont font{
+      VS::test_support::StockFonts().advances};
   std::vector<std::byte> arena = std::vector<std::byte>(kArenaBytes);
   memory::ScopedLiveGameHeap heap{arena};
   PreviewOwner preview_owner{arena};
@@ -482,15 +480,6 @@ struct Fixture {
     std::fill_n(VS::Menu::Framework::itemHelp,
                 equipment_detail_tests::kHelpEntries, std::uint16_t{4000});
     VS::Menu::Framework::itemHelp[4000] = 0xE751;
-    std::ranges::fill(st::statusStrings, std::uint16_t{0xE7E7});
-    std::fill_n(st::statusStrings, 61, std::uint16_t{400});
-    st::statusStrings[400] = 0xE741;
-    st::statusStrings[253] = 0x00FF;
-    st::statusStrings[254] = 0xFF8F;
-    st::statusStrings[255] = 0xE701;
-    std::ranges::fill(VS::Battle::statusStrings, std::uint16_t{0xE7E7});
-    VS::Battle::statusStrings[1] = 400;
-    VS::Battle::statusStrings[400] = 0xE731;
     std::ranges::fill(VS::Menu::Framework::animationIndices, std::uint8_t{10});
   }
   void BindFrame() {

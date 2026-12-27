@@ -7,11 +7,9 @@
 #include <cstdint>
 
 namespace VS::Menu::Status {  // NOLINT(readability-identifier-naming)
-inline constexpr std::size_t kStatusStringWords = 1760;
-
 // decomp: statusStrings (src/MENU/MENU4.PRG/120.c:25): halfword offsets, then
 // the strings; ModuleData.cpp fills it from the disc.
-extern std::uint16_t statusStrings[kStatusStringWords];
+// G01183 is now the text.menu.status.* contribution.
 
 // The screen's preview, actor, animation and cursor statics, MENU4.PRG program
 // state that its reload restarts: 120.c initializes all but the last two to

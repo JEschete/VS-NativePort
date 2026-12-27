@@ -12,6 +12,7 @@
 
 #include "Battle/ActionCatalogLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Menu/VariableText.hpp"
 #include "Render/EncodedTextLive.hpp"
@@ -61,6 +62,29 @@ std::expected<Render::TextLayout, std::string> CenteredPage(
   return layout;
 }
 }  // namespace
+
+std::expected<Content::NativeText, std::string> ActorLabel(
+    std::string_view encoded) {
+  const auto decoded = Content::DecodeGameText(
+      std::as_bytes(std::span(encoded)), "actor.display-name");
+  if (!decoded) return std::unexpected(decoded.error());
+  return Content::ParseNativeText(decoded->markup, "actor.display-name");
+}
+
+std::expected<NoticePages, std::string> LayoutTargetSummary(
+    const Content::NativeTextCatalog& catalog,
+    const Content::TargetArguments& arguments,
+    std::span<const std::uint16_t> advances) {
+  auto text = Content::BindTargetSummary(catalog, arguments);
+  if (!text) return std::unexpected(text.error());
+  auto layout =
+      CenteredPage(Content::kTargetSummary, *text, advances, 0, false);
+  if (!layout) return std::unexpected(layout.error());
+  const int lines =
+      std::max(kTargetLines,
+               kSceneLines + (static_cast<int>(layout->height) - 1) / kLine);
+  return NoticePages{.current = std::move(*layout), .next = {}, .lines = lines};
+}
 
 // decomp: D_800EBDDC (src/BATTLE/BATTLE.PRG/5BF94.c:389); contents: module
 // image (ModuleData.cpp).
