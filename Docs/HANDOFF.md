@@ -2,32 +2,35 @@
 
 ## Current work
 
-`main` code revision `1fe67f20c`: [#500](https://github.com/JEschete/VS-NativePort/issues/500)
-uses the shared catalog for indexed menu and battle text, equipment, card screens,
-manual pages and event dialogue. See [item ownership](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8122024888),
-[event adoption](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8123049967)
-and [action bindings](https://github.com/JEschete/VS-NativePort/issues/670#issuecomment-8123050244).
+`main` code revision `ee3632aba`: [#501](https://github.com/JEschete/VS-NativePort/issues/501)
+uses owned native tracks for music and for shared, selected, model, effect-package
+and room sounds. See [production adoption](https://github.com/JEschete/VS-NativePort/issues/501#issuecomment-8130169715),
+[embedded conversions](https://github.com/JEschete/VS-NativePort/issues/501#issuecomment-8129501120)
+and [shutdown lifetime](https://github.com/JEschete/VS-NativePort/issues/674#issuecomment-8130635879).
 No other workstream is active.
 
 ## Next step
 
-Use the [text contract](pipeline/TEXT.md), [menu roles](pipeline/MENU_TEXT.md)
-and [event format](pipeline/EVENTS.md). For an otherwise current extraction with
-inline EVT text, run `VS.Extract events <datadir>` without `--force`. Keep edits
-and resolve any reported conflict before retrying. Older roots need current
-action tables and the previous `help-pages`, `battle-notices`, `menu-text`,
-`ending-results`, `authoring`, `save-screen` and `items` upgrades.
-Resume the [ordered tracker](https://github.com/JEschete/VS-NativePort/issues/4)
-only when another work item is requested.
+For an extraction current through [#500](https://github.com/JEschete/VS-NativePort/issues/500),
+run the [sequence upgrades](pipeline/AUDIO_SEQUENCE_CONTROL.md#upgrading-embedded-banks)
+in order: `VS.Extract audio-sequences <datadir>`, then `model-sounds`, `effects`
+and `rooms` on the same root. Do not force overwrites; resolve any ownership or
+validation error first. A fresh extraction runs the converters directly.
+
+When another work item is requested, [the approved order](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-7878235171)
+puts [#502](https://github.com/JEschete/VS-NativePort/issues/502) next, with
+[#520](https://github.com/JEschete/VS-NativePort/issues/520) applied throughout.
 
 ## Open limits
 
-- The EVT role map covers imported events. Room-local scripts can retain inline
-  markup and their own integer slots. Both use native dialogue tokens. Keep
-  nonprinting reveal steps and centering measurements distinct.
-- Stored weapon names are instance data. The two-frame MAINMENU entrance is
-  presentation timing, not a simulated disc read. Migrating the indexed tables
-  does not retire whole program overlays or the remaining EC-04 adapters.
+- The byte reader is a comparison control, not a publication path. Offline
+  reconstruction needs the original import sidecars. Unsupported reachable
+  instructions stop import rather than guessing their widths or meanings.
+- Keep the shared menu bank's loading boundary before BATTLE. Selected slots
+  use game-clock updates, not poll counts. Mixer voice budgets, sample banks,
+  original script selectors and unrelated [EC-04](plan/EC_REGISTER_2.md)
+  module data are separate from the sequence program format. Control-tick
+  equivalence is not a claim of identical physical audio output.
 - Keep [ordered field layers](https://github.com/JEschete/VS-NativePort/issues/667#issuecomment-8118465794)
   live through the display swap. Software inputs still belong to
   [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer).
