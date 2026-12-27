@@ -34,6 +34,7 @@ struct NativeRowLabel {
   std::string id;
   Content::NativeText tokens;
   Content::NativeFont font;
+  int text_width = 0;
 };
 
 namespace {
@@ -372,7 +373,7 @@ bool DrawRowLabel(Context& ctx, const MenuRow& row, int pen,
   auto& state = ctx.state.row_text[row.native_text_slot - 1];
   if (!state.label) return false;
   const auto& label = *state.label;
-  int width = row.x + row.w - pen;
+  int width = label.text_width > 0 ? label.text_width : row.x + row.w - pen;
   if (row.count != 0) {
     width -= kCountIndent;
     constexpr int kCountDigitStep = 5;
@@ -575,6 +576,39 @@ MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
   return row;
 }
 
+bool DrawFeatheredLabel(Context& ctx, const MenuRow& row, int pen,
+                        std::uint32_t reversed) {
+  return DrawRowLabel(ctx, row, pen, reversed);
+}
+
+MenuRow* SetMenuItemTokens(Context& ctx, const RowPlacement& placement,
+                           std::string_view id,
+                           std::span<const Content::TextToken> tokens,
+                           int text_width) {
+  auto& row = PrepareRow(ctx, placement);
+  if (&row == &ctx.state.discard_row) return nullptr;
+  const auto slot = static_cast<std::size_t>(placement.row);
+  auto& state = ctx.state.row_text[slot];
+  // Loot reconstructs its visible rows every frame, including during slides.
+  if (!state.label || state.label->id != id ||
+      state.label->text_width != text_width ||
+      !std::ranges::equal(state.label->tokens, tokens)) {
+    state = {};
+    auto font = VariableTextFont(id, tokens, ctx.tables.glyph_widths, false);
+    if (!font) {
+      row.state = RowState::kInactive;
+      ctx.host.Refuse(font.error());
+      return nullptr;
+    }
+    state.label = std::make_shared<const NativeRowLabel>(
+        std::string(id), Content::NativeText(tokens.begin(), tokens.end()),
+        std::move(*font), text_width);
+  }
+  row.text.front() = kRowTextEnd;
+  row.native_text_slot = static_cast<std::uint32_t>(slot + 1);
+  return &row;
+}
+
 MenuRow* SetMenuItemLabel(Context& ctx, const RowPlacement& placement,
                           const Content::NativeTextCatalog& catalog,
                           std::string_view id) {
@@ -583,27 +617,7 @@ MenuRow* SetMenuItemLabel(Context& ctx, const RowPlacement& placement,
     ctx.host.Refuse(tokens.error());
     return nullptr;
   }
-  auto& row = PrepareRow(ctx, placement);
-  if (&row == &ctx.state.discard_row) return nullptr;
-  const auto slot = static_cast<std::size_t>(placement.row);
-  auto& state = ctx.state.row_text[slot];
-  // Loot reconstructs its visible rows every frame, including during slides.
-  if (!state.label || state.label->id != id ||
-      !std::ranges::equal(state.label->tokens, *tokens)) {
-    state = {};
-    auto font = VariableTextFont(id, *tokens, ctx.tables.glyph_widths, false);
-    if (!font) {
-      row.state = RowState::kInactive;
-      ctx.host.Refuse(font.error());
-      return nullptr;
-    }
-    state.label = std::make_shared<const NativeRowLabel>(
-        std::string(id), Content::NativeText(tokens->begin(), tokens->end()),
-        std::move(*font));
-  }
-  row.text.front() = kRowTextEnd;
-  row.native_text_slot = static_cast<std::uint32_t>(slot + 1);
-  return &row;
+  return SetMenuItemTokens(ctx, placement, id, *tokens);
 }
 
 MenuRow* SetCommandTitle(Context& ctx, Submenu command,

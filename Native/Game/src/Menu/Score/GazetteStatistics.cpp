@@ -34,7 +34,6 @@ constexpr int kNumberInset = 14;
 constexpr std::size_t kStatisticTextBytes = 32;
 constexpr std::size_t kAlignmentBytes = 2;
 constexpr int kValueRightEdge = 288;
-constexpr int kValueOriginBias = 114;
 constexpr int kGlyphWidth = 6;
 constexpr std::uint8_t kSpacingCode = 0xFA;
 constexpr std::uint32_t kPercentScale = 100;
@@ -58,6 +57,8 @@ constexpr std::uint8_t kDimmedDigitBrightness = 32;
 struct StatisticText {
   std::array<std::uint8_t, kStatisticTextBytes> bytes{};
   std::size_t size = 0;
+  std::string_view label;
+  int indent = 0;
 };
 
 enum class SummaryStatistic : std::size_t {
@@ -70,10 +71,6 @@ enum class SummaryStatistic : std::size_t {
   kMaxChain,
 };
 
-bool Terminated(GazetteText value) {
-  return std::ranges::find(value, text::kGameTextTerminator) != value.end();
-}
-
 bool ValidList(std::span<const GazetteRecordRow> rows, std::size_t count,
                GazetteRecordCursor cursor) {
   if (rows.size() < count ||
@@ -82,22 +79,24 @@ bool ValidList(std::span<const GazetteRecordRow> rows, std::size_t count,
   }
   for (const auto& row :
        rows.subspan(cursor.first_row, kGazetteVisibleRecords)) {
-    if (!Terminated(row.title)) return false;
+    if (row.title.empty()) return false;
   }
   const std::size_t selected =
       static_cast<std::size_t>(cursor.first_row) + cursor.selected_row;
   return selected >= count || rows[selected].selected != 0 ||
-         Terminated(rows[selected].description);
+         !rows[selected].description.empty();
 }
 
-void SelectRows(std::span<GazetteRecordRow> rows, GazetteRecordCursor cursor,
+bool SelectRows(std::span<GazetteRecordRow> rows, GazetteRecordCursor cursor,
                 bool titles, GazetteRecordHost& host) {
   const std::size_t selected =
       static_cast<std::size_t>(cursor.first_row) + cursor.selected_row;
   for (std::size_t index = 0; index < rows.size(); ++index) {
     auto& row = rows[index];
     if (index == selected) {
-      if (row.selected == 0) host.SetInformation(row.description);
+      if (row.selected == 0 && !host.SetInformation(row.description)) {
+        return false;
+      }
       row.selected = 1;
       if (!titles || row.unlocked != 0) row.highlight_step = kSettledStep;
     } else {
@@ -105,6 +104,7 @@ void SelectRows(std::span<GazetteRecordRow> rows, GazetteRecordCursor cursor,
       if (row.highlight_step != 0) --row.highlight_step;
     }
   }
+  return true;
 }
 
 void Cursor(const GazetteRecordRow& row, std::int32_t step, int y,
@@ -136,7 +136,7 @@ std::size_t FormatStatistic(std::span<std::uint8_t> output, std::size_t index,
           {values.current.clear_count,
            std::bit_cast<std::int32_t>(values.best_clear_round),
            std::bit_cast<std::int32_t>(values.best.completion_time_minutes)},
-          values.no_clear);
+          {});
     case std::to_underlying(SummaryStatistic::kOpenedChests):
       return text::FormatGamePercent(
           output, static_cast<std::int32_t>(values.current.opened_chest_count *
@@ -168,24 +168,30 @@ std::size_t FormatStatistic(std::span<std::uint8_t> output, std::size_t index,
   }
 }
 
-void DrawStatisticValue(const GazetteRecordRow& row, StatisticText& value,
+Framework::MenuRow* StatisticValueRow(const GazetteRecordRow& row,
+                                      StatisticText& value, int y,
+                                      GazetteRecordHost& host) {
+  const Framework::RowPlacement placement{
+      .x = row.x + kStatisticWidth, .y = y, .w = kStatisticWidth};
+  if (!value.label.empty()) {
+    return host.CreateLabel(placement, value.label, 0, value.indent);
+  }
+  value.bytes[0] = kSpacingCode;
+  value.bytes[1] = static_cast<std::uint8_t>(value.indent);
+  return &host.CreateRow(
+      placement, std::span(value.bytes).first(value.size + kAlignmentBytes));
+}
+
+bool DrawStatisticValue(const GazetteRecordRow& row, StatisticText& value,
                         int y, GazetteRecordCursor cursor, std::size_t visible,
                         std::int32_t step, GazetteRecordHost& host) {
-  const auto content =
-      std::span(value.bytes).subspan(kAlignmentBytes, value.size);
-  const int left = math::WrappingSubtract(
-      kValueRightEdge,
-      math::WrappingMultiply(host.MeasureText(content), kGlyphWidth));
-  value.bytes[0] = kSpacingCode;
-  value.bytes[1] = static_cast<std::uint8_t>(
-      math::WrappingSubtract(left, row.x - kValueOriginBias));
-  auto& menu = host.CreateRow(
-      {.x = row.x + kStatisticWidth, .y = y, .w = kStatisticWidth},
-      std::span(value.bytes).first(value.size + kAlignmentBytes));
-  menu.gradient_state =
+  auto* menu = StatisticValueRow(row, value, y, host);
+  if (!menu) return false;
+  menu->gradient_state =
       static_cast<std::uint8_t>(kSettledStep - row.highlight_step);
-  ScrollFlags(menu, visible, cursor.first_row, kGazetteStatisticCount);
-  host.DrawRow(menu.is_scrollable != 0 && step == kSettledStep);
+  ScrollFlags(*menu, visible, cursor.first_row, kGazetteStatisticCount);
+  host.DrawRow(menu->is_scrollable != 0 && step == kSettledStep);
+  return true;
 }
 }  // namespace
 
@@ -196,9 +202,9 @@ bool CreateTitleRows(std::span<GazetteRecordRow> rows, std::uint32_t titles,
   if (rows.size() < kGazetteTitleCount) return false;
   for (std::size_t index = 0; index < kGazetteTitleCount; ++index) {
     const bool unlocked = (titles & (std::uint32_t{1} << index)) != 0;
-    if (!Terminated(unlocked ? labels.titles[index] : labels.locked_title) ||
-        !Terminated(unlocked ? labels.descriptions[index]
-                             : labels.locked_description)) {
+    if ((unlocked ? labels.titles[index] : labels.locked_title).empty() ||
+        (unlocked ? labels.descriptions[index] : labels.locked_description)
+            .empty()) {
       return false;
     }
   }
@@ -224,7 +230,9 @@ bool RenderTitles(std::span<GazetteRecordRow> rows, GazetteRecordCursor cursor,
     host.Refuse("invalid title rows, page or text");
     return false;
   }
-  SelectRows(rows.first(kGazetteTitleCount), cursor, true, host);
+  if (!SelectRows(rows.first(kGazetteTitleCount), cursor, true, host)) {
+    return false;
+  }
   const int entrance = math::WrappingSubtract(
       math::WrappingMultiply(presentation_step, kPresentationStride),
       kRowHeight);
@@ -233,14 +241,15 @@ bool RenderTitles(std::span<GazetteRecordRow> rows, GazetteRecordCursor cursor,
     const int y =
         std::min(entrance, kFirstRowY + static_cast<int>(visible) * kRowHeight);
     Cursor(row, presentation_step, y, animation, host);
-    auto& menu =
-        host.CreateRow({.x = row.x, .y = y, .w = kTitleWidth}, row.title);
-    if (row.unlocked == 0) menu.font_color = kLockedColor;
-    menu.gradient_state = row.highlight_step;
-    ScrollFlags(menu, visible, cursor.first_row, kGazetteTitleCount);
+    auto* menu = host.CreateLabel({.x = row.x, .y = y, .w = kTitleWidth},
+                                  row.title, 0, 0);
+    if (!menu) return false;
+    if (row.unlocked == 0) menu->font_color = kLockedColor;
+    menu->gradient_state = row.highlight_step;
+    ScrollFlags(*menu, visible, cursor.first_row, kGazetteTitleCount);
     host.DrawNumber({row.x - kNumberInset, y, row.number,
-                     (menu.is_scrollable & kScrollUp) != 0});
-    host.DrawRow(menu.is_scrollable != 0 && presentation_step == kSettledStep);
+                     (menu->is_scrollable & kScrollUp) != 0});
+    host.DrawRow(menu->is_scrollable != 0 && presentation_step == kSettledStep);
   }
   host.Row().state = Framework::RowState::kInactive;
   return true;
@@ -285,8 +294,7 @@ bool CreateStatisticRows(std::span<GazetteRecordRow> rows,
                          const GazetteStatisticLabels& labels) {
   if (rows.size() < kGazetteStatisticCount) return false;
   for (std::size_t index = 0; index < kGazetteStatisticCount; ++index) {
-    if (!Terminated(labels.titles[index]) ||
-        !Terminated(labels.descriptions[index])) {
+    if (labels.titles[index].empty() || labels.descriptions[index].empty()) {
       return false;
     }
   }
@@ -316,6 +324,16 @@ bool RenderStatistics(std::span<GazetteRecordRow> rows,
   std::array<StatisticText, kGazetteVisibleRecords> formatted{};
   for (std::size_t visible = 0; visible < formatted.size(); ++visible) {
     auto& value = formatted[visible];
+    if (cursor.first_row + visible ==
+            std::to_underlying(SummaryStatistic::kFastestClear) &&
+        values.current.clear_count == 0) {
+      if (values.no_clear.empty()) {
+        host.Refuse("missing no-clear label");
+        return false;
+      }
+      value.label = values.no_clear;
+      continue;
+    }
     value.size =
         FormatStatistic(std::span(value.bytes).subspan(kAlignmentBytes),
                         cursor.first_row + visible, values);
@@ -324,7 +342,9 @@ bool RenderStatistics(std::span<GazetteRecordRow> rows,
       return false;
     }
   }
-  SelectRows(rows.first(kGazetteStatisticCount), cursor, false, host);
+  if (!SelectRows(rows.first(kGazetteStatisticCount), cursor, false, host)) {
+    return false;
+  }
   const int entrance = math::WrappingSubtract(
       kScreenHeight,
       math::WrappingMultiply(presentation_step, kPresentationStride));
@@ -333,13 +353,29 @@ bool RenderStatistics(std::span<GazetteRecordRow> rows,
     const int y =
         std::max(entrance, kFirstRowY + static_cast<int>(visible) * kRowHeight);
     Cursor(row, presentation_step, y, animation, host);
-    auto& menu =
-        host.CreateRow({.x = row.x, .y = y, .w = kStatisticWidth}, row.title);
-    menu.gradient_state = row.highlight_step;
-    ScrollFlags(menu, visible, cursor.first_row, kGazetteStatisticCount);
-    host.DrawRow(menu.is_scrollable != 0 && presentation_step == kSettledStep);
-    DrawStatisticValue(row, formatted[visible], y, cursor, visible,
-                       presentation_step, host);
+    auto& value = formatted[visible];
+    const auto content =
+        std::span(value.bytes).subspan(kAlignmentBytes, value.size);
+    const auto label_advance =
+        value.label.empty() ? 0 : host.LabelAdvance(value.label);
+    if (label_advance < 0) return false;
+    const int units = value.label.empty() ? host.MeasureText(content)
+                                          : label_advance / kGlyphWidth;
+    // The gradient ends halfway across the panel, but the heading can use
+    // the unpainted part of the right-aligned value column.
+    value.indent = std::max(
+        0, kValueRightEdge - row.x - kStatisticWidth - units * kGlyphWidth);
+    auto* menu =
+        host.CreateLabel({.x = row.x, .y = y, .w = kStatisticWidth}, row.title,
+                         kStatisticWidth + value.indent - kGlyphWidth, 0);
+    if (!menu) return false;
+    menu->gradient_state = row.highlight_step;
+    ScrollFlags(*menu, visible, cursor.first_row, kGazetteStatisticCount);
+    host.DrawRow(menu->is_scrollable != 0 && presentation_step == kSettledStep);
+    if (!DrawStatisticValue(row, value, y, cursor, visible, presentation_step,
+                            host)) {
+      return false;
+    }
   }
   host.Row().state = Framework::RowState::kInactive;
   return true;

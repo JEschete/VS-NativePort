@@ -3,17 +3,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace VS::Menu::Framework {
 struct Context;
 }  // namespace VS::Menu::Framework
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
-// The statistics caller must pass the actual remaining output span, not an
-// unbounded pointer. Returns the bytes written including the terminator.
-std::size_t FormatLiveFastestClearTime(std::span<char> destination,
-                                       std::int32_t round_index,
-                                       std::int32_t completion_minutes);
+// Only a completed round has a numeric output. The no-clear label is a
+// catalog role, not a string copied into the numeric buffer.
+struct ClearTimeResult {
+  std::size_t bytes = 0;
+  std::string_view label;
+};
+ClearTimeResult FormatLiveFastestClearTime(std::span<char> destination,
+                                           std::int32_t round_index,
+                                           std::int32_t completion_minutes);
 void CreateLiveTimeTrialRows();
 void LeaveLiveTimeTrialMenu();
 void RenderLiveTimeTrialRecords(std::int32_t presentation_step);

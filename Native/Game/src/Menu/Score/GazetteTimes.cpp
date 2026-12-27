@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -71,10 +72,6 @@ constexpr std::array<std::string_view, kTimeTrialCount> kReferenceTimes{{
     "$01:25:00",
 }};
 
-bool Terminated(TimeTrialText value) {
-  return std::ranges::find(value, text::kGameTextTerminator) != value.end();
-}
-
 std::size_t WriteInteger(std::span<std::uint8_t> output, std::int32_t value,
                          bool pad) noexcept {
   const bool zero_prefix = pad && value >= 0 && value < kDecimalBase;
@@ -109,26 +106,28 @@ bool ValidRows(std::span<const TimeTrialRow> rows,
     if (record.time && record.round_index > kMaximumRoundIndex) return false;
   }
   for (const TimeTrialRow& row : rows.first(kTimeTrialCount)) {
-    if (row.entrance_delay == 1 && !Terminated(row.title)) return false;
+    if (row.entrance_delay == 1 && row.title.empty()) return false;
   }
-  return rows[selected].selected != 0 || Terminated(rows[selected].description);
+  return rows[selected].selected != 0 || !rows[selected].description.empty();
 }
 
-std::size_t AnimateRows(std::span<TimeTrialRow> rows, TimeTrialHost& host) {
+std::optional<std::size_t> AnimateRows(std::span<TimeTrialRow> rows,
+                                       TimeTrialHost& host) {
   std::size_t settled = 0;
   for (std::size_t index = 0; index < kTimeTrialCount; ++index) {
     TimeTrialRow& row = rows[index];
     if (row.entrance_delay != 0) {
       if (--row.entrance_delay == 0) {
-        Framework::MenuRow& menu_row = host.CreateRow(
+        auto* menu_row = host.CreateRow(
             {.row = static_cast<int>(index),
              .x = kOffscreenX,
              .y = kFirstTrialY + static_cast<int>(index) * kTrialRowHeight,
              .w = kTrialRowWidth},
             row.title);
-        menu_row.unselectable = row.disabled;
-        menu_row.state = Framework::RowState::kSlideX;
-        menu_row.target0 = kTrialRowX;
+        if (!menu_row) return std::nullopt;
+        menu_row->unselectable = row.disabled;
+        menu_row->state = Framework::RowState::kSlideX;
+        menu_row->target0 = kTrialRowX;
       }
     } else if (host.Row(static_cast<TimeTrialId>(index)).state ==
                Framework::RowState::kIdle) {
@@ -138,13 +137,15 @@ std::size_t AnimateRows(std::span<TimeTrialRow> rows, TimeTrialHost& host) {
   return settled;
 }
 
-void SelectRow(std::span<TimeTrialRow> rows, std::size_t selected,
+bool SelectRow(std::span<TimeTrialRow> rows, std::size_t selected,
                TimeTrialAnimation& animation, TimeTrialHost& host) {
   for (std::size_t index = 0; index < kTimeTrialCount; ++index) {
     TimeTrialRow& row = rows[index];
     Framework::MenuRow& menu_row = host.Row(static_cast<TimeTrialId>(index));
     if (index == selected) {
-      if (row.selected == 0) host.SetInformation(row.description);
+      if (row.selected == 0 && !host.SetInformation(row.description)) {
+        return false;
+      }
       row.selected = 1;
       menu_row.selected = 1;
       animation.cursor_step = static_cast<std::uint8_t>(host.DrawCursor(
@@ -155,6 +156,7 @@ void SelectRow(std::span<TimeTrialRow> rows, std::size_t selected,
       menu_row.selected = 0;
     }
   }
+  return true;
 }
 
 void DrawRecords(const TimeTrialScores& scores, std::size_t selected,
@@ -249,9 +251,9 @@ bool CreateTimeTrialRows(std::span<TimeTrialRow> rows,
   if (rows.size() < kTimeTrialCount) return false;
   for (std::size_t index = 0; index < kTimeTrialCount; ++index) {
     const bool present = scores[index][0].time.has_value();
-    if (!Terminated(present ? labels.titles[index] : labels.missing_title) ||
-        !Terminated(present ? labels.descriptions[index]
-                            : labels.missing_description)) {
+    if ((present ? labels.titles[index] : labels.missing_title).empty() ||
+        (present ? labels.descriptions[index] : labels.missing_description)
+            .empty()) {
       return false;
     }
   }
@@ -303,9 +305,13 @@ bool RenderTimeTrialRecords(std::span<TimeTrialRow> rows,
     host.Refuse("invalid time trial rows, selection, text or round");
     return false;
   }
-  const bool settled = AnimateRows(rows, host) == kTimeTrialCount &&
-                       presentation_step == kSettledStep;
-  if (settled) SelectRow(rows, selected, animation, host);
+  const auto count = AnimateRows(rows, host);
+  const bool settled =
+      count == kTimeTrialCount && presentation_step == kSettledStep;
+  if (!count || (settled && !SelectRow(rows, selected, animation, host))) {
+    host.Refuse("unavailable trial text");
+    return false;
+  }
   DrawRecordPanels(scores, selected,
                    math::WrappingMultiply(presentation_step, kTrialRowHeight),
                    settled, rows[selected].disabled != 0, host);

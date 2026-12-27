@@ -1235,21 +1235,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"MENU/MENU8.PRG", 0x35B4, 416u, &VS::Menu::Rename::renderRenameMenuStrings,
      sizeof VS::Menu::Rename::
          renderRenameMenuStrings},  // G01396 _renderRenameMenuStrings
-    {"MENU/MENU9.PRG", 0x5EE4, 728u, &VS::Menu::Score::titleText,
-     sizeof VS::Menu::Score::titleText},  // G01474 _titleText
-    {"MENU/MENU9.PRG", 0x61BC, 1568u, &VS::Menu::Score::titleDescriptions,
-     sizeof VS::Menu::Score::titleDescriptions},  // G01473 _titleDescriptions
-    {"MENU/MENU9.PRG", 0x67DC, 548u, &VS::Menu::Score::statHeaders,
-     sizeof VS::Menu::Score::statHeaders},  // G01469 _statHeaders
-    {"MENU/MENU9.PRG", 0x6A00, 920u, &VS::Menu::Score::statDescriptions,
-     sizeof VS::Menu::Score::statDescriptions},  // G01468 _statDescriptions
-    {"MENU/MENU9.PRG", 0x6D98, 116u, &VS::Menu::Score::timeAttacks,
-     sizeof VS::Menu::Score::timeAttacks},  // G01472 _timeAttacks
-    {"MENU/MENU9.PRG", 0x6E0C, 464u, &VS::Menu::Score::timeAttackDescriptions,
-     sizeof VS::Menu::Score::
-         timeAttackDescriptions},  // G01470 _timeAttackDescriptions
-    {"MENU/MENU9.PRG", 0x6FDC, 3292u, &VS::Menu::Score::miscInfo,
-     sizeof VS::Menu::Score::miscInfo},  // G01450 _miscInfo
     {"MENU/MENUD.PRG", 0x6D2C, 1380u, &VS::Menu::container::menuText,
      sizeof VS::Menu::container::menuText},  // G01739 _menuText
     {"SLUS_010.40", 0x1FD48, sizeof VS::Audio::Driver::recentTickCostTotal,

@@ -24,20 +24,20 @@ struct GazetteRecordRow {
   std::uint8_t disabled = 0;
   std::int16_t x = 0;
   std::int16_t number = 0;
-  GazetteText title;
-  GazetteText description;
+  std::string_view title;
+  std::string_view description;
 };
 
 struct GazetteTitleLabels {
-  std::array<GazetteText, kGazetteTitleCount> titles;
-  std::array<GazetteText, kGazetteTitleCount> descriptions;
-  GazetteText locked_title;
-  GazetteText locked_description;
+  std::array<std::string_view, kGazetteTitleCount> titles;
+  std::array<std::string_view, kGazetteTitleCount> descriptions;
+  std::string_view locked_title;
+  std::string_view locked_description;
 };
 
 struct GazetteStatisticLabels {
-  std::array<GazetteText, kGazetteStatisticCount> titles;
-  std::array<GazetteText, kGazetteStatisticCount> descriptions;
+  std::array<std::string_view, kGazetteStatisticCount> titles;
+  std::array<std::string_view, kGazetteStatisticCount> descriptions;
 };
 
 struct GazetteRecordCursor {
@@ -54,7 +54,7 @@ struct GazetteStatisticsValues {
   ScoreScreenProgress current;
   ScoreRecord best;
   std::uint32_t best_clear_round = 0;
-  GazetteText no_clear;
+  std::string_view no_clear;
   // The map completion shares' countable set and total.
   Content::CountableRooms countable_rooms{};
 };
@@ -84,8 +84,12 @@ class GazetteRecordHost {
   // Consume/copy text synchronously; value rows borrow a per-call buffer.
   virtual Framework::MenuRow& CreateRow(
       const Framework::RowPlacement& placement, GazetteText text) = 0;
+  virtual Framework::MenuRow* CreateLabel(
+      const Framework::RowPlacement& placement, std::string_view id, int width,
+      int indent) = 0;
+  virtual int LabelAdvance(std::string_view id) = 0;
   virtual Framework::MenuRow& Row() = 0;
-  virtual void SetInformation(GazetteText description) = 0;
+  virtual bool SetInformation(std::string_view description) = 0;
   virtual std::int32_t DrawCursor(std::uint8_t step, int x, int y) = 0;
   virtual void DrawNumber(const TitleNumber& number) = 0;
   // Both lists reuse framework row zero. The Live binding delegates scrolling
@@ -96,7 +100,7 @@ class GazetteRecordHost {
 };
 
 // F02814/F02824: validate the chosen labels before writing the first 32/23
-// rows. Extra rows are untouched. All required labels must contain an end.
+// rows. Extra rows are untouched. All selected IDs must be present.
 [[nodiscard]] bool CreateTitleRows(std::span<GazetteRecordRow> rows,
                                    std::uint32_t titles,
                                    const GazetteTitleLabels& labels);
@@ -105,7 +109,7 @@ class GazetteRecordHost {
 
 // F02815/F02825: first_row must leave eight rows in the list. selected_row
 // retains the original byte comparison even when it selects no visible row.
-// Visible titles and a newly selected description must be terminated.
+// Visible titles and a newly selected description must have catalog IDs.
 // Invalid inputs are refused before selection, cursor state or drawing.
 [[nodiscard]] bool RenderTitles(std::span<GazetteRecordRow> rows,
                                 GazetteRecordCursor cursor,

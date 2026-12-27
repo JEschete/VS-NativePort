@@ -11,7 +11,6 @@
 #include <string_view>
 
 #include "Battle/StatusEffects.hpp"
-#include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Core/String/GameText.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -24,8 +23,6 @@
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Progress.hpp"
-
-namespace menu9_misc_info = VS::Content::text::menu9_prg::misc_info;
 
 namespace VS::Menu::Score {
 namespace {
@@ -52,44 +49,15 @@ void Refuse(std::string_view reason) {
   }
 }
 
-template <std::size_t Size>
-TimeTrialText Bytes(const std::uint16_t (&table)[Size]) {
-  // The text tables contain halfword offsets followed by encoded bytes.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return {reinterpret_cast<const std::uint8_t*>(table), sizeof table};
-}
-
-template <std::size_t Size>
-TimeTrialText Label(const std::uint16_t (&table)[Size], std::size_t index) {
-  if (index >= Size || table[index] >= Size) return {};
-  return Bytes(table).subspan(table[index] * sizeof(std::uint16_t));
-}
-
-TimeTrialText BorrowedText(const std::uint8_t* pointer) {
-  const std::array tables{Bytes(timeAttacks), Bytes(timeAttackDescriptions),
-                          Bytes(miscInfo)};
-  // Integer comparisons avoid comparing pointers to unrelated arrays.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  const auto address = reinterpret_cast<std::uintptr_t>(pointer);
-  for (const auto table : tables) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    const auto first = reinterpret_cast<std::uintptr_t>(table.data());
-    if (address >= first && address - first < table.size()) {
-      return table.subspan(address - first);
-    }
-  }
-  return {};
-}
-
 TimeTrialLabels Labels() {
   TimeTrialLabels labels;
   for (std::size_t index = 0; index < kTimeTrialCount; ++index) {
-    labels.titles[index] = Label(timeAttacks, index);
-    labels.descriptions[index] = Label(timeAttackDescriptions, index);
+    const auto& role = Content::kScoreTrials.at(index);
+    labels.titles[index] = RecordText(role.name);
+    labels.descriptions[index] = RecordText(role.help);
   }
-  labels.missing_title = Label(miscInfo, menu9_misc_info::index::kNoneBossRush);
-  labels.missing_description =
-      Label(miscInfo, menu9_misc_info::index::kNoneBossRushDesc);
+  labels.missing_title = RecordText(Content::kMissingTrial.name);
+  labels.missing_description = RecordText(Content::kMissingTrial.help);
   return labels;
 }
 
@@ -122,15 +90,10 @@ std::array<TimeTrialRow, kTimeTrialCount> Rows() {
                    .disabled = original.disabled,
                    .x = original.x,
                    .row_number = original.row_index,
-                   .title = BorrowedText(original.title),
-                   .description = BorrowedText(original.description)};
+                   .title = RecordText(original.title),
+                   .description = RecordText(original.description)};
   }
   return rows;
-}
-
-std::uint8_t* OriginalPointer(TimeTrialText text) {
-  // These spans borrow writable module arrays; the core never mutates text.
-  return const_cast<std::uint8_t*>(text.data());
 }
 
 void StoreAnimation(const std::array<TimeTrialRow, kTimeTrialCount>& rows) {
@@ -149,12 +112,12 @@ class LiveTimeTrialHost final : public TimeTrialHost {
   Framework::MenuRow& Row(TimeTrialId trial) override {
     return Framework::MenuItem(framework_, static_cast<int>(trial));
   }
-  Framework::MenuRow& CreateRow(const Framework::RowPlacement& placement,
-                                TimeTrialText title) override {
-    return Framework::SetMenuItemText(framework_, placement, title);
+  Framework::MenuRow* CreateRow(const Framework::RowPlacement& placement,
+                                std::string_view title) override {
+    return RecordLabel(framework_, placement, title);
   }
-  void SetInformation(TimeTrialText description) override {
-    Framework::SetInformationMessage(framework_, description);
+  bool SetInformation(std::string_view description) override {
+    return RecordHelp(description);
   }
   std::int32_t DrawCursor(std::uint8_t step, int x, int y) override {
     return Framework::DrawCursor(framework_, step, Framework::PackXy(x, y));
@@ -185,17 +148,21 @@ class LiveTimeTrialHost final : public TimeTrialHost {
 
 // decomp: printFastestClearTime (src/MENU/MENU9.PRG/238.c:2405; was
 // _printFastestClearTime), MENU9.PRG 80106DE0.
-std::size_t FormatLiveFastestClearTime(std::span<char> destination,
-                                       std::int32_t round_index,
-                                       std::int32_t completion_minutes) {
+ClearTimeResult FormatLiveFastestClearTime(std::span<char> destination,
+                                           std::int32_t round_index,
+                                           std::int32_t completion_minutes) {
+  if (ScoreScreen().clear_count == 0) {
+    const auto label = RecordText(Content::kLockedTitle.name);
+    if (label.empty()) Refuse("missing no-clear label");
+    return {.label = label};
+  }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   const std::span bytes(reinterpret_cast<std::uint8_t*>(destination.data()),
                         destination.size());
   const std::size_t written = FormatFastestClearTime(
-      bytes, {ScoreScreen().clear_count, round_index, completion_minutes},
-      Label(miscInfo, menu9_misc_info::index::kNoneClear));
+      bytes, {ScoreScreen().clear_count, round_index, completion_minutes}, {});
   if (written == 0) Refuse("fastest clear text does not fit or has no end");
-  return written;
+  return {.bytes = written, .label = {}};
 }
 
 // decomp: printBossRushMenuRow (src/MENU/MENU9.PRG/238.c:2466; was
@@ -203,7 +170,7 @@ std::size_t FormatLiveFastestClearTime(std::span<char> destination,
 void CreateLiveTimeTrialRows() {
   auto rows = Rows();
   if (!CreateTimeTrialRows(rows, Scores(), Labels())) {
-    Refuse("time trial labels outside their tables or without an end");
+    Refuse("missing time trial label or description");
     return;
   }
   for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -212,8 +179,8 @@ void CreateLiveTimeTrialRows() {
     original.x = row.x;
     original.disabled = row.disabled;
     original.unlocked = row.enabled_style;
-    original.title = OriginalPointer(row.title);
-    original.description = OriginalPointer(row.description);
+    original.title = row.title;
+    original.description = row.description;
   }
   StoreAnimation(rows);
 }

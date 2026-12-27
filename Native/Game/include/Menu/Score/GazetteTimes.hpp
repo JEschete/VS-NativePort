@@ -54,15 +54,15 @@ struct TimeTrialRow {
   std::uint8_t disabled = 0;
   std::int16_t x = 0;
   std::int16_t row_number = 0;
-  TimeTrialText title;
-  TimeTrialText description;
+  std::string_view title;
+  std::string_view description;
 };
 
 struct TimeTrialLabels {
-  std::array<TimeTrialText, kTimeTrialCount> titles;
-  std::array<TimeTrialText, kTimeTrialCount> descriptions;
-  TimeTrialText missing_title;
-  TimeTrialText missing_description;
+  std::array<std::string_view, kTimeTrialCount> titles;
+  std::array<std::string_view, kTimeTrialCount> descriptions;
+  std::string_view missing_title;
+  std::string_view missing_description;
 };
 
 struct TimeTrialAnimation {
@@ -79,9 +79,9 @@ class TimeTrialHost {
   virtual ~TimeTrialHost() = default;
 
   virtual Framework::MenuRow& Row(TimeTrialId trial) = 0;
-  virtual Framework::MenuRow& CreateRow(
-      const Framework::RowPlacement& placement, TimeTrialText title) = 0;
-  virtual void SetInformation(TimeTrialText description) = 0;
+  virtual Framework::MenuRow* CreateRow(
+      const Framework::RowPlacement& placement, std::string_view title) = 0;
+  virtual bool SetInformation(std::string_view description) = 0;
   virtual std::int32_t DrawCursor(std::uint8_t step, int x, int y) = 0;
   virtual void DrawText(std::string_view text, int x, int y,
                         std::uint32_t color) = 0;
@@ -90,7 +90,7 @@ class TimeTrialHost {
 };
 
 // F02829: configures only the first eight rows. row_number is preserved.
-// Missing/unterminated labels and short row spans are native refusals.
+// Missing catalog roles and short row spans are native refusals.
 [[nodiscard]] bool CreateTimeTrialRows(std::span<TimeTrialRow> rows,
                                        const TimeTrialScores& scores,
                                        const TimeTrialLabels& labels);
@@ -103,9 +103,8 @@ class TimeTrialHost {
 // F02831: animates the eight choices and draws all three records even while
 // entering/leaving. Selection, information and reference time appear only
 // when all rows were already idle at entry and presentation_step is eight.
-// Short rows, an invalid trial, an out-of-range seven-bit round, an
-// unterminated entering-row title or an unselected trial's unterminated
-// description are refused before changing state or drawing.
+// Short rows, an invalid trial, an out-of-range seven-bit round or missing
+// roles for entering titles and new descriptions are refused before drawing.
 [[nodiscard]] bool RenderTimeTrialRecords(std::span<TimeTrialRow> rows,
                                           const TimeTrialScores& scores,
                                           TimeTrialId selected_trial,

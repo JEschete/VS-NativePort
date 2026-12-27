@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "Core/Math/Records.hpp"
 
@@ -19,9 +20,9 @@ struct ListRow {
   std::uint8_t disabled = 0;
   std::int16_t x = 0;
   std::int16_t row_index = 0;
-  // Text in the module's string tables (Records.hpp).
-  std::uint8_t* title = nullptr;
-  std::uint8_t* description = nullptr;
+  // Static role IDs. A row never borrows the contents of a catalog.
+  std::string_view title;
+  std::string_view description;
 };
 
 namespace screen_layout {

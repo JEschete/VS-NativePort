@@ -7,10 +7,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Content/StringTables.hpp"
+#include "Content/ScoreText.hpp"
 #include "Menu/GazetteTimesLiveFixture.hpp"
-
-namespace menu9_misc_info = VS::Content::text::menu9_prg::misc_info;
 
 namespace {
 namespace live = gazette_times_live_tests;
@@ -19,14 +17,14 @@ namespace fw = VS::Menu::Framework;
 
 void CheckFastestClearFormat(std::span<char> output,
                              const live::EncodedText& expected) {
-  CHECK(score::FormatLiveFastestClearTime(output, 127, 6000) ==
+  CHECK(score::FormatLiveFastestClearTime(output, 127, 6000).bytes ==
         expected.size());
   CHECK(std::ranges::equal(
       output.first(expected.size()), expected, {},
       [](char value) { return static_cast<std::uint8_t>(value); }));
 }
 
-void CheckCreatedRows(const live::EncodedText& minotaur) {
+void CheckCreatedRows() {
   for (std::size_t i = 0; i < score::kTimeTrialCount; ++i) {
     const auto& row = score::ScoreScreen().gazette_rows[i];
     CHECK(row.x == 194);
@@ -35,14 +33,10 @@ void CheckCreatedRows(const live::EncodedText& minotaur) {
     CHECK(static_cast<std::uint8_t>(row.animation_state) == i + 1);
     CHECK(row.disabled == (i == 0 ? 0 : 1));
     CHECK(row.row_index == static_cast<std::int16_t>(20 + i));
-    CHECK(live::BorrowedText(row.title) ==
-          (i == 0 ? minotaur
-                  : live::Label(score::miscInfo,
-                                menu9_misc_info::index::kNoneBossRush)));
-    CHECK(live::BorrowedText(row.description) ==
-          (i == 0 ? live::Label(score::timeAttackDescriptions, 0)
-                  : live::Label(score::miscInfo,
-                                menu9_misc_info::index::kNoneBossRushDesc)));
+    const auto& expected =
+        i == 0 ? VS::Content::kScoreTrials.front() : VS::Content::kMissingTrial;
+    CHECK(row.title == expected.name);
+    CHECK(row.description == expected.help);
   }
 }
 
@@ -67,11 +61,8 @@ void CheckRenderedRows(const live::ObservableState& state) {
     CHECK(row.delay == 0);
     CHECK(row.selected == (i == 2 ? 1 : 0));
     CHECK(row.disabled == (i == 2 ? 0 : 1));
-    auto expected =
-        live::BorrowedText(score::ScoreScreen().gazette_rows[i].title);
-    expected.back() = 0xFF;
-    CHECK(std::ranges::equal(std::span(row.text).first(expected.size()),
-                             expected));
+    CHECK(live::Fixture::Row(i).native_text_slot == i + 1);
+    CHECK(fw::SessionState().row_text.at(i).label);
   }
 }
 
@@ -131,11 +122,13 @@ TEST_CASE(
   storage.fill('Q');
   const auto output = std::span(storage).subspan(1, storage.size() - 2);
   score::ScoreScreen().clear_count = 0;
-  const auto missing =
-      live::Label(score::miscInfo, menu9_misc_info::index::kNoneClear);
+  const auto empty = score::FormatLiveFastestClearTime(output, 127, 6000);
+  REQUIRE(empty.label == VS::Content::kLockedTitle.name);
+  CHECK(empty.bytes == 0);
+  const auto missing = live::Label(empty.label);
   REQUIRE(missing ==
           live::EncodedText{0x8F, 0x8F, 0x17, 0x18, 0x17, 0x0E, 0xE7});
-  CheckFastestClearFormat(output, missing);
+  CHECK(std::ranges::all_of(output, [](char c) { return c == 'Q'; }));
   score::ScoreScreen().clear_count = 1;
   const live::EncodedText completed{0x1B, 1, 2,    8, 0xFA, 12,
                                     9,    9, 0x9E, 5, 9,    0xE7};
@@ -158,10 +151,10 @@ TEST_CASE("F02829 live create selects genuine MENU9 labels from first place",
         static_cast<std::int16_t>(20 + i);
   }
   score::CreateLiveTimeTrialRows();
-  const auto minotaur = live::Label(score::timeAttacks, 0);
+  const auto minotaur = live::Label(VS::Content::kScoreTrials.front().name);
   REQUIRE(minotaur == live::EncodedText{0x16, 0x2C, 0x31, 0x32, 0x37, 0x24,
                                         0x38, 0x35, 0xE7});
-  CheckCreatedRows(minotaur);
+  CheckCreatedRows();
   CHECK(score::ScoreScreen().gazette_rows[8].x == -123);
   CHECK(score::LiveTimeTrialRefusals() == refusals);
 }
@@ -207,7 +200,8 @@ TEST_CASE(
   score::RenderLiveTimeTrialRecords(8);
   const auto state = fixture.Observe();
   CheckRenderedRows(state);
-  CHECK(state.information == live::Label(score::timeAttackDescriptions, 2));
+  CHECK(state.information ==
+        live::ExpectedHelp(VS::Content::kScoreTrials.at(2).help));
   CHECK(VS::Menu::textBoxes[live::kInformationBox].flags.speaker_texture == 32);
   CHECK(VS::Menu::textBoxes[live::kInformationBox].speed != 0);
   CheckRecordGlyphs(fixture);

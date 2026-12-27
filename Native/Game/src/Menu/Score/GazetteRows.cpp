@@ -96,9 +96,10 @@ void DrawArrow(ScrollableRowHost& host, const ScrollableRowAnimation& animation,
 
 void DrawGlyphs(ScrollableRowHost& host, const Framework::MenuRow& row,
                 int scroll) {
-  const auto text = host.Text(row);
   const std::uint32_t reversed = Word(scroll) << kReversedShift;
   int pen = row.x + kTextIndent;
+  if (host.DrawLabel(pen, reversed)) return;
+  const auto text = host.Text(row);
   std::size_t i = 0;
   while (true) {
     if (i >= text.size()) {

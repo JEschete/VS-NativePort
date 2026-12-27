@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "Battle/StatusEffects.hpp"
-#include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -24,8 +24,6 @@
 #include "Render/UiPacketsLive.hpp"
 #include "State/Progress.hpp"
 
-namespace menu9_misc_info = VS::Content::text::menu9_prg::misc_info;
-
 namespace VS::Menu::Score {
 namespace {
 // The title and statistic lists' cursor animations, MENU9.PRG program state.
@@ -34,6 +32,8 @@ struct StatisticsProgramState {
       Framework::MenuProgram::kMenu9};
   GazetteRecordAnimation title_animation;
   GazetteRecordAnimation statistic_animation;
+  // Eight headings and the optional missing-time label share drawing row zero.
+  std::array<Framework::RowTextState, kGazetteVisibleRecords + 1> labels;
 };
 StatisticsProgramState& Statistics() {
   return Framework::ProgramState<StatisticsProgramState>();
@@ -47,34 +47,6 @@ void Refuse(std::string_view reason) {
   }
 }
 
-template <std::size_t Size>
-GazetteText Bytes(const std::uint16_t (&table)[Size]) {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return {reinterpret_cast<const std::uint8_t*>(table), sizeof table};
-}
-
-template <std::size_t Size>
-GazetteText Label(const std::uint16_t (&table)[Size], std::size_t index) {
-  if (index >= Size || table[index] >= Size) return {};
-  return Bytes(table).subspan(table[index] * sizeof(std::uint16_t));
-}
-
-GazetteText BorrowedText(const std::uint8_t* pointer) {
-  const std::array tables{Bytes(titleText), Bytes(titleDescriptions),
-                          Bytes(statHeaders), Bytes(statDescriptions),
-                          Bytes(miscInfo)};
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  const auto address = reinterpret_cast<std::uintptr_t>(pointer);
-  for (const auto table : tables) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    const auto first = reinterpret_cast<std::uintptr_t>(table.data());
-    if (address >= first && address - first < table.size()) {
-      return table.subspan(address - first);
-    }
-  }
-  return {};
-}
-
 std::array<GazetteRecordRow, kGazetteTitleCount> Rows() {
   std::array<GazetteRecordRow, kGazetteTitleCount> rows{};
   for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -85,15 +57,10 @@ std::array<GazetteRecordRow, kGazetteTitleCount> Rows() {
                    .disabled = original.disabled,
                    .x = original.x,
                    .number = original.row_index,
-                   .title = BorrowedText(original.title),
-                   .description = BorrowedText(original.description)};
+                   .title = RecordText(original.title),
+                   .description = RecordText(original.description)};
   }
   return rows;
-}
-
-std::uint8_t* OriginalPointer(GazetteText text) {
-  // These spans borrow writable module arrays; the policy never changes text.
-  return const_cast<std::uint8_t*>(text.data());
 }
 
 void StoreRows(std::span<const GazetteRecordRow> rows, bool labels) {
@@ -107,8 +74,8 @@ void StoreRows(std::span<const GazetteRecordRow> rows, bool labels) {
       original.disabled = row.disabled;
       original.x = row.x;
       original.row_index = row.number;
-      original.title = OriginalPointer(row.title);
-      original.description = OriginalPointer(row.description);
+      original.title = row.title;
+      original.description = row.description;
     }
   }
 }
@@ -116,20 +83,21 @@ void StoreRows(std::span<const GazetteRecordRow> rows, bool labels) {
 GazetteTitleLabels TitleLabels() {
   GazetteTitleLabels labels;
   for (std::size_t index = 0; index < kGazetteTitleCount; ++index) {
-    labels.titles[index] = Label(titleText, index);
-    labels.descriptions[index] = Label(titleDescriptions, index);
+    const auto& role = Content::kScoreTitles.at(index);
+    labels.titles[index] = RecordText(role.name);
+    labels.descriptions[index] = RecordText(role.help);
   }
-  labels.locked_title = Label(miscInfo, menu9_misc_info::index::kNoneClear);
-  labels.locked_description =
-      Label(miscInfo, menu9_misc_info::index::kConditionsNotMet);
+  labels.locked_title = RecordText(Content::kLockedTitle.name);
+  labels.locked_description = RecordText(Content::kLockedTitle.help);
   return labels;
 }
 
 GazetteStatisticLabels StatisticLabels() {
   GazetteStatisticLabels labels;
   for (std::size_t index = 0; index < kGazetteStatisticCount; ++index) {
-    labels.titles[index] = Label(statHeaders, index);
-    labels.descriptions[index] = Label(statDescriptions, index);
+    const auto& role = Content::kScoreStatistics.at(index);
+    labels.titles[index] = RecordText(role.name);
+    labels.descriptions[index] = RecordText(role.help);
   }
   return labels;
 }
@@ -164,8 +132,23 @@ class LiveRecordHost final : public GazetteRecordHost {
   Framework::MenuRow& Row() override {
     return Framework::MenuItem(framework_, 0);
   }
-  void SetInformation(GazetteText description) override {
-    Framework::SetInformationMessage(framework_, description);
+  Framework::MenuRow* CreateLabel(const Framework::RowPlacement& placement,
+                                  std::string_view id, int width,
+                                  int indent) override {
+    auto& slots = Statistics().labels;
+    if (label_count_ >= slots.size()) {
+      Refuse("too many Score labels on a page");
+      return nullptr;
+    }
+    active_ = &slots.at(label_count_++);
+    framework_.state.row_text.front() = std::move(*active_);
+    return RecordLabel(framework_, placement, id, width, indent);
+  }
+  int LabelAdvance(std::string_view id) override {
+    return RecordAdvance(framework_, id);
+  }
+  bool SetInformation(std::string_view description) override {
+    return RecordHelp(description);
   }
   std::int32_t DrawCursor(std::uint8_t step, int x, int y) override {
     return Framework::DrawCursor(framework_, step, Framework::PackXy(x, y));
@@ -181,6 +164,10 @@ class LiveRecordHost final : public GazetteRecordHost {
     } else {
       Framework::DrawMenuItem(framework_, row);
     }
+    if (active_) {
+      *active_ = std::move(framework_.state.row_text.front());
+      active_ = nullptr;
+    }
   }
   std::int32_t MeasureText(GazetteText text) override {
     return Render::MeasureEncodedTextLine(
@@ -190,6 +177,8 @@ class LiveRecordHost final : public GazetteRecordHost {
 
  private:
   Framework::Context& framework_;
+  std::size_t label_count_ = 0;
+  Framework::RowTextState* active_ = nullptr;
 };
 }  // namespace
 
@@ -200,10 +189,11 @@ void CreateLiveTitleRows() {
   if (!CreateTitleRows(rows,
                        static_cast<std::uint32_t>(VS::State::scoreData.titles),
                        TitleLabels())) {
-    Refuse("title labels outside their tables or without an end");
+    Refuse("missing title label or description");
     return;
   }
   StoreRows(rows, true);
+  Statistics().labels = {};
 }
 
 // decomp: renderTitleMenu (src/MENU/MENU9.PRG/238.c:1761; was
@@ -242,10 +232,11 @@ void DrawLiveTitleNumber(std::int32_t x, std::int32_t y, std::int32_t number,
 void CreateLiveStatisticRows() {
   auto rows = Rows();
   if (!CreateStatisticRows(rows, StatisticLabels())) {
-    Refuse("statistic labels outside their tables or without an end");
+    Refuse("missing statistic label or description");
     return;
   }
   StoreRows(std::span(rows).first(kGazetteStatisticCount), true);
+  Statistics().labels = {};
 }
 
 // decomp: renderBossRushDetails (src/MENU/MENU9.PRG/238.c:2231; was
@@ -268,7 +259,7 @@ void RenderOwnedStatistics(Framework::Context& framework,
                   .rank = {}},
       .best = ReadLiveScoreRecord(),
       .best_clear_round = VS::State::scoreData.clear_count,
-      .no_clear = Label(miscInfo, menu9_misc_info::index::kNoneClear),
+      .no_clear = RecordText(Content::kLockedTitle.name),
       .countable_rooms = VS::Field::LiveCountableRooms()};
   LiveRecordHost host(framework);
   if (RenderStatistics(rows, values,

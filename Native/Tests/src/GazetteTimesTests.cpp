@@ -13,6 +13,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/ScoreText.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
@@ -61,8 +62,8 @@ class TrialHost final : public score::TimeTrialHost {
   std::array<fw::MenuRow, score::kTimeTrialCount> menu{};
   std::vector<std::size_t> gets;
   std::vector<std::array<int, 5>> creates;
-  std::vector<Bytes> titles;
-  std::vector<Bytes> information;
+  std::vector<std::string_view> titles;
+  std::vector<std::string_view> information;
   std::vector<std::array<int, 3>> cursors;
   std::vector<TextCall> texts;
   std::vector<std::array<int, 5>> panels;
@@ -78,15 +79,16 @@ class TrialHost final : public score::TimeTrialHost {
     gets.push_back(index);
     return menu.at(index);
   }
-  fw::MenuRow& CreateRow(const fw::RowPlacement& placement,
-                         score::TimeTrialText title) override {
+  fw::MenuRow* CreateRow(const fw::RowPlacement& placement,
+                         std::string_view title) override {
     creates.push_back({placement.row, placement.x, placement.y, placement.w,
                        placement.background_width});
-    titles.emplace_back(title.begin(), title.end());
-    return menu.at(static_cast<std::size_t>(placement.row));
+    titles.push_back(title);
+    return &menu.at(static_cast<std::size_t>(placement.row));
   }
-  void SetInformation(score::TimeTrialText description) override {
-    information.emplace_back(description.begin(), description.end());
+  bool SetInformation(std::string_view description) override {
+    information.push_back(description);
+    return true;
   }
   std::int32_t DrawCursor(std::uint8_t step, int x, int y) override {
     cursors.push_back({step, x, y});
@@ -110,7 +112,6 @@ class TrialHost final : public score::TimeTrialHost {
 };
 
 struct TrialFixture {
-  std::array<std::array<std::uint8_t, 2>, 18> strings{};
   std::array<score::TimeTrialRow, 9> rows{};
   score::TimeTrialScores scores{};
   score::TimeTrialLabels labels;
@@ -118,19 +119,16 @@ struct TrialFixture {
   TrialHost host;
 
   TrialFixture() {
-    for (std::size_t index = 0; index < strings.size(); ++index) {
-      strings[index] = {static_cast<std::uint8_t>(index), 0xE7};
-    }
     for (std::size_t index = 0; index < score::kTimeTrialCount; ++index) {
-      labels.titles[index] = strings[index];
-      labels.descriptions[index] = strings[index + 8];
+      labels.titles[index] = VS::Content::kScoreTrials.at(index).name;
+      labels.descriptions[index] = VS::Content::kScoreTrials.at(index).help;
       rows[index].title = labels.titles[index];
       rows[index].description = labels.descriptions[index];
       rows[index].row_number = static_cast<std::int16_t>(index + 100);
       host.menu[index].state = fw::RowState::kIdle;
     }
-    labels.missing_title = strings[16];
-    labels.missing_description = strings[17];
+    labels.missing_title = VS::Content::kMissingTrial.name;
+    labels.missing_description = VS::Content::kMissingTrial.help;
     rows.back().x = 1234;
     rows.back().entrance_delay = 77;
   }
@@ -310,7 +308,8 @@ TEST_CASE(
   CHECK(fixture.Render());
   CHECK(fixture.host.creates ==
         std::vector<std::array<int, 5>>{{0, 320, 50, 136, 0}});
-  CHECK(fixture.host.titles == std::vector<Bytes>{{0, 0xE7}});
+  CHECK(fixture.host.titles ==
+        std::vector<std::string_view>{"text.score.trial.minotaur"});
   CHECK(fixture.host.menu[0].unselectable == 3);
   CHECK(fixture.host.menu[0].state == fw::RowState::kSlideX);
   CHECK(fixture.host.menu[0].target0 == 194);
@@ -344,7 +343,8 @@ TEST_CASE(
   fixture.animation.cursor_step = 255;
   fixture.rows[0].selected = 1;
   CHECK(fixture.Render(7));
-  CHECK(fixture.host.information == std::vector<Bytes>{{15, 0xE7}});
+  CHECK(fixture.host.information ==
+        std::vector<std::string_view>{"text.score.trial.asura.help"});
   CHECK(fixture.host.cursors ==
         std::vector<std::array<int, 3>>{{255, 182, 154}});
   CHECK(fixture.animation.cursor_step == 1);

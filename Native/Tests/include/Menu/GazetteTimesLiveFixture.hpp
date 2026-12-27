@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "Battle/StatusEffects.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -29,9 +31,11 @@
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Menu/TextBox.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -61,10 +65,7 @@ std::span<std::byte> BytesOf(T& value) {
 }
 
 inline auto TableOwners() {
-  return std::array{BytesOf(score::timeAttacks),
-                    BytesOf(score::timeAttackDescriptions),
-                    BytesOf(score::miscInfo),
-                    BytesOf(VS::Menu::Framework::gradientTopColors),
+  return std::array{BytesOf(VS::Menu::Framework::gradientTopColors),
                     BytesOf(VS::Menu::Framework::gradientBottomColors),
                     BytesOf(VS::Menu::Framework::rowAnimationSteps),
                     BytesOf(VS::Menu::Framework::cursorBrightnessAnimation)};
@@ -169,29 +170,29 @@ inline EncodedText TerminatedText(std::span<const std::uint8_t> bytes) {
   return {bytes.begin(), end + 1};
 }
 
-template <std::size_t Count>
-EncodedText Label(const std::uint16_t (&table)[Count], std::size_t index) {
-  if (index >= Count || table[index] >= Count) {
-    throw std::runtime_error("Gazette Live label offset left its table");
+inline EncodedText Label(std::string_view id) {
+  const auto* store = VS::Content::DataStore::Get();
+  if (!store || !store->SaveText()) throw std::runtime_error("no Score text");
+  const auto tokens = store->SaveText()->catalog.Find(id);
+  if (!tokens) throw std::runtime_error(tokens.error());
+  const auto markup = VS::Content::FormatNativeText(*tokens, id);
+  if (!markup) throw std::runtime_error(markup.error());
+  const auto encoded = VS::Content::EncodeGameText(*markup, id);
+  if (!encoded) throw std::runtime_error(encoded.error());
+  EncodedText result;
+  for (auto byte : *encoded) {
+    result.push_back(std::to_integer<std::uint8_t>(byte));
   }
-  const auto* bytes = reinterpret_cast<const std::uint8_t*>(table);
-  return TerminatedText(std::span(bytes, sizeof table)
-                            .subspan(table[index] * sizeof(std::uint16_t)));
+  return result;
 }
 
-inline EncodedText BorrowedText(const std::uint8_t* text) {
-  const auto address = reinterpret_cast<std::uintptr_t>(text);
-  const auto tables = TableOwners();
-  constexpr std::size_t kGazetteTables = 3;
-  for (const auto table : std::span(tables).first(kGazetteTables)) {
-    const auto start = reinterpret_cast<std::uintptr_t>(table.data());
-    if (address >= start && address - start < table.size()) {
-      const auto* bytes = reinterpret_cast<const std::uint8_t*>(table.data());
-      return TerminatedText(
-          std::span(bytes, table.size()).subspan(address - start));
-    }
-  }
-  throw std::runtime_error("Gazette Live row does not borrow a MENU9 table");
+inline EncodedText ExpectedHelp(std::string_view id) {
+  auto value = Label(id);
+  std::erase_if(value, [](std::uint8_t glyph) {
+    return glyph == VS::Render::kTextSpaceGlyph ||
+           glyph >= VS::Render::kTextFirstControl;
+  });
+  return value;
 }
 
 struct Sprite {
@@ -246,6 +247,7 @@ struct ObservableState {
 class Fixture {
  private:
   SavedInputs saved_;
+  VS::Content::DataStore::ScopedOverride store_;
   VS::Render::ScopedLiveCompactFont compact_{
       VS::test_support::StockCompactFont()};
   VS::Render::ScopedLiveVariableFont variable_{
@@ -261,7 +263,10 @@ class Fixture {
   std::array<std::uint32_t, kOrderingWords> ordering{};
 
   Fixture() {
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
     ReloadBorrowedTables();
+    VS::Menu::ClearLiveInformationItem();
     fw::EndProgramState(fw::MenuProgram::kMenu9);
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SessionState().main_menu.cursor_color = 0;
@@ -278,6 +283,7 @@ class Fixture {
     ResetFrame();
   }
   ~Fixture() {
+    VS::Menu::ClearLiveInformationItem();
     fw::EndProgramState(fw::MenuProgram::kMenu9);
     saved_.Restore();
   }
@@ -427,6 +433,14 @@ class Fixture {
   }
 
   [[nodiscard]] static EncodedText InformationText() {
+    if (const auto* layout = VS::Menu::LiveInformationHelp()) {
+      EncodedText result;
+      for (const auto& glyph : layout->glyphs) {
+        result.push_back(
+            static_cast<std::uint8_t>(VS::Render::VariableLayoutCell(glyph)));
+      }
+      return result;
+    }
     const auto* text = reinterpret_cast<const std::uint8_t*>(
         VS::Menu::textBoxes[kInformationBox].text);
     if (text == nullptr) return {};

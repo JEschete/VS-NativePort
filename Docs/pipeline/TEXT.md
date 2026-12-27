@@ -164,6 +164,8 @@ own layouts, not pointers into the original programs.
 Keep `reserved` blank: there is no fifth page. [Score records](../../Native/Content/include/Content/ScoreText.hpp)
 pair `text.score.{title,stat,trial}.*` names with `.help`. Preserve leading spaces
 when editing. `locked` IDs are separate from unlocked records and from bestiary text.
+The record lists render these IDs directly; statistics share space with the numeric
+value but keep independent scrolling per heading. Rank text is separate.
 
 #### Shared publication
 

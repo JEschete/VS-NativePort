@@ -109,7 +109,7 @@ void CheckTitleModuleEntries(const Fixture& fixture) {
   ModuleEntry(0x8010579C, &score::RenderLiveTitles)(8);
   CHECK(fixture.Cursor().position == 0x00300030);
   CHECK(Fixture::InformationText() ==
-        shared::Label(score::titleDescriptions, 0));
+        shared::ExpectedHelp(VS::Content::kScoreTitles.front().help));
 }
 
 void CheckStatisticModuleEntries(Fixture& fixture) {
@@ -119,7 +119,7 @@ void CheckStatisticModuleEntries(Fixture& fixture) {
   ModuleEntry(0x80106808, &score::RenderLiveStatistics)(8);
   CHECK(fixture.Cursor().position == 0x00300004);
   CHECK(Fixture::InformationText() ==
-        shared::Label(score::statDescriptions, 0));
+        shared::ExpectedHelp(VS::Content::kScoreStatistics.front().help));
 }
 }  // namespace
 

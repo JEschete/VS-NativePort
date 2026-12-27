@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "Core/String/GameText.hpp"
 #include "Menu/Score/GazetteRows.hpp"
 #include "Menu/Score/GazetteStatistics.hpp"
+#include "Menu/Score/GazetteTimes.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
@@ -29,8 +31,8 @@ namespace render = VS::Render;
 namespace math = VS::Core::Math;
 using Bytes = std::vector<std::uint8_t>;
 using Packet = std::vector<std::uint32_t>;
-constexpr std::array<std::uint8_t, 3> kLockedTitle{0xA7, 0xA7, 0xE7};
-constexpr std::array<std::uint8_t, 3> kLockedDescription{0x20, 0x21, 0xE7};
+constexpr std::string_view kLockedTitle = "text.test.locked";
+constexpr std::string_view kLockedDescription = "text.test.locked.help";
 
 Bytes TextBytes(score::GazetteText text) {
   const auto end = std::ranges::find(text, std::uint8_t{0xE7});
@@ -123,7 +125,8 @@ class RecordHost final : public score::GazetteRecordHost {
   fw::MenuRow menu;
   std::vector<RowCall> creates;
   std::vector<DrawCall> draws;
-  std::vector<Bytes> information;
+  std::vector<std::string_view> information;
+  std::vector<std::string_view> labels;
   std::vector<std::array<int, 3>> cursors;
   std::vector<std::array<int, 4>> numbers;
   std::int32_t cursor_reply = 257;
@@ -155,8 +158,21 @@ class RecordHost final : public score::GazetteRecordHost {
     ++gets;
     return menu;
   }
-  void SetInformation(score::GazetteText text) override {
-    information.push_back(TextBytes(text));
+  int LabelAdvance(std::string_view) override { return 12; }
+  fw::MenuRow* CreateLabel(const fw::RowPlacement& placement,
+                           std::string_view id, int, int indent) override {
+    labels.push_back(id);
+    constexpr std::array<std::uint8_t, 3> kSample{1, 0x10, 0xE7};
+    if (indent) {
+      const std::array<std::uint8_t, 5> aligned{
+          0xFA, static_cast<std::uint8_t>(indent), 0xA7, 0xA7, 0xE7};
+      return &CreateRow(placement, aligned);
+    }
+    return &CreateRow(placement, kSample);
+  }
+  bool SetInformation(std::string_view text) override {
+    information.push_back(text);
+    return true;
   }
   std::int32_t DrawCursor(std::uint8_t step, int x, int y) override {
     cursors.push_back({step, x, y});
@@ -183,7 +199,7 @@ class RecordHost final : public score::GazetteRecordHost {
 };
 
 struct RecordFixture {
-  std::array<std::array<std::uint8_t, 3>, 64> strings{};
+  std::array<std::string, 64> strings{};
   std::array<score::GazetteRecordRow, 33> rows{};
   score::GazetteTitleLabels titles;
   score::GazetteStatisticLabels statistics;
@@ -193,7 +209,7 @@ struct RecordFixture {
 
   RecordFixture() {
     for (std::size_t index = 0; index < strings.size(); ++index) {
-      strings[index] = {static_cast<std::uint8_t>(index), 0x10, 0xE7};
+      strings[index] = "text.test.record." + std::to_string(index);
     }
     for (std::size_t index = 0; index < 32; ++index) {
       titles.titles[index] = strings[index];
@@ -315,7 +331,7 @@ TEST_CASE("F02815 title selection updates information only on entry",
   CHECK(fixture.rows[0].highlight_step == 8);
   CHECK(fixture.rows[1].highlight_step == 254);
   CHECK(fixture.host.information ==
-        std::vector<Bytes>{TextBytes(fixture.titles.descriptions[0])});
+        std::vector<std::string_view>{fixture.titles.descriptions[0]});
   REQUIRE(fixture.Titles());
   CHECK(fixture.host.information.size() == 1);
 }
@@ -331,7 +347,7 @@ TEST_CASE("F02815 locked titles retain their selected fade and use dim text",
   CHECK(fixture.host.draws[1].row.font_color == 3);
   CHECK(fixture.host.draws[1].row.gradient_state == 5);
   CHECK(fixture.host.information ==
-        std::vector<Bytes>{Bytes{0x20, 0x21, 0xE7}});
+        std::vector<std::string_view>{kLockedDescription});
 }
 
 TEST_CASE("F02815 title entrance clips each row and suppresses early cursors",
@@ -546,6 +562,7 @@ TEST_CASE("F02825 no-clear label and signed time reuse the bounded formatter",
   fixture.values.current.clear_count = 0;
   REQUIRE(fixture.Statistics());
   CHECK(fixture.Value(1) == Bytes{0xA7, 0xA7, 0xE7});
+  CHECK(fixture.host.labels.at(2) == kLockedTitle);
   fixture.host.creates.clear();
   fixture.values.current.clear_count = 1;
   fixture.values.best_clear_round = 0xFFFFFFFEU;
@@ -611,7 +628,9 @@ TEST_CASE("F02825 invalid rows page and oversized text are atomic refusals",
   if (failure == 2) fixture.rows[7].title = {};
   if (failure == 3) {
     fixture.values.current.clear_count = 0;
-    fixture.values.no_clear = long_label;
+    CHECK(score::FormatFastestClearTime(std::span(long_label).first(30), {},
+                                        long_label) == 0);
+    fixture.values.no_clear = {};
   }
   const auto before = fixture.rows;
   CHECK_FALSE(score::RenderStatistics(rows, fixture.values, cursor, 8,

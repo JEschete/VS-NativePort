@@ -46,7 +46,7 @@ void CheckModuleFormatter() {
   const auto output = std::span(storage).subspan(1, 30);
   const live::EncodedText expected{0x1B, 1, 2,    8, 0xFA, 12,
                                    9,    9, 0x9E, 5, 9,    0xE7};
-  REQUIRE(format(output, 127, 6000) == expected.size());
+  REQUIRE(format(output, 127, 6000).bytes == expected.size());
   CHECK(std::ranges::equal(
       output.first(expected.size()), expected, {},
       [](char value) { return static_cast<std::uint8_t>(value); }));
@@ -82,22 +82,6 @@ struct Fixture : live::Fixture {
     return sequence;
   }
 };
-
-void LoadStatisticsLabels() {
-  const auto image = live::ReadImage(R"(Native\data\disc\MENU\MENU9.PRG)");
-  const auto entries = VS::Content::ModuleDataEntries();
-  const std::array targets{static_cast<void*>(score::statHeaders),
-                           static_cast<void*>(score::statDescriptions)};
-  for (const auto target : targets) {
-    const auto found = std::ranges::find(entries, target,
-                                         &VS::Content::ModuleDataEntry::target);
-    REQUIRE(found != entries.end());
-    if (found == entries.end()) {
-      throw std::runtime_error("missing statistics label owner");
-    }
-    REQUIRE(VS::Content::CopyModuleDataEntry(*found, image));
-  }
-}
 
 // Ending MENU9 state clears its clear count; foreign owners survive.
 void CheckResidentState(const live::ObservableState& before) {
@@ -140,7 +124,6 @@ TEST_CASE("Production statistics caller supplies the remaining time text span",
           "[gazette-times-integration][F02828]") {
   const game_clear_live_tests::SavedModuleData saved_module;
   Fixture fixture;
-  LoadStatisticsLabels();
   score::ScoreScreen().clear_count = 1;
   VS::State::scoreData.clear_count = 127;
   VS::State::scoreData.completion_time_minutes = 6000;

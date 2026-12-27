@@ -13,6 +13,17 @@
 #include "Render/GameFont.hpp"
 
 namespace VS::Menu {
+namespace Framework {
+struct Context;
+struct MenuRow;
+struct RowPlacement;
+[[nodiscard]] MenuRow* SetMenuItemTokens(
+    Context& context, const RowPlacement& placement, std::string_view id,
+    std::span<const Content::TextToken> tokens, int text_width = 0);
+[[nodiscard]] bool DrawFeatheredLabel(Context& context, const MenuRow& row,
+                                      int pen, std::uint32_t reversed);
+}  // namespace Framework
+
 // Only resolve cells used by this run. The save prompt font is a different
 // editable asset, even when its stock image matches the menu sheet.
 [[nodiscard]] inline std::expected<Content::NativeFont, std::string>

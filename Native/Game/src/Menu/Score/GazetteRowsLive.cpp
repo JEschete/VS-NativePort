@@ -24,6 +24,7 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Score/GazetteRows.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
+#include "Menu/VariableText.hpp"
 #include "Render/Display.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
@@ -87,6 +88,9 @@ class LiveScrollableRow final : public ScrollableRowHost {
       : framework_(framework), row_(row), before_(before) {}
 
   int FrameBufferIndex() override { return VS::Render::frameBuf; }
+  bool DrawLabel(int pen, std::uint32_t reversed) override {
+    return Framework::DrawFeatheredLabel(framework_, row_, pen, reversed);
+  }
   std::span<const std::uint8_t> Text(const Framework::MenuRow& row) override {
     return Framework::MenuRowText(framework_.state, row);
   }
