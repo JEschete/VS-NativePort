@@ -34,7 +34,9 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     at the row or information layer, observes the existing walk and submits the underlay, text and
     overlapping foreground fragments in order. Only unmigrated layers supply software pixels. Glyphs
     never write to PageSpace or enqueue packets. Each drawing buffer has a separate native target;
-    presentation follows the opposite buffer. Replacing the display or releasing the frame cancels
+    presentation follows the opposite buffer. The buffer retains its font and records immediate
+    picker draws until the next swap ([#667](https://github.com/JEschete/VS-NativePort/issues/667)).
+    Replacing the display or releasing the frame cancels
     pending runs and retires the targets. The walk and fragment adapter are temporary (#636, #637).
   - Materials select flat/Gouraud shading, point-sampled owned images, modulation/raw colour, dithering,
     blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.

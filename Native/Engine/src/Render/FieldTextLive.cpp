@@ -275,9 +275,14 @@ struct FieldText::Impl {
       : field(owner), gpu(renderer) {}
   FieldText& field;
   NativeRenderer& gpu;
-  std::unique_ptr<Font> font;
+  std::shared_ptr<Font> font;
   std::array<NativeTargetHandle, 2> targets{};
-  std::array<bool, 2> ready{};
+  struct WaitingBuffer {
+    std::size_t index;
+    std::unique_ptr<Layers> layers;
+    std::shared_ptr<const Font> font;
+  };
+  std::optional<WaitingBuffer> waiting;
   std::unordered_map<const void*, std::vector<Run>> pending;
   std::unique_ptr<Layers> layers;
   bool building = false;
@@ -298,6 +303,10 @@ struct FieldText::Impl {
   }
 
   void ReleaseTargets() {
+    if (waiting) {
+      GamePages().ObserveFragments(nullptr);
+      waiting.reset();
+    }
     const auto selected = gpu.Presentation();
     if (selected &&
         std::ranges::find(targets, selected->target) != targets.end()) {
@@ -309,33 +318,38 @@ struct FieldText::Impl {
         target = NativeTargetHandle::kNone;
       }
     }
-    ready = {};
   }
 
-  void Finish(std::size_t index) {
+  // Immediate menus can still paint onto the last ordering table's draw
+  // area during the next update. Seal it only when the buffers swap.
+  bool SealDisplayed(std::size_t drawing) {
+    if (!waiting) return false;
     GamePages().ObserveFragments(nullptr);
+    auto buffer = std::move(*waiting);
+    waiting.reset();
+    if (buffer.index == drawing) return false;
+    auto& target = targets.at(buffer.index);
+    if (target == NativeTargetHandle::kNone) {
+      target = Checked(gpu.CreateTarget({kTarget, kLogical}));
+    }
+    buffer.layers->Draw(gpu, target, *buffer.font);
+    return true;
+  }
+
+  void Finish(std::size_t index, bool displayed) {
     if (!pending.empty()) {
       throw std::runtime_error("field UI draw order was not visited");
     }
-    ready.at(index) = false;
-    if (layers) {
-      auto& target = targets.at(index);
-      if (target == NativeTargetHandle::kNone) {
-        target = Checked(gpu.CreateTarget({kTarget, kLogical}));
-      }
-      layers->Draw(gpu, target, *font);
-      ready.at(index) = true;
-    }
-    const auto shown = 1 - index;
-    if (ready.at(shown)) {
-      Checked(gpu.SelectPresentation(targets.at(shown),
+    if (displayed) {
+      Checked(gpu.SelectPresentation(targets.at(1 - index),
                                      GamePages().DisplayState().enabled));
-    } else if (!ready.at(index)) {
+    } else if (!layers) {
       ReleaseTargets();
     } else if (const auto previous = gpu.Presentation();
                previous && previous->target == targets.at(index)) {
       gpu.ClearPresentation();
     }
+    if (layers) waiting.emplace(index, std::move(layers), font);
   }
 };
 
@@ -369,7 +383,7 @@ void FieldText::BindFont(const Content::NativeImage& glyphs,
   if (impl_->building) throw std::logic_error("field font changed mid-frame");
   Checked(Content::ValidateImage(glyphs));
   Checked(Content::ValidateImage(colors));
-  auto next = std::make_unique<Font>(impl_->gpu);
+  auto next = std::make_shared<Font>(impl_->gpu);
   auto atlas = glyphs;
   atlas.palettes = colors.palettes;
   for (std::size_t slot = 0; slot < kPalettes; ++slot) {
@@ -427,11 +441,13 @@ void ComposeFieldText(int drawing, ScreenRect area,
   struct FrameGuard {
     ~FrameGuard() { session->ClearFrame(); }
   } guard;
+  const auto index = static_cast<std::size_t>(drawing);
+  const bool displayed = session->SealDisplayed(index);
   if (!session->pending.empty()) {
     session->layers = std::make_unique<Layers>(
         PageSpace::Rect{area.x, area.y, area.width, area.height});
   }
   draw(ordering);
-  session->Finish(static_cast<std::size_t>(drawing));
+  session->Finish(index, displayed);
 }
 }  // namespace VS::Render

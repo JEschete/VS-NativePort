@@ -13,7 +13,8 @@ struct TextLayout;
 
 enum class RowFade { kNone, kIn, kOut };
 
-// The field has separate drawing and displayed buffers. A host owns this
+// The field has separate drawing and displayed buffers. Immediate draws
+// still affect the last draw buffer until the next swap. A host owns this
 // session inside its device lifetime, including when no menu is open.
 class FieldText {
  public:

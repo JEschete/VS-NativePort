@@ -372,6 +372,67 @@ TEST_CASE("Field text reaches the displayed target below later UI fragments",
   CheckReleased(gpu);
 }
 
+TEST_CASE("Immediate file overlays reach the field buffer awaiting display",
+          "[native-renderer][gpu][ordered-field-text]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  const auto font = fixture.Font();
+  field.BindFont(font, font);
+  fixture.Queue(field);
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224},
+      [](std::uint32_t* next) { render::VisitFieldTextBoundary(next); },
+      &fixture.boundary);
+  field.Begin();
+  auto& pages = render::GamePages();
+  // Immediate picker draws on the old draw area before the next buffer swap.
+  pages.Fill({20, 4, 1, 1}, 0, 0, 255);
+  pages.Fill({3, 4, 1, 1}, 0, 0, 0);
+  pages.Execute(std::array{0x620000FFU, 0x40004U, 0x10001U});
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  const auto image = fixture.Displayed();
+  CHECK(Pixel(image, 2, 12) == 0xFF00FF00U);
+  CHECK(Pixel(image, 3, 12) == 0xFF000000U);
+  CHECK(Pixel(image, 4, 12) == 0xFF007B7BU);
+  CHECK(Pixel(image, 20, 12) == 0xFFFF0000U);
+  CHECK(pages.At(2, 4) == 0);
+}
+
+TEST_CASE("A pending field buffer retains its font but not across reset",
+          "[native-renderer][gpu][ordered-field-text]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  auto font = fixture.Font();
+  field.BindFont(font, font);
+  const auto prepare = [&] {
+    fixture.Queue(field);
+    render::ComposeFieldText(
+        0, {0, 0, 320, 224},
+        [](std::uint32_t* next) { render::VisitFieldTextBoundary(next); },
+        &fixture.boundary);
+  };
+  const auto show = [&] {
+    field.Begin();
+    render::ComposeFieldText(
+        1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  };
+  prepare();
+  font.palettes.at(9).at(1) = 0x001F;
+  field.BindFont(font, font);
+  show();
+  CHECK(Pixel(fixture.Displayed(), 2, 12) == 0xFF00FF00U);
+  prepare();
+  show();
+  CHECK(Pixel(fixture.Displayed(), 2, 12) == 0xFF0000FFU);
+  prepare();
+  field.Reset();
+  render::GamePages().Fill({2, 4, 1, 1}, 0, 0, 255);
+  show();
+  CHECK_FALSE(fixture.gpu.renderer.Presentation());
+  CHECK(fixture.gpu.renderer.Resources().targets == 0);
+}
+
 TEST_CASE("Feathered row clipping preserves the original scanline intensities",
           "[native-renderer][gpu][ordered-field-text]") {
   FieldFixture fixture;
