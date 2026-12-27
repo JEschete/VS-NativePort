@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Battle/Actor.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/Controller.hpp"
@@ -230,6 +231,7 @@ struct DialogLiveFixture : equipment::LiveFixture {
 };
 
 struct EquippedFixture : DialogLiveFixture {
+  VS::Content::DataStore::ScopedOverride inventory_text;
   equipment::ValueRestore<VS::Battle::Actor*> saved_actor{
       VS::Battle::characterState};
   equipment::ValueRestore<std::span<int>> saved_types{
@@ -243,18 +245,8 @@ struct EquippedFixture : DialogLiveFixture {
     VS::Battle::characterState = &actor;
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     AddWeapon();
-    const auto module = ReadData(R"(Native\data\disc\MENU\MENU3.PRG)");
-    const auto entries = VS::Content::ModuleDataEntries();
-    const auto text = std::ranges::find_if(entries, [](const auto& entry) {
-      return entry.target ==
-                 static_cast<void*>(VS::Menu::Inventory::menuText) &&
-             std::string_view(entry.module) == "MENU/MENU3.PRG";
-    });
-    if (text == entries.end() ||
-        !VS::Content::CopyModuleDataEntry(*text, module)) {
-      throw std::runtime_error(
-          "missing original inventory equipment-menu text");
-    }
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
   }
   void EquipThroughProductionMenu() {
     if (VS::Menu::Inventory::UpdateLiveWeaponMenu(1) != 0) {

@@ -16,6 +16,7 @@
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
@@ -48,9 +49,6 @@ constexpr std::uint32_t kRefusalLogLimit = 16;
 constexpr std::uint32_t kRefusalLogInterval = 1024;
 // The description buffer each formatted row writes (ItemRowsLive.hpp).
 constexpr std::size_t kRowBufferBytes = 96;
-static_assert(std::size(VS::Menu::Inventory::menuText) ==
-                  kEquipmentMenuTextEntries,
-              "_menuText holds 472 halfwords");
 
 std::uint64_t refusals = 0;
 // decomp: the slot menus' statics (src/MENU/MENU3.PRG/16C.c:347-350, 507-511,
@@ -117,10 +115,6 @@ Items::InventoryTable Table(EquipmentTable table) {
   const auto native = Items::Inventory::TableForCategory(Category(table));
   if (!native) throw std::logic_error("equipment table has no inventory");
   return *native;
-}
-
-[[nodiscard]] std::size_t MenuTextIndex(std::uint16_t offset) {
-  return std::min<std::size_t>(offset, kEquipmentMenuTextEntries - 1);
 }
 
 int DispatchOwnedEquipmentMenu(Framework::Context& framework, int row);
@@ -249,19 +243,18 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
   }
 
   bool RowsIdle() override { return Framework::AreMenuRowsIdle(framework_); }
-  void SetRowText(std::int32_t row, std::uint16_t name,
-                  std::uint16_t description) override {
+  void SetRowText(std::int32_t row, std::string_view name,
+                  std::string_view description) override {
     auto* texts = RowTexts(row);
     if (texts == nullptr) {
       return;
     }
-    *texts = {.name = MenuText(name), .description = MenuText(description)};
+    *texts = {
+        .name = {}, .description = {}, .name_id = name, .help_id = description};
   }
-  std::uint16_t MenuTextEntry(std::size_t index) override {
-    if (index >= kEquipmentMenuTextEntries) {
-      return kEquipmentMenuTextEntries;
-    }
-    return std::span(VS::Menu::Inventory::menuText)[index];
+  bool HasText(std::string_view id) override {
+    const auto* catalog = framework_.host.TextCatalog();
+    return catalog && catalog->Find(id).has_value();
   }
   std::int32_t FormatRow(EquipmentTable table, std::int32_t slot,
                          std::int32_t row) override {
@@ -398,14 +391,10 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     return ReloadLiveEquipmentChoice(choice) != 0;
   }
 
-  MenuRow& SetMenuItem(const RowPlacement& placement,
-                       std::uint16_t text) override {
-    const auto bytes = std::as_bytes(std::span(VS::Menu::Inventory::menuText))
-                           .subspan(MenuTextIndex(text) *
-                                    sizeof(VS::Menu::Inventory::menuText[0]));
-    return Framework::SetMenuItemText(
-        framework_, placement,
-        {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
+  MenuRow* SetMenuItem(const RowPlacement& placement,
+                       std::string_view id) override {
+    Framework::LiveItemRowsHost host(&framework_);
+    return host.SetMenuItemLabel(placement, id);
   }
   void CreateTopRows(std::span<const std::int32_t, kEquipmentTopRows> flags,
                      std::int32_t row_info) override {
@@ -455,13 +444,6 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
       return nullptr;
     }
     return &text_[static_cast<std::size_t>(row)];
-  }
-  [[nodiscard]] static std::span<const std::uint8_t> MenuText(
-      std::uint16_t offset) {
-    const auto text =
-        std::span(VS::Menu::Inventory::menuText).subspan(MenuTextIndex(offset));
-    return {reinterpret_cast<const std::uint8_t*>(text.data()),
-            text.size_bytes()};
   }
 
   Framework::Context& framework_;

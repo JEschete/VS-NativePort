@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemHandle.hpp"
@@ -56,8 +57,6 @@ inline constexpr std::uint8_t kAccessoryLimb = 7;
 // vs_mainMenu_weaponHands' categories and the bare-handed category.
 inline constexpr std::uint8_t kEquipmentWeaponCategories = 10;
 inline constexpr std::uint8_t kUnarmedCategory = 10;
-// _menuText's halfwords (items0.h).
-inline constexpr std::size_t kEquipmentMenuTextEntries = 472;
 
 // A slot menu's result once it closes: the chosen row + 1 (1 unequips),
 // kEquipmentMenuBack after Cross, kEquipmentMenuQuit after Triangle; 0
@@ -171,12 +170,9 @@ class EquipmentMenusHost {
 
   // vs_mainMenu_rowsIdle.
   [[nodiscard]] virtual bool RowsIdle() = 0;
-  // A row's name and description become _menuText at the two halfword
-  // offsets (the menus check them against kEquipmentMenuTextEntries).
-  virtual void SetRowText(std::int32_t row, std::uint16_t name,
-                          std::uint16_t description) = 0;
-  // _menuText[index] for an index below kEquipmentMenuTextEntries.
-  [[nodiscard]] virtual std::uint16_t MenuTextEntry(std::size_t index) = 0;
+  virtual void SetRowText(std::int32_t row, std::string_view name,
+                          std::string_view description) = 0;
+  [[nodiscard]] virtual bool HasText(std::string_view id) = 0;
   // Formats the slot into row `row`'s texts and 96-byte description buffer
   // (vs_mainMenu_setUi*); returns the row's flags.
   [[nodiscard]] virtual std::int32_t FormatRow(EquipmentTable table,
@@ -213,8 +209,8 @@ class EquipmentMenusHost {
       const EquipmentModelChoice& choice) = 0;
 
   // vs_battle_setMenuItem with _menuText at a halfword offset.
-  [[nodiscard]] virtual Framework::MenuRow& SetMenuItem(
-      const Framework::RowPlacement& placement, std::uint16_t text) = 0;
+  [[nodiscard]] virtual Framework::MenuRow* SetMenuItem(
+      const Framework::RowPlacement& placement, std::string_view id) = 0;
   // vs_mainmenu_setMenuRows over the top menu's rows.
   virtual void CreateTopRows(
       std::span<const std::int32_t, kEquipmentTopRows> flags,

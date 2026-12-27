@@ -55,6 +55,6 @@ std::optional<Items::ItemHandle> equippedItem;
 std::vector<std::optional<Items::ItemHandle>> equipmentChoices;
 // decomp: menuTextTable (src/MENU/items0.h:120): filled from the disc
 // (ModuleData.cpp).
-std::uint16_t menuText[kMenuTextWords];
+// See text.inventory.* in the shared catalog.
 
 }  // namespace VS::Menu::Inventory

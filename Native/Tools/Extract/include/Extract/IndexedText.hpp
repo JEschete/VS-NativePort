@@ -21,6 +21,28 @@ struct IndexedText {
   std::span<const std::string_view> strings{};
   std::span<const std::string_view> numbers{};
 };
+inline constexpr IndexedText kOptionsTable{
+    0x2D58,
+    2060,
+    Content::kOptionsTextIds,
+};
+inline constexpr IndexedText kRenameTable{
+    0x35B4,
+    244,
+    Content::kRenameTextIds,
+    Content::kMenuItemRole,
+};
+inline constexpr IndexedText kInventoryTable{
+    0x6BB8,
+    426,
+    Content::kInventoryTextIds,
+};
+inline constexpr IndexedText kLootTable{
+    0x7A80,
+    644,
+    Content::kLootTextIds,
+    Content::kMenuItemRole,
+};
 inline constexpr IndexedText kSetupTable{
     0, 2448, Content::kSetupTextIds, {}, Content::kSlotCountRole,
 };

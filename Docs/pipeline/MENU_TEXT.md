@@ -1,0 +1,58 @@
+# Menu text roles
+
+Part of [shared text authoring](TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text)
+([#500](https://github.com/JEschete/VS-NativePort/issues/500)). Run
+`VS.Extract menu-text <datadir>` without `--force` to add newly supported roles
+without replacing existing edits. The [section map](../../Native/Tools/Extract/include/Extract/IndexedText.hpp)
+describes original import and offline reconstruction, not limits on authored text.
+
+## Score
+
+`text.menu.score.choice.*` names the four `UpdateTopMenu` pages.
+Keep `reserved` blank: there is no fifth page. [Score records](../../Native/Content/include/Content/ScoreText.hpp)
+pair `text.score.{title,stat,trial}.*` names with `.help`. Preserve leading spaces
+when editing. `locked` IDs are separate from unlocked records and from bestiary text.
+The record lists render these IDs directly; statistics share space with the numeric
+value but keep independent scrolling per heading. See [rank labels](ENDING_RESULTS.md).
+
+## Setup
+
+[Setup](../../Native/Content/include/Content/SetupText.hpp) imports all of `MENU12.BIN`
+as `text.setup.*`. `attach.weapon.slots` and `attach.shield.slots` take `{value:slot-count}`
+from the selected equipment row. Keep the two reserved fields blank. `repair.complete`
+waits for input; its arrow belongs to the view. No part of Setup's catalog comes from
+the shared ITEMNAME/ITEMHELP request.
+
+## Inventory and loot
+
+[Inventory and loot roles](../../Native/Content/include/Content/InventoryText.hpp)
+come from MENU3 and MENUB. `UpdateItemList` selects independent `text.inventory.*`
+and `text.loot.*` labels and help for the same categories and Manage rows. Equipment
+slot hints follow `UpdateEquipmentMenu`. Keep labels on one line and reserved
+entries empty. Action help belongs to the action list, not the underlying inventory.
+
+`text.loot.leave.protected`, `text.loot.disassemble.confirm` and
+`text.loot.organize.confirm` each take `{value:item}` once, anywhere in the
+message. The name comes from the staged definition or the individual weapon;
+its palette does not affect the rest of the message. Keep choice prompts within
+two lines. The protected-item and empty-chest messages wait for a button;
+the view reserves the arrow and grows up to fourteen text rows.
+Failure to present a confirmation cannot authorize
+discard, disassembly or consolidation.
+
+## Options and Rename
+
+The [MENU8 roles](../../Native/Content/include/Content/SettingsText.hpp) are
+separate `menu-options` and `menu-rename` contributions. `text.options.*` pairs
+each setting or value with its `.help`. `OpenSettingsRows` shows nine settings;
+the disabled puzzle row uses `puzzle-mode.disabled.help`. Default/reset entries
+are preserved but not selectable. On/off variants are independent per setting.
+
+`text.rename.keyboard` is the editable grid used for both drawing and typing.
+Keep nine newline-separated rows of fourteen base-font glyphs, including
+selectable spaces. Named symbols such as `{music}` and doubled literal braces
+each occupy one cell. Commands fit eight fixed columns; confirmation choices
+use scrolling labels. `text.rename.confirm` takes `{value:item}` once, the
+proposed instance name. Its palette is independent of the surrounding sentence.
+The five opening reserved fields stay empty. The grid does not change the
+separate player weapon-name storage contract.

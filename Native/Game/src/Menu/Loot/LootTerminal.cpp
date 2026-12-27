@@ -163,13 +163,13 @@ void EraseRow(std::span<LootRow> rows, std::size_t& count, std::size_t index) {
   rows[count] = {};
 }
 void ShowPromptRow(LootTerminalHost& host, bool yes) {
-  auto& row = host.SetRow(
-      {.row = yes ? kYesRow : kNoRow,
-       .x = kMenuRight,
-       .y = yes ? kYesY : kNoY,
-       .w = kTitleWidth,
-       .background_width = 0},
-      host.Text(yes ? LootTerminalText::kYes : LootTerminalText::kNo));
+  auto& row =
+      host.SetRow({.row = yes ? kYesRow : kNoRow,
+                   .x = kMenuRight,
+                   .y = yes ? kYesY : kNoY,
+                   .w = kTitleWidth,
+                   .background_width = 0},
+                  yes ? LootTerminalText::kYes : LootTerminalText::kNo, 0);
   row.state = Framework::RowState::kSlideX;
   row.target0 = kPromptX;
 }
@@ -182,7 +182,7 @@ void HidePrompt(LootTerminalHost& host) {
 PromptStep OpenConfirmation(LootTerminalHost& host, LootTerminalText prompt,
                             std::string_view definition) {
   host.InitializeInformation(true);
-  if (host.SetInformation(host.Text(prompt), definition)) return kWaitRows;
+  if (host.SetInformation(prompt, definition)) return kWaitRows;
   HidePrompt(host);
   host.DismissInformation();
   host.PlaySound(LootTerminalSound::kInvalid);
@@ -232,8 +232,8 @@ void RenderInventoryPanels(LootTerminalHost& host) {
                              .y = kCategoryY,
                              .w = kCategoryWidth,
                              .background_width = kTitleStyle},
-                            host.Text(LootTerminalText::kCategoryTitle,
-                                      static_cast<std::int32_t>(category)));
+                            LootTerminalText::kCategoryTitle,
+                            static_cast<std::int32_t>(category));
     row.selected = 1;
     if (category != LootCategory::kManage) {
       row.max = host.Capacity(category);
@@ -757,7 +757,7 @@ void LoadScreenText(std::uint8_t& step, LootTerminalHost& host) {
   host.Runtime().show_loot = 1;
   if (host.Runtime().cursor.count == 0) {
     host.InitializeInformation(true);
-    if (!host.SetInformation(host.Text(LootTerminalText::kEmptyChest), {})) {
+    if (!host.SetInformation(LootTerminalText::kEmptyChest, {})) {
       host.Refuse("missing empty chest message");
     }
     step = kScreenEmpty;

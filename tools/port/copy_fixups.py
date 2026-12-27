@@ -3362,8 +3362,6 @@ del _namespace, _header, _rows
 # ModuleData.cpp still fills it from the module image at start-up.
 OWNED_MODULE_STRING_TABLES = {
     "G01269",  # Menu_Files_containerStrings (MENU7.PRG _containerStrings), FilesLive.cpp
-    "G01393",  # Menu_Options_menuStrings (MENU8.PRG _menuStrings), OptionsLive.cpp
-    "G01396",  # Menu_Rename_renderRenameMenuStrings (MENU8.PRG _renderRenameMenuStrings), RenameLive.cpp
 }
 
 # #276 audio-control-sfx: generated music, stream, cutscene, actor, field, event and menu callers keep the original

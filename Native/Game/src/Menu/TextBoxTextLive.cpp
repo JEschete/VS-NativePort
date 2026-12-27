@@ -37,6 +37,7 @@
 #include "Menu/VariableText.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/GameFont.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/TextBoxText.hpp"
@@ -57,10 +58,9 @@ struct PageText {
 struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu3,
-      Framework::MenuProgram::kMenu4,    Framework::MenuProgram::kMenuB,
-      Framework::MenuProgram::kMenu9,    Framework::MenuProgram::kMenuC,
-      Framework::MenuProgram::kMenuD};
-  std::vector<Render::InlineTextGlyph> glyphs;
+      Framework::MenuProgram::kMenu4,    Framework::MenuProgram::kMenu8,
+      Framework::MenuProgram::kMenuB,    Framework::MenuProgram::kMenu9,
+      Framework::MenuProgram::kMenuC,    Framework::MenuProgram::kMenuD};
   std::string help_id;
   std::vector<std::uint8_t> detail;
   std::optional<Render::TextLayout> help;
@@ -169,14 +169,24 @@ const Battle::NoticePages* LiveSceneNotice() {
 }
 
 namespace {
+bool WaitsForConfirmation(std::string_view id) {
+  return id == Content::kRepairComplete || id == "text.loot.chest.empty" ||
+         id == "text.loot.leave.protected";
+}
+
 std::expected<void, std::string> LayoutInformation(
     std::string_view id, const Content::NativeText& tokens,
     std::span<const std::uint8_t> detail) {
   const auto font =
       VariableTextFont(id, tokens, Render::LiveVariableFontGlyphWidths(), true);
   if (!font) return std::unexpected(font.error());
-  constexpr Render::TextBox kHelpBox{304, 26, 1};
-  auto layout = Render::LayoutNativeText(tokens, *font, kHelpBox);
+  // Leave one variable-font cell for the animated confirmation arrow.
+  constexpr int kLine = Render::kVariableFontCellSize + 1;
+  const bool wait = WaitsForConfirmation(id);
+  const Render::TextBox box{
+      wait ? 304.0 - Render::kVariableFontCellSize : 304.0,
+      wait ? 14.0 * kLine : 2.0 * kLine, 1};
+  auto layout = Render::LayoutNativeText(tokens, *font, box);
   if (!layout) {
     return std::unexpected(std::format("{}: {}", id, layout.error()));
   }
@@ -244,42 +254,56 @@ std::expected<void, std::string> BindLiveInformationHelp(
 }
 
 std::expected<void, std::string> BindLiveInformationItem(
-    std::span<const std::uint8_t> message, std::string_view definition) {
+    std::string_view id, std::string_view definition,
+    std::span<const Content::TextToken> weapon_name) {
   ClearLiveInformationItem();
-  // Self-contained messages never borrow an argument from the item catalog.
-  if (Render::EncodedTextBytes(message, {})) return {};
-  VS::Battle::stringContext.strings[0] = nullptr;
   const auto* store = Content::DataStore::Get();
-  if (!store || !store->Items() || !store->SaveText()) {
-    return std::unexpected("item prompt needs the item and text catalogs");
+  if (!store || !store->SaveText()) {
+    return std::unexpected("item prompt needs the text catalog");
   }
-  const auto ref = store->Items()->Find(definition);
-  const auto* item = ref ? store->Items()->Get(*ref) : nullptr;
-  if (!item || item->name.empty()) {
-    return std::unexpected(
-        std::format("item prompt: no name for '{}'", definition));
+  const auto& catalog = store->SaveText()->catalog;
+  auto name = weapon_name;
+  if (!definition.empty()) {
+    if (!store->Items() || !weapon_name.empty()) {
+      return std::unexpected("item prompt requires a single name owner");
+    }
+    const auto ref = store->Items()->Find(definition);
+    const auto* item = ref ? store->Items()->Get(*ref) : nullptr;
+    if (!item)
+      return std::unexpected(std::format("unknown item '{}'", definition));
+    const auto found = catalog.Find(item->name);
+    if (!found) return std::unexpected(found.error());
+    name = *found;
   }
-  const auto name = store->SaveText()->catalog.Find(item->name);
-  if (!name) return std::unexpected(name.error());
-  std::vector<Render::InlineTextGlyph> glyphs;
+  if (name.empty() || std::ranges::any_of(name, [](const auto& token) {
+        return token.kind == Content::TextTokenKind::kNewline ||
+               token.kind == Content::TextTokenKind::kArgument;
+      })) {
+    return std::unexpected(std::string(id) +
+                           ": expected a single-line item name");
+  }
+  auto prompt = catalog.Find(id);
+  if (!prompt) return std::unexpected(prompt.error());
+  Content::NativeText message;
   std::uint8_t palette = 0;
-  for (const auto& token : *name) {
-    if (token.kind == Content::TextTokenKind::kPalette) {
-      palette = token.palette;
-    } else if (token.kind == Content::TextTokenKind::kSpacing) {
-      glyphs.push_back({.spacing = token.advance});
-    } else {
-      const auto cell = Content::VariableFontCell(token.identity);
-      if (token.kind != Content::TextTokenKind::kGlyph || !cell) {
-        return std::unexpected(item->name +
-                               ": expected a single-line item name");
+  bool inserted = false;
+  for (const auto& token : *prompt) {
+    if (token.kind == Content::TextTokenKind::kArgument) {
+      if (token.identity != "item" || inserted) {
+        return std::unexpected(std::string(id) + ": invalid item role");
       }
-      glyphs.push_back({.cell = *cell, .palette = palette});
+      message.insert(message.end(), name.begin(), name.end());
+      message.push_back({Content::TextTokenKind::kPalette, {}, 0, palette});
+      inserted = true;
+    } else {
+      if (token.kind == Content::TextTokenKind::kPalette)
+        palette = token.palette;
+      message.push_back(token);
     }
   }
-  if (glyphs.empty()) return std::unexpected(item->name + ": empty item name");
-  Framework::ProgramState<InformationItem>().glyphs = std::move(glyphs);
-  return {};
+  if (!inserted)
+    return std::unexpected(std::string(id) + ": missing item role");
+  return LayoutInformation(id, message, {});
 }
 
 void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
@@ -298,9 +322,8 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
   Battle::NoticePages* notice = nullptr;
   if (box == &std::span(textBoxes)[kInformationTextBox]) {
     auto& current = Framework::ProgramState<InformationItem>();
-    view.item_name = current.glyphs;
     view.instant_text = LiveInformationHelp();
-    if (view.instant_text && current.help_id == Content::kRepairComplete) {
+    if (view.instant_text && WaitsForConfirmation(current.help_id)) {
       view.wait_for_page = true;
     }
     if (current.notice) {

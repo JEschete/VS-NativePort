@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Content/GameTextCodec.hpp"
 #include "Content/NativeText.hpp"
@@ -41,17 +42,8 @@ constexpr std::uint8_t kSpace = Render::kTextSpaceGlyph;
 constexpr std::uint8_t kTerminator = Render::kTextTerminator;
 constexpr int kLastColumn = static_cast<int>(kNameColumns) - 1;
 
-// _renderRenameMenuStrings (text::menu8_prg::rename): the index entries of the
-// first confirmation option and of the insert command, and the halfword
-// offsets of the prompt and the character grid.
-constexpr std::size_t kOptionYesIndex = 6;
-constexpr std::size_t kInsertIndex = 12;
-constexpr std::size_t kConfirmPromptOffset = 19;
-constexpr std::size_t kGridOffset = 54;
-// The grid: nine rows of fourteen glyphs, fifteen bytes a row.
-constexpr int kGridColumns = 14;
-constexpr int kGridStride = 15;
-constexpr int kLastGridRow = 8;
+constexpr int kGridColumns = Content::RenameKeyboard::kColumns;
+constexpr int kLastGridRow = Content::RenameKeyboard::kRows - 1;
 constexpr int kLastGridColumn = kGridColumns - 1;
 
 // The scene table's entry before its head, the command glyphs' text layers
@@ -88,7 +80,7 @@ constexpr std::uint8_t kFlashFrames = 8;
 constexpr std::uint32_t kBarBrightness = 128;
 // The command texts, from the insert command upwards.
 constexpr int kCommandFontStyle = 4;
-constexpr int kCommandCount = 4;
+constexpr int kCommandCount = Content::kRenameCommands.size();
 constexpr int kCommandTextX = 40;
 constexpr int kCommandTextY = 84;
 constexpr int kCommandPitch = 16;
@@ -100,12 +92,6 @@ constexpr Framework::RowPlacement kNameRow{
     .y = 48,
     .w = 164,
     .background_width = 0,
-};
-constexpr std::array<std::uint8_t, 4> kNamePlaceholder{
-    kTerminator,
-    kTerminator,
-    kTerminator,
-    kTerminator,
 };
 constexpr int kNameX = 0xA2;
 constexpr int kNameY = 0x30;
@@ -157,7 +143,7 @@ constexpr int kGridCursorY = 66;
 constexpr Box kNameBox{.x = 161, .y = 48, .w = 8, .h = 12};
 constexpr int kCommandCursorY = 28;
 // The confirmation: three rows sliding in from the right.
-constexpr int kConfirmationRows = 3;
+constexpr int kConfirmationRows = Content::kRenameChoices.size();
 constexpr int kConfirmationFirstRow = 20;
 constexpr int kConfirmationX = 320;
 constexpr int kConfirmationY = 128;
@@ -207,56 +193,22 @@ void EmitSprite(Context& ctx, std::uint32_t position, std::uint32_t texture) {
   queue.Emit(packet);
 }
 
-// The table's halfword `index`, or nothing past its end.
-[[nodiscard]] std::optional<std::size_t> Halfword(
-    std::span<const std::uint8_t> strings, std::size_t index) {
-  const std::size_t byte = index * 2;
-  if (byte + 1 >= strings.size()) {
-    return std::nullopt;
+const Content::RenameKeyboard* Keyboard(Context& ctx) {
+  auto& keyboard = ctx.state.keyboard;
+  if (!keyboard) {
+    const auto* catalog = ctx.host.TextCatalog();
+    if (!catalog) {
+      ctx.host.Refuse("missing keyboard text catalog");
+      return nullptr;
+    }
+    auto loaded = Content::ResolveRenameKeyboard(*catalog);
+    if (!loaded) {
+      ctx.host.Refuse(loaded.error());
+      return nullptr;
+    }
+    keyboard = std::move(*loaded);
   }
-  return static_cast<std::size_t>(strings[byte]) |
-         (static_cast<std::size_t>(strings[byte + 1]) << Framework::kByteShift);
-}
-
-// The text at halfword `offset` of the table, to its end (which reads as the
-// terminator); refused past the end.
-[[nodiscard]] std::span<const std::uint8_t> TextAt(Context& ctx,
-                                                   std::size_t offset) {
-  const std::span<const std::uint8_t> strings = ctx.host.MenuStrings();
-  if (offset * 2 >= strings.size()) {
-    ctx.host.Refuse(std::format(
-        "rename text offset {} lies outside the {}-byte string table", offset,
-        strings.size()));
-    return {};
-  }
-  return strings.subspan(offset * 2);
-}
-
-// The text the table's index entry `index` points at.
-[[nodiscard]] std::span<const std::uint8_t> IndexedText(Context& ctx,
-                                                        std::size_t index) {
-  const std::optional<std::size_t> offset =
-      Halfword(ctx.host.MenuStrings(), index);
-  if (!offset) {
-    ctx.host.Refuse(std::format(
-        "rename text index {} lies outside the string table", index));
-    return {};
-  }
-  return TextAt(ctx, *offset);
-}
-
-// The grid glyph at the cell, or nothing for a cell past the table.
-[[nodiscard]] std::optional<std::uint8_t> GridGlyph(Context& ctx,
-                                                    GridCell cell) {
-  const std::span<const std::uint8_t> grid = TextAt(ctx, kGridOffset);
-  const int index = cell.column + (cell.row * kGridStride);
-  if (index < 0 || static_cast<std::size_t>(index) >= grid.size()) {
-    ctx.host.Refuse(
-        std::format("rename grid cell ({}, {}) lies outside the string table",
-                    cell.column, cell.row));
-    return std::nullopt;
-  }
-  return grid[static_cast<std::size_t>(index)];
+  return &*keyboard;
 }
 
 // Shifts the name right from `position` and blanks it; a column past the
@@ -395,16 +347,13 @@ void DrawCommandBars(Context& ctx, int x_offset) {
   }
 }
 
-void DrawCommandTexts(Context& ctx, int x_offset) {
+void DrawCommandTexts(Context& ctx, const Content::RenameKeyboard& keyboard,
+                      int x_offset) {
   ctx.host.SetFontStyle(kCommandFontStyle);
   for (int command = 0; command < kCommandCount; ++command) {
-    const std::span<const std::uint8_t> text =
-        IndexedText(ctx, kInsertIndex - static_cast<std::size_t>(command));
+    const auto& text = keyboard.commands.at(kCommandCount - 1 - command);
     int x = kCommandTextX;
     for (const std::uint8_t glyph : text) {
-      if (glyph == kTerminator) {
-        break;
-      }
       ctx.host.DrawGlyph(glyph, x - x_offset,
                          kCommandTextY - (command * kCommandPitch),
                          kCommandText);
@@ -416,7 +365,7 @@ void DrawCommandTexts(Context& ctx, int x_offset) {
 void DrawName(Context& ctx, int x_offset) {
   Framework::RowPlacement placement = kNameRow;
   placement.x += x_offset;
-  ctx.host.SetMenuItem(placement, kNamePlaceholder).selected = 1;
+  ctx.host.SetNameRow(placement).selected = 1;
   for (std::size_t column = 0; column < kNameColumns; ++column) {
     const std::uint8_t glyph = ctx.state.name[column];
     if (glyph != kSpace) {
@@ -457,15 +406,11 @@ void DrawNameNavigation(Context& ctx) {
   }
 }
 
-void DrawGrid(Context& ctx, int x_offset) {
+void DrawGrid(Context& ctx, const Content::RenameKeyboard& keyboard,
+              int x_offset) {
   for (int row = 0; row <= kLastGridRow; ++row) {
     for (int column = 0; column < kGridColumns; ++column) {
-      const std::optional<std::uint8_t> glyph =
-          GridGlyph(ctx, {.column = column, .row = row});
-      if (!glyph) {
-        return;
-      }
-      ctx.host.DrawGlyph(*glyph,
+      ctx.host.DrawGlyph(keyboard.cells.at(row).at(column),
                          x_offset + kGridX + (column * kGridColumnPitch),
                          (row * kGridRowPitch) + kGridY, kOverlayText);
     }
@@ -618,11 +563,16 @@ void UpdateGrid(Context& ctx) {
   }
   if ((buttons.pressed & kPadCircle) != 0) {
     host.PlaySound(MenuSound::kChange);
-    const std::optional<std::uint8_t> glyph =
-        GridGlyph(ctx, {.column = state.column, .row = state.row});
-    if (glyph && state.position < kNameColumns) {
-      state.name[state.position] = *glyph;
-    } else if (glyph) {
+    const auto* keyboard = Keyboard(ctx);
+    if (!keyboard) return;
+    if (state.row > kLastGridRow || state.column > kLastGridColumn) {
+      host.Refuse("rename cursor outside the keyboard");
+      return;
+    }
+    if (state.position < kNameColumns) {
+      state.name[state.position] =
+          keyboard->cells.at(state.row).at(state.column);
+    } else {
       host.Refuse(
           std::format("rename cursor column {} lies outside the {}-column name",
                       state.position, kNameColumns));
@@ -661,9 +611,12 @@ void OpenConfirmation(Context& ctx) {
       return;
     }
   }
-  ctx.host.ShowConfirmPrompt(state.confirmed_name,
-                             TextAt(ctx, kConfirmPromptOffset));
-  UpdateConfirmation(ctx, true);
+  if (!ctx.host.ShowConfirmPrompt(state.confirmed_name) ||
+      UpdateConfirmation(ctx, true) != 0) {
+    ctx.host.DismissConfirmPrompt();
+    ReturnToGrid(state);
+    return;
+  }
   state.editor_step = EditorStep::kConfirmation;
 }
 
@@ -711,6 +664,7 @@ int Confirm(Context& ctx) {
 // vs_menu8_execRename state 0: the request, the blank name and the weapon's.
 void OpenScreen(Context& ctx) {
   State& state = ctx.state;
+  state.keyboard.reset();
   const std::optional<Request> request = ctx.host.RenameRequest();
   if (!request) {
     ctx.host.Refuse("rename opened without the menu's request");
@@ -850,14 +804,16 @@ bool CopyTrimmedName(Context& ctx, std::span<std::uint8_t, kNameBytes> out) {
 // decomp: MENU8.PRG renderRenameMenu (src/MENU/MENU8.PRG/21A0.c:138; was
 // _renderRenameMenu)
 void DrawFrame(Context& ctx, int x_offset) {
+  const auto* keyboard = Keyboard(ctx);
+  if (!keyboard) return;
   DrawCommandIcons(ctx, x_offset);
   DrawCommandBars(ctx, x_offset);
-  DrawCommandTexts(ctx, x_offset);
+  DrawCommandTexts(ctx, *keyboard, x_offset);
   DrawName(ctx, x_offset);
   if (x_offset == 0) {
     DrawNameNavigation(ctx);
   }
-  DrawGrid(ctx, x_offset);
+  DrawGrid(ctx, *keyboard, x_offset);
   DrawBackdrop(ctx, x_offset);
 }
 
@@ -901,15 +857,21 @@ int UpdateConfirmation(Context& ctx, bool initialize) {
   }
   if (state.confirmation_step < kConfirmationRows) {
     const int option = state.confirmation_step;
-    Framework::MenuRow& row = host.SetMenuItem(
-        {.row = option + kConfirmationFirstRow,
-         .x = kConfirmationX,
-         .y = (option * kConfirmationPitch) + kConfirmationY,
-         .w = kConfirmationWidth,
-         .background_width = 0},
-        IndexedText(ctx, kOptionYesIndex + static_cast<std::size_t>(option)));
-    row.state = Framework::RowState::kSlideX;
-    row.target0 = kConfirmationTarget;
+    auto* row =
+        host.SetChoice({.row = option + kConfirmationFirstRow,
+                        .x = kConfirmationX,
+                        .y = (option * kConfirmationPitch) + kConfirmationY,
+                        .w = kConfirmationWidth,
+                        .background_width = 0},
+                       Content::kRenameChoices.at(option));
+    if (!row) {
+      for (int i = 0; i < option; ++i) {
+        host.FlyOutRowRight(kConfirmationFirstRow + i);
+      }
+      return kChoseNo;
+    }
+    row->state = Framework::RowState::kSlideX;
+    row->target0 = kConfirmationTarget;
     ++state.confirmation_step;
     return 0;
   }

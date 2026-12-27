@@ -18,6 +18,8 @@
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Battle/TextBoxes.hpp"
+#include "Content/InventoryText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -33,6 +35,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -209,10 +212,6 @@ void InvalidateWorkspace() {
     if (workspaceViews->inventory_backup) {
       clear_name(*workspaceViews->inventory_backup);
     }
-    if (VS::Battle::stringContext.strings[0] ==
-        workspaceViews->prompt_weapon_name.data()) {
-      VS::Battle::stringContext.strings[0] = nullptr;
-    }
   }
   stagedInventory = nullptr;
   inventoryBackup = nullptr;
@@ -228,18 +227,6 @@ void RequireOwnedWorkspace() {
       lootListWorkingCopy != workspaceViews->working_rows.data()) {
     Refuse("loot workspace cannot be released by a different owner");
   }
-}
-std::span<const std::uint8_t> OffsetText(std::span<const std::uint8_t> table,
-                                         std::size_t halfword) {
-  const auto text = Framework::ItemHelpText(table, halfword);
-  if (!text) Refuse("loot text offset outside its loaded asset");
-  return table.subspan(text->offset);
-}
-std::span<const std::uint8_t> EntryText(std::span<const std::uint8_t> table,
-                                        std::int32_t entry) {
-  const auto text = Framework::ItemHelpEntry(table, entry);
-  if (!text) Refuse("loot text entry outside its loaded asset");
-  return table.subspan(text->offset);
 }
 int LegacyRow(std::optional<std::size_t> row) {
   if (!row) return 0;
@@ -351,25 +338,25 @@ class LiveTerminalHost final : public LootTerminalHost {
   bool InformationDone() override {
     return textBoxes[kInformationBox].flags.done != 0;
   }
-  std::span<const std::uint8_t> Text(LootTerminalText text,
-                                     std::int32_t index) override {
-    const auto menu = Inventory::LiveLootInventoryText();
+  std::string_view Text(LootTerminalText text, std::int32_t index) {
+    namespace role = menub_menu_text::index;
+    const auto& menu = Content::kLootTextIds;
     switch (text) {
       case LootTerminalText::kCategoryTitle:
         if (index < 0 || index >= static_cast<int>(Items::kItemCategoryCount)) {
           Refuse("loot category-title index outside text table");
         }
-        return EntryText(menu, menub_menu_text::index::kWeapons + index);
+        return menu.at(role::kWeapons + static_cast<std::size_t>(index));
       case LootTerminalText::kYes:
-        return OffsetText(menu, menub_menu_text::offset::kOptionYes);
+        return menu.at(role::kOptionYes);
       case LootTerminalText::kNo:
-        return OffsetText(menu, menub_menu_text::offset::kOptionNo);
+        return menu.at(role::kOptionNo);
       case LootTerminalText::kDisassembleConfirm:
-        return OffsetText(menu, menub_menu_text::offset::kDisassembleConfirm);
+        return menu.at(role::kDisassembleConfirm);
       case LootTerminalText::kOrganizeConfirm:
-        return OffsetText(menu, menub_menu_text::offset::kOrganizeConfirm);
+        return menu.at(role::kOrganizeConfirm);
       case LootTerminalText::kEmptyChest:
-        return OffsetText(menu, menub_menu_text::offset::kEmptyChest);
+        return menu.at(role::kEmptyChest);
       case LootTerminalText::kItemsTitle:
         break;
     }
@@ -392,24 +379,21 @@ class LiveTerminalHost final : public LootTerminalHost {
     return *title;
   }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
-                             std::span<const std::uint8_t> text) override {
+                             LootTerminalText text,
+                             std::int32_t index) override {
     static_cast<void>(Row(placement.row));
-    if (text.empty()) Refuse("loot menu row has no encoded text");
-    return Route(
-        [&](Framework::Context& ctx) -> Framework::MenuRow& {
-          return Framework::SetMenuItemText(ctx, placement, text);
-        },
-        [&]() -> Framework::MenuRow& {
-          return Framework::SetLiveMenuItemText(placement, text);
-        });
+    Framework::LiveItemRowsHost host(framework_);
+    auto* row = host.SetMenuItemLabel(placement, Text(text, index));
+    if (!row) Refuse("missing loot menu label");
+    return *row;
   }
   void SetWeaponName(Items::ItemHandle item) override {
     auto& workspace = Workspace();
     const auto* weapon = workspace.inventory.Weapon(item);
     if (weapon == nullptr) Refuse("weapon name has a stale or foreign handle");
-    workspace.prompt_weapon_name = weapon->name;
-    Publish();
-    VS::Battle::stringContext.strings[0] = workspace.prompt_weapon_name.data();
+    auto label = Battle::ActorLabel({weapon->name.data(), weapon->name.size()});
+    if (!label) Refuse(label.error());
+    weapon_name_ = std::move(*label);
   }
   void InitializeInformation(bool caution) override {
     if (caution) {
@@ -424,21 +408,18 @@ class LiveTerminalHost final : public LootTerminalHost {
         },
         [] { Framework::InitializeLiveInformationBox(); });
   }
-  bool SetInformation(std::span<const std::uint8_t> text,
+  bool SetInformation(LootTerminalText text,
                       std::string_view definition) override {
-    Route(
-        [&](Framework::Context& ctx) {
-          Framework::SetInformationMessage(ctx, text);
-        },
-        [&] { Framework::SetLiveInformationMessageText(text); });
-    if (!definition.empty()) {
-      if (auto bound = BindLiveInformationItem(text, definition); !bound) {
-        VS::Core::Warnf("menu.loot", "Item prompt refused: %s",
-                        bound.error().c_str());
-        return false;
-      }
+    const auto id = Text(text, 0);
+    const auto shown =
+        text == LootTerminalText::kEmptyChest
+            ? ShowLiveInformationHelp(id)
+            : ShowLiveInformationItem(id, definition, weapon_name_);
+    if (!shown) {
+      VS::Core::Warnf("menu.loot", "Item prompt refused: %s",
+                      shown.error().c_str());
     }
-    return true;
+    return shown.has_value();
   }
   void DismissInformation() override {
     Route(
@@ -756,6 +737,7 @@ class LiveTerminalHost final : public LootTerminalHost {
  private:
   void Refresh() { ReadRuntime(runtime_, framework_); }
   LootTerminalRuntime runtime_;
+  Content::NativeText weapon_name_;
   LootControllers& controllers_;
   Framework::Context* framework_;
 };

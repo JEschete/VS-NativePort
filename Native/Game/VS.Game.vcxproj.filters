@@ -2766,18 +2766,12 @@
     <ClCompile Include="src\Menu\OptionsLive.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>
-    <ClInclude Include="src\Menu\OptionsLiveState.hpp">
-      <Filter>src\Menu</Filter>
-    </ClInclude>
     <ClCompile Include="src\Menu\Rename.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>
     <ClCompile Include="src\Menu\RenameLive.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>
-    <ClInclude Include="src\Menu\RenameLiveState.hpp">
-      <Filter>src\Menu</Filter>
-    </ClInclude>
     <ClCompile Include="src\Menu\Results\CubePuzzleLifecycle.cpp">
       <Filter>src\Menu\Results</Filter>
     </ClCompile>

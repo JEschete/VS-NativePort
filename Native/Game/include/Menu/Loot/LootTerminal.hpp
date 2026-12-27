@@ -30,7 +30,6 @@ struct LootTerminalWorkspace {
   std::optional<Items::InventoryModel> inventory_backup;
   std::vector<LootRow> rows;
   std::vector<LootRow> working_rows;
-  Items::ItemName prompt_weapon_name{};
 };
 
 struct LootTerminalRuntime {
@@ -117,20 +116,15 @@ class LootTerminalHost {
   [[nodiscard]] virtual Input::PadState Buttons() = 0;
   [[nodiscard]] virtual bool RowsReady() = 0;
   [[nodiscard]] virtual bool InformationDone() = 0;
-  [[nodiscard]] std::span<const std::uint8_t> Text(LootTerminalText text) {
-    return Text(text, 0);
-  }
-  [[nodiscard]] virtual std::span<const std::uint8_t> Text(
-      LootTerminalText text, std::int32_t index) = 0;
   [[nodiscard]] virtual Framework::MenuRow& Row(std::int32_t row) = 0;
   [[nodiscard]] virtual Framework::MenuRow& SetItemsTitle(
       const Framework::RowPlacement& placement) = 0;
   [[nodiscard]] virtual Framework::MenuRow& SetRow(
-      const Framework::RowPlacement& placement,
-      std::span<const std::uint8_t> text) = 0;
+      const Framework::RowPlacement& placement, LootTerminalText text,
+      std::int32_t index) = 0;
   virtual void SetWeaponName(Items::ItemHandle item) = 0;
   virtual void InitializeInformation(bool caution) = 0;
-  [[nodiscard]] virtual bool SetInformation(std::span<const std::uint8_t> text,
+  [[nodiscard]] virtual bool SetInformation(LootTerminalText text,
                                             std::string_view definition) = 0;
   virtual void DismissInformation() = 0;
   virtual void FlyOutRight(std::int32_t row) = 0;

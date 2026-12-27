@@ -5,32 +5,16 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Content/InventoryText.hpp"
+#include "Content/StringTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/Inventory.hpp"
 #include "Render/EncodedText.hpp"
 
 namespace VS::Menu::Inventory {
-bool BindLootInventoryText(LootInventoryText& asset,
-                           std::span<const std::uint8_t> bytes) {
-  if (bytes.size() != kLootInventoryTextBytes) return false;
-  constexpr std::size_t kOffsetBytes = 2;
-  for (std::size_t entry = 0; entry < kLootInventoryTextEntries; ++entry) {
-    const auto position = entry * kOffsetBytes;
-    const auto offset = static_cast<std::size_t>(
-        bytes[position] | (static_cast<unsigned>(bytes[position + 1]) << 8));
-    const auto first = offset * kOffsetBytes;
-    if (first < kLootInventoryTextEntries * kOffsetBytes ||
-        first >= bytes.size() ||
-        std::ranges::find(bytes.subspan(first), Render::kTextTerminator) ==
-            bytes.subspan(first).end()) {
-      return false;
-    }
-  }
-  std::ranges::copy(bytes, asset.bytes.begin());
-  asset.loaded = true;
-  return true;
-}
 namespace {
+namespace inventory_text = Content::text::menu3_prg::menu_text::index;
+namespace loot_text = Content::text::menub_prg::menu_text::index;
 using Category = TerminalCategory;
 using Core::Math::WrappingAdd;
 constexpr std::size_t kActionRows = 24;
@@ -420,14 +404,23 @@ void InitializeList(InventoryNavigationState& state,
     const bool disabled =
         context == ItemRowsContext::kLoot || host.IntroState() < 3;
     for (std::size_t row = 0; row < count; ++row) {
-      rows.text[row] = {
-          host.Text(TerminalText::kManage, static_cast<int>(row * 2)),
-          host.Text(TerminalText::kManage, static_cast<int>(row * 2 + 1))};
+      const auto pair = row * 2;
+      auto& text = rows.text[row];
+      if (context == ItemRowsContext::kLoot) {
+        text.name_id = Content::kLootTextIds.at(loot_text::kEquip + pair);
+        text.help_id = Content::kLootTextIds.at(loot_text::kEquipInfo + pair);
+      } else {
+        text.name_id =
+            Content::kInventoryTextIds.at(inventory_text::kEquip + pair);
+        text.help_id =
+            Content::kInventoryTextIds.at(inventory_text::kEquipDesc + pair);
+      }
       rows.flags[row] = disabled ? 1 : 0;
     }
     if (context == ItemRowsContext::kItemMenu && host.EquipmentTarnished()) {
       for (std::size_t row = 0; row < count; ++row) {
-        rows.text[row].description = host.Text(TerminalText::kTarnished);
+        rows.text[row].help_id =
+            Content::kInventoryTextIds.at(inventory_text::kEquipmentTarnished);
         rows.flags[row] = 1;
       }
     }
@@ -666,7 +659,16 @@ void PopulateActions(InventoryNavigationState& state,
   const auto add = [&](InventoryAction action, TerminalText name,
                        TerminalText description, bool disabled = false,
                        int parameter = 0) {
-    rows[count] = {host.Text(name), host.Text(description, parameter)};
+    auto& row = rows[count];
+    row.name = host.Text(name);
+    if (description == TerminalText::kInsufficientMp) {
+      row.help_id =
+          Content::kInventoryTextIds.at(inventory_text::kInsufficientMp);
+    } else if (description == TerminalText::kUseProhibited) {
+      row.help_id = Content::kLootTextIds.at(loot_text::kItemUseProhibited);
+    } else {
+      row.description = host.Text(description, parameter);
+    }
     flags[count] = disabled ? 1 : 0;
     state.actions[++count] = action;
   };
@@ -1017,13 +1019,12 @@ void PresentScreen(InventoryTerminalHost& host) {
       AnimatePanel(host, panels.secondary_title, panels.secondary_step);
   if (panels.secondary_step != 0 && panels.icon_on_top == 0) {
     const auto category = CurrentCategory(runtime);
-    auto& row = host.SetRow(
-        {.row = kSecondaryTitleRow,
-         .x = offset + kTitleX,
-         .y = kSecondaryTitleY,
-         .w = kTitleWidth,
-         .background_width = kTitleBackground},
-        host.Text(TerminalText::kCategoryTitle, static_cast<int>(category)));
+    auto& row = host.SetCategoryTitle({.row = kSecondaryTitleRow,
+                                       .x = offset + kTitleX,
+                                       .y = kSecondaryTitleY,
+                                       .w = kTitleWidth,
+                                       .background_width = kTitleBackground},
+                                      category);
     row.selected = 1;
     if (category != Category::kManage) {
       row.max = host.Capacity(category);
@@ -1268,12 +1269,12 @@ void UpdateMiscItemShortcut(MiscShortcutState& state,
     }
     case kShortcutWaitTitle: {
       if (!host.RowsReady() || !host.LoadItemText(false)) break;
-      auto& row = host.SetRow({.row = kShortcutMiscRow,
-                               .x = kOffscreenX,
-                               .y = kSecondaryTitleY,
-                               .w = kTitleWidth,
-                               .background_width = kTitleBackground},
-                              host.Text(TerminalText::kMiscTitle));
+      auto& row = host.SetCategoryTitle({.row = kShortcutMiscRow,
+                                         .x = kOffscreenX,
+                                         .y = kSecondaryTitleY,
+                                         .w = kTitleWidth,
+                                         .background_width = kTitleBackground},
+                                        Category::kMisc);
       row.state = Framework::RowState::kSlideX;
       row.selected = 1;
       row.target0 = kTitleX;

@@ -19,8 +19,24 @@ constexpr std::size_t kDetail = 1;
 constexpr std::size_t kStatus = 6;
 constexpr std::size_t kSummaryRoles = 6;
 
+bool InventoryLabel(std::string_view id) {
+  if (id.ends_with(".help")) return false;
+  return id.starts_with("text.inventory.category.") ||
+         id.starts_with("text.inventory.manage.") ||
+         id.starts_with("text.inventory.equip.") ||
+         id.starts_with("text.loot.category.") ||
+         id.starts_with("text.loot.manage.") ||
+         id.starts_with("text.loot.choice.") ||
+         id.starts_with("text.loot.action.");
+}
+
 std::span<const std::string_view> Roles(std::string_view id) {
   if (id == kLimbCondition) return kConditionRoles;
+  if (id == kRenameConfirm || id == "text.loot.leave.protected" ||
+      id == "text.loot.disassemble.confirm" ||
+      id == "text.loot.organize.confirm") {
+    return kMenuItemRole;
+  }
   if (id == "text.setup.attach.weapon.slots" ||
       id == "text.setup.attach.shield.slots") {
     return kSlotCountRole;
@@ -48,14 +64,19 @@ std::expected<void, std::string> ValidateText(
                        id == "text.target.detail.breakable" ||
                        id == kEmptyTarget ||
                        id.starts_with("text.setup.reserved.") ||
-                       id == "text.menu.status.stat.empty";
+                       id.starts_with("text.rename.reserved.") ||
+                       id == "text.menu.status.stat.empty" ||
+                       id.starts_with("text.loot.reserved.") ||
+                       id.starts_with("text.inventory.reserved.");
     if (id != kBlockerLabel && text->empty() != blank) {
       return std::unexpected(std::string(id) +
                              (blank ? ": expected blank" : ": missing text"));
     }
     for (const auto& token : *text) {
       if (token.kind == TextTokenKind::kNewline && id != kTargetSummary &&
-          (id.starts_with("text.target.") ||
+          (InventoryLabel(id) || id.starts_with("text.target.") ||
+           id.starts_with("text.rename.choice.") ||
+           (id.starts_with("text.options.") && !id.ends_with(".help")) ||
            id.starts_with("text.riskbreaker-rank.") ||
            (id.starts_with("text.score.") && !id.ends_with(".help")) ||
            id.starts_with("text.menu.status.equipment."))) {
@@ -93,6 +114,29 @@ std::expected<void, std::string> ValidateStatusText(
 std::expected<void, std::string> ValidateSetupText(
     const NativeTextCatalog& catalog) {
   return ValidateText(catalog, kSetupTextIds);
+}
+
+std::expected<void, std::string> ValidateInventoryText(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kInventoryTextIds);
+}
+
+std::expected<void, std::string> ValidateLootText(
+    const NativeTextCatalog& catalog) {
+  return ValidateText(catalog, kLootTextIds);
+}
+
+std::expected<void, std::string> ValidateSettingsText(
+    const NativeTextCatalog& catalog) {
+  if (auto valid = ValidateText(catalog, kOptionsTextIds); !valid) {
+    return valid;
+  }
+  if (auto valid = ValidateText(catalog, kRenameTextIds); !valid) {
+    return valid;
+  }
+  auto keyboard = ResolveRenameKeyboard(catalog);
+  if (!keyboard) return std::unexpected(keyboard.error());
+  return {};
 }
 
 std::expected<void, std::string> ValidateScoreText(

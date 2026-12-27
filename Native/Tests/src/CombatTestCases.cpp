@@ -54,6 +54,7 @@
 #include "Battle/StatusLifecycleLive.hpp"
 #include "Battle/StatusQueueLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
@@ -82,7 +83,6 @@
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Inventory/ItemList.hpp"
-#include "Menu/InventoryTerminalWorld.hpp"
 #include "Menu/Loot/LootPoliciesLive.hpp"
 #include "Menu/Loot/LootRowsLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
@@ -94,9 +94,11 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Menu/UnlockNotificationsLiveFixture.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/KillScoreLive.hpp"
@@ -105,6 +107,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/Inventory.hpp"
 #include "TestSupport/LearningRoot.hpp"
 
@@ -1297,7 +1300,7 @@ struct EquipmentStagingFixture : EnemyLootFixture {
     std::vector<int> expected_ids;
     for (int actor = 0; actor < 8; ++actor) {
       expected_ids.insert(expected_ids.end(),
-                          {149 + actor * 2, 150 + actor * 2, 207 + actor});
+                          {149 + actor * 2, 150 + actor * 2, 223 + actor});
     }
     std::ranges::sort(expected_ids);
     CHECK(seen == expected_ids);
@@ -1321,7 +1324,7 @@ struct EquipmentStagingFixture : EnemyLootFixture {
       stats.limbs[1].armor.armor =
           EquipmentDropPart(static_cast<std::uint16_t>(150 + actor * 2));
       stats.accessory.accessory =
-          EquipmentDropPart(static_cast<std::uint16_t>(207 + actor));
+          EquipmentDropPart(static_cast<std::uint16_t>(223 + actor));
       Queue();
     }
     REQUIRE(VS::Items::lootListHead != nullptr);
@@ -1485,10 +1488,6 @@ class PagingTerminalHost final : public loot_menu::LootTerminalHost {
   bool InformationDone() override {
     return VS::Menu::textBoxes[7].flags.done != 0;
   }
-  std::span<const std::uint8_t> Text(loot_menu::LootTerminalText,
-                                     std::int32_t) override {
-    Unsupported();
-  }
   VS::Menu::Framework::MenuRow& Row(std::int32_t row) override {
     return VS::Menu::Framework::LiveMenuRow(row);
   }
@@ -1496,10 +1495,10 @@ class PagingTerminalHost final : public loot_menu::LootTerminalHost {
       const VS::Menu::Framework::RowPlacement&) override {
     Unsupported();
   }
-  VS::Menu::Framework::MenuRow& SetRow(
-      const VS::Menu::Framework::RowPlacement& placement,
-      std::span<const std::uint8_t> text) override {
-    return VS::Menu::Framework::SetLiveMenuItemText(placement, text);
+  VS::Menu::Framework::MenuRow& SetRow(const VS::Menu::Framework::RowPlacement&,
+                                       loot_menu::LootTerminalText,
+                                       std::int32_t) override {
+    Unsupported();
   }
   void SetWeaponName(ItemHandle) override { Unsupported(); }
   void InitializeInformation(bool caution) override {
@@ -1510,11 +1509,8 @@ class PagingTerminalHost final : public loot_menu::LootTerminalHost {
       VS::Menu::Framework::InitializeLiveInformationBox();
     }
   }
-  bool SetInformation(std::span<const std::uint8_t> text,
-                      std::string_view definition) override {
-    if (!definition.empty()) Unsupported();
-    VS::Menu::Framework::SetLiveInformationMessageText(text);
-    return true;
+  bool SetInformation(loot_menu::LootTerminalText, std::string_view) override {
+    Unsupported();
   }
   void DismissInformation() override {
     VS::Menu::Framework::DismissLiveInformationBox();
@@ -1668,6 +1664,8 @@ class PagingTerminalHost final : public loot_menu::LootTerminalHost {
 };
 
 struct LootPagingMenuFixture : EquipmentStagingFixture {
+  VS::Content::DataStore::ScopedOverride catalog;
+  VS::Render::ScopedLiveVariableFont font{test_items::StockFonts().advances};
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   decltype(VS::Input::LiveControllerState().buttons.pressed) saved_buttons =
       VS::Input::LiveControllerState().buttons.pressed;
@@ -1675,8 +1673,6 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
       VS::Input::LiveControllerState().buttons.repeat;
   std::span<VS::Menu::Framework::MenuRow> saved_menu_rows =
       VS::Menu::Framework::SessionWorkspace().rows;
-  VS::Menu::Framework::ItemNameRows saved_names =
-      VS::Menu::Framework::ItemNames();
   decltype(VS::Battle::stringContext) saved_string_context =
       VS::Battle::stringContext;
   VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[7];
@@ -1695,7 +1691,6 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
   decltype(VS::Menu::Loot::lootLeftEdge) saved_edge =
       VS::Menu::Loot::lootLeftEdge;
   std::array<VS::Menu::Framework::MenuRow, 40> menu_rows{};
-  char item_names[512][24]{};
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(0x20000 / 4 + 2);
   std::array<std::uint32_t, 32> ordering{};
@@ -1708,13 +1703,20 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
        .program_data = {}}};
 
   LootPagingMenuFixture() {
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) FAIL(opened.error());
+    const auto* store = VS::Content::DataStore::Get();
+    if (!store || !store->Items()) FAIL("missing paging item catalog");
+    const auto create = [store] {
+      return InventoryValue(items::InventoryModel::Create(
+          store->ItemsShared(), items::kCarriedPolicy));
+    };
+    items::ReplaceLiveInventory(create());
+    source = create();
     VS::Menu::Inventory::ResetInventoryTerminalSession();
-    VS::Menu::Inventory::BindLiveLootInventoryText(
-        VS::tests::inventory_terminal::LootText());
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Framework::SessionWorkspace().rows = menu_rows;
-    VS::Menu::Framework::ItemNames() = item_names;
     VS::Menu::textBoxes[7] = {};
     VS::Menu::InitLiveInformationTextBox(
         VS::Menu::InformationHeader::kInformation);
@@ -1742,7 +1744,6 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Input::LiveControllerState().buttons.pressed = saved_buttons;
     VS::Input::LiveControllerState().buttons.repeat = saved_repeat;
     VS::Menu::Framework::SessionWorkspace().rows = saved_menu_rows;
-    VS::Menu::Framework::ItemNames() = saved_names;
     VS::Battle::stringContext = saved_string_context;
     VS::Menu::textBoxes[7] = saved_box;
     VS::Render::FrameScratchpad() = saved_frame;
@@ -1789,6 +1790,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     Step(VS::Input::Cross);
     Step();
     Step();
+    REQUIRE(VS::Menu::LiveInformationHelp() != nullptr);
     SettleRows();
     Step();
   }
@@ -3747,13 +3749,14 @@ TEST_CASE("Loot menu cannot abandon a key while another page is pending",
           "[combat][loot][staging-capacity][loot-paging-ui]") {
   LootPagingMenuFixture fixture;
   fixture.QueueArmorBatch();
-  VS::Items::lootListHead->loot.misc[0] = {3, MiscValue(467, 1)};
+  VS::Items::lootListHead->loot.misc[0] = {3, {"sigil.lily-sigil", 1}};
   VS::Menu::Loot::Live::BuildStagedInventory(VS::Items::lootListHead);
   REQUIRE(VS::Menu::Loot::lootListCount == 17);
   const auto before = fixture.source.State();
   const auto queued = VS::Items::lootListHead->loot;
   CHECK(fixture.Tick(VS::Input::Cross) == 0);
   CHECK(fixture.Tick() == 0);
+  REQUIRE(VS::Menu::LiveInformationHelp() != nullptr);
   CHECK(fixture.Tick(VS::Input::Cross) == 0);
   CHECK(VS::Menu::Loot::lootListCount == 17);
   EquipmentLootFixture::CheckInventory(fixture.source, before);

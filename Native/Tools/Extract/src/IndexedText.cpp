@@ -78,6 +78,11 @@ std::string Arguments(const IndexedText& table, std::string_view markup,
   return result;
 }
 
+bool Confirmation(std::string_view id) {
+  return id == Content::kRepairComplete || id == "text.loot.chest.empty" ||
+         id == "text.loot.leave.protected";
+}
+
 std::expected<std::string, std::string> DecodeEntry(
     const IndexedText& table, std::span<const std::byte> entry,
     std::string_view id) {
@@ -91,7 +96,7 @@ std::expected<std::string, std::string> DecodeEntry(
   auto decoded = Content::DecodeGameText(entry, id);
   if (!decoded) return std::unexpected(decoded.error());
   auto& markup = decoded->markup;
-  if (id == Content::kRepairComplete) {
+  if (Confirmation(id)) {
     if (!markup.ends_with(kConfirm)) {
       return std::unexpected(std::string(id) + ": missing completion wait");
     }
@@ -123,7 +128,7 @@ std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
     if (!blank.empty()) return blank;
   }
   auto markup = Arguments(table, text, true);
-  if (id == Content::kRepairComplete) markup += kConfirm;
+  if (Confirmation(id)) markup += kConfirm;
   if (id.starts_with("text.riskbreaker-rank.")) {
     markup.insert(0, Content::kRankTextPrefix);
   }
@@ -208,6 +213,14 @@ struct MenuSection {
   std::span<const IndexedText> tables;
 };
 constexpr auto kMenuSections = std::to_array<MenuSection>({
+    {Content::kSettingsTextSource, "menu-options", "text.options.",
+     std::span(&kOptionsTable, 1)},
+    {Content::kSettingsTextSource, "menu-rename", "text.rename.",
+     std::span(&kRenameTable, 1)},
+    {Content::kInventoryTextSource, "menu-inventory", "text.inventory.",
+     std::span(&kInventoryTable, 1)},
+    {Content::kLootTextSource, "menu-loot", "text.loot.",
+     std::span(&kLootTable, 1)},
     {Content::kSetupTextSource, "menu-setup", "text.setup.",
      std::span(&kSetupTable, 1)},
     {Content::kStatusTextSource, "menu-status", "text.menu.status.",

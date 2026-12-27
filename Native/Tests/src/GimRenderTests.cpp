@@ -14,6 +14,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/MenuText.hpp"
 #include "Content/StatusText.hpp"
 #include "Content/StringTables.hpp"
 #include "Content/TargetText.hpp"
@@ -522,12 +523,10 @@ int CheckMenuDiscStringsLoaded(void) {
   const auto* store = VS::Content::DataStore::Get();
   if (!store || !store->SaveText()) return 0;
   const auto& catalog = store->SaveText()->catalog;
-  const size_t inventory_words = sizeof VS::Menu::Inventory::menuText /
-                                 sizeof VS::Menu::Inventory::menuText[0];
   return VS::Content::ValidateStatusText(catalog) &&
          VS::Content::ValidateTargetText(catalog) &&
-         VS::Menu::Inventory::menuText[0] > 0 &&
-         VS::Menu::Inventory::menuText[0] < inventory_words;
+         VS::Content::ValidateInventoryText(catalog) &&
+         VS::Content::ValidateLootText(catalog);
 }
 
 // Points the frame scratchpad at guard-filled packet storage (packets start

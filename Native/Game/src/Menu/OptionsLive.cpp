@@ -1,31 +1,26 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/OptionsLive.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
 
 #include "Audio/SoundBanksLive.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Options.hpp"
-#include "Menu/OptionsLiveState.hpp"
 #include "State/StateFlags.hpp"
 
 // decomp: menuStringTable (src/MENU/MENU8.PRG/88.c:12; was _menuStrings)
-std::uint16_t
-    VS::Menu::Options::menuStrings[VS::Menu::Options::kMenuStringCount];
-
+// decomp: menuStringTable (MENU/MENU8.PRG src/MENU/MENU8.PRG/88.c:12; was
+// _menuStrings): halfword offsets, then the strings; ModuleData.cpp fills it
+// from the disc string table.
 namespace VS::Menu::Options {
 namespace {
-static_assert(sizeof(menuStrings) ==
-              kMenuStringHalfwords * sizeof(std::uint16_t));
-
 constexpr std::uint8_t kPuzzleModeOffBit = 0x08;
 
 void SetFlag(std::uint8_t& flags, std::uint8_t bit, bool on) {
@@ -39,21 +34,14 @@ class LiveHost final : public Host {
   void Refuse(std::string_view what) override {
     VS::Core::LogWarn("menu.options", "{}", what);
   }
-  std::span<const std::uint16_t> MenuStrings() override { return menuStrings; }
+  bool HasText(std::string_view id) override {
+    const auto* catalog = ctx_.host.TextCatalog();
+    return catalog && catalog->Find(id).has_value();
+  }
   bool RowsIdle() override { return Framework::AreMenuRowsIdle(ctx_); }
   void CreateRows(int row_count, int row_info, std::span<const RowText> texts,
                   std::span<const std::int32_t> row_types) override {
-    std::array<Framework::RowText, kChoiceCount> rows{};
-    if (texts.size() > rows.size() || row_types.size() < texts.size()) {
-      Refuse("options row request exceeds the owned row capacity");
-      return;
-    }
-    for (std::size_t row = 0; row < texts.size(); ++row) {
-      rows[row] = {.name = Text(texts[row].name),
-                   .description = Text(texts[row].description)};
-    }
-    Framework::CreateMenuRows(ctx_, row_count, row_info,
-                              std::span(rows).first(texts.size()), row_types);
+    Framework::CreateMenuRows(ctx_, row_count, row_info, texts, row_types);
   }
   int SelectedRow() override { return Framework::GetSelectedRow(ctx_); }
   int HighlightedRow() override { return Framework::HighlightedRow(ctx_); }
@@ -124,17 +112,6 @@ class LiveHost final : public Host {
   }
 
  private:
-  static std::span<const std::uint8_t> Text(std::uint16_t offset) {
-    const std::size_t byte_offset =
-        static_cast<std::size_t>(offset) * sizeof(std::uint16_t);
-    const auto bytes = std::as_bytes(std::span(menuStrings));
-    if (byte_offset >= bytes.size()) {
-      return {};
-    }
-    return {reinterpret_cast<const std::uint8_t*>(bytes.data() + byte_offset),
-            bytes.size() - byte_offset};
-  }
-
   Framework::Context& ctx_;
 };
 }  // namespace

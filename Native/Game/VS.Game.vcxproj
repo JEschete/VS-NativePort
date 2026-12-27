@@ -1746,8 +1746,6 @@
     <ClInclude Include="src\Menu\Magic.hpp" />
     <ClInclude Include="src\Menu\Manual.hpp" />
     <ClInclude Include="src\Menu\Map.hpp" />
-    <ClInclude Include="src\Menu\OptionsLiveState.hpp" />
-    <ClInclude Include="src\Menu\RenameLiveState.hpp" />
     <ClInclude Include="src\Menu\Results\Results.hpp" />
     <ClInclude Include="src\Menu\Score\Encyclopedia.hpp" />
     <ClInclude Include="src\Menu\Score\Records.hpp" />

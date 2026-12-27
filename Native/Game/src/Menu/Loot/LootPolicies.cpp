@@ -82,6 +82,7 @@ constexpr std::int32_t kLeaveUnclaimed = 2;
 constexpr std::uint8_t kDisassembleAction = 1;
 constexpr std::uint8_t kOrganizeStackAction = 2;
 constexpr std::uint8_t kOrganizeInventoryRow = 1;
+constexpr std::uint8_t kOrganizeRefused = 3;
 
 constexpr int kYShift = 16;
 
@@ -306,10 +307,12 @@ void MarkRow(int visible_row, LootRow& loot, const LootCursor& cursor,
           .background_width = 0};
 }
 
-void SlidePromptRow(PromptHost& host, int row, int y, PromptText text) {
-  MenuRow& slid = host.SetRow(PromptPlacement(row, y), text);
-  slid.state = RowState::kSlideX;
-  slid.target0 = kPromptTargetX;
+bool SlidePromptRow(PromptHost& host, int row, int y, PromptText text) {
+  auto* slid = host.SetRow(PromptPlacement(row, y), text);
+  if (!slid) return false;
+  slid->state = RowState::kSlideX;
+  slid->target0 = kPromptTargetX;
+  return true;
 }
 
 void SelectPromptRow(PromptHost& host, std::uint8_t selected) {
@@ -379,7 +382,11 @@ std::optional<std::int32_t> ChooseOrganize(OrganizeMenu& menu,
     menu.selected_row =
         static_cast<std::uint8_t>(kOrganizeInventoryRow - menu.selected_row);
   }
-  host.ShowInformation(OrganizeInformation(menu), {});
+  if (!host.ShowInformation(OrganizeInformation(menu), {})) {
+    FlyOutPromptRows(host);
+    host.DismissInformationBox();
+    return kStay;
+  }
   menu.cursor_step =
       host.DrawCursor(menu.cursor_step, kPromptCursorBase + menu.selected_row);
   return 0;
@@ -526,17 +533,25 @@ std::optional<std::int32_t> UpdateLeaveConfirmation(LeaveConfirmation& prompt,
                                                     PromptHost& host) {
   switch (prompt.state) {
     case 0:
-      SlidePromptRow(host, kFirstPromptRow, kPromptFirstY,
-                     PromptText::kOptionYes);
+      if (!SlidePromptRow(host, kFirstPromptRow, kPromptFirstY,
+                          PromptText::kOptionYes))
+        return kStay;
       prompt.state = 1;
       break;
     case 1:
-      SlidePromptRow(host, kFirstPromptRow + 1, kPromptSecondY,
-                     PromptText::kOptionNo);
+      if (!SlidePromptRow(host, kFirstPromptRow + 1, kPromptSecondY,
+                          PromptText::kOptionNo)) {
+        host.FlyOutRight(kFirstPromptRow);
+        return kStay;
+      }
       host.InitInformationTextBox();
-      host.ShowInformation(claimed ? PromptText::kItemsRemaining
-                                   : PromptText::kDiscardAllConfirm,
-                           {});
+      if (!host.ShowInformation(claimed ? PromptText::kItemsRemaining
+                                        : PromptText::kDiscardAllConfirm,
+                                {})) {
+        FlyOutPromptRows(host);
+        host.DismissInformationBox();
+        return kStay;
+      }
       prompt.state = 2;
       break;
     case 2:
@@ -549,7 +564,11 @@ std::optional<std::int32_t> UpdateLeaveConfirmation(LeaveConfirmation& prompt,
       return prompt.state - kLeaveResultBase;
     case kLeaveKeyItemState:
       host.InitInformationTextBox();
-      host.ShowInformation(PromptText::kInvalidDiscard, prompt.kept_item);
+      if (!host.ShowInformation(PromptText::kInvalidDiscard,
+                                prompt.kept_item)) {
+        host.DismissInformationBox();
+        return kStay;
+      }
       prompt.state = kLeaveKeyItemState + 1;
       [[fallthrough]];
     case kLeaveKeyItemState + 1:
@@ -591,9 +610,12 @@ ItemsStatus InitOrganizeMenu(OrganizeMenu& menu, const LootRow& row,
     menu.selected_row = kOrganizeInventoryRow;
   }
   if (menu.action != 0) {
-    SlidePromptRow(host, kFirstPromptRow, kPromptFirstY,
-                   menu.action == kDisassembleAction ? PromptText::kDisassemble
-                                                     : PromptText::kOrganize);
+    if (!SlidePromptRow(host, kFirstPromptRow, kPromptFirstY,
+                        menu.action == kDisassembleAction
+                            ? PromptText::kDisassemble
+                            : PromptText::kOrganize)) {
+      menu.state = kOrganizeRefused;
+    }
   }
   return ItemsStatus::kOk;
 }
@@ -605,8 +627,12 @@ std::optional<std::int32_t> UpdateOrganizeMenu(OrganizeMenu& menu,
                                                PromptHost& host) {
   switch (menu.state) {
     case 0:
-      SlidePromptRow(host, kFirstPromptRow + 1, kPromptSecondY,
-                     PromptText::kOrganizeInventory);
+      if (!SlidePromptRow(host, kFirstPromptRow + 1, kPromptSecondY,
+                          PromptText::kOrganizeInventory)) {
+        if (menu.action != 0) host.FlyOutRight(kFirstPromptRow);
+        host.DismissInformationBox();
+        return kStay;
+      }
       menu.state = 1;
       break;
     case 1:
@@ -614,6 +640,9 @@ std::optional<std::int32_t> UpdateOrganizeMenu(OrganizeMenu& menu,
       break;
     case 2:
       return ChooseOrganize(menu, input, host);
+    case kOrganizeRefused:
+      host.DismissInformationBox();
+      return kStay;
     default:
       break;
   }

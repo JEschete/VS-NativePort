@@ -657,6 +657,31 @@ TEST_CASE("Inventory lists retain named labels and help until cancellation",
   CHECK(f.host.refusals.empty());
 }
 
+TEST_CASE("Action text and inventory text retain separate label owners",
+          "[menu-framework][inventory-text]") {
+  Fixture f;
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  f.tables.glyph_widths = widths;
+  OpenTeaList(f);
+  const std::array actions{
+      fw::RowText{.name = {},
+                  .description = {},
+                  .name_id = "text.item.tea.name",
+                  .help_id = "text.loot.restriction.use-prohibited"}};
+  fw::CreateActionRows(f.ctx, 1, 3, actions, std::array<std::int32_t, 1>{});
+  fw::UpdateActionMenu(f.ctx);
+  IdleRows(f);
+  fw::UpdateActionMenu(f.ctx);
+  CHECK(f.state.row_text.at(fw::kActionRowBase).label);
+  CHECK(f.host.shown_id == "text.loot.restriction.use-prohibited");
+  f.host.buttons.pressed = 0x40;
+  fw::UpdateActionMenu(f.ctx);
+  CHECK(f.state.main_menu.action_text.empty());
+  REQUIRE(f.state.main_menu.list_text.size() == 1);
+  CHECK(f.state.main_menu.list_text.front().help == "text.item.tea.help");
+}
+
 TEST_CASE("Gem help retains its own slot count until the list is replaced",
           "[menu-framework][setup-text]") {
   Fixture f;

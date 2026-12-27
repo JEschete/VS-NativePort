@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/RenameLive.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -15,36 +14,34 @@
 #include <utility>
 
 #include "Audio/SfxLive.hpp"
-#include "Battle/StringContextLive.hpp"
-#include "Battle/TargetingState.hpp"
+#include "Battle/TextBoxes.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Core/Log.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Rename.hpp"
-#include "Menu/RenameLiveState.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedText.hpp"
-#include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
 // decomp: renderRenameMenuStrings (src/MENU/MENU8.PRG/21A0.c:129; was
 // _renderRenameMenuStrings)
-std::uint16_t VS::Menu::Rename::renderRenameMenuStrings
-    [VS::Menu::Rename::kMenuStringCount];
-
+// decomp: renderRenameMenuStrings (MENU/MENU8.PRG
+// src/MENU/MENU8.PRG/21A0.c:129; was _renderRenameMenuStrings): halfword
+// offsets, the strings, then the character grid; ModuleData.cpp fills it from
+// the disc string table.
 namespace VS::Menu::Rename {
 namespace {
-static_assert(sizeof(renderRenameMenuStrings) ==
-              kMenuStringHalfwords * sizeof(std::uint16_t));
 static_assert(sizeof(Items::WeaponItem::name) == kNameBytes);
 std::optional<Request> pendingRequest;
 // The information text box and vs_battle_menuState.currentMenu's weapon menu.
@@ -53,15 +50,15 @@ constexpr char kWeaponMenu = 13;
 
 class LiveHost final : public Host {
  public:
-  explicit LiveHost(State& state) : state_(state) {}
-  LiveHost(Framework::Context& ctx, State& state) : ctx_(&ctx), state_(state) {}
+  explicit LiveHost(Framework::Context* ctx = nullptr) : ctx_(ctx) {}
 
   void Refuse(std::string_view what) override {
     VS::Core::LogWarn("menu.rename", "{}", what);
   }
-  std::span<const std::uint8_t> MenuStrings() override {
-    return {reinterpret_cast<const std::uint8_t*>(renderRenameMenuStrings),
-            sizeof renderRenameMenuStrings};
+  const Content::NativeTextCatalog* TextCatalog() override {
+    if (ctx_) return ctx_->host.TextCatalog();
+    const auto* store = Content::DataStore::Get();
+    return store && store->SaveText() ? &store->SaveText()->catalog : nullptr;
   }
   Framework::Buttons Input() override {
     return ctx_ != nullptr ? ctx_->host.Input() : Framework::LiveButtons();
@@ -138,12 +135,18 @@ class LiveHost final : public Host {
     return ctx_ != nullptr ? Framework::AreMenuRowsIdle(*ctx_)
                            : Framework::AreLiveMenuRowsIdle() != 0;
   }
-  Framework::MenuRow& SetMenuItem(const Framework::RowPlacement& placement,
-                                  std::span<const std::uint8_t> text) override {
+  Framework::MenuRow& SetNameRow(
+      const Framework::RowPlacement& placement) override {
+    constexpr std::array<std::uint8_t, 1> text{Render::kTextTerminator};
     if (ctx_ != nullptr) {
       return Framework::SetMenuItem(*ctx_, placement, text);
     }
     return Framework::SetLiveMenuItemText(placement, text);
+  }
+  Framework::MenuRow* SetChoice(const Framework::RowPlacement& placement,
+                                std::string_view id) override {
+    Framework::LiveItemRowsHost rows(ctx_);
+    return rows.SetMenuItemLabel(placement, id);
   }
   Framework::MenuRow& MenuItem(int row) override {
     if (ctx_ != nullptr) {
@@ -186,43 +189,22 @@ class LiveHost final : public Host {
     }
     Framework::InitializeLiveInformationBox();
   }
-  void ShowConfirmPrompt(std::span<const std::uint8_t> name,
-                         std::span<const std::uint8_t> prompt) override {
+  bool ShowConfirmPrompt(const WeaponName& name) override {
+    const auto label = Battle::ActorLabel(
+        {reinterpret_cast<const char*>(name.data()), name.size()});
+    if (!label) {
+      Refuse(label.error());
+      return false;
+    }
     if (ctx_ != nullptr) {
       ctx_->host.InitInformationBox(InformationHeader::kCaution);
-      state_.prompt_name.fill(Render::kTextTerminator);
-      std::memcpy(state_.prompt_name.data(), name.data(),
-                  std::min(name.size(), kNameBytes));
-      ctx_->host.SetStringArgument(state_.prompt_name);
-      std::array<std::uint8_t, Framework::kStringBufferBytes> message{};
-      if (!Render::FormatEncodedText(message, prompt,
-                                     VS::Battle::LiveEncodedTextArguments())) {
-        Refuse("rename prompt does not fit the menu's information message");
-        message[0] = Render::kTextTerminator;
-      }
-      Framework::SetInformationMessage(*ctx_, message);
-      return;
+    } else {
+      VS::Menu::InitLiveInformationTextBox(InformationHeader::kCaution);
     }
-    VS::Menu::InitLiveInformationTextBox(InformationHeader::kCaution);
-    state_.prompt_name.fill(Render::kTextTerminator);
-    std::memcpy(state_.prompt_name.data(), name.data(),
-                std::min(name.size(), kNameBytes));
-    VS::Battle::stringContext.strings[0] =
-        reinterpret_cast<char*>(state_.prompt_name.data());
-    const std::span<char> strings =
-        VS::Menu::Framework::SessionWorkspace().strings;
-    if (strings.empty()) {
-      Refuse("rename prompt without the menu's string buffer");
-      return;
-    }
-    const std::span<std::uint8_t> message(
-        reinterpret_cast<std::uint8_t*>(strings.data()), strings.size());
-    if (!Render::FormatEncodedText(message, prompt,
-                                   VS::Battle::LiveEncodedTextArguments())) {
-      Refuse("rename prompt does not fit the menu's string buffer");
-      message[0] = Render::kTextTerminator;
-    }
-    Framework::SetLiveInformationMessage(strings.data());
+    const auto shown =
+        ShowLiveInformationItem(Content::kRenameConfirm, {}, *label);
+    if (!shown) Refuse(shown.error());
+    return shown.has_value();
   }
   void DismissConfirmPrompt() override {
     if (ctx_ != nullptr) {
@@ -264,7 +246,7 @@ class LiveHost final : public Host {
       return std::unexpected("rename requires a named blade: " +
                              part->definition);
     }
-    const auto* catalog = ctx_ ? ctx_->host.TextCatalog() : nullptr;
+    const auto* catalog = TextCatalog();
     if (!catalog) {
       return std::unexpected("rename requires the menu text catalog");
     }
@@ -306,7 +288,6 @@ class LiveHost final : public Host {
 
   Framework::Context* ctx_ = nullptr;
   std::optional<Render::LivePacketQueue> queue_;
-  State& state_;
 };
 }  // namespace
 
@@ -335,7 +316,7 @@ int RunLiveScreen(Framework::Context& ctx,
   }
   ScreenFrame frame = ScreenFrame::kRunning;
   {
-    LiveHost host(ctx, current->Model());
+    LiveHost host(&ctx);
     frame = current->Update(host);
   }
   if (frame == ScreenFrame::kReturnedToWeaponMenu) {
@@ -347,13 +328,13 @@ int RunLiveScreen(Framework::Context& ctx,
 }
 
 void DrawLiveFrame(State& state, int x_offset) {
-  LiveHost host(state);
+  LiveHost host;
   Context ctx{.state = state, .host = host};
   DrawFrame(ctx, x_offset);
 }
 
 void DrawLiveSelectionBox(State& state, const Box& box) {
-  LiveHost host(state);
+  LiveHost host;
   Context ctx{.state = state, .host = host};
   DrawSelectionBox(ctx, box);
 }

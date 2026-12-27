@@ -372,6 +372,9 @@
     <ClCompile Include="src\SeqFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SettingsText.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ShpFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -666,6 +669,9 @@
     <ClInclude Include="include\Content\ImageFiles.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\InventoryText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\ItemCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
@@ -763,6 +769,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\SeqFile.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\SettingsText.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\SetupText.hpp">

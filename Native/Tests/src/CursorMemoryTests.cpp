@@ -25,6 +25,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/SettingsText.hpp"
 #include "Content/StringTables.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -37,6 +38,7 @@
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/BreakArtsLive.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -48,7 +50,6 @@
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OptionsLive.hpp"
-#include "Menu/OptionsLiveState.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Setup/Assembly.hpp"
 #include "Menu/Setup/Combination.hpp"
@@ -147,18 +148,17 @@ struct CursorFixture {
 
 struct PuzzleOptionsFixture {
   CursorFixture rows;
-  std::array<std::uint16_t, 1070> saved_table =
-      std::to_array(VS::Menu::Options::menuStrings);
+  VS::test_support::CommandTextFixture catalog;
   std::uint8_t saved_disabled = VS::State::stateFlags.puzzle_mode_disabled;
 
   PuzzleOptionsFixture() {
-    std::fill_n(VS::Menu::Options::menuStrings, saved_table.size(), 0xE7E7);
-    std::fill_n(VS::Menu::Options::menuStrings, 18, 64);
+    for (const auto id : VS::Content::kOptionsTextIds) {
+      catalog.text["strings"][id] = "Option";
+    }
+    catalog.Publish();
   }
 
   ~PuzzleOptionsFixture() {
-    std::copy(saved_table.begin(), saved_table.end(),
-              VS::Menu::Options::menuStrings);
     VS::State::stateFlags.puzzle_mode_disabled = saved_disabled;
   }
 };
@@ -296,8 +296,6 @@ struct BreakArtMenuFixture {
 
 struct EquipmentGateFixture {
   CursorFixture rows;
-  decltype(std::to_array(VS::Menu::Inventory::menuText)) saved_strings =
-      std::to_array(VS::Menu::Inventory::menuText);
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
   VS::test_support::LiveInventoryScope inventory_scope;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
@@ -309,16 +307,12 @@ struct EquipmentGateFixture {
 
   EquipmentGateFixture() {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
-    std::fill_n(VS::Menu::Inventory::menuText, saved_strings.size(), 0xE7E7);
-    std::fill_n(VS::Menu::Inventory::menuText, 128, 128);
     actor.stats = &stats;
     VS::Battle::characterState = &actor;
   }
 
   ~EquipmentGateFixture() {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
-    std::copy(saved_strings.begin(), saved_strings.end(),
-              VS::Menu::Inventory::menuText);
     VS::State::stateFlags = saved_flags;
     VS::Battle::characterState = saved_character;
     VS::Menu::Framework::SessionState().action_restrictions =
@@ -1514,6 +1508,11 @@ TEST_CASE("Options retain the real Puzzle Mode availability gate",
   CHECK(VS::Menu::Framework::SessionState().submenu_states[0] == 4);
   CHECK(VS::Input::LiveSettings().cursor_memory == 0);
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
+  const auto& labels = VS::Menu::Framework::SessionState().main_menu.list_text;
+  REQUIRE(labels.size() == 9);
+  CHECK(labels.at(6).help == (disabled
+                                  ? "text.options.puzzle-mode.disabled.help"
+                                  : "text.options.puzzle-mode.help"));
   const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   for (int row = 0; row < 9; ++row) {
     CAPTURE(disabled, row);

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -15,16 +16,18 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Items/InventoryLive.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
-#include "Menu/InventoryTerminalWorld.hpp"
 #include "Menu/Loot/LootPolicies.hpp"
 #include "Menu/Loot/LootPoliciesLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/LootTestItems.hpp"
+#include "Render/GameFontLive.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 namespace {
 namespace items = VS::Items;
@@ -191,19 +194,23 @@ class DescriptionHost final : public loot::DescriptionHost {
 
 class PromptHost final : public loot::PromptHost {
  public:
-  MenuRow& SetRow(const RowPlacement& placement,
+  std::optional<loot::PromptText> refused;
+  MenuRow* SetRow(const RowPlacement& placement,
                   loot::PromptText text) override {
+    if (refused == text) return nullptr;
     set_rows.push_back(placement.row);
     set_texts.push_back(text);
-    return rows.at(placement.row);
+    return &rows.at(placement.row);
   }
   MenuRow& Row(int row) override { return rows.at(row); }
   void InitInformationTextBox() override { calls.emplace_back("textbox"); }
   void InitInformationBox() override { calls.emplace_back("infobox"); }
-  void ShowInformation(loot::PromptText text,
+  bool ShowInformation(loot::PromptText text,
                        std::string_view definition) override {
+    if (refused == text) return false;
     if (!definition.empty()) string_items.emplace_back(definition);
     shown.push_back(text);
+    return true;
   }
   bool RowsIdle() override { return idle; }
   void FlyOutRight(int row) override { flown.push_back(row); }
@@ -250,6 +257,9 @@ loot::OrganizeMenu OpenOrganize(PromptHost& host, const loot::LootRow& row,
 }
 
 struct LiveFixture {
+  VS::test_support::CommandTextFixture catalog;
+  VS::Render::ScopedLiveVariableFont font{
+      VS::test_support::StockFonts().advances};
   items::InventoryModel staged = support::Model();
   std::optional<items::InventoryModel> backup;
   std::vector<loot::LootRow> rows =
@@ -269,8 +279,13 @@ struct LiveFixture {
 
   LiveFixture() {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
-    VS::Menu::Inventory::BindLiveLootInventoryText(
-        VS::tests::inventory_terminal::LootText());
+    for (const auto id :
+         {"text.loot.action.disassemble", "text.loot.action.organize",
+          "text.loot.action.inventory", "text.loot.choice.yes",
+          "text.loot.choice.no"}) {
+      catalog.text["strings"][id] = "Row";
+    }
+    catalog.Publish();
     framework::EndProgramState(framework::MenuProgram::kMenuB);
     framework::SessionWorkspace().rows = menu_rows;
     loot::stagedInventory = &staged;
@@ -722,6 +737,22 @@ TEST_CASE("A kept key requires acknowledgment and never accepts discard",
                                       host) == 0);
   CHECK(loot::UpdateLeaveConfirmation(prompt, false, {.pressed = 1}, host) ==
         -1);
+}
+
+TEST_CASE("A missing leave label or warning cannot authorize discard",
+          "[loot-native][loot-policies][inventory-text]") {
+  for (const auto missing :
+       {loot::PromptText::kOptionNo, loot::PromptText::kItemsRemaining}) {
+    PromptHost host;
+    host.refused = missing;
+    loot::LeaveConfirmation prompt;
+    REQUIRE(loot::UpdateLeaveConfirmation(prompt, true, {}, host) == 0);
+    CHECK(loot::UpdateLeaveConfirmation(prompt, true, {.pressed = 0x20},
+                                        host) == -1);
+    REQUIRE_FALSE(host.flown.empty());
+    CHECK(host.flown.front() == 30);
+    CHECK(std::ranges::find(host.calls, "discard") == host.calls.end());
+  }
 }
 
 TEST_CASE("Native shield loot offers disassembly",

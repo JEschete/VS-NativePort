@@ -17,18 +17,6 @@
 #include "TestSupport/Inventory.hpp"
 
 namespace VS::tests::inventory_terminal {
-inline auto LootText(std::uint8_t glyph = 1) {
-  std::array<std::uint8_t, Menu::Inventory::kLootInventoryTextBytes> bytes{};
-  bytes.fill(Render::kTextTerminator);
-  for (std::size_t entry = 0;
-       entry < Menu::Inventory::kLootInventoryTextEntries; ++entry) {
-    bytes[entry * 2] = Menu::Inventory::kLootInventoryTextEntries;
-    bytes[entry * 2 + 1] = 0;
-  }
-  bytes[Menu::Inventory::kLootInventoryTextEntries * 2] = glyph;
-  return bytes;
-}
-
 namespace Inventory = Menu::Inventory;
 namespace Framework = Menu::Framework;
 using Category = Items::ItemCategory;
@@ -92,7 +80,8 @@ enum class Call : std::uint8_t {
 class World final : public Inventory::InventoryTerminalHost {
  public:
   static constexpr std::size_t kTextStride = 256;
-  static constexpr std::size_t kTextKinds = 27;
+  static constexpr std::size_t kTextKinds =
+      static_cast<std::size_t>(TextId::kSortHint) + 1;
   static constexpr std::int64_t kFormattedText = 100000;
   Inventory::TerminalRuntime runtime;
   Input::PadState input;
@@ -108,6 +97,8 @@ class World final : public Inventory::InventoryTerminalHost {
   std::vector<std::uint8_t> formatted_text;
   std::array<int, 8> ready_values{};
   std::vector<std::int64_t> calls;
+  std::vector<std::string> labels;
+  std::vector<std::string> descriptions;
   std::size_t ready_position = 0;
   bool information_done = true;
   bool names_loaded = true;
@@ -206,7 +197,11 @@ class World final : public Inventory::InventoryTerminalHost {
                   std::span<const Framework::RowText> text,
                   std::span<const std::int32_t> flags) {
     Record(call, menu, text.size(), runtime.cursor_memory_enabled);
+    labels.clear();
+    descriptions.clear();
     for (std::size_t row = 0; row < text.size(); ++row) {
+      labels.emplace_back(text[row].name_id);
+      descriptions.emplace_back(text[row].help_id.value_or(""));
       calls.push_back(TextToken(text[row].name));
       calls.push_back(TextToken(text[row].description));
       calls.push_back(flags[row]);
@@ -257,11 +252,19 @@ class World final : public Inventory::InventoryTerminalHost {
   }
   Framework::MenuRow& SetItemsTitle(
       const Framework::RowPlacement& placement) override {
-    return SetRow(placement, Text(TextId::kItemsTitle, 0));
+    return PlaceRow(placement, kFormattedText - 1);
+  }
+  Framework::MenuRow& SetCategoryTitle(const Framework::RowPlacement& placement,
+                                       Category category) override {
+    return PlaceRow(placement, kFormattedText - 2 - static_cast<int>(category));
   }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                              std::span<const std::uint8_t> text) override {
-    const auto token = TextToken(text);
+    return PlaceRow(placement, TextToken(text), text);
+  }
+  Framework::MenuRow& PlaceRow(const Framework::RowPlacement& placement,
+                               std::int64_t token,
+                               std::span<const std::uint8_t> text = {}) {
     Record(Call::kSetRow, placement.row, placement.x, placement.y, placement.w,
            placement.background_width, token);
     if (token == -1) {

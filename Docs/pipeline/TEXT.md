@@ -160,18 +160,7 @@ uses `text.menu.status.*` for stat, defense, equipment and effect text. Its limb
 template takes `limb` and `condition`, selected by `LiveLimbCondition`. Both views
 own layouts, not pointers into the original programs.
 
-`menu-text` imports `text.menu.score.choice.*` for the four `UpdateTopMenu` pages.
-Keep `reserved` blank: there is no fifth page. [Score records](../../Native/Content/include/Content/ScoreText.hpp)
-pair `text.score.{title,stat,trial}.*` names with `.help`. Preserve leading spaces
-when editing. `locked` IDs are separate from unlocked records and from bestiary text.
-The record lists render these IDs directly; statistics share space with the numeric
-value but keep independent scrolling per heading. See [rank labels](ENDING_RESULTS.md).
-
-[Setup](../../Native/Content/include/Content/SetupText.hpp) imports all of `MENU12.BIN`
-as `text.setup.*`. `attach.weapon.slots` and `attach.shield.slots` take `{value:slot-count}`
-from the selected equipment row. Keep the two reserved fields blank. `repair.complete`
-waits for input; its arrow belongs to the view. No part of Setup's catalog comes from
-the shared ITEMNAME/ITEMHELP request.
+See [menu text roles](MENU_TEXT.md) for Score, Setup, inventory, loot, Options and Rename.
 
 #### Shared publication
 

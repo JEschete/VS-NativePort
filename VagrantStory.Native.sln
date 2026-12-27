@@ -126,6 +126,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "pipeline", "pipeline", "{87
 		Docs\pipeline\ITEM_DEFINITIONS.md = Docs\pipeline\ITEM_DEFINITIONS.md
 		Docs\pipeline\LEARNING_COLD_READ.md = Docs\pipeline\LEARNING_COLD_READ.md
 		Docs\pipeline\MANIFEST_AND_TRACKING.md = Docs\pipeline\MANIFEST_AND_TRACKING.md
+		Docs\pipeline\MENU_TEXT.md = Docs\pipeline\MENU_TEXT.md
 		Docs\pipeline\MODEL_GEOMETRY.md = Docs\pipeline\MODEL_GEOMETRY.md
 		Docs\pipeline\MODEL_READERS.md = Docs\pipeline\MODEL_READERS.md
 		Docs\pipeline\OUTPUT_AND_TABLES.md = Docs\pipeline\OUTPUT_AND_TABLES.md

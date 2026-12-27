@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "Content/SettingsText.hpp"
 #include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Sounds.hpp"
@@ -28,9 +29,6 @@ inline constexpr std::size_t kNameBytes = 24;
 using WeaponName = std::array<std::uint8_t, kNameBytes>;
 [[nodiscard]] std::expected<WeaponName, std::string> DefaultWeaponName(
     const Content::NativeTextCatalog& catalog, std::string_view id);
-// _renderRenameMenuStrings (21A0.c): halfword offsets, the strings, then the
-// character grid.
-inline constexpr std::size_t kMenuStringHalfwords = 208;
 // _frameControllerActionAnimationCounters.
 inline constexpr std::size_t kActionCounters = 8;
 // The command SetCommandHighlight takes to clear the command column.
@@ -72,8 +70,7 @@ struct State {
   std::uint8_t row = 0;
   std::uint8_t position = 0;
   WeaponName confirmed_name{};
-  // The temporary name referenced while formatting the confirmation prompt.
-  std::array<std::uint8_t, kNameBytes + 1> prompt_name{};
+  std::optional<Content::RenameKeyboard> keyboard;
   // vs_menu8_execRename's: the weapon, the frame's visibility and slide.
   Items::ItemHandle weapon{};
   bool show_interface = false;
@@ -112,8 +109,7 @@ class Host {
  public:
   virtual ~Host() = default;
   virtual void Refuse(std::string_view what) = 0;
-  // _renderRenameMenuStrings as bytes.
-  [[nodiscard]] virtual std::span<const std::uint8_t> MenuStrings() = 0;
+  [[nodiscard]] virtual const Content::NativeTextCatalog* TextCatalog() = 0;
   [[nodiscard]] virtual Framework::Buttons Input() = 0;
   virtual void PlaySound(MenuSound sound) = 0;
   // An effect of the menu sound group (the accepted name's).
@@ -135,9 +131,10 @@ class Host {
   [[nodiscard]] virtual int DrawCursor(int step, std::uint32_t position) = 0;
   [[nodiscard]] virtual int DrawMainMenuCursor(int step, int position) = 0;
 
-  virtual Framework::MenuRow& SetMenuItem(
-      const Framework::RowPlacement& placement,
-      std::span<const std::uint8_t> text) = 0;
+  virtual Framework::MenuRow& SetNameRow(
+      const Framework::RowPlacement& placement) = 0;
+  [[nodiscard]] virtual Framework::MenuRow* SetChoice(
+      const Framework::RowPlacement& placement, std::string_view id) = 0;
   [[nodiscard]] virtual Framework::MenuRow& MenuItem(int row) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void FlyOutRowRight(int row) = 0;
@@ -148,8 +145,7 @@ class Host {
   virtual void DismissInformationBox() = 0;
   virtual void InitializeInformationBox() = 0;
   // The caution box with the prompt formatted around the name.
-  virtual void ShowConfirmPrompt(std::span<const std::uint8_t> name,
-                                 std::span<const std::uint8_t> prompt) = 0;
+  [[nodiscard]] virtual bool ShowConfirmPrompt(const WeaponName& name) = 0;
   virtual void DismissConfirmPrompt() = 0;
   // vs_battle_menuState.currentMenu = 13: back to the weapon's menu.
   virtual void ReturnToMenu() = 0;

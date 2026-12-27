@@ -22,6 +22,8 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxTextLive.hpp"
+#include "Render/GameFont.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "State/StateFlags.hpp"
 
 namespace VS::Menu {
@@ -205,6 +207,15 @@ namespace {
 void ShowBoundInformation(bool visible) {
   auto box = ReadLiveTextBox(kInformationTextBox);
   if (visible) {
+    if (const auto* help = LiveInformationHelp();
+        help && box.flags.kind ==
+                    static_cast<std::uint8_t>(TextBoxKind::kInformation)) {
+      constexpr int kLine = Render::kVariableFontCellSize + 1;
+      auto layout = InformationTextBoxLayout(box.flags.frame_shape);
+      const int rows = (static_cast<int>(help->height) + kLine - 1) / kLine;
+      layout.line_count += std::max(0, rows - 2);
+      if (layout.line_count != box.line_count) InitTextBox(box, layout);
+    }
     LiveTextBoxHost host;
     box.flags.speaker_texture = kNoTextBoxSpeaker;
     StartTextBoxText(box, host, nullptr);
@@ -216,6 +227,14 @@ void ShowBoundInformation(bool visible) {
   WriteLiveTextBox(kInformationTextBox, box);
 }
 }  // namespace
+
+std::expected<void, std::string> ShowLiveInformationItem(
+    std::string_view id, std::string_view definition,
+    std::span<const Content::TextToken> weapon_name) {
+  auto bound = BindLiveInformationItem(id, definition, weapon_name);
+  ShowBoundInformation(bound.has_value());
+  return bound;
+}
 
 std::expected<void, std::string> ShowLiveInformationText(
     std::string_view id, const Content::NativeText& tokens) {

@@ -74,14 +74,12 @@ enum class Call : std::uint8_t {
 class World final : public loot::LootTerminalHost {
  public:
   static constexpr std::size_t kTextStride = 16;
-  static constexpr std::size_t kTextKinds = 7;
   static constexpr std::int32_t kWeaponNameToken = 20000;
   loot::LootTerminalRuntime runtime;
   loot::LootTerminalWorkspace workspace{loot_support::Model()};
   Items::InventoryModel ashley = loot_support::Model();
   Input::PadState input;
   std::array<Framework::MenuRow, Framework::kRowCount> menu_rows{};
-  std::array<std::uint8_t, kTextStride * kTextKinds> texts{};
   std::array<std::int32_t, 4> ready_values{1, 1, 1, 1};
   std::array<std::int32_t, 11> animation{};
   std::array<std::int32_t, 7> counts{};
@@ -132,14 +130,6 @@ class World final : public loot::LootTerminalHost {
         static_cast<std::int64_t>(values)...};
     calls.insert(calls.end(), record.begin(), record.end());
   }
-  std::int64_t TextToken(std::span<const std::uint8_t> text) const {
-    for (std::size_t offset = 0; offset < texts.size(); ++offset) {
-      if (text.data() == &texts[offset]) {
-        return static_cast<std::int64_t>(offset);
-      }
-    }
-    return -1;
-  }
   loot::LootTerminalRuntime& Runtime() override { return runtime; }
   loot::LootTerminalWorkspace& Workspace() override {
     if (!active_workspace) Refuse("missing test loot workspace");
@@ -156,11 +146,6 @@ class World final : public loot::LootTerminalHost {
            0;
   }
   bool InformationDone() override { return information_done; }
-  std::span<const std::uint8_t> Text(TextId text, std::int32_t index) override {
-    const auto offset = static_cast<std::size_t>(text) * kTextStride + index;
-    if (offset >= texts.size()) Refuse("text outside fixture");
-    return std::span(texts).subspan(offset, 1);
-  }
   Framework::MenuRow& Row(std::int32_t row) override {
     if (row < 0 || static_cast<std::size_t>(row) >= menu_rows.size()) {
       Refuse("row outside fixture");
@@ -170,16 +155,17 @@ class World final : public loot::LootTerminalHost {
   }
   Framework::MenuRow& SetItemsTitle(
       const Framework::RowPlacement& placement) override {
-    return SetRow(placement, Text(TextId::kItemsTitle, 0));
+    return SetRow(placement, TextId::kItemsTitle, 0);
   }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
-                             std::span<const std::uint8_t> text) override {
+                             TextId text, std::int32_t index) override {
     if (placement.row < 0 ||
         static_cast<std::size_t>(placement.row) >= menu_rows.size()) {
       Refuse("row placement outside fixture");
     }
     Record(Call::kSetRow, placement.row, placement.x, placement.y, placement.w,
-           placement.background_width, TextToken(text));
+           placement.background_width,
+           static_cast<std::size_t>(text) * kTextStride + index);
     return menu_rows[static_cast<std::size_t>(placement.row)];
   }
   void SetWeaponName(Items::ItemHandle item) override {
@@ -188,10 +174,9 @@ class World final : public loot::LootTerminalHost {
   void InitializeInformation(bool caution) override {
     Record(Call::kInitInfo, caution);
   }
-  bool SetInformation(std::span<const std::uint8_t> text,
-                      std::string_view definition) override {
+  bool SetInformation(TextId text, std::string_view definition) override {
     prompt_item = definition;
-    Record(Call::kInformation, TextToken(text));
+    Record(Call::kInformation, static_cast<std::size_t>(text) * kTextStride);
     return prompt_available;
   }
   void DismissInformation() override { Record(Call::kDismissInfo); }

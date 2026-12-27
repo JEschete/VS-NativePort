@@ -1,5 +1,9 @@
+#include <string>
+#include <vector>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/MenuText.hpp"
 #include "Menu/InventoryTerminalWorld.hpp"
 
 namespace {
@@ -114,12 +118,18 @@ TEST_CASE(
   Inventory::InventoryNavigationState state{.step = 1};
   REQUIRE(Inventory::UpdateItemList(
               state, world, Inventory::ItemRowsContext::kItemMenu) == 0);
+  REQUIRE(world.labels ==
+          std::vector<std::string>{"text.inventory.manage.equip",
+                                   "text.inventory.manage.setup"});
   const auto item_calls = world.calls;
   world.calls.clear();
   state.step = 1;
   REQUIRE(Inventory::UpdateItemList(state, world,
                                     Inventory::ItemRowsContext::kLoot) == 0);
   REQUIRE(item_calls != world.calls);
+  CHECK(world.labels == std::vector<std::string>{"text.loot.manage.equip",
+                                                 "text.loot.manage.setup"});
+  CHECK(world.descriptions.back() == "text.loot.manage.setup.help");
   REQUIRE_FALSE(world.rows_active);
 }
 
@@ -160,27 +170,27 @@ TEST_CASE("F02597 parent search replaces the whole remembered cursor",
 
 TEST_CASE("F02597 MENUB text owns valid input and retains it after refusal",
           "[menu-inventory-terminal][F02597]") {
-  Inventory::LootInventoryText text;
-  std::array<std::uint8_t, Inventory::kLootInventoryTextBytes> source{};
-  source.fill(0xE7);
-  for (std::size_t entry = 0; entry < Inventory::kLootInventoryTextEntries;
-       ++entry) {
-    source[entry * 2] = Inventory::kLootInventoryTextEntries;
-    source[entry * 2 + 1] = 0;
+  VS::Content::NativeTextCatalog text;
+  for (const auto id : VS::Content::kLootTextIds) {
+    const auto message = id.starts_with("text.loot.reserved.") ? ""
+                         : id == "text.loot.leave.protected" ||
+                                 id == "text.loot.disassemble.confirm" ||
+                                 id == "text.loot.organize.confirm"
+                             ? "{value:item}"
+                             : "Label";
+    const auto tokens = VS::Content::ParseNativeText(message, id);
+    if (!tokens) FAIL(tokens.error());
+    text.strings.emplace(id, *tokens);
   }
-  REQUIRE(Inventory::BindLootInventoryText(text, source));
-  const auto saved = text.bytes;
-  source[0] = 0;
-  REQUIRE_FALSE(Inventory::BindLootInventoryText(text, source));
-  REQUIRE(text.bytes == saved);
-  REQUIRE_FALSE(
-      Inventory::BindLootInventoryText(text, std::span(source).first(63)));
-  REQUIRE(text.bytes == saved);
-  source = saved;
-  std::fill(source.begin() + Inventory::kLootInventoryTextEntries * 2,
-            source.end(), std::uint8_t{0});
-  REQUIRE_FALSE(Inventory::BindLootInventoryText(text, source));
-  REQUIRE(text.bytes == saved);
+  REQUIRE(VS::Content::ValidateLootText(text));
+  auto invalid = text;
+  invalid.strings.erase("text.loot.choice.no");
+  CHECK_FALSE(VS::Content::ValidateLootText(invalid));
+  invalid = text;
+  invalid.strings.at("text.loot.leave.protected") =
+      text.strings.at("text.loot.choice.yes");
+  CHECK_FALSE(VS::Content::ValidateLootText(invalid));
+  CHECK(VS::Content::ValidateLootText(text));
 }
 
 TEST_CASE("F02553 refuses an unmapped misc action and releases its row storage",

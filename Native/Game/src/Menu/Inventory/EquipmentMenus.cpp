@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
+#include "Content/InventoryText.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Inventory/EquipmentRows.hpp"
 
@@ -63,7 +65,7 @@ constexpr RowPlacement kTitlePlacement{
     .background_width = 8,
 };
 // VS_menuText_OFFSET_equip: "Equip".
-constexpr std::uint16_t kTitleText = 53;
+constexpr std::string_view kTitleText = "text.inventory.manage.equip";
 constexpr std::int16_t kTitleTarget = 180;
 constexpr RowPlacement kHintPlacement{
     .row = 31,
@@ -200,16 +202,16 @@ void CloseSlotMenu(EquipmentMenusHost& host, const SlotMenuRules& rules) {
   host.UpdatePrimaryStatPanel(kClosePrimaryPanel);
 }
 
-// _menuText's "none" name and description; nullopt outside the table.
+// Both labels must be present before any rows change.
 struct NoneText {
-  std::uint16_t name = 0;
-  std::uint16_t description = 0;
+  std::string_view name;
+  std::string_view description;
 };
 [[nodiscard]] std::optional<NoneText> ReadNoneText(EquipmentMenusHost& host) {
-  const NoneText text{.name = host.MenuTextEntry(kNoneNameIndex),
-                      .description = host.MenuTextEntry(kNoneDescriptionIndex)};
-  if (text.name >= kEquipmentMenuTextEntries ||
-      text.description >= kEquipmentMenuTextEntries) {
+  const NoneText text{
+      .name = Content::kInventoryTextIds.at(kNoneNameIndex),
+      .description = Content::kInventoryTextIds.at(kNoneDescriptionIndex)};
+  if (!host.HasText(text.name) || !host.HasText(text.description)) {
     return std::nullopt;
   }
   return text;
@@ -771,12 +773,11 @@ void UpdateSubMenu(EquipmentMenuState& state, EquipmentMenusHost& host) {
   if (row < 0 || row >= static_cast<std::int32_t>(kEquipmentTopRows)) {
     return false;
   }
-  const std::uint16_t hint =
-      host.MenuTextEntry(kHintTextIndex + static_cast<std::size_t>(row));
-  if (hint >= kEquipmentMenuTextEntries) {
-    return false;
-  }
-  host.SetMenuItem(kHintPlacement, hint).selected = 1;
+  const auto hint = Content::kInventoryTextIds.at(
+      kHintTextIndex + static_cast<std::size_t>(row));
+  auto* title = host.SetMenuItem(kHintPlacement, hint);
+  if (!title) return false;
+  title->selected = 1;
   return true;
 }
 }  // namespace
@@ -797,10 +798,11 @@ std::optional<std::int32_t> UpdateEquipmentMenu(EquipmentMenuState& state,
       if (!host.RowsIdle()) {
         break;
       }
-      MenuRow& title = host.SetMenuItem(kTitlePlacement, kTitleText);
-      title.state = RowState::kSlideX;
-      title.target0 = kTitleTarget;
-      title.selected = 1;
+      auto* title = host.SetMenuItem(kTitlePlacement, kTitleText);
+      if (!title) return std::nullopt;
+      title->state = RowState::kSlideX;
+      title->target0 = kTitleTarget;
+      title->selected = 1;
       state.step = static_cast<std::uint8_t>(EquipmentMenuStep::kInitMenu);
       [[fallthrough]];
     }

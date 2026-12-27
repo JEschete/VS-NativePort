@@ -52,9 +52,6 @@ constexpr std::int32_t kListOpen = -1;
 constexpr std::int32_t kListBack = -2;
 constexpr std::int32_t kListQuit = -3;
 // _menuText's halfword offsets the fake host serves for "none" and hints.
-constexpr std::uint16_t kNoneName = 300;
-constexpr std::uint16_t kNoneDescription = 310;
-constexpr std::uint16_t kFirstHint = 400;
 constexpr int kRowTypeShift = 9;
 constexpr std::array<std::int32_t, inv::kEquipmentTopRows> kTopRowTypes{
     0x78, 0x79, 0x69, 0x6A, 0x68, 0x6D, 0x6B, 0x7A,
@@ -131,7 +128,7 @@ class FakeHost final : public inv::EquipmentMenusHost {
   std::optional<inv::HeldBlade> held = inv::HeldBlade{};
   std::array<bool, 11> two_handed{};
   bool rows_idle = true;
-  std::array<std::uint16_t, inv::kEquipmentMenuTextEntries> menu_text{};
+  std::string_view missing;
   std::int32_t selected_choice = kListOpen;
   std::optional<item::ItemHandle> highlighted_item;
   // The list's input moves the highlight here.
@@ -147,13 +144,7 @@ class FakeHost final : public inv::EquipmentMenusHost {
   std::int32_t dispatch_result = 0;
 
   explicit FakeHost(std::uint16_t capacity = 0)
-      : inventory(MenuInventory(capacity)) {
-    menu_text[20] = kNoneName;
-    menu_text[21] = kNoneDescription;
-    for (std::uint16_t row = 0; row < inv::kEquipmentTopRows; ++row) {
-      menu_text[12U + row] = static_cast<std::uint16_t>(kFirstHint + row);
-    }
-  }
+      : inventory(MenuInventory(capacity)) {}
 
   item::ItemHandle Item(EquipmentTable table, std::int32_t slot) {
     const auto value = ItemAt(table, slot);
@@ -293,12 +284,13 @@ class FakeHost final : public inv::EquipmentMenusHost {
     return two_handed.at(category);
   }
   bool RowsIdle() override { return rows_idle; }
-  void SetRowText(std::int32_t row, std::uint16_t name,
-                  std::uint16_t description) override {
-    Log("text", {row, name, description});
+  void SetRowText(std::int32_t row, std::string_view name,
+                  std::string_view description) override {
+    calls.push_back("text " + std::to_string(row) + " " + std::string(name) +
+                    " " + std::string(description));
   }
-  std::uint16_t MenuTextEntry(std::size_t index) override {
-    return menu_text.at(index);
+  bool HasText(std::string_view id) override {
+    return !id.empty() && id != missing;
   }
   std::int32_t FormatRow(EquipmentTable table, std::int32_t slot,
                          std::int32_t row) override {
@@ -370,11 +362,13 @@ class FakeHost final : public inv::EquipmentMenusHost {
     }
     return false;
   }
-  fw::MenuRow& SetMenuItem(const fw::RowPlacement& placement,
-                           std::uint16_t text) override {
+  fw::MenuRow* SetMenuItem(const fw::RowPlacement& placement,
+                           std::string_view text) override {
+    if (!HasText(text)) return nullptr;
     Log("item", {placement.row, placement.x, placement.y, placement.w,
-                 placement.background_width, text});
-    return items.emplace_back();
+                 placement.background_width});
+    calls.back() += " " + std::string(text);
+    return &items.emplace_back();
   }
   void CreateTopRows(
       std::span<const std::int32_t, inv::kEquipmentTopRows> flags,
@@ -500,7 +494,9 @@ TEST_CASE("Accessory menu shows none without a worn accessory",
   inv::AccessoryMenuState state{};
   CHECK(inv::UpdateAccessoryMenu(state, host, 0) == 0);
   CHECK(host.calls ==
-        Calls{"count 4", "text 0 300 310", "format 2 0 1", "rows 2"});
+        Calls{"count 4",
+              "text 0 text.inventory.equip.none text.inventory.equip.none.help",
+              "format 2 0 1", "rows 2"});
   CHECK(host.choice_flags == std::vector{1, ChoiceFlags(kArmor, 0)});
 }
 
@@ -700,7 +696,9 @@ TEST_CASE("Weapon menu shows none when the held weapon is unlisted",
   inv::WeaponMenuState state{};
   CHECK(inv::UpdateWeaponMenu(state, host, 0) == 0);
   CHECK(host.calls ==
-        Calls{"count 0", "text 0 300 310", "format 0 0 1", "rows 2"});
+        Calls{"count 0",
+              "text 0 text.inventory.equip.none text.inventory.equip.none.help",
+              "format 0 0 1", "rows 2"});
   CHECK(host.choice_flags == std::vector{1, ChoiceFlags(kWeapons, 0)});
 }
 
@@ -1262,7 +1260,9 @@ TEST_CASE("Dispatch refuses rows outside the menu and unbound handlers",
 [[nodiscard]] Calls NoneTexts() {
   Calls calls;
   for (int row = 0; row < 8; ++row) {
-    calls.push_back("text " + std::to_string(row) + " 300 310");
+    calls.push_back(
+        "text " + std::to_string(row) +
+        " text.inventory.equip.none text.inventory.equip.none.help");
   }
   return calls;
 }
@@ -1284,9 +1284,12 @@ TEST_CASE("Equipment menu shows the title then builds the top rows",
   inv::EquipmentMenuState state{};
   CHECK(inv::UpdateEquipmentMenu(state, host, 0) == 0);
   CHECK(state.step == 2);
-  CHECK(host.calls ==
-        Join(Join({"item 31 320 18 126 8 53", "icon 1"}, NoneTexts()),
-             {"top rows 102708", "item 31 180 18 140 8 403"}));
+  CHECK(
+      host.calls ==
+      Join(Join({"item 31 320 18 126 8 text.inventory.manage.equip", "icon 1"},
+                NoneTexts()),
+           {"top rows 102708",
+            "item 31 180 18 140 8 text.inventory.equip.left-arm"}));
   REQUIRE(host.items.size() == 2);
   CHECK(host.items[0].state == fw::RowState::kSlideX);
   CHECK(host.items[0].target0 == 180);
@@ -1313,7 +1316,8 @@ TEST_CASE("Equipment menu top rows follow exclusive native placement",
   CHECK(host.calls ==
         Join(Join({"icon 1"}, NoneTexts()),
              {"format 0 2 0", "format 1 4 1", "format 2 3 2", "format 2 6 6",
-              "format 2 7 7", "top rows 102708", "item 31 180 18 140 8 400"}));
+              "format 2 7 7", "top rows 102708",
+              "item 31 180 18 140 8 text.inventory.equip.weapon"}));
   const std::array expected{FormatFlags(kWeapons, 2) | (0x78 << kRowTypeShift),
                             FormatFlags(kShields, 4) | (0x79 << kRowTypeShift),
                             FormatFlags(kArmor, 3) | (0x69 << kRowTypeShift),
@@ -1413,7 +1417,7 @@ TEST_CASE("Equipment menu shows the highlighted row's hint",
   host.highlighted_row = 5;
   inv::EquipmentMenuState state{.step = 2};
   CHECK(inv::UpdateEquipmentMenu(state, host, 0) == 0);
-  CHECK(host.calls == Calls{"item 31 180 18 140 8 405"});
+  CHECK(host.calls == Calls{"item 31 180 18 140 8 text.inventory.equip.body"});
   REQUIRE(host.items.size() == 1);
   CHECK(host.items[0].selected == 1);
   CHECK(state.step == 2);
@@ -1426,7 +1430,8 @@ TEST_CASE("Equipment menu plays the invalid sound for Square",
   host.square = true;
   inv::EquipmentMenuState state{.step = 2};
   CHECK(inv::UpdateEquipmentMenu(state, host, 0) == 0);
-  CHECK(host.calls == Calls{"invalid", "item 31 180 18 140 8 400"});
+  CHECK(host.calls ==
+        Calls{"invalid", "item 31 180 18 140 8 text.inventory.equip.weapon"});
   host.calls.clear();
   host.square = false;
   CHECK(inv::UpdateEquipmentMenu(state, host, 0) == 0);
@@ -1454,12 +1459,12 @@ TEST_CASE("Equipment menu refuses hint and none texts past the menu",
           "[equipment-menus]") {
   inv::EquipmentMenuState state{.selected_row = 4, .step = 2};
   FakeHost hint;
-  hint.menu_text[12] = inv::kEquipmentMenuTextEntries;
+  hint.missing = "text.inventory.equip.weapon";
   CHECK_FALSE(inv::UpdateEquipmentMenu(state, hint, 0).has_value());
   CHECK(hint.items.empty());
 
   FakeHost none;
-  none.menu_text[21] = inv::kEquipmentMenuTextEntries;
+  none.missing = "text.inventory.equip.none.help";
   inv::EquipmentMenuState building{.step = 1};
   CHECK_FALSE(inv::UpdateEquipmentMenu(building, none, 0).has_value());
   CHECK(building.step == 1);
@@ -1495,8 +1500,6 @@ struct MenuGlobals {
       VS::Menu::Inventory::equipmentChoices};
   detail::ValueRestore<fw::ItemText*> items{VS::Menu::Inventory::itemsText};
   detail::ValueRestore<std::uint8_t> load{VS::Content::objectDataLoadStep};
-  detail::ArrayRestore<std::uint16_t, std::size(VS::Menu::Inventory::menuText)>
-      text{VS::Menu::Inventory::menuText};
   detail::ArrayRestore<std::uint8_t, VS::Menu::Framework::kWeaponHandCategories>
       hands{VS::Menu::Framework::BladeCategoryHands().data()};
 

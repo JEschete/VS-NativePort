@@ -26,8 +26,6 @@ constexpr int kNoSelection = -1;
 constexpr int kCancel = -2;
 constexpr int kLeaveForBattle = -3;
 constexpr int kRememberedRow = 3;
-constexpr std::uint16_t kFirstTextOffset = 100;
-constexpr std::size_t kTextIndexes = 60;
 
 std::uint8_t StepByte(Step step) { return static_cast<std::uint8_t>(step); }
 
@@ -41,8 +39,7 @@ struct CreatedRows {
 
 class FakeHost final : public options::Host {
  public:
-  std::vector<std::uint16_t> strings =
-      std::vector<std::uint16_t>(options::kMenuStringHalfwords);
+  std::string_view missing;
   bool rows_idle = true;
   int selected_row = kNoSelection;
   int highlighted_row = 0;
@@ -63,14 +60,8 @@ class FakeHost final : public options::Host {
   std::vector<VS::Input::SoundOutput> sound_outputs;
   std::vector<int> vibrations;
 
-  FakeHost() {
-    for (std::size_t i = 0; i < kTextIndexes; ++i) {
-      strings[i] = static_cast<std::uint16_t>(kFirstTextOffset + i);
-    }
-  }
-
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
-  std::span<const std::uint16_t> MenuStrings() override { return strings; }
+  bool HasText(std::string_view id) override { return id != missing; }
   bool RowsIdle() override { return rows_idle; }
   void CreateRows(int row_count, int row_info,
                   std::span<const options::RowText> texts,
@@ -165,8 +156,8 @@ TEST_CASE("Options opens nine settings rows",
   const CreatedRows& rows = fixture.host.created[0];
   CHECK(rows.count == 9);
   CHECK(rows.row_info == 0x145);
-  CHECK(rows.texts[0].name == kFirstTextOffset);
-  CHECK(rows.texts[8].description == kFirstTextOffset + 17);
+  CHECK(rows.texts[0].name_id == "text.options.simple-map");
+  CHECK(rows.texts[8].help_id == "text.options.vibration.help");
 }
 
 TEST_CASE("Options settings rows grey a disabled Puzzle Mode",
@@ -177,7 +168,7 @@ TEST_CASE("Options settings rows grey a disabled Puzzle Mode",
   fixture.Run(Step::kInit);
   REQUIRE(fixture.host.created.size() == 1);
   const CreatedRows& rows = fixture.host.created[0];
-  CHECK(rows.texts[6].description == 999);
+  CHECK(rows.texts[6].help_id == "text.options.puzzle-mode.disabled.help");
   CHECK(rows.row_types[6] == 1);
   CHECK(rows.row_types[5] == 0);
   // Reopening the list remembers the cursor while the rows are made.
@@ -236,8 +227,8 @@ TEST_CASE("Options choice reads its rows and marks the current value",
   const CreatedRows& rows = fixture.host.created[0];
   CHECK(rows.count == 2);
   CHECK(rows.row_info == 0x247);
-  CHECK(rows.texts[0].name == kFirstTextOffset + 26);
-  CHECK(rows.texts[1].description == kFirstTextOffset + 29);
+  CHECK(rows.texts[0].name_id == "text.options.ability-timing.on");
+  CHECK(rows.texts[1].help_id == "text.options.ability-timing.off.help");
   CHECK(rows.row_types == std::vector<std::int32_t>{4, 0});
 }
 
@@ -398,15 +389,13 @@ TEST_CASE("Options shows the caution box over a disabled Puzzle Mode row",
 TEST_CASE("Options refuses row texts outside its string table",
           "[menu-files][menu][menu-options]") {
   OptionsFixture fixture;
-  fixture.host.strings.resize(12);
+  fixture.host.missing = "text.options.puzzle-mode.help";
   CHECK(fixture.Run(Step::kInit) == framework::ScreenOutcome::kRunning);
   CHECK(fixture.step == StepByte(Step::kInit));
   CHECK(fixture.host.created.empty());
   REQUIRE(fixture.host.refusals.size() == 1);
-  CHECK(fixture.host.refusals[0].find("outside the 12-halfword") !=
-        std::string::npos);
-  fixture.host.strings.assign(options::kMenuStringHalfwords, 0);
-  fixture.host.strings[20] = 2000;
+  CHECK(fixture.host.refusals[0].contains(fixture.host.missing));
+  fixture.host.missing = "text.options.simple-map.frame";
   fixture.host.selected_row = 0;
   fixture.Run(Step::kHandleInput);
   fixture.host.selected_row = kNoSelection;

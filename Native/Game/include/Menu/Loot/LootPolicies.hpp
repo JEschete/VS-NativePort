@@ -186,14 +186,14 @@ class PromptHost {
   PromptHost& operator=(PromptHost&&) = delete;
   virtual ~PromptHost() = default;
 
-  virtual Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
-                                     PromptText text) = 0;
+  [[nodiscard]] virtual Framework::MenuRow* SetRow(
+      const Framework::RowPlacement& placement, PromptText text) = 0;
   [[nodiscard]] virtual Framework::MenuRow& Row(int row) = 0;
   // vs_mainMenu_initInformationTextBox(1).
   virtual void InitInformationTextBox() = 0;
   virtual void InitInformationBox() = 0;
-  virtual void ShowInformation(PromptText text,
-                               std::string_view definition) = 0;
+  [[nodiscard]] virtual bool ShowInformation(PromptText text,
+                                             std::string_view definition) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void FlyOutRight(int row) = 0;
   virtual void DismissInformationBox() = 0;

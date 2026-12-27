@@ -21,17 +21,6 @@ inline constexpr std::size_t kDiscardTemplateBytes = 12;
 inline constexpr auto kDiscardInitialText = std::to_array<std::uint8_t>(
     {0xFA, 0x30, 0, 0, 0, 0xA1, 0, 0, 0, 0xE7, 0, 0});
 inline constexpr std::size_t kInventoryActionSlots = 8;
-inline constexpr std::size_t kLootInventoryTextBytes = 644;
-inline constexpr std::size_t kLootInventoryTextEntries = 31;
-
-struct LootInventoryText {
-  std::array<std::uint8_t, kLootInventoryTextBytes> bytes{};
-  bool loaded = false;
-};
-// MENUB's own encoded text table, never MENU3's similarly named global.
-// Invalid input leaves the previous owned asset intact.
-[[nodiscard]] bool BindLootInventoryText(LootInventoryText& asset,
-                                         std::span<const std::uint8_t> bytes);
 
 enum class TerminalSound : std::uint8_t {
   kSelect,
@@ -41,7 +30,7 @@ enum class TerminalSound : std::uint8_t {
   kDiscard,
 };
 
-// Names in the three owned text assets, not pointers into an overlay.
+// ITEMHELP roles and the two catalog-backed item-use restrictions.
 enum class TerminalText : std::uint8_t {
   kSortName,
   kSortDescription,
@@ -49,8 +38,6 @@ enum class TerminalText : std::uint8_t {
   kDiscardPrompt,
   kQuantityPrompt,
   kNoItems,
-  kManage,
-  kTarnished,
   kUse,
   kUseDescription,
   kCannotUse,
@@ -67,9 +54,6 @@ enum class TerminalText : std::uint8_t {
   kCannotDiscard,
   kSort,
   kSortHint,
-  kItemsTitle,
-  kMiscTitle,
-  kCategoryTitle,
 };
 
 // MenuMemory's inventory_cursors: category 1..7 names an item category and 0
@@ -202,6 +186,8 @@ class InventoryTerminalHost {
   [[nodiscard]] virtual Framework::MenuRow& Row(std::int32_t row) = 0;
   [[nodiscard]] virtual Framework::MenuRow& SetItemsTitle(
       const Framework::RowPlacement& placement) = 0;
+  [[nodiscard]] virtual Framework::MenuRow& SetCategoryTitle(
+      const Framework::RowPlacement& placement, TerminalCategory category) = 0;
   [[nodiscard]] virtual Framework::MenuRow& SetRow(
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) = 0;

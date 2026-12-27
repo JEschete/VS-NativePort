@@ -17,7 +17,6 @@
 #include "Battle/Feedback.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/ActorAssetsLive.hpp"
-#include "Content/StringTables.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Event/ScriptVmLiveState.hpp"
@@ -27,20 +26,18 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/RenameLive.hpp"
-#include "Menu/RenameLiveState.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Textures.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::isendprim;
 using VS::Legacy::nextPrim;
 using VS::Legacy::P_TAG;
-
-namespace menu8_rename = VS::Content::text::menu8_prg::rename;
 
 namespace {
 struct ComparisonFixture {
@@ -66,6 +63,10 @@ struct ComparisonFixture {
 };
 
 struct EquipmentFixture {
+  VS::Render::ScopedLiveCompactFont compact{
+      VS::test_support::StockCompactFont()};
+  VS::Render::ScopedLiveVariableFont variable{
+      VS::test_support::StockFonts().advances};
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
@@ -146,9 +147,6 @@ struct RenameFrameFixture {
   VS::Menu::Rename::State state{};
   std::span<VS::Menu::Framework::MenuRow> saved_rows =
       VS::Menu::Framework::SessionWorkspace().rows;
-  decltype(std::to_array(
-      VS::Menu::Rename::renderRenameMenuStrings)) saved_strings =
-      std::to_array(VS::Menu::Rename::renderRenameMenuStrings);
   void* saved_table = VS::Render::legacyOrderingTables[0];
   std::array<VS::Menu::Framework::MenuRow, 40> rows{};
 
@@ -159,17 +157,9 @@ struct RenameFrameFixture {
     VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 24;
     VS::Render::FrameScratchpad().overlay_ordering_table =
         frame.ordering.data() + 8;
-    std::fill_n(VS::Menu::Rename::renderRenameMenuStrings, saved_strings.size(),
-                0xE7E7);
-    for (int index = menu8_rename::index::kOk;
-         index <= menu8_rename::index::kInsert; ++index) {
-      VS::Menu::Rename::renderRenameMenuStrings[index] = 150;
-    }
-    VS::Menu::Rename::renderRenameMenuStrings[150] = 0xE70A;
-    auto* grid = reinterpret_cast<unsigned char*>(
-        VS::Menu::Rename::renderRenameMenuStrings +
-        menu8_rename::offset::kCharTable);
-    std::fill_n(grid, 15 * 9, 10);
+    auto& keyboard = state.keyboard.emplace();
+    for (auto& command : keyboard.commands) command.push_back(10);
+    for (auto& row : keyboard.cells) row.fill(10);
     state.name.fill(VS::Core::TextCode::kSpace);
     state.name[0] = 10;
     state.selected_action = 0;
@@ -178,8 +168,6 @@ struct RenameFrameFixture {
   ~RenameFrameFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Render::legacyOrderingTables[0] = saved_table;
-    std::copy(saved_strings.begin(), saved_strings.end(),
-              VS::Menu::Rename::renderRenameMenuStrings);
   }
 
   std::vector<const std::uint32_t*> Packets() const {

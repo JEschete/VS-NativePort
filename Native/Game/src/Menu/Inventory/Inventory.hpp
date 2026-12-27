@@ -14,7 +14,6 @@
 #include "Menu/Inventory/ItemListRows.hpp"
 
 namespace VS::Menu::Inventory {
-inline constexpr std::size_t kMenuTextWords = 472;
 
 // Ashley's preview slide, MENU3.PRG and MENUB.PRG program state.
 [[nodiscard]] Framework::AshleyPreviewState& AshleyPreview();
@@ -52,6 +51,6 @@ extern std::int32_t itemsFirstRow;
 extern std::optional<Items::ItemHandle> equippedItem;
 extern std::vector<std::optional<Items::ItemHandle>> equipmentChoices;
 // decomp: menuTextTable (src/MENU/items0.h:120, MENU3.PRG's)
-extern std::uint16_t menuText[kMenuTextWords];
+// Inventory captions are resolved by role in Content/InventoryText.hpp.
 
 }  // namespace VS::Menu::Inventory

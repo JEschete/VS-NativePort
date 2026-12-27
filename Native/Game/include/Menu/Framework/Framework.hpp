@@ -316,6 +316,7 @@ struct MainMenuStatics {
   std::int32_t sub_menu_page = 0;
   std::int32_t sub_menu_row_count = 0;
   std::vector<ListTextIds> list_text{};
+  std::vector<ListTextIds> action_text{};
   std::uint8_t sub_menu_row_info = 0;
   std::uint8_t action_menu_state = 0;
   std::int32_t background_fade_step = 0;

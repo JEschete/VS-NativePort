@@ -111,8 +111,6 @@
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Magic.hpp"
 #include "Menu/Map.hpp"
-#include "Menu/OptionsLiveState.hpp"
-#include "Menu/RenameLiveState.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Menu/Status/ActorStatus.hpp"
@@ -1220,8 +1218,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Menu::BattleAbilities::
          battleAbilityMenuStrings},  // G01024
                                      // _battleAbilityMenuStrings
-    {"MENU/MENU3.PRG", 0x6BB8, 944u, &VS::Menu::Inventory::menuText,
-     sizeof VS::Menu::Inventory::menuText},  // G01068 _menuText
     {"MENU/MENU5.PRG", 0x5BFC, 564u, &VS::Menu::map::mapNames,
      sizeof VS::Menu::map::mapNames},  // G01228 _mapNames
     {"MENU/MENU5.PRG", 0x5E30, 640u, &VS::Menu::map::connectingMaps,
@@ -1230,11 +1226,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Menu::map::doors},  // G01218 _doors
     {"MENU/MENU7.PRG", 0x81B0, 1790u, &VS::Menu::Files::containerStrings,
      sizeof VS::Menu::Files::containerStrings},  // G01269 _containerStrings
-    {"MENU/MENU8.PRG", 0x2D58, 2140u, &VS::Menu::Options::menuStrings,
-     sizeof VS::Menu::Options::menuStrings},  // G01393 _menuStrings
-    {"MENU/MENU8.PRG", 0x35B4, 416u, &VS::Menu::Rename::renderRenameMenuStrings,
-     sizeof VS::Menu::Rename::
-         renderRenameMenuStrings},  // G01396 _renderRenameMenuStrings
     {"MENU/MENUD.PRG", 0x6D2C, 1380u, &VS::Menu::container::menuText,
      sizeof VS::Menu::container::menuText},  // G01739 _menuText
     {"SLUS_010.40", 0x1FD48, sizeof VS::Audio::Driver::recentTickCostTotal,

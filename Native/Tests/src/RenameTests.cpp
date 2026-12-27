@@ -38,9 +38,6 @@ constexpr std::uint32_t kCross = 0x40;
 constexpr std::uint32_t kSquare = 0x80;
 constexpr std::uint32_t kUp = 0x1000;
 constexpr std::uint32_t kDown = 0x4000;
-// _renderRenameMenuStrings: the option texts' offsets and the grid.
-constexpr std::size_t kOptionTextOffset = 150;
-constexpr std::size_t kGridByte = 108;
 constexpr std::uint8_t kGridGlyph = 0x21;
 constexpr VS::Items::ItemHandle kWeapon = {
     .table = VS::Items::InventoryTable::kWeapon,
@@ -71,8 +68,7 @@ class FakeQueue final : public VS::Render::PacketQueue {
 
 class FakeHost final : public rename::Host {
  public:
-  std::vector<std::uint8_t> strings =
-      std::vector<std::uint8_t>(rename::kMenuStringHalfwords * 2);
+  std::vector<std::string> choices;
   framework::Buttons buttons{};
   bool rows_idle = true;
   std::array<std::uint8_t, 16> animation_steps{0,  4,  8,  12, 16, 20,
@@ -104,27 +100,23 @@ class FakeHost final : public rename::Host {
   bool reject_store = false;
 
   FakeHost() {
-    // Every index entry points at the option texts; the three options
-    // follow each other.
-    for (std::size_t index = 0; index < 19; ++index) {
-      SetHalfword(index, kOptionTextOffset);
+    for (const auto id : VS::Content::kRenameCommands) {
+      catalog.strings.emplace(id, VS::Content::NativeText{{.identity = "A"}});
     }
-    for (std::size_t option = 0; option < 3; ++option) {
-      SetHalfword(6 + option, kOptionTextOffset + (option * 4));
-      strings[(kOptionTextOffset + (option * 4)) * 2] =
-          static_cast<std::uint8_t>(0x10 + option);
-      strings[((kOptionTextOffset + (option * 4)) * 2) + 1] = kEnd;
+    std::string grid;
+    for (int row = 0; row < 9; ++row) {
+      if (row != 0) grid += '\n';
+      grid += "XXXXXXXXXXXXXX";
     }
-    std::fill_n(strings.begin() + kGridByte, 9 * 15, kGridGlyph);
-  }
-
-  void SetHalfword(std::size_t index, std::size_t value) {
-    strings[index * 2] = static_cast<std::uint8_t>(value);
-    strings[(index * 2) + 1] = static_cast<std::uint8_t>(value >> 8);
+    auto tokens = VS::Content::ParseNativeText(grid, VS::Content::kRenameGrid);
+    if (!tokens) FAIL(tokens.error());
+    catalog.strings.emplace(VS::Content::kRenameGrid, std::move(*tokens));
   }
 
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
-  std::span<const std::uint8_t> MenuStrings() override { return strings; }
+  const VS::Content::NativeTextCatalog* TextCatalog() override {
+    return &catalog;
+  }
   framework::Buttons Input() override { return buttons; }
   void PlaySound(MenuSound sound) override { sounds.push_back(sound); }
   void PlaySoundEffect(int effect) override { effects.push_back(effect); }
@@ -155,13 +147,17 @@ class FakeHost final : public rename::Host {
     main_cursors.push_back(position);
     return step + 1;
   }
-  framework::MenuRow& SetMenuItem(
-      const framework::RowPlacement& placement,
-      std::span<const std::uint8_t> /*text*/) override {
+  framework::MenuRow& SetNameRow(
+      const framework::RowPlacement& placement) override {
     placements.push_back(placement);
     framework::MenuRow& row = rows.at(static_cast<std::size_t>(placement.row));
     row = {};
     return row;
+  }
+  framework::MenuRow* SetChoice(const framework::RowPlacement& placement,
+                                std::string_view id) override {
+    choices.emplace_back(id);
+    return &SetNameRow(placement);
   }
   framework::MenuRow& MenuItem(int row) override {
     return rows.at(static_cast<std::size_t>(row));
@@ -174,9 +170,9 @@ class FakeHost final : public rename::Host {
   }
   void DismissInformationBox() override { ++dismissed; }
   void InitializeInformationBox() override { ++info_boxes; }
-  void ShowConfirmPrompt(std::span<const std::uint8_t> name,
-                         std::span<const std::uint8_t> /*prompt*/) override {
+  bool ShowConfirmPrompt(const rename::WeaponName& name) override {
     prompt_names.emplace_back(name.begin(), name.end());
+    return true;
   }
   void DismissConfirmPrompt() override { ++prompts_dismissed; }
   void ReturnToMenu() override { ++menu_returns; }
@@ -347,6 +343,10 @@ TEST_CASE("Rename confirmation slides in three rows",
   fixture.host.rows_idle = true;
   fixture.OpenConfirmationRows();
   REQUIRE(fixture.host.placements.size() == 3);
+  CHECK(fixture.host.choices ==
+        std::vector<std::string>{"text.rename.choice.yes",
+                                 "text.rename.choice.no",
+                                 "text.rename.choice.cancel"});
   CHECK(fixture.host.placements[2].row == 22);
   CHECK(fixture.host.placements[2].y == 160);
   CHECK(fixture.host.rows[20].state == framework::RowState::kSlideX);

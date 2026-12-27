@@ -164,6 +164,7 @@
     <ClCompile Include="src\SaveScreenAssets.cpp" />
     <ClCompile Include="src\SeqEventForms.cpp" />
     <ClCompile Include="src\SeqFile.cpp" />
+    <ClCompile Include="src\SettingsText.cpp" />
     <ClCompile Include="src\ShpFile.cpp" />
     <ClCompile Include="src\ShpModelFiles.cpp" />
     <ClCompile Include="src\SourceStampCache.cpp" />
@@ -268,6 +269,7 @@
     <ClInclude Include="include\Content\HelpIllustrations.hpp" />
     <ClInclude Include="include\Content\HelpPage.hpp" />
     <ClInclude Include="include\Content\ImageFiles.hpp" />
+    <ClInclude Include="include\Content\InventoryText.hpp" />
     <ClInclude Include="include\Content\ItemCatalog.hpp" />
     <ClInclude Include="include\Content\JsonText.hpp" />
     <ClInclude Include="include\Content\LearningCatalog.hpp" />
@@ -301,6 +303,7 @@
     <ClInclude Include="include\Content\ScoreText.hpp" />
     <ClInclude Include="include\Content\SeqEventForms.hpp" />
     <ClInclude Include="include\Content\SeqFile.hpp" />
+    <ClInclude Include="include\Content\SettingsText.hpp" />
     <ClInclude Include="include\Content\SetupText.hpp" />
     <ClInclude Include="include\Content\ShpFile.hpp" />
     <ClInclude Include="include\Content\ShpLayout.hpp" />

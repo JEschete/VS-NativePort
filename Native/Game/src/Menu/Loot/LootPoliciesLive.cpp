@@ -16,6 +16,7 @@
 
 #include "Audio/SfxLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/InventoryText.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
@@ -33,7 +34,6 @@
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
-#include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Loot/LootPolicies.hpp"
 #include "Menu/Loot/LootRows.hpp"
 #include "Menu/Loot/LootRowsLive.hpp"
@@ -57,7 +57,6 @@ using Framework::RowPlacement;
 constexpr std::uint32_t kRefusalLogLimit = 16;
 constexpr std::uint32_t kRefusalLogInterval = 1024;
 // decomp: _menuText[(availableAction + 4) * 2] names the action's row text.
-constexpr std::size_t kActionTextBase = 4;
 constexpr int kDiscardSoundGroup = 0x7E;
 constexpr int kDiscardSound = 0x1C;
 // vs_mainMenu_initInformationTextBox(1).
@@ -106,52 +105,34 @@ void StoreRows(std::span<const LootRow> rows) {
           .selected = selectedLoot};
 }
 
-[[nodiscard]] std::span<const std::uint8_t> MenuText(std::size_t offset) {
-  const auto bytes = Inventory::LiveLootInventoryText();
-  const auto text = Framework::ItemHelpText(bytes, offset);
-  if (!text) {
-    Refuse("a prompt text outside _menuText");
-    return {};
-  }
-  return bytes.subspan(text->offset);
-}
-
-[[nodiscard]] std::span<const std::uint8_t> ActionText(std::size_t action) {
-  const auto bytes = Inventory::LiveLootInventoryText();
-  const auto text = Framework::ItemHelpEntry(
-      bytes, static_cast<std::int32_t>((action + kActionTextBase) * 2));
-  if (!text) {
-    Refuse("an action text outside _menuText");
-    return {};
-  }
-  return bytes.subspan(text->offset);
-}
-
-[[nodiscard]] std::span<const std::uint8_t> PromptTextBytes(PromptText text) {
+[[nodiscard]] std::string_view PromptId(PromptText text) {
+  namespace role = menub_menu_text::index;
+  const auto& menu = Content::kLootTextIds;
   switch (text) {
     case PromptText::kOptionYes:
-      return MenuText(menub_menu_text::offset::kOptionYes);
+      return menu.at(role::kOptionYes);
     case PromptText::kOptionNo:
-      return MenuText(menub_menu_text::offset::kOptionNo);
+      return menu.at(role::kOptionNo);
     case PromptText::kItemsRemaining:
-      return MenuText(menub_menu_text::offset::kItemsRemaining);
+      return menu.at(role::kItemsRemaining);
     case PromptText::kInvalidDiscard:
-      return MenuText(menub_menu_text::offset::kInvalidDiscard);
+      return menu.at(role::kInvalidDiscard);
     case PromptText::kDiscardAllConfirm:
-      return MenuText(menub_menu_text::offset::kDiscardAllConfirm);
+      return menu.at(role::kDiscardAllConfirm);
     case PromptText::kDisassemble:
-      return ActionText(1);
+      return menu.at(role::kDisassemble);
     case PromptText::kOrganize:
-      return ActionText(2);
+      return menu.at(role::kOrganize);
     case PromptText::kOrganizeInventory:
-      return MenuText(menub_menu_text::offset::kOrganizeInventory);
+      return menu.at(role::kOrganizeInventory);
     case PromptText::kDisassembleInfo:
-      return MenuText(menub_menu_text::offset::kDisassembleInfo);
+      return menu.at(role::kDisassembleInfo);
     case PromptText::kOrganizeInfo:
-      return MenuText(menub_menu_text::offset::kOrganizeInfo);
+      return menu.at(role::kOrganizeInfo);
     case PromptText::kOrganizeInventoryInfo:
-      return MenuText(menub_menu_text::offset::kOrganizeInventoryInfo);
+      return menu.at(role::kOrganizeInventoryInfo);
   }
+  Refuse("unknown loot prompt role");
   return {};
 }
 
@@ -324,8 +305,9 @@ class LivePromptHost final : public PromptHost {
  public:
   explicit LivePromptHost(Framework::Context* framework)
       : framework_(framework) {}
-  MenuRow& SetRow(const RowPlacement& placement, PromptText text) override {
-    return SetRowText(framework_, placement, PromptTextBytes(text));
+  MenuRow* SetRow(const RowPlacement& placement, PromptText text) override {
+    Framework::LiveItemRowsHost host(framework_);
+    return host.SetMenuItemLabel(placement, PromptId(text));
   }
   MenuRow& Row(int row) override { return RowOf(framework_, row); }
   void InitInformationTextBox() override {
@@ -338,14 +320,13 @@ class LivePromptHost final : public PromptHost {
     }
     Framework::InitializeLiveInformationBox();
   }
-  void ShowInformation(PromptText text, std::string_view definition) override {
-    const auto message = PromptTextBytes(text);
-    Inform(framework_, message);
-    if (!definition.empty()) {
-      if (auto bound = BindLiveInformationItem(message, definition); !bound) {
-        Refuse(bound.error());
-      }
-    }
+  bool ShowInformation(PromptText text, std::string_view definition) override {
+    const auto id = PromptId(text);
+    const auto shown = text == PromptText::kInvalidDiscard
+                           ? ShowLiveInformationItem(id, definition)
+                           : ShowLiveInformationHelp(id);
+    if (!shown) Refuse(shown.error());
+    return shown.has_value();
   }
   bool RowsIdle() override {
     return framework_ != nullptr ? Framework::AreMenuRowsIdle(*framework_)

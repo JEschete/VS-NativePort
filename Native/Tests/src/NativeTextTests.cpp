@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <optional>
@@ -566,6 +567,24 @@ TEST_CASE("Target descriptions bind edited status policy and numeric roles",
 }
 
 namespace {
+void OriginalMenus(const ImportedTextFixture& fixture,
+                   std::initializer_list<std::string_view> sources) {
+  auto files = fixture.Read("files.tsv");
+  int lba = 500;
+  for (const auto source : sources) {
+    const auto path =
+        std::filesystem::path("Native") / "data" / "disc" / source;
+    if (!std::filesystem::exists(path)) SKIP("No extracted menu program");
+    const auto file = VS::test_support::ReadTestFile(path);
+    fixture.Write(std::string("disc/") + std::string(source), Bytes(file));
+    files += std::format("{}\t{}\traw\t{}\n", lba, file.size(), source);
+    lba += 100;
+  }
+  fixture.Write("files.tsv", Bytes(files));
+  auto published = notices::ConvertMenuText(fixture.root, false);
+  if (!published) FAIL(published.error());
+}
+
 std::string OriginalSetup(const ImportedTextFixture& fixture) {
   const auto path = std::filesystem::path("Native") / "data" / "disc" /
                     text::kSetupTextSource;
@@ -594,6 +613,146 @@ std::string OriginalScore(const ImportedTextFixture& fixture) {
   return file;
 }
 }  // namespace
+
+TEST_CASE(
+    "Inventory and loot fields reproduce their different original sections",
+    "[inventory-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kInventoryTextSource, text::kLootTextSource});
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  for (const auto& [source, table] : std::array{
+           std::pair{text::kInventoryTextSource, notices::kInventoryTable},
+           std::pair{text::kLootTextSource, notices::kLootTable}}) {
+    auto file = fixture.Read(std::string("disc/") + std::string(source));
+    const auto bytes = Bytes(file).subspan(table.offset, table.bytes);
+    CHECK(std::ranges::equal(
+        Required(notices::EncodeIndexedText(table, base.at("strings"))),
+        bytes));
+    file.at(table.offset + 2) = 0;
+    CHECK_FALSE(notices::DecodeIndexedText(table, bytes));
+  }
+}
+
+TEST_CASE("Edited equipment and chest roles remain independent on reimport",
+          "[inventory-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kInventoryTextSource, text::kLootTextSource});
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  const std::array edits{
+      std::pair{"text.inventory.equip.none.help", "Not worn"},
+      std::pair{"text.inventory.equip.shield", "Shield slot"},
+      std::pair{"text.inventory.manage.equip", "Dress"},
+      std::pair{"text.inventory.equip.accessory", "Accessory slot"},
+      std::pair{"text.inventory.manage.setup", "Workbench"},
+      std::pair{"text.loot.manage.setup.help", "Work on equipment"},
+      std::pair{"text.loot.chest.empty", "Nothing left"},
+      std::pair{"text.loot.restriction.use-prohibited", "Cannot use now"},
+      std::pair{"text.loot.choice.yes", "Proceed"},
+      std::pair{"text.loot.disassemble.confirm", "{value:item} - dismantle?"}};
+  for (const auto& [id, value] : edits) strings[id] = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          value);
+  }
+  const auto* previous = text::DataStore::Get();
+  for (const auto& [id, invalid] : std::array{
+           std::pair{"text.loot.organize.confirm", "{value:amount}"},
+           std::pair{"text.loot.leave.protected", "{value:item}{value:item}"},
+           std::pair{"text.loot.reserved.first", "Used"},
+           std::pair{"text.inventory.reserved.before-restrictions", "Used"},
+           std::pair{"text.inventory.equip.shield", "Two\nrows"}}) {
+    auto bad = base;
+    bad.at("strings")[id] = invalid;
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(bad)));
+    CHECK_FALSE(text::DataStore::Open(fixture.root));
+    CHECK(text::DataStore::Get() == previous);
+    CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+    CHECK(fixture.Read(text::kSaveTextPath) == text::FormatJsonText(bad));
+  }
+}
+
+TEST_CASE("Options and Rename use separate sections and retain the keyboard",
+          "[settings-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kSettingsTextSource});
+  const auto original = fixture.Read("disc/MENU/MENU8.PRG");
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  for (const auto& table : {notices::kOptionsTable, notices::kRenameTable}) {
+    const auto bytes = Bytes(original).subspan(table.offset, table.bytes);
+    CHECK(std::ranges::equal(
+        Required(notices::EncodeIndexedText(table, base.at("strings"))),
+        bytes));
+  }
+  const auto keyboard =
+      Required(text::ResolveRenameKeyboard(OpenNotices(fixture)));
+  CHECK(keyboard.cells.front().front() == 10);
+  CHECK(keyboard.cells.at(5).front() == 0);
+  CHECK(keyboard.cells.at(6).back() == 0xAD);
+  CHECK(keyboard.cells.at(8).at(6) == 0xA1);
+}
+
+TEST_CASE("Settings and keyboard edits survive reimport with independent roles",
+          "[settings-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kSettingsTextSource});
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  const std::array edits{
+      std::pair{"text.options.vibration", "Rumble"},
+      std::pair{"text.options.information.on.help", "Always explain items"},
+      std::pair{"text.options.weapon-status.off.help", "Hide weapon wear"},
+      std::pair{"text.options.puzzle-mode.off", "Disabled"},
+      std::pair{"text.options.simple-map", "Mini map"},
+      std::pair{"text.rename.confirm", "{value:item} - keep this name?"},
+      std::pair{"text.rename.choice.yes", "Keep"},
+      std::pair{"text.rename.command.insert", "Space"},
+      std::pair{"text.rename.command.back", "Erase"}};
+  for (const auto& [id, value] : edits) strings.at(id) = value;
+  auto& grid = strings.at(text::kRenameGrid).get_ref<std::string&>();
+  std::swap(grid.at(0), grid.at(1));
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          value);
+  }
+  const auto keyboard = Required(text::ResolveRenameKeyboard(catalog));
+  CHECK(keyboard.cells.front().front() == 11);
+  CHECK(keyboard.cells.front().at(1) == 10);
+  CHECK(keyboard.commands.back().size() == 5);
+}
+
+TEST_CASE("Settings reject malformed keyboard rows and invalid prompt roles",
+          "[settings-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kSettingsTextSource});
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto grid = base.at("strings").at(text::kRenameGrid).get<std::string>();
+  for (const auto& [id, value] : std::array{
+           std::pair{text::kRenameGrid, grid.substr(1)},
+           std::pair{text::kRenameGrid, grid + "A"},
+           std::pair{text::kRenameGrid, "{spacing:6}" + grid.substr(1)},
+           std::pair{text::kRenameConfirm, std::string("Keep?")},
+           std::pair{text::kRenameTextIds.front(), std::string("Extra")},
+           std::pair{text::kRenameCommands.front(), std::string("Too wide!")},
+           std::pair{text::kOptionsTextIds.front(),
+                     std::string("Two\nrows")}}) {
+    CAPTURE(id);
+    auto bad = base;
+    bad.at("strings")[id] = value;
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(bad)));
+    CHECK_FALSE(text::DataStore::Open(fixture.root));
+    CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+  }
+}
 
 TEST_CASE(
     "Setup strings reconstruct the complete MENU12 file including the repair "

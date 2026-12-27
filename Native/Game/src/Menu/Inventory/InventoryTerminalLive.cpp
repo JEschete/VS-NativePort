@@ -23,6 +23,7 @@
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/InventoryText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -67,7 +68,6 @@ namespace VS::Menu::Inventory {
 namespace {
 using Category = TerminalCategory;
 constexpr std::size_t kInformationBox = 7;
-constexpr std::size_t kLootTextModuleOffset = 0x7A80;
 constexpr std::int32_t kQuantityFont = 5;
 constexpr std::int32_t kQuantityY = 130;
 constexpr std::int32_t kDiscardSound = 126;
@@ -84,7 +84,6 @@ constexpr std::int32_t kStatusBackgroundHeight = 10;
 constexpr std::int32_t kStatusButtonX = 8;
 constexpr std::int32_t kStatusButtonY = 36;
 constexpr std::int32_t kStatusTextX = 28;
-constexpr char kMiscTitle[] = "\x16\x12\x1C\x0C\xE7\0\0\xF8";
 
 enum class Controller : std::size_t {
   kSort,
@@ -96,7 +95,6 @@ enum class Controller : std::size_t {
 static_assert(static_cast<std::size_t>(Controller::kScreen) + 1 ==
               kInventoryTerminalControllerCount);
 using ContextState = InventoryTerminalContextState;
-LootInventoryText lootText;
 std::uint64_t refusals = 0;
 
 int NavigateLive(ItemRowsContext context, int initialize,
@@ -331,9 +329,6 @@ class LiveTerminalHost final : public InventoryTerminalHost,
                                      std::int32_t index) override {
     Framework::LiveItemRowsHost texts;
     const auto help = texts.HelpText();
-    const auto menu = context_ == ItemRowsContext::kItemMenu
-                          ? ByteView(VS::Menu::Inventory::menuText)
-                          : LiveLootInventoryText();
     switch (text) {
       case TerminalText::kSortName:
         return EntryText(
@@ -349,24 +344,12 @@ class LiveTerminalHost final : public InventoryTerminalHost,
         return OffsetText(help, itemhelp_text::offset::kDiscardConfirm);
       case TerminalText::kNoItems:
         return OffsetText(help, itemhelp_text::offset::kNoItemsInCategory);
-      case TerminalText::kManage:
-        return EntryText(
-            menu, (context_ == ItemRowsContext::kItemMenu
-                       ? static_cast<int>(menu3_menu_text::index::kEquip)
-                       : static_cast<int>(menub_menu_text::index::kEquip)) +
-                      index);
-      case TerminalText::kTarnished:
-        return OffsetText(menu, menu3_menu_text::offset::kEquipmentTarnished);
       case TerminalText::kUse:
         return OffsetText(help, itemhelp_text::offset::kUseItem);
       case TerminalText::kUseDescription:
         return OffsetText(help, itemhelp_text::offset::kUseItemDesc);
       case TerminalText::kCannotUse:
         return OffsetText(help, itemhelp_text::offset::kCannotUse);
-      case TerminalText::kInsufficientMp:
-        return OffsetText(menu, menu3_menu_text::offset::kInsufficientMp);
-      case TerminalText::kUseProhibited:
-        return OffsetText(menu, menub_menu_text::offset::kItemUseProhibited);
       case TerminalText::kSearch:
         return OffsetText(help, itemhelp_text::offset::kSearchItem);
       case TerminalText::kSearchDescription:
@@ -390,16 +373,9 @@ class LiveTerminalHost final : public InventoryTerminalHost,
         return OffsetText(help, itemhelp_text::offset::kSortItem);
       case TerminalText::kSortHint:
         return OffsetText(help, itemhelp_text::offset::kSortItemDesc);
-      case TerminalText::kItemsTitle:
-        Refuse("Items title is a named command, not encoded text");
-      case TerminalText::kMiscTitle:
-        return ByteView(kMiscTitle);
-      case TerminalText::kCategoryTitle:
-        return EntryText(
-            menu, (context_ == ItemRowsContext::kItemMenu
-                       ? static_cast<int>(menu3_menu_text::index::kWeapons)
-                       : static_cast<int>(menub_menu_text::index::kWeapons)) +
-                      index);
+      case TerminalText::kInsufficientMp:
+      case TerminalText::kUseProhibited:
+        Refuse("named inventory text requested as an encoded string");
     }
     Refuse("unknown inventory text selector");
   }
@@ -540,6 +516,21 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     auto* title = Framework::SetCommandTitle(
         framework_, Framework::Submenu::kInventory, placement);
     if (!title) Refuse("missing inventory command title");
+    return *title;
+  }
+  Framework::MenuRow& SetCategoryTitle(const Framework::RowPlacement& placement,
+                                       Category category) override {
+    const auto index = static_cast<std::size_t>(category);
+    if (index >= Items::kItemCategoryCount)
+      Refuse("invalid inventory category");
+    const auto id = context_ == ItemRowsContext::kItemMenu
+                        ? Content::kInventoryTextIds.at(
+                              menu3_menu_text::index::kWeapons + index)
+                        : Content::kLootTextIds.at(
+                              menub_menu_text::index::kWeapons + index);
+    Framework::LiveItemRowsHost host(framework_);
+    auto* title = host.SetMenuItemLabel(placement, id);
+    if (!title) Refuse("missing inventory category label");
     return *title;
   }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
@@ -1089,31 +1080,6 @@ int RunScreen(InventoryScreenState& screen, ContextState& context,
 }
 }  // namespace
 
-void BindLiveLootInventoryText(std::span<const std::uint8_t> bytes) {
-  if (!BindLootInventoryText(lootText, bytes)) {
-    Refuse("MENUB text table has an invalid extent, offset or terminator");
-  }
-}
-std::span<const std::uint8_t> LiveLootInventoryText() {
-  if (!lootText.loaded) {
-    try {
-      const auto* store = Content::DataStore::Get();
-      const auto* entry = store ? store->Find("MENU/MENUB.PRG") : nullptr;
-      if (store == nullptr || entry == nullptr) {
-        Refuse("MENUB text has no extracted module source");
-      }
-      std::array<std::uint8_t, kLootInventoryTextBytes> bytes{};
-      if (!store->Read(*entry, kLootTextModuleOffset, bytes)) {
-        Refuse("MENUB text could not be read from its module");
-      }
-      BindLiveLootInventoryText(bytes);
-    } catch (const std::bad_alloc&) {
-      Refuse("MENUB text loading allocation failed");
-    }
-  }
-  return lootText.bytes;
-}
-
 // decomp: sortItems (src/MENU/items1.h:1081; was _sortItems), separately
 // compiled in both overlays.
 int UpdateLiveSortMenu(int initialize) {
@@ -1180,7 +1146,6 @@ void ResetInventoryTerminalSession() {
   item_menu = {};
   loot = {};
   MiscShortcut() = {};
-  lootText = {};
 }
 std::uint64_t InventoryTerminalLiveRefusalCount() noexcept { return refusals; }
 }  // namespace VS::Menu::Inventory

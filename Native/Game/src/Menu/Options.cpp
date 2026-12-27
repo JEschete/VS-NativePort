@@ -7,28 +7,30 @@
 #include <format>
 #include <span>
 
+#include "Content/SettingsText.hpp"
+#include "Content/StringTables.hpp"
+
 namespace VS::Menu::Options {
 namespace {
-// A choice's rows, the _menuStrings index of its first row's name (the
-// description follows it) and the row_info word its rows open with.
+namespace role = Content::text::menu8_prg::menu::index;
 struct ChoiceSpec {
   int rows;
-  int first_text;
+  std::size_t first_text;
   int row_info;
 };
 // decomp: MENU8.PRG _simpleMapOptionMenu .. vibrationOptionMenu
 // (src/MENU/MENU8.PRG/88.c:488-543; was _vibrationOptionMenu),
 // text::menu8_prg::menu::index kFrame .. kVibrationOn.
 constexpr std::array<ChoiceSpec, kChoiceCount> kChoiceSpecs{{
-    {.rows = 3, .first_text = 20, .row_info = 0x246},
-    {.rows = 2, .first_text = 26, .row_info = 0x247},
-    {.rows = 2, .first_text = 30, .row_info = 0x248},
-    {.rows = 2, .first_text = 34, .row_info = 0x249},
-    {.rows = 2, .first_text = 38, .row_info = 0x24A},
-    {.rows = 2, .first_text = 42, .row_info = 0x24B},
-    {.rows = 2, .first_text = 46, .row_info = 0x24C},
-    {.rows = 2, .first_text = 50, .row_info = 0x24D},
-    {.rows = 2, .first_text = 54, .row_info = 0x24E},
+    {.rows = 3, .first_text = role::kFrame, .row_info = 0x246},
+    {.rows = 2, .first_text = role::kAbilityTimingOn, .row_info = 0x247},
+    {.rows = 2, .first_text = role::kWeaponStatusOn, .row_info = 0x248},
+    {.rows = 2, .first_text = role::kArmorStatusOn, .row_info = 0x249},
+    {.rows = 2, .first_text = role::kCursorMemoryOn, .row_info = 0x24A},
+    {.rows = 2, .first_text = role::kInfoOn, .row_info = 0x24B},
+    {.rows = 2, .first_text = role::kPuzzleModeOn, .row_info = 0x24C},
+    {.rows = 2, .first_text = role::kStereo, .row_info = 0x24D},
+    {.rows = 2, .first_text = role::kVibrationOn, .row_info = 0x24E},
 }};
 // decomp: simpleMapValues (src/MENU/MENU8.PRG/88.c:16; was _simpleMapValues):
 // the simple map setting each of its rows selects.
@@ -37,8 +39,6 @@ constexpr std::array<std::uint8_t, kMaxChoiceRows> kSimpleMapValues{3, 1, 0};
 // The settings list.
 constexpr int kSettingsRowInfo = 0x145;
 constexpr std::size_t kPuzzleModeRow = 6;
-// text::menu8_prg::menu::offset::kPuzzleModeSettingDisabled.
-constexpr std::uint16_t kPuzzleModeDisabledText = 999;
 // The row type that greys a row out and the bit that marks a current value.
 constexpr std::int32_t kDisabledRowType = 1;
 constexpr std::int32_t kCurrentValueRowType = 4;
@@ -57,20 +57,23 @@ constexpr std::size_t Index(Choice choice) {
   return static_cast<std::size_t>(choice);
 }
 
-// Reads `out.size()` rows' name and description offsets from _menuStrings,
-// starting at index `first`; refuses an index or offset past the table.
-bool ReadRowTexts(Context& ctx, std::size_t first, std::span<RowText> out) {
-  const std::span<const std::uint16_t> strings = ctx.host.MenuStrings();
+bool ReadRowTexts(Context& ctx, std::size_t first, std::span<RowText> out,
+                  bool puzzle_disabled = false) {
+  const auto& ids = Content::kOptionsTextIds;
   for (std::size_t row = 0; row < out.size(); ++row) {
     const std::size_t index = first + (row * 2);
-    if (index + 1 >= strings.size() || strings[index] >= strings.size() ||
-        strings[index + 1] >= strings.size()) {
-      ctx.host.Refuse(std::format(
-          "options text index {} lies outside the {}-halfword string table",
-          index, strings.size()));
-      return false;
+    const auto name = ids.at(index);
+    const auto help = ids.at(puzzle_disabled && row == kPuzzleModeRow
+                                 ? role::kPuzzleModeSettingDisabled
+                                 : index + 1);
+    for (const auto id : {name, help}) {
+      if (!ctx.host.HasText(id)) {
+        ctx.host.Refuse(std::format("missing options text {}", id));
+        return false;
+      }
     }
-    out[row] = {.name = strings[index], .description = strings[index + 1]};
+    out[row] = {
+        .name = {}, .description = {}, .name_id = name, .help_id = help};
   }
   return true;
 }
@@ -127,8 +130,7 @@ bool CreateChoiceRows(Context& ctx, Choice choice) {
   const auto rows = static_cast<std::size_t>(spec.rows);
   std::array<RowText, kMaxChoiceRows> texts{};
   std::array<std::int32_t, kMaxChoiceRows> row_types{};
-  if (!ReadRowTexts(ctx, static_cast<std::size_t>(spec.first_text),
-                    std::span(texts).first(rows))) {
+  if (!ReadRowTexts(ctx, spec.first_text, std::span(texts).first(rows))) {
     return false;
   }
   MarkCurrentRows(ctx, choice, spec.rows, row_types);
@@ -184,11 +186,11 @@ int UpdateChoice(Context& ctx, Choice choice, int init) {
 void OpenSettingsRows(Context& ctx, std::uint8_t& step) {
   std::array<RowText, kChoiceCount> texts{};
   std::array<std::int32_t, kChoiceCount> row_types{};
-  if (!ReadRowTexts(ctx, 0, texts)) {
+  const bool disabled = ctx.host.PuzzleModeDisabled();
+  if (!ReadRowTexts(ctx, role::kSimpleMap, texts, disabled)) {
     return;
   }
-  if (ctx.host.PuzzleModeDisabled()) {
-    texts[kPuzzleModeRow].description = kPuzzleModeDisabledText;
+  if (disabled) {
     row_types[kPuzzleModeRow] = kDisabledRowType;
   }
   // Reopening the list after a choice keeps the cursor on that row.

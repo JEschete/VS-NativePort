@@ -26,9 +26,11 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/MenuText.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Extract/IndexedText.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -52,6 +54,9 @@
 #include "Menu/Loot/LootTerminalLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
+#include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/Inventory.hpp"
 
@@ -153,8 +158,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
       VS::Menu::Inventory::itemCategoryIconsAnimationStep};
   ValueRestore<std::uint8_t> saved_status_step{
       VS::Menu::Inventory::statusCommandAnimationStep};
-  ArrayRestore<std::uint16_t, std::size(VS::Menu::Inventory::menuText)>
-      saved_menu_text{VS::Menu::Inventory::menuText};
+  content::DataStore::ScopedOverride text_store;
   std::array<int, framework::kRowTypeCount> row_types{};
   std::remove_pointer_t<decltype(VS::Battle::characterState)> actor{};
   std::remove_pointer_t<decltype(actor.stats)> stats{};
@@ -187,12 +191,8 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::Inventory::secondaryTitleAnimationStep = 0;
     VS::Menu::Inventory::itemCategoryIconsAnimationStep = 0;
     VS::Menu::Inventory::statusCommandAnimationStep = 0;
-    auto text = std::span(VS::Menu::Inventory::menuText);
-    std::ranges::fill(text, std::uint16_t{0xE7E7});
-    std::fill_n(text.begin(), 32, std::uint16_t{32});
-    text[32] = 0xE701;
-    inventory::BindLiveLootInventoryText(
-        VS::tests::inventory_terminal::LootText(2));
+    const auto opened = content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
   }
   ~TerminalFixture() {
     CloseList();
@@ -208,7 +208,6 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
 };
 
 struct TextLoadingFixture : TerminalFixture {
-  content::DataStore::ScopedOverride store;
   ArrayRestore<VS::Content::DiscQueueSlot,
                std::size(VS::Content::discRequestSlots)>
       saved_requests{VS::Content::discRequestSlots.data()};
@@ -217,10 +216,6 @@ struct TextLoadingFixture : TerminalFixture {
   ValueRestore<VS::Content::DiscDrive> saved_drive{VS::Content::discDriveState};
 
   TextLoadingFixture() {
-    if (!content::DataStore::OpenShared(R"(Native\data)")) {
-      throw std::runtime_error(
-          "menu terminal integration needs extracted data");
-    }
     content::ResetLiveDiscDrive();
     content::InitializeLiveDiscQueue();
   }
@@ -287,6 +282,13 @@ struct LootFixture : TextLoadingFixture {
         loot::lootList != nullptr || loot::lootListWorkingCopy != nullptr) {
       throw std::runtime_error("loot integration requires an unused workspace");
     }
+    const auto* store = content::DataStore::Get();
+    if (!store || !store->Items())
+      throw std::runtime_error("missing loot catalog");
+    VS::Items::ReplaceLiveInventory(
+        VS::test_support::InventoryValue(VS::Items::InventoryModel::Create(
+            store->ItemsShared(), VS::Items::kCarriedPolicy)));
+    BindInventory();
     loot::ResetLootTerminalSession();
     VS::Menu::Framework::SetSessionLootLists(nullptr);
     VS::Menu::Framework::SetSessionLootEntry(&chest);
@@ -356,6 +358,7 @@ struct LootFixture : TextLoadingFixture {
   void OpenConsolidationPrompt() {
     REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
     REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
+    REQUIRE(VS::Menu::LiveInformationHelp() != nullptr);
     REQUIRE(SettleRows());
     REQUIRE(loot::UpdateLiveStackConsolidation(0) == 0);
   }
@@ -467,14 +470,17 @@ TEST_CASE("F02597 Live Manage uses independent MENU3 and MENUB text and flags",
   TerminalFixture fixture;
   REQUIRE(Navigate(kItemModule, kItemNavigation, 1) == 0);
   REQUIRE(Navigate(kItemModule, kItemNavigation, 0) == 0);
-  CHECK(fixture.FirstItem().name[0] == 1);
+  const auto& labels = framework::SessionState().main_menu.list_text;
+  REQUIRE(labels.size() == 2);
+  CHECK(labels.front().name == "text.inventory.manage.equip");
   CHECK(fixture.FirstItem().flags == 0);
   fixture.CloseList();
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuB);
   REQUIRE(Navigate(kLootModule, kLootNavigation, 1) == 0);
   REQUIRE(Navigate(kLootModule, kLootNavigation, 0) == 0);
-  CHECK(fixture.FirstItem().name[0] == 2);
+  REQUIRE(labels.size() == 2);
+  CHECK(labels.front().name == "text.loot.manage.equip");
   CHECK(fixture.FirstItem().flags == 1);
 }
 
@@ -536,17 +542,26 @@ TEST_CASE("MENUB text loads its original module bytes again after a cold reset",
     FAIL("MENUB module was not extracted");
     return;
   }
-  std::array<std::uint8_t, inventory::kLootInventoryTextBytes> expected{};
-  REQUIRE(store->Read(*entry, 0x7A80, expected));
-  CHECK(std::ranges::equal(inventory::LiveLootInventoryText(), expected));
-  inventory::BindLiveLootInventoryText(
-      VS::tests::inventory_terminal::LootText());
+  const auto& table = VS::Extract::kLootTable;
+  std::vector<std::uint8_t> expected(table.bytes);
+  REQUIRE(store->Read(*entry, table.offset, expected));
+  const auto original =
+      VS::Extract::DecodeIndexedText(table, std::as_bytes(std::span(expected)));
+  if (!original || !store->SaveText()) FAIL("missing original loot text");
+  const auto check = [&] {
+    for (const auto id : table.ids) {
+      const auto line = store->SaveText()->catalog.Find(id);
+      if (!line) FAIL(line.error());
+      CHECK(content::FormatNativeText(*line, id) ==
+            original->at(id).get<std::string>());
+    }
+  };
+  check();
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuB);
-  CHECK(std::ranges::equal(inventory::LiveLootInventoryText(),
-                           VS::tests::inventory_terminal::LootText()));
+  check();
   inventory::ResetInventoryTerminalSession();
-  CHECK(std::ranges::equal(inventory::LiveLootInventoryText(), expected));
+  check();
 }
 
 TEST_CASE("F02553 MAINMENU reload restarts the live shortcut title phase",
@@ -728,8 +743,9 @@ TEST_CASE(
   REQUIRE(loot::UpdateLiveInventoryTransition(0) == 0);
   CHECK(framework::LiveMenuRow(kLootTitleRow).state ==
         framework::RowState::kSlideX);
-  CHECK(std::ranges::equal(inventory::LiveLootInventoryText(),
-                           VS::tests::inventory_terminal::LootText(2)));
+  const auto* store = content::DataStore::Get();
+  if (!store || !store->SaveText()) FAIL("unloaded loot catalog");
+  CHECK(content::ValidateLootText(store->SaveText()->catalog));
 }
 
 TEST_CASE(
@@ -860,8 +876,55 @@ TEST_CASE(
   }
   CHECK(total == 5);
   CHECK(after.blades == before.blades);
-  if (!confirm) {
+  if (confirm) {
+    CHECK(after.misc.size() == 1);
+    CHECK(loot::lootListCount == 2);
+  } else {
     CHECK(after == before);
     fixture.CheckRestoredRows();
   }
+}
+
+TEST_CASE("Protected loot grows the caution for a wrapped name and arrow",
+          "[inventory-text][loot-terminal-live]") {
+  LootFixture fixture;
+  VS::Menu::InitLiveInformationTextBox(VS::Menu::InformationHeader::kCaution);
+  const auto original = VS::Menu::textBoxes[7].y_indent;
+  const auto name = content::ParseNativeText(
+      "{palette:slot=1,bank=current}" + std::string(42, 'A') + " Seal",
+      "test.key");
+  if (!name) FAIL(name.error());
+  REQUIRE(VS::Menu::ShowLiveInformationItem("text.loot.leave.protected", {},
+                                            *name));
+  const auto* shown = VS::Menu::LiveInformationHelp();
+  if (!shown || shown->glyphs.size() < 2)
+    FAIL("missing protected-item warning");
+  CHECK(shown->glyphs.back().y == 26);
+  CHECK(shown->glyphs.at(shown->glyphs.size() - 2).palette == 1);
+  CHECK(shown->glyphs.back().palette == 0);
+  CHECK(VS::Menu::textBoxes[7].y_indent == original - 13);
+  REQUIRE(VS::Menu::ShowLiveInformationHelp("text.loot.chest.empty"));
+  CHECK(VS::Menu::textBoxes[7].y_indent == original);
+}
+
+TEST_CASE("Loot confirmations own the name and retire a failed replacement",
+          "[inventory-text][loot-terminal-live]") {
+  LootFixture fixture;
+  const auto previous = VS::Battle::stringContext.strings[0];
+  const auto prompt = "text.loot.disassemble.confirm";
+  {
+    auto name = content::ParseNativeText(
+        "{palette:slot=1,bank=current}Practice{spacing:6}Blade", "test.name");
+    if (!name) FAIL(name.error());
+    REQUIRE(VS::Menu::ShowLiveInformationItem(prompt, {}, *name));
+  }
+  const auto* shown = VS::Menu::LiveInformationHelp();
+  if (!shown || shown->glyphs.size() < 2) FAIL("missing disassembly prompt");
+  CHECK(shown->glyphs.at(shown->glyphs.size() - 2).palette == 1);
+  CHECK(shown->glyphs.back().palette == 0);
+  CHECK(VS::Battle::stringContext.strings[0] == previous);
+  CHECK_FALSE(VS::Menu::ShowLiveInformationItem(prompt, "blade.missing"));
+  CHECK(VS::Menu::LiveInformationHelp() == nullptr);
+  CHECK(VS::Menu::textBoxes[7].speed == 0);
+  CHECK(VS::Menu::textBoxes[7].flags.done != 0);
 }

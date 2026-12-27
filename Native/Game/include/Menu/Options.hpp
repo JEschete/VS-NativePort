@@ -17,8 +17,6 @@
 // vs_main_settings, the state flags, the sound output and the vibration).
 namespace VS::Menu::Options {
 inline constexpr std::size_t kChoiceCount = 9;
-// _menuStrings (88.c): halfword offsets, then the strings.
-inline constexpr std::size_t kMenuStringHalfwords = 1070;
 // The rows the longest choice (the simple map) offers.
 inline constexpr std::size_t kMaxChoiceRows = 3;
 
@@ -79,18 +77,13 @@ struct State {
   std::array<ChoiceState, kChoiceCount> choices{};
 };
 
-// A row's name and description as halfword offsets into _menuStrings.
-struct RowText {
-  std::uint16_t name = 0;
-  std::uint16_t description = 0;
-};
+using RowText = Framework::RowText;
 
 class Host {
  public:
   virtual ~Host() = default;
   virtual void Refuse(std::string_view what) = 0;
-  // _menuStrings.
-  [[nodiscard]] virtual std::span<const std::uint16_t> MenuStrings() = 0;
+  [[nodiscard]] virtual bool HasText(std::string_view id) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void CreateRows(int row_count, int row_info,
                           std::span<const RowText> texts,
