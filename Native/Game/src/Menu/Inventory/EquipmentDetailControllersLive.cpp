@@ -23,6 +23,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/EquipmentDetailControllers.hpp"
@@ -103,16 +104,6 @@ std::optional<DetailSelection> Selection(int item_info) {
   return DetailSelection{
       DetailRowId{static_cast<std::uint8_t>(command >> kSelectionRowShift)},
       DetailPage{static_cast<std::uint8_t>(command - 1)}};
-}
-
-std::span<char> TextView(char* text, std::span<const char> weapon_name = {}) {
-  if (text == nullptr) {
-    Refuse("formatter did not supply a used row text");
-  }
-  if (auto view = FindLiveItemDetailText(text, weapon_name); !view.empty()) {
-    return view;
-  }
-  Refuse("formatter row text is outside its current owners");
 }
 
 class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
@@ -201,43 +192,13 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         FrameworkContext(), static_cast<int>(category_), page.index))};
   }
   DetailRowView FormatItem(InventorySlot slot) override {
-    std::array<char*, 2> text{};
-    int row_type = 0;
-    std::span<const char> weapon_name;
-    RequireText(category_ != Category::kGrip, true);
-    char* const buffer = VS::Menu::Framework::SessionWorkspace().strings.data();
+    RequireInventoryShown();
     const auto item = Referenced(category_, slot.one_based);
-    const auto& inventory = Items::LiveInventory();
-    switch (category_) {
-      case Category::kWeapon: {
-        const auto* weapon = inventory.Weapon(item);
-        if (weapon == nullptr) Refuse("missing weapon instance");
-        RequireInventoryShown();
-        weapon_name = weapon->name;
-        Framework::FormatLiveInventoryWeaponRow(item, text.data(), &row_type,
-                                                buffer);
-        break;
-      }
-      case Category::kBlade:
-        Framework::FormatLiveBladeRow(inventory.Blade(item), text.data(),
-                                      &row_type, buffer);
-        break;
-      case Category::kGrip:
-        Framework::FormatLiveGripRow(inventory.Grip(item), text.data(),
-                                     &row_type, buffer);
-        break;
-      case Category::kShield: {
-        RequireInventoryShown();
-        Framework::FormatLiveInventoryShieldRow(item, text.data(), &row_type,
-                                                buffer);
-        break;
-      }
-      default:
-        Refuse("unsupported equipment row formatter");
-    }
-    return {.name = TextView(text[0], weapon_name),
-            .description = TextView(text[1]),
-            .row_type = static_cast<std::uint32_t>(row_type)};
+    Framework::LiveItemRowsHost rows(&FrameworkContext(),
+                                     &Items::LiveInventory());
+    auto text = rows.DetailRow(item);
+    if (!text) Refuse(text.error().c_str());
+    return *text;
   }
   void ChangePage(DetailRowId row, const DetailRowView& text,
                   DetailPage page) override {
@@ -246,13 +207,8 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         static_cast<std::size_t>(row.index) >= Framework::kRowCount) {
       Refuse("equipment selection row outside its menu workspace");
     }
-    const Framework::RowText bounded{
-        {reinterpret_cast<const std::uint8_t*>(text.name.data()),
-         text.name.size()},
-        {reinterpret_cast<const std::uint8_t*>(text.description.data()),
-         text.description.size()}};
-    Framework::UpdateItemDetailsSelection(FrameworkContext(), row.index,
-                                          bounded, text.row_type, page.index);
+    Framework::UpdateItemDetailsSelection(
+        FrameworkContext(), row.index, text.View(), text.row_type, page.index);
   }
   std::uint8_t GripGemSlots(InventorySlot slot) override {
     const auto* grip = Items::LiveInventory().Grip(

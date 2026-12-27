@@ -371,7 +371,11 @@ class FakeHost final : public fw::Host {
   const content::NativeTextCatalog* TextCatalog() const override {
     return &catalog;
   }
-  void ShowItemHelp(std::string_view id) override { shown_id = id; }
+  void ShowItemHelp(std::string_view id,
+                    std::span<const std::uint8_t> detail) override {
+    shown_id = id;
+    shown_detail.assign(detail.begin(), detail.end());
+  }
   void DismissInformationBox() override {}
   void SetStringArgument(std::span<const std::uint8_t> /*text*/) override {}
   int CurrentSceneId() override { return 0; }
@@ -459,6 +463,7 @@ class FakeHost final : public fw::Host {
   std::array<std::vector<fw::ItemText>, 2> items;
   content::NativeTextCatalog catalog;
   std::string shown_id;
+  std::vector<std::uint8_t> shown_detail;
   std::vector<CompactTextDraw> compact_draws;
   std::vector<fw::Submenu> submenus_run;
   int submenu_result = 0;
@@ -641,6 +646,35 @@ TEST_CASE("Inventory lists retain named labels and help until cancellation",
   fw::UpdateRowSelection(f.ctx);
   CHECK_FALSE(f.state.row_text.front().label);
   CHECK(f.host.rows.front().text.front() == kGlyphA);
+  CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("Equipment help keeps the copied stat line when changing pages",
+          "[menu-framework][named-equipment]") {
+  Fixture f;
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  f.tables.glyph_widths = widths;
+  const auto tokens = content::ParseNativeText("Axe", "text.axe");
+  if (!tokens) FAIL(tokens.error());
+  f.host.catalog.strings["text.axe"] = *tokens;
+  constexpr std::array<std::uint8_t, 3> kDetail{0xE8, kGlyphA, 0xE7};
+  const fw::RowText text{.name = {},
+                         .description = kDetail,
+                         .name_id = "text.axe",
+                         .help_id = "text.help"};
+  fw::CreateMenuRows(f.ctx, 1, 3, std::array{text},
+                     std::array<std::int32_t, 1>{});
+  fw::UpdateRowSelection(f.ctx);
+  IdleRows(f);
+  fw::UpdateRowSelection(f.ctx);
+  CHECK(f.host.shown_id == "text.help");
+  CHECK(f.host.shown_detail.at(0) == 0xE8);
+  CHECK(f.host.shown_detail.at(1) == kGlyphA);
+  fw::UpdateItemDetailsSelection(f.ctx, 3, text, 1U << 26, 1);
+  CHECK(f.state.row_text[3].label);
+  CHECK(f.host.rows[3].row_icon == 1);
+  CHECK(std::ranges::equal(f.host.shown_detail, kDetail));
   CHECK(f.host.refusals.empty());
 }
 

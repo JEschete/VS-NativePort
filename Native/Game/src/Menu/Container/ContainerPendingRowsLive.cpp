@@ -79,6 +79,13 @@ class LiveWorld final : public ContainerItemRowsWorld {
       target.help_id = label.help.emplace(output.label->help);
       return;
     }
+    if (!output.text.name_id.empty()) {
+      label.name = output.text.name_id;
+      target.name_id = label.name;
+    }
+    if (output.text.help_id) {
+      target.help_id = label.help.emplace(*output.text.help_id);
+    }
     if (output.text.name &&
         output.text.name->source != Framework::TextSource::kNone) {
       const auto source =

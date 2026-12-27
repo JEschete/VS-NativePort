@@ -5,7 +5,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Items/InventoryModel.hpp"
@@ -21,7 +23,7 @@ struct Context;
 // session binding. A Context routes string-buffer access and row writes
 // through its host; legacy callers use the compatibility globals. Refusals
 // are logged on the "menu.framework" channel.
-class LiveItemRowsHost final : public ItemRowsHost {
+class LiveItemRowsHost : public ItemRowsHost {
  public:
   explicit LiveItemRowsHost(Context* context = nullptr,
                             const Items::InventoryModel* inventory = nullptr)
@@ -46,9 +48,21 @@ class LiveItemRowsHost final : public ItemRowsHost {
 
   // The bytes `text` names, including a checked current weapon name.
   [[nodiscard]] std::span<const std::uint8_t> TextBytes(TextRef text);
+  [[nodiscard]] std::expected<DetailRowText, std::string> DetailRow(
+      Items::ItemHandle item);
 
  private:
   Context* context_ = nullptr;
   const Items::InventoryModel* inventory_ = nullptr;
+};
+
+// The remaining registered char** entries cannot transport a catalog ID.
+// Keep their original encoded outputs isolated from typed screen callers.
+class RegisteredItemRowsHost final : public LiveItemRowsHost {
+ public:
+  using LiveItemRowsHost::LiveItemRowsHost;
+  const Content::ItemDefinition* NamedDefinition(std::string_view) override {
+    return nullptr;
+  }
 };
 }  // namespace VS::Menu::Framework

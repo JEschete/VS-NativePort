@@ -327,7 +327,7 @@ void ShowItemDescription(Context& ctx, ItemList list, int index) {
       static_cast<std::size_t>(index) < labels.size()) {
     const auto& ids = labels[static_cast<std::size_t>(index)];
     if (ids.help) {
-      ctx.host.ShowItemHelp(*ids.help);
+      ctx.host.ShowItemHelp(*ids.help, item->DetailLine());
       return;
     }
   }
@@ -501,6 +501,14 @@ void DrawRowGlyphs(Context& ctx, const MenuRow& row, int pen) {
   return true;
 }
 }  // namespace
+
+std::span<const std::uint8_t> ItemText::DetailLine() const {
+  if (description.front() != kTextChunkSize ||
+      description[kChunkHeaderBytes] == kTextTerminator) {
+    return {};
+  }
+  return std::span(description).subspan(kChunkHeaderBytes);
+}
 
 std::span<const std::uint8_t> MenuRowText(const State& state,
                                           const MenuRow& row) {
@@ -842,14 +850,29 @@ void UpdateItemDetailsSelection(Context& ctx, int row, const RowText& text,
   constexpr int kDetailsX = 155;
   constexpr int kDetailsWidth = 165;
   ctx.host.PlaySound(MenuSound::kChange);
-  MenuRow& item = SetMenuItem(
-      ctx, {.row = row, .x = kDetailsX, .y = kFirstRowY, .w = kDetailsWidth},
-      text.name);
-  item.selected = 1;
-  item.row_icon = static_cast<std::uint8_t>(row_type >> kRowIconShift);
-  item.material =
+  const RowPlacement placement{
+      .row = row, .x = kDetailsX, .y = kFirstRowY, .w = kDetailsWidth};
+  MenuRow* item = nullptr;
+  if (text.name_id.empty()) {
+    item = &SetMenuItem(ctx, placement, text.name);
+  } else {
+    const auto* catalog = ctx.host.TextCatalog();
+    if (!catalog) {
+      ctx.host.Refuse("named equipment detail without its text catalog");
+      return;
+    }
+    item = SetMenuItemLabel(ctx, placement, *catalog, text.name_id);
+    if (!item) return;
+  }
+  item->selected = 1;
+  item->row_icon = static_cast<std::uint8_t>(row_type >> kRowIconShift);
+  item->material =
       static_cast<std::uint8_t>((row_type >> kMaterialShift) & kMaterialMask);
-  SetInformationMessage(ctx, text.description);
+  if (text.help_id) {
+    ctx.host.ShowItemHelp(*text.help_id, text.description);
+  } else {
+    SetInformationMessage(ctx, text.description);
+  }
   MenuItem(ctx, kDetailsRow).item_page = static_cast<std::uint16_t>(page + 1);
 }
 namespace {

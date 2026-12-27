@@ -733,11 +733,11 @@ class LiveTerminalHost final : public InventoryTerminalHost,
         break;
       case Category::kBlade:
         formatted =
-            Framework::FormatBladeRow(texts, *inventory.Blade(*item), buffer);
+            Framework::FormatPartRow(texts, *inventory.Blade(*item), buffer);
         break;
       case Category::kGrip:
         formatted =
-            Framework::FormatGripRow(texts, *inventory.Grip(*item), buffer);
+            Framework::FormatPartRow(texts, *inventory.Grip(*item), buffer);
         break;
       case Category::kShield:
         formatted = Framework::FormatInventoryShieldRow(texts, *item, buffer);
@@ -757,11 +757,17 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       case Category::kManage:
         Refuse("Manage is not an inventory formatter");
     }
-    if (!formatted.name || !formatted.description) {
+    if ((!formatted.name && formatted.name_id.empty()) ||
+        (!formatted.description && !formatted.help_id)) {
       Refuse("formatter omitted a meaningful row text");
     }
-    active_rows_->text[row] = {ResolveText(*formatted.name, row),
-                               ResolveText(*formatted.description, row)};
+    auto& text = active_rows_->text[row];
+    text = {};
+    text.name_id = formatted.name_id;
+    text.help_id = formatted.help_id;
+    if (formatted.name) text.name = ResolveText(*formatted.name, row);
+    if (formatted.description)
+      text.description = ResolveText(*formatted.description, row);
     active_rows_->flags[row] = static_cast<std::int32_t>(formatted.row_type);
   }
   void AddRowFlags(std::size_t row, std::uint32_t flags) override {

@@ -1,15 +1,11 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
-#include <span>
 
 #include "Input/ControllerLive.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Menu/Framework/ItemRowsLive.hpp"
-#include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/EquipmentDetailControllers.hpp"
 
@@ -43,27 +39,4 @@ class LiveDetailWorld : public World {
   void (*require_rows_)();
 };
 
-inline std::span<char> FindLiveItemDetailText(
-    char* text, std::span<const char> borrowed_buffer) {
-  const auto address = reinterpret_cast<std::uintptr_t>(text);
-  const std::array tables{
-      borrowed_buffer,
-      std::span<const char>(VS::Menu::Framework::SessionWorkspace().strings),
-      std::span<const char>{
-          reinterpret_cast<char*>(VS::Menu::Framework::itemHelp),
-          VS::Menu::Framework::itemHelp == nullptr ? 0
-                                                   : Framework::kItemHelpBytes},
-      std::span<const char>{
-          reinterpret_cast<char*>(VS::Menu::Framework::ItemNames()),
-          VS::Menu::Framework::ItemNames() == nullptr
-              ? 0
-              : Framework::kItemNamesBytes}};
-  for (const auto table : tables) {
-    const auto first = reinterpret_cast<std::uintptr_t>(table.data());
-    if (!table.empty() && address >= first && address - first < table.size()) {
-      return {text, table.size() - (address - first)};
-    }
-  }
-  return {};
-}
 }  // namespace VS::Menu::Inventory

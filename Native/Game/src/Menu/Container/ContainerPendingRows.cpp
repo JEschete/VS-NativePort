@@ -34,10 +34,10 @@ Framework::ItemRowText FormatRow(Items::ItemHandle item, std::size_t row,
       return weapon.text;
     }
     case Items::InventoryTable::kBlade:
-      return Framework::FormatBladeRow(
+      return Framework::FormatPartRow(
           host, ReadItem(inventory.Blade(item), records), buffer);
     case Items::InventoryTable::kGrip:
-      return Framework::FormatGripRow(
+      return Framework::FormatPartRow(
           host, ReadItem(inventory.Grip(item), records), buffer);
     case Items::InventoryTable::kShield:
       return BuildShieldRow(host, item, records, buffer);

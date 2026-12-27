@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -118,6 +119,9 @@ class RecordingRowsHost final : public inv::EquipmentRowsHost {
   std::vector<fw::RowPlacement> placements;
   std::vector<const std::uint8_t*> row_texts;
   std::vector<const std::uint8_t*> messages;
+  std::vector<std::string> labels;
+  std::string help_id;
+  bool refuse_label = false;
   std::vector<std::string> log;
   bool idle = false;
   std::int32_t cursor_result = 7;
@@ -143,6 +147,13 @@ class RecordingRowsHost final : public inv::EquipmentRowsHost {
   fw::MenuRow& Row(int row) override {
     return rows.at(static_cast<std::size_t>(row));
   }
+  fw::MenuRow* SetLabel(const fw::RowPlacement& placement,
+                        std::string_view id) override {
+    if (refuse_label) return nullptr;
+    labels.emplace_back(id);
+    return &Row(placement.row);
+  }
+  void ShowHelp(std::string_view id) override { help_id = id; }
   void ShowInformation(std::span<const std::uint8_t> message) override {
     messages.push_back(message.data());
   }
@@ -257,6 +268,45 @@ TEST_CASE(
   CheckCopiedRecord(state.text[1], second, rows[1].flags);
   CheckTitlePlacement(host, state);
   CheckTitleRow(host);
+}
+
+TEST_CASE("Equipment choices retain named labels through preview and cancel",
+          "[equipment-rows][named-equipment]") {
+  RecordingRowsHost host;
+  inv::EquipmentRowsState state;
+  {
+    const std::string name = "text.charm";
+    const std::string help = "text.charm.help";
+    const std::array rows{
+        inv::EquipmentRowSource{.name_id = name, .help_id = help},
+        inv::EquipmentRowSource{.name_id = "text.ring"}};
+    REQUIRE(inv::CreateEquipmentRows(state, host, rows));
+  }
+  REQUIRE(inv::UpdateEquipmentChoices(state, host, {}, 0));
+  CHECK(host.labels == std::vector<std::string>{"text.charm", "text.ring"});
+  host.idle = true;
+  for (int frame = 0; frame < 2; ++frame) {
+    REQUIRE(inv::UpdateEquipmentChoices(state, host, {}, 0));
+  }
+  CHECK(host.help_id == "text.charm.help");
+  REQUIRE(inv::UpdateEquipmentChoices(state, host, {.pressed = kCross}, 0));
+  CHECK(state.labels.empty());
+  CHECK(inv::SelectedEquipmentRow(state) == inv::kEquipmentChoiceCancel);
+}
+
+TEST_CASE("A refused equipment label cannot request unequip",
+          "[equipment-rows][named-equipment]") {
+  RecordingRowsHost host;
+  inv::EquipmentRowsState state;
+  const std::array rows{inv::EquipmentRowSource{},
+                        inv::EquipmentRowSource{.name_id = "text.missing"}};
+  REQUIRE(inv::CreateEquipmentRows(state, host, rows));
+  host.refuse_label = true;
+  REQUIRE(inv::UpdateEquipmentChoices(state, host, {}, 0));
+  CHECK(state.text.empty());
+  CHECK(state.items.empty());
+  CHECK(state.labels.empty());
+  CHECK(inv::SelectedEquipmentRow(state) == inv::kEquipmentChoiceCancel);
 }
 
 TEST_CASE("CreateEquipmentRows marks missing strings with terminators",

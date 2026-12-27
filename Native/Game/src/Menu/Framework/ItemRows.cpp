@@ -235,6 +235,26 @@ constexpr TextRef kBufferText{.source = TextSource::kBuffer};
 constexpr TextRef kEmptyText{.source = TextSource::kEmpty};
 }  // namespace
 
+const Content::ItemDefinition* ItemTextHost::NamedDefinition(
+    std::string_view id) {
+  if (id.empty()) return nullptr;
+  const auto* inventory = Inventory();
+  if (!inventory) return nullptr;
+  const auto& catalog = inventory->Items();
+  const auto ref = catalog.Find(id);
+  const auto* item = ref ? catalog.Get(*ref) : nullptr;
+  return item && !item->name.empty() ? item : nullptr;
+}
+
+RowText DetailRowText::View() const {
+  return {
+      .name = {reinterpret_cast<const std::uint8_t*>(name.data()), name.size()},
+      .description = {reinterpret_cast<const std::uint8_t*>(description.data()),
+                      description.size()},
+      .name_id = name_id,
+      .help_id = help_id};
+}
+
 std::expected<std::span<const std::uint8_t>, std::string>
 ItemTextHost::MaterialText(const Items::EquipmentPart& part) {
   std::uint32_t legacy = part.material;
@@ -377,16 +397,6 @@ std::expected<Items::EquipmentPart, std::string> ReadRowPart(ItemTextHost& host,
         "item text: equipment definition has no legacy text mapping");
   }
   return part;
-}
-
-const Content::ItemDefinition* NamedDefinition(ItemTextHost& host,
-                                               std::string_view id) {
-  const auto* inventory = host.Inventory();
-  if (!inventory) return nullptr;
-  const auto& catalog = inventory->Items();
-  const auto ref = catalog.Find(id);
-  const auto* item = ref ? catalog.Get(*ref) : nullptr;
-  return item && !item->name.empty() ? item : nullptr;
 }
 
 void SetBladeStrings(RowFormatter& text, const Items::EquipmentPart& blade) {
@@ -672,7 +682,7 @@ ItemRowText FormatGripRow(ItemTextHost& host, const Items::GripItem& grip,
 
 ItemRowText FormatPartRow(ItemTextHost& host, const Items::BladeItem& blade,
                           std::span<std::uint8_t> buffer) {
-  const auto* item = NamedDefinition(host, blade.definition);
+  const auto* item = host.NamedDefinition(blade.definition);
   if (!item) return FormatBladeRow(host, blade, buffer);
   const auto part = ReadPart(host, blade, Items::ReadInventoryBladeStats);
   if (!part) return RefusedRow(host, buffer, part.error(), kEmptyText);
@@ -688,7 +698,7 @@ ItemRowText FormatPartRow(ItemTextHost& host, const Items::BladeItem& blade,
 
 ItemRowText FormatPartRow(ItemTextHost& host, const Items::GripItem& grip,
                           std::span<std::uint8_t> buffer) {
-  const auto* item = NamedDefinition(host, grip.definition);
+  const auto* item = host.NamedDefinition(grip.definition);
   if (!item) return FormatGripRow(host, grip, buffer);
   const auto part = ReadPart(host, grip, Items::ReadInventoryGripStats);
   if (!part) return RefusedRow(host, buffer, part.error(), kEmptyText);
@@ -705,7 +715,7 @@ ItemRowText FormatPartRow(ItemTextHost& host, const Items::GripItem& grip,
 
 ItemRowText FormatPartRow(ItemTextHost& host, const Items::GemItem& gem,
                           std::span<std::uint8_t> buffer) {
-  const auto* item = NamedDefinition(host, gem.definition);
+  const auto* item = host.NamedDefinition(gem.definition);
   if (!item) return FormatGemRow(host, gem, buffer);
   if (item->kind != Content::ItemKind::kGem) {
     return RefusedRow(host, buffer, "item text: expected a gem", kEmptyText);
@@ -723,7 +733,8 @@ ItemRowText FormatShieldRow(ItemTextHost& host,
                             const Items::ShieldLoadout& shield,
                             std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& base = shield.base;
-  if (Items::HasEquipment(base) && base.id == 0) {
+  const auto* named = host.NamedDefinition(base.definition);
+  if (!named && Items::HasEquipment(base) && base.id == 0) {
     return RefusedRow(host, buffer,
                       "item text: shield definition has no legacy text mapping",
                       kEmptyText);
@@ -737,11 +748,13 @@ ItemRowText FormatShieldRow(ItemTextHost& host,
   text.SetMaterial(kMaterialString, base);
   text.Format(text.HelpAt(item_text::kClassTemplateOffset),
               text.HelpAt(item_text::kArmorTemplateOffset));
-  return text.Finish({.name = text.Name(base.id + item_text::kItem0Name),
-                      .description = kBufferText,
-                      .row_type = (static_cast<std::uint32_t>(base.material)
-                                   << kRowMaterialShift) +
-                                  kShieldRowType});
+  return text.Finish(
+      {.name = named ? std::nullopt : std::optional{text.Name(base.id)},
+       .description = kBufferText,
+       .row_type =
+           (static_cast<std::uint32_t>(base.material) << kRowMaterialShift) +
+           kShieldRowType,
+       .name_id = named ? std::string_view(named->name) : std::string_view{}});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setShieldRowFromInventory
@@ -767,17 +780,23 @@ ItemRowText FormatInventoryShieldRow(ItemTextHost& host,
 ItemRowText FormatArmorRow(ItemTextHost& host, const Items::ArmorLoadout& armor,
                            std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& base = armor.armor;
-  if (Items::HasEquipment(base) && base.id == 0) {
+  const auto* named = host.NamedDefinition(base.definition);
+  if (!named && Items::HasEquipment(base) && base.id == 0) {
     return RefusedRow(host, buffer,
                       "item text: armor definition has no legacy text mapping",
                       kEmptyText);
   }
   RowFormatter text(host, buffer);
   ItemRowText row{
-      .name = text.Name(base.id),
+      .name = named ? std::nullopt : std::optional{text.Name(base.id)},
       .description = std::nullopt,
-      .row_type = PartRowType(base.category + kArmorIconBase, base.material)};
+      .row_type = PartRowType(base.category + kArmorIconBase, base.material),
+      .name_id = named ? std::string_view(named->name) : std::string_view{}};
   if (base.category == kAccessoryCategory) {
+    if (named) {
+      row.help_id = named->help;
+      return row;
+    }
     row.description =
         text.HelpEntry(base.id - kFirstAccessoryId + item_text::kRoodNecklace);
     return text.Finish(row);
@@ -801,7 +820,7 @@ ItemRowText FormatArmorRow(ItemTextHost& host, const Items::ArmorLoadout& armor,
 ItemRowText FormatInventoryArmorRow(ItemTextHost& host,
                                     const Items::ArmorItem& armor,
                                     std::span<std::uint8_t> buffer) {
-  const auto part = ReadRowPart(host, armor, Items::ReadInventoryArmorStats);
+  const auto part = ReadPart(host, armor, Items::ReadInventoryArmorStats);
   if (!part) {
     return RefusedRow(host, buffer, part.error(), kEmptyText);
   }

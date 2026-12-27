@@ -770,7 +770,7 @@ void LiveBuildShieldRow(Items::InventoryModel* container, char** row_strings,
     if (container == nullptr) Refuse("missing item row output");
     RequireRow(arguments);
     RecordView records(container);
-    Framework::LiveItemRowsHost host(nullptr, container);
+    Framework::RegisteredItemRowsHost host(nullptr, container);
     const auto text = BuildShieldRow(host, item, records, RowBuffer(buffer));
     StoreRowText(text, arguments);
   });

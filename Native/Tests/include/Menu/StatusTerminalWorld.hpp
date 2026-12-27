@@ -8,6 +8,8 @@
 #include <initializer_list>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -321,7 +323,9 @@ class World final : public status::EquipmentTerminalHost,
                                    row_flags[index]};
   }
   fw::MenuRow* CreateRow(const fw::RowPlacement& placement,
-                         std::span<const std::uint8_t> text) override {
+                         std::span<const std::uint8_t> text,
+                         std::string_view name_id) override {
+    shown_name = name_id;
     Record(Event::kCreate, {placement.row, placement.x, placement.y,
                             placement.w, placement.background_width});
     TextEvent(events.back(), text);
@@ -345,11 +349,19 @@ class World final : public status::EquipmentTerminalHost,
     Record(Event::kNavigateDetail, {selected, flags});
     return services ? std::optional{detail_selection} : std::nullopt;
   }
-  std::span<const std::uint8_t> DescribeComponent(int row, int part) override {
+  std::string shown_name;
+  std::string shown_help;
+  bool ShowItemHelp(std::string_view id,
+                    std::span<const std::uint8_t> detail) override {
+    shown_help = id;
+    return detail.empty() ? services : Information(detail);
+  }
+  status::TerminalRowText DescribeComponent(int row, int part) override {
     Record(Event::kDescribe, {row, part});
-    return std::span(component_text[static_cast<std::size_t>(row) * 7 +
-                                    static_cast<std::size_t>(part)])
-        .first(3);
+    return {{},
+            std::span(component_text[static_cast<std::size_t>(row) * 7 +
+                                     static_cast<std::size_t>(part)])
+                .first(3)};
   }
   std::span<const std::uint8_t> HelpText(int index) override {
     return texts_present && index >= 0 &&

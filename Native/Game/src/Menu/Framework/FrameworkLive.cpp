@@ -717,8 +717,9 @@ class LiveHost final : public Host {
     return store && store->SaveText() ? &store->SaveText()->catalog : nullptr;
   }
 
-  void ShowItemHelp(std::string_view id) override {
-    if (auto result = ShowLiveInformationHelp(id); !result) {
+  void ShowItemHelp(std::string_view id,
+                    std::span<const std::uint8_t> detail) override {
+    if (auto result = ShowLiveInformationHelp(id, detail); !result) {
       Refuse(result.error());
     }
   }

@@ -107,6 +107,7 @@ class FakeHost final : public setup::Host {
   void PlaySoundEffect(int /*effect*/) override {}
 
   fw::MenuRow& MenuItem(int row) override { return Row(row); }
+  std::span<fw::RowTextState> RowLabels() override { return row_labels_; }
   fw::MenuRow& SetMenuItem(const fw::RowPlacement& placement,
                            std::span<const std::uint8_t> /*text*/) override {
     return Row(placement.row);
@@ -271,6 +272,7 @@ class FakeHost final : public setup::Host {
 
   StubItemRows rows_;
   std::array<fw::MenuRow, kMenuRows> menu_rows_{};
+  std::array<fw::RowTextState, kMenuRows> row_labels_{};
   std::array<std::int32_t, kRowTypes> row_types_{};
 };
 
@@ -1250,6 +1252,19 @@ void CheckInvalidItemLists(Workshop& shop, std::span<const fw::RowText> texts,
   setup::BuildItemList(shop.context, too_many, {});
   CHECK_FALSE(shop.state.item_list.open);
   CHECK(shop.state.item_list.items.empty());
+}
+
+TEST_CASE("Hoisted workshop labels survive reuse of the selected list slot",
+          "[menu-setup][named-equipment]") {
+  Workshop shop;
+  auto& host = shop.host;
+  host.MenuItem(11).native_text_slot = 12;
+  host.RowLabels()[11].scroll_start = 7;
+  setup::MoveMenuRow(shop.context, 11, 10);
+  host.RowLabels()[11] = {};
+  CHECK(host.MenuItem(10).native_text_slot == 11);
+  CHECK(host.MenuItem(11).native_text_slot == 0);
+  CHECK(host.RowLabels()[10].scroll_start == 7);
 }
 
 void OpenNamedList(Workshop& shop) {

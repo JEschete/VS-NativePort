@@ -153,6 +153,7 @@ struct ItemText {
   std::array<std::uint8_t, kItemNameBytes> name{};
   std::int32_t flags = 0;
   std::array<std::uint8_t, kItemDescriptionBytes> description{};
+  [[nodiscard]] std::span<const std::uint8_t> DetailLine() const;
 };
 static_assert(sizeof(ItemText) == kItemTextRecordBytes,
               "ItemText keeps the record's layout");
@@ -529,7 +530,8 @@ class Host {
   virtual void ShowInformationMessage(std::span<const std::uint8_t> text) = 0;
   [[nodiscard]] virtual const Content::NativeTextCatalog* TextCatalog()
       const = 0;
-  virtual void ShowItemHelp(std::string_view id) = 0;
+  virtual void ShowItemHelp(std::string_view id,
+                            std::span<const std::uint8_t> detail) = 0;
   virtual void DismissInformationBox() = 0;
   virtual void SetStringArgument(std::span<const std::uint8_t> text) = 0;
 

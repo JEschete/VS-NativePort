@@ -292,43 +292,23 @@ class LiveDescriptionHost final : public DescriptionHost {
  public:
   explicit LiveDescriptionHost(Framework::Context* framework)
       : framework_(framework) {}
-  std::span<const std::uint8_t> FormatDescription(
+  void ShowEquipmentDescription(
       items::ItemHandle item, const items::InventoryModel& inventory) override {
     Framework::LiveItemRowsHost host(framework_, &inventory);
-    auto buffer = host.StringBuffer();
-    Framework::ItemRowText text;
-    switch (item.table) {
-      case items::InventoryTable::kWeapon:
-        text = Framework::FormatInventoryWeaponRow(host, item, buffer);
-        break;
-      case items::InventoryTable::kBlade:
-        if (const auto* part = inventory.Blade(item)) {
-          text = Framework::FormatBladeRow(host, *part, buffer);
-        }
-        break;
-      case items::InventoryTable::kGrip:
-        if (const auto* part = inventory.Grip(item)) {
-          text = Framework::FormatGripRow(host, *part, buffer);
-        }
-        break;
-      case items::InventoryTable::kShield:
-        text = Framework::FormatInventoryShieldRow(host, item, buffer);
-        break;
-      case items::InventoryTable::kArmor:
-        if (const auto* part = inventory.Armor(item)) {
-          text = Framework::FormatInventoryArmorRow(host, *part, buffer);
-        }
-        break;
-      case items::InventoryTable::kGem:
-      case items::InventoryTable::kMisc:
-        Refuse("standalone item help routed to equipment formatting");
-        break;
+    const auto text = host.DetailRow(item);
+    if (!text) {
+      Refuse(text.error());
+      return;
     }
-    return text.description ? host.TextBytes(*text.description)
-                            : std::span<const std::uint8_t>{};
-  }
-  void ShowInformation(std::span<const std::uint8_t> message) override {
-    Inform(framework_, message);
+    const auto row = text->View();
+    if (row.help_id) {
+      if (auto shown = ShowLiveInformationHelp(*row.help_id, row.description);
+          !shown) {
+        Refuse(shown.error());
+      }
+    } else {
+      Inform(framework_, row.description);
+    }
   }
   void ShowItemHelp(std::string_view id) override {
     if (auto shown = ShowLiveInformationHelp(id); !shown) {

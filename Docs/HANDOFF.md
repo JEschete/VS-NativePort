@@ -2,7 +2,7 @@
 
 ## Current work
 
-`main` from `7c9a0f5b8`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `7df901577`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
@@ -28,13 +28,15 @@ and [active and staged container lists](https://github.com/JEschete/VS-NativePor
 retain standalone name and help bindings across row copies. [Blank weapon names](https://github.com/JEschete/VS-NativePort/issues/663#issuecomment-8107096522)
 resolve the blade label. The editor returns to [Setup](https://github.com/JEschete/VS-NativePort/issues/664)
 without closing the parent menu. [Attached parts and workshop results](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8108289335)
-use item definition labels. The workshop picker retains blade, grip and gem names
-and help; shared equipment lines still use the original templates.
+use item definition labels. The [workshop picker](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8108618794)
+retains blade, grip and gem names and help. Inventory, storage, Equip, loot and
+Status carry the item label and description across row selection and inspection.
+Shared equipment lines still use the original templates.
 
 ## Next step
 
-Carry the same part labels and composed help through inventory, storage, equipment
-selection, details and Status. Preserve player-assigned names.
+Separate the registered pointer-only outputs from active equipment readers, audit
+the remaining import/model projections, and integrate ordered native text with #636.
 Keep the [authored chest route](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and the post-combat save independent of stock controls. Use focused checks, not a full Debug suite.
 

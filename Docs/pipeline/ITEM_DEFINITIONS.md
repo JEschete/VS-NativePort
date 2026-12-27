@@ -111,8 +111,8 @@ after the icon and stack count. Gems, accessories and miscellaneous stacks use
 `help` directly; omitting it clears the prior description. Both use the menu's
 variable font, not the save prompt advances. Equipment stat templates are separate.
 
-Inventory, shortcut and container lists retain the text IDs of gems, accessories
-and stacks independently of their fixed-size legacy row records. Store and
+Inventory, shortcut and container lists retain definition labels independently
+of their fixed-size legacy row records. Store and
 Remove resolve active rows against the source inventory and confirmation rows
 against the staged transfer. Rebuilding or closing a list releases its bindings.
 Inspection resolves the same labels as the visible rows; selecting an item still
@@ -124,11 +124,13 @@ name. Assembly slots and combination ingredients and results also use the shared
 item label. Only an absent part or result shows the workshop placeholder; a
 missing definition or unresolved named label is an error.
 
-The workshop blade, grip and gem pickers retain their label and help IDs
-across scrolling. For blades and grips, the authored `help` supplies the
-first line; leave room for the shared equipment line below it. That line
-still uses the existing category and material templates. A compatibility
-warning replaces the help while a part is disabled.
+The workshop pickers, inventory, storage, loot and equipment details use the
+same blade and grip help contract: the authored `help` supplies the first
+line; leave room for the shared equipment line below it. That line still
+uses the existing category and material templates. A workshop warning replaces
+the help while a part is disabled. Shields and worn armor retain their
+generated class and material descriptions. Equip and Status use the item's
+`name` and show accessory `help` directly.
 
 The player model, preview and native save validator resolve the item model and the
 instance material's `appearance` together. Model numbers retained on imported
@@ -145,5 +147,5 @@ its low byte. A stack with no binding is not usable.
 
 Item selections retain the full action index and the inventory's checked stack handle separately.
 Commit consumes that instance only. A cancelled or stale selection cannot spend a replacement stack.
-Loose equipment text, composed descriptions, workshop setup and remaining numbered model readers still
-need native adoption and gameplay acceptance in [#648](https://github.com/JEschete/VS-NativePort/issues/648).
+Shared equipment templates, registered number-only entry points and ordered GPU
+presentation remain distinct from catalog label adoption in [#648](https://github.com/JEschete/VS-NativePort/issues/648).

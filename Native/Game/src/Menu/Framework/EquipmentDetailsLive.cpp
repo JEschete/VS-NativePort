@@ -33,6 +33,7 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/EquipmentStats.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -204,6 +205,15 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
 
   void SetInformationMessage(TextRef text) override {
     const auto bytes = rows_.TextBytes(text);
+    if (text.help_id) {
+      if (framework_) {
+        framework_->host.ShowItemHelp(*text.help_id, bytes);
+      } else if (auto shown = ShowLiveInformationHelp(*text.help_id, bytes);
+                 !shown) {
+        Warn(shown.error());
+      }
+      return;
+    }
     if (bytes.empty()) {
       Warn("an information message outside its text");
       return;

@@ -920,7 +920,9 @@ void FormatEquipmentRow(Context& context, EquipmentRows& rows, bool is_shield,
   }
   rows.texts[row] = {
       .name = RowTextBytes(context, text.name, buffer, rows.names[row]),
-      .description = RowTextBytes(context, text.description, buffer)};
+      .description = RowTextBytes(context, text.description, buffer),
+      .name_id = text.name_id,
+      .help_id = text.help_id};
   rows.types[row] = static_cast<std::int32_t>(text.row_type);
 }
 
@@ -1194,7 +1196,24 @@ void InitializeEquipmentHeader(Context& context, std::size_t text_offset,
 // _copyMenuItem)
 void MoveMenuRow(Context& context, int source, int target) {
   if (source != target) {
-    context.host.MenuItem(target) = context.host.MenuItem(source);
+    auto& from = context.host.MenuItem(source);
+    auto& to = context.host.MenuItem(target);
+    if (from.native_text_slot != 0) {
+      const auto labels = context.host.RowLabels();
+      const auto index = static_cast<std::size_t>(target);
+      if (from.native_text_slot > labels.size() || index >= labels.size()) {
+        context.host.Refuse("moving workshop text outside the row workspace");
+        return;
+      }
+      // The component rows can reuse the source slot on the very next frame.
+      const auto previous = from.native_text_slot - 1;
+      if (previous != index) labels[index] = std::move(labels[previous]);
+      to = from;
+      to.native_text_slot = static_cast<std::uint32_t>(index + 1);
+      from.native_text_slot = 0;
+    } else {
+      to = from;
+    }
     context.host.DeactivateRow(source);
   }
 }
@@ -1420,16 +1439,11 @@ void UpdateItemList(Context& context, int flags) {
     return;
   }
   const auto index = static_cast<std::size_t>(previous_selection);
-  const auto& description = list.items[index].description;
+  const auto& item = list.items[index];
   if (const auto& help = list.labels[index].help) {
-    constexpr std::size_t kChunkHeader = 2;
-    const auto detail = std::span(description).subspan(kChunkHeader);
-    context.host.ShowItemHelp(*help, description.front() == kChunkCode &&
-                                             detail.front() != kTerminator
-                                         ? detail
-                                         : std::span<const std::uint8_t>{});
+    context.host.ShowItemHelp(*help, item.DetailLine());
   } else {
-    context.host.SetInformationMessage(description);
+    context.host.SetInformationMessage(item.description);
   }
   if (list.step == kListShown) {
     if (context.host.RowsIdle()) {

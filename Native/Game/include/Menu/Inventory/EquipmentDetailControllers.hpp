@@ -4,6 +4,7 @@
 #include <optional>
 #include <span>
 
+#include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Inventory/DetailsPolicies.hpp"
 
 namespace VS::Menu::Inventory {
@@ -30,11 +31,7 @@ struct DetailSelection {
   DetailPage page;
 };
 
-struct DetailRowView {
-  std::span<char> name;
-  std::span<char> description;
-  std::uint32_t row_type = 0;
-};
+using DetailRowView = Framework::DetailRowText;
 
 enum class DetailStatPages : std::uint8_t {
   kClassAndAffinity = 3,

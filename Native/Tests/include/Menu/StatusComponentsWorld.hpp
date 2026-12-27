@@ -49,6 +49,7 @@ class World final : public Framework::ItemTextHost,
   bool rows_available = true;
   std::size_t help_extent = Framework::kItemHelpBytes;
   std::size_t names_extent = Framework::kItemNamesBytes;
+  const Items::InventoryModel* inventory = nullptr;
 
   status::ComponentContext Context() { return {*this, buffer, *this}; }
   void Refuse(std::string_view reason) override {
@@ -68,6 +69,7 @@ class World final : public Framework::ItemTextHost,
     string_slots.push_back(slot);
   }
   const Items::InventoryModel* Inventory() override {
+    if (inventory) return inventory;
     Refuse("unexpected inventory lookup");
     return nullptr;
   }

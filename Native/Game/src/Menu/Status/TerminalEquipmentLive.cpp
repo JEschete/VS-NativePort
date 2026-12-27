@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "Items/EquipmentStats.hpp"
@@ -15,6 +16,7 @@
 #include "Menu/Status/DetailTransitions.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Menu/Status/TerminalControllersLiveInternal.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status::terminal_live {
@@ -27,15 +29,6 @@ constexpr std::int32_t kEquipmentListStyle = 0x19142;
 [[nodiscard]] std::span<const std::uint8_t> ByteView(const void* data,
                                                      std::size_t count) {
   return {static_cast<const std::uint8_t*>(data), count};
-}
-[[nodiscard]] std::span<const std::uint8_t> Slice(
-    std::span<const std::uint8_t> bank, const void* pointer) {
-  const auto start = reinterpret_cast<std::uintptr_t>(bank.data());
-  const auto address = reinterpret_cast<std::uintptr_t>(pointer);
-  if (pointer == nullptr || address < start || address - start >= bank.size()) {
-    return {};
-  }
-  return Encoded(bank.subspan(address - start));
 }
 [[nodiscard]] int LimbRows(const VS::Battle::ActorStats& actor) {
   std::vector<LimbName> names(actor.limbs.size());
@@ -189,22 +182,27 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     }
     Framework::LiveItemRowsHost items(framework_context);
     const auto text = Nest([&] { return Format(*actor, row, buffer, items); });
-    if (!text.name || !text.description) {
-      return std::nullopt;
+    TerminalRowText row_text{{}, {}, text.row_type, text.name_id, text.help_id};
+    if (text.name) row_text.name = Resolve(*text.name, buffer, *actor, items);
+    if (text.description) {
+      row_text.description = Resolve(*text.description, buffer, *actor, items);
     }
-    auto name = Resolve(*text.name, buffer, *actor, items);
-    auto description = Resolve(*text.description, buffer, *actor, items);
-    if (name.empty() || description.empty()) {
-      return std::nullopt;
-    }
-    return TerminalRowText{name, description, text.row_type};
+    if (!row_text.Complete()) return std::nullopt;
+    return row_text;
   }
   Framework::MenuRow* CreateRow(const Framework::RowPlacement& placement,
-                                std::span<const std::uint8_t> text) override {
+                                std::span<const std::uint8_t> text,
+                                std::string_view name_id) override {
     if (!Workspace() || placement.row < 0 ||
         static_cast<std::size_t>(placement.row) >= Framework::kRowCount ||
-        Encoded(text).empty()) {
+        (name_id.empty() && Encoded(text).empty())) {
       return nullptr;
+    }
+    if (!name_id.empty()) {
+      return Nest([&] {
+        Framework::LiveItemRowsHost host(framework_context);
+        return host.SetMenuItemLabel(placement, name_id);
+      });
     }
     if (framework_context != nullptr) {
       return OnContext([&placement, text](Framework::Context& context) {
@@ -215,43 +213,36 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
       return &Framework::SetLiveMenuItemText(placement, text);
     });
   }
+  bool ShowItemHelp(std::string_view id,
+                    std::span<const std::uint8_t> detail) override {
+    return Nest([&] {
+      const auto shown = ShowLiveInformationHelp(id, detail);
+      if (!shown) Refuse(shown.error());
+      return shown.has_value();
+    });
+  }
   bool CreateList(std::span<const TerminalRowText> rows,
                   std::span<const std::int32_t> flags) override {
     if (!Workspace() || rows.empty() || rows.size() != flags.size()) {
       return false;
     }
     std::vector<Framework::RowText> row_text(rows.size());
-    std::vector<char*> strings(rows.size() * 2);
-    std::vector<int> types(rows.size());
     for (std::size_t index = 0; index < rows.size(); ++index) {
-      if (Encoded(rows[index].name).empty() ||
-          Encoded(rows[index].description).empty()) {
+      const auto& row = rows[index];
+      if ((row.name_id.empty() && Encoded(row.name).empty()) ||
+          (!row.help_id && Encoded(row.description).empty())) {
         return false;
       }
-      // The framework copies these synchronous borrows into its owned list.
-      strings[index * 2] = reinterpret_cast<char*>(
-          const_cast<std::uint8_t*>(rows[index].name.data()));
-      strings[index * 2 + 1] = reinterpret_cast<char*>(
-          const_cast<std::uint8_t*>(rows[index].description.data()));
-      row_text[index] = {.name = rows[index].name,
-                         .description = rows[index].description};
-      types[index] = flags[index];
+      row_text[index] = {row.name, row.description, row.name_id, row.help_id};
     }
-    if (framework_context != nullptr) {
-      return OnContext([&](Framework::Context& context) {
-        Framework::CreateMenuRows(
-            context, static_cast<int>(rows.size()), kEquipmentListStyle,
-            std::span<const Framework::RowText>{row_text}.first(rows.size()),
-            flags.first(rows.size()));
-        return context.host.HasItems(Framework::ItemList::kRows);
-      });
-    }
-    Invoke([&] {
-      Framework::CreateLiveMenuRows(static_cast<int>(rows.size()),
-                                    kEquipmentListStyle, strings.data(),
-                                    types.data());
-    });
-    return VS::Menu::Framework::SessionItemRows().items != nullptr;
+    const auto create = [&](Framework::Context& context) {
+      Framework::CreateMenuRows(context, static_cast<int>(rows.size()),
+                                kEquipmentListStyle, row_text, flags);
+      return context.host.HasItems(Framework::ItemList::kRows);
+    };
+    return framework_context
+               ? OnContext(create)
+               : Invoke([&] { return Framework::WithLiveContext(create); });
   }
   std::optional<int> NavigateDetail(std::uint8_t selected,
                                     std::uint32_t flags) override {
@@ -260,46 +251,32 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     return NavigateDetailElements(
         {selected, flags, frame.repeat, frame.stat_page, links});
   }
-  std::span<const std::uint8_t> DescribeComponent(int equipment,
-                                                  int component) override {
+  TerminalRowText DescribeComponent(int equipment, int component) override {
     auto* actor = Selected();
     if (actor == nullptr || !ValidRow(*actor, equipment) || !Workspace() ||
         !ItemText()) {
       return {};
     }
-    const char* text = Invoke([=, this] {
+    const auto describe = [&](Framework::Context& ctx) -> TerminalRowText {
+      Framework::LiveItemRowsHost host(&ctx);
+      ComponentDescription ref;
       if (equipment == kWeapon) {
-        return framework_context != nullptr
-                   ? SelectOwnedWeaponComponent(*framework_context, component,
-                                                &actor->weapon)
-                   : SelectLiveWeaponComponent(component, &actor->weapon);
+        ref = DescribeWeaponComponent(ctx, component, actor->weapon);
+      } else if (equipment == kShield) {
+        ref = DescribeShieldComponent(ctx, component, actor->shield);
+      } else if (equipment - kFirstArmor < LimbRows(*actor)) {
+        ref =
+            ArmorDescription(host, actor->limbs[equipment - kFirstArmor].armor,
+                             host.StringBuffer());
+      } else {
+        ref = AccessoryDescription(host, actor->accessory, host.StringBuffer());
       }
-      if (equipment == kShield) {
-        return framework_context != nullptr
-                   ? SelectOwnedShieldComponent(*framework_context, component,
-                                                &actor->shield)
-                   : SelectLiveShieldComponent(component, &actor->shield);
-      }
-      if (equipment - kFirstArmor < LimbRows(*actor)) {
-        return LiveArmorDescription(
-            &actor->limbs[equipment - kFirstArmor].armor);
-      }
-      return LiveAccessoryDescription(&actor->accessory);
-    });
-    if (text == nullptr) {
-      return {};
-    }
-    const auto buffer = DescriptionBuffer();
-    auto view = Slice(buffer, text);
-    if (view.empty()) {
-      view = Slice(
-          ByteView(VS::Menu::Framework::itemHelp, Framework::kItemHelpBytes),
-          text);
-    }
-    if (view.empty()) {
-      Refuse("component returned text outside its current owners");
-    }
-    return view;
+      if (!ref) return {};
+      return {{}, Encoded(host.TextBytes(*ref)), 0, {}, ref->help_id};
+    };
+    return framework_context
+               ? OnContext(describe)
+               : Invoke([&] { return Framework::WithLiveContext(describe); });
   }
   std::span<const std::uint8_t> HelpText(int index) override {
     if (!ItemText()) {

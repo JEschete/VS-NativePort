@@ -1,11 +1,16 @@
 #pragma once
 #include "Items/ItemRecords.hpp"
+#include "Menu/Status/ComponentDescriptions.hpp"
 
 namespace VS::Menu::Framework {
 struct Context;
 }  // namespace VS::Menu::Framework
 
 namespace VS::Menu::Status {  // NOLINT(readability-identifier-naming)
+[[nodiscard]] ComponentDescription DescribeWeaponComponent(
+    Framework::Context& framework, int row, const Items::WeaponLoadout& weapon);
+[[nodiscard]] ComponentDescription DescribeShieldComponent(
+    Framework::Context& framework, int row, const Items::ShieldLoadout& shield);
 // Borrowed MAINMENU item text and BATTLE arguments, string buffer and rows.
 // These entries own no allocations or statics: neither MENU4 reload nor cold
 // reset needs a new reset hook, and neither may release another module's

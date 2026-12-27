@@ -13,6 +13,10 @@
 #include "Items/ItemRecords.hpp"
 #include "Render/EncodedText.hpp"
 
+namespace VS::Content {
+struct ItemDefinition;
+}
+
 // MAINMENU.PRG's item rows (2D10.c, C48.c): the title ranks an item's class
 // and affinity totals earn, the name, description and row type an item list
 // row shows (the description formatted from the ITEMHELP.BIN templates into a
@@ -23,6 +27,17 @@
 namespace VS::Menu::Framework {
 struct MenuRow;
 struct RowPlacement;
+struct RowText;
+
+// Synchronous borrow across a detail page's statistics callback.
+struct DetailRowText {
+  std::span<const char> name;
+  std::span<const char> description;
+  std::uint32_t row_type = 0;
+  std::string_view name_id{};
+  std::optional<std::string_view> help_id{};
+  [[nodiscard]] RowText View() const;
+};
 
 // ITEMNAME.BIN, ITEMHELP.BIN and MENU12.BIN (Content/DiscLayout.hpp), loaded
 // as one block in that order.
@@ -98,6 +113,7 @@ struct TextRef {
   std::size_t offset = 0;
   // A weapon name is resolved from its current owner, never a loadout copy.
   std::optional<Items::ItemHandle> item{};
+  std::optional<std::string_view> help_id{};
   friend bool operator==(const TextRef&, const TextRef&) = default;
 };
 
@@ -112,6 +128,12 @@ struct ItemRowText {
   // shared equipment line, not a copy of the item-specific text.
   std::string_view name_id{};
   std::optional<std::string_view> help_id{};
+  [[nodiscard]] std::optional<TextRef> Detail() const {
+    if (!help_id) return description;
+    auto ref = description.value_or(TextRef{});
+    ref.help_id = help_id;
+    return ref;
+  }
 };
 
 struct StandaloneItemRow {
@@ -143,6 +165,8 @@ class ItemTextHost {
                                  std::span<const std::uint8_t> text) = 0;
   // Null when no model is bound. Never substitute another owner's items.
   [[nodiscard]] virtual const Items::InventoryModel* Inventory() = 0;
+  [[nodiscard]] virtual const Content::ItemDefinition* NamedDefinition(
+      std::string_view id);
   [[nodiscard]] std::expected<std::span<const std::uint8_t>, std::string>
   MaterialText(const Items::EquipmentPart& part);
   [[nodiscard]] virtual std::optional<Items::WeaponLoadout>

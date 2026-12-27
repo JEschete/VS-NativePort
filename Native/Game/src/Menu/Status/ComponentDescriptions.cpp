@@ -8,6 +8,7 @@
 #include <span>
 #include <string_view>
 
+#include "Content/ItemCatalog.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -131,6 +132,7 @@ class DescriptionBuilder {
 };
 
 ComponentDescription RowDescription(const Framework::ItemRowText& row) {
+  if (row.help_id) return row.Detail();
   if (!row.description ||
       row.description->source == Framework::TextSource::kEmpty ||
       row.description->source == Framework::TextSource::kNone) {
@@ -138,6 +140,16 @@ ComponentDescription RowDescription(const Framework::ItemRowText& row) {
   }
   return row.description;
 }
+
+std::optional<std::string_view> PartHelp(Framework::ItemTextHost& host,
+                                         const Items::EquipmentPart& part,
+                                         Content::ItemKind kind) {
+  const auto* item = host.NamedDefinition(part.definition);
+  if (!item || item->kind != kind) return std::nullopt;
+  return item->help;
+}
+
+constexpr std::array<std::uint8_t, 1> kNoPrefix{Render::kTextTerminator};
 
 ComponentDescription NoGems(Framework::ItemTextHost& host) {
   const auto result =
@@ -190,7 +202,8 @@ ComponentDescription SelectGem(ComponentContext& context,
 ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
                                             const Items::EquipmentPart& blade,
                                             std::span<std::uint8_t> buffer) {
-  if (Items::HasEquipment(blade) && blade.id == 0) {
+  const auto help = PartHelp(host, blade, Content::ItemKind::kBlade);
+  if (!help && Items::HasEquipment(blade) && blade.id == 0) {
     return Refuse(host, "status component: blade has no legacy text mapping");
   }
   const auto hands = host.WeaponHands();
@@ -207,8 +220,11 @@ ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
                        Help(host, blade.damage_type + text::kBlunt - 1));
   description.Argument(
       kHandsArgument, Help(host, hands[blade.category - 1] + text::kOneHanded));
-  return description.Format(buffer, Help(host, blade.id - 1),
-                            text::kWeaponDescTemplateOffset);
+  auto result = description.Format(
+      buffer, help ? Bytes{kNoPrefix} : Help(host, blade.id - 1),
+      text::kWeaponDescTemplateOffset);
+  if (result) result->help_id = help;
+  return result;
 }
 
 // decomp: initGripInfo (src/MENU/MENU4.PRG/120.c:260; was _initGripInfo);
@@ -216,14 +232,19 @@ ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
 ComponentDescription FormatGripDescription(Framework::ItemTextHost& host,
                                            const Items::EquipmentPart& grip,
                                            std::span<std::uint8_t> buffer) {
-  if (Items::HasEquipment(grip) && grip.id == 0) {
+  const auto help = PartHelp(host, grip, Content::ItemKind::kGrip);
+  if (!help && Items::HasEquipment(grip) && grip.id == 0) {
     return Refuse(host, "status component: grip has no legacy text mapping");
   }
   DescriptionBuilder description(host);
   description.Argument(kGripArgument,
                        Help(host, grip.category + text::kShortGrip - 1));
-  return description.Format(buffer, Help(host, grip.id - kGripDescriptionBias),
-                            text::kGripTemplateOffset);
+  auto result = description.Format(
+      buffer,
+      help ? Bytes{kNoPrefix} : Help(host, grip.id - kGripDescriptionBias),
+      text::kGripTemplateOffset);
+  if (result) result->help_id = help;
+  return result;
 }
 
 // decomp: initGemInfo (src/MENU/MENU4.PRG/120.c:280; was _initGemInfo);
@@ -231,6 +252,9 @@ ComponentDescription FormatGripDescription(Framework::ItemTextHost& host,
 ComponentDescription CopyGemDescription(Framework::ItemTextHost& host,
                                         const Items::EquipmentPart& gem,
                                         std::span<std::uint8_t> buffer) {
+  if (const auto help = PartHelp(host, gem, Content::ItemKind::kGem)) {
+    return Framework::TextRef{.help_id = help};
+  }
   if (Items::HasEquipment(gem) && gem.id == 0) {
     return Refuse(host, "status component: gem has no legacy text mapping");
   }

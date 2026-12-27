@@ -1165,13 +1165,18 @@ void ShowGemEquipment(Context& context) {
   EquipmentRows rows(1);
   FormatEquipmentRow(context, rows, is_shield, *reference,
                      rows.descriptions[0]);
-  MenuRow& row = context.host.SetMenuItem(kGemEquipmentRow, rows.texts[0].name);
-  row.state = RowState::kSlideX;
-  row.target0 = kGemEquipmentX;
-  row.selected = 1;
+  const auto& text = rows.texts[0];
+  auto* row = text.name_id.empty()
+                  ? &context.host.SetMenuItem(kGemEquipmentRow, text.name)
+                  : context.host.ItemRows().SetMenuItemLabel(kGemEquipmentRow,
+                                                             text.name_id);
+  if (!row) return;
+  row->state = RowState::kSlideX;
+  row->target0 = kGemEquipmentX;
+  row->selected = 1;
   const std::int32_t type = rows.types[0];
-  row.row_icon = static_cast<std::uint8_t>(type >> kRowIconShift);
-  row.material =
+  row->row_icon = static_cast<std::uint8_t>(type >> kRowIconShift);
+  row->material =
       static_cast<std::uint8_t>((type >> kMaterialShift) & kMaterialMask);
 }
 

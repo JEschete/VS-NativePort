@@ -7,8 +7,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
@@ -169,7 +171,7 @@ template <typename Item, typename Formatter>
 void FormatItemRow(Formatter format, const Item* item, char* menu_text[],
                    int* row_type, void* buffer,
                    const Items::InventoryModel* inventory = nullptr) {
-  LiveItemRowsHost host(nullptr, inventory);
+  RegisteredItemRowsHost host(nullptr, inventory);
   if (item == nullptr || menu_text == nullptr || row_type == nullptr) {
     host.Refuse("item rows: a null record, text array or row type");
     return;
@@ -353,6 +355,52 @@ std::span<const std::uint8_t> LiveItemRowsHost::TextBytes(TextRef text) {
       break;
   }
   return {};
+}
+
+std::expected<DetailRowText, std::string> LiveItemRowsHost::DetailRow(
+    Items::ItemHandle item) {
+  const auto* inventory = Inventory();
+  if (!inventory) return std::unexpected("no detail row inventory");
+  if (auto valid = inventory->Check(item); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto buffer = StringBuffer();
+  ItemRowText text;
+  switch (item.table) {
+    case Items::InventoryTable::kWeapon:
+      text = FormatInventoryWeaponRow(*this, item, buffer);
+      break;
+    case Items::InventoryTable::kBlade:
+      text = FormatPartRow(*this, *inventory->Blade(item), buffer);
+      break;
+    case Items::InventoryTable::kGrip:
+      text = FormatPartRow(*this, *inventory->Grip(item), buffer);
+      break;
+    case Items::InventoryTable::kShield:
+      text = FormatInventoryShieldRow(*this, item, buffer);
+      break;
+    case Items::InventoryTable::kArmor:
+      text = FormatInventoryArmorRow(*this, *inventory->Armor(item), buffer);
+      break;
+    case Items::InventoryTable::kGem:
+      text = FormatPartRow(*this, *inventory->Gem(item), buffer);
+      break;
+    case Items::InventoryTable::kMisc:
+      return std::unexpected("no equipment detail page for a stack");
+  }
+  const auto bytes =
+      [this](const std::optional<TextRef>& ref) -> std::span<const char> {
+    if (!ref || ref->source == TextSource::kEmpty) return {};
+    const auto view = TextBytes(*ref);
+    return {reinterpret_cast<const char*>(view.data()), view.size()};
+  };
+  DetailRowText result{bytes(text.name), bytes(text.description), text.row_type,
+                       text.name_id, text.help_id};
+  if ((result.name.empty() && result.name_id.empty()) ||
+      (result.description.empty() && !result.help_id)) {
+    return std::unexpected("equipment detail row has no name or description");
+  }
+  return result;
 }
 
 MenuRow* CreateLiveWeaponComponentRow(int row, Items::ItemHandle weapon,

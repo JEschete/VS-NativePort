@@ -12,6 +12,8 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
@@ -40,6 +42,7 @@
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentRows.hpp"
 #include "Menu/Inventory/Inventory.hpp"
@@ -72,6 +75,7 @@ struct EquipCursor {
   // decomp: _processEquipSubMenu's cursor static
   // (src/MENU/MENU3.PRG/16C.c:113).
   std::uint8_t animation = 0;
+  std::vector<Framework::ListTextIds> labels;
 };
 
 [[nodiscard]] std::uint8_t& CursorAnimation() {
@@ -131,7 +135,7 @@ void Refuse(std::string_view reason) {
   return state;
 }
 
-void StoreState(const EquipmentRowsState& state) {
+void StoreState(EquipmentRowsState& state) {
   VS::Menu::Inventory::itemsText = state.text.data();
   VS::Menu::Inventory::selectedItemRow = state.selected_row;
   VS::Menu::Inventory::equipListStep = state.step;
@@ -139,6 +143,7 @@ void StoreState(const EquipmentRowsState& state) {
   VS::Menu::Inventory::itemsFirstRow = state.first_row;
   VS::Menu::Inventory::equippedItem = state.equipped_item;
   equipmentChoices = state.items;
+  Framework::ProgramState<EquipCursor>().labels = std::move(state.labels);
   CursorAnimation() = state.cursor_animation;
 }
 
@@ -164,6 +169,14 @@ class LiveRowsHost final : public EquipmentRowsHost {
   }
   MenuRow& Row(int row) override {
     return Framework::MenuItem(framework_, row);
+  }
+  MenuRow* SetLabel(const RowPlacement& placement,
+                    std::string_view id) override {
+    return Framework::LiveItemRowsHost(&framework_)
+        .SetMenuItemLabel(placement, id);
+  }
+  void ShowHelp(std::string_view id) override {
+    framework_.host.ShowItemHelp(id, {});
   }
   void ShowInformation(std::span<const std::uint8_t> message) override {
     Framework::SetInformationMessage(framework_, message);
@@ -351,6 +364,7 @@ void CreateOwnedEquipmentRows(Framework::Context& framework,
       selectedItemRow = kEquipmentChoiceCancel;
       equippedItem.reset();
       equipmentChoices.clear();
+      Framework::ProgramState<EquipCursor>().labels.clear();
     }
     return;
   }
@@ -381,7 +395,10 @@ void UpdateOwnedEquipmentChoices(Framework::Context& framework, int has_sfx) {
   LiveRowsHost host(framework);
   const auto buttons = VS::Input::LiveButtons();
   const EquipmentChoiceInput input{buttons.pressed, buttons.repeat};
+  auto& labels = Framework::ProgramState<EquipCursor>().labels;
+  state->labels = std::move(labels);
   if (!UpdateEquipmentChoices(*state, host, input, has_sfx)) {
+    labels = std::move(state->labels);
     Refuse("a list step, cursor or scroll position outside the list");
     return;
   }

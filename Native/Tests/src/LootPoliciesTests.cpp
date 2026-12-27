@@ -170,15 +170,12 @@ void CheckScrollingLootMotion(const RowsHost& host, const loot::LootRow& row) {
 
 class DescriptionHost final : public loot::DescriptionHost {
  public:
-  std::span<const std::uint8_t> FormatDescription(
-      items::ItemHandle item, const items::InventoryModel& model) override {
+  void ShowEquipmentDescription(items::ItemHandle item,
+                                const items::InventoryModel& model) override {
     seen_item = item;
     seen_model = &model;
     if (observe) observe();
-    return text;
-  }
-  void ShowInformation(std::span<const std::uint8_t> message) override {
-    shown.assign(message.begin(), message.end());
+    shown.assign(text.begin(), text.end());
   }
   void ShowItemHelp(std::string_view id) override {
     if (observe) observe();

@@ -299,7 +299,8 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
         Refuse("blade is not an assembled equipment choice");
         return 0;
     }
-    if (!formatted.name || !formatted.description) {
+    if ((!formatted.name && formatted.name_id.empty()) ||
+        (!formatted.description && !formatted.help_id)) {
       Refuse("equipment row formatter omitted its text");
       return 0;
     }
@@ -313,8 +314,12 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
       }
       return host.TextBytes(reference);
     };
-    *texts = {.name = resolve(*formatted.name),
-              .description = resolve(*formatted.description)};
+    *texts = {};
+    texts->name_id = formatted.name_id;
+    texts->help_id = formatted.help_id;
+    if (formatted.name) texts->name = resolve(*formatted.name);
+    if (formatted.description)
+      texts->description = resolve(*formatted.description);
     return static_cast<std::int32_t>(formatted.row_type);
   }
   void CreateChoiceRows(std::span<const EquipmentChoice> choices) override {
@@ -328,7 +333,9 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
       rows.push_back({.name = text_[row].name,
                       .description = text_[row].description,
                       .flags = choices[row].flags,
-                      .item = choices[row].item});
+                      .item = choices[row].item,
+                      .name_id = text_[row].name_id,
+                      .help_id = text_[row].help_id});
     }
     CreateOwnedEquipmentRows(framework_, rows);
   }

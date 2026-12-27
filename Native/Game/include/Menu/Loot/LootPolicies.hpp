@@ -141,10 +141,9 @@ class DescriptionHost {
   DescriptionHost& operator=(DescriptionHost&&) = delete;
   virtual ~DescriptionHost() = default;
 
-  // Formats the checked item in the explicit presentation owner.
-  [[nodiscard]] virtual std::span<const std::uint8_t> FormatDescription(
+  // Show the checked equipment's composed description using its actual owner.
+  virtual void ShowEquipmentDescription(
       Items::ItemHandle item, const Items::InventoryModel& inventory) = 0;
-  virtual void ShowInformation(std::span<const std::uint8_t> message) = 0;
   virtual void ShowItemHelp(std::string_view id) = 0;
 };
 

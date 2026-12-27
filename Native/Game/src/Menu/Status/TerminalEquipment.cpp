@@ -120,7 +120,7 @@ constexpr std::uint8_t kDetails = 5;
     return false;
   }
   auto* title = host.CreateRow(
-      {kTitleRow, kTitleX, kDetailY, kTitleWidth, kTitleBackground}, text);
+      {kTitleRow, kTitleX, kDetailY, kTitleWidth, kTitleBackground}, text, {});
   if (title == nullptr) {
     return false;
   }
@@ -152,12 +152,12 @@ constexpr std::uint8_t kDetails = 5;
     return false;
   }
   const auto text = host.FormatRow(row, host.DescriptionBuffer());
-  if (!text || text->name.empty() || text->description.empty()) {
+  if (!text || !text->Complete()) {
     return false;
   }
   auto* item = host.CreateRow({row - frame.equipment_page + kEquipmentRowBase,
                                kDetailX, kDetailY, kDetailWidth, 0},
-                              text->name);
+                              text->name, text->name_id);
   if (item == nullptr) {
     return false;
   }
@@ -165,7 +165,10 @@ constexpr std::uint8_t kDetails = 5;
   item->row_icon = static_cast<std::uint8_t>(text->flags >> kIconShift);
   item->material = static_cast<std::uint8_t>((text->flags >> kMaterialShift) &
                                              kMaterialMask);
-  if (!(host.Information(text->description) && DetailTitle(host, row))) {
+  const bool shown = text->help_id
+                         ? host.ShowItemHelp(*text->help_id, text->description)
+                         : host.Information(text->description);
+  if (!shown || !DetailTitle(host, row)) {
     return false;
   }
   state.selected_element = kMainElement;
@@ -186,9 +189,6 @@ constexpr std::uint8_t kDetails = 5;
     const auto page = host.Frame().stat_page;
     return page < kHelpBases.size() ? host.HelpText(element + kHelpBases[page])
                                     : std::span<const std::uint8_t>{};
-  }
-  if (element < kStatElementEnd) {
-    return host.DescribeComponent(row, element - kMainElement);
   }
   int index = element + Framework::item_text::kHumanClassDesc;
   if (element >= kPrimaryElement) {
@@ -239,11 +239,17 @@ constexpr std::uint8_t kDetails = 5;
     }
     state.selected_element = static_cast<std::uint8_t>(*selection);
   }
-  const auto text = DetailHelp(host, equipment, *selection, limbs);
-  if (text.empty()) {
+  const auto text =
+      *selection >= kMainElement && *selection < kStatElementEnd
+          ? host.DescribeComponent(equipment, *selection - kMainElement)
+          : TerminalRowText{{}, DetailHelp(host, equipment, *selection, limbs)};
+  if (text.description.empty() && !text.help_id) {
     return std::unexpected(TerminalError::kMissingText);
   }
-  if (!(host.Information(text) && DetailCursor(state, host, *selection))) {
+  const bool shown = text.help_id
+                         ? host.ShowItemHelp(*text.help_id, text.description)
+                         : host.Information(text.description);
+  if (!shown || !DetailCursor(state, host, *selection)) {
     return Unavailable();
   }
   if ((frame.pressed & kTriangle) != 0) {
@@ -345,8 +351,7 @@ constexpr std::uint8_t kDetails = 5;
     rows[row] = {none, nothing, 1};
     if (Equipped(actor, index)) {
       const auto formatted = host.FormatRow(index, descriptions[row]);
-      if (!formatted || formatted->name.empty() ||
-          formatted->description.empty()) {
+      if (!formatted || !formatted->Complete()) {
         return std::unexpected(TerminalError::kMissingText);
       }
       rows[row] = *formatted;

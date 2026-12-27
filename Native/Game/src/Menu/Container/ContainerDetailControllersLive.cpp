@@ -26,6 +26,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
@@ -38,7 +39,6 @@ namespace {
 using Category = Items::ItemCategory;
 constexpr std::size_t kControllerCount = 6;
 constexpr std::size_t kGemCountTextBytes = 8;
-constexpr std::size_t kTextOwnerCount = 4;
 constexpr int kWeaponFirstGemRow = 3;
 constexpr std::size_t kGemDigit = 6;
 constexpr int kGemCountIcon = 22 | (1 << 8);
@@ -166,35 +166,6 @@ std::optional<DispatchEntry> Dispatch(int selection) {
       static_cast<Category>(static_cast<std::uint32_t>(selection) &
                             kDispatchCategoryMask),
       Selection(selection >> kDispatchCategoryShift)};
-}
-
-using TextOwners = std::array<std::span<const char>, kTextOwnerCount>;
-
-TextOwners BorrowTextOwners(std::span<const char> weapon_name) {
-  return {
-      weapon_name, VS::Menu::Framework::SessionWorkspace().strings,
-      std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::itemHelp),
-                      VS::Menu::Framework::itemHelp == nullptr
-                          ? 0
-                          : Framework::kItemHelpBytes},
-      std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::ItemNames()),
-                      VS::Menu::Framework::ItemNames() == nullptr
-                          ? 0
-                          : Framework::kItemNamesBytes}};
-}
-
-std::span<const char> BorrowedText(char* text, const TextOwners& owners) {
-  if (text == nullptr) {
-    Refuse("formatter did not supply used container row text");
-  }
-  const auto address = reinterpret_cast<std::uintptr_t>(text);
-  for (const auto table : owners) {
-    const auto first = reinterpret_cast<std::uintptr_t>(table.data());
-    if (!table.empty() && address >= first && address - first < table.size()) {
-      return {text, table.size() - (address - first)};
-    }
-  }
-  Refuse("formatter text outside its borrowed container owners");
 }
 
 void RequireFrame(bool overlay) {
@@ -327,35 +298,17 @@ class LiveControllerWorld final : public ControllerWorld {
         framework_, static_cast<int>(category_), page.index))};
   }
   DetailRowText FormatItem(ContainerSlot item) override {
-    std::array<char*, 2> text{};
-    int row_type = 0;
     auto& records = Records();
-    std::span<const char> name;
-    if (category_ == Category::kWeapon) {
-      name =
-          Required(records.Weapon(Referenced(records, category_, item))).name;
-    }
-    const auto owners = BorrowTextOwners(name);
-    const bool buffer =
-        category_ != Category::kArmor ||
-        Required(records.Armor(Referenced(records, category_, item)))
-                .category != kAccessoryCategory;
-    RequireText(category_ != Category::kGrip, buffer);
-    FormatRecord(item, text, row_type);
-    return {.name = BorrowedText(text[0], owners),
-            .description = BorrowedText(text[1], owners),
-            .row_type = static_cast<std::uint32_t>(row_type)};
+    RequireShown(records);
+    Framework::LiveItemRowsHost rows(&framework_, &records);
+    auto text = rows.DetailRow(Referenced(records, category_, item));
+    if (!text) Refuse(text.error());
+    return *text;
   }
   void ChangePage(DetailRow row, const DetailRowText& text,
                   DetailPage page) override {
     (void)Row(framework_, row);
-    const Framework::RowText borrowed{
-        .name = {reinterpret_cast<const std::uint8_t*>(text.name.data()),
-                 text.name.size()},
-        .description = {
-            reinterpret_cast<const std::uint8_t*>(text.description.data()),
-            text.description.size()}};
-    Framework::UpdateItemDetailsSelection(framework_, row.index, borrowed,
+    Framework::UpdateItemDetailsSelection(framework_, row.index, text.View(),
                                           text.row_type, page.index);
   }
   std::uint8_t GripGemSlots(ContainerSlot item) override {
@@ -394,42 +347,6 @@ class LiveControllerWorld final : public ControllerWorld {
       }
     }
     Framework::SetLiveArmorStats(item.one_based);
-  }
-  void FormatRecord(ContainerSlot item, std::array<char*, 2>& text,
-                    int& row_type) const {
-    auto& records = Records();
-    const auto handle = Referenced(records, category_, item);
-    char* const buffer = VS::Menu::Framework::SessionWorkspace().strings.data();
-    switch (category_) {
-      case Category::kWeapon:
-        RequireShown(records);
-        Framework::FormatLiveInventoryWeaponRow(handle, text.data(), &row_type,
-                                                buffer, &records);
-        break;
-      case Category::kBlade:
-        Framework::FormatLiveBladeRow(records.Blade(handle), text.data(),
-                                      &row_type, buffer, &records);
-        break;
-      case Category::kGrip:
-        Framework::FormatLiveGripRow(records.Grip(handle), text.data(),
-                                     &row_type, buffer, &records);
-        break;
-      case Category::kShield:
-        RequireShown(records);
-        Framework::FormatLiveInventoryShieldRow(handle, text.data(), &row_type,
-                                                buffer, &records);
-        break;
-      case Category::kArmor:
-        Framework::FormatLiveInventoryArmorRow(
-            records.Armor(handle), text.data(), &row_type, buffer, &records);
-        break;
-      case Category::kGem:
-        Framework::FormatLiveGemRow(records.Gem(handle), text.data(), &row_type,
-                                    buffer, &records);
-        break;
-      default:
-        Refuse("unsupported container row formatter");
-    }
   }
   void RequireWeaponRow(int row, ContainerSlot item) const {
     RequireShown(Records());

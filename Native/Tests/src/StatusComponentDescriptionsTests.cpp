@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/ComponentDescriptions.hpp"
 #include "Menu/StatusComponentsWorld.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace {
 namespace fixture = vs_test::status_components;
@@ -160,6 +162,8 @@ TEST_CASE("F02650 weapon parts format before stats and highlight the right row",
 TEST_CASE("Alias-free gems refuse numeric descriptions instead of showing none",
           "[status-components][native-equipment-identity]") {
   World world;
+  const auto inventory = VS::test_support::EmptyInventory();
+  world.inventory = &inventory;
   auto weapon = fixture::Weapon();
   weapon.gems[0] = {.definition = "gem.native",
                     .kind = VS::Content::ItemKind::kGem};
@@ -171,6 +175,32 @@ TEST_CASE("Alias-free gems refuse numeric descriptions instead of showing none",
   CHECK(world.events.empty());
   REQUIRE(world.refusals.size() == 1);
   CHECK(world.refusals.front().contains("no legacy text mapping"));
+}
+
+TEST_CASE("Status uses the inspected gem definition for named help",
+          "[status-components][named-equipment]") {
+  using VS::test_support::InventoryValue;
+  World world;
+  auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      InventoryValue(VS::Content::ItemCatalog::Create({
+          {.id = "gem.native",
+           .kind = VS::Content::ItemKind::kGem,
+           .name = "text.star",
+           .help = "text.star.help"},
+      })));
+  const auto inventory = InventoryValue(
+      VS::Items::InventoryModel::Create(catalog, VS::Items::kCarriedPolicy));
+  world.inventory = &inventory;
+  auto weapon = fixture::Weapon();
+  weapon.gems[0] = {.definition = "gem.native",
+                    .kind = VS::Content::ItemKind::kGem};
+  auto context = world.Context();
+  const auto result = status::SelectWeaponComponent(context, 3, weapon);
+  if (!result) FAIL("missing named gem help");
+  CHECK(result->help_id == "text.star.help");
+  CHECK(world.shown_part == weapon.gems[0]);
+  CHECK(world.selected[23] == 1);
+  CHECK(world.refusals.empty());
 }
 
 TEST_CASE("F02650 empty socket hides bars before clearing stats",

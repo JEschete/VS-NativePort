@@ -98,6 +98,12 @@ struct TerminalRowText {
   std::span<const std::uint8_t> name;
   std::span<const std::uint8_t> description;
   std::uint32_t flags = 0;
+  std::string_view name_id{};
+  std::optional<std::string_view> help_id{};
+  [[nodiscard]] bool Complete() const {
+    return (!name.empty() || !name_id.empty()) &&
+           (!description.empty() || help_id.has_value());
+  }
 };
 
 class TerminalCommonHost {
@@ -144,14 +150,16 @@ class EquipmentTerminalHost : public TerminalCommonHost {
   [[nodiscard]] virtual std::span<std::uint8_t> DescriptionBuffer() = 0;
   virtual Framework::MenuRow* CreateRow(
       const Framework::RowPlacement& placement,
-      std::span<const std::uint8_t> text) = 0;
+      std::span<const std::uint8_t> text, std::string_view name_id) = 0;
+  [[nodiscard]] virtual bool ShowItemHelp(
+      std::string_view id, std::span<const std::uint8_t> detail) = 0;
   [[nodiscard]] virtual bool CreateList(
       std::span<const TerminalRowText> rows,
       std::span<const std::int32_t> flags) = 0;
   [[nodiscard]] virtual std::optional<int> NavigateDetail(
       std::uint8_t selected, std::uint32_t flags) = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> DescribeComponent(
-      int equipment, int component) = 0;
+  [[nodiscard]] virtual TerminalRowText DescribeComponent(int equipment,
+                                                          int component) = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> HelpText(int index) = 0;
   [[nodiscard]] virtual bool Tabs() = 0;
   [[nodiscard]] virtual bool ExitDetail() = 0;

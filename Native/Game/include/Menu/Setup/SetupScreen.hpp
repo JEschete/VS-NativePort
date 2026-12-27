@@ -329,6 +329,7 @@ class Host {
 
   // The menu rows.
   [[nodiscard]] virtual Framework::MenuRow& MenuItem(int row) = 0;
+  [[nodiscard]] virtual std::span<Framework::RowTextState> RowLabels() = 0;
   virtual Framework::MenuRow& SetMenuItem(
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) = 0;

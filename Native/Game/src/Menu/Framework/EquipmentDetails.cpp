@@ -403,9 +403,9 @@ std::optional<TextRef> SelectGemDetail(EquipmentDetailsContext& ctx,
     ctx.host.Refuse("detail row of a gem past the table");
     return std::nullopt;
   }
-  auto description = FormatGemRow(rows, *record, rows.StringBuffer());
+  auto description = FormatPartRow(rows, *record, rows.StringBuffer());
   SetGemStats(ctx, reference);
-  return description.description;
+  return description.Detail();
 }
 
 std::optional<TextRef> SelectWeaponComponent(
@@ -425,9 +425,9 @@ std::optional<TextRef> SelectWeaponComponent(
       ctx.host.Refuse("detail row of a blade past the table");
       return std::nullopt;
     }
-    auto description = FormatBladeRow(rows, *blade, rows.StringBuffer());
+    auto description = FormatPartRow(rows, *blade, rows.StringBuffer());
     SetBladeStats(ctx, static_cast<int>(weapon.blade) + 1);
-    return description.description;
+    return description.Detail();
   }
   UpdateDpPpBars(ctx, dp_pp_bars::kStatic);
   if (row != kWeaponGripRow) {
@@ -441,9 +441,9 @@ std::optional<TextRef> SelectWeaponComponent(
     ctx.host.Refuse("detail row of a grip past the table");
     return std::nullopt;
   }
-  auto description = FormatGripRow(rows, *grip, rows.StringBuffer());
+  auto description = FormatPartRow(rows, *grip, rows.StringBuffer());
   SetGripStats(ctx, static_cast<int>(weapon.grip) + 1);
-  return description.description;
+  return description.Detail();
 }
 
 std::optional<TextRef> NoGemsText(EquipmentDetailsContext& ctx) {
@@ -1238,7 +1238,7 @@ std::optional<TextRef> BladeDetailDescription(EquipmentDetailsContext& ctx) {
     ctx.host.Refuse("detail description of a blade past the table");
     return std::nullopt;
   }
-  return FormatBladeRow(rows, *blade, rows.StringBuffer()).description;
+  return FormatPartRow(rows, *blade, rows.StringBuffer()).Detail();
 }
 
 // decomp: MAINMENU.PRG gripStatusView (src/MENU/MAINMENU.PRG/2D10.c:640; was
@@ -1254,7 +1254,7 @@ std::optional<TextRef> GripDetailDescription(EquipmentDetailsContext& ctx) {
     ctx.host.Refuse("detail description of a grip past the table");
     return std::nullopt;
   }
-  return FormatGripRow(rows, *grip, rows.StringBuffer()).description;
+  return FormatPartRow(rows, *grip, rows.StringBuffer()).Detail();
 }
 
 // decomp: MAINMENU.PRG shieldStatusView (src/MENU/MAINMENU.PRG/2D10.c:658; was
@@ -1305,7 +1305,7 @@ std::optional<TextRef> ArmorDetailDescription(EquipmentDetailsContext& ctx) {
     ctx.host.Refuse("detail description of an armor past the table");
     return std::nullopt;
   }
-  return FormatInventoryArmorRow(rows, *armor, rows.StringBuffer()).description;
+  return FormatInventoryArmorRow(rows, *armor, rows.StringBuffer()).Detail();
 }
 
 // decomp: MAINMENU.PRG gemStatusView (src/MENU/MAINMENU.PRG/2D10.c:724; was
@@ -1321,7 +1321,7 @@ std::optional<TextRef> GemDetailDescription(EquipmentDetailsContext& ctx) {
     ctx.host.Refuse("detail description of a gem past the table");
     return std::nullopt;
   }
-  return FormatGemRow(rows, *gem, rows.StringBuffer()).description;
+  return FormatPartRow(rows, *gem, rows.StringBuffer()).Detail();
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_resetStatusViewCursor

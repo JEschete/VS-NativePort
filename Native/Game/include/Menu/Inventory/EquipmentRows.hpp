@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "Content/ActorAssets.hpp"
@@ -43,6 +44,7 @@ struct EquipmentRowsState {
   std::int32_t first_row = 0;
   std::optional<Items::ItemHandle> equipped_item{};
   std::vector<std::optional<Items::ItemHandle>> items;
+  std::vector<Framework::ListTextIds> labels{};
   std::uint8_t cursor_animation = 0;
 };
 
@@ -53,6 +55,8 @@ struct EquipmentRowSource {
   std::span<const std::uint8_t> description{};
   std::int32_t flags = 0;
   std::optional<Items::ItemHandle> item{};
+  std::string_view name_id{};
+  std::optional<std::string_view> help_id{};
 };
 
 // The pad words _processEquipSubMenu reads.
@@ -72,6 +76,9 @@ class EquipmentRowsHost {
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) = 0;
   [[nodiscard]] virtual Framework::MenuRow& Row(int row) = 0;
+  [[nodiscard]] virtual Framework::MenuRow* SetLabel(
+      const Framework::RowPlacement& placement, std::string_view id) = 0;
+  virtual void ShowHelp(std::string_view id) = 0;
   virtual void ShowInformation(std::span<const std::uint8_t> message) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void PlayLeaveSound() = 0;

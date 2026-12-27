@@ -891,10 +891,49 @@ void BindNamedParts(FakeRows& fake) {
            .name = "text.shield",
            .model = "model.weapon.buckler"},
           {.id = "gem.item-262", .kind = ItemKind::kGem, .name = "text.gem"},
+          {.id = "helm.item-143", .kind = ItemKind::kHelm, .name = "text.helm"},
+          {.id = "accessory.star",
+           .kind = ItemKind::kAccessory,
+           .name = "text.star",
+           .help = "text.star.help"},
       })));
   fake.inventory =
       Required(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
   fake.loaded = false;
+}
+
+TEST_CASE("Unnumbered shields and armor keep their composed equipment layout",
+          "[menu-rows-details][named-equipment]") {
+  FakeRows fake;
+  BindNamedParts(fake);
+  fake.loaded = true;
+  const auto handle = Required(fake.inventory.Deliver(Shield()));
+  const auto shield = fw::FormatInventoryShieldRow(fake, handle, fake.buffer);
+  CHECK(shield.name_id == "text.shield");
+  CHECK(shield.row_type == 0x3C050000);
+  CHECK(shield.description == kBufferText);
+  const auto helm = fw::FormatInventoryArmorRow(fake, Armor(), fake.buffer);
+  CHECK(helm.name_id == "text.helm");
+  CHECK(helm.row_type == 0x40040000);
+  CHECK(helm.description == kBufferText);
+  CHECK(fake.refusals.empty());
+}
+
+TEST_CASE("Named accessory pages keep the catalog owner and reject stale slots",
+          "[menu-rows-details][named-equipment]") {
+  FakeRows fake;
+  BindNamedParts(fake);
+  const auto handle = Required(
+      fake.inventory.Add(items::ArmorItem{.definition = "accessory.star",
+                                          .category = 7,
+                                          .material = "material.iron"}));
+  fw::LiveItemRowsHost host(fake.inventory);
+  const auto detail = Required(host.DetailRow(handle));
+  CHECK(detail.View().name_id == "text.star");
+  CHECK(detail.View().help_id == "text.star.help");
+  CHECK(detail.View().description.empty());
+  RequireOk(fake.inventory.Remove(handle));
+  CHECK_FALSE(host.DetailRow(handle));
 }
 
 TEST_CASE("Named picker help keeps its shared equipment line separate",
@@ -2122,6 +2161,26 @@ TEST_CASE("Detail descriptions format the shown part",
   CHECK(fw::ArmorDetailDescription(d.ctx) == kBufferText);
   CHECK(fw::GemDetailDescription(d.ctx) == kBufferText);
   CHECK(d.host.refusals.empty());
+}
+
+TEST_CASE("Inspecting a named weapon part preserves the catalog help reference",
+          "[menu-rows-details][named-equipment]") {
+  Details d;
+  BindNamedParts(d.host.rows);
+  d.host.rows.loaded = true;
+  SetWeaponTemplates(d.host.rows);
+  AddSampleWeapon(d.host.rows);
+  d.state.item = 1;
+  const auto blade = fw::SelectWeaponDetailRow(d.ctx, 1);
+  if (!blade) FAIL("no blade description");
+  CHECK(blade->help_id == "text.blade.help");
+  CHECK(blade->source == TextSource::kBuffer);
+  CHECK(d.host.rows.buffer[0] == 0x10);
+  const auto gem = fw::SelectWeaponDetailRow(d.ctx, 3);
+  if (!gem) FAIL("no gem description");
+  CHECK(gem->help_id == "");
+  CHECK(gem->source == TextSource::kNone);
+  CHECK(d.host.rows.refusals.empty());
 }
 
 TEST_CASE("Detail descriptions refuse parts past their tables",

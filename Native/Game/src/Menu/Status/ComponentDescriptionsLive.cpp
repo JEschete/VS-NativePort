@@ -71,7 +71,7 @@ void FormatPart(VS::Items::EquipmentPart* part, char* menu_text[],
     Refuse("status component: missing part or description output");
     return;
   }
-  Framework::LiveItemRowsHost host;
+  Framework::RegisteredItemRowsHost host;
   menu_text[1] = Resolve(format(host, *part, host.StringBuffer()), host);
 }
 }  // namespace
@@ -106,13 +106,22 @@ char* SelectLiveWeaponComponent(int row, VS::Items::WeaponLoadout* weapon) {
   });
 }
 
+ComponentDescription DescribeWeaponComponent(
+    Framework::Context& framework, int row,
+    const Items::WeaponLoadout& weapon) {
+  Framework::LiveItemRowsHost host(&framework);
+  LiveComponentDisplay display(framework);
+  ComponentContext context{host, host.StringBuffer(), display};
+  return SelectWeaponComponent(context, row, weapon);
+}
+
 char* SelectOwnedWeaponComponent(Framework::Context& framework, int row,
                                  VS::Items::WeaponLoadout* weapon) {
   if (weapon == nullptr) {
     Refuse("status component: missing weapon");
     return nullptr;
   }
-  Framework::LiveItemRowsHost host(&framework);
+  Framework::RegisteredItemRowsHost host(&framework);
   LiveComponentDisplay display(framework);
   ComponentContext context{host, host.StringBuffer(), display};
   return Resolve(SelectWeaponComponent(context, row, *weapon), host);
@@ -126,13 +135,22 @@ char* SelectLiveShieldComponent(int row, VS::Items::ShieldLoadout* shield) {
   });
 }
 
+ComponentDescription DescribeShieldComponent(
+    Framework::Context& framework, int row,
+    const Items::ShieldLoadout& shield) {
+  Framework::LiveItemRowsHost host(&framework);
+  LiveComponentDisplay display(framework);
+  ComponentContext context{host, host.StringBuffer(), display};
+  return SelectShieldComponent(context, row, shield);
+}
+
 char* SelectOwnedShieldComponent(Framework::Context& framework, int row,
                                  VS::Items::ShieldLoadout* shield) {
   if (shield == nullptr) {
     Refuse("status component: missing shield");
     return nullptr;
   }
-  Framework::LiveItemRowsHost host(&framework);
+  Framework::RegisteredItemRowsHost host(&framework);
   LiveComponentDisplay display(framework);
   ComponentContext context{host, host.StringBuffer(), display};
   return Resolve(SelectShieldComponent(context, row, *shield), host);
@@ -145,7 +163,7 @@ char* LiveArmorDescription(VS::Items::ArmorLoadout* armor) {
     Refuse("status component: missing armor");
     return nullptr;
   }
-  Framework::LiveItemRowsHost host;
+  Framework::RegisteredItemRowsHost host;
   return Resolve(ArmorDescription(host, *armor, host.StringBuffer()), host);
 }
 
@@ -156,7 +174,7 @@ char* LiveAccessoryDescription(VS::Items::AccessorySpawnLoadout* accessory) {
     Refuse("status component: missing accessory");
     return nullptr;
   }
-  Framework::LiveItemRowsHost host;
+  Framework::RegisteredItemRowsHost host;
   return Resolve(AccessoryDescription(host, *accessory, host.StringBuffer()),
                  host);
 }

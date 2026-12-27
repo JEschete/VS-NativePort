@@ -211,6 +211,10 @@ class LiveHost final : public Host {
         },
         [row]() -> Framework::MenuRow& { return Framework::LiveMenuRow(row); });
   }
+  std::span<Framework::RowTextState> RowLabels() override {
+    return framework_ ? framework_->state.row_text
+                      : Framework::SessionState().row_text;
+  }
   Framework::MenuRow& SetMenuItem(const Framework::RowPlacement& placement,
                                   std::span<const std::uint8_t> text) override {
     return Route(

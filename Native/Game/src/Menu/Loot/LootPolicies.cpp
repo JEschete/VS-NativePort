@@ -473,7 +473,7 @@ ItemsStatus ShowLootDescription(const LootRow& row,
       return direct(armor->definition);
     }
   }
-  host.ShowInformation(host.FormatDescription(row.item, inventory));
+  host.ShowEquipmentDescription(row.item, inventory);
   return ItemsStatus::kOk;
 }
 

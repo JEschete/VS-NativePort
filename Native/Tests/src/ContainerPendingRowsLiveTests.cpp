@@ -211,6 +211,10 @@ auto NamedRowCatalog() {
            .kind = VS::Content::ItemKind::kAccessory,
            .name = "text.charm",
            .help = "text.charm.help"},
+          {.id = "grip.oak",
+           .kind = VS::Content::ItemKind::kGrip,
+           .name = "text.oak",
+           .help = "text.oak.help"},
       })));
 }
 void PopulateNamedRows(LiveFixture& fixture) {
@@ -241,6 +245,22 @@ TEST_CASE("Active and pending container labels keep their native owners",
   CHECK(text.name_id == "text.amber");
   CHECK(text.help_id == "text.amber.help");
   CHECK((text.name.empty() && text.description.empty()));
+}
+
+TEST_CASE("Staged grips keep named help and their own category line",
+          "[container-pending-rows-live][named-equipment]") {
+  LiveFixture fixture;
+  PopulateNamedRows(fixture);
+  auto& storage = *fixture.containers.storage;
+  storage.items_to_transfer = {model::Take(storage.staged_transfer.Add(
+      VS::Items::GripItem{.definition = "grip.oak", .category = 2}))};
+  REQUIRE(fixture.Build(kPendingCategory) == 1);
+  const auto& text = fixture.workspace.texts.front();
+  CHECK(text.name_id == "text.oak");
+  CHECK(text.help_id == "text.oak.help");
+  REQUIRE_FALSE(text.description.empty());
+  CHECK(text.description.front() == 0xE8);
+  CHECK(fixture.workspace.types.front() >> 26 == 12);
 }
 
 TEST_CASE("Unnumbered accessory rows resolve the icon and reject stale handles",

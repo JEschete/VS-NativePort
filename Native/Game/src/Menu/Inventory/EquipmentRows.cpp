@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
@@ -159,23 +161,39 @@ void CloseList(EquipmentRowsState& state, EquipmentRowsHost& host,
   host.FreeText(state.text);
   state.text = {};
   state.items.clear();
+  state.labels.clear();
   state.selected_row = selected;
+}
+
+MenuRow* PlaceChoice(EquipmentRowsState& state, EquipmentRowsHost& host,
+                     const Framework::RowPlacement& placement,
+                     std::size_t index) {
+  if (index >= state.labels.size() || state.labels[index].name.empty()) {
+    return &host.SetRow(placement, state.text[index].name);
+  }
+  auto* row = host.SetLabel(placement, state.labels[index].name);
+  if (!row) {
+    CloseList(state, host, kEquipmentChoiceCancel);
+    state.equipped_item.reset();
+  }
+  return row;
 }
 
 // _processEquipSubMenu's slide-in steps 0-5 (16C.c:115-148).
 void SlideRowIn(EquipmentRowsState& state, EquipmentRowsHost& host) {
   const std::uint8_t step = state.step;
   const ItemText& record = state.text[step];
-  MenuRow& row = host.SetRow(
-      {kEquipmentFirstRow + step, kSlideX, RowY(step), kRowWidth, 0},
-      record.name);
-  row.state = RowState::kSlideX;
-  row.target0 = kRowTarget;
-  ApplyRowFlags(row, record.flags);
+  auto* row = PlaceChoice(
+      state, host,
+      {kEquipmentFirstRow + step, kSlideX, RowY(step), kRowWidth, 0}, step);
+  if (!row) return;
+  row->state = RowState::kSlideX;
+  row->target0 = kRowTarget;
+  ApplyRowFlags(*row, record.flags);
   ++state.step;
   if (state.step == kEquipmentVisibleRows) {
     if (state.row_count > kEquipmentVisibleRows) {
-      row.is_scrollable = kMoreBelow;
+      row->is_scrollable = kMoreBelow;
     }
     state.step = kEquipmentRowsWaiting;
   }
@@ -225,17 +243,19 @@ void ScrollRows(EquipmentRowsState& state, EquipmentRowsHost& host,
   for (int i = 1;;) {
     const std::size_t shown = static_cast<std::size_t>(i) + state.first_row;
     const ItemText& record = state.text[shown];
-    MenuRow& row = host.SetRow(
-        {kEquipmentFirstRow + i, kRowX, RowY(i), kRowWidth, 0}, record.name);
-    row.gradient_state = gradients[shown];
-    ApplyRowFlags(row, record.flags);
+    auto* row = PlaceChoice(
+        state, host, {kEquipmentFirstRow + i, kRowX, RowY(i), kRowWidth, 0},
+        shown);
+    if (!row) return;
+    row->gradient_state = gradients[shown];
+    ApplyRowFlags(*row, record.flags);
     ++i;
     if (i == state.row_count) {
       break;
     }
     if (i == kEquipmentVisibleRows) {
       if (state.first_row + kEquipmentVisibleRows < state.row_count) {
-        row.is_scrollable = kMoreBelow;
+        row->is_scrollable = kMoreBelow;
       }
       break;
     }
@@ -297,6 +317,7 @@ void TakeInput(EquipmentRowsState& state, EquipmentRowsHost& host,
     host.PlayChangeSound();
     if (state.first_row != previous_first) {
       ScrollRows(state, host, previous_first);
+      if (state.text.empty()) return;
     }
     state.equipped_item = state.items[static_cast<std::size_t>(now)];
   }
@@ -333,6 +354,8 @@ bool CreateEquipmentRows(EquipmentRowsState& state, EquipmentRowsHost& host,
   state.step = 1;
   state.items.clear();
   state.items.reserve(rows.size());
+  state.labels.clear();
+  state.labels.reserve(rows.size());
   state.text = host.AllocateText(rows.size());
   if (state.text.size() < rows.size()) {
     state.text = {};
@@ -342,15 +365,18 @@ bool CreateEquipmentRows(EquipmentRowsState& state, EquipmentRowsHost& host,
     ItemText& record = state.text[i];
     record.flags = rows[i].flags;
     state.items.push_back(rows[i].item);
+    state.labels.push_back({std::string(rows[i].name_id),
+                            std::optional<std::string>(rows[i].help_id)});
     CopyName(record, rows[i].name);
     CopyDescription(record, rows[i].description);
   }
   const std::int32_t flags = rows.front().flags;
-  MenuRow& row = host.SetRow(kTitleRow, state.text.front().name);
-  row.unselectable = static_cast<std::uint8_t>(flags & 1);
-  row.row_icon = RowIcon(flags);
-  row.material = Material(flags);
-  row.selected = 1;
+  auto* row = PlaceChoice(state, host, kTitleRow, 0);
+  if (!row) return false;
+  row->unselectable = static_cast<std::uint8_t>(flags & 1);
+  row->row_icon = RowIcon(flags);
+  row->material = Material(flags);
+  row->selected = 1;
   state.equipped_item = rows.front().item;
   return true;
 }
@@ -386,8 +412,12 @@ bool UpdateEquipmentChoices(EquipmentRowsState& state, EquipmentRowsHost& host,
   const std::int32_t previous_first = state.first_row;
   const std::int32_t selected = WrappingAdd(state.selected_row, previous_first);
   MenuRow& row = host.Row(WrappingAdd(state.selected_row, kEquipmentFirstRow));
-  host.ShowInformation(
-      state.text[static_cast<std::size_t>(selected)].description);
+  const auto index = static_cast<std::size_t>(selected);
+  if (index < state.labels.size() && state.labels[index].help) {
+    host.ShowHelp(*state.labels[index].help);
+  } else {
+    host.ShowInformation(state.text[index].description);
+  }
   if (state.step == kEquipmentRowsWaiting) {
     if (host.RowsIdle()) {
       state.step = kEquipmentRowsInput;

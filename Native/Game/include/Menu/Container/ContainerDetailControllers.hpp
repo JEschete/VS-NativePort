@@ -8,6 +8,7 @@
 #include "Items/ItemRecords.hpp"
 #include "Menu/Container/ContainerDetailHelpers.hpp"
 #include "Menu/Framework/CategoryIcons.hpp"
+#include "Menu/Framework/ItemRows.hpp"
 
 namespace VS::Menu::container {
 struct ContainerSlot {
@@ -38,11 +39,7 @@ struct ControllerEntry {
   DetailPage page;
 };
 
-struct DetailRowText {
-  std::span<const char> name;
-  std::span<const char> description;
-  std::uint32_t row_type = 0;
-};
+using DetailRowText = Framework::DetailRowText;
 
 // Each operation resolves its owner at the original call point. Formatter
 // spans stay borrowed from that call's owners across the statistics callback.
