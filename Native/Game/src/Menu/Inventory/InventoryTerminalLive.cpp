@@ -53,6 +53,7 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
@@ -60,7 +61,6 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
-namespace itemhelp_text = VS::Content::text::itemhelp_bin;
 namespace menu3_menu_text = VS::Content::text::menu3_prg::menu_text;
 namespace menub_menu_text = VS::Content::text::menub_prg::menu_text;
 
@@ -76,7 +76,6 @@ constexpr std::uint32_t kTarnished = 0x80000;
 constexpr unsigned kDetailsShift = 4;
 constexpr std::uint32_t kStatusColor = 0x202020;
 constexpr std::uint32_t kShiftMask = 31;
-constexpr std::int32_t kTextPairEntries = 2;
 constexpr std::int32_t kStatusBackgroundX = 16;
 constexpr std::int32_t kStatusBackgroundY = 38;
 constexpr std::int32_t kStatusBackgroundWidth = 88;
@@ -158,22 +157,6 @@ void RequireFrame() {
 }
 std::span<const std::uint8_t> ByteView(std::span<const char> bytes) {
   return {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
-}
-template <typename T, std::size_t Count>
-std::span<const std::uint8_t> ByteView(const T (&table)[Count]) {
-  return {reinterpret_cast<const std::uint8_t*>(table), sizeof(table)};
-}
-std::span<const std::uint8_t> OffsetText(std::span<const std::uint8_t> table,
-                                         std::size_t halfword) {
-  const auto text = Framework::ItemHelpText(table, halfword);
-  if (!text) Refuse("text offset outside its loaded asset");
-  return table.subspan(text->offset);
-}
-std::span<const std::uint8_t> EntryText(std::span<const std::uint8_t> table,
-                                        std::int32_t entry) {
-  const auto text = Framework::ItemHelpEntry(table, entry);
-  if (!text) Refuse("text entry outside its loaded asset");
-  return table.subspan(text->offset);
 }
 ContextState& ContextOf(ItemRowsContext context) {
   if (context == ItemRowsContext::kItemMenu) {
@@ -325,60 +308,6 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   bool InformationDone() override {
     return textBoxes[kInformationBox].flags.done != 0;
   }
-  std::span<const std::uint8_t> Text(TerminalText text,
-                                     std::int32_t index) override {
-    Framework::LiveItemRowsHost texts;
-    const auto help = texts.HelpText();
-    switch (text) {
-      case TerminalText::kSortName:
-        return EntryText(
-            help, itemhelp_text::index::kSortMenu + index * kTextPairEntries);
-      case TerminalText::kSortDescription:
-        return EntryText(help, itemhelp_text::index::kSortMenuDesc +
-                                   index * kTextPairEntries);
-      case TerminalText::kYesNo:
-        return EntryText(help, itemhelp_text::index::kConfirmYes + index);
-      case TerminalText::kDiscardPrompt:
-        return EntryText(help, itemhelp_text::index::kDiscardConfirm + index);
-      case TerminalText::kQuantityPrompt:
-        return OffsetText(help, itemhelp_text::offset::kDiscardConfirm);
-      case TerminalText::kNoItems:
-        return OffsetText(help, itemhelp_text::offset::kNoItemsInCategory);
-      case TerminalText::kUse:
-        return OffsetText(help, itemhelp_text::offset::kUseItem);
-      case TerminalText::kUseDescription:
-        return OffsetText(help, itemhelp_text::offset::kUseItemDesc);
-      case TerminalText::kCannotUse:
-        return OffsetText(help, itemhelp_text::offset::kCannotUse);
-      case TerminalText::kSearch:
-        return OffsetText(help, itemhelp_text::offset::kSearchItem);
-      case TerminalText::kSearchDescription:
-        return OffsetText(help, itemhelp_text::offset::kSearchItemDesc);
-      case TerminalText::kInvalidSearch:
-        return OffsetText(help, itemhelp_text::offset::kInvalidSearch);
-      case TerminalText::kDiscard:
-        return OffsetText(help, itemhelp_text::offset::kDiscardItem);
-      case TerminalText::kDiscardDescription:
-        return OffsetText(help, itemhelp_text::offset::kDiscardItemDesc);
-      case TerminalText::kDiscardRestriction:
-        return EntryText(
-            help, itemhelp_text::index::kCannotDiscardEquipped - 1 + index);
-      case TerminalText::kDiscardAll:
-        return OffsetText(help, itemhelp_text::offset::kDiscardAll);
-      case TerminalText::kDiscardAllDescription:
-        return OffsetText(help, itemhelp_text::offset::kDiscardAllDesc);
-      case TerminalText::kCannotDiscard:
-        return OffsetText(help, itemhelp_text::offset::kCannotDiscard);
-      case TerminalText::kSort:
-        return OffsetText(help, itemhelp_text::offset::kSortItem);
-      case TerminalText::kSortHint:
-        return OffsetText(help, itemhelp_text::offset::kSortItemDesc);
-      case TerminalText::kInsufficientMp:
-      case TerminalText::kUseProhibited:
-        Refuse("named inventory text requested as an encoded string");
-    }
-    Refuse("unknown inventory text selector");
-  }
   void InitializeInformation() override {
     Route(
         [](Framework::Context& ctx) {
@@ -398,12 +327,13 @@ class LiveTerminalHost final : public InventoryTerminalHost,
         [](Framework::Context& ctx) { Framework::DismissInformationBox(ctx); },
         [] { Framework::DismissLiveInformationBox(); });
   }
-  void SetInformation(std::span<const std::uint8_t> text) override {
-    Route(
-        [&](Framework::Context& ctx) {
-          Framework::SetInformationMessage(ctx, text);
-        },
-        [&] { Framework::SetLiveInformationMessageText(text); });
+  void SetInformation(std::string_view id) override {
+    Route([&](Framework::Context& ctx) { ctx.host.ShowItemHelp(id, {}); },
+          [&] {
+            if (auto shown = Menu::ShowLiveInformationHelp(id); !shown) {
+              Refuse(shown.error());
+            }
+          });
   }
   void PlaySound(TerminalSound sound) override {
     if (sound == TerminalSound::kDiscard) {

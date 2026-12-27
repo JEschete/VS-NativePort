@@ -15,7 +15,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "Core/Log.hpp"
@@ -137,13 +136,6 @@ Items::InventoryModel* Data(TransferStorage storage) {
   }
 }
 
-std::span<const std::uint8_t> SharedActionText(
-    Framework::LiveItemRowsHost& host, std::uint32_t halfword) {
-  const auto text = Framework::ItemHelpText(host.HelpText(), halfword);
-  if (!text) Refuse("container action outside the loaded item help");
-  return host.TextBytes(*text);
-}
-
 std::uint8_t* FlagByte(TransferFlag flag) {
   switch (flag) {
     case TransferFlag::kBrowsingGadgetBag:
@@ -255,12 +247,6 @@ class LiveTransferWorld final : public TransferWorld {
   std::uint32_t HeldButtons() override { return VS::Input::LiveButtons().held; }
   std::uint32_t RepeatedButtons() override {
     return VS::Input::LiveButtons().repeat;
-  }
-  std::uint16_t ItemHelpEntry(std::size_t index) override {
-    if (VS::Menu::Framework::itemHelp == nullptr) {
-      Refuse("item help text not loaded");
-    }
-    return VS::Menu::Framework::itemHelp[index];
   }
   std::uint8_t RowAnimationStep(std::size_t index) override {
     if (index >= std::size(VS::Menu::Framework::rowAnimationSteps)) {
@@ -457,23 +443,12 @@ class LiveTransferWorld final : public TransferWorld {
     if (workspace_types.size() < kActionRowCapacity) {
       Refuse("missing row type buffer");
     }
-    Framework::LiveItemRowsHost host(framework_);
     const auto size = static_cast<std::size_t>(count);
     std::array<Framework::RowText, kActionRowCapacity> rows{};
     for (std::size_t i = 0; i < size; ++i) {
       auto& row = rows.at(i);
-      const auto& name = texts[i * kTextsPerRow];
-      const auto& help = texts[i * kTextsPerRow + 1];
-      if (const auto* id = std::get_if<std::string_view>(&name)) {
-        row.name_id = *id;
-      } else {
-        row.name = SharedActionText(host, std::get<std::uint32_t>(name));
-      }
-      if (const auto* id = std::get_if<std::string_view>(&help)) {
-        row.help_id = *id;
-      } else {
-        row.description = SharedActionText(host, std::get<std::uint32_t>(help));
-      }
+      row.name_id = texts[i * kTextsPerRow];
+      row.help_id = texts[i * kTextsPerRow + 1];
     }
     const std::span<int> row_types = workspace_types.first(kActionRowCapacity);
     for (std::size_t row = 0; row < kActionRowCapacity; ++row) {

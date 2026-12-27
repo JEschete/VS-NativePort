@@ -114,6 +114,7 @@
     <ClCompile Include="src\HelpPage.cpp" />
     <ClCompile Include="src\ImageFiles.cpp" />
     <ClCompile Include="src\ItemCatalog.cpp" />
+    <ClCompile Include="src\ItemHelpText.cpp" />
     <ClCompile Include="src\JsonText.cpp" />
     <ClCompile Include="src\LearningCatalog.cpp" />
     <ClCompile Include="src\LoadoutCatalog.cpp" />
@@ -276,6 +277,7 @@
     <ClInclude Include="include\Content\ImageFiles.hpp" />
     <ClInclude Include="include\Content\InventoryText.hpp" />
     <ClInclude Include="include\Content\ItemCatalog.hpp" />
+    <ClInclude Include="include\Content\ItemHelpText.hpp" />
     <ClInclude Include="include\Content\JsonText.hpp" />
     <ClInclude Include="include\Content\LearningCatalog.hpp" />
     <ClInclude Include="include\Content\LoadoutCatalog.hpp" />

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Content/ContainerText.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/ContainerTransfers.hpp"
@@ -79,19 +80,6 @@ namespace role = Content::text::menud_prg::menu_text::index;
 // Direction results 1 and 2 open a list; 3 ends the transfer.
 constexpr std::uint32_t kEndTransferResult = 3;
 
-// ITEMHELP.BIN offsets of the action rows.
-constexpr std::uint32_t kJumpActionName = 0x3527;
-constexpr std::uint32_t kJumpActionHelp = 0x352C;
-constexpr std::uint32_t kJumpActionUnattached = 0x35B2;
-constexpr std::uint32_t kDiscardActionName = 0x354A;
-constexpr std::uint32_t kDiscardActionHelp = 0x354F;
-constexpr std::size_t kDiscardBlockedHelp = 663;
-constexpr std::uint32_t kDiscardOneName = 0x356D;
-constexpr std::uint32_t kDiscardOneHelp = 0x3574;
-constexpr std::uint32_t kKeyItemHelp = 0x350E;
-constexpr std::uint32_t kSortActionName = 0x3586;
-constexpr std::uint32_t kSortActionHelp = 0x358A;
-
 constexpr std::int32_t kItemRowsBase = 0x51;
 constexpr std::int32_t kItemRowsLayout = 0x19200;
 constexpr std::int32_t kActionMenuBase = 0x59;
@@ -123,8 +111,6 @@ Category SelectedCategory(TransferWorld& world) {
 std::string_view MenuText(std::size_t entry) {
   return Content::kTransferTextIds.at(entry);
 }
-
-TransferText ItemHelp(std::uint32_t offset) { return offset; }
 
 std::int32_t ItemRowsInfo(Category category) {
   return WrappingAdd(Index(category), kItemRowsBase) | kItemRowsLayout;
@@ -562,33 +548,31 @@ void AddOptionalRows(Category category, Items::ItemHandle item,
   auto& records = Active(world);
   if (category == Category::kBlade || category == Category::kGrip ||
       category == Category::kGem) {
-    auto help = ItemHelp(kJumpActionHelp);
+    std::string_view help = "text.equipment.item.search.help";
     if (!Items::ContainerParentWeaponIndex(item, records) &&
         !Items::ContainerParentShieldIndex(item, records)) {
-      help = ItemHelp(kJumpActionUnattached);
+      help = "text.equipment.item.search.invalid";
       rows.types[1] = 1;
     }
-    AddRow(rows, state, ItemHelp(kJumpActionName), help, kActionJumpToParent);
+    AddRow(rows, state, "text.equipment.item.search", help,
+           kActionJumpToParent);
   }
   const auto discard_block = DiscardBlock(category, item, records);
-  auto discard_help = ItemHelp(kDiscardActionHelp);
-  if (discard_block != 0) {
-    discard_help = ItemHelp(world.ItemHelpEntry(
-        static_cast<std::size_t>(discard_block) + kDiscardBlockedHelp));
-  }
+  const auto discard_help = Content::kDiscardHelp.at(discard_block);
   rows.types[rows.count] = discard_block != 0 ? 1 : 0;
-  AddRow(rows, state, ItemHelp(kDiscardActionName), discard_help,
+  AddRow(rows, state, "text.equipment.item.discard", discard_help,
          kActionDiscard);
   if (category == Category::kMisc) {
-    auto help = ItemHelp(kDiscardOneHelp);
+    std::string_view help = "text.equipment.item.discard-all.help";
     if (KeyItem(item, records)) {
-      help = ItemHelp(kKeyItemHelp);
+      help = Content::kDiscardHelp.back();
       rows.types[rows.count] = 1;
     }
-    AddRow(rows, state, ItemHelp(kDiscardOneName), help, kActionDiscardOne);
+    AddRow(rows, state, "text.equipment.item.discard-all", help,
+           kActionDiscardOne);
   }
-  AddRow(rows, state, ItemHelp(kSortActionName), ItemHelp(kSortActionHelp),
-         kActionSort);
+  AddRow(rows, state, "text.equipment.item.sort",
+         "text.equipment.item.sort.help", kActionSort);
 }
 
 void BuildActionRows(Category category, ItemListState& state,

@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "Content/InventoryText.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/Inventory.hpp"
@@ -286,10 +287,9 @@ void ConfirmDiscard(InventoryDiscardState& state, InventoryTerminalHost& host,
   std::array<Framework::RowText, 2> rows{};
   const std::array<std::int32_t, 2> flags{};
   for (std::size_t row = 0; row < rows.size(); ++row) {
-    rows[row] = {host.Text(TerminalText::kYesNo, static_cast<int>(row)),
-                 host.Text(quantity ? TerminalText::kQuantityPrompt
-                                    : TerminalText::kDiscardPrompt,
-                           state.item.kind)};
+    rows[row].name_id = Content::kItemConfirmations.at(row);
+    rows[row].help_id =
+        Content::kItemConfirmations.at(2 + (quantity ? 0 : state.item.kind));
   }
   host.CreateActions(kDiscardMenuId, rows, flags);
   state.step = quantity ? kDiscardQuantityDecision : kDiscardSingleInput;
@@ -433,7 +433,7 @@ void InitializeList(InventoryNavigationState& state,
   }
   state.no_items = count == 0 ? 1 : 0;
   if (state.no_items != 0) {
-    host.SetInformation(host.Text(TerminalText::kNoItems));
+    host.SetInformation("text.equipment.category.empty");
     return;
   }
   const auto saved = host.Runtime().cursor_memory_enabled;
@@ -656,63 +656,56 @@ void PopulateActions(InventoryNavigationState& state,
   std::array<Framework::RowText, 6> rows{};
   std::array<std::int32_t, 6> flags{};
   std::size_t count = 0;
-  const auto add = [&](InventoryAction action, TerminalText name,
-                       TerminalText description, bool disabled = false,
-                       int parameter = 0) {
+  const auto add = [&](InventoryAction action, std::string_view name,
+                       std::string_view description, bool disabled = false) {
     auto& row = rows[count];
-    row.name = host.Text(name);
-    if (description == TerminalText::kInsufficientMp) {
-      row.help_id =
-          Content::kInventoryTextIds.at(inventory_text::kInsufficientMp);
-    } else if (description == TerminalText::kUseProhibited) {
-      row.help_id = Content::kLootTextIds.at(loot_text::kItemUseProhibited);
-    } else {
-      row.description = host.Text(description, parameter);
-    }
+    row.name_id = name;
+    row.help_id = description;
     flags[count] = disabled ? 1 : 0;
     state.actions[++count] = action;
   };
   if (category == Category::kMisc) {
-    auto description = TerminalText::kUseDescription;
+    std::string_view description = "text.equipment.item.use.help";
     bool disabled = false;
     if (context == ItemRowsContext::kLoot) {
-      description = TerminalText::kUseProhibited;
+      description = Content::kLootTextIds.at(loot_text::kItemUseProhibited);
       disabled = true;
     } else if (MiscDefinition(host, static_cast<std::size_t>(slot))
                    .use_action.empty()) {
-      description = TerminalText::kCannotUse;
+      description = "text.equipment.item.use.invalid";
       disabled = true;
     } else if ((host.ActionFlags(host.MiscAction(
                     static_cast<std::size_t>(state.selected_row - 1))) &
                 2) != 0) {
-      description = TerminalText::kInsufficientMp;
+      description =
+          Content::kInventoryTextIds.at(inventory_text::kInsufficientMp);
       disabled = true;
     }
-    add(InventoryAction::kUse, TerminalText::kUse, description, disabled);
+    add(InventoryAction::kUse, "text.equipment.item.use", description,
+        disabled);
   }
   if (category == Category::kBlade || category == Category::kGrip ||
       category == Category::kGem) {
     const bool disabled = host.ParentWeapon(category, slot) == 0 &&
                           host.ParentShield(category, slot) == 0;
-    add(InventoryAction::kSearch, TerminalText::kSearch,
-        disabled ? TerminalText::kInvalidSearch
-                 : TerminalText::kSearchDescription,
+    add(InventoryAction::kSearch, "text.equipment.item.search",
+        disabled ? "text.equipment.item.search.invalid"
+                 : "text.equipment.item.search.help",
         disabled);
   }
   const auto restriction = DiscardRestriction(host, category, slot);
-  add(InventoryAction::kDiscard, TerminalText::kDiscard,
-      restriction != 0 ? TerminalText::kDiscardRestriction
-                       : TerminalText::kDiscardDescription,
-      restriction != 0, restriction);
+  add(InventoryAction::kDiscard, "text.equipment.item.discard",
+      Content::kDiscardHelp.at(restriction), restriction != 0);
   if (category == Category::kMisc) {
     const bool disabled =
         IsKeyItem(MiscDefinition(host, static_cast<std::size_t>(slot)));
-    add(InventoryAction::kDiscardAll, TerminalText::kDiscardAll,
-        disabled ? TerminalText::kCannotDiscard
-                 : TerminalText::kDiscardAllDescription,
+    add(InventoryAction::kDiscardAll, "text.equipment.item.discard-all",
+        disabled ? Content::kDiscardHelp.back()
+                 : "text.equipment.item.discard-all.help",
         disabled);
   }
-  add(InventoryAction::kSort, TerminalText::kSort, TerminalText::kSortHint);
+  add(InventoryAction::kSort, "text.equipment.item.sort",
+      "text.equipment.item.sort.help");
   host.CreateActions(static_cast<int>(category) + kActionMenuBase,
                      std::span(rows).first(count),
                      std::span(flags).first(count));
@@ -855,7 +848,7 @@ void PopulateShortcut(MiscShortcutState& state, InventoryTerminalHost& host) {
   }
   state.no_items = count == 0 ? 1 : 0;
   if (count == 0) {
-    host.SetInformation(host.Text(TerminalText::kNoItems));
+    host.SetInformation("text.equipment.category.empty");
     return;
   }
   const auto saved = host.Runtime().cursor_memory_enabled;
@@ -1063,8 +1056,9 @@ std::int32_t UpdateSortMenu(InventorySortState& state,
     std::array<Framework::RowText, kActionRows> rows{};
     const std::array<std::int32_t, kActionRows> flags{};
     for (std::size_t row = 0; row < stats.size(); ++row) {
-      rows[row] = {host.Text(TerminalText::kSortName, stats[row]),
-                   host.Text(TerminalText::kSortDescription, stats[row])};
+      const auto& label = Content::ItemSortText().at(stats[row]);
+      rows[row].name_id = label.name;
+      rows[row].help_id = label.help;
     }
     host.CreateActions(kSortMenuBase + static_cast<int>(state.category),
                        std::span(rows).first(stats.size()),
@@ -1105,10 +1099,11 @@ std::int32_t UpdateDiscardMenu(InventoryDiscardState& state,
     }
     state.item = *entry;
     host.InitializeDiscardInformation();
-    host.SetInformation(host.Text(TerminalText::kDiscardPrompt, entry->kind));
+    host.SetInformation(Content::kItemConfirmations.at(2 + entry->kind));
     state.step = 0;
     return 0;
   }
+  if (state.item.kind > 2) host.Refuse("invalid pending discard kind");
   switch (state.step) {
     case kDiscardWaitPrompt:
       if (host.InformationDone() && host.RowsReady()) {

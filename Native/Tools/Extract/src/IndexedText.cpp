@@ -82,6 +82,7 @@ bool ReplaceArgument(std::string_view& markup, std::string& result,
                      std::span<const std::string_view> roles, bool numeric,
                      bool exporting) {
   for (std::size_t index = 0; index < roles.size(); ++index) {
+    if (roles[index].empty()) continue;
     const auto original =
         numeric ? std::format("{{decimal:arg={},digits=auto}}", index)
                 : std::format("{{string:arg={}}}", index);

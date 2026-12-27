@@ -27,7 +27,6 @@ using transfer::TransferText;
 
 inline constexpr std::size_t kStorageCount = 5;
 inline constexpr std::size_t kFlagCount = 8;
-inline constexpr std::uint16_t kItemHelpBase = 2000;
 inline constexpr std::uint8_t kAnimationScale = 3;
 
 struct Refused : std::runtime_error {
@@ -162,9 +161,6 @@ struct World final : transfer::TransferWorld {
   std::uint32_t PressedButtons() override { return pressed; }
   std::uint32_t HeldButtons() override { return held; }
   std::uint32_t RepeatedButtons() override { return repeated; }
-  std::uint16_t ItemHelpEntry(std::size_t index) override {
-    return static_cast<std::uint16_t>(kItemHelpBase + index);
-  }
   std::uint8_t RowAnimationStep(std::size_t index) override {
     return static_cast<std::uint8_t>(index * kAnimationScale);
   }

@@ -73,7 +73,7 @@ struct TransferConfirmationState {
   ActionDialogStep step = ActionDialogStep::kCreate;
 };
 
-// Text spans borrow their real owner across CreateActions. Record access
+// CreateActions retains the row IDs. Record access
 // captures one current owner; later service callbacks may change that owner.
 class MenuDialogWorld {
  public:
@@ -81,8 +81,7 @@ class MenuDialogWorld {
   [[nodiscard]] virtual std::int32_t RowsReady() = 0;
   virtual void InitializeInformationBox() = 0;
   [[nodiscard]] virtual bool InformationDone() = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> HelpText() = 0;
-  virtual void SetInformation(std::span<const std::uint8_t> text) = 0;
+  virtual void SetInformation(std::string_view id) = 0;
   virtual void CreateActions(std::int32_t menu,
                              std::span<const Framework::RowText> rows) = 0;
   virtual void UpdateActions() = 0;

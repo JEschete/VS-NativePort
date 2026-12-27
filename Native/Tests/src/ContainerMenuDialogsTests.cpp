@@ -51,6 +51,11 @@ TEST_CASE("F02969 builds every original category criterion table",
     REQUIRE(world.events.empty());
     REQUIRE(dialogs::UpdateSortMenu(state, world) == 0);
     REQUIRE(world.actions.size() == counts[category]);
+    if (category == static_cast<std::size_t>(Category::kMisc)) {
+      CHECK(world.actions.back().name_id == "text.equipment.sort.quantity");
+      CHECK(world.actions.back().help_id ==
+            "text.equipment.sort.quantity.help");
+    }
     world.action = static_cast<std::int32_t>(counts[category] - 1);
     REQUIRE(dialogs::UpdateSortMenu(state, world) ==
             static_cast<std::int32_t>(counts[category]));
@@ -80,7 +85,6 @@ TEST_CASE("F02969 observes a sound callback's category but retains the action",
 TEST_CASE("F02969 keeps cancellation lazy and refuses only reached bad text",
           "[container-menu-dialogs]") {
   DialogWorld world;
-  world.help.clear();
   dialogs::SortMenuState state{dialogs::ActionDialogStep::kInput,
                                kUnrecognizedByte};
   REQUIRE(dialogs::UpdateSortMenu(state, world) == 0);
@@ -91,6 +95,19 @@ TEST_CASE("F02969 keeps cancellation lazy and refuses only reached bad text",
   REQUIRE(dialogs::UpdateSortMenu(state, world) == 0);
   world.ready = 1;
   REQUIRE_THROWS_AS(dialogs::UpdateSortMenu(state, world), std::out_of_range);
+}
+
+TEST_CASE("F02970 refuses invalid discard kinds before opening a prompt",
+          "[container-menu-dialogs]") {
+  DialogWorld world;
+  dialogs::DiscardMenuState state;
+  dialogs::DiscardPresentation presentation;
+  const dialogs::DiscardEntry invalid{.item = {}, .kind = 3};
+  CHECK_THROWS(dialogs::UpdateDiscardMenu(state, presentation, world, invalid));
+  CHECK(world.information.empty());
+  state.kind = kUnrecognizedByte;
+  CHECK_THROWS(dialogs::UpdateDiscardMenu(state, presentation, world));
+  CHECK(world.actions.empty());
 }
 
 TEST_CASE(
@@ -161,6 +178,11 @@ TEST_CASE(
   world.pressed = VS::Input::Circle;
   REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == 0);
   REQUIRE(state.step == Step::kCreateConfirmation);
+  REQUIRE(dialogs::UpdateDiscardMenu(state, presentation, world) == 0);
+  REQUIRE(world.actions.size() == 2);
+  CHECK(world.actions[0].name_id == "text.equipment.choice.yes");
+  CHECK(world.actions[1].name_id == "text.equipment.choice.no");
+  CHECK(world.actions[0].help_id == "text.equipment.discard.ask");
 }
 
 TEST_CASE(

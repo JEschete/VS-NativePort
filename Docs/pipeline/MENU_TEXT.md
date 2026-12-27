@@ -31,6 +31,13 @@ and `text.loot.*` labels and help for the same categories and Manage rows. Equip
 slot hints follow `UpdateEquipmentMenu`. Keep labels on one line and reserved
 entries empty. Action help belongs to the action list, not the underlying inventory.
 
+The [shared equipment roles](ITEM_DEFINITIONS.md) are independent of the menu
+programs. `PopulateActions` and `AddOptionalRows` select `text.equipment.item.*`
+and separate discard restrictions. `SortStats` and `Criteria` select paired
+`text.equipment.sort.*` labels and `.help`; attack and defense keys are distinct.
+Keep action and choice labels single-line. `discard.quantity` asks for a count;
+the subsequent Yes/No choice uses `discard.ask`, not `discard.all`.
+
 `text.loot.leave.protected`, `text.loot.disassemble.confirm` and
 `text.loot.organize.confirm` each take `{value:item}` once, anywhere in the
 message. The name comes from the staged definition or the individual weapon;
@@ -69,8 +76,8 @@ choices, not the transfer choices.
 the category, pending list, per-item action and restriction help for that
 direction; `UpdateTransferConfirmation` selects the matching confirmation at
 row creation. Keep `reserved.before-restrictions` empty and headings, choices,
-category and action labels on one line. The shared discard, sort and parent
-actions still use ITEMHELP.
+category and action labels on one line. Discard, sort and parent search share
+the same native IDs as inventory.
 
 ## Break Arts
 

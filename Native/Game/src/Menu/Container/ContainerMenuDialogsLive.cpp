@@ -21,12 +21,12 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
@@ -96,16 +96,14 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   bool InformationDone() override {
     return textBoxes[kInformationBox].flags.done != 0;
   }
-  std::span<const std::uint8_t> HelpText() override {
-    Framework::LiveItemRowsHost texts(framework_);
-    return texts.HelpText();
-  }
-  void SetInformation(std::span<const std::uint8_t> text) override {
+  void SetInformation(std::string_view id) override {
     if (framework_ != nullptr) {
-      Framework::SetInformationMessage(*framework_, text);
+      framework_->host.ShowItemHelp(id, {});
       return;
     }
-    Framework::SetLiveInformationMessageText(text);
+    if (auto shown = ShowLiveInformationHelp(id); !shown) {
+      Refuse(shown.error());
+    }
   }
   void CreateActions(std::int32_t menu,
                      std::span<const Framework::RowText> rows) override {

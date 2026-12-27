@@ -30,32 +30,6 @@ enum class TerminalSound : std::uint8_t {
   kDiscard,
 };
 
-// ITEMHELP roles and the two catalog-backed item-use restrictions.
-enum class TerminalText : std::uint8_t {
-  kSortName,
-  kSortDescription,
-  kYesNo,
-  kDiscardPrompt,
-  kQuantityPrompt,
-  kNoItems,
-  kUse,
-  kUseDescription,
-  kCannotUse,
-  kInsufficientMp,
-  kUseProhibited,
-  kSearch,
-  kSearchDescription,
-  kInvalidSearch,
-  kDiscard,
-  kDiscardDescription,
-  kDiscardRestriction,
-  kDiscardAll,
-  kDiscardAllDescription,
-  kCannotDiscard,
-  kSort,
-  kSortHint,
-};
-
 // MenuMemory's inventory_cursors: category 1..7 names an item category and 0
 // is Manage.
 using InventoryCursorPosition = Framework::CursorPosition;
@@ -166,15 +140,10 @@ class InventoryTerminalHost {
   [[nodiscard]] virtual Input::PadState Buttons() = 0;
   [[nodiscard]] virtual bool RowsReady() = 0;
   [[nodiscard]] virtual bool InformationDone() = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> Text(
-      TerminalText text, std::int32_t index) = 0;
-  [[nodiscard]] std::span<const std::uint8_t> Text(TerminalText text) {
-    return Text(text, 0);
-  }
   virtual void InitializeInformation() = 0;
   virtual void InitializeDiscardInformation() = 0;
   virtual void DismissInformation() = 0;
-  virtual void SetInformation(std::span<const std::uint8_t> text) = 0;
+  virtual void SetInformation(std::string_view id) = 0;
   virtual void PlaySound(TerminalSound sound) = 0;
   virtual void UpdateActions() = 0;
   [[nodiscard]] virtual std::int32_t ActionResult() = 0;

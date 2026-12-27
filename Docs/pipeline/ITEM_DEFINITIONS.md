@@ -69,6 +69,23 @@ Blades, grips, accessories, gems and miscellaneous items have individual entries
 shields and worn armour use shared descriptions. The separate `item-help` text owner
 does not replace existing name edits. Exact original reconstruction is offline-only.
 
+For [#500](https://github.com/JEschete/VS-NativePort/issues/500), rerun `items`
+without `--force` to add the `equipment-names` and `equipment-help` owners to
+`text\strings.en.json`. They complement `items` and `item-help` without taking
+over any item definition. `OtherNameId` maps material slots 254-260 in source
+order. Blank, placeholder and reserved slots retain separate provenance, not
+inventory identities. Suffix bytes after name terminators are not characters.
+
+`OtherHelp` maps the original entry ranges through the
+[equipment roles](../../Native/Content/include/Content/ItemHelpText.hpp).
+`EquipmentTitleRanks` selects a weapon or armour title by class or affinity
+and tier, with an independent runner-up prefix. Keep the no-prefix and reserved
+stat fields empty. Each `text.equipment.line.*` template uses its named values
+exactly once, in any order: `class` takes `prefix` and `title`, `weapon` takes
+`material`, `category`, `damage` and `hands`, `armor` takes `material` and
+`category`, and `grip` takes `grip`. Include the desired line break in the
+second line. These arguments are not positions in a translated sentence.
+
 The shared text contributor owns its IDs without replacing save, bestiary or
 other contributors, even on a forced item reimport. Existing native font metrics
 remain unchanged. Foreign ownership and changed sources are refused by the

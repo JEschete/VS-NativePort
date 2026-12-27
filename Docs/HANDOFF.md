@@ -2,27 +2,22 @@
 
 ## Current work
 
-`main` at `2680ca94e`: [#500](https://github.com/JEschete/VS-NativePort/issues/500)
-is the active assignment. The [last indexed programs](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8119749165)
-were Magic and Map. The MCMAN change moves card messages and location labels
-into the shared catalog, including edits in the old standalone document.
-File panels and room summaries own native tokens. Keep the
-[file-picker footer](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8120039940)
-independent of card text layout.
+`main` at `d1de1f5f0`: [#500](https://github.com/JEschete/VS-NativePort/issues/500)
+is the active assignment. [MCMAN](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8120233817)
+and the indexed programs use catalog roles. The item text change covers both
+complete sources and the shared actions in inventory, loot and storage.
 
 ## Next step
 
 Use the [text contract](pipeline/TEXT.md) and [menu roles](pipeline/MENU_TEXT.md).
 Refresh older extractions without `--force`: `VS.Extract help-pages <datadir>`,
-`battle-notices`, `menu-text`, `ending-results`, `authoring` and `save-screen`.
-Continue with the remaining ITEMNAME and ITEMHELP slots. Preserve the
-existing item contributors and add separate owners for the extra roles.
-Check full slot reconstruction and suffix preservation independently of
-runtime formatting.
+`battle-notices`, `menu-text`, `ending-results`, `authoring`, `save-screen` and
+`items`. Carry [composed equipment lines](pipeline/ITEM_DEFINITIONS.md) through
+list and information owners before removing the item heap and its load calls.
 
 ## Open limits
 
-- The shared ITEMHELP and ITEMNAME readers and progressive
+- Equipment descriptions, inspection readers and progressive
   event dialogue still need native ownership. A converted dependency does not
   retire a whole program. Stored weapon names and actor display names are
   distinct from table contents.

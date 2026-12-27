@@ -6,10 +6,10 @@
 #include <utility>
 
 #include "Content/ContainerText.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Pad.hpp"
-#include "Menu/Framework/ItemRows.hpp"
 #include "Render/EncodedText.hpp"
 
 namespace VS::Menu::container {
@@ -32,12 +32,7 @@ constexpr auto kArmorCriteria = std::to_array<std::uint8_t>({
 constexpr auto kGemCriteria = std::to_array<std::uint8_t>(
     {8, 9, 10, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39});
 constexpr std::array<std::uint8_t, 2> kMiscCriteria{0, 56};
-constexpr std::int32_t kSortNameEntry = 438;
-constexpr std::int32_t kSortDescriptionEntry = 439;
 constexpr std::int32_t kSortMenuBase = 96;
-constexpr std::int32_t kConfirmYesEntry = 552;
-constexpr std::int32_t kDiscardConfirmEntry = 554;
-constexpr std::size_t kDiscardConfirmHalfword = 11849;
 constexpr std::int32_t kDiscardMenu = 4;
 constexpr std::int32_t kTransferMenu = 3;
 constexpr std::int32_t kCursorMenuBase = 81;
@@ -78,31 +73,13 @@ std::span<const std::uint8_t> Criteria(MenuDialogWorld& world,
   }
 }
 
-std::span<const std::uint8_t> RequiredEntry(MenuDialogWorld& world,
-                                            std::span<const std::uint8_t> table,
-                                            std::int32_t index) {
-  const auto text = Framework::ItemHelpEntry(table, index);
-  if (!text.has_value()) world.Refuse("missing required dialog text entry");
-  return table.subspan(text->offset);
-}
-
 void CreateDiscardActions(DiscardMenuState& state, MenuDialogWorld& world,
                           bool quantity_confirmation) {
-  const auto help = world.HelpText();
-  std::array<Framework::RowText, 2> rows;
+  std::array<Framework::RowText, 2> rows{};
   for (std::size_t i = 0; i < rows.size(); ++i) {
-    const auto name =
-        RequiredEntry(world, help, kConfirmYesEntry + static_cast<int>(i));
-    std::span<const std::uint8_t> description;
-    if (quantity_confirmation) {
-      const auto text = Framework::ItemHelpText(help, kDiscardConfirmHalfword);
-      if (!text.has_value()) world.Refuse("missing discard confirmation text");
-      description = help.subspan(text->offset);
-    } else {
-      description =
-          RequiredEntry(world, help, kDiscardConfirmEntry + state.kind);
-    }
-    rows[i] = {name, description};
+    rows[i].name_id = Content::kItemConfirmations.at(i);
+    rows[i].help_id = Content::kItemConfirmations.at(
+        2 + (quantity_confirmation ? 0 : state.kind));
   }
   world.CreateActions(kDiscardMenu, rows);
   state.step = quantity_confirmation ? DiscardStep::kConfirmationInput
@@ -264,12 +241,11 @@ std::int32_t UpdateSortMenu(SortMenuState& state, MenuDialogWorld& world,
   if (state.step == ActionDialogStep::kCreate) {
     if (world.RowsReady() == 0) return 0;
     const auto criteria = Criteria(world, state.category);
-    const auto help = world.HelpText();
-    std::array<Framework::RowText, kWeaponCriteria.size()> rows;
+    std::array<Framework::RowText, kWeaponCriteria.size()> rows{};
     for (std::size_t i = 0; i < criteria.size(); ++i) {
-      const auto stat = criteria[i];
-      rows[i] = {RequiredEntry(world, help, stat * 2 + kSortNameEntry),
-                 RequiredEntry(world, help, stat * 2 + kSortDescriptionEntry)};
+      const auto& label = Content::ItemSortText().at(criteria[i]);
+      rows[i].name_id = label.name;
+      rows[i].help_id = label.help;
     }
     world.CreateActions(kSortMenuBase + state.category,
                         std::span(rows).first(criteria.size()));
@@ -301,15 +277,16 @@ std::int32_t UpdateDiscardMenu(DiscardMenuState& state,
                                MenuDialogWorld& world,
                                std::optional<DiscardEntry> entry) {
   if (entry.has_value()) {
+    if (entry->kind > 2)
+      world.Refuse("container discard entry has an invalid kind");
     state.item = entry->item;
     state.kind = entry->kind;
     world.InitializeInformationBox();
-    const auto help = world.HelpText();
-    world.SetInformation(
-        RequiredEntry(world, help, kDiscardConfirmEntry + state.kind));
+    world.SetInformation(Content::kItemConfirmations.at(2 + state.kind));
     state.step = DiscardStep::kWaitInformation;
     return 0;
   }
+  if (state.kind > 2) world.Refuse("invalid pending container discard kind");
   switch (state.step) {
     case DiscardStep::kWaitInformation:
       if (world.InformationDone() && world.RowsReady() != 0) {

@@ -20,7 +20,6 @@ namespace VS::tests::inventory_terminal {
 namespace Inventory = Menu::Inventory;
 namespace Framework = Menu::Framework;
 using Category = Items::ItemCategory;
-using TextId = Inventory::TerminalText;
 using Sound = Inventory::TerminalSound;
 enum class Call : std::uint8_t {
   kReady = 1,
@@ -79,9 +78,6 @@ enum class Call : std::uint8_t {
 // InventoryTerminal.cpp; the differential executes each original controller.
 class World final : public Inventory::InventoryTerminalHost {
  public:
-  static constexpr std::size_t kTextStride = 256;
-  static constexpr std::size_t kTextKinds =
-      static_cast<std::size_t>(TextId::kSortHint) + 1;
   static constexpr std::int64_t kFormattedText = 100000;
   Inventory::TerminalRuntime runtime;
   Input::PadState input;
@@ -93,7 +89,7 @@ class World final : public Inventory::InventoryTerminalHost {
   std::vector<std::int32_t> action_flags = std::vector<std::int32_t>(256);
   std::array<Framework::MenuRow, Framework::kRowCount> rows{};
   std::vector<std::int32_t> formatted_flags;
-  std::array<std::uint8_t, kTextStride * kTextKinds> text_bank{};
+  std::string information;
   std::vector<std::uint8_t> formatted_text;
   std::array<int, 8> ready_values{};
   std::vector<std::int64_t> calls;
@@ -181,11 +177,6 @@ class World final : public Inventory::InventoryTerminalHost {
     (calls.push_back(static_cast<std::int64_t>(values)), ...);
   }
   std::int64_t TextToken(std::span<const std::uint8_t> text) const {
-    for (std::size_t index = 0; index < text_bank.size(); ++index) {
-      if (text.data() == &text_bank[index]) {
-        return static_cast<std::int64_t>(index);
-      }
-    }
     for (std::size_t index = 0; index < formatted_text.size(); ++index) {
       if (text.data() == &formatted_text[index]) {
         return kFormattedText + static_cast<std::int64_t>(index);
@@ -215,20 +206,12 @@ class World final : public Inventory::InventoryTerminalHost {
     return ready_values[index] != 0;
   }
   bool InformationDone() override { return information_done; }
-  std::span<const std::uint8_t> Text(TextId text, std::int32_t index) override {
-    if (index < 0 || index >= static_cast<int>(kTextStride)) {
-      Refuse("text index");
-    }
-    return std::span(text_bank).subspan(
-        static_cast<std::size_t>(text) * kTextStride +
-            static_cast<std::size_t>(index),
-        1);
-  }
   void InitializeInformation() override { Record(Call::kInitInfo); }
   void InitializeDiscardInformation() override { Record(Call::kDiscardInfo); }
   void DismissInformation() override { Record(Call::kDismissInfo); }
-  void SetInformation(std::span<const std::uint8_t> text) override {
-    Record(Call::kInformation, TextToken(text));
+  void SetInformation(std::string_view id) override {
+    information = id;
+    Record(Call::kInformation);
   }
   void PlaySound(Sound sound) override { Record(Call::kSound, sound); }
   void UpdateActions() override { Record(Call::kActions); }

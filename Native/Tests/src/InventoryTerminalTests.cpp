@@ -18,6 +18,9 @@ TEST_CASE("F02591 inventory sort dispatches the original shield criteria",
   Inventory::InventorySortState state;
   REQUIRE(Inventory::UpdateSortMenu(state, world, Category::kShield) == 0);
   REQUIRE(Inventory::UpdateSortMenu(state, world) == 0);
+  REQUIRE(world.labels.size() == 24);
+  CHECK(world.labels.front() == "text.equipment.sort.material");
+  CHECK(world.descriptions.back() == "text.equipment.sort.defense.dark.help");
   world.action_result = 0;
   REQUIRE(Inventory::UpdateSortMenu(state, world) == 1);
   REQUIRE(world.calls.back() == 1);
@@ -44,6 +47,7 @@ TEST_CASE("F02592 inventory discard cancels and reopens without clearing data",
   const Inventory::InventoryDiscardEntry entry{Category::kMisc,
                                                world.Item(Category::kMisc), 1};
   REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world, entry) == 0);
+  CHECK(world.information == "text.equipment.discard.quantity");
   state.step = 2;
   REQUIRE(Inventory::UpdateDiscardMenu(state, presentation, world) == 0);
   REQUIRE(state.maximum == 10);

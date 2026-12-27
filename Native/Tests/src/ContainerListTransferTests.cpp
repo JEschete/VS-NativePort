@@ -36,7 +36,6 @@ namespace model = container_test_models;
 using Table = items::InventoryTable;
 using Category = items::ItemCategory;
 using world_data::Event;
-using world_data::kItemHelpBase;
 using world_data::Refused;
 using world_data::TransferFlag;
 using world_data::TransferSound;
@@ -69,8 +68,6 @@ constexpr std::uint8_t kWeaponToken = 1;
 constexpr std::uint8_t kBladeToken = 2;
 constexpr std::uint8_t kMiscToken = 7;
 constexpr std::uint8_t kManageToken = 8;
-
-TransferText Help(std::uint32_t offset) { return offset; }
 
 std::int32_t List(ItemListState& state, World& world) {
   return transfer::UpdateItemList(0, state, world);
@@ -798,10 +795,11 @@ TEST_CASE("F02985 a stored weapon offers transfer, discard and sort",
   const auto& menu = *world.action_menu;
   REQUIRE(menu.count == 3);
   REQUIRE(menu.menu == 0x59);
-  REQUIRE(menu.texts == std::vector<TransferText>{
-                            "text.transfer.action.remove",
-                            "text.transfer.action.remove.help", Help(0x354A),
-                            Help(0x354F), Help(0x3586), Help(0x358A)});
+  REQUIRE(menu.texts ==
+          std::vector<TransferText>{
+              "text.transfer.action.remove", "text.transfer.action.remove.help",
+              "text.equipment.item.discard", "text.equipment.item.discard.help",
+              "text.equipment.item.sort", "text.equipment.item.sort.help"});
   REQUIRE(menu.types == std::vector<std::int32_t>{0, 0, 0, 0});
   REQUIRE(state.action_ids == std::array<std::uint8_t, 8>{0, 1, 3, 5});
   REQUIRE(world.events.front() == Event{"capacity-error", 0, 0});
@@ -823,7 +821,7 @@ TEST_CASE("F02985 an equipped bag weapon disables transfer and discard",
           TransferText{"text.transfer.action.store"});
   REQUIRE(world.action_menu->texts[1] ==
           TransferText{"text.transfer.restriction.equipped"});
-  REQUIRE(world.action_menu->texts[3] == Help(kItemHelpBase + 1 + 663));
+  REQUIRE(world.action_menu->texts[3] == "text.equipment.discard.equipped");
   REQUIRE(world.action_menu->types == std::vector<std::int32_t>{1, 1, 0, 0});
 }
 
@@ -851,8 +849,8 @@ TEST_CASE("F02985 misc rows block key items", "[container-transfer][F02985]") {
   REQUIRE(menu.count == 4);
   REQUIRE(menu.texts[1] ==
           TransferText{"text.transfer.restriction.prohibited"});
-  REQUIRE(menu.texts[3] == Help(kItemHelpBase + 3 + 663));
-  REQUIRE(menu.texts[5] == Help(0x350E));
+  REQUIRE(menu.texts[3] == "text.equipment.discard.forbidden");
+  REQUIRE(menu.texts[5] == "text.equipment.discard.forbidden");
   REQUIRE(menu.types == std::vector<std::int32_t>{1, 1, 1, 0});
   REQUIRE(state.action_ids == std::array<std::uint8_t, 8>{0, 1, 3, 4, 5});
 }

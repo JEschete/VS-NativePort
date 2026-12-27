@@ -33,6 +33,7 @@ struct ImportedItems {
   std::vector<Content::ItemRow> rows;
   std::vector<SkippedItemName> skipped;
   Content::JsonDocument strings = Content::JsonDocument::object();
+  Content::JsonDocument other_names = Content::JsonDocument::object();
   Content::JsonDocument provenance = Content::JsonDocument::object();
 };
 

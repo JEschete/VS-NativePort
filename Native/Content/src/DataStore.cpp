@@ -44,6 +44,7 @@
 #include "Content/FileFonts.hpp"
 #include "Content/GimComposition.hpp"
 #include "Content/HelpPage.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/MenuText.hpp"
 #include "Content/MovieEncoder.hpp"
@@ -1105,6 +1106,12 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     auto text = LoadSaveTextAssets(*store);
     if (!text) return std::unexpected(text.error());
     store->m_save_text_ = std::move(*text);
+    if (store->Find(kItemHelpSource) && store->Find("MENU/MAINMENU.PRG")) {
+      if (auto valid = ValidateEquipmentText(store->m_save_text_->catalog);
+          !valid) {
+        return std::unexpected(valid.error() + "; run VS.Extract items <dir>");
+      }
+    }
     if (store->m_conversion_manifest_->Find(kSaveScreenTextId)) {
       if (auto cards = ResolveCardMessages(store->m_save_text_->catalog);
           !cards) {

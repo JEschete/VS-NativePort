@@ -25,6 +25,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/TextCatalogRegistration.hpp"
@@ -863,12 +864,21 @@ TEST_CASE(
   CHECK(imported.rows.size() == 2);
   CHECK(imported.rows.front().definition.name == "text.item.blade.a-b.name");
   CHECK(imported.strings.at("text.item.blade.a-b.name") == "A{spacing:6}B");
+  CHECK(imported.other_names.at("text.equipment.material.wood") == "Wood");
+  CHECK(imported.other_names.at("text.equipment.name.empty") == "");
+  CHECK(imported.other_names.at(
+            "text.equipment.placeholder.blade.slot-002.name") == "untitled");
   CHECK(imported.provenance.at("names").at(0).at("consumed") == 5);
   const auto serialized =
       extract::FormatItemProvenance(imported, VS::Core::Sha256Hex(original));
-  const auto parsed = RequireValue(
+  auto parsed = RequireValue(
       extract::ParseItemProvenance(std::as_bytes(std::span(serialized))));
   CHECK(RequireValue(extract::ReconstructItemNames(parsed)) == original);
+  parsed.other_names.erase("text.equipment.placeholder.blade.slot-002.name");
+  CHECK_FALSE(extract::ReconstructItemNames(parsed));
+  parsed.other_names = imported.other_names;
+  parsed.other_names.at("text.equipment.material.wood") = "Oak";
+  CHECK_FALSE(extract::ReconstructItemNames(parsed));
   const auto tokens = RequireValue(content::ParseNativeText(
       imported.strings.at("text.item.blade.a-b.name").get<std::string>(),
       "item"));
@@ -1288,7 +1298,77 @@ TEST_CASE(
   CHECK(std::ranges::count_if(StoreItems().Definitions(), [](const auto& item) {
           return !item.help.empty() && StoreText().Find(item.help).has_value();
         }) == 314);
+  const auto ownership = content::JsonDocument::parse(
+                             Read(root.Root() / extract::kTextOwnershipPath))
+                             .at("owners");
+  CHECK(ownership.at("items").at("ids").size() +
+            ownership.at("equipment-names").at("ids").size() ==
+        512);
+  CHECK(ownership.at("item-help").at("ids").size() +
+            ownership.at("equipment-help").at("ids").size() ==
+        679);
+  REQUIRE(content::ValidateEquipmentText(StoreText()));
+  const auto line = RequireValue(StoreText().Find(content::kWeaponLine));
+  const auto roles =
+      RequireValue(content::FormatNativeText(line, content::kWeaponLine));
+  CHECK(roles ==
+        "\n{value:material} "
+        "{value:category}({value:damage}/{value:hands}Handed)");
   CheckItemConversionStable(root.Root());
+}
+
+TEST_CASE("Equipment roles keep independent edits and reject broken templates",
+          "[item-name-corpus][item-text]") {
+  const support::ScratchDataRoot root("test-equipment-roles");
+  ImportOriginalItems(root, OriginalDataRoot());
+  const std::array edits{
+      std::pair{"text.item.gem.gervin.name", "Vigor"},
+      std::pair{"text.item.grimoire.grimoire-antidote.name", "Cure Book"},
+      std::pair{"text.item.grimoire.grimoire-mollesse.name", "Soft Book"},
+      std::pair{"text.item.gem.hellraiser.name", "Ember"},
+      std::pair{"text.item.blade.goblin-club.name",
+                "A much longer training club"},
+      std::pair{"text.equipment.material.wood", "Oak"},
+      std::pair{"text.equipment.material.iron", "Ironwork"},
+      std::pair{"text.equipment.material.leather", "Hide"},
+      std::pair{"text.equipment.material.silver", "Argent"},
+      std::pair{"text.equipment.material.damascus", "Folded steel"},
+      std::pair{"text.item.grimoire.grimoire-parebrise.help",
+                "Learn Aero Guard"},
+      std::pair{"text.item.grip.short-hilt.help", "Leather wrap"},
+      std::pair{"text.item.sigil.chamomile-sigil.help", "Cellar seal"},
+      std::pair{"text.item.grimoire.grimoire-radius.help",
+                "Learn Radial Surge"},
+      std::pair{"text.item.consumable.elixir-of-kings.help", "Royal tonic"},
+      std::pair{"text.equipment.sort.range.help", "Order by reach"},
+      std::pair{"text.equipment.repair.ask", "Repair now?"},
+      std::pair{"text.equipment.type.piercing", "Pierce"},
+      std::pair{"text.equipment.sort.attack.edged.help", "Order by edge"},
+      std::pair{"text.equipment.sort.attack.piercing.help",
+                "Order by puncture"}};
+  auto doc =
+      content::JsonDocument::parse(Read(root.Root() / content::kSaveTextPath));
+  for (const auto& [id, value] : edits) doc["strings"].at(id) = value;
+  doc["strings"].at(content::kWeaponLine) =
+      "\n{value:category} {value:material} {value:hands} {value:damage}";
+  root.Write(content::kSaveTextPath, content::FormatJsonText(doc) + "\n");
+  CheckItemConversionStable(root.Root());
+  root.Open();
+  REQUIRE(content::ValidateEquipmentText(StoreText()));
+  for (const auto& [id, value] : edits) {
+    const auto text = RequireValue(StoreText().Find(id));
+    CHECK(RequireValue(content::FormatNativeText(text, id)) == value);
+  }
+  for (const auto bad : {"{value:title}", "{value:category}{value:category}",
+                         "{value:grip}", "{value:material}{value:category}"}) {
+    EditText(root, content::kWeaponLine, bad);
+    const auto before = OutputHashes(root.Root());
+    const auto refused = extract::ConvertDiscItems(root.Root(), false);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().contains(content::kWeaponLine));
+    CHECK(refused.error().contains("token"));
+    CHECK(OutputHashes(root.Root()) == before);
+  }
 }
 
 TEST_CASE("Seeded item edits preserve identity across publication and reload",

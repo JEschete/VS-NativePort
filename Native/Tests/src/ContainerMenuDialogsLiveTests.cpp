@@ -22,7 +22,6 @@ constexpr std::uint8_t kMaximumQuantity = 255;
 constexpr std::uint8_t kSmallStack = 10;
 constexpr char kReplacementStack = 20;
 constexpr std::uint16_t kReplacementItem = 322;
-constexpr std::size_t kTextPointers = 4;
 constexpr int kContainerListInfo = 81 | 0x19200;
 constexpr auto kQuantityPositions = std::to_array<std::uint32_t>({
     54,
@@ -150,22 +149,19 @@ TEST_CASE(
     "F02983 live builds production list rows before restoring their cursor",
     "[container-menu-dialogs-live]") {
   LiveFixture fixture;
-  const auto help =
-      std::span(reinterpret_cast<std::uint8_t*>(VS::Menu::Framework::itemHelp),
-                framework::kItemHelpBytes);
-  const auto name = framework::ItemHelpEntry(help, 552);
-  const auto description = framework::ItemHelpEntry(help, 554);
-  REQUIRE(name.has_value());
-  REQUIRE(description.has_value());
-  if (!name.has_value() || !description.has_value()) return;
-  auto* const name_text = reinterpret_cast<char*>(help.data() + name->offset);
-  auto* const description_text =
-      reinterpret_cast<char*>(help.data() + description->offset);
-  std::array<char*, kTextPointers> texts{name_text, description_text, name_text,
-                                         description_text};
-  std::array<int, 2> types{};
-  framework::CreateLiveMenuRows(2, kContainerListInfo, texts.data(),
-                                types.data());
+  framework::WithLiveContext([](framework::Context& ctx) {
+    const std::array<framework::RowText, 2> texts{
+        {{.name = {},
+          .description = {},
+          .name_id = "text.equipment.choice.yes",
+          .help_id = "text.equipment.discard.ask"},
+         {.name = {},
+          .description = {},
+          .name_id = "text.equipment.choice.no",
+          .help_id = "text.equipment.discard.ask"}}};
+    framework::CreateMenuRows(ctx, 2, kContainerListInfo, texts,
+                              std::array<int, 2>{});
+  });
   dialogs::RestoreLiveItemRows(0);
   REQUIRE(static_cast<std::uint8_t>(
               VS::Menu::Framework::SessionState().main_menu.items_list_row) >=

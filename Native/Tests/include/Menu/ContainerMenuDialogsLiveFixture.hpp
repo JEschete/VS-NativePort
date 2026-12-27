@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
 #include <iterator>
 #include <span>
 #include <stdexcept>
@@ -95,21 +94,7 @@ struct DialogLiveFixture : equipment::LiveFixture {
     dialogs::ResetLiveContainerDialogSession();
     VS::Input::ResetLivePadLinks();
   }
-  static std::vector<unsigned char> ReadData(const char* path) {
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream) throw std::runtime_error("missing real dialog text input");
-    return {std::istreambuf_iterator<char>(stream), {}};
-  }
   void LoadDialogTexts() {
-    const auto text = ReadData(R"(Native\data\disc\MENU\ITEMHELP.BIN)");
-    auto output = std::as_writable_bytes(std::span(help));
-    if (text.size() > output.size()) {
-      throw std::runtime_error(
-          "original help exceeds the production allocation");
-    }
-    std::ranges::fill(output, std::byte{0});
-    std::ranges::transform(text, output.begin(),
-                           [](unsigned char byte) { return std::byte{byte}; });
     const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
     if (!opened) throw std::runtime_error(opened.error());
   }

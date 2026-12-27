@@ -18,6 +18,7 @@
 
 #include "Content/ActionCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/StringTables.hpp"
@@ -26,6 +27,7 @@
 #include "Extract/ActionConversion.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/IndexedText.hpp"
 #include "Extract/ModelNaming.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Extract/TextContribution.hpp"
@@ -234,6 +236,118 @@ std::optional<std::size_t> HelpEntry(std::uint32_t item) {
     if (item >= first && item <= last) return entry + item - first;
   }
   return std::nullopt;
+}
+
+std::string Placeholder(std::uint32_t legacy) {
+  const auto kind = Content::LegacyItemKind(legacy);
+  return std::format("text.equipment.placeholder.{}.slot-{:03}",
+                     kind ? Content::ItemKindName(*kind) : "unused", legacy);
+}
+
+std::string OtherNameId(std::uint32_t number) {
+  constexpr auto kWood = Content::text::itemname_bin::index::kWood;
+  if (number == 0) return "text.equipment.name.empty";
+  if (number >= kWood && number - kWood < Content::kMaterialTextIds.size()) {
+    return std::string(Content::kMaterialTextIds.at(number - kWood));
+  }
+  return Placeholder(number) + ".name";
+}
+
+// The unassigned slots are not inventory definitions. Preserve every named
+// placeholder and material separately; all-zero fixture slots have no text.
+std::expected<Content::JsonDocument, std::string> OtherNames(
+    std::span<const std::byte> bytes, const ImportedItems& imported) {
+  auto strings = Content::JsonDocument::object();
+  const auto read =
+      [&](std::uint32_t legacy) -> std::expected<void, std::string> {
+    const auto slot = bytes.subspan(legacy * kItemNameBytes, kItemNameBytes);
+    if (std::ranges::all_of(slot,
+                            [](std::byte b) { return b == std::byte{}; })) {
+      return {};
+    }
+    const auto id = OtherNameId(legacy);
+    const auto decoded = Content::DecodeGameText(slot, id);
+    if (!decoded) return std::unexpected(decoded.error());
+    strings[id] = decoded->markup;
+    return {};
+  };
+  if (!bytes.empty()) {
+    if (auto first = read(0); !first) {
+      return std::unexpected(first.error());
+    }
+  }
+  for (const auto& row : imported.skipped) {
+    if (auto named = read(row.legacy_id); !named) {
+      return std::unexpected(named.error());
+    }
+  }
+  return strings;
+}
+
+// Complete ITEMHELP's source order without duplicating item-owned fields.
+// The sort pairs and prestige tiers are defined by the same families their
+// readers use, not by the text of the first record in each group.
+std::expected<Content::JsonDocument, std::string> OtherHelp(
+    std::span<const std::byte> bytes, const ImportedItems& imported) {
+  namespace field = Content::text::itemhelp_bin::index;
+  constexpr std::size_t kCount = field::kCannotUse + 1;
+  std::array<std::string, kCount> keys;
+  for (const auto& row : imported.rows) {
+    if (row.definition.legacy_id) {
+      if (const auto index = HelpEntry(*row.definition.legacy_id)) {
+        keys.at(*index) = row.definition.help;
+      }
+    }
+  }
+  for (const auto& row : imported.skipped) {
+    if (const auto index = HelpEntry(row.legacy_id)) {
+      keys.at(*index) = Placeholder(row.legacy_id) + ".help";
+    }
+  }
+  // Unused gem and sigil slots extend past the last named entries.
+  for (std::size_t i = field::kGemFeldspar; i < field::kWarriorEquipment; ++i) {
+    if (!keys.at(i).empty()) continue;
+    keys.at(i) = std::format("text.equipment.reserved.{}.slot-{:03}",
+                             i < field::kCureRootDesc ? "gem" : "sigil", i);
+  }
+  keys.at(field::kWarriorEquipment - 1) = Content::kNoEquipmentPrefix;
+  const auto put = [&](std::size_t first, const auto& fields) {
+    for (const auto& id : fields) keys.at(first++) = id;
+  };
+  put(field::kWarriorEquipment, Content::kEquipmentPrefixes);
+  put(field::kWeaponBasePrestige, Content::kWeaponBaseTitles);
+  put(field::kArmorBasePrestige, Content::kArmorBaseTitles);
+  put(field::kDagger, Content::kWeaponTypeLabels);
+  put(field::kBlunt, Content::kAttackTypeLabels);
+  put(field::kOneHanded, Content::kWeaponHandLabels);
+  put(field::kDamagePointsDesc, Content::kEquipmentStatHelp);
+  std::size_t sort = field::kSortMenu;
+  for (const auto& pair : Content::ItemSortText()) {
+    keys.at(sort++) = pair.name;
+    keys.at(sort++) = pair.help;
+  }
+  put(field::kConfirmYes, Content::kItemConfirmations);
+  const auto prestige = [&](std::size_t first, const auto& titles) {
+    for (const auto& pair : titles) {
+      put(first, pair);
+      first += pair.size();
+    }
+  };
+  prestige(field::kWeaponPrestige, Content::WeaponPrestigeTitles());
+  prestige(field::kArmorPrestige, Content::ArmorPrestigeTitles());
+  put(field::kShortGrip, Content::kGripDescriptions);
+  put(field::kArmorCategory, Content::kArmorTypeLabels);
+  put(field::kNoItemsInCategory, Content::kItemDetailIds);
+  std::array<std::string_view, kCount> ids;
+  std::ranges::copy(keys, ids.begin());
+  auto decoded = DecodeIndexedText(
+      {0, bytes.size(), ids, Content::kEquipmentRoles}, bytes);
+  if (!decoded) return std::unexpected(decoded.error());
+  auto strings = Content::JsonDocument::object();
+  for (const auto& [id, value] : decoded->items()) {
+    if (id.starts_with("text.equipment.")) strings[id] = value;
+  }
+  return strings;
 }
 
 std::expected<Content::JsonDocument, std::string> BindItemHelp(
@@ -500,12 +614,21 @@ std::expected<PreparedItems, std::string> PrepareItems(
 
 std::expected<void, std::string> ValidatePreparedText(
     const std::filesystem::path& root, const PreparedItems& items,
-    const PreparedTextContribution& text) {
+    const PreparedTextContribution& text, bool equipment) {
   auto resources = Content::DataStore::LoadResources(root);
   if (!resources) return std::unexpected(resources.error());
   auto assets = Content::PreviewNativeTextAssets(
       **resources, std::as_bytes(std::span(text.catalog_json)));
   if (!assets) return std::unexpected(assets.error());
+  if (equipment) {
+    auto base = Content::ParseNativeStrings(
+        std::as_bytes(std::span(text.catalog_json)));
+    if (!base) return std::unexpected(base.error());
+    if (auto valid = Content::ValidateEquipmentText(*base); !valid)
+      return valid;
+    if (auto valid = Content::ValidateEquipmentText(assets->catalog); !valid)
+      return valid;
+  }
   auto rows = Content::ReadTable(Content::ItemTableSpec(), items.table,
                                  Content::kItemTablePath);
   if (!rows) return std::unexpected(rows.error());
@@ -587,6 +710,9 @@ std::expected<ImportedItems, std::string> DecodeItemNames(
   }
   auto imported = ImportItemNames(names);
   if (!imported) return std::unexpected(imported.error());
+  auto other_names = OtherNames(bytes, *imported);
+  if (!other_names) return std::unexpected(other_names.error());
+  imported->other_names = std::move(*other_names);
   imported->provenance = BaseProvenance(*imported, Core::Sha256Hex(bytes));
   imported->provenance["schema_version"] = 2;
   imported->provenance["note"] = kNativeNote;
@@ -640,10 +766,43 @@ std::expected<std::vector<std::byte>, std::string> ReconstructItemNames(
       *count != original->rows.size() ||
       Content::FormatItems(imported.rows) !=
           Content::FormatItems(original->rows) ||
-      imported.strings != original->strings) {
+      imported.strings != original->strings ||
+      imported.other_names != original->other_names) {
     return std::unexpected(
         std::string(Content::kItemImportPath) +
         ": original definitions/text/extents do not match provenance");
+  }
+  // Re-encode every consumed prefix, including material and unused slots.
+  // Bytes after the terminator and entirely zero records are provenance.
+  std::array<std::string_view, Content::kLegacyItemEnd> labels{};
+  for (const auto& row : original->rows) {
+    if (row.definition.legacy_id) {
+      labels.at(*row.definition.legacy_id) = row.definition.name;
+    }
+  }
+  for (std::size_t at = 0; at < bytes->size(); at += kItemNameBytes) {
+    auto slot = std::span(*bytes).subspan(at, kItemNameBytes);
+    if (std::ranges::all_of(slot,
+                            [](std::byte b) { return b == std::byte{}; })) {
+      continue;
+    }
+    const auto legacy = static_cast<std::uint32_t>(at / kItemNameBytes);
+    const auto label = labels.at(legacy);
+    const auto id = label.empty() ? OtherNameId(legacy) : std::string(label);
+    const auto& strings =
+        label.empty() ? imported.other_names : imported.strings;
+    const auto encoded = Content::EncodeGameText(
+        strings.at(id).get_ref<const std::string&>(), id);
+    if (!encoded) return std::unexpected(encoded.error());
+    if (encoded->size() > slot.size()) {
+      return std::unexpected(id + ": name exceeds its original slot");
+    }
+    std::ranges::copy(*encoded, slot.begin());
+  }
+  if (Core::Sha256Hex(*bytes) !=
+      imported.provenance.at("source_sha256").get_ref<const std::string&>()) {
+    return std::unexpected(
+        "ITEMNAME.BIN: re-encoded names differ from the original");
   }
   return bytes;
 }
@@ -682,6 +841,10 @@ std::expected<std::vector<std::byte>, std::string> ReconstructItemHelp(
   decoded.rows = imported.rows;
   auto strings = BindItemHelp(*bytes, decoded);
   if (!strings) return std::unexpected(strings.error());
+  if (strings->size() != source_bytes::Read(*bytes, 0, 2)) {
+    auto extra = OtherHelp(*bytes, decoded);
+    if (!extra) return std::unexpected(extra.error());
+  }
   if (decoded.provenance.at("help") != **help) {
     return std::unexpected(
         "ITEMHELP.BIN: original help does not match provenance");
@@ -746,9 +909,16 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
        "text.item.",
        {source->path, output.source_sha256},
        imported->strings}};
+  if (!imported->other_names.empty()) {
+    contributions.push_back({"equipment-names",
+                             "text.equipment.",
+                             {source->path, output.source_sha256},
+                             std::move(imported->other_names)});
+  }
   const auto help_entry =
       std::ranges::find(start->entries, Content::kItemHelpSource,
                         &Content::DataStore::Entry::path);
+  bool equipment = false;
   if (help_entry != start->entries.end()) {
     auto help = ReadSource(root, Content::kItemHelpSource);
     if (!help) return std::unexpected(help.error());
@@ -758,6 +928,16 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
     }
     auto strings = BindItemHelp(help->bytes, *imported);
     if (!strings) return std::unexpected(strings.error());
+    if (strings->size() != source_bytes::Read(help->bytes, 0, 2)) {
+      auto extra = OtherHelp(help->bytes, *imported);
+      if (!extra) return std::unexpected(extra.error());
+      equipment = true;
+      contributions.push_back({"equipment-help",
+                               "text.equipment.",
+                               {help->path, HashOf(*help)},
+                               std::move(*extra),
+                               {{source->path, output.source_sha256}}});
+    }
     contributions.push_back({"item-help",
                              "text.item.",
                              {help->path, HashOf(*help)},
@@ -795,7 +975,8 @@ std::expected<TableConversionReport, std::string> ConvertDiscItems(
   auto text =
       PrepareTextContributions(root, start->previous, contributions, force);
   if (!text) return std::unexpected(text.error());
-  if (auto valid = ValidatePreparedText(root, *items, *text); !valid) {
+  if (auto valid = ValidatePreparedText(root, *items, *text, equipment);
+      !valid) {
     return std::unexpected(valid.error());
   }
   auto batch = StartBatch(start->previous, Content::kItemConverterName,

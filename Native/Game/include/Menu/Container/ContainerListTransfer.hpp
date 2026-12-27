@@ -6,7 +6,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 #include "Items/ContainerIndexing.hpp"
@@ -20,8 +19,7 @@
 // controllers keep only their own step state.
 namespace VS::Menu::container {
 
-// A transfer label ID or the halfword offset of a shared ITEMHELP action.
-using TransferText = std::variant<std::string_view, std::uint32_t>;
+using TransferText = std::string_view;
 
 // The record owners the original reached through vs_menuD_containerData,
 // D_80109A88 and the inventory storage block.
@@ -92,7 +90,6 @@ class TransferWorld {
   [[nodiscard]] virtual std::uint32_t PressedButtons() = 0;
   [[nodiscard]] virtual std::uint32_t HeldButtons() = 0;
   [[nodiscard]] virtual std::uint32_t RepeatedButtons() = 0;
-  [[nodiscard]] virtual std::uint16_t ItemHelpEntry(std::size_t index) = 0;
   [[nodiscard]] virtual std::uint8_t RowAnimationStep(std::size_t index) = 0;
   [[nodiscard]] virtual std::uint16_t InventoryCapacity(
       Items::ItemCategory category) = 0;
