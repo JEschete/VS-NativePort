@@ -5065,11 +5065,11 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             "caseSubmenu::kRename:returnRename::RunLiveScreen(ctx,renameScreen,index);",
             framework_live,
         )
-        self.assertIn(
-            "Framework::ApplyScreenExit(ctx,state_index,{.outcome=Framework::ScreenOutcome::kReturn,"
-            ".screen=Framework::Submenu::kRename});",
-            rename_live,
-        )
+        # Rename resumes Setup; a top-level exit would close the parent menu (#664).
+        self.assertIn("ctx_->state.control.current_menu=kWeaponMenu;", rename_live)
+        self.assertIn("if(frame==ScreenFrame::kReturnedToWeaponMenu){screen.Destroy();", rename_live)
+        self.assertIn("ctx.state.submenu_states[static_cast<std::size_t>(state_index)]=0;}return0;}", rename_live)
+        self.assertNotIn("Framework::ApplyScreenExit(", rename_live)
 
     def test_workshop_choices_are_owned_typed_part_lists(self):
         # #276 slice 49: the six MENUC part lists are hand-maintained; they build their rows in a bounded
