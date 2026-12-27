@@ -340,10 +340,8 @@ int RunLiveScreen(Framework::Context& ctx,
   }
   if (frame == ScreenFrame::kReturnedToWeaponMenu) {
     screen.Destroy();
-    return Framework::ApplyScreenExit(
-        ctx, state_index,
-        {.outcome = Framework::ScreenOutcome::kReturn,
-         .screen = Framework::Submenu::kRename});
+    // ReturnToMenu already selected Setup. A top-level return would close it.
+    ctx.state.submenu_states[static_cast<std::size_t>(state_index)] = 0;
   }
   return 0;
 }

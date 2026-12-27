@@ -36,6 +36,7 @@
 #include "Menu/Map.hpp"
 #include "Menu/MapMarkersLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
+#include "Menu/RenameLive.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
@@ -1459,6 +1460,28 @@ TEST_CASE("Menu framework returns from a screen to the main menu",
   CHECK(f.Byte() == 0);
   CHECK(f.state.control.current_menu == kMenuReturning);
   CHECK(fw::ExecuteAbilityAction(f.state.action_selection) == 0);
+}
+
+TEST_CASE(
+    "Closing the owned rename editor resumes Setup without closing the menu",
+    "[menu-framework][menu-screen][rename-return]") {
+  namespace rename = VS::Menu::Rename;
+  constexpr int kRename = 8;
+  constexpr int kSetup = 13;
+  constexpr std::uint8_t kHidden = 10;
+  constexpr auto kClose = static_cast<std::uint8_t>(rename::ScreenStep::kClose);
+  Fixture f;
+  fw::OwnedScreen<rename::Screen> editor(fw::MenuProgram::kMenu8);
+  f.state.submenu_states[kSetup] = kScreenOpenStep;
+  f.state.control.current_menu = kRename;
+  f.state.submenu_states[kRename] = kClose;
+  editor.Enter(kClose).Model().animation_step = kHidden;
+
+  CHECK(rename::RunLiveScreen(f.ctx, editor, kRename) == 0);
+  CHECK_FALSE(editor.Active());
+  CHECK(f.state.control.current_menu == kSetup);
+  CHECK(f.state.submenu_states[kRename] == 0);
+  CHECK(f.state.submenu_states[kSetup] == kScreenOpenStep);
 }
 
 TEST_CASE("Menu framework closes the menu from a screen",

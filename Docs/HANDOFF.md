@@ -2,7 +2,7 @@
 
 ## Current work
 
-`main` from `d44beea14`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `2e8f16323`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
@@ -24,12 +24,15 @@ have independent editable pages. Live notifications still read the
 [Loot protection and organization](https://github.com/JEschete/VS-NativePort/issues/662#issuecomment-8105613927)
 use definition kind. [Loose loot labels](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8106152780)
 scroll in place. [Inventory and shortcuts](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8106572745)
-and active and staged container lists retain standalone name and help bindings across row copies.
+and [active and staged container lists](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8106894728)
+retain standalone name and help bindings across row copies. [Blank weapon names](https://github.com/JEschete/VS-NativePort/issues/663#issuecomment-8107096522)
+resolve the blade label. The editor returns to [Setup](https://github.com/JEschete/VS-NativePort/issues/664)
+without closing the parent menu.
 
 ## Next step
 
-Remove the original item-number dependency from the blank weapon name fallback and composed
-equipment rows, including workshop setup, details and status. Preserve player-assigned names.
+Remove the original item-number dependency from attached parts and composed equipment rows,
+including workshop setup, details and status. Preserve player-assigned names.
 Keep the [authored chest route](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and the post-combat save independent of stock controls. Use focused checks, not a full Debug suite.
 
