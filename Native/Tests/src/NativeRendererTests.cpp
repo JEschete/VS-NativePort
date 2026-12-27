@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -24,6 +25,8 @@
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
 #include "Render/DrawPolygon.hpp"
+#include "Render/FieldTextLive.hpp"
+#include "Render/GameFont.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
@@ -247,6 +250,14 @@ TEST_CASE("Native GPU targets draw base pixels without a compatibility surface",
   CHECK(image.rgba == expected);
 }
 
+void CheckOrderedPalette(const render::NativePixels& pixels) {
+  CHECK(Pixel(pixels, 1, 1) == 0xFF000000U);
+  CHECK(Pixel(pixels, 2, 1) == 0xFF0000FFU);
+  CHECK(Pixel(pixels, 3, 2) == 0xFF00FF00U);
+  CHECK(Pixel(pixels, 4, 1) == 0xFFFF0000U);
+  CHECK(Pixel(pixels, 5, 1) == 0xFFFFFFFFU);
+}
+
 TEST_CASE("Native text draws ordered palette runs clipped by the active target",
           "[native-renderer][gpu][native-ui-text]") {
   GpuFixture fixture;
@@ -275,33 +286,188 @@ TEST_CASE("Native text draws ordered palette runs clipped by the active target",
   layout.glyphs.clear();
   REQUIRE(renderer.Submit(solid, Quad(0, 0, 8, 4, {255, 255, 255}), {1, 0, 0}));
   CHECK(Required(renderer.EndFrame()).draws == 4);
-  const auto pixels = Required(renderer.Readback(target));
-  CHECK(Pixel(pixels, 1, 1) == 0xFF000000U);
-  CHECK(Pixel(pixels, 2, 1) == 0xFF0000FFU);
-  CHECK(Pixel(pixels, 3, 2) == 0xFF00FF00U);
-  CHECK(Pixel(pixels, 4, 1) == 0xFFFF0000U);
-  CHECK(Pixel(pixels, 5, 1) == 0xFFFFFFFFU);
+  CheckOrderedPalette(Required(renderer.Readback(target)));
+}
+
+namespace {
+struct FieldFixture {
+  GpuFixture gpu;
+  render::PageSpace saved = std::move(render::GamePages());
+  std::uint32_t boundary = 0;
+  FieldFixture() {
+    render::GamePages() = render::PageSpace{};
+    render::GamePages().DisplayState().enabled = true;
+  }
+  ~FieldFixture() { render::GamePages() = std::move(saved); }
+  static content::NativeImage Font() {
+    content::NativeImage font;
+    font.depth = content::ImageDepth::kIndexed4;
+    font.width = font.height = 12;
+    font.indices.assign(144, 1);
+    font.palettes.assign(12, std::vector<std::uint16_t>(16));
+    font.palettes.at(8).at(1) = 0x001F;
+    font.palettes.at(9).at(1) = 0x03E0;
+    return font;
+  }
+  void Queue(render::FieldText& field) {
+    field.Begin();
+    render::TextLayout layout;
+    layout.glyphs.push_back({{0, 0, 12, 12, 6}, 0, 0, 12, 12, 1});
+    render::QueueInformationGlyphs(&boundary, layout, 2, 4, {0, 4, 128});
+  }
+  void Present(render::FieldText& field) {
+    render::ComposeFieldText(
+        0, {0, 0, 320, 224},
+        [](std::uint32_t* next) {
+          auto& source = render::GamePages();
+          render::VisitFieldTextBoundary(next);
+          // A foreground cursor and a translucent red overlay cover the name.
+          source.Execute(std::array{0x600000FFU, 0x40003U, 0x10001U});
+          source.Execute(std::array{0x620000FFU, 0x40004U, 0x10001U});
+          source.Copy({3, 4, 1, 1}, 5, 4);
+          source.Fill({6, 4, 1, 1}, 0, 0, 0);
+          const std::uint16_t blue = 0xFC00;
+          source.Upload({7, 4, 1, 1}, &blue);
+          source.SetMask(false, true);
+          source.Copy({3, 4, 1, 1}, 7, 4);
+          source.SetMask(false, false);
+          auto snapshot = source;
+          snapshot.Fill({2, 4, 1, 1}, 0, 0, 0);
+        },
+        &boundary);
+    CHECK_FALSE(gpu.renderer.Presentation());
+    field.Begin();
+    render::ComposeFieldText(
+        1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &boundary);
+  }
+  render::NativePixels Displayed() {
+    const auto selected = gpu.renderer.Presentation();
+    if (!selected) FAIL("no displayed field target");
+    return Required(gpu.renderer.Readback(selected->target));
+  }
+};
+}  // namespace
+
+TEST_CASE("Field text reaches the displayed target below later UI fragments",
+          "[native-renderer][gpu][ordered-field-text]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  {
+    render::FieldText field(gpu);
+    const auto font = fixture.Font();
+    field.BindFont(font, font);
+    fixture.Queue(field);
+    fixture.Present(field);
+    const auto image = fixture.Displayed();
+    const std::array expected{0xFF00FF00U, 0xFF0000FFU, 0xFF007B7BU,
+                              0xFF0000FFU, 0xFF000000U, 0xFFFF0000U};
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+      CHECK(Pixel(image, 2 + i, 12) == expected.at(i));
+    }
+    CHECK(render::GamePages().At(2, 4) == 0);
+    field.Reset();
+    CHECK_FALSE(gpu.Presentation());
+    CHECK(gpu.Resources().targets == 0);
+  }
+  CheckReleased(gpu);
+}
+
+TEST_CASE("Feathered row clipping preserves the original scanline intensities",
+          "[native-renderer][gpu][ordered-field-text]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  auto font = fixture.Font();
+  font.palettes.at(8).at(1) = 0x801F;
+  field.BindFont(font, font);
+  render::GamePages().Fill({0, 0, 320, 224}, 0, 0, 255);
+  field.Begin();
+  render::TextLayout layout;
+  layout.glyphs.push_back({{0, 0, 12, 12, 6}, 0, 0, 12, 12, 0});
+  render::QueueRowGlyphs(&fixture.boundary, layout, 80, 20,
+                         render::RowFade::kIn);
+  render::QueueRowGlyphs(&fixture.boundary, layout, 100, 20,
+                         render::RowFade::kOut);
+  render::QueueRowGlyphs(&fixture.boundary, layout, 120, -3,
+                         render::RowFade::kIn);
+  render::QueueRowGlyphs(&fixture.boundary, layout, 140, 218,
+                         render::RowFade::kOut);
+  fixture.Present(field);
+  const auto image = fixture.Displayed();
+  for (std::size_t i = 0; i < 12; ++i) {
+    const auto red = (31U * (i + 1) * 8) >> 7;
+    const auto color = 0xFFFF0000U | (red << 3) | (red >> 2);
+    CHECK(Pixel(image, 80, 28 + i) == color);
+    CHECK(Pixel(image, 100, 39 - i) == color);
+    if (i >= 3) CHECK(Pixel(image, 120, 5 + i) == color);
+    if (i >= 6) CHECK(Pixel(image, 140, 237 - i) == color);
+  }
+  CHECK(Pixel(image, 120, 7) == 0xFF000000U);
+  CHECK(Pixel(image, 140, 232) == 0xFF000000U);
+}
+
+TEST_CASE(
+    "Cancelled field runs and invalid font replacement leave no stale text",
+    "[native-renderer][gpu][ordered-field-text]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const auto font = fixture.Font();
+  field.BindFont(font, font);
+  fixture.Queue(field);
+  field.Reset();
+  auto broken = font;
+  broken.palettes.resize(9);
+  REQUIRE_THROWS_AS(field.BindFont(font, broken), std::runtime_error);
+  CHECK(gpu.Resources().textures == 4);
+  fixture.Queue(field);
+  REQUIRE_THROWS_AS(render::ComposeFieldText(
+                        0, {0, 0, 320, 224}, [](std::uint32_t*) {}, nullptr),
+                    std::runtime_error);
+  CHECK_FALSE(gpu.FrameOpen());
+  fixture.Queue(field);
+  REQUIRE_THROWS_AS(render::ComposeFieldText(
+                        0, {0, 0, 320, 224},
+                        [](std::uint32_t* next) {
+                          render::VisitFieldTextBoundary(next);
+                          throw std::runtime_error("cancelled walk");
+                        },
+                        &fixture.boundary),
+                    std::runtime_error);
+  render::GamePages().Fill({2, 4, 1, 1}, 0, 0, 0);
+  fixture.Queue(field);
+  fixture.Present(field);
+  CHECK(gpu.Presentation().has_value());
 }
 
 TEST_CASE("A scaled viewport samples only the requested atlas cell",
           "[native-renderer][gpu][native-ui-text]") {
   GpuFixture fixture;
+  const bool blend = GENERATE(false, true);
   auto& renderer = fixture.renderer;
   const auto target = Required(renderer.CreateTarget({{12, 8}, {4, 2}}));
   const std::array colors{0xFF0000FFU, 0xFF00FF00U, 0xFFFF0000U};
   const auto texture = Required(renderer.CreateTexture({{3, 1}, colors, {}}));
-  const std::array palettes{Required(
-      renderer.CreateMaterial({.texture = texture, .raw_texture = true}))};
+  const std::array palettes{Required(renderer.CreateMaterial(
+      {.texture = texture,
+       .blend = render::BlendMode::kAdd,
+       .blend_coverage = render::NativeBlendCoverage::kAll,
+       .translucent = blend,
+       .raw_texture = true}))};
   render::TextLayout text;
   text.glyphs.push_back({{1, 0, 1, 1, 1}, 0, 0, 1, 1, 0});
-  REQUIRE(renderer.BeginFrame(target,
-                              {.viewport = render::NativeRect{2, 2, 8, 4}}));
+  const render::NativeColor clear{0, 0,
+                                  static_cast<std::uint8_t>(blend ? 255 : 0)};
+  REQUIRE(renderer.BeginFrame(
+      target, {.clear = clear, .viewport = render::NativeRect{2, 2, 8, 4}}));
   REQUIRE(renderer.SubmitText(text, 1, 0, palettes));
   REQUIRE(renderer.EndFrame());
-  std::vector<std::uint32_t> expected(12 * 8, 0xFF000000U);
+  std::vector<std::uint32_t> expected(std::size_t{12} * 8,
+                                      blend ? 0xFFFF0000U : 0xFF000000U);
   for (const auto row : {2, 3}) {
-    for (const auto column : {4, 5})
-      expected.at(row * 12 + column) = 0xFF00FF00U;
+    for (const auto column : {4, 5}) {
+      expected.at(row * 12 + column) = blend ? 0xFFFFFF00U : 0xFF00FF00U;
+    }
   }
   CHECK(Required(renderer.Readback(target)).rgba == expected);
 }
@@ -323,18 +489,47 @@ void CheckLootRowPixels(const render::NativePixels& pixels) {
   CHECK(VS::Core::Sha256Hex(std::as_bytes(std::span(red))) ==
         "ea950e9f96b7a33f05f49128da09e1b954f50b0fc2a0afd920cf3dd393b35860");
   CHECK(additive);
+  const auto visible = [&](std::size_t row) {
+    return std::ranges::any_of(
+        std::span(pixels.rgba).subspan(row * 320, std::size_t{12} * 320),
+        [](auto pixel) { return pixel != 0xFF5A3100U; });
+  };
+  CHECK(visible(192));
+  CHECK(visible(204));
+}
+
+void DrawLootText(const content::NativeImage& image,
+                  const render::TextLayout& name,
+                  const render::TextLayout& help) {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto target = Required(renderer.CreateTarget({{320, 224}, {320, 224}}));
+  const auto atlas = Required(renderer.CreateTexture(image));
+  const std::array palettes{
+      Required(renderer.CreateMaterial({.texture = atlas,
+                                        .blend = render::BlendMode::kAdd,
+                                        .translucent = true}))};
+  REQUIRE(
+      renderer.BeginFrame(target, {.clear = render::NativeColor{0, 48, 88}}));
+  REQUIRE(renderer.SubmitText(name, 30, 98, palettes, {0, 2, 0}));
+  REQUIRE(renderer.SubmitText(help, 16, 192, palettes, {0, 0, 0}));
+  CHECK(Required(renderer.EndFrame()).draws ==
+        name.glyphs.size() + help.glyphs.size());
+  CheckLootRowPixels(Required(renderer.Readback(target)));
 }
 
 TEST_CASE("An item name and help draw by text identity without a page surface",
           "[native-renderer][gpu][native-ui-text][extract]") {
-  if (!std::filesystem::exists("Native\\data\\files.tsv"))
+  if (!std::filesystem::exists("Native\\data\\files.tsv")) {
     SKIP("No extracted data");
+  }
   content::DataStore::ScopedOverride restore;
   const auto opened = content::DataStore::OpenShared("Native\\data");
   if (!opened) FAIL(opened.error());
   const auto* store = content::DataStore::Get();
-  if (!store || !store->Items() || !store->SaveText())
+  if (!store || !store->Items() || !store->SaveText()) {
     FAIL("Missing native item text");
+  }
   const auto& assets = *store->SaveText();
   const auto ref = store->Items()->Find("consumable.vera-bulb");
   const auto* item = ref ? store->Items()->Get(*ref) : nullptr;
@@ -346,31 +541,22 @@ TEST_CASE("An item name and help draw by text identity without a page surface",
   const auto window = Required(render::LayoutNativeTextRow(
       Required(assets.catalog.Find(item->name)), assets.font, 146, 0, 0));
   REQUIRE(window.next_token == 0);
-  const auto& name = window.layout;
-  const auto help = layout(item->help, {304, 24, 1});
-  GpuFixture fixture;
-  auto& renderer = fixture.renderer;
-  const auto target = Required(renderer.CreateTarget({{320, 224}, {320, 224}}));
-  const auto atlas = Required(renderer.CreateTexture(assets.atlas.image));
-  const std::array palettes{
-      Required(renderer.CreateMaterial({.texture = atlas,
-                                        .blend = render::BlendMode::kAdd,
-                                        .translucent = true}))};
-  REQUIRE(
-      renderer.BeginFrame(target, {.clear = render::NativeColor{0, 48, 88}}));
-  REQUIRE(renderer.SubmitText(name, 30, 98, palettes, {0, 2, 0}));
-  REQUIRE(renderer.SubmitText(help, 16, 192, palettes, {0, 0, 0}));
-  CHECK(Required(renderer.EndFrame()).draws ==
-        name.glyphs.size() + help.glyphs.size());
-  const auto pixels = Required(renderer.Readback(target));
-  const auto visible = [&](std::size_t row) {
-    return std::ranges::any_of(
-        std::span(pixels.rgba).subspan(row * 320, 12 * 320),
-        [](auto pixel) { return pixel != 0xFF5A3100U; });
-  };
-  CheckLootRowPixels(pixels);
-  CHECK(visible(192));
-  CHECK(visible(204));
+  DrawLootText(assets.atlas.image, window.layout,
+               layout(item->help, {304, 24, 1}));
+}
+
+void CheckInvalidSecondGlyph(
+    render::NativeRenderer& renderer, render::TextLayout& text,
+    std::span<const render::NativeMaterialHandle> palettes) {
+  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
+  auto& last = text.glyphs.back();
+  last.palette = 0;
+  last.source.x = 7;
+  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
+  last.source.x = 0;
+  last.width = std::numeric_limits<double>::infinity();
+  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
+  last.width = 2;
 }
 
 TEST_CASE("A bad later glyph rolls back only its run, including on reentry",
@@ -386,15 +572,7 @@ TEST_CASE("A bad later glyph rolls back only its run, including on reentry",
                  {{0, 0, 2, 2, 2}, 2, 0, 2, 2, 1}};
   REQUIRE(renderer.BeginFrame(target));
   REQUIRE(renderer.Submit(material, Quad(0, 0, 2, 2)));
-  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
-  auto& last = text.glyphs.back();
-  last.palette = 0;
-  last.source.x = 7;
-  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
-  last.source.x = 0;
-  last.width = std::numeric_limits<double>::infinity();
-  CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
-  last.width = 2;
+  CheckInvalidSecondGlyph(renderer, text, palettes);
   REQUIRE(renderer.SubmitText(text, 0, 0, palettes));
   CHECK(Required(renderer.EndFrame()).draws == 3);
   REQUIRE(renderer.DestroyMaterial(material));

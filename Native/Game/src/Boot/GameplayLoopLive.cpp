@@ -86,6 +86,7 @@
 #include "Render/Display.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
@@ -201,6 +202,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
   void PollEncounterStop() override { EncounterPollStop(); }
   void BeginFrame() override {
+    if (auto* text = VS::Render::LiveFieldText()) text->Begin();
     ordering_table_ = static_cast<std::uint32_t*>(
         VS::Render::legacyOrderingTables[VS::Render::frameBuf]);
     VS::Render::legacyCurrentOrderingTable = ordering_table_;

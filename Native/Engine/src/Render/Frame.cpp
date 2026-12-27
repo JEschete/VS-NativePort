@@ -7,6 +7,7 @@
 
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 
 using VS::Legacy::DR_STP;
@@ -64,6 +65,7 @@ void SetLegacyFrameMemory(FrameMemory memory, std::size_t buffer,
 }
 
 void ClearLegacyFrameMemory() {
+  if (auto* text = LiveFieldText()) text->Reset();
   for (std::size_t buffer = 0; buffer < kFrameBufferCount; ++buffer) {
     SetLegacyFrameMemory(FrameMemory::kPrimitives, buffer, nullptr, 0);
     SetLegacyFrameMemory(FrameMemory::kOrderingTable, buffer, nullptr, 0);

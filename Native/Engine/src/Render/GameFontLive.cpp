@@ -19,6 +19,7 @@
 #include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Render.hpp"
@@ -166,9 +167,21 @@ std::optional<ProgressiveTextResult> DrawLiveProgressiveText(
     RefuseText("progressive text has no ordering-table layers");
     return std::nullopt;
   }
+  class Information final : public InformationTextTarget {
+   public:
+    explicit Information(const std::uint32_t* head) : head_(head) {}
+    void Draw(const TextLayout& layout, int x, int y,
+              const FontStyle& style) override {
+      QueueInformationGlyphs(Legacy::GpuPointer(*head_), layout, x, y, style);
+    }
+
+   private:
+    const std::uint32_t* head_;
+  } information(layers + kTextForegroundLayer);
   LivePacketQueue glyphs(layers + kTextForegroundLayer);
   return DrawProgressiveTextBoxText(
-      box, input, fontStyle, LiveVariableFontGlyphWidths(), arguments, glyphs);
+      box, input, fontStyle, LiveVariableFontGlyphWidths(), arguments, glyphs,
+      LiveFieldText() ? &information : nullptr);
 }
 
 void DrawLiveScaledText(const TextBoxText& box, int scale,

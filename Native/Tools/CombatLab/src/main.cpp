@@ -42,7 +42,9 @@
 #include "Platform/GameFiber.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/Device.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
+#include "Render/NativeRenderer.hpp"
 #include "Render/PageSpace.hpp"
 #include "Save/NativeMenu.hpp"
 
@@ -708,6 +710,10 @@ class LiveSession {
       Present(gpu);
       if (Finished()) break;
     }
+    if (!options_.capture.empty() &&
+        last_native_ != Render::NativeTargetHandle::kNone) {
+      ReadNative(gpu, last_native_);
+    }
     if (!scripts_.empty() && !sequence_done_) {
       CancelSequence("window_closed");
       while (fiber_) Tick();
@@ -743,6 +749,7 @@ class LiveSession {
   Platform::ProgressWatchdog watchdog_;
   std::unique_ptr<Platform::GameFiber> fiber_;
   std::vector<std::uint32_t> pixels_;
+  Render::NativeTargetHandle last_native_ = Render::NativeTargetHandle::kNone;
   int width_ = 0;
   int height_ = 0;
   std::uint64_t ticks_;
@@ -1332,11 +1339,37 @@ class LiveSession {
     }
   }
 
+  void ReadNative(Render::Device& gpu, Render::NativeTargetHandle target) {
+    auto pixels = gpu.Native().Readback(target);
+    if (!pixels) throw std::runtime_error(pixels.error());
+    width_ = static_cast<int>(pixels->size.width);
+    height_ = static_cast<int>(pixels->size.height);
+    pixels_ = std::move(pixels->rgba);
+  }
+
   void Present(Render::Device& gpu) {
     const auto presentation_start = SDL_GetTicksNS();
+    last_native_ = Render::NativeTargetHandle::kNone;
     if (fiber_ && !help_) {
-      if (Render::GamePages().Present(pixels_, width_, height_)) {
+      const auto native = gpu.Native().Presentation();
+      if (native && native->enabled && !inspecting_) {
+        const auto shown = gpu.PresentNative(
+            native->target, Render::Device::kDefaultDisplayAspect);
+        if (!shown) throw std::runtime_error(shown.error());
+        last_native_ = native->target;
+      } else if (native && !native->enabled) {
+        const auto description = gpu.Native().Describe(native->target);
+        if (!description) throw std::runtime_error(description.error());
+        width_ = static_cast<int>(description->pixels.width);
+        height_ = static_cast<int>(description->pixels.height);
+        constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
+        pixels_.assign(static_cast<std::size_t>(width_) * height_,
+                       kOpaqueBlack);
+        gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
+      } else if (native ||
+                 Render::GamePages().Present(pixels_, width_, height_)) {
         if (inspecting_) {
+          if (native) ReadNative(gpu, native->target);
           DrawCharacterInspector(canvas_, character_slot_, character_palette_,
                                  ticks_, pixels_, width_, height_,
                                  character_message_);
@@ -1448,6 +1481,7 @@ int Run(int argc, char** argv) {
     Platform::App app;
     Render::Device gpu;
     InitializeWindow(app, gpu, trace, options.gpu_validation);
+    Render::FieldText field_text(gpu.Native());
     ConfigureSession(options);
     Input::InputSystem input;
     input.SetDevicesEnabled(options.devices);

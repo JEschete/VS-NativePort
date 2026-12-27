@@ -21,6 +21,12 @@
 // no global state (GameFontLive.hpp binds them).
 namespace VS::Render {
 struct TextLayout;
+class InformationTextTarget {
+ public:
+  virtual ~InformationTextTarget() = default;
+  virtual void Draw(const TextLayout& layout, int x, int y,
+                    const FontStyle& style) = 0;
+};
 // The text a drawer reads: the box's own string, an argument string or the
 // digits of a printed integer.
 inline constexpr int kTextBoxString = -1;
@@ -102,7 +108,8 @@ struct ProgressiveTextResult {
 ProgressiveTextResult DrawProgressiveTextBoxText(
     TextBoxText& box, const TextBoxInput& input, FontStyle& style,
     std::span<const std::uint16_t> glyph_widths,
-    const EncodedTextArguments& arguments, PacketQueue& glyphs);
+    const EncodedTextArguments& arguments, PacketQueue& glyphs,
+    InformationTextTarget* information = nullptr);
 
 // BATTLE.PRG _printFixedWidthFont (5BF94.c:2096): the whole text, scaled by
 // the 16.16 `scale` about the box's frame, through DrawScaledFontChar.

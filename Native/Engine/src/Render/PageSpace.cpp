@@ -140,12 +140,23 @@ PageSpace& GamePages() {
 // ------------------------------------------------------------------------------------------------
 // transfers
 
+void PageSpace::TransferPixel(i32 x, i32 y, u16 value, bool apply_mask) {
+  x &= Width - 1;
+  y &= Height - 1;
+  auto& pixel = m_px[y * Width + x];
+  if (apply_mask && m_maskCheck && (pixel & 0x8000)) return;
+  pixel = static_cast<u16>(value | (apply_mask && m_maskSet ? 0x8000 : 0));
+  if (observation_.target) {
+    observation_.target->Observe(x, y, pixel, std::nullopt);
+  }
+}
+
 void PageSpace::Fill(Rect r, u8 red, u8 green, u8 blue) {
   const u16 c =
       static_cast<u16>((red >> 3) | ((green >> 3) << 5) | ((blue >> 3) << 10));
   for (i32 y = 0; y < r.h; ++y) {
     for (i32 x = 0; x < r.w; ++x) {
-      m_px[((r.y + y) & (Height - 1)) * Width + ((r.x + x) & (Width - 1))] = c;
+      TransferPixel(r.x + x, r.y + y, c, false);
     }
   }
 }
@@ -153,12 +164,7 @@ void PageSpace::Fill(Rect r, u8 red, u8 green, u8 blue) {
 void PageSpace::Upload(Rect r, const u16* pixels) {
   for (i32 y = 0; y < r.h; ++y) {
     for (i32 x = 0; x < r.w; ++x) {
-      u16& d =
-          m_px[((r.y + y) & (Height - 1)) * Width + ((r.x + x) & (Width - 1))];
-      if (m_maskCheck && (d & 0x8000)) {
-        continue;
-      }
-      d = static_cast<u16>(pixels[y * r.w + x] | (m_maskSet ? 0x8000 : 0));
+      TransferPixel(r.x + x, r.y + y, pixels[y * r.w + x], true);
     }
   }
 }
@@ -174,16 +180,7 @@ void PageSpace::Download(Rect r, u16* pixels) const {
 void PageSpace::Copy(Rect src, i32 dstX, i32 dstY) {
   std::vector<u16> tmp(static_cast<usize>(src.w) * src.h);
   Download(src, tmp.data());
-  for (i32 y = 0; y < src.h; ++y) {
-    for (i32 x = 0; x < src.w; ++x) {
-      u16& d = m_px[((dstY + y) & (Height - 1)) * Width +
-                    ((dstX + x) & (Width - 1))];
-      if (m_maskCheck && (d & 0x8000)) {
-        continue;
-      }
-      d = static_cast<u16>(tmp[y * src.w + x] | (m_maskSet ? 0x8000 : 0));
-    }
-  }
+  Upload({dstX, dstY, src.w, src.h}, tmp.data());
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -542,11 +539,16 @@ void PageSpace::Plot(i32 x, i32 y, i32 r, i32 g, i32 b, i32 u, i32 v,
   }
   rr = Clamp(rr, 0, 255) >> 3, gg = Clamp(gg, 0, 255) >> 3,
   bb = Clamp(bb, 0, 255) >> 3;
+  const int mode = p.native_texture != nullptr
+                       ? static_cast<int>(p.native_texture->blend)
+                       : m_semiMode;
+  if (observation_.target) {
+    observation_.target->Observe(
+        x, y, static_cast<u16>(rr | (gg << 5) | (bb << 10)),
+        blend ? std::optional{static_cast<BlendMode>(mode)} : std::nullopt);
+  }
   if (blend) {
     const i32 dr = d & 31, dg = (d >> 5) & 31, db = (d >> 10) & 31;
-    const int mode = p.native_texture != nullptr
-                         ? static_cast<int>(p.native_texture->blend)
-                         : m_semiMode;
     switch (mode) {
       case 0:
         rr = (dr + rr) >> 1, gg = (dg + gg) >> 1, bb = (db + bb) >> 1;

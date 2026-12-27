@@ -27,8 +27,15 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     retain submission order. Sprites and tiles use quads. No ordering-table slots or links enter this API.
   - `LayoutNativeTextRow` fits whole cells on one line, preserving palette changes across scroll steps.
     `SubmitText` submits a laid-out glyph run with an explicit sort key and atlas materials by palette.
-    It retains no borrowed text and rejects invalid runs without keeping earlier glyphs. Live UI migration
-    remains [#636](https://github.com/JEschete/VS-NativePort/issues/636).
+    It retains no borrowed text and rejects invalid runs without keeping earlier glyphs. Glyphs can
+    interpolate brightness vertically; clipping a feathered row preserves the original scanlines.
+  - **Mixed field frames ([#648](https://github.com/JEschete/VS-NativePort/issues/648)):** Desktop and
+    Combat Lab own `FieldText` inside the renderer lifetime. The adapter takes copies of catalog runs
+    at the row or information layer, observes the existing walk and submits the underlay, text and
+    overlapping foreground fragments in order. Only unmigrated layers supply software pixels. Glyphs
+    never write to PageSpace or enqueue packets. Each drawing buffer has a separate native target;
+    presentation follows the opposite buffer. Replacing the display or releasing the frame cancels
+    pending runs and retires the targets. The walk and fragment adapter are temporary (#636, #637).
   - Materials select flat/Gouraud shading, point-sampled owned images, modulation/raw colour, dithering,
     blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.
   - **Images:** decoded native images, with an explicit palette row, or RGBA plus a coverage mask become

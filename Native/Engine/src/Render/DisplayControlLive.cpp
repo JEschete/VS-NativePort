@@ -11,9 +11,11 @@
 #include "Input/ControllerLive.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/PaletteAnimationLive.hpp"
+#include "Render/UiPacketsLive.hpp"
 #include "State/GameClockLive.hpp"
 #include "State/PlayTime.hpp"
 #include "State/Timers.hpp"
@@ -58,6 +60,7 @@ class LiveDisplayDevice final : public DisplayDevice {
     LiveFrameProjection().SetDistance(distance);
   }
   void ApplyFieldLayout(const FieldDisplayLayout& layout) override {
+    if (auto* text = LiveFieldText()) text->Reset();
     for (std::size_t index = 0; index < kFrameBufferCount; ++index) {
       const ScreenRect& draw = layout.draw_areas[index];
       DRAWENV& draw_env = legacyDrawEnvironments[index];
@@ -80,6 +83,7 @@ class LiveDisplayDevice final : public DisplayDevice {
   }
   void ShowDisplayArea(const ScreenRect& area,
                        const ScreenRect& screen) override {
+    if (auto* text = LiveFieldText()) text->Reset();
     DISPENV& display_env = legacyDisplayEnvironments[0];
     SetDefDispEnv(&display_env, area.x, area.y, area.width, area.height);
     display_env.screen = ToRect(screen);
@@ -149,8 +153,14 @@ class LiveFieldFrame final : public FieldFrameHost {
   }
   void CommitPalettes() override { CommitLiveClutRows(); }
   void DrawOrderingTable() override {
-    DrawOTag(ordering_table_);
-    FlushLiveNativeText();
+    const auto& area = legacyDrawEnvironments[frameBuf & 1].clip;
+    ComposeFieldText(
+        frameBuf, {area.x, area.y, area.w, area.h},
+        [](std::uint32_t* table) {
+          DrawOTag(table);
+          FlushLiveNativeText();
+        },
+        ordering_table_);
   }
 
  private:
@@ -172,6 +182,13 @@ void ConfigureLiveFieldDisplay(int frame_width, int frame_height,
                            .clear = {static_cast<std::uint8_t>(clear_red),
                                      static_cast<std::uint8_t>(clear_green),
                                      static_cast<std::uint8_t>(clear_blue)}});
+}
+
+void FieldText::Row(const TextLayout& text, int x, int y, RowFade fade) {
+  constexpr int kRowDepth = 2;
+  const auto* head =
+      LiveFrameOrderingEntry(LiveOrderingBase::kOverlay, kRowDepth);
+  QueueRowGlyphs(head ? Legacy::GpuPointer(*head) : nullptr, text, x, y, fade);
 }
 
 void PresentLiveFieldFrame(std::uint32_t* ordering_table) {

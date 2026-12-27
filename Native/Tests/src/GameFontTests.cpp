@@ -534,6 +534,42 @@ TEST_CASE("Item prompts wrap wide native names and refuse oversized spacing",
   CHECK(fixture.queue.packets.empty());
 }
 
+TEST_CASE("An inline native name wraps between the surrounding prompt glyphs",
+          "[render-font][ordered-field-text]") {
+  struct Prompt final : Render::InformationTextTarget {
+    Render::TextLayout layout;
+    void Draw(const Render::TextLayout& text, int, int,
+              const Render::FontStyle&) override {
+      layout = text;
+    }
+  } prompt;
+  ProgressiveFixture fixture;
+  auto& box = fixture.box;
+  box.kind = 4;
+  box.chars_per_line = 2;
+  const std::array name{Render::InlineTextGlyph{.cell = 2},
+                        Render::InlineTextGlyph{.spacing = 6},
+                        Render::InlineTextGlyph{.cell = 3, .palette = 2}};
+  box.item_name = name;
+  const Bytes encoded{Render::kTextChunkSize,   0, 1,
+                      Render::kTextPrintString, 0, 4,
+                      Render::kTextTerminator};
+  box.text = encoded;
+  const auto result = Render::DrawProgressiveTextBoxText(
+      box, fixture.input, fixture.style, fixture.widths, fixture.args,
+      fixture.queue, &prompt);
+  CHECK_FALSE(result.overran);
+  CHECK(fixture.Glyphs() == std::vector<std::uint32_t>{1, 4});
+  CHECK(box.previous_chunks == 4);
+  const auto& glyphs = prompt.layout.glyphs;
+  REQUIRE(glyphs.size() == 2);
+  const std::array positions{glyphs.front().x, glyphs.back().x,
+                             glyphs.back().y};
+  CHECK(positions == std::array{46.0, 40.0, 63.0});
+  CHECK(glyphs.back().palette == 2);
+  CHECK(XOf(fixture.queue.packets.at(1)) == 46);
+}
+
 namespace {
 Render::TextLayout ItemHelpLayout(const ProgressiveFixture& fixture) {
   const auto help =

@@ -46,6 +46,24 @@ class PageSpace {
     bool enabled = false;
   };
 
+  // A mixed frame can consume subsequent software fragments as input to a
+  // native pass. The observer never writes the page or changes draw state.
+  class FragmentObserver {
+   public:
+    virtual ~FragmentObserver() = default;
+    virtual void Observe(i32 x, i32 y, u16 source,
+                         std::optional<BlendMode> blend) = 0;
+  };
+  void ObserveFragments(FragmentObserver* observer) {
+    observation_.target = observer;
+  }
+  [[nodiscard]] Rect DrawArea() const {
+    return {m_areaX1, m_areaY1, m_areaX2 - m_areaX1 + 1,
+            m_areaY2 - m_areaY1 + 1};
+  }
+  [[nodiscard]] i32 DrawOffsetX() const { return m_offX; }
+  [[nodiscard]] i32 DrawOffsetY() const { return m_offY; }
+
   PageSpace();
 
   // ---- transfers
@@ -123,6 +141,7 @@ class PageSpace {
                       const Prim& primitive) const;
   void Plot(i32 x, i32 y, i32 r, i32 g, i32 b, i32 u, i32 v, const Prim& p,
             bool dither);
+  void TransferPixel(i32 x, i32 y, u16 value, bool apply_mask);
   u16 Texel(i32 u, i32 v, u16 clut) const;
 
   std::vector<u16> m_px;
@@ -135,6 +154,13 @@ class PageSpace {
   Display m_display;
   std::optional<EffectPathTraceRange> m_effectTraceRange;
   bool m_effectTrace = false;
+  // Observers belong to the live destination, never to a saved page snapshot.
+  struct Observation {
+    FragmentObserver* target = nullptr;
+    Observation() = default;
+    Observation(const Observation&) {}
+    Observation& operator=(Observation) { return *this; }
+  } observation_;
 };
 
 // The page space the copied game draws into (libgpu shims) and the host

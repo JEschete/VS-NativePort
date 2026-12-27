@@ -104,6 +104,10 @@ sequence's targets, decoded images and materials; its draw, display and cleanup 
 and never draws into PageSpace. Its comparison renderer lives only in test fixtures. This does not migrate
 the rest of `TitleMenuLive` or retire EC-01.
 
+**Field item text ([#648](https://github.com/JEschete/VS-NativePort/issues/648)):** catalog rows, inline
+item names and information layouts use ordered GPU text in both hosts. `FieldText` still consumes
+the remaining software layers at their existing draw boundaries; #636 and #637 own their replacement.
+
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |

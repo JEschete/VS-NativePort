@@ -43,6 +43,7 @@ constexpr unsigned kColorPrecisionShift =
     Content::kEditorChannelBits - Content::kChannelBits;
 constexpr std::uint32_t kRgbMask = (1U << kAlphaShift) - 1;
 constexpr std::uint32_t kMarkedAlpha = 128;
+constexpr double kHalfPixel = 0.5;
 constexpr std::uint32_t kMinimumVertexBytes = 4096;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kQuadCorners = 4;
@@ -62,27 +63,16 @@ struct GpuDeleter {
   }
 };
 
-// clang-format's wrapped aliases are not namespace indentation.
-// NOLINTBEGIN(whitespace/indent_namespace)
-using Texture =
-    std::unique_ptr<SDL_GPUTexture,
-                    GpuDeleter<SDL_GPUTexture, SDL_ReleaseGPUTexture>>;
-using Transfer = std::unique_ptr<
-    SDL_GPUTransferBuffer,
-    GpuDeleter<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>>;
-using Buffer = std::unique_ptr<SDL_GPUBuffer,
-                               GpuDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
-using Shader = std::unique_ptr<SDL_GPUShader,
-                               GpuDeleter<SDL_GPUShader, SDL_ReleaseGPUShader>>;
-using Pipeline = std::unique_ptr<
-    SDL_GPUGraphicsPipeline,
-    GpuDeleter<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>>;
-using Sampler =
-    std::unique_ptr<SDL_GPUSampler,
-                    GpuDeleter<SDL_GPUSampler, SDL_ReleaseGPUSampler>>;
-using Fence = std::unique_ptr<SDL_GPUFence,
-                              GpuDeleter<SDL_GPUFence, SDL_ReleaseGPUFence>>;
-// NOLINTEND
+template <class T, auto Release>
+using Gpu = std::unique_ptr<T, GpuDeleter<T, Release>>;
+using Texture = Gpu<SDL_GPUTexture, SDL_ReleaseGPUTexture>;
+using Transfer = Gpu<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
+using Buffer = Gpu<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
+using Shader = Gpu<SDL_GPUShader, SDL_ReleaseGPUShader>;
+using Pipeline = Gpu<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
+using Sampler = Gpu<SDL_GPUSampler, SDL_ReleaseGPUSampler>;
+using Fence = Gpu<SDL_GPUFence, SDL_ReleaseGPUFence>;
+using SelectedFrame = std::optional<NativePresentation>;
 
 std::string SdlError(std::string_view operation) {
   return std::format("native renderer {}: {}", operation, SDL_GetError());
@@ -378,6 +368,7 @@ struct Draw {
   NativeSortKey key{};
   std::array<NativeVertex, kQuadCorners> vertices{};
   std::size_t count = 0;
+  bool glyph = false;
 };
 
 struct PendingFrame {
@@ -419,7 +410,8 @@ bool Finite(const NativeVertex& vertex) {
 }
 
 std::expected<std::array<NativeVertex, kQuadCorners>, std::string> GlyphQuad(
-    const PlacedTextGlyph& glyph, NativeExtent atlas, double x, double y) {
+    const PlacedTextGlyph& glyph, NativeExtent atlas, double x, double y,
+    TextModulation modulation) {
   const auto& source = glyph.source;
   if (source.x < 0 || source.y < 0 || source.width <= 0 || source.height <= 0 ||
       !Contains(atlas, {static_cast<std::uint32_t>(source.x),
@@ -444,17 +436,44 @@ std::expected<std::array<NativeVertex, kQuadCorners>, std::string> GlyphQuad(
   const float v = static_cast<float>(source.y) - 0.5f;
   const float u1 = u + static_cast<float>(source.width);
   const float v1 = v + static_cast<float>(source.height);
-  constexpr NativeColor kNeutral{128, 128, 128};
-  return std::array<NativeVertex, kQuadCorners>{{{x0, y0, u, v, kNeutral},
-                                                 {x1, y0, u1, v, kNeutral},
-                                                 {x0, y1, u, v1, kNeutral},
-                                                 {x1, y1, u1, v1, kNeutral}}};
+  const auto gray = [](std::uint8_t level) {
+    return NativeColor{level, level, level};
+  };
+  return std::array<NativeVertex, kQuadCorners>{
+      {{x0, y0, u, v, gray(modulation.top)},
+       {x1, y0, u1, v, gray(modulation.top)},
+       {x0, y1, u, v1, gray(modulation.bottom)},
+       {x1, y1, u1, v1, gray(modulation.bottom)}}};
+}
+
+NativeRect GlyphFootprint(const Draw& draw, const NativeRect& view,
+                          NativeExtent logical) {
+  // GlyphQuad already compensates for the vertex shader's half-pixel shift.
+  // Round outwards so a scaled or fractional edge cannot sample stale pixels.
+  const auto edge = [](float coordinate, std::uint32_t extent,
+                       std::uint32_t size) {
+    return std::clamp(
+        kHalfPixel + static_cast<double>(coordinate) * extent / size, 0.0,
+        static_cast<double>(extent));
+  };
+  const auto& first = draw.vertices.front();
+  const auto& last = draw.vertices.back();
+  const auto x =
+      static_cast<std::uint32_t>(edge(first.x, view.width, logical.width));
+  const auto y =
+      static_cast<std::uint32_t>(edge(first.y, view.height, logical.height));
+  const auto right = static_cast<std::uint32_t>(
+      std::ceil(edge(last.x, view.width, logical.width)));
+  const auto bottom = static_cast<std::uint32_t>(
+      std::ceil(edge(last.y, view.height, logical.height)));
+  return {view.x + x, view.y + y, right - x, bottom - y};
 }
 
 std::expected<void, std::string> CopyTexture(SDL_GPUCommandBuffer* command,
                                              SDL_GPUTexture* source,
                                              SDL_GPUTexture* destination,
-                                             NativeRect area) {
+                                             NativeRect area,
+                                             bool preserve_position = false) {
   auto* copy = SDL_BeginGPUCopyPass(command);
   if (copy == nullptr) return std::unexpected(SdlError("begin target copy"));
   const SDL_GPUTextureLocation from{.texture = source,
@@ -465,6 +484,10 @@ std::expected<void, std::string> CopyTexture(SDL_GPUCommandBuffer* command,
                                     .z = 0};
   SDL_GPUTextureLocation to{};
   to.texture = destination;
+  if (preserve_position) {
+    to.x = area.x;
+    to.y = area.y;
+  }
   SDL_CopyGPUTextureToTexture(copy, &from, &to, area.width, area.height, 1,
                               false);
   SDL_EndGPUCopyPass(copy);
@@ -486,7 +509,7 @@ struct NativeRenderer::Impl {
   std::unordered_map<NativeMaterialHandle, NativeMaterial> materials;
   std::unordered_map<NativeTargetHandle, TargetResource> targets;
   std::optional<PendingFrame> frame{};
-  std::optional<NativePresentation> presentation{};
+  SelectedFrame presentation{};
   std::uint64_t serial = 0;
 
   std::expected<void, std::string> Ready() const {
@@ -636,8 +659,15 @@ struct NativeRenderer::Impl {
                                                       ? kTriangleCorners
                                                       : kQuadIndices.size());
     const bool translucent = materials.at(draw.material).translucent;
-    const auto batch =
-        translucent ? static_cast<std::uint32_t>(kTriangleCorners) : count;
+    auto area = pending.clip;
+    if (translucent && draw.glyph) {
+      area = GlyphFootprint(draw, pending.viewport, target.description.logical);
+      if (!area.width || !area.height) return count;
+    }
+    // The triangles of an axis-aligned glyph never overlap each other.
+    const auto batch = translucent && !draw.glyph
+                           ? static_cast<std::uint32_t>(kTriangleCorners)
+                           : count;
     for (std::uint32_t offset = 0; offset < count; offset += batch) {
       if (translucent) {
         // A folded quad can cover a pixel twice. The next triangle must blend
@@ -645,8 +675,7 @@ struct NativeRenderer::Impl {
         SDL_EndGPURenderPass(pass);
         pass = nullptr;
         if (auto copied = CopyTexture(command, target.texture.get(),
-                                      target.previous.get(),
-                                      Whole(target.description.pixels));
+                                      target.previous.get(), area, true);
             !copied) {
           return std::unexpected(copied.error());
         }
@@ -931,7 +960,8 @@ std::expected<void, std::string> NativeRenderer::Submit(
 
 std::expected<void, std::string> NativeRenderer::SubmitText(
     const TextLayout& layout, int x, int y,
-    std::span<const NativeMaterialHandle> palettes, NativeSortKey order) {
+    std::span<const NativeMaterialHandle> palettes, NativeSortKey order,
+    TextModulation modulation) {
   if (auto ready = impl_->Ready(); !ready) {
     return ready;
   }
@@ -942,8 +972,9 @@ std::expected<void, std::string> NativeRenderer::SubmitText(
   // centres. Offset both so scaling cannot sample the neighbouring glyph.
   const auto& frame = *impl_->frame;
   const auto logical = impl_->targets.at(frame.target).description.logical;
-  const double origin_x = x - 0.5 * logical.width / frame.viewport.width;
-  const double origin_y = y - 0.5 * logical.height / frame.viewport.height;
+  const double origin_x = x - kHalfPixel * logical.width / frame.viewport.width;
+  const double origin_y =
+      y - kHalfPixel * logical.height / frame.viewport.height;
   const auto submit =
       [&](const PlacedTextGlyph& glyph) -> std::expected<void, std::string> {
     if (glyph.palette >= palettes.size()) {
@@ -959,9 +990,11 @@ std::expected<void, std::string> NativeRenderer::SubmitText(
       return std::unexpected("native text: missing or retired atlas");
     }
     const auto vertices =
-        GlyphQuad(glyph, atlas->second.size, origin_x, origin_y);
+        GlyphQuad(glyph, atlas->second.size, origin_x, origin_y, modulation);
     if (!vertices) return std::unexpected(vertices.error());
-    return Submit(handle, *vertices, order);
+    auto result = Submit(handle, *vertices, order);
+    if (result) impl_->frame->draws.back().glyph = true;
+    return result;
   };
   auto& draws = impl_->frame->draws;
   const auto first = draws.size();
@@ -1209,12 +1242,9 @@ std::expected<void, std::string> NativeRenderer::SelectPresentation(
 void NativeRenderer::ClearPresentation() noexcept {
   impl_->presentation.reset();
 }
-// NOLINTBEGIN(whitespace/indent_namespace): wrapped return type.
-auto NativeRenderer::Presentation() const noexcept
-    -> std::optional<NativePresentation> {
+SelectedFrame NativeRenderer::Presentation() const noexcept {
   return impl_->presentation;
 }
-// NOLINTEND
 NativeResourceCounts NativeRenderer::Resources() const noexcept {
   return {impl_->textures.size(), impl_->materials.size(),
           impl_->targets.size()};

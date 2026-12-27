@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+namespace VS::Content {
+struct NativeImage;
+}
+
+namespace VS::Render {
+class NativeRenderer;
+struct TextLayout;
+
+enum class RowFade { kNone, kIn, kOut };
+
+// The field has separate drawing and displayed buffers. A host owns this
+// session inside its device lifetime, including when no menu is open.
+class FieldText {
+ public:
+  explicit FieldText(NativeRenderer& renderer);
+  ~FieldText();
+  FieldText(const FieldText&) = delete;
+  FieldText& operator=(const FieldText&) = delete;
+
+  void BindFont(const Content::NativeImage& glyphs,
+                const Content::NativeImage& colors);
+  void Begin();
+  void Reset();
+  void Row(const TextLayout& text, int x, int y, RowFade fade);
+
+  struct Impl;
+
+ private:
+  std::unique_ptr<Impl> impl_;
+};
+
+[[nodiscard]] FieldText* LiveFieldText() noexcept;
+}  // namespace VS::Render

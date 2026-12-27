@@ -23,6 +23,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/VariableText.hpp"
 #include "Render/EncodedText.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/Sprites.hpp"
@@ -406,6 +407,14 @@ bool DrawRowLabel(Context& ctx, const MenuRow& row, int pen,
       static_cast<std::uint8_t>(palette));
   if (!window) {
     ctx.host.Refuse(label.id + ": " + window.error());
+    return true;
+  }
+  if (auto* text = Render::LiveFieldText()) {
+    const auto fade = !feather   ? Render::RowFade::kNone
+                      : *feather ? Render::RowFade::kOut
+                                 : Render::RowFade::kIn;
+    text->Row(window->layout, pen, row.y, fade);
+    AdvanceRowTextScroll(state, window->next_token);
     return true;
   }
   for (const auto& glyph : window->layout.glyphs) {

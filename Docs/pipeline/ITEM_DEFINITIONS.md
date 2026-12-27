@@ -147,5 +147,9 @@ its low byte. A stack with no binding is not usable.
 
 Item selections retain the full action index and the inventory's checked stack handle separately.
 Commit consumes that instance only. A cancelled or stale selection cannot spend a replacement stack.
-Shared equipment templates, registered number-only entry points and ordered GPU
-presentation remain distinct from catalog label adoption in [#648](https://github.com/JEschete/VS-NativePort/issues/648).
+
+Desktop and Combat Lab draw catalog labels, inline item names and item help on the
+[native field target](../plan/SYSTEMS.md#62-graphics-enginerender) ([#648](https://github.com/JEschete/VS-NativePort/issues/648)).
+Rows retain their place between backgrounds and foreground icons and cursors,
+including the feathered edges of scrolling lists. This does not convert shared
+equipment templates or remove registered number-only import entry points.

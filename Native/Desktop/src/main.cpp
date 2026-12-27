@@ -38,6 +38,7 @@
 #include "Platform/Enhancements.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/Device.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/PageSpace.hpp"
 
@@ -925,6 +926,7 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
     return 1;
   }
   const Render::ScopedNativeRenderer native_scope(gpu.Native());
+  Render::FieldText field_text(gpu.Native());
   if (trace != nullptr) {
     trace->Event("render.gpu",
                  {{"backend", gpu.BackendName()},

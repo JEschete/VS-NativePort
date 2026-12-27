@@ -267,6 +267,7 @@
     <ClCompile Include="src\Render\DrawList.cpp" />
     <ClCompile Include="src\Render\EncodedText.cpp" />
     <ClCompile Include="src\Render\EncodedTextLive.cpp" />
+    <ClCompile Include="src\Render\FieldTextLive.cpp" />
     <ClCompile Include="src\Render\Frame.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -380,6 +381,7 @@
     <ClInclude Include="src\Movie\Intro.hpp" />
     <ClInclude Include="src\Render\Camera.hpp" />
     <ClInclude Include="src\Render\Display.hpp" />
+    <ClInclude Include="src\Render\FieldTextLive.hpp" />
     <ClInclude Include="src\Render\Frame.hpp" />
     <ClInclude Include="src\Render\FramebufferEffects.hpp" />
     <ClInclude Include="src\Render\LegacyPackets.hpp" />
@@ -514,6 +516,7 @@
     <ClInclude Include="include\Render\DrawPolygon.hpp" />
     <ClInclude Include="include\Render\EncodedText.hpp" />
     <ClInclude Include="include\Render\EncodedTextLive.hpp" />
+    <ClInclude Include="include\Render\FieldText.hpp" />
     <ClInclude Include="include\Render\FrameCapture.hpp" />
     <ClInclude Include="include\Render\FrameCaptureLive.hpp" />
     <ClInclude Include="include\Render\FrameProjection.hpp" />

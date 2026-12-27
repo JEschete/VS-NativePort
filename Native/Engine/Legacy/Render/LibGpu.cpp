@@ -14,6 +14,7 @@
 #include "Legacy/Psx.hpp"
 #include "Platform/CrashHandler.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/PageSpace.hpp"
 
@@ -300,6 +301,7 @@ int GpuWalkList(const void* p) {
       if (previous != nullptr) VS::Platform::LogAddress(previous);
       return -1;
     }
+    VS::Render::VisitFieldTextBoundary(p);
     SubmitPacket(tag);
     ++count;
     previous = tag;

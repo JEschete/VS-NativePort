@@ -44,6 +44,7 @@
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/DisplayControlLive.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
@@ -142,6 +143,9 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     using Menu::Framework::PackXy;
     const auto images = Content::LoadLiveSystemResources();
     if (!images) throw std::runtime_error(images.error());
+    if (auto* text = Render::LiveFieldText()) {
+      text->BindFont(images->Get(kPrimaryFont), images->Get(kSecondaryFont));
+    }
     // The old blocking load completed on one game clock update, before upload.
     State::UpdateLivePlayTimeAndLoading();
     UploadSystemImage(images->Get(kHud), PackXy(768, 0));

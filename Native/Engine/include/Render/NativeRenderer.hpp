@@ -46,6 +46,12 @@ struct NativeColor {
   bool operator==(const NativeColor&) const = default;
 };
 
+struct TextModulation {
+  static constexpr std::uint8_t kNeutral = 128;
+  std::uint8_t top = kNeutral;
+  std::uint8_t bottom = kNeutral;
+};
+
 struct NativeTargetDescription {
   NativeExtent pixels{};
   NativeExtent logical{};
@@ -158,7 +164,8 @@ class NativeRenderer {
   // One ordered run; an invalid glyph or palette leaves no partial text.
   std::expected<void, std::string> SubmitText(
       const TextLayout& layout, int x, int y,
-      std::span<const NativeMaterialHandle> palettes, NativeSortKey order = {});
+      std::span<const NativeMaterialHandle> palettes, NativeSortKey order = {},
+      TextModulation modulation = {});
   std::expected<NativeFrameReceipt, std::string> EndFrame();
   void AbortFrame() noexcept;
   [[nodiscard]] bool FrameOpen() const noexcept;

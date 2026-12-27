@@ -200,12 +200,14 @@ class ProgressiveTextDrawer {
   ProgressiveTextDrawer(TextBoxText& box, const TextBoxInput& input,
                         FontStyle& style, Advances glyph_widths,
                         const EncodedTextArguments& arguments,
-                        PacketQueue& glyphs) noexcept
+                        PacketQueue& glyphs,
+                        InformationTextTarget* information) noexcept
       : box_(box),
         input_(input),
         style_(style),
         widths_(glyph_widths),
         glyphs_(glyphs),
+        information_(information),
         cursor_(box.text, arguments),
         remaining_(box.speed),
         x_(box.x_indent),
@@ -244,6 +246,11 @@ class ProgressiveTextDrawer {
 
  private:
   void DrawInstantText(const TextLayout& layout) {
+    if (information_) {
+      information_->Draw(layout, x_, y_, style_);
+      chunks_ += static_cast<int>(layout.glyphs.size());
+      return;
+    }
     auto style = style_;
     for (const auto& glyph : layout.glyphs) {
       style.palette_offset =
@@ -326,6 +333,7 @@ class ProgressiveTextDrawer {
   void DrawItemName() {
     const int right = box_.x_indent + box_.chars_per_line * kGlyphSize;
     auto style = style_;
+    TextLayout layout;
     for (const auto& glyph : box_.item_name) {
       if (glyph.spacing > kScreenWidth) {
         result_.overran = true;
@@ -348,13 +356,29 @@ class ProgressiveTextDrawer {
       if (glyph.cell) {
         style.palette_offset =
             (style_.palette_offset & kPaletteBankBit) | glyph.palette;
-        x_ = DrawVariableWidthGlyph(glyphs_, style, widths_, *glyph.cell, x_,
-                                    y_);
+        if (information_) {
+          const int column =
+              static_cast<int>(*glyph.cell % kVariableFontGlyphsPerRow);
+          const int row =
+              static_cast<int>(*glyph.cell / kVariableFontGlyphsPerRow);
+          layout.glyphs.push_back({{column * kGlyphSize, row * kGlyphSize,
+                                    kGlyphSize, kGlyphSize, width},
+                                   static_cast<double>(x_),
+                                   static_cast<double>(y_),
+                                   kGlyphSize,
+                                   kGlyphSize,
+                                   glyph.palette});
+          x_ += VariableWidthGlyphAdvance(style, widths_, *glyph.cell);
+        } else {
+          x_ = DrawVariableWidthGlyph(glyphs_, style, widths_, *glyph.cell, x_,
+                                      y_);
+        }
         ++chunks_;
       } else {
         x_ += width;
       }
     }
+    if (information_) information_->Draw(layout, 0, 0, style_);
   }
 
   void Parameterized(std::uint8_t code, std::uint8_t parameter) {
@@ -433,6 +457,7 @@ class ProgressiveTextDrawer {
   FontStyle& style_;
   Advances widths_;
   PacketQueue& glyphs_;
+  InformationTextTarget* information_;
   TextCursor cursor_;
   ProgressiveTextResult result_;
   int remaining_;
@@ -712,12 +737,13 @@ class FramebufferTextBlender {
 ProgressiveTextResult DrawProgressiveTextBoxText(
     TextBoxText& box, const TextBoxInput& input, FontStyle& style,
     std::span<const std::uint16_t> glyph_widths,
-    const EncodedTextArguments& arguments, PacketQueue& glyphs) {
+    const EncodedTextArguments& arguments, PacketQueue& glyphs,
+    InformationTextTarget* information) {
   if (box.speed == 0) {
     return {};
   }
   return ProgressiveTextDrawer(box, input, style, glyph_widths, arguments,
-                               glyphs)
+                               glyphs, information)
       .Draw();
 }
 
