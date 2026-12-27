@@ -1,17 +1,11 @@
 #include "Menu/SceneNotifications.hpp"
 
-#include <algorithm>
-#include <array>
-
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Menu {
 namespace {
-constexpr std::int32_t kActionMessage = 11;
-constexpr std::int32_t kSpellMastered = 12;
 constexpr std::uint8_t kInitialTimer = 120;
 constexpr std::uint8_t kTimerStopThreshold = 4;
-constexpr std::array<std::uint8_t, 4> kTextPrefix{0xF8, 0, 0xFB, 4};
 
 void StartTimer(SceneNotificationState& state, std::int32_t timed) {
   state.timed = static_cast<std::uint8_t>(timed);
@@ -30,39 +24,14 @@ SceneNotificationResult ShowSceneNotification(SceneNotificationState& state,
   if (state.native || !state.buffer.empty()) {
     return SceneNotificationResult::kAlreadyActive;
   }
-  if (kind != kActionMessage && kind != kSpellMastered) {
-    if (!host.ShowNotice(kind, subject)) {
-      return SceneNotificationResult::kInvalidText;
-    }
-    state.native = true;
-    StartTimer(state, timed);
-    return SceneNotificationResult::kShown;
-  }
-  const auto action = host.Action(subject);
-  if (!action) return SceneNotificationResult::kInvalidText;
-  const auto source = kind == kSpellMastered ? host.SpellMasteredText()
-                                             : host.ActionText(action->type);
-  if (!source ||
-      !host.CanFormat(*source, action->name,
-                      kSceneNotificationBytes - kTextPrefix.size())) {
-    return SceneNotificationResult::kInvalidText;
-  }
-  auto allocation = host.Allocate();
-  if (allocation.size() < kSceneNotificationBytes) {
-    if (!allocation.empty()) host.Release(allocation);
-    return SceneNotificationResult::kAllocationFailed;
-  }
-  state.buffer = allocation.first(kSceneNotificationBytes);
+  const auto prepared = host.Prepare(kind, subject);
+  if (!prepared) return prepared.error();
+  state.native = state.buffer.empty();
   StartTimer(state, timed);
-  host.InitializeBox();
-  std::ranges::copy(kTextPrefix, state.buffer.begin());
-  host.BindSubject(action->name);
-  if (kind == kActionMessage) host.ClearFrameShape();
-  if (!host.Format(state.buffer.subspan(kTextPrefix.size()), *source)) {
+  if (!host.OpenNotice()) {
     ReleaseSceneNotification(state, host);
     return SceneNotificationResult::kFormattingFailed;
   }
-  host.SetText(state.buffer);
   return SceneNotificationResult::kShown;
 }
 

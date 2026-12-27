@@ -5,13 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace VS::Menu {
-inline constexpr std::size_t kBattleMenuStringHalfwords = 246;
-
 // decomp: vs_battle_menuStrings (vs_battle_menuStrings@BATTLE/BATTLE.PRG):
 // halfword offsets to the strings, then the encoded strings.
-extern std::uint16_t menuStrings[kBattleMenuStringHalfwords];
-}  // namespace VS::Menu
+// Replaced by text.battle.menu.* catalog entries.
 
 namespace VS::Menu::Framework {
 inline constexpr std::size_t kGradientTopColorWords = 4;

@@ -23,4 +23,6 @@ struct NoticePages {
     std::span<const std::uint16_t> advances);
 [[nodiscard]] std::expected<NoticePages, std::string> LiveBattleNotice(
     Content::BattleNotice role, std::int32_t original_item);
+[[nodiscard]] std::expected<NoticePages, std::string> LiveActionNotice(
+    std::int32_t action, bool mastered);
 }  // namespace VS::Battle

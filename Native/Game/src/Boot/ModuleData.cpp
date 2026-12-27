@@ -479,9 +479,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x831CD, sizeof VS::Battle::battleModeIndicatorStep,
      &VS::Battle::battleModeIndicatorStep,
      sizeof VS::Battle::battleModeIndicatorStep},  // G00166 D_800EB9CD
-    {"BATTLE/BATTLE.PRG", 0x831DC, sizeof VS::Menu::menuStrings,
-     &VS::Menu::menuStrings,
-     sizeof VS::Menu::menuStrings},  // G00171 vs_battle_menuStrings
     {"BATTLE/BATTLE.PRG", 0x833B8,
      sizeof VS::Menu::Framework::gradientTopColors,
      &VS::Menu::Framework::gradientTopColors,

@@ -116,6 +116,9 @@ inline constexpr std::string_view kMasteredMessage{
     const NativeTextCatalog& catalog);
 [[nodiscard]] std::expected<NativeText, std::string> BindDisabledCommand(
     const NativeTextCatalog& catalog, std::size_t reason);
+[[nodiscard]] std::expected<NativeText, std::string> BindActionNotice(
+    const NativeTextCatalog& catalog, std::size_t kind, bool mastered,
+    std::string_view action);
 
 [[nodiscard]] std::expected<void, std::string> ValidateBattleNotices(
     const NativeTextCatalog& catalog);

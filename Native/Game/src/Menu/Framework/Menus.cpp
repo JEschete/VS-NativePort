@@ -1,10 +1,7 @@
 // The BATTLE.PRG menu tables; ModuleData.cpp fills them from the module image.
 #include "Menu/Framework/Menus.hpp"
 
-namespace VS::Menu {
 // decomp: vs_battle_menuStrings (vs_battle_menuStrings@BATTLE/BATTLE.PRG)
-std::uint16_t menuStrings[kBattleMenuStringHalfwords];
-}  // namespace VS::Menu
 
 namespace VS::Menu::Framework {
 // decomp: D_800EBBB8 (D_800EBBB8@BATTLE/BATTLE.PRG)

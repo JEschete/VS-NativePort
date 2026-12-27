@@ -1,42 +1,30 @@
 #include "Menu/SceneNotificationsLive.hpp"
 
-#include <array>
 #include <bit>
 #include <cinttypes>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 
-#include "Battle/ActionCatalogLive.hpp"
-#include "Battle/StringContextLive.hpp"
-#include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
 #include "Content/BattleNotices.hpp"
-#include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Menu/Framework/Menus.hpp"
 #include "Menu/SceneNotifications.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/EncodedText.hpp"
-#include "Render/EncodedTextLive.hpp"
 #include "State/Timers.hpp"
-
-namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
 
 namespace VS::Menu {
 namespace {
 constexpr int kNotificationBox = 7;
-constexpr int kNotificationLayout = 0x304;
-constexpr int kNotificationLines = 3;
-constexpr std::size_t kActionTextStart = 22;
-constexpr std::size_t kActionTextCount{
-    battle_menu_strings::index::kSpellMastered - kActionTextStart,
-};
+constexpr std::int32_t kActionMessage = 11;
+constexpr std::int32_t kSpellMastered = 12;
 std::uint64_t refusedNotifications = 0;
 
 void Refuse(const char* reason) {
@@ -70,89 +58,44 @@ bool Load(SceneNotificationState& state) {
   return true;
 }
 
-std::optional<SceneNotificationText> TextAt(
-    std::span<const std::uint16_t> table, std::size_t offset) {
-  if (offset >= table.size()) return std::nullopt;
-  const auto tail = table.subspan(offset);
-  return SceneNotificationText(
-      reinterpret_cast<const std::uint8_t*>(tail.data()), tail.size_bytes());
+std::expected<Battle::NoticePages, std::string> PreparePages(
+    std::int32_t kind, std::int32_t subject) {
+  if (kind == kActionMessage || kind == kSpellMastered) {
+    return Battle::LiveActionNotice(subject, kind == kSpellMastered);
+  }
+  if (kind < 0 ||
+      static_cast<std::size_t>(kind) >= Content::kBattleNotices.size()) {
+    return std::unexpected("unknown scene notice");
+  }
+  const auto role =
+      Content::kBattleNotices.at(static_cast<std::size_t>(kind)).role;
+  return Battle::LiveBattleNotice(role, subject);
 }
 
 class LiveHost final : public SceneNotificationHost {
  public:
   explicit LiveHost(SceneNotificationState& state) : state_(state) {}
-  std::optional<SceneNotificationAction> Action(
-      std::int32_t index) const override {
-    const auto* rule = VS::Battle::LiveActionRule(index);
-    const auto* name = VS::Battle::LiveActionName(index);
-    if (rule == nullptr || name == nullptr) return std::nullopt;
-    return SceneNotificationAction{
-        {reinterpret_cast<const std::uint8_t*>(name->data()), name->size()},
-        rule->kind};
-  }
-  bool ShowNotice(std::int32_t kind, std::int32_t subject) override {
-    if (kind < 0 ||
-        static_cast<std::size_t>(kind) >= Content::kBattleNotices.size()) {
-      return false;
-    }
-    const auto role =
-        Content::kBattleNotices.at(static_cast<std::size_t>(kind)).role;
-    auto pages = Battle::LiveBattleNotice(role, subject);
+  std::expected<void, SceneNotificationResult> Prepare(
+      std::int32_t kind, std::int32_t subject) override {
+    auto pages = PreparePages(kind, subject);
     if (!pages) {
       Core::Warnf("menu", "Battle notice: %s", pages.error().c_str());
-      return false;
+      return std::unexpected(SceneNotificationResult::kInvalidText);
     }
-    StartLiveNotice(std::move(*pages), false);
+    pages_ = std::move(*pages);
+    hide_header_ = kind == kActionMessage;
+    return {};
+  }
+  bool OpenNotice() override {
+    if (!pages_) return false;
+    Publish(state_);
+    StartLiveNotice(std::move(*pages_), false);
+    if (hide_header_) {
+      auto box = ReadLiveTextBox(kNotificationBox);
+      box.flags.frame_shape = 0;
+      WriteLiveTextBox(kNotificationBox, box);
+    }
     return true;
-  }
-  std::optional<SceneNotificationText> ActionText(
-      std::uint8_t type) const override {
-    if (type >= kActionTextCount) return std::nullopt;
-    return TextAt(VS::Menu::menuStrings,
-                  VS::Menu::menuStrings[kActionTextStart + type]);
-  }
-  std::optional<SceneNotificationText> SpellMasteredText() const override {
-    return TextAt(VS::Menu::menuStrings,
-                  battle_menu_strings::offset::kSpellMastered);
-  }
-  bool CanFormat(SceneNotificationText source, SceneNotificationText subject,
-                 std::size_t capacity) const override {
-    auto arguments = VS::Battle::LiveEncodedTextArguments();
-    arguments.strings[0] = subject;
-    const auto bytes = Render::EncodedTextBytes(source, arguments);
-    return bytes && *bytes <= capacity;
-  }
-  std::span<std::uint8_t> Allocate() override {
-    auto* buffer = static_cast<std::uint8_t*>(
-        Core::Memory::AllocateLiveFromHighEnd(kSceneNotificationBytes));
-    return buffer == nullptr ? std::span<std::uint8_t>{}
-                             : std::span(buffer, kSceneNotificationBytes);
-  }
-  void InitializeBox() override {
-    Publish(state_);
-    InitLiveTextBox(kNotificationBox, kNotificationLayout, 0, 1, 0,
-                    kNotificationLines, 0, 0);
-  }
-  void BindSubject(SceneNotificationText subject) override {
-    subject_ = subject;
-    VS::Battle::stringContext.strings[0] =
-        reinterpret_cast<char*>(const_cast<std::uint8_t*>(subject.data()));
-  }
-  void ClearFrameShape() override {
-    auto box = ReadLiveTextBox(kNotificationBox);
-    box.flags.frame_shape = 0;
-    WriteLiveTextBox(kNotificationBox, box);
-  }
-  bool Format(std::span<std::uint8_t> destination,
-              SceneNotificationText source) override {
-    auto arguments = VS::Battle::LiveEncodedTextArguments();
-    arguments.strings[0] = subject_;
-    return Render::FormatEncodedText(destination, source, arguments)
-        .has_value();
-  }
-  void SetText(std::span<std::uint8_t> text) override {
-    Publish(state_);
-    SetLiveTextBoxText(kNotificationBox, reinterpret_cast<char*>(text.data()));
   }
   bool BoxDone() const override {
     return ReadLiveTextBox(kNotificationBox).flags.done;
@@ -179,7 +122,8 @@ class LiveHost final : public SceneNotificationHost {
 
  private:
   SceneNotificationState& state_;
-  SceneNotificationText subject_;
+  std::optional<Battle::NoticePages> pages_;
+  bool hide_header_ = false;
 };
 
 const char* RefusalReason(SceneNotificationResult result) {

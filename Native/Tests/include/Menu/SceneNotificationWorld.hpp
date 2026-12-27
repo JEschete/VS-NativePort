@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <vector>
@@ -31,7 +33,7 @@ struct World final : Menu::SceneNotificationHost {
                                              Render::kTextTerminator};
   std::array<std::uint8_t, 4> spell_message{0x33, Render::kTextPrintString, 0,
                                             Render::kTextTerminator};
-  std::optional<Menu::SceneNotificationText> action_name_override;
+  std::optional<std::span<const std::uint8_t>> action_name_override;
   std::vector<Call> calls;
   Render::EncodedTextArguments arguments;
   std::size_t allocation_bytes = storage.size();
@@ -46,59 +48,55 @@ struct World final : Menu::SceneNotificationHost {
   std::int32_t poll_result = 1;
 
   World() { storage.fill(0xA5); }
-  std::optional<Menu::SceneNotificationAction> Action(
-      std::int32_t index) const override {
-    if (index < 0 || index >= 8) return std::nullopt;
-    return Menu::SceneNotificationAction{
-        action_name_override.value_or(action_name), 2};
-  }
-  bool ShowNotice(std::int32_t kind, std::int32_t subject) override {
-    if (kind != 2 || subject != 458) return false;
-    calls.push_back(Call::kSet);
-    return true;
-  }
-  std::optional<Menu::SceneNotificationText> ActionText(
-      std::uint8_t type) const override {
-    if (type != 2) return std::nullopt;
-    return action_message;
-  }
-  std::optional<Menu::SceneNotificationText> SpellMasteredText()
-      const override {
-    return spell_message;
-  }
-  bool CanFormat(Menu::SceneNotificationText source,
-                 Menu::SceneNotificationText subject,
-                 std::size_t capacity) const override {
-    auto candidate = arguments;
-    candidate.strings[0] = subject;
-    const auto bytes = Render::EncodedTextBytes(source, candidate);
-    return format_allowed && bytes && *bytes <= capacity;
-  }
-  std::span<std::uint8_t> Allocate() override {
+  // Keep byte-level controls for the old host at the test boundary only.
+  static constexpr std::array<std::uint8_t, 4> kPrefix{0xF8, 0, 0xFB, 4};
+  std::int32_t kind = 0;
+  std::expected<void, Menu::SceneNotificationResult> Prepare(
+      std::int32_t selected, std::int32_t subject) override {
+    using Result = Menu::SceneNotificationResult;
+    kind = selected;
+    if (kind == 2 && subject == 458) return {};
+    if ((kind != 11 && kind != 12) || subject < 0 || subject >= 8) {
+      return std::unexpected(Result::kInvalidText);
+    }
+    arguments.strings[0] = action_name_override.value_or(action_name);
+    const auto bytes = Render::EncodedTextBytes(
+        kind == 11 ? action_message : spell_message, arguments);
+    if (!format_allowed || !bytes || *bytes > storage.size() - kPrefix.size()) {
+      return std::unexpected(Result::kInvalidText);
+    }
     calls.push_back(Call::kAllocate);
-    return std::span(storage).first(allocation_bytes);
+    if (allocation_bytes < storage.size()) {
+      if (allocation_bytes != 0) {
+        Release(std::span(storage).first(allocation_bytes));
+      }
+      return std::unexpected(Result::kAllocationFailed);
+    }
+    state.buffer = storage;
+    return {};
   }
-  void InitializeBox() override {
+  bool OpenNotice() override {
+    if (kind == 2) {
+      calls.push_back(Call::kSet);
+      return true;
+    }
     calls.push_back(Call::kInit);
     observed_buffer = state.buffer.data();
     observed_timer = state.timer;
     observed_timed = state.timed;
-  }
-  void BindSubject(Menu::SceneNotificationText subject) override {
+    std::ranges::copy(kPrefix, storage.begin());
     calls.push_back(Call::kBind);
-    arguments.strings[0] = subject;
-  }
-  void ClearFrameShape() override { calls.push_back(Call::kShape); }
-  bool Format(std::span<std::uint8_t> destination,
-              Menu::SceneNotificationText source) override {
+    if (kind == 11) calls.push_back(Call::kShape);
     calls.push_back(Call::kFormat);
-    return format_succeeds &&
-           Render::FormatEncodedText(destination, source, arguments)
-               .has_value();
-  }
-  void SetText(std::span<std::uint8_t> text) override {
+    if (!format_succeeds ||
+        !Render::FormatEncodedText(state.buffer.subspan(kPrefix.size()),
+                                   kind == 11 ? action_message : spell_message,
+                                   arguments)) {
+      return false;
+    }
     calls.push_back(Call::kSet);
-    shown_buffer = text.data();
+    shown_buffer = state.buffer.data();
+    return true;
   }
   bool BoxDone() const override { return done; }
   std::int32_t PollText() override {

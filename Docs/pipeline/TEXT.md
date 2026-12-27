@@ -142,10 +142,9 @@ post-terminator trailers for offline reconstruction. It does not own a second it
 Live targeting and lock notices use owned, centered layouts on the field target
 ([#500](https://github.com/JEschete/VS-NativePort/issues/500)). The lock's imported item number
 resolves a key or sigil definition, never another copy of the name. The box grows for wrapped
-lines (up to 14 rows of text); it no longer allocates a 112-byte lock message. The first sigil
+lines (up to 14 rows of text); it no longer allocates a 112-byte message. The first sigil
 page waits for confirmation; the timer starts counting down only after the last page is drawn.
-The targeting display closes under targeting input, not the notification timer. Action and
-mastery notices still use the separate battle menu table.
+The targeting display closes under targeting input, not the notification timer.
 
 `battle-notices` also imports `text.battle.menu.*`. Run it again without `--force` to
 upgrade an existing notice catalog. Titles follow the main command order; reason IDs
@@ -155,8 +154,11 @@ view, and the overlapping first gradient color is independent of text edits. The
 action templates follow the action kind names and take `{value:action}`. None,
 weapon PP and base attack are empty in the original. Main command slides, restrictions,
 Magic and Break Arts headings, the item shortcut and the loot inventory title consume
-catalog text. The remaining G00171 notification reader is tracked in
-[#500](https://github.com/JEschete/VS-NativePort/issues/500).
+catalog text. Action and mastery messages insert the action rule's name, including the
+level symbol, before layout. A blank action message retains its original timing. The
+view owns the result through catalog reload and dismissal; the old module pointer is
+accepted only for checked cleanup, not as a text source
+([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
 
 #### Shared publication
 

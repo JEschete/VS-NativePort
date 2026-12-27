@@ -120,6 +120,27 @@ std::expected<NativeText, std::string> BindDisabledCommand(
   return BindPage(catalog, kDisabledCommand, "reason", *explanation);
 }
 
+std::expected<NativeText, std::string> BindActionNotice(
+    const NativeTextCatalog& catalog, std::size_t kind, bool mastered,
+    std::string_view action) {
+  if (kind >= kActionMessages.size()) {
+    return std::unexpected("unknown action message kind");
+  }
+  const auto id = mastered ? kMasteredMessage : kActionMessages.at(kind);
+  const auto message = catalog.Find(id);
+  if (!message) return std::unexpected(message.error());
+  if (message->empty() && !mastered) return NativeText{};
+  const auto name = ParseNativeText(action, id);
+  if (!name) return std::unexpected(name.error());
+  if (name->empty() || std::ranges::any_of(*name, [](const TextToken& token) {
+        return token.kind != TextTokenKind::kGlyph &&
+               token.kind != TextTokenKind::kSpacing;
+      })) {
+    return std::unexpected(std::string(id) + ": invalid action name");
+  }
+  return BindPage(catalog, id, "action", *name);
+}
+
 std::expected<void, std::string> ValidateBattleMenu(
     const NativeTextCatalog& catalog) {
   for (const auto id : kCommandTitles) {

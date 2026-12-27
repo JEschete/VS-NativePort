@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Battle/ActionCatalogLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Menu/VariableText.hpp"
@@ -89,6 +90,29 @@ std::expected<NoticePages, std::string> LayoutBattleNotice(
   const auto base =
       role == Content::BattleNotice::kNoTargets ? kTargetLines : kSceneLines;
   pages.lines = base + (static_cast<int>(height) - 1) / kLine;
+  return pages;
+}
+
+std::expected<NoticePages, std::string> LiveActionNotice(std::int32_t action,
+                                                         bool mastered) {
+  const auto* store = Content::DataStore::Get();
+  const auto* rule = LiveActionRule(action);
+  if (!store || !store->SaveText() || !rule) {
+    return std::unexpected(std::format("missing text or action {}", action));
+  }
+  const auto text = Content::BindActionNotice(store->SaveText()->catalog,
+                                              rule->kind, mastered, rule->name);
+  if (!text) return std::unexpected(text.error());
+  // The empty action kinds still open and time the original blank box.
+  NoticePages pages{.current = {}, .next = {}, .lines = kSceneLines};
+  if (text->empty()) return pages;
+  const auto id = mastered ? Content::kMasteredMessage
+                           : Content::kActionMessages.at(rule->kind);
+  auto layout =
+      CenteredPage(id, *text, Render::LiveVariableFontGlyphWidths(), 0, false);
+  if (!layout) return std::unexpected(layout.error());
+  pages.lines += (static_cast<int>(layout->height) - 1) / kLine;
+  pages.current = std::move(*layout);
   return pages;
 }
 

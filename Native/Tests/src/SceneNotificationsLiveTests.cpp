@@ -23,8 +23,8 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Event/ScriptVmLiveState.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
-#include "Menu/Framework/Menus.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/SceneNotifications.hpp"
 #include "Menu/SceneNotificationsLive.hpp"
@@ -36,32 +36,25 @@
 #include "Render/EncodedTextLive.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "State/Timers.hpp"
-#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace menu = VS::Menu;
 namespace memory = VS::Core::Memory;
-using equipment_detail_tests::ArrayRestore;
 using equipment_detail_tests::ValueRestore;
 constexpr std::size_t kAction = 24;
 constexpr std::int32_t kFirstItem = 0x1CA;
-constexpr std::size_t kActionText = 100;
-constexpr std::size_t kSpellText = 224;
 constexpr std::size_t kActionType = 2;
-constexpr std::size_t kActionTextIndex = 22 + kActionType;
 constexpr char kEnd = static_cast<char>(VS::Render::kTextTerminator);
 constexpr std::size_t kFirstBox = 7;
 
 struct NotificationFixture : equipment_detail_tests::LiveFixture {
-  VS::test_support::ActionRoot actions;
+  VS::test_support::CommandTextFixture actions;
   std::vector<std::byte> arena = std::vector<std::byte>(0x20000);
   memory::ScopedLiveGameHeap heap{arena};
   ValueRestore<int*> saved_buffer{menu::sceneNotificationBuffer};
   ValueRestore<std::uint8_t> saved_timer{menu::sceneNotificationTimer};
   ValueRestore<std::uint8_t> saved_timed{menu::sceneNotificationTimed};
-  ArrayRestore<std::uint16_t, std::size(VS::Menu::menuStrings)> saved_menu{
-      VS::Menu::menuStrings};
   text_box_tests::LiveUpdateRestore saved_update;
 
   NotificationFixture() {
@@ -70,10 +63,6 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
     menu::sceneNotificationTimed = 0;
     VS::Battle::stringContext = {};
     std::ranges::fill(menu::textBoxes, menu::TextBoxState{});
-    std::ranges::fill(VS::Menu::menuStrings, std::uint16_t{0});
-    VS::Menu::menuStrings[kActionTextIndex] = kActionText;
-    SetTemplate(VS::Menu::menuStrings, kActionText);
-    SetTemplate(VS::Menu::menuStrings, kSpellText);
     actions.definitions.actions[kAction].kind = kActionType;
     actions.Publish();
     menu::SessionTextBoxOrdering().Begin(0);
@@ -83,47 +72,44 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
     VS::Effects::screenEffectDefaults = {};
   }
   ~NotificationFixture() { menu::ReleaseLiveSceneNotification(); }
-  // The notice's opening bytes: the template's prefix, then the name through
-  // its terminator.
-  static std::vector<std::uint8_t> Expected(const std::string& name) {
-    std::vector<std::uint8_t> bytes{0xF8, 0, 0xFB, 4};
-    const auto encoded = VS::Content::EncodeActionName(name);
-    if (!encoded) throw std::runtime_error(encoded.error());
-    for (const auto byte : *encoded) {
-      bytes.push_back(static_cast<std::uint8_t>(byte));
-      if (byte == std::byte{0xE7}) break;
+  static std::vector<std::uint32_t> Expected(const std::string& name) {
+    std::vector<std::uint32_t> cells;
+    const auto tokens = VS::Content::ParseNativeText(name, "action");
+    if (!tokens) throw std::runtime_error(tokens.error());
+    for (const auto& token : *tokens) {
+      if (token.identity == " ") continue;
+      const auto cell = VS::Content::VariableFontCell(token.identity);
+      if (!cell) throw std::runtime_error("unknown action glyph");
+      cells.push_back(*cell);
     }
-    return bytes;
+    return cells;
   }
-  static void SetTemplate(std::span<std::uint16_t> table, std::size_t offset) {
-    table[offset] = 0x00FF;
-    table[offset + 1] = 0x00E7;
-  }
-  std::span<const std::uint8_t> Buffer() const {
-    const auto capacity =
-        memory::LivePayloadCapacity(menu::sceneNotificationBuffer);
-    if (!capacity || *capacity < menu::kSceneNotificationBytes) {
-      throw std::runtime_error("notification did not allocate its text");
+  static std::vector<std::uint32_t> Cells() {
+    const auto* notice = menu::LiveSceneNotice();
+    if (!notice) throw std::runtime_error("no owned notification");
+    std::vector<std::uint32_t> cells;
+    for (const auto& glyph : notice->current.glyphs) {
+      cells.push_back(VS::Render::VariableLayoutCell(glyph));
     }
-    return {
-        reinterpret_cast<const std::uint8_t*>(menu::sceneNotificationBuffer),
-        menu::kSceneNotificationBytes};
+    return cells;
   }
 };
 }  // namespace
 
+// The historical case name identifies the heap contract superseded by the
+// owned layout. Neither the old pointer nor its formatted bytes are required.
 TEST_CASE("Live action and mastered notices format into a bounded heap owner",
           "[scene-notifications-live][F01379]") {
   NotificationFixture fixture;
   const int kind = GENERATE(11, 12);
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
   menu::ShowLiveSceneNotification(kind, kAction, 0x101);
-  const auto bytes = fixture.Buffer();
   const auto expected = NotificationFixture::Expected(
       fixture.actions.definitions.actions[kAction].name);
-  CHECK(std::ranges::equal(bytes.first(expected.size()), expected));
+  CHECK(fixture.Cells() == expected);
   const auto box = menu::ReadLiveTextBox(kFirstBox);
-  CHECK(box.text == reinterpret_cast<const char*>(bytes.data()));
+  CHECK(box.text == nullptr);
+  CHECK(menu::sceneNotificationBuffer == nullptr);
   CHECK(box.flags.kind ==
         static_cast<std::uint8_t>(menu::TextBoxKind::kInformation));
   CHECK(box.flags.frame_shape == (kind == 11 ? 0 : 3));
@@ -145,10 +131,50 @@ TEST_CASE("Live action notices name native-only actions past the legacy table",
       static_cast<std::int32_t>(VS::Content::kActionCount);
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
   menu::ShowLiveSceneNotification(kind, native_index, 1);
-  const auto bytes = fixture.Buffer();
   const auto expected = NotificationFixture::Expected(native.name);
-  CHECK(std::ranges::equal(bytes.first(expected.size()), expected));
+  CHECK(fixture.Cells() == expected);
   CHECK(menu::RefusedLiveSceneNotificationCount() == refusals);
+}
+
+TEST_CASE(
+    "Action notice text outlives a reload and keeps the next template separate",
+    "[scene-notifications-live][action-notice-native]") {
+  NotificationFixture fixture;
+  auto& strings = fixture.actions.text["strings"];
+  strings["text.battle.menu.action.ability"] =
+      "{value:action} " + std::string(114, 'A');
+  strings["text.battle.menu.spell-mastered"] = "Learned {value:action}";
+  fixture.actions.definitions.actions[kAction].name = "Test {level}2";
+  fixture.actions.Publish();
+  menu::ShowLiveSceneNotification(11, kAction, 1);
+  const auto expected =
+      fixture.Expected("Test {level}2 " + std::string(114, 'A'));
+  CHECK(fixture.Cells() == expected);
+  CHECK(menu::ReadLiveTextBox(kFirstBox).line_count > 3);
+  strings["text.battle.menu.action.ability"] = "Changed {value:action}";
+  fixture.actions.Publish();
+  CHECK(fixture.Cells() == expected);
+  menu::ReleaseLiveSceneNotification();
+  menu::ShowLiveSceneNotification(12, kAction, 1);
+  CHECK(fixture.Cells() == fixture.Expected("Learned Test {level}2"));
+  CHECK(menu::ReadLiveTextBox(kFirstBox).flags.frame_shape == 3);
+  CHECK(menu::sceneNotificationBuffer == nullptr);
+}
+
+TEST_CASE("A blank action template still waits for its completed box",
+          "[scene-notifications-live][action-notice-native]") {
+  NotificationFixture fixture;
+  fixture.actions.definitions.actions[kAction].kind = 0;
+  fixture.actions.text["strings"]["text.battle.menu.action.none"] = "";
+  fixture.actions.Publish();
+  menu::ShowLiveSceneNotification(11, kAction, 1);
+  CHECK(fixture.Cells().empty());
+  CHECK(menu::IsLiveSceneNotificationPending() == 1);
+  CHECK(menu::sceneNotificationTimer == 120);
+  menu::DrawLiveProgressiveTextBoxText(&menu::textBoxes[kFirstBox]);
+  CHECK(menu::ReadLiveTextBox(kFirstBox).flags.done);
+  CHECK(menu::IsLiveSceneNotificationPending() == 1);
+  CHECK(menu::sceneNotificationTimer == 118);
 }
 
 namespace {
@@ -266,10 +292,9 @@ TEST_CASE("Live notification rejects invalid and oversized text before opening",
   } else {
     kind = 11;
     subject = kAction;
-    constexpr std::size_t kLongTextWords = 60;
-    std::fill_n(menu::menuStrings + kActionText, kLongTextWords,
-                std::uint16_t{0x0101});
-    menu::menuStrings[kActionText + kLongTextWords] = 0x00E7;
+    fixture.actions.text["strings"]["text.battle.menu.action.ability"] =
+        std::string(1000, 'A') + "{value:action}";
+    fixture.actions.Publish();
   }
   const auto box = menu::ReadLiveTextBox(kFirstBox);
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
@@ -284,13 +309,12 @@ TEST_CASE("A busy notification retains its original allocation and text",
           "[scene-notifications-live][F01379]") {
   NotificationFixture fixture;
   menu::ShowLiveSceneNotification(11, kAction, 1);
-  const auto bytes = fixture.Buffer();
-  const std::vector<std::uint8_t> text(bytes.begin(), bytes.end());
-  auto* owner = menu::sceneNotificationBuffer;
+  const auto text = fixture.Cells();
+  const auto* owner = menu::LiveSceneNotice();
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
   menu::ShowLiveSceneNotification(1, kFirstItem, 0);
-  CHECK(menu::sceneNotificationBuffer == owner);
-  CHECK(std::ranges::equal(fixture.Buffer(), text));
+  CHECK(menu::LiveSceneNotice() == owner);
+  CHECK(fixture.Cells() == text);
   CHECK(menu::RefusedLiveSceneNotificationCount() == refusals + 1);
 }
 
@@ -363,7 +387,7 @@ TEST_CASE("Live notification polling waits for the box then narrows its timer",
   menu::sceneNotificationTimer = 2;
   CHECK(menu::IsLiveSceneNotificationPending() == 0);
   CHECK(menu::sceneNotificationTimer == 0);
-  CHECK(memory::LivePayloadCapacity(menu::sceneNotificationBuffer).has_value());
+  CHECK(menu::LiveSceneNotice() != nullptr);
 }
 
 TEST_CASE("Live untimed notification polls text completion without ticking",
@@ -383,10 +407,10 @@ TEST_CASE(
     "[scene-notifications-live][F01381]") {
   NotificationFixture fixture;
   menu::ShowLiveSceneNotification(11, kAction, 1);
-  auto* owner = menu::sceneNotificationBuffer;
+  REQUIRE(menu::LiveSceneNotice() != nullptr);
   menu::ReleaseLiveSceneNotification();
   CHECK(menu::sceneNotificationBuffer == nullptr);
-  CHECK_FALSE(memory::LivePayloadCapacity(owner).has_value());
+  CHECK(menu::LiveSceneNotice() == nullptr);
   const auto closing = menu::ReadLiveTextBox(kFirstBox);
   CHECK(closing.state < 0);
   CHECK(closing.text == nullptr);
@@ -438,9 +462,9 @@ Entry NotificationModuleEntry(unsigned address, Entry expected) {
   return reinterpret_cast<Entry>(resolved);
 }
 
-void CheckColdNotificationReleased(void* owner) {
+void CheckColdNotificationReleased() {
   CHECK(menu::sceneNotificationBuffer == nullptr);
-  CHECK_FALSE(memory::LivePayloadCapacity(owner).has_value());
+  CHECK(menu::LiveSceneNotice() == nullptr);
   CHECK(menu::ReadLiveTextBox(kFirstBox).text == nullptr);
   CHECK(menu::sceneNotificationTimer == 0);
   CHECK(menu::sceneNotificationTimed == 0);
@@ -452,14 +476,13 @@ TEST_CASE("Original notification module entries operate the real text owner",
   NotificationFixture fixture;
   NotificationModuleEntry(0x800CB2B8, &menu::ShowLiveSceneNotification)(
       11, kAction, 1);
-  auto* const owner = menu::sceneNotificationBuffer;
-  REQUIRE(owner != nullptr);
-  CHECK(fixture.Buffer()[0] == 0xF8);
+  REQUIRE(menu::LiveSceneNotice() != nullptr);
+  CHECK_FALSE(fixture.Cells().empty());
   CHECK(NotificationModuleEntry(0x800CB45C,
                                 &menu::IsLiveSceneNotificationPending)() == 1);
   NotificationModuleEntry(0x800CB50C, &menu::ReleaseLiveSceneNotification)();
   CHECK(menu::sceneNotificationBuffer == nullptr);
-  CHECK_FALSE(memory::LivePayloadCapacity(owner).has_value());
+  CHECK(menu::LiveSceneNotice() == nullptr);
 }
 
 TEST_CASE(
@@ -473,15 +496,13 @@ TEST_CASE(
   NotificationFixture fixture;
   const int timed = GENERATE(0, 1);
   menu::ShowLiveSceneNotification(11, kAction, timed);
-  auto* const owner = menu::sceneNotificationBuffer;
   auto* const foreign = memory::AllocateLiveFromLowEnd(32);
-  REQUIRE(owner != nullptr);
+  REQUIRE(menu::LiveSceneNotice() != nullptr);
   REQUIRE(foreign != nullptr);
   CHECK(VS::Boot::RunLiveSessionLoop([] { return 7; }, [] { return 9; }) == 7);
-  CheckColdNotificationReleased(owner);
+  CheckColdNotificationReleased();
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
   memory::FreeLiveFromLowEnd(foreign);
-  if (memory::LivePayloadCapacity(owner)) memory::FreeLiveFromHighEnd(owner);
 }
 
 TEST_CASE(
@@ -502,7 +523,7 @@ TEST_CASE(
   CHECK(menu::sceneNotificationTimer == 120);
   CHECK(menu::sceneNotificationTimed == 1);
   menu::ShowLiveSceneNotification(11, kAction, 1);
-  CHECK(memory::LivePayloadCapacity(menu::sceneNotificationBuffer).has_value());
+  CHECK(menu::LiveSceneNotice() != nullptr);
   CHECK(menu::IsLiveSceneNotificationPending() == 1);
 }
 

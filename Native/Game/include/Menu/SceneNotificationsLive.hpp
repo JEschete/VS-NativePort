@@ -3,7 +3,7 @@
 #include <cstdint>
 
 namespace VS::Menu {
-// Lock messages own catalog layouts; action notices still own heap text.
+// Live messages own catalog layouts. The legacy owner is drain-only.
 void ShowLiveSceneNotification(std::int32_t kind, std::int32_t subject,
                                std::int32_t timed);
 std::int32_t IsLiveSceneNotificationPending();
