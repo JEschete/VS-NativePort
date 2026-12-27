@@ -309,6 +309,9 @@
     <ClInclude Include="include\Extract\EventScriptConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
+    <ClInclude Include="include\Extract\EventTextRoles.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
     <ClInclude Include="include\Extract\FarConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>

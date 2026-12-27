@@ -71,6 +71,9 @@ struct NativeTextCatalog {
   std::string font;
   double scale = 1;
   std::map<std::string, NativeText, std::less<>> strings;
+  // Validated progressive markup; compiled to an owned run when its event
+  // opens.
+  std::map<std::string, std::string, std::less<>> dialog{};
   [[nodiscard]] std::expected<std::span<const TextToken>, std::string> Find(
       std::string_view id) const;
 };

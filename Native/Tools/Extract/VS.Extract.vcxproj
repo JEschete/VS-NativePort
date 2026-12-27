@@ -148,6 +148,7 @@
     <ClInclude Include="include\Extract\EsqConversion.hpp" />
     <ClInclude Include="include\Extract\EtmConversion.hpp" />
     <ClInclude Include="include\Extract\EventScriptConversion.hpp" />
+    <ClInclude Include="include\Extract\EventTextRoles.hpp" />
     <ClInclude Include="include\Extract\FarConversion.hpp" />
     <ClInclude Include="include\Extract\FieldLocationsConversion.hpp" />
     <ClInclude Include="include\Extract\FileFontConversion.hpp" />

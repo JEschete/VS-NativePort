@@ -5,9 +5,9 @@
 ## 5. Tier 2: text and fonts
 
 - **Strings:** every string the game shows (exe, MENU `ITEMNAME/ITEMHELP`, `SMALL\HELP*.HF0/HF1`, `MCDATA`, event text in `EVT`, menu labels) is decoded from the VS character table to UTF-8 and stored once in `text\strings.en.json` as `{ "id": "text", ... }`.
-- **IDs** follow the owner prefix: `text.item.blade.scramasax.name`, `text.event.0012.004`, `text.menu.title.new_game`. Code and catalogs refer to IDs only.
-- **Inline control codes** (colour, wait, newline, name insertion, button glyphs) become a small markup language: `{color:red}`, `{wait:30}`, `{name:ashley}`, `{btn:circle}`, `\n`. The decoder and encoder are exact inverses, so the round-trip is byte-identical (§7).
-- **Fonts (target):** glyph bitmaps become a PNG atlas with JSON metrics (codepoint → rect, advance). #500 must supply the VS character code → Unicode contract and bidirectional codec. The proposed `Native\Content\schemas\charmap.json` is **not present yet**; the bounded label decoder in §1.2 is not a substitute for that text conversion. Reference: `tools\PSX\VagrantStory\VagrantStory-Font`.
+- **IDs** follow the owner prefix: `text.item.blade.scramasax.name`, `text.event.forest-witnesses.question-the-stench`, `text.setup.repair.complete`. Wording changes do not rename a role.
+- **Inline controls** include `{confirm}`, `{btn:circle}`, newline and named values. Different consumers accept different operations; see the [strings schema](../../Native/Content/schemas/strings.schema.json).
+- **Fonts:** `GameGlyphIdentity` supplies the Unicode and named-symbol map shared by the offline codec and `VariableFontCell`. Glyph images and metrics are independent of line storage.
 - **Localization (target):** Phase 2 adds `strings.<lang>.json` overlays. The complete string catalog/schema/codec must exist before claiming this structure is ready.
 
 **Offline text codec (#500):** `Content/GameTextCodec.hpp` provides strict reversible English glyphs, escaped
@@ -41,6 +41,29 @@ provenance offsets fail explicitly instead of changing unrelated text.
 
 The English codec does not assign a glyph to `F6 EF`. The MCMAN and teleport importers
 restore those ignored pairs only in their numbered placeholders; they are not authoring controls.
+
+#### Progressive dialogue
+
+`text.event.*` values use `ParseDialogText`, not the instant label parser.
+The [event role map](../../Native/Tools/Extract/include/Extract/EventTextRoles.hpp)
+binds the original source order to scene and utterance or menu-destination IDs.
+`show_dialog_text` selects the role. Use `{spacing:N}` for horizontal pixels
+(-4096..4096), `{down:N}` for vertical pixels (0..4096), `{justify:toggle}`,
+`{page}`, `{confirm}`, the two font selections, current-bank palette slots
+and the glyph, speaker and sound controls above. The renderer measures the
+unbanked cell widths for centering, even when drawing the alternate bank.
+
+Event 59's `set_dialog_integer` instructions bind flags 162, 161 and 160 to
+minutes, seconds and frames respectively (`SceneTimer.hpp` and `SceneTimer.cpp`).
+Use `{decimal:minutes,digits=2}` and the corresponding `seconds` and `frames`
+roles. These values are movable; the original argument numbers are not authoring keys.
+
+Some debug labels contain no translatable glyph. A `{reveal-gap:advance=N,measure=M}`
+spends one reveal step, advances N pixels and contributes M pixels to centering.
+The alternate cell is transparent or outside the drawn bank. No Japanese reading is
+assumed. The three drawers skip ED-F7 pairs; the original width reader skips just
+the leading byte below F8. A glyph-valued operand affecting a centered line is
+therefore `{measure:N}` (width only). Other ignored pairs stay in import provenance.
 
 ### 5.1 Native file-picker prompt adoption (#54/#500)
 
@@ -113,10 +136,9 @@ to the existing page/palette and restores both immediately after drawing. GPU pa
 explicit EC-01/EC-04 debt, **not** full font or compatibility retirement. Migrated prompts use no runtime
 UTF-8-to-legacy string/container reconstruction.
 
-The selected Save picker text-adoption gate in [#54](https://github.com/JEschete/VS-NativePort/issues/54) is
-verified; its [acceptance evidence](https://github.com/JEschete/VS-NativePort/issues/54#issuecomment-7227396323)
-covers stable IDs, decoded instant text, independent scaled layout/rendering and repeated entry. Broader
-string-table and character-map conversion remains open under [#500](https://github.com/JEschete/VS-NativePort/issues/500).
+The [Save picker](https://github.com/JEschete/VS-NativePort/issues/54#issuecomment-7227396323) and
+[indexed tables, equipment, manual pages and dialogue](https://github.com/JEschete/VS-NativePort/issues/500)
+share one catalog.
 
 ### 5.2 Shared catalog ownership and encyclopedia text
 
@@ -211,8 +233,10 @@ source hash and IDs live in `strings.import.json`; the halfword index and EB ali
 reconstructed only by the offline importer ([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
 
 The manual's 14 help pages ([#212](https://github.com/JEschete/VS-NativePort/issues/212)) contribute one ID per
-non-empty HF0 line, `text.ui.help.<topic>.line-NNN`, decoded by `DecodeGameText`; an empty line is `null` in the page
-JSON, and a move-down control with ignored bits fails the import. `VS.Extract help-pages` converts the save text first
+non-empty HF0 line, `text.ui.help.<topic>.line-NNN`, decoded by `DecodeGameText`. `NNN` is the zero-based
+layout row within the named topic, including blank rows reserved for illustrations. Move a line by moving
+its reference, not by renaming the string. An empty row is `null` in the page JSON, and a move-down
+control with ignored bits fails the import. `VS.Extract help-pages` converts the save text first
 and publishes the pages with the shared catalog, ownership and manifest in one batch. `Content::LoadHelpPage`
 retains the resolved tokens. The manual lays out up to ten lines on the ordered field target
 ([#500](https://github.com/JEschete/VS-NativePort/issues/500)). Preserve indentation around illustrations;

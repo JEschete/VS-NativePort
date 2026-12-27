@@ -193,10 +193,6 @@ std::expected<void, std::string> Merge(ContributionState& state,
       {"source_sha256", contribution.source.source_sha256},
       {"dependencies", std::move(dependencies)},
       {"ids", ids}};
-  const auto serialized = Content::FormatJsonText(state.catalog);
-  auto valid =
-      Content::ParseNativeStrings(std::as_bytes(std::span(serialized)));
-  if (!valid) return std::unexpected(valid.error());
   return {};
 }
 
@@ -284,6 +280,11 @@ std::expected<PreparedTextContribution, std::string> PrepareTextContributions(
       StartBatch(previous, kTextCatalogConverter, 1, force),
       {},
       Content::FormatJsonText(state->catalog) + "\n"};
+  if (auto valid = Content::ParseNativeStrings(
+          std::as_bytes(std::span(prepared.catalog_json)));
+      !valid) {
+    return std::unexpected(valid.error());
+  }
   prepared.batch.outputs.push_back(std::move(*registration));
   AddChangedFile(prepared, root, Content::kSaveTextPath, state->catalog);
   AddChangedFile(prepared, root, kTextOwnershipPath,

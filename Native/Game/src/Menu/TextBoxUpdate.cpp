@@ -105,6 +105,7 @@ void UpdateBox(TextBoxUpdateHost& host, std::size_t index) {
     state = math::WrappingSubtract(state, step);
     if (state < -duration) {
       box.state = 0;
+      box.dialog = {};
       host.WriteBox(index, box);
       return;
     }

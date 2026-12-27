@@ -140,6 +140,7 @@ void DetachLegacyInformationText() {
   Menu::ClearLiveInformationItem();
   auto box = Menu::ReadLiveTextBox(Menu::kInformationTextBox);
   box.text = nullptr;
+  box.dialog = {};
   box.speed = 0;
   box.previous_chunks = 0;
   box.flags.done = true;

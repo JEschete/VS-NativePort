@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/DialogText.hpp"
 #include "Content/GameTextCodec.hpp"
 
 namespace VS::Content {
@@ -335,18 +336,6 @@ std::size_t TextElementBytes(std::span<const std::byte> bytes, std::size_t at) {
              : 1;
 }
 
-std::optional<std::uint8_t> HexByte(std::string_view text) {
-  constexpr int kHex = 16;
-  std::uint8_t value = 0;
-  if (text.size() != 2) return std::nullopt;
-  const auto parsed =
-      std::from_chars(text.data(), text.data() + text.size(), value, kHex);
-  if (parsed.ec != std::errc() || parsed.ptr != text.data() + text.size()) {
-    return std::nullopt;
-  }
-  return value;
-}
-
 // The bytes a {glyph:XX} or {code:XX[,YY]} token names; refused when the codec
 // names them, so each sequence has one markup.
 std::expected<std::vector<std::byte>, std::string> RawTextToken(
@@ -357,10 +346,10 @@ std::expected<std::vector<std::byte>, std::string> RawTextToken(
       token.size() - (glyph ? kGlyphToken : kCodeToken).size() - 1);
   std::vector<std::byte> bytes;
   const std::size_t comma = body.find(',');
-  const auto first = HexByte(body.substr(0, comma));
+  const auto first = DialogHexByte(body.substr(0, comma));
   const auto parameter = comma == std::string_view::npos
                              ? std::optional<std::uint8_t>{}
-                             : HexByte(body.substr(comma + 1));
+                             : DialogHexByte(body.substr(comma + 1));
   const auto refuse = [&](std::string_view reason) {
     return std::unexpected(
         std::format("{}: text byte {}: {} {}", id, at, token, reason));
@@ -511,6 +500,7 @@ std::expected<std::vector<EventLine>, std::string> DecodeText(
 
 std::expected<void, std::string> AppendText(std::vector<std::byte>& bytes,
                                             std::span<const EventLine> text,
+                                            const EventScriptImport* provenance,
                                             std::string_view where) {
   const std::size_t table = bytes.size();
   bytes.resize(table + (text.size() * kHalfBytes));
@@ -522,7 +512,13 @@ std::expected<void, std::string> AppendText(std::vector<std::byte>& bytes,
                       where, text[index].id));
     }
     PutHalf(bytes, table + (index * kHalfBytes), offset);
-    auto encoded = EncodeEventText(text[index].markup, text[index].id);
+    const auto& line = text[index];
+    const auto original =
+        provenance && line.Shared()
+            ? OriginalDialogLine(line.markup, line.id, *provenance)
+            : std::expected<std::string, std::string>(line.markup);
+    if (!original) return std::unexpected(original.error());
+    auto encoded = EncodeEventText(*original, line.id);
     if (!encoded) {
       return std::unexpected(std::format("{}: {}", where, encoded.error()));
     }
@@ -817,7 +813,7 @@ std::expected<std::vector<std::byte>, std::string> EncodeEventScriptBytes(
   Align<kAlignment>(bytes);
   const std::size_t dialog = bytes.size();
   if (!script.text.empty()) {
-    if (auto text = AppendText(bytes, script.text, where); !text) {
+    if (auto text = AppendText(bytes, script.text, import, where); !text) {
       return std::unexpected(text.error());
     }
   }
@@ -1084,8 +1080,8 @@ std::expected<void, std::string> ValidateEventScript(const EventScript& script,
       return std::unexpected(std::format(
           "{}: dialog line '{}' needs a unique id", where, line.id));
     }
-    if (auto encoded = EncodeEventText(line.markup, line.id); !encoded) {
-      return std::unexpected(std::format("{}: {}", where, encoded.error()));
+    if (auto valid = ParseDialogText(line.markup, line.id); !valid) {
+      return std::unexpected(std::format("{}: {}", where, valid.error()));
     }
   }
   for (std::size_t style = 0; style < kEventFrameStyles; ++style) {

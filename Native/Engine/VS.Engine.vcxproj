@@ -481,6 +481,7 @@
     <ClInclude Include="include\Core\Runtime.hpp" />
     <ClInclude Include="include\Core\RuntimeLive.hpp" />
     <ClInclude Include="include\Core\Sha256.hpp" />
+    <ClInclude Include="include\Core\String\DialogText.hpp" />
     <ClInclude Include="include\Core\String\GameText.hpp" />
     <ClInclude Include="include\Core\String\GameTextLive.hpp" />
     <ClInclude Include="include\Core\Text\TextCode.hpp" />

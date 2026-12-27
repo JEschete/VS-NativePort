@@ -78,6 +78,8 @@
     <ClCompile Include="src\CreditsFontCatalog.cpp" />
     <ClCompile Include="src\CreditsTimeline.cpp" />
     <ClCompile Include="src\DataStore.cpp" />
+    <ClCompile Include="src\DialogImport.cpp" />
+    <ClCompile Include="src\DialogText.cpp" />
     <ClCompile Include="src\Disc.cpp" />
     <ClCompile Include="src\DiscImage.cpp" />
     <ClCompile Include="src\DiscQueue.cpp">
@@ -239,6 +241,7 @@
     <ClInclude Include="include\Content\CreditsTimeline.hpp" />
     <ClInclude Include="include\Content\DataAccess.hpp" />
     <ClInclude Include="include\Content\DataStore.hpp" />
+    <ClInclude Include="include\Content\DialogText.hpp" />
     <ClInclude Include="include\Content\Disc.hpp" />
     <ClInclude Include="include\Content\DiscImage.hpp" />
     <ClInclude Include="include\Content\DiscLayout.hpp" />

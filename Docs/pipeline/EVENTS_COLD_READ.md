@@ -38,10 +38,10 @@ native consumers they cite. Events 0504 to 0507 are the debug MAP select menus; 
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| event-0507 `/script/text/8` | `{glyph-cost:0}MAP266{spacing:12}{glyph:BB}"{glyph:CC}d{glyph:E0}{code:ED,68}{code:F0,48}` | A debug menu row naming room file MAP266, followed by glyphs with no English identity and two controls the codec does not name (the text box skips them). Instruction 62 shows it. Relabel the row: `MAP266` → `ROOM266`. |
+| event-0507 `/script/text/8` | `text.event.debug-encounters.battles-beginning-room` | A debug menu row with three non-printing reveal steps. Instruction 62 shows it. Relabel the shared value: `MAP266` → `ROOM266`. |
 | event-0069 `/script/frame_styles/9` | 42 vertices, `base_vertices` 41, 29 faces, no parts; vertex 13 = [255, 35] | A burst speech bubble. Vertices are in 256ths of the box's width and height (`ScalePoint`); vertex 13 is the rightmost spike of the outline. Instruction 123 draws it with `frame_part` 4; the style has no parts, so the part falls back to 0 (`DrawTextBoxFrame`). Pull the spike in by 1/8 of the width: `vertices/13/0` 223. |
 | event-0043 `/script/vibrations/0` | small motor: no steps, end 0; large motor: steps [1, 0], [5, 82], [2, 230], end 100 | Pattern 0, played by instruction 8. The large motor rises 0 → 82 over 1 frame, to 230 over 5 frames and to the end level over 2 frames; only the large motor interpolates (`Controller.cpp`). event-0065's pattern 0 is the same; event-0507 instruction 694 loads the event. End at full strength instead of dropping back: `large_motor/end_level` 230. |
-| event-0505 `/script/text/12` | `{glyph-cost:0}MAP282{code:F6,EB}173{spacing:12}{code:F0,22}{code:EF,78}{code:EE,EE}` | A debug menu row. `{spacing:12}` (control 0xFA) moves the pen 12 px right; values of 240 and above move it back. Instruction 70 shows it. Shift the rest of the row 12 px further: `{spacing:24}`. |
+| event-0505 `/script/text/12` | `text.event.debug-story.traitors-parting` | A debug menu row. `{spacing:12}` moves the pen 12 px right. Instruction 70 shows it. Shift the rest of the row 12 px further: `{spacing:24}`. |
 | event-0014 `/script/frame_styles/15` | 60 vertices, `base_vertices` 59, 42 faces, no parts; vertex 14 = [190, 0] | A jagged frame; vertex 14 is its highest peak, on the box's top edge. Instruction 221 draws it. Lower the peak by 1/16 of the box's height: `vertices/14/1` 16. |
 
 #### How the edits are checked
@@ -68,8 +68,8 @@ the sampled records fails it, and the records are read again.
 - Both frame styles end with an unused [0, 0] vertex past their outline and parts. The import keeps it.
 - A `frame_part` past the style's parts falls back to part 0, and a walk or turn rate of 0 (`kInstant`, which a skip
   also uses) is an instant placement.
-- Events 0504 to 0507 are debug menus; three of the ten records come from them. Their text mixes named markup with
-  glyphs and controls the codec does not name, which `{glyph:XX}` and `{code:XX}` keep.
+- Events 0504 to 0507 are debug menus; three of the ten records come from them. The sampled lines
+  refer to the shared catalog. Original operands are [offline provenance](TEXT.md#progressive-dialogue).
 - The cold read corrected two source comments: the frame vertex unit (256ths of the box, not pixels) and the
   pipeline section number.
 - No controller run has used these cold-read edits. The production edit demonstration in [EVENTS](EVENTS.md) plays an

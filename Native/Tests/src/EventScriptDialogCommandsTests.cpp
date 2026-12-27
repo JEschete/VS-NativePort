@@ -37,8 +37,13 @@ using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint8_t kFinishEventOpcode = 0xFE;
 
-void CheckDialogString(const event::ScriptProgram& program, std::size_t index,
-                       std::span<const std::uint8_t> expected) {
+VS::Core::String::DialogText Glyph(int cell) {
+  return {{VS::Core::String::DialogOp::kGlyph, cell}};
+}
+
+void CheckDialogString(
+    const event::ScriptProgram& program, std::size_t index,
+    std::span<const VS::Core::String::DialogToken> expected) {
   const auto text = event::ResolveDialogString(program, index);
   REQUIRE(text);
   CHECK(std::ranges::equal(*text, expected));
@@ -75,7 +80,8 @@ struct LiveDialogFixture {
 };
 
 void BindDialogProgram(
-    Bytes line, std::weak_ptr<const event::ScriptProgram>* lifetime = nullptr) {
+    VS::Core::String::DialogText line,
+    std::weak_ptr<const event::ScriptProgram>* lifetime = nullptr) {
   auto program = std::make_shared<event::ScriptProgram>();
   program->commands.push_back(
       VS::test_support::CommandFromBytes({kFinishEventOpcode}));
@@ -106,7 +112,7 @@ int sessionDialogEntries = 0;
 void PrepareSessionDialog() {
   VS::Menu::textBoxes[0].state = 1;
   VS::Menu::textBoxes[0].flags.speaker_texture = event::kNoSpeakerTexture;
-  BindDialogProgram({0x24, 0xE7}, &sessionDialogOwner);
+  BindDialogProgram(Glyph(0x24), &sessionDialogOwner);
   ShowNativeDialog(0);
   CHECK_FALSE(sessionDialogOwner.expired());
 }
@@ -114,7 +120,7 @@ void PrepareSessionDialog() {
 int EnterDialogSession() {
   if (++sessionDialogEntries > 1) {
     return sessionDialogOwner.expired() &&
-                   VS::Menu::textBoxes[0].text == nullptr
+                   VS::Menu::textBoxes[0].dialog.line.get() == nullptr
                ? 41
                : -1;
   }
@@ -235,16 +241,16 @@ TEST_CASE("Native dialog text survives VM reset until UI invalidation",
           "[event-script-dialog][event-vm-live][session-reset]") {
   LiveDialogFixture fixture;
   std::weak_ptr<const event::ScriptProgram> lifetime;
-  BindDialogProgram({0x24, 0xE7}, &lifetime);
+  BindDialogProgram(Glyph(0x24), &lifetime);
   ShowNativeDialog(0);
-  REQUIRE(VS::Menu::textBoxes[0].text != nullptr);
-  CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[0].text[0]) == 0x24);
+  REQUIRE(VS::Menu::textBoxes[0].dialog.line.get() != nullptr);
+  CHECK(VS::Menu::textBoxes[0].dialog.line->at(0).value == 0x24);
   event::ResetLiveScriptRuntime();
   CHECK_FALSE(lifetime.expired());
-  CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[0].text[0]) == 0x24);
+  CHECK(VS::Menu::textBoxes[0].dialog.line->at(0).value == 0x24);
   event::ReleaseLiveScriptDialogText();
   CHECK(lifetime.expired());
-  CHECK(VS::Menu::textBoxes[0].text == nullptr);
+  CHECK(VS::Menu::textBoxes[0].dialog.line.get() == nullptr);
 }
 
 TEST_CASE("Actual title transfer clears native dialog pointers before owners",
@@ -256,14 +262,14 @@ TEST_CASE("Actual title transfer clears native dialog pointers before owners",
         41);
   CHECK(sessionDialogEntries == 2);
   CHECK(sessionDialogOwner.expired());
-  CHECK(VS::Menu::textBoxes[0].text == nullptr);
+  CHECK(VS::Menu::textBoxes[0].dialog.line.get() == nullptr);
 }
 
 TEST_CASE("Native dialog reinitialization releases the previous text owner",
           "[event-script-dialog][event-vm-live]") {
   LiveDialogFixture fixture;
   std::weak_ptr<const event::ScriptProgram> lifetime;
-  BindDialogProgram({0x24, 0xE7}, &lifetime);
+  BindDialogProgram(Glyph(0x24), &lifetime);
   ShowNativeDialog(0);
   event::ResetLiveScriptRuntime();
   CHECK_FALSE(lifetime.expired());
@@ -272,7 +278,7 @@ TEST_CASE("Native dialog reinitialization releases the previous text owner",
   CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptInitDialogBoxOpcode,
                                         command, 0) == 0);
   CHECK(lifetime.expired());
-  CHECK(VS::Menu::textBoxes[0].text == nullptr);
+  CHECK(VS::Menu::textBoxes[0].dialog.line.get() == nullptr);
   CHECK(VS::Menu::textBoxes[0].speed == 0);
 }
 
@@ -281,22 +287,22 @@ TEST_CASE("Native dialog ownership follows actual text box selection swaps",
   LiveDialogFixture fixture;
   std::weak_ptr<const event::ScriptProgram> first;
   std::weak_ptr<const event::ScriptProgram> second;
-  BindDialogProgram({0x24, 0xE7}, &first);
+  BindDialogProgram(Glyph(0x24), &first);
   ShowNativeDialog(0);
-  const char* selected_text = VS::Menu::textBoxes[0].text;
-  BindDialogProgram({0x25, 0xE7}, &second);
+  const auto* selected_text = VS::Menu::textBoxes[0].dialog.line.get();
+  BindDialogProgram(Glyph(0x25), &second);
   ShowNativeDialog(1);
   VS::Menu::textBoxes[0].y = 0;
   VS::Menu::textBoxes[1].y = 100;
   CHECK(VS::Menu::SelectLiveTextBoxChoice(3) == 0);
-  CHECK(VS::Menu::textBoxes[1].text == selected_text);
+  CHECK(VS::Menu::textBoxes[1].dialog.line.get() == selected_text);
   event::ResetLiveScriptRuntime();
   CHECK_FALSE(first.expired());
   CHECK_FALSE(second.expired());
   DismissNativeDialog(0);
   CHECK(second.expired());
   CHECK_FALSE(first.expired());
-  CHECK(VS::Menu::textBoxes[1].text == selected_text);
+  CHECK(VS::Menu::textBoxes[1].dialog.line.get() == selected_text);
   DismissNativeDialog(1);
   CHECK(first.expired());
 }
@@ -306,14 +312,14 @@ TEST_CASE(
     "[event-script-dialog][event-vm-live]") {
   LiveDialogFixture fixture;
   std::weak_ptr<const event::ScriptProgram> lifetime;
-  BindDialogProgram({0x24, 0xE7}, &lifetime);
+  BindDialogProgram(Glyph(0x24), &lifetime);
   ShowNativeDialog(0);
-  const char* text = VS::Menu::textBoxes[0].text;
+  const auto* text = VS::Menu::textBoxes[0].dialog.line.get();
   BindDialogProgram({});
   ShowNativeDialog(0);
-  CHECK(VS::Menu::textBoxes[0].text == text);
+  CHECK(VS::Menu::textBoxes[0].dialog.line.get() == text);
   CHECK_FALSE(lifetime.expired());
-  CHECK(static_cast<std::uint8_t>(text[0]) == 0x24);
+  CHECK(text->at(0).value == 0x24);
 }
 
 TEST_CASE("Native dialog retention replaces a full set of eight source owners",
@@ -322,7 +328,7 @@ TEST_CASE("Native dialog retention replaces a full set of eight source owners",
   std::array<std::weak_ptr<const event::ScriptProgram>, event::kTextBoxCount>
       owners;
   for (std::size_t box = 0; box < owners.size(); ++box) {
-    BindDialogProgram({static_cast<std::uint8_t>(0x20 + box), 0xE7},
+    BindDialogProgram(Glyph(static_cast<std::uint8_t>(0x20 + box)),
                       &owners[box]);
     ShowNativeDialog(static_cast<std::uint8_t>(box));
   }
@@ -331,7 +337,7 @@ TEST_CASE("Native dialog retention replaces a full set of eight source owners",
     CHECK_FALSE(owner.expired());
   }
   std::weak_ptr<const event::ScriptProgram> replacement;
-  BindDialogProgram({0x30, 0xE7}, &replacement);
+  BindDialogProgram(Glyph(0x30), &replacement);
   ShowNativeDialog(0);
   CHECK(owners[0].expired());
   for (std::size_t box = 1; box < owners.size(); ++box) {
@@ -351,7 +357,7 @@ TEST_CASE("Native dialog repeated generations retain the same storage once",
   const auto owner = std::make_shared<event::ScriptProgram>();
   owner->commands.push_back(
       VS::test_support::CommandFromBytes({kFinishEventOpcode}));
-  owner->dialog = {{0x24, 0xE7}};
+  owner->dialog = {Glyph(0x24)};
   std::int64_t retained_count = 0;
   for (int repeat = 0; repeat < 32; ++repeat) {
     const auto start = VS::test_support::MountLiveEventScript(owner);
@@ -361,14 +367,16 @@ TEST_CASE("Native dialog repeated generations retain the same storage once",
       retained_count = owner.use_count();
     }
     CHECK(owner.use_count() == retained_count);
-    CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[0].text[0]) == 0x24);
+    CHECK(VS::Menu::textBoxes[0].dialog.line->at(0).value == 0x24);
   }
 }
 
 TEST_CASE("Native dialog strings resolve typed program lines",
           "[event-script-dialog][script-sources]") {
   event::ScriptProgram program;
-  program.dialog = {{0x10, 0xE7}, {0x20, 0xFA, 0xE7, 0xE7}};
+  program.dialog = {Glyph(0x10),
+                    {{VS::Core::String::DialogOp::kGlyph, 0x20},
+                     {VS::Core::String::DialogOp::kSpacing, 256}}};
   CheckDialogString(program, 0, program.dialog[0]);
   CheckDialogString(program, 1, program.dialog[1]);
   CHECK(event::ResolveDialogString(program, program.dialog.size()).error() ==
@@ -379,26 +387,23 @@ TEST_CASE("Native dialog retains every borrowed line of the same program",
           "[event-script-dialog][event-vm-live]") {
   constexpr std::uint8_t kFirstGlyph = 0x24;
   constexpr std::uint8_t kSecondGlyph = 0x25;
-  constexpr std::uint8_t kTerminator = 0xE7;
   LiveDialogFixture fixture;
   auto program = std::make_shared<event::ScriptProgram>();
   program->commands.push_back(
       VS::test_support::CommandFromBytes({kFinishEventOpcode}));
-  program->dialog = {{kFirstGlyph, kTerminator}, {kSecondGlyph, kTerminator}};
+  program->dialog = {Glyph(kFirstGlyph), Glyph(kSecondGlyph)};
   const std::weak_ptr<const event::ScriptProgram> lifetime = program;
   const auto start = VS::test_support::MountLiveEventScript(program);
   event::LiveScriptVm().SetScriptData(start);
   ShowNativeDialog(0);
   ShowNativeDialog(1, 1);
-  REQUIRE(VS::Menu::textBoxes[1].text != nullptr);
-  CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[1].text[0]) ==
-        kSecondGlyph);
+  REQUIRE(VS::Menu::textBoxes[1].dialog.line.get() != nullptr);
+  CHECK(VS::Menu::textBoxes[1].dialog.line->at(0).value == kSecondGlyph);
   program.reset();
   event::ResetLiveScriptRuntime();
   DismissNativeDialog(0);
   CHECK_FALSE(lifetime.expired());
-  CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxes[1].text[0]) ==
-        kSecondGlyph);
+  CHECK(VS::Menu::textBoxes[1].dialog.line->at(0).value == kSecondGlyph);
   DismissNativeDialog(1);
   CHECK(lifetime.expired());
 }

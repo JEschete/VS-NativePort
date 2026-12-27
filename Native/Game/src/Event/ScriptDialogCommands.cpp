@@ -164,8 +164,8 @@ struct AxisClamp {
 
 // decomp: vs_battle_script_11_showTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:529;
 // was vs_battle_script_showTextBox).
-std::expected<std::span<const std::uint8_t>, DialogStringError>
-ResolveDialogString(const ScriptProgram& program, std::size_t index) {
+std::expected<DialogLineView, DialogStringError> ResolveDialogString(
+    const ScriptProgram& program, std::size_t index) {
   const auto line = ProgramDialogLine(program, index);
   if (!line) {
     return std::unexpected(DialogStringError::kIndex);

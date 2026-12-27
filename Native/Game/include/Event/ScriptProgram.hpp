@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "Content/EventScript.hpp"
+#include "Core/String/DialogText.hpp"
 #include "Event/ScriptCommand.hpp"
 #include "Input/Controller.hpp"
 #include "Menu/TextBoxFrames.hpp"
@@ -25,9 +26,7 @@ namespace VS::Event {
 
 struct ScriptProgram {
   std::vector<ScriptCommand> commands;
-  // Game-encoded dialog lines, each ending with its terminator, by the index
-  // opcode 0x11 names.
-  std::vector<std::vector<std::uint8_t>> dialog;
+  std::vector<Core::String::DialogText> dialog;
   // Text box frame styles kEventFrameStyleFirst.. (lower styles are built in).
   std::array<std::optional<Menu::FrameDefinition>, Content::kEventFrameStyles>
       frame_styles{};
@@ -41,8 +40,9 @@ struct ScriptProgram {
 [[nodiscard]] std::expected<std::shared_ptr<const ScriptProgram>, std::string>
 MakeScriptProgram(const Content::EventScript& script, std::string_view where);
 
-// Dialog line `index` with its terminator, or nothing past the lines.
-[[nodiscard]] std::optional<std::span<const std::uint8_t>> ProgramDialogLine(
+// An empty line is distinct from an absent one.
+using DialogLineView = std::span<const Core::String::DialogToken>;
+[[nodiscard]] std::optional<DialogLineView> ProgramDialogLine(
     const ScriptProgram& program, std::size_t index);
 // Frame style `style` (kEventFrameStyleFirst..) or null when the program does
 // not define it.

@@ -24,10 +24,10 @@ namespace VS::Content {
 class RoomReferences;
 struct ActionCatalog;
 
-// Version 5 names the effects scripts play by effect id (#216).
+// Version 7 binds imported dialog by semantic catalog ID.
 inline constexpr ConverterVersion kEventScriptConverter{
     .name = "evt-json",
-    .version = 6,
+    .version = 7,
 };
 inline constexpr std::string_view kEventScriptSchema = "vs.event-script";
 inline constexpr std::uint32_t kEventScriptSchemaVersion = 1;
@@ -184,14 +184,12 @@ struct EventInstruction {
                          const EventInstruction&) = default;
 };
 
-// A dialog line: its id and its text markup (GameTextCodec.hpp). Besides the
-// codec's markup, {glyph:XX} is a glyph with no English identity and
-// {code:XX} or {code:XX,YY} a control the codec does not name, with its
-// parameter from 0xEC (hexadecimal bytes). The text box draws such a glyph
-// and skips such a control.
+// Shared lines are references in documents. Loading resolves their markup
+// against the current text layers; room-local scripts can still own a line.
 struct EventLine {
   std::string id;
   std::string markup;
+  [[nodiscard]] bool Shared() const { return id.starts_with("text.event."); }
 
   friend bool operator==(const EventLine&, const EventLine&) = default;
 };
@@ -307,12 +305,21 @@ struct EventBytePatch {
                          const EventBytePatch&) = default;
 };
 
+struct DialogPatch {
+  std::string id;
+  std::size_t offset = 0;
+  std::string original;
+  std::string native;
+  friend bool operator==(const DialogPatch&, const DialogPatch&) = default;
+};
+
 // What the canonical encoding does not reproduce: the original's size (the
 // canonical bytes padded with zeros) and the bytes that differ (reserved
 // bits, ignored text bits, gaps and padding).
 struct EventScriptImport {
   std::uint32_t bytes = 0;
   std::vector<EventBytePatch> patches;
+  std::vector<DialogPatch> dialog{};
   friend bool operator==(const EventScriptImport&,
                          const EventScriptImport&) = default;
 };

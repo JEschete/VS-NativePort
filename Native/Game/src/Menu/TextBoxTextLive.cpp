@@ -101,7 +101,16 @@ std::uint32_t* TextBoxLayers(const TextBoxState* box) {
 
 Render::TextBoxText ViewOf(const TextBoxState& box) {
   Render::TextBoxText view;
-  view.text = Render::encoded_text_live::TrustedText(box.text);
+  if (box.dialog.line) {
+    const auto line = std::span(*box.dialog.line);
+    if (box.dialog.first > line.size()) {
+      ReportTextBox(&box, "starts after its native dialog line");
+      return view;
+    }
+    view.dialog = line.subspan(box.dialog.first);
+  } else {
+    view.text = Render::encoded_text_live::TrustedText(box.text);
+  }
   view.kind = static_cast<std::uint8_t>(box.flags.kind);
   view.arrow_frame = static_cast<std::uint8_t>(box.flags.arrow_frame);
   view.speaker_texture = static_cast<std::uint8_t>(box.flags.speaker_texture);
@@ -315,11 +324,11 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
     return;
   }
   Render::TextBoxText view = ViewOf(*box);
-  if (box == &std::span(textBoxes)[manual::kPageTextBox]) {
+  if (!view.dialog && box == &std::span(textBoxes)[manual::kPageTextBox]) {
     view.instant_text = LivePageText();
   }
   Battle::NoticePages* notice = nullptr;
-  if (box == &std::span(textBoxes)[kInformationTextBox]) {
+  if (!view.dialog && box == &std::span(textBoxes)[kInformationTextBox]) {
     auto& current = Framework::ProgramState<InformationItem>();
     view.instant_text = LiveInformationHelp();
     if (view.instant_text && WaitsForConfirmation(current.help_id)) {
@@ -348,7 +357,13 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
     notice->next.reset();
   }
   if (result.next_page) {
-    if (char* const page = PageStart(*box, *result.next_page)) {
+    if (view.dialog) {
+      if (result.next_page->offset <= view.dialog->size()) {
+        box->dialog.first += result.next_page->offset;
+      } else {
+        ReportTextBox(box, "advanced past its native dialog line");
+      }
+    } else if (char* const page = PageStart(*box, *result.next_page)) {
       box->text = page;
     } else {
       ReportTextBox(box, "broke its page inside a printed integer");

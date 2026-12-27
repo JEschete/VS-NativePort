@@ -8,10 +8,16 @@
 #include <utility>
 #include <vector>
 
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/CompactFont.hpp"
+#include "Content/DialogText.hpp"
+#include "Content/EventScript.hpp"
+#include "Content/EventScriptLoading.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/VariableFont.hpp"
+#include "Core/String/DialogText.hpp"
 #include "Menu/VariableText.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/EncodedText.hpp"
@@ -21,6 +27,8 @@
 #include "Render/Sprites.hpp"
 #include "Render/TextBoxText.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 
 // Contracts of the #276 row 6 font slice: game-encoded text, the variable
 // width and compact fonts and the dialogue text box drawers (BATTLE.PRG
@@ -820,4 +828,325 @@ TEST_CASE("Framebuffer text refuses a box off the screen", "[render-font]") {
       fixture.box, {.alpha = 0x10000}, fixture.style, fixture.font,
       fixture.vram));
   CHECK(fixture.vram.uploads.empty());
+}
+
+namespace {
+auto VisibleGlyphs(const ChainQueue& queue) {
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> result;
+  for (const auto& packet : queue.packets) {
+    const auto cell = GlyphOf(packet);
+    constexpr auto kBank = VS::Content::kVariableFontBankSize;
+    if ((cell >= kBank + VS::Content::kVariableFontFirstBlank &&
+         cell <= kBank + VS::Content::kVariableFontLastBlank) ||
+        cell == kBank + VS::Content::kVariableFontFirstArrow + 1) {
+      continue;
+    }
+    result.emplace_back(packet.at(Render::kSpritePositionWord),
+                        packet.at(Render::kSpriteTextureWord));
+  }
+  return result;
+}
+
+void CompareDialogLine(const VS::Content::EventLine& line,
+                       const VS::Content::EventScriptImport& provenance) {
+  using VS::test_support::Required;
+  CAPTURE(line.id);
+  const auto restored = Required(
+      VS::Content::OriginalDialogLine(line.markup, line.id, provenance));
+  const auto bytes = Required(VS::Content::EncodeEventText(restored, line.id));
+  Bytes original;
+  for (const auto byte : bytes) {
+    original.push_back(std::to_integer<std::uint8_t>(byte));
+  }
+  const auto tokens =
+      Required(VS::Content::ParseDialogText(line.markup, line.id));
+  for (const auto speed : {1, 8, 65535}) {
+    CAPTURE(speed);
+    ProgressiveFixture typed;
+    ProgressiveFixture encoded;
+    typed.box.kind = 7;
+    typed.box.chars_per_line = 24;
+    typed.box.speed = static_cast<std::uint16_t>(speed);
+    typed.widths = VS::test_support::StockFonts().advances;
+    typed.args.integers = {12, 34, 56};
+    encoded.box = typed.box;
+    encoded.widths = typed.widths;
+    encoded.args = typed.args;
+    typed.box.dialog = tokens;
+    const auto expected = encoded.Draw(original);
+    const auto actual = typed.Draw({});
+    CHECK_FALSE(actual.overran);
+    CHECK(typed.box.speed == encoded.box.speed);
+    CHECK(typed.box.previous_chunks == encoded.box.previous_chunks);
+    CHECK(typed.box.done == encoded.box.done);
+    CHECK(actual.sound == expected.sound);
+    CHECK(VisibleGlyphs(typed.queue) == VisibleGlyphs(encoded.queue));
+  }
+}
+}  // namespace
+
+TEST_CASE(
+    "Every imported dialog matches original visible glyphs and reveal budgets",
+    "[dialog-text][extract]") {
+  namespace content = VS::Content;
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted native events unavailable");
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  const auto files = content::DirectoryFileReader(store.Root());
+  const auto* manifest = store.Conversions();
+  if (!manifest) FAIL("missing converted events");
+  std::size_t count = 0;
+  for (const auto& output : manifest->outputs) {
+    if (output.converter != content::kEventScriptConverter.name ||
+        !output.source.starts_with("EVENT/")) {
+      continue;
+    }
+    const auto id = output.id.substr(output.id.find('.') + 1);
+    const auto script =
+        VS::test_support::Required(content::LoadEventScript(store, id));
+    const auto bytes = files(content::EventImportPath(id));
+    if (!bytes) FAIL("missing event import");
+    const auto provenance =
+        VS::test_support::Required(content::ParseEventImport(*bytes, id, id));
+    for (const auto& line : script->text) {
+      CompareDialogLine(line, provenance);
+      ++count;
+    }
+  }
+  CHECK(count == 761);
+}
+
+namespace {
+void CheckRevealFrame(const ProgressiveFixture& typed,
+                      const ProgressiveFixture& encoded,
+                      const Render::ProgressiveTextResult& actual,
+                      const Render::ProgressiveTextResult& expected) {
+  CHECK(typed.queue.packets == encoded.queue.packets);
+  CHECK(typed.box.previous_chunks == 3);
+  CHECK(typed.box.speed == encoded.box.speed);
+  CHECK(typed.box.speaker_pause == encoded.box.speaker_pause);
+  CHECK(typed.box.arrow_frame == encoded.box.arrow_frame);
+  CHECK(actual.sound == expected.sound);
+  CHECK(actual.next_page.has_value() == expected.next_page.has_value());
+  CHECK_FALSE(typed.box.done);
+}
+
+void CheckContinuation(const ProgressiveFixture& typed,
+                       const Render::ProgressiveTextResult& actual) {
+  REQUIRE(actual.next_page.has_value());
+  const auto next = actual.next_page.value_or(Render::TextPosition{});
+  CHECK(next.source == Render::kTextBoxString);
+  CHECK(next.offset == 9);
+  CHECK(typed.box.speed == 1);
+}
+}  // namespace
+
+TEST_CASE("Dialog reveal costs and continuation match the original frames",
+          "[render-font][dialog-text]") {
+  using Op = VS::Core::String::DialogOp;
+  const VS::Core::String::DialogText dialog{
+      {Op::kSound, 7},        {Op::kSpeakerPause, 5}, {Op::kGlyphCost, 0},
+      {Op::kGlyph, 1},        {Op::kRevealGap, 6, 6}, {Op::kGlyphCost, 1},
+      {Op::kRevealGap, 6, 6}, {Op::kConfirm},         {Op::kPage},
+      {Op::kGlyph, 2}};
+  const Bytes original{0xF9, 7,    0xFC, 5,    0xF8, 0,    1,
+                       0x8F, 0xF8, 1,    0x8F, 0xE6, 0xE5, 2};
+  ProgressiveFixture typed;
+  ProgressiveFixture encoded;
+  typed.box.speed = 1;
+  typed.box.arrow_frame = 7;
+  typed.box.speaker_texture = 0;
+  typed.box.speaker_pause = 1;
+  encoded.box = typed.box;
+  typed.box.dialog = dialog;
+  for (int frame = 0; frame < 4; ++frame) {
+    CAPTURE(frame);
+    typed.input.confirm_pressed = encoded.input.confirm_pressed = frame == 2;
+    const auto expected = encoded.Draw(original);
+    const auto actual = typed.Draw({9});
+    CheckRevealFrame(typed, encoded, actual, expected);
+    if (frame == 0) {
+      CHECK(actual.sound == 7);
+      CHECK(typed.box.speaker_pause == -4);
+      CHECK(typed.box.speed == 2);
+    } else if (frame == 1) {
+      REQUIRE_FALSE(typed.queue.packets.empty());
+      CHECK(GlyphOf(typed.queue.packets.back()) == 0xBB);
+      CHECK(XOf(typed.queue.packets.back()) == 58);
+    } else if (frame == 3) {
+      CheckContinuation(typed, actual);
+    }
+  }
+}
+
+namespace {
+void CompareScaledDialog(ProgressiveFixture& typed,
+                         ProgressiveFixture& encoded) {
+  QuadTarget expected;
+  QuadTarget actual;
+  Render::DrawScaledTextBoxText(encoded.box, 1 << 16, encoded.style,
+                                encoded.widths, expected);
+  Render::DrawScaledTextBoxText(typed.box, 1 << 16, typed.style, typed.widths,
+                                actual);
+  REQUIRE(actual.quads.size() == 3);
+  REQUIRE(expected.quads.size() == actual.quads.size());
+  for (std::size_t i = 0; i < actual.quads.size(); ++i) {
+    const auto& a = actual.quads.at(i);
+    const auto& b = expected.quads.at(i);
+    CHECK(std::array{a.left, a.top} == std::array{b.left, b.top});
+    CHECK(std::array{a.u, a.v} == std::array{b.u, b.v});
+    CHECK(a.clut == b.clut);
+  }
+  // 298 measured pixels / 6 = 49 units; draw with the alternate advance.
+  CHECK(actual.quads.front().left == 3);
+  CHECK(actual.quads.at(1).left == 20);
+  CHECK(actual.quads.back().left == 147);
+}
+
+void CompareBlendedDialog(const ProgressiveFixture& typed,
+                          const ProgressiveFixture& encoded) {
+  BlendFixture pixels;
+  BlendFixture reference;
+  pixels.box = typed.box;
+  reference.box = encoded.box;
+  pixels.widths = reference.widths = typed.widths;
+  REQUIRE(reference.Blend());
+  REQUIRE(pixels.Blend());
+  CHECK(pixels.vram.uploaded == reference.vram.uploaded);
+  REQUIRE(pixels.vram.reads.size() == 4);
+  CHECK(pixels.vram.reads.at(1).y == 108);
+  CHECK(pixels.vram.reads.back().y == 0);
+  CHECK(pixels.style.palette_offset == 0);
+  CHECK(pixels.box.speed == Render::kTextBoxSkipSpeed);
+}
+}  // namespace
+
+TEST_CASE("Dialog justification and integer fields match all three readers",
+          "[render-font][dialog-text]") {
+  using Op = VS::Core::String::DialogOp;
+  const VS::Core::String::DialogText dialog{
+      {Op::kJustify},          {Op::kAlternateFont}, {Op::kPalette, 2},
+      {Op::kGlyph, 1},         {Op::kMeasure, 0, 6}, {Op::kRevealGap, 6, 6},
+      {Op::kSpacing, -6, 250}, {Op::kDown, 2},       {Op::kDecimal, 9, 0, 3},
+      {Op::kHex, 8, 0, 2},     {Op::kGlyph, 2},      {Op::kNewline},
+      {Op::kBaseFont},         {Op::kDecimal, 0},    {Op::kHex, 1},
+      {Op::kGlyph, 3}};
+  // The unused 0xF6 command's parameter contributes glyph 4 to measurement.
+  const Bytes original{0xFB, 4,    0xFB, 5,    0xFB, 2,    1,    0xF6, 4,
+                       0x8F, 0xFA, 250,  0xFB, 16,   0xFE, 39,   0xFD, 28,
+                       2,    0xE8, 0xFB, 6,    0xFE, 0,    0xFD, 1,    3};
+  ProgressiveFixture typed;
+  ProgressiveFixture encoded;
+  typed.box.kind = 4;
+  typed.box.speed = 20;
+  typed.box.chars_per_line = 25;
+  typed.box.line_count = 2;
+  typed.box.x_indent = typed.box.y_indent = 0;
+  typed.widths[1] = 12;
+  typed.widths[190] = 17;
+  typed.args.integers[9] = -7;
+  typed.args.integers[8] = 0x1F;
+  typed.args.integers[0] = 42;
+  encoded.box = typed.box;
+  encoded.widths = typed.widths;
+  encoded.args = typed.args;
+  typed.box.dialog = dialog;
+  encoded.Draw(original);
+  typed.Draw({9});
+  CHECK(typed.box.done);
+  CHECK(typed.box.previous_chunks == 13);
+  CHECK(typed.queue.packets == encoded.queue.packets);
+  CHECK(typed.Glyphs() == std::vector<std::uint32_t>{190, 356, 189, 189, 196,
+                                                     190, 204, 191, 4, 2, 0,
+                                                     3});
+  CHECK(typed.style.palette_offset == 6);
+
+  CompareScaledDialog(typed, encoded);
+  CompareBlendedDialog(typed, encoded);
+}
+
+namespace {
+void CheckWideDialogLayout(ProgressiveFixture& fixture) {
+  QuadTarget target;
+  Render::DrawScaledTextBoxText(fixture.box, 1 << 15, fixture.style,
+                                fixture.widths, target);
+  REQUIRE(target.quads.size() == 3);
+  CHECK(target.quads.at(1).left == 133);
+  CHECK(target.quads.back().left == 74);
+  BlendFixture pixels;
+  pixels.box = fixture.box;
+  REQUIRE(pixels.Blend());
+  REQUIRE(pixels.vram.reads.size() == 3);
+  CHECK(pixels.vram.uploaded.at(266) == 0x7C00);
+}
+}  // namespace
+
+TEST_CASE("Dialog spacing exceeds a byte without wrapping framebuffer bounds",
+          "[render-font][dialog-text]") {
+  using Op = VS::Core::String::DialogOp;
+  const VS::Core::String::DialogText dialog{
+      {Op::kJustify},
+      {Op::kGlyph, -1},
+      {Op::kGlyph, Render::kVariableFontGlyphCount},
+      {Op::kDecimal, 10, 0, 2},
+      {Op::kGlyph, 1},
+      {Op::kSpacing, 256},
+      {Op::kSpacing, -6},
+      {Op::kMeasure, 78, 12},
+      {Op::kRevealGap, 4, 18},
+      {Op::kGlyph, 188},
+      {Op::kNewline},
+      {Op::kSpacing, 1 << 30},
+      {Op::kSpacing, 1 << 30},
+      {Op::kSpacing, 1 << 30},
+      {Op::kSpacing, 1 << 30},
+      {Op::kGlyph, 3}};
+  ProgressiveFixture fixture;
+  fixture.box.dialog = dialog;
+  fixture.box.chars_per_line = 25;
+  fixture.box.line_count = 2;
+  fixture.box.x_indent = fixture.box.y_indent = 0;
+  fixture.Draw({});
+  CHECK(fixture.box.previous_chunks == 4);
+  REQUIRE(fixture.queue.packets.size() == 3);
+  CHECK(XOf(fixture.queue.packets.front()) == 6);
+  CHECK(XOf(fixture.queue.packets.at(1)) == 266);
+  CHECK(XOf(fixture.queue.packets.back()) == 149);
+  CheckWideDialogLayout(fixture);
+}
+
+TEST_CASE("Room dialog spends a reveal step even when the bank hides a cell",
+          "[render-font][dialog-text][font-bounds]") {
+  const auto line = VS::test_support::Required(
+      VS::Content::ParseDialogText("{glyph:BD}5", "room.line"));
+  ProgressiveFixture plain;
+  plain.box.kind = 4;
+  plain.box.dialog = line;
+  plain.Draw({});
+  CHECK(plain.Glyphs() == std::vector<std::uint32_t>{189, 5});
+  ProgressiveFixture shaped;
+  shaped.box.kind = 7;
+  shaped.box.dialog = line;
+  shaped.Draw({});
+  REQUIRE(shaped.Glyphs() == std::vector<std::uint32_t>{194});
+  CHECK(XOf(shaped.queue.packets.front()) == 40);
+  CHECK(shaped.box.previous_chunks == 2);
+}
+
+TEST_CASE("An empty dialog suppresses stale text in all three readers",
+          "[render-font][dialog-text]") {
+  ProgressiveFixture fixture;
+  fixture.box.dialog.emplace();
+  fixture.Draw({1});
+  CHECK(fixture.box.done);
+  CHECK(fixture.queue.packets.empty());
+  QuadTarget target;
+  Render::DrawScaledTextBoxText(fixture.box, 1 << 16, fixture.style,
+                                fixture.widths, target);
+  CHECK(target.quads.empty());
+  BlendFixture pixels;
+  pixels.box.dialog.emplace();
+  REQUIRE(pixels.Blend());
+  CHECK(pixels.vram.reads.size() == 1);
+  CHECK(pixels.box.speed == Render::kTextBoxSkipSpeed);
 }

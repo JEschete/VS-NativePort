@@ -523,7 +523,9 @@ void CheckCopiedFrame(const VS::Menu::FrameDefinition& frame) {
 void CheckCopiedEntryProgram(const event::ScriptProgram* program) {
   REQUIRE(program != nullptr);
   CHECK(ts::ScriptTags(*program) == Bytes{1, 2, 3});
-  CHECK(program->dialog == std::vector<Bytes>{{4, 5, 0xE7}});
+  CHECK(program->dialog == std::vector<VS::Core::String::DialogText>{
+                               {{VS::Core::String::DialogOp::kGlyph, 4},
+                                {VS::Core::String::DialogOp::kGlyph, 5}}});
   REQUIRE(program->frame_styles[0]);
   CheckCopiedFrame(*program->frame_styles[0]);
   VS::Input::VibrationSteps vibration;

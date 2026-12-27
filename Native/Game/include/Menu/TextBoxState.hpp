@@ -4,8 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
+
+#include "Core/String/DialogText.hpp"
 
 // The menu text boxes' state, selection, anchors and lifecycle (BATTLE.PRG
 // 5BF94.c): the text-box consumer ABI. Eight boxes are drawn by
@@ -67,8 +70,13 @@ struct TextBoxFlags {
   friend bool operator==(const TextBoxFlags&, const TextBoxFlags&) = default;
 };
 
-// vs_battle_textBox (5BF94.h:121) with native field types. `text` borrows
-// the encoded string the box prints; the box never owns or writes it.
+struct DialogPage {
+  std::shared_ptr<const Core::String::DialogText> line;
+  std::size_t first = 0;
+  friend bool operator==(const DialogPage&, const DialogPage&) = default;
+};
+
+// Only non-dialogue callers can still borrow an encoded string in text.
 struct TextBox {
   TextBoxFlags flags{};
   std::int16_t opaque4 = 0;
@@ -97,6 +105,7 @@ struct TextBox {
   // The speaker's mouth animation counter and its texture timeline.
   std::int16_t speaker_pause = 0;
   std::int16_t speaker_animation = 0;
+  DialogPage dialog{};
 
   friend bool operator==(const TextBox&, const TextBox&) = default;
 };

@@ -26,6 +26,7 @@
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
 
@@ -43,65 +44,11 @@ static_assert(std::size(VS::Battle::stringContext.integers) ==
 
 constexpr unsigned kAlignmentMask = 0x3;
 constexpr unsigned kFramePartMask = 0xF;
-std::array<event::ScriptProgramLease, event::kTextBoxCount + 1> dialogOwners{};
-
-bool ContainsDialogText(
-    const std::shared_ptr<const event::ScriptProgram>& program,
-    const char* text) noexcept {
-  if (!program) {
-    return false;
-  }
-  const auto pointer = reinterpret_cast<std::uintptr_t>(text);
-  return std::ranges::any_of(program->dialog, [pointer](const auto& line) {
-    const auto base = reinterpret_cast<std::uintptr_t>(line.data());
-    return base != 0 && pointer >= base && pointer - base < line.size();
-  });
-}
-
-bool RetainedDialogText(const char* text) noexcept {
-  return std::ranges::any_of(dialogOwners, [text](const auto& owner) {
-    return ContainsDialogText(owner, text);
-  });
-}
-
-void ClearRetainedDialogText(VS::Menu::TextBoxState& box) noexcept {
-  if (RetainedDialogText(box.text)) {
-    box.text = nullptr;
-  }
-}
 
 void PruneDialogOwners() noexcept {
   for (auto& box : VS::Menu::textBoxes) {
-    if (box.state == 0) {
-      ClearRetainedDialogText(box);
-    }
+    if (box.state == 0) box.dialog = {};
   }
-  for (auto& owner : dialogOwners) {
-    const bool borrowed =
-        std::ranges::any_of(VS::Menu::textBoxes, [&owner](const auto& box) {
-          return ContainsDialogText(owner, box.text);
-        });
-    if (!borrowed) {
-      owner = {};
-    }
-  }
-}
-
-bool RetainDialogOwner(
-    const std::shared_ptr<const event::ScriptProgram>& program) {
-  PruneDialogOwners();
-  for (auto& owner : dialogOwners) {
-    if (owner == program) {
-      return true;
-    }
-  }
-  for (auto& owner : dialogOwners) {
-    if (!owner) {
-      owner = program;
-      return true;
-    }
-  }
-  return false;
 }
 
 void RefuseNativeDialog(int box, int string_id) {
@@ -153,8 +100,6 @@ class LiveScriptDialogHost final : public event::ScriptDialogHost {
   }
 
   void InitTextBox(int box, const event::TextBoxLayout& layout) override {
-    ClearRetainedDialogText(Box(box));
-    PruneDialogOwners();
     VS::Menu::InitLiveTextBox(box, layout.flags, layout.x, layout.y,
                               layout.chars_per_line, layout.line_count,
                               layout.center_x, layout.center_y);
@@ -205,15 +150,14 @@ class LiveScriptDialogHost final : public event::ScriptDialogHost {
       RefuseNativeDialog(box, string_id);
       return;
     }
-    const auto text = event::ResolveDialogString(
-        **lease, static_cast<std::size_t>(string_id));
-    if (!text || !RetainDialogOwner(*lease)) {
+    const auto index = static_cast<std::size_t>(string_id);
+    if (!event::ResolveDialogString(**lease, index)) {
       RefuseNativeDialog(box, string_id);
       return;
     }
-    static_cast<void>(VS::Menu::SetLiveTextBoxText(
-        box, const_cast<char*>(reinterpret_cast<const char*>(text->data()))));
-    PruneDialogOwners();
+    // An aliasing lease keeps the program alive even across VM replacement
+    // and moves with the selected box rather than with a screen index.
+    VS::Menu::StartLiveDialogText(box, {*lease, &(*lease)->dialog.at(index)});
   }
   [[nodiscard]] int PollTextBox(int box) override {
     return VS::Menu::SetLiveTextBoxText(box, nullptr);
@@ -263,9 +207,8 @@ void PruneLiveScriptDialogText() noexcept { PruneDialogOwners(); }
 
 void ReleaseLiveScriptDialogText() noexcept {
   for (auto& box : VS::Menu::textBoxes) {
-    ClearRetainedDialogText(box);
+    box.dialog = {};
   }
-  std::ranges::fill(dialogOwners, std::shared_ptr<const ScriptProgram>{});
 }
 
 }  // namespace VS::Event

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vs-nativeport/schemas/events/event-script.schema.json",
   "title": "Event script",
-  "description": "A cutscene or room script the event VM runs: instructions with named operations and arguments, labels for branch targets, dialog lines as text markup, and the text box frame shapes and vibration patterns the script uses. The last instruction ends the event.",
+  "description": "A cutscene or room script the event VM runs: instructions with named operations and arguments, labels for branch targets, dialog by shared text ID or inline script markup, and the text box frame shapes and vibration patterns the script uses. The last instruction ends the event.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "schema_version", "id", "script"],
@@ -9069,15 +9069,31 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "markup"],
+            "required": ["id"],
             "properties": {
               "id": {
                 "$ref": "#/$defs/line_id"
               },
               "markup": {
                 "type": "string",
-                "description": "game text markup; {glyph:XX} is a glyph with no English identity and {code:XX} or {code:XX,YY} a control without a name (hexadecimal bytes)"
+                "description": "Inline room or authored script markup"
               }
+            },
+            "if": {
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^text[.]event[.][a-z0-9._-]+$"
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": ["markup"]
+              }
+            },
+            "else": {
+              "required": ["markup"]
             }
           }
         },

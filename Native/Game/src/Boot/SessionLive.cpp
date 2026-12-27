@@ -141,7 +141,7 @@ class LiveSessionHost final : public SessionHost {
   void InvalidateSceneUi() override {
     CleanupMenuOwners();
     Event::ReleaseLiveScriptDialogText();
-    std::memset(VS::Menu::textBoxes, 0, sizeof VS::Menu::textBoxes);
+    std::ranges::fill(VS::Menu::textBoxes, VS::Menu::TextBoxState{});
     std::memset(&VS::Menu::textBoxSelector, 0,
                 sizeof VS::Menu::textBoxSelector);
     std::memset(&VS::Battle::stringContext, 0,

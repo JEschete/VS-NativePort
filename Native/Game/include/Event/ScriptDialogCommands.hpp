@@ -19,7 +19,7 @@ namespace VS::Event {
 
 enum class DialogStringError { kIndex };
 
-[[nodiscard]] std::expected<std::span<const std::uint8_t>, DialogStringError>
+[[nodiscard]] std::expected<DialogLineView, DialogStringError>
 ResolveDialogString(const ScriptProgram& program, std::size_t index);
 
 // The text boxes a script can address (textBoxes) and the integers a

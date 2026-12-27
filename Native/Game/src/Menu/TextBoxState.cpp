@@ -195,6 +195,7 @@ std::uint32_t TextAnchor::Word() const {
 // src/BATTLE/BATTLE.PRG/5BF94.c:1082, 0x800C6BF0-0x800C6C8C): the non-null
 // branch.
 void StartTextBoxText(TextBox& box, TextBoxHost& host, const char* text) {
+  box.dialog = {};
   box.text = text;
   box.speed = kTextStartSpeed;
   box.opaque4 = 0;
@@ -339,6 +340,7 @@ std::optional<TextAnchor> TextBoxAnchor(
 // src/BATTLE/BATTLE.PRG/5BF94.c:4132, 0x800CCF08-0x800CD064). The text, printed
 // chunks, frame rectangle and speaker pause are left as they were.
 void InitTextBox(TextBox& box, const TextBoxLayout& layout) {
+  box.dialog = {};
   box.flags = TextBoxFlags::FromWord(
       (static_cast<std::uint32_t>(layout.flags) & kLayoutFlagsMask) |
       (static_cast<std::uint32_t>(kNoTextBoxSpeaker) << kSpeakerShift));

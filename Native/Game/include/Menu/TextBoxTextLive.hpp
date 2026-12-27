@@ -3,12 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 
 #include "Content/EquipmentDetail.hpp"
 #include "Content/NativeText.hpp"
+#include "Core/String/DialogText.hpp"
 
 namespace VS::Battle {
 struct NoticePages;
@@ -20,6 +22,8 @@ struct TextLayout;
 namespace VS::Menu {
 struct TextBoxState;
 
+void StartLiveDialogText(int box_id,
+                         std::shared_ptr<const Core::String::DialogText> line);
 void StartLiveNotice(Battle::NoticePages pages, bool targeting);
 void ShowLiveTargetSummary(Battle::NoticePages pages);
 void BindLiveNotice(Battle::NoticePages pages, bool targeting);

@@ -65,7 +65,7 @@ from its upstream consumer. Rules beyond them:
   `Content::GameTextCodec`'s `{token}` markup. A space is the word gap `FA 06`; a gap at either end stays
   `{spacing:6}`. An empty cell is an all-zero slot. The disc's 910 slots end in E7 with zero tails, so the text
   rebuilds every byte; a slot with a non-zero tail, a lone E7 or the space glyph `0x8F` is refused rather than
-  approximated. Localized string IDs remain #500.
+  approximated. These are import slots; live [enemy definitions](ENEMY_CATALOGS.md) reference the shared catalog.
 - Version 13 names each template's kind (0x00, the former `sub_type`) by `enemy-kinds.csv` id. The number is the
   actor's `subType`: a defeat sets its bestiary kill bit (`updateEnemyKills`), and the orbiting boss AI is kinds 172
   and 173 (`func_800E5A9C`, `func_800DE3E4`). A kind's id is the slug of its first named template's name (zone, then

@@ -11,11 +11,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/DataStore.hpp"
+#include "Content/DialogText.hpp"
 #include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/EventScriptLoading.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Event/ScriptProgram.hpp"
 #include "Input/Controller.hpp"
@@ -140,11 +142,9 @@ void CheckTextChanged(const event::ScriptProgram& original,
   REQUIRE(line.has_value());
   if (!line) return;
   CHECK(edited.dialog[index] != original.dialog[index]);
-  const auto encoded = Required(content::EncodeEventText(
+  const auto expected = Required(content::ParseDialogText(
       record.at("edits")[0].at("to").get<std::string>(), pointer));
-  CHECK(std::ranges::equal(*line, encoded, {}, {}, [](std::byte value) {
-    return std::to_integer<std::uint8_t>(value);
-  }));
+  CHECK(std::ranges::equal(*line, expected));
 }
 
 // The record's frame style in `edited` takes the script's shape.
@@ -224,6 +224,39 @@ void CheckRecordChanged(const event::ScriptProgram& original,
   }
 }
 
+void ApplyDialogEdit(content::EventDocument& edited, std::string_view pointer,
+                     const content::JsonDocument& record,
+                     const content::ImageFileReader& files) {
+  const auto& role = edited.script.text.at(IndexAfter(pointer, kText)).id;
+  const auto& edit = record.at("edits").at(0);
+  CHECK(edit.at("pointer") == "/strings/" + role);
+  const auto bytes = files(std::string(content::kSaveTextPath));
+  if (!bytes) FAIL("missing dialog catalog");
+  auto strings = Required(content::ParseJsonText(*bytes, edited.id));
+  auto& entry = strings.at("strings").at(role);
+  REQUIRE(entry == edit.at("from"));
+  entry = edit.at("to");
+  const auto catalog = Required(
+      content::ParseNativeStrings(Bytes(content::FormatJsonText(strings))));
+  REQUIRE(content::ResolveEventText(edited.script, &catalog, edited.id));
+}
+
+void CheckEditedDocument(const content::EventDocument& edited,
+                         content::JsonDocument& json,
+                         const content::RoomReferences* references,
+                         const content::ActionCatalog* actions) {
+  const auto valid = content::ValidateEventScript(edited.script, edited.id);
+  INFO((valid ? std::string() : valid.error()));
+  CHECK(valid.has_value());
+
+  // It writes back to the JSON its author wrote, less the informational
+  // label the labels pass adds.
+  const std::string written =
+      content::FormatEventDocument(edited, references, actions);
+  json.erase(std::string(content::kDisplayName));
+  CHECK(Required(content::ParseJsonText(Bytes(written), edited.id)) == json);
+}
+
 // The fixture's `record` edit of its event reads back, writes the author's
 // JSON and builds a program that differs in the record alone.
 void CheckColdReadEdit(const content::DataStore& store,
@@ -235,38 +268,35 @@ void CheckColdReadEdit(const content::DataStore& store,
   const auto pointer = record.at("record").get<std::string>();
   INFO(id << " " << pointer);
   const auto text = files(content::EventPath(id));
-  REQUIRE(text.has_value());
-  if (!text) return;
+  if (!text) FAIL("missing event document");
 
   // The unedited event reads as the game loads it.
-  const auto original =
+  auto original =
       Required(content::ParseEventDocument(*text, id, references, actions));
+  const auto* assets = store.SaveText();
+  if (!assets) FAIL("missing shared strings");
+  REQUIRE(content::ResolveEventText(original.script, &assets->catalog, id));
   const auto loaded = Required(content::LoadEventScript(store, id));
   CHECK(*loaded == original.script);
 
   content::JsonDocument json = Required(content::ParseJsonText(*text, id));
-  VS::test_support::ApplyColdReadJsonEdits(json, record);
+  if (!pointer.starts_with(kText)) {
+    VS::test_support::ApplyColdReadJsonEdits(json, record);
+  }
   const std::string edited_text = content::FormatJsonText(json);
-  const auto edited =
-      content::ParseEventDocument(Bytes(edited_text), id, references, actions);
-  INFO((edited ? std::string() : edited.error()));
-  REQUIRE(edited.has_value());
-  if (!edited) return;
-  CHECK(edited->script != original.script);
-  const auto valid = content::ValidateEventScript(edited->script, id);
-  INFO((valid ? std::string() : valid.error()));
-  CHECK(valid.has_value());
-
-  // It writes back to the JSON its author wrote, less the informational
-  // label the labels pass adds.
-  const std::string written =
-      content::FormatEventDocument(*edited, references, actions);
-  json.erase(std::string(content::kDisplayName));
-  CHECK(Required(content::ParseJsonText(Bytes(written), id)) == json);
+  auto edited = Required(
+      content::ParseEventDocument(Bytes(edited_text), id, references, actions));
+  if (pointer.starts_with(kText)) {
+    ApplyDialogEdit(edited, pointer, record, files);
+  } else {
+    REQUIRE(content::ResolveEventText(edited.script, &assets->catalog, id));
+  }
+  CHECK(edited.script != original.script);
+  CheckEditedDocument(edited, json, references, actions);
 
   const auto before = Required(event::MakeScriptProgram(original.script, id));
-  const auto after = Required(event::MakeScriptProgram(edited->script, id));
-  CheckRecordChanged(*before, *after, edited->script, record);
+  const auto after = Required(event::MakeScriptProgram(edited.script, id));
+  CheckRecordChanged(*before, *after, edited.script, record);
   CheckRestUnchanged(*before, *after, pointer);
 }
 

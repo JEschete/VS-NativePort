@@ -31,6 +31,7 @@
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Menu/TextBox.hpp"
+#include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -83,7 +84,6 @@ inline auto MutableOwners() {
       BytesOf(VS::Menu::Framework::SessionMenuMemory()),
       BytesOf(VS::Menu::Framework::SessionState().main_menu.cursor_color),
       BytesOf(VS::Menu::Framework::SessionState().main_menu.hide_menu),
-      BytesOf(VS::Menu::textBoxes),
       BytesOf(VS::Render::FrameScratchpad()),
       BytesOf(VS::Render::legacyPrimitiveBuffers),
       BytesOf(VS::Render::legacyOrderingTables),
@@ -99,12 +99,16 @@ inline std::vector<std::span<std::byte>> BorrowedOwners() {
   return owners;
 }
 
-inline std::vector<std::byte> SnapshotBorrowedInputs() {
+inline auto SnapshotBorrowedInputs() {
   std::vector<std::byte> result;
   for (const auto owner : BorrowedOwners()) {
     result.insert(result.end(), owner.begin(), owner.end());
   }
-  return result;
+  std::array<VS::Menu::TextBox, VS::Menu::kTextBoxCount> boxes;
+  for (std::size_t i = 0; i < boxes.size(); ++i) {
+    boxes[i] = VS::Menu::ReadLiveTextBox(i);
+  }
+  return std::pair{std::move(result), std::move(boxes)};
 }
 
 class SavedInputs {
@@ -119,6 +123,8 @@ class SavedInputs {
   SavedInputs& operator=(const SavedInputs&) = delete;
 
   void Restore() {
+    if (backups_.empty()) return;
+    std::ranges::copy(boxes_, VS::Menu::textBoxes);
     for (const auto& backup : backups_) {
       std::ranges::copy(backup.bytes, backup.owner.begin());
     }
@@ -131,6 +137,8 @@ class SavedInputs {
     std::vector<std::byte> bytes;
   };
   std::vector<Backup> backups_;
+  std::array<VS::Menu::TextBoxState, VS::Menu::kTextBoxCount> boxes_ =
+      std::to_array(VS::Menu::textBoxes);
 };
 
 inline std::vector<unsigned char> ReadImage(const char* path) {

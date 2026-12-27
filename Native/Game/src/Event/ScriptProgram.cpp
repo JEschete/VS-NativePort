@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "Content/DialogText.hpp"
+
 namespace VS::Event {
 namespace {
 
@@ -58,17 +60,11 @@ std::expected<void, std::string> AddText(const Content::EventScript& script,
                                          std::string_view where,
                                          ScriptProgram& program) {
   for (const Content::EventLine& line : script.text) {
-    const auto encoded = Content::EncodeEventText(line.markup, line.id);
-    if (!encoded) {
-      return std::unexpected(
-          std::format("{} line {}: {}", where, line.id, encoded.error()));
+    auto tokens = Content::ParseDialogText(line.markup, line.id);
+    if (!tokens) {
+      return std::unexpected(std::format("{}: {}", where, tokens.error()));
     }
-    std::vector<std::uint8_t> bytes;
-    bytes.reserve(encoded->size());
-    for (const std::byte value : *encoded) {
-      bytes.push_back(static_cast<std::uint8_t>(value));
-    }
-    program.dialog.push_back(std::move(bytes));
+    program.dialog.push_back(std::move(*tokens));
   }
   return {};
 }
@@ -121,10 +117,10 @@ MakeScriptProgram(const Content::EventScript& script, std::string_view where) {
   }
 }
 
-std::optional<std::span<const std::uint8_t>> ProgramDialogLine(
-    const ScriptProgram& program, std::size_t index) {
+std::optional<DialogLineView> ProgramDialogLine(const ScriptProgram& program,
+                                                std::size_t index) {
   if (index >= program.dialog.size()) return std::nullopt;
-  return std::span<const std::uint8_t>{program.dialog[index]};
+  return DialogLineView{program.dialog[index]};
 }
 
 const Menu::FrameDefinition* ProgramFrameStyle(const ScriptProgram& program,

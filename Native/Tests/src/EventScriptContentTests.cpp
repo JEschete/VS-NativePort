@@ -1,5 +1,7 @@
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -14,15 +16,19 @@
 #include "Content/AnimationSetRequests.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/DialogText.hpp"
 #include "Content/EffectPackages.hpp"
 #include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/EventScriptLoading.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/RoomReferences.hpp"
+#include "Content/VariableFont.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Core/Sha256.hpp"
+#include "Event/ScriptProgram.hpp"
 #include "Extract/EventScriptConversion.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -244,7 +250,78 @@ TEST_CASE("Committed event script schema matches the authoring contract",
   CHECK(schema == content::FormatEventScriptSchema());
 }
 
+TEST_CASE(
+    "Event dialogue preserves opaque operands without exposing raw markup",
+    "[event-script][dialog-text]") {
+  constexpr auto kId = "text.event.debug.example";
+  constexpr std::string_view kOriginal =
+      "{justify:toggle}{code:ED,33}{glyph:BB}{glyph:E0}{code:F6,EF}"
+      "{decimal:arg=2,digits=2}";
+  content::VariableFontAdvances widths{};
+  widths[0x33] = 8;
+  widths[0xBB] = widths[content::kVariableFontBankSize + 0xBB] = 12;
+  widths[0xE0] = 7;
+  content::EventScriptImport provenance;
+  const auto text = VS::test_support::Required(
+      content::ImportDialogLine(kOriginal, kId, widths, provenance));
+  CHECK(text ==
+        "{justify:toggle}{measure:8}{reveal-gap:advance=12,measure=12}"
+        "{reveal-gap:advance=0,measure=7}{decimal:frames,digits=2}");
+  const auto restored = VS::test_support::Required(
+      content::OriginalDialogLine(text, kId, provenance));
+  CHECK(restored == kOriginal);
+  CHECK(content::EncodeEventText(restored, kId) ==
+        content::EncodeEventText(kOriginal, kId));
+  const auto parsed =
+      VS::test_support::Required(content::ParseDialogText(text, kId));
+  REQUIRE(parsed.size() == 5);
+  CHECK(parsed.back() == VS::Core::String::DialogToken{
+                             .op = VS::Core::String::DialogOp::kDecimal,
+                             .value = 2,
+                             .digits = 2});
+  CHECK_FALSE(
+      content::OriginalDialogLine("no original markers", kId, provenance));
+}
+
+TEST_CASE(
+    "Dialog catalog validates positions and binds beyond the original spacing "
+    "field",
+    "[event-script][dialog-text]") {
+  constexpr auto kId = "text.event.lesson.example";
+  for (const auto bad : {"A{glyph:E0}", "A{code:ED,33}", "A{spacing:4x}",
+                         "A{decimal:score,digits=2}", "A{speaker-pause:999}"}) {
+    const auto refused = content::ParseDialogText(bad, kId);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().contains(kId));
+    CHECK(refused.error().contains("byte 1"));
+  }
+  auto doc = VS::test_support::Required(Load(Document()));
+  auto& line = doc.script.text.at(0);
+  line.id = kId;
+  line.markup.clear();
+  content::NativeTextCatalog catalog;
+  CHECK_FALSE(content::ResolveEventText(doc.script, &catalog, kId));
+  catalog.dialog[kId] = "A{spacing:256}B";
+  REQUIRE(content::ResolveEventText(doc.script, &catalog, kId));
+  auto program =
+      VS::test_support::Required(VS::Event::MakeScriptProgram(doc.script, kId));
+  CHECK(
+      program->dialog.at(0).at(1) ==
+      VS::Core::String::DialogToken{VS::Core::String::DialogOp::kSpacing, 256});
+  CHECK_FALSE(content::EncodeEventText(line.markup, kId));
+  CHECK_FALSE(content::FormatEventDocument(doc).contains("spacing:256"));
+}
+
 namespace {
+void CheckSharedLines(const content::EventScript& script) {
+  for (const auto& line : script.text) {
+    CAPTURE(line.id);
+    CHECK(line.Shared());
+    CHECK_FALSE(line.markup.contains("{glyph:"));
+    CHECK_FALSE(line.markup.contains("{code:"));
+  }
+}
+
 // Checks event `id`'s disc file `source_path` rebuilds byte for byte from its
 // script and import record.
 void CheckEventRebuilt(const content::DataStore& store,
@@ -278,6 +355,7 @@ TEST_CASE("Converted event scripts load and rebuild their disc files",
   if (manifest == nullptr) return;
   const auto files = content::DirectoryFileReader(store.Root());
   std::size_t events = 0;
+  std::size_t lines = 0;
   for (const auto& output : manifest->outputs) {
     if (output.converter != content::kEventScriptConverter.name) continue;
     const std::string id = output.id.substr(output.id.find('.') + 1);
@@ -287,10 +365,92 @@ TEST_CASE("Converted event scripts load and rebuild their disc files",
     REQUIRE(script);
     if (!script || id == content::kEventSubroutineId) continue;
     ++events;
+    CheckSharedLines(**script);
+    lines += (*script)->text.size();
     CheckEventRebuilt(store, files, output.source, id, **script);
   }
   CHECK(events == 101);
+  CHECK(lines == 761);
   CHECK(!content::LoadEventScript(store, "event-0999"));
+}
+
+TEST_CASE(
+    "Event conversion reloads the original unlock operations through the "
+    "action catalog",
+    "[event-script][extract][action-unlock]") {
+  using VS::test_support::Required;
+  const auto& store = ExtractedStore();
+  const auto references = Required(content::LoadEventReferences(store));
+  const auto file =
+      Required(VS::Extract::ReadSource(store.Root(), "EVENT/0081.EVT"));
+  const auto id = content::EventId(81);
+  const auto missing =
+      VS::Extract::ConvertEventFile(file, id, references.get());
+  REQUIRE_FALSE(missing);
+  CHECK(missing.error().contains("no action catalog"));
+  const auto converted = Required(VS::Extract::ConvertEventFile(
+      file, id, references.get(), store.Actions()));
+  const auto* operation = content::FindEventOpcode("run_special_operation");
+  if (!operation) FAIL("missing special operation");
+  std::vector<int> unlocks;
+  for (const auto& command : converted.document.script.instructions) {
+    if (command.opcode == operation->code &&
+        command.arguments[0] == content::kUnlockActionOperation) {
+      unlocks.push_back(command.arguments[1]);
+    }
+  }
+  CHECK(unlocks == std::vector<int>{22, 23, 28, 40, 43, 46});
+}
+
+TEST_CASE(
+    "Five seeded dialog catalog edits reach only their event program lines",
+    "[event-script][dialog-text][extract]") {
+  struct Edit {
+    int event;
+    std::size_t index;
+    std::string_view id;
+    std::string_view replacement;
+  };
+  constexpr std::array kEdits{
+      Edit{78, 0, "text.event.forest-witnesses.question-the-stench",
+           "What is that smell?"},
+      Edit{86, 10, "text.event.grissom-return.voices-demand-slaughter",
+           "I hear them again."},
+      Edit{504, 10, "text.event.debug-pursuit.back-to-menu",
+           "{glyph-cost:0}Return"},
+      Edit{78, 7, "text.event.forest-witnesses.blinded-by-dark",
+           "Too dark to see."},
+      Edit{47, 22, "text.event.wellspring-lesson.territorial-struggle",
+           "A fight over land."}};
+  const auto& store = ExtractedStore();
+  const auto files = content::DirectoryFileReader(store.Root());
+  const auto bytes = files(std::string(content::kSaveTextPath));
+  if (!bytes) FAIL("no shared catalog");
+  const auto original =
+      VS::test_support::Required(content::ParseJsonText(*bytes, "dialog"));
+  for (const auto& edit : kEdits) {
+    CAPTURE(edit.id);
+    const auto id = content::EventId(edit.event);
+    const auto before =
+        VS::test_support::Required(content::LoadEventScript(store, id));
+    auto script = *before;
+    REQUIRE(script.text.at(edit.index).id == edit.id);
+    auto json = original;
+    json.at("strings").at(edit.id) = edit.replacement;
+    const auto catalog = VS::test_support::Required(
+        content::ParseNativeStrings(Bytes(content::FormatJsonText(json))));
+    REQUIRE(content::ResolveEventText(script, &catalog, id));
+    const auto prior =
+        VS::test_support::Required(VS::Event::MakeScriptProgram(*before, id));
+    const auto edited =
+        VS::test_support::Required(VS::Event::MakeScriptProgram(script, id));
+    auto expected = prior->dialog;
+    expected.at(edit.index) = VS::test_support::Required(
+        content::ParseDialogText(edit.replacement, edit.id));
+    CHECK(edited->dialog != prior->dialog);
+    CHECK(edited->dialog == expected);
+    CHECK(edited->commands == prior->commands);
+  }
 }
 
 namespace {
@@ -546,32 +706,25 @@ TEST_CASE("Event splash references migrate source aliases to semantic artwork",
   CHECK(reloaded->script == loaded->script);
 }
 
-TEST_CASE("Native event scripts name unlocked actions by identity",
-          "[event-script][action-unlock]") {
-  VS::test_support::ActionRoot root;
-  const auto* store = content::DataStore::Get();
-  REQUIRE(store != nullptr);
-  const auto* stock = store->Actions();
-  REQUIRE(stock != nullptr);
-  auto actions = *stock;
-  constexpr std::size_t kRuntimeIndex = 70000;
-  actions.native_actions.resize(kRuntimeIndex - content::kActionCount + 1);
-  content::ActionRule native{};
-  native.id = "action.native-script";
-  native.name = "Native script action";
-  actions.native_actions.back() = native;
-  const auto runtime_index = actions.RuntimeIndex(native.id);
-  REQUIRE(runtime_index);
-  REQUIRE(*runtime_index > std::numeric_limits<std::uint16_t>::max());
-  CHECK(*runtime_index == static_cast<int>(kRuntimeIndex));
+namespace {
+void CheckOriginalActionNumber(const content::ActionCatalog& actions) {
+  const std::string legacy_text =
+      R"({"schema":"vs.event-script","schema_version":1,"id":"event.legacy-action","script":{"instructions":[{"op":"run_special_operation","operation":"unlock_action","argument":12},{"op":"finish_event"}]}})";
+  const auto legacy = content::ParseEventDocument(
+      Bytes(legacy_text), "legacy action", nullptr, &actions);
+  if (!legacy) FAIL(legacy.error());
+  CHECK(legacy->script.instructions.front().arguments[1] == 12);
+  CHECK(content::FormatEventDocument(*legacy, nullptr, &actions)
+            .find(R"("argument": 12)") != std::string::npos);
+}
 
-  const std::string text =
-      R"({"schema":"vs.event-script","schema_version":1,"id":"event.native-action","script":{"instructions":[{"op":"run_special_operation","operation":"unlock_action","argument":"action.native-script"},{"op":"finish_event"}]}})";
+void CheckNativeActionRoundTrip(const content::ActionCatalog& actions,
+                                const std::string& text, int runtime_index) {
   const auto parsed = content::ParseEventDocument(Bytes(text), "native action",
                                                   nullptr, &actions);
   if (!parsed) FAIL(parsed.error());
   const auto& unlock = parsed->script.instructions.front();
-  CHECK(unlock.arguments[1] == *runtime_index);
+  CHECK(unlock.arguments[1] == runtime_index);
 
   const std::string written =
       content::FormatEventDocument(*parsed, nullptr, &actions);
@@ -589,16 +742,10 @@ TEST_CASE("Native event scripts name unlocked actions by identity",
     CHECK(native_bytes.error().find("original 8-bit field") !=
           std::string::npos);
   }
+}
 
-  const std::string legacy_text =
-      R"({"schema":"vs.event-script","schema_version":1,"id":"event.legacy-action","script":{"instructions":[{"op":"run_special_operation","operation":"unlock_action","argument":12},{"op":"finish_event"}]}})";
-  const auto legacy = content::ParseEventDocument(
-      Bytes(legacy_text), "legacy action", nullptr, &actions);
-  if (!legacy) FAIL(legacy.error());
-  CHECK(legacy->script.instructions.front().arguments[1] == 12);
-  CHECK(content::FormatEventDocument(*legacy, nullptr, &actions)
-            .find(R"("argument": 12)") != std::string::npos);
-
+void CheckWrongActionOperation(const content::ActionCatalog& actions,
+                               const std::string& text) {
   const std::string wrong_operation =
       ReplacedOnce(text, "unlock_action", "force_skip");
   const auto refused = content::ParseEventDocument(
@@ -607,6 +754,34 @@ TEST_CASE("Native event scripts name unlocked actions by identity",
   if (!refused) {
     CHECK(refused.error().find("only for unlock_action") != std::string::npos);
   }
+}
+}  // namespace
+
+TEST_CASE("Native event scripts name unlocked actions by identity",
+          "[event-script][action-unlock]") {
+  VS::test_support::ActionRoot root;
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto* stock = store->Actions();
+  REQUIRE(stock != nullptr);
+  auto actions = *stock;
+  constexpr std::size_t kRuntimeIndex = 70000;
+  actions.native_actions.resize(kRuntimeIndex - content::kActionCount + 1);
+  content::ActionRule native{};
+  native.id = "action.native-script";
+  native.name = "Native script action";
+  actions.native_actions.back() = native;
+  const auto runtime_index = actions.RuntimeIndex(native.id);
+  REQUIRE(runtime_index);
+  if (!runtime_index) return;
+  REQUIRE(*runtime_index > std::numeric_limits<std::uint16_t>::max());
+  CHECK(*runtime_index == static_cast<int>(kRuntimeIndex));
+
+  const std::string text =
+      R"({"schema":"vs.event-script","schema_version":1,"id":"event.native-action","script":{"instructions":[{"op":"run_special_operation","operation":"unlock_action","argument":"action.native-script"},{"op":"finish_event"}]}})";
+  CheckNativeActionRoundTrip(actions, text, *runtime_index);
+  CheckOriginalActionNumber(actions);
+  CheckWrongActionOperation(actions, text);
 }
 
 TEST_CASE("Subroutine arguments stay numeric without an action catalog",

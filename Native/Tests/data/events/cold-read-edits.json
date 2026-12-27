@@ -55,9 +55,9 @@
       "record": "/script/text/8",
       "edits": [
         {
-          "pointer": "/script/text/8/markup",
-          "from": "{glyph-cost:0}MAP266{spacing:12}{glyph:BB}\"{glyph:CC}d{glyph:E0}{code:ED,68}{code:F0,48}",
-          "to": "{glyph-cost:0}ROOM266{spacing:12}{glyph:BB}\"{glyph:CC}d{glyph:E0}{code:ED,68}{code:F0,48}"
+          "pointer": "/strings/text.event.debug-encounters.battles-beginning-room",
+          "from": "{glyph-cost:0}MAP266{spacing:12}{reveal-gap:advance=12,measure=12}\"{reveal-gap:advance=0,measure=7}d{reveal-gap:advance=0,measure=8}",
+          "to": "{glyph-cost:0}ROOM266{spacing:12}{reveal-gap:advance=12,measure=12}\"{reveal-gap:advance=0,measure=7}d{reveal-gap:advance=0,measure=8}"
         }
       ]
     },
@@ -86,9 +86,9 @@
       "record": "/script/text/12",
       "edits": [
         {
-          "pointer": "/script/text/12/markup",
-          "from": "{glyph-cost:0}MAP282{code:F6,EB}173{spacing:12}{code:F0,22}{code:EF,78}{code:EE,EE}",
-          "to": "{glyph-cost:0}MAP282{code:F6,EB}173{spacing:24}{code:F0,22}{code:EF,78}{code:EE,EE}"
+          "pointer": "/strings/text.event.debug-story.traitors-parting",
+          "from": "{glyph-cost:0}MAP282173{spacing:12}",
+          "to": "{glyph-cost:0}MAP282173{spacing:24}"
         }
       ]
     },

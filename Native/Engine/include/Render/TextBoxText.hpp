@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 
+#include "Core/String/DialogText.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
@@ -72,6 +73,8 @@ struct TextBoxText {
   std::span<const InlineTextGlyph> item_name{};
   const TextLayout* instant_text = nullptr;
   bool wait_for_page = false;
+  // When present, read tokens instead of text, even for an empty page.
+  std::optional<std::span<const Core::String::DialogToken>> dialog{};
 };
 
 // What the progressive drawer reads from the frame.
@@ -87,7 +90,7 @@ inline constexpr std::uint16_t kTextBoxSkipSpeed = 0xFFFF;
 inline constexpr int kMaxProgressiveTextSteps = 0x10000;
 
 struct ProgressiveTextResult {
-  // Where the next page starts when the text reached a page break.
+  // Where the next page starts. Dialog offsets count tokens in kTextBoxString.
   std::optional<TextPosition> next_page;
   // Nonzero: the text sound to play for the glyphs revealed this frame.
   std::uint8_t sound = 0;

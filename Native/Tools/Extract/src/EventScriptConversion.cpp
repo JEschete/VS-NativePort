@@ -5,10 +5,13 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,12 +19,21 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
+#include "Content/ActionCategoryCatalog.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/DialogText.hpp"
 #include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/NativeText.hpp"
+#include "Content/TextFile.hpp"
+#include "Content/VariableFont.hpp"
 #include "Core/Log.hpp"
+#include "Extract/EventTextRoles.hpp"
 #include "Extract/NamedSources.hpp"
+#include "Extract/TextContribution.hpp"
+#include "Extract/VariableFontConversion.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -39,13 +51,35 @@ std::span<const std::byte> TextBytes(const std::string& text) {
   return std::as_bytes(std::span(text));
 }
 
+std::expected<std::unique_ptr<const Content::ActionCatalog>, std::string>
+EventActions(const std::filesystem::path& root,
+             const Content::ConversionManifest& manifest) {
+  if (!manifest.Find(Content::kActionOutputId)) return nullptr;
+  const auto read = [&root](std::string_view file) {
+    return Content::ReadTextFile(root / Platform::Utf8Path(file));
+  };
+  const auto category_csv = read(Content::kActionCategoriesPath);
+  if (!category_csv) return std::unexpected(category_csv.error());
+  const auto categories = Content::ParseActionCategoryCatalog(*category_csv);
+  if (!categories) return std::unexpected(categories.error());
+  const auto actions = read(Content::kActionsPath);
+  if (!actions) return std::unexpected(actions.error());
+  const auto hits = read(Content::kActionHitsPath);
+  if (!hits) return std::unexpected(hits.error());
+  auto catalog = Content::ParseActionCatalog(*actions, *hits, *categories);
+  if (!catalog) return std::unexpected(catalog.error());
+  return std::make_unique<const Content::ActionCatalog>(std::move(*catalog));
+}
+
 // The document must reload as the script it was written from.
 std::expected<void, std::string> CheckReload(
     const Content::EventDocument& document, std::string_view where,
-    const Content::RoomReferences* references) {
-  const std::string text = Content::FormatEventDocument(document, references);
+    const Content::RoomReferences* references,
+    const Content::ActionCatalog* actions = nullptr) {
+  const std::string text =
+      Content::FormatEventDocument(document, references, actions);
   auto reloaded =
-      Content::ParseEventDocument(TextBytes(text), where, references);
+      Content::ParseEventDocument(TextBytes(text), where, references, actions);
   if (!reloaded) return std::unexpected(reloaded.error());
   if (reloaded->id != document.id || reloaded->script != document.script) {
     return std::unexpected(
@@ -65,31 +99,135 @@ struct EventFiles {
 };
 
 EventFiles FilesOf(const ConvertedEvent& event,
-                   const Content::RoomReferences& references) {
-  return {Content::FormatEventDocument(event.document, &references),
+                   const Content::RoomReferences& references,
+                   const Content::ActionCatalog* actions) {
+  return {Content::FormatEventDocument(event.document, &references, actions),
           Content::FormatEventImport(event.document.id, event.import)};
 }
 
 using EventTexts = std::vector<std::pair<std::string, std::string>>;
+
+bool HasMetadata(const Content::JsonDocument& json) {
+  if (!json.is_structured()) return false;
+  if (json.contains(Content::kDisplayName)) return true;
+  for (const auto& value : json) {
+    if (HasMetadata(value)) return true;
+  }
+  return false;
+}
+
+std::string EditConflict(std::string_view path) {
+  return std::format(
+      "{}: conversion would replace authored edits; preserve "
+      "the edits or explicitly use --force",
+      path);
+}
+
+bool Missing(const std::filesystem::path& path) {
+  std::error_code error;
+  return !std::filesystem::exists(path, error) && !error;
+}
 
 // Whether writing `texts` under `root` loses no authored edit: every file
 // already holds its text, except that the event document may spell the same
 // `document` differently (a number an earlier converter wrote where this one
 // writes an id) and the schema is the converter's own.
 bool Unedited(const std::filesystem::path& root, const EventTexts& texts,
-              const Content::EventDocument& document,
-              const Content::RoomReferences& references) {
-  const std::string path = Content::EventPath(document.id);
+              std::string_view id, const Content::RoomReferences& references,
+              const Content::ActionCatalog* actions) {
+  const std::string path = Content::EventPath(id);
   return std::ranges::all_of(texts, [&](const auto& file) {
     if (file.first == Content::kEventScriptSchemaPath) return true;
-    const auto bytes = ReadFileBytes(root / Platform::Utf8Path(file.first));
+    const auto target = root / Platform::Utf8Path(file.first);
+    if (Missing(target)) return true;
+    const auto bytes = ReadFileBytes(target);
     if (!bytes) return false;
     if (std::ranges::equal(*bytes, TextBytes(file.second))) return true;
-    if (file.first != path) return false;
-    const auto read = Content::ParseEventDocument(*bytes, path, &references);
-    return read && read->id == document.id && read->origin == document.origin &&
-           read->script == document.script;
+    const auto json = Content::ParseJsonText(*bytes, file.first);
+    if (!json) return false;
+    if (file.first == Content::EventImportPath(id)) {
+      if (HasMetadata(*json)) return false;
+      const auto read = Content::ParseEventImport(*bytes, id, file.first);
+      const auto fresh =
+          Content::ParseEventImport(TextBytes(file.second), id, file.first);
+      return read && fresh && *read == *fresh;
+    }
+    if (file.first != path || !json->contains("script") ||
+        HasMetadata(json->at("script"))) {
+      return false;
+    }
+    const auto read =
+        Content::ParseEventDocument(*bytes, path, &references, actions);
+    const auto fresh = Content::ParseEventDocument(TextBytes(file.second), path,
+                                                   &references, actions);
+    return read && fresh && read->id == fresh->id &&
+           read->origin == fresh->origin && read->script == fresh->script;
   });
+}
+
+// A v6 document may have edited inline text. Accept only its original table
+// and indexing; prove all other fields, including author metadata and the
+// unpatched import, are replaceable before upgrading.
+using InlineDialog = std::vector<std::string>;
+
+std::expected<InlineDialog, std::string> ReadInlineDialog(
+    const std::filesystem::path& root, const ConvertedEvent& event,
+    std::span<const std::string_view> roles,
+    const Content::RoomReferences& references,
+    const Content::ActionCatalog* actions) {
+  const auto& document = event.document;
+  const std::string path = Content::EventPath(document.id);
+  const auto target = root / Platform::Utf8Path(path);
+  if (Missing(target)) return InlineDialog{};
+  const auto bytes = ReadFileBytes(target);
+  if (!bytes) return std::unexpected(bytes.error());
+  auto json = Content::ParseJsonText(*bytes, path);
+  if (!json) return std::unexpected(json.error());
+  if (!json->contains("script") || !json->at("script").contains("text")) {
+    return std::unexpected(path + ": missing dialog table");
+  }
+  auto& lines = json->at("script").at("text");
+  if (lines.is_array() && !lines.empty() && !lines.front().contains("markup")) {
+    // A migrated script can add or reorder references without changing
+    // which roles the original EVT contributed.
+    if (auto current =
+            Content::ParseEventDocument(*bytes, path, &references, actions);
+        !current) {
+      return std::unexpected(current.error());
+    }
+    return InlineDialog{};
+  }
+  if (!lines.is_array() || lines.empty() || lines.size() != roles.size()) {
+    return std::unexpected(path + ": dialog table size changed");
+  }
+  InlineDialog authored;
+  for (std::size_t index = 0; index < lines.size(); ++index) {
+    auto& line = lines.at(index);
+    const auto& source = document.script.text.at(index);
+    if (!line.contains("id") || line.at("id") != source.id ||
+        !line.contains("markup")) {
+      return std::unexpected(std::format(
+          "{}: expected dialog role '{}' at index {}", path, source.id, index));
+    }
+    auto& markup = line.at("markup");
+    if (!markup.is_string()) return std::unexpected(EditConflict(path));
+    authored.push_back(markup.get<std::string>());
+    markup = source.markup;
+  }
+  const auto normalized = Content::FormatJsonText(*json);
+  const auto original = Content::ParseEventDocument(TextBytes(normalized), path,
+                                                    &references, actions);
+  if (!original || HasMetadata(json->at("script")) ||
+      original->id != document.id || original->origin != document.origin ||
+      original->script != document.script) {
+    return std::unexpected(EditConflict(path));
+  }
+  const auto import = Content::EventImportPath(document.id);
+  const auto raw = Content::FormatEventImport(document.id, event.import);
+  if (!Unedited(root, {{import, raw}}, document.id, references, actions)) {
+    return std::unexpected(EditConflict(import));
+  }
+  return authored;
 }
 
 // Each output this run records, reusing the previous one when its source,
@@ -98,18 +236,33 @@ struct EventOutputs {
   const std::filesystem::path& root;
   const Content::ConversionManifest& previous;
   const Content::RoomReferences& references;
+  const Content::ActionCatalog* actions;
   ConverterBatch& batch;
   bool force = false;
 
   // Whether the output's files must be written; it is recorded either way.
   // Unedited files are replaced even when the output's source or
   // dependencies changed: no authored edit is lost.
-  std::expected<bool, std::string> Add(
-      Content::ConversionOutput output, const EventTexts& texts,
-      const Content::EventDocument& document) const {
-    return RecordAuthoringOutput(
-        previous, root, batch, std::move(output),
-        force || Unedited(root, texts, document, references));
+  std::expected<bool, std::string> Add(Content::ConversionOutput output,
+                                       const EventTexts& texts,
+                                       std::string_view id,
+                                       bool upgrading) const {
+    if (upgrading) {
+      // A matching manifest alone cannot prove this is a shared-role file.
+      if (auto owned = CheckAuthoringOwnership(previous, root, output, true);
+          !owned) {
+        return std::unexpected(owned.error());
+      }
+      batch.outputs.push_back(std::move(output));
+      return true;
+    }
+    const bool safe = force || Unedited(root, texts, id, references, actions);
+    auto write =
+        RecordAuthoringOutput(previous, root, batch, std::move(output), safe);
+    if (write && *write && !safe) {
+      return std::unexpected(EditConflict(Content::EventPath(id)));
+    }
+    return write;
   }
 };
 
@@ -140,19 +293,50 @@ struct EventRecorder {
 
   std::expected<void, std::string> Add(const ConvertedEvent& event,
                                        Content::ConversionOutput output,
-                                       const EventTexts& extra) const {
+                                       const EventTexts& extra,
+                                       bool upgrading = false) const {
     const std::string& id = event.document.id;
-    auto files = FilesOf(event, references);
+    auto files = FilesOf(event, references, outputs.actions);
     auto json = Content::ParseJsonText(TextBytes(files.document),
                                        Content::EventPath(id));
     if (!json) return std::unexpected(json.error());
+    const auto target =
+        outputs.root / Platform::Utf8Path(Content::EventPath(id));
+    if (!outputs.force && !Missing(target)) {
+      const auto bytes = ReadFileBytes(target);
+      if (!bytes) return std::unexpected(bytes.error());
+      const auto previous =
+          Content::ParseJsonText(*bytes, Content::EventPath(id));
+      if (!previous) return std::unexpected(previous.error());
+      if (const auto label = previous->find(Content::kDisplayName);
+          label != previous->end()) {
+        if (!label->is_string()) {
+          return std::unexpected(EditConflict(Content::EventPath(id)));
+        }
+        Content::JsonDocument labeled = {
+            {std::string(Content::kDisplayName), *label}};
+        labeled.update(*json);
+        files.document = Content::FormatJsonText(labeled) + "\n";
+      }
+    }
     auto dependencies = sources.DependenciesOf(*json, id, hashes);
     if (!dependencies) return std::unexpected(dependencies.error());
+    for (const auto& dependency : output.dependencies) {
+      const auto at =
+          std::ranges::lower_bound(*dependencies, dependency.source, {},
+                                   &Content::SourceDependency::source);
+      if (at == dependencies->end() || at->source != dependency.source) {
+        dependencies->insert(at, dependency);
+      } else if (*at != dependency) {
+        return std::unexpected(dependency.source +
+                               ": inconsistent event dependency hashes");
+      }
+    }
     output.dependencies = *std::move(dependencies);
     EventTexts written{{Content::EventPath(id), std::move(files.document)},
                        {Content::EventImportPath(id), std::move(files.import)}};
     written.insert(written.end(), extra.begin(), extra.end());
-    auto write = outputs.Add(std::move(output), written, event.document);
+    auto write = outputs.Add(std::move(output), written, id, upgrading);
     if (!write) return std::unexpected(write.error());
     if (!*write) {
       ++report.unchanged;
@@ -184,7 +368,8 @@ std::optional<std::uint32_t> EventFileNumber(std::string_view path) {
 
 std::expected<ConvertedEvent, std::string> ConvertEventFile(
     const SourceFile& file, std::string_view id,
-    const Content::RoomReferences* references) {
+    const Content::RoomReferences* references,
+    const Content::ActionCatalog* actions) {
   auto decoded = Content::DecodeEventScriptBytes(file.bytes, file.path);
   if (!decoded) return std::unexpected(decoded.error());
   auto rebuilt = Content::EncodeEventScriptBytes(decoded->script,
@@ -200,7 +385,8 @@ std::expected<ConvertedEvent, std::string> ConvertEventFile(
                                                  .source_sha256 = HashOf(file)},
                    .script = std::move(decoded->script)},
       .import = std::move(decoded->import)};
-  if (auto reloaded = CheckReload(event.document, file.path, references);
+  if (auto reloaded =
+          CheckReload(event.document, file.path, references, actions);
       !reloaded) {
     return std::unexpected(reloaded.error());
   }
@@ -246,14 +432,166 @@ std::expected<ConvertedEvent, std::string> ConvertEventSubroutine(
 }
 
 namespace {
+struct DialogMetrics {
+  Content::SourceDependency source;
+  std::vector<std::uint16_t> widths;
+};
+
+bool NeedsWidths(std::string_view markup) {
+  for (auto at = markup.find('{'); at != std::string_view::npos;
+       at = markup.find('{', at + 1)) {
+    const auto token = markup.substr(at);
+    if (token.starts_with("{{")) {
+      ++at;
+    } else if (token.starts_with("{glyph:") || token.starts_with("{code:")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+struct EventDialog {
+  DialogMetrics metrics;
+  std::vector<TextContribution> owners;
+  std::set<std::string> edits;
+
+  // Derive provenance solely from the original. A retained v6 edit affects
+  // the catalog value, never the reconstruction of the source event.
+  std::expected<void, std::string> Import(
+      Content::EventLine& line, std::string_view role,
+      const std::string* authored, Content::EventScriptImport& provenance,
+      TextContribution& owner) {
+    if (!role.starts_with(owner.prefix) || role.size() == owner.prefix.size() ||
+        !Content::IsContentId(role) || owner.strings.contains(role)) {
+      return std::unexpected(
+          std::format("{}: invalid or duplicate event dialog role '{}'",
+                      owner.owner, role));
+    }
+    const bool original_metrics = NeedsWidths(line.markup);
+    const bool edited = authored != nullptr && *authored != line.markup;
+    if ((original_metrics || (edited && NeedsWidths(*authored))) &&
+        metrics.widths.empty()) {
+      return std::unexpected(
+          std::format("{}: missing variable advances from {}", role,
+                      Content::kEventSubroutineSource));
+    }
+    if (original_metrics && owner.dependencies.empty()) {
+      owner.dependencies.push_back(metrics.source);
+    }
+    auto imported = Content::ImportDialogLine(line.markup, role, metrics.widths,
+                                              provenance);
+    if (!imported) return std::unexpected(imported.error());
+    line.id = role;
+    line.markup = std::move(*imported);
+    if (!edited) {
+      owner.strings[line.id] = line.markup;
+      return {};
+    }
+    Content::EventScriptImport ignored;
+    auto migrated =
+        Content::ImportDialogLine(*authored, role, metrics.widths, ignored);
+    if (!migrated) return std::unexpected(migrated.error());
+    edits.insert(line.id);
+    owner.strings[line.id] = std::move(*migrated);
+    return {};
+  }
+
+  // True when rewriting an inline document, even if the manifest looked
+  // current. A textless event (including a scratch script) needs no catalog.
+  std::expected<bool, std::string> Prepare(std::uint32_t number,
+                                           const SourceFile& file,
+                                           const EventOutputs& outputs,
+                                           ConvertedEvent& event,
+                                           Content::ConversionOutput& output) {
+    auto& script = event.document.script;
+    if (script.text.empty()) return false;
+    const auto roles = EventTextRoles(static_cast<int>(number));
+    if (roles.size() != script.text.size()) {
+      return std::unexpected(
+          std::format("{}: expected {} dialog roles, found {}", file.path,
+                      script.text.size(), roles.size()));
+    }
+    const auto prefix = roles.front().substr(0, roles.front().rfind('.'));
+    if (!prefix.starts_with("text.event.") || prefix == "text.event.") {
+      return std::unexpected(file.path + ": missing event scene name");
+    }
+    InlineDialog authored;
+    if (!outputs.force) {
+      auto prior = ReadInlineDialog(outputs.root, event, roles,
+                                    outputs.references, outputs.actions);
+      if (!prior) return std::unexpected(prior.error());
+      authored = std::move(*prior);
+    }
+    TextContribution owner{
+        .owner = std::string(prefix.substr(std::string_view("text.").size())),
+        .prefix = std::string(prefix) + ".",
+        .source = {file.path, output.source_sha256},
+        .strings = Content::JsonDocument::object()};
+    for (std::size_t index = 0; index < roles.size(); ++index) {
+      const auto* edit = authored.empty() ? nullptr : &authored.at(index);
+      if (auto line = Import(script.text.at(index), roles[index], edit,
+                             event.import, owner);
+          !line) {
+        return std::unexpected(line.error());
+      }
+    }
+    auto rebuilt =
+        Content::EncodeEventScriptBytes(script, &event.import, file.path);
+    if (!rebuilt) return std::unexpected(rebuilt.error());
+    if (*rebuilt != file.bytes) {
+      return std::unexpected(file.path +
+                             ": shared dialog and import do not rebuild it");
+    }
+    output.dependencies = owner.dependencies;
+    owners.push_back(std::move(owner));
+    return !authored.empty();
+  }
+
+  // The catalog writer retains existing values under unchanged ownership.
+  // A missing role or a competing v6 edit must not silently disappear.
+  std::expected<void, std::string> CheckCatalog(
+      const PreparedTextContribution& prepared) const {
+    const auto catalog = Content::ParseJsonText(
+        TextBytes(prepared.catalog_json), Content::kSaveTextPath);
+    if (!catalog) return std::unexpected(catalog.error());
+    const auto& strings = catalog->at("strings");
+    for (const auto& owner : owners) {
+      for (const auto& item : owner.strings.items()) {
+        const auto found = strings.find(item.key());
+        if (found == strings.end() || !found->is_string()) {
+          return std::unexpected(item.key() + ": missing shared event text");
+        }
+        if (edits.contains(item.key()) && *found != item.value()) {
+          return std::unexpected(EditConflict(item.key()));
+        }
+      }
+    }
+    return {};
+  }
+};
+
 // BATTLE.PRG's built-in subroutine, which also publishes the event script
-// schema.
+// schema. Keep its original advances once, not the editable font metrics.
 std::expected<void, std::string> AddEventSubroutine(
-    const std::filesystem::path& root, const EventRecorder& recorder) {
+    const std::filesystem::path& root, const EventRecorder& recorder,
+    DialogMetrics& metrics) {
   auto battle = ReadSource(root, Content::kEventSubroutineSource);
   if (!battle) return std::unexpected(battle.error());
   auto event = ConvertEventSubroutine(*battle, &recorder.references);
   if (!event) return std::unexpected(event.error());
+  if (battle->bytes.size() >= kVariableMetricsOffset + kVariableMetricsBytes) {
+    const auto advances =
+        std::span(battle->bytes)
+            .subspan(kVariableMetricsOffset, Content::kVariableFontSlots);
+    if (!event->document.origin) {
+      return std::unexpected(battle->path + ": missing subroutine source");
+    }
+    metrics.source = {battle->path, event->document.origin->source_sha256};
+    metrics.widths.resize(advances.size());
+    std::ranges::transform(advances, metrics.widths.begin(), [](std::byte b) {
+      return std::to_integer<std::uint16_t>(b);
+    });
+  }
   const EventTexts schema{{std::string(Content::kEventScriptSchemaPath),
                            Content::FormatEventScriptSchema()}};
   const auto id = Content::kEventSubroutineId;
@@ -269,6 +607,39 @@ std::expected<void, std::string> AddEventSubroutine(
                            Content::kEventSubroutineOffset)),
       schema);
 }
+
+std::expected<std::size_t, std::string> PublishEvents(
+    const EventOutputs& outputs, const EventTexts& texts,
+    const EventDialog& dialog) {
+  std::vector<OutputBytes> files;
+  for (const auto& [name, text] : texts) {
+    files.push_back({name, TextBytes(text)});
+  }
+  if (dialog.owners.empty()) {
+    return PublishPreparedBatches(outputs.root, outputs.previous,
+                                  std::span(&outputs.batch, 1), files);
+  }
+  auto shared = PrepareTextContributions(outputs.root, outputs.previous,
+                                         dialog.owners, outputs.force);
+  if (!shared) return std::unexpected(shared.error());
+  // The shared registration changes when a new owner is added, but the
+  // event converter must never adopt another converter's files.
+  for (const auto& output : shared->batch.outputs) {
+    if (auto owned = CheckAuthoringOwnership(outputs.previous, outputs.root,
+                                             output, true);
+        !owned) {
+      return std::unexpected(owned.error());
+    }
+  }
+  if (auto valid = dialog.CheckCatalog(*shared); !valid) {
+    return std::unexpected(valid.error());
+  }
+  for (const auto& file : shared->files) {
+    files.push_back({file.name, file.bytes});
+  }
+  const std::array batches{std::move(outputs.batch), std::move(shared->batch)};
+  return PublishPreparedBatches(outputs.root, outputs.previous, batches, files);
+}
 }  // namespace
 
 std::expected<TableConversionReport, std::string> ConvertDiscEvents(
@@ -277,17 +648,30 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
   if (!start) return std::unexpected(start.error());
   const auto references = Content::ReadEventReferences(root);
   if (!references) return std::unexpected(references.error());
+  const auto actions = EventActions(root, start->previous);
+  if (!actions) return std::unexpected(actions.error());
   const auto sources = ReadEventSources(root, start->previous);
   if (!sources) return std::unexpected(sources.error());
   SourceHashes hashes(root);
   auto batch = StartBatch(start->previous, Content::kEventScriptConverter.name,
                           Content::kEventScriptConverter.version, force);
-  const EventOutputs outputs{root, start->previous, *references, batch, force};
+  const EventOutputs outputs{root,           start->previous, *references,
+                             actions->get(), batch,           force};
   TableConversionReport report;
   EventTexts texts;
   std::size_t placeholders = 0;
   const EventRecorder recorder{outputs, *references, *sources,
                                hashes,  report,      texts};
+  EventDialog dialog;
+  const auto battle_entry =
+      std::ranges::find(start->entries, Content::kEventSubroutineSource,
+                        &Content::DataStore::Entry::path);
+  if (battle_entry != start->entries.end()) {
+    if (auto added = AddEventSubroutine(root, recorder, dialog.metrics);
+        !added) {
+      return std::unexpected(added.error());
+    }
+  }
   for (const auto& entry : start->entries) {
     const auto number = EventFileNumber(entry.path);
     if (!number) continue;
@@ -301,31 +685,19 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
       continue;
     }
     const std::string id = Content::EventId(*number);
-    auto event = ConvertEventFile(*file, id, &*references);
+    auto event = ConvertEventFile(*file, id, &*references, actions->get());
     if (!event) return std::unexpected(event.error());
-    auto added = recorder.Add(
-        *event,
-        OutputOf(id, *file,
-                 {Content::EventPath(id), Content::EventImportPath(id)},
-                 "Event script: instructions, dialog text, frame styles and "
-                 "vibration patterns. Reserved bits, gaps and padding are "
-                 "kept offline in the import."),
-        {});
+    auto output = OutputOf(
+        id, *file, {Content::EventPath(id), Content::EventImportPath(id)},
+        "Event script: instructions, dialog roles, frame styles and vibration "
+        "patterns. Reserved bits, dialog operands, gaps and padding stay "
+        "offline in the import.");
+    auto upgrading = dialog.Prepare(*number, *file, outputs, *event, output);
+    if (!upgrading) return std::unexpected(upgrading.error());
+    auto added = recorder.Add(*event, std::move(output), {}, *upgrading);
     if (!added) return std::unexpected(added.error());
   }
-  const auto battle_entry =
-      std::ranges::find(start->entries, Content::kEventSubroutineSource,
-                        &Content::DataStore::Entry::path);
-  if (battle_entry != start->entries.end()) {
-    if (auto added = AddEventSubroutine(root, recorder); !added) {
-      return std::unexpected(added.error());
-    }
-  }
-  if (auto written = WriteTextFiles(root, texts); !written) {
-    return std::unexpected(written.error());
-  }
-  const std::array batches{batch};
-  auto published = PublishBatches(root, start->previous, batches);
+  auto published = PublishEvents(outputs, texts, dialog);
   if (!published) return std::unexpected(published.error());
   report.removed = *published;
   Core::LogInfo("extract",

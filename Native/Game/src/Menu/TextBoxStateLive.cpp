@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,6 +18,7 @@
 #include "Actors/TextureAnimationLive.hpp"
 #include "Battle/TextBoxes.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Core/String/DialogText.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/ManualScreen.hpp"
 #include "Menu/Sounds.hpp"
@@ -106,6 +108,7 @@ TextBox ReadLiveTextBox(std::size_t index) {
       .frame_height = live.frame_height,
       .speaker_pause = live.speaker_pause,
       .speaker_animation = live.speaker_animation,
+      .dialog = live.dialog,
   };
 }
 
@@ -137,6 +140,7 @@ void WriteLiveTextBox(std::size_t index, const TextBox& box) {
   live.frame_height = box.frame_height;
   live.speaker_pause = box.speaker_pause;
   live.speaker_animation = box.speaker_animation;
+  live.dialog = box.dialog;
 }
 
 TextBoxSelector ReadLiveTextBoxSelector() {
@@ -166,6 +170,19 @@ int SetLiveTextBoxText(int box_id, char* text) {
   const int result = SetTextBoxText(box, host, text);
   WriteLiveTextBox(*index, box);
   return result;
+}
+
+void StartLiveDialogText(int box_id,
+                         std::shared_ptr<const Core::String::DialogText> line) {
+  const auto index = LiveIndex(box_id, "StartDialogText");
+  if (!index) return;
+  if (*index == kInformationTextBox) ClearLiveInformationItem();
+  if (*index == manual::kPageTextBox) ClearLivePageText();
+  LiveTextBoxHost host;
+  auto box = ReadLiveTextBox(*index);
+  StartTextBoxText(box, host, nullptr);
+  box.dialog.line = std::move(line);
+  WriteLiveTextBox(*index, box);
 }
 
 void StartLivePageText(Render::TextLayout layout, PageTextSource source) {
@@ -220,6 +237,7 @@ void ShowBoundInformation(bool visible) {
     box.flags.speaker_texture = kNoTextBoxSpeaker;
     StartTextBoxText(box, host, nullptr);
   } else {
+    box.dialog = {};
     box.text = nullptr;
     box.speed = 0;
     box.flags.done = true;

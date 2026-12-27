@@ -460,6 +460,15 @@ std::expected<std::vector<EventLine>, std::string> TextOf(
     }
     auto id = line.String("id");
     if (!id) return std::unexpected(id.error());
+    if (id->starts_with("text.event.")) {
+      if (!IsContentId(*id) || line.Find("markup")) {
+        return std::unexpected(
+            std::format("{}: invalid shared dialog reference '{}'",
+                        members.Where("text"), *id));
+      }
+      text.push_back({.id = std::move(*id), .markup = {}});
+      continue;
+    }
     auto markup = line.String("markup");
     if (!markup) return std::unexpected(markup.error());
     text.push_back({.id = std::move(*id), .markup = std::move(*markup)});
@@ -739,7 +748,9 @@ JsonDocument EventScriptJson(const EventScript& script,
   if (!script.text.empty()) {
     Json text = Json::array();
     for (const EventLine& line : script.text) {
-      text.push_back({{"id", line.id}, {"markup", line.markup}});
+      Json entry = {{"id", line.id}};
+      if (!line.Shared()) entry["markup"] = line.markup;
+      text.push_back(std::move(entry));
     }
     json["text"] = std::move(text);
   }
@@ -855,13 +866,23 @@ JsonDocument EventScriptImportJson(const EventScriptImport& import) {
   for (const EventBytePatch& patch : import.patches) {
     patches.push_back(Json::array({patch.offset, patch.bits}));
   }
-  return {{"bytes", import.bytes}, {"patches", std::move(patches)}};
+  Json result = {{"bytes", import.bytes}, {"patches", std::move(patches)}};
+  if (!import.dialog.empty()) {
+    auto& operations = result["dialog"] = Json::array();
+    for (const auto& patch : import.dialog) {
+      operations.push_back({{"id", patch.id},
+                            {"markup_byte", patch.offset},
+                            {"original", patch.original},
+                            {"native", patch.native}});
+    }
+  }
+  return result;
 }
 
 std::expected<EventScriptImport, std::string> EventScriptImportOf(
     const JsonDocument& json, std::string_view where) {
   const JsonMembers members(json, std::string(where));
-  if (auto only = members.Only({"bytes", "patches"}); !only) {
+  if (auto only = members.Only({"bytes", "patches", "dialog"}); !only) {
     return std::unexpected(only.error());
   }
   EventScriptImport import;
@@ -892,6 +913,30 @@ std::expected<EventScriptImport, std::string> EventScriptImportOf(
     }
     import.patches.push_back(
         {.offset = static_cast<std::uint32_t>(*offset), .bits = *bits});
+  }
+  if (const auto* dialog = members.Find("dialog")) {
+    if (!dialog->is_array())
+      return std::unexpected(members.Where("dialog") + " must be an array");
+    for (const auto& entry : *dialog) {
+      const JsonMembers patch(entry, members.Where("dialog"));
+      auto id = patch.String("id");
+      auto offset = patch.Unsigned("markup_byte",
+                                   std::numeric_limits<std::uint32_t>::max());
+      auto original = patch.String("original");
+      auto native = patch.String("native");
+      if (!patch.Only({"id", "markup_byte", "original", "native"}) || !id ||
+          !id->starts_with("text.event.") || !offset || !original || !native ||
+          !(original->starts_with("{code:") ||
+            original->starts_with("{glyph:") ||
+            original->starts_with("{decimal:arg=")) ||
+          original->find('}') != original->size() - 1) {
+        return std::unexpected(members.Where("dialog") +
+                               ": invalid original dialog operand");
+      }
+      import.dialog.push_back({std::move(*id),
+                               static_cast<std::size_t>(*offset),
+                               std::move(*original), std::move(*native)});
+    }
   }
   return import;
 }
@@ -1092,17 +1137,20 @@ Json NumberedSchema(std::size_t first, std::size_t count,
 }
 
 Json ScriptSchema() {
-  const Json line = {{"type", "object"},
-                     {"additionalProperties", false},
-                     {"required", {"id", "markup"}},
-                     {"properties",
-                      {{"id", {{"$ref", "#/$defs/line_id"}}},
-                       {"markup",
-                        {{"type", "string"},
-                         {"description",
-                          "game text markup; {glyph:XX} is a glyph with no "
-                          "English identity and {code:XX} or {code:XX,YY} a "
-                          "control without a name (hexadecimal bytes)"}}}}}};
+  const Json shared = {{"type", "string"},
+                       {"pattern", "^text[.]event[.][a-z0-9._-]+$"}};
+  const Json line = {
+      {"type", "object"},
+      {"additionalProperties", false},
+      {"required", {"id"}},
+      {"properties",
+       {{"id", {{"$ref", "#/$defs/line_id"}}},
+        {"markup",
+         {{"type", "string"},
+          {"description", "Inline room or authored script markup"}}}}},
+      {"if", {{"properties", {{"id", shared}}}}},
+      {"then", {{"not", {{"required", {"markup"}}}}}},
+      {"else", {{"required", {"markup"}}}}};
   return {{"type", "object"},
           {"additionalProperties", false},
           {"required", {"instructions"}},
@@ -1137,8 +1185,9 @@ std::string FormatEventScriptSchema() {
   schema["title"] = "Event script";
   schema["description"] =
       "A cutscene or room script the event VM runs: instructions with named "
-      "operations and arguments, labels for branch targets, dialog lines as "
-      "text markup, and the text box frame shapes and vibration patterns the "
+      "operations and arguments, labels for branch targets, dialog by shared "
+      "text ID or inline script markup, and the text box frame shapes and "
+      "vibration patterns the "
       "script uses. The last instruction ends the event.";
   schema["type"] = "object";
   schema["additionalProperties"] = false;

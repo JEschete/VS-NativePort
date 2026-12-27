@@ -15,6 +15,7 @@
 
 #include "Content/AssetCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/DialogText.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeTextJson.hpp"
 
@@ -370,6 +371,14 @@ std::expected<NativeTextCatalog, std::string> ParseNativeStrings(
   for (const auto& [id, value] : (**strings).items()) {
     if (!id.starts_with("text.") || !Name(id) || !value.is_string()) {
       return std::unexpected(id + ": expected semantic text ID and string");
+    }
+    if (id.starts_with("text.event.")) {
+      const auto& markup = value.get_ref<const std::string&>();
+      if (auto tokens = ParseDialogText(markup, id); !tokens) {
+        return std::unexpected(tokens.error());
+      }
+      catalog.dialog.emplace(id, markup);
+      continue;
     }
     auto text = ParseNativeText(value.get_ref<const std::string&>(), id);
     if (!text) return std::unexpected(text.error());

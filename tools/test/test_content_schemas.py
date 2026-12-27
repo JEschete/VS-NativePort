@@ -1925,6 +1925,9 @@ class EventScriptSchemaTests(SchemaChecks, unittest.TestCase):
                 "op"
             ),
             "a line without markup": lambda d: script(d)["text"][0].pop("markup"),
+            "a duplicated shared value": lambda d: script(d)["text"][0].update(
+                id="text.event.opening.warning"
+            ),
             "a ninth vibration pattern": lambda d: script(d)["vibrations"].update(
                 {"8": script(d)["vibrations"]["0"]}
             ),
@@ -1932,6 +1935,13 @@ class EventScriptSchemaTests(SchemaChecks, unittest.TestCase):
                 "large_motor"
             ].update(end_level=256),
         }
+
+    def test_shared_dialogue_is_a_reference_not_a_second_copy(self) -> None:
+        document = copy.deepcopy(self.sample)
+        role = "text.event.opening.warning"
+        document["script"]["text"][0] = {"id": role}
+        document["script"]["instructions"][1]["text"] = role
+        self.assertEqual(self.errors(document), [])
 
     def test_more_instructions_than_the_original_file_holds_are_valid(
         self,
@@ -2073,6 +2083,17 @@ class EventColdReadTests(unittest.TestCase):
             with self.subTest(record["event"], record=record["record"]):
                 document = load(EXTRACTED_EVENTS / f"{record['event']}.json")
                 before = copy.deepcopy(at_pointer(document, record["record"]))
+                if record["kind"] == "line":
+                    strings = load(EXTRACTED_EVENTS.parent / "text" / "strings.en.json")
+                    self.assertEqual(set(before), {"id"})
+                    for edit in record["edits"]:
+                        self.assertEqual(edit["pointer"], "/strings/" + before["id"])
+                        self.assertEqual(at_pointer(strings, edit["pointer"]), edit["from"])
+                        self.assertNotEqual(edit["from"], edit["to"])
+                        set_at_pointer(strings, edit["pointer"], edit["to"])
+                    schema_validator("strings.schema.json").validate(strings)
+                    self.validator.validate(document)
+                    continue
                 for edit in record["edits"]:
                     self.assertTrue(edit["pointer"].startswith(record["record"] + "/"))
                     self.assertEqual(at_pointer(document, edit["pointer"]), edit["from"])

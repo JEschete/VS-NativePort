@@ -46,6 +46,21 @@ struct EncodedTextArguments {
       strings{};
 };
 
+// Integer glyphs shared by dialog drawing and encoded formatting. A count of
+// zero prints significant digits. Wrapped decimal division can yield negative
+// remainders; only the encoded writer narrows these to bytes.
+class IntegerGlyphs {
+ public:
+  IntegerGlyphs(std::int32_t value, bool hex, std::uint8_t digits) noexcept;
+  [[nodiscard]] std::optional<std::int32_t> Next() noexcept;
+
+ private:
+  std::int32_t integer_;
+  std::int32_t divisor_ = 0;
+  bool hex_;
+  bool minus_;
+};
+
 // A minus sign and at most ten digits.
 inline constexpr std::size_t kMaxEncodedIntegerBytes = 11;
 

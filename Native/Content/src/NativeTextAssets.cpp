@@ -101,6 +101,9 @@ std::expected<NativeTextAssets, std::string> LoadAssets(
       return std::unexpected("text layer: mismatched font reference");
     }
     catalog->scale = layer->scale;
+    for (auto& [id, value] : layer->dialog) {
+      catalog->dialog.insert_or_assign(id, std::move(value));
+    }
     for (auto& [id, value] : layer->strings) {
       catalog->strings.insert_or_assign(id, std::move(value));
     }

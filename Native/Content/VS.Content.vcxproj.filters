@@ -132,6 +132,12 @@
     <ClCompile Include="src\DataStore.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\DialogImport.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\DialogText.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\Disc.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -577,6 +583,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\DataStore.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\DialogText.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\Disc.hpp">

@@ -1014,6 +1014,9 @@
     <ClInclude Include="include\Core\Sha256.hpp">
       <Filter>include\Core</Filter>
     </ClInclude>
+    <ClInclude Include="include\Core\String\DialogText.hpp">
+      <Filter>include\Core\String</Filter>
+    </ClInclude>
     <ClInclude Include="include\Core\String\GameText.hpp">
       <Filter>include\Core\String</Filter>
     </ClInclude>

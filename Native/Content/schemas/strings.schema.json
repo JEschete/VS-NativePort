@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "vs.strings",
-  "title": "Native instant-information strings",
+  "title": "Native UI and progressive dialogue strings",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "schema_version", "font", "scale", "strings"],
@@ -13,6 +13,12 @@
     "strings": {
       "type": "object",
       "propertyNames": {"pattern": "^text\\.[a-z0-9_.-]+$"},
+      "patternProperties": {
+        "^text\\.event\\.": {
+          "type": "string",
+          "description": "Variable-font dialogue. Use newline, escaped braces, named symbols, {page}, {confirm}, {spacing:N} signed pixels, {down:N} pixels, {glyph-cost:N}, {speaker-pause:N}, {sound-selector:N}, {justify:toggle}, {font:base}, {font:alternate}, {palette:slot=N,bank=current} or {decimal:minutes,digits=2} (minutes, seconds or frames; decimal or hex, 1-10 digits or auto). Non-printing original cells retain {reveal-gap:advance=N,measure=N} and {measure:N} in pixels."
+        }
+      },
       "additionalProperties": {
         "type": "string",
         "description": "Unicode; literal braces {{ and }}; newline; named btn:triangle/square/circle/cross, arrow:left/right/up/down, music, level, star, block; {value:role}; {spacing:N} in unsigned 32-bit unscaled pixel units. Other controls are explicitly unsupported in this instant-information slice."

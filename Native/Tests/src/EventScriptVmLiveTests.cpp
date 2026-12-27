@@ -1696,7 +1696,8 @@ std::shared_ptr<const event::ScriptProgram> TaggedDataProgram(
     std::uint8_t tag) {
   auto program = std::make_shared<event::ScriptProgram>();
   program->commands = {Slot(0xF0)};
-  program->dialog = {Bytes{tag, tag, tag}};
+  program->dialog = {VS::Core::String::DialogText(
+      3, {VS::Core::String::DialogOp::kGlyph, tag})};
   VS::Menu::FrameDefinition frame;
   frame.base_vertices = tag;
   program->frame_styles[0] = frame;
@@ -1710,7 +1711,9 @@ std::shared_ptr<const event::ScriptProgram> TaggedDataProgram(
 void CheckDataTag(const event::ScriptProgram& program, std::uint8_t tag) {
   const auto line = event::ProgramDialogLine(program, 0);
   REQUIRE(line);
-  CHECK(std::ranges::equal(*line, Bytes{tag, tag, tag}));
+  CHECK(std::ranges::equal(*line,
+                           VS::Core::String::DialogText(
+                               3, {VS::Core::String::DialogOp::kGlyph, tag})));
   const VS::Menu::FrameDefinition* frame = event::ProgramFrameStyle(program, 9);
   REQUIRE(frame != nullptr);
   CHECK(frame->base_vertices == tag);

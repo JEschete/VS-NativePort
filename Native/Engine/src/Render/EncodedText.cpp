@@ -38,16 +38,14 @@ constexpr int kLineUnitWidth = 6;
              : divisor / static_cast<std::int32_t>(kDecimalRadix);
 }
 
-[[nodiscard]] std::uint8_t Digit(std::int32_t value, std::int32_t divisor,
+[[nodiscard]] std::int32_t Digit(std::int32_t value, std::int32_t divisor,
                                  bool hex) noexcept {
   const std::int32_t quotient = Quotient(value, divisor);
   if (hex) {
-    return static_cast<std::uint8_t>(static_cast<std::uint32_t>(quotient) &
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(quotient) &
                                      kHexDigitMask);
   }
-  // A wrapped negative divisor gives a negative digit; the byte keeps it.
-  return static_cast<std::uint8_t>(quotient %
-                                   static_cast<std::int32_t>(kDecimalRadix));
+  return quotient % static_cast<std::int32_t>(kDecimalRadix);
 }
 
 // The radix raised to `count`, wrapped to 32 bits as the original's multiply.
@@ -135,38 +133,41 @@ class EncodedTextWriter {
 };
 }  // namespace
 
+IntegerGlyphs::IntegerGlyphs(std::int32_t value, bool hex,
+                             std::uint8_t digits) noexcept
+    : integer_(value < 0 ? WrapNegate(value) : value),
+      hex_(hex),
+      minus_(value < 0) {
+  if (digits != 0) {
+    divisor_ = FixedCountDivisor(hex ? kHexRadix : kDecimalRadix, digits - 1);
+  } else {
+    divisor_ = hex ? kFirstHexDivisor : kFirstDecimalDivisor;
+    while (divisor_ > 1 && Quotient(integer_, divisor_) == 0) {
+      divisor_ = NextDivisor(divisor_, hex);
+    }
+  }
+}
+
+std::optional<std::int32_t> IntegerGlyphs::Next() noexcept {
+  if (minus_) {
+    minus_ = false;
+    return kTextMinusGlyph;
+  }
+  if (divisor_ == 0) return std::nullopt;
+  const auto glyph = Digit(integer_, divisor_, hex_);
+  divisor_ = NextDivisor(divisor_, hex_);
+  return glyph;
+}
+
 EncodedInteger EncodeTextInteger(std::uint8_t code, std::uint8_t parameter,
                                  std::int32_t value) noexcept {
   EncodedInteger encoded;
-  const auto put = [&encoded](std::uint8_t byte) {
+  IntegerGlyphs digits(value, code == kTextPrintHex,
+                       static_cast<std::uint8_t>(parameter / kDigitCountUnit));
+  while (const auto glyph = digits.Next()) {
     if (encoded.size < encoded.bytes.size()) {
-      encoded.bytes[encoded.size++] = byte;
+      encoded.bytes[encoded.size++] = static_cast<std::uint8_t>(*glyph);
     }
-  };
-  const bool hex = code == kTextPrintHex;
-  std::int32_t integer = value;
-  if (integer < 0) {
-    integer = WrapNegate(integer);
-    put(kTextMinusGlyph);
-  }
-  std::int32_t divisor = 0;
-  if (parameter < kSmallParameterLimit) {
-    if (integer == 0) {
-      put(0);
-      return encoded;
-    }
-    // Every significant digit: a nonzero value has a nonzero quotient by 1.
-    divisor = hex ? kFirstHexDivisor : kFirstDecimalDivisor;
-    while (Quotient(integer, divisor) == 0) {
-      divisor = NextDivisor(divisor, hex);
-    }
-  } else {
-    divisor = FixedCountDivisor(hex ? kHexRadix : kDecimalRadix,
-                                (parameter / kDigitCountUnit) - 1);
-  }
-  while (divisor != 0) {
-    put(Digit(integer, divisor, hex));
-    divisor = NextDivisor(divisor, hex);
   }
   return encoded;
 }

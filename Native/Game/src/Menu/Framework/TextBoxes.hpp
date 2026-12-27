@@ -84,6 +84,7 @@ struct TextBoxState {
   std::int16_t frame_height;
   std::int16_t speaker_pause;
   std::int16_t speaker_animation;
+  DialogPage dialog{};
 };
 
 // decomp: D_800EC284 (src/BATTLE/BATTLE.PRG/5BF94.c:394): each preset's

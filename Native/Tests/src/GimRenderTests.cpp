@@ -182,7 +182,7 @@ int Tests_ScaledDialogueGlyphs(void) {
            VS::Render::FrameScratchpad().primitive_cursor == end;
   // The text box drawers draw only the dialogue text boxes.
   VS::Menu::TextBoxState& box = VS::Menu::textBoxes[2];
-  memset(&box, 0, sizeof box);
+  box = {};
   char text[] = {5, static_cast<char>(0x8F), 5, static_cast<char>(0xE8),
                  5, static_cast<char>(0xE7)};
   box.flags.kind = 4;
@@ -208,7 +208,7 @@ int Tests_ScaledDialogueGlyphs(void) {
            VS::Render::FrameScratchpad().primitive_cursor ==
                memory + 8 + std::size_t{3} * 6 * sizeof(std::uint32_t);
   unsigned shape[] = {0x01040004, 0x00FF0000, 0xFFFFFF00, 0x03020100};
-  memset(&VS::Menu::textBoxes[2], 0, sizeof VS::Menu::textBoxes[2]);
+  VS::Menu::textBoxes[2] = {};
   VS::Menu::textBoxes[2].frame_x = 10;
   VS::Menu::textBoxes[2].frame_y = 20;
   VS::Menu::textBoxes[2].frame_width = 64;

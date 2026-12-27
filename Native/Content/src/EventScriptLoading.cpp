@@ -11,11 +11,30 @@
 #include "Content/EventReferences.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/NativeText.hpp"
 
 namespace VS::Content {
 namespace {
 constexpr std::string_view kRerunEvents = " (run VS.Extract events <dir>)";
 }  // namespace
+
+std::expected<void, std::string> ResolveEventText(
+    EventScript& script, const NativeTextCatalog* catalog,
+    std::string_view path) {
+  for (auto& line : script.text) {
+    if (!line.Shared()) continue;
+    if (!catalog)
+      return std::unexpected(
+          std::format("{}: missing text catalog for {}", path, line.id));
+    const auto found = catalog->dialog.find(line.id);
+    if (found == catalog->dialog.end()) {
+      return std::unexpected(
+          std::format("{}: missing dialog {}", path, line.id));
+    }
+    line.markup = found->second;
+  }
+  return {};
+}
 
 std::expected<std::shared_ptr<const EventScript>, std::string> LoadEventScript(
     const DataStore& store, std::string_view id) {
@@ -62,6 +81,12 @@ std::expected<std::shared_ptr<const EventScript>, std::string> LoadEventScript(
   if (document->id != id) {
     return std::unexpected(std::format("{}: its id is '{}'; expected '{}'",
                                        path, document->id, id));
+  }
+  const auto* text = store.SaveText();
+  if (auto resolved = ResolveEventText(document->script,
+                                       text ? &text->catalog : nullptr, path);
+      !resolved) {
+    return std::unexpected(resolved.error());
   }
   if (auto valid = ValidateEventScript(document->script, path); !valid) {
     return std::unexpected(valid.error());
