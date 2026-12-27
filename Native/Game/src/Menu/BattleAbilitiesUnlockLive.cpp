@@ -3,29 +3,31 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstring>
-#include <iterator>
+#include <optional>
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/LearningLive.hpp"
-#include "Battle/TargetingState.hpp"
-#include "Content/DataStore.hpp"
+#include "Content/AbilityText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Menu/BattleAbilities.hpp"
-#include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/BattleAbilitiesTerminal.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "State/Progress.hpp"
 
 namespace menu2_battle_abilities_menu =
     VS::Content::text::menu2_prg::battle_abilities_menu;
 
 namespace VS::Menu::BattleAbilities {
+// decomp: battleAbilityMenuStrings (src/MENU/MENU2.PRG/143C.c:16): the unlock
+// screens' string table, filled the same way.
+// decomp: battleAbilityMenuStrings (src/MENU/MENU2.PRG/143C.c:16): filled from
+// the disc (ModuleData.cpp).
 namespace {
 constexpr int kInformationBox = 7;
 constexpr int kCategoryRowInfo = 0x1A;
@@ -40,53 +42,31 @@ void Refuse(std::string_view reason) {
                     reason);
 }
 
-template <typename Array>
-bool InRange(const Array& array, int index) {
-  return index >= 0 && static_cast<std::size_t>(index) < std::size(array);
-}
-
-std::span<const std::uint8_t> WordBytes(std::span<const std::uint16_t> words) {
-  return {reinterpret_cast<const std::uint8_t*>(words.data()),
-          words.size_bytes()};
-}
-
-char* MenuText(std::size_t offset) {
-  return offset < std::size(battleAbilityMenuStrings)
-             ? reinterpret_cast<char*>(battleAbilityMenuStrings + offset)
-             : nullptr;
-}
-
-// The unlock string at a halfword offset, through the end of its table.
-std::span<const std::uint8_t> MenuTextBytes(std::size_t offset) {
-  if (offset >= std::size(battleAbilityMenuStrings)) {
-    Refuse("unlock text offset outside its table");
-    return {};
+void ShowUnlock(Framework::Context& ctx, int action,
+                std::optional<int> weapon) {
+  const auto refuse_message = [](std::string_view reason) {
+    Refuse(reason);
+    // The reward is already earned. Complete the empty box so the
+    // notification timer can still run if binding failed before layout.
+    if (auto cleared = ShowLiveInformationHelp({}); !cleared) {
+      Refuse(cleared.error());
+    }
+  };
+  const auto* rule = Battle::LiveActionRule(action);
+  const auto* catalog = ctx.host.TextCatalog();
+  if (!catalog || !rule) {
+    refuse_message("missing unlock text or action definition");
+    return;
   }
-  return WordBytes(
-      std::span<const std::uint16_t>(battleAbilityMenuStrings).subspan(offset));
-}
-
-// The action's catalog name, bounded by its kActionNameBytes record.
-std::span<const std::uint8_t> ActionNameBytes(int action) {
-  const auto* name = VS::Battle::LiveActionName(action);
-  if (name == nullptr) return {};
-  return {reinterpret_cast<const std::uint8_t*>(name->data()), name->size()};
-}
-
-// The string context only reads its strings; it borrows the store's name.
-char* ActionNameArgument(int action) {
-  const auto* name = VS::Battle::LiveActionName(action);
-  return name != nullptr
-             ? reinterpret_cast<char*>(const_cast<std::byte*>(name->data()))
-             : nullptr;
-}
-
-std::span<const std::uint16_t> AbilityDescription(int ability) {
-  const auto text =
-      UnlockDescription(ability, battleAbilityStrings, battleAbilityMenuStrings,
-                        menu2_battle_abilities_menu::offset::kUnknown1);
-  if (text.empty()) Refuse("ability description outside text table");
-  return text;
+  const auto message = Content::BindUnlockMessage(*catalog, rule->name, weapon);
+  if (!message) {
+    refuse_message(message.error());
+    return;
+  }
+  const auto id = weapon ? Content::kArtNotice : Content::kSkillNotice;
+  if (auto shown = ShowLiveInformationText(id, *message); !shown) {
+    Refuse(shown.error());
+  }
 }
 
 bool InformationDone() { return textBoxes[kInformationBox].flags.done != 0; }
@@ -151,17 +131,7 @@ class LiveBreakArtHost final : public BreakArtUnlockHost {
     ctx_.host.InitInformationBox(InformationHeader::kCheck);
   }
   void SetBreakArtMessage(int weapon, int action) override {
-    VS::Battle::stringContext.strings[0] =
-        MenuText(battleAbilityMenuStrings[weapon]);
-    auto* name = ActionNameArgument(action);
-    if (name == nullptr) {
-      Refuse("Break Art action definition is unavailable");
-      return;
-    }
-    VS::Battle::stringContext.strings[1] = name;
-    Framework::SetInformationMessage(
-        ctx_,
-        MenuTextBytes(menu2_battle_abilities_menu::offset::kBreakArtUnlock));
+    ShowUnlock(ctx_, action, weapon);
   }
   bool InformationBoxDone() const override { return InformationDone(); }
   bool ConfirmPressed() const override {
@@ -210,31 +180,41 @@ class LiveAbilityHost final : public AbilityUnlockHost {
   int SelectedRow() const override { return Framework::GetSelectedRow(ctx_); }
   bool ShowCategory(const AbilityCategoryRow& row) override {
     const bool chain = row.kind == AbilityKind::kChain;
-    auto& item = Framework::SetMenuItem(
+    const auto* catalog = ctx_.host.TextCatalog();
+    if (!catalog) {
+      Refuse("no ability unlock catalog");
+      return false;
+    }
+    namespace role = menu2_battle_abilities_menu::index;
+    auto* item = Framework::SetMenuItemLabel(
         ctx_,
         {.row = chain ? 0 : 1,
          .x = row.x,
          .y = row.y,
          .w = row.width,
          .background_width = row.background_width},
-        MenuTextBytes(
-            chain ? menu2_battle_abilities_menu::offset::kChainAbilities
-                  : menu2_battle_abilities_menu::offset::kDefenseAbilities));
-    item.state = row.state;
-    item.target0 = static_cast<std::int16_t>(row.target_x);
-    item.selected = row.selected ? 1 : 0;
+        *catalog,
+        Content::kAbilityUnlockIds.at(chain ? role::kChainAbilities
+                                            : role::kDefenseAbilities));
+    if (!item) return false;
+    item->state = row.state;
+    item->target0 = static_cast<std::int16_t>(row.target_x);
+    item->selected = row.selected ? 1 : 0;
     return true;
   }
   void ShowBothCategories() override {
-    const auto select =
-        MenuTextBytes(menu2_battle_abilities_menu::offset::kSelect);
+    namespace role = menu2_battle_abilities_menu::index;
+    const auto& ids = Content::kAbilityUnlockIds;
+    const auto select = ids.at(role::kSelect);
     const std::array<Framework::RowText, kAbilityCategoryCount> texts{
-        {{.name = MenuTextBytes(
-              menu2_battle_abilities_menu::offset::kChainAbilities),
-          .description = select},
-         {.name = MenuTextBytes(
-              menu2_battle_abilities_menu::offset::kDefenseAbilities),
-          .description = select}}};
+        {{.name = {},
+          .description = {},
+          .name_id = ids.at(role::kChainAbilities),
+          .help_id = select},
+         {.name = {},
+          .description = {},
+          .name_id = ids.at(role::kDefenseAbilities),
+          .help_id = select}}};
     const std::array<std::int32_t, kAbilityCategoryCount> types{};
     Framework::CreateMenuRows(ctx_, static_cast<int>(kAbilityCategoryCount),
                               kCategoryRowInfo, texts, types, true);
@@ -248,10 +228,16 @@ class LiveAbilityHost final : public AbilityUnlockHost {
     std::array<Framework::RowText, kUnlockableAbilityCount> texts{};
     const std::array<std::int32_t, kUnlockableAbilityCount> types{};
     for (std::size_t index = 0; index < actions.size(); ++index) {
-      const auto description = AbilityDescription(actions[index]);
-      if (description.empty()) return false;
-      texts[index] = {.name = ActionNameBytes(actions[index]),
-                      .description = WordBytes(description)};
+      const auto* rule = Battle::LiveActionRule(actions[index]);
+      if (!rule || rule->name.empty()) {
+        Refuse("no unlock action name");
+        return false;
+      }
+      texts[index] = {.name = {},
+                      .description = {},
+                      .name_id = rule->id,
+                      .help_id = UnlockDescription(actions[index]),
+                      .name_markup = rule->name};
     }
     const int row_info =
         kind == AbilityKind::kChain ? kChainRowInfo : kDefenseRowInfo;
@@ -271,19 +257,14 @@ class LiveAbilityHost final : public AbilityUnlockHost {
   }
   void SetAbilityMessage(bool all_unlocked, int action) override {
     if (!all_unlocked) {
-      auto* name = ActionNameArgument(action);
-      if (name == nullptr) {
-        Refuse("ability action definition is unavailable");
-        return;
-      }
-      VS::Battle::stringContext.strings[1] = name;
+      ShowUnlock(ctx_, action, std::nullopt);
+      return;
     }
-    Framework::SetInformationMessage(
-        ctx_,
-        MenuTextBytes(
-            all_unlocked
-                ? menu2_battle_abilities_menu::offset::kAllAbilitiesUnlocked
-                : menu2_battle_abilities_menu::offset::kBattleAbilityUnlock));
+    const auto id = Content::kAbilityUnlockIds.at(
+        menu2_battle_abilities_menu::index::kAllAbilitiesUnlocked);
+    if (auto shown = ShowLiveInformationHelp(id); !shown) {
+      Refuse(shown.error());
+    }
   }
   void InitializeInformationBox() override {
     ctx_.host.InitInformationBox(InformationHeader::kCheck);
@@ -302,14 +283,6 @@ class LiveAbilityHost final : public AbilityUnlockHost {
 int UpdateLiveBreakArt(Framework::Context& ctx, BreakArtUnlockState& state,
                        bool initialize) {
   LiveProgress progress;
-  if (initialize) {
-    const int weapon = progress.EquippedWeaponCategory();
-    if (InRange(battleAbilityMenuStrings, weapon) &&
-        MenuText(battleAbilityMenuStrings[weapon]) == nullptr) {
-      Refuse("Break Art category text outside menu table");
-      return 1;
-    }
-  }
   LiveBreakArtHost host(ctx);
   return UpdateBreakArtUnlock(state, progress, host, initialize);
 }
@@ -372,12 +345,11 @@ class LiveRowsHost final : public AbilityRowsHost {
     return AbilityActionAt(screen_, type, index);
   }
   void SetRiskCost(int action) override { SetLiveRiskCost(ctx_, action); }
-  std::span<std::uint16_t> AllocateAbilityText(std::size_t words) override {
-    if (words > screen_.ability_text.size()) return {};
-    return std::span(screen_.ability_text).first(words);
+  std::span<AbilityRowText> AllocateAbilityText(std::size_t count) override {
+    if (count > screen_.ability_text.size()) return {};
+    return std::span(screen_.ability_text).first(count);
   }
-  void PublishRows(const AbilityRowsState& state,
-                   std::span<std::uint16_t> /*text*/) override {
+  void PublishRows(const AbilityRowsState& state) override {
     screen_.ability_rows = state;
     screen_.has_ability_text = true;
   }
@@ -387,62 +359,6 @@ class LiveRowsHost final : public AbilityRowsHost {
   AbilityScreenState& screen_;
 };
 
-bool CopyOwnedWords(const std::uint16_t* source,
-                    std::span<std::uint16_t> destination) {
-  const auto* store = Content::DataStore::Get();
-  const auto names = store != nullptr ? std::as_bytes(store->ActionNames())
-                                      : std::span<const std::byte>{};
-  const std::array<std::span<const std::byte>, 3> owners{
-      names, std::as_bytes(std::span(battleAbilityStrings)),
-      std::as_bytes(std::span(battleAbilityMenuStrings))};
-  const auto address = reinterpret_cast<std::uintptr_t>(source);
-  for (const auto owner : owners) {
-    const auto base = reinterpret_cast<std::uintptr_t>(owner.data());
-    if (owner.empty() || address < base || address - base > owner.size()) {
-      continue;
-    }
-    const auto offset = static_cast<std::size_t>(address - base);
-    const auto available = owner.size() - offset;
-    if (destination.size_bytes() <= available) {
-      std::memcpy(destination.data(), owner.data() + offset,
-                  destination.size_bytes());
-      return true;
-    }
-    // The original 14-word name read runs four bytes past name[24]; the
-    // terminated name ends inside its record, so the tail reads as zeros.
-    if (owner.data() == names.data()) {
-      std::ranges::fill(destination, std::uint16_t{0});
-      std::memcpy(destination.data(), owner.data() + offset, available);
-      return true;
-    }
-  }
-  return false;
-}
-
-struct StagedRows {
-  std::array<std::array<std::uint16_t, kAbilityNameWords>, kAbilityCapacity>
-      names{};
-  std::array<std::array<std::uint16_t, kAbilityDescriptionWords>,
-             kAbilityCapacity>
-      descriptions{};
-  std::array<AbilityRowText, kAbilityCapacity> rows{};
-
-  bool Read(std::span<std::uint16_t* const> text, std::size_t count) {
-    for (std::size_t row = 0; row < count; ++row) {
-      const auto* name = text[row * kPointersPerRow];
-      const auto* description = text[row * kPointersPerRow + 1];
-      if (name != nullptr) {
-        if (!CopyOwnedWords(name, names[row])) return false;
-        rows[row].name = names[row];
-      }
-      if (description != nullptr) {
-        if (!CopyOwnedWords(description, descriptions[row])) return false;
-        rows[row].description = descriptions[row];
-      }
-    }
-    return true;
-  }
-};
 }  // namespace
 
 // decomp: MENU2.PRG vs_menu2_actionUnlock (src/MENU/MENU2.PRG/143C.c:426).
@@ -485,22 +401,11 @@ void SetLiveRiskCost(Framework::Context& ctx, int action) {
 
 // decomp: initAbilityMenu (src/MENU/MENU2.PRG/64.c:73; was _initAbilityMenu).
 int CreateLiveAbilityRows(Framework::Context& ctx, AbilityScreenState& screen,
-                          int count, AbilityMenuType type,
-                          std::span<std::uint16_t* const> menu_text) {
-  if (screen.has_ability_text) return 0;
-  if (count <= 0 || count > static_cast<int>(kAbilityCapacity) ||
-      menu_text.size() < static_cast<std::size_t>(count) * kPointersPerRow ||
-      (type != AbilityMenuType::kChain && type != AbilityMenuType::kDefense)) {
-    Refuse("invalid learned ability rows");
-    return 0;
-  }
-  StagedRows staged;
-  if (!staged.Read(menu_text, static_cast<std::size_t>(count))) {
-    Refuse("ability row text outside its native owner");
-    return 0;
-  }
+                          AbilityMenuType type,
+                          std::span<const AbilityRowText> rows) {
   LiveRowsHost host(ctx, screen);
   AbilityRowsState state;
-  return CreateAbilityRows(state, host, count, type, staged.rows);
+  return CreateAbilityRows(state, host, static_cast<int>(rows.size()), type,
+                           rows);
 }
 }  // namespace VS::Menu::BattleAbilities

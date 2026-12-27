@@ -102,7 +102,6 @@
 #include "Items/Categories.hpp"
 #include "Items/Materials.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
@@ -1205,16 +1204,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"MENU/MENU0.PRG", 0x3594, 3197u, &VS::Menu::Magic::teleportationStrings,
      sizeof VS::Menu::Magic::teleportationStrings},  // G00980
                                                      // _teleportationStrings
-    {"MENU/MENU2.PRG", 0x1E90, 2120u,
-     &VS::Menu::BattleAbilities::battleAbilityStrings,
-     sizeof VS::Menu::BattleAbilities::
-         battleAbilityStrings},  // G01025
-                                 // _battleAbilityStrings
-    {"MENU/MENU2.PRG", 0x26D8, 584u,
-     &VS::Menu::BattleAbilities::battleAbilityMenuStrings,
-     sizeof VS::Menu::BattleAbilities::
-         battleAbilityMenuStrings},  // G01024
-                                     // _battleAbilityMenuStrings
     {"MENU/MENU5.PRG", 0x5BFC, 564u, &VS::Menu::map::mapNames,
      sizeof VS::Menu::map::mapNames},  // G01228 _mapNames
     {"MENU/MENU5.PRG", 0x5E30, 640u, &VS::Menu::map::connectingMaps,

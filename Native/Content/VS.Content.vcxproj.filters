@@ -18,6 +18,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\AbilityText.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ActionCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -438,6 +441,9 @@
     <ClCompile Include="src\ZudFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClInclude Include="include\Content\AbilityText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\ActionCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

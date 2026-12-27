@@ -363,11 +363,28 @@ void InspectItemMenuRow(EncounterMenuRowState& row) {
   row.item_count = item->count;
 }
 
+std::string InspectNativeLabel(std::span<const Content::TextToken> text) {
+  std::string result;
+  for (const auto& token : text) {
+    if (token.kind == Content::TextTokenKind::kGlyph) result += token.identity;
+    if (token.kind == Content::TextTokenKind::kSpacing && token.advance != 0) {
+      result += ' ';
+    }
+  }
+  return result;
+}
+
 std::string InspectListLabel(std::size_t index,
                              const VS::Menu::Framework::ItemText& row) {
   const auto& labels = VS::Menu::Framework::SessionState().main_menu.list_text;
   if (index >= labels.size() || labels[index].name.empty()) {
     return InspectGameText(std::as_bytes(std::span(row.name)));
+  }
+  if (!labels[index].name_markup.empty()) {
+    const auto text =
+        Content::ParseNativeText(labels[index].name_markup, labels[index].name);
+    if (!text) throw std::runtime_error(text.error());
+    return InspectNativeLabel(*text);
   }
   const auto* store = Content::DataStore::Get();
   if (!store || !store->SaveText()) {
@@ -375,14 +392,7 @@ std::string InspectListLabel(std::size_t index,
   }
   const auto text = store->SaveText()->catalog.Find(labels[index].name);
   if (!text) throw std::runtime_error(text.error());
-  std::string result;
-  for (const auto& token : *text) {
-    if (token.kind == Content::TextTokenKind::kGlyph) result += token.identity;
-    if (token.kind == Content::TextTokenKind::kSpacing && token.advance != 0) {
-      result += ' ';
-    }
-  }
-  return result;
+  return InspectNativeLabel(*text);
 }
 
 EncounterMenuState InspectPlayerMenu(const EncounterState& state) {

@@ -21,6 +21,10 @@ struct IndexedText {
   std::span<const std::string_view> strings{};
   std::span<const std::string_view> numbers{};
 };
+inline constexpr auto kAbilityTables = std::to_array<IndexedText>({
+    {0x1E90, 2082, Content::kAbilityTextIds},
+    {0x26D8, 390, Content::kAbilityUnlockIds, Content::kUnlockRoles},
+});
 inline constexpr IndexedText kBreakArtTable{
     0xC78,
     4230,

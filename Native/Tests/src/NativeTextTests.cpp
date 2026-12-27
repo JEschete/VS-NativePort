@@ -678,6 +678,67 @@ TEST_CASE("Edited equipment and chest roles remain independent on reimport",
   }
 }
 
+TEST_CASE("MENU2 reconstructs assignment help and the separate unlock prompts",
+          "[ability-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kAbilityTextSource});
+  const auto file = fixture.Read("disc/MENU/MENU2.PRG");
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  for (const auto& table : notices::kAbilityTables) {
+    const auto original = Bytes(file).subspan(table.offset, table.bytes);
+    CHECK(std::ranges::equal(
+        Required(notices::EncodeIndexedText(table, base.at("strings"))),
+        original));
+    CHECK_FALSE(notices::DecodeIndexedText(table, original.subspan(2)));
+  }
+  const auto& catalog = OpenNotices(fixture);
+  const auto notice =
+      Required(text::BindUnlockMessage(catalog, "Test{level}3", 10));
+  CHECK(std::ranges::any_of(
+      notice, [](const auto& token) { return token.identity == "{level}"; }));
+  CHECK_FALSE(text::BindUnlockMessage(catalog, "Test", 11));
+}
+
+TEST_CASE("Learned ability help and named unlock arguments survive reimport",
+          "[ability-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kAbilityTextSource});
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  const std::array edits{
+      std::pair{"text.ability.snake-venom.help", "Venom strike"},
+      std::pair{"text.ability.windbreak.help", "Air guard"},
+      std::pair{"text.ability.impact-guard.help", "Impact block"},
+      std::pair{"text.ability.raging-ache.help", "Risk attack"},
+      std::pair{"text.ability.gain-life.help", "Life restore"},
+      std::pair{"text.ability.unlock.weapon.heavy-mace", "Maul"},
+      std::pair{"text.ability.unlock.weapon.staff", "Rod"},
+      std::pair{"text.ability.unlock.weapon.sword", "Swordplay"},
+      std::pair{"text.ability.unlock.learned", "{value:action} learned"},
+      std::pair{"text.ability.unlock.weapon.crossbow", "Bow"}};
+  for (const auto& [id, value] : edits) strings.at(id) = value;
+  strings.at(text::kArtNotice) = "{value:action} for {value:weapon}";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          value);
+  }
+  const auto message = Required(text::BindUnlockMessage(catalog, "Gale", 2));
+  const auto line = Required(text::FormatNativeText(message, text::kArtNotice));
+  CHECK(line.starts_with("Gale"));
+  CHECK(line.contains("for Swordplay"));
+  for (const auto bad : {"{value:weapon}", "{value:action}",
+                         "{value:weapon}{value:action}{value:action}"}) {
+    strings.at(text::kArtNotice) = bad;
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+    CHECK_FALSE(text::DataStore::Open(fixture.root));
+    CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+  }
+}
+
 TEST_CASE("MENU1 preserves every tier in equipment order including bare hands",
           "[art-text][extract]") {
   ImportedTextFixture fixture;

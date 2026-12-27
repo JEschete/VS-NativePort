@@ -1118,7 +1118,6 @@
     <ClCompile Include="src\Items\Materials.cpp" />
     <ClCompile Include="src\Items\Recovery.cpp" />
     <ClCompile Include="src\Menu\AreaScene.cpp" />
-    <ClCompile Include="src\Menu\BattleAbilitiesLiveState.cpp" />
     <ClCompile Include="src\Menu\BattleAbilitiesTerminal.cpp" />
     <ClCompile Include="src\Menu\BattleAbilitiesTerminalLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1724,7 +1723,6 @@
     <ClInclude Include="src\Items\ItemRecordsLive.hpp" />
     <ClInclude Include="src\Items\LootLiveState.hpp" />
     <ClInclude Include="src\Items\Materials.hpp" />
-    <ClInclude Include="src\Menu\BattleAbilitiesLiveState.hpp" />
     <ClInclude Include="src\Menu\Container\ItemView.hpp" />
     <ClInclude Include="src\Menu\Container\Storage.hpp" />
     <ClInclude Include="src\Menu\FilesLiveState.hpp" />

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <string>
+#include <utility>
 
 #include "Audio/SfxLive.hpp"
 #include "Battle/AbilitiesLive.hpp"
@@ -10,15 +12,16 @@
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/LearningLive.hpp"
+#include "Content/AbilityText.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/BattleAbilitiesTerminal.hpp"
 #include "Menu/BattleAbilitiesUnlockLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Sounds.hpp"
+#include "Menu/VariableText.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Progress.hpp"
@@ -27,6 +30,10 @@ namespace menu2_battle_abilities =
     VS::Content::text::menu2_prg::battle_abilities;
 
 namespace VS::Menu::BattleAbilities {
+// decomp: battleAbilityStrings (src/MENU/MENU2.PRG/64.c:49): halfword
+// offsets, then the strings; ModuleData.cpp fills it from the disc.
+// decomp: battleAbilityStrings (src/MENU/MENU2.PRG/64.c:49): filled from the
+// disc (ModuleData.cpp).
 namespace {
 constexpr int kSetSound = 35;
 constexpr int kCategoryRowInfo = 0x117;
@@ -45,19 +52,6 @@ constexpr std::uint32_t kDown = 0x4000;
 void Refuse(std::string_view reason) {
   VS::Core::LogWarn("menu.battle-abilities", "Ability terminal refused: {}",
                     reason);
-}
-
-std::span<const std::uint8_t> TextBytes(std::span<const std::uint16_t> words) {
-  return {reinterpret_cast<const std::uint8_t*>(words.data()),
-          words.size_bytes()};
-}
-
-std::span<const std::uint8_t> MenuTextBytes(std::size_t offset) {
-  if (offset >= std::size(battleAbilityStrings)) {
-    Refuse("ability terminal text offset outside its table");
-    return {};
-  }
-  return TextBytes(std::span(battleAbilityStrings).subspan(offset));
 }
 
 bool RowExists(Framework::Context& ctx, int row) {
@@ -98,30 +92,28 @@ class LiveAssignmentHost final : public AssignmentHost {
         break;
     }
   }
-  std::span<const std::uint16_t> AbilityText() const override {
+  std::span<const AbilityRowText> AbilityText() const override {
     if (!screen_.has_ability_text || screen_.ability_rows.count <= 0 ||
         screen_.ability_rows.count > static_cast<int>(kAbilityCapacity)) {
       return {};
     }
-    const auto words =
-        static_cast<std::size_t>(screen_.ability_rows.count) * kAbilityRowWords;
-    return std::span(screen_.ability_text).first(words);
+    return std::span(screen_.ability_text).first(screen_.ability_rows.count);
   }
-  bool ShowRow(const AssignmentRow& row,
-               std::span<const std::uint16_t> name) override {
-    auto& item = Framework::SetMenuItem(ctx_,
-                                        {.row = row.row,
-                                         .x = row.x,
-                                         .y = row.y,
-                                         .w = row.width,
-                                         .background_width = 0},
-                                        TextBytes(name));
+  bool ShowRow(const AssignmentRow& row, const AbilityRowText& text) override {
+    auto* item = Framework::SetMenuItemTokens(ctx_,
+                                              {.row = row.row,
+                                               .x = row.x,
+                                               .y = row.y,
+                                               .w = row.width,
+                                               .background_width = 0},
+                                              text.action_id, text.name);
+    if (!item) return false;
     if (row.entering) {
-      item.state = Framework::RowState::kSlideX;
-      item.target0 = static_cast<std::int16_t>(row.target_x);
+      item->state = Framework::RowState::kSlideX;
+      item->target0 = static_cast<std::int16_t>(row.target_x);
     }
-    item.is_scrollable = static_cast<std::uint8_t>(row.scroll);
-    if (row.gradient) item.gradient_state = *row.gradient;
+    item->is_scrollable = static_cast<std::uint8_t>(row.scroll);
+    if (row.gradient) item->gradient_state = *row.gradient;
     return true;
   }
   std::optional<std::uint8_t> RowGradient(int row) override {
@@ -139,8 +131,8 @@ class LiveAssignmentHost final : public AssignmentHost {
     Framework::MenuItem(ctx_, row).selected = selected ? 1 : 0;
     return true;
   }
-  void ShowDescription(std::span<const std::uint16_t> text) override {
-    Framework::SetInformationMessage(ctx_, TextBytes(text));
+  void ShowDescription(std::string_view id) override {
+    ctx_.host.ShowItemHelp(id, {});
   }
   bool RowsIdle() override { return Framework::AreMenuRowsIdle(ctx_); }
   void HideActionCost() override {
@@ -167,7 +159,10 @@ class LiveAssignmentHost final : public AssignmentHost {
             .pressed_up = (input.pressed & kUp) != 0,
             .pressed_down = (input.pressed & kDown) != 0};
   }
-  void ReleaseAbilityText() override { screen_.has_ability_text = false; }
+  void ReleaseAbilityText() override {
+    screen_.ability_text = {};
+    screen_.has_ability_text = false;
+  }
   void RememberCursor(AbilityMenuType type, AbilityCursor cursor) override {
     const auto slot = static_cast<std::size_t>(type) * kPointersPerRow;
     const auto memory = ctx_.host.MenuMemory();
@@ -229,7 +224,7 @@ class LiveListHost final : public AbilityListHost {
   }
   void CreateRows(AbilityKind kind,
                   std::span<const LearnedAbility> rows) override {
-    std::array<std::uint16_t*, kLearnedAbilitySlots * kPointersPerRow> text{};
+    std::array<AbilityRowText, kLearnedAbilitySlots> text{};
     const auto description_base =
         kind == AbilityKind::kChain
             ? menu2_battle_abilities::index::kChainAbilityEffect0
@@ -237,25 +232,33 @@ class LiveListHost final : public AbilityListHost {
     for (std::size_t row = 0; row < rows.size(); ++row) {
       const auto description = static_cast<std::size_t>(description_base) +
                                rows[row].description_slot;
-      const auto offset = battleAbilityStrings[description];
-      if (offset >= std::size(battleAbilityStrings)) {
-        Refuse("learned ability description offset outside its owner");
+      if (row >= text.size() ||
+          rows[row].description_slot >= kLearnedAbilitySlots) {
+        Refuse("learned ability description outside its family");
         return;
       }
-      const auto* name = VS::Battle::LiveActionName(rows[row].action);
-      if (name == nullptr) {
+      const auto* action = VS::Battle::LiveActionRule(rows[row].action);
+      if (!action || action->name.empty()) {
         Refuse("learned ability action has no catalog name");
         return;
       }
-      text[row * kPointersPerRow] = reinterpret_cast<std::uint16_t*>(
-          const_cast<std::byte*>(name->data()));
-      text[row * kPointersPerRow + 1] = battleAbilityStrings + offset;
+      auto name = Content::ParseNativeText(action->name, action->id);
+      if (!name) {
+        Refuse(name.error());
+        return;
+      }
+      constexpr int kButtonIndent = 16;
+      name->insert(name->begin(),
+                   Content::TextToken{
+                       Content::TextTokenKind::kSpacing, {}, kButtonIndent});
+      text.at(row) = {action->id, std::move(*name),
+                      std::string(Content::kAbilityTextIds.at(description))};
     }
     const int created = CreateLiveAbilityRows(
-        ctx_, screen_, static_cast<int>(rows.size()),
+        ctx_, screen_,
         kind == AbilityKind::kChain ? AbilityMenuType::kChain
                                     : AbilityMenuType::kDefense,
-        text);
+        std::span(text).first(rows.size()));
     if (created != 0) screen_.assignment = {};
   }
   int UpdateAssignments() override {
@@ -319,20 +322,21 @@ class LiveScreenHost final : public AbilityScreenHost {
     const auto index = row.kind == AbilityKind::kChain
                            ? menu2_battle_abilities::index::kChainAbilities
                            : menu2_battle_abilities::index::kDefenseAbilities;
-    const auto offset = battleAbilityStrings[index];
-    if (offset >= std::size(battleAbilityStrings)) {
-      Refuse("ability shortcut category text is outside its table");
+    const auto* catalog = ctx_.host.TextCatalog();
+    if (!catalog) {
+      Refuse("missing ability category text catalog");
       return false;
     }
-    auto& item = Framework::SetMenuItem(
+    auto* item = Framework::SetMenuItemLabel(
         ctx_,
         {.row = row.row,
          .x = row.x,
          .y = row.y,
          .w = row.width,
          .background_width = row.background_width},
-        TextBytes(std::span(battleAbilityStrings).subspan(offset)));
-    item.selected = 1;
+        *catalog, Content::kAbilityTextIds.at(index));
+    if (!item) return false;
+    item->selected = 1;
     return true;
   }
   bool HasLearnedAbility(AbilityKind kind) override {
@@ -341,26 +345,45 @@ class LiveScreenHost final : public AbilityScreenHost {
   }
   void ShowCategories(bool chain_available, bool defense_available,
                       bool force_cursor_memory) override {
-    auto chain_name =
-        MenuTextBytes(menu2_battle_abilities::offset::kChainAbilities);
-    // Original 0x801039FC shifts the absent-chain label by a byte, not its
-    // type. Preserve this source quirk separately from the disabled defense
-    // row.
-    if (!chain_available && !chain_name.empty()) {
-      chain_name = chain_name.subspan(1);
+    namespace role = menu2_battle_abilities::index;
+    const auto& ids = Content::kAbilityTextIds;
+    std::array<Framework::RowText, kCategoryCount> texts{
+        {{.name = {},
+          .description = {},
+          .name_id = ids.at(role::kChainAbilities),
+          .help_id = ids.at(chain_available ? role::kChainAbilitiesDesc
+                                            : role::kNoChainAbilities)},
+         {.name = {},
+          .description = {},
+          .name_id = ids.at(role::kDefenseAbilities),
+          .help_id = ids.at(defense_available ? role::kDefenseAbilitiesDesc
+                                              : role::kNoDefenseAbilities)}}};
+    // Original 0x801039FC skips the first glyph of the absent-chain
+    // label, not the row type. Do not mistake a UTF-8 byte for a cell.
+    std::string shifted;
+    if (!chain_available) {
+      const auto* catalog = ctx_.host.TextCatalog();
+      if (!catalog) {
+        Refuse("missing locked chain label");
+        return;
+      }
+      const auto id = texts.front().name_id;
+      const auto label = catalog->Find(id);
+      if (!label) {
+        Refuse(label.error());
+        return;
+      }
+      if (label->size() > 1 &&
+          label->front().kind == Content::TextTokenKind::kGlyph) {
+        auto markup = Content::FormatNativeText(label->subspan(1), id);
+        if (!markup) {
+          Refuse(markup.error());
+          return;
+        }
+        shifted = std::move(*markup);
+        texts.front().name_markup = shifted;
+      }
     }
-    const std::array<Framework::RowText, kCategoryCount> texts{
-        {{.name = chain_name,
-          .description = MenuTextBytes(
-              chain_available
-                  ? menu2_battle_abilities::offset::kChainAbilitiesDesc
-                  : menu2_battle_abilities::offset::kNoChainAbilities)},
-         {.name =
-              MenuTextBytes(menu2_battle_abilities::offset::kDefenseAbilities),
-          .description = MenuTextBytes(
-              defense_available
-                  ? menu2_battle_abilities::offset::kDefenseAbilitiesDesc
-                  : menu2_battle_abilities::offset::kNoDefenseAbilities)}}};
     const std::array<std::int32_t, kCategoryCount> types{
         0, defense_available ? 0 : 1};
     Framework::CreateMenuRows(ctx_, static_cast<int>(kCategoryCount),

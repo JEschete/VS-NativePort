@@ -11,6 +11,7 @@
 #include "Extract/SaveTextConversion.hpp"
 #include "Menu/HelpArtStore.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/LearningRoot.hpp"
 
 namespace VS::test_support {
 // A real text contributor and synthetic action catalog in one isolated store.
@@ -46,11 +47,12 @@ class CommandTextFixture {
     Publish();
   }
 
-  void Publish() const {
+  void Publish(const Content::LearningCatalog* learning = nullptr) const {
     auto manifest = base_;
     const auto& root = store_.Root();
     AddActionCategoryCatalog(root, OriginalActionCategories(), manifest);
     AddActionCatalog(root, definitions, manifest);
+    if (learning) AddLearningCatalog(root, *learning, manifest);
     std::ranges::sort(manifest.outputs, {}, &Content::ConversionOutput::id);
     const auto written = Extract::WriteConversionManifest(root, manifest);
     if (!written) throw std::runtime_error(written.error());

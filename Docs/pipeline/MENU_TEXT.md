@@ -82,3 +82,19 @@ not a fifth art. Edit `text.break-arts.<learning-slug>.help` for the
 description of a [learning tier](GAMEPLAY_CATALOGS.md#44-native-learning-requirements-499).
 The actual action name stays with its action definition, so an authored
 replacement can change the name without changing that tier's identity.
+
+## Battle Abilities
+
+[MENU2 roles](../../Native/Content/include/Content/AbilityText.hpp) follow the
+chain and defense action orders. `text.ability.<action-slug>.help` belongs
+to the action's original slot even when earlier actions are locked. The
+assignment list supplies the 16-pixel button inset. Locked category messages
+are centered by the view. The original absent-chain view omits its first
+glyph, not the first byte of a Unicode character.
+
+Learning choices have their own `text.ability.unlock.*` titles. `break-art`
+takes `{value:weapon}` and `{value:action}` once each; `learned` takes only
+`{value:action}`. Both accept reordered arguments and keep the action's own
+symbols. The two question-mark placeholders are independent. `unknown-action`
+is the existing reward help for actions with no mapped description; the one
+before `select` is not a reward choice.

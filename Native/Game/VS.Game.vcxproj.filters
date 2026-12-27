@@ -2415,12 +2415,6 @@
     <ClCompile Include="src\Menu\AreaScene.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>
-    <ClCompile Include="src\Menu\BattleAbilitiesLiveState.cpp">
-      <Filter>src\Menu</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Menu\BattleAbilitiesLiveState.hpp">
-      <Filter>src\Menu</Filter>
-    </ClInclude>
     <ClCompile Include="src\Menu\BattleAbilitiesTerminal.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>

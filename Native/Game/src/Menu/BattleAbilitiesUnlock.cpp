@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include "Content/AbilityText.hpp"
 #include "Menu/BattleAbilities.hpp"
 
 namespace VS::Menu::BattleAbilities {
@@ -17,14 +18,6 @@ constexpr int kPreviousVisibleRow = 6;
 constexpr int kDecimalBase = 10;
 constexpr int kRiskLabelX = 8;
 constexpr int kRiskValueX = 72;
-constexpr std::uint16_t kNameSpacing = 0x10FA;
-constexpr std::uint16_t kDescriptionChunk = 0xF8;
-constexpr std::uint16_t kTextEnd = 0xE7E7;
-constexpr std::size_t kNameStart = 1;
-constexpr std::size_t kNameEnd = 15;
-constexpr std::size_t kDescriptionHeader = 16;
-constexpr std::size_t kDescriptionStart = 17;
-constexpr std::size_t kDescriptionEnd = 63;
 constexpr std::uint8_t kCheckBreakArt = 1;
 constexpr std::uint8_t kUpdateBreakArt = 2;
 constexpr std::uint8_t kCheckAbility = 3;
@@ -191,26 +184,9 @@ AbilityCursor RestoreCursor(int count, AbilityCursor cursor) {
 
 bool ValidRows(std::span<const AbilityRowText> rows) {
   return std::ranges::all_of(rows, [](const AbilityRowText& row) {
-    return (row.name.empty() || row.name.size() >= kAbilityNameWords) &&
-           (row.description.empty() ||
-            row.description.size() >= kAbilityDescriptionWords);
+    return row.name.empty() == row.action_id.empty() &&
+           row.name.empty() == row.help_id.empty();
   });
-}
-
-void CopyRow(std::span<std::uint16_t> destination, const AbilityRowText& row) {
-  destination[0] = row.name.empty() ? kTextEnd : kNameSpacing;
-  if (!row.name.empty()) {
-    std::ranges::copy(row.name.first(kAbilityNameWords),
-                      destination.subspan(kNameStart).begin());
-    destination[kNameEnd] = kTextEnd;
-  }
-  destination[kDescriptionHeader] =
-      row.description.empty() ? kTextEnd : kDescriptionChunk;
-  if (!row.description.empty()) {
-    std::ranges::copy(row.description.first(kAbilityDescriptionWords),
-                      destination.subspan(kDescriptionStart).begin());
-    destination[kDescriptionEnd] = kTextEnd;
-  }
 }
 }  // namespace
 
@@ -261,9 +237,7 @@ int UpdateBreakArtUnlock(BreakArtUnlockState& state, UnlockProgress& progress,
 
 // decomp: getAbilityDescription (src/MENU/MENU2.PRG/143C.c:85; was
 // _getAbilityDescription; MENU2.PRG 0x80103DD8-0x80103E20).
-std::span<const std::uint16_t> UnlockDescription(
-    int ability, std::span<const std::uint16_t> ability_strings,
-    std::span<const std::uint16_t> menu_strings, std::size_t fallback_offset) {
+std::string_view UnlockDescription(int ability) {
   constexpr auto kDescriptionIndexes = std::to_array<std::uint8_t>(
       {0, 0,  0, 0, 0, 0,  0,  0, 0,  0,  0, 0,  0,  0,  0,  0,  0,  0,
        0, 0,  0, 0, 0, 0,  8,  9, 10, 11, 0, 13, 14, 15, 16, 0,  17, 18,
@@ -273,15 +247,8 @@ std::span<const std::uint16_t> UnlockDescription(
               static_cast<std::size_t>(ability) < kDescriptionIndexes.size()
           ? kDescriptionIndexes[static_cast<std::size_t>(ability)]
           : 0;
-  if (index == 0) {
-    return fallback_offset < menu_strings.size()
-               ? menu_strings.subspan(fallback_offset)
-               : std::span<const std::uint16_t>{};
-  }
-  if (static_cast<std::size_t>(index) >= ability_strings.size()) return {};
-  const auto offset = ability_strings[static_cast<std::size_t>(index)];
-  return offset < ability_strings.size() ? ability_strings.subspan(offset)
-                                         : std::span<const std::uint16_t>{};
+  return index == 0 ? Content::kAbilityUnlockIds.back()
+                    : Content::kAbilityTextIds.at(index);
 }
 
 // decomp: battleAbilityUnlocked (src/MENU/MENU2.PRG/143C.c:129; was
@@ -401,7 +368,7 @@ int CreateAbilityRows(AbilityRowsState& state, AbilityRowsHost& host, int count,
   }
   rows = rows.first(static_cast<std::size_t>(count));
   if (!ValidRows(rows)) {
-    host.Refuse("truncated ability name or description");
+    host.Refuse("incomplete ability row identity, name or help");
     return 0;
   }
   const auto saved =
@@ -423,18 +390,15 @@ int CreateAbilityRows(AbilityRowsState& state, AbilityRowsHost& host, int count,
     return 0;
   }
   host.SetRiskCost(*action);
-  const std::size_t words = rows.size() * kAbilityRowWords;
-  const auto allocation = host.AllocateAbilityText(words);
-  if (allocation.size() < words) {
+  const auto allocation = host.AllocateAbilityText(rows.size());
+  if (allocation.size() < rows.size()) {
     host.Refuse("ability row allocation failed");
     return 0;
   }
-  const auto text = allocation.first(words);
-  for (std::size_t row = 0; row < rows.size(); ++row) {
-    CopyRow(text.subspan(row * kAbilityRowWords, kAbilityRowWords), rows[row]);
-  }
+  const auto text = allocation.first(rows.size());
+  std::ranges::copy(rows, text.begin());
   state = {count, 0, type, cursor};
-  host.PublishRows(state, text);
+  host.PublishRows(state);
   return 1;
 }
 }  // namespace VS::Menu::BattleAbilities

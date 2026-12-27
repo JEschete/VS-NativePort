@@ -5,16 +5,15 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
+#include "Content/NativeText.hpp"
 #include "Menu/Framework/Framework.hpp"
 
 namespace VS::Menu::BattleAbilities {  // NOLINT(readability-identifier-naming)
 inline constexpr std::size_t kUnlockableAbilityCount = 11;
 inline constexpr std::size_t kAbilityCapacity = 16;
-inline constexpr std::size_t kAbilityNameWords = 14;
-inline constexpr std::size_t kAbilityDescriptionWords = 46;
-inline constexpr std::size_t kAbilityRowWords = 64;
 inline constexpr std::size_t kRiskTextCapacity = 16;
 
 enum class AbilityKind : std::uint8_t { kChain, kDefense };
@@ -60,9 +59,7 @@ class BreakArtUnlockHost {
 int UpdateBreakArtUnlock(BreakArtUnlockState& state, UnlockProgress& progress,
                          BreakArtUnlockHost& host, bool initialize);
 
-[[nodiscard]] std::span<const std::uint16_t> UnlockDescription(
-    int ability, std::span<const std::uint16_t> ability_strings,
-    std::span<const std::uint16_t> menu_strings, std::size_t fallback_offset);
+[[nodiscard]] std::string_view UnlockDescription(int ability);
 
 enum class AbilityUnlockPhase : std::uint8_t {
   kInit,
@@ -170,8 +167,11 @@ struct AbilityRowsState {
 };
 
 struct AbilityRowText {
-  std::span<const std::uint16_t> name;
-  std::span<const std::uint16_t> description;
+  std::string action_id;
+  Content::NativeText name;
+  std::string help_id;
+  friend bool operator==(const AbilityRowText&,
+                         const AbilityRowText&) = default;
 };
 
 class AbilityRowsHost {
@@ -185,10 +185,9 @@ class AbilityRowsHost {
   [[nodiscard]] virtual std::optional<int> ActionAt(AbilityMenuType type,
                                                     int index) const = 0;
   virtual void SetRiskCost(int action) = 0;
-  [[nodiscard]] virtual std::span<std::uint16_t> AllocateAbilityText(
-      std::size_t words) = 0;
-  virtual void PublishRows(const AbilityRowsState& state,
-                           std::span<std::uint16_t> text) = 0;
+  [[nodiscard]] virtual std::span<AbilityRowText> AllocateAbilityText(
+      std::size_t count) = 0;
+  virtual void PublishRows(const AbilityRowsState& state) = 0;
 };
 
 int CreateAbilityRows(AbilityRowsState& state, AbilityRowsHost& host, int count,

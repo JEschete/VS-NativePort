@@ -55,12 +55,12 @@ class AssignmentHost {
       AbilityMenuType type) = 0;
   virtual void PlaySound(AssignmentSound sound) = 0;
   // Borrowed from the row owner until ReleaseAbilityText; UI calls copy text.
-  [[nodiscard]] virtual std::span<const std::uint16_t> AbilityText() const = 0;
+  [[nodiscard]] virtual std::span<const AbilityRowText> AbilityText() const = 0;
   virtual bool ShowRow(const AssignmentRow& row,
-                       std::span<const std::uint16_t> name) = 0;
+                       const AbilityRowText& text) = 0;
   [[nodiscard]] virtual std::optional<std::uint8_t> RowGradient(int row) = 0;
   virtual bool SelectRow(int row, bool selected) = 0;
-  virtual void ShowDescription(std::span<const std::uint16_t> text) = 0;
+  virtual void ShowDescription(std::string_view id) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void HideActionCost() = 0;
   virtual void DrawButton(AssignmentButton button, int x, int y) = 0;
@@ -150,7 +150,7 @@ struct AbilityScreenState {
   AbilityRowsState ability_rows{};
   std::array<std::uint8_t, kAbilityCapacity> chain_actions{};
   std::array<std::uint8_t, kAbilityCapacity> defense_actions{};
-  std::array<std::uint16_t, kAbilityCapacity * kAbilityRowWords> ability_text{};
+  std::array<AbilityRowText, kAbilityCapacity> ability_text{};
   bool has_ability_text = false;
 };
 

@@ -21,6 +21,7 @@ struct NoticePages {
 
 [[nodiscard]] std::expected<Content::NativeText, std::string> ActorLabel(
     std::string_view encoded);
+void CenterInformationLines(Render::TextLayout& layout, int down = 0);
 [[nodiscard]] std::expected<NoticePages, std::string> LayoutTargetSummary(
     const Content::NativeTextCatalog& catalog,
     const Content::TargetArguments& arguments,

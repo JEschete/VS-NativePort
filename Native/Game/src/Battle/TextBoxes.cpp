@@ -43,8 +43,16 @@ std::expected<Render::TextLayout, std::string> CenteredPage(
   if (!layout) {
     return std::unexpected(std::format("{}: {}", id, layout.error()));
   }
-  auto rest = std::span(layout->glyphs);
-  if (rest.empty()) return std::unexpected(std::format("{}: empty notice", id));
+  if (layout->glyphs.empty()) {
+    return std::unexpected(std::format("{}: empty notice", id));
+  }
+  CenterInformationLines(*layout, down);
+  return layout;
+}
+}  // namespace
+
+void CenterInformationLines(Render::TextLayout& layout, int down) {
+  auto rest = std::span(layout.glyphs);
   while (!rest.empty()) {
     const auto y = rest.front().y;
     const auto end = std::ranges::find_if(
@@ -52,16 +60,14 @@ std::expected<Render::TextLayout, std::string> CenteredPage(
     const auto line = rest.first(static_cast<std::size_t>(end - rest.begin()));
     const auto& last = line.back();
     const int pen = static_cast<int>(last.x) + last.source.advance;
-    const int shift = (kWidth / kUnit - pen / kUnit) * kHalfUnit;
+    const int shift = std::max(0, kWidth / kUnit - pen / kUnit) * kHalfUnit;
     for (auto& glyph : line) {
       glyph.x += shift;
       glyph.y += down;
     }
     rest = rest.subspan(line.size());
   }
-  return layout;
 }
-}  // namespace
 
 std::expected<Content::NativeText, std::string> ActorLabel(
     std::string_view encoded) {

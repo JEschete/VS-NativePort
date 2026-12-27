@@ -21,8 +21,8 @@ int RunLiveUnlockNotifications(
 // MENU2.PRG setRiskCost (64.c:22): the action's Risk into the cost panel.
 void SetLiveRiskCost(Framework::Context& ctx, int action);
 // MENU2.PRG initAbilityMenu (64.c:73): the learned rows into the screen's
-// storage, from two text pointers per row (name, then description).
+// storage with their action name tokens and description identity.
 int CreateLiveAbilityRows(Framework::Context& ctx, AbilityScreenState& screen,
-                          int count, AbilityMenuType type,
-                          std::span<std::uint16_t* const> menu_text);
+                          AbilityMenuType type,
+                          std::span<const AbilityRowText> rows);
 }  // namespace VS::Menu::BattleAbilities

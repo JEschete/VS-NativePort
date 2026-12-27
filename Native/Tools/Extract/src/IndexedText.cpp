@@ -96,6 +96,13 @@ std::expected<std::string, std::string> DecodeEntry(
   auto decoded = Content::DecodeGameText(entry, id);
   if (!decoded) return std::unexpected(decoded.error());
   auto& markup = decoded->markup;
+  if (id == Content::kChainLocked || id == Content::kNoDefense) {
+    if (!markup.starts_with(kCenter)) {
+      return std::unexpected(std::string(id) +
+                             ": missing locked label centering");
+    }
+    markup.erase(0, kCenter.size());
+  }
   if (Confirmation(id)) {
     if (!markup.ends_with(kConfirm)) {
       return std::unexpected(std::string(id) + ": missing completion wait");
@@ -128,6 +135,9 @@ std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
     if (!blank.empty()) return blank;
   }
   auto markup = Arguments(table, text, true);
+  if (id == Content::kChainLocked || id == Content::kNoDefense) {
+    markup.insert(0, kCenter);
+  }
   if (Confirmation(id)) markup += kConfirm;
   if (id.starts_with("text.riskbreaker-rank.")) {
     markup.insert(0, Content::kRankTextPrefix);
@@ -213,6 +223,8 @@ struct MenuSection {
   std::span<const IndexedText> tables;
 };
 constexpr auto kMenuSections = std::to_array<MenuSection>({
+    {Content::kAbilityTextSource, "menu-abilities", "text.ability.",
+     kAbilityTables},
     {Content::kBreakArtTextSource, "menu-break-arts", "text.break-arts.",
      std::span(&kBreakArtTable, 1)},
     {Content::kStoragePromptSource, "menu-storage", "text.storage.",

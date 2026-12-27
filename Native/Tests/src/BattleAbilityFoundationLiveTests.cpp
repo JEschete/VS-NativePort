@@ -18,6 +18,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/AbilityText.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/LearningCatalog.hpp"
@@ -25,14 +26,16 @@
 #include "Diagnostics/PlayerObservation.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/BattleAbilities.hpp"
-#include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/BattleAbilitiesTerminal.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Menu/UnlockNotificationsLiveFixture.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/LearningRoot.hpp"
@@ -65,7 +68,7 @@ menu_overlay_tests::Load LoadMenu2() {
 }
 
 struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
-  VS::test_support::LearningRoot learning;
+  VS::test_support::CommandTextFixture catalog;
   std::vector<std::byte> arena = std::vector<std::byte>(0x20000);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   ValueRestore<decltype(VS::Battle::characterState)> saved_actor{
@@ -77,10 +80,6 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
   ArrayRestore<std::uint8_t, std::size(VS::State::learnedActionFlags)>
       saved_legacy_unlocks{VS::State::learnedActionFlags};
   ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
-  ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityStrings)>
-      saved_ability_text{abilities::battleAbilityStrings};
-  ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityMenuStrings)>
-      saved_menu_text{abilities::battleAbilityMenuStrings};
   ValueRestore<decltype(framework::SessionState().text_headers)> saved_headers{
       framework::SessionState().text_headers};
   ValueRestore<std::uint8_t> saved_cost_display{
@@ -98,11 +97,17 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
   VS::Battle::Actor actor{};
 
   LiveFoundationFixture() {
-    // Names whose single glyphs are the bytes 1 and 2.
-    learning.actions.actions[kAction].name = "1";
-    learning.actions.actions[kAction].cost = 255;
-    learning.actions.actions[kDefenseAction].name = "2";
-    learning.Publish();
+    const auto learning = VS::test_support::DefaultLearningCatalog();
+    VS::test_support::AddBreakArtActions(learning, catalog.definitions);
+    catalog.definitions.actions[kAction].name = "1";
+    catalog.definitions.actions[kAction].cost = 255;
+    catalog.definitions.actions[kDefenseAction].name = "2";
+    auto& strings = catalog.text["strings"];
+    for (const auto id : VS::Content::kAbilityTextIds) strings[id] = "Ability";
+    for (const auto id : VS::Content::kAbilityUnlockIds) strings[id] = "Unlock";
+    strings[VS::Content::kArtNotice] = "{value:action} for {value:weapon}";
+    strings[VS::Content::kSkillNotice] = "Learned {value:action}";
+    catalog.Publish(&learning);
     const auto* store = VS::Content::DataStore::Get();
     REQUIRE(store != nullptr);
     REQUIRE(store->Actions() != nullptr);
@@ -118,12 +123,6 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     framework::SessionItemRows() = {};
     framework::SessionWorkspace().row_types = types;
     framework::SessionState().submenu_states.fill(0);
-    std::ranges::fill(abilities::battleAbilityStrings, std::uint16_t{0xE7E7});
-    std::fill_n(abilities::battleAbilityStrings, 34, std::uint16_t{64});
-    abilities::battleAbilityStrings[64] = 0xE702;
-    std::ranges::fill(abilities::battleAbilityMenuStrings,
-                      std::uint16_t{0xE7E7});
-    std::fill_n(abilities::battleAbilityMenuStrings, 16, std::uint16_t{64});
   }
   LiveFoundationFixture(const LiveFoundationFixture&) = delete;
   LiveFoundationFixture& operator=(const LiveFoundationFixture&) = delete;
@@ -244,11 +243,13 @@ TEST_CASE("MENU2 unlock notice unlocks a Break Art and reload ends its timer",
   REQUIRE(UnlockNotifications::Advance() ==
           UnlockNotifications::kUpdateBreakArt);
   CHECK(VS::State::IsActionUnlocked(VS::Content::BreakArtActionIdentity(1, 1)));
+  REQUIRE(VS::Menu::LiveInformationHelp() != nullptr);
   // The notice waits out its timer once the box is open.
   VS::Menu::textBoxes[kInformationBox].flags.done = 1;
   CHECK(UnlockNotifications::Advance() == UnlockNotifications::kUpdateBreakArt);
   // A completed MENU2 load ends the screen, so its timer starts expired.
   CHECK(load.Complete() == 1);
+  CHECK(VS::Menu::LiveInformationHelp() == nullptr);
   CHECK(UnlockNotifications::Advance() == UnlockNotifications::kCheckBreakArt);
 }
 
@@ -265,6 +266,33 @@ TEST_CASE("Overlay unlock synchronization includes native-only actions",
 
   CHECK(VS::State::IsActionUnlocked(identity));
   CHECK(VS::Battle::LiveActionUnlocked(*runtime_index));
+}
+
+TEST_CASE("An unavailable unlock message cannot stall a learned art",
+          "[battle-abilities-live][ability-refusal]") {
+  LiveFoundationFixture fixture;
+  const auto learning = VS::test_support::DefaultLearningCatalog();
+  fixture.catalog.text["strings"].erase(std::string(VS::Content::kArtNotice));
+  fixture.catalog.Publish(&learning);
+  const UnlockNotifications unlock(true, false);
+  REQUIRE(UnlockNotifications::Advance() ==
+          UnlockNotifications::kUpdateBreakArt);
+  CHECK(VS::State::IsActionUnlocked(VS::Content::BreakArtActionIdentity(1, 1)));
+  CHECK(VS::Menu::LiveInformationHelp() == nullptr);
+  CHECK(VS::Menu::textBoxes[kInformationBox].flags.done != 0);
+}
+
+TEST_CASE("Locked ability help keeps full-width text inside the box",
+          "[battle-abilities-live][ability-refusal]") {
+  const LiveFoundationFixture fixture;
+  const auto id = VS::Content::kChainLocked;
+  const auto text = VS::Content::ParseNativeText(std::string(49, 'A'), id);
+  if (!text) FAIL(text.error());
+  REQUIRE(VS::Menu::BindLiveInformationText(id, *text));
+  const auto* layout = VS::Menu::LiveInformationHelp();
+  REQUIRE(layout != nullptr);
+  REQUIRE(layout->glyphs.size() == 49);
+  CHECK(layout->glyphs.front().x >= 0);
 }
 
 TEST_CASE("MENU2 unlock notice counts an ability once across a reload",
@@ -290,9 +318,12 @@ TEST_CASE("Owned ability rows publish their text and unsigned Risk",
   const auto& screen = fixture.RequireList(false);
   CHECK(screen.ability_rows.count == 1);
   CHECK(screen.ability_rows.type == abilities::AbilityMenuType::kChain);
-  const std::array text{screen.ability_text[0], screen.ability_text[1],
-                        screen.ability_text[17]};
-  CHECK(text == std::array<std::uint16_t, 3>{0x10FA, 0xE701, 0xE702});
+  const auto& row = screen.ability_text.front();
+  REQUIRE(row.name.size() == 2);
+  CHECK(row.name.front().kind == VS::Content::TextTokenKind::kSpacing);
+  CHECK(row.name.front().advance == 16);
+  CHECK(row.name.back().identity == "1");
+  CHECK(row.help_id == "text.ability.heavy-shot.help");
   // The highlighted ability's Risk is drawn on the first assignment frame.
   CHECK(fixture.FirstAssignmentHeaders() ==
         std::array<std::string, 2>{"#255", "RISK"});
@@ -355,6 +386,24 @@ TEST_CASE("Framework submenu exits back to battle and ends the screen",
   CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
 }
 
+TEST_CASE("The unavailable chain row skips one glyph but keeps locked help",
+          "[battle-ability-terminal-live][ability-refusal]") {
+  LiveTerminalFixture fixture;
+  fixture.catalog.text["strings"]["text.ability.chain"] =
+      "\xC3\xA9"
+      "lan";
+  const auto learning = VS::test_support::DefaultLearningCatalog();
+  fixture.catalog.Publish(&learning);
+  VS::Battle::SetLiveActionUnlocked(kAction, false);
+  framework::SessionState().submenu_states[kAbilitiesState] = kCategoriesPhase;
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  const auto& rows = framework::SessionState().main_menu.list_text;
+  REQUIRE(rows.size() == 2);
+  CHECK(rows.front().name_markup == "lan");
+  CHECK(rows.front().help == VS::Content::kChainLocked);
+  CHECK(fixture.types.front() == 0);
+}
+
 TEST_CASE("Framework ability submenu reenters after exit",
           "[battle-ability-terminal-live][menu-screen]") {
   LiveTerminalFixture fixture;
@@ -378,6 +427,32 @@ TEST_CASE("Owned ability screen retains its nested list state",
 
   REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
   CHECK(framework::SessionState().submenu_states[kAbilitiesState] == 6);
+}
+
+TEST_CASE("Player observation reads an action name without a text-table alias",
+          "[battle-ability-terminal-live][player][diagnostics]") {
+  LiveTerminalFixture fixture;
+  ValueRestore<decltype(VS::Battle::actionState)> saved_action{
+      VS::Battle::actionState};
+  ValueRestore<decltype(VS::Battle::actors)> saved_actors{VS::Battle::actors};
+  VS::Battle::actionState = nullptr;
+  VS::Battle::actors = {};
+  const VS::test_support::BattleCatalogRoot catalogs;
+  framework::WithLiveContext([](framework::Context& ctx) {
+    const std::array rows{
+        framework::RowText{.name = {},
+                           .description = {},
+                           .name_id = "action.practice",
+                           .name_markup = "Practice{spacing:6}Wave"}};
+    framework::CreateMenuRows(ctx, 1, 3, rows, std::array<std::int32_t, 1>{});
+  });
+  VS::Game::EncounterState base;
+  base.ready = true;
+  base.control_mode = 5;
+  base.menu_state = kMainMenuAbilities;
+  const auto observed = VS::Game::InspectPlayerObservation(base);
+  REQUIRE(observed.menu.rows.size() == 1);
+  CHECK(observed.menu.rows.front().text == "Practice Wave");
 }
 
 TEST_CASE("Player observation reads the owned ability assignment state",

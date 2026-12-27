@@ -59,17 +59,15 @@ struct World : abilities::UnlockProgress,
   std::optional<int> authored_break_art_action;
   bool fail_allocation = false;
   bool short_allocation = false;
-  std::size_t allocation_words = 0;
+  std::size_t allocation_count = 0;
   int risk_action = -1;
-  std::array<std::uint16_t,
-             abilities::kAbilityCapacity * abilities::kAbilityRowWords + 1>
-      text{};
+  std::array<abilities::AbilityRowText, abilities::kAbilityCapacity + 1> text{};
   abilities::AbilityRowsState published{};
 
   World() {
     for (auto& requirements : art_requirements) requirements.fill(100);
     ability_requirements.fill(100);
-    text.fill(0xCAFE);
+    for (auto& row : text) row.action_id = "untouched";
   }
 
   int EquippedWeaponCategory() const override { return weapon; }
@@ -164,14 +162,14 @@ struct World : abilities::UnlockProgress,
     risk_action = action;
     events.emplace_back("risk");
   }
-  std::span<std::uint16_t> AllocateAbilityText(std::size_t words) override {
-    allocation_words = words;
+  std::span<abilities::AbilityRowText> AllocateAbilityText(
+      std::size_t count) override {
+    allocation_count = count;
     events.emplace_back("allocate");
     if (fail_allocation) return {};
-    return std::span(text).first(short_allocation ? words - 1 : words);
+    return std::span(text).first(short_allocation ? count - 1 : count);
   }
-  void PublishRows(const abilities::AbilityRowsState& state,
-                   std::span<std::uint16_t>) override {
+  void PublishRows(const abilities::AbilityRowsState& state) override {
     published = state;
     has_text = true;
     events.emplace_back("publish");
@@ -179,20 +177,13 @@ struct World : abilities::UnlockProgress,
 };
 
 struct Rows {
-  std::array<std::array<std::uint16_t, abilities::kAbilityNameWords>,
-             abilities::kAbilityCapacity>
-      names{};
-  std::array<std::array<std::uint16_t, abilities::kAbilityDescriptionWords>,
-             abilities::kAbilityCapacity>
-      descriptions{};
   std::array<abilities::AbilityRowText, abilities::kAbilityCapacity> text{};
 
   Rows() {
     for (std::size_t row = 0; row < text.size(); ++row) {
-      std::ranges::fill(names[row], static_cast<std::uint16_t>(row + 0x100));
-      std::ranges::fill(descriptions[row],
-                        static_cast<std::uint16_t>(row + 0x200));
-      text[row] = {names[row], descriptions[row]};
+      text[row] = {"action.test-" + std::to_string(row),
+                   {{.identity = "A"}},
+                   "text.test.help-" + std::to_string(row)};
     }
   }
 };

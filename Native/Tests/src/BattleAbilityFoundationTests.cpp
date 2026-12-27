@@ -10,6 +10,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/AbilityText.hpp"
+#include "Content/MenuText.hpp"
 #include "Menu/AbilityFoundationWorld.hpp"
 #include "Menu/BattleAbilities.hpp"
 
@@ -118,33 +120,41 @@ TEST_CASE("F02614 consumes timeout only after text finishes and honors input",
 
 TEST_CASE("F02615 resolves distinct chain and defense description entries",
           "[menu][battle-abilities][F02615]") {
-  const auto [action, index] = GENERATE(std::pair{24, 8}, std::pair{37, 19},
-                                        std::pair{41, 21}, std::pair{53, 33});
-  std::array<std::uint16_t, 100> strings{};
-  strings[index] = 73;
-  const auto text = abilities::UnlockDescription(action, strings, {}, 200);
-  CHECK(text.data() == strings.data() + 73);
-  CHECK(text.size() == 27);
+  const auto [action, id] =
+      GENERATE(std::pair{24, "text.ability.mind-assault.help"},
+               std::pair{37, "text.ability.snake-venom.help"},
+               std::pair{41, "text.ability.siphon-soul.help"},
+               std::pair{53, "text.ability.phantom-shield.help"});
+  CHECK(abilities::UnlockDescription(action) == id);
 }
 
 TEST_CASE("F02615 falls back for unmapped actions without indexing their table",
           "[menu][battle-abilities][F02615]") {
   const int action =
       GENERATE(-1, 0, 23, 28, 54, std::numeric_limits<int>::max());
-  std::array<std::uint16_t, 8> menu{};
-  const auto text = abilities::UnlockDescription(action, {}, menu, 3);
-  CHECK(text.data() == menu.data() + 3);
-  CHECK(text.size() == 5);
+  CHECK(abilities::UnlockDescription(action) ==
+        "text.ability.unlock.placeholder.unknown-action");
 }
 
 TEST_CASE("F02615 refuses truncated index tables offsets and missing fallbacks",
           "[menu][battle-abilities][F02615]") {
-  std::array<std::uint16_t, 40> strings{};
-  strings[8] = 40;
-  CHECK(abilities::UnlockDescription(24, std::span(strings).first(8), {}, 0)
-            .empty());
-  CHECK(abilities::UnlockDescription(24, strings, {}, 0).empty());
-  CHECK(abilities::UnlockDescription(0, strings, {}, 0).empty());
+  VS::Content::NativeTextCatalog catalog;
+  for (const auto id : VS::Content::kAbilityTextIds) {
+    catalog.strings.emplace(id, VS::Content::NativeText{{.identity = "A"}});
+  }
+  for (const auto id : VS::Content::kAbilityUnlockIds) {
+    const auto line = id == VS::Content::kArtNotice
+                          ? "{value:action} {value:weapon}"
+                      : id == VS::Content::kSkillNotice ? "{value:action}"
+                                                        : "Label";
+    const auto tokens = VS::Content::ParseNativeText(line, id);
+    if (!tokens) FAIL(tokens.error());
+    catalog.strings.emplace(id, *tokens);
+  }
+  REQUIRE(VS::Content::ValidateAbilityText(catalog));
+  const int action = GENERATE(0, 24, 53);
+  catalog.strings.erase(std::string(abilities::UnlockDescription(action)));
+  CHECK_FALSE(VS::Content::ValidateAbilityText(catalog));
 }
 
 TEST_CASE("F02616 collects locked actions in canonical reward order and resets",
@@ -469,8 +479,7 @@ TEST_CASE("F02619 restores paging without selecting the scroll-arrow rows",
   CHECK(state.cursor.first == sample[4]);
   CHECK(world.risk_action ==
         (type == Type::kChain ? 24 : 40) + sample[3] + sample[4]);
-  CHECK(world.allocation_words ==
-        static_cast<std::size_t>(sample[0]) * abilities::kAbilityRowWords);
+  CHECK(world.allocation_count == static_cast<std::size_t>(sample[0]));
   CHECK(world.events ==
         std::vector<std::string>{"risk", "allocate", "publish"});
 }
@@ -483,15 +492,13 @@ TEST_CASE(
   abilities::AbilityRowsState state;
   REQUIRE(abilities::CreateAbilityRows(state, world, 2, Type::kChain,
                                        rows.text) == 1);
-  CHECK(world.text[0] == 0x10FA);
-  CHECK(
-      std::ranges::equal(std::span(world.text).subspan(1, 14), rows.names[0]));
-  CHECK(world.text[15] == 0xE7E7);
-  CHECK(world.text[16] == 0xF8);
-  CHECK(std::ranges::equal(std::span(world.text).subspan(17, 46),
-                           rows.descriptions[0]));
-  CHECK(world.text[63] == 0xE7E7);
-  CHECK(world.text[128] == 0xCAFE);
+  CHECK(world.text[0] == rows.text[0]);
+  CHECK(world.text[1] == rows.text[1]);
+  rows.text[0] = {};
+  REQUIRE_FALSE(world.text[0].name.empty());
+  CHECK(world.text[0].name.front().identity == "A");
+  CHECK(world.text[0].help_id == "text.test.help-0");
+  CHECK(world.text[2].action_id == "untouched");
 }
 
 TEST_CASE("F02619 absent name and description write only their terminators",
@@ -502,12 +509,10 @@ TEST_CASE("F02619 absent name and description write only their terminators",
   abilities::AbilityRowsState state;
   REQUIRE(abilities::CreateAbilityRows(state, world, 1, Type::kChain,
                                        rows.text) == 1);
-  CHECK(world.text[0] == 0xE7E7);
-  CHECK(world.text[16] == 0xE7E7);
-  CHECK(world.text[1] == 0xCAFE);
-  CHECK(world.text[15] == 0xCAFE);
-  CHECK(world.text[17] == 0xCAFE);
-  CHECK(world.text[63] == 0xCAFE);
+  CHECK(world.text[0].name.empty());
+  CHECK(world.text[0].action_id.empty());
+  CHECK(world.text[0].help_id.empty());
+  CHECK(world.text[1].action_id == "untouched");
 }
 
 TEST_CASE("F02619 disabled cursor memory and repeat entry ignore stale inputs",
@@ -537,12 +542,9 @@ TEST_CASE(
   SECTION("negative count") { count = -1; }
   SECTION("excess count") { count = 17; }
   SECTION("unselected type") { type = Type::kNone; }
-  SECTION("short name") {
-    rows.text[0].name = std::span(rows.names[0]).first(13);
-  }
-  SECTION("short description") {
-    rows.text[0].description = std::span(rows.descriptions[0]).first(45);
-  }
+  SECTION("missing name") { rows.text[0].name.clear(); }
+  SECTION("missing description") { rows.text[0].help_id.clear(); }
+  SECTION("missing action ID") { rows.text[0].action_id.clear(); }
   CHECK(abilities::CreateAbilityRows(state, world, count, type, rows.text) ==
         0);
   CHECK(world.events == std::vector<std::string>{"refuse"});
@@ -564,5 +566,5 @@ TEST_CASE(
   CHECK(state.count == 9);
   CHECK_FALSE(world.has_text);
   CHECK(world.events.back() == "refuse");
-  CHECK(world.text[0] == 0xCAFE);
+  CHECK(world.text[0].action_id == "untouched");
 }

@@ -37,6 +37,8 @@ bool InventoryLabel(std::string_view id) {
 
 std::span<const std::string_view> Roles(std::string_view id) {
   if (id == kLimbCondition) return kConditionRoles;
+  if (id == kArtNotice) return kUnlockRoles;
+  if (id == kSkillNotice) return std::span(kUnlockRoles).last(1);
   if (id == kRenameConfirm || id == "text.loot.leave.protected" ||
       id == "text.loot.disassemble.confirm" ||
       id == "text.loot.organize.confirm") {
@@ -81,6 +83,10 @@ std::expected<void, std::string> ValidateText(
     for (const auto& token : *text) {
       if (token.kind == TextTokenKind::kNewline && id != kTargetSummary &&
           (InventoryLabel(id) || id.starts_with("text.target.") ||
+           id == "text.ability.chain" || id == "text.ability.defense" ||
+           id == "text.ability.unlock.chain" ||
+           id == "text.ability.unlock.defense" ||
+           id.starts_with("text.ability.unlock.weapon.") ||
            (id.starts_with("text.break-arts.") && !id.ends_with(".help") &&
             !id.ends_with(".locked")) ||
            id.starts_with("text.rename.choice.") ||
@@ -147,6 +153,14 @@ std::expected<void, std::string> ValidateTransferText(
 std::expected<void, std::string> ValidateBreakArtText(
     const NativeTextCatalog& catalog) {
   return ValidateText(catalog, kBreakArtTextIds);
+}
+
+std::expected<void, std::string> ValidateAbilityText(
+    const NativeTextCatalog& catalog) {
+  if (auto valid = ValidateText(catalog, kAbilityTextIds); !valid) {
+    return valid;
+  }
+  return ValidateText(catalog, kAbilityUnlockIds);
 }
 
 std::expected<void, std::string> ValidateSettingsText(

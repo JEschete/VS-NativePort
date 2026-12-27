@@ -92,8 +92,7 @@ TEST_CASE("F02621 creates at most eight bounded rows before waiting",
   rows.menu_state = 0;
   for (int row = 0; row < std::min(count, 8); ++row) {
     CHECK(a::UpdateAssignments(rows, state, world) == 0);
-    CHECK(world.items.at(static_cast<std::size_t>(row)).text_offset ==
-          row * 64);
+    CHECK(world.items.at(static_cast<std::size_t>(row)).text_offset == row);
     CHECK(world.items.at(static_cast<std::size_t>(row)).target == 194);
   }
   CHECK(rows.menu_state == 16);
@@ -112,8 +111,7 @@ TEST_CASE(
   const auto before = rows.menu_state;
   world.ready = false;
   CHECK(a::UpdateAssignments(rows, state, world) == 0);
-  CHECK(world.description_copy.front() == 5 * 64 + 16);
-  CHECK(world.description_copy.size() == 48);
+  CHECK(world.description_copy == "text.test.help-5");
   CHECK(rows.menu_state == before);
   world.ready = true;
   CHECK(a::UpdateAssignments(rows, state, world) == 0);
@@ -249,7 +247,7 @@ TEST_CASE("F02621 refuses missing row ownership and invalid paging",
   if (invalid == 1) rows.count = 17;
   if (invalid == 2) rows.cursor.first = 3;
   if (invalid == 3) rows.cursor.highlighted = 7;
-  if (invalid == 4) world.text_size = 10 * 64 - 1;
+  if (invalid == 4) world.text_size = 9;
   CHECK(a::UpdateAssignments(rows, state, world) == 0);
   CHECK(world.refusals.size() == 1);
   CHECK(world.calls.empty());

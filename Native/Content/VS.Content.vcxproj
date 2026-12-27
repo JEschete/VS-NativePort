@@ -39,6 +39,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="src\AbilityText.cpp" />
     <ClCompile Include="src\ActionCatalog.cpp" />
     <ClCompile Include="src\ActionCategoryCatalog.cpp" />
     <ClCompile Include="src\ActorAnimation.cpp" />
@@ -192,6 +193,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Content\NativeTextJson.hpp" />
+    <ClInclude Include="include\Content\AbilityText.hpp" />
     <ClInclude Include="include\Content\ActionCatalog.hpp" />
     <ClInclude Include="include\Content\ActionCategoryCatalog.hpp" />
     <ClInclude Include="include\Content\ActorAnimation.hpp" />

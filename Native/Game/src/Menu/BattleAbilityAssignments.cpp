@@ -37,8 +37,7 @@ bool ValidateRows(const AbilityRowsState& rows, AssignmentHost& host) {
     host.Refuse("ability assignment cursor outside selectable rows");
     return false;
   }
-  if (host.AbilityText().size() <
-      static_cast<std::size_t>(rows.count) * kAbilityRowWords) {
+  if (host.AbilityText().size() < static_cast<std::size_t>(rows.count)) {
     host.Refuse("ability assignment text has no complete row owner");
     return false;
   }
@@ -58,9 +57,8 @@ bool ShowAbilityRow(AssignmentHost& host, const AbilityRowsState& rows, int row,
                     bool entering,
                     std::optional<std::uint8_t> gradient = std::nullopt) {
   const auto text = host.AbilityText();
-  const auto offset =
-      static_cast<std::size_t>(rows.cursor.first + row) * kAbilityRowWords;
-  if (offset > text.size() || kAbilityRowWords > text.size() - offset) {
+  const auto index = static_cast<std::size_t>(rows.cursor.first + row);
+  if (index >= text.size()) {
     host.Refuse("ability row text disappeared during assignment update");
     return false;
   }
@@ -72,7 +70,7 @@ bool ShowAbilityRow(AssignmentHost& host, const AbilityRowsState& rows, int row,
                                 .target_x = entering ? kRowTargetX : 0,
                                 .scroll = RowScroll(rows, row),
                                 .gradient = gradient};
-  return host.ShowRow(placement, text.subspan(offset, kAbilityNameWords + 2));
+  return host.ShowRow(placement, text[index]);
 }
 
 bool DrawAssignments(const AbilityRowsState& rows, AssignmentHost& host) {
@@ -276,9 +274,12 @@ int UpdateAssignments(AbilityRowsState& rows, AssignmentState& state,
   }
   const auto selected = static_cast<std::size_t>(rows.cursor.highlighted) +
                         static_cast<std::size_t>(rows.cursor.first);
-  host.ShowDescription(host.AbilityText().subspan(
-      selected * kAbilityRowWords + kAbilityNameWords + 2,
-      kAbilityDescriptionWords + 2));
+  const auto text = host.AbilityText();
+  if (selected >= text.size()) {
+    host.Refuse("ability help disappeared during assignment update");
+    return 0;
+  }
+  host.ShowDescription(text[selected].help_id);
   if (rows.menu_state == kWaitReady) {
     if (host.RowsIdle()) rows.menu_state = kAssignments;
   } else if (rows.menu_state == kAssignments) {

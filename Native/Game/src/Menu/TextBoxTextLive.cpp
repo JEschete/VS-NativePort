@@ -18,6 +18,7 @@
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
+#include "Content/AbilityText.hpp"
 #include "Content/BattleNotices.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
@@ -57,11 +58,11 @@ struct PageText {
 
 struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
-      Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu3,
-      Framework::MenuProgram::kMenu4,    Framework::MenuProgram::kMenu7,
-      Framework::MenuProgram::kMenu8,    Framework::MenuProgram::kMenuB,
-      Framework::MenuProgram::kMenu9,    Framework::MenuProgram::kMenuC,
-      Framework::MenuProgram::kMenuD};
+      Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu2,
+      Framework::MenuProgram::kMenu3,    Framework::MenuProgram::kMenu4,
+      Framework::MenuProgram::kMenu7,    Framework::MenuProgram::kMenu8,
+      Framework::MenuProgram::kMenuB,    Framework::MenuProgram::kMenu9,
+      Framework::MenuProgram::kMenuC,    Framework::MenuProgram::kMenuD};
   std::string help_id;
   std::vector<std::uint8_t> detail;
   std::optional<Render::TextLayout> help;
@@ -190,6 +191,9 @@ std::expected<void, std::string> LayoutInformation(
   auto layout = Render::LayoutNativeText(tokens, *font, box);
   if (!layout) {
     return std::unexpected(std::format("{}: {}", id, layout.error()));
+  }
+  if (id == Content::kChainLocked || id == Content::kNoDefense) {
+    Battle::CenterInformationLines(*layout);
   }
   auto& current = Framework::ProgramState<InformationItem>();
   current.help_id = id;

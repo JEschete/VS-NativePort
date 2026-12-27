@@ -5342,7 +5342,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
 
     def test_break_art_menu_reserves_navigation_and_owns_its_screen(self):
         root = Path(__file__).resolve().parents[2]
-        # The copied BreakArts.h/.cpp pair is gone (#441); its string table lives in BreakArtsLive.
+        # Neither the copied BreakArts.h/.cpp pair nor its module text buffer is needed.
         self.assertFalse((root / "Native/Game/src/Menu/BreakArts.cpp").exists())
         self.assertFalse((root / "Native/Game/src/Menu/BreakArts.h").exists())
 
@@ -5360,6 +5360,8 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         # The framework owns one screen instance (#60): no global state, no
         # live wrappers and no module symbols re-enter the bridge.
         live = (root / "Native/Game/src/Menu/BreakArtsLive.cpp").read_text()
+        self.assertNotIn("kMenuStringHalfwords", live)
+        self.assertNotIn("LiveActionName(", live)
         self.assertNotIn("breakArtsState", live)
         self.assertNotIn("FrameworkLive.hpp", live)
         self.assertNotIn("Menu_BreakArts_artListActionIds", live)
@@ -5424,9 +5426,14 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             live = (menu / name).read_text()
             self.assertNotIn("FrameworkLive.hpp", live, name)
             self.assertNotIn("CallOutScope", live, name)
-        state = (menu / "BattleAbilitiesLiveState.cpp").read_text()
-        for retired in ("abilityText", "menuAbilityCount", "abilityMenuState", "unlockedChainAbilities"):
-            self.assertNotIn(retired, state, retired)
+            code = re.sub(r"//[^\n]*", "", live)
+            for retired in (
+                "abilityText", "menuAbilityCount", "abilityMenuState", "unlockedChainAbilities",
+                "battleAbilityStrings", "battleAbilityMenuStrings", "LiveActionName(",
+            ):
+                self.assertNotIn(retired, code, name)
+        for extension in ("cpp", "hpp"):
+            self.assertFalse((menu / f"BattleAbilitiesLiveState.{extension}").exists())
         pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
         self.assertNotIn("BattleAbilities::", pointers)
         self.assertFalse((root / "Native/Game/src/Boot/OverlayReset.cpp").exists())

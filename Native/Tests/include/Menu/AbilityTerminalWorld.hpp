@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Menu/BattleAbilitiesTerminal.hpp"
@@ -38,9 +39,7 @@ struct AssignmentWorld : abilities::AssignmentHost {
   std::array<std::uint8_t, 4> chain_mapping{};
   std::array<std::uint8_t, 4> defense_mapping{};
   std::size_t mapping_count = 3;
-  std::array<std::uint16_t,
-             abilities::kAbilityCapacity * abilities::kAbilityRowWords>
-      text{};
+  std::array<abilities::AbilityRowText, abilities::kAbilityCapacity> text{};
   std::size_t text_size = text.size();
   std::array<RowRecord, 8> items{};
   std::array<std::uint8_t, 64> memories{};
@@ -54,7 +53,7 @@ struct AssignmentWorld : abilities::AssignmentHost {
   int risk_action = -1;
   int free_count = 0;
   std::uint32_t cursor_result = 0;
-  std::vector<std::uint16_t> description_copy;
+  std::string description_copy;
   std::function<void(abilities::AssignmentSound)> on_sound;
 
   AssignmentWorld() {
@@ -63,7 +62,8 @@ struct AssignmentWorld : abilities::AssignmentHost {
       defense[i] = static_cast<std::uint8_t>(40 + i);
     }
     for (std::size_t i = 0; i < text.size(); ++i) {
-      text[i] = static_cast<std::uint16_t>(i);
+      text[i].help_id = "text.test.help-" + std::to_string(i);
+      text[i].action_id = "action.test-" + std::to_string(i);
     }
   }
   void Refuse(std::string_view reason) override {
@@ -88,14 +88,14 @@ struct AssignmentWorld : abilities::AssignmentHost {
     calls.push_back({1 + static_cast<int>(sound)});
     if (on_sound) on_sound(sound);
   }
-  std::span<const std::uint16_t> AbilityText() const override {
+  std::span<const abilities::AbilityRowText> AbilityText() const override {
     return has_text ? std::span(text).first(text_size)
-                    : std::span<const std::uint16_t>{};
+                    : std::span<const abilities::AbilityRowText>{};
   }
   bool ShowRow(const abilities::AssignmentRow& row,
-               std::span<const std::uint16_t> name) override {
+               const abilities::AbilityRowText& name) override {
     if (fail_show) return false;
-    const auto offset = static_cast<int>(name.data() - text.data());
+    const auto offset = static_cast<int>(&name - text.data());
     calls.push_back({4, row.row, row.x, row.y, row.width, 0, offset});
     items.at(static_cast<std::size_t>(row.row - 20)) = {
         .state = row.entering ? 2 : 1,
@@ -120,9 +120,9 @@ struct AssignmentWorld : abilities::AssignmentHost {
     items.at(static_cast<std::size_t>(row - 20)).selected = selected ? 1 : 0;
     return true;
   }
-  void ShowDescription(std::span<const std::uint16_t> value) override {
-    calls.push_back({6, value.data() - text.data()});
-    description_copy.assign(value.begin(), value.end());
+  void ShowDescription(std::string_view value) override {
+    calls.push_back({6});
+    description_copy = value;
   }
   bool RowsIdle() override {
     calls.push_back({7});
