@@ -3782,8 +3782,8 @@ int func_800F9800(void) {
         guarded = [(fid, old, new) for fid, fixes in copy_fixups.FIXES.items()
                    for old, new, why in fixes if "#282" in why]
         # F03526 and F03547 left the copier for the owned SoundBanksCore.cpp StartLoad (#276 row 13), which
-        # reads the bank without the queue when no request is free. F03496 left it for the owned MusicCore.cpp
-        # LoadMusicSlot (#276 audio-music-streams), which reads the music the same way. F02442 (two reads) and
+        # reads the bank without the queue when no request is free. F03496's live music slots use typed
+        # sequence owners; only the comparison host retains the source queue. F02442 (two reads) and
         # F02418 left it for the owned Ending cores (#276 row 54); #62 then replaced the ending's disc reads
         # with converted images and catalogs, so EndingLive reads nothing from the disc. F01342 left it for the
         # owned Framework.cpp LoadMenuOverlay (#276 row 45), whose FrameworkLive.cpp BeginOverlayLoad keeps the
@@ -3986,7 +3986,16 @@ int func_800F9800(void) {
         core = (root / r"Native\Engine\src\Audio\SoundBanksCore.cpp").read_text(encoding="utf-8")
         self.assertIn("host.CompleteRefusedRequest(file, slot.data)", core)
         music = (root / r"Native\Engine\src\Audio\MusicCore.cpp").read_text(encoding="utf-8")
-        self.assertIn("host.CompleteRefusedRequest(*file, music.data)", music)
+        self.assertIn("QueuedMusicHost::BindMusic(", music)
+        self.assertIn("CompleteRefusedRequest(file, music.data)", music)
+        self.assertIn("host.PrepareMusic(id)", music)
+        self.assertIn("host.BindMusic(*index, music)", music)
+        music_live = (root / r"Native\Engine\src\Audio\MusicLive.cpp").read_text(encoding="utf-8")
+        self.assertIn("Content::LoadAudioSequenceForSource(", music_live)
+        self.assertIn("LiveSequences().music.at(index)", music_live)
+        for retired in ("AllocateLiveSlotRequest(", "EnqueueLiveSlotRequest(",
+                        "CompleteLiveRefusedSlotRequest(", "AllocateLiveSlotBuffer("):
+            self.assertNotIn(retired, music_live)
         ending = (root / r"Native\Game\src\Ending\EndingLive.cpp").read_text(encoding="utf-8")
         for retired in ("EnqueueLiveDiscRequest(", "CompleteLiveRefusedDiscRequest(", "LiveDiscRead("):
             self.assertNotIn(retired, ending)
