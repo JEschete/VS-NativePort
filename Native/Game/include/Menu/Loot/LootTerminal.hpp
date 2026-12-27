@@ -123,6 +123,8 @@ class LootTerminalHost {
   [[nodiscard]] virtual std::span<const std::uint8_t> Text(
       LootTerminalText text, std::int32_t index) = 0;
   [[nodiscard]] virtual Framework::MenuRow& Row(std::int32_t row) = 0;
+  [[nodiscard]] virtual Framework::MenuRow& SetItemsTitle(
+      const Framework::RowPlacement& placement) = 0;
   [[nodiscard]] virtual Framework::MenuRow& SetRow(
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) = 0;

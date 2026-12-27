@@ -59,7 +59,6 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
-namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
 namespace itemhelp_text = VS::Content::text::itemhelp_bin;
 namespace menu3_menu_text = VS::Content::text::menu3_prg::menu_text;
 namespace menub_menu_text = VS::Content::text::menub_prg::menu_text;
@@ -392,8 +391,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       case TerminalText::kSortHint:
         return OffsetText(help, itemhelp_text::offset::kSortItemDesc);
       case TerminalText::kItemsTitle:
-        return EntryText(ByteView(VS::Menu::menuStrings),
-                         battle_menu_strings::index::kItems);
+        Refuse("Items title is a named command, not encoded text");
       case TerminalText::kMiscTitle:
         return ByteView(kMiscTitle);
       case TerminalText::kCategoryTitle:
@@ -535,6 +533,14 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     }
     if (framework_ != nullptr) return Framework::MenuItem(*framework_, row);
     return Framework::LiveMenuRow(row);
+  }
+  Framework::MenuRow& SetItemsTitle(
+      const Framework::RowPlacement& placement) override {
+    RequireRows();
+    auto* title = Framework::SetCommandTitle(
+        framework_, Framework::Submenu::kInventory, placement);
+    if (!title) Refuse("missing inventory command title");
+    return *title;
   }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                              std::span<const std::uint8_t> text) override {

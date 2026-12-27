@@ -24,13 +24,13 @@
 #include "Input/ControllerLive.hpp"
 #include "Menu/BreakArts.hpp"
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "State/Progress.hpp"
 
-namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
 namespace menu1_strings = VS::Content::text::menu1_prg::strings;
 
 namespace VS::Menu::break_arts {
@@ -105,19 +105,8 @@ std::optional<ResolvedText> Resolve(TextRef text) {
       if (name == nullptr) return std::nullopt;
       return Within(TableBytes(*name), name->data(), kActionNameBytes);
     }
-    case TextKind::kBattleMenuIndex: {
-      const auto size = std::size(VS::Menu::menuStrings);
-      if (text.value < 0 || static_cast<std::size_t>(text.value) >= size ||
-          VS::Menu::menuStrings[static_cast<std::size_t>(text.value)] >= size) {
-        return std::nullopt;
-      }
-      const auto table = TableBytes(VS::Menu::menuStrings);
-      return Within(
-          table,
-          &VS::Menu::menuStrings[VS::Menu::menuStrings[static_cast<std::size_t>(
-              text.value)]],
-          table.size());
-    }
+    case TextKind::kBreakArtsTitle:
+      return std::nullopt;
   }
   return std::nullopt;
 }
@@ -134,9 +123,6 @@ class FrameworkHost final : public Host {
   }
 
   std::span<const std::uint16_t> MenuStrings() override { return strings; }
-  std::span<const std::uint16_t> BattleMenuStrings() override {
-    return VS::Menu::menuStrings;
-  }
   std::uint16_t DaggerArtDescriptionIndex() const override {
     return menu1_strings::index::kDaggerArt1;
   }
@@ -145,9 +131,6 @@ class FrameworkHost final : public Host {
   }
   std::uint16_t ViewArtsDescriptionOffset() const override {
     return menu1_strings::offset::kViewArtsDesc;
-  }
-  std::uint16_t BreakArtsHeaderIndex() const override {
-    return battle_menu_strings::index::kBreakArts;
   }
   std::optional<int> BreakArtActionId(int category, int tier) override {
     return VS::Battle::LiveBreakArtAction(category, tier);
@@ -218,6 +201,21 @@ class FrameworkHost final : public Host {
   }
 
   bool SetMenuItem(const RowPlacement& placement, TextRef text) override {
+    const Framework::RowPlacement position{
+        .row = placement.row,
+        .x = placement.x,
+        .y = placement.y,
+        .w = placement.width,
+        .background_width = placement.background_width};
+    if (text.kind == TextKind::kBreakArtsTitle) {
+      auto* title = Framework::SetCommandTitle(
+          &ctx_, Framework::Submenu::kBreakArts, position);
+      if (!title) return false;
+      title->state = Framework::RowState::kSlideX;
+      title->target0 = kMenuItemTargetPosition;
+      title->selected = 1;
+      return true;
+    }
     const auto value = Resolve(text);
     if (!value) {
       Refuse("Break Arts menu item text is unavailable or unterminated");
@@ -230,14 +228,7 @@ class FrameworkHost final : public Host {
     std::copy_n(value->terminated.begin(),
                 std::min(value->terminated.size(), copy.size() - 1),
                 copy.begin());
-    Framework::MenuRow& row =
-        Framework::SetMenuItem(ctx_,
-                               {.row = placement.row,
-                                .x = placement.x,
-                                .y = placement.y,
-                                .w = placement.width,
-                                .background_width = placement.background_width},
-                               copy);
+    Framework::MenuRow& row = Framework::SetMenuItem(ctx_, position, copy);
     row.state = Framework::RowState::kSlideX;
     row.target0 = kMenuItemTargetPosition;
     row.selected = 1;

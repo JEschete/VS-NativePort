@@ -1599,6 +1599,9 @@
     <ClInclude Include="include\Menu\AbilityTerminalWorld.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
+    <ClInclude Include="include\Menu\CommandTextFixture.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
     <ClInclude Include="include\Menu\ContainerCapacityLiveFixture.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>

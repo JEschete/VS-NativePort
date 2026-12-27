@@ -155,8 +155,6 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
       VS::Menu::Inventory::statusCommandAnimationStep};
   ArrayRestore<std::uint16_t, std::size(VS::Menu::Inventory::menuText)>
       saved_menu_text{VS::Menu::Inventory::menuText};
-  ArrayRestore<std::uint16_t, std::size(VS::Menu::menuStrings)> saved_titles{
-      VS::Menu::menuStrings};
   std::array<int, framework::kRowTypeCount> row_types{};
   std::remove_pointer_t<decltype(VS::Battle::characterState)> actor{};
   std::remove_pointer_t<decltype(actor.stats)> stats{};
@@ -189,12 +187,10 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::Inventory::secondaryTitleAnimationStep = 0;
     VS::Menu::Inventory::itemCategoryIconsAnimationStep = 0;
     VS::Menu::Inventory::statusCommandAnimationStep = 0;
-    for (auto text : {std::span<std::uint16_t>(VS::Menu::Inventory::menuText),
-                      std::span<std::uint16_t>(VS::Menu::menuStrings)}) {
-      std::ranges::fill(text, std::uint16_t{0xE7E7});
-      std::fill_n(text.begin(), 32, std::uint16_t{32});
-      text[32] = 0xE701;
-    }
+    auto text = std::span(VS::Menu::Inventory::menuText);
+    std::ranges::fill(text, std::uint16_t{0xE7E7});
+    std::fill_n(text.begin(), 32, std::uint16_t{32});
+    text[32] = 0xE701;
     inventory::BindLiveLootInventoryText(
         VS::tests::inventory_terminal::LootText(2));
   }
@@ -560,6 +556,7 @@ TEST_CASE("F02553 MAINMENU reload restarts the live shortcut title phase",
   TextLoadingFixture fixture;
   const int logical_submenu = GENERATE(0, 4);
   inventory::UpdateLiveMiscItemShortcut(0);
+  CHECK(framework::LiveMenuRow(0).native_text_slot != 0);
   REQUIRE(fixture.UnloadText());
   framework::ClearLiveMenuExcept(framework::kNoRow);
   REQUIRE(fixture.SettleRows());

@@ -30,7 +30,6 @@
 #include "Menu/MagicCosts.hpp"
 #include "State/StateFlags.hpp"
 
-namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
 namespace menu0_teleportation = VS::Content::text::menu0_prg::teleportation;
 
 namespace VS::Menu::Magic {
@@ -227,31 +226,20 @@ class LiveHost final : public Host {
     }
   }
 
-  std::span<const std::uint16_t> BattleMenuStrings() override {
-    return VS::Menu::menuStrings;
-  }
-  std::uint16_t MagicHeaderIndex() const override {
-    return battle_menu_strings::index::kMagic;
-  }
-  void SetMenuItem(const MenuItem& item) override {
-    const auto text = NullTerminated(VS::Menu::menuStrings, item.text_offset);
-    if (!text) {
-      Refuse("Magic header text is unavailable or unterminated");
-      return;
-    }
+  bool SetMagicTitle(const MenuItem& item) override {
     const Framework::RowPlacement placement{
         .row = item.row,
         .x = item.x,
         .y = item.y,
         .w = item.width,
         .background_width = item.background_width};
-    Framework::MenuRow& row =
-        context_ != nullptr
-            ? Framework::SetMenuItem(*context_, placement, *text)
-            : Framework::SetLiveMenuItemText(placement, *text);
-    row.state = static_cast<Framework::RowState>(item.state);
-    row.target0 = item.target_position;
-    row.selected = item.selected;
+    auto* row = Framework::SetCommandTitle(context_, Framework::Submenu::kMagic,
+                                           placement);
+    if (!row) return false;
+    row->state = static_cast<Framework::RowState>(item.state);
+    row->target0 = item.target_position;
+    row->selected = item.selected;
+    return true;
   }
   void InitializeInformationBox() override {
     if (context_ != nullptr) {
@@ -291,9 +279,9 @@ void CreateHeaderLive() {
   CreateHeader(host);
 }
 
-void CreateHeaderInContext(Framework::Context& context) {
+bool CreateHeaderInContext(Framework::Context& context) {
   LiveHost host(&context);
-  CreateHeader(host);
+  return CreateHeader(host);
 }
 
 // decomp: MENU0.PRG setMPCost (src/MENU/MENU0.PRG/84.c:23; was _setMPCost).

@@ -200,6 +200,8 @@ class InventoryTerminalHost {
   virtual void UpdateActionInformation() = 0;
   virtual void Sort(TerminalCategory category, std::int32_t stat) = 0;
   [[nodiscard]] virtual Framework::MenuRow& Row(std::int32_t row) = 0;
+  [[nodiscard]] virtual Framework::MenuRow& SetItemsTitle(
+      const Framework::RowPlacement& placement) = 0;
   [[nodiscard]] virtual Framework::MenuRow& SetRow(
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) = 0;

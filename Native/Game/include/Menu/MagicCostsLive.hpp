@@ -20,7 +20,7 @@ TeleportMenuResult UpdateTeleportMenuInContext(int init,
 // decomp: MENU0.PRG setMenuHeader (src/MENU/MENU0.PRG/15AC.c:148; was
 // _setMenuHeader).
 void CreateHeaderLive();
-void CreateHeaderInContext(Framework::Context& context);
+bool CreateHeaderInContext(Framework::Context& context);
 // decomp: MENU0.PRG setMPCost (src/MENU/MENU0.PRG/84.c:23; was _setMPCost).
 void SetSpellMpCostLive(int id);
 void SetSpellMpCostInContext(int id, Framework::Context& context);

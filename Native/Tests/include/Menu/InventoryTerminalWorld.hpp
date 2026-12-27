@@ -255,6 +255,10 @@ class World final : public Inventory::InventoryTerminalHost {
     Record(Call::kRow, row);
     return rows[static_cast<std::size_t>(row)];
   }
+  Framework::MenuRow& SetItemsTitle(
+      const Framework::RowPlacement& placement) override {
+    return SetRow(placement, Text(TextId::kItemsTitle, 0));
+  }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                              std::span<const std::uint8_t> text) override {
     const auto token = TextToken(text);

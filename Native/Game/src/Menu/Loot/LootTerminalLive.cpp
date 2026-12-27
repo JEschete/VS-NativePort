@@ -56,7 +56,6 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
 namespace menub_menu_text = VS::Content::text::menub_prg::menu_text;
 
 namespace VS::Menu::Loot {
@@ -354,12 +353,6 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   std::span<const std::uint8_t> Text(LootTerminalText text,
                                      std::int32_t index) override {
-    if (text == LootTerminalText::kItemsTitle) {
-      return EntryText(
-          {reinterpret_cast<const std::uint8_t*>(VS::Menu::menuStrings),
-           sizeof(VS::Menu::menuStrings)},
-          battle_menu_strings::index::kItems);
-    }
     const auto menu = Inventory::LiveLootInventoryText();
     switch (text) {
       case LootTerminalText::kCategoryTitle:
@@ -389,6 +382,14 @@ class LiveTerminalHost final : public LootTerminalHost {
     }
     if (framework_ != nullptr) return Framework::MenuItem(*framework_, row);
     return Framework::LiveMenuRow(row);
+  }
+  Framework::MenuRow& SetItemsTitle(
+      const Framework::RowPlacement& placement) override {
+    RequireRows();
+    auto* title = Framework::SetCommandTitle(
+        framework_, Framework::Submenu::kInventory, placement);
+    if (!title) Refuse("missing loot inventory command title");
+    return *title;
   }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                              std::span<const std::uint8_t> text) override {

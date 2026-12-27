@@ -33,6 +33,7 @@ struct BattleLoot;
 namespace VS::Menu::Framework {
 struct ActionSelection;
 enum class AshleyRenderMode : std::int32_t;
+enum class Submenu : std::uint8_t;
 struct Buttons;
 struct Context;
 struct MenuRow;
@@ -142,6 +143,8 @@ MenuRow& SetLiveMenuItemText(const RowPlacement& placement,
 [[nodiscard]] MenuRow* SetLiveMenuItemLabel(
     const RowPlacement& placement, const Content::NativeTextCatalog& catalog,
     std::string_view id);
+[[nodiscard]] MenuRow* SetCommandTitle(Context* context, Submenu command,
+                                       const RowPlacement& placement);
 // SetLiveMenuItemText on a screen's framework context.
 MenuRow& SetMenuItemText(Context& ctx, const RowPlacement& placement,
                          std::span<const std::uint8_t> text);

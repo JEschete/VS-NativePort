@@ -787,12 +787,11 @@ std::int32_t UpdateInventoryTransition(InventoryTransitionState& state,
       if (host.RowsReady()) {
         host.SetBackgroundFade(true);
         host.SetMenuCommand(true);
-        auto& row = host.SetRow({.row = kTitleRow,
-                                 .x = kMenuRight,
-                                 .y = kTitleY,
-                                 .w = kTitleWidth,
-                                 .background_width = kTitleStyle},
-                                host.Text(LootTerminalText::kItemsTitle));
+        auto& row = host.SetItemsTitle({.row = kTitleRow,
+                                        .x = kMenuRight,
+                                        .y = kTitleY,
+                                        .w = kTitleWidth,
+                                        .background_width = kTitleStyle});
         row.state = Framework::RowState::kSlideX;
         row.target0 = kTitleX;
         row.selected = 1;

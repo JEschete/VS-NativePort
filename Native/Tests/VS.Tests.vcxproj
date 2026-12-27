@@ -642,6 +642,7 @@
     <ClInclude Include="include\Items\ContainerTransfersWorld.hpp" />
     <ClInclude Include="include\Menu\AbilityFoundationWorld.hpp" />
     <ClInclude Include="include\Menu\AbilityTerminalWorld.hpp" />
+    <ClInclude Include="include\Menu\CommandTextFixture.hpp" />
     <ClInclude Include="include\Menu\ContainerCapacityLiveFixture.hpp" />
     <ClInclude Include="include\Menu\ContainerCapacityWorld.hpp" />
     <ClInclude Include="include\Menu\ContainerDetailControllersLiveFixture.hpp" />

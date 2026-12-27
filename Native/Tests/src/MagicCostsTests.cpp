@@ -56,7 +56,7 @@ class FakeHost final : public magic::Host {
   magic::SavePointTable save_points = magic::OriginalSavePoints();
   std::vector<std::uint8_t> states = std::vector<std::uint8_t>(48);
   std::vector<std::uint16_t> strings = std::vector<std::uint16_t>(200);
-  std::vector<std::uint16_t> battle_strings = std::vector<std::uint16_t>(16);
+  bool title_available = true;
   std::optional<std::int16_t> mp = 30;
   int room = kRoomOfSavePointFive;
   bool rows_idle = true;
@@ -81,7 +81,6 @@ class FakeHost final : public magic::Host {
     for (std::size_t index = 0; index < strings.size(); ++index) {
       strings[index] = static_cast<std::uint16_t>(100 + index % 90);
     }
-    battle_strings[2] = 9;
   }
 
   void Refuse(std::string_view reason) override {
@@ -132,11 +131,11 @@ class FakeHost final : public magic::Host {
   void SetCommandLabel(framework::MenuCommand command) override {
     commands.push_back(command);
   }
-  std::span<const std::uint16_t> BattleMenuStrings() override {
-    return battle_strings;
+  bool SetMagicTitle(const magic::MenuItem& item) override {
+    if (!title_available) return false;
+    menu_item = item;
+    return true;
   }
-  std::uint16_t MagicHeaderIndex() const override { return 2; }
-  void SetMenuItem(const magic::MenuItem& item) override { menu_item = item; }
   void InitializeInformationBox() override { ++information_boxes; }
 };
 
@@ -592,7 +591,6 @@ TEST_CASE("Magic CreateHeader creates the title row and information box",
                               .y = 18,
                               .width = 0x8C,
                               .background_width = 8,
-                              .text_offset = 9,
                               .state = 2,
                               .target_position = 180,
                               .selected = 1,
@@ -605,8 +603,8 @@ TEST_CASE("Magic CreateHeader creates the title row and information box",
 TEST_CASE("Magic CreateHeader refuses a label outside the menu strings",
           "[magic-costs]") {
   FakeHost broken;
-  broken.battle_strings[2] = 16;
-  magic::CreateHeader(broken);
+  broken.title_available = false;
+  CHECK_FALSE(magic::CreateHeader(broken));
   CHECK_FALSE(broken.menu_item);
   CHECK(broken.commands.empty());
   CHECK(broken.information_boxes == 0);

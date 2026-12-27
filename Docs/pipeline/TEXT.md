@@ -153,8 +153,9 @@ follow `RestrictionFlagsOf` bit priority, with two reserved empty entries. The d
 command caution takes `{value:reason}`. Its original instant prefix belongs to the
 view, and the overlapping first gradient color is independent of text edits. The
 action templates follow the action kind names and take `{value:action}`. None,
-weapon PP and base attack are empty in the original. Main command slides and
-restrictions consume catalog text; the remaining G00171 readers are tracked in
+weapon PP and base attack are empty in the original. Main command slides, restrictions,
+Magic and Break Arts headings, the item shortcut and the loot inventory title consume
+catalog text. The remaining G00171 notification reader is tracked in
 [#500](https://github.com/JEschete/VS-NativePort/issues/500).
 
 #### Shared publication

@@ -168,6 +168,10 @@ class World final : public loot::LootTerminalHost {
     Record(Call::kRow, row);
     return menu_rows[static_cast<std::size_t>(row)];
   }
+  Framework::MenuRow& SetItemsTitle(
+      const Framework::RowPlacement& placement) override {
+    return SetRow(placement, Text(TextId::kItemsTitle, 0));
+  }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                              std::span<const std::uint8_t> text) override {
     if (placement.row < 0 ||

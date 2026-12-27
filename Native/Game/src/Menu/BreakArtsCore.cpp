@@ -66,16 +66,8 @@ bool ValidText(Host& host, TextRef text) {
       }
       host.Refuse("Break Arts action name is unavailable");
       return false;
-    case TextKind::kBattleMenuIndex: {
-      const std::span<const std::uint16_t> strings = host.BattleMenuStrings();
-      if (text.value >= 0 &&
-          static_cast<std::size_t>(text.value) < strings.size() &&
-          strings[static_cast<std::size_t>(text.value)] < strings.size()) {
-        return true;
-      }
-      host.Refuse("Break Arts header string index exceeds its halfword table");
-      return false;
-    }
+    case TextKind::kBreakArtsTitle:
+      return true;
   }
   host.Refuse("Break Arts text reference has an unknown kind");
   return false;
@@ -635,7 +627,7 @@ void CreateHeader(Host& host) {
                     .y = kHeaderY,
                     .width = kHeaderWidth,
                     .background_width = kMenuItemBackgroundWidth},
-                   {TextKind::kBattleMenuIndex, host.BreakArtsHeaderIndex()})) {
+                   {TextKind::kBreakArtsTitle})) {
     return;
   }
   host.SetCommandLabel(Framework::MenuCommand::kMenu);

@@ -35,8 +35,6 @@
 #include "Render/UiPacketsLive.hpp"
 #include "State/StateFlags.hpp"
 
-namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
-
 namespace VS::Menu::Magic {
 namespace {
 constexpr std::uint64_t kLogFirst = 16;
@@ -263,15 +261,7 @@ class LiveHost final : public MenuHost {
     row.selected = 1;
     return true;
   }
-  bool CreateHeader() override {
-    constexpr auto kHeader = battle_menu_strings::index::kMagic;
-    if (!TableText(VS::Menu::menuStrings, VS::Menu::menuStrings[kHeader])) {
-      Refuse("Magic header text is invalid or unterminated");
-      return false;
-    }
-    CreateHeaderInContext(context_);
-    return true;
-  }
+  bool CreateHeader() override { return CreateHeaderInContext(context_); }
   std::optional<int> RunSchool(School school, unsigned int init,
                                SpellMenuState& state) override {
     switch (school) {

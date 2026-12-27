@@ -78,8 +78,6 @@ struct MenuItem {
   int y = 0;
   int width = 0;
   int background_width = 0;
-  // Halfword offset of the label in the battle menu strings.
-  std::uint16_t text_offset = 0;
   std::uint8_t state = 0;
   std::int16_t target_position = 0;
   std::uint8_t selected = 0;
@@ -150,9 +148,7 @@ class Host {
   virtual void SetCommandLabel(Framework::MenuCommand command) = 0;
 
   // Header.
-  [[nodiscard]] virtual std::span<const std::uint16_t> BattleMenuStrings() = 0;
-  [[nodiscard]] virtual std::uint16_t MagicHeaderIndex() const = 0;
-  virtual void SetMenuItem(const MenuItem& item) = 0;
+  virtual bool SetMagicTitle(const MenuItem& item) = 0;
   virtual void InitializeInformationBox() = 0;
 };
 
@@ -170,5 +166,5 @@ void SetTeleportMpCost(int mp_cost, int disabled, Host& host);
 TeleportMenuResult UpdateTeleportMenu(int init, TeleportMenuState& state,
                                       Host& host);
 // MENU0.PRG _setMenuHeader (src/MENU/MENU0.PRG/15AC.c:148).
-void CreateHeader(Host& host);
+bool CreateHeader(Host& host);
 }  // namespace VS::Menu::Magic

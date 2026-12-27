@@ -34,7 +34,6 @@ class FakeHost final : public break_arts::Host {
  public:
   std::vector<std::uint16_t> menu_strings =
       std::vector<std::uint16_t>(break_arts::kMenuStringHalfwords);
-  std::vector<std::uint16_t> battle_strings = std::vector<std::uint16_t>(32);
   std::map<int, std::uint32_t> costs;
   std::map<int, std::uint32_t> restrictions;
   std::map<int, bool> unlocked;
@@ -48,7 +47,6 @@ class FakeHost final : public break_arts::Host {
   std::uint16_t art_description_index = 40;
   std::uint16_t view_name_offset = 400;
   std::uint16_t view_description_offset = 401;
-  std::uint16_t header_index = 5;
   std::uint8_t cursor_memory = 3;
   bool rows_idle = true;
   bool menu_item_succeeds = true;
@@ -89,16 +87,12 @@ class FakeHost final : public break_arts::Host {
     for (std::size_t index = 0; index < animation_indices.size(); ++index) {
       animation_indices[index] = static_cast<std::uint8_t>(index);
     }
-    battle_strings[header_index] = 15;
   }
 
   void Refuse(std::string_view reason) override {
     refusals.emplace_back(reason);
   }
   std::span<const std::uint16_t> MenuStrings() override { return menu_strings; }
-  std::span<const std::uint16_t> BattleMenuStrings() override {
-    return battle_strings;
-  }
   std::uint16_t DaggerArtDescriptionIndex() const override {
     return art_description_index;
   }
@@ -106,7 +100,6 @@ class FakeHost final : public break_arts::Host {
   std::uint16_t ViewArtsDescriptionOffset() const override {
     return view_description_offset;
   }
-  std::uint16_t BreakArtsHeaderIndex() const override { return header_index; }
   std::optional<int> BreakArtActionId(int category, int tier) override {
     if (category < 0 ||
         category >= static_cast<int>(break_art_actions.size()) || tier < 1 ||
@@ -395,7 +388,7 @@ TEST_CASE("Break Arts CreateHeader creates the title and information box",
   CHECK(host.menu_items[0].first.x == 320);
   CHECK(host.menu_items[0].first.y == 18);
   CHECK((host.menu_items[0].second ==
-         break_arts::TextRef{break_arts::TextKind::kBattleMenuIndex, 5}));
+         break_arts::TextRef{break_arts::TextKind::kBreakArtsTitle}));
   CHECK(host.command_labels ==
         std::vector{VS::Menu::Framework::MenuCommand::kMenu});
   CHECK(host.information_initializations == 1);

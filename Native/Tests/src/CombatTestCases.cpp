@@ -1492,6 +1492,10 @@ class PagingTerminalHost final : public loot_menu::LootTerminalHost {
   VS::Menu::Framework::MenuRow& Row(std::int32_t row) override {
     return VS::Menu::Framework::LiveMenuRow(row);
   }
+  VS::Menu::Framework::MenuRow& SetItemsTitle(
+      const VS::Menu::Framework::RowPlacement&) override {
+    Unsupported();
+  }
   VS::Menu::Framework::MenuRow& SetRow(
       const VS::Menu::Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text) override {

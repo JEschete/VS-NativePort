@@ -147,7 +147,6 @@ class TerminalFixture
     }
     for (const auto owner : ControlOwners()) saved_.Keep(owner);
     ImportTable(score::menuText);
-    ImportTable(VS::Menu::menuStrings);
     const auto* root = std::getenv("VS_BESTIARY_DATA_ROOT");
     if (!content::DataStore::OpenShared(root != nullptr ? root
                                                         : R"(Native\data)")) {

@@ -49,7 +49,6 @@ constexpr MenuItem kHeaderItem{
     .y = 18,
     .width = 0x8C,
     .background_width = 8,
-    .text_offset = 0,
     .state = 2,
     .target_position = 180,
     .selected = 1,
@@ -399,17 +398,13 @@ TeleportMenuResult UpdateTeleportMenu(int init, TeleportMenuState& state,
 
 // decomp: MENU0.PRG setMenuHeader (src/MENU/MENU0.PRG/15AC.c:148; was
 // _setMenuHeader).
-void CreateHeader(Host& host) {
-  const std::span<const std::uint16_t> strings = host.BattleMenuStrings();
-  const std::size_t index = host.MagicHeaderIndex();
-  if (index >= strings.size() || strings[index] >= strings.size()) {
-    host.Refuse("Magic header string offset exceeds the battle menu strings");
-    return;
+bool CreateHeader(Host& host) {
+  if (!host.SetMagicTitle(kHeaderItem)) {
+    host.Refuse("Magic command title is unavailable");
+    return false;
   }
-  MenuItem item = kHeaderItem;
-  item.text_offset = strings[index];
-  host.SetMenuItem(item);
   host.SetCommandLabel(Framework::MenuCommand::kMenu);
   host.InitializeInformationBox();
+  return true;
 }
 }  // namespace VS::Menu::Magic

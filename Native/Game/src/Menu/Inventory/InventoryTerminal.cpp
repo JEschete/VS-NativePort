@@ -1252,12 +1252,11 @@ void UpdateMiscItemShortcut(MiscShortcutState& state,
   }
   switch (state.step) {
     case kShortcutInitialize: {
-      auto& row = host.SetRow({.row = 0,
-                               .x = kOffscreenX,
-                               .y = kTitleY,
-                               .w = kTitleWidth,
-                               .background_width = kTitleBackground},
-                              host.Text(TerminalText::kItemsTitle));
+      auto& row = host.SetItemsTitle({.row = 0,
+                                      .x = kOffscreenX,
+                                      .y = kTitleY,
+                                      .w = kTitleWidth,
+                                      .background_width = kTitleBackground});
       row.state = Framework::RowState::kSlideX;
       row.selected = 1;
       row.target0 = kTitleX;

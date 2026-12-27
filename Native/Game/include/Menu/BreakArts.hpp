@@ -25,7 +25,7 @@ inline constexpr std::int16_t kSelectionKind = 6;
 enum class TextKind : std::uint8_t {
   kMenuOffset,
   kActionName,
-  kBattleMenuIndex,
+  kBreakArtsTitle,
 };
 
 struct TextRef {
@@ -112,11 +112,9 @@ class Host {
   virtual void Refuse(std::string_view reason) = 0;
 
   [[nodiscard]] virtual std::span<const std::uint16_t> MenuStrings() = 0;
-  [[nodiscard]] virtual std::span<const std::uint16_t> BattleMenuStrings() = 0;
   [[nodiscard]] virtual std::uint16_t DaggerArtDescriptionIndex() const = 0;
   [[nodiscard]] virtual std::uint16_t ViewArtsNameOffset() const = 0;
   [[nodiscard]] virtual std::uint16_t ViewArtsDescriptionOffset() const = 0;
-  [[nodiscard]] virtual std::uint16_t BreakArtsHeaderIndex() const = 0;
   [[nodiscard]] virtual std::optional<int> BreakArtActionId(int category,
                                                             int tier) = 0;
 

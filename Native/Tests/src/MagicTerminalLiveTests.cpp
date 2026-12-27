@@ -18,6 +18,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
@@ -30,7 +31,6 @@
 #include "Render/UiPacketsLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
-#include "TestSupport/ActionRoot.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -60,7 +60,7 @@ constexpr std::size_t kExpectedGlyphs = 10;
 int RunFrameworkMagicFrame();
 
 struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
-  VS::test_support::ActionRoot action_catalog;
+  VS::test_support::CommandTextFixture action_catalog;
   std::vector<std::byte> arena = std::vector<std::byte>(0x20000);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   ValueRestore<decltype(VS::State::unlockedActionIds)> saved_action_unlocks{
@@ -92,8 +92,6 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
       magic::magicStrings};
   ArrayRestore<std::uint16_t, std::size(magic::teleportationStrings)>
       saved_teleport{magic::teleportationStrings};
-  ArrayRestore<std::uint16_t, std::size(VS::Menu::menuStrings)> saved_titles{
-      VS::Menu::menuStrings};
   ArrayRestore<std::uint8_t, std::size(magic::warlockSpellIds)> saved_warlock{
       magic::warlockSpellIds};
   ArrayRestore<std::uint8_t, std::size(magic::shamanSpellIds)> saved_shaman{
@@ -145,9 +143,6 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     for (const std::size_t offset : {80U, 134U, 202U, 283U}) {
       magic::magicStrings[offset] = 0xE701;
     }
-    std::ranges::fill(VS::Menu::menuStrings, std::uint16_t{0});
-    std::fill_n(VS::Menu::menuStrings, 16, std::uint16_t{64});
-    VS::Menu::menuStrings[64] = 0xE701;
   }
   void InitializeSpells() {
     const std::array<std::span<std::uint8_t>, 4> schools{
@@ -317,6 +312,17 @@ void CheckRankLayers(const MagicLiveFixture& fixture) {
   CHECK(icon_counts.arrows == 1);
 }
 }  // namespace
+
+TEST_CASE(
+    "A resumed Magic school uses the catalog command rather than a menu offset",
+    "[magic-terminal-live][command-titles]") {
+  MagicLiveFixture fixture;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 6;
+  REQUIRE(RunFrameworkMagicFrame() == 0);
+  CHECK(fixture.rows[0].native_text_slot != 0);
+  CHECK(fixture.rows[0].selected == 1);
+  CHECK(fixture.rows[0].target0 == 180);
+}
 
 TEST_CASE("Magic framework opens populated restricted school rows",
           "[magic-terminal-live]") {
