@@ -59,12 +59,11 @@ and both menu readers use them directly, with no reconstructed halfword table, m
 | `break-art-learning.csv` | `learning.whistle-sting`, etc.; named weapon category, `first`..`fourth` tier, semantic `action.*` identity | `required_weapon_kills`: cumulative qualifying kills in that category, **not** an incremental price |
 | `battle-ability-learning.csv` | `learning.first-battle-ability-choice`, etc.; `choice_order` 1..22 is the next opportunity to choose an unlearned chain/defense ability, **not** an action ID | `required_ability_points`: cumulative successful offensive/defensive timing credit, despite the retained save name `total_kills` |
 
-- **Categories:** bare hands, dagger, sword, great sword, axe/mace, great axe, staff, heavy mace, polearm and
-  crossbow, reusing `GameplayDomains.hpp`'s blade-category domain with only category zero renamed. The schema's
-  enum codes adapt the retained equipment/progress indices. Equipment category 10 maps modulo 10 to **bare hands**,
-  not material `none`; the zero equipment alias normalizes to category 10 for the action and notification name
-  while reading progress category zero. Action codes 184..219 belong to weapon categories 1..9; 220..223 are the
-  four bare-hands arts. Action references, category/tier and identities must agree.
+- **Categories:** `GameplayDomains.hpp` blade categories 1..9 own actions 184..219.
+  **Bare hands** (220..223) is equipment category 10, progress category 0, not `none`.
+  The unlock notice normalizes the zero alias to 10. The [Break Arts menu](https://github.com/JEschete/VS-NativePort/issues/668)
+  uses equipment order for titles, icons and help, progress order for learning,
+  points and saved cursors. Action, category, tier and identity must agree.
 - **Refusals:** unsupported identities, missing definitions, duplicate keys/orders, bad values and mismatched
   references refuse publication with file/row/column diagnostics. Break Art action references resolve through
   `ActionCatalog`; the action identity is not a learning-row number or original action number. Categories

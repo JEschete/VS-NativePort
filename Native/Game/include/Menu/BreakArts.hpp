@@ -22,6 +22,12 @@ inline constexpr std::int16_t kSelectionKind = 6;
 [[nodiscard]] std::optional<int> MenuWeaponTypeFromEquippedCategory(
     int equipped_category) noexcept;
 
+// MENU1 and equipment put bare hands last. Progress and the existing saved
+// cursor slots put them first, followed by the nine blade categories.
+[[nodiscard]] constexpr int LearningCategory(int weapon_type) noexcept {
+  return weapon_type % static_cast<int>(kCategoryCount);
+}
+
 enum class TextKind : std::uint8_t {
   kMenuOffset,
   kActionName,

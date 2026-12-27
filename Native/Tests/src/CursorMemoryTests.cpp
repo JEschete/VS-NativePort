@@ -1535,9 +1535,9 @@ TEST_CASE(
   VS::Input::LiveSettings().cursor_memory = cursor_memory;
   const auto weapon_type =
       VS::Menu::break_arts::MenuWeaponTypeFromEquippedCategory(category);
-  REQUIRE(weapon_type.has_value());
+  REQUIRE(weapon_type == category);
   VS::Menu::Framework::SessionMenuMemory()
-      .cursor_memories[static_cast<std::size_t>(*weapon_type + 11) * 2] = 3;
+      .cursor_memories[static_cast<std::size_t>(12 + category % 10) * 2] = 3;
   // Another equipped weapon disables the listed category's arts.
   fixture.Open([&] {
     if (!equipped) {

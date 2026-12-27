@@ -278,7 +278,8 @@ void InspectActionOptions(PlayerObservationState& state) {
   }
   int menu_order = 0;
   for (int tier = 1; tier <= 4; ++tier) {
-    const auto action = VS::Battle::LiveBreakArtAction(*weapon_type - 1, tier);
+    const auto action = VS::Battle::LiveBreakArtAction(
+        VS::Menu::break_arts::LearningCategory(*weapon_type), tier);
     if (!action) {
       throw std::runtime_error(
           "Break Art inspection has no learning-catalog action");

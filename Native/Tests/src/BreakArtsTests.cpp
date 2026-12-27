@@ -12,6 +12,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/LearningCatalog.hpp"
 #include "Menu/BreakArts.hpp"
 
 namespace {
@@ -72,8 +73,8 @@ class FakeHost final : public break_arts::Host {
     for (std::size_t category = 0; category < break_arts::kCategoryCount;
          ++category) {
       for (std::size_t tier = 0; tier < break_arts::kArtCount; ++tier) {
-        break_art_actions[category][tier] =
-            static_cast<int>(184 + category * 4 + tier);
+        break_art_actions[category][tier] = VS::Content::BreakArtLearningAction(
+            static_cast<int>(category), static_cast<int>(tier) + 1);
       }
       for (std::size_t part = 0; part < 3; ++part) {
         menu_strings[category * 3 + part] =
@@ -215,7 +216,7 @@ TEST_CASE("Break Arts DrawNextUnlockPoints uses category progress",
   host.learned[0] = 2;
   host.kills[0] = 17;
   host.requirements[0][2] = 25;
-  break_arts::DrawNextUnlockPoints(10, 1, 2, host);
+  break_arts::DrawNextUnlockPoints(10, 10, 2, host);
   REQUIRE(host.drawings.size() == 2);
   CHECK((host.drawings[0] ==
          std::pair<std::string, std::uint32_t>{"NEXT", 0x005200D8}));
@@ -223,7 +224,7 @@ TEST_CASE("Break Arts DrawNextUnlockPoints uses category progress",
          std::pair<std::string, std::uint32_t>{"#8PT", 0x00520138}));
   host.drawings.clear();
   host.learned[0] = 4;
-  break_arts::DrawNextUnlockPoints(10, 1, 2, host);
+  break_arts::DrawNextUnlockPoints(10, 10, 2, host);
   CHECK(host.drawings.empty());
   break_arts::DrawNextUnlockPoints(10, 11, 2, host);
   CHECK(host.refusals.size() == 1);
@@ -235,7 +236,7 @@ TEST_CASE(
   FakeHost host;
   host.kills[0] = 65535;
   host.requirements[0][0] = 2147483647;
-  break_arts::DrawNextUnlockPoints(0, 1, 0, host);
+  break_arts::DrawNextUnlockPoints(0, 10, 0, host);
   REQUIRE(host.drawings.size() == 1);
   CHECK(host.drawings[0].first == "#NEXT 2147418112PT");
   CHECK(host.refusals.empty());
@@ -266,7 +267,7 @@ TEST_CASE("Break Arts UpdateArtList creates action and view rows",
   host.cursor_memory = 3;
   CHECK(break_arts::UpdateArtList(0, context) == 0);
   REQUIRE(host.created_rows.size() == 1);
-  CHECK(host.created_rows[0].row_info == 0x20C);
+  CHECK(host.created_rows[0].row_info == 0x20D);
   CHECK(host.created_rows[0].rows.size() == 3);
   CHECK((host.created_rows[0].rows[0].name ==
          break_arts::TextRef{break_arts::TextKind::kActionName, 184}));
@@ -279,7 +280,7 @@ TEST_CASE("Break Arts rows retain native action runtime identities",
           "[menu-break-arts][action-catalog]") {
   FakeHost host;
   constexpr int action = 70000;
-  host.break_art_actions[2][0] = action;
+  host.break_art_actions[3][0] = action;
   host.unlocked[action] = true;
   break_arts::State state{};
   state.art_list.step = break_arts::ArtListStep::kInit;
@@ -298,10 +299,27 @@ TEST_CASE("Break Arts rows retain native action runtime identities",
 
 TEST_CASE("Break Arts maps equipped categories to menu weapon types",
           "[menu-break-arts]") {
-  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(10) == 1);
-  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(1) == 2);
-  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(2) == 3);
-  CHECK(break_arts::MenuWeaponTypeFromEquippedCategory(9) == 10);
+  for (int weapon = 1; weapon <= 10; ++weapon) {
+    CAPTURE(weapon);
+    FakeHost host;
+    host.equipped = break_arts::MenuWeaponTypeFromEquippedCategory(weapon);
+    if (!host.equipped) FAIL("weapon missing from the menu");
+    break_arts::State state{};
+    break_arts::Context context{.state = state, .host = host};
+    const int first = 184 + (weapon - 1) * 4;
+    for (int tier = 0; tier < 4; ++tier) host.unlocked[first + tier] = true;
+    REQUIRE(break_arts::UpdateArtList(*host.equipped, context) == 0);
+    REQUIRE(break_arts::UpdateArtList(0, context) == 0);
+    REQUIRE(host.menu_items.at(0).first.icon == weapon);
+    const auto& list = host.created_rows.at(0);
+    CHECK(list.row_info == (0x20C + weapon % 10));
+    for (int tier = 0; tier < 4; ++tier) {
+      const auto& row = list.rows.at(tier);
+      CHECK(row.name.value == first + tier);
+      CHECK(row.type == 0);
+      CHECK(row.description.value == 200 + (weapon - 1) * 4 + tier);
+    }
+  }
   CHECK_FALSE(break_arts::MenuWeaponTypeFromEquippedCategory(0));
   CHECK_FALSE(break_arts::MenuWeaponTypeFromEquippedCategory(11));
 }
@@ -333,8 +351,8 @@ TEST_CASE("Break Arts UpdateArtList confirms and returns a row",
 TEST_CASE("Break Arts UpdateArtList slides the unlock progress unsigned",
           "[menu-break-arts]") {
   FakeHost host;
-  host.kills[2] = 3;
-  host.requirements[2][0] = 10;
+  host.kills[3] = 3;
+  host.requirements[3][0] = 10;
   host.row_animation_steps[10] = 128;
   break_arts::State state{};
   state.art_list.step = break_arts::ArtListStep::kWaitForSelection;
@@ -506,7 +524,7 @@ TEST_CASE("Break Arts screen opens another category's arts",
   CHECK(open.Choose(1) == ScreenOutcome::kRunning);
   CHECK(open.screen.Step() == break_arts::ScreenStep::kArtsInit);
   OpenArtList(open.screen, open.host);
-  CHECK(open.host.created_rows.back().row_info == 0x20D);
+  CHECK(open.host.created_rows.back().row_info == 0x20E);
   CHECK((open.Rows()[0].name ==
          break_arts::TextRef{break_arts::TextKind::kActionName, 189}));
 }

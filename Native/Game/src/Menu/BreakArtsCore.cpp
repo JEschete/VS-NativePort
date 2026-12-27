@@ -184,8 +184,8 @@ bool BuildArtRows(Context& context, std::array<Row, kMaxArtRows>& rows,
   const std::span<const std::uint16_t> strings = host.MenuStrings();
   row_count = 0;
   for (std::size_t art = 0; art < kArtCount; ++art) {
-    const auto action_id =
-        host.BreakArtActionId(weapon_type - 1, static_cast<int>(art) + 1);
+    const auto action_id = host.BreakArtActionId(LearningCategory(weapon_type),
+                                                 static_cast<int>(art) + 1);
     if (!action_id) {
       host.Refuse("Break Arts learning action is unavailable");
       return false;
@@ -238,14 +238,11 @@ int SelectedRowResult(Host& host) {
 
 std::optional<int> MenuWeaponTypeFromEquippedCategory(
     int equipped_category) noexcept {
-  if (equipped_category == VS::Items::kUnarmedWeaponCategory) {
-    return 1;
-  }
   if (equipped_category < 1 ||
-      equipped_category >= VS::Items::kUnarmedWeaponCategory) {
+      equipped_category > VS::Items::kUnarmedWeaponCategory) {
     return std::nullopt;
   }
-  return equipped_category + 1;
+  return equipped_category;
 }
 
 // decomp: MENU1.PRG setHPCost (src/MENU/MENU1.PRG/30.c:16; was _setHPCost).
@@ -272,7 +269,7 @@ void DrawNextUnlockPoints(int x_offset, int weapon_type, int row, Host& host) {
     host.Refuse("Break Arts unlock-progress category or row is invalid");
     return;
   }
-  const int category = weapon_type - 1;
+  const int category = LearningCategory(weapon_type);
   const std::optional<int> learned = host.ArtsLearned(category);
   if (!learned || *learned < 0 || *learned > static_cast<int>(kArtCount)) {
     host.Refuse("Break Arts learned-art count is unavailable or invalid");
@@ -372,8 +369,9 @@ std::optional<int> InitializeArtListRows(Context& context) {
     host.SetCursorMemory(1);
     state.force_cursor_memory = 0;
   }
-  const bool created = CreateRows(host, (state.weapon_type + 11) | kArtRowInfo,
-                                  std::span(rows).first(row_count));
+  const bool created =
+      CreateRows(host, (LearningCategory(state.weapon_type) + 12) | kArtRowInfo,
+                 std::span(rows).first(row_count));
   host.SetCursorMemory(cursor_memory);
   if (!created) {
     return 0;
@@ -515,8 +513,9 @@ bool BuildWeaponCategoryRows(Context& context,
         kCategoryIconStep * static_cast<std::int32_t>(category + 1);
     bool any_unlocked = false;
     for (std::size_t art = 0; art < kArtCount; ++art) {
-      const auto action_id = host.BreakArtActionId(static_cast<int>(category),
-                                                   static_cast<int>(art) + 1);
+      const auto action_id = host.BreakArtActionId(
+          LearningCategory(static_cast<int>(category) + 1),
+          static_cast<int>(art) + 1);
       if (!action_id) {
         host.Refuse("Break Arts learning action is unavailable");
         return false;
