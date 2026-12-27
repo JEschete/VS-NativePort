@@ -40,7 +40,6 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/MenuImages.hpp"
-#include "Content/ModuleData.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
@@ -117,13 +116,6 @@ using VS::Core::Math::MATRIX;
 
 using VS::Legacy::RECT;
 
-namespace VS::Menu::Framework {
-namespace {
-// D_800EBA78: the main menu help text in words (its module image range).
-constexpr std::size_t kHelpTextWords = 80;
-}  // namespace
-}  // namespace VS::Menu::Framework
-
 // decomp: D_800EBA78 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:365): the
 // main menu help text is VS::Content::battleMainMenuHelpText, filled from the
 // module image (ModuleData.cpp); its last word opens the gradient window.
@@ -134,8 +126,8 @@ namespace {
 static_assert(std::is_standard_layout_v<MenuRow>);
 static_assert(std::is_standard_layout_v<ItemText>);
 static_assert(std::is_standard_layout_v<MenuMemory>);
-static_assert(sizeof(VS::Content::battleMainMenuHelpText) ==
-              kHelpTextWords * sizeof(std::uint32_t));
+// Stops 9..15 use the word preceding gradientTopColors, not editable text.
+constexpr std::uint32_t kFirstGradientColor = 0x0000EBE7;
 
 // AcquireLiveOverlayWorkspace's owner tag for the menu table.
 constexpr int kMenuWorkspaceOwner = 6;
@@ -440,7 +432,7 @@ template <typename T>
 // call, since the module image loads after the first menu frame can run.
 [[nodiscard]] Tables LiveTables() {
   static std::array<std::uint32_t, kGradientWindowWords> gradient{};
-  gradient[0] = VS::Content::battleMainMenuHelpText[kHelpTextWords - 1];
+  gradient[0] = kFirstGradientColor;
   gradient[kGradientWindowTop] = VS::Menu::Framework::gradientTopColors[0];
   gradient[kGradientWindowTop + 1] = VS::Menu::Framework::gradientTopColors[1];
   gradient[kGradientWindowBottom] =
@@ -457,9 +449,7 @@ template <typename T>
           BytesOf(VS::Menu::Framework::abilityGroupActionRanges),
       .cursor_brightness =
           BytesOf(VS::Menu::Framework::cursorBrightnessAnimation),
-      .menu_strings = BytesOf(VS::Menu::menuStrings),
       .glyph_widths = VS::Render::LiveVariableFontGlyphWidths(),
-      .main_menu_help_text = BytesOf(VS::Content::battleMainMenuHelpText),
   };
 }
 
@@ -694,12 +684,10 @@ class LiveHost final : public Host {
     textBoxes[kInformationBox].state = state;
   }
 
-  void SetInformationText(std::span<const std::uint8_t> text) override {
-    if (text.empty()) {
-      Refuse("information box text without text");
-      return;
+  void ShowCommandRestriction(std::size_t reason) override {
+    if (auto result = ShowLiveCommandRestriction(reason); !result) {
+      Refuse(result.error());
     }
-    VS::Menu::SetLiveTextBoxText(kInformationBox, Mutable(text));
   }
 
   void ShowInformationMessage(std::span<const std::uint8_t> text) override {

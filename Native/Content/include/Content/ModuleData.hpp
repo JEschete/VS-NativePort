@@ -90,7 +90,6 @@ bool RelocateModulePointerTable(const ModulePointerTable& table,
 // resident LFO table, which is 16-bit samples.
 inline constexpr std::size_t kBattleShadowVertexWords = 18;
 inline constexpr std::size_t kBattleShadowFaceWords = 24;
-inline constexpr std::size_t kBattleMainMenuHelpTextWords = 80;
 inline constexpr std::size_t kBattleLimbNameWords = 38;
 inline constexpr std::size_t kBattleGimmickTemplateWords = 455;
 inline constexpr std::size_t kBattleTextboxFrameWords = 631;
@@ -102,7 +101,6 @@ inline constexpr std::size_t kResidentLfoSampleCount = 167936;
 // disc; ModulePointers.cpp registers them.
 extern unsigned int battleShadowVertices[kBattleShadowVertexWords];
 extern unsigned int battleShadowFaces[kBattleShadowFaceWords];
-extern unsigned int battleMainMenuHelpText[kBattleMainMenuHelpTextWords];
 extern unsigned int battleLimbNameBytes[kBattleLimbNameWords];
 extern unsigned int battleGimmickTemplateBytes[kBattleGimmickTemplateWords];
 extern unsigned int battleTextboxFrameBytes[kBattleTextboxFrameWords];

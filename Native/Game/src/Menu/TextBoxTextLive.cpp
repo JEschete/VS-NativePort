@@ -18,6 +18,7 @@
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
+#include "Content/BattleNotices.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
@@ -167,6 +168,39 @@ const Battle::NoticePages* LiveSceneNotice() {
   return current.notice && !current.targeting ? &*current.notice : nullptr;
 }
 
+namespace {
+std::expected<void, std::string> LayoutInformation(
+    std::string_view id, const Content::NativeText& tokens,
+    std::span<const std::uint8_t> detail) {
+  const auto font =
+      VariableTextFont(id, tokens, Render::LiveVariableFontGlyphWidths(), true);
+  if (!font) return std::unexpected(font.error());
+  constexpr Render::TextBox kHelpBox{304, 26, 1};
+  auto layout = Render::LayoutNativeText(tokens, *font, kHelpBox);
+  if (!layout) {
+    return std::unexpected(std::format("{}: {}", id, layout.error()));
+  }
+  auto& current = Framework::ProgramState<InformationItem>();
+  current.help_id = id;
+  current.detail.assign(detail.begin(), detail.end());
+  current.help = std::move(*layout);
+  return {};
+}
+}  // namespace
+
+std::expected<void, std::string> BindLiveCommandRestriction(
+    std::size_t reason) {
+  ClearLiveInformationItem();
+  const auto* store = Content::DataStore::Get();
+  if (!store || !store->SaveText()) {
+    return std::unexpected("missing battle command text");
+  }
+  const auto message =
+      Content::BindDisabledCommand(store->SaveText()->catalog, reason);
+  if (!message) return std::unexpected(message.error());
+  return LayoutInformation(Content::kDisabledCommand, *message, {});
+}
+
 std::expected<void, std::string> BindLiveInformationHelp(
     std::string_view id, std::span<const std::uint8_t> detail) {
   auto& current = Framework::ProgramState<InformationItem>();
@@ -195,18 +229,7 @@ std::expected<void, std::string> BindLiveInformationHelp(
     if (!suffix) return std::unexpected(suffix.error());
     tokens.insert(tokens.end(), suffix->begin(), suffix->end());
   }
-  const auto font =
-      VariableTextFont(id, tokens, Render::LiveVariableFontGlyphWidths(), true);
-  if (!font) return std::unexpected(font.error());
-  constexpr Render::TextBox kHelpBox{304, 26, 1};
-  auto layout = Render::LayoutNativeText(tokens, *font, kHelpBox);
-  if (!layout) {
-    return std::unexpected(std::format("{}: {}", id, layout.error()));
-  }
-  current.help_id = id;
-  current.detail.assign(detail.begin(), detail.end());
-  current.help = std::move(*layout);
-  return {};
+  return LayoutInformation(id, tokens, detail);
 }
 
 std::expected<void, std::string> BindLiveInformationItem(

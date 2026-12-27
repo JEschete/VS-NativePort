@@ -396,10 +396,7 @@ struct Tables {
   std::span<const std::uint8_t> row_animation_steps;
   std::span<const std::uint8_t> ability_group_action_ranges;
   std::span<const std::uint8_t> cursor_brightness;
-  // VS::Menu::menuStrings as bytes: halfword offsets, then the strings.
-  std::span<const std::uint8_t> menu_strings;
   std::span<const std::uint16_t> glyph_widths;
-  std::span<const std::uint8_t> main_menu_help_text;
 };
 
 // The frame ordering table a packet is linked into: the scene or overlay
@@ -525,7 +522,7 @@ class Host {
 
   virtual void InitInformationBox(InformationHeader header) = 0;
   virtual void SetInformationBoxState(std::uint8_t state) = 0;
-  virtual void SetInformationText(std::span<const std::uint8_t> text) = 0;
+  virtual void ShowCommandRestriction(std::size_t reason) = 0;
   // The text with the information portrait (speaker texture 32).
   virtual void ShowInformationMessage(std::span<const std::uint8_t> text) = 0;
   [[nodiscard]] virtual const Content::NativeTextCatalog* TextCatalog()

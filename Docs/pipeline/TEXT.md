@@ -147,6 +147,16 @@ page waits for confirmation; the timer starts counting down only after the last 
 The targeting display closes under targeting input, not the notification timer. Action and
 mastery notices still use the separate battle menu table.
 
+`battle-notices` also imports `text.battle.menu.*`. Run it again without `--force` to
+upgrade an existing notice catalog. Titles follow the main command order; reason IDs
+follow `RestrictionFlagsOf` bit priority, with two reserved empty entries. The disabled
+command caution takes `{value:reason}`. Its original instant prefix belongs to the
+view, and the overlapping first gradient color is independent of text edits. The
+action templates follow the action kind names and take `{value:action}`. None,
+weapon PP and base attack are empty in the original. Main command slides and
+restrictions consume catalog text; the remaining G00171 readers are tracked in
+[#500](https://github.com/JEschete/VS-NativePort/issues/500).
+
 #### Shared publication
 
 `TextContribution` is the single offline producer of `text\strings.en.json`. Manifest output `text.catalog.en`

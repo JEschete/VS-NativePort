@@ -187,11 +187,10 @@ void StartLiveNotice(Battle::NoticePages pages, bool targeting) {
   WriteLiveTextBox(kInformationTextBox, box);
 }
 
-std::expected<void, std::string> ShowLiveInformationHelp(
-    std::string_view id, std::span<const std::uint8_t> detail) {
-  auto bound = BindLiveInformationHelp(id, detail);
+namespace {
+void ShowBoundInformation(bool visible) {
   auto box = ReadLiveTextBox(kInformationTextBox);
-  if (bound && (!id.empty() || !detail.empty())) {
+  if (visible) {
     LiveTextBoxHost host;
     box.flags.speaker_texture = kNoTextBoxSpeaker;
     StartTextBoxText(box, host, nullptr);
@@ -201,6 +200,20 @@ std::expected<void, std::string> ShowLiveInformationHelp(
     box.flags.done = true;
   }
   WriteLiveTextBox(kInformationTextBox, box);
+}
+}  // namespace
+
+std::expected<void, std::string> ShowLiveInformationHelp(
+    std::string_view id, std::span<const std::uint8_t> detail) {
+  auto bound = BindLiveInformationHelp(id, detail);
+  ShowBoundInformation(bound && (!id.empty() || !detail.empty()));
+  return bound;
+}
+
+std::expected<void, std::string> ShowLiveCommandRestriction(
+    std::size_t reason) {
+  auto bound = BindLiveCommandRestriction(reason);
+  ShowBoundInformation(bound.has_value());
   return bound;
 }
 

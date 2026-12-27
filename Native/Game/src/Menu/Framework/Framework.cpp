@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -17,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/BattleNotices.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
@@ -202,24 +202,6 @@ void DrawTile(Context& ctx, Layer layer, std::uint32_t position,
     ++step;
   }
   return target - AnimationStep(ctx, step - 1);
-}
-
-// VS::Menu::menuStrings: halfword offsets (in halfwords) to the strings.
-[[nodiscard]] std::span<const std::uint8_t> MenuString(Context& ctx,
-                                                       int index) {
-  const auto strings = ctx.tables.menu_strings;
-  const auto at = static_cast<std::size_t>(index) * 2;
-  if (index < 0 || at + 1 >= strings.size()) {
-    ctx.host.Refuse(std::format("menu string {} outside the table", index));
-    return {};
-  }
-  const std::size_t offset =
-      static_cast<std::size_t>(strings[at] | (strings[at + 1] << CHAR_BIT)) * 2;
-  if (offset >= strings.size()) {
-    ctx.host.Refuse(std::format("menu string {} past the table", index));
-    return {};
-  }
-  return strings.subspan(offset);
 }
 
 // The cursor memory of a menu: the row and page a list reopens at.
@@ -922,7 +904,6 @@ constexpr std::int32_t kMagicRestrictions = 0xB7;
 constexpr std::int32_t kBreakArtRestrictions = 0x15F;
 constexpr std::int32_t kInventoryRestrictions = 7;
 constexpr int kRestrictionReasons = 9;
-constexpr int kRestrictionStrings = 12;
 // The action restrictions: opened by an event, and the container save.
 constexpr std::int32_t kOpenedByEvent = 0x200;
 constexpr std::int32_t kContainerSave = 0x400;
@@ -1033,6 +1014,19 @@ void PrepareMainMenu(Context& ctx, int mode, const Settings& settings) {
   ctx.state.main_menu_cursor_animation = -step;
 }
 
+MenuRow& PlaceCommand(Context& ctx, const RowPlacement& placement) {
+  const auto* catalog = ctx.host.TextCatalog();
+  const auto index = static_cast<std::size_t>(placement.row);
+  if (!catalog || index >= Content::kCommandTitles.size()) {
+    ctx.host.Refuse(std::format("missing command title for row {}", index));
+  } else if (auto* row = SetMenuItemLabel(ctx, placement, *catalog,
+                                          Content::kCommandTitles.at(index))) {
+    return *row;
+  }
+  ctx.state.discard_row = {};
+  return ctx.state.discard_row;
+}
+
 void SlideInMainMenu(Context& ctx, std::uint32_t enabled) {
   ++ctx.state.main_menu_cursor_animation;
   int shown = 0;
@@ -1046,12 +1040,10 @@ void SlideInMainMenu(Context& ctx, std::uint32_t enabled) {
       --step;
       row.animation_step = static_cast<std::uint8_t>(step);
     }
-    SetMenuItem(ctx,
-                {.row = entry,
-                 .x = AnimationStep(ctx, step) + kMainMenuX,
-                 .y = (shown * kRowSpacing) + kFirstRowY,
-                 .w = kMainMenuWidth},
-                MenuString(ctx, entry));
+    PlaceCommand(ctx, {.row = entry,
+                       .x = AnimationStep(ctx, step) + kMainMenuX,
+                       .y = (shown * kRowSpacing) + kFirstRowY,
+                       .w = kMainMenuWidth});
     ++shown;
     MarkRestrictedEntries(ctx);
   }
@@ -1064,14 +1056,13 @@ void ExplainRestriction(Context& ctx, std::uint32_t entry, std::uint32_t held) {
   }
   ctx.host.InitInformationBox(InformationHeader::kCaution);
   ctx.host.SetInformationBoxState(kInformationBoxShown);
-  ctx.host.SetInformationText(ctx.tables.main_menu_help_text);
   const std::int32_t conditions = ctx.state.action_restrictions &
                                   EntryRestrictions(static_cast<int>(entry));
   int reason = 0;
   while (reason < kRestrictionReasons && (conditions & (1 << reason)) == 0) {
     ++reason;
   }
-  ctx.host.SetStringArgument(MenuString(ctx, reason + kRestrictionStrings));
+  ctx.host.ShowCommandRestriction(static_cast<std::size_t>(reason));
 }
 
 int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
@@ -1178,13 +1169,11 @@ void OpenMainMenuEntry(Context& ctx, int packed_menu_state, int row) {
       unselectable = static_cast<int>(
           (ctx.state.action_restrictions & EntryRestrictions(entry)) != 0);
     }
-    SetMenuItem(ctx,
-                {.row = entry,
-                 .x = kScreenWidth,
-                 .y = kFirstRowY,
-                 .w = kEntryTitleWidth,
-                 .background_width = kEntryTitleBackground},
-                MenuString(ctx, entry))
+    PlaceCommand(ctx, {.row = entry,
+                       .x = kScreenWidth,
+                       .y = kFirstRowY,
+                       .w = kEntryTitleWidth,
+                       .background_width = kEntryTitleBackground})
         .unselectable = static_cast<std::uint8_t>(unselectable);
   }
   if (entry == Entry(Submenu::kInventory) || entry == Entry(Submenu::kStatus) ||

@@ -493,6 +493,62 @@ const text::NativeTextCatalog& OpenNotices(const ImportedTextFixture& fixture) {
 }
 }  // namespace
 
+TEST_CASE(
+    "Command titles and action templates reconstruct only the menu section",
+    "[battle-menu][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  PublishNotices(fixture);
+  const auto menu =
+      fixture.Read("disc/BATTLE/BATTLE.PRG")
+          .substr(notices::kBattleMenuOffset, notices::kBattleMenuBytes);
+  const auto catalog =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto& strings = catalog.at("strings");
+  CHECK(std::ranges::equal(Required(notices::EncodeBattleMenu(strings)),
+                           Bytes(menu)));
+  auto damaged = menu;
+  damaged.at(2) = damaged.front();
+  CHECK_FALSE(notices::DecodeBattleMenu(Bytes(damaged)));
+  damaged = menu;
+  damaged.back() = 0;
+  CHECK_FALSE(notices::DecodeBattleMenu(Bytes(damaged)));
+  const auto& live = OpenNotices(fixture);
+  CHECK(text::ValidateBattleMenu(live));
+  CHECK_FALSE(text::BindDisabledCommand(live, text::kCommandReasons.size()));
+  auto damaged_catalog = live;
+  damaged_catalog.strings["text.battle.menu.action.spell"].clear();
+  CHECK_FALSE(text::ValidateBattleMenu(damaged_catalog));
+}
+
+TEST_CASE("Seeded battle menu edits preserve command and reason identities",
+          "[battle-menu][extract]") {
+  ImportedTextFixture fixture;
+  OriginalNotices(fixture);
+  PublishNotices(fixture);
+  auto catalog = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = catalog.at("strings");
+  strings["text.battle.menu.magic"] = "Casting";
+  strings["text.battle.menu.status"] = "Vitals";
+  strings["text.battle.menu.options"] = "Preferences";
+  strings["text.battle.menu.reason.cube"] = "Hands full";
+  strings["text.battle.menu.disabled"] = "{value:reason}\nTry again";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(catalog)));
+  PublishNotices(fixture);
+  const auto& live = OpenNotices(fixture);
+  const auto reason = Required(text::BindDisabledCommand(live, 1));
+  CHECK(Required(text::FormatNativeText(reason, "test")) ==
+        "Hands full\nTry again");
+  CHECK(Required(text::FormatNativeText(
+            Required(live.Find(text::kCommandTitles.at(0))), "test")) ==
+        "Casting");
+  strings["text.battle.menu.reason.reserved-middle"] = "Misleading";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(catalog)));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+  CHECK_FALSE(notices::ConvertBattleNotices(fixture.root, false));
+  CHECK(Required(text::BindDisabledCommand(live, 1)) == reason);
+}
+
 TEST_CASE("Battle notice catalog and provenance reproduce every original slot",
           "[battle-notices][extract]") {
   ImportedTextFixture fixture;

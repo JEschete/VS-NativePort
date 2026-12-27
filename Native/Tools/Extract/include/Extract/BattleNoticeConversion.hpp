@@ -13,6 +13,13 @@
 namespace VS::Extract {
 inline constexpr std::size_t kNoticeOffset = 0x835DC;
 inline constexpr std::size_t kNoticeBytes = 0x83758 - kNoticeOffset;
+inline constexpr std::size_t kBattleMenuOffset = 0x831DC;
+inline constexpr std::size_t kBattleMenuBytes = 0x833B6 - kBattleMenuOffset;
+
+[[nodiscard]] std::expected<Content::JsonDocument, std::string>
+DecodeBattleMenu(std::span<const std::byte> table);
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+EncodeBattleMenu(const Content::JsonDocument& strings);
 
 struct BattleNoticeImport {
   Content::JsonDocument strings = Content::JsonDocument::object();

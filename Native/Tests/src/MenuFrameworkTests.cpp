@@ -364,7 +364,10 @@ class FakeHost final : public fw::Host {
   void PlaySound(fw::MenuSound sound) override { sounds.push_back(sound); }
   void InitInformationBox(fw::InformationHeader /*header*/) override {}
   void SetInformationBoxState(std::uint8_t /*state*/) override {}
-  void SetInformationText(std::span<const std::uint8_t> /*text*/) override {}
+  void ShowCommandRestriction(std::size_t reason) override {
+    restriction_reason = reason;
+  }
+  std::optional<std::size_t> restriction_reason;
   void ShowInformationMessage(std::span<const std::uint8_t> text) override {
     shown.assign(text.begin(), text.end());
   }
@@ -1072,6 +1075,28 @@ TEST_CASE(
   const auto& replacement = fw::SetMenuItem(f.ctx, at, kSampleText);
   CHECK(replacement.native_text_slot == 0);
   CHECK_FALSE(f.state.row_text.at(kSampleRow).label);
+}
+
+TEST_CASE("Command slides and restriction reasons use the same selected row",
+          "[menu-framework][battle-menu]") {
+  Fixture f;
+  f.host.AllocateWorkspace();
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  f.tables.glyph_widths = widths;
+  const std::array<std::uint8_t, 36> steps{};
+  const std::array<std::uint8_t, 256> cursor{};
+  f.tables.row_animation_steps = steps;
+  f.tables.cursor_brightness = cursor;
+  f.host.settings.menu_flags = 1;
+  f.host.catalog.strings["text.battle.menu.magic"] = {{.identity = "A"}};
+  f.state.action_restrictions = 2;
+  fw::UpdateMainMenuSelection(f.ctx, 1);
+  for (int i = 0; i < 11; ++i) fw::UpdateMainMenuSelection(f.ctx, 0);
+  CHECK(fw::MenuItem(f.ctx, 0).native_text_slot != 0);
+  CHECK(fw::MenuItem(f.ctx, 0).unselectable == 1);
+  CHECK(f.host.restriction_reason == 1);
+  CHECK(f.host.refusals.empty());
 }
 
 TEST_CASE("Native row labels reject unknown strings and unbound values",

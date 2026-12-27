@@ -11,34 +11,35 @@
 namespace VS::Content {
 namespace {
 std::expected<std::span<const TextToken>, std::string> Page(
-    const NativeTextCatalog& catalog, std::string_view id, bool uses_item) {
+    const NativeTextCatalog& catalog, std::string_view id,
+    std::string_view role) {
   auto page = catalog.Find(id);
   if (!page) return std::unexpected(page.error());
   bool found = false;
   for (const auto& token : *page) {
     if (token.kind != TextTokenKind::kArgument) continue;
-    if (!uses_item || token.identity != "item" || found) {
+    if (role.empty() || token.identity != role || found) {
       return std::unexpected(
           std::format("{}: unexpected argument '{}'", id, token.identity));
     }
     found = true;
   }
-  if (page->empty() || found != uses_item) {
+  if (page->empty() || found != !role.empty()) {
     return std::unexpected(
-        std::format("{}: missing notice text or item argument", id));
+        std::format("{}: missing message text or required argument", id));
   }
   return *page;
 }
 
 std::expected<NativeText, std::string> BindPage(
-    const NativeTextCatalog& catalog, std::string_view id, bool uses_item,
-    std::span<const TextToken> item) {
-  auto page = Page(catalog, id, uses_item);
+    const NativeTextCatalog& catalog, std::string_view id,
+    std::string_view role, std::span<const TextToken> value) {
+  auto page = Page(catalog, id, role);
   if (!page) return std::unexpected(page.error());
   NativeText result;
   for (const auto& token : *page) {
     if (token.kind == TextTokenKind::kArgument) {
-      result.insert(result.end(), item.begin(), item.end());
+      result.insert(result.end(), value.begin(), value.end());
     } else {
       result.push_back(token);
     }
@@ -52,7 +53,8 @@ std::expected<void, std::string> ValidateBattleNotices(
   for (const auto& notice : kBattleNotices) {
     for (auto id : {notice.text, notice.after_confirm}) {
       if (id.empty()) continue;
-      if (auto valid = Page(catalog, id, notice.uses_item); !valid) {
+      if (auto valid = Page(catalog, id, notice.uses_item ? "item" : "");
+          !valid) {
         return std::unexpected(valid.error());
       }
     }
@@ -96,15 +98,69 @@ std::expected<BattleNoticeText, std::string> BindBattleNotice(
     return std::unexpected(
         std::format("{}: expected a single-line item name", notice->text));
   }
-  auto first = BindPage(catalog, notice->text, notice->uses_item, item);
+  const auto argument = notice->uses_item ? "item" : "";
+  auto first = BindPage(catalog, notice->text, argument, item);
   if (!first) return std::unexpected(first.error());
   BattleNoticeText result{std::move(*first), {}, notice->down};
   if (!notice->after_confirm.empty()) {
-    auto next =
-        BindPage(catalog, notice->after_confirm, notice->uses_item, item);
+    auto next = BindPage(catalog, notice->after_confirm, argument, item);
     if (!next) return std::unexpected(next.error());
     result.after_confirm = std::move(*next);
   }
   return result;
+}
+
+std::expected<NativeText, std::string> BindDisabledCommand(
+    const NativeTextCatalog& catalog, std::size_t reason) {
+  if (reason >= kCommandReasons.size()) {
+    return std::unexpected("unknown command restriction");
+  }
+  auto explanation = catalog.Find(kCommandReasons.at(reason));
+  if (!explanation) return std::unexpected(explanation.error());
+  return BindPage(catalog, kDisabledCommand, "reason", *explanation);
+}
+
+std::expected<void, std::string> ValidateBattleMenu(
+    const NativeTextCatalog& catalog) {
+  for (const auto id : kCommandTitles) {
+    const auto title = Page(catalog, id, {});
+    if (!title) return std::unexpected(title.error());
+    if (std::ranges::any_of(*title, [](const auto& token) {
+          return token.kind == TextTokenKind::kNewline;
+        })) {
+      return std::unexpected(std::string(id) + ": expected a single row");
+    }
+  }
+  for (const auto id : kCommandReasons) {
+    const auto reason = catalog.Find(id);
+    if (!reason) return std::unexpected(reason.error());
+    if (id == "text.battle.menu.reason.reserved-first" ||
+        id == "text.battle.menu.reason.reserved-middle") {
+      if (!reason->empty()) {
+        return std::unexpected(std::string(id) + ": reserved");
+      }
+    } else if (auto valid = Page(catalog, id, {}); !valid) {
+      return std::unexpected(valid.error());
+    }
+  }
+  if (auto valid = Page(catalog, kDisabledCommand, "reason"); !valid) {
+    return std::unexpected(valid.error());
+  }
+  for (const auto id : kActionMessages) {
+    const auto message = catalog.Find(id);
+    if (!message) return std::unexpected(message.error());
+    if (message->empty() && (id == "text.battle.menu.action.none" ||
+                             id == "text.battle.menu.action.weapon-pp" ||
+                             id == "text.battle.menu.action.base-attack")) {
+      continue;
+    }
+    if (auto valid = Page(catalog, id, "action"); !valid) {
+      return std::unexpected(valid.error());
+    }
+  }
+  if (auto valid = Page(catalog, kMasteredMessage, "action"); !valid) {
+    return std::unexpected(valid.error());
+  }
+  return {};
 }
 }  // namespace VS::Content

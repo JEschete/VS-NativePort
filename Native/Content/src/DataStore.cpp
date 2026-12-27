@@ -1134,6 +1134,10 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
         !valid) {
       return std::unexpected(valid.error());
     }
+    if (auto valid = ValidateBattleMenu(store->m_save_text_->catalog); !valid) {
+      return std::unexpected(valid.error() +
+                             "; run VS.Extract battle-notices <dir>");
+    }
   }
   auto tables = LoadListedCatalogs(*store);
   if (!tables) return std::unexpected(tables.error());

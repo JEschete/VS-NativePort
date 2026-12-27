@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -30,6 +31,10 @@ void ClearLiveInformationItem();
     std::string_view id, std::span<const std::uint8_t> detail = {});
 [[nodiscard]] std::expected<void, std::string> ShowLiveInformationHelp(
     std::string_view id, std::span<const std::uint8_t> detail = {});
+[[nodiscard]] std::expected<void, std::string> ShowLiveCommandRestriction(
+    std::size_t reason);
+[[nodiscard]] std::expected<void, std::string> BindLiveCommandRestriction(
+    std::size_t reason);
 
 // The dialogue text boxes' text drawers (TextBoxTextLive.cpp): each binds a
 // box of textBoxes, its four layers of the active text box ordering table,

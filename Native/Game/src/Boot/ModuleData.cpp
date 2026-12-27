@@ -144,8 +144,7 @@ unsigned int
 unsigned int VS::Content::battleAiHesitationLengths[1];
 // decomp: BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:2934 D_800EBA78 main
 // menu help text; bytes 316..319 open the gradient window
-unsigned int VS::Content::battleMainMenuHelpText
-    [VS::Content::kBattleMainMenuHelpTextWords];
+// The menu catalog owns the message; the gradient no longer borrows it.
 // decomp: BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/58578.c INCLUDE_RODATA
 // D_80069860; strings end at jtbl_800698F8
 unsigned int
@@ -1327,8 +1326,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Content::battleShadowFaces},
     {"BATTLE/BATTLE.PRG", 0x88F58, 4u, VS::Content::battleAiHesitationLengths,
      sizeof VS::Content::battleAiHesitationLengths},
-    {"BATTLE/BATTLE.PRG", 0x83278, 320u, VS::Content::battleMainMenuHelpText,
-     sizeof VS::Content::battleMainMenuHelpText},
     {"BATTLE/BATTLE.PRG", 0x1060, 152u, VS::Content::battleLimbNameBytes,
      sizeof VS::Content::battleLimbNameBytes},
     {"BATTLE/BATTLE.PRG", 0x80B0C, 1820u,

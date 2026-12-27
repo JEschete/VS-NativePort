@@ -76,6 +76,47 @@ struct BattleNoticeText {
   int down = 0;
 };
 
+// Main-menu command order, RestrictionFlagsOf bits, then ActionKinds order.
+inline constexpr std::array<std::string_view, 11> kCommandTitles{
+    "text.battle.menu.magic",
+    "text.battle.menu.break-arts",
+    "text.battle.menu.battle-abilities",
+    "text.battle.menu.items",
+    "text.battle.menu.status",
+    "text.battle.menu.map",
+    "text.battle.menu.data",
+    "text.battle.menu.options",
+    "text.battle.menu.score",
+    "text.battle.menu.quick-manual",
+    "text.battle.menu.debug",
+};
+inline constexpr std::string_view kDisabledCommand{"text.battle.menu.disabled"};
+inline constexpr std::array<std::string_view, 10> kCommandReasons{
+    "text.battle.menu.reason.reserved-first",
+    "text.battle.menu.reason.cube",
+    "text.battle.menu.reason.hanging",
+    "text.battle.menu.reason.sheathed",
+    "text.battle.menu.reason.reserved-middle",
+    "text.battle.menu.reason.mp",
+    "text.battle.menu.reason.hp",
+    "text.battle.menu.reason.silence",
+    "text.battle.menu.reason.paralysis",
+    "text.battle.menu.reason.paling",
+};
+inline constexpr std::array<std::string_view, 8> kActionMessages{
+    "text.battle.menu.action.none",        "text.battle.menu.action.spell",
+    "text.battle.menu.action.ability",     "text.battle.menu.action.break-art",
+    "text.battle.menu.action.weapon-pp",   "text.battle.menu.action.item",
+    "text.battle.menu.action.base-attack", "text.battle.menu.action.trap",
+};
+inline constexpr std::string_view kMasteredMessage{
+    "text.battle.menu.spell-mastered",
+};
+[[nodiscard]] std::expected<void, std::string> ValidateBattleMenu(
+    const NativeTextCatalog& catalog);
+[[nodiscard]] std::expected<NativeText, std::string> BindDisabledCommand(
+    const NativeTextCatalog& catalog, std::size_t reason);
+
 [[nodiscard]] std::expected<void, std::string> ValidateBattleNotices(
     const NativeTextCatalog& catalog);
 [[nodiscard]] std::expected<void, std::string> CheckBattleNoticeRegistration(

@@ -29,6 +29,25 @@ constexpr std::string_view kConfirm = "{confirm}{page}";
 constexpr std::string_view kOriginalItem = "{string:arg=0}";
 constexpr std::string_view kItem = "{value:item}";
 constexpr std::string_view kPrefix = "text.battle.notice.";
+constexpr std::string_view kMenuPrefix = "text.battle.menu.";
+constexpr std::string_view kInstant = "{glyph-cost:0}";
+constexpr std::string_view kReason = "{value:reason}";
+constexpr std::string_view kAction = "{value:action}";
+constexpr std::byte kPadding{0xEB};
+
+constexpr auto MenuIds() {
+  std::array<std::string_view, Content::kCommandTitles.size() +
+                                   Content::kCommandReasons.size() +
+                                   Content::kActionMessages.size() + 2>
+      ids{};
+  auto out = std::ranges::copy(Content::kCommandTitles, ids.begin()).out;
+  *out++ = Content::kDisabledCommand;
+  out = std::ranges::copy(Content::kCommandReasons, out).out;
+  out = std::ranges::copy(Content::kActionMessages, out).out;
+  *out = Content::kMasteredMessage;
+  return ids;
+}
+constexpr auto kMenuIds = MenuIds();
 
 std::string PagePrefix(int down) {
   std::string prefix = "{glyph-cost:0}";
@@ -125,11 +144,17 @@ std::expected<void, std::string> CheckPrepared(
   if (auto valid = Content::ValidateBattleNotices(*base); !valid) {
     return valid;
   }
+  if (auto valid = Content::ValidateBattleMenu(*base); !valid) {
+    return valid;
+  }
   const auto store = Content::DataStore::LoadResources(root);
   if (!store) return std::unexpected(store.error());
   const auto preview = Content::PreviewNativeTextAssets(**store, bytes);
   if (!preview) return std::unexpected(preview.error());
-  return Content::ValidateBattleNotices(preview->catalog);
+  if (auto valid = Content::ValidateBattleNotices(preview->catalog); !valid) {
+    return valid;
+  }
+  return Content::ValidateBattleMenu(preview->catalog);
 }
 }  // namespace
 
@@ -210,6 +235,78 @@ std::expected<Bytes, std::string> RebuildBattleNotices(
   return index;
 }
 
+std::expected<Bytes, std::string> EncodeBattleMenu(
+    const Content::JsonDocument& strings) {
+  Bytes index;
+  Bytes body;
+  for (const auto id : kMenuIds) {
+    auto found = strings.find(id);
+    if (found == strings.end() || !found->is_string()) {
+      return std::unexpected(std::string(id) + ": missing menu message");
+    }
+    const bool disabled = id == Content::kDisabledCommand;
+    auto markup = Translate(found->get_ref<const std::string&>(),
+                            disabled ? kReason : kAction, kOriginalItem);
+    if (disabled) markup.insert(0, kInstant);
+    const auto encoded = Content::EncodeGameText(markup, id);
+    if (!encoded) return std::unexpected(encoded.error());
+    if (body.size() + encoded->size() > kBattleMenuBytes) {
+      return std::unexpected(std::string(id) +
+                             ": exceeds original menu section");
+    }
+    source_bytes::Append(
+        index,
+        static_cast<std::uint32_t>(kMenuIds.size() + body.size() / kWord),
+        kWord);
+    body.insert(body.end(), encoded->begin(), encoded->end());
+    if (body.size() % kWord) body.push_back(kPadding);
+  }
+  index.insert(index.end(), body.begin(), body.end());
+  if (index.size() != kBattleMenuBytes) {
+    return std::unexpected("battle menu: wrong original table size");
+  }
+  return index;
+}
+
+std::expected<Content::JsonDocument, std::string> DecodeBattleMenu(
+    std::span<const std::byte> table) {
+  if (table.size() != kBattleMenuBytes ||
+      source_bytes::Read(table, 0, kWord) != kMenuIds.size()) {
+    return std::unexpected("battle menu: invalid section or index size");
+  }
+  const auto offset = [table](std::size_t i) {
+    return kWord * source_bytes::Read(table, i * kWord, kWord);
+  };
+  auto strings = Content::JsonDocument::object();
+  for (std::size_t i = 0; i < kMenuIds.size(); ++i) {
+    const auto id = kMenuIds.at(i);
+    const auto begin = offset(i);
+    const auto end = i + 1 < kMenuIds.size() ? offset(i + 1) : table.size();
+    if (begin >= end || end > table.size()) {
+      return std::unexpected(std::string(id) + ": invalid menu offsets");
+    }
+    const auto decoded =
+        Content::DecodeGameText(table.subspan(begin, end - begin), id);
+    if (!decoded) return std::unexpected(decoded.error());
+    std::string_view markup = decoded->markup;
+    const bool disabled = id == Content::kDisabledCommand;
+    if (disabled) {
+      if (!markup.starts_with(kInstant)) {
+        return std::unexpected("battle menu: expected instant restriction");
+      }
+      markup.remove_prefix(kInstant.size());
+    }
+    strings[id] =
+        Translate(markup, kOriginalItem, disabled ? kReason : kAction);
+  }
+  const auto rebuilt = EncodeBattleMenu(strings);
+  if (!rebuilt) return std::unexpected(rebuilt.error());
+  if (!std::ranges::equal(*rebuilt, table)) {
+    return std::unexpected("battle menu: import does not reproduce the source");
+  }
+  return strings;
+}
+
 std::expected<void, std::string> ConvertBattleNotices(
     const std::filesystem::path& root, bool force) {
   auto start = StartRun(root);
@@ -230,12 +327,18 @@ std::expected<void, std::string> ConvertBattleNotices(
       std::span(source->bytes).subspan(kNoticeOffset, kNoticeBytes));
   if (!imported) return std::unexpected(imported.error());
   const auto hash = HashOf(*source);
-  auto text = PrepareTextContribution(root, start->previous,
-                                      {"battle-notices",
-                                       std::string(kPrefix),
-                                       {source->path, hash},
-                                       std::move(imported->strings)},
-                                      force);
+  auto menu = DecodeBattleMenu(
+      std::span(source->bytes).subspan(kBattleMenuOffset, kBattleMenuBytes));
+  if (!menu) return std::unexpected(menu.error());
+  const std::array owners{TextContribution{"battle-notices",
+                                           std::string(kPrefix),
+                                           {source->path, hash},
+                                           std::move(imported->strings)},
+                          TextContribution{"battle-menu",
+                                           std::string(kMenuPrefix),
+                                           {source->path, hash},
+                                           std::move(*menu)}};
+  auto text = PrepareTextContributions(root, start->previous, owners, force);
   if (!text) return std::unexpected(text.error());
   if (auto valid = CheckPrepared(root, *text); !valid) {
     return valid;
