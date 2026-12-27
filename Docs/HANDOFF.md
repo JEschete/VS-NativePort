@@ -2,9 +2,9 @@
 
 ## Current work
 
-`main` from `ca5f9b10b`: [#648](https://github.com/JEschete/VS-NativePort/issues/648)
-integrates [ordered field item text](plan/SYSTEMS.md#62-graphics-enginerender) in Desktop and
-Combat Lab. Catalog labels, inline item names and help use native GPU targets. The remaining
+`main` at `fb65555ab`: [ordered field item text](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8110365595)
+is live in Desktop and Combat Lab. [Controller comparisons and the authored workshop route](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8110419918)
+cover catalog labels, inline item names and help on native GPU targets. The remaining
 software layers are inputs, not a destination for those glyphs. Keep the drawing and displayed
 buffers separate; a topmost text pass changes cursor and icon ordering.
 
@@ -19,10 +19,10 @@ Native saves are the live path. The original card writer is a separate export bo
 
 ## Next step
 
-Use the [#648 package gate](https://github.com/JEschete/VS-NativePort/issues/648) for the
-controller comparisons, both-configuration canonical replays and exact-revision CI. After
-acceptance, [#500](https://github.com/JEschete/VS-NativePort/issues/500) is next in the
-[#217 roadmap](https://github.com/JEschete/VS-NativePort/issues/217). Keep the
+After the [#648 package gate](https://github.com/JEschete/VS-NativePort/issues/648),
+[#500](https://github.com/JEschete/VS-NativePort/issues/500) is next in the
+[#217 roadmap](https://github.com/JEschete/VS-NativePort/issues/217). Start with the live
+readers of the converted notification subjects, not another string extraction. Keep the
 [#520 authoring checks](https://github.com/JEschete/VS-NativePort/issues/520) with each conversion.
 
 ## Open limits
