@@ -324,6 +324,29 @@ TEST_CASE("Information backdrops clamp unsigned rows and reread header state",
   CHECK(world.commands.front().values[4] == 102);
 }
 
+TEST_CASE("Expanded information backdrops shade toward their own screen edge",
+          "[text-box-frame][information-box]") {
+  InformationWorld world;
+  world.box.line_count = 10;
+  world.box.frame_height = 134;
+  world.box.y = 1;
+  REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
+  REQUIRE(world.commands.size() == 9);
+  CHECK(world.commands[0].values[1] == 106);
+  CHECK(world.commands[6].values[1] == 109);
+  CHECK(
+      world.commands.back() ==
+      InformationCommand{InformationCommand::Kind::kFill, {0, 110, 320, 130}});
+
+  world.commands.clear();
+  world.box.y = 0;
+  REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
+  REQUIRE(world.commands.size() == 9);
+  CHECK(world.commands[6].values[1] == 131);
+  CHECK(world.commands.back() ==
+        InformationCommand{InformationCommand::Kind::kFill, {0, 0, 320, 131}});
+}
+
 TEST_CASE("Information backdrops stop at screen and output capacity boundaries",
           "[text-box-frame][information-box]") {
   InformationWorld world;

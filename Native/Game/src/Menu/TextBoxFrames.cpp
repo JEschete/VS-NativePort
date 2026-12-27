@@ -218,7 +218,6 @@ bool DrawInformationBoxBackdrop(InformationBoxWorld& world) {
   constexpr std::int32_t kScreenWidth = 320;
   constexpr std::int32_t kScreenHeight = 240;
   constexpr std::int32_t kTextureBoundary = 256;
-  constexpr std::int32_t kDirectionBoundary = 128;
   constexpr std::uint32_t kMinimumRows = 4;
   constexpr std::uint32_t kMaximumRows = 16;
   constexpr std::uint32_t kFullBrightness = 128;
@@ -227,7 +226,9 @@ bool DrawInformationBoxBackdrop(InformationBoxWorld& world) {
   constexpr std::int32_t kHeaderOffset = 7;
   const auto box = world.ReadBox();
   const auto edge = box.frame_height;
-  std::int32_t y = box.y == 0 ? edge : kScreenHeight - edge;
+  // Wrapped text can put the inner edge on the far half of the screen.
+  const bool top = box.y == 0;
+  std::int32_t y = top ? edge : kScreenHeight - edge;
   const auto source_x = world.AlternateFramebuffer() ? 0 : kScreenWidth;
   // The original loads these byte fields unsigned, then clamps an unsigned
   // count.
@@ -244,18 +245,14 @@ bool DrawInformationBoxBackdrop(InformationBoxWorld& world) {
                                   brightness)) {
       return false;
     }
-    if (y < kDirectionBoundary) {
-      if (--y < 0) {
-        break;
-      }
-    } else if (++y >= kScreenHeight) {
-      break;
-    }
+    y += top ? -1 : 1;
+    if (y < 0 || y >= kScreenHeight) break;
   }
-  if (y < kDirectionBoundary) {
-    return y < 0 || world.DrawBlackFill(0, 0, kScreenWidth, y + 1);
+  if (top) {
+    return y < 0 || y >= kScreenHeight ||
+           world.DrawBlackFill(0, 0, kScreenWidth, y + 1);
   }
-  if (y < kScreenHeight &&
+  if (y >= 0 && y < kScreenHeight &&
       !world.DrawBlackFill(0, y, kScreenWidth, kScreenHeight - y)) {
     return false;
   }
