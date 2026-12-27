@@ -3,9 +3,11 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "Actors/ActorStateRecord.hpp"
 #include "Content/ActorAssets.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Render/DepthCue.hpp"
 
 namespace VS::Menu::Framework {
@@ -84,8 +86,17 @@ bool QueueWeaponClone(ActorPreviewHost& host, const PreviewActor& source,
   request.target_slot = TargetSlot(kPreviewWeaponModelSlot + weapon);
   request.model_id = model->model_id;
   request.shared_model.reset();
-  request.shared_weapon = host.WeaponResource(weapon_slot);
+  auto resource = host.WeaponResource(weapon_slot);
+  request.shared_weapon = std::move(resource.model);
   if (!request.shared_weapon) return false;
+  request.appearance = std::move(resource.appearance);
+  request.native_weapon = request.shared_weapon->NativeDefinition();
+  if (request.appearance &&
+      (!request.native_weapon ||
+       request.native_weapon->id != request.appearance->model)) {
+    host.Refuse("preview appearance disagrees with its weapon resource");
+    return false;
+  }
   request.sub_kind = kCloneLinkedSubKind;
   request.texture_slot = model->attachment_slot;
   request.material = model->material;

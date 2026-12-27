@@ -71,6 +71,11 @@ struct PreviewWeapon {
   friend bool operator==(const PreviewWeapon&, const PreviewWeapon&) = default;
 };
 
+struct PreviewWeaponResource {
+  Content::WeaponModelResourceRef model;
+  std::optional<Content::EquipmentAppearance> appearance{};
+};
+
 class ActorPreviewHost {
  public:
   ActorPreviewHost() = default;
@@ -87,7 +92,7 @@ class ActorPreviewHost {
 
   [[nodiscard]] virtual Content::ActorModelResourceRef ModelResource(
       int slot) const = 0;
-  [[nodiscard]] virtual Content::WeaponModelResourceRef WeaponResource(
+  [[nodiscard]] virtual PreviewWeaponResource WeaponResource(
       int slot) const = 0;
   [[nodiscard]] virtual Content::ActorSequenceResources SequenceResources(
       int slot) const = 0;

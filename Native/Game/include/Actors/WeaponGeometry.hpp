@@ -3,10 +3,12 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "Actors/ModelRendering.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Core/Math/Records.hpp"
 #include "Render/ModelGeometry.hpp"
@@ -23,6 +25,8 @@ struct WeaponGeometryResource {
 
 struct WeaponGeometryInstance {
   std::shared_ptr<const WeaponGeometryResource> resource;
+  // Two hands can share the mesh and use different material variants.
+  std::optional<Content::EquipmentAppearance> appearance;
   std::vector<Core::Math::Transform3> pose;
   std::vector<Core::Math::MATRIX> matrices;
   std::vector<std::int32_t> screens;

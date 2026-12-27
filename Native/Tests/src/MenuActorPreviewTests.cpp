@@ -19,6 +19,7 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/SeqFile.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreview.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
@@ -76,6 +77,9 @@ class FakePreview final : public fw::ActorPreviewHost {
       models;
   mutable std::array<VS::Content::WeaponModelResourceRef, fw::kWeaponModelSlots>
       weapon_resources;
+  std::array<std::optional<VS::Content::EquipmentAppearance>,
+             fw::kWeaponModelSlots>
+      appearances{};
   mutable std::array<VS::Content::ActorSequenceResources, fw::kActorSlots>
       sequence_resources;
   VS::Content::ActorSequenceResources bound_sequences;
@@ -140,7 +144,7 @@ class FakePreview final : public fw::ActorPreviewHost {
     }
     return resource;
   }
-  VS::Content::WeaponModelResourceRef WeaponResource(int slot) const override {
+  fw::PreviewWeaponResource WeaponResource(int slot) const override {
     const auto index = static_cast<std::size_t>(slot);
     auto& resource = weapon_resources.at(index);
     const auto weapon = Weapon(slot);
@@ -151,7 +155,7 @@ class FakePreview final : public fw::ActorPreviewHost {
       resource = std::make_shared<const VS::Content::WeaponModelResource>(
           definition, nullptr);
     }
-    return resource;
+    return {resource, appearances.at(index)};
   }
   VS::Content::ActorSequenceResources SequenceResources(
       int slot) const override {
@@ -333,7 +337,7 @@ ActorAssetRequest Request(FakePreview& host, std::uint8_t kind,
   ActorAssetRequest request{
       .kind = kind, .target_slot = target, .model_id = model};
   if (kind == 2) request.shared_model = host.ModelResource(source);
-  if (kind == 4) request.shared_weapon = host.WeaponResource(source);
+  if (kind == 4) request.shared_weapon = host.WeaponResource(source).model;
   return request;
 }
 
@@ -369,6 +373,31 @@ TEST_CASE("Actor preview clones a record with its companion and weapons",
                                                "Pump", "Pump", "Pump",
                                                "BindSequences"});
   CHECK(host.refusals.empty());
+}
+
+TEST_CASE("A preview carries each hand's own variant across shared geometry",
+          "[menu-actor-preview][native-item-appearance][preview-binding]") {
+  FakePreview host;
+  SetCloneSource(host);
+  auto model = std::make_shared<VS::Content::WepModelDocument>();
+  model->id = "model.weapon.practice";
+  host.weapon_resources[8] =
+      std::make_shared<const VS::Content::WeaponModelResource>(
+          VS::Content::WeaponAssetRecord{}, model);
+  host.weapon_resources[9] = host.weapon_resources[8];
+  host.appearances[8] =
+      VS::Content::EquipmentAppearance{model->id, "material.silver"};
+  SECTION("second hand has a different appearance") {
+    host.appearances[9] =
+        VS::Content::EquipmentAppearance{model->id, "material.bronze"};
+  }
+  SECTION("a numbered hand does not inherit the previous binding") {}
+  REQUIRE(fw::CloneActorPreview(host, 3));
+  REQUIRE(host.requests.size() == 4);
+  CHECK(host.requests[2].appearance == host.appearances[8]);
+  CHECK(host.requests[3].appearance == host.appearances[9]);
+  CHECK(host.requests[2].native_weapon == model);
+  CHECK(host.requests[3].native_weapon == model);
 }
 
 TEST_CASE("Actor preview copies Ashley's battle sequence",
@@ -445,7 +474,7 @@ TEST_CASE("Actor preview clones without a missing companion",
   CHECK(missing.requests[1].model_id == 10);
   CHECK(missing.requests[1].destination == AssetAddress::kNone);
   CHECK(missing.weapon_blocks[3] == Block(0x1001));
-  CHECK(missing.requests[1].shared_weapon == missing.WeaponResource(9));
+  CHECK(missing.requests[1].shared_weapon == missing.WeaponResource(9).model);
 }
 
 TEST_CASE("Cloning the current preview preserves its existing owner",

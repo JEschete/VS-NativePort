@@ -2,7 +2,7 @@
 
 ## Current work
 
-`main` from `7df901577`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `f9484b007`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
@@ -29,14 +29,14 @@ retain standalone name and help bindings across row copies. [Blank weapon names]
 resolve the blade label. The editor returns to [Setup](https://github.com/JEschete/VS-NativePort/issues/664)
 without closing the parent menu. [Attached parts and workshop results](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8108289335)
 use item definition labels. The [workshop picker](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8108618794)
-retains blade, grip and gem names and help. Inventory, storage, Equip, loot and
-Status carry the item label and description across row selection and inspection.
-Shared equipment lines still use the original templates.
+retains blade, grip and gem names and help. [Inventory, storage, Equip, loot and Status](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8109146080)
+carry the item label and description through inspection. Preview clones retain
+the source instance's own material even when both hands share geometry.
 
 ## Next step
 
-Separate the registered pointer-only outputs from active equipment readers, audit
-the remaining import/model projections, and integrate ordered native text with #636.
+Integrate ordered native text with #636. Keep the item glyphs between row
+backgrounds and the cursor/icons, including during slides and feathered scrolling.
 Keep the [authored chest route](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and the post-combat save independent of stock controls. Use focused checks, not a full Debug suite.
 
@@ -45,6 +45,8 @@ and the post-combat save independent of stock controls. Use focused checks, not 
 - The targeting volume accepts combined weapon extents through 255; larger sums are refused rather than wrapped.
 - The native GPU text primitive is not yet the live menu destination (#636). Native loot layouts
   still use the ordered glyph backend. Do not substitute the topmost queue for ordered row text.
+- Registered pointer-only outputs are separated from the typed lists. Shared
+  equipment lines still use the original templates; their conversion belongs to #500.
 - UI image conversion does not retire the renderer. The map still captures the prior display and
   the menu still uploads through compatibility APIs. Preserve the [gameplay clock update](https://github.com/JEschete/VS-NativePort/issues/658).
 - [Three original module reads](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8102973788)

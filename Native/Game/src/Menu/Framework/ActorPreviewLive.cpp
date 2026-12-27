@@ -28,6 +28,7 @@
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Actors/TextureAnimationLive.hpp"
+#include "Actors/WeaponGeometry.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
@@ -263,8 +264,12 @@ class LiveActorPreviewHost final : public ActorPreviewHost {
   Content::ActorModelResourceRef ModelResource(int slot) const override {
     return Content::LiveActorModelResource(slot);
   }
-  Content::WeaponModelResourceRef WeaponResource(int slot) const override {
-    return Content::LiveWeaponModelResource(slot);
+  PreviewWeaponResource WeaponResource(int slot) const override {
+    const auto* weapon = Model(slot);
+    const auto* instance =
+        weapon ? Actors::LiveWeaponGeometry(*weapon) : nullptr;
+    if (!instance) return {};
+    return {Content::LiveWeaponModelResource(slot), instance->appearance};
   }
   Content::ActorSequenceResources SequenceResources(int slot) const override {
     return Content::LiveActorSequenceResources(slot);

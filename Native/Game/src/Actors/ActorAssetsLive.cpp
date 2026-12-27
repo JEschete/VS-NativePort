@@ -1895,7 +1895,14 @@ class LiveActorAssetHost final : public ActorAssetHost {
     if (kind == ActorAssetKind::kWeaponModelLoad ||
         kind == ActorAssetKind::kWeaponModelParse) {
       if (WeaponAt(slot) == nullptr) return true;
-      if (CaptureWeaponResource(slot)) return true;
+      if (CaptureWeaponResource(slot)) {
+        auto& binding = Resources().weapons[slot];
+        if (binding.geometry) {
+          binding.geometry->appearance = request.appearance;
+          return true;
+        }
+        CountRefusal("weapon instance without bound geometry", slot);
+      }
       static_cast<void>(ReleaseWeaponModel(*this, slot));
       return false;
     }

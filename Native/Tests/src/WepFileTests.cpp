@@ -1010,6 +1010,31 @@ void CheckRequestRefused(
   definition->wep = SampleWep();
 }
 
+TEST_CASE("Shared live weapon instances retain independent named appearances",
+          "[content-models][native-weapon-live][preview-binding]") {
+  auto definition = std::make_shared<content::WepModelDocument>();
+  definition->id = "model.weapon.practice";
+  definition->wep = SampleWep();
+  LiveWeaponFixture fixture;
+  const content::EquipmentAppearance first{definition->id, "material.silver"};
+  const content::EquipmentAppearance second{definition->id, "material.bronze"};
+  fixture.Complete(
+      fixture.Submit({.native_weapon = definition, .appearance = first}));
+  auto shared = content::LiveWeaponModelResource(0);
+  REQUIRE(shared != nullptr);
+  fixture.Complete(fixture.Submit({.target_slot = 1,
+                                   .shared_weapon = shared,
+                                   .native_weapon = definition,
+                                   .appearance = second}));
+  CHECK(fixture.Native(0).resource == fixture.Native(1).resource);
+  CHECK(fixture.Native(0).appearance == first);
+  CHECK(fixture.Native(1).appearance == second);
+  CHECK(content::ReleaseLiveWeaponModel(1) == 0);
+  fixture.Complete(fixture.Submit({.target_slot = 1, .shared_weapon = shared}));
+  CHECK_FALSE(fixture.Native(1).appearance);
+  CHECK(fixture.Native(0).appearance == first);
+}
+
 TEST_CASE("Native weapon cancellation refusal and empty model release",
           "[content-models][native-weapon-live]") {
   auto definition = std::make_shared<content::WepModelDocument>();
@@ -1338,6 +1363,17 @@ void CheckTypedWeapon(const content::DataStore& store,
   }
 }
 
+void CheckImportedWeaponSelectors(
+    const content::ConversionManifest& conversions) {
+  for (int number = 1; number <= static_cast<int>(kExtractedWeaponCount);
+       ++number) {
+    const auto* owner = conversions.FindSource(
+        content::kWepModelConverterName, std::format("OBJ/{:02X}.WEP", number));
+    if (!owner) FAIL("missing original weapon " << number);
+    CHECK(content::ImportedWeaponModelId(conversions, number) == owner->id);
+  }
+}
+
 TEST_CASE(
     "Typed weapon materials match every original model and palette mapping",
     "[content-models][wep][weapon-definitions][extract]") {
@@ -1364,13 +1400,7 @@ TEST_CASE(
     ++count;
   }
   CHECK(count == kExtractedWeaponCount);
-  for (int number = 1; number <= static_cast<int>(kExtractedWeaponCount);
-       ++number) {
-    const auto* owner = conversions->FindSource(
-        content::kWepModelConverterName, std::format("OBJ/{:02X}.WEP", number));
-    if (!owner) FAIL("missing original weapon " << number);
-    CHECK(content::ImportedWeaponModelId(*conversions, number) == owner->id);
-  }
+  CheckImportedWeaponSelectors(*conversions);
 }
 
 }  // namespace
