@@ -4061,8 +4061,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"MENU/MENU9.PRG", 0x80102FF8u, 0u,
      reinterpret_cast<void*>(&VS::Menu::Score::UpdateLiveGazetteScreen), 0u, 0u,
      0u},
-    {"MENU/MENUE.PRG", 0x80102CD8u, 0u,
-     reinterpret_cast<void*>(&VS::Menu::manual::LiveSetTopicRows), 0u, 0u, 0u},
     {"MENU/MENUE.PRG", 0x80102DF0u, 0u,
      reinterpret_cast<void*>(&VS::Menu::manual::LiveGetSelectedTopicRow), 0u,
      0u, 0u},

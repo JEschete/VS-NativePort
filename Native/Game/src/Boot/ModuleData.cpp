@@ -110,7 +110,6 @@
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Magic.hpp"
-#include "Menu/Manual.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/OptionsLiveState.hpp"
 #include "Menu/RenameLiveState.hpp"
@@ -1273,8 +1272,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Menu::Score::miscInfo},  // G01450 _miscInfo
     {"MENU/MENUD.PRG", 0x6D2C, 1380u, &VS::Menu::container::menuText,
      sizeof VS::Menu::container::menuText},  // G01739 _menuText
-    {"MENU/MENUE.PRG", 0x2654, 1032u, &VS::Menu::manual::menuTextTable,
-     sizeof VS::Menu::manual::menuTextTable},  // G01765 _menuText
     {"SLUS_010.40", 0x1FD48, sizeof VS::Audio::Driver::recentTickCostTotal,
      &VS::Audio::Driver::recentTickCostTotal,
      sizeof VS::Audio::Driver::recentTickCostTotal},  // G01827 D_8002F548

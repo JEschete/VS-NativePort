@@ -3467,7 +3467,7 @@ MENU/MENUB.PRG,32452,program overlay data,,,,pending,unconverted,"converts under
 MENU/MENUBG.BIN,24576,"menu image, text or table",Extract::ConvertMenuBackground,menu-background-png,textures/ui/menu-background.png;textures/ui/menu-background.image.json,pass,converted,image.ui.menu-background
 MENU/MENUC.PRG,38292,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENUD.PRG,29328,program overlay data,,,,pending,unconverted,"converts under #500, #502"
-MENU/MENUE.PRG,10844,program overlay data,,,,pending,unconverted,"converts under #500, #502"
+MENU/MENUE.PRG,10844,program overlay data,,,,pending,unconverted,"dependency of text.catalog.en; converts under #500, #502"
 MENU/MENUF.PRG,29176,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/OPMCIMG1.BIN,8192,"menu image, text or table",,,,pending,unconverted,"partial image.ui.courtyard-card-icon (save-screen; card palette and icon at 0x60-0xFF; courtyard save payload remains separate); converts under #498, #500, #648"
 MENU/OPMCIMG2.BIN,8192,"menu image, text or table",,,,pending,unconverted,"partial image.ui.dtok-card-icon (save-screen; card palette and icon at 0x60-0xFF; D'tok save payload remains separate); converts under #498, #500, #648"

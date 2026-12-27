@@ -197,6 +197,14 @@ inter-word `{spacing:6}` becomes a space, whose default native advance is six un
 being guessed. Exact original markup and suffix bytes remain in the bestiary import provenance. The descriptions use
 plain English glyphs and newline; no progressive control or runtime re-encoding is needed.
 
+`VS.Extract help-pages <datadir>` also imports the Quick Manual list from MENUE.PRG when present.
+Run it once to upgrade a root that already has the pages. `text.menu.manual.<topic>.name`
+and `.description` use the same topic slugs as the page documents. Names must fit a single
+logical row (long labels scroll); descriptions may use a second line. Neither accepts unbound
+roles. The `manual-topics` contributor owns these IDs independently of the page lines. The
+source hash and IDs live in `strings.import.json`; the halfword index and EB alignment are
+reconstructed only by the offline importer ([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
+
 The manual's 14 help pages ([#212](https://github.com/JEschete/VS-NativePort/issues/212)) contribute one ID per
 non-empty HF0 line, `text.ui.help.<topic>.line-NNN`, decoded by `DecodeGameText`; an empty line is `null` in the page
 JSON, and a move-down control with ignored bits fails the import. `VS.Extract help-pages` converts the save text first

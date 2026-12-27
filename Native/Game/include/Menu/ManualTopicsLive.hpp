@@ -4,10 +4,8 @@
 #include <cstdint>
 
 // Bindings from the manual topic and page text cores (ManualTopics.hpp) to
-// the topic string table, the menu framework's rows and cursor memory, the
-// loaded help page and text box 0, keeping the original call shapes for
-// MENUE.PRG's callers. Strings outside the topic table, a missing help page
-// and unterminated lines are refused with a throttled warning.
+// the shared catalog, the menu framework's rows and cursor memory, the
+// loaded help page and text box 0.
 namespace VS::Menu::Framework {
 struct Context;
 }  // namespace VS::Menu::Framework
@@ -18,7 +16,7 @@ struct TopicMenuState;
 // decomp: MENUE.PRG setMenuRows (src/MENU/MENUE.PRG/494.c:82; was
 // _setMenuRows). `strings` holds two pointers per row into the topic string
 // table (_menuText).
-void LiveSetTopicRows(int row_count, int highlighted_row, char** strings);
+// The pointer-only entry is retired; SetTopicRows takes the catalog IDs.
 // decomp: MENUE.PRG getSelectedRow (src/MENU/MENUE.PRG/494.c:110; was
 // _getSelectedRow).
 int LiveGetSelectedTopicRow();

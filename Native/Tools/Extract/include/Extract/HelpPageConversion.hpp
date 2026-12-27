@@ -19,6 +19,13 @@
 // HF0 is rebuilt only offline, from the resolved page, to prove the import.
 namespace VS::Extract {
 
+inline constexpr std::size_t kManualTopicStart = 0x2654;
+inline constexpr std::size_t kManualTopicBytes = 978;
+[[nodiscard]] std::expected<Content::JsonDocument, std::string>
+DecodeManualTopics(std::span<const std::byte> table);
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+EncodeManualTopics(const Content::JsonDocument& strings);
+
 struct ImportedHelpPage {
   Content::HelpPageDocument document;
   Content::JsonDocument strings;  // text id -> markup, non-empty lines only

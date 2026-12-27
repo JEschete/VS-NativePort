@@ -505,3 +505,49 @@ TEST_CASE("Extracted help pages rebuild every original HF0",
     CHECK(std::ranges::equal(*rebuilt, std::as_bytes(std::span(*source))));
   }
 }
+
+namespace {
+content::JsonDocument PublishedManualTopics(
+    const content::NativeTextCatalog& catalog) {
+  auto strings = content::JsonDocument::object();
+  for (const auto& [id, tokens] : catalog.strings) {
+    if (!id.starts_with("text.menu.manual.")) continue;
+    const auto markup = content::FormatNativeText(tokens, id);
+    if (!markup) FAIL(markup.error());
+    strings[id] = *markup;
+  }
+  return strings;
+}
+
+void CheckTopicEdits(content::NativeTextCatalog edited) {
+  edited.strings["text.menu.manual.game-modes.name"] = HelpLine("Two\nlines");
+  CHECK_FALSE(content::ValidateManualTopics(edited));
+  edited.strings["text.menu.manual.game-modes.name"] = HelpLine("New");
+  edited.strings["text.menu.manual.read-me.description"] =
+      HelpLine("{value:item}");
+  CHECK_FALSE(content::ValidateManualTopics(edited));
+}
+}  // namespace
+
+TEST_CASE("Manual topic IDs reconstruct the original labels and help alone",
+          "[extract][help-page][manual-catalog]") {
+  content::DataStore::ScopedOverride restore;
+  const auto opened = content::DataStore::OpenShared("Native\\data");
+  if (!opened) FAIL(opened.error());
+  const auto* store = content::DataStore::Get();
+  if (!store || !store->SaveText()) FAIL("No manual catalog");
+  const auto* entry = store->Find(content::kManualTopicSource);
+  if (!entry) FAIL("No manual source");
+  const auto source = store->ReadAll(*entry);
+  if (!source) FAIL(source.error());
+  const auto original =
+      std::as_bytes(std::span(*source))
+          .subspan(extract::kManualTopicStart, extract::kManualTopicBytes);
+  const auto& catalog = store->SaveText()->catalog;
+  const auto strings = PublishedManualTopics(catalog);
+  CHECK(strings.size() == 28);
+  const auto rebuilt = extract::EncodeManualTopics(strings);
+  if (!rebuilt) FAIL(rebuilt.error());
+  CHECK(std::ranges::equal(*rebuilt, original));
+  CheckTopicEdits(catalog);
+}

@@ -43,6 +43,7 @@
 #include "Content/EventScript.hpp"
 #include "Content/FileFonts.hpp"
 #include "Content/GimComposition.hpp"
+#include "Content/HelpPage.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Content/PuzzleChallengeCatalog.hpp"
@@ -1101,6 +1102,23 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     auto text = LoadSaveTextAssets(*store);
     if (!text) return std::unexpected(text.error());
     store->m_save_text_ = std::move(*text);
+    if (store->Find(kManualTopicSource) &&
+        store->m_conversion_manifest_->Find(HelpPageId(1))) {
+      const auto* output =
+          store->m_conversion_manifest_->Find(kNativeTextCatalogId);
+      if (!output ||
+          (output->source != kManualTopicSource &&
+           std::ranges::find(output->dependencies, kManualTopicSource,
+                             &SourceDependency::source) ==
+               output->dependencies.end())) {
+        return std::unexpected(
+            "missing manual topics; run VS.Extract help-pages <dir>");
+      }
+      if (auto valid = ValidateManualTopics(store->m_save_text_->catalog);
+          !valid) {
+        return std::unexpected(valid.error());
+      }
+    }
   }
   if (store->m_conversion_manifest_ &&
       store->m_conversion_manifest_->Find(kNoticeImportId)) {

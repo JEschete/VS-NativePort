@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-#include "Content/NativeText.hpp"
+#include "Content/HelpPage.hpp"
 
 // The manual's topic menu and page text (MENUE.PRG 494.c:76-118, 450-475,
 // 514-575): the fourteen topic rows with their remembered cursor, the
@@ -21,9 +21,8 @@ namespace VS::Menu::manual {
 
 // The topics, each a name and a description string.
 inline constexpr std::int32_t kTopicCount = 14;
-inline constexpr std::size_t kTopicStrings = std::size_t{kTopicCount} * 2;
-// The topic strings' byte offsets, name then description per topic.
-using TopicTextOffsetArray = std::array<std::uint32_t, kTopicStrings>;
+using TopicRows = std::array<Content::ManualTopicText, kTopicCount>;
+[[nodiscard]] const TopicRows& ManualTopics();
 // vs_mainmenu_setMenuRows' row info word for the manual's list.
 inline constexpr std::int32_t kTopicRowInfo = 0x102;
 // The row type bit that marks the last row.
@@ -54,10 +53,8 @@ class TopicMenuHost {
   // vs_main_settings.cursorMemory.
   [[nodiscard]] virtual std::uint8_t CursorMemorySetting() const = 0;
   virtual void SetCursorMemorySetting(std::uint8_t value) = 0;
-  // vs_mainmenu_setMenuRows: `text_offsets` holds each row's name and
-  // description as byte offsets into the topic string table.
   virtual void CreateRows(std::int32_t row_count, std::int32_t row_info,
-                          std::span<const std::uint32_t> text_offsets,
+                          std::span<const Content::ManualTopicText> texts,
                           std::span<const std::int32_t> row_types) = 0;
   // vs_mainmenu_getSelectedRow: a row, -1 while undecided, below -1 when the
   // menu is cancelled.
@@ -74,12 +71,7 @@ enum class TopicError : std::uint8_t {
   kNoRows,
   // Fewer than two strings per row.
   kTooFewStrings,
-  // The table is too short for the topics' string offsets.
-  kShortTopicTable,
-  // A topic string starts past the table.
-  kTopicTextOutsideTable,
-  // A topic string has no terminator before the table ends.
-  kUnterminatedTopicText,
+  kInvalidTopic,
 };
 
 // decomp: MENUE.PRG setMenuRows (src/MENU/MENUE.PRG/494.c:82; was
@@ -95,18 +87,12 @@ enum class TopicError : std::uint8_t {
 // the rows are created.
 std::expected<void, TopicError> SetTopicRows(
     TopicMenuHost& host, std::int32_t row_count, std::int32_t highlighted_row,
-    std::span<const std::uint32_t> text_offsets);
+    std::span<const Content::ManualTopicText> texts);
 
 // decomp: MENUE.PRG getSelectedRow (src/MENU/MENUE.PRG/494.c:110; was
 // _getSelectedRow). A cancel (below -1) clears the menu but row 5; a chosen row
 // flies the rows out and hoists the remembered screen row.
 std::int32_t GetSelectedTopicRow(TopicMenuHost& host);
-
-// The topic strings' byte offsets, name then description per topic, from the
-// halfword offsets at the start of the topic string table (_menuText).
-// Every string must start in the table and end with a terminator before it.
-[[nodiscard]] std::expected<TopicTextOffsetArray, TopicError> TopicTextOffsets(
-    std::span<const std::uint16_t> topic_table);
 
 // _topMenu_state and _selectedRow.
 struct TopicMenuState {
@@ -124,13 +110,12 @@ inline constexpr std::int32_t kTopicStepSelectRow = 1;
 // retry.
 std::expected<std::int32_t, TopicError> UpdateTopicMenu(
     TopicMenuState& state, bool reset,
-    std::span<const std::uint16_t> topic_table, std::int32_t current_topic,
-    TopicMenuHost& host);
+    std::span<const Content::ManualTopicText> topics,
+    std::int32_t current_topic, TopicMenuHost& host);
 
 // --- Page text ---------------------------------------------------------------
 
 inline constexpr std::int32_t kLinesPerPage = 10;
-inline constexpr std::uint8_t kTextTerminator = 0xE7;
 
 enum class PageTextError : std::uint8_t {
   // Pages start at line 0 or later.

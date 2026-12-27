@@ -1,13 +1,12 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the manual's topic menu and page text (ManualTopics.cpp):
-// the topic string table, the menu framework's rows and cursor memory, the
+// the topic catalog, the menu framework's rows and cursor memory, the
 // loaded help page and text box 0.
 #include "Menu/ManualTopicsLive.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -46,10 +45,6 @@ void Refuse(std::string_view reason) {
   }
 }
 
-std::span<const std::uint16_t> TopicTable() {
-  return std::span<const std::uint16_t>(menuTextTable);
-}
-
 class LiveTopicMenuHost final : public TopicMenuHost {
  public:
   explicit LiveTopicMenuHost(Framework::Context& framework)
@@ -72,21 +67,17 @@ class LiveTopicMenuHost final : public TopicMenuHost {
     VS::Input::LiveSettings().cursor_memory = static_cast<char>(value);
   }
   void CreateRows(std::int32_t row_count, std::int32_t row_info,
-                  std::span<const std::uint32_t> text_offsets,
+                  std::span<const Content::ManualTopicText> texts,
                   std::span<const std::int32_t> row_types) override {
-    auto* const table = reinterpret_cast<char*>(menuTextTable);
-    std::vector<char*> strings;
-    strings.reserve(text_offsets.size());
-    for (const std::uint32_t offset : text_offsets) {
-      // The cores only hand over offsets they checked against the table.
-      strings.push_back(
-          table + std::min<std::size_t>(offset, TopicTable().size_bytes() - 1));
+    std::vector<Framework::RowText> rows;
+    rows.reserve(texts.size());
+    for (const auto& topic : texts) {
+      rows.push_back({.name = {},
+                      .description = {},
+                      .name_id = topic.name,
+                      .help_id = topic.description});
     }
-    const auto count = static_cast<std::size_t>(std::max(row_count, 0));
-    Framework::CreateMenuRows(
-        framework_, row_count, row_info,
-        Framework::LegacyRowTexts(strings.data(), count),
-        row_types.first(std::min(count, row_types.size())));
+    Framework::CreateMenuRows(framework_, row_count, row_info, rows, row_types);
   }
   [[nodiscard]] std::int32_t SelectedRow() override {
     return Framework::GetSelectedRow(framework_);
@@ -102,27 +93,6 @@ class LiveTopicMenuHost final : public TopicMenuHost {
   Framework::Context& framework_;
 };
 
-// The topic table byte offsets of `strings`, or nothing when one lies
-// outside the table.
-std::optional<std::vector<std::uint32_t>> TopicStringOffsets(
-    char* const* strings, std::size_t count) {
-  if (strings == nullptr) {
-    return std::nullopt;
-  }
-  const auto table = std::as_bytes(TopicTable());
-  const auto begin = reinterpret_cast<std::uintptr_t>(table.data());
-  std::vector<std::uint32_t> offsets;
-  offsets.reserve(count);
-  for (const char* text : std::span(strings, count)) {
-    const auto address = reinterpret_cast<std::uintptr_t>(text);
-    if (address < begin || address - begin >= table.size()) {
-      return std::nullopt;
-    }
-    offsets.push_back(static_cast<std::uint32_t>(address - begin));
-  }
-  return offsets;
-}
-
 std::string_view PageRefusal(PageTextError error) {
   switch (error) {
     case PageTextError::kNegativeScroll:
@@ -136,24 +106,7 @@ std::string_view PageRefusal(PageTextError error) {
 
 // decomp: MENUE.PRG setMenuRows (src/MENU/MENUE.PRG/494.c:82; was
 // _setMenuRows).
-void LiveSetTopicRows(int row_count, int highlighted_row, char** strings) {
-  if (row_count < 1) {
-    Refuse("Manual topic list has no rows");
-    return;
-  }
-  const auto offsets =
-      TopicStringOffsets(strings, static_cast<std::size_t>(row_count) * 2);
-  if (!offsets.has_value()) {
-    Refuse("Manual topic strings lie outside the topic table");
-    return;
-  }
-  Framework::WithLiveContext([&](Framework::Context& framework) {
-    LiveTopicMenuHost host(framework);
-    if (!SetTopicRows(host, row_count, highlighted_row, *offsets).has_value()) {
-      Refuse("Manual topic rows refused");
-    }
-  });
-}
+// LiveTopicMenuHost now creates these rows without a registered char** adapter.
 
 // decomp: MENUE.PRG getSelectedRow (src/MENU/MENUE.PRG/494.c:110; was
 // _getSelectedRow).
@@ -167,9 +120,20 @@ int LiveGetSelectedTopicRow() {
 // decomp: MENUE.PRG topMenu (src/MENU/MENUE.PRG/494.c:454; was _topMenu).
 int LiveUpdateOwnedTopicMenu(Framework::Context& framework,
                              TopicMenuState& state, int init) {
+  if (init != 0 || state.step == kTopicStepListRows) {
+    const auto* catalog = framework.host.TextCatalog();
+    if (!catalog) {
+      Refuse("Manual topics need the shared text catalog");
+      return kTopicMenuCancelled;
+    }
+    if (auto valid = Content::ValidateManualTopics(*catalog); !valid) {
+      Refuse(valid.error());
+      return kTopicMenuCancelled;
+    }
+  }
   LiveTopicMenuHost host(framework);
   const auto result =
-      UpdateTopicMenu(state, init != 0, TopicTable(),
+      UpdateTopicMenu(state, init != 0, ManualTopics(),
                       VS::Field::manualDisplayState.current_manual, host);
   if (!result.has_value()) {
     Refuse("Manual topic table cannot be listed");

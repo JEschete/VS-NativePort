@@ -97,6 +97,17 @@ struct HelpPageDocument {
 [[nodiscard]] std::string HelpPageLineId(std::uint32_t topic, std::size_t line);
 [[nodiscard]] std::string HelpPageSource(std::uint32_t topic);
 
+inline constexpr std::string_view kManualTopicSource = "MENU/MENUE.PRG";
+struct ManualTopicText {
+  std::string name;
+  std::string description;
+  bool operator==(const ManualTopicText&) const = default;
+};
+
+[[nodiscard]] ManualTopicText ManualTopicIds(std::uint32_t topic);
+[[nodiscard]] std::expected<void, std::string> ValidateManualTopics(
+    const NativeTextCatalog& text);
+
 [[nodiscard]] std::expected<void, std::string> ValidateHelpPage(
     const HelpPageDocument& page);
 [[nodiscard]] std::expected<std::string, std::string> WriteHelpPage(

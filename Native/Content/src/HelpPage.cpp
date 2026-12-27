@@ -451,6 +451,34 @@ std::string HelpPageSource(std::uint32_t topic) {
   return std::format("SMALL/HELP{:02}.HF0", topic);
 }
 
+ManualTopicText ManualTopicIds(std::uint32_t topic) {
+  const auto slug = HelpTopicNameOf(topic).slug;
+  if (slug.empty()) return {};
+  return {std::format("text.menu.manual.{}.name", slug),
+          std::format("text.menu.manual.{}.description", slug)};
+}
+
+std::expected<void, std::string> ValidateManualTopics(
+    const NativeTextCatalog& text) {
+  for (std::uint32_t topic = 1; topic <= kHelpTopicCount; ++topic) {
+    const auto ids = ManualTopicIds(topic);
+    for (const auto* id : {&ids.name, &ids.description}) {
+      const auto tokens = text.Find(*id);
+      if (!tokens) return std::unexpected(tokens.error());
+      bool has_glyph = false;
+      for (const auto& token : *tokens) {
+        if (token.kind == TextTokenKind::kArgument ||
+            (id == &ids.name && token.kind == TextTokenKind::kNewline)) {
+          return std::unexpected(*id + ": invalid manual topic control");
+        }
+        if (token.kind == TextTokenKind::kGlyph) has_glyph = true;
+      }
+      if (!has_glyph) return std::unexpected(*id + ": empty manual topic");
+    }
+  }
+  return {};
+}
+
 std::size_t HelpPageTileCount(std::uint32_t width, std::uint32_t height,
                               bool four_bit) noexcept {
   const std::size_t bands = (height + kTileHeight - 1) / kTileHeight;

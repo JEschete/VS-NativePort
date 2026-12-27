@@ -538,12 +538,18 @@ std::expected<PendingPages, std::string> PreparePages(
 
 std::expected<void, std::string> ValidatePages(
     const std::filesystem::path& root, std::span<const TopicSource> sources,
-    std::span<const HelpPageDocument> pages, std::string_view text) {
+    std::span<const HelpPageDocument> pages, std::string_view text,
+    bool topics) {
   auto store = Content::DataStore::LoadResources(root);
   if (!store) return std::unexpected(store.error());
   auto preview =
       Content::PreviewNativeTextAssets(**store, std::as_bytes(std::span(text)));
   if (!preview) return std::unexpected(preview.error());
+  if (topics) {
+    if (auto valid = Content::ValidateManualTopics(preview->catalog); !valid) {
+      return valid;
+    }
+  }
   for (std::size_t index = 0; index < pages.size(); ++index) {
     if (auto resolved = Content::ResolveHelpPage(pages[index], preview->catalog,
                                                  sources[index].atlases);
@@ -615,23 +621,122 @@ std::expected<std::vector<std::byte>, std::string> EncodeHelpPageHf0(
   return bytes;
 }
 
-std::expected<TableConversionReport, std::string> ConvertHelpPages(
-    const std::filesystem::path& root, bool force) {
-  auto start = StartRun(root);
-  if (!start) return std::unexpected(start.error());
-  std::vector<std::pair<std::uint32_t, std::uint64_t>> listed;
+namespace {
+constexpr std::size_t kTopicStrings = std::size_t{2} * Content::kHelpTopicCount;
+constexpr std::byte kTopicPadding{0xEB};
+
+std::string TopicId(std::size_t index) {
+  const auto ids = Content::ManualTopicIds(
+      static_cast<std::uint32_t>(index % Content::kHelpTopicCount + 1));
+  return index < Content::kHelpTopicCount ? ids.name : ids.description;
+}
+
+std::expected<TextContribution, std::string> ImportManualTopics(
+    const std::filesystem::path& root, const Content::DataStore::Entry& menu) {
+  const auto source = ReadSource(root, menu.path);
+  if (!source) return std::unexpected(source.error());
+  if (menu.form != "raw" || source->bytes.size() != menu.size ||
+      menu.size < kManualTopicStart + kManualTopicBytes) {
+    return std::unexpected("manual: truncated or mismatched MENUE.PRG");
+  }
+  auto strings = DecodeManualTopics(
+      std::span(source->bytes).subspan(kManualTopicStart, kManualTopicBytes));
+  if (!strings) return std::unexpected(strings.error());
+  return TextContribution{"manual-topics",
+                          "text.menu.manual.",
+                          {source->path, HashOf(*source)},
+                          std::move(*strings)};
+}
+}  // namespace
+
+std::expected<std::vector<std::byte>, std::string> EncodeManualTopics(
+    const Content::JsonDocument& strings) {
+  std::vector<std::byte> offsets;
+  std::vector<std::byte> body;
+  for (std::size_t i = 0; i < kTopicStrings; ++i) {
+    const auto id = TopicId(i);
+    const auto found = strings.find(id);
+    if (found == strings.end() || !found->is_string()) {
+      return std::unexpected(id + ": missing manual text");
+    }
+    const auto slot =
+        Content::EncodeGameText(found->get_ref<const std::string&>(), id);
+    if (!slot) return std::unexpected(slot.error());
+    if (!AppendHalfword(
+            offsets,
+            static_cast<std::int64_t>(kTopicStrings + body.size() / kHalfword),
+            false)) {
+      return std::unexpected(id + ": manual topic table too large");
+    }
+    body.insert(body.end(), slot->begin(), slot->end());
+    if (body.size() % kHalfword != 0) body.push_back(kTopicPadding);
+  }
+  offsets.insert(offsets.end(), body.begin(), body.end());
+  return offsets;
+}
+
+std::expected<Content::JsonDocument, std::string> DecodeManualTopics(
+    std::span<const std::byte> table) {
+  constexpr auto kStart = kTopicStrings * kHalfword;
+  if (table.size() < kStart || Read(table, 0, kHalfword) != kTopicStrings) {
+    return std::unexpected("manual: invalid topic index");
+  }
+  auto strings = Content::JsonDocument::object();
+  const auto offset = [table](std::size_t i) {
+    return kHalfword * Read(table, i * kHalfword, kHalfword);
+  };
+  for (std::size_t i = 0; i < kTopicStrings; ++i) {
+    const auto id = TopicId(i);
+    const auto begin = offset(i);
+    const auto end = i + 1 < kTopicStrings ? offset(i + 1) : table.size();
+    if (begin < kStart || begin >= end || end > table.size()) {
+      return std::unexpected(id + ": invalid manual text offsets");
+    }
+    const auto decoded =
+        Content::DecodeGameText(table.subspan(begin, end - begin), id);
+    if (!decoded) return std::unexpected(decoded.error());
+    strings[id] = decoded->markup;
+  }
+  const auto catalog = CatalogOf(strings);
+  if (!catalog) return std::unexpected(catalog.error());
+  if (auto valid = Content::ValidateManualTopics(*catalog); !valid) {
+    return std::unexpected(valid.error());
+  }
+  const auto rebuilt = EncodeManualTopics(strings);
+  if (!rebuilt) return std::unexpected(rebuilt.error());
+  if (!std::ranges::equal(*rebuilt, table)) {
+    return std::unexpected("manual: original topic table does not round trip");
+  }
+  return strings;
+}
+
+namespace {
+using ListedTopics = std::vector<std::pair<std::uint32_t, std::uint64_t>>;
+
+std::expected<ListedTopics, std::string> ListTopics(const RunStart& start) {
+  ListedTopics listed;
   for (std::uint32_t topic = 1; topic <= Content::kHelpTopicCount; ++topic) {
     const auto entry =
-        std::ranges::find(start->entries, Content::HelpPageSource(topic),
+        std::ranges::find(start.entries, Content::HelpPageSource(topic),
                           &Content::DataStore::Entry::path);
-    if (entry == start->entries.end()) continue;
+    if (entry == start.entries.end()) continue;
     if (entry->form != "raw") {
       return std::unexpected(std::format(
           "{} help page import requires a raw source", entry->path));
     }
     listed.emplace_back(topic, entry->size);
   }
-  if (listed.empty()) return TableConversionReport{};
+  return listed;
+}
+}  // namespace
+
+std::expected<TableConversionReport, std::string> ConvertHelpPages(
+    const std::filesystem::path& root, bool force) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  const auto listed = ListTopics(*start);
+  if (!listed) return std::unexpected(listed.error());
+  if (listed->empty()) return TableConversionReport{};
   // The shared native font and save contributor first, without replacing
   // that owner's authored edits when this converter is forced.
   if (auto save = ConvertSaveText(root, false); !save) {
@@ -641,7 +746,7 @@ std::expected<TableConversionReport, std::string> ConvertHelpPages(
   if (!start) return std::unexpected(start.error());
   std::vector<TopicSource> sources;
   std::vector<TextContribution> contributions;
-  for (const auto& [topic, size] : listed) {
+  for (const auto& [topic, size] : *listed) {
     auto source = ImportTopic(root, start->previous, topic, size);
     if (!source) return std::unexpected(source.error());
     const std::string_view slug = Content::HelpTopicNameOf(topic).slug;
@@ -651,13 +756,22 @@ std::expected<TableConversionReport, std::string> ConvertHelpPages(
                              .strings = source->imported.strings});
     sources.push_back(*std::move(source));
   }
+  const auto menu =
+      std::ranges::find(start->entries, Content::kManualTopicSource,
+                        &Content::DataStore::Entry::path);
+  const bool topics = menu != start->entries.end();
+  if (topics) {
+    auto imported = ImportManualTopics(root, *menu);
+    if (!imported) return std::unexpected(imported.error());
+    contributions.push_back(std::move(*imported));
+  }
   auto text =
       PrepareTextContributions(root, start->previous, contributions, force);
   if (!text) return std::unexpected(text.error());
   auto pages = PreparePages(root, start->previous, sources, force);
   if (!pages) return std::unexpected(pages.error());
-  if (auto valid =
-          ValidatePages(root, sources, pages->pages, text->catalog_json);
+  if (auto valid = ValidatePages(root, sources, pages->pages,
+                                 text->catalog_json, topics);
       !valid) {
     return std::unexpected(valid.error());
   }

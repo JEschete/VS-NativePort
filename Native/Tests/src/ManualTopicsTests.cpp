@@ -10,10 +10,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/DataStore.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/HelpPage.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Extract/HelpPageConversion.hpp"
 #include "Field/Manual.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -26,6 +28,7 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
+#include "Render/EncodedText.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
@@ -48,7 +51,7 @@ class FakeTopicHost final : public manual::TopicMenuHost {
   int creations = 0;
   std::int32_t created_count = 0;
   std::int32_t created_info = 0;
-  std::vector<std::uint32_t> created_offsets;
+  std::vector<VS::Content::ManualTopicText> created_texts;
   std::vector<std::int32_t> created_types;
   std::int32_t next_row = -1;
   std::vector<std::int32_t> cleared;
@@ -66,13 +69,13 @@ class FakeTopicHost final : public manual::TopicMenuHost {
   }
   void SetCursorMemorySetting(std::uint8_t value) override { setting = value; }
   void CreateRows(std::int32_t row_count, std::int32_t row_info,
-                  std::span<const std::uint32_t> text_offsets,
+                  std::span<const VS::Content::ManualTopicText> texts,
                   std::span<const std::int32_t> row_types) override {
     ++creations;
     setting_while_creating = setting;
     created_count = row_count;
     created_info = row_info;
-    created_offsets.assign(text_offsets.begin(), text_offsets.end());
+    created_texts.assign(texts.begin(), texts.end());
     created_types.assign(row_types.begin(), row_types.end());
   }
   [[nodiscard]] std::int32_t SelectedRow() override { return next_row; }
@@ -82,26 +85,17 @@ class FakeTopicHost final : public manual::TopicMenuHost {
   }
 };
 
-// A topic table whose 28 strings each fill one halfword: a glyph and the
-// terminator, starting right after the offsets.
-std::vector<std::uint16_t> TopicTable() {
-  std::vector<std::uint16_t> table(64, 0);
-  for (std::uint16_t index = 0; index < manual::kTopicStrings; ++index) {
-    table[index] = static_cast<std::uint16_t>(manual::kTopicStrings + index);
-    table[manual::kTopicStrings + index] =
-        static_cast<std::uint16_t>(0xE700U | (0x10U + index));
-  }
-  return table;
-}
+auto TopicTable() { return manual::ManualTopics(); }
 
-std::vector<std::uint32_t> ExpectedTopicOffsets() {
-  std::vector<std::uint32_t> offsets;
-  for (std::uint32_t topic = 0; topic < manual::kTopicCount; ++topic) {
-    offsets.push_back((manual::kTopicStrings + topic) * 2);
-    offsets.push_back((manual::kTopicStrings + manual::kTopicCount + topic) *
-                      2);
+std::vector<std::byte> OriginalTopics() {
+  auto strings = VS::Content::JsonDocument::object();
+  for (const auto& topic : manual::ManualTopics()) {
+    strings[topic.name] = "Name";
+    strings[topic.description] = "Help";
   }
-  return offsets;
+  auto bytes = VS::Extract::EncodeManualTopics(strings);
+  if (!bytes) FAIL(bytes.error());
+  return std::move(*bytes);
 }
 
 using Line = VS::Content::NativeText;
@@ -162,11 +156,11 @@ TEST_CASE("Topic cursor centres a middle row of a long list on row four",
 TEST_CASE("Topic rows flag the last row and force cursor memory on",
           "[manual-topics]") {
   FakeTopicHost host;
-  const std::vector<std::uint32_t> offsets{2, 4, 6, 8, 10, 12, 14, 16};
-  REQUIRE(manual::SetTopicRows(host, 3, 1, offsets).has_value());
+  const auto topics = TopicTable();
+  REQUIRE(manual::SetTopicRows(host, 3, 1, topics).has_value());
   CHECK(host.cursors == std::vector<TopicCursor>{{.row = 1, .scroll = 0}});
   CHECK(host.created_info == manual::kTopicRowInfo);
-  CHECK(host.created_offsets == std::vector<std::uint32_t>{2, 4, 6, 8, 10, 12});
+  CHECK(std::ranges::equal(host.created_texts, std::span(topics).first(3)));
   CHECK(host.created_types == std::vector<std::int32_t>{0, 0, 4});
   CHECK(host.setting_while_creating == 1);
   CHECK(host.setting == 7);
@@ -175,11 +169,12 @@ TEST_CASE("Topic rows flag the last row and force cursor memory on",
 TEST_CASE("Topic rows refuse an empty list and missing strings untouched",
           "[manual-topics]") {
   FakeTopicHost host;
-  const std::vector<std::uint32_t> offsets{2, 4, 6};
-  const auto empty = manual::SetTopicRows(host, 0, 0, offsets);
+  const auto topics = TopicTable();
+  const auto empty = manual::SetTopicRows(host, 0, 0, topics);
   REQUIRE_FALSE(empty.has_value());
   CHECK(empty.error() == TopicError::kNoRows);
-  const auto short_strings = manual::SetTopicRows(host, 2, 0, offsets);
+  const auto short_strings =
+      manual::SetTopicRows(host, 2, 0, std::span(topics).first(1));
   REQUIRE_FALSE(short_strings.has_value());
   CHECK(short_strings.error() == TopicError::kTooFewStrings);
   CHECK(host.cursors.empty());
@@ -209,31 +204,28 @@ TEST_CASE("Topic selection flies out a chosen row and clears a cancel",
 
 TEST_CASE("Topic strings pair each name with its description",
           "[manual-topics]") {
-  const auto offsets = manual::TopicTextOffsets(TopicTable());
-  REQUIRE(offsets.has_value());
-  CHECK(std::vector<std::uint32_t>(offsets->begin(), offsets->end()) ==
-        ExpectedTopicOffsets());
+  const auto topics = VS::Extract::DecodeManualTopics(OriginalTopics());
+  if (!topics) FAIL(topics.error());
+  CHECK(topics->at("text.menu.manual.basic-controls.name") == "Name");
+  CHECK(topics->at("text.menu.manual.basic-controls.description") == "Help");
+  CHECK(topics->at("text.menu.manual.read-me.description") == "Help");
 }
 
 TEST_CASE("Topic strings refuse a short table and strings past it",
           "[manual-topics]") {
-  std::vector<std::uint16_t> table = TopicTable();
-  const auto short_table = manual::TopicTextOffsets(std::span(table).first(27));
-  REQUIRE_FALSE(short_table.has_value());
-  CHECK(short_table.error() == TopicError::kShortTopicTable);
-  table[20] = 64;
-  const auto outside = manual::TopicTextOffsets(table);
-  REQUIRE_FALSE(outside.has_value());
-  CHECK(outside.error() == TopicError::kTopicTextOutsideTable);
+  auto table = OriginalTopics();
+  CHECK_FALSE(VS::Extract::DecodeManualTopics(std::span(table).first(54)));
+  table.at(41) = std::byte{0xFF};
+  CHECK_FALSE(VS::Extract::DecodeManualTopics(table));
 }
 
 TEST_CASE("Topic strings refuse a string without a terminator",
           "[manual-topics]") {
-  std::vector<std::uint16_t> table = TopicTable();
-  std::fill(table.begin() + 50, table.end(), 0x2020);
-  const auto unterminated = manual::TopicTextOffsets(table);
-  REQUIRE_FALSE(unterminated.has_value());
-  CHECK(unterminated.error() == TopicError::kUnterminatedTopicText);
+  auto table = OriginalTopics();
+  table.at(60) = std::byte{0x10};
+  const auto unterminated = VS::Extract::DecodeManualTopics(table);
+  REQUIRE_FALSE(unterminated);
+  CHECK(unterminated.error().contains("basic-controls.name"));
 }
 
 TEST_CASE("Topic menu lists the rows once then polls the selection",
@@ -243,7 +235,7 @@ TEST_CASE("Topic menu lists the rows once then polls the selection",
   CHECK(manual::UpdateTopicMenu(state, true, TopicTable(), 13, host) == -1);
   CHECK(state.step == manual::kTopicStepSelectRow);
   CHECK(host.created_count == manual::kTopicCount);
-  CHECK(host.created_offsets == ExpectedTopicOffsets());
+  CHECK(std::ranges::equal(host.created_texts, manual::ManualTopics()));
   CHECK(host.cursors.back() == TopicCursor{.row = 8, .scroll = 5});
   CHECK(manual::UpdateTopicMenu(state, false, TopicTable(), 13, host) == -1);
   host.next_row = 4;
@@ -278,11 +270,11 @@ TEST_CASE("Topic menu refuses an unlistable table before advancing",
           "[manual-topics]") {
   FakeTopicHost host;
   manual::TopicMenuState state;
-  std::vector<std::uint16_t> table = TopicTable();
-  table[3] = 500;
+  auto table = TopicTable();
+  table[3].name.clear();
   const auto result = manual::UpdateTopicMenu(state, true, table, 0, host);
   REQUIRE_FALSE(result.has_value());
-  CHECK(result.error() == TopicError::kTopicTextOutsideTable);
+  CHECK(result.error() == TopicError::kInvalidTopic);
   CHECK(state.step == manual::kTopicStepListRows);
   CHECK(host.creations == 0);
 }
@@ -467,8 +459,8 @@ struct LiveTopicFixture {
       VS::Menu::Framework::SessionState().main_menu.selected_row;
   std::uint16_t saved_count =
       VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
-  std::array<std::uint16_t, 516> saved_table =
-      std::to_array(manual::menuTextTable);
+  decltype(VS::Menu::Framework::SessionState().main_menu.list_text)
+      saved_labels = VS::Menu::Framework::SessionState().main_menu.list_text;
   int saved_step = manual::topMenuState;
   int saved_row = manual::menuSelectedRow;
   std::uint16_t saved_manual = VS::Field::manualDisplayState.current_manual;
@@ -485,10 +477,6 @@ struct LiveTopicFixture {
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Input::LiveSettings().menu_flags = 0x3FF;
-    std::fill(std::begin(manual::menuTextTable),
-              std::end(manual::menuTextTable), std::uint16_t{0});
-    const std::vector<std::uint16_t> table = TopicTable();
-    std::copy(table.begin(), table.end(), manual::menuTextTable);
   }
   LiveTopicFixture(const LiveTopicFixture&) = delete;
   LiveTopicFixture& operator=(const LiveTopicFixture&) = delete;
@@ -502,7 +490,8 @@ struct LiveTopicFixture {
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count =
         saved_count;
-    std::copy(saved_table.begin(), saved_table.end(), manual::menuTextTable);
+    VS::Menu::Framework::SessionState().main_menu.list_text =
+        std::move(saved_labels);
     manual::topMenuState = saved_step;
     manual::menuSelectedRow = saved_row;
     VS::Field::manualDisplayState.current_manual = saved_manual;
@@ -541,7 +530,10 @@ struct LivePageFixture {
 }  // namespace
 
 TEST_CASE("Live topic menu lists the module's topic rows then polls",
-          "[manual-topics-live]") {
+          "[manual-topics-live][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
+  if (!opened) FAIL(opened.error());
   LiveTopicFixture fixture;
   VS::Field::manualDisplayState.current_manual = 10;
   CHECK(manual::LiveUpdateTopicMenu(1) == -1);
@@ -570,8 +562,11 @@ TEST_CASE("Live topic selection returns chosen and cancelled rows",
 TEST_CASE("Live topic menu refuses an unterminated table as a cancel",
           "[manual-topics-live]") {
   LiveTopicFixture fixture;
-  std::fill(std::begin(manual::menuTextTable) + manual::kTopicStrings,
-            std::end(manual::menuTextTable), std::uint16_t{0x2020});
+  VS::Content::DataStore::ScopedOverride restore;
+  auto table = OriginalTopics();
+  table.resize(table.size() - 2);
+  CHECK_FALSE(VS::Extract::DecodeManualTopics(table));
+  manual::topMenuState = 0;
   const auto refusals = manual::LiveTopicRefusalCount();
   CHECK(manual::LiveUpdateTopicMenu(1) == -2);
   CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
@@ -581,25 +576,25 @@ TEST_CASE("Live topic menu refuses an unterminated table as a cancel",
 
 TEST_CASE("Live topic rows refuse strings outside the topic table",
           "[manual-topics-live]") {
-  LiveTopicFixture fixture;
-  std::array<char, 4> outside{};
-  std::array<char*, 2> strings{reinterpret_cast<char*>(manual::menuTextTable),
-                               outside.data()};
-  const auto refusals = manual::LiveTopicRefusalCount();
-  manual::LiveSetTopicRows(1, 0, strings.data());
-  manual::LiveSetTopicRows(0, 0, strings.data());
-  CHECK(manual::LiveTopicRefusalCount() == refusals + 2);
-  CHECK(VS::Menu::Framework::SessionItemRows().items == nullptr);
+  VS::Content::NativeTextCatalog catalog;
+  catalog.strings["text.other.name"] = {{.identity = "X"}};
+  const auto result = VS::Content::ValidateManualTopics(catalog);
+  REQUIRE_FALSE(result);
+  CHECK(result.error().contains("text.menu.manual.basic-controls.name"));
 }
 
 TEST_CASE("Live topic rows list strings inside the topic table",
-          "[manual-topics-live]") {
+          "[manual-topics-live][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
+  if (!opened) FAIL(opened.error());
   LiveTopicFixture fixture;
-  auto* table = reinterpret_cast<char*>(manual::menuTextTable);
-  std::array<char*, 2> strings{table + 56, table + 84};
-  const auto refusals = manual::LiveTopicRefusalCount();
-  manual::LiveSetTopicRows(1, 0, strings.data());
-  CHECK(manual::LiveTopicRefusalCount() == refusals);
+  VS::Field::manualDisplayState.current_manual = 0;
+  CHECK(manual::LiveUpdateTopicMenu(1) == -1);
+  const auto& labels = VS::Menu::Framework::SessionState().main_menu.list_text;
+  REQUIRE(labels.size() == 14);
+  CHECK(labels.front().name == "text.menu.manual.basic-controls.name");
+  CHECK(labels.back().help == "text.menu.manual.read-me.description");
   CHECK(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[4] == 0);
 }
@@ -649,7 +644,7 @@ TEST_CASE(
   manual::LiveCopyOwnedPageText(fixture.resources, 0);
   CHECK(manual::LiveTopicRefusalCount() == refused + 1);
   CHECK(VS::Menu::LiveManualText() == layout);
-  std::array<char, 1> other{static_cast<char>(manual::kTextTerminator)};
+  std::array<char, 1> other{static_cast<char>(VS::Render::kTextTerminator)};
   VS::Menu::SetLiveTextBoxText(0, other.data());
   CHECK(VS::Menu::LiveManualText() == nullptr);
 }
