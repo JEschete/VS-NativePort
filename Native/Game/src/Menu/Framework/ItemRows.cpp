@@ -10,8 +10,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Content/ItemCatalog.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Menu/Framework/Framework.hpp"
 
@@ -157,13 +159,6 @@ class RowFormatter {
     }
   }
 
-  void FormatDetail(std::size_t offset) {
-    const auto text = HelpAt(offset);
-    if (ok_ && !Render::FormatEncodedText(buffer_, View(text), arguments_)) {
-      Fail("item text: equipment detail does not fit the buffer");
-    }
-  }
-
   // Copies the 96-byte ITEMHELP description `text` into the buffer.
   void Copy(TextRef text) {
     if (!ok_) {
@@ -252,7 +247,8 @@ RowText DetailRowText::View() const {
       .description = {reinterpret_cast<const std::uint8_t*>(description.data()),
                       description.size()},
       .name_id = name_id,
-      .help_id = help_id};
+      .help_id = help_id,
+      .detail = detail};
 }
 
 std::expected<std::span<const std::uint8_t>, std::string>
@@ -604,12 +600,127 @@ int EquipmentTitleRanks(const Items::ClassAffinityCurrent& totals) {
          (((is_affinity * kAffinityKeyBase) + key) << kKeyShift);
 }
 
+namespace {
+std::expected<void, std::string> SetMaterial(Content::EquipmentDetail& detail,
+                                             ItemTextHost& host,
+                                             const Items::EquipmentPart& part) {
+  std::uint32_t number = part.material;
+  if (!part.material_id.empty()) {
+    const auto* inventory = host.Inventory();
+    const auto* material =
+        inventory ? inventory->Items().Material(part.material_id) : nullptr;
+    if (!material)
+      return std::unexpected("item text: unknown material " + part.material_id);
+    if (!material->name.empty()) {
+      auto name = Content::ParseNativeText(material->name, material->id);
+      if (!name) return std::unexpected(name.error());
+      detail.material_name = std::move(*name);
+      return {};
+    }
+    if (!material->legacy_id)
+      return std::unexpected("item text: material without a name");
+    number = *material->legacy_id;
+  }
+  if (number == 0 || number > Content::kMaterialTextIds.size()) {
+    return std::unexpected("item text: material outside the named materials");
+  }
+  detail.material = Content::kMaterialTextIds.at(number - 1);
+  return {};
+}
+
+void SetTitle(Content::EquipmentDetail& detail,
+              const Items::ClassAffinityCurrent& stats, std::string_view base,
+              const Content::PrestigeTitles& titles) {
+  const auto ranks = static_cast<std::uint32_t>(EquipmentTitleRanks(stats));
+  const auto prefix = ranks & kRankMask;
+  const auto rank = (ranks >> kRankShift) & kRankMask;
+  detail.prefix = prefix == 0 ? Content::kNoEquipmentPrefix
+                              : Content::kEquipmentPrefixes.at(prefix - 1);
+  detail.title =
+      rank == 0 ? base
+                : std::string_view(titles.at(ranks >> kKeyShift).at(rank - 1));
+}
+
+ItemRowText ArmorRow(ItemTextHost& host, const Items::EquipmentPart& part,
+                     const Items::ClassAffinityCurrent& stats,
+                     std::string_view name, std::uint32_t type, bool shield) {
+  const auto category = shield ? 1U : static_cast<unsigned>(part.category);
+  if (category == 0 || category > Content::kArmorTypeLabels.size()) {
+    return RefusedRow(host, {}, "item text: invalid armor category",
+                      kEmptyText);
+  }
+  Content::EquipmentDetail detail{
+      .line = Content::kArmorLine,
+      .category = Content::kArmorTypeLabels.at(category - 1)};
+  if (auto valid = SetMaterial(detail, host, part); !valid) {
+    return RefusedRow(host, {}, valid.error(), kEmptyText);
+  }
+  SetTitle(detail, stats, Content::kArmorBaseTitles.at(category - 1),
+           Content::ArmorPrestigeTitles());
+  return {.name = std::nullopt,
+          .description = TextRef{.detail = std::move(detail)},
+          .row_type = type,
+          .name_id = name,
+          .help_id = std::string_view{}};
+}
+}  // namespace
+
+std::expected<Content::EquipmentDetail, std::string> BladeDetail(
+    ItemTextHost& host, const Items::EquipmentPart& blade) {
+  const auto hands = host.WeaponHands();
+  if (blade.category == 0 || blade.category > hands.size() ||
+      blade.category > Content::kWeaponTypeLabels.size()) {
+    return std::unexpected("item text: blade category past the hand table");
+  }
+  const auto category = blade.category - 1U;
+  const auto hand = hands[category];
+  if (blade.damage_type == 0 ||
+      blade.damage_type > Content::kAttackTypeLabels.size() ||
+      hand >= Content::kWeaponHandLabels.size()) {
+    return std::unexpected("item text: invalid damage type or hand count");
+  }
+  Content::EquipmentDetail detail{
+      .line = Content::kWeaponLine,
+      .category = Content::kWeaponTypeLabels.at(category),
+      .damage = Content::kAttackTypeLabels.at(blade.damage_type - 1),
+      .hands = Content::kWeaponHandLabels.at(hand)};
+  if (auto valid = SetMaterial(detail, host, blade); !valid) {
+    return std::unexpected(valid.error());
+  }
+  return detail;
+}
+
+std::expected<Content::EquipmentDetail, std::string> GripDetail(
+    const Items::EquipmentPart& grip) {
+  if (grip.category == 0 || grip.category > Content::kGripDescriptions.size()) {
+    return std::unexpected("item text: invalid grip category");
+  }
+  return Content::EquipmentDetail{
+      .line = Content::kGripLine,
+      .grip = Content::kGripDescriptions.at(grip.category - 1)};
+}
+
 // decomp: MAINMENU.PRG vs_mainMenu_setWeaponRow
 // (src/MENU/MAINMENU.PRG/2D10.c:133)
 ItemRowText FormatWeaponRow(ItemTextHost& host,
                             const Items::WeaponLoadout& weapon,
                             std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& blade = weapon.blade;
+  if (host.NamedDefinition(blade.definition)) {
+    auto detail = BladeDetail(host, blade);
+    if (!detail) return RefusedRow(host, buffer, detail.error(), std::nullopt);
+    if (blade.category > Content::kWeaponBaseTitles.size()) {
+      return RefusedRow(host, buffer, "item text: missing weapon title",
+                        std::nullopt);
+    }
+    SetTitle(*detail, weapon.class_affinity,
+             Content::kWeaponBaseTitles.at(blade.category - 1),
+             Content::WeaponPrestigeTitles());
+    return {.name = std::nullopt,
+            .description = TextRef{.detail = std::move(*detail)},
+            .row_type = PartRowType(blade.category, blade.material),
+            .help_id = std::string_view{}};
+  }
   RowFormatter text(host, buffer);
   SetTitleStrings(text, EquipmentTitleRanks(weapon.class_affinity),
                   item_text::kWeaponPrestige, [&] {
@@ -686,14 +797,13 @@ ItemRowText FormatPartRow(ItemTextHost& host, const Items::BladeItem& blade,
   if (!item) return FormatBladeRow(host, blade, buffer);
   const auto part = ReadPart(host, blade, Items::ReadInventoryBladeStats);
   if (!part) return RefusedRow(host, buffer, part.error(), kEmptyText);
-  RowFormatter text(host, buffer);
-  SetBladeStrings(text, *part);
-  text.FormatDetail(item_text::kWeaponDescTemplateOffset);
-  return text.Finish({.name = std::nullopt,
-                      .description = kBufferText,
-                      .row_type = PartRowType(part->category, part->material),
-                      .name_id = item->name,
-                      .help_id = item->help});
+  auto detail = BladeDetail(host, *part);
+  if (!detail) return RefusedRow(host, buffer, detail.error(), kEmptyText);
+  return {.name = std::nullopt,
+          .description = TextRef{.detail = std::move(*detail)},
+          .row_type = PartRowType(part->category, part->material),
+          .name_id = item->name,
+          .help_id = item->help};
 }
 
 ItemRowText FormatPartRow(ItemTextHost& host, const Items::GripItem& grip,
@@ -702,15 +812,13 @@ ItemRowText FormatPartRow(ItemTextHost& host, const Items::GripItem& grip,
   if (!item) return FormatGripRow(host, grip, buffer);
   const auto part = ReadPart(host, grip, Items::ReadInventoryGripStats);
   if (!part) return RefusedRow(host, buffer, part.error(), kEmptyText);
-  RowFormatter text(host, buffer);
-  SetGripStrings(text, *part);
-  text.FormatDetail(item_text::kGripTemplateOffset);
-  return text.Finish(
-      {.name = std::nullopt,
-       .description = kBufferText,
-       .row_type = (part->category + kGripIconBase) << kRowIconShift,
-       .name_id = item->name,
-       .help_id = item->help});
+  auto detail = GripDetail(*part);
+  if (!detail) return RefusedRow(host, buffer, detail.error(), kEmptyText);
+  return {.name = std::nullopt,
+          .description = TextRef{.detail = std::move(*detail)},
+          .row_type = (part->category + kGripIconBase) << kRowIconShift,
+          .name_id = item->name,
+          .help_id = item->help};
 }
 
 ItemRowText FormatPartRow(ItemTextHost& host, const Items::GemItem& gem,
@@ -734,7 +842,12 @@ ItemRowText FormatShieldRow(ItemTextHost& host,
                             std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& base = shield.base;
   const auto* named = host.NamedDefinition(base.definition);
-  if (!named && Items::HasEquipment(base) && base.id == 0) {
+  const auto type =
+      (static_cast<std::uint32_t>(base.material) << kRowMaterialShift) +
+      kShieldRowType;
+  if (named)
+    return ArmorRow(host, base, shield.class_affinity, named->name, type, true);
+  if (Items::HasEquipment(base) && base.id == 0) {
     return RefusedRow(host, buffer,
                       "item text: shield definition has no legacy text mapping",
                       kEmptyText);
@@ -748,13 +861,9 @@ ItemRowText FormatShieldRow(ItemTextHost& host,
   text.SetMaterial(kMaterialString, base);
   text.Format(text.HelpAt(item_text::kClassTemplateOffset),
               text.HelpAt(item_text::kArmorTemplateOffset));
-  return text.Finish(
-      {.name = named ? std::nullopt : std::optional{text.Name(base.id)},
-       .description = kBufferText,
-       .row_type =
-           (static_cast<std::uint32_t>(base.material) << kRowMaterialShift) +
-           kShieldRowType,
-       .name_id = named ? std::string_view(named->name) : std::string_view{}});
+  return text.Finish({.name = text.Name(base.id),
+                      .description = kBufferText,
+                      .row_type = type});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setShieldRowFromInventory
@@ -781,22 +890,27 @@ ItemRowText FormatArmorRow(ItemTextHost& host, const Items::ArmorLoadout& armor,
                            std::span<std::uint8_t> buffer) {
   const Items::EquipmentPart& base = armor.armor;
   const auto* named = host.NamedDefinition(base.definition);
-  if (!named && Items::HasEquipment(base) && base.id == 0) {
+  const auto type = PartRowType(base.category + kArmorIconBase, base.material);
+  if (named) {
+    if (base.category == kAccessoryCategory) {
+      return {.name = std::nullopt,
+              .description = std::nullopt,
+              .row_type = type,
+              .name_id = named->name,
+              .help_id = named->help};
+    }
+    return ArmorRow(host, base, armor.class_affinity, named->name, type, false);
+  }
+  if (Items::HasEquipment(base) && base.id == 0) {
     return RefusedRow(host, buffer,
                       "item text: armor definition has no legacy text mapping",
                       kEmptyText);
   }
   RowFormatter text(host, buffer);
-  ItemRowText row{
-      .name = named ? std::nullopt : std::optional{text.Name(base.id)},
-      .description = std::nullopt,
-      .row_type = PartRowType(base.category + kArmorIconBase, base.material),
-      .name_id = named ? std::string_view(named->name) : std::string_view{}};
+  ItemRowText row{.name = text.Name(base.id),
+                  .description = std::nullopt,
+                  .row_type = type};
   if (base.category == kAccessoryCategory) {
-    if (named) {
-      row.help_id = named->help;
-      return row;
-    }
     row.description =
         text.HelpEntry(base.id - kFirstAccessoryId + item_text::kRoodNecklace);
     return text.Finish(row);

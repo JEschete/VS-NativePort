@@ -274,7 +274,7 @@ class LiveHost final : public Host {
     textBoxes[kInformationTextBox].state = 0;
   }
   void ShowItemHelp(std::string_view id,
-                    std::span<const std::uint8_t> detail) override {
+                    const Content::EquipmentDetail& detail) override {
     if (auto shown = ShowLiveInformationHelp(id, detail); !shown) {
       Refuse(shown.error());
     }

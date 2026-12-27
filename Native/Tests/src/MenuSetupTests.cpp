@@ -144,9 +144,9 @@ class FakeHost final : public setup::Host {
   void CloseInformationTextBox() override {}
   void SetInformationMessage(std::span<const std::uint8_t> /*text*/) override {}
   void ShowItemHelp(std::string_view id,
-                    std::span<const std::uint8_t> detail) override {
+                    const Content::EquipmentDetail& detail) override {
     shown_help = id;
-    shown_detail.assign(detail.begin(), detail.end());
+    shown_detail = detail;
   }
   void UpdateInformationVisibility(int row, int /*state*/) override {
     information_rows.push_back(row);
@@ -234,7 +234,7 @@ class FakeHost final : public setup::Host {
   int highlighted_row = 0;
   std::vector<int> information_rows;
   std::optional<std::string> shown_help;
-  std::vector<std::uint8_t> shown_detail;
+  Content::EquipmentDetail shown_detail;
   items::InventoryModel inventory;
   setup::MaterialBonuses bonuses = TestBonuses();
   setup::ItemSelection shown;
@@ -1267,22 +1267,28 @@ TEST_CASE("Hoisted workshop labels survive reuse of the selected list slot",
 void OpenNamedList(Workshop& shop) {
   const std::string name = "text.blade.axe";
   const std::string help = "text.help.axe";
-  const std::array<std::uint8_t, 3> detail{0xE8, 0x0A, kTerminator};
+  const Content::EquipmentDetail detail{
+      .line = "text.equipment.line.weapon",
+      .material_name = {{Content::TextTokenKind::kGlyph, "A"}}};
   std::array<fw::RowText, 8> rows{};
   for (auto& row : rows) {
-    row = {.name = {}, .description = detail, .name_id = name, .help_id = help};
+    row = {.name = {},
+           .description = {},
+           .name_id = name,
+           .help_id = help,
+           .detail = detail};
   }
   rows.back().name_id = "text.blade.last";
   rows.back().help_id = "";
-  rows.back().description = {};
+  rows.back().detail = {};
   const std::array<std::int32_t, 8> flags{};
   setup::BuildItemList(shop.context, rows, flags);
 }
 
 void CheckPickerHelp(const FakeHost& host) {
   CHECK(host.shown_help == "text.help.axe");
-  REQUIRE(host.shown_detail.size() >= 3);
-  CHECK(host.shown_detail.at(1) == 0x0A);
+  REQUIRE(host.shown_detail.material_name.size() == 1);
+  CHECK(host.shown_detail.material_name.front().identity == "A");
 }
 
 TEST_CASE("Workshop picker owns part labels and detail text through scrolling",

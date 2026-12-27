@@ -305,7 +305,7 @@ class Host {
   virtual void CloseInformationTextBox() = 0;
   virtual void SetInformationMessage(std::span<const std::uint8_t> text) = 0;
   virtual void ShowItemHelp(std::string_view id,
-                            std::span<const std::uint8_t> detail) = 0;
+                            const Content::EquipmentDetail& detail) = 0;
   virtual void UpdateInformationVisibility(int row, int state) = 0;
 
   // Leaves for the menu framework: currentMenu takes returnState, which

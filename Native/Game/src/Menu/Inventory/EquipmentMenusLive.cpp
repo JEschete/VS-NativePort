@@ -310,6 +310,7 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     *texts = {};
     texts->name_id = formatted.name_id;
     texts->help_id = formatted.help_id;
+    texts->detail = formatted.DetailLine();
     if (formatted.name) texts->name = resolve(*formatted.name);
     if (formatted.description)
       texts->description = resolve(*formatted.description);
@@ -328,7 +329,8 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
                       .flags = choices[row].flags,
                       .item = choices[row].item,
                       .name_id = text_[row].name_id,
-                      .help_id = text_[row].help_id});
+                      .help_id = text_[row].help_id,
+                      .detail = text_[row].detail});
     }
     CreateOwnedEquipmentRows(framework_, rows);
   }

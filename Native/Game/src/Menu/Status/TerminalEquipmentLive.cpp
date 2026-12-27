@@ -179,7 +179,8 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     }
     Framework::LiveItemRowsHost items(framework_context);
     const auto text = Nest([&] { return Format(*actor, row, buffer, items); });
-    TerminalRowText row_text{{}, {}, text.row_type, text.name_id, text.help_id};
+    TerminalRowText row_text{{},           {},           text.row_type,
+                             text.name_id, text.help_id, text.DetailLine()};
     if (text.name) row_text.name = Resolve(*text.name, buffer, *actor, items);
     if (text.description) {
       row_text.description = Resolve(*text.description, buffer, *actor, items);
@@ -211,7 +212,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     });
   }
   bool ShowItemHelp(std::string_view id,
-                    std::span<const std::uint8_t> detail) override {
+                    const Content::EquipmentDetail& detail) override {
     return Nest([&] {
       const auto shown = ShowLiveInformationHelp(id, detail);
       if (!shown) Refuse(shown.error());
@@ -231,6 +232,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
         return false;
       }
       row_text[index] = {row.name, row.description, row.name_id, row.help_id};
+      row_text[index].detail = row.detail;
     }
     const auto create = [&](Framework::Context& context) {
       Framework::CreateMenuRows(context, static_cast<int>(rows.size()),
@@ -269,7 +271,8 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
         ref = AccessoryDescription(host, actor->accessory, host.StringBuffer());
       }
       if (!ref) return {};
-      return {{}, Encoded(host.TextBytes(*ref)), 0, {}, ref->help_id};
+      return {{},         Encoded(host.TextBytes(*ref)), 0, {}, ref->help_id,
+              ref->detail};
     };
     return framework_context
                ? OnContext(describe)

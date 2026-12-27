@@ -153,7 +153,12 @@ class RecordingRowsHost final : public inv::EquipmentRowsHost {
     labels.emplace_back(id);
     return &Row(placement.row);
   }
-  void ShowHelp(std::string_view id) override { help_id = id; }
+  void ShowHelp(std::string_view id,
+                const VS::Content::EquipmentDetail& detail) override {
+    help_id = id;
+    shown_detail = detail;
+  }
+  VS::Content::EquipmentDetail shown_detail;
   void ShowInformation(std::span<const std::uint8_t> message) override {
     messages.push_back(message.data());
   }
@@ -278,7 +283,12 @@ TEST_CASE("Equipment choices retain named labels through preview and cancel",
     const std::string name = "text.charm";
     const std::string help = "text.charm.help";
     const std::array rows{
-        inv::EquipmentRowSource{.name_id = name, .help_id = help},
+        inv::EquipmentRowSource{
+            .name_id = name,
+            .help_id = help,
+            .detail = {.line = "text.equipment.line.armor",
+                       .material_name = {{VS::Content::TextTokenKind::kGlyph,
+                                          "M"}}}},
         inv::EquipmentRowSource{.name_id = "text.ring"}};
     REQUIRE(inv::CreateEquipmentRows(state, host, rows));
   }
@@ -289,6 +299,8 @@ TEST_CASE("Equipment choices retain named labels through preview and cancel",
     REQUIRE(inv::UpdateEquipmentChoices(state, host, {}, 0));
   }
   CHECK(host.help_id == "text.charm.help");
+  REQUIRE(host.shown_detail.material_name.size() == 1);
+  CHECK(host.shown_detail.material_name.front().identity == "M");
   REQUIRE(inv::UpdateEquipmentChoices(state, host, {.pressed = kCross}, 0));
   CHECK(state.labels.empty());
   CHECK(inv::SelectedEquipmentRow(state) == inv::kEquipmentChoiceCancel);

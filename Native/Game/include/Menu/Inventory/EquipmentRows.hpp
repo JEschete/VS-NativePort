@@ -57,6 +57,7 @@ struct EquipmentRowSource {
   std::optional<Items::ItemHandle> item{};
   std::string_view name_id{};
   std::optional<std::string_view> help_id{};
+  Content::EquipmentDetail detail{};
 };
 
 // The pad words _processEquipSubMenu reads.
@@ -78,7 +79,8 @@ class EquipmentRowsHost {
   [[nodiscard]] virtual Framework::MenuRow& Row(int row) = 0;
   [[nodiscard]] virtual Framework::MenuRow* SetLabel(
       const Framework::RowPlacement& placement, std::string_view id) = 0;
-  virtual void ShowHelp(std::string_view id) = 0;
+  virtual void ShowHelp(std::string_view id,
+                        const Content::EquipmentDetail& detail) = 0;
   virtual void ShowInformation(std::span<const std::uint8_t> message) = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   virtual void PlayLeaveSound() = 0;

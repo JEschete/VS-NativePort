@@ -415,8 +415,7 @@ std::optional<TextRef> SelectWeaponComponent(
     Items::ItemHandle handle, const Items::WeaponItem& weapon, int row) {
   auto& rows = ctx.host.Rows();
   if (row == 0) {
-    return FormatInventoryWeaponRow(rows, handle, rows.StringBuffer())
-        .description;
+    return FormatInventoryWeaponRow(rows, handle, rows.StringBuffer()).Detail();
   }
   if (row == kWeaponBladeRow) {
     UpdateDpPpBars(ctx, dp_pp_bars::kBoth | dp_pp_bars::kStatic);
@@ -1245,8 +1244,8 @@ std::optional<TextRef> SelectShieldDetailRow(EquipmentDetailsContext& ctx,
     if (shield == nullptr || !handle) {
       ctx.host.Refuse("detail row of a shield past the table");
     } else if (row == 0) {
-      text = FormatInventoryShieldRow(rows, *handle, rows.StringBuffer())
-                 .description;
+      text =
+          FormatInventoryShieldRow(rows, *handle, rows.StringBuffer()).Detail();
     } else {
       UpdateDpPpBars(ctx, dp_pp_bars::kStatic);
       text = SelectGemDetail(

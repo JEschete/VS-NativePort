@@ -692,6 +692,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     text = {};
     text.name_id = formatted.name_id;
     text.help_id = formatted.help_id;
+    text.detail = formatted.DetailLine();
     if (formatted.name) text.name = ResolveText(*formatted.name, row);
     if (formatted.description)
       text.description = ResolveText(*formatted.description, row);

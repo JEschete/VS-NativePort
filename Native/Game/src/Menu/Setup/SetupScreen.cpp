@@ -441,6 +441,7 @@ void ListEquipment(Context& context, EquipmentRows& rows, bool is_shield,
     FormatEquipmentRow(context, rows, is_shield, item,
                        rows.descriptions[rows.count]);
     rows.texts[rows.count].description = {};
+    rows.texts[rows.count].detail = {};
     rows.texts[rows.count].help_id = SetupText(context, description_role);
     if (is_shield) {
       const auto* shield = context.host.Inventory().Shield(item);
@@ -852,6 +853,7 @@ void ApplyRowText(Context& context, Framework::RowText& row,
                   std::span<const std::uint8_t> buffer) {
   row.name_id = text.name_id;
   row.help_id = text.help_id;
+  row.detail = text.DetailLine();
   if (text.name) {
     row.name = RowTextBytes(context, text.name, buffer);
   }
@@ -864,8 +866,7 @@ void ShowPartInformation(Context& context, const Framework::ItemRowText& text,
                          std::span<const std::uint8_t> buffer,
                          std::string_view prompt) {
   if (text.help_id) {
-    context.host.ShowItemHelp(*text.help_id,
-                              RowTextBytes(context, text.description, buffer));
+    context.host.ShowItemHelp(*text.help_id, text.DetailLine());
     return;
   }
   if (text.description) {
@@ -904,7 +905,8 @@ void FormatEquipmentRow(Context& context, EquipmentRows& rows, bool is_shield,
       .name = RowTextBytes(context, text.name, buffer, rows.names[row]),
       .description = RowTextBytes(context, text.description, buffer),
       .name_id = text.name_id,
-      .help_id = text.help_id};
+      .help_id = text.help_id,
+      .detail = text.DetailLine()};
   rows.types[row] = static_cast<std::int32_t>(text.row_type);
 }
 
@@ -1004,6 +1006,7 @@ void MarkLastPartInvalid(Context& context, PartListRows& rows,
     return;
   }
   rows.texts[rows.count - 1].description = {};
+  rows.texts[rows.count - 1].detail = {};
   rows.texts[rows.count - 1].help_id = SetupText(context, description_role);
   rows.types[rows.count - 1] |= 1;
 }
@@ -1357,6 +1360,7 @@ void BuildItemList(Context& context, std::span<const RowText> texts,
   for (std::size_t i = 0; i < count; ++i) {
     list.labels.push_back({std::string(texts[i].name_id),
                            std::optional<std::string>(texts[i].help_id)});
+    list.labels.back().detail = texts[i].detail;
     Framework::ItemText& entry = list.items[i];
     entry.flags = i < row_types.size() ? row_types[i] : 0;
     if (texts[i].name.empty()) {
@@ -1429,7 +1433,7 @@ void UpdateItemList(Context& context, int flags) {
   const auto index = static_cast<std::size_t>(previous_selection);
   const auto& item = list.items[index];
   if (const auto& help = list.labels[index].help) {
-    context.host.ShowItemHelp(*help, item.DetailLine());
+    context.host.ShowItemHelp(*help, list.labels[index].detail);
   } else {
     context.host.SetInformationMessage(item.description);
   }

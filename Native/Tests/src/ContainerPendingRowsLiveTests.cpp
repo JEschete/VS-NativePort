@@ -258,8 +258,8 @@ TEST_CASE("Staged grips keep named help and their own category line",
   const auto& text = fixture.workspace.texts.front();
   CHECK(text.name_id == "text.oak");
   CHECK(text.help_id == "text.oak.help");
-  REQUIRE_FALSE(text.description.empty());
-  CHECK(text.description.front() == 0xE8);
+  CHECK(text.description.empty());
+  CHECK(text.detail.grip == "text.equipment.grip.long");
   CHECK(fixture.workspace.types.front() >> 26 == 12);
 }
 

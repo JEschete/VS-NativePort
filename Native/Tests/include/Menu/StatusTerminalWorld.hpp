@@ -343,10 +343,12 @@ class World final : public status::EquipmentTerminalHost,
   std::string shown_name;
   std::string shown_help;
   bool ShowItemHelp(std::string_view id,
-                    std::span<const std::uint8_t> detail) override {
+                    const VS::Content::EquipmentDetail& detail) override {
     shown_help = id;
-    return detail.empty() ? services : Information(detail);
+    shown_detail = detail;
+    return services;
   }
+  VS::Content::EquipmentDetail shown_detail;
   status::TerminalRowText DescribeComponent(int row, int part) override {
     Record(Event::kDescribe, {row, part});
     return {{},

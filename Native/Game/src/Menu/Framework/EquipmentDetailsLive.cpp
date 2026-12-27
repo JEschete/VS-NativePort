@@ -204,16 +204,17 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
   }
 
   void SetInformationMessage(TextRef text) override {
-    const auto bytes = rows_.TextBytes(text);
     if (text.help_id) {
       if (framework_) {
-        framework_->host.ShowItemHelp(*text.help_id, bytes);
-      } else if (auto shown = ShowLiveInformationHelp(*text.help_id, bytes);
+        framework_->host.ShowItemHelp(*text.help_id, text.detail);
+      } else if (auto shown =
+                     ShowLiveInformationHelp(*text.help_id, text.detail);
                  !shown) {
         Warn(shown.error());
       }
       return;
     }
+    const auto bytes = rows_.TextBytes(text);
     if (bytes.empty()) {
       Warn("an information message outside its text");
       return;

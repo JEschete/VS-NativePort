@@ -85,6 +85,7 @@ class LiveWorld final : public ContainerItemRowsWorld {
     }
     if (output.text.help_id) {
       target.help_id = label.help.emplace(*output.text.help_id);
+      target.detail = output.text.DetailLine();
     }
     if (output.text.name &&
         output.text.name->source != Framework::TextSource::kNone) {

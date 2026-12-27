@@ -100,6 +100,7 @@ struct TerminalRowText {
   std::uint32_t flags = 0;
   std::string_view name_id{};
   std::optional<std::string_view> help_id{};
+  Content::EquipmentDetail detail{};
   [[nodiscard]] bool Complete() const {
     return (!name.empty() || !name_id.empty()) &&
            (!description.empty() || help_id.has_value());
@@ -149,7 +150,7 @@ class EquipmentTerminalHost : public TerminalCommonHost {
       const Framework::RowPlacement& placement,
       std::span<const std::uint8_t> text, std::string_view name_id) = 0;
   [[nodiscard]] virtual bool ShowItemHelp(
-      std::string_view id, std::span<const std::uint8_t> detail) = 0;
+      std::string_view id, const Content::EquipmentDetail& detail) = 0;
   [[nodiscard]] virtual bool CreateList(
       std::span<const TerminalRowText> rows,
       std::span<const std::int32_t> flags) = 0;

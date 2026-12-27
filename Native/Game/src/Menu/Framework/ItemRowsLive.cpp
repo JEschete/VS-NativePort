@@ -379,8 +379,9 @@ std::expected<DetailRowText, std::string> LiveItemRowsHost::DetailRow(
     const auto view = TextBytes(*ref);
     return {reinterpret_cast<const char*>(view.data()), view.size()};
   };
-  DetailRowText result{bytes(text.name), bytes(text.description), text.row_type,
-                       text.name_id, text.help_id};
+  DetailRowText result{bytes(text.name), bytes(text.description),
+                       text.row_type,    text.name_id,
+                       text.help_id,     text.DetailLine()};
   if ((result.name.empty() && result.name_id.empty()) ||
       (result.description.empty() && !result.help_id)) {
     return std::unexpected("equipment detail row has no name or description");

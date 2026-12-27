@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/EquipmentDetail.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Prompts.hpp"
@@ -153,7 +154,6 @@ struct ItemText {
   std::array<std::uint8_t, kItemNameBytes> name{};
   std::int32_t flags = 0;
   std::array<std::uint8_t, kItemDescriptionBytes> description{};
-  [[nodiscard]] std::span<const std::uint8_t> DetailLine() const;
 };
 static_assert(sizeof(ItemText) == kItemTextRecordBytes,
               "ItemText keeps the record's layout");
@@ -299,6 +299,7 @@ struct ListTextIds {
   std::optional<std::string> help;
   std::optional<int> slot_count{};
   std::string name_markup{};
+  Content::EquipmentDetail detail{};
 };
 
 struct MainMenuStatics {
@@ -531,7 +532,7 @@ class Host {
   [[nodiscard]] virtual const Content::NativeTextCatalog* TextCatalog()
       const = 0;
   virtual void ShowItemHelp(std::string_view id,
-                            std::span<const std::uint8_t> detail) = 0;
+                            const Content::EquipmentDetail& detail) = 0;
   virtual void ShowSlotCount(std::string_view id, int count) = 0;
   virtual void DismissInformationBox() = 0;
   virtual void SetStringArgument(std::span<const std::uint8_t> text) = 0;
@@ -624,6 +625,7 @@ struct RowText {
   std::optional<int> slot_count{};
   // Some definitions (e.g. actions) own the name in their own catalog.
   std::string_view name_markup{};
+  Content::EquipmentDetail detail{};
 };
 
 // A signed number in the compact font.

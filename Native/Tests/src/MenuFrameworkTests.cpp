@@ -376,9 +376,9 @@ class FakeHost final : public fw::Host {
     return &catalog;
   }
   void ShowItemHelp(std::string_view id,
-                    std::span<const std::uint8_t> detail) override {
+                    const content::EquipmentDetail& detail) override {
     shown_id = id;
-    shown_detail.assign(detail.begin(), detail.end());
+    shown_detail = detail;
   }
   std::optional<int> shown_slots;
   void ShowSlotCount(std::string_view id, int count) override {
@@ -472,7 +472,7 @@ class FakeHost final : public fw::Host {
   std::array<std::vector<fw::ItemText>, 2> items;
   content::NativeTextCatalog catalog;
   std::string shown_id;
-  std::vector<std::uint8_t> shown_detail;
+  content::EquipmentDetail shown_detail;
   std::vector<CompactTextDraw> compact_draws;
   std::vector<fw::Submenu> submenus_run;
   int submenu_result = 0;
@@ -756,23 +756,25 @@ TEST_CASE("Equipment help keeps the copied stat line when changing pages",
   const auto tokens = content::ParseNativeText("Axe", "text.axe");
   if (!tokens) FAIL(tokens.error());
   f.host.catalog.strings["text.axe"] = *tokens;
-  constexpr std::array<std::uint8_t, 3> kDetail{0xE8, kGlyphA, 0xE7};
+  const content::EquipmentDetail detail{.line = "text.equipment.line.weapon",
+                                        .material_name = *tokens};
   const fw::RowText text{.name = {},
-                         .description = kDetail,
+                         .description = {},
                          .name_id = "text.axe",
-                         .help_id = "text.help"};
+                         .help_id = "text.help",
+                         .detail = detail};
   fw::CreateMenuRows(f.ctx, 1, 3, std::array{text},
                      std::array<std::int32_t, 1>{});
   fw::UpdateRowSelection(f.ctx);
   IdleRows(f);
   fw::UpdateRowSelection(f.ctx);
   CHECK(f.host.shown_id == "text.help");
-  CHECK(f.host.shown_detail.at(0) == 0xE8);
-  CHECK(f.host.shown_detail.at(1) == kGlyphA);
+  CHECK(f.host.shown_detail == detail);
+  f.host.shown_detail = {};
   fw::UpdateItemDetailsSelection(f.ctx, 3, text, 1U << 26, 1);
   CHECK(f.state.row_text[3].label);
   CHECK(f.host.rows[3].row_icon == 1);
-  CHECK(std::ranges::equal(f.host.shown_detail, kDetail));
+  CHECK(f.host.shown_detail == detail);
   CHECK(f.host.refusals.empty());
 }
 

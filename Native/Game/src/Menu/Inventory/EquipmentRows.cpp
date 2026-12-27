@@ -367,6 +367,7 @@ bool CreateEquipmentRows(EquipmentRowsState& state, EquipmentRowsHost& host,
     state.items.push_back(rows[i].item);
     state.labels.push_back({std::string(rows[i].name_id),
                             std::optional<std::string>(rows[i].help_id)});
+    state.labels.back().detail = rows[i].detail;
     CopyName(record, rows[i].name);
     CopyDescription(record, rows[i].description);
   }
@@ -414,7 +415,7 @@ bool UpdateEquipmentChoices(EquipmentRowsState& state, EquipmentRowsHost& host,
   MenuRow& row = host.Row(WrappingAdd(state.selected_row, kEquipmentFirstRow));
   const auto index = static_cast<std::size_t>(selected);
   if (index < state.labels.size() && state.labels[index].help) {
-    host.ShowHelp(*state.labels[index].help);
+    host.ShowHelp(*state.labels[index].help, state.labels[index].detail);
   } else {
     host.ShowInformation(state.text[index].description);
   }

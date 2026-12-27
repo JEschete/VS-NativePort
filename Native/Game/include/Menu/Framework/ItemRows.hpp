@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+#include "Content/EquipmentDetail.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Render/EncodedText.hpp"
@@ -36,6 +37,7 @@ struct DetailRowText {
   std::uint32_t row_type = 0;
   std::string_view name_id{};
   std::optional<std::string_view> help_id{};
+  Content::EquipmentDetail detail{};
   [[nodiscard]] RowText View() const;
 };
 
@@ -103,6 +105,7 @@ struct TextRef {
   // A weapon name is resolved from its current owner, never a loadout copy.
   std::optional<Items::ItemHandle> item{};
   std::optional<std::string_view> help_id{};
+  Content::EquipmentDetail detail{};
   friend bool operator==(const TextRef&, const TextRef&) = default;
 };
 
@@ -117,6 +120,9 @@ struct ItemRowText {
   // shared equipment line, not a copy of the item-specific text.
   std::string_view name_id{};
   std::optional<std::string_view> help_id{};
+  [[nodiscard]] Content::EquipmentDetail DetailLine() const {
+    return description ? description->detail : Content::EquipmentDetail{};
+  }
   [[nodiscard]] std::optional<TextRef> Detail() const {
     if (!help_id) return description;
     auto ref = description.value_or(TextRef{});
@@ -212,6 +218,11 @@ struct ItemTextLoadState {
 // key holding the greatest (bits 16+: the class, or 6 + the affinity).
 [[nodiscard]] int EquipmentTitleRanks(
     const Items::ClassAffinityCurrent& totals);
+
+[[nodiscard]] std::expected<Content::EquipmentDetail, std::string> BladeDetail(
+    ItemTextHost& host, const Items::EquipmentPart& blade);
+[[nodiscard]] std::expected<Content::EquipmentDetail, std::string> GripDetail(
+    const Items::EquipmentPart& grip);
 
 ItemRowText FormatWeaponRow(ItemTextHost& host,
                             const Items::WeaponLoadout& weapon,

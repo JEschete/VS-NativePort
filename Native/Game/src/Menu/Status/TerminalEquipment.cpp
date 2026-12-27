@@ -165,7 +165,7 @@ constexpr std::uint8_t kDetails = 5;
   item->material = static_cast<std::uint8_t>((text->flags >> kMaterialShift) &
                                              kMaterialMask);
   const bool shown = text->help_id
-                         ? host.ShowItemHelp(*text->help_id, text->description)
+                         ? host.ShowItemHelp(*text->help_id, text->detail)
                          : host.Information(text->description);
   if (!shown || !DetailTitle(host, row)) {
     return false;
@@ -233,7 +233,7 @@ constexpr std::uint8_t kDetails = 5;
     return std::unexpected(TerminalError::kMissingText);
   }
   const bool shown = text.help_id
-                         ? host.ShowItemHelp(*text.help_id, text.description)
+                         ? host.ShowItemHelp(*text.help_id, text.detail)
                          : host.Information(text.description);
   if (!shown || !DetailCursor(state, host, *selection)) {
     return Unavailable();

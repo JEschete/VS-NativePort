@@ -21,7 +21,7 @@
 #include "Content/AbilityText.hpp"
 #include "Content/BattleNotices.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/GameTextCodec.hpp"
+#include "Content/EquipmentDetail.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/SetupText.hpp"
@@ -66,7 +66,7 @@ struct InformationItem {
       Framework::MenuProgram::kMenuB,    Framework::MenuProgram::kMenu9,
       Framework::MenuProgram::kMenuC,    Framework::MenuProgram::kMenuD};
   std::string help_id;
-  std::vector<std::uint8_t> detail;
+  Content::EquipmentDetail detail;
   std::optional<Render::TextLayout> help;
   std::optional<Battle::NoticePages> notice;
   bool targeting = false;
@@ -184,7 +184,7 @@ bool WaitsForConfirmation(std::string_view id) {
 
 std::expected<void, std::string> LayoutInformation(
     std::string_view id, const Content::NativeText& tokens,
-    std::span<const std::uint8_t> detail) {
+    const Content::EquipmentDetail& detail) {
   const auto font =
       VariableTextFont(id, tokens, Render::LiveVariableFontGlyphWidths(), true);
   if (!font) return std::unexpected(font.error());
@@ -203,7 +203,7 @@ std::expected<void, std::string> LayoutInformation(
   }
   auto& current = Framework::ProgramState<InformationItem>();
   current.help_id = id;
-  current.detail.assign(detail.begin(), detail.end());
+  current.detail = detail;
   current.help = std::move(*layout);
   return {};
 }
@@ -234,10 +234,10 @@ std::expected<void, std::string> BindLiveCommandRestriction(
 }
 
 std::expected<void, std::string> BindLiveInformationHelp(
-    std::string_view id, std::span<const std::uint8_t> detail) {
+    std::string_view id, const Content::EquipmentDetail& detail) {
   auto& current = Framework::ProgramState<InformationItem>();
-  if (current.help && current.help_id == id &&
-      std::ranges::equal(current.detail, detail)) {
+  const auto identity = id.empty() ? detail.line : id;
+  if (current.help && current.help_id == identity && current.detail == detail) {
     return {};
   }
   ClearLiveInformationItem();
@@ -246,22 +246,10 @@ std::expected<void, std::string> BindLiveInformationHelp(
   if (!store || !store->SaveText()) {
     return std::unexpected("item help needs a native text catalog");
   }
-  Content::NativeText tokens;
-  if (!id.empty()) {
-    const auto help = store->SaveText()->catalog.Find(id);
-    if (!help) return std::unexpected(help.error());
-    tokens.assign(help->begin(), help->end());
-  }
-  // Only the shared stat line still comes from ITEMHELP. The authored
-  // description never passes through the fixed-size equipment buffer.
-  if (!detail.empty()) {
-    const auto line = Content::DecodeGameText(std::as_bytes(detail), id);
-    if (!line) return std::unexpected(line.error());
-    const auto suffix = Content::ParseNativeText(line->markup, id);
-    if (!suffix) return std::unexpected(suffix.error());
-    tokens.insert(tokens.end(), suffix->begin(), suffix->end());
-  }
-  return LayoutInformation(id, tokens, detail);
+  const auto tokens =
+      Content::BindEquipmentHelp(store->SaveText()->catalog, id, detail);
+  if (!tokens) return std::unexpected(tokens.error());
+  return LayoutInformation(identity, *tokens, detail);
 }
 
 std::expected<void, std::string> BindLiveInformationItem(

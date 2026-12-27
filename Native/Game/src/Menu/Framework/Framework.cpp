@@ -315,7 +315,7 @@ void ShowItemDescription(Context& ctx, ItemList list, int index) {
       if (ids.slot_count) {
         ctx.host.ShowSlotCount(*ids.help, *ids.slot_count);
       } else {
-        ctx.host.ShowItemHelp(*ids.help, item->DetailLine());
+        ctx.host.ShowItemHelp(*ids.help, ids.detail);
       }
       return;
     }
@@ -498,14 +498,6 @@ void DrawRowGlyphs(Context& ctx, const MenuRow& row, int pen) {
   return true;
 }
 }  // namespace
-
-std::span<const std::uint8_t> ItemText::DetailLine() const {
-  if (description.front() != kTextChunkSize ||
-      description[kChunkHeaderBytes] == kTextTerminator) {
-    return {};
-  }
-  return std::span(description).subspan(kChunkHeaderBytes);
-}
 
 std::span<const std::uint8_t> MenuRowText(const State& state,
                                           const MenuRow& row) {
@@ -891,7 +883,7 @@ void UpdateItemDetailsSelection(Context& ctx, int row, const RowText& text,
   item->material =
       static_cast<std::uint8_t>((row_type >> kMaterialShift) & kMaterialMask);
   if (text.help_id) {
-    ctx.host.ShowItemHelp(*text.help_id, text.description);
+    ctx.host.ShowItemHelp(*text.help_id, text.detail);
   } else {
     SetInformationMessage(ctx, text.description);
   }
@@ -1932,7 +1924,7 @@ void FillList(Context& ctx, ItemList list, int count,
     for (const auto& row : rows) {
       labels.push_back({std::string(row.name_id),
                         std::optional<std::string>(row.help_id), row.slot_count,
-                        std::string(row.name_markup)});
+                        std::string(row.name_markup), row.detail});
     }
   }
 }

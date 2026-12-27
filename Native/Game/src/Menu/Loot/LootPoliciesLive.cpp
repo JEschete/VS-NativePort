@@ -283,7 +283,7 @@ class LiveDescriptionHost final : public DescriptionHost {
     }
     const auto row = text->View();
     if (row.help_id) {
-      if (auto shown = ShowLiveInformationHelp(*row.help_id, row.description);
+      if (auto shown = ShowLiveInformationHelp(*row.help_id, row.detail);
           !shown) {
         Refuse(shown.error());
       }

@@ -23,6 +23,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EquipmentDetail.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/ItemHelpText.hpp"
@@ -1369,6 +1370,39 @@ TEST_CASE("Equipment roles keep independent edits and reject broken templates",
     CHECK(refused.error().contains("token"));
     CHECK(OutputHashes(root.Root()) == before);
   }
+}
+
+TEST_CASE("Equipment detail binds moved roles and isolates long styled names",
+          "[item-text][named-equipment]") {
+  content::NativeTextCatalog catalog;
+  const auto bind = [&](std::string_view id, std::string_view markup) {
+    catalog.strings[std::string(id)] =
+        RequireValue(content::ParseNativeText(markup, id));
+  };
+  bind("text.part", "Blade");
+  bind(content::kWeaponLine,
+       "\n{value:hands}{value:damage}{value:category}{value:material}!");
+  bind("text.hands", "One ");
+  bind("text.damage", "Sharp ");
+  bind("text.category", "Dagger ");
+  const std::string material =
+      "{palette:slot=1,bank=current}{spacing:256}" + std::string(110, 'x');
+  const content::EquipmentDetail detail{
+      .line = content::kWeaponLine,
+      .category = "text.category",
+      .damage = "text.damage",
+      .hands = "text.hands",
+      .material_name =
+          RequireValue(content::ParseNativeText(material, "material.long"))};
+  const auto message =
+      RequireValue(content::BindEquipmentHelp(catalog, "text.part", detail));
+  CHECK(RequireValue(content::FormatNativeText(message, "text.part")) ==
+        "Blade\nOne Sharp Dagger " + material +
+            "{palette:slot=0,bank=current}!");
+  catalog.strings.erase("text.damage");
+  const auto refused = content::BindEquipmentHelp(catalog, "text.part", detail);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("text.damage"));
 }
 
 TEST_CASE("Seeded item edits preserve identity across publication and reload",

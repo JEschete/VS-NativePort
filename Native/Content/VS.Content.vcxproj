@@ -96,6 +96,7 @@
     <ClCompile Include="src\EnemyCatalog.cpp" />
     <ClCompile Include="src\EnemyCatalogLoading.cpp" />
     <ClCompile Include="src\EnemyLootCatalog.cpp" />
+    <ClCompile Include="src\EquipmentDetail.cpp" />
     <ClCompile Include="src\EquipmentTemplateCatalog.cpp" />
     <ClCompile Include="src\EsqFile.cpp" />
     <ClCompile Include="src\EtmFile.cpp" />
@@ -255,6 +256,7 @@
     <ClInclude Include="include\Content\EnemyLootCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyPreviews.hpp" />
     <ClInclude Include="include\Content\EquipmentAssembly.hpp" />
+    <ClInclude Include="include\Content\EquipmentDetail.hpp" />
     <ClInclude Include="include\Content\EquipmentTemplate.hpp" />
     <ClInclude Include="include\Content\EquipmentTemplateCatalog.hpp" />
     <ClInclude Include="include\Content\EquipmentTemplateFields.hpp" />

@@ -953,6 +953,7 @@ void ListGemEquipment(Context& context, bool is_shield) {
         (is_shield ? kShieldTextStride : 0) +
         (slots != 0 ? menu12::kWeaponGemSlots : menu12::kWeaponNoGemSlots);
     rows.texts[row].description = {};
+    rows.texts[row].detail = {};
     rows.texts[row].help_id = SetupText(context, entry);
     if (slots != 0) rows.texts[row].slot_count = slots;
     rows.types[row] |= slots == 0 ? 1 : 0;

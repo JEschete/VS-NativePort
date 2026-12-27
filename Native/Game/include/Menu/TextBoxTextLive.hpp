@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "Content/EquipmentDetail.hpp"
 #include "Content/NativeText.hpp"
 
 namespace VS::Battle {
@@ -43,9 +44,9 @@ void ClearLiveInformationItem();
 [[nodiscard]] std::expected<void, std::string> ShowLiveInformationText(
     std::string_view id, const Content::NativeText& tokens);
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationHelp(
-    std::string_view id, std::span<const std::uint8_t> detail = {});
+    std::string_view id, const Content::EquipmentDetail& detail = {});
 [[nodiscard]] std::expected<void, std::string> ShowLiveInformationHelp(
-    std::string_view id, std::span<const std::uint8_t> detail = {});
+    std::string_view id, const Content::EquipmentDetail& detail = {});
 [[nodiscard]] std::expected<void, std::string> ShowLiveCommandRestriction(
     std::size_t reason);
 [[nodiscard]] std::expected<void, std::string> BindLiveCommandRestriction(

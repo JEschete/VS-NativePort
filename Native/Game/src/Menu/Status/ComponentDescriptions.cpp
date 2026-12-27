@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "Content/ItemCatalog.hpp"
 #include "Items/EquipmentStats.hpp"
@@ -149,8 +150,6 @@ std::optional<std::string_view> PartHelp(Framework::ItemTextHost& host,
   return item->help;
 }
 
-constexpr std::array<std::uint8_t, 1> kNoPrefix{Render::kTextTerminator};
-
 ComponentDescription NoGems(Framework::ItemTextHost& host) {
   const auto result =
       Framework::ItemHelpText(host.HelpText(), text::kNoGemsOffset);
@@ -203,7 +202,12 @@ ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
                                             const Items::EquipmentPart& blade,
                                             std::span<std::uint8_t> buffer) {
   const auto help = PartHelp(host, blade, Content::ItemKind::kBlade);
-  if (!help && Items::HasEquipment(blade) && blade.id == 0) {
+  if (help) {
+    auto detail = Framework::BladeDetail(host, blade);
+    if (!detail) return Refuse(host, detail.error());
+    return Framework::TextRef{.help_id = help, .detail = std::move(*detail)};
+  }
+  if (Items::HasEquipment(blade) && blade.id == 0) {
     return Refuse(host, "status component: blade has no legacy text mapping");
   }
   const auto hands = host.WeaponHands();
@@ -220,11 +224,8 @@ ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
                        Help(host, blade.damage_type + text::kBlunt - 1));
   description.Argument(
       kHandsArgument, Help(host, hands[blade.category - 1] + text::kOneHanded));
-  auto result = description.Format(
-      buffer, help ? Bytes{kNoPrefix} : Help(host, blade.id - 1),
-      text::kWeaponDescTemplateOffset);
-  if (result) result->help_id = help;
-  return result;
+  return description.Format(buffer, Help(host, blade.id - 1),
+                            text::kWeaponDescTemplateOffset);
 }
 
 // decomp: initGripInfo (src/MENU/MENU4.PRG/120.c:260; was _initGripInfo);
@@ -233,18 +234,19 @@ ComponentDescription FormatGripDescription(Framework::ItemTextHost& host,
                                            const Items::EquipmentPart& grip,
                                            std::span<std::uint8_t> buffer) {
   const auto help = PartHelp(host, grip, Content::ItemKind::kGrip);
-  if (!help && Items::HasEquipment(grip) && grip.id == 0) {
+  if (help) {
+    auto detail = Framework::GripDetail(grip);
+    if (!detail) return Refuse(host, detail.error());
+    return Framework::TextRef{.help_id = help, .detail = std::move(*detail)};
+  }
+  if (Items::HasEquipment(grip) && grip.id == 0) {
     return Refuse(host, "status component: grip has no legacy text mapping");
   }
   DescriptionBuilder description(host);
   description.Argument(kGripArgument,
                        Help(host, grip.category + text::kShortGrip - 1));
-  auto result = description.Format(
-      buffer,
-      help ? Bytes{kNoPrefix} : Help(host, grip.id - kGripDescriptionBias),
-      text::kGripTemplateOffset);
-  if (result) result->help_id = help;
-  return result;
+  return description.Format(buffer, Help(host, grip.id - kGripDescriptionBias),
+                            text::kGripTemplateOffset);
 }
 
 // decomp: initGemInfo (src/MENU/MENU4.PRG/120.c:280; was _initGemInfo);

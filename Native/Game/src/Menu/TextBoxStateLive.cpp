@@ -244,7 +244,7 @@ std::expected<void, std::string> ShowLiveInformationText(
 }
 
 std::expected<void, std::string> ShowLiveInformationHelp(
-    std::string_view id, std::span<const std::uint8_t> detail) {
+    std::string_view id, const Content::EquipmentDetail& detail) {
   auto bound = BindLiveInformationHelp(id, detail);
   ShowBoundInformation(bound && (!id.empty() || !detail.empty()));
   return bound;

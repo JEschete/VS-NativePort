@@ -149,11 +149,13 @@ missing definition or unresolved named label is an error.
 
 The workshop pickers, inventory, storage, loot and equipment details use the
 same blade and grip help contract: the authored `help` supplies the first
-line; leave room for the shared equipment line below it. That line still
-uses the existing category and material templates. A workshop warning replaces
-the help while a part is disabled. Shields and worn armor retain their
-generated class and material descriptions. Equip and Status use the item's
-`name` and show accessory `help` directly.
+line; leave room for the shared equipment line below it. Named rows retain
+the selected template and its semantic values through scrolling and preview.
+An authored material name takes priority over the original material role.
+Styles in a substituted value do not change the surrounding text. A workshop
+warning replaces both lines while a part is disabled. Shields and worn armor
+use the class and armor templates. Equip and Status use the item's `name`
+and show accessory `help` directly.
 
 The player model, preview and native save validator resolve the item model and the
 instance material's `appearance` together. Model numbers retained on imported
@@ -174,5 +176,5 @@ Commit consumes that instance only. A cancelled or stale selection cannot spend 
 Desktop and Combat Lab draw catalog labels, inline item names and item help on the
 [native field target](../plan/SYSTEMS.md#62-graphics-enginerender) ([#648](https://github.com/JEschete/VS-NativePort/issues/648)).
 Rows retain their place between backgrounds and foreground icons and cursors,
-including the feathered edges of scrolling lists. This does not convert shared
-equipment templates or remove registered number-only import entry points.
+including the feathered edges of scrolling lists. The legacy number-only
+entry points are separate from the named presentation path.

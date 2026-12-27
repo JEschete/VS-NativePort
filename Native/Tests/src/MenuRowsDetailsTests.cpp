@@ -906,16 +906,17 @@ TEST_CASE("Unnumbered shields and armor keep their composed equipment layout",
           "[menu-rows-details][named-equipment]") {
   FakeRows fake;
   BindNamedParts(fake);
-  fake.loaded = true;
   const auto handle = Required(fake.inventory.Deliver(Shield()));
   const auto shield = fw::FormatInventoryShieldRow(fake, handle, fake.buffer);
   CHECK(shield.name_id == "text.shield");
   CHECK(shield.row_type == 0x3C050000);
-  CHECK(shield.description == kBufferText);
+  CHECK(shield.DetailLine().category == "text.equipment.type.shield");
+  CHECK(shield.DetailLine().material == "text.equipment.material.hagane");
   const auto helm = fw::FormatInventoryArmorRow(fake, Armor(), fake.buffer);
   CHECK(helm.name_id == "text.helm");
   CHECK(helm.row_type == 0x40040000);
-  CHECK(helm.description == kBufferText);
+  CHECK(helm.DetailLine().title == "text.equipment.base.helm");
+  CHECK(helm.DetailLine().material == "text.equipment.material.iron");
   CHECK(fake.refusals.empty());
 }
 
@@ -940,14 +941,12 @@ TEST_CASE("Named picker help keeps its shared equipment line separate",
           "[menu][menu-rows-details][named-picker]") {
   FakeRows fake;
   BindNamedParts(fake);
-  fake.loaded = true;
-  SetWeaponTemplates(fake);
   const auto blade = fw::FormatPartRow(fake, Blade(), fake.buffer);
   CHECK(blade.name_id == "text.blade");
   CHECK(blade.help_id == "text.blade.help");
   CHECK(blade.row_type == 0x04030000);
-  CHECK(fake.buffer[0] == 0x10);
-  CHECK(fake.buffer[1] == kTerminator);
+  CHECK(blade.DetailLine().damage == "text.equipment.type.piercing");
+  CHECK(blade.DetailLine().material == "text.equipment.material.bronze");
   const auto gem = fw::FormatPartRow(fake, Gem(), fake.buffer);
   CHECK(gem.help_id == "");
   CHECK_FALSE(gem.description);
@@ -2165,15 +2164,13 @@ TEST_CASE("Inspecting a named weapon part preserves the catalog help reference",
           "[menu-rows-details][named-equipment]") {
   Details d;
   BindNamedParts(d.host.rows);
-  d.host.rows.loaded = true;
-  SetWeaponTemplates(d.host.rows);
   AddSampleWeapon(d.host.rows);
   d.state.item = 1;
   const auto blade = fw::SelectWeaponDetailRow(d.ctx, 1);
   if (!blade) FAIL("no blade description");
   CHECK(blade->help_id == "text.blade.help");
-  CHECK(blade->source == TextSource::kBuffer);
-  CHECK(d.host.rows.buffer[0] == 0x10);
+  CHECK(blade->detail.category == "text.equipment.type.dagger");
+  CHECK(blade->detail.line == "text.equipment.line.weapon");
   const auto gem = fw::SelectWeaponDetailRow(d.ctx, 3);
   if (!gem) FAIL("no gem description");
   CHECK(gem->help_id == "");

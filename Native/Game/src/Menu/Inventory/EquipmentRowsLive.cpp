@@ -175,8 +175,9 @@ class LiveRowsHost final : public EquipmentRowsHost {
     return Framework::LiveItemRowsHost(&framework_)
         .SetMenuItemLabel(placement, id);
   }
-  void ShowHelp(std::string_view id) override {
-    framework_.host.ShowItemHelp(id, {});
+  void ShowHelp(std::string_view id,
+                const Content::EquipmentDetail& detail) override {
+    framework_.host.ShowItemHelp(id, detail);
   }
   void ShowInformation(std::span<const std::uint8_t> message) override {
     Framework::SetInformationMessage(framework_, message);
