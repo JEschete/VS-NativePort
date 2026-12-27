@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "Content/JsonText.hpp"
-#include "Content/StatusText.hpp"
+#include "Content/MenuText.hpp"
 
 namespace VS::Extract {
 struct IndexedText {
@@ -24,6 +24,12 @@ inline constexpr IndexedText kStatusTable{
     3132,
     Content::kStatusTextIds,
     Content::kConditionRoles,
+};
+
+inline constexpr IndexedText kScoreChoiceTable{
+    0x5D20,
+    66,
+    Content::kScoreChoices,
 };
 
 [[nodiscard]] std::expected<void, std::string> ConvertMenuText(

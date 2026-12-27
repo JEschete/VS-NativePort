@@ -45,13 +45,13 @@
 #include "Content/GimComposition.hpp"
 #include "Content/HelpPage.hpp"
 #include "Content/MenuImages.hpp"
+#include "Content/MenuText.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Content/PuzzleChallengeCatalog.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Content/SourceStampCache.hpp"
-#include "Content/StatusText.hpp"
 #include "Content/SystemImages.hpp"
 #include "Content/TargetText.hpp"
 #include "Content/TextCatalogRegistration.hpp"
@@ -1104,18 +1104,19 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     auto text = LoadSaveTextAssets(*store);
     if (!text) return std::unexpected(text.error());
     store->m_save_text_ = std::move(*text);
-    if (store->Find(kStatusTextSource)) {
+    for (const auto& menu : kMenuTextSources) {
+      if (!store->Find(menu.path)) continue;
       const auto* output =
           store->m_conversion_manifest_->Find(kNativeTextCatalogId);
-      if (!output || (output->source != kStatusTextSource &&
-                      std::ranges::find(output->dependencies, kStatusTextSource,
+      if (!output || (output->source != menu.path &&
+                      std::ranges::find(output->dependencies, menu.path,
                                         &SourceDependency::source) ==
                           output->dependencies.end())) {
         return std::unexpected(
-            "missing status text; run VS.Extract menu-text <dir>");
+            std::string(menu.path) +
+            ": missing text; run VS.Extract menu-text <dir>");
       }
-      if (auto valid = ValidateStatusText(store->m_save_text_->catalog);
-          !valid) {
+      if (auto valid = menu.validate(store->m_save_text_->catalog); !valid) {
         return std::unexpected(valid.error());
       }
     }

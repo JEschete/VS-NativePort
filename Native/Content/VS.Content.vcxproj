@@ -274,6 +274,7 @@
     <ClInclude Include="include\Content\LoadoutCatalog.hpp" />
     <ClInclude Include="include\Content\MaterialCatalog.hpp" />
     <ClInclude Include="include\Content\MenuImages.hpp" />
+    <ClInclude Include="include\Content\MenuText.hpp" />
     <ClInclude Include="include\Content\ModelSoundSource.hpp" />
     <ClInclude Include="include\Content\ModuleData.hpp" />
     <ClInclude Include="include\Content\MovieEncoder.hpp" />

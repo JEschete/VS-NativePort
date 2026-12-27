@@ -136,8 +136,7 @@ class GazetteMenuHost {
   GazetteMenuHost& operator=(GazetteMenuHost&&) = delete;
   virtual ~GazetteMenuHost() = default;
 
-  // _menuText's first kTopMenuChoiceCount strings become the listed text
-  // (only UpdateTopMenu lists them).
+  // Only the four selectable pages become rows.
   virtual void ListTopMenuChoices() = 0;
   // vs_battle_menu9CursorMemory.gazetteRow.
   [[nodiscard]] virtual std::uint8_t GazetteRow() = 0;

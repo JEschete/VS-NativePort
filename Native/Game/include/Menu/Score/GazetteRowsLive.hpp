@@ -2,6 +2,8 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <cstdint>
+#include <span>
+#include <string_view>
 
 namespace VS::Menu::Framework {
 struct Context;
@@ -13,8 +15,7 @@ struct MenuRow;
 // (VS::Render::frameBuf), the menu framework's rows and cursor memory
 // (VS::Menu::Framework::SessionMenuMemory()), the cursor memory setting
 // (Input::LiveSettings), the gazette's remembered row
-// (VS::Battle::menu9CursorMemory) and the top menu strings
-// (Score::menuText), in the shapes the copied score screen calls. The arrow
+// (VS::Battle::menu9CursorMemory) and the top menu's catalog IDs. The arrow
 // animation and the top menu's step are MENU9.PRG program state, which the
 // program's reload restarts (238.c's statics are bss). A
 // null row, text or ordering table, a row count outside 0-256, a full primitive
@@ -26,7 +27,8 @@ struct TopMenuState;
 
 // MENU9.PRG (238.c).
 void RenderLiveScrollableRow(Framework::MenuRow* row);
-void RestoreLiveTopMenuCursor(int row_count, int absolute_row, char* text[]);
+void RestoreLiveTopMenuCursor(int row_count, int absolute_row,
+                              std::span<const std::string_view> choices);
 int LiveSelectedTopMenuRow();
 int UpdateLiveTopMenu(int initialize);
 // The scrollable row and the top menu on a screen's framework context; the

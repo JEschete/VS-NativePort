@@ -565,6 +565,44 @@ TEST_CASE("Target descriptions bind edited status policy and numeric roles",
   CHECK(Required(text::BindTargetSummary(live, args)) == mp);
 }
 
+TEST_CASE("Score choices retain the unselectable fifth original field offline",
+          "[score-text][extract]") {
+  ImportedTextFixture fixture;
+  const auto path = std::filesystem::path("Native") / "data" / "disc" /
+                    text::kScoreTextSource;
+  if (!std::filesystem::exists(path)) SKIP("No extracted Score program");
+  const auto file = VS::test_support::ReadTestFile(path);
+  fixture.Write("disc/MENU/MENU9.PRG", Bytes(file));
+  fixture.Write("files.tsv", Bytes(fixture.Read("files.tsv") +
+                                   std::format("500\t{}\traw\tMENU/MENU9.PRG\n",
+                                               file.size())));
+  const auto& table = notices::kScoreChoiceTable;
+  const auto source = Bytes(file).subspan(table.offset, table.bytes);
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  CHECK(std::ranges::equal(Required(notices::EncodeIndexedText(table, strings)),
+                           source));
+  CHECK(strings.at(text::kScoreChoices.back()) == "");
+  const std::array choices{"Earned titles", "History", "Best times",
+                           "Creatures"};
+  for (std::size_t i = 0; i < choices.size(); ++i) {
+    strings[text::kScoreChoices.at(i)] = choices.at(i);
+  }
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& live = OpenNotices(fixture);
+  for (std::size_t i = 0; i < choices.size(); ++i) {
+    const auto id = text::kScoreChoices.at(i);
+    CHECK(Required(text::FormatNativeText(Required(live.Find(id)), id)) ==
+          choices.at(i));
+  }
+  strings[text::kScoreChoices.back()] = "Invalid fifth page";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+}
+
 TEST_CASE("Status menu text preserves its section and five native edits",
           "[status-text][extract]") {
   ImportedTextFixture fixture;

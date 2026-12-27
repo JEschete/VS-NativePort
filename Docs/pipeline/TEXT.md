@@ -127,7 +127,7 @@ Item names also contribute to the shared catalog through
 [the native item definition contract](ITEM_DEFINITIONS.md#412-native-item-identities-499)
 (#499). [Catalog labels and help](ITEM_DEFINITIONS.md) use the ordered native field target (#648).
 
-#### Battle and Status (#500)
+#### Battle and menu text (#500)
 
 Run `VS.Extract battle-notices <datadir>` after `text`. The `battle-notices` contributor owns
 `text.battle.notice.*` in the shared catalog. The [role definitions](../../Native/Content/include/Content/BattleNotices.hpp)
@@ -142,18 +142,12 @@ post-terminator trailers for offline reconstruction. It does not own a second it
 The lock's imported item number resolves a key or sigil definition. The box grows for wrapped
 lines (up to 14 rows); timeout starts after the last page. Targeting closes under player input.
 
-`battle-notices` also imports `text.battle.menu.*`. Titles follow command order; reasons
-follow `RestrictionFlagsOf` bit priority, with two reserved empty entries. The disabled
-command caution takes `{value:reason}`. Its original instant prefix belongs to the
-view, and the overlapping first gradient color is independent of text edits. The
-action templates follow the action kind names and take `{value:action}`. None,
-weapon PP and base attack are empty in the original. Main command slides, restrictions,
-Magic and Break Arts headings, the item shortcut and the loot inventory title consume
-catalog text. Action and mastery messages insert the action rule's name, including the
-level symbol, before layout. A blank action message retains its original timing. The
-view owns the result through catalog reload and dismissal; the old module pointer is
-accepted only for checked cleanup, not as a text source
-([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
+`text.battle.menu.*` titles follow command order; reasons follow `RestrictionFlagsOf`
+bit priority, with two reserved blanks. The disabled caution takes `{value:reason}`.
+Its instant prefix and overlapping first gradient color are independent of edits.
+Action and mastery templates take `{value:action}` including level symbols. None,
+weapon PP and base attack are empty but retain their timing. Layouts survive catalog
+reload; the old module pointer is accepted only for checked cleanup.
 
 Re-run `battle-notices` and then `VS.Extract menu-text <datadir>` without `--force`.
 The [target summary](../../Native/Content/include/Content/TargetText.hpp) takes `name`,
@@ -165,6 +159,11 @@ ignored pairs stay offline. [Status](../../Native/Content/include/Content/Status
 uses `text.menu.status.*` for stat, defense, equipment and effect text. Its limb
 template takes `limb` and `condition`, selected by `LiveLimbCondition`. Both views
 own layouts, not pointers into the original programs.
+
+`menu-text` imports [Score choices](../../Native/Content/include/Content/MenuText.hpp)
+under `text.menu.score.choice.*`. `UpdateTopMenu` offers titles, statistics, record
+time and encyclopedia. Keep `reserved` blank: there is no fifth page. Its source
+bytes are reconstructed offline, not displayed ([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
 
 #### Shared publication
 

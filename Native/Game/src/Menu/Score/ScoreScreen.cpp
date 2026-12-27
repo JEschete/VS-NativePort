@@ -21,5 +21,4 @@ ScoreScreenState& ScoreScreen() {
 }  // namespace VS::Menu::Score
 
 // decomp: _menuText (_menuText@src/MENU/MENU9.PRG/238.c)
-// contents: disc string table (ModuleData.cpp)
-std::uint16_t VS::Menu::Score::menuText[VS::Menu::Score::kMenuTextWords];
+// The top menu resolves text.menu.score.choice.*.

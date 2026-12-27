@@ -9,12 +9,12 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <span>
 #include <string_view>
 #include <vector>
 
 #include "Battle/StatusEffects.hpp"
+#include "Content/MenuText.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -49,10 +49,7 @@ constexpr std::uint32_t kLinkMask = 0xFFFFFFU;
 constexpr int kShadowTileCode = 0x60000000;
 constexpr std::size_t kSpriteDrawModeWord = 1;
 constexpr std::size_t kSpriteTextureWord = 4;
-// _menuText's halfwords: the offsets, then the strings.
-constexpr std::size_t kMenuTextHalfwords = std::size(menuText);
-// A top menu row's two text entries: the name and no description.
-constexpr std::size_t kTextPerRow = 2;
+static_assert(Content::kScoreChoices.size() == kTopMenuChoiceCount + 1);
 // D_800F4EE8.cursorMemories[2] and [3].
 constexpr std::size_t kTopMenuCursorRow = 2;
 constexpr std::size_t kTopMenuFirstRow = 3;
@@ -141,30 +138,14 @@ class LiveScrollableRow final : public ScrollableRowHost {
   std::uint32_t* before_;
 };
 
-// _menuText's string at offset entry `choice`, or null when the entry or
-// its offset is outside the table.
-[[nodiscard]] char* TopMenuChoiceText(std::size_t choice) {
-  if (choice >= kMenuTextHalfwords) return nullptr;
-  const std::size_t offset = menuText[choice];
-  if (offset >= kMenuTextHalfwords) return nullptr;
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return reinterpret_cast<char*>(&menuText[offset]);
-}
-
 class LiveGazetteMenu final : public GazetteMenuHost {
  public:
-  explicit LiveGazetteMenu(Framework::Context& framework, char** text = nullptr)
-      : framework_(framework), text_(text) {}
+  explicit LiveGazetteMenu(Framework::Context& framework,
+                           std::span<const std::string_view> choices = {})
+      : framework_(framework), choices_(choices) {}
 
   void ListTopMenuChoices() override {
-    listed_.assign(kTopMenuChoiceCount * kTextPerRow, nullptr);
-    for (std::size_t choice = 0; choice < kTopMenuChoiceCount; ++choice) {
-      listed_[choice * kTextPerRow] = TopMenuChoiceText(choice);
-      if (listed_[choice * kTextPerRow] == nullptr) {
-        Score::Refuse("top menu text offset outside _menuText");
-      }
-    }
-    text_ = listed_.data();
+    choices_ = std::span(Content::kScoreChoices).first(kTopMenuChoiceCount);
   }
   std::uint8_t GazetteRow() override {
     return VS::Battle::menu9CursorMemory.gazette_row;
@@ -187,9 +168,17 @@ class LiveGazetteMenu final : public GazetteMenuHost {
   }
   void ShowRows(std::int32_t row_info,
                 std::span<const std::int32_t> row_types) override {
-    Framework::CreateMenuRows(
-        framework_, static_cast<int>(row_types.size()), row_info,
-        Framework::LegacyRowTexts(text_, row_types.size()), row_types);
+    if (choices_.size() != row_types.size()) {
+      Score::Refuse("wrong Score choice count");
+      return;
+    }
+    std::vector<Framework::RowText> rows;
+    rows.reserve(choices_.size());
+    for (const auto id : choices_) {
+      rows.push_back({.name = {}, .description = {}, .name_id = id});
+    }
+    Framework::CreateMenuRows(framework_, static_cast<int>(rows.size()),
+                              row_info, rows, row_types);
   }
   std::int32_t SelectedRow() override {
     return Framework::GetSelectedRow(framework_);
@@ -207,8 +196,7 @@ class LiveGazetteMenu final : public GazetteMenuHost {
 
  private:
   Framework::Context& framework_;
-  char** text_;
-  std::vector<char*> listed_;
+  std::span<const std::string_view> choices_;
 };
 }  // namespace
 
@@ -237,13 +225,15 @@ void RenderOwnedScrollableRow(Framework::Context& framework,
 
 // decomp: MENU9.PRG setRows (src/MENU/MENU9.PRG/238.c:203; was _setRows),
 // 80102E10
-void RestoreLiveTopMenuCursor(int row_count, int absolute_row, char* text[]) {
-  if (text == nullptr && row_count > 0) {
+void RestoreLiveTopMenuCursor(int row_count, int absolute_row,
+                              std::span<const std::string_view> choices) {
+  if (row_count < 0 || static_cast<std::size_t>(row_count) != choices.size() ||
+      std::ranges::any_of(choices, [](auto id) { return id.empty(); })) {
     Refuse("top menu rows without text");
     return;
   }
   Framework::WithLiveContext([&](Framework::Context& framework) {
-    LiveGazetteMenu host(framework, text);
+    LiveGazetteMenu host(framework, choices);
     RestoreTopMenuCursor(host, row_count, absolute_row);
   });
 }

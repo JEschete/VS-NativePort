@@ -12,10 +12,12 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/StatusEffects.hpp"
+#include "Content/MenuText.hpp"
 #include "Core/Memory/Heap.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -24,8 +26,10 @@
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::nextPrim;
@@ -465,34 +469,29 @@ struct LiveMenuFixture {
       VS::Menu::Framework::SessionMenuMemory();
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   score::CursorMemory saved_cursor = VS::Battle::menu9CursorMemory;
-  std::array<std::uint16_t, std::size(score::menuText)> saved_text{};
+  VS::test_support::CommandTextFixture catalog;
+  VS::Render::ScopedLiveVariableFont font{
+      VS::test_support::StockFonts().advances};
   score::TopMenuState saved_top_menu = score::LiveTopMenuState();
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 256> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   std::array<fw::MenuRow, 40> rows{};
-  std::array<std::array<char, 8>, 4> names{};
-  std::array<char*, 8> text{};
+  const std::span<const std::string_view> text =
+      std::span(VS::Content::kScoreChoices).first(score::kTopMenuChoiceCount);
 
   LiveMenuFixture() {
-    std::copy_n(score::menuText, saved_text.size(), saved_text.begin());
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Input::LiveSettings().cursor_memory = 0;
-    for (std::size_t i = 0; i < names.size(); ++i) {
-      names[i][0] = static_cast<char>(10 + i);
-      names[i][1] = static_cast<char>(0xE7);
-      text[i * 2] = names[i].data();
-      // Each choice: an offset to halfword 4 + 2i, then [10 + i, 0xE7].
-      score::menuText[i] = static_cast<std::uint16_t>(4 + (2 * i));
-      score::menuText[4 + (2 * i)] =
-          static_cast<std::uint16_t>(0xE700 | (10 + i));
+    for (const auto id : text) {
+      catalog.text["strings"][id] = "Choice";
     }
+    catalog.Publish();
     score::LiveScrollableRowAnimation() = {};
     score::LiveTopMenuState() = {};
   }
   ~LiveMenuFixture() {
     if (fw::LiveSelectedRow() == -1) fw::CloseLiveRowsAndRememberCursor();
-    std::ranges::copy(saved_text, score::menuText);
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Input::LiveSettings() = saved_settings;
@@ -506,7 +505,7 @@ struct LiveMenuFixture {
 TEST_CASE("RestoreLiveTopMenuCursor recalls the row and restores the setting",
           "[gazette-rows-live]") {
   LiveMenuFixture fixture;
-  score::RestoreLiveTopMenuCursor(4, 2, fixture.text.data());
+  score::RestoreLiveTopMenuCursor(4, 2, fixture.text);
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] == 2);
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[3] == 0);
   CHECK(VS::Input::LiveSettings().cursor_memory == 0);
@@ -519,8 +518,8 @@ TEST_CASE("RestoreLiveTopMenuCursor refuses missing text and bad counts",
   LiveMenuFixture fixture;
   VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] = 6;
   const std::uint64_t refused = score::LiveGazetteRowsRefusals();
-  score::RestoreLiveTopMenuCursor(2, 1, nullptr);
-  score::RestoreLiveTopMenuCursor(-1, 1, fixture.text.data());
+  score::RestoreLiveTopMenuCursor(2, 1, {});
+  score::RestoreLiveTopMenuCursor(-1, 1, fixture.text);
   CHECK(score::LiveGazetteRowsRefusals() == refused + 2);
   CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] == 6);
   CHECK(fixture.rows[10].state == fw::RowState::kInactive);
@@ -542,10 +541,26 @@ TEST_CASE("UpdateLiveTopMenu shows the choices and returns the chosen row",
   CHECK(score::LiveTopMenuState().selected == 3);
 }
 
+TEST_CASE(
+    "Score list owns four catalog roles until close and replaces them on "
+    "reentry",
+    "[gazette-rows-live]") {
+  LiveMenuFixture fixture;
+  const auto& labels = fw::SessionState().main_menu.list_text;
+  REQUIRE(score::UpdateLiveTopMenu(1) == score::kTopMenuPending);
+  REQUIRE(labels.size() == fixture.text.size());
+  CHECK(labels.back().name == "text.menu.score.choice.encyclopedia");
+  fw::CloseLiveRowsAndRememberCursor();
+  CHECK(labels.empty());
+  REQUIRE(score::UpdateLiveTopMenu(1) == score::kTopMenuPending);
+  REQUIRE(labels.size() == fixture.text.size());
+  CHECK(labels.front().name == "text.menu.score.choice.titles");
+}
+
 TEST_CASE("LiveSelectedTopMenuRow hoists the remembered cursor row",
           "[gazette-rows-live]") {
   LiveMenuFixture fixture;
-  score::RestoreLiveTopMenuCursor(4, 1, fixture.text.data());
+  score::RestoreLiveTopMenuCursor(4, 1, fixture.text);
   CHECK(score::LiveSelectedTopMenuRow() == -1);
   fw::CloseLiveRowsAndRememberCursor();
   CHECK(score::LiveSelectedTopMenuRow() == 1);

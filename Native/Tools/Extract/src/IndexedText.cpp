@@ -11,6 +11,7 @@
 
 #include "Content/GameTextCodec.hpp"
 #include "Content/TargetText.hpp"
+#include "Core/String/GameText.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/TextContribution.hpp"
 
@@ -21,12 +22,22 @@ constexpr std::size_t kWord = sizeof(std::uint16_t);
 constexpr std::byte kAlign{0xEB};
 constexpr std::string_view kCenter = "{justify:toggle}";
 constexpr std::string_view kStart = "{glyph-cost:0}{justify:toggle}";
-// The variable text drawer consumes each F6 operand without drawing or
-// advancing. Preserve this exact original blank, not a guessed character.
-constexpr std::array<std::byte, 7> kBlankBlocker{
-    std::byte{0xF6}, std::byte{0xEF}, std::byte{0xF6}, std::byte{0xEF},
-    std::byte{0xF6}, std::byte{0xEF}, std::byte{0xE7},
-};
+// The blocker is invisible in the progressive drawer. The last Score field
+// is never selected. Don't assign a glyph meaning to either sequence.
+Bytes OriginalBlank(std::string_view id) {
+  constexpr int kBlockerPairs = 3;
+  constexpr int kReservedChoicePairs = 7;
+  constexpr std::array kIgnoredPair{std::byte{0xF6}, std::byte{0xEF}};
+  const int pairs = id == Content::kBlockerLabel          ? kBlockerPairs
+                    : id == Content::kScoreChoices.back() ? kReservedChoicePairs
+                                                          : 0;
+  Bytes bytes;
+  for (int i = 0; i < pairs; ++i) {
+    bytes.insert(bytes.end(), kIgnoredPair.begin(), kIgnoredPair.end());
+  }
+  if (pairs) bytes.push_back(std::byte{Core::String::kGameTextTerminator});
+  return bytes;
+}
 
 bool ReplaceArgument(std::string_view& markup, std::string& result,
                      std::span<const std::string_view> roles, bool numeric,
@@ -69,9 +80,11 @@ std::string Arguments(const IndexedText& table, std::string_view markup,
 std::expected<std::string, std::string> DecodeEntry(
     const IndexedText& table, std::span<const std::byte> entry,
     std::string_view id) {
-  if (id == Content::kBlockerLabel &&
-      entry.size() == kBlankBlocker.size() + 1 && entry.back() == kAlign &&
-      std::ranges::equal(entry.first(kBlankBlocker.size()), kBlankBlocker)) {
+  if (const auto blank = OriginalBlank(id); !blank.empty()) {
+    if (entry.size() != blank.size() + 1 || entry.back() != kAlign ||
+        !std::ranges::equal(entry.first(blank.size()), blank)) {
+      return std::unexpected(std::string(id) + ": unexpected original blank");
+    }
     return std::string{};
   }
   auto decoded = Content::DecodeGameText(entry, id);
@@ -92,8 +105,9 @@ std::expected<std::string, std::string> DecodeEntry(
 std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
                                               std::string_view text,
                                               std::string_view id) {
-  if (id == Content::kBlockerLabel && text.empty()) {
-    return Bytes(kBlankBlocker.begin(), kBlankBlocker.end());
+  if (text.empty()) {
+    auto blank = OriginalBlank(id);
+    if (!blank.empty()) return blank;
   }
   auto markup = Arguments(table, text, true);
   if (id == Content::kTargetSummary) {
@@ -169,45 +183,80 @@ std::expected<Content::JsonDocument, std::string> DecodeIndexedText(
   return strings;
 }
 
+namespace {
+struct MenuSection {
+  std::string_view source;
+  std::string_view owner;
+  std::string_view prefix;
+  IndexedText table;
+};
+constexpr auto kMenuSections = std::to_array<MenuSection>({
+    {Content::kStatusTextSource, "menu-status", "text.menu.status.",
+     kStatusTable},
+    {Content::kScoreTextSource, "score-choices", "text.menu.score.choice.",
+     kScoreChoiceTable},
+});
+
+std::expected<void, std::string> ImportMenu(
+    const std::filesystem::path& root, const Content::DataStore::Entry& entry,
+    std::vector<TextContribution>& owners) {
+  if (entry.form != "raw") {
+    return std::unexpected(entry.path + ": expected raw program");
+  }
+  const auto source = ReadSource(root, entry.path);
+  if (!source) return std::unexpected(source.error());
+  const auto hash = HashOf(*source);
+  for (const auto& section : kMenuSections) {
+    if (entry.path != section.source) continue;
+    const auto& table = section.table;
+    if (source->bytes.size() != entry.size ||
+        source->bytes.size() < table.offset + table.bytes) {
+      return std::unexpected(entry.path + ": truncated or mismatched program");
+    }
+    auto strings = DecodeIndexedText(
+        table, std::span(source->bytes).subspan(table.offset, table.bytes));
+    if (!strings) return std::unexpected(strings.error());
+    owners.push_back({std::string(section.owner),
+                      std::string(section.prefix),
+                      {source->path, hash},
+                      std::move(*strings)});
+  }
+  return {};
+}
+}  // namespace
+
 std::expected<void, std::string> ConvertMenuText(
     const std::filesystem::path& root, bool force) {
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
-  const auto entry =
-      std::ranges::find(start->entries, Content::kStatusTextSource,
-                        &Content::DataStore::Entry::path);
-  if (entry == start->entries.end() || entry->form != "raw") {
-    return std::unexpected("menu text requires a raw MENU4.PRG");
+  std::vector<TextContribution> owners;
+  for (const auto& menu : Content::kMenuTextSources) {
+    const auto entry = std::ranges::find(start->entries, menu.path,
+                                         &Content::DataStore::Entry::path);
+    if (entry != start->entries.end()) {
+      if (auto imported = ImportMenu(root, *entry, owners); !imported) {
+        return imported;
+      }
+    }
   }
-  const auto source = ReadSource(root, entry->path);
-  if (!source) return std::unexpected(source.error());
-  if (source->bytes.size() != entry->size ||
-      source->bytes.size() < kStatusTable.offset + kStatusTable.bytes) {
-    return std::unexpected("menu text: truncated or mismatched MENU4.PRG");
-  }
-  auto status = DecodeIndexedText(
-      kStatusTable, std::span(source->bytes)
-                        .subspan(kStatusTable.offset, kStatusTable.bytes));
-  if (!status) return std::unexpected(status.error());
-  const TextContribution contribution{"menu-status",
-                                      "text.menu.status.",
-                                      {source->path, HashOf(*source)},
-                                      std::move(*status)};
-  auto text =
-      PrepareTextContribution(root, start->previous, contribution, force);
+  if (owners.empty()) return std::unexpected("menu text: no source programs");
+  auto text = PrepareTextContributions(root, start->previous, owners, force);
   if (!text) return std::unexpected(text.error());
   const auto bytes = std::as_bytes(std::span(text->catalog_json));
   const auto base = Content::ParseNativeStrings(bytes);
   if (!base) return std::unexpected(base.error());
-  if (auto valid = Content::ValidateStatusText(*base); !valid) {
-    return valid;
-  }
   const auto store = Content::DataStore::LoadResources(root);
   if (!store) return std::unexpected(store.error());
   const auto preview = Content::PreviewNativeTextAssets(**store, bytes);
   if (!preview) return std::unexpected(preview.error());
-  if (auto valid = Content::ValidateStatusText(preview->catalog); !valid) {
-    return valid;
+  for (const auto& menu : Content::kMenuTextSources) {
+    if (!(*store)->Find(menu.path)) continue;
+    if (auto valid = menu.validate(*base); !valid) {
+      return valid;
+    }
+    if (auto valid = menu.validate(preview->catalog); !valid) {
+      return valid;
+    }
   }
   std::vector<OutputBytes> files;
   for (const auto& file : text->files) files.push_back({file.name, file.bytes});

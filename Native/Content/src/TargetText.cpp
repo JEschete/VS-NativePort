@@ -10,7 +10,7 @@
 #include <string_view>
 #include <utility>
 
-#include "Content/StatusText.hpp"
+#include "Content/MenuText.hpp"
 
 namespace VS::Content {
 namespace {
@@ -80,6 +80,22 @@ std::expected<void, std::string> ValidateTargetText(
 std::expected<void, std::string> ValidateStatusText(
     const NativeTextCatalog& catalog) {
   return ValidateText(catalog, kStatusTextIds);
+}
+
+std::expected<void, std::string> ValidateScoreChoices(
+    const NativeTextCatalog& catalog) {
+  for (const auto id : kScoreChoices) {
+    auto choice = catalog.Find(id);
+    if (!choice) return std::unexpected(choice.error());
+    if (choice->empty() != (id == kScoreChoices.back()) ||
+        std::ranges::any_of(*choice, [](const TextToken& token) {
+          return token.kind == TextTokenKind::kArgument ||
+                 token.kind == TextTokenKind::kNewline;
+        })) {
+      return std::unexpected(std::string(id) + ": invalid Score choice");
+    }
+  }
+  return {};
 }
 
 std::expected<NativeText, std::string> BindTargetSummary(

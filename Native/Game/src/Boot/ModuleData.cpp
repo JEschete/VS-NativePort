@@ -1235,8 +1235,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"MENU/MENU8.PRG", 0x35B4, 416u, &VS::Menu::Rename::renderRenameMenuStrings,
      sizeof VS::Menu::Rename::
          renderRenameMenuStrings},  // G01396 _renderRenameMenuStrings
-    {"MENU/MENU9.PRG", 0x5D20, 68u, &VS::Menu::Score::menuText,
-     sizeof VS::Menu::Score::menuText},  // G01449 _menuText
     {"MENU/MENU9.PRG", 0x5EE4, 728u, &VS::Menu::Score::titleText,
      sizeof VS::Menu::Score::titleText},  // G01474 _titleText
     {"MENU/MENU9.PRG", 0x61BC, 1568u, &VS::Menu::Score::titleDescriptions,

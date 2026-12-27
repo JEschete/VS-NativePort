@@ -1,0 +1,33 @@
+#pragma once
+
+#include <array>
+#include <expected>
+#include <string>
+#include <string_view>
+
+#include "Content/StatusText.hpp"
+
+namespace VS::Content {
+inline constexpr std::string_view kScoreTextSource = "MENU/MENU9.PRG";
+// Overview and LeaveOverview select the first four pages; the last field
+// has no corresponding cursor position or page.
+inline constexpr auto kScoreChoices = std::to_array<std::string_view>({
+    "text.menu.score.choice.titles",
+    "text.menu.score.choice.statistics",
+    "text.menu.score.choice.record-time",
+    "text.menu.score.choice.encyclopedia",
+    "text.menu.score.choice.reserved",
+});
+
+[[nodiscard]] std::expected<void, std::string> ValidateScoreChoices(
+    const NativeTextCatalog& catalog);
+
+struct MenuTextSource {
+  std::string_view path;
+  std::expected<void, std::string> (*validate)(const NativeTextCatalog&);
+};
+inline constexpr auto kMenuTextSources = std::to_array<MenuTextSource>({
+    {kStatusTextSource, ValidateStatusText},
+    {kScoreTextSource, ValidateScoreChoices},
+});
+}  // namespace VS::Content

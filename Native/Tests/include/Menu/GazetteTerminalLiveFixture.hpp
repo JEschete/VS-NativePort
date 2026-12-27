@@ -146,7 +146,6 @@ class TerminalFixture
       throw std::runtime_error("terminal fixture requires idle disc owners");
     }
     for (const auto owner : ControlOwners()) saved_.Keep(owner);
-    ImportTable(score::menuText);
     const auto* root = std::getenv("VS_BESTIARY_DATA_ROOT");
     if (!content::DataStore::OpenShared(root != nullptr ? root
                                                         : R"(Native\data)")) {

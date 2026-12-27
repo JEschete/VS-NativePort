@@ -684,6 +684,9 @@
     <ClInclude Include="include\Content\MenuImages.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\MenuText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\ModelSoundSource.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
