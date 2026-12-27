@@ -121,7 +121,6 @@
 #include "Battle/StatusQueueLive.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Battle/TextBoxes.hpp"
 #include "Battle/ValueLabels.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"

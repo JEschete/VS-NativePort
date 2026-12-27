@@ -26,7 +26,6 @@
 #include "Battle/Sphere.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Battle/TextBoxes.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Core/Math/FixedPoint.hpp"
 #include "Core/RandomLive.hpp"
@@ -614,12 +613,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Battle::
          defenseAbilityActionIds},  // G00208
                                     // vs_battle_defenseAbilityOffsets
-    {"BATTLE/BATTLE.PRG", 0x835DC, sizeof VS::Battle::doorStrings,
-     &VS::Battle::doorStrings,
-     sizeof VS::Battle::doorStrings},  // G00209 D_800EBDDC
-    {"BATTLE/BATTLE.PRG", 0x83758, sizeof VS::Menu::kNotificationItemNames,
-     &VS::Menu::kNotificationItemNames,
-     sizeof VS::Menu::kNotificationItemNames},  // G00210 D_800EBF58
     {"BATTLE/BATTLE.PRG", 0x83A6C, sizeof VS::Core::interfaceRandomState,
      &VS::Core::interfaceRandomState,
      sizeof VS::Core::interfaceRandomState},  // G00213 _keystreamState

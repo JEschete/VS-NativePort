@@ -16,14 +16,9 @@ using VS::tests::notifications::Call;
 using VS::tests::notifications::World;
 
 void CheckShownBytes(const World& world, int kind) {
-  if (kind == 2) {
-    CHECK(world.storage[0] == 9);
-    CHECK(world.storage[1] == VS::Render::kTextTerminator);
-  } else {
-    constexpr std::array<std::uint8_t, 4> kPrefix{0xF8, 0, 0xFB, 4};
-    CHECK(std::ranges::equal(std::span(world.storage).first(4), kPrefix));
-    CHECK(world.storage[4] == (kind == 11 ? 0x25 : 0x33));
-  }
+  constexpr std::array<std::uint8_t, 4> kPrefix{0xF8, 0, 0xFB, 4};
+  CHECK(std::ranges::equal(std::span(world.storage).first(4), kPrefix));
+  CHECK(world.storage[4] == (kind == 11 ? 0x25 : 0x33));
 }
 }  // namespace
 
@@ -31,9 +26,8 @@ TEST_CASE(
     "F01379 publishes allocation and timer before formatted box callbacks",
     "[scene-notification][F01379]") {
   World world;
-  const auto kind = GENERATE(2, 11, 12);
-  const auto subject = kind == 2 ? 458 : 3;
-  REQUIRE(menu::ShowSceneNotification(world.state, world, kind, subject, 1) ==
+  const auto kind = GENERATE(11, 12);
+  REQUIRE(menu::ShowSceneNotification(world.state, world, kind, 3, 1) ==
           menu::SceneNotificationResult::kShown);
   CHECK(world.observed_buffer == world.storage.data());
   CHECK(world.observed_timer == 120);
@@ -46,12 +40,30 @@ TEST_CASE(
   CheckShownBytes(world, kind);
 }
 
+TEST_CASE("An owned lock notice polls and dismisses without a heap payload",
+          "[scene-notification][notification-items]") {
+  World world;
+  REQUIRE(menu::ShowSceneNotification(world.state, world, 2, 458, 1) ==
+          menu::SceneNotificationResult::kShown);
+  CHECK(world.state.timer == 120);
+  CHECK(menu::ShowSceneNotification(world.state, world, 11, 0, 1) ==
+        menu::SceneNotificationResult::kAlreadyActive);
+  CHECK(menu::IsSceneNotificationPending(world.state, world, 2) == 1);
+  world.done = true;
+  world.state.timer = 2;
+  CHECK(menu::IsSceneNotificationPending(world.state, world, 2) == 0);
+  menu::ReleaseSceneNotification(world.state, world);
+  menu::ReleaseSceneNotification(world.state, world);
+  CHECK(world.calls == std::vector{Call::kSet, Call::kDismiss});
+  CHECK_FALSE(world.state.native);
+}
+
 TEST_CASE(
     "F01379 narrows the timed argument before deciding to restart its timer",
     "[scene-notification][F01379]") {
   World world;
   world.state.timer = 77;
-  REQUIRE(menu::ShowSceneNotification(world.state, world, 0, 0, 256) ==
+  REQUIRE(menu::ShowSceneNotification(world.state, world, 11, 0, 256) ==
           menu::SceneNotificationResult::kShown);
   CHECK(world.state.timed == 0);
   CHECK(world.observed_timed == 0);
@@ -65,7 +77,7 @@ TEST_CASE("F01379 refuses busy or invalid messages before allocating",
   const int failure = GENERATE(0, 1, 2, 3);
   if (failure == 0) world.state.buffer = world.storage;
   if (failure == 1) world.format_allowed = false;
-  const auto kind = failure == 2 ? -1 : 0;
+  const auto kind = failure == 2 ? -1 : 11;
   const auto subject = failure == 3 ? 100 : 0;
   const auto expected = failure == 0
                             ? menu::SceneNotificationResult::kAlreadyActive
@@ -80,7 +92,7 @@ TEST_CASE("F01379 releases a short allocation without initializing the box",
           "[scene-notification][F01379]") {
   World world;
   world.allocation_bytes = GENERATE(0U, 111U);
-  CHECK(menu::ShowSceneNotification(world.state, world, 0, 0, 1) ==
+  CHECK(menu::ShowSceneNotification(world.state, world, 11, 0, 1) ==
         menu::SceneNotificationResult::kAllocationFailed);
   std::vector expected{Call::kAllocate};
   if (world.allocation_bytes != 0) expected.push_back(Call::kFree);
@@ -92,17 +104,17 @@ TEST_CASE("F01379 releases a short allocation without initializing the box",
 TEST_CASE("F01379 bounds complete formatted text including its optional prefix",
           "[scene-notification][F01379]") {
   World world;
-  const bool prefixed = GENERATE(false, true);
+  const int kind = GENERATE(11, 12);
   const bool overflow = GENERATE(false, true);
   std::array<std::uint8_t, menu::kSceneNotificationBytes + 1> name{};
   name.fill(1);
-  const std::size_t length = (prefixed ? 107U : 112U) + (overflow ? 1U : 0U);
+  const std::size_t length = 107U + (overflow ? 1U : 0U);
   name[length - 1] = VS::Render::kTextTerminator;
   world.action_name_override = std::span(name).first(length);
   const auto expected = overflow ? menu::SceneNotificationResult::kInvalidText
                                  : menu::SceneNotificationResult::kShown;
-  CHECK(menu::ShowSceneNotification(world.state, world, prefixed ? 11 : 0, 0,
-                                    0) == expected);
+  CHECK(menu::ShowSceneNotification(world.state, world, kind, 0, 0) ==
+        expected);
   CHECK(world.calls.empty() == overflow);
   CHECK(world.state.buffer.empty() == overflow);
   if (!overflow) {
@@ -114,10 +126,11 @@ TEST_CASE("F01379 unwinds a refused formatter without publishing dangling text",
           "[scene-notification][F01379]") {
   World world;
   world.format_succeeds = false;
-  CHECK(menu::ShowSceneNotification(world.state, world, 0, 0, 1) ==
+  CHECK(menu::ShowSceneNotification(world.state, world, 11, 0, 1) ==
         menu::SceneNotificationResult::kFormattingFailed);
-  const std::vector expected{Call::kAllocate, Call::kInit,    Call::kBind,
-                             Call::kFormat,   Call::kDismiss, Call::kFree};
+  const std::vector expected{Call::kAllocate, Call::kInit,   Call::kBind,
+                             Call::kShape,    Call::kFormat, Call::kDismiss,
+                             Call::kFree};
   CHECK(world.calls == expected);
   CHECK(world.state.buffer.empty());
   CHECK(world.released_buffer == world.storage.data());

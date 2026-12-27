@@ -6,9 +6,16 @@
 #include <string>
 #include <string_view>
 
+namespace VS::Battle {
+struct NoticePages;
+}
+
 namespace VS::Menu {
 struct TextBoxState;
 
+void StartLiveNotice(Battle::NoticePages pages, bool targeting);
+void BindLiveNotice(Battle::NoticePages pages, bool targeting);
+[[nodiscard]] const Battle::NoticePages* LiveSceneNotice();
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationItem(
     std::span<const std::uint8_t> message, std::string_view definition);
 void ClearLiveInformationItem();

@@ -27,9 +27,6 @@ struct World final : Menu::SceneNotificationHost {
   Menu::SceneNotificationState state;
   std::array<std::uint8_t, Menu::kSceneNotificationBytes> storage{};
   std::array<std::uint8_t, 3> action_name{7, 8, Render::kTextTerminator};
-  std::array<std::uint8_t, 2> item_name{9, Render::kTextTerminator};
-  std::array<std::uint8_t, 3> ordinary{Render::kTextPrintString, 0,
-                                       Render::kTextTerminator};
   std::array<std::uint8_t, 4> action_message{0x25, Render::kTextPrintString, 0,
                                              Render::kTextTerminator};
   std::array<std::uint8_t, 4> spell_message{0x33, Render::kTextPrintString, 0,
@@ -55,15 +52,10 @@ struct World final : Menu::SceneNotificationHost {
     return Menu::SceneNotificationAction{
         action_name_override.value_or(action_name), 2};
   }
-  std::optional<Menu::SceneNotificationText> ItemName(
-      std::int32_t subject) const override {
-    if (subject != 458) return std::nullopt;
-    return item_name;
-  }
-  std::optional<Menu::SceneNotificationText> NotificationText(
-      std::int32_t kind) const override {
-    if (kind < 0 || kind >= 11) return std::nullopt;
-    return ordinary;
+  bool ShowNotice(std::int32_t kind, std::int32_t subject) override {
+    if (kind != 2 || subject != 458) return false;
+    calls.push_back(Call::kSet);
+    return true;
   }
   std::optional<Menu::SceneNotificationText> ActionText(
       std::uint8_t type) const override {

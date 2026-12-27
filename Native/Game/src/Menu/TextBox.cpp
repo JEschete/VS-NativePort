@@ -16,7 +16,7 @@ std::int32_t* sceneNotificationBuffer;
 
 // decomp: D_800EBF58 (src/BATTLE/BATTLE.PRG/5BF94.c:391); contents: module
 // image (ModuleData.cpp).
-NotificationItemNames kNotificationItemNames;
+// Replaced by the shared catalog in Battle/TextBoxes.cpp.
 
 // decomp: D_800EC2D8 (src/BATTLE/BATTLE.PRG/5BF94.c:396); contents: module
 // image (ModuleData.cpp).

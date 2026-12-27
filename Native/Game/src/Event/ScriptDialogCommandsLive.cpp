@@ -14,7 +14,6 @@
 #include <string>
 
 #include "Battle/TargetingState.hpp"
-#include "Battle/TextBoxes.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Event/ScriptActorCommandsLive.hpp"
 #include "Event/ScriptDialogCommands.hpp"

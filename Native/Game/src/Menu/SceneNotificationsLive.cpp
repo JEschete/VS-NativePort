@@ -5,14 +5,15 @@
 #include <cinttypes>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
+#include "Content/BattleNotices.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -20,11 +21,11 @@
 #include "Menu/SceneNotifications.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "State/Timers.hpp"
 
-namespace battle_door_strings = VS::Content::text::battle_prg::door_strings;
 namespace battle_menu_strings = VS::Content::text::battle_prg::menu_strings;
 
 namespace VS::Menu {
@@ -32,13 +33,9 @@ namespace {
 constexpr int kNotificationBox = 7;
 constexpr int kNotificationLayout = 0x304;
 constexpr int kNotificationLines = 3;
-constexpr std::int32_t kFirstNotificationItem = 0x1CA;
 constexpr std::size_t kActionTextStart = 22;
 constexpr std::size_t kActionTextCount{
     battle_menu_strings::index::kSpellMastered - kActionTextStart,
-};
-constexpr std::int32_t kNotificationCount{
-    battle_door_strings::index::kDoorLocked + 1,
 };
 std::uint64_t refusedNotifications = 0;
 
@@ -58,6 +55,7 @@ void Publish(const SceneNotificationState& state) {
 }
 
 bool Load(SceneNotificationState& state) {
+  state.native = LiveSceneNotice() != nullptr;
   state.timer = sceneNotificationTimer;
   state.timed = sceneNotificationTimed;
   if (sceneNotificationBuffer == nullptr) return true;
@@ -70,16 +68,6 @@ bool Load(SceneNotificationState& state) {
   state.buffer = {reinterpret_cast<std::uint8_t*>(sceneNotificationBuffer),
                   kSceneNotificationBytes};
   return true;
-}
-
-template <typename T, std::size_t N>
-SceneNotificationText Bytes(const T (&text)[N]) {
-  return {reinterpret_cast<const std::uint8_t*>(text), sizeof text};
-}
-
-template <typename T, std::size_t N>
-SceneNotificationText Bytes(const std::array<T, N>& text) {
-  return {reinterpret_cast<const std::uint8_t*>(text.data()), sizeof text};
 }
 
 std::optional<SceneNotificationText> TextAt(
@@ -102,23 +90,20 @@ class LiveHost final : public SceneNotificationHost {
         {reinterpret_cast<const std::uint8_t*>(name->data()), name->size()},
         rule->kind};
   }
-  std::optional<SceneNotificationText> ItemName(
-      std::int32_t subject) const override {
-    const auto row =
-        static_cast<std::int64_t>(subject) - kFirstNotificationItem;
-    if (row < 0 ||
-        row >= static_cast<std::int64_t>(std::size(kNotificationItemNames))) {
-      return std::nullopt;
+  bool ShowNotice(std::int32_t kind, std::int32_t subject) override {
+    if (kind < 0 ||
+        static_cast<std::size_t>(kind) >= Content::kBattleNotices.size()) {
+      return false;
     }
-    const auto name =
-        Bytes(kNotificationItemNames.at(static_cast<std::size_t>(row)));
-    if (!Render::EncodedTextBytes(name, {})) return std::nullopt;
-    return name;
-  }
-  std::optional<SceneNotificationText> NotificationText(
-      std::int32_t kind) const override {
-    if (kind < 0 || kind >= kNotificationCount) return std::nullopt;
-    return TextAt(VS::Battle::doorStrings, VS::Battle::doorStrings[kind]);
+    const auto role =
+        Content::kBattleNotices.at(static_cast<std::size_t>(kind)).role;
+    auto pages = Battle::LiveBattleNotice(role, subject);
+    if (!pages) {
+      Core::Warnf("menu", "Battle notice: %s", pages.error().c_str());
+      return false;
+    }
+    StartLiveNotice(std::move(*pages), false);
+    return true;
   }
   std::optional<SceneNotificationText> ActionText(
       std::uint8_t type) const override {
@@ -202,7 +187,7 @@ const char* RefusalReason(SceneNotificationResult result) {
     case SceneNotificationResult::kAlreadyActive:
       return "another notification still owns the box";
     case SceneNotificationResult::kInvalidText:
-      return "source, subject or expanded text exceeds its bounded storage";
+      return "invalid source, subject or message layout";
     case SceneNotificationResult::kAllocationFailed:
       return "the game heap could not supply the notification payload";
     case SceneNotificationResult::kFormattingFailed:

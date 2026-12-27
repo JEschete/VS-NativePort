@@ -18,6 +18,7 @@ struct SceneNotificationState {
   std::span<std::uint8_t> buffer;
   std::uint8_t timer = 0;
   std::uint8_t timed = 0;
+  bool native = false;
 };
 
 class SceneNotificationHost {
@@ -25,10 +26,8 @@ class SceneNotificationHost {
   virtual ~SceneNotificationHost() = default;
   [[nodiscard]] virtual std::optional<SceneNotificationAction> Action(
       std::int32_t index) const = 0;
-  [[nodiscard]] virtual std::optional<SceneNotificationText> ItemName(
-      std::int32_t subject) const = 0;
-  [[nodiscard]] virtual std::optional<SceneNotificationText> NotificationText(
-      std::int32_t kind) const = 0;
+  [[nodiscard]] virtual bool ShowNotice(std::int32_t kind,
+                                        std::int32_t subject) = 0;
   [[nodiscard]] virtual std::optional<SceneNotificationText> ActionText(
       std::uint8_t type) const = 0;
   [[nodiscard]] virtual std::optional<SceneNotificationText> SpellMasteredText()

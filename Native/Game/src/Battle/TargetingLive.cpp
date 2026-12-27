@@ -76,6 +76,7 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -103,7 +104,6 @@ constexpr int kCommandLimbByteRange = 256;
 // The text box the target list describes its targets in.
 constexpr int kInformationTextBox = 7;
 // The frame of the "no targets" message.
-constexpr int kNoTargetsFrameShape = 1;
 // Battle_CollectEnvironmentActionTargets collected moving platform points into
 // a stack buffer of this many points.
 constexpr std::size_t kPlatformPointLimit = 4;
@@ -1161,17 +1161,13 @@ class LiveTargetSelectionHost final : public battle::TargetSelectionHost {
     VS::Menu::InitLiveInformationTextBox(VS::Menu::InformationHeader::kNone);
   }
   void ShowNoTargetsMessage() override {
-    const int offset = battle::doorStrings[0];
-    if (!InRange(battle::doorStrings, offset)) {
-      VS::Core::LogError("battle.targeting", "no-targets text {} is unknown",
-                         offset);
+    auto pages =
+        battle::LiveBattleNotice(VS::Content::BattleNotice::kNoTargets, 0);
+    if (!pages) {
+      VS::Core::LogError("battle.targeting", "{}", pages.error());
       return;
     }
-    VS::Menu::textBoxes[kInformationTextBox].flags.frame_shape =
-        kNoTargetsFrameShape;
-    VS::Menu::SetLiveTextBoxText(
-        kInformationTextBox,
-        reinterpret_cast<char*>(&battle::doorStrings[offset]));
+    VS::Menu::StartLiveNotice(std::move(*pages), true);
   }
   void SetContextText(int slot, battle::TargetText text) override {
     if (!InRange(VS::Battle::stringContext.strings, slot)) {

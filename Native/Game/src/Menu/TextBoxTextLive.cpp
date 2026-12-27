@@ -17,6 +17,7 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Battle/TextBoxes.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
@@ -53,6 +54,8 @@ struct InformationItem {
   std::string help_id;
   std::vector<std::uint8_t> detail;
   std::optional<Render::TextLayout> help;
+  std::optional<Battle::NoticePages> notice;
+  bool targeting = false;
 };
 
 void ReportTextBox(const TextBoxState* box, const char* problem) {
@@ -130,6 +133,18 @@ std::uint64_t RefusedLiveTextBoxCount() noexcept { return textBoxProblems; }
 
 void ClearLiveInformationItem() {
   Framework::ProgramState<InformationItem>() = {};
+}
+
+void BindLiveNotice(Battle::NoticePages pages, bool targeting) {
+  ClearLiveInformationItem();
+  auto& current = Framework::ProgramState<InformationItem>();
+  current.notice = std::move(pages);
+  current.targeting = targeting;
+}
+
+const Battle::NoticePages* LiveSceneNotice() {
+  const auto& current = Framework::ProgramState<InformationItem>();
+  return current.notice && !current.targeting ? &*current.notice : nullptr;
 }
 
 std::expected<void, std::string> BindLiveInformationHelp(
@@ -223,10 +238,16 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
     return;
   }
   Render::TextBoxText view = ViewOf(*box);
+  Battle::NoticePages* notice = nullptr;
   if (box == &std::span(textBoxes)[kInformationTextBox]) {
-    const auto& current = Framework::ProgramState<InformationItem>();
+    auto& current = Framework::ProgramState<InformationItem>();
     view.item_name = current.glyphs;
     if (current.help) view.instant_text = &*current.help;
+    if (current.notice) {
+      notice = &*current.notice;
+      view.instant_text = &notice->current;
+      view.wait_for_page = notice->next.has_value();
+    }
   }
   const Render::TextBoxInput input{
       .confirm_pressed =
@@ -240,6 +261,10 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
   }
   const Render::ProgressiveTextResult& result = *drawn;
   StoreProgress(*box, view);
+  if (result.advance_instant_page && notice && notice->next) {
+    notice->current = std::move(*notice->next);
+    notice->next.reset();
+  }
   if (result.next_page) {
     if (char* const page = PageStart(*box, *result.next_page)) {
       box->text = page;

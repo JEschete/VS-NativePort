@@ -1,8 +1,7 @@
 #pragma once
 // BATTLE.PRG's live text boxes, their selection, their ordering tables and the
 // scene notification state (src/BATTLE/BATTLE.PRG/5BF94.c).
-// TextBoxStateLive.cpp reads and writes the boxes; ModuleData.cpp fills the two
-// tables from the module image.
+// TextBoxStateLive.cpp reads and writes the boxes.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,19 +13,12 @@
 #include "Menu/TextBoxUpdate.hpp"
 
 namespace VS::Menu {
-// Each original subject occupies two 12-byte half-rows. The next word
-// after item 489 belongs to the puzzle timer.
-inline constexpr std::size_t kNoticeItemCount = 32;
-inline constexpr std::size_t kNotificationItemNameBytes = 24;
-using ItemNoticeName = std::array<char, kNotificationItemNameBytes>;
-using NotificationItemNames = std::array<ItemNoticeName, kNoticeItemCount>;
-
 // decomp: D_800EB9D8 (src/BATTLE/BATTLE.PRG/5BF94.c:364): the scene
 // notification's heap text, null while none is shown.
 extern std::int32_t* sceneNotificationBuffer;
 // decomp: D_800EBF58 (src/BATTLE/BATTLE.PRG/5BF94.c:391): every second row
 // names an item from 0x1CA.
-extern NotificationItemNames kNotificationItemNames;
+// Lock subjects now resolve through the item catalog.
 // decomp: D_800EC2D8 (src/BATTLE/BATTLE.PRG/5BF94.c:396): each information
 // header sprite's texture word.
 extern std::uint32_t kInformationHeaderSpriteWords[kInformationHeaderCount];

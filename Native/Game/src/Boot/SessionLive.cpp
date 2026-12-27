@@ -61,6 +61,7 @@
 #include "Menu/MapTerminalLive.hpp"
 #include "Menu/SceneNotificationsLive.hpp"
 #include "Menu/TextBox.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/DisplayControlLive.hpp"
@@ -116,6 +117,7 @@ void CleanupMenuOwners() {
                      "scene-notification cleanup refused before session reset");
     std::abort();
   }
+  Menu::ClearLiveInformationItem();
   if (!Menu::Framework::CleanupLiveActorPreviewOwnedState()) {
     VS::Core::Errorf("boot",
                      "actor-preview cleanup refused before session reset");

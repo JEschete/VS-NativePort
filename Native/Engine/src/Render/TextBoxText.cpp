@@ -218,7 +218,20 @@ class ProgressiveTextDrawer {
     box_.done = false;
     if (box_.instant_text) {
       DrawInstantText(*box_.instant_text);
-      Terminate();
+      if (box_.wait_for_page) {
+        if (!box_.instant_text->glyphs.empty()) {
+          const auto& last = box_.instant_text->glyphs.back();
+          x_ += static_cast<int>(last.x) + last.source.advance;
+          y_ += static_cast<int>(last.y);
+        }
+        Confirm();
+        if (!stopped_) {
+          result_.advance_instant_page = true;
+          box_.speed = 1;
+        }
+      } else {
+        Terminate();
+      }
       Finish();
       return result_;
     }

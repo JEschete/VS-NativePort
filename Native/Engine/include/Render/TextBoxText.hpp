@@ -71,6 +71,7 @@ struct TextBoxText {
   // Instant information prompts can bind a name without an encoded string slot.
   std::span<const InlineTextGlyph> item_name{};
   const TextLayout* instant_text = nullptr;
+  bool wait_for_page = false;
 };
 
 // What the progressive drawer reads from the frame.
@@ -97,6 +98,7 @@ struct ProgressiveTextResult {
   int missing_strings = 0;
   // Drawing stopped at kMaxProgressiveTextSteps.
   bool overran = false;
+  bool advance_instant_page = false;
 };
 
 // BATTLE.PRG _printVariableWidthFont (5BF94.c:1706): reveals up to

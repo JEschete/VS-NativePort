@@ -7,6 +7,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +19,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Event/ScriptVmLiveState.hpp"
@@ -27,9 +29,12 @@
 #include "Menu/SceneNotifications.hpp"
 #include "Menu/SceneNotificationsLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Menu/TextBoxUpdate.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
+#include "Render/EncodedTextLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
@@ -41,7 +46,6 @@ using equipment_detail_tests::ArrayRestore;
 using equipment_detail_tests::ValueRestore;
 constexpr std::size_t kAction = 24;
 constexpr std::int32_t kFirstItem = 0x1CA;
-constexpr std::size_t kNotificationText = 32;
 constexpr std::size_t kActionText = 100;
 constexpr std::size_t kSpellText = 224;
 constexpr std::size_t kActionType = 2;
@@ -56,11 +60,8 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
   ValueRestore<int*> saved_buffer{menu::sceneNotificationBuffer};
   ValueRestore<std::uint8_t> saved_timer{menu::sceneNotificationTimer};
   ValueRestore<std::uint8_t> saved_timed{menu::sceneNotificationTimed};
-  ArrayRestore<std::uint16_t, std::size(VS::Battle::doorStrings)> saved_door{
-      VS::Battle::doorStrings};
   ArrayRestore<std::uint16_t, std::size(VS::Menu::menuStrings)> saved_menu{
       VS::Menu::menuStrings};
-  game_clear_live_tests::SavedGlobals<menu::kNotificationItemNames> saved_items;
   text_box_tests::LiveUpdateRestore saved_update;
 
   NotificationFixture() {
@@ -69,18 +70,12 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
     menu::sceneNotificationTimed = 0;
     VS::Battle::stringContext = {};
     std::ranges::fill(menu::textBoxes, menu::TextBoxState{});
-    std::ranges::fill(VS::Battle::doorStrings, std::uint16_t{0});
     std::ranges::fill(VS::Menu::menuStrings, std::uint16_t{0});
-    VS::Battle::doorStrings[1] = kNotificationText;
-    SetTemplate(VS::Battle::doorStrings, kNotificationText);
     VS::Menu::menuStrings[kActionTextIndex] = kActionText;
     SetTemplate(VS::Menu::menuStrings, kActionText);
     SetTemplate(VS::Menu::menuStrings, kSpellText);
     actions.definitions.actions[kAction].kind = kActionType;
     actions.Publish();
-    menu::kNotificationItemNames[0][0] = 7;
-    menu::kNotificationItemNames[0][1] = 8;
-    menu::kNotificationItemNames[0][2] = kEnd;
     menu::SessionTextBoxOrdering().Begin(0);
     VS::State::tickSpeed = 2;
     VS::Battle::lowerScreenUiState = 0;
@@ -157,44 +152,40 @@ TEST_CASE("Live action notices name native-only actions past the legacy table",
 }
 
 namespace {
-void LoadNoticeTables() {
-  const auto program =
-      VS::test_support::ReadTestFile(std::filesystem::path("Native") / "data" /
-                                     "disc" / "BATTLE" / "BATTLE.PRG");
-  const std::vector<unsigned char> bytes(program.begin(), program.end());
-  const auto entries = VS::Content::ModuleDataEntries();
-  for (auto* target : {static_cast<void*>(&VS::Battle::doorStrings),
-                       static_cast<void*>(&menu::kNotificationItemNames)}) {
-    const auto owner = std::ranges::find(entries, target,
-                                         &VS::Content::ModuleDataEntry::target);
-    if (owner == entries.end() ||
-        !VS::Content::CopyModuleDataEntry(*owner, bytes)) {
-      FAIL("missing bounded scene notification table");
+void CheckSubject(const VS::Render::TextLayout& page,
+                  std::span<const std::byte> name) {
+  std::vector<std::uint32_t> cells;
+  for (std::size_t i = 0; i < name.size(); ++i) {
+    const auto code = std::to_integer<std::uint8_t>(name[i]);
+    if (code == VS::Render::kTextSpacing) {
+      ++i;
+    } else if (code != VS::Render::kTextSpaceGlyph) {
+      cells.push_back(code);
     }
   }
+  REQUIRE_FALSE(cells.empty());
+  CHECK_FALSE(std::ranges::search(page.glyphs, cells, {},
+                                  VS::Render::VariableLayoutCell)
+                  .empty());
 }
 
-void CheckItemNotice(NotificationFixture& fixture, int kind, int item,
-                     std::span<const std::byte> name) {
+void CheckItemNotice(int kind, int item, std::span<const std::byte> name) {
   INFO("item " << item << " kind " << kind);
   const auto before = menu::RefusedLiveSceneNotificationCount();
   menu::ShowLiveSceneNotification(kind, item, 1);
-  REQUIRE(menu::sceneNotificationBuffer != nullptr);
+  const auto* pages = menu::LiveSceneNotice();
+  if (!pages) FAIL("missing native notice");
+  CHECK(menu::sceneNotificationBuffer == nullptr);
   CHECK(menu::RefusedLiveSceneNotificationCount() == before);
-  const auto buffer = std::as_bytes(fixture.Buffer());
-  const auto end = std::ranges::find(buffer, std::byte{0xE7});
-  REQUIRE(end != buffer.end());
-  const auto first =
-      std::ranges::search(buffer.begin(), end, name.begin(), name.end());
-  REQUIRE(!first.empty());
+  CheckSubject(pages->current, name);
+  CHECK(pages->next.has_value() == (kind == 9));
   if (kind == 9) {
-    const auto second =
-        std::ranges::search(first.end(), end, name.begin(), name.end());
-    CHECK_FALSE(second.empty());
+    if (!pages->next) FAIL("missing second sigil page");
+    CheckSubject(*pages->next, name);
   }
   CHECK(menu::sceneNotificationTimer == 120);
   menu::ReleaseLiveSceneNotification();
-  CHECK(menu::sceneNotificationBuffer == nullptr);
+  CHECK(menu::LiveSceneNotice() == nullptr);
   CHECK(menu::ReadLiveTextBox(kFirstBox).text == nullptr);
 }
 }  // namespace
@@ -202,11 +193,18 @@ void CheckItemNotice(NotificationFixture& fixture, int kind, int item,
 TEST_CASE("Live key and sigil notices retain all 32 complete original subjects",
           "[scene-notifications-live][notification-items][extract]") {
   NotificationFixture fixture;
-  LoadNoticeTables();
+  VS::Content::DataStore::ScopedOverride restore;
+  const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
+  if (!opened) FAIL(opened.error());
   const auto book =
       VS::test_support::ReadTestFile(std::filesystem::path("Native") / "data" /
                                      "disc" / "MENU" / "ITEMNAME.BIN");
   constexpr std::size_t kSlotBytes = 24;
+  const auto battle =
+      VS::test_support::ReadTestFile(std::filesystem::path("Native") / "data" /
+                                     "disc" / "BATTLE" / "BATTLE.PRG");
+  CHECK(battle.substr(0x83758, 32 * kSlotBytes) ==
+        book.substr(kFirstItem * kSlotBytes, 32 * kSlotBytes));
   for (int item = kFirstItem; item < kFirstItem + 32; ++item) {
     const auto slot =
         std::as_bytes(std::span(book))
@@ -216,26 +214,22 @@ TEST_CASE("Live key and sigil notices retain all 32 complete original subjects",
     if (!decoded || decoded->consumed < 2) FAIL("invalid original item name");
     const auto name = slot.first(decoded->consumed - 1);
     const bool sigil = item >= 466;
-    CheckItemNotice(fixture, sigil ? 8 : 6, item, name);
-    CheckItemNotice(fixture, sigil ? 9 : 7, item, name);
+    CheckItemNotice(sigil ? 8 : 6, item, name);
+    CheckItemNotice(sigil ? 9 : 7, item, name);
   }
 }
 
 TEST_CASE("Live item notices refuse adjacent data and unterminated subjects",
-          "[scene-notifications-live][notification-items]") {
+          "[scene-notifications-live][notification-items][extract]") {
   NotificationFixture fixture;
-  auto item = kFirstItem;
-  SECTION("first address after the final subject") {
-    item += 32;
-    VS::Battle::doorStrings[kNotificationText] = 0xE701;
-  }
-  SECTION("no terminator before the next subject") {
-    std::ranges::fill(menu::kNotificationItemNames[0], char{1});
-    menu::kNotificationItemNames[1][0] = kEnd;
-  }
+  VS::Content::DataStore::ScopedOverride restore;
+  const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
+  if (!opened) FAIL(opened.error());
+  const std::array<std::byte, 24> broken{};
+  CHECK_FALSE(VS::Content::DecodeGameText(broken, "unterminated subject"));
   const auto previous = menu::ReadLiveTextBox(kFirstBox);
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
-  menu::ShowLiveSceneNotification(1, item, 1);
+  menu::ShowLiveSceneNotification(8, kFirstItem + 32, 1);
   CHECK(menu::RefusedLiveSceneNotificationCount() == refusals + 1);
   CHECK(menu::sceneNotificationBuffer == nullptr);
   CHECK(menu::ReadLiveTextBox(kFirstBox) == previous);
@@ -243,14 +237,15 @@ TEST_CASE("Live item notices refuse adjacent data and unterminated subjects",
 }
 
 TEST_CASE("Live item notices do not index the smaller action table",
-          "[scene-notifications-live][F01379]") {
+          "[scene-notifications-live][F01379][notification-items][extract]") {
   NotificationFixture fixture;
-  menu::ShowLiveSceneNotification(1, kFirstItem, 256);
-  const auto bytes = fixture.Buffer();
-  const std::array<std::uint8_t, 4> expected{7, 8, 0xE7, 4};
-  CHECK(std::ranges::equal(bytes.first(expected.size()), expected));
-  CHECK(VS::Battle::stringContext.strings[0] ==
-        menu::kNotificationItemNames[0].data());
+  VS::Content::DataStore::ScopedOverride restore;
+  const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
+  if (!opened) FAIL(opened.error());
+  menu::ShowLiveSceneNotification(2, kFirstItem, 256);
+  CHECK(menu::LiveSceneNotice() != nullptr);
+  CHECK(menu::sceneNotificationBuffer == nullptr);
+  CHECK(VS::Battle::stringContext.strings[0] == nullptr);
   CHECK(menu::sceneNotificationTimed == 0);
   CHECK(menu::sceneNotificationTimer == 77);
 }
@@ -269,10 +264,12 @@ TEST_CASE("Live notification rejects invalid and oversized text before opening",
   } else if (failure == 2) {
     subject += 33;
   } else {
+    kind = 11;
+    subject = kAction;
     constexpr std::size_t kLongTextWords = 60;
-    std::fill_n(VS::Battle::doorStrings + kNotificationText, kLongTextWords,
+    std::fill_n(menu::menuStrings + kActionText, kLongTextWords,
                 std::uint16_t{0x0101});
-    VS::Battle::doorStrings[kNotificationText + kLongTextWords] = 0x00E7;
+    menu::menuStrings[kActionText + kLongTextWords] = 0x00E7;
   }
   const auto box = menu::ReadLiveTextBox(kFirstBox);
   const auto refusals = menu::RefusedLiveSceneNotificationCount();
@@ -295,6 +292,61 @@ TEST_CASE("A busy notification retains its original allocation and text",
   CHECK(menu::sceneNotificationBuffer == owner);
   CHECK(std::ranges::equal(fixture.Buffer(), text));
   CHECK(menu::RefusedLiveSceneNotificationCount() == refusals + 1);
+}
+
+TEST_CASE(
+    "Long native notice pages survive catalog release and box replacement",
+    "[scene-notifications-live][notification-items]") {
+  NotificationFixture fixture;
+  VS::Content::NativeTextCatalog catalog;
+  using VS::Content::BattleNotice;
+  const auto text = [](const std::string& value) {
+    auto parsed = VS::Content::ParseNativeText(value, "test.notice");
+    if (!parsed) throw std::runtime_error(parsed.error());
+    return std::move(*parsed);
+  };
+  catalog.strings["text.battle.notice.door.sigil-unlocked"] =
+      text(std::string(115, 'A') + " {value:item}");
+  catalog.strings["text.battle.notice.door.sigil-consumed"] =
+      text("{value:item}");
+  auto pages = VS::Battle::LayoutBattleNotice(
+      catalog, BattleNotice::kDoorSigilUnlocked, text("Seal"),
+      VS::Render::LiveVariableFontGlyphWidths());
+  if (!pages) FAIL(pages.error());
+  menu::StartLiveNotice(std::move(*pages), false);
+  catalog.strings.clear();
+  const auto* owner = menu::LiveSceneNotice();
+  if (!owner || !owner->next) FAIL("missing owned pages");
+  CHECK(owner->current.glyphs.size() == 119);
+  CHECK(owner->next->glyphs.size() == 4);
+  CHECK(menu::ReadLiveTextBox(kFirstBox).line_count > 3);
+  std::array<char, 2> replacement{9, kEnd};
+  menu::SetLiveTextBoxText(kFirstBox, replacement.data());
+  CHECK(menu::LiveSceneNotice() == nullptr);
+  CHECK(menu::IsLiveSceneNotificationPending() == 0);
+}
+
+TEST_CASE(
+    "No-target text keeps its vertical inset and never owns a scene timer",
+    "[scene-notifications-live][notification-items]") {
+  NotificationFixture fixture;
+  VS::Content::NativeTextCatalog catalog;
+  auto text =
+      VS::Content::ParseNativeText(std::string(160, 'A'), "test.notice");
+  if (!text) FAIL(text.error());
+  catalog.strings["text.battle.notice.no-targets"] = std::move(*text);
+  auto pages = VS::Battle::LayoutBattleNotice(
+      catalog, VS::Content::BattleNotice::kNoTargets, {},
+      VS::Render::LiveVariableFontGlyphWidths());
+  if (!pages) FAIL(pages.error());
+  REQUIRE(pages->current.glyphs.size() == 160);
+  CHECK(pages->current.glyphs.front().y == 7);
+  menu::StartLiveNotice(std::move(*pages), true);
+  const auto box = menu::ReadLiveTextBox(kFirstBox);
+  CHECK(box.flags.frame_shape == 1);
+  CHECK(box.y_indent < 190);
+  CHECK(menu::IsLiveSceneNotificationPending() == 0);
+  menu::DismissLiveTextBox(kFirstBox);
 }
 
 TEST_CASE("Live notification polling waits for the box then narrows its timer",

@@ -32,7 +32,6 @@
 #include "Battle/Hud.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Battle/TextBoxes.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
@@ -1227,6 +1226,7 @@ class LiveHost final : public Host {
     VS::Battle::battleModeIndicatorStep = 0;
     VS::Battle::statusIconCarousel.word = VS::Battle::kStatusIconCarouselIdle;
     sceneNotificationBuffer = nullptr;
+    ClearLiveInformationItem();
     VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
     VS::Battle::actionSelection = &frameworkState.action_selection;
     textBoxes[0] = TextBoxState{};

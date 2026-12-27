@@ -604,6 +604,28 @@ TEST_CASE("Native item help draws both lines and retires on text replacement",
   CHECK(fixture.Glyphs() == std::vector<std::uint32_t>{3});
 }
 
+TEST_CASE("Instant notice confirmation waits for input before advancing once",
+          "[render-font][notification-items]") {
+  ProgressiveFixture fixture;
+  const auto layout = ItemHelpLayout(fixture);
+  fixture.box.kind = 4;
+  fixture.box.speed = 1;
+  fixture.box.instant_text = &layout;
+  fixture.box.wait_for_page = true;
+  CHECK_FALSE(fixture.Draw({}).advance_instant_page);
+  CHECK_FALSE(fixture.box.done);
+  CHECK(fixture.queue.packets.at(3).at(Render::kSpritePositionWord) ==
+        Position(46, 63));
+  fixture.input.confirm_pressed = true;
+  CHECK_FALSE(fixture.Draw({}).advance_instant_page);
+  fixture.input.confirm_pressed = false;
+  CHECK(fixture.Draw({}).advance_instant_page);
+  CHECK(fixture.box.speed == 1);
+  fixture.box.wait_for_page = false;
+  CHECK_FALSE(fixture.Draw({}).advance_instant_page);
+  CHECK(fixture.box.done);
+}
+
 TEST_CASE("Progressive text prints unset and out-of-range strings empty",
           "[render-font]") {
   ProgressiveFixture missing;

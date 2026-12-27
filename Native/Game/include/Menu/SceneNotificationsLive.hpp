@@ -3,8 +3,7 @@
 #include <cstdint>
 
 namespace VS::Menu {
-// Original BATTLE.PRG scene-message entries, with a checked game-heap owner
-// and formatting bounded by its 112-byte payload.
+// Lock messages own catalog layouts; action notices still own heap text.
 void ShowLiveSceneNotification(std::int32_t kind, std::int32_t subject,
                                std::int32_t timed);
 std::int32_t IsLiveSceneNotificationPending();

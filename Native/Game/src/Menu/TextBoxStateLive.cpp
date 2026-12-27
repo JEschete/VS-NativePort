@@ -12,8 +12,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Actors/TextureAnimationLive.hpp"
+#include "Battle/TextBoxes.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/Sounds.hpp"
@@ -160,6 +162,18 @@ int SetLiveTextBoxText(int box_id, char* text) {
   const int result = SetTextBoxText(box, host, text);
   WriteLiveTextBox(*index, box);
   return result;
+}
+
+void StartLiveNotice(Battle::NoticePages pages, bool targeting) {
+  auto box = ReadLiveTextBox(kInformationTextBox);
+  auto layout = InformationTextBoxLayout(static_cast<int>(
+      targeting ? InformationHeader::kCaution : InformationHeader::kCheck));
+  layout.line_count = pages.lines;
+  InitTextBox(box, layout);
+  LiveTextBoxHost host;
+  StartTextBoxText(box, host, nullptr);
+  BindLiveNotice(std::move(pages), targeting);
+  WriteLiveTextBox(kInformationTextBox, box);
 }
 
 std::expected<void, std::string> ShowLiveInformationHelp(

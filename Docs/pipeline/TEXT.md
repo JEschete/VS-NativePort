@@ -125,8 +125,7 @@ string-table and character-map conversion remains open under [#500](https://gith
 
 Item names also contribute to the shared catalog through
 [the native item definition contract](ITEM_DEFINITIONS.md#412-native-item-identities-499)
-(#499). Their data import and reference validation do not retire the remaining
-numeric-only item presentation paths (#648).
+(#499). [Catalog labels and help](ITEM_DEFINITIONS.md) use the ordered native field target (#648).
 
 #### Battle notices (#500)
 
@@ -140,7 +139,13 @@ Move `{value:item}` anywhere on a page that takes a name, exactly once. The type
 the original name tokens, including spacing, without parsing their text as markup. The
 `text.battle.notices` output owns only `text\battle-notices.import.json`: original offsets and
 post-terminator trailers for offline reconstruction. It does not own a second item-name table.
-The live box and targeting display still use G00209; catalog publication is not renderer adoption.
+Live targeting and lock notices use owned, centered layouts on the field target
+([#500](https://github.com/JEschete/VS-NativePort/issues/500)). The lock's imported item number
+resolves a key or sigil definition, never another copy of the name. The box grows for wrapped
+lines (up to 14 rows of text); it no longer allocates a 112-byte lock message. The first sigil
+page waits for confirmation; the timer starts counting down only after the last page is drawn.
+The targeting display closes under targeting input, not the notification timer. Action and
+mastery notices still use the separate battle menu table.
 
 #### Shared publication
 

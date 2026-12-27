@@ -13,38 +13,9 @@ constexpr std::uint8_t kInitialTimer = 120;
 constexpr std::uint8_t kTimerStopThreshold = 4;
 constexpr std::array<std::uint8_t, 4> kTextPrefix{0xF8, 0, 0xFB, 4};
 
-struct Message {
-  SceneNotificationText source;
-  SceneNotificationText subject;
-  std::size_t prefix = 0;
-};
-
-std::optional<Message> SelectMessage(const SceneNotificationHost& host,
-                                     std::int32_t kind, std::int32_t subject) {
-  Message message;
-  if (kind == kActionMessage || kind == kSpellMastered || subject == 0) {
-    const auto action = host.Action(subject);
-    if (!action) return std::nullopt;
-    message.subject = action->name;
-    if (kind == kActionMessage || kind == kSpellMastered) {
-      const auto source = kind == kSpellMastered
-                              ? host.SpellMasteredText()
-                              : host.ActionText(action->type);
-      if (!source) return std::nullopt;
-      message.source = *source;
-      message.prefix = kTextPrefix.size();
-      return message;
-    }
-  } else {
-    // The item branch replaces the original's unused intermediate action name.
-    const auto item = host.ItemName(subject);
-    if (!item) return std::nullopt;
-    message.subject = *item;
-  }
-  const auto source = host.NotificationText(kind);
-  if (!source) return std::nullopt;
-  message.source = *source;
-  return message;
+void StartTimer(SceneNotificationState& state, std::int32_t timed) {
+  state.timed = static_cast<std::uint8_t>(timed);
+  if (state.timed != 0) state.timer = kInitialTimer;
 }
 }  // namespace
 
@@ -56,10 +27,24 @@ SceneNotificationResult ShowSceneNotification(SceneNotificationState& state,
                                               std::int32_t kind,
                                               std::int32_t subject,
                                               std::int32_t timed) {
-  if (!state.buffer.empty()) return SceneNotificationResult::kAlreadyActive;
-  const auto message = SelectMessage(host, kind, subject);
-  if (!message || !host.CanFormat(message->source, message->subject,
-                                  kSceneNotificationBytes - message->prefix)) {
+  if (state.native || !state.buffer.empty()) {
+    return SceneNotificationResult::kAlreadyActive;
+  }
+  if (kind != kActionMessage && kind != kSpellMastered) {
+    if (!host.ShowNotice(kind, subject)) {
+      return SceneNotificationResult::kInvalidText;
+    }
+    state.native = true;
+    StartTimer(state, timed);
+    return SceneNotificationResult::kShown;
+  }
+  const auto action = host.Action(subject);
+  if (!action) return SceneNotificationResult::kInvalidText;
+  const auto source = kind == kSpellMastered ? host.SpellMasteredText()
+                                             : host.ActionText(action->type);
+  if (!source ||
+      !host.CanFormat(*source, action->name,
+                      kSceneNotificationBytes - kTextPrefix.size())) {
     return SceneNotificationResult::kInvalidText;
   }
   auto allocation = host.Allocate();
@@ -68,13 +53,12 @@ SceneNotificationResult ShowSceneNotification(SceneNotificationState& state,
     return SceneNotificationResult::kAllocationFailed;
   }
   state.buffer = allocation.first(kSceneNotificationBytes);
-  state.timed = static_cast<std::uint8_t>(timed);
-  if (state.timed != 0) state.timer = kInitialTimer;
+  StartTimer(state, timed);
   host.InitializeBox();
   std::ranges::copy(kTextPrefix, state.buffer.begin());
-  host.BindSubject(message->subject);
+  host.BindSubject(action->name);
   if (kind == kActionMessage) host.ClearFrameShape();
-  if (!host.Format(state.buffer.subspan(message->prefix), message->source)) {
+  if (!host.Format(state.buffer.subspan(kTextPrefix.size()), *source)) {
     ReleaseSceneNotification(state, host);
     return SceneNotificationResult::kFormattingFailed;
   }
@@ -86,7 +70,7 @@ SceneNotificationResult ShowSceneNotification(SceneNotificationState& state,
 std::int32_t IsSceneNotificationPending(SceneNotificationState& state,
                                         SceneNotificationHost& host,
                                         std::int32_t tick_speed) {
-  if (state.buffer.empty()) return 0;
+  if (!state.native && state.buffer.empty()) return 0;
   if (!host.BoxDone()) return 1;
   if (state.timed != 0) {
     state.timer = state.timer < kTimerStopThreshold
@@ -102,9 +86,10 @@ std::int32_t IsSceneNotificationPending(SceneNotificationState& state,
 // decomp: F01381 func_800CB50C (src/BATTLE/BATTLE.PRG/5BF94.c:3395).
 void ReleaseSceneNotification(SceneNotificationState& state,
                               SceneNotificationHost& host) {
-  if (state.buffer.empty()) return;
+  if (!state.native && state.buffer.empty()) return;
   host.DismissBox();
-  host.Release(state.buffer);
+  if (!state.buffer.empty()) host.Release(state.buffer);
+  state.native = false;
   state.buffer = {};
 }
 }  // namespace VS::Menu
